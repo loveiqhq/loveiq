@@ -128,7 +128,9 @@ export function isPublicWebUrl(value: string): boolean {
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return false;
   if (u.username || u.password || u.port) return false;
-  const host = u.hostname.toLowerCase();
+  // A trailing dot is the same host ("localhost." is localhost). Numeric forms (0x7f.1,
+  // 2130706433) arrive here already normalised to dotted decimal by the URL parser.
+  const host = u.hostname.toLowerCase().replace(/\.+$/, "");
   if (!host.includes(".") || /^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("["))
     return false;
   return !/(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/.test(host);
