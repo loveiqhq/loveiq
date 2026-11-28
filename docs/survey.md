@@ -454,9 +454,11 @@ live before checking in with us", Mark 2026-11-19).
   for the full report, seven bands).
 - **The expert question.** 17004, right after the price question (Mark, 24 Nov 2026), offers a free
   talk with one of our experts: Yes, Maybe later or No, the Yes tagged "Free". A Yes opens a phone
-  field under it (a country code, the reader's own from the browser's time zone or language until
-  they pick one, Germany's when neither names a listed country (Mark, 24 Nov); and the number,
-  Marcus's ask), and Next waits for six digits ([`expert.ts`](../features/survey/survey2/expert.ts)). The number travels as the
+  field under it (a country code, any of the 200 countries listed by name, starting with the
+  reader's own from the browser's time zone or language until they pick one, Germany's when neither
+  names a country (Mark, 24 Nov; every country since 28 Nov,
+  [`phoneCodes.ts`](../features/survey/survey2/phoneCodes.ts)); and the number, Marcus's ask), and
+  Next waits for six digits ([`expert.ts`](../features/survey/survey2/expert.ts)). The number travels as the
   question's text box (`17004_other`), filed as the Yes answer's text; the server keeps it only with
   a Yes. A submitted Yes with a number is posted once, after the response, to the private Slack
   channel #expert-talks (`SLACK_EXPERT_TALKS_CHANNEL_ID`, through the journey bot), where Mark and

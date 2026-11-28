@@ -7,12 +7,16 @@ import { surveyQuestions } from "@/data/survey-data";
 import { RANDOMISE_QIDS } from "@features/survey/questionFlags";
 import { surveyAnswersSchema } from "@features/survey/server/answersSchema";
 import { SURVEY_TOTAL_QUESTIONS } from "@features/survey/server/utils";
+import { COUNTRY_CODE_MAP } from "@/data/countries";
 import {
+  EXPERT_COUNTRIES,
   EXPERT_PHONE_KEY,
   EXPERT_QID,
+  expertCountryFor,
+  expertCountryLabel,
   expertPhoneValid,
   joinExpertPhone,
-  guessExpertCode,
+  guessExpertCountry,
   splitExpertPhone,
 } from "@features/survey/survey2/expert";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
@@ -72,24 +76,73 @@ describe("the phone number on a Yes", () => {
     expect(splitExpertPhone(undefined)).toEqual({ code: "+49", number: "" });
   });
 
+  // Eman, 28 Nov: every country, not only the 17 on Mark's board. 9% of the readers who finished
+  // in the 90 days to 28 Nov came from a country off that list (New Zealand the most, 26), and
+  // could not have left a number we could call.
+  it("offers every country's calling code, A to Z", () => {
+    expect(EXPERT_COUNTRIES).toHaveLength(Object.keys(COUNTRY_CODE_MAP).length);
+    expect(EXPERT_COUNTRIES.length).toBeGreaterThanOrEqual(200);
+    for (const c of EXPERT_COUNTRIES) expect(c.code).toMatch(/^\+\d{1,4}$/);
+    const codeOf = Object.fromEntries(EXPERT_COUNTRIES.map((c) => [c.iso, c.code]));
+    expect(codeOf).toMatchObject({
+      NZ: "+64",
+      IR: "+98",
+      MX: "+52",
+      BA: "+387",
+      AF: "+93",
+      IN: "+91",
+      AL: "+355",
+      DE: "+49",
+      AT: "+43",
+      GB: "+44",
+      US: "+1",
+      CA: "+1",
+      JM: "+1",
+      RU: "+7",
+      KZ: "+7",
+    });
+    const names = EXPERT_COUNTRIES.map((c) => c.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, "en")));
+    expect(expertCountryLabel("GB")).toBe("UK +44");
+    expect(expertCountryLabel("NZ")).toBe("NZ +64");
+  });
+
   // Mark, on his expert board (24 Nov): "can we have the country code pre-set based on their
   // browser country?" The question comes before the details page's country, so the browser's
-  // time zone tells it first, then its languages; Germany when neither names a listed country.
-  it("starts with the reader's own country code, from the browser", () => {
-    expect(guessExpertCode("Europe/Vienna", ["de-DE"])).toBe("+43");
-    expect(guessExpertCode("Europe/Zurich", ["fr-CH"])).toBe("+41");
-    expect(guessExpertCode("Europe/London", ["en-GB"])).toBe("+44");
-    expect(guessExpertCode("Australia/Sydney", ["en-AU"])).toBe("+61");
-    expect(guessExpertCode("America/New_York", ["en-US"])).toBe("+1");
-    // A time zone off the list: the languages' country, but en-US alone is no proof of America.
-    expect(guessExpertCode("Europe/Sarajevo", ["de-AT", "en-US"])).toBe("+43");
-    expect(guessExpertCode("Europe/Sarajevo", ["en-US"])).toBe("+49");
-    expect(guessExpertCode(undefined, [])).toBe("+49");
+  // time zone tells it first, then its languages; Germany when neither names a country.
+  it("starts with the reader's own country, from the browser", () => {
+    expect(guessExpertCountry("Europe/Vienna", ["de-DE"])).toBe("AT");
+    expect(guessExpertCountry("Europe/Zurich", ["fr-CH"])).toBe("CH");
+    expect(guessExpertCountry("Europe/London", ["en-GB"])).toBe("GB");
+    expect(guessExpertCountry("Australia/Sydney", ["en-AU"])).toBe("AU");
+    expect(guessExpertCountry("America/New_York", ["en-US"])).toBe("US");
+    expect(guessExpertCountry("America/Toronto", ["en-US"])).toBe("CA");
+    expect(guessExpertCountry("Pacific/Auckland", ["en-US"])).toBe("NZ");
+    expect(guessExpertCountry("Asia/Tehran", ["en-US"])).toBe("IR");
+    expect(guessExpertCountry("America/Mexico_City", ["en-US"])).toBe("MX");
+    expect(guessExpertCountry("Europe/Sarajevo", ["en-US"])).toBe("BA");
+    // An older zone name some browsers still report.
+    expect(guessExpertCountry("Asia/Calcutta", [])).toBe("IN");
+    // No usable time zone: the languages' country, a bare language's likely one included, but
+    // en-US alone is no proof of America.
+    expect(guessExpertCountry("UTC", ["en-NZ"])).toBe("NZ");
+    expect(guessExpertCountry(undefined, ["fa"])).toBe("IR");
+    expect(guessExpertCountry("UTC", ["de-AT", "en-US"])).toBe("AT");
+    expect(guessExpertCountry("UTC", ["en-US"])).toBe("DE");
+    expect(guessExpertCountry(undefined, [])).toBe("DE");
     expect(splitExpertPhone("", "+43")).toEqual({ code: "+43", number: "" });
     expect(splitExpertPhone("+41 79 1234567", "+43")).toEqual({
       code: "+41",
       number: "79 1234567",
     });
+  });
+
+  it("keeps the country a shared code was picked for", () => {
+    expect(expertCountryFor("+1", "JM")).toBe("JM");
+    expect(expertCountryFor("+1", "DE")).toBe("US");
+    expect(expertCountryFor("+7", "DE")).toBe("RU");
+    expect(expertCountryFor("+39", "DE")).toBe("IT");
+    expect(expertCountryFor("+64", "DE")).toBe("NZ");
   });
 
   it("needs at least six digits, as Mark's board asks before Next", () => {
