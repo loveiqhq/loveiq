@@ -217,6 +217,22 @@
 | Ask from the CLI                | `scripts/brain-ask.ts`                                                                                                   |
 | Adversarial question battery    | `scripts/brain-battery.ts`                                                                                               |
 
+## Funding Radar
+
+| Task                                 | Files                                                                                       |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| How it works, rules, by-hand jobs    | `features/funding/AGENT_README.md`                                                          |
+| Nightly scout (leads, plans, passes) | `app/api/cron/brain-funding/route.ts`, `features/funding/server/scout.ts`, `.../collect.ts` |
+| What the scout is told, and parsing  | `features/funding/logic/scout.ts`                                                           |
+| Merge findings, same-programme rules | `features/funding/logic/merge.ts`                                                           |
+| Hourly Sheet + Notion sync, emails   | `app/api/cron/funding-sync/route.ts`, `features/funding/server/sync.ts`                     |
+| Sheet columns and views              | `features/funding/logic/sheet.ts`, `features/funding/server/sheet-api.ts`                   |
+| Notion Funding Tracker mapping       | `features/funding/logic/notion-map.ts`                                                      |
+| Ajna's edits from both surfaces      | `features/funding/logic/human.ts`                                                           |
+| Email rules and copy                 | `features/funding/logic/alerts.ts`, `features/funding/logic/emails.ts`                      |
+| Setup, seed, link, preview           | `scripts/funding-admin.ts`                                                                  |
+| Tables                               | `supabase/migrations/20261128220000_funding_radar.sql`                                      |
+
 ## Testing
 
 | Task                                      | Files                                                                                 |

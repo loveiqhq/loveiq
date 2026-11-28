@@ -1,0 +1,653 @@
+import { describe, expect, it } from "vitest";
+
+import { composeDaily, composeLastCall, timeLeft } from "@features/funding/logic/emails";
+import { asDay, reconcileHuman } from "@features/funding/logic/human";
+import {
+  changedProps,
+  linkPages,
+  rowFromPage,
+  type NotionPage,
+} from "@features/funding/logic/notion-map";
+import {
+  checkPrompt,
+  discoverPrompt,
+  parsePlans,
+  parseScoutOutput,
+  plansDiscoverPrompt,
+  plansStale,
+  ROTATION,
+  rowsToRecheck,
+  topicFor,
+  type Plans,
+} from "@features/funding/logic/scout";
+import { extraColumns, HEADERS, radarValues, readManualRows } from "@features/funding/logic/sheet";
+import type { OpportunityRow } from "@features/funding/logic/types";
+import {
+  euLeadsFrom,
+  fdbLeadsFrom,
+  knownIndex,
+  pageFingerprint,
+  pagesToWatch,
+} from "@features/funding/server/collect";
+
+const NOW = new Date("2026-11-29T09:00:00Z");
+const DAY = 86_400_000;
+
+function row(over: Partial<OpportunityRow> = {}): OpportunityRow {
+  return {
+    id: "ibb-gruendungsbonus-plus",
+    name: "GründungsBONUS Plus",
+    funder: "IBB",
+    category: "grant",
+    level: "berlin",
+    what_we_get: "A grant for young Berlin companies",
+    value_text: "up to €50,000",
+    value_eur_max: 50000,
+    funding_rate: "50%",
+    deadline_at: null,
+    deadline_kind: "rolling",
+    deadline_note: null,
+    radar_status: "open",
+    eligibility: "gated",
+    eligibility_reason: "Needs a first employee",
+    unlocked_by: null,
+    fit_score: 8,
+    fit_reason: "Berlin, young, innovative",
+    effort: "medium",
+    what_we_need: "Business plan, financing plan",
+    apply_url: "https://www.ibb.de/apply",
+    source_url: "https://www.ibb.de/de/foerderprogramme/gruendungsbonus-plus.html",
+    evidence: null,
+    checked_on: "2026-11-28",
+    discovered_via: "seed",
+    ajna_status: "New",
+    owner: null,
+    notes: null,
+    our_deadline: null,
+    applied_on: null,
+    human_updated_at: null,
+    human_source: null,
+    notion_page_id: null,
+    published_human: {},
+    published_at: null,
+    change_log: [],
+    first_seen_at: "2026-11-28T22:00:00Z",
+    last_checked_at: "2026-11-28T22:00:00Z",
+    last_changed_at: null,
+    alerted_new_at: null,
+    deadline_alert_for: null,
+    deadline_bucket_sent: null,
+    deadline_alert_at: null,
+    active: true,
+    ...over,
+  };
+}
+
+const LINKS = {
+  sheetUrl: "https://docs.google.com/spreadsheets/d/x/edit",
+  notionUrl: "https://www.notion.so/y",
+  siteUrl: "https://www.loveiq.org",
+};
+
+describe("Ajna's emails", () => {
+  const soon = row({
+    id: "soon",
+    name: "Soon <b>fund</b>",
+    deadline_at: new Date(NOW.getTime() + 6.5 * DAY).toISOString(),
+    deadline_kind: "fixed",
+  });
+  const fresh = row({ id: "fresh", name: "Fresh grant" });
+
+  it("says what is new and what closes, and escapes what the radar found", () => {
+    const e = composeDaily({ newItems: [fresh], closing: [{ row: soon, bucket: 7 }] }, LINKS, NOW);
+    expect(e.subject).toBe("Funding radar: 1 new, 1 deadline coming up");
+    expect(e.html).toContain("Soon &lt;b&gt;fund&lt;/b&gt;");
+    expect(e.html).not.toContain("<b>fund</b>");
+    expect(e.text).toContain("6 days left");
+    expect(e.text).toContain(LINKS.sheetUrl);
+  });
+
+  it("shows a new find that already closes once, with the new ones", () => {
+    const e = composeDaily({ newItems: [soon], closing: [{ row: soon, bucket: 7 }] }, LINKS, NOW);
+    expect(e.subject).toBe("Funding radar: 1 new opportunity");
+    expect(e.text.match(/Soon <b>fund<\/b>/g)).toHaveLength(1);
+  });
+
+  it("names the one item in a last call, and counts several", () => {
+    const due = row({
+      id: "due",
+      name: "Due fund",
+      deadline_at: new Date(NOW.getTime() + 20 * 3_600_000).toISOString(),
+      deadline_kind: "fixed",
+    });
+    expect(composeLastCall([due], LINKS, NOW).subject).toBe(
+      "Last call: Due fund closes in under 24 hours"
+    );
+    expect(composeLastCall([due, due], LINKS, NOW).subject).toBe(
+      "Last call: 2 deadlines in the next 24 hours"
+    );
+    expect(timeLeft(due.deadline_at!, NOW)).toBe("about 20 hours left");
+  });
+});
+
+describe("dates Ajna types", () => {
+  it("accepts ISO and German dates and ignores the rest, saying so", () => {
+    expect(asDay("2027-01-31")).toBe("2027-01-31");
+    expect(asDay("31.1.2027")).toBe("2027-01-31");
+    expect(asDay("next week")).toBeUndefined();
+    const r = reconcileHuman(
+      row(),
+      { ajna_status: "New", owner: null, notes: null, our_deadline: "next week", applied_on: null },
+      undefined
+    );
+    expect(r.edited).toBe(false);
+    expect(r.conflicts[0]).toContain("not a date");
+  });
+});
+
+describe("the scout's answer", () => {
+  it("reads the JSON however it is wrapped, keeps the last report of an id, and drops bad items", () => {
+    const good = {
+      id: "x-fund",
+      name: "X fund",
+      category: "grant",
+      source_url: "https://x.org/fund",
+    };
+    const text = `Here you go:\n\`\`\`json\n${JSON.stringify({
+      findings: [good, { ...good, fit_score: 7 }, { name: "no page", category: "grant" }],
+      dismissed: [
+        { url: "https://eu.example/topic", reason: "farms only" },
+        { url: "not a url", reason: "x" },
+      ],
+    })}\n\`\`\``;
+    const out = parseScoutOutput(text);
+    expect(out.findings).toHaveLength(1);
+    expect(out.findings[0]!.fit_score).toBe(7);
+    expect(out.rejected).toHaveLength(1);
+    // One bad dismissal throws the list away rather than half-trusting it.
+    expect(out.dismissed).toHaveLength(0);
+    expect(() => parseScoutOutput("no json here")).toThrow("scout_output_not_json");
+  });
+
+  it("reads the plans write-up and knows when it is a week old", () => {
+    const plans = parsePlans(
+      '{"summary": "A subscription home for psychological self-understanding, with an AI coach.", "themes": ["digital prevention"]}',
+      NOW
+    );
+    expect(plans.themes).toEqual(["digital prevention"]);
+    expect(plansStale(plans, new Date(NOW.getTime() + 6 * DAY))).toBe(false);
+    expect(plansStale(plans, new Date(NOW.getTime() + 8 * DAY))).toBe(true);
+    expect(plansStale(null, NOW)).toBe(true);
+  });
+});
+
+describe("what the scout is told", () => {
+  const plans: Plans = {
+    summary: "We are building a Patient Hub.",
+    themes: ["digital prevention", "validation studies"],
+    at: NOW.toISOString(),
+  };
+
+  it("re-checks Ajna's additions first, then deadlines within 30 days, then the stale", () => {
+    const list = rowsToRecheck(
+      [
+        row({ id: "stale", last_checked_at: new Date(NOW.getTime() - 30 * DAY).toISOString() }),
+        row({
+          id: "closing",
+          deadline_at: new Date(NOW.getTime() + 10 * DAY).toISOString(),
+          deadline_kind: "fixed",
+          last_checked_at: new Date(NOW.getTime() - 8 * DAY).toISOString(),
+        }),
+        row({ id: "hers", discovered_via: "ajna (notion)", last_checked_at: null }),
+        row({ id: "fresh" }),
+        row({
+          id: "done",
+          ajna_status: "Submitted",
+          last_checked_at: new Date(NOW.getTime() - 30 * DAY).toISOString(),
+        }),
+      ],
+      NOW,
+      10
+    );
+    expect(list.map((r) => r.id)).toEqual(["hers", "closing", "stale"]);
+  });
+
+  it("carries the leads, the known ids and the plans into the prompts", () => {
+    const p = checkPrompt(
+      [
+        {
+          source: "eu",
+          title: "Mental health call (HORIZON-1)",
+          url: "https://ec.europa.eu/x",
+          note: "open",
+        },
+      ],
+      [{ id: "ibb-gruendungsbonus-plus", name: "GründungsBONUS Plus", url: null, why: "stale" }],
+      [row()],
+      NOW,
+      plans
+    );
+    expect(p).toContain("HORIZON-1");
+    expect(p).toContain("ibb-gruendungsbonus-plus | GründungsBONUS Plus");
+    expect(p).toContain("We are building a Patient Hub.");
+    expect(p).toContain('"unlocked_by"');
+    expect(discoverPrompt("Tonight: credits", [row()], NOW)).toContain("Tonight: credits");
+    expect(plansDiscoverPrompt(plans, [], NOW)).toMatch(
+      /Tonight's theme: (digital prevention|validation studies)/
+    );
+  });
+
+  it("gives each Berlin weekday its own area", () => {
+    // 2026-11-29 is a Sunday; 23:30 UTC on Sunday is already Monday in Berlin.
+    expect(topicFor(NOW)).toBe(ROTATION[0]);
+    expect(topicFor(new Date("2026-11-29T23:30:00Z"))).toBe(ROTATION[1]);
+  });
+});
+
+describe("the collectors", () => {
+  it("keeps EU calls with a deadline ahead, and links the topic page", () => {
+    const leads = euLeadsFrom(
+      [
+        {
+          url: "https://ec.europa.eu/info/funding-tenders/opportunities/data/topicDetails/OLD.json",
+          metadata: {
+            identifier: ["OLD"],
+            title: ["Old call"],
+            deadlineDate: ["2024-04-11T17:00:00.000+0000"],
+            status: ["31094502"],
+          },
+        },
+        {
+          url: "https://ec.europa.eu/info/funding-tenders/opportunities/data/topicDetails/NEW.json",
+          metadata: {
+            identifier: ["NEW"],
+            title: ["New call"],
+            deadlineDate: ["2025-01-01T00:00:00.000+0000", "2027-02-17T00:00:00.000+0000"],
+            status: ["31094502"],
+          },
+        },
+        { metadata: { identifier: ["SOON"], title: ["Soon call"], status: ["31094501"] } },
+      ],
+      NOW
+    );
+    expect(leads.map((l) => l.title)).toEqual(["New call (NEW)", "Soon call (SOON)"]);
+    expect(leads[0]!.url).toMatch(/topic-details\/NEW$/);
+    expect(leads[0]!.deadline).toBe("2027-02-17T00:00:00.000Z");
+  });
+
+  it("reads federal, EU and Berlin programmes from the Förderdatenbank, not other states'", () => {
+    const card = (path: string, title: string) =>
+      `<div class="card card--horizontal card--fundingprogram"> <p class="card--title"> <a class="" title="Öffnet die Einzelsicht" href="${path}"> <span class="link--label"> ${title} </span> </a> </p> <p class="subtitle--text"> <strong>Förderprogramm aktiv</strong></p></div>`;
+    const leads = fdbLeadsFrom(
+      card("FDB/Content/DE/Foerderprogramm/Bund/BMWi/go-inno.html", "go-inno &amp; mehr") +
+        card("FDB/Content/DE/Foerderprogramm/Land/Berlin/profit.html", "ProFIT") +
+        card("FDB/Content/DE/Foerderprogramm/Land/NRW/mid.html", "MID")
+    );
+    expect(leads.map((l) => l.title)).toEqual(["go-inno & mehr", "ProFIT"]);
+    expect(leads[0]!.url).toBe(
+      "https://www.foerderdatenbank.de/FDB/Content/DE/Foerderprogramm/Bund/BMWi/go-inno.html"
+    );
+    expect(leads[0]!.note).toContain("Förderprogramm aktiv");
+  });
+
+  it("fingerprints a page by its dates, amounts and status words only", () => {
+    const page = (teaser: string, date: string) =>
+      `<html><script>var t=${Date.now()}</script><p>${teaser}</p><p>Deadline: ${date}. Up to €50,000.</p></html>`;
+    expect(pageFingerprint(page("News: spring event", "31.01.2027"))).toBe(
+      pageFingerprint(page("News: autumn event", "31.01.2027"))
+    );
+    expect(pageFingerprint(page("News", "31.01.2027"))).not.toBe(
+      pageFingerprint(page("News", "28.02.2027"))
+    );
+  });
+
+  it("knows a lead by its page, its name or its call code", () => {
+    const known = knownIndex(
+      [row({ deadline_note: "topic HORIZON-HLTH-2027-01" })],
+      [
+        {
+          url: "https://set.aside/page",
+          opportunity_id: null,
+          content_hash: null,
+          last_fetched_at: null,
+          last_changed_at: null,
+          last_status: null,
+          title: "Set aside",
+          dismissed_reason: "no",
+        },
+      ]
+    );
+    expect(
+      known.has({
+        url: "https://www.ibb.de/de/foerderprogramme/gruendungsbonus-plus.html/",
+        title: "?",
+      })
+    ).toBe(true);
+    expect(known.has({ url: "https://x.org/a", title: "Gründungsbonus Plus" })).toBe(true);
+    expect(known.has({ url: "https://x.org/b", title: "?", code: "HORIZON-HLTH-2027-01" })).toBe(
+      true
+    );
+    expect(known.has({ url: "https://set.aside/page", title: "?" })).toBe(true);
+    expect(known.has({ url: "https://x.org/c", title: "Something else entirely" })).toBe(false);
+  });
+
+  it("re-reads each tracked page at most once a day, the longest unread first", () => {
+    const rows = [
+      row({ id: "a", source_url: "https://a.org/p" }),
+      row({ id: "b", source_url: "https://b.org/p" }),
+      row({ id: "c", source_url: "https://c.org/p", deadline_kind: "closed" }),
+    ];
+    const watch = [
+      {
+        url: "https://a.org/p",
+        opportunity_id: "a",
+        content_hash: "h",
+        last_fetched_at: new Date(NOW.getTime() - 2 * 3_600_000).toISOString(),
+        last_changed_at: null,
+        last_status: 200,
+        title: null,
+        dismissed_reason: null,
+      },
+    ];
+    expect(pagesToWatch(rows, watch, NOW, 10).map((p) => p.rows.map((r) => r.id))).toEqual([["b"]]);
+    const shared = [
+      row({ id: "x", source_url: "https://ibb.de/brochure.pdf" }),
+      row({ id: "y", source_url: "https://ibb.de/brochure.pdf" }),
+    ];
+    expect(pagesToWatch(shared, [], NOW, 10)).toEqual([
+      {
+        url: "https://ibb.de/brochure.pdf",
+        rows: [
+          { id: "x", name: "GründungsBONUS Plus" },
+          { id: "y", name: "GründungsBONUS Plus" },
+        ],
+      },
+    ]);
+  });
+});
+
+describe("Ajna's Notion pages", () => {
+  const page = (id: string, props: Record<string, unknown>): NotionPage => ({
+    id,
+    properties: props as NotionPage["properties"],
+  });
+  const title = (t: string) => ({ type: "title", title: [{ plain_text: t }] });
+
+  it("ties pages to rows by remembered id, Radar ID, name or page, and leaves the rest as hers", () => {
+    const rows = [
+      row({ id: "a", name: "Alpha Programme", notion_page_id: "p1" }),
+      row({ id: "b", name: "Beta" }),
+      row({ id: "c", name: "Gamma Innovation Fund", source_url: "https://g.org/fund" }),
+    ];
+    const pages = [
+      page("p1", { Instrument: title("Alpha") }),
+      page("p2", {
+        Instrument: title("B"),
+        "Radar ID": { type: "rich_text", rich_text: [{ plain_text: "b" }] },
+      }),
+      page("p3", { Instrument: title("Gamma innovation fund!") }),
+      page("p4", { Instrument: title("Her own idea") }),
+    ];
+    const linked = linkPages(rows, pages);
+    expect([...linked.pageFor].map(([r, p]) => `${r}:${p.id}`).sort()).toEqual([
+      "a:p1",
+      "b:p2",
+      "c:p3",
+    ]);
+    expect(linked.orphans.map((p) => p.id)).toEqual(["p4"]);
+    expect([...linked.newLinks.keys()].sort()).toEqual(["b", "c"]);
+  });
+
+  it("turns her own page into a row with her columns, never announced as new", () => {
+    const r = rowFromPage(
+      page("p9", {
+        Instrument: title("BAFA Beratung"),
+        Type: { type: "select", select: { name: "Advisory subsidy" } },
+        Status: { type: "select", select: { name: "Researching" } },
+        Source: { type: "url", url: "https://bafa.de/beratung" },
+      }),
+      new Set(["bafa-beratung"]),
+      NOW
+    );
+    expect(r).toMatchObject({
+      id: "bafa-beratung-2",
+      category: "subsidy",
+      ajna_status: "Researching",
+      notion_page_id: "p9",
+      source_url: "https://bafa.de/beratung",
+    });
+    expect(r.alerted_new_at).toBe(NOW.toISOString());
+  });
+
+  it("writes only the properties that differ", () => {
+    const p = page("p1", {
+      "Fit (0-10)": { type: "number", number: 8 },
+      "Apply until": { type: "date", date: { start: "2027-01-31T23:59:00.000+01:00" } },
+      Notes: { type: "rich_text", rich_text: [{ plain_text: "same" }] },
+    });
+    const diff = changedProps(
+      {
+        "Fit (0-10)": { number: 8 },
+        "Apply until": { date: { start: "2027-01-31T22:59:00.000Z" } },
+        Notes: { rich_text: [{ type: "text", text: { content: "same" } }] },
+        "Open?": { select: { name: "Open" } },
+      },
+      p
+    );
+    expect(Object.keys(diff)).toEqual(["Open?"]);
+  });
+});
+
+describe("what Ajna adds to the Sheet herself", () => {
+  const values = [
+    [...HEADERS, "Her column"],
+    [
+      ...HEADERS.map((h) =>
+        h === "ID" ? "ibb-gruendungsbonus-plus" : h === "Name" ? "GründungsBONUS Plus" : ""
+      ),
+      "call Tuesday",
+    ],
+    [
+      ...HEADERS.map((h) =>
+        h === "Name"
+          ? "A fund I heard of"
+          : h === "Official page"
+            ? "https://fund.example/apply"
+            : h === "Your notes"
+              ? "from a webinar"
+              : ""
+      ),
+      "mine",
+    ],
+  ];
+
+  it("keeps a column she added, by ID, after the radar's own", () => {
+    const extras = extraColumns(values);
+    expect(extras.headers).toEqual(["Her column"]);
+    const out = radarValues([row()], NOW, extras);
+    expect(out[0]!.at(-1)).toBe("Her column");
+    expect(out[1]!.at(-1)).toBe("call Tuesday");
+  });
+
+  it("picks up a row she typed without an ID", () => {
+    expect(readManualRows(values)).toEqual([
+      {
+        name: "A fund I heard of",
+        url: "https://fund.example/apply",
+        human: {
+          ajna_status: null,
+          owner: null,
+          notes: "from a webinar",
+          our_deadline: null,
+          applied_on: null,
+        },
+        extra: ["mine"],
+      },
+    ]);
+  });
+});
+
+describe("one page, many programmes", () => {
+  it("matches a re-reported programme on its page only under a similar name", async () => {
+    const { matchExisting, similarNames } = await import("@features/funding/logic/merge");
+    const brochure = "https://www.ibb.de/media/foerderfibel-2026-2027.pdf";
+    const rows = [
+      row({
+        id: "transfer-bonus-wissenschaft",
+        name: "Transfer BONUS Wissenschaft",
+        source_url: brochure,
+      }),
+    ];
+    const finding = (name: string) =>
+      ({ id: "x-new", name, source_url: brochure }) as Parameters<typeof matchExisting>[0];
+    expect(matchExisting(finding("Transfer BONUS Gamification/XR"), rows)).toBeUndefined();
+    expect(matchExisting(finding("Pro FIT Frühphase"), rows)).toBeUndefined();
+    expect(matchExisting(finding("IBB Transfer BONUS Wissenschaft"), rows)?.id).toBe(
+      "transfer-bonus-wissenschaft"
+    );
+    expect(similarNames("Forschungszulage", "Forschungszulage (BSFZ)")).toBe(true);
+    expect(similarNames("AWS Activate Founders", "AWS Activate (Founders tier)")).toBe(true);
+    expect(similarNames("EIT Health Catapult", "EIT Health Catapult (start-up competition)")).toBe(
+      true
+    );
+    expect(
+      similarNames(
+        "Google for Startups Cloud Program – Start tier",
+        "Google for Startups Cloud Program – Scale / AI tier"
+      )
+    ).toBe(false);
+    expect(
+      similarNames(
+        "Eurostars-3 (European Partnership on Innovative SMEs)",
+        "Innowwide CALL 5 (European Partnership on Innovative SMEs)"
+      )
+    ).toBe(false);
+  });
+});
+
+describe("which deadlines are worth an email", () => {
+  it("skips long shots unless Ajna is working on them", async () => {
+    const { lastCalls } = await import("@features/funding/logic/alerts");
+    const due = {
+      deadline_at: new Date(NOW.getTime() + 20 * 3_600_000).toISOString(),
+      deadline_kind: "fixed" as const,
+    };
+    const rows = [
+      row({ id: "ours", ...due }),
+      row({ id: "other-entity", eligibility: "needs_other_entity", ...due }),
+      row({ id: "weak", fit_score: 2, ...due }),
+      row({ id: "weak-but-hers", fit_score: 2, ajna_status: "Drafting", ...due }),
+    ];
+    expect(lastCalls(rows, NOW).map((r) => r.id)).toEqual(["ours", "weak-but-hers"]);
+  });
+});
+
+describe("links the agent reports are untrusted", () => {
+  it("keeps plain public web addresses only", async () => {
+    const { isPublicWebUrl, parseFindings } = await import("@features/funding/logic/types");
+    expect(isPublicWebUrl("https://www.ibb.de/de/foerderprogramme/x.html")).toBe(true);
+    for (const bad of [
+      "http://169.254.169.254/latest",
+      "https://localhost/x",
+      "https://user:pw@ibb.de/",
+      "https://ibb.de:8443/",
+      "javascript:alert(1)",
+      "https://intranet.corp/x",
+      "https://localhost./x",
+      "https://intranet.corp./x",
+      "http://0x7f.1/",
+      "http://2130706433/",
+      "https://[::1]/",
+    ]) {
+      expect(isPublicWebUrl(bad), bad).toBe(false);
+    }
+    const { findings, rejected } = parseFindings([
+      { id: "a-fund", name: "A fund", category: "grant", source_url: "http://10.0.0.1/a" },
+      {
+        id: "b-fund",
+        name: "B fund",
+        category: "grant",
+        source_url: "https://b.org/fund",
+        apply_url: "https://user@evil.example/",
+      },
+    ]);
+    expect(rejected).toHaveLength(1);
+    expect(findings[0]!.apply_url).toBeNull();
+  });
+
+  it("shows each link's site in the email", () => {
+    const e = composeDaily(
+      { newItems: [row({ apply_url: "https://www.ibb.de/apply" })], closing: [] },
+      LINKS,
+      NOW
+    );
+    expect(e.html).toContain("IBB · ibb.de");
+  });
+});
+
+describe("one short line per fact", () => {
+  it("keeps whole sentences when they fit, else whole words", async () => {
+    const { short } = await import("@features/funding/logic/emails");
+    expect(short("Short.", 40)).toBe("Short.");
+    expect(short("First sentence is here. Second one is much longer and goes on.", 40)).toBe(
+      "First sentence is here."
+    );
+    expect(short("one two three four five six seven eight", 20)).toBe("one two three four…");
+    expect(short(null, 10)).toBe("");
+  });
+});
+
+describe("what tonight's real run taught", () => {
+  it("never lets 'unknown' replace a known amount", async () => {
+    const { parseFindings } = await import("@features/funding/logic/types");
+    const { mergeFinding } = await import("@features/funding/logic/merge");
+    const { findings } = parseFindings([
+      {
+        id: "ffg-x",
+        name: "FFG X",
+        category: "grant",
+        source_url: "https://ffg.at/x",
+        value_text: "unknown (not verified: the FFG page answers 403)",
+      },
+    ]);
+    expect(findings[0]!.value_text).toBeNull();
+    const { patch } = mergeFinding(
+      row({ value_text: "Up to EUR 10,000" }),
+      findings[0]!,
+      NOW,
+      "scout:check"
+    );
+    expect(patch).not.toHaveProperty("value_text");
+  });
+
+  it("logs a new amount or a new page, not new wording", async () => {
+    const { parseFindings } = await import("@features/funding/logic/types");
+    const { mergeFinding } = await import("@features/funding/logic/merge");
+    const [f] = parseFindings([
+      {
+        id: "ibb-gbp",
+        name: "GründungsBONUS Plus",
+        category: "grant",
+        source_url: "https://www.ibb.de/de/foerderprogramme/gruendungsbonus-plus.html",
+        value_text: "max. EUR 50.000",
+        value_eur_max: 50000,
+        apply_url: "https://www.ibb.de/APPLY/",
+      },
+    ]).findings;
+    expect(
+      mergeFinding(row({ apply_url: "https://www.ibb.de/apply" }), f!, NOW, "scout").changes
+    ).toEqual([]);
+  });
+
+  it("treats a malformed stored write-up as none", async () => {
+    const { asPlans } = await import("@features/funding/logic/scout");
+    expect(asPlans({ added: 2, updated: 0 })).toBeNull();
+    expect(
+      asPlans({
+        summary: "We build a subscription home for self-understanding.",
+        themes: ["prevention"],
+        at: NOW.toISOString(),
+      })?.themes
+    ).toEqual(["prevention"]);
+  });
+});
