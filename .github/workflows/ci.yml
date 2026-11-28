@@ -438,8 +438,8 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # ONE CHECK FOR ALL 19 SHARDS, so branch protection and auto-merge can require the browser
-  # tests by a name that never changes when the shards do. It runs even when a shard failed
+  # ONE CHECK FOR ALL 19 SHARDS, so branch protection can require the browser tests by a
+  # name that never changes when the shards do (auto-merge stays off: a person merges). It runs even when a shard failed
   # (a job skipped by a failed `needs` would read as passing) and fails unless every shard
   # passed. Skipped is accepted only where the shards are skipped on purpose: a fork's PR.
   e2e-result:

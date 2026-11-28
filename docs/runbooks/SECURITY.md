@@ -430,14 +430,14 @@ protected branches are free on every GitHub plan — and the organisation is on
 
 **What is enabled on `main` now:**
 
-|                        |                                                                                     |
-| ---------------------- | ----------------------------------------------------------------------------------- |
-| Force pushes           | **blocked**                                                                         |
-| Branch deletion        | **blocked**                                                                         |
-| Required pull request  | **required** (0 approvals) — enabled 2026-09-19, see below                          |
-| Required status checks | **`Lint`, `Test`, `Build`** (2026-09-19), **`E2E`** (2026-11-28)                    |
-| Auto-merge             | **allowed** (2026-11-28): `gh pr merge --auto` merges once the required checks pass |
-| Admin bypass           | allowed (`enforce_admins: false`), deliberately — see below                         |
+|                        |                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| Force pushes           | **blocked**                                                                          |
+| Branch deletion        | **blocked**                                                                          |
+| Required pull request  | **required** (0 approvals) — enabled 2026-09-19, see below                           |
+| Required status checks | **`Lint`, `Test`, `Build`** (2026-09-19), **`E2E`** (2026-11-28)                     |
+| Auto-merge             | **off, deliberately** (Eman, 2026-11-28): every PR into `main` is merged by a person |
+| Admin bypass           | allowed (`enforce_admins: false`), deliberately — see below                          |
 
 Verified by attempting both against an identically-configured throwaway branch:
 `remote rejected … (protected branch hook declined)`.
