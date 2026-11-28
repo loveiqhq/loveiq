@@ -140,7 +140,9 @@ export default defineConfig({
   // leave it ambiguous which of the two was actually measured.
   webServer: isLocalTarget
     ? {
-        command: "npm run build && npm run start",
+        // CI builds in its own step first (E2E_PREBUILT, ci.yml), so here it only starts it.
+        command:
+          process.env.E2E_PREBUILT === "1" ? "npm run start" : "npm run build && npm run start",
         url: baseURL,
         // The survey's `?sheets=` preview, which production refuses, works on this test
         // server only (e2e/survey-sheets.spec.ts); no spec without the parameter sees a sheet.

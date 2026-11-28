@@ -430,13 +430,14 @@ protected branches are free on every GitHub plan — and the organisation is on
 
 **What is enabled on `main` now:**
 
-|                        |                                                             |
-| ---------------------- | ----------------------------------------------------------- |
-| Force pushes           | **blocked**                                                 |
-| Branch deletion        | **blocked**                                                 |
-| Required pull request  | **required** (0 approvals) — enabled 2026-09-19, see below  |
-| Required status checks | **`Lint`, `Test`, `Build`** — enabled 2026-09-19            |
-| Admin bypass           | allowed (`enforce_admins: false`), deliberately — see below |
+|                        |                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| Force pushes           | **blocked**                                                                          |
+| Branch deletion        | **blocked**                                                                          |
+| Required pull request  | **required** (0 approvals) — enabled 2026-09-19, see below                           |
+| Required status checks | **`Lint`, `Test`, `Build`** (2026-09-19), **`E2E`** (2026-11-28)                     |
+| Auto-merge             | **off, deliberately** (Eman, 2026-11-28): every PR into `main` is merged by a person |
+| Admin bypass           | allowed (`enforce_admins: false`), deliberately — see below                          |
 
 Verified by attempting both against an identically-configured throwaway branch:
 `remote rejected … (protected branch hook declined)`.
@@ -464,7 +465,8 @@ JSON
 ```
 
 **Enabled 2026-09-19, after the above.** `main` now also requires a pull request
-and three green checks (`Lint`, `Test`, `Build`) before merge:
+and green checks before merge: `Lint`, `Test`, `Build`, and `E2E` since 2026-11-28 (the
+summary of the sharded browser tests):
 
 ```bash
 gh api repos/loveiqhq/loveiq/branches/main/protection --jq \
@@ -616,10 +618,10 @@ the pipeline otherwise lacks (no SBOM signing / SLSA today).
   scheduled full-history (`fetch-depth: 0`) scan to catch older leaks.
 - **Dependency Review** is GHAS-gated and disabled; `npm audit --audit-level=high`
   (blocks merge) + OSV-Scanner cover dependency CVEs.
-- **E2E runs in CI but is not a required check**: `ci.yml` runs it on every push
+- **E2E is a required check since 2026-11-28**: `ci.yml` runs it on every push
   to `main` and every pull request from a branch in this repository
-  (Dependabot's included; PRs from forks are skipped), and the merge gate stays
-  Lint, Test and Build.
+  (Dependabot's included; PRs from forks are skipped), as 19 shards summed up by
+  the `E2E` check, which branch protection requires with Lint, Test and Build.
 - **Prod deploy gating** (approvals / rollback) lives in Vercel project settings,
   not this repo — the revert runbook above is the rollback path.
 

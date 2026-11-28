@@ -1,6 +1,14 @@
 import { defineConfig } from "vitest/config";
 import path from "path";
 
+/**
+ * Tests run in UTC everywhere, as CI's runners do (28 Nov 2026). A test that reads the time zone
+ * gave one answer in CI and another on a laptop: Survey 2.0's phone field picks the browser's own
+ * country, so in Sarajevo a test expecting Germany's +49 saw +387 and failed the pre-push gate.
+ * Set before the test workers start, which inherit it.
+ */
+process.env.TZ = "UTC";
+
 export default defineConfig({
   test: {
     environment: "node",

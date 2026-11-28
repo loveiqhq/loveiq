@@ -7,6 +7,12 @@ const nextConfig = {
   transpilePackages: ["lenis"],
   poweredByHeader: false,
   /**
+   * CI's browser-test builds skip Next's own type check (31 of their 61 s, 28 Nov 2026): the
+   * same commit's Lint job runs `tsc --noEmit` and its Build job checks every type. Only the
+   * E2E job sets E2E_SKIP_TYPECHECK; every other build, Vercel's included, checks types.
+   */
+  typescript: { ignoreBuildErrors: process.env.E2E_SKIP_TYPECHECK === "1" },
+  /**
    * Publish browser source maps so production stack traces are readable.
    *
    * Without these, every frame PostHog captures resolves to a minified name —
