@@ -10,6 +10,9 @@
  * session recordings.
  */
 
+import { COUNTRY_CODE_MAP } from "@/data/countries";
+import { DIAL_CODES, ZONE_COUNTRY } from "@features/survey/survey2/phoneCodes";
+
 export const EXPERT_QID = "17004";
 
 /** Where the number is kept: the question's text box, an "Other" box's slot. */
@@ -21,95 +24,69 @@ export const EXPERT_PHONE_MIN_DIGITS = 6;
 /** The longest number the field takes: E.164 allows 15 digits, with room for spaces. */
 export const EXPERT_PHONE_MAX_LENGTH = 24;
 
-/** Mark's board's codes, Germany first. */
-export const EXPERT_COUNTRY_CODES: ReadonlyArray<{ code: string; label: string }> = [
-  ["+49", "DE +49"],
-  ["+43", "AT +43"],
-  ["+41", "CH +41"],
-  ["+31", "NL +31"],
-  ["+32", "BE +32"],
-  ["+33", "FR +33"],
-  ["+34", "ES +34"],
-  ["+39", "IT +39"],
-  ["+44", "UK +44"],
-  ["+45", "DK +45"],
-  ["+46", "SE +46"],
-  ["+47", "NO +47"],
-  ["+48", "PL +48"],
-  ["+351", "PT +351"],
-  ["+353", "IE +353"],
-  ["+1", "US/CA +1"],
-  ["+61", "AU +61"],
-].map(([code, label]) => ({ code: code!, label: label! }));
+/**
+ * Every country's calling code, A to Z by name (Eman, 28 Nov 2026: Mark's board listed 17, and 9%
+ * of the readers who finished in the 90 days before came from elsewhere, New Zealand the most).
+ * Keyed by country, not code: the US, Canada and the Caribbean all dial +1.
+ */
+export const EXPERT_COUNTRIES: ReadonlyArray<{ iso: string; name: string; code: string }> =
+  Object.entries(COUNTRY_CODE_MAP)
+    .map(([name, iso]) => ({ iso, name, code: DIAL_CODES[iso] ?? "" }))
+    .filter((c) => c.code)
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
 
+/** Germany's when the browser names no country (Mark's board). */
+export const EXPERT_DEFAULT_COUNTRY = "DE";
 export const EXPERT_DEFAULT_CODE = "+49";
 
-/** The listed codes by a time zone of their country (Mark's list; Germany's is the default). */
-const ZONE_CODES: Readonly<Record<string, string>> = {
-  "Europe/Berlin": "+49",
-  "Europe/Busingen": "+49",
-  "Europe/Vienna": "+43",
-  "Europe/Zurich": "+41",
-  "Europe/Amsterdam": "+31",
-  "Europe/Brussels": "+32",
-  "Europe/Paris": "+33",
-  "Europe/Madrid": "+34",
-  "Atlantic/Canary": "+34",
-  "Europe/Rome": "+39",
-  "Europe/London": "+44",
-  "Europe/Copenhagen": "+45",
-  "Europe/Stockholm": "+46",
-  "Europe/Oslo": "+47",
-  "Europe/Warsaw": "+48",
-  "Europe/Lisbon": "+351",
-  "Atlantic/Madeira": "+351",
-  "Atlantic/Azores": "+351",
-  "Europe/Dublin": "+353",
-};
+/** The country a code was most likely picked for, when the stored number can't say: +1 is the US. */
+const PRIMARY_FOR_CODE: Readonly<Record<string, string>> = { "+1": "US", "+7": "RU", "+39": "IT" };
 
-/** The listed codes by a language tag's country ("de-AT" is Austria). */
-const REGION_CODES: Readonly<Record<string, string>> = {
-  DE: "+49",
-  AT: "+43",
-  CH: "+41",
-  NL: "+31",
-  BE: "+32",
-  FR: "+33",
-  ES: "+34",
-  IT: "+39",
-  GB: "+44",
-  DK: "+45",
-  SE: "+46",
-  NO: "+47",
-  PL: "+48",
-  PT: "+351",
-  IE: "+353",
-  US: "+1",
-  CA: "+1",
-  AU: "+61",
-};
+export function expertDialCode(iso: string): string {
+  return DIAL_CODES[iso] ?? EXPERT_DEFAULT_CODE;
+}
+
+/** The closed field's short label, as Mark's board writes it: "DE +49", "UK +44". */
+export function expertCountryLabel(iso: string): string {
+  return `${iso === "GB" ? "UK" : iso} ${expertDialCode(iso)}`;
+}
+
+/** Which country a stored code shows: the one the reader is in or picked when it dials that code. */
+export function expertCountryFor(code: string, prefer: string): string {
+  if (expertDialCode(prefer) === code) return prefer;
+  return PRIMARY_FOR_CODE[code] ?? EXPERT_COUNTRIES.find((c) => c.code === code)?.iso ?? prefer;
+}
+
+/** A language tag's country, or the likely one for a bare language ("fa" is Iran's). */
+function regionOf(tag: string): string | undefined {
+  const region = /-([A-Za-z]{2})(?:-|$)/.exec(tag)?.[1]?.toUpperCase();
+  if (region) return region;
+  try {
+    return new Intl.Locale(tag).maximize().region;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
- * The code the field starts with (Mark, 24 Nov: "pre-set based on their browser country"). The
- * question comes before the details page's country, so the browser tells it: its time zone
- * first (where the phone is), then its languages' country. A language says "US" for most
- * English set-ups, so +1 needs an American time zone too. Germany's when nothing matches.
+ * The country the field starts with (Mark, 24 Nov: "pre-set based on their browser country"). The
+ * question comes before the details page's country, so the browser tells it: its time zone first
+ * (where the phone is), then its languages' country. A language says "US" for most English
+ * set-ups, so a +1 country needs an American time zone too. Germany's when nothing matches.
  */
-export function guessExpertCode(
+export function guessExpertCountry(
   timeZone: string | undefined,
   languages: readonly string[]
 ): string {
-  if (timeZone) {
-    const byZone = ZONE_CODES[timeZone] ?? (timeZone.startsWith("Australia/") ? "+61" : undefined);
-    if (byZone) return byZone;
-  }
+  const byZone = timeZone ? ZONE_COUNTRY[timeZone] : undefined;
+  if (byZone) return byZone;
   for (const tag of languages) {
-    const region = /-([A-Za-z]{2})(?:-|$)/.exec(tag)?.[1]?.toUpperCase();
-    const code = region ? REGION_CODES[region] : undefined;
-    if (code === "+1" && !timeZone?.startsWith("America/")) continue;
-    if (code) return code;
+    const region = regionOf(tag);
+    if (!region || !DIAL_CODES[region]) continue;
+    if (DIAL_CODES[region] === "+1" && !timeZone?.startsWith("America/")) continue;
+    return region;
   }
-  return EXPERT_DEFAULT_CODE;
+  return EXPERT_DEFAULT_COUNTRY;
 }
 
 /** A Yes: the answer the phone number goes with. */
