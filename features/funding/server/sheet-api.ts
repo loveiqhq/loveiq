@@ -87,7 +87,7 @@ const HOW_IT_WORKS = [
   "",
   "Every night it checks funders' own pages for grants, credits, prizes, programmes and perks that fit, or could fit, Applied Psychometrics. Every hour it refreshes this Sheet and the Notion Funding Tracker.",
   "",
-  "Radar tab: everything, soonest deadline first. The other tabs are views of it.",
+  "Radar tab: the full list, soonest deadline first. The other tabs are views of it.",
   "Your columns (shaded): Your status, Owner, Your notes, Your target date, Applied on. Edit them here or in Notion; the radar keeps them and copies them across within the hour.",
   "Every other column is rewritten each hour, so edits there are lost. Add a column of your own at the end if you need one: it is kept.",
   "To add something the radar missed: type its name in a new row in the Radar tab (leave ID empty). It is picked up within the hour and checked the next night.",

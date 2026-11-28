@@ -19,6 +19,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { dailyEmail, wantsReminders } from "@features/funding/logic/alerts";
 import { composeDaily, composeLastCall } from "@features/funding/logic/emails";
 import { matchExisting, mergeFinding } from "@features/funding/logic/merge";
 import { queryNotionDatabase } from "@features/brain/server/act/notion";
@@ -222,32 +223,42 @@ async function main(): Promise<number> {
       return result.ok ? 0 : 1;
     }
     case "preview": {
+      // Today's emails by the real rules; "new" as if nothing had been announced yet.
       const dir = args[0];
       if (!dir) throw new Error("Usage: preview <dir>");
-      const rows = (await loadRows()).filter((r) => r.active && r.eligibility !== "not_eligible");
-      const byFit = [...rows].sort((a, b) => (b.fit_score ?? 0) - (a.fit_score ?? 0));
-      const dated = rows.filter((r) => r.deadline_at && Date.parse(r.deadline_at) > now.getTime());
-      dated.sort((a, b) => Date.parse(a.deadline_at!) - Date.parse(b.deadline_at!));
+      const rows = (await loadRows()).map((r) => ({ ...r, alerted_new_at: null }));
+      const daily = dailyEmail(rows, now);
       const links = {
         sheetUrl: sheetId() ? sheetUrl(sheetId()!) : null,
         notionUrl: `https://www.notion.so/${NOTION_DATABASE_ID.replace(/-/g, "")}`,
         siteUrl: "https://www.loveiq.org",
       };
-      const daily = composeDaily(
-        {
-          newItems: byFit.slice(0, 4),
-          closing: dated.slice(0, 2).map((row) => ({ row, bucket: 7 as const })),
-        },
-        links,
-        now
-      );
-      const last = composeLastCall(dated.slice(0, 1), links, now);
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "daily.html"), daily.html);
-      writeFileSync(join(dir, "daily.txt"), `${daily.subject}\n\n${daily.text}`);
-      writeFileSync(join(dir, "last-call.html"), last.html);
-      writeFileSync(join(dir, "last-call.txt"), `${last.subject}\n\n${last.text}`);
-      console.log(`${daily.subject}\n${last.subject}\nWritten to ${dir}`);
+      if (daily) {
+        const e = composeDaily(
+          { newItems: daily.newItems.slice(0, 5), closing: daily.closing },
+          links,
+          now
+        );
+        writeFileSync(join(dir, "daily.html"), e.html);
+        writeFileSync(join(dir, "daily.txt"), `${e.subject}\n\n${e.text}`);
+        console.log(`${e.subject} (new shown: 5 of ${daily.newItems.length})`);
+      }
+      // The next last call due, whenever it falls.
+      const next = rows
+        .filter(
+          (r) =>
+            r.deadline_at && Date.parse(r.deadline_at) > now.getTime() && wantsReminders(r, now)
+        )
+        .sort((a, b) => Date.parse(a.deadline_at!) - Date.parse(b.deadline_at!))[0];
+      if (next) {
+        const at = new Date(Date.parse(next.deadline_at!) - 20 * 3_600_000);
+        const e = composeLastCall([next], links, at);
+        writeFileSync(join(dir, "last-call.html"), e.html);
+        writeFileSync(join(dir, "last-call.txt"), `${e.subject}\n\n${e.text}`);
+        console.log(`${e.subject} (sent ${at.toISOString()})`);
+      }
+      console.log(`Written to ${dir}`);
       return 0;
     }
     default:

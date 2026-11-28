@@ -40,12 +40,33 @@ const deadlineLine = (r: OpportunityRow, now: Date) =>
       ? "No deadline: apply any time"
       : r.deadline_note || "Deadline not published yet";
 
+/**
+ * At most `max` characters: whole sentences when they fit, else whole words and "…". The research
+ * text is written for the Sheet; the email gives one short line per fact and links to the rest.
+ */
+export function short(text: string | null | undefined, max: number): string {
+  const t = (text ?? "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  // A sentence ends at ". " before a capital letter, so "max. €50,000" is not an end.
+  const ends = [...cut.matchAll(/[.!?](?=\s+[A-ZÄÖÜ])/g)].map((m) => m.index!);
+  const sentence = ends.length ? ends[ends.length - 1]! : -1;
+  if (sentence >= max * 0.5) return cut.slice(0, sentence + 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 1)).replace(/[,;:(-]+$/, "")}…`;
+}
+
 const facts = (r: OpportunityRow, now: Date): string[] =>
   [
-    [r.what_we_get, r.value_text].filter(Boolean).join(" "),
+    // The amount only when the summary does not already name one.
+    [short(r.what_we_get, 160), /\d/.test(r.what_we_get ?? "") ? "" : short(r.value_text, 90)]
+      .filter(Boolean)
+      .join(" "),
     deadlineLine(r, now),
-    `Can we apply? ${label(r.eligibility)}${r.eligibility_reason ? `: ${r.eligibility_reason}` : ""}`,
-    r.fit_score != null ? `Fit ${r.fit_score}/10${r.fit_reason ? `: ${r.fit_reason}` : ""}` : "",
+    `Can we apply? ${label(r.eligibility)}${r.eligibility_reason ? `: ${short(r.eligibility_reason, 160)}` : ""}`,
+    r.unlocked_by ? `Fits once we build: ${short(r.unlocked_by, 80)}` : "",
+    r.fit_score != null
+      ? `Fit ${r.fit_score}/10${r.fit_reason ? `: ${short(r.fit_reason, 140)}` : ""}`
+      : "",
     r.ajna_status && r.ajna_status !== "New" ? `Your status: ${r.ajna_status}` : "",
   ].filter(Boolean);
 
@@ -62,33 +83,34 @@ const hostOf = (href: string | null) => {
 // ---- HTML ------------------------------------------------------------------------------------
 
 const P = `margin:0 0 12px; font-family:${EMAIL_FONT}; font-size:15px; line-height:22px; color:#1a1a1a;`;
-const H = `margin:20px 0 8px; font-family:${EMAIL_FONT}; font-size:13px; line-height:18px; font-weight:700; letter-spacing:0.6px; text-transform:uppercase; color:#5900AC;`;
+const H = `margin:20px 0 8px; font-family:${EMAIL_FONT}; font-size:13px; line-height:18px; font-weight:700; color:#5900AC;`;
 const SMALL = `margin:2px 0 0; font-family:${EMAIL_FONT}; font-size:13px; line-height:19px; color:#4a4a55;`;
 
-function itemHtml(r: OpportunityRow, now: Date): string {
+function itemHtml(r: OpportunityRow, now: Date, extra: readonly string[] = []): string {
   const href = link(r);
   const name = escapeHtml(r.name);
   const title = href
-    ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#1a1a1a; text-decoration:underline;">${name}</a> <span style="font-weight:400; font-size:12px; color:#6b6b76;">(${escapeHtml(hostOf(href))})</span>`
+    ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#1a1a1a; text-decoration:underline;">${name}</a>`
     : name;
+  const meta = [r.funder ? short(r.funder, 70) : "", hostOf(href)].filter(Boolean).join(" · ");
   return `<div style="margin:0 0 16px; padding:12px 14px; border:1px solid #e6e3ee; border-radius:8px;">
-  <p style="margin:0; font-family:${EMAIL_FONT}; font-size:15px; line-height:21px; font-weight:700; color:#1a1a1a;">${title}${r.funder ? ` <span style="font-weight:400; color:#4a4a55;">· ${escapeHtml(r.funder)}</span>` : ""}</p>
-  ${facts(r, now)
+  <p style="margin:0; font-family:${EMAIL_FONT}; font-size:15px; line-height:21px; font-weight:700; color:#1a1a1a;">${title}</p>
+  ${meta ? `<p style="margin:2px 0 6px; font-family:${EMAIL_FONT}; font-size:12px; line-height:17px; color:#6b6b76;">${escapeHtml(meta)}</p>` : ""}
+  ${[...facts(r, now), ...extra]
     .map((f) => `<p style="${SMALL}">${escapeHtml(f)}</p>`)
     .join("\n  ")}
 </div>`;
 }
 
 function footerLinksHtml(links: Links): string {
-  const parts = [
-    links.sheetUrl
-      ? `<a href="${escapeHtml(links.sheetUrl)}" style="color:#5900AC;">the Sheet</a>`
-      : "",
-    links.notionUrl
-      ? `<a href="${escapeHtml(links.notionUrl)}" style="color:#5900AC;">Notion</a>`
-      : "",
-  ].filter(Boolean);
-  const where = parts.length ? `Everything is in ${parts.join(" and in ")}. ` : "";
+  const sheet = links.sheetUrl
+    ? `The full list is in <a href="${escapeHtml(links.sheetUrl)}" style="color:#5900AC;">the Sheet</a>`
+    : "";
+  const notion = links.notionUrl
+    ? `the ones worth your time are in <a href="${escapeHtml(links.notionUrl)}" style="color:#5900AC;">Notion</a>`
+    : "";
+  const joined = [sheet, notion].filter(Boolean).join(", and ");
+  const where = joined ? `${joined.charAt(0).toUpperCase()}${joined.slice(1)}. ` : "";
   return `<p style="${P}">${where}When you apply, set <strong>Your status</strong> to Submitted there and the reminders for it stop.</p>`;
 }
 
@@ -103,10 +125,10 @@ const shell = (title: string, preview: string, body: string, links: Links) =>
 
 // ---- Text ------------------------------------------------------------------------------------
 
-const itemText = (r: OpportunityRow, now: Date) =>
+const itemText = (r: OpportunityRow, now: Date, extra: readonly string[] = []) =>
   [
-    `- ${r.name}${r.funder ? ` (${r.funder})` : ""}`,
-    ...facts(r, now).map((f) => `  ${f}`),
+    `- ${r.name}${r.funder ? ` (${short(r.funder, 70)})` : ""}`,
+    ...[...facts(r, now), ...extra].map((f) => `  ${f}`),
     link(r) ? `  ${link(r)}` : "",
   ]
     .filter(Boolean)
@@ -158,8 +180,8 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     "Hi Ajna,",
     "",
     `Today's radar: ${lead}.`,
-    c ? `\nDEADLINES COMING UP\n${closing.map((r) => itemText(r, now)).join("\n\n")}` : "",
-    n ? `\nNEW, BEST FIT FIRST\n${email.newItems.map((r) => itemText(r, now)).join("\n\n")}` : "",
+    c ? `\nDeadlines coming up\n${closing.map((r) => itemText(r, now)).join("\n\n")}` : "",
+    n ? `\nNew, best fit first\n${email.newItems.map((r) => itemText(r, now)).join("\n\n")}` : "",
     "",
     footerText(links),
   ]
@@ -191,14 +213,7 @@ export function composeLastCall(
   const html = [
     `<p style="${P}">Hi Ajna,</p>`,
     `<p style="${P}">${escapeHtml(lead)}</p>`,
-    rows
-      .map(
-        (r) =>
-          itemHtml(r, now) +
-          (need(r) ? `<p style="${SMALL} margin:-8px 0 16px;">${escapeHtml(need(r))}</p>` : "")
-      )
-      .join(""),
-    `<p style="${P}">If it's already sent, set <strong>Your status</strong> to Submitted and you won't hear about it again.</p>`,
+    rows.map((r) => itemHtml(r, now, need(r) ? [short(need(r), 240)] : [])).join(""),
     footerLinksHtml(links),
   ].join("\n");
 
@@ -207,11 +222,8 @@ export function composeLastCall(
     "",
     lead,
     "",
-    rows
-      .map((r) => [itemText(r, now), need(r) ? `  ${need(r)}` : ""].filter(Boolean).join("\n"))
-      .join("\n\n"),
+    rows.map((r) => itemText(r, now, need(r) ? [short(need(r), 240)] : [])).join("\n\n"),
     "",
-    `If it's already sent, set "Your status" to Submitted and you won't hear about it again.`,
     footerText(links),
   ].join("\n");
 

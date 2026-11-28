@@ -581,6 +581,18 @@ describe("links the agent reports are untrusted", () => {
       LINKS,
       NOW
     );
-    expect(e.html).toContain("(ibb.de)");
+    expect(e.html).toContain("IBB · ibb.de");
+  });
+});
+
+describe("one short line per fact", () => {
+  it("keeps whole sentences when they fit, else whole words", async () => {
+    const { short } = await import("@features/funding/logic/emails");
+    expect(short("Short.", 40)).toBe("Short.");
+    expect(short("First sentence is here. Second one is much longer and goes on.", 40)).toBe(
+      "First sentence is here."
+    );
+    expect(short("one two three four five six seven eight", 20)).toBe("one two three four…");
+    expect(short(null, 10)).toBe("");
   });
 });
