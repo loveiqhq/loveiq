@@ -1032,7 +1032,11 @@ buyers AS (
 -- The test's runs: begun from its switch-on, each in the order it was asked (its half), buyers
 -- out. Finished, or gone from its last step over half an hour ago; a run still answering waits.
 test_runs AS (
-  SELECT a.arm, (so.finished AND so.last_at < b.until_ts) AS finished, coalesce(s.hi, 0) AS hi
+  SELECT a.arm, (so.finished AND so.last_at < b.until_ts) AS finished, coalesce(s.hi, 0) AS hi,
+         -- Next pressed on question 1 with an answer: a forward step on the run's first screen.
+         EXISTS (SELECT 1 FROM survey_behavior_event q1
+                  WHERE q1.session_id = a.session_id AND q1.direction = 'forward' AND q1.answered
+                    AND q1.question_index = 0 AND q1.created_at < b.until_ts) AS next_q1
     FROM arms a
     JOIN steps_of so ON so.session_id = a.session_id
     LEFT JOIN span s ON s.session_id = a.session_id
@@ -1043,12 +1047,13 @@ test_runs AS (
      AND ((so.finished AND so.last_at < b.until_ts)
           OR (a.left_at IS NOT NULL AND a.last_at < now() - interval '30 minutes'))
 )
--- Answered question 1: went past it (a later question reached; places count from 1) or finished.
+-- Answered question 1: Next pressed on it, a later question reached (places count from 1), or
+-- finished.
 SELECT CASE arm WHEN 'survey2' THEN 'Variant · Survey 2.0' ELSE 'Control · today''s survey' END AS half,
-       count(*) FILTER (WHERE finished OR hi >= 2) AS answered_q1,
+       count(*) FILTER (WHERE finished OR next_q1 OR hi >= 2) AS answered_q1,
        count(*) FILTER (WHERE finished) AS finished,
        round(100.0 * count(*) FILTER (WHERE finished)
-             / nullif(count(*) FILTER (WHERE finished OR hi >= 2), 0), 1) AS finishing_rate_pct
+             / nullif(count(*) FILTER (WHERE finished OR next_q1 OR hi >= 2), 0), 1) AS finishing_rate_pct
   FROM test_runs
  GROUP BY arm
  ORDER BY arm DESC;
@@ -1114,9 +1119,12 @@ export const fields: FieldRegistry = {
       den: "Runs of the half that answered question 1",
       mult: "× 100",
     },
-    caveat: `Each half is the version a run was actually asked, read from its first questions (Survey 2.0 opens on 10003 and asks the name last; today's survey opens on the name), never the half its session id drew: the survey's server stamps the order only into a tracker that already exists, so most runs carry none. Counted from the switch-on (${S2_SWITCH} Berlin): runs begun before it were all asked today's survey, in no test. A run answered question 1 once it went past it (a later question reached, or an answer on the landing page's card) or finished: the steps record the questions a run reached, not its answers, so one that answered question 1 and closed the tab on it counts as leaving there. A run still on a question (a step in the last half hour) waits until it finishes or leaves. The team's runs and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the question funnel; the query reads all traffic.`,
+    caveat: `Each half is the version a run was actually asked, read from its first questions (Survey 2.0 opens on 10003 and asks the name last; today's survey opens on the name), never the half its session id drew: the survey's server stamps the order only into a tracker that already exists, so most runs carry none. Counted from the switch-on (${S2_SWITCH} Berlin): runs begun before it were all asked today's survey, in no test. A run answered question 1 once it pressed Next on it with an answer, went past it (a later question reached, or an answer on the landing page's card) or finished, so one whose next step was never recorded still counts. One that typed an answer and closed the tab without pressing Next didn't answer it. A run still on a question (a step in the last half hour) waits until it finishes or leaves. The team's runs and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the question funnel; the query reads all traffic.`,
     tables: [
-      ...FUNNEL_TABLES,
+      // The steps' answered flag too: Next pressed on question 1 with an answer.
+      ...FUNNEL_TABLES.map((t) =>
+        t.table === "survey_behavior_event" ? { ...t, columns: `${t.columns}, answered` } : t
+      ),
       {
         source: "production",
         table: "prepaid_report_access",

@@ -32,6 +32,8 @@ import {
   type Assumptions,
 } from "@features/admin/server/ap/traffic-math";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
+import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 import ApFilterBar from "./ApFilterBar";
 import { ASSESSMENT_A } from "./nav";
@@ -98,6 +100,9 @@ import {
 } from "./traffic-view";
 import { useApFilters } from "./useApFilters";
 
+/** The Berlin day the Survey 2.0 test went on: a range ending earlier has no readout to link to. */
+const SURVEY_2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
+
 /** In the order the design draws the sections: Cost vs quality last. */
 const SECTIONS = [
   { id: "scorecard", label: "Scorecard" },
@@ -146,9 +151,13 @@ export default function ApTraffic() {
   const a = useMemo(() => assumptionsOf(inputs), [inputs]);
   const [bd, setBd] = useState<BreakdownKey>("channel");
   const tiles = data ? trafficTiles(data.tiles, a) : [];
-  // The Survey 2.0 test's readout lives on the Survey page, beside its question funnel.
+  // The Survey 2.0 test's readout lives on the Survey page, beside its question funnel, for a
+  // range that reaches its switch-on day.
   const range = new URLSearchParams(params).toString();
-  const survey2Href = `${ASSESSMENT_A}/survey${range ? `?${range}` : ""}#survey2-test`;
+  const survey2Href =
+    data && data.range.to >= SURVEY_2_DAY
+      ? `${ASSESSMENT_A}/survey${range ? `?${range}` : ""}#survey2-test`
+      : null;
 
   return (
     <>
@@ -1794,8 +1803,8 @@ function Experiments({
   survey2Href,
 }: {
   experiments: TrafficPayload["experiments"];
-  /** The Survey 2.0 test's readout (registry #14), on the Survey page. */
-  survey2Href: string;
+  /** The Survey 2.0 test's readout (registry #14), on the Survey page; null before it began. */
+  survey2Href: string | null;
 }) {
   const arms = experiments.arms;
   return (
@@ -1877,16 +1886,19 @@ function Experiments({
         </Wide>
       )}
       <Note>{experiments.note}</Note>
-      <p className="m-0 text-[13px] leading-relaxed text-ap-body">
-        The Survey 2.0 test (#14) is read on the{" "}
-        <a
-          href={survey2Href}
-          className="font-semibold text-ap-violet underline-offset-2 hover:underline"
-        >
-          Survey page
-        </a>
-        , beside its question funnel: its halves are told apart by the questions each run was asked.
-      </p>
+      {survey2Href && (
+        <p className="m-0 text-[13px] leading-relaxed text-ap-body">
+          The Survey 2.0 test (#14) is read on the{" "}
+          <a
+            href={survey2Href}
+            className="font-semibold text-ap-violet underline-offset-2 hover:underline"
+          >
+            Survey page
+          </a>
+          , beside its question funnel: its halves are told apart by the questions each run was
+          asked.
+        </p>
+      )}
     </Card>
   );
 }

@@ -41,6 +41,8 @@ const RUNS = [
   run("n-before", newOrder.slice(0, 3), { startedAt: START - HOUR }),
   run("n-done", newOrder, done),
   run("n-left-q1", newOrder.slice(0, 1)),
+  // Pressed Next on question 1, its next step never recorded: it answered question 1 all the same.
+  run("n-next-q1", newOrder.slice(0, 1)),
   run("n-left-q5", newOrder.slice(0, 5)),
   // Still on question 4: neither finished nor gone yet.
   run("n-answering", newOrder.slice(0, 4), { lastAt: NOW - 5 * 60_000 }),
@@ -50,40 +52,64 @@ const RUNS = [
   run("s-left", s2.slice(0, 2)),
   // Question 1 (10003) answered on the landing page's card: the run opens on question 2.
   run("s-card", s2.slice(1, 3)),
+  run("s-next-q1", s2.slice(0, 1)),
 ];
-const steps = (buyers: string[] | null) => ({
+const steps = (buyers: string[] | null, answeredQ1: string[] | null) => ({
   steps: [],
   exits: [],
   orders: RUNS.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
   buyers,
+  answeredQ1,
 });
-const questionsWith = (buyers: string[] | null) =>
-  buildSurveyQuestions(RUNS, steps(buyers), "2026-11-28", "2026-11-29", "All traffic", null, NOW);
+const questionsWith = (
+  buyers: string[] | null,
+  answeredQ1: string[] | null = ["n-next-q1", "s-next-q1"]
+) =>
+  buildSurveyQuestions(
+    RUNS,
+    steps(buyers, answeredQ1),
+    "2026-11-28",
+    "2026-11-29",
+    "All traffic",
+    null,
+    NOW
+  );
 
 describe("the Survey 2.0 test's runs", () => {
   const q = questionsWith(["n-buyer"]);
 
   it("counts its Control from the switch-on, buyers out, while the new order's funnel keeps every run", () => {
-    expect(q.test!.people).toBe(6);
-    expect(q.survey2Control!.people).toBe(4);
+    expect(q.test!.people).toBe(7);
+    expect(q.survey2Control!.people).toBe(5);
     expect(q.survey2Control!.rows[0]!.id).toBe("00001");
-    expect(q.survey2!.people).toBe(3);
+    expect(q.survey2!.people).toBe(4);
   });
 
   it("counts per half the runs that answered question 1 and those that finished, none still answering", () => {
+    // A run that pressed Next on question 1 answered it, even with no later step recorded; one
+    // that only reached it (n-left-q1) did not.
     expect(q.survey2Test).toEqual({
-      control: { answered: 2, finished: 1 },
-      variant: { answered: 3, finished: 1 },
+      control: { answered: 3, finished: 1 },
+      variant: { answered: 4, finished: 1 },
     });
+  });
+
+  it("leaves the test out, and says why, while who answered question 1 can't be read", () => {
+    const blind = questionsWith(["n-buyer"], null);
+    expect(blind.survey2Control).toBeNull();
+    expect(blind.survey2Test).toBeNull();
+    expect(blind.notes.join(" ")).toMatch(/answered question 1, could not be read/);
   });
 
   it("leaves the test out, and says why, while the buyers can't be read", () => {
     const blind = questionsWith(null);
     expect(blind.survey2Control).toBeNull();
     expect(blind.survey2Test).toBeNull();
-    expect(blind.notes.join(" ")).toMatch(/paid before the survey could not be read/);
+    expect(blind.notes.join(" ")).toMatch(
+      /paid before the survey, or who answered question 1, could not be read/
+    );
     // The funnels themselves still read.
-    expect(blind.survey2!.people).toBe(3);
+    expect(blind.survey2!.people).toBe(4);
   });
 });
 
@@ -100,6 +126,7 @@ describe("the weekly drop-off KPI's runs", () => {
       "n-before",
       "n-done",
       "n-left-q1",
+      "n-next-q1",
       "n-left-q5",
       "n-answering",
       "n-buyer",
@@ -233,7 +260,7 @@ describe("the Survey 2.0 test's readout", () => {
       blockOf({
         questions: { survey2: { rows: [], people: 3 }, survey2Test: null, blocked: null },
       })!.readoutWhy
-    ).toMatch(/paid before the survey could not be read/);
+    ).toMatch(/paid before the survey, or who answered question 1, could not be read/);
   });
 });
 
@@ -287,8 +314,14 @@ describe("the Survey 2.0 test's info cards", () => {
       expect(sql, k).toContain(`s.terms_version = '${CONSENT_TERMS_VERSION_SURVEY_2}'`);
       expect(sql, k).toContain(`s.start_date_time >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`);
     }
-    expect(fields["survey.s2Finishing"]!.query.text).toContain(
-      `a.started_at >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`
+    const finishing = fields["survey.s2Finishing"]!.query.text;
+    expect(finishing).toContain(`a.started_at >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`);
+    // Answered question 1 as the page counts it: Next pressed on it counts, as a later step does.
+    expect(finishing).toContain(
+      "count(*) FILTER (WHERE finished OR next_q1 OR hi >= 2) AS answered_q1"
+    );
+    expect(finishing).toMatch(
+      /q1\.direction = 'forward' AND q1\.answered\s+AND q1\.question_index = 0/
     );
   });
 });

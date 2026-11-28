@@ -183,7 +183,7 @@ export function buildSurvey2Test(input: {
     : counts
       ? null
       : q.survey2
-        ? "Who paid before the survey could not be read just now, so the test isn't read."
+        ? "Who paid before the survey, or who answered question 1, could not be read just now, so the test isn't read."
         : "No Survey 2.0 runs in this range yet.";
   let readout: Table | null = null;
   let verdict = "";

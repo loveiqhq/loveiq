@@ -146,6 +146,12 @@ interface Steps {
    * test. Null when they couldn't be read; absent from a reader that doesn't say.
    */
   buyers?: string[] | null;
+  /**
+   * The runs that pressed Next on question 1 with an answer (a forward step on their first
+   * screen), from the Survey 2.0 test's switch-on: they answered it even when no later step of
+   * theirs was recorded. Null when they couldn't be read; absent from a reader that doesn't say.
+   */
+  answeredQ1?: string[] | null;
 }
 
 /**
@@ -315,7 +321,9 @@ export function furthestAlong(
 }
 
 async function fetchSteps(from: string, to: string): Promise<Steps> {
-  const [res, questions, buyers] = await Promise.all([
+  const { since, until } = windowOf({ from, to });
+  const s2From = Math.max(since.getTime(), Date.parse(SURVEY_2_TEST_START));
+  const [res, questions, buyers, answeredQ1] = await Promise.all([
     supabaseFetch("/rest/v1/rpc/ap_survey_steps", {
       method: "POST",
       body: JSON.stringify({ p_from: from, p_to: to }),
@@ -342,6 +350,22 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
         return null;
       }
     ),
+    // Who answered question 1 for the Survey 2.0 test: pressed Next on their first screen with an
+    // answer. Unread, the test is left out (null), not the page.
+    s2From >= until.getTime()
+      ? Promise.resolve([])
+      : fetchAllRows<{ session_id: string }>(
+          "/rest/v1/survey_behavior_event?direction=eq.forward&answered=is.true&question_index=eq.0" +
+            `&created_at=gte.${encodeURIComponent(new Date(s2From).toISOString())}` +
+            `&created_at=lt.${encodeURIComponent(until.toISOString())}` +
+            "&select=session_id&order=id.asc"
+        ).then(
+          (rows) => rows?.map((r) => r.session_id) ?? null,
+          (err: unknown) => {
+            logger.warn({ err }, "AP: who answered question 1 could not be read");
+            return null;
+          }
+        ),
   ]);
   if (!res.ok) throw new Error(`ap_survey_steps failed (${res.status})`);
   const raw = (await res.json()) as Partial<Steps> | null;
@@ -351,6 +375,7 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
     ...(raw as Steps),
     texts: Object.fromEntries(questions.map((q) => [q.frontend_qid, q.question])),
     buyers,
+    answeredQ1,
   };
 }
 
@@ -517,6 +542,7 @@ export function buildSurveyQuestions(
   // out (a buyer is in no survey test). Unread buyers leave the test out, never in its Control.
   const testFrom = Date.parse(SURVEY_2_TEST_START);
   const buyers = steps.buyers === null ? null : new Set(steps.buyers ?? []);
+  const answeredQ1 = steps.answeredQ1 === null ? null : new Set(steps.answeredQ1 ?? []);
   const inTest2 = (r: DropoffRun) => r.startedAt >= testFrom && !buyers?.has(r.sessionId);
   const until = windowOf({ from, to }).until.getTime();
   const half = (arm: QuestionOrderArm): Survey2TestCounts => {
@@ -530,17 +556,23 @@ export function buildSurveyQuestions(
       // Finished, or gone from its last step half an hour ago; one still on a question waits.
       const done = r.leftAt === null && (r.lastAt ?? 0) < until;
       if (!done && !(r.leftAt !== null && gone(r))) continue;
-      // Past question 1: a later one reached (an answer on the landing card passed it too).
-      if (done || (furthestAlong(r.reached, at, r.startedAt)?.high ?? 0) >= 1) answered += 1;
+      // Answered question 1: Next pressed on it, a later one reached (an answer on the landing
+      // card passed it too), or finished.
+      if (
+        done ||
+        answeredQ1?.has(r.sessionId) ||
+        (furthestAlong(r.reached, at, r.startedAt)?.high ?? 0) >= 1
+      )
+        answered += 1;
       if (done) finished += 1;
     }
     return { answered, finished };
   };
-  const test2 = in2 && buyers !== null;
+  const test2 = in2 && buyers !== null && answeredQ1 !== null;
   const notes: string[] = [];
   if (in2 && !test2)
     notes.push(
-      "Who paid before the survey could not be read just now, so the Survey 2.0 test is left out."
+      "Who paid before the survey, or who answered question 1, could not be read just now, so the Survey 2.0 test is left out."
     );
   if (from < EVENTS_COMPLETE_FROM)
     notes.push(

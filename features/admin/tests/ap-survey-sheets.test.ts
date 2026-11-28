@@ -383,6 +383,9 @@ describe("the sheets in Survey 2.0's runs", () => {
     expect(query.replace(/\s+/g, " ")).toContain(
       "FROM seen WHERE run_order = 'test' AND began >= toDateTime('2026-11-28 17:01:45', 'UTC')"
     );
+    // HogQL reads a SELECT alias in WHERE before the column: `'control2' AS run_order` made
+    // `run_order = 'test'` false for every row, so the Control's sheets read 0 (live, 28 Nov 2026).
+    expect(query).not.toMatch(/'control2' AS run_order/);
   });
 
   it("puts each sheet at Mark's 2.0 spot in 2.0's funnel", () => {

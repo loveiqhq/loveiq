@@ -531,6 +531,9 @@ export async function fetchSurveySheets(
   const { since, until } = windowOf({ from, to });
   const staff = await notStaff();
   const settledAt = "now() - INTERVAL 30 MINUTE";
+  // The Survey 2.0 test's Control. Its branches below leave 'control2' unaliased: HogQL reads a
+  // SELECT alias in WHERE before the column, so 'control2' AS run_order made this false for
+  // every row (the Control's sheets read 0 on production, 28 Nov 2026).
   const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))}`;
   // Left with it open: never closed it, answered or finished nothing after it opened (a reload
   // while it was open never reopens it and sends no close, but the run carries on), and 30
@@ -591,9 +594,9 @@ export async function fetchSurveySheets(
       UNION ALL
       SELECT run_order, '' AS sheet, ${figures} FROM seen WHERE run_order != '' GROUP BY run_order
       UNION ALL
-      SELECT 'control2' AS run_order, sheet, ${figures} FROM seen WHERE ${test2} GROUP BY sheet
+      SELECT 'control2', sheet, ${figures} FROM seen WHERE ${test2} GROUP BY sheet
       UNION ALL
-      SELECT 'control2' AS run_order, '' AS sheet, ${figures} FROM seen WHERE ${test2}
+      SELECT 'control2', '' AS sheet, ${figures} FROM seen WHERE ${test2}
     )
     LIMIT 40`;
   const r = await rows(q, 40);

@@ -194,6 +194,35 @@ describe("GET /api/cron/kpi-weekly", () => {
     );
   });
 
+  it("keeps Survey 2.0's runs out of the drop-off KPI's columns", async () => {
+    vi.setSystemTime(new Date("2026-12-01T08:15:00Z")); // a Tuesday after Survey 2.0's switch-on
+    const run = (n: number, over: object) => ({
+      sessionId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      startedAt: Date.parse("2026-11-24T10:00:00Z"),
+      reached: ["00001", "01002", "03011"],
+      leftAt: null,
+      source: "other" as const,
+      device: null,
+      ...over,
+    });
+    // 10 of 40 classic runs leave at question 3. 25 Survey 2.0 runs leave at 11003, which the
+    // classic order asks much later: counted by question id, it would read as the highest.
+    mockRuns.mockResolvedValue([
+      ...Array.from({ length: 40 }, (_, i) => run(i, i < 10 ? { leftAt: "03011" } : {})),
+      ...Array.from({ length: 25 }, (_, i) =>
+        run(100 + i, {
+          startedAt: Date.parse("2026-11-28T18:00:00Z"),
+          reached: ["10003", "11003"],
+          leftAt: "11003",
+        })
+      ),
+    ]);
+    expect((await call()).status).toBe(200);
+    const props = JSON.stringify(mockUpdate.mock.calls.find((c) => c[0] === "page-dropoff")![1]);
+    expect(props).toContain("Q3 25.0%, the highest");
+    expect(props).not.toContain("100.0%");
+  });
+
   it("writes nothing when any week cannot be read", async () => {
     mockKpiWeek.mockRejectedValueOnce(new Error("get_kpi_week 500"));
     expect((await call()).status).toBe(500);
