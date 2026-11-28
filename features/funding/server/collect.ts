@@ -13,7 +13,7 @@ import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
 import { nameKey, urlKey } from "../logic/merge";
-import type { OpportunityRow } from "../logic/types";
+import { isPublicWebUrl, type OpportunityRow } from "../logic/types";
 import type { WatchRow } from "./store";
 
 export interface Lead {
@@ -239,12 +239,19 @@ export function pagesToWatch(
   const fetched = new Map(
     watch.map((w) => [w.url, w.last_fetched_at ? Date.parse(w.last_fetched_at) : 0])
   );
-  return rows
-    .filter((r) => r.active && r.source_url && r.deadline_kind !== "closed")
-    .filter((r) => now.getTime() - (fetched.get(r.source_url!) ?? 0) > 20 * 3_600_000)
-    .sort((a, b) => (fetched.get(a.source_url!) ?? 0) - (fetched.get(b.source_url!) ?? 0))
-    .slice(0, max)
-    .map((r) => ({ id: r.id, name: r.name, url: r.source_url! }));
+  return (
+    rows
+      // A page the agent reported is untrusted: only plain public addresses are fetched. The answer
+      // is only fingerprinted, never stored or shown, so a bad address learns nothing.
+      .filter(
+        (r) =>
+          r.active && r.source_url && isPublicWebUrl(r.source_url) && r.deadline_kind !== "closed"
+      )
+      .filter((r) => now.getTime() - (fetched.get(r.source_url!) ?? 0) > 20 * 3_600_000)
+      .sort((a, b) => (fetched.get(a.source_url!) ?? 0) - (fetched.get(b.source_url!) ?? 0))
+      .slice(0, max)
+      .map((r) => ({ id: r.id, name: r.name, url: r.source_url! }))
+  );
 }
 
 async function pool<T, R>(

@@ -50,6 +50,14 @@ const facts = (r: OpportunityRow, now: Date): string[] =>
   ].filter(Boolean);
 
 const link = (r: OpportunityRow) => r.apply_url || r.source_url;
+/** The link's site, shown beside it: the agent that found it read hostile pages too. */
+const hostOf = (href: string | null) => {
+  try {
+    return href ? new URL(href).hostname.replace(/^www\./, "") : "";
+  } catch {
+    return "";
+  }
+};
 
 // ---- HTML ------------------------------------------------------------------------------------
 
@@ -61,7 +69,7 @@ function itemHtml(r: OpportunityRow, now: Date): string {
   const href = link(r);
   const name = escapeHtml(r.name);
   const title = href
-    ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#1a1a1a; text-decoration:underline;">${name}</a>`
+    ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="color:#1a1a1a; text-decoration:underline;">${name}</a> <span style="font-weight:400; font-size:12px; color:#6b6b76;">(${escapeHtml(hostOf(href))})</span>`
     : name;
   return `<div style="margin:0 0 16px; padding:12px 14px; border:1px solid #e6e3ee; border-radius:8px;">
   <p style="margin:0; font-family:${EMAIL_FONT}; font-size:15px; line-height:21px; font-weight:700; color:#1a1a1a;">${title}${r.funder ? ` <span style="font-weight:400; color:#4a4a55;">· ${escapeHtml(r.funder)}</span>` : ""}</p>

@@ -114,13 +114,29 @@ const enumOr = <T extends readonly [string, ...string[]]>(values: T, fallback: T
         : v,
     z.enum(values).catch(fallback)
   );
+/**
+ * A link the radar may show Ajna or fetch: a plain public web address. The research agent reads
+ * hostile pages too, so a link it reports is untrusted: no embedded login, no IP address, no
+ * local or internal host, no unusual port (a phishing or SSRF shape).
+ */
+export function isPublicWebUrl(value: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  if (u.username || u.password || u.port) return false;
+  const host = u.hostname.toLowerCase();
+  if (!host.includes(".") || /^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("["))
+    return false;
+  return !/(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/.test(host);
+}
+
 const httpUrl = z.preprocess(
   blankToNull,
-  z
-    .string()
-    .trim()
-    .url()
-    .refine((u) => /^https?:\/\//i.test(u), "an http(s) address")
+  z.string().trim().refine(isPublicWebUrl, "a public web address")
 );
 
 /**

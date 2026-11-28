@@ -255,6 +255,8 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     counts.rechecked = recheck.length;
 
     // The exact profile (where each founder lives) is a secret; the code holds the general one.
+    // Both, and the plans write-up, reach agents that browse hostile pages, so they stay at the
+    // level a grant application discloses anyway: no names, numbers or customer data.
     const profile = process.env.FUNDING_COMPANY_PROFILE?.trim() || COMPANY_PROFILE;
     const passes: { kind: string; prompt: () => string; turns: number }[] = [];
     if (fresh.length || recheck.length) {

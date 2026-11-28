@@ -528,3 +528,42 @@ describe("which deadlines are worth an email", () => {
     expect(lastCalls(rows, NOW).map((r) => r.id)).toEqual(["ours", "weak-but-hers"]);
   });
 });
+
+describe("links the agent reports are untrusted", () => {
+  it("keeps plain public web addresses only", async () => {
+    const { isPublicWebUrl, parseFindings } = await import("@features/funding/logic/types");
+    expect(isPublicWebUrl("https://www.ibb.de/de/foerderprogramme/x.html")).toBe(true);
+    for (const bad of [
+      "http://169.254.169.254/latest",
+      "https://localhost/x",
+      "https://user:pw@ibb.de/",
+      "https://ibb.de:8443/",
+      "javascript:alert(1)",
+      "https://intranet.corp/x",
+      "https://[::1]/",
+    ]) {
+      expect(isPublicWebUrl(bad), bad).toBe(false);
+    }
+    const { findings, rejected } = parseFindings([
+      { id: "a-fund", name: "A fund", category: "grant", source_url: "http://10.0.0.1/a" },
+      {
+        id: "b-fund",
+        name: "B fund",
+        category: "grant",
+        source_url: "https://b.org/fund",
+        apply_url: "https://user@evil.example/",
+      },
+    ]);
+    expect(rejected).toHaveLength(1);
+    expect(findings[0]!.apply_url).toBeNull();
+  });
+
+  it("shows each link's site in the email", () => {
+    const e = composeDaily(
+      { newItems: [row({ apply_url: "https://www.ibb.de/apply" })], closing: [] },
+      LINKS,
+      NOW
+    );
+    expect(e.html).toContain("(ibb.de)");
+  });
+});
