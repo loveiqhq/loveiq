@@ -39,7 +39,8 @@ export const TRACKED_FIELDS: readonly FactField[] = [
   "deadline_at",
   "deadline_kind",
   "radar_status",
-  "value_text",
+  // The number, not the wording: "€500k" and "EUR 500,000" are no change for Ajna.
+  "value_eur_max",
   "eligibility",
   "apply_url",
 ];
@@ -135,6 +136,9 @@ export function mergeFinding(
     if (field === "name" && existing.discovered_via?.startsWith("ajna")) continue;
     const prev = existing[field] as string | number | null;
     if (same(prev, next)) continue;
+    // The same page written differently (case, a trailing slash) is no new link.
+    if (field === "apply_url" && prev != null && urlKey(String(prev)) === urlKey(String(next)))
+      continue;
     patch[field] = next;
     if (TRACKED_FIELDS.includes(field)) changes.push({ at, field, from: prev ?? null, to: next });
   }

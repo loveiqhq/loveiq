@@ -23,6 +23,7 @@ import {
   plansDiscoverPrompt,
   plansPrompt,
   plansStale,
+  asPlans,
   PLANS_TOOLS,
   rowsToRecheck,
   topicFor,
@@ -152,11 +153,11 @@ function plansPass(prompt: string): Promise<LlmResult> {
 /** The last plans write-up, kept in the scout run that made it. */
 async function latestPlans(): Promise<Plans | null> {
   const res = await supabaseFetch(
-    "/rest/v1/funding_run?select=counts&kind=eq.scout&counts->plans=not.is.null&order=id.desc&limit=1"
+    "/rest/v1/funding_run?select=counts&kind=eq.scout&counts->writeup=not.is.null&order=id.desc&limit=1"
   );
   if (!res.ok) return null;
-  const [row] = (await res.json()) as { counts?: { plans?: Plans } }[];
-  return row?.counts?.plans ?? null;
+  const [row] = (await res.json()) as { counts?: { writeup?: unknown } }[];
+  return asPlans(row?.counts?.writeup);
 }
 
 /** A verified finding into the table; Ajna's columns are never part of the write. */
@@ -225,7 +226,8 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       if (res.ok) {
         try {
           plans = parsePlans(res.text, now);
-          counts.plans = plans;
+          // "writeup", not "plans": the plans research pass reports its own counts under "plans".
+          counts.writeup = plans;
         } catch (err) {
           counts.plans_error = String(err).slice(0, 200);
         }

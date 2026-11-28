@@ -596,3 +596,58 @@ describe("one short line per fact", () => {
     expect(short(null, 10)).toBe("");
   });
 });
+
+describe("what tonight's real run taught", () => {
+  it("never lets 'unknown' replace a known amount", async () => {
+    const { parseFindings } = await import("@features/funding/logic/types");
+    const { mergeFinding } = await import("@features/funding/logic/merge");
+    const { findings } = parseFindings([
+      {
+        id: "ffg-x",
+        name: "FFG X",
+        category: "grant",
+        source_url: "https://ffg.at/x",
+        value_text: "unknown (not verified: the FFG page answers 403)",
+      },
+    ]);
+    expect(findings[0]!.value_text).toBeNull();
+    const { patch } = mergeFinding(
+      row({ value_text: "Up to EUR 10,000" }),
+      findings[0]!,
+      NOW,
+      "scout:check"
+    );
+    expect(patch).not.toHaveProperty("value_text");
+  });
+
+  it("logs a new amount or a new page, not new wording", async () => {
+    const { parseFindings } = await import("@features/funding/logic/types");
+    const { mergeFinding } = await import("@features/funding/logic/merge");
+    const [f] = parseFindings([
+      {
+        id: "ibb-gbp",
+        name: "GründungsBONUS Plus",
+        category: "grant",
+        source_url: "https://www.ibb.de/de/foerderprogramme/gruendungsbonus-plus.html",
+        value_text: "max. EUR 50.000",
+        value_eur_max: 50000,
+        apply_url: "https://www.ibb.de/APPLY/",
+      },
+    ]).findings;
+    expect(
+      mergeFinding(row({ apply_url: "https://www.ibb.de/apply" }), f!, NOW, "scout").changes
+    ).toEqual([]);
+  });
+
+  it("treats a malformed stored write-up as none", async () => {
+    const { asPlans } = await import("@features/funding/logic/scout");
+    expect(asPlans({ added: 2, updated: 0 })).toBeNull();
+    expect(
+      asPlans({
+        summary: "We build a subscription home for self-understanding.",
+        themes: ["prevention"],
+        at: NOW.toISOString(),
+      })?.themes
+    ).toEqual(["prevention"]);
+  });
+});

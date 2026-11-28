@@ -103,6 +103,20 @@ export function slugId(text: string): string {
 const blankToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 const text = (max: number) =>
   z.preprocess(blankToNull, z.string().trim().max(max).nullable().optional());
+/**
+ * A fact field the agent could not verify comes back as words ("unknown (the page answers 403)",
+ * "not stated"). That is no fact: it must not replace one we know (merge.ts keeps a known value
+ * when the new one is null).
+ */
+const fact = (max: number) =>
+  z.preprocess(
+    (v) =>
+      typeof v === "string" &&
+      /^\s*(unknown|not (verified|stated|published|found)|n\/a|none|tbd|unclear)\b/i.test(v)
+        ? null
+        : blankToNull(v),
+    z.string().trim().max(max).nullable().optional()
+  );
 const enumOr = <T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) =>
   z.preprocess(
     (v) =>
@@ -161,13 +175,13 @@ export const findingSchema = z.object({
     z.enum(CATEGORIES)
   ),
   level: z.preprocess(blankToNull, enumOr(LEVELS, "private").nullable().optional()),
-  what_we_get: text(800),
-  value_text: text(400),
+  what_we_get: fact(800),
+  value_text: fact(400),
   value_eur_max: z.preprocess(
     (v) => (typeof v === "string" ? Number(v.replace(/[^\d.]/g, "")) || null : v),
     z.number().nonnegative().finite().nullable().optional()
   ),
-  funding_rate: text(300),
+  funding_rate: fact(300),
   deadline_at: z.preprocess((v) => {
     const s = blankToNull(v);
     if (typeof s !== "string") return s ?? null;
@@ -175,7 +189,7 @@ export const findingSchema = z.object({
     return Number.isNaN(ms) ? null : new Date(ms).toISOString();
   }, z.string().nullable().optional()),
   deadline_kind: enumOr(DEADLINE_KINDS, "unknown").default("unknown"),
-  deadline_note: text(600),
+  deadline_note: fact(600),
   status: enumOr(RADAR_STATUSES, "unknown").default("unknown"),
   eligibility_for_us: enumOr(ELIGIBILITIES, "unknown").default("unknown"),
   eligibility_reason: text(1200),
@@ -193,7 +207,7 @@ export const findingSchema = z.object({
   ),
   fit_reason: text(1200),
   effort: z.preprocess(blankToNull, enumOr(EFFORTS, "medium").nullable().optional()),
-  what_we_need: text(2000),
+  what_we_need: fact(2000),
   apply_url: httpUrl.nullable().optional().catch(null),
   source_url: httpUrl,
   evidence: text(3000),

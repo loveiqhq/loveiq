@@ -99,6 +99,12 @@ const plansSchema = z.object({
   themes: z.array(z.string().trim().min(3).max(200)).min(1).max(15),
 });
 
+/** A stored write-up, checked: a malformed one counts as none, so the step runs again. */
+export function asPlans(v: unknown): Plans | null {
+  const parsed = plansSchema.extend({ at: z.string() }).safeParse(v);
+  return parsed.success && !Number.isNaN(Date.parse(parsed.data.at)) ? parsed.data : null;
+}
+
 export function parsePlans(text: string, now: Date): Plans {
   const raw =
     text.match(/```(?:json)?\s*([\s\S]*?)```/)?.[1] ??
