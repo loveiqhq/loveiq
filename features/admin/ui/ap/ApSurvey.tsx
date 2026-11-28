@@ -50,6 +50,7 @@ import {
   type SheetSpot,
 } from "./sheets";
 import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheets";
+import Survey2Test, { survey2CsvTables } from "./Survey2Test";
 import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
 import { OrderTests } from "./OrderTests";
 import { hasOrderChoice, orderFunnel, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
@@ -229,8 +230,17 @@ export default function ApSurvey() {
                               },
                             ]
                           : []),
+                        ...(questions.survey2Control
+                          ? [
+                              {
+                                name: `Questions · ${ORDER_NAMES.control2}`,
+                                table: questionTable(questions.survey2Control.rows),
+                              },
+                            ]
+                          : []),
                       ]
                     : [{ name: "Questions", table: questionTable(questions?.rows ?? []) }]),
+                  ...(data.survey2Readout ? survey2CsvTables(data.survey2Readout) : []),
                   {
                     name: "Intro wizard",
                     table: {
@@ -315,6 +325,18 @@ export default function ApSurvey() {
                                 },
                               ]
                             : []),
+                          ...(questions.survey2Control
+                            ? [
+                                {
+                                  name: `Sheets · ${ORDER_NAMES.control2}`,
+                                  table: sheetsCsvTable(
+                                    data,
+                                    questions.survey2Control.rows,
+                                    "control2"
+                                  ),
+                                },
+                              ]
+                            : []),
                         ]
                       : [
                           {
@@ -351,6 +373,9 @@ export default function ApSurvey() {
               />
             ))}
           </TileGrid>
+
+          {/* The running Survey 2.0 test (registry #14), its pills' readout, while it runs. */}
+          {data.survey2Readout && <Survey2Test t={data.survey2Readout} />}
 
           {/* Marcus's Survey copy board (10 Nov 2026): above the funnel, in the order picked. */}
           <TimeDropSection

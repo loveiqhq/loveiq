@@ -5,9 +5,9 @@ import { orderTests, type SurveyOrder } from "./surveyOrders";
 
 /**
  * The question orders as two stacked tests (Mark, sync of 25 Nov 2026): a row per test, its name
- * and when it ran, then a Control and a Variant pill (surveyOrders.ts `orderTests`). A pill picks
- * the order every chart, funnel and table on the page counts in; the new order is both the
- * question order test's Variant and the Survey 2.0 test's Control, so both its pills light up.
+ * and when it ran, then a Control and a Variant pill (surveyOrders.ts `orderTests`), and a link to
+ * its readout where the page has one. A pill picks the order every chart, funnel and table on the
+ * page counts in. The Survey 2.0 test's Control is the new order's runs from its switch-on.
  */
 export function OrderTests({
   label,
@@ -28,6 +28,14 @@ export function OrderTests({
             {t.name} <span className="font-normal text-ap-muted">· {t.when}</span>
           </span>
           <Pills label={t.name} value={value} onChange={onChange} options={t.options} />
+          {t.readout && (
+            <a
+              href={t.readout}
+              className="inline-flex min-h-11 items-center text-[13px] font-semibold text-ap-violet underline-offset-2 hover:underline"
+            >
+              See its readout
+            </a>
+          )}
         </div>
       ))}
     </div>

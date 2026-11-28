@@ -290,6 +290,10 @@ async function liveLine(e: Row, now: number, load: LoadOutcomes): Promise<string
   if (!e.axis) {
     return "  No axis is recorded for it, so there are no stamped arms to read; its numbers are whatever was recorded with it.";
   }
+  // Registry #14: no stamp records its halves, so AP-Analytics reads them from the runs.
+  if (e.axis === "survey") {
+    return "  Not readable here: Survey 2.0's halves are the version each run was asked, which no stamp records, and it is decided on finishing, not buying. Its readout is on AP-Analytics › Survey, under Survey 2.0 test.";
+  }
   // From the start of its first day in Berlin, as the registry reads a day: the
   // landing test's start (LANDING_TEST_START_AT) is the evening before in UTC.
   const outcomes = await load(

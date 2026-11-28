@@ -513,6 +513,15 @@ describe("the Traffic page, as drawn", () => {
     expect(card.getAllByText("not yet")).toHaveLength(1);
   });
 
+  it("sends the Survey 2.0 test to its readout on the Survey page", () => {
+    page();
+    const card = within(document.getElementById("experiments")!);
+    expect(card.getByRole("link", { name: "Survey page" })).toHaveAttribute(
+      "href",
+      "/admin/ap/assessment-a/survey#survey2-test"
+    );
+  });
+
   it("describes the scorecard as the design does", () => {
     page();
     expect(

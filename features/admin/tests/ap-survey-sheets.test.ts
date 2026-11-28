@@ -132,7 +132,7 @@ describe("what PostHog saw of the sheets", () => {
     expect(query).toContain("properties.question_id = '03011'");
     expect(query).toContain("properties.question_id = '01005'");
     expect(query).toMatch(/SELECT \* FROM \(\s+SELECT run_order, sheet/);
-    expect(cap).toBe(30);
+    expect(cap).toBe(40);
     // Someone who answered on after the sheet opened (a reload drops the open sheet, no close is
     // sent) never counts as left with it open; the tick is read however PostHog types it.
     // Finishing goes on too: the miss-out sheet opens on the last question.
@@ -361,6 +361,28 @@ describe("the sheets in Survey 2.0's runs", () => {
     expect(query).toContain("properties.question_id = '00001'");
     // Tested before the classic orders: a 2.0 run also answers 03011 before 01005.
     expect(query.indexOf("'survey2'")).toBeLessThan(query.indexOf("'test'"));
+  });
+
+  it("reads the Survey 2.0 test's Control apart: the new order's runs begun from its switch-on", async () => {
+    mockHogql.mockResolvedValue({
+      ok: true,
+      cut: false,
+      rows: [
+        ["test", "halfway", 34, 34, 0, 34, 6327, 0],
+        ["control2", "halfway", 9, 9, 0, 9, 6100, 0],
+        ["control2", "", 15, 15, 0, 15, 5000, 0],
+      ],
+    });
+    const r = await fetchSurveySheets("2026-11-28", "2026-11-30");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.control2.bySheet.halfway?.saw).toBe(9);
+    expect(r.value.control2.all.saw).toBe(15);
+    expect(r.value.test.bySheet.halfway?.saw).toBe(34);
+    const [query] = mockHogql.mock.calls[0]!;
+    expect(query.replace(/\s+/g, " ")).toContain(
+      "FROM seen WHERE run_order = 'test' AND began >= toDateTime('2026-11-28 17:01:45', 'UTC')"
+    );
   });
 
   it("puts each sheet at Mark's 2.0 spot in 2.0's funnel", () => {

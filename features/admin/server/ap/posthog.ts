@@ -12,6 +12,7 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
 import { SURVEY_SHEET_IDS, type SurveySheetId } from "@features/survey/surveySheets";
 import { hogqlTable } from "@features/ux-review/server/review";
+import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 
 import { windowOf } from "./filters";
@@ -481,8 +482,14 @@ export interface SurveySheetsSeen {
   all: SheetFigures;
 }
 
-/** The sheets in each question order's runs, as the page's question funnel splits them. */
-export type SurveySheetsByOrder = Record<"survey" | "test" | "survey2", SurveySheetsSeen>;
+/**
+ * The sheets in each question order's runs, as the page's question funnel splits them; `control2`
+ * the Survey 2.0 test's Control, the new order's runs begun from its switch-on.
+ */
+export type SurveySheetsByOrder = Record<
+  "survey" | "test" | "survey2" | "control2",
+  SurveySheetsSeen
+>;
 
 const NO_SHEET: SheetFigures = {
   saw: 0,
@@ -514,7 +521,8 @@ const NO_SHEET: SheetFigures = {
  * after it opened (a reload while it was open never reopens it and sends no close, yet the run
  * carries on; the miss-out sheet opens on the last question, so finishing is going on). A sheet
  * opened in the last 30 minutes and not closed yet is still being read, neither left nor settled. Mark's measures (17 Nov 2026), signed off with the sheets' Test
- * Repository row at the 19 Nov sync.
+ * Repository row at the 19 Nov sync. The new order's runs begun from Survey 2.0's switch-on are
+ * read once more on their own (`control2`): the Survey 2.0 test's Control.
  */
 export async function fetchSurveySheets(
   from: string,
@@ -523,6 +531,7 @@ export async function fetchSurveySheets(
   const { since, until } = windowOf({ from, to });
   const staff = await notStaff();
   const settledAt = "now() - INTERVAL 30 MINUTE";
+  const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))}`;
   // Left with it open: never closed it, answered or finished nothing after it opened (a reload
   // while it was open never reopens it and sends no close, but the run carries on), and 30
   // minutes have passed.
@@ -570,6 +579,7 @@ export async function fetchSurveySheets(
              per.closes AS closes, per.ticked AS ticked,
              if(per.sheet = '${MISS_OUT_SHEET}' AND per.ms_open IS NULL, toFloat(dateDiff('millisecond', per.shown_at, per.optin_closed_at)), per.ms_open) AS ms,
              runs.last_answer > per.shown_at OR runs.completed > per.shown_at AS went_on,
+             runs.began AS began,
              multiIf(toUnixTimestamp(runs.at_s2) > 0 AND (toUnixTimestamp(runs.at_name) = 0 OR runs.at_s2 < runs.at_name), 'survey2',
                      toUnixTimestamp(runs.at_new) > 0 AND (toUnixTimestamp(runs.at_old) = 0 OR runs.at_new < runs.at_old), 'test',
                      toUnixTimestamp(runs.at_old) > 0, 'survey', '') AS run_order
@@ -580,18 +590,23 @@ export async function fetchSurveySheets(
       SELECT run_order, sheet, ${figures} FROM seen WHERE run_order != '' GROUP BY run_order, sheet
       UNION ALL
       SELECT run_order, '' AS sheet, ${figures} FROM seen WHERE run_order != '' GROUP BY run_order
+      UNION ALL
+      SELECT 'control2' AS run_order, sheet, ${figures} FROM seen WHERE ${test2} GROUP BY sheet
+      UNION ALL
+      SELECT 'control2' AS run_order, '' AS sheet, ${figures} FROM seen WHERE ${test2}
     )
-    LIMIT 30`;
-  const r = await rows(q, 30);
+    LIMIT 40`;
+  const r = await rows(q, 40);
   if (!r.ok) return r;
   const empty = (): { bySheet: Array<[ApSheetId, SheetFigures]>; all: SheetFigures } => ({
     bySheet: [],
     all: NO_SHEET,
   });
-  const orders = { survey: empty(), test: empty(), survey2: empty() };
+  const orders = { survey: empty(), test: empty(), survey2: empty(), control2: empty() };
   for (const row of r.value) {
     const [order, sheet, saw, settled, leftOpen, closed, medianMs, ticked] = row;
-    if (order !== "survey" && order !== "test" && order !== "survey2") continue;
+    if (order !== "survey" && order !== "test" && order !== "survey2" && order !== "control2")
+      continue;
     const figures: SheetFigures = {
       saw: Number(saw) || 0,
       settled: Number(settled) || 0,
@@ -602,7 +617,13 @@ export async function fetchSurveySheets(
       ticked: Number(ticked) || 0,
     };
     const into =
-      order === "test" ? orders.test : order === "survey2" ? orders.survey2 : orders.survey;
+      order === "test"
+        ? orders.test
+        : order === "survey2"
+          ? orders.survey2
+          : order === "control2"
+            ? orders.control2
+            : orders.survey;
     if (sheet === "") into.all = figures;
     else if (isApSheetId(sheet)) into.bySheet.push([sheet, figures]);
   }
@@ -616,6 +637,7 @@ export async function fetchSurveySheets(
       survey: done(orders.survey),
       test: done(orders.test),
       survey2: done(orders.survey2),
+      control2: done(orders.control2),
     },
   };
 }

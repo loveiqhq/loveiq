@@ -1618,7 +1618,7 @@ SELECT count(*) AS people_91_days_on,
     per: "per arm, on the test's primary metric",
     formula: ratio("The arm's rate", "The control's rate", "− 1, × 100"),
     caveat:
-      "Primary metrics: finished surveys per visit (the pain-point page tests, #10 and #12, as the 19 Nov 2026 sync set), start CVR (#6, video page vs. question card), payment CVR (pricing), finishing after the email question (email, of the runs that reached it). A lift with low confidence can be chance.",
+      "Primary metrics: finished surveys per visit (the pain-point page tests, #10 and #12, as the 19 Nov 2026 sync set), start CVR (#6, video page vs. question card), payment CVR (pricing), finishing after the email question (email, of the runs that reached it), finishing among the runs that answered question 1 (the Survey 2.0 test, #14, on the Survey page). A lift with low confidence can be chance.",
     tables: [T.starts(), T.subs(), T.visits()],
     query: EXP_STATS,
     related: ["traffic.chance", "traffic.confidence"],

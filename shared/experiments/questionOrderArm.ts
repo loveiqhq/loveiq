@@ -168,6 +168,13 @@ export function isSurvey2Run(answeredQIds: readonly string[]): boolean {
  */
 export type Survey2TestArm = "control" | "variant";
 
+/**
+ * The Survey 2.0 test's start: the `survey_2` switch went on in production at 18:01:45 Berlin on
+ * 28 Nov 2026 (registry #14). Its readouts count the runs begun from here: before it every new run
+ * was asked the new order, in no test. Moved only with the switch itself.
+ */
+export const SURVEY_2_TEST_START = "2026-11-28T17:01:45Z";
+
 /** The half of the Survey 2.0 test this session draws. Pure and deterministic, like C13's. */
 export function assignSurvey2TestArm(sessionId: string | null | undefined): Survey2TestArm {
   if (!sessionId?.trim()) return "control";

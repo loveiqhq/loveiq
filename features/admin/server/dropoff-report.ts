@@ -523,6 +523,8 @@ export function buildHeadline(input: {
   tests: TestReadout[];
   today: string;
   marker: string;
+  /** Survey 2.0's people in the weeks shown, left out of every row (its own order and words). */
+  survey2?: number;
 }): Span[][] {
   const lines: Span[][] = [];
   const lastFull = input.weeks
@@ -622,6 +624,14 @@ export function buildHeadline(input: {
       },
       {
         text: `${pct(a.left, a.people)} left ${t.measure} with ${a.label} (${a.left} of ${a.people}), ${pct(b.left, b.people)} with ${b.label} (${b.left} of ${b.people}). ${status}`,
+      },
+    ]);
+  }
+  if (input.survey2) {
+    lines.push([
+      { text: "Survey 2.0 is left out of this page: ", bold: true },
+      {
+        text: `${input.survey2} people in these weeks. It asks the questions in its own order and words, so its drop-off is on AP-Analytics › Survey.`,
       },
     ]);
   }

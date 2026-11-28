@@ -4,7 +4,7 @@
  * production for 21 Sep – 20 Oct 2026 and gave the page's own figures for "Last 30 days"
  * (the intro's skip, back and exit columns, recorded from 17 Oct 2026, for 17 – 20 Oct).
  */
-import { QUESTION_ORDER_TEST_END } from "@shared/experiments/questionOrderArm";
+import { QUESTION_ORDER_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import type { FieldDef, FieldRegistry, FieldTable } from "./types";
@@ -1006,7 +1006,291 @@ const SHEET_EVENTS: FieldDef["tables"] = [
 const SHEET_PEOPLE =
   "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
 
+/** The Survey 2.0 test's switch-on, as the cards write it ("28 Nov 2026, 18:01") and in SQL. */
+const S2_SWITCH = new Date(SURVEY_2_TEST_START).toLocaleString("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Berlin",
+});
+const S2_FROM = `TIMESTAMPTZ '${SURVEY_2_TEST_START}'`;
+
+/**
+ * The Survey 2.0 test's runs (registry #14), as survey.ts counts them per half: begun from the
+ * switch-on, in the order each was asked, buyers out, finished or gone from their last step.
+ */
+const S2_FINISHING =
+  FUNNEL +
+  `,
+-- Pay to start's buyers: the survey drafts their purchases claimed. A buyer is in no survey test.
+buyers AS (
+  SELECT survey_session_id::text AS session_id FROM prepaid_report_access
+   WHERE paid_at IS NOT NULL AND survey_session_id IS NOT NULL
+),
+-- The test's runs: begun from its switch-on, each in the order it was asked (its half), buyers
+-- out. Finished, or gone from its last step over half an hour ago; a run still answering waits.
+test_runs AS (
+  SELECT a.arm, (so.finished AND so.last_at < b.until_ts) AS finished, coalesce(s.hi, 0) AS hi
+    FROM arms a
+    JOIN steps_of so ON so.session_id = a.session_id
+    LEFT JOIN span s ON s.session_id = a.session_id
+   CROSS JOIN b
+   WHERE a.arm IN ('variant', 'survey2')
+     AND a.started_at >= ${S2_FROM}
+     AND a.session_id::text NOT IN (SELECT session_id FROM buyers)
+     AND ((so.finished AND so.last_at < b.until_ts)
+          OR (a.left_at IS NOT NULL AND a.last_at < now() - interval '30 minutes'))
+)
+-- Answered question 1: went past it (a later question reached; places count from 1) or finished.
+SELECT CASE arm WHEN 'survey2' THEN 'Variant · Survey 2.0' ELSE 'Control · today''s survey' END AS half,
+       count(*) FILTER (WHERE finished OR hi >= 2) AS answered_q1,
+       count(*) FILTER (WHERE finished) AS finished,
+       round(100.0 * count(*) FILTER (WHERE finished)
+             / nullif(count(*) FILTER (WHERE finished OR hi >= 2), 0), 1) AS finishing_rate_pct
+  FROM test_runs
+ GROUP BY arm
+ ORDER BY arm DESC;
+`;
+
+/**
+ * The Survey 2.0 test's finishers, shared by the cards of what it is read beside: in the half each
+ * was asked by its consent stamp (Survey 2.0's terms_version; ap-survey2-test.test.ts holds it to
+ * the survey's own).
+ */
+const S2_FINISHERS = `-- The Survey 2.0 test's finishers: surveys finished in the range (Berlin days) from runs begun
+-- from its switch-on (${SURVEY_2_TEST_START}). Each in the half it was asked: Survey 2.0's consent
+-- stamps terms_version '2026-11-23'; a survey whose stamp failed can't be placed, so it is out.
+-- The team's accounts, our test probes and pay to start's buyers are left out.
+WITH finishers AS (
+  SELECT s.id, s.duration_ms, s.marketing_opt_in, t.tag,
+         CASE WHEN s.terms_version = '2026-11-23' THEN 'Survey 2.0' ELSE 'Today''s survey' END AS half
+    FROM survey_submission s,
+         LATERAL (SELECT CASE WHEN pg_input_is_valid(s.utm_tracker, 'jsonb') THEN s.utm_tracker::jsonb END AS tag) t
+   WHERE s.status = 'completed' AND s.terms_version IS NOT NULL
+     AND s.created_date_time >= (:from::date::timestamp AT TIME ZONE 'Europe/Berlin')
+     AND s.created_date_time < ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin')
+     AND s.start_date_time >= ${S2_FROM}
+     AND NOT EXISTS (SELECT 1 FROM ap_team_user u WHERE u.id = s.user_id)
+     AND NOT coalesce(jsonb_typeof(t.tag) = 'object'
+           AND (lower(trim(t.tag->>'utm_medium')) = 'probe'
+                OR lower(trim(t.tag->>'utm_source')) IN ('prod-verification', 'prod-e2e-check', 'staging-e2e-check', 'verify')
+                OR t.tag->>'journey' = 'pay_to_start'), false)
+     AND NOT EXISTS (SELECT 1 FROM prepaid_report_access p
+                      WHERE p.consumed_submission_id = s.id AND p.offer IS NOT NULL
+                        AND p.paid_at IS NOT NULL AND p.status IN ('succeeded', 'refunded'))
+)
+`;
+
+const S2_CAVEAT = `Each finisher is in the half it was asked, by its consent stamp: Survey 2.0's consent records its own terms version (2026-11-23), and a survey whose stamp failed can't be placed, so it is left out. Its run began from the switch-on (${S2_SWITCH} Berlin), by the start the survey recorded: before it every run was asked today's survey, in no test. The team's accounts, our test probes and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the page's finishers; the query reads all traffic.`;
+
+const S2_TABLES: FieldDef["tables"] = [
+  {
+    source: "production",
+    table: "survey_submission",
+    columns:
+      "id, status, created_date_time, start_date_time, terms_version, marketing_opt_in, duration_ms, utm_tracker, user_id",
+    filters:
+      "Period (created_date_time), begun from the switch-on (start_date_time). Source, device, tier and new or returning as the page's finishers.",
+  },
+  {
+    source: "production",
+    table: "prepaid_report_access",
+    columns: "consumed_submission_id, offer, paid_at, status",
+    filters: "Leaves out the surveys pay to start's purchases claimed. No filter.",
+  },
+];
+
 export const fields: FieldRegistry = {
+  "survey.s2Finishing": {
+    label: "Finishing rate (Survey 2.0 test)",
+    what: "What decides the Survey 2.0 test (registry #14): of the runs that answered question 1, the share that went on to finish, per half. Survey 2.0 against today's survey, counted from the switch-on.",
+    good: "up",
+    stat: "Share",
+    per: "per survey run (one browser's go at the survey)",
+    formula: {
+      num: "Runs of the half that finished",
+      den: "Runs of the half that answered question 1",
+      mult: "× 100",
+    },
+    caveat: `Each half is the version a run was actually asked, read from its first questions (Survey 2.0 opens on 10003 and asks the name last; today's survey opens on the name), never the half its session id drew: the survey's server stamps the order only into a tracker that already exists, so most runs carry none. Counted from the switch-on (${S2_SWITCH} Berlin): runs begun before it were all asked today's survey, in no test. A run answered question 1 once it went past it (a later question reached, or an answer on the landing page's card) or finished: the steps record the questions a run reached, not its answers, so one that answered question 1 and closed the tab on it counts as leaving there. A run still on a question (a step in the last half hour) waits until it finishes or leaves. The team's runs and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the question funnel; the query reads all traffic.`,
+    tables: [
+      ...FUNNEL_TABLES,
+      {
+        source: "production",
+        table: "prepaid_report_access",
+        columns: "survey_session_id, paid_at",
+        filters: "Leaves out the survey drafts pay to start's purchases claimed. No filter.",
+      },
+    ],
+    query: { lang: "SQL", text: S2_FINISHING },
+    related: ["survey.order", "traffic.lift", "traffic.chance", "traffic.confidence"],
+  },
+  "survey.s2Finishers": {
+    label: "Finishers (Survey 2.0 test)",
+    what: "The surveys finished in the range from runs begun since the Survey 2.0 switch-on, per half: the people the figures beside the test are read over.",
+    stat: "Count",
+    per: "per finished survey",
+    formula: {
+      num: "Surveys finished in the range, begun from the switch-on, in the half they were asked",
+    },
+    caveat: S2_CAVEAT,
+    tables: S2_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${S2_FINISHERS}SELECT half, count(*) AS finishers FROM finishers GROUP BY half ORDER BY half DESC;
+`,
+    },
+    related: ["survey.s2OptIn", "survey.s2Minutes", "survey.s2Expert", "survey.s2Pre"],
+  },
+  "survey.s2OptIn": {
+    label: "Opt-in rate (Survey 2.0 test)",
+    what: "Of each half's finishers, the share who said yes to our marketing emails. Survey 2.0 asks it as a switch under the email on its details page.",
+    good: "up",
+    stat: "Share",
+    per: "per finished survey",
+    formula: {
+      num: "Finishers who opted in (marketing_opt_in)",
+      den: "The half's finishers",
+      mult: "× 100",
+    },
+    caveat: `${S2_CAVEAT} A yes given in the miss-out sheet counts.`,
+    tables: S2_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${S2_FINISHERS}SELECT half, count(*) FILTER (WHERE marketing_opt_in) AS opted_in, count(*) AS finishers,
+       round(100.0 * count(*) FILTER (WHERE marketing_opt_in) / count(*), 1) AS opt_in_pct
+  FROM finishers
+ GROUP BY half
+ ORDER BY half DESC;
+`,
+    },
+    related: ["survey.s2Finishers"],
+  },
+  "survey.s2Minutes": {
+    label: "Median time (Survey 2.0 test)",
+    what: "How long a finisher of each half took over the survey, the middle value. It sets the minutes the guide promises.",
+    stat: "Median",
+    per: "per finished survey",
+    formula: { num: "The median of the finishers' survey time (duration_ms)" },
+    caveat: `${S2_CAVEAT} The survey's own clock, from its start to the submit; a survey with no time recorded is left out.`,
+    tables: S2_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${S2_FINISHERS}SELECT half, count(*) AS timed,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) / 1000 AS median_seconds
+  FROM finishers
+ WHERE duration_ms > 0
+ GROUP BY half
+ ORDER BY half DESC;
+`,
+    },
+    related: ["survey.s2Finishers", "survey.medianTime"],
+  },
+  "survey.s2Expert": {
+    label: "Expert talks (Survey 2.0 test)",
+    what: "How many Survey 2.0 finishers asked for a free talk with one of our experts (question 17004 answered Yes), and their share of Survey 2.0's finishers. Today's survey doesn't ask it.",
+    stat: "Count and share",
+    per: "per finished survey",
+    formula: {
+      num: "Survey 2.0 finishers who answered Yes to 17004",
+      den: "Survey 2.0's finishers",
+      mult: "× 100",
+    },
+    caveat: `${S2_CAVEAT} Only the answer is read, never the phone number given with a Yes.`,
+    tables: [
+      ...S2_TABLES,
+      {
+        source: "production",
+        table: "survey_submission_answer",
+        columns: "survey_submission_id, survey_question_id, answer_option_id",
+        filters: "The expert question's answer of each Survey 2.0 finisher above.",
+      },
+      {
+        source: "production",
+        table: "survey_question",
+        columns: "id, frontend_qid",
+        filters: "The expert question, 17004.",
+      },
+      {
+        source: "production",
+        table: "answer_option",
+        columns: "id, option_text",
+        filters: "The answer's words: a Yes starts with Yes.",
+      },
+    ],
+    query: {
+      lang: "SQL",
+      text: `${S2_FINISHERS}-- The expert question (17004), which only Survey 2.0 asks: its option, never the phone number
+-- kept with a Yes (answer_text).
+SELECT count(*) AS survey_2_finishers,
+       count(*) FILTER (WHERE ao.option_text ~* '^yes') AS asked_for_a_talk,
+       round(100.0 * count(*) FILTER (WHERE ao.option_text ~* '^yes') / nullif(count(*), 0), 1) AS share_pct
+  FROM finishers f
+  LEFT JOIN survey_submission_answer a
+         ON a.survey_submission_id = f.id
+        AND a.survey_question_id IN (SELECT id FROM survey_question WHERE frontend_qid = '17004')
+  LEFT JOIN answer_option ao ON ao.id = a.answer_option_id
+ WHERE f.half = 'Survey 2.0';
+`,
+    },
+    related: ["survey.s2Finishers"],
+  },
+  "survey.s2Pre": {
+    label: "Pre-unlock (Survey 2.0 test)",
+    what: "What each half's finishers paid for the pre-unlock, in each half of the price test (#13: a fixed €1.99, or choose your price): how many paid, the pay rate, and the money per finisher.",
+    good: "up",
+    stat: "Share; average (ratio of sums)",
+    per: "per finished survey",
+    formula: {
+      num: "Finishers who paid for the pre-unlock, or what they first paid for it",
+      den: "The half's finishers in that half of the price test",
+      mult: "× 100 for the pay rate",
+    },
+    caveat: `${S2_CAVEAT} A finisher is in a half of the price test by the stamp the survey's server writes while that test's switch is on (gate_reveal_arm: fixed or choose); one without it is in neither row. A sale is a paid pre-unlock above €0 (plan initial), counted once, at what was first paid; a €0 choice is no sale. So far: a later payment still counts.`,
+    tables: [
+      ...S2_TABLES,
+      {
+        source: "production",
+        table: "personal_report",
+        columns: "id, survey_submission_id",
+        filters: "Ties a payment to its survey.",
+      },
+      {
+        source: "production",
+        table: "payment",
+        columns: "personal_report_id, amount, status, is_test, metadata, payment_date_time",
+        filters:
+          "Paid pre-unlocks (metadata plan initial) above €0, not tests, of the finishers above.",
+      },
+    ],
+    query: {
+      lang: "SQL",
+      text: `${S2_FINISHERS.trimEnd()},
+-- Each finisher's first paid pre-unlock: the €1.99 Core Archetype or a chosen price above €0.
+first_pre AS (
+  SELECT DISTINCT ON (f.id) f.id, p.amount
+    FROM finishers f
+    JOIN personal_report pr ON pr.survey_submission_id = f.id
+    JOIN payment p ON p.personal_report_id = pr.id
+   WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
+     AND p.metadata->>'plan' = 'initial'
+   ORDER BY f.id, coalesce(p.payment_date_time, p.created_date_time), p.id
+)
+-- Per half, and per half of the price test (gate_reveal_arm: fixed €1.99, or choose).
+SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishers,
+       count(fp.id) AS paid, round(100.0 * count(fp.id) / count(*), 1) AS pay_rate_pct,
+       round(coalesce(sum(fp.amount), 0) / count(*), 2) AS pre_unlock_eur_per_finisher
+  FROM finishers f
+  LEFT JOIN first_pre fp ON fp.id = f.id
+ WHERE f.tag->>'gate_reveal_arm' IN ('fixed', 'choose')
+ GROUP BY 1, 2
+ ORDER BY 1 DESC, 2 DESC;
+`,
+    },
+    related: ["survey.s2Finishers", "payment.gp-rate", "payment.gp-revenue"],
+  },
   "survey.starts": {
     label: "Survey starts",
     what: "Survey runs begun in the range that answered at least the first question (a run is one browser's go at the survey). It is the top of the survey funnel: fewer starts means fewer people trying the survey.",
@@ -1106,7 +1390,7 @@ export const fields: FieldRegistry = {
   },
   "survey.order": {
     label: "The question order test and the Survey 2.0 test",
-    what: `Two tests, one stacked on the other (Mark, 25 Nov 2026). The question order test (C13): from 6 Oct 2026 half of the new survey runs were asked five later questions first. Its Variant, the new order, won, and every run begun since ${ORDER_TEST_END_DAY} is asked it. The Survey 2.0 test: while its switch is on, half of the new runs are asked Survey 2.0 (its Variant: Mark's survey review, its own screens, order and words) and half the new order, the first test's winner and this test's Control. Each order has its own funnel; the number beside it is how many runs were asked that way, and the new order's pill is the same funnel in both tests. Read the Survey 2.0 test from the day its switch went on: before it, new-order runs were in no test.`,
+    what: `Two tests, one stacked on the other (Mark, 25 Nov 2026). The question order test (C13): from 6 Oct 2026 half of the new survey runs were asked five later questions first. Its Variant, the new order, won, and every run begun since ${ORDER_TEST_END_DAY} is asked it. The Survey 2.0 test: while its switch is on, half of the new runs are asked Survey 2.0 (its Variant: Mark's survey review, its own screens, order and words) and half the new order, the first test's winner and this test's Control. Each order has its own funnel; the number beside it is how many runs were asked that way. The Survey 2.0 test counts from its switch-on (${S2_SWITCH} Berlin): its Control pill is the new order's runs begun since, without pay to start's buyers, so it holds fewer runs than the question order test's Variant pill. Its readout is in the Survey 2.0 test section.`,
     stat: "Count",
     per: "per survey run",
     formula: { num: "Survey runs begun in the range, by the order they were asked in" },

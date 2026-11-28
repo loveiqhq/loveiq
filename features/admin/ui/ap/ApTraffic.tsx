@@ -34,6 +34,7 @@ import {
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 
 import ApFilterBar from "./ApFilterBar";
+import { ASSESSMENT_A } from "./nav";
 import { exportTables } from "./csv";
 import { Info } from "./field-info";
 import { bucketTitles, IndexHover, periodTitle, PointHover, ROW_HOVER, type TipRow } from "./hover";
@@ -145,6 +146,9 @@ export default function ApTraffic() {
   const a = useMemo(() => assumptionsOf(inputs), [inputs]);
   const [bd, setBd] = useState<BreakdownKey>("channel");
   const tiles = data ? trafficTiles(data.tiles, a) : [];
+  // The Survey 2.0 test's readout lives on the Survey page, beside its question funnel.
+  const range = new URLSearchParams(params).toString();
+  const survey2Href = `${ASSESSMENT_A}/survey${range ? `?${range}` : ""}#survey2-test`;
 
   return (
     <>
@@ -219,7 +223,7 @@ export default function ApTraffic() {
           <Intent intent={data.intent} />
           <AdsSeen ads={data.adsSeen} />
           <Cohorts cohorts={data.cohorts} />
-          <Experiments experiments={data.experiments} />
+          <Experiments experiments={data.experiments} survey2Href={survey2Href} />
           <Audience dims={data.audience.dims} />
           {/* Last, as the design draws it. */}
           <Quality quality={data.quality} />
@@ -1785,7 +1789,14 @@ const EXP_GTC = [
   ...EXP_HEADS.slice(2).map((h) => `minmax(${Math.max(86, headWidth(h.label, 2))}px, 1fr)`),
 ].join(" ");
 
-function Experiments({ experiments }: { experiments: TrafficPayload["experiments"] }) {
+function Experiments({
+  experiments,
+  survey2Href,
+}: {
+  experiments: TrafficPayload["experiments"];
+  /** The Survey 2.0 test's readout (registry #14), on the Survey page. */
+  survey2Href: string;
+}) {
   const arms = experiments.arms;
   return (
     <Card id="experiments" labelledBy="h-exp">
@@ -1866,6 +1877,16 @@ function Experiments({ experiments }: { experiments: TrafficPayload["experiments
         </Wide>
       )}
       <Note>{experiments.note}</Note>
+      <p className="m-0 text-[13px] leading-relaxed text-ap-body">
+        The Survey 2.0 test (#14) is read on the{" "}
+        <a
+          href={survey2Href}
+          className="font-semibold text-ap-violet underline-offset-2 hover:underline"
+        >
+          Survey page
+        </a>
+        , beside its question funnel: its halves are told apart by the questions each run was asked.
+      </p>
     </Card>
   );
 }
