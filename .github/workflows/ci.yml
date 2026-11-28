@@ -414,7 +414,7 @@ jobs:
       # `visual-regression.yml` is the job that owns generating and committing those.
       # Running them here compares Linux renders against whatever the last person
       # committed from their laptop.
-      - run: npx playwright test --project="${{ matrix.project }}" --shard=${{ matrix.shard }}/${{ matrix.total }} --workers=2 --grep-invert "Visual Regression"
+      - run: npx playwright test --project="${{ matrix.project }}" --shard=${{ matrix.shard }}/${{ matrix.total }} --workers=2 --reporter=list,html --grep-invert "Visual Regression"
         env:
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
           NEXT_PUBLIC_RECAPTCHA_SITE_KEY: dummy
