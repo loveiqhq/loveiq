@@ -349,7 +349,20 @@ describe("the collectors", () => {
         dismissed_reason: null,
       },
     ];
-    expect(pagesToWatch(rows, watch, NOW, 10).map((p) => p.id)).toEqual(["b"]);
+    expect(pagesToWatch(rows, watch, NOW, 10).map((p) => p.rows.map((r) => r.id))).toEqual([["b"]]);
+    const shared = [
+      row({ id: "x", source_url: "https://ibb.de/brochure.pdf" }),
+      row({ id: "y", source_url: "https://ibb.de/brochure.pdf" }),
+    ];
+    expect(pagesToWatch(shared, [], NOW, 10)).toEqual([
+      {
+        url: "https://ibb.de/brochure.pdf",
+        rows: [
+          { id: "x", name: "GründungsBONUS Plus" },
+          { id: "y", name: "GründungsBONUS Plus" },
+        ],
+      },
+    ]);
   });
 });
 

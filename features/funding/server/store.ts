@@ -110,6 +110,8 @@ export async function loadWatch(): Promise<WatchRow[]> {
 }
 
 export async function saveWatch(rows: WatchRow[]): Promise<void> {
+  // One row per page: an upsert that names a page twice is refused whole.
+  rows = [...new Map(rows.map((r) => [r.url, r])).values()];
   if (!rows.length) return;
   await must(
     await supabaseFetch(`${WATCH}?on_conflict=url`, {

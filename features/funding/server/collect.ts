@@ -195,7 +195,8 @@ async function fdbSearch(term: string): Promise<string> {
   );
   if (!res.ok) throw new Error(`fdb_search_${res.status}`);
   // The database sits behind a bot check that answers with a redirect to a captcha.
-  if (!res.url.includes("foerderdatenbank.de")) throw new Error("fdb_bot_check");
+  // (The captcha's address carries the original one as a parameter, so compare the host.)
+  if (!new URL(res.url).hostname.endsWith("foerderdatenbank.de")) throw new Error("fdb_bot_check");
   return res.text();
 }
 
@@ -249,8 +250,17 @@ export function pagesToWatch(
       )
       .filter((r) => now.getTime() - (fetched.get(r.source_url!) ?? 0) > 20 * 3_600_000)
       .sort((a, b) => (fetched.get(a.source_url!) ?? 0) - (fetched.get(b.source_url!) ?? 0))
+      // One fetch per page: a funder's brochure can be the source of twenty programmes.
+      .reduce(
+        (pages, r) => {
+          const page = pages.find((p) => p.url === r.source_url);
+          if (page) page.rows.push({ id: r.id, name: r.name });
+          else pages.push({ url: r.source_url!, rows: [{ id: r.id, name: r.name }] });
+          return pages;
+        },
+        [] as { url: string; rows: { id: string; name: string }[] }[]
+      )
       .slice(0, max)
-      .map((r) => ({ id: r.id, name: r.name, url: r.source_url! }))
   );
 }
 
@@ -341,27 +351,22 @@ export async function collectLeads(
   for (const { p, status, hash } of read) {
     const prev = byUrl.get(p.url);
     const moved = hash != null && prev?.content_hash != null && prev.content_hash !== hash;
-    if (moved)
-      changed.push({
-        source: "watch",
-        title: p.name,
-        url: p.url,
-        note: "its dates, amounts or status words changed since the last check",
-        knownId: p.id,
-      });
     // A page that stopped answering is worth a look too: programmes move or end.
-    if (status >= 400 && (prev?.last_status ?? 200) < 400) {
+    const gone = status >= 400 && (prev?.last_status ?? 200) < 400;
+    for (const r of moved || gone ? p.rows : []) {
       changed.push({
         source: "watch",
-        title: p.name,
+        title: r.name,
         url: p.url,
-        note: `the page now answers ${status}`,
-        knownId: p.id,
+        note: moved
+          ? "its dates, amounts or status words changed since the last check"
+          : `the page now answers ${status}`,
+        knownId: r.id,
       });
     }
     saved.push({
       url: p.url,
-      opportunity_id: p.id,
+      opportunity_id: p.rows[0]!.id,
       content_hash: hash ?? prev?.content_hash ?? null,
       last_fetched_at: at,
       last_changed_at: moved ? at : (prev?.last_changed_at ?? null),
