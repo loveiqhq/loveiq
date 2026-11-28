@@ -540,6 +540,10 @@ describe("links the agent reports are untrusted", () => {
       "https://ibb.de:8443/",
       "javascript:alert(1)",
       "https://intranet.corp/x",
+      "https://localhost./x",
+      "https://intranet.corp./x",
+      "http://0x7f.1/",
+      "http://2130706433/",
       "https://[::1]/",
     ]) {
       expect(isPublicWebUrl(bad), bad).toBe(false);
