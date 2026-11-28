@@ -73,6 +73,7 @@ jobs:
   # thresholds from vitest.config.ts to the whole suite's coverage, and uploads it to Codecov.
   # "Test" stays the required check's name; it fails on its own when a shard failed or a blob is
   # missing, because a job skipped by a failed `needs` would read as passing to branch protection.
+  # A cancelled run (a newer push) ends cancelled, which branch protection does not count as green.
   test-shard:
     name: Unit tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
@@ -100,13 +101,16 @@ jobs:
           name: vitest-blob-${{ matrix.shard }}
           path: .vitest/blob/
           include-hidden-files: true
-          retention-days: 1
+          # 7, not 1: re-running only the failed shards a day later still finds the others' blobs.
+          retention-days: 7
 
   test:
     name: Test
     runs-on: ubuntu-latest
     needs: [test-shard]
-    if: ${{ always() }}
+    # Not always(): a run cancelled by a newer push must end cancelled here too, or the
+    # missing blobs turn it into a failure and notify-failure pings Slack about a run nobody broke.
+    if: ${{ !cancelled() }}
     steps:
       - name: Every shard passed
         run: |
@@ -425,6 +429,9 @@ jobs:
           echo "Shard ${{ matrix.shard }}/${{ matrix.total }} of ${{ matrix.project }}: $files"
           npx playwright test --project="${{ matrix.project }}" --workers=2 --reporter=list,html --grep-invert "Visual Regression" $files
         env:
+          # The step above built the site; playwright.config.ts then only starts it (it used to
+          # build it a second time, half a minute on every runner).
+          E2E_PREBUILT: "1"
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
           NEXT_PUBLIC_RECAPTCHA_SITE_KEY: dummy
           SUPABASE_URL: http://127.0.0.1:9
@@ -446,7 +453,7 @@ jobs:
     name: E2E
     runs-on: ubuntu-latest
     needs: [e2e]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     steps:
       - name: Every browser shard passed
         run: |
@@ -526,7 +533,7 @@ jobs:
           exit 1
 
   # Detective layer behind branch protection. Since 2026-09-19 `main` requires a pull
-  # request with green Lint, Test and Build — but admins bypass it by design
+  # request with green Lint, Test and Build (and E2E since 2026-11-28) — but admins bypass it by design
   # (enforce_admins: false, see docs/runbooks/SECURITY.md), and several jobs below are
   # not required checks, so a red commit CAN still land on main and auto-deploy via
   # Vercel. This job pings Slack the instant the gate jobs fail on main so it can be
@@ -538,7 +545,7 @@ jobs:
     name: Alert on red main
     runs-on: ubuntu-latest
     needs: [lint, test, integration, migration-drift, build]
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(needs.*.result, 'failure') }}
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(needs.*.result, 'failure') }}
     steps:
       - name: Post failure to Slack
         env:

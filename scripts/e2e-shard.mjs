@@ -22,11 +22,14 @@ import { join } from "node:path";
 const E2E_DIR = "e2e";
 const DURATIONS = join(E2E_DIR, "shard-durations.json");
 const NOT_IN_CI = new Set(["visual-regression.spec.ts"]);
+/** Playwright's default testMatch (playwright.config.ts sets none): any depth, .spec or .test. */
+const TEST_FILE = /\.(spec|test)\.[cm]?[jt]sx?$/;
 
-/** The spec files CI runs, in a stable order. */
+/** Every test file Playwright finds under e2e/ that CI runs, relative to e2e/, in a stable order. */
 export function specFiles(dir = E2E_DIR) {
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".spec.ts") && !NOT_IN_CI.has(f))
+  return readdirSync(dir, { recursive: true })
+    .map((f) => String(f).split("\\").join("/"))
+    .filter((f) => TEST_FILE.test(f) && !NOT_IN_CI.has(f.split("/").pop()))
     .sort();
 }
 
@@ -50,7 +53,7 @@ export function assignShards(files, seconds, total) {
 /** Seconds per spec file per project, summed from Playwright list-reporter lines. */
 export function durationsFromLogs(text) {
   const line =
-    /[✓✘]\s+\d+\s+\[([^\]]+)\]\s+›\s+(?:e2e\/)?([\w.-]+\.spec\.ts):\d+:\d+\s+›.*\((\d+(?:\.\d+)?)(ms|s|m)\)\s*$/;
+    /[✓✘]\s+\d+\s+\[([^\]]+)\]\s+›\s+(?:e2e\/)?([\w./-]+\.(?:spec|test)\.[cm]?[jt]sx?):\d+:\d+\s+›.*\((\d+(?:\.\d+)?)(ms|s|m)\)\s*$/;
   const out = {};
   for (const raw of text.split("\n")) {
     const m = line.exec(raw.trimEnd());

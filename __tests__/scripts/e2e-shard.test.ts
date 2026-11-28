@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -23,6 +25,34 @@ describe("e2e shards, balanced by time (scripts/e2e-shard.mjs)", () => {
     expect(files.length).toBeGreaterThan(25);
     expect(files).not.toContain("visual-regression.spec.ts");
     expect(files).toContain("survey.spec.ts");
+  });
+
+  // A spec CI never ran would pass the E2E check unseen, so the list is Playwright's own default:
+  // any folder depth, .spec or .test, ts or js.
+  it("finds every file Playwright would, in subfolders and under .test names too", () => {
+    const dir = mkdtempSync(join(tmpdir(), "e2e-shard-"));
+    mkdirSync(join(dir, "nested", "deeper"), { recursive: true });
+    mkdirSync(join(dir, "fixtures"));
+    for (const f of [
+      "a.spec.ts",
+      "b.test.ts",
+      "c.spec.tsx",
+      "d.spec.mjs",
+      "visual-regression.spec.ts",
+      "nested/e.spec.ts",
+      "nested/deeper/f.test.js",
+      "fixtures/helpers.ts",
+      "notes.md",
+    ])
+      writeFileSync(join(dir, f), "");
+    expect(specFiles(dir)).toEqual([
+      "a.spec.ts",
+      "b.test.ts",
+      "c.spec.tsx",
+      "d.spec.mjs",
+      "nested/deeper/f.test.js",
+      "nested/e.spec.ts",
+    ]);
   });
 
   it("runs each file exactly once per project, the same split on every shard", () => {
@@ -58,11 +88,12 @@ describe("e2e shards, balanced by time (scripts/e2e-shard.mjs)", () => {
       "2026-11-28T19:22:48Z   ✓   2 [Desktop Firefox] › e2e/a11y.spec.ts:149:7 › /survey — no critical violations (9.8s)",
       "2026-11-28T19:22:49Z   ✓   3 [Desktop Firefox] › e2e/a11y.spec.ts:150:7 › /glossary (200ms)",
       "2026-11-28T19:22:50Z   ✘   4 [Mobile Safari] › e2e/survey.spec.ts:12:3 › walks to the end (1.5m)",
+      "2026-11-28T19:22:52Z   ✓   5 [Mobile Safari] › e2e/flows/pay.test.ts:3:3 › pays (4s)",
       "2026-11-28T19:22:51Z   Running 80 tests using 2 workers",
     ].join("\n");
     expect(durationsFromLogs(log)).toEqual({
       "Desktop Firefox": { "a11y.spec.ts": 10 },
-      "Mobile Safari": { "survey.spec.ts": 90 },
+      "Mobile Safari": { "survey.spec.ts": 90, "flows/pay.test.ts": 4 },
     });
   });
 });
