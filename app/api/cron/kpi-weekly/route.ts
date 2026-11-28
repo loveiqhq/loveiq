@@ -17,6 +17,7 @@
  * keeps yesterday's numbers. Any failed part marks the run as an error.
  */
 import { NextResponse } from "next/server";
+import { classicRuns } from "@features/admin/server/ap/survey";
 import { fetchDropoffRuns, tallyRuns } from "@features/admin/server/dropoff-report";
 import { FIRST_TRACKED_MONDAY } from "@features/admin/server/dropoff-weekly";
 import {
@@ -103,9 +104,11 @@ export async function GET(request: Request) {
     const contexts = weekContexts(weeks, ad, today);
     const rows = buildKpiRows(data, contexts);
     const summaries = summarize(rows, data, contexts);
+    // Survey 2.0's runs ask the questions in its own order and words: out of the classic
+    // question's drop-off, as on the KPI's own page (kpi-dropoff).
     const dropoff = dropoffColumns(
       weeks,
-      runs.map((r) => (r ? tallyRuns(r) : null)),
+      runs.map((r) => (r ? tallyRuns(classicRuns(r)) : null)),
       today
     );
 

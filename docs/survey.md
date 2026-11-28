@@ -436,8 +436,9 @@ live before checking in with us", Mark 2026-11-19).
   classic draft keeps its order when the switch goes on, and a 2.0 draft keeps 2.0 when it goes
   off. A reader who paid before the survey (pay to start) is in no test and gets the classic
   survey. The server stamps `question_order_arm = 'survey2'` on a submission that answered one of
-  its own questions, 17001 to 17004 (`isSurvey2Run`), and `'variant'` on the control's. Read the
-  test from the day the switch went on: before it, every new-order run was in no test.
+  its own questions, 17001 to 17004 (`isSurvey2Run`), and `'variant'` on the control's. AP-Analytics
+  reads the test from the switch-on (`SURVEY_2_TEST_START`, 28 Nov 2026, 17:01:45 UTC): before it,
+  every new-order run was in no test.
 - **The short guide.** In place of the intro and its four slides: three cards under a "Short guide /
   before you start" header (three rules, the perspective of today, privacy) on steps 0 to 2
   ([`features/survey/ui/guide/`](../features/survey/ui/guide/)), then the consent on step 5 in 2.0's
@@ -499,14 +500,19 @@ live before checking in with us", Mark 2026-11-19).
   10003 and asks the name last, so no classic run fits it). The Survey page stacks the two tests, as
   Mark set them out (sync, 2026-11-25): the question order test (Control the old order, Variant the
   new order; ended 21 Nov) and, once the range has 2.0 runs, the Survey 2.0 test (Control the new
-  order, Variant Survey 2.0), a Control and a Variant pill each
-  ([`OrderTests.tsx`](../features/admin/ui/ap/OrderTests.tsx)). The page still opens on the classic
-  order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
+  order's runs begun from the switch-on, pay to start's buyers out; Variant Survey 2.0), a Control and
+  a Variant pill each ([`OrderTests.tsx`](../features/admin/ui/ap/OrderTests.tsx)). Its readout, the
+  Survey 2.0 test section ([`survey2-test.ts`](../features/admin/server/ap/survey2-test.ts)), counts
+  per half the runs that answered question 1 (Next pressed on it, a later question reached, or
+  finished) and those that finished, each run in the version it was asked, then the opt-in rate,
+  the median time, the expert-talk requests and the pre-unlock per half of the price test (#13).
+  The page still opens on the classic order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
   short guide as a table of its own, read by `ap_guide_facts`; the intro's consent row leaves the
   guide's visitors out. Jarvis's
-  `intro_completed` counts the guide's last card as the intro's last slide. The weekly drop-off
-  digests and the old daily rollup still count the classic survey: split them before 2.0 becomes
-  everyone's survey.
+  `intro_completed` counts the guide's last card as the intro's last slide. The drop-off KPI in
+  Notion (its page and its row in 📊 KPI) leaves 2.0's runs out; the digests' drop-off
+  (`get_dropout_funnel`) and the old daily rollup still count them with the classic survey: split
+  them before 2.0 becomes everyone's survey.
 - **Apply before deploying.** `20261123215058_survey_2_feedback_questions.sql` (the three closing
   questions; on the production database since 23 Nov 2026, because the `survey-db-sync` check reads
   it), `20261124190000_survey_2_expert_question.sql` (the expert question; the same check needs it

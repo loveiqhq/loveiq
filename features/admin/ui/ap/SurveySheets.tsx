@@ -18,7 +18,7 @@ import {
   sheetSpots,
   tapConversion,
 } from "./sheets";
-import { hasOrderChoice, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
+import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
 import { overFive } from "./SurveyTimeDrop";
 
 /** The table's columns, as drawn: badge and name, where it sits, then the four figures. */
@@ -60,7 +60,7 @@ export default function SheetsSection({
         description={
           // More than one order in the range, or the questions unread (the order is then the page's pick).
           !data.questions || hasOrderChoice(data.questions)
-            ? `Runs in ${order === "survey2" ? ORDER_NAMES.survey2 : order === "test" ? "the new order (C13)" : "the old order"}${data.questions ? ", as picked in the Question funnel" : ""}.`
+            ? `Runs in ${ORDER_IN_WORDS[order]}${data.questions ? ", as picked in the Question funnel" : ""}.`
             : undefined
         }
       />

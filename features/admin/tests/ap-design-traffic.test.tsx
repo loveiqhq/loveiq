@@ -513,6 +513,22 @@ describe("the Traffic page, as drawn", () => {
     expect(card.getAllByText("not yet")).toHaveLength(1);
   });
 
+  it("sends the Survey 2.0 test to its readout on the Survey page, once the range reaches it", () => {
+    // An October range: the test began on 28 Nov 2026, so it has no readout to send anyone to.
+    page();
+    const october = within(document.getElementById("experiments")!);
+    expect(october.queryByRole("link", { name: "Survey page" })).toBeNull();
+    cleanup();
+    const p = traffic();
+    view.payload = { ...p, range: { ...p.range, to: "2026-11-28" } };
+    render(<ApTraffic />);
+    const card = within(document.getElementById("experiments")!);
+    expect(card.getByRole("link", { name: "Survey page" })).toHaveAttribute(
+      "href",
+      "/admin/ap/assessment-a/survey#survey2-test"
+    );
+  });
+
   it("describes the scorecard as the design does", () => {
     page();
     expect(

@@ -9,7 +9,7 @@ import { Info } from "./field-info";
 import { IndexHover, type Tip } from "./hover";
 import { AllTraffic, Card, SectionHead } from "./kit";
 import { OrderTests } from "./OrderTests";
-import { hasOrderChoice, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
+import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
 import {
   SHEET_BADGE_BG,
   SHEET_NAMES,
@@ -192,7 +192,7 @@ export default function TimeDropSection({
       <SectionHead
         id="h-td"
         title="Time and drop-out per question"
-        description={`Every question in ${order === "survey2" ? ORDER_NAMES.survey2 : order === "test" ? "the new order (C13)" : "the old order"}${pinKey.length ? ", with the numbered sheets where they sit between questions" : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
+        description={`Every question in ${ORDER_IN_WORDS[order ?? "survey"]}${pinKey.length ? ", with the numbered sheets where they sit between questions" : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
       />
       {order && q && hasOrderChoice(q) && (
         <div className="flex flex-wrap items-center gap-2">

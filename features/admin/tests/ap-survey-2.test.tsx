@@ -21,7 +21,9 @@ import { factsFixture } from "./ap-fixtures";
 
 const ids = (arm: "control" | "variant" | "survey2") => askedQuestions(400, arm).map((q) => q.qId);
 const orders = { control: ids("control"), variant: ids("variant"), survey2: ids("survey2") };
-const AFTER = "2026-11-24T10:00:00Z";
+// After the Survey 2.0 switch-on (28 Nov 2026, 17:01:45 UTC); BEFORE_SWITCH a new-order run before it.
+const AFTER = "2026-11-28T18:00:00Z";
+const BEFORE_SWITCH = "2026-11-24T10:00:00Z";
 
 const run = (sessionId: string, reached: string[], startedAt = AFTER): DropoffRun => ({
   sessionId,
@@ -149,6 +151,7 @@ const pageQuestions = buildSurveyQuestions(
     run("s1", orders.survey2.slice(0, 6)),
     run("s2", orders.survey2.slice(0, 3)),
     run("v1", orders.variant.slice(0, 6)),
+    run("v0", orders.variant.slice(0, 6), BEFORE_SWITCH),
   ],
   {
     steps: [],
@@ -157,6 +160,7 @@ const pageQuestions = buildSurveyQuestions(
       { s: "s1", q: orders.survey2.slice(0, 6) },
       { s: "s2", q: orders.survey2.slice(0, 3) },
       { s: "v1", q: orders.variant.slice(0, 6) },
+      { s: "v0", q: orders.variant.slice(0, 6) },
     ],
   },
   "2026-11-23",
@@ -212,7 +216,7 @@ const funnelRows = () =>
 describe("the Survey page with Survey 2.0 runs", () => {
   it("opens on the classic order and shows Survey 2.0's funnel on its pill", () => {
     render(<ApSurvey />);
-    const classic = funnelOrder().getByRole("button", { name: "Variant · New order · 1 runs" });
+    const classic = funnelOrder().getByRole("button", { name: "Variant · New order · 2 runs" });
     const s2 = funnelOrder().getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" });
     expect(classic).toHaveAttribute("aria-pressed", "true");
 
@@ -229,15 +233,16 @@ describe("the Survey page with Survey 2.0 runs", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 
-  // Mark, sync of 25 Nov 2026: a new test stacked on the old one, its Control that test's Variant.
-  it("stacks the two tests: the new order is the first's Variant and the second's Control", () => {
+  // Mark, sync of 25 Nov 2026: a new test stacked on the old one, its Control that test's Variant;
+  // the Survey 2.0 test counts from its switch-on, so its Control is the new order's runs since.
+  it("stacks the two tests: the second's Control is the new order's runs from its switch-on", () => {
     render(<ApSurvey />);
     const order = funnelOrder();
     const c13 = within(order.getByRole("group", { name: "Question order test" }));
     const s2Test = within(order.getByRole("group", { name: "Survey 2.0 test" }));
     expect(c13.getAllByRole("button").map((b) => b.textContent)).toEqual([
       expect.stringMatching(/^Control · Old order · \d+ runs$/),
-      "Variant · New order · 1 runs",
+      "Variant · New order · 2 runs",
     ]);
     expect(s2Test.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Control · New order · 1 runs",
@@ -246,20 +251,44 @@ describe("the Survey page with Survey 2.0 runs", () => {
     const text = screen.getByRole("group", { name: "Question order" }).textContent;
     expect(text).toContain("Question order test · ended 21 Nov");
     expect(text).toContain("Survey 2.0 test · while its switch is on");
-    // One funnel, two pills: picking the new order in either test lights both.
+    // Two funnels now: the test's Control leaves out the run begun before the switch-on.
     fireEvent.click(s2Test.getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" }));
-    fireEvent.click(s2Test.getByRole("button", { name: "Control · New order · 1 runs" }));
-    expect(c13.getByRole("button", { name: "Variant · New order · 1 runs" })).toHaveAttribute(
+    const control = s2Test.getByRole("button", { name: "Control · New order · 1 runs" });
+    fireEvent.click(control);
+    expect(control).toHaveAttribute("aria-pressed", "true");
+    expect(c13.getByRole("button", { name: "Variant · New order · 2 runs" })).toHaveAttribute(
       "aria-pressed",
-      "true"
+      "false"
     );
     expect(funnelRows()[0]!.textContent).not.toContain("10003");
+    // The test's row leads to its readout.
+    expect(order.getByRole("link", { name: "See its readout" })).toHaveAttribute(
+      "href",
+      "#survey2-test"
+    );
+  });
+
+  it("reads the Survey 2.0 test in its own section, each half against the other", () => {
+    render(<ApSurvey />);
+    const card = within(screen.getByRole("region", { name: "Survey 2.0 test" }));
+    expect(card.getByText("Since 28 Nov 2026, 18:01 · live")).toBeInTheDocument();
+    const rows = within(card.getByRole("table", { name: "Survey 2.0 test" })).getAllByRole("row");
+    expect(rows.slice(1).map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
+      "Control · today's survey",
+      "Variant · Survey 2.0",
+    ]);
   });
 
   it("exports Survey 2.0's funnel as its own table", () => {
     render(<ApSurvey />);
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-    expect(exported.sections.map((s) => s.name)).toContain("Questions · Survey 2.0");
+    expect(exported.sections.map((s) => s.name)).toEqual(
+      expect.arrayContaining([
+        "Questions · Survey 2.0",
+        "Questions · New order (Survey 2.0 test)",
+        "Survey 2.0 test",
+      ])
+    );
   });
 });
 
