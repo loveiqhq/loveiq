@@ -45,6 +45,7 @@ import {
   BlackButton,
   Busy,
   Card,
+  DataTable,
   Eyebrow,
   Failed,
   headWidth,
@@ -110,6 +111,7 @@ const SECTIONS = [
   { id: "leakage", label: "Funnel leakage" },
   { id: "intent", label: "Creatives & intent" },
   { id: "ads-seen", label: "Ads as seen" },
+  { id: "influencers", label: "AI influencers" },
   { id: "cohorts", label: "Cohorts" },
   { id: "experiments", label: "Experiments" },
   { id: "audience", label: "Audience" },
@@ -178,6 +180,15 @@ export default function ApTraffic() {
                       name: `Performance by ${data.breakdowns[bd].label.toLowerCase()}`,
                       table: perfCsv(data.breakdowns[bd], a),
                     },
+                    ...(data.influencers.blocked || data.influencers.empty
+                      ? []
+                      : [
+                          { name: "AI influencers", table: data.influencers.byInfluencer },
+                          {
+                            name: "AI influencers by platform and placement",
+                            table: data.influencers.byPlacement,
+                          },
+                        ]),
                   ],
                   tiles.map((t) => t.tile)
                 )
@@ -231,6 +242,7 @@ export default function ApTraffic() {
           <Leakage table={data.breakdowns[bd]} a={a} />
           <Intent intent={data.intent} />
           <AdsSeen ads={data.adsSeen} />
+          <Influencers data={data.influencers} />
           <Cohorts cohorts={data.cohorts} />
           <Experiments experiments={data.experiments} survey2Href={survey2Href} />
           <Audience dims={data.audience.dims} />
@@ -1689,6 +1701,49 @@ function AdsSeen({ ads }: { ads: TrafficPayload["adsSeen"] }) {
             carried it, as the Performance table&apos;s keyword rows do; its spend is Google
             Ads&apos; own.
           </Note>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The AI influencer pilot (Seedlane): its KPI table
+
+function Influencers({ data }: { data: TrafficPayload["influencers"] }) {
+  const [by, setBy] = useState<"influencer" | "placement">("influencer");
+  const table = by === "influencer" ? data.byInfluencer : data.byPlacement;
+  const shown = !data.blocked && !data.empty;
+  return (
+    <Card id="influencers" labelledBy="h-influencers">
+      <SectionHead
+        id="h-influencers"
+        title="AI influencers"
+        description="What each of Seedlane's AI influencers brought, from a click on their link to a payment."
+        right={
+          shown ? (
+            <Pills
+              label="Influencer table view"
+              value={by}
+              onChange={setBy}
+              options={[
+                { value: "influencer", label: "By influencer" },
+                { value: "placement", label: "By platform and placement" },
+              ]}
+            />
+          ) : undefined
+        }
+      />
+      {data.blocked ? (
+        <Why>{data.blocked}</Why>
+      ) : data.empty ? (
+        <Why>
+          No AI influencer traffic yet. Rows appear once people click an influencer&apos;s link.
+        </Why>
+      ) : (
+        <>
+          {table.sample && <NotTracked>Sample split · totals are live</NotTracked>}
+          <DataTable table={table} minWidth={760} />
         </>
       )}
     </Card>

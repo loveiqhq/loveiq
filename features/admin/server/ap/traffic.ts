@@ -79,6 +79,12 @@ import {
   type Scope,
 } from "./metrics";
 import { assessmentScope } from "./assessment";
+import {
+  buildInfluencers,
+  type InfluencerLink,
+  type InfluencerSection,
+  type InfluencerSpend,
+} from "./influencers";
 import { LANDING_ARM_NAMES, LANDING_TESTS } from "./landing";
 import {
   POSTHOG_FROM,
@@ -315,6 +321,8 @@ export interface TrafficPayload extends PageHead {
   audience: { dims: AudienceDim[] };
   /** `note`: what the dots can't hold for this range (finishers without a campaign tag). */
   quality: { dots: QualityDot[]; why: string | null; note: string | null };
+  /** The AI influencer pilot, its KPI table (influencers.ts). */
+  influencers: InfluencerSection;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -694,6 +702,10 @@ export function buildTraffic(input: {
   adsBy?: AdsBy | null;
   /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
+  /** Every short link with its clicks (fetchInfluencerLinks); null when it couldn't be read. */
+  shortLinks?: InfluencerLink[] | null;
+  /** The influencers' spend over the range (fetchInfluencerSpend); null when it couldn't be read. */
+  influencerSpend?: InfluencerSpend[] | null;
 }): TrafficPayload {
   const { facts, previous, ad, filters: f, today, now } = input;
   const scope = assessmentScope(f);
@@ -1754,6 +1766,38 @@ export function buildTraffic(input: {
     );
   }
 
+  // ---- the AI influencer pilot (Seedlane, from 30 Oct 2026)
+  const influencers = buildInfluencers({
+    to: facts.to,
+    subs,
+    starts: facts.starts.filter((st) => st.day >= facts.from && st.day <= facts.to),
+    startsOf: (keep) => (sourceSplitOk ? startsWhere(facts, scope, keep) : null),
+    startsWhy:
+      startsBlocked(scope, facts.from, facts.asOf) ?? (sourceSplitOk ? null : STARTS_BY_SOURCE),
+    visitsOf: (platform) =>
+      facts.visits
+        .filter(
+          (v) =>
+            v.day >= facts.from &&
+            v.day <= facts.to &&
+            (v.src ?? "").trim().toLowerCase() === platform
+        )
+        .reduce((n, v) => n + v.n, 0),
+    sessions: groups,
+    visitorsWhy:
+      vB ??
+      splitBlocked(f) ??
+      (!input.sessions
+        ? "PostHog was not read for this range."
+        : !input.sessions.ok
+          ? input.sessions.error
+          : null),
+    links: input.shortLinks ?? null,
+    spend: input.influencerSpend ?? null,
+    filtered: allTrafficBlocked(f) !== null,
+    blocked: tablet,
+  });
+
   return {
     ...pageHead,
     launched: on,
@@ -1785,6 +1829,7 @@ export function buildTraffic(input: {
         (dots.length ? null : "No Google Ads campaign had clicks in this range."),
       note: qualityNote,
     },
+    influencers,
   };
 }
 

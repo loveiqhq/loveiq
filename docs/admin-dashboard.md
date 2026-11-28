@@ -76,6 +76,14 @@ once per page load before an answer) and the shares of them who answered it and 
 all (`consent_banner_answer`, its `choice`). Traffic shows each search ad
 as searchers see it, with its keywords' spend, cost per survey, payment rate and revenue per survey.
 
+Traffic's AI influencer section is the pilot's KPI table (Seedlane, from 30 Oct
+2026; [`influencers.ts`](../features/admin/server/ap/influencers.ts)): one row per influencer
+(utm_campaign `ai_<name>`), or one per platform and placement, which the link's code (utm_term)
+finds in `short_link`. Its short-link clicks are each link's running count, for the links made by
+the range's last day; its visitors are each platform's counted visits, split by PostHog's visits
+from that platform. The cost columns show only once `marketing_spend` holds spend for a channel
+`ai_<name>` in the range.
+
 Emails (Marcus's board, LoveIQ Sync 5 Nov 2026) lists every email we send with its test versions
 under it: sent, delivered, bounced, opened, clicked, unsubscribed and its goal reached within 7
 days. The registry in `features/admin/server/ap/email-registry.ts` says how each email is counted:

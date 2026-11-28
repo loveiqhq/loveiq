@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { fetchAdsSplit } from "@features/admin/server/ap/ads";
 import { splitBlocked } from "@features/admin/server/ap/common";
 import { fetchFactsFor } from "@features/admin/server/ap/facts";
+import { fetchInfluencerLinks, fetchInfluencerSpend } from "@features/admin/server/ap/influencers";
 import { liveRows } from "@features/admin/server/ap/google-live";
 import {
   beforeData,
@@ -53,6 +54,19 @@ export async function GET(request: Request) {
       ? readInitialUnlockGateSwitch().catch(() => null)
       : Promise.resolve(null);
 
+  // The AI influencer pilot: its short links' clicks and the spend recorded for it, read beside
+  // the rest. A failed read leaves its columns blank and says so; the page still loads.
+  const influencerReads = Promise.all([
+    fetchInfluencerLinks().catch((err: unknown) => {
+      logger.warn({ err }, "AP traffic: short links unavailable");
+      return null;
+    }),
+    fetchInfluencerSpend(filters.from, filters.to).catch((err: unknown) => {
+      logger.warn({ err }, "AP traffic: influencer spend unavailable");
+      return null;
+    }),
+  ]);
+
   try {
     const [facts, previousRaw, ad, sessions, audience, ads, adsBy] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
@@ -94,6 +108,7 @@ export async function GET(request: Request) {
     });
     // The earlier period at the same age, so "so far" purchases compare like with like.
     const previous = previousRaw ? ageMatched(previousRaw, sameAge(facts, previousRaw, now)) : null;
+    const [shortLinks, influencerSpend] = await influencerReads;
     return NextResponse.json(
       buildTraffic({
         facts,
@@ -107,6 +122,8 @@ export async function GET(request: Request) {
         ads,
         adsBy,
         gateOn: await gateRead,
+        shortLinks,
+        influencerSpend,
       }),
       { headers: NO_STORE }
     );

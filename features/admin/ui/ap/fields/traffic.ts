@@ -529,6 +529,64 @@ SELECT lower(f.j->>'utm_campaign') AS campaign, lower(f.j->>'utm_term') AS keywo
 
 // ---------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------
+// The AI influencer pilot (Seedlane, from 30 Oct 2026): what its table reads beyond the above.
+
+const AI_LINKS: FieldTable = {
+  source: "production",
+  table: "short_link",
+  columns: "code, influencer, platform, placement, clicks, created_at",
+  filters:
+    "None: clicks are of all traffic, so a source, device, tier or visitor filter leaves them blank.",
+  watch:
+    "Seedlane makes the links through /api/short-links (from 30 Oct 2026). Its notes on each link (meta) can name a person and are never read here.",
+};
+
+const AI_SPEND_TABLE: FieldTable = {
+  source: "production",
+  table: "marketing_spend",
+  columns: "date, channel, spend_eur",
+  filters:
+    "None: spend is an influencer's whole cost, so a source, device, tier or visitor filter hides it.",
+  watch:
+    "Empty until the team records the pilot's costs: one row per day, its channel ai_ and the influencer's name (ai_nora).",
+};
+
+const AI_FINISHERS = `ai AS (
+  -- The finishers an AI influencer's link brought: utm_campaign ai_ and the influencer's name.
+  SELECT f.id, substr(lower(trim(f.j->>'utm_campaign')), 4) AS influencer
+    FROM finishers f
+   WHERE lower(trim(f.j->>'utm_campaign')) ~ '^ai_[a-z0-9_]{2,30}$'
+)`;
+
+const AI_SPEND = `spend AS (
+  -- What the team recorded for each influencer on the range's days.
+  SELECT substr(lower(trim(channel)), 4) AS influencer, sum(spend_eur) AS spend
+    FROM marketing_spend
+   WHERE lower(trim(channel)) ~ '^ai_[a-z0-9_]{2,30}$' AND date BETWEEN :from AND :to
+   GROUP BY 1
+)`;
+
+/** Each platform's counted visits, then PostHog's split of them by campaign and link code. */
+const AI_VISITORS = `-- Part 1, production (SQL): each platform's visits in the range, counted by the visit log.
+SELECT lower(trim(utm_source)) AS platform, count(*) AS visits
+  FROM funnel_event
+ WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start'
+   AND day BETWEEN :from AND :to AND coalesce(trim(utm_source), '') <> ''
+ GROUP BY 1;
+
+-- Part 2, PostHog (HogQL): PostHog's visits by platform, campaign and link code (utm_term). An
+-- influencer's visitors on a platform are part 1's visits × its visits here ÷ all of the
+-- platform's visits here; short_link says where each code sits.
+SELECT src, camp, term, count() AS visits
+  FROM (SELECT lower(extract(url, '[?&]utm_source=([^&#]*)')) AS src,
+               lower(extract(url, '[?&]utm_campaign=([^&#]*)')) AS camp,
+               lower(extract(url, '[?&]utm_term=([^&#]*)')) AS term
+          FROM (${FIRST_VIEWS}))
+ WHERE src != ''
+ GROUP BY src, camp, term
+ ORDER BY visits DESC`;
+
 const ratio = (num: string, den: string, mult?: string) => ({
   num,
   den,
@@ -1922,5 +1980,119 @@ SELECT lower(f.j->>'utm_campaign') AS campaign, count(DISTINCT f.id) AS finished
  GROUP BY 1 ORDER BY 2 DESC`
     ),
     related: ["traffic.qualityX", "traffic.cac", "traffic.clickToPaid"],
+  },
+  // ---- AI influencers (Seedlane's pilot): the table's own figures. Its survey starts, completes
+  // and revenue are the cards above, counted for each influencer.
+  "traffic.aiClicks": {
+    label: "Short-link clicks",
+    what: "How many times people opened an AI influencer's short links (loveiq.org and a seven-character code). It is the pilot's first step, before the visit.",
+    good: "up",
+    stat: "Count",
+    per: "per click on a short link",
+    formula: { num: "Clicks on the influencer's short links made by the range's last day" },
+    caveat:
+      "A link keeps a running count, not the day of each click, so this counts every click so far and doesn't follow the dates. Link previews, our own checks and requests without a browser aren't counted. A long tagged link has no count: its people show under Visitors. Blank under a source, device, tier or visitor filter.",
+    tables: [AI_LINKS],
+    query: {
+      lang: "SQL",
+      text: `-- Every short link made by the range's last day, with its clicks so far.
+SELECT influencer, platform, placement, count(*) AS links, sum(clicks) AS clicks
+  FROM short_link
+ WHERE created_at < (:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin'
+ GROUP BY 1, 2, 3
+ ORDER BY 1, 2, 3`,
+    },
+    related: ["traffic.aiVisitors"],
+  },
+  "traffic.aiVisitors": {
+    label: "Visitors",
+    what: "How many visitors an AI influencer's links brought in the range. Each platform's visits are counted, and PostHog's visits from that platform show which influencer and link they came through.",
+    good: "up",
+    stat: "Count (an estimated split)",
+    per: "per visitor (one per browser per day)",
+    formula: {
+      num: "The platform's counted visits × the influencer's share of PostHog's visits from that platform",
+    },
+    caveat:
+      "PostHog records only part of the visits, so the split is an estimate (\"Sample split\"); each platform's total is a count. A platform PostHog saw no visit from can't be split, so its rows are blank. Blank under a source, device, tier or visitor filter, and in ranges before 23 Aug 2026.",
+    tables: [
+      T.visits(),
+      T.posthog("$current_url (utm_source, utm_campaign and utm_term of each visit's first page)"),
+      AI_LINKS,
+    ],
+    query: { lang: "SQL", text: AI_VISITORS },
+    related: ["traffic.aiClicks", "traffic.visitors"],
+  },
+  "traffic.aiPayments": {
+    label: "Payments",
+    what: "How many purchases the people an influencer's links brought have made so far. Two purchases by one person count twice.",
+    good: "up",
+    stat: "Count",
+    per: "per purchase",
+    formula: { num: "Real sales on the reports of the influencer's finished surveys, so far" },
+    caveat: `${SO_FAR} Free reports (€0) and test payments aren't sales. ${STAFF}`,
+    tables: [T.subs(), T.pay()],
+    query: sql(
+      [FINISHERS, SALES, AI_FINISHERS],
+      `SELECT a.influencer, count(*) AS payments, sum(s.amount) AS revenue
+  FROM sales s
+  JOIN ai a ON a.id = s.sid
+ GROUP BY 1
+ ORDER BY 1`
+    ),
+    related: ["traffic.revenue", "traffic.aiCostPerPayment"],
+  },
+  "traffic.aiSpend": {
+    label: "Spend",
+    what: "What an AI influencer cost over the range, as the team recorded it (Seedlane's fee, a promoted post). The cost columns show only once some spend is recorded.",
+    stat: "Sum",
+    per: "per influencer, over the range",
+    formula: { num: "Spend recorded for the influencer on the range's days" },
+    caveat:
+      "Recorded by hand, one row per day and influencer: a fee recorded on one day counts only in ranges that hold that day. Hidden under a source, device, tier or visitor filter, as it is the influencer's whole cost.",
+    tables: [AI_SPEND_TABLE],
+    query: sql([AI_SPEND], "SELECT influencer, spend FROM spend ORDER BY 1"),
+    related: ["traffic.aiCostPerComplete", "traffic.aiCostPerPayment"],
+  },
+  "traffic.aiCostPerComplete": {
+    label: "Cost / complete",
+    what: "An influencer's spend for each finished survey their links brought.",
+    good: "down",
+    stat: "Average (ratio of sums)",
+    per: "per finished survey",
+    formula: ratio("The influencer's spend", "The influencer's finished surveys"),
+    caveat: `Blank for an influencer with no spend recorded or no finished survey. ${STAFF}`,
+    tables: [AI_SPEND_TABLE, T.subs()],
+    query: sql(
+      [FINISHERS, AI_FINISHERS, AI_SPEND],
+      `SELECT s.influencer, s.spend, count(a.id) AS completes,
+       round(s.spend / nullif(count(a.id), 0), 2) AS cost_per_complete
+  FROM spend s
+  LEFT JOIN ai a ON a.influencer = s.influencer
+ GROUP BY s.influencer, s.spend
+ ORDER BY 1`
+    ),
+    related: ["traffic.aiSpend", "traffic.completes"],
+  },
+  "traffic.aiCostPerPayment": {
+    label: "Cost / payment",
+    what: "An influencer's spend for each purchase made by the people their links brought.",
+    good: "down",
+    stat: "Average (ratio of sums)",
+    per: "per purchase",
+    formula: ratio("The influencer's spend", "Payments"),
+    caveat: `${SO_FAR} Blank for an influencer with no spend recorded or no purchase.`,
+    tables: [AI_SPEND_TABLE, T.subs(), T.pay()],
+    query: sql(
+      [FINISHERS, SALES, AI_FINISHERS, AI_SPEND],
+      `SELECT s.influencer, s.spend, count(x.sid) AS payments,
+       round(s.spend / nullif(count(x.sid), 0), 2) AS cost_per_payment
+  FROM spend s
+  LEFT JOIN (SELECT a.influencer, sa.sid FROM sales sa JOIN ai a ON a.id = sa.sid) x
+    ON x.influencer = s.influencer
+ GROUP BY s.influencer, s.spend
+ ORDER BY 1`
+    ),
+    related: ["traffic.aiSpend", "traffic.aiPayments"],
   },
 };
