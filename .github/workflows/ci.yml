@@ -317,11 +317,11 @@ jobs:
     # fail-fast is off deliberately: when an engine breaks you want to know whether the
     # others broke too, not just which one reported first.
     #
-    # SHARDS, TOO (28 Nov 2026): each engine's tests split across runners with Playwright's
-    # --shard, still 2 workers on each runner, so the contention fix above holds. One runner per
-    # engine took 6.7 (Desktop Chrome) to 13.6 min (Mobile Safari) of tests alone; the WebKit
-    # engines get five shards and the others three, sized so every shard ends near the same time.
-    # `fullyParallel` splits by test, not by file. 19 runners; the Team plan runs 60 at once.
+    # SHARDS, TOO (28 Nov 2026): each engine's spec files split across runners by measured
+    # time (scripts/e2e-shard.mjs), still 2 workers on each runner, so the contention fix above
+    # holds. One runner per engine took 6.7 (Desktop Chrome) to 13.6 min (Mobile Safari) of
+    # tests alone; the WebKit engines get five shards and the others three, sized so every shard
+    # ends near the same time. 19 runners; the Team plan runs 60 at once.
     strategy:
       fail-fast: false
       matrix:
@@ -414,7 +414,16 @@ jobs:
       # `visual-regression.yml` is the job that owns generating and committing those.
       # Running them here compares Linux renders against whatever the last person
       # committed from their laptop.
-      - run: npx playwright test --project="${{ matrix.project }}" --shard=${{ matrix.shard }}/${{ matrix.total }} --workers=2 --reporter=list,html --grep-invert "Visual Regression"
+      #
+      # The shard's files come from scripts/e2e-shard.mjs, balanced by measured time
+      # (e2e/shard-durations.json), not Playwright's --shard, which cuts equal test COUNTS in
+      # file-name order and left every last shard with all the survey walks (7.9 vs ~4 min).
+      # The list reporter prints each test's time, which is what refreshes those weights.
+      - name: Run this shard's spec files
+        run: |
+          files=$(node scripts/e2e-shard.mjs "${{ matrix.project }}" ${{ matrix.shard }} ${{ matrix.total }})
+          echo "Shard ${{ matrix.shard }}/${{ matrix.total }} of ${{ matrix.project }}: $files"
+          npx playwright test --project="${{ matrix.project }}" --workers=2 --reporter=list,html --grep-invert "Visual Regression" $files
         env:
           NEXT_PUBLIC_SITE_URL: http://localhost:3000
           NEXT_PUBLIC_RECAPTCHA_SITE_KEY: dummy
