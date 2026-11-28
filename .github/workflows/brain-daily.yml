@@ -13,8 +13,8 @@ name: Company Brain daily jobs
 # NO `schedule:`. Vercel's clock starts each job through `inputs.job`
 # (features/cron/server/github-jobs.ts), UTC: the Night Shift at 00:41, the Monday health
 # report at 01:41, the brief at 06:41 with retries at 07:41 and 08:41, the decision
-# miner, with the radar after it, at 09:41, and the Slack screenshots at 05:41, 11:41, 17:41
-# and 23:41. GitHub's own schedule starts this repo's jobs
+# miner, with the radar after it, at 09:41, the Slack screenshots at 05:41, 11:41, 17:41
+# and 23:41, and the Funding Radar's scout at 03:41. GitHub's own schedule starts this repo's jobs
 # hours late and drops some: on 2026-09-28 the miner ran 8.5 hours late. The brief's
 # retries are no-ops once it delivered: claim_slack_alert re-grants an undelivered day
 # only once its claim is ten minutes old.
@@ -28,7 +28,15 @@ on:
         description: "Which job to run"
         type: choice
         options:
-          [brain-brief, brain-mine, brain-night-shift, brain-health, brain-radar, brain-slack-media]
+          [
+            brain-brief,
+            brain-mine,
+            brain-night-shift,
+            brain-health,
+            brain-radar,
+            brain-slack-media,
+            brain-funding,
+          ]
       query:
         description: "Optional query string, e.g. ?day=2026-09-22 or ?limit=3"
         required: false
@@ -48,7 +56,9 @@ jobs:
     # the decision radar after it get 40: the radar's first run reads every topic. The Slack
     # screenshots get 30: ten minutes of starting files, a last recording of up to about six,
     # and the installs before them (MEDIA_JOB_SEC in slack-media.ts says the same).
-    timeout-minutes: ${{ inputs.job == 'brain-night-shift' && 75 || (inputs.job == 'brain-mine' || inputs.job == 'brain-radar') && 40 || inputs.job == 'brain-slack-media' && 30 || 20 }}
+    # The Funding Radar's scout gets 90: a few minutes of collecting, the weekly plans write-up
+    # (8) and three research passes of up to 20 each (SCOUT_BUDGET_SEC in scout.ts says the same).
+    timeout-minutes: ${{ inputs.job == 'brain-night-shift' && 75 || inputs.job == 'brain-funding' && 90 || (inputs.job == 'brain-mine' || inputs.job == 'brain-radar') && 40 || inputs.job == 'brain-slack-media' && 30 || 20 }}
     env:
       JOB: ${{ inputs.job }}
     # One of each job at a time. Overlap would be harmless (the brief's day claim and the
@@ -86,9 +96,13 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           SLACK_BRAIN_WEBHOOK_URL: ${{ secrets.SLACK_BRAIN_WEBHOOK_URL }}
-          # The Night Shift's researcher reads the brain over MCP with this bearer, and the
-          # Monday battery tests that door with it. Given to those two jobs only.
-          LOVEIQ_MCP_TOKEN: ${{ (inputs.job == 'brain-night-shift' || inputs.job == 'brain-health') && secrets.LOVEIQ_MCP_TOKEN || '' }}
+          # The Night Shift's researcher reads the brain over MCP with this bearer, the Monday
+          # battery tests that door with it, and the funding scout's plans step (no web) reads
+          # what we are building. Given to those three jobs only.
+          LOVEIQ_MCP_TOKEN: ${{ (inputs.job == 'brain-night-shift' || inputs.job == 'brain-health' || inputs.job == 'brain-funding') && secrets.LOVEIQ_MCP_TOKEN || '' }}
+          # The funding scout's exact company profile (where each founder lives): kept out of the
+          # public code. Given to that job only; without it the scout uses the general profile.
+          FUNDING_COMPANY_PROFILE: ${{ inputs.job == 'brain-funding' && secrets.FUNDING_COMPANY_PROFILE || '' }}
           # The brain's Slack app, to list and download the screenshots. Given to that job only.
           SLACK_BRAIN_BOT_TOKEN: ${{ inputs.job == 'brain-slack-media' && secrets.SLACK_BRAIN_BOT_TOKEN || '' }}
           # The routes run only when this names production (isProdCronHost), so it is
@@ -112,6 +126,7 @@ jobs:
           # The tool battery opens the MCP door with the same bearer.
           [ "$JOB" = "brain-health" ] && need="$need LOVEIQ_MCP_TOKEN"
           [ "$JOB" = "brain-slack-media" ] && need="$need SLACK_BRAIN_BOT_TOKEN"
+          [ "$JOB" = "brain-funding" ] && need="$need LOVEIQ_MCP_TOKEN"
           for v in $need; do
             [ -n "${!v:-}" ] || missing="$missing $v"
           done
@@ -130,6 +145,7 @@ jobs:
               exit $rc ;;
             brain-radar) npx tsx scripts/brain-cron.ts brain-radar ;;
             brain-night-shift) npx tsx scripts/brain-cron.ts brain-night-shift ;;
+            brain-funding) npx tsx scripts/brain-cron.ts brain-funding ;;
             # ?limit=N: the clock asks for fewer at 05:41, so the brief keeps the seat.
             brain-slack-media) npx tsx scripts/brain-cron.ts brain-slack-media "$QUERY" ;;
             # Each battery exits 0 once its result is recorded, whatever failed: failures are

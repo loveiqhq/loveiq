@@ -7,6 +7,10 @@
       "schedule": "8 * * * *"
     },
     {
+      "path": "/api/cron/funding-sync",
+      "schedule": "17 * * * *"
+    },
+    {
       "path": "/api/cron/nurture-sequence",
       "schedule": "23 * * * *"
     },
@@ -136,6 +140,9 @@
     }
   ],
   "functions": {
+    "app/api/cron/funding-sync/route.ts": {
+      "maxDuration": 300
+    },
     "app/api/cron/brain-mine/route.ts": {
       "maxDuration": 300
     },

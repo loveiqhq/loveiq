@@ -122,6 +122,12 @@ export const CRON_MAX_AGE_MS: Record<string, number> = {
   // Daily, straight after the miner in the same GitHub job: decisions that may not both
   // stand. It records a run whether or not anything changed, so a missing day shows.
   "brain-radar": 26 * 3_600_000,
+  // Nightly at 03:41 in GitHub Actions: the Funding Radar's scout. It records a run whether or
+  // not it found anything, so a missing night means Ajna's deadlines went unchecked.
+  "brain-funding": 26 * 3_600_000,
+  // Hourly at :17: the Funding Radar's Sheet, Notion and emails. Three hours is two missed
+  // runs, and a 24-hour last call cannot wait longer than that.
+  "funding-sync": 3 * 3_600_000,
   // Every six hours in GitHub Actions: Slack screenshots described in words. It records a
   // run whether or not anything was new, so thirteen hours is two missed runs.
   "brain-slack-media": 13 * 3_600_000,
@@ -185,6 +191,7 @@ export const GITHUB_WORKFLOW: Record<string, string> = {
   "brain-night-shift": "brain-daily.yml",
   "brain-radar": "brain-daily.yml",
   "brain-slack-media": "brain-daily.yml",
+  "brain-funding": "brain-daily.yml",
   // All three run in brain-daily.yml's `brain-health` job; start that one.
   "brain-health": "brain-daily.yml",
   "brain-battery-retrieval": "brain-daily.yml",

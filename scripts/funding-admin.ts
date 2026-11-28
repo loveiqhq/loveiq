@@ -1,0 +1,267 @@
+#!/usr/bin/env tsx
+/**
+ * The Funding Radar's by-hand jobs (features/funding):
+ *
+ *   npx tsx scripts/funding-admin.ts notion-schema           add the radar's columns to Ajna's Funding Tracker
+ *   npx tsx scripts/funding-admin.ts sheet-create <email>    create the Sheet, format it, share it with <email>
+ *   npx tsx scripts/funding-admin.ts sheet-setup             apply the formats and views to FUNDING_SHEET_ID again
+ *   npx tsx scripts/funding-admin.ts sheet-share <email>     share FUNDING_SHEET_ID with <email>, as an editor
+ *   npx tsx scripts/funding-admin.ts seed <file.json>...     import research findings ("seed": never announced as new)
+ *   npx tsx scripts/funding-admin.ts link-report             Ajna's pages no row matches yet, with the closest rows
+ *   npx tsx scripts/funding-admin.ts link <row-id> <page-id> tie a row to one of Ajna's Notion pages
+ *   npx tsx scripts/funding-admin.ts sync                    run the hourly sync now (the first big Notion publish)
+ *   npx tsx scripts/funding-admin.ts preview <dir>           write today's two emails, with sample items, to <dir>
+ *
+ * Needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Google steps need
+ * GOOGLE_IMPERSONATE_SERVICE_ACCOUNT and GOOGLE_OAUTH_ACCESS_TOKEN (a laptop token:
+ * `gcloud auth application-default print-access-token`); Notion steps need NOTION_TOKEN.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { composeDaily, composeLastCall } from "@features/funding/logic/emails";
+import { matchExisting, mergeFinding } from "@features/funding/logic/merge";
+import { queryNotionDatabase } from "@features/brain/server/act/notion";
+import {
+  HUMAN_PROPS,
+  instrumentOf,
+  linkPages,
+  NOTION_DATABASE_ID,
+  propText,
+  RADAR_PROPS,
+  type NotionPage,
+} from "@features/funding/logic/notion-map";
+import { parseFindings, type OpportunityRow } from "@features/funding/logic/types";
+import {
+  createSheet,
+  setupSheet,
+  shareSheet,
+  sheetId,
+  sheetToken,
+  sheetUrl,
+} from "@features/funding/server/sheet-api";
+import { insertRow, loadRows, patchRow } from "@features/funding/server/store";
+import { runSync } from "@features/funding/server/sync";
+
+const NOTION = "https://api.notion.com/v1";
+
+async function notion(path: string, method = "GET", body?: unknown) {
+  const res = await fetch(`${NOTION}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${process.env.NOTION_TOKEN}`,
+      "Notion-Version": "2022-06-28",
+      "content-type": "application/json",
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const json = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) throw new Error(`notion ${res.status}: ${String(json.message ?? "")}`);
+  return json;
+}
+
+/** The radar's columns, by Notion type. "Applied on" is new and Ajna's. */
+const NOTION_COLUMNS: Record<string, unknown> = {
+  [RADAR_PROPS.id]: { rich_text: {} },
+  [RADAR_PROPS.category]: { select: {} },
+  [RADAR_PROPS.applyUntil]: { date: {} },
+  [RADAR_PROPS.open]: { select: {} },
+  [RADAR_PROPS.canApply]: { select: {} },
+  [RADAR_PROPS.why]: { rich_text: {} },
+  [RADAR_PROPS.unlockedBy]: { rich_text: {} },
+  [RADAR_PROPS.fit]: { number: { format: "number" } },
+  [RADAR_PROPS.whyFits]: { rich_text: {} },
+  [RADAR_PROPS.whatWeGet]: { rich_text: {} },
+  [RADAR_PROPS.value]: { number: { format: "euro" } },
+  [RADAR_PROPS.whatWeNeed]: { rich_text: {} },
+  [RADAR_PROPS.applyHere]: { url: {} },
+  [RADAR_PROPS.deadlineNote]: { rich_text: {} },
+  [RADAR_PROPS.evidence]: { rich_text: {} },
+  [RADAR_PROPS.lastChecked]: { date: {} },
+  [RADAR_PROPS.firstSeen]: { date: {} },
+  [RADAR_PROPS.latestChange]: { rich_text: {} },
+  [HUMAN_PROPS.applied_on]: { date: {} },
+};
+
+async function main(): Promise<number> {
+  const [cmd, ...args] = process.argv.slice(2);
+  const now = new Date();
+  switch (cmd) {
+    case "notion-schema": {
+      const db = await notion(`/databases/${NOTION_DATABASE_ID}`);
+      const have = new Set(Object.keys((db.properties as Record<string, unknown>) ?? {}));
+      const add = Object.fromEntries(
+        Object.entries(NOTION_COLUMNS).filter(([name]) => !have.has(name))
+      );
+      for (const name of Object.values(HUMAN_PROPS)) {
+        if (!have.has(name) && !(name in add))
+          console.warn(`Ajna's column "${name}" is missing from the tracker`);
+      }
+      if (!Object.keys(add).length) {
+        console.log("Every radar column exists already.");
+        return 0;
+      }
+      await notion(`/databases/${NOTION_DATABASE_ID}`, "PATCH", { properties: add });
+      console.log(`Added: ${Object.keys(add).join(", ")}`);
+      return 0;
+    }
+    case "sheet-create": {
+      const share = args[0];
+      if (!share) throw new Error("Usage: sheet-create <email to share with>");
+      const token = await sheetToken();
+      const id = await createSheet(token);
+      await setupSheet(id, token);
+      await shareSheet(id, share);
+      console.log(`Created ${sheetUrl(id)}\nSet FUNDING_SHEET_ID=${id}`);
+      return 0;
+    }
+    case "sheet-share": {
+      const id = sheetId();
+      if (!id || !args[0]) throw new Error("Usage: FUNDING_SHEET_ID=... sheet-share <email>");
+      await shareSheet(id, args[0]);
+      console.log(`Shared ${sheetUrl(id)} with ${args[0]} (no notification email)`);
+      return 0;
+    }
+    case "sheet-setup": {
+      const id = sheetId();
+      if (!id) throw new Error("FUNDING_SHEET_ID is not set");
+      await setupSheet(id, await sheetToken());
+      console.log(`Formatted ${sheetUrl(id)}`);
+      return 0;
+    }
+    case "seed": {
+      const rows = await loadRows();
+      const totals = { added: 0, updated: 0, rejected: 0, failed: 0 };
+      for (const file of args) {
+        const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+        const list = Array.isArray(raw) ? raw : ((raw as { findings?: unknown }).findings ?? []);
+        const { findings, rejected } = parseFindings(list);
+        totals.rejected += rejected.length;
+        for (const r of rejected) console.warn(`${file} #${r.index}: ${r.reason}`);
+        for (const f of findings) {
+          try {
+            const existing = matchExisting(f, rows);
+            const { patch, isNew } = mergeFinding(existing, f, now, "seed");
+            // Hidden only when nothing was found at all; a closed or not-eligible programme shows,
+            // greyed, so Ajna sees it was checked (her workbook keeps a "Parked & dropped" tab).
+            const nothing =
+              f.fit_score === 0 && f.eligibility_for_us === "unknown" && f.status === "unknown";
+            const active =
+              !nothing ||
+              Boolean(
+                existing?.notion_page_id ||
+                (existing?.ajna_status && existing.ajna_status !== "New")
+              );
+            if (isNew) {
+              // The first list is introduced to Ajna in person, not as 300 "new" lines in an email.
+              const row = { ...patch, active, alerted_new_at: now.toISOString() };
+              await insertRow(row);
+              rows.push(row as unknown as OpportunityRow);
+              totals.added++;
+            } else {
+              await patchRow(existing!.id, { ...patch, active });
+              Object.assign(existing!, patch, { active });
+              totals.updated++;
+            }
+          } catch (err) {
+            totals.failed++;
+            console.warn(`${f.id}: ${String(err).slice(0, 200)}`);
+          }
+        }
+      }
+      console.log(JSON.stringify(totals));
+      return totals.failed ? 1 : 0;
+    }
+    case "link-report": {
+      // Ajna's pages the radar cannot tie to a row by name or page, with the closest rows.
+      const rows = await loadRows();
+      const pages = (await queryNotionDatabase(NOTION_DATABASE_ID, {
+        maxRows: 3000,
+      })) as unknown as NotionPage[];
+      const linked = linkPages(rows, pages);
+      const words = (s: string) =>
+        new Set(
+          s
+            .toLowerCase()
+            .normalize("NFKD")
+            .replace(/[^a-z0-9 ]+/g, " ")
+            .split(/\s+/)
+            .filter((w) => w.length > 2)
+        );
+      for (const p of linked.orphans) {
+        const name = instrumentOf(p) ?? "";
+        const w = words(`${name} ${propText(p.properties.Source) ?? ""}`);
+        const scored = rows
+          .map((r) => {
+            const rw = words(`${r.name} ${r.funder ?? ""} ${r.source_url ?? ""}`);
+            const both = [...w].filter((x) => rw.has(x)).length;
+            return { r, score: both / Math.max(1, Math.min(w.size, rw.size)) };
+          })
+          .filter((x) => x.score > 0.3)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 3);
+        console.log(`\n${p.id}  "${name}"  ${propText(p.properties.Source) ?? ""}`);
+        for (const { r, score } of scored)
+          console.log(`   ${score.toFixed(2)}  ${r.id}  "${r.name}"`);
+      }
+      console.log(
+        `\nlinked now: ${linked.pageFor.size}, unmatched pages: ${linked.orphans.length}`
+      );
+      return 0;
+    }
+    case "link": {
+      const [rowId, pageId] = args;
+      if (!rowId || !pageId) throw new Error("Usage: link <row-id> <page-id>");
+      await patchRow(rowId, { notion_page_id: pageId });
+      console.log(`Linked ${rowId} to ${pageId}`);
+      return 0;
+    }
+    case "sync": {
+      const result = await runSync({ deadline: Date.now() + 15 * 60_000 });
+      console.log(JSON.stringify(result, null, 2));
+      return result.ok ? 0 : 1;
+    }
+    case "preview": {
+      const dir = args[0];
+      if (!dir) throw new Error("Usage: preview <dir>");
+      const rows = (await loadRows()).filter((r) => r.active && r.eligibility !== "not_eligible");
+      const byFit = [...rows].sort((a, b) => (b.fit_score ?? 0) - (a.fit_score ?? 0));
+      const dated = rows.filter((r) => r.deadline_at && Date.parse(r.deadline_at) > now.getTime());
+      dated.sort((a, b) => Date.parse(a.deadline_at!) - Date.parse(b.deadline_at!));
+      const links = {
+        sheetUrl: sheetId() ? sheetUrl(sheetId()!) : null,
+        notionUrl: `https://www.notion.so/${NOTION_DATABASE_ID.replace(/-/g, "")}`,
+        siteUrl: "https://www.loveiq.org",
+      };
+      const daily = composeDaily(
+        {
+          newItems: byFit.slice(0, 4),
+          closing: dated.slice(0, 2).map((row) => ({ row, bucket: 7 as const })),
+        },
+        links,
+        now
+      );
+      const last = composeLastCall(dated.slice(0, 1), links, now);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "daily.html"), daily.html);
+      writeFileSync(join(dir, "daily.txt"), `${daily.subject}\n\n${daily.text}`);
+      writeFileSync(join(dir, "last-call.html"), last.html);
+      writeFileSync(join(dir, "last-call.txt"), `${last.subject}\n\n${last.text}`);
+      console.log(`${daily.subject}\n${last.subject}\nWritten to ${dir}`);
+      return 0;
+    }
+    default:
+      console.error(
+        "Usage: npx tsx scripts/funding-admin.ts notion-schema|sheet-create <email>|sheet-setup|seed <file>...|link <row> <page>|sync|preview <dir>"
+      );
+      return 2;
+  }
+}
+
+main().then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  }
+);

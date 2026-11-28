@@ -9,6 +9,7 @@ type BrainDailyJob =
   | "brain-radar"
   | "brain-health"
   | "brain-slack-media"
+  | "brain-funding"
   | "brain-battery-retrieval"
   | "brain-battery-mcp";
 
@@ -47,7 +48,8 @@ export function brainDailySchedules(): Record<BrainDailyJob, string> {
   const night = cronOf("brain-night-shift");
   const health = cronOf("brain-health");
   const media = cronOf("brain-slack-media");
-  if (!brief || !mine || !night || !health || !media) {
+  const funding = cronOf("brain-funding");
+  if (!brief || !mine || !night || !health || !media || !funding) {
     throw new Error(
       "the clock no longer starts the brief, miner, Night Shift and Slack screenshots daily and the health report on Mondays"
     );
@@ -62,6 +64,7 @@ export function brainDailySchedules(): Record<BrainDailyJob, string> {
       "brain-night-shift",
       "brain-health",
       "brain-slack-media",
+      "brain-funding",
     ].every(runs)
   ) {
     throw new Error(
@@ -79,6 +82,7 @@ export function brainDailySchedules(): Record<BrainDailyJob, string> {
     "brain-radar": mine,
     "brain-health": health,
     "brain-slack-media": media,
+    "brain-funding": funding,
     "brain-battery-retrieval": health,
     "brain-battery-mcp": health,
   };
