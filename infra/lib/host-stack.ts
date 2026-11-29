@@ -60,10 +60,9 @@ export class HostStack extends Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       versioned: true,
-      // Hashed chunk names never repeat, so old builds stay fetchable for pages opened before a deploy.
-      lifecycleRules: [
-        { noncurrentVersionExpiration: Duration.days(90), expiration: Duration.days(180) },
-      ],
+      // Chunks of old builds stay (pages opened before a deploy still ask for them). Never
+      // expire CURRENT objects: an unchanged chunk keeps its old upload date and is still live.
+      lifecycleRules: [{ noncurrentVersionExpiration: Duration.days(90) }],
       removalPolicy: RemovalPolicy.RETAIN,
     });
     // CloudFront (OAC) reads the static files, only for distributions in this stage's own
