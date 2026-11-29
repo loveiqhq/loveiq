@@ -85,7 +85,8 @@ export function VoicePanel({ voice, onType }: { voice: Voice; onType: () => void
         <p className="mt-1.5 text-[14px] leading-normal text-ap-body">
           On this browser, its own speech service (for example Apple&apos;s or Google&apos;s) turns
           your voice into text, under that company&apos;s terms. Mira never receives or keeps any
-          audio: only the text, like a typed message.
+          audio: only the text, like a typed message. Signed in, ElevenLabs&apos; voice reads her
+          replies aloud: it gets their text, never your voice.
         </p>
         <label className="mt-3 flex min-h-[44px] items-start gap-3 text-[14px] leading-snug text-ap-ink">
           <input

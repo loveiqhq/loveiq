@@ -3,12 +3,13 @@
  *
  *   POST { text, lang, previous? }  one sentence of Mira's reply, spoken by ElevenLabs and
  *        streamed back as audio/mpeg. text is at most 600 characters; an EMPTY text is the
- *        browser's readiness check: always 200 { ready }, true once everything below passes,
- *        and no audio is made (a voice that is off leaves no error in the console). Signed in only (401), never for someone stopped as under 18 (403
- *        { minor: true }), 503 while ELEVENLABS_API_KEY is unset. The text is Mira's own reply,
- *        which tells ElevenLabs what the person said to her: it is OFF until the team sets the
- *        key, and the voice notice (AGENT_README, "Natural voice") must go live with it. The text
- *        is never logged; the KPI is voice_spoken { engine: "server", chars }.
+ *        browser's readiness check: always 200 { ready }, true once everything below passes, and
+ *        no audio is made (a voice that is off leaves no error in the console). Signed in only
+ *        (401), never for someone stopped as under 18 (403 { minor: true }), 503 while
+ *        ELEVENLABS_API_KEY is unset. The text is Mira's own reply, which tells ElevenLabs what the
+ *        person said to her: /mira/privacy and the voice notice name it (on since 30 Nov 2026), and
+ *        each clip is deleted from ElevenLabs' history once it is sent (forget). The text is never
+ *        logged; the KPI is voice_spoken { engine: "server", chars }.
  *
  * CSRF, per-IP rate limit, and a daily character budget per account (CHARS_PER_DAY).
  */
@@ -17,6 +18,7 @@ import { z } from "zod";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent } from "@features/mira/server/store";
+import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -113,6 +115,8 @@ export async function POST(request: Request) {
       return refuse("Unable to speak right now.", 502);
     }
     logMiraEvent("voice_spoken", { userId: account.id }, { engine: "server", chars: text.length });
+    const clip = upstream.headers.get("history-item-id");
+    if (clip) scheduleAfterResponse("mira-voice-forget", () => forget(key, clip));
     return new Response(upstream.body, {
       headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" },
     });
@@ -120,4 +124,23 @@ export async function POST(request: Request) {
     logger.error({ err }, "mira voice: speak failed");
     return refuse("Unable to speak right now.", 500);
   }
+}
+
+/**
+ * ElevenLabs keeps every clip, its text and sound, in the account's history: Mira's words don't stay
+ * there. The clip shows up there a moment after it is made, so a 404 is tried again for a few
+ * seconds. Its backups keep a deleted clip for up to 30 days (zero retention is Enterprise only).
+ */
+async function forget(key: string, clip: string) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await new Promise((wait) => setTimeout(wait, attempt * 1000));
+    const res = await fetch(`https://api.elevenlabs.io/v1/history/${encodeURIComponent(clip)}`, {
+      method: "DELETE",
+      headers: { "xi-api-key": key },
+      signal: AbortSignal.timeout(UPSTREAM_MS),
+    });
+    if (res.ok) return;
+    if (res.status !== 404) break;
+  }
+  logger.warn("mira voice: a clip stayed in the speech service's history");
 }
