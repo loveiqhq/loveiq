@@ -7,7 +7,9 @@
  * (published_human) moves on only once both took it, so an edit is never mistaken for an old value.
  */
 import {
+  archiveNotionPage,
   createDatabaseRow,
+  notionSelfId,
   queryNotionDatabase,
   updateNotionPage,
   withNotionDeadline,
@@ -44,9 +46,18 @@ import {
   radarValues,
   readHumanColumns,
   readManualRows,
+  RULED_OUT_TAB,
+  ruledOutValues,
   type Extras,
 } from "../logic/sheet";
-import { HUMAN_KEYS, slugId, type HumanFields, type OpportunityRow } from "../logic/types";
+import {
+  HUMAN_KEYS,
+  isRuledOut,
+  slugId,
+  untouchedByAjna,
+  type HumanFields,
+  type OpportunityRow,
+} from "../logic/types";
 import { sendFundingEmail, alertRecipients } from "./email";
 import {
   ensureTab,
@@ -276,19 +287,42 @@ export async function runSync(opts: {
       } catch (err) {
         errors.push(`check by hand: ${String(err).slice(0, 150)}`);
       }
+      // "Ruled out": what none of us can apply to, and why (read-only for her).
+      try {
+        await ensureTab(id, sheet.token, RULED_OUT_TAB, [360, 240, 560, 90, 360]);
+        const shown = await readTab(id, sheet.token, RULED_OUT_TAB);
+        const values = ruledOutValues(rows);
+        await writeTab(id, sheet.token, RULED_OUT_TAB, values, shown);
+        counts.ruled_out = values.length - 1;
+      } catch (err) {
+        errors.push(`ruled out: ${String(err).slice(0, 150)}`);
+      }
     }
 
     // ---- Notion, row by row, within the time left ----------------------------------------------
     const notionDone = new Set<string>();
     let created = 0;
     let updated = 0;
+    let archived = 0;
     if (linked) {
       await withNotionDeadline(opts.deadline, async () => {
+        // A page the radar made and nobody has edited since: only the integration's own edits.
+        const self = await notionSelfId().catch(() => "");
+        const radarsOwn = (p: NotionPage) =>
+          !!self && p.created_by?.id === self && p.last_edited_by?.id === self;
         for (const r of rows) {
           if (outOfTime()) break;
           const page = linked.pageFor.get(r.id);
           try {
-            if (page) {
+            if (page && isRuledOut(r) && untouchedByAjna(r) && radarsOwn(page)) {
+              // Ruled out, and its page is still the radar's own: to the trash (30 days in
+              // Notion), so her tracker holds only what we can apply to.
+              await archiveNotionPage(page.id);
+              await patchRow(r.id, { notion_page_id: null });
+              r.notion_page_id = null;
+              archived++;
+              notionDone.add(r.id);
+            } else if (page) {
               const desired = {
                 ...radarProperties(r, now),
                 ...humanProperties(humanOf(r)),
@@ -323,6 +357,7 @@ export async function runSync(opts: {
     }
     counts.notion_created = created;
     counts.notion_updated = updated;
+    counts.notion_archived = archived;
 
     // ---- What both surfaces now show -----------------------------------------------------------
     if (sheetWritten) {

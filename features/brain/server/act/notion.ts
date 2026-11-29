@@ -503,6 +503,12 @@ export async function createDatabaseRow(
   return String(page.id ?? "");
 }
 
+/** The integration's own user id: what only it created and last edited, no person touched. */
+export async function notionSelfId(token?: string): Promise<string> {
+  const me = await notion("/users/me", { idempotent: true, token });
+  return String(me.id ?? "");
+}
+
 /** Move a page to the trash; Notion keeps it there for 30 days. */
 export async function archiveNotionPage(pageId: string, token?: string): Promise<void> {
   await notion(`/pages/${pageId}`, {

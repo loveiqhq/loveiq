@@ -9,7 +9,7 @@
  */
 import { effectiveStatus, nameKey, similarNames, urlKey } from "./merge";
 import { label } from "./sheet";
-import { slugId, type HumanFields, type OpportunityRow } from "./types";
+import { isRuledOut, slugId, type HumanFields, type OpportunityRow } from "./types";
 
 export const NOTION_DATA_SOURCE_ID = "38bcb17f-6569-4469-94ba-2ff2e7638840";
 export const NOTION_DATABASE_ID = "8d9badab-3b59-4a38-858c-0e3e6e683020";
@@ -115,7 +115,12 @@ export function radarProperties(r: OpportunityRow, now: Date): Record<string, un
  * the Sheet (greyed at the bottom), and get a page the day that changes.
  */
 export function wantsPage(r: OpportunityRow, now: Date): boolean {
-  return r.active && r.eligibility !== "not_eligible" && effectiveStatus(r, now) !== "closed";
+  return (
+    r.active &&
+    !isRuledOut(r) &&
+    r.eligibility !== "not_eligible" &&
+    effectiveStatus(r, now) !== "closed"
+  );
 }
 
 /** Ajna's columns for a page the radar creates: the radar's suggestion until she changes them. */
@@ -146,6 +151,8 @@ export function fillIfEmpty(r: OpportunityRow, page: NotionPage | null): Record<
 export interface NotionPage {
   id: string;
   last_edited_time?: string;
+  created_by?: { id?: string };
+  last_edited_by?: { id?: string };
   archived?: boolean;
   in_trash?: boolean;
   properties: Record<string, NotionProp | undefined>;

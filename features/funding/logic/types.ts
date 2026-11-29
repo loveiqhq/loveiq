@@ -303,8 +303,27 @@ export interface OpportunityRow extends HumanFields {
   deadline_alert_at: string | null;
   target_alert_for?: string | null;
   nudged_at?: string | null;
+  reviewed_at?: string | null;
   active: boolean;
 }
+
+/** Ajna has not touched it: no status of her own, no edit in the Sheet or in Notion. */
+export const untouchedByAjna = (r: OpportunityRow) =>
+  (!r.ajna_status || r.ajna_status === "New") && !r.human_updated_at;
+
+/**
+ * Nothing any of us can apply to: her own "Ruled out", or, on a row she has not touched, the
+ * radar's "not eligible", fit 0, or another company we would have to found for almost nothing
+ * (fit 1). Kept, so nobody researches it again, and shown on the Ruled out tab only (Eman,
+ * 29 Nov 2026: "remove stuff we cannot apply to").
+ */
+export const isRuledOut = (r: OpportunityRow) =>
+  r.ajna_status === "Ruled out" ||
+  (untouchedByAjna(r) &&
+    (!r.active ||
+      r.eligibility === "not_eligible" ||
+      r.fit_score === 0 ||
+      (r.eligibility === "needs_other_entity" && r.fit_score != null && r.fit_score <= 1)));
 
 export interface ChangeEntry {
   at: string;

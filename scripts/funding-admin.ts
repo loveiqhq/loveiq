@@ -9,6 +9,8 @@
  *   npx tsx scripts/funding-admin.ts seed <file.json>...     import research findings ("seed": never announced as new)
  *   npx tsx scripts/funding-admin.ts sources <file.json>     add funders' feeds, listing pages and newsletters
  *   npx tsx scripts/funding-admin.ts check-sources           re-read every source now; refresh "Check by hand"
+ *   npx tsx scripts/funding-admin.ts review [--all]          re-judge rows against the company facts (no web);
+ *                                                            --all: every row, else tonight's slice
  *   npx tsx scripts/funding-admin.ts link-report             Ajna's pages no row matches yet, with the closest rows
  *   npx tsx scripts/funding-admin.ts link <row-id> <page-id> tie a row to one of Ajna's Notion pages
  *   npx tsx scripts/funding-admin.ts sync                    run the hourly sync now (the first big Notion publish)
@@ -54,6 +56,9 @@ import {
   patchSource,
 } from "@features/funding/server/store";
 import { runSync } from "@features/funding/server/sync";
+import { runReview } from "@features/funding/server/scout";
+import { REVIEW_PER_NIGHT, rowsToReview } from "@features/funding/logic/review";
+import { isRuledOut } from "@features/funding/logic/types";
 
 const NOTION = "https://api.notion.com/v1";
 
@@ -230,6 +235,18 @@ async function main(): Promise<number> {
         `${c.sourceUpdates.length} sources read, ${blocked.length} need a person: ${blocked.map((u) => `${u.url} (${u.patch.last_error})`).join("; ")}`
       );
       return 0;
+    }
+    case "review": {
+      // The relevance review by hand: rows re-judged against FUNDING_COMPANY_PROFILE (or the
+      // public profile), without the web. Needs BRAIN_LLM_CLI (the claude binary).
+      const rows = await loadRows();
+      const slice = process.argv.includes("--all") ? rows : rowsToReview(rows, REVIEW_PER_NIGHT);
+      const before = new Set(rows.filter(isRuledOut).map((r) => r.id));
+      const c = await runReview(new Date(), slice);
+      const out = slice.filter((r) => isRuledOut(r) && !before.has(r.id));
+      console.log(JSON.stringify(c));
+      for (const r of out) console.log(`ruled out: ${r.name} | ${r.eligibility_reason ?? ""}`);
+      return c.failed && !c.reviewed ? 1 : 0;
     }
     case "link-report": {
       // Ajna's pages the radar cannot tie to a row by name or page, with the closest rows.

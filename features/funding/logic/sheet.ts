@@ -5,9 +5,10 @@
  * keeps hers: it reads them first and writes them back with the rest.
  */
 import { effectiveStatus } from "./merge";
-import { AJNA_STATUSES, type HumanFields, type OpportunityRow } from "./types";
+import { AJNA_STATUSES, isRuledOut, type HumanFields, type OpportunityRow } from "./types";
 
 export const RADAR_TAB = "Radar";
+export const RULED_OUT_TAB = "Ruled out";
 
 const BERLIN = "Europe/Berlin";
 
@@ -153,7 +154,8 @@ export const STATUS_OPTIONS = [...AJNA_STATUSES];
 
 /**
  * The order Ajna reads in: open things with a deadline first (soonest first), then open rolling
- * ones by fit, then the rest; closed and not-eligible last.
+ * ones by fit, then the rest; closed and not-eligible last. What none of us can apply to is on the
+ * Ruled out tab instead.
  */
 export function sortForSheet(rows: readonly OpportunityRow[], now: Date): OpportunityRow[] {
   const tier = (r: OpportunityRow) => {
@@ -163,7 +165,7 @@ export function sortForSheet(rows: readonly OpportunityRow[], now: Date): Opport
     return status === "forthcoming" ? 2 : 1;
   };
   return [...rows]
-    .filter((r) => r.active)
+    .filter((r) => r.active && !isRuledOut(r))
     .sort(
       (a, b) =>
         tier(a) - tier(b) ||
@@ -171,6 +173,26 @@ export function sortForSheet(rows: readonly OpportunityRow[], now: Date): Opport
         (b.fit_score ?? -1) - (a.fit_score ?? -1) ||
         a.name.localeCompare(b.name)
     );
+}
+
+/** The Ruled out tab: what none of us can apply to and why, so nobody researches it again. */
+export function ruledOutValues(rows: readonly OpportunityRow[]): Cell[][] {
+  return [
+    ["Programme", "Funder", "Why we can't apply", "Decided by", "Link"],
+    ...rows
+      .filter(isRuledOut)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((r) => {
+        const hers = r.ajna_status === "Ruled out";
+        return [
+          r.name,
+          r.funder ?? "",
+          (hers && r.notes) || r.eligibility_reason || r.fit_reason || "",
+          hers ? "You" : "Radar",
+          r.apply_url || r.source_url || "",
+        ];
+      }),
+  ];
 }
 
 /** Columns Ajna added herself: kept, by ID, after the radar's own. */

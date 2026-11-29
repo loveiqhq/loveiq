@@ -19,6 +19,7 @@ import { nameKey, urlKey } from "../logic/merge";
 import {
   classifyBlock,
   dropBlocks,
+  embeddedLinks,
   isFunderNewsletter,
   listingLinks,
   parseFeed,
@@ -530,11 +531,14 @@ async function sourceLeads(
         timeoutMs: 15_000,
       });
       const body = await res.text();
-      const links = res.ok
+      let links = res.ok
         ? src.kind === "rss"
           ? parseFeed(body, res.url)
           : listingLinks(body, res.url)
         : [];
+      // No <a> tags with calls: the list may be in the page's own data (a JSON block a script
+      // draws from), read without a browser.
+      if (res.ok && src.kind === "listing" && !links.length) links = embeddedLinks(body, res.url);
       // What stopped us, if anything: these go on the "Check by hand" list for a person.
       const blocker = classifyBlock(res.status, res.url, body, links.length);
       // A script-built page an agent or the audit added is not a curated list of calls (often a
