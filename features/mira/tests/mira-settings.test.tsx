@@ -242,7 +242,7 @@ describe("Settings sections", () => {
       "Language",
       "Sign-in & security",
       "How Mira coaches you",
-      "What Mira may use",
+      "What Mira remembers",
       "Assessments",
       "Your rating of Mira",
       "Notifications",
@@ -251,7 +251,7 @@ describe("Settings sections", () => {
       "Appearance",
       "Your data",
     ]);
-    for (const name of ["How Mira coaches you", "What Mira may use"]) {
+    for (const name of ["How Mira coaches you", "What Mira remembers"]) {
       expect(screen.getByRole("heading", { name })).toBeInTheDocument();
     }
     // One name for the LoveIQ-result permission, here and on Assessments (decision 6).
@@ -302,11 +302,36 @@ describe("Settings sections", () => {
 });
 
 describe("Saving", () => {
+  it("lists what Mira knows when she replies, each with where to change it", async () => {
+    await openSettings();
+    const box = section("What Mira remembers");
+    const terms = within(box)
+      .getAllByRole("term")
+      .map((t) => t.textContent);
+    expect(terms).toEqual(
+      expect.arrayContaining([
+        "Your name",
+        "Where you live",
+        "Your chats",
+        "Your LoveIQ result",
+        "Your goals",
+      ])
+    );
+    expect(within(box).getByRole("link", { name: "Change: your name" })).toHaveAttribute(
+      "href",
+      "#account"
+    );
+    expect(within(box).getByRole("link", { name: "Change: your goals" })).toHaveAttribute(
+      "href",
+      "/mira/goals"
+    );
+  });
+
   it("saves a switch the moment it changes, that field alone, and says Saved beside its section", async () => {
     await openSettings();
     fireEvent.click(screen.getByRole("switch", { name: "Remember our conversations" }));
     await waitFor(() => expect(calls("PATCH /api/mira/me")).toEqual([{ remember_chats: false }]));
-    expect(await within(section("What Mira may use")).findByText("Saved")).toBeInTheDocument();
+    expect(await within(section("What Mira remembers")).findByText("Saved")).toBeInTheDocument();
   });
 
   // Decision 7: never native `disabled`, which drops keyboard focus mid-save. The switch says it
@@ -333,7 +358,7 @@ describe("Saving", () => {
     await openSettings();
     const remember = screen.getByRole("switch", { name: "Remember our conversations" });
     fireEvent.click(remember);
-    expect(await within(section("What Mira may use")).findByRole("alert")).toHaveTextContent(
+    expect(await within(section("What Mira remembers")).findByRole("alert")).toHaveTextContent(
       "Unable to save."
     );
     expect(remember).toBeChecked();
