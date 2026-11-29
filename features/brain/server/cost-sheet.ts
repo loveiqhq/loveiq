@@ -22,14 +22,30 @@ export const COST_SHEET_READ_URL =
 export const TOOL_CATEGORIES = ["Software", "Marketing", "Books", "Other"];
 
 /** Vendors that bill us but never attach a PDF, so their lines are kept by hand. */
-export const NEVER_ATTACHES = [
-  { sheetName: "Figma", why: "emails a receipt link, not a PDF" },
+export const NEVER_ATTACHES: Array<{
+  sheetName: string;
+  why: string;
+  /** The sender's domain (and what it writes about), so the invoice filing does not list their mail as unknown. */
+  sender: RegExp;
+  subject?: RegExp;
+}> = [
+  { sheetName: "Figma", why: "emails a receipt link, not a PDF", sender: /(^|\.)figma\.com$/i },
   {
     sheetName: "Adwords",
     why: "paid by card, so no invoice by email: the month's spend stands in until the invoice is entered",
+    sender: /(^|\.)google\.com$/i,
+    subject: /Google Ads/i,
   },
-  { sheetName: "Upwork - Arsalan Majid", why: "HTML summary, hourly not fixed" },
-  { sheetName: "Domain - united-domains", why: "registrar mails the portfolio owner only" },
+  {
+    sheetName: "ChatGPT",
+    why: "OpenAI emails no invoices since May 2026; the plan is in the admin console",
+    sender: /(^|\.)openai\.com$/i,
+  },
+  {
+    sheetName: "Domain - united-domains",
+    why: "registrar mails the portfolio owner only",
+    sender: /(^|\.)united-domains\.[a-z]+$/i,
+  },
 ];
 
 /** A Costs-tab date serial (a day count between 2009 and 2119); any other number is not a date. */
