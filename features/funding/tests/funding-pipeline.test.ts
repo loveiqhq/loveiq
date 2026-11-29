@@ -1277,3 +1277,61 @@ describe("lists kept in a page's own data", () => {
     expect(performance.now() - t).toBeLessThan(1500);
   });
 });
+
+describe("no equity, and facts that keep up", () => {
+  it("never keeps anything that takes equity", async () => {
+    const { isRuledOut } = await import("@features/funding/logic/types");
+    const { WHO_CAN_APPLY } = await import("@features/funding/logic/review");
+    const { AUDIT_AREAS, COMPANY_PROFILE } = await import("@features/funding/logic/scout");
+    expect(isRuledOut(row({ category: "equity_investment", fit_score: 9 }))).toBe(true);
+    // Hers stays hers.
+    expect(isRuledOut(row({ category: "equity_investment", ajna_status: "Researching" }))).toBe(
+      false
+    );
+    expect(discoverPrompt("x", [], NOW)).toContain("No equity, ever");
+    expect(WHO_CAN_APPLY).toContain("takes equity");
+    expect(COMPANY_PROFILE).toContain("Takes no equity funding");
+    expect(AUDIT_AREAS.join(" ")).not.toContain("optional equity");
+  });
+
+  it("adds what changed in the company's own records to the profile", async () => {
+    const { withFacts, plansPrompt, parsePlans } = await import("@features/funding/logic/scout");
+    const plans = parsePlans(
+      JSON.stringify({
+        summary:
+          "A consumer psychometric assessment company building an AI coach and a patient hub.",
+        themes: ["digital mental-health prevention"],
+        facts: ["2026-12-15: a second managing director was appointed"],
+      }),
+      NOW
+    );
+    expect(withFacts("PROFILE", plans)).toBe(
+      "PROFILE\n- Changes since, from the company's own records (they win where they differ): 2026-12-15: a second managing director was appointed"
+    );
+    expect(withFacts("PROFILE", { ...plans, facts: [] })).toBe("PROFILE");
+    expect(plansPrompt(NOW, [], "PROFILE")).toContain(
+      "## The company facts as the radar knows them\nPROFILE"
+    );
+  });
+});
+
+describe("the newsletters hr@ signed up to on 29 Nov", () => {
+  it("knows their senders by the names they really use", async () => {
+    const { isFunderNewsletter } = await import("@features/funding/logic/sources");
+    for (const sender of [
+      "CNECT Newsroom No-Reply",
+      "EIT",
+      "Wirtschaftsagentur Wien",
+      "Wellcome Trust",
+      "Deutsche Forschungsgemeinschaft",
+      "Stifterverband",
+      "deutsche-startups.de",
+      "foerderberatung-bund@noreply.gsb.bund.de",
+      "BAFA-Newsletter@newsletter.gsb.bund.de",
+      "bmftr-newsletter@newsletter.gsb.bund.de",
+    ])
+      expect(isFunderNewsletter([sender], "Newsletter Dezember", true), sender).toBe(true);
+    // Never an application, whoever sends it.
+    expect(isFunderNewsletter(["EIT"], "Application for Design intern", true)).toBe(false);
+  });
+});

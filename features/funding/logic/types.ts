@@ -322,13 +322,15 @@ export const untouchedByAjna = (r: OpportunityRow) =>
 
 /**
  * The radar's verdict that none of us can apply to a row she has not touched: not eligible, fit
- * 0, or another company we would have to found for almost nothing (fit 1). Kept, so nobody
+ * 0, an equity investment, or another company we would have to found for almost nothing (fit 1). Kept, so nobody
  * researches it again, and shown on the Ruled out tab only (Eman, 29 Nov 2026: "remove stuff we
  * cannot apply to"). Her own "Ruled out" stays on the Radar tab, hers to change.
  */
 export const isRuledOut = (r: OpportunityRow) =>
   untouchedByAjna(r) &&
   (!r.active ||
+    // No equity, ever (Eman, 29 Nov 2026).
+    r.category === "equity_investment" ||
     r.eligibility === "not_eligible" ||
     r.fit_score === 0 ||
     (r.eligibility === "needs_other_entity" && r.fit_score != null && r.fit_score <= 1));
