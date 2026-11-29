@@ -67,6 +67,8 @@ const TROUBLE: Record<VoiceTrouble, [title: string, text: string]> = {
   ],
 };
 
+const VOICE_LOADING = "Getting Mira's voice ready…";
+
 export function VoicePanel({ voice, onType }: { voice: Voice; onType: () => void }) {
   const [tick, setTick] = useState(false);
   const { phase, pause, trouble, heard, saying } = voice;
@@ -124,7 +126,7 @@ export function VoicePanel({ voice, onType }: { voice: Voice; onType: () => void
   const paused = phase === "paused";
   const preparing = phase === "preparing";
   // "Select", never "tap" (A11Y-16): her photo is a button, chosen by a click, a key or a voice too.
-  const [title, sub] =
+  const [title, subLine] =
     phase === "error" && trouble
       ? TROUBLE[trouble]
       : preparing
@@ -150,6 +152,8 @@ export function VoicePanel({ voice, onType }: { voice: Voice; onType: () => void
               : heard
                 ? ["Mira is listening", "Pause when you're done, or select her photo."]
                 : ["Mira is listening", "Speak whenever you're ready. She answers out loud."];
+  // Her voice is still loading (the on-device model, once): a quiet line, never a block.
+  const sub = voice.gettingVoice && (listening || phase === "thinking") ? VOICE_LOADING : subLine;
   const tapLabel =
     listening && heard
       ? "Send what you said"
