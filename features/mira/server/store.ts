@@ -410,6 +410,37 @@ export async function deleteChat(userId: string, chatId: string): Promise<boolea
   return ((await res.json()) as unknown[]).length > 0;
 }
 
+/** A chat's new title (Rename, or Mira's own name for it), for its owner only. */
+export async function renameChat(userId: string, chatId: string, title: string): Promise<boolean> {
+  if (!isUuid(chatId)) return false;
+  const res = await supabaseFetch(
+    `/rest/v1/mira_chat?id=eq.${enc(chatId)}&user_id=eq.${enc(userId)}&select=id`,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ title: title.slice(0, 120) }),
+    }
+  );
+  if (!res.ok) throw new Error(`mira chat rename failed (${res.status})`);
+  return ((await res.json()) as unknown[]).length > 0;
+}
+
+/**
+ * True while a chat is still named after its opening words, as createChat named it: never renamed
+ * by the person, nor named by Mira. Only such a chat gets Mira's own name (a "hi" grows a real one).
+ */
+export async function stillNamedByOpening(userId: string, chatId: string): Promise<boolean> {
+  if (!isUuid(chatId)) return false;
+  const [chat] = await rows<{ title: string }>(
+    `/rest/v1/mira_chat?id=eq.${enc(chatId)}&user_id=eq.${enc(userId)}&select=title&limit=1`
+  );
+  if (!chat) return false;
+  const [first] = await rows<{ content: string }>(
+    `/rest/v1/mira_message?chat_id=eq.${enc(chatId)}&role=eq.user&select=content&order=id.asc&limit=1`
+  );
+  return Boolean(first) && chat.title === first!.content.replace(/\s+/g, " ").slice(0, 80);
+}
+
 /** Deletes every stored chat (and so its messages), and the rated replies' text kept with them. */
 export async function deleteChats(userId: string): Promise<void> {
   await forgetEventText(userId, false);
@@ -468,6 +499,9 @@ export type MiraEventName =
   | "chats_deleted"
   // One chat deleted (round-2 audit CHAT-29): no id, no words.
   | "chat_deleted"
+  // One chat renamed from the sidebar (29 Nov 2026): no id, no words.
+  | "chat_renamed"
+  | "chat_titled"
   | "account_deleted"
   | "nudge_sent"
   | "nudge_clicked"

@@ -132,6 +132,8 @@ beforeEach(() => {
   vi.stubGlobal("SpeechSynthesisUtterance", FakeUtterance);
   vi.spyOn(navigator, "vendor", "get").mockReturnValue("Google Inc.");
   localStorage.clear();
+  // The chat marks the history entries it changes (miraChat): none carries over between tests.
+  window.history.replaceState(null, "", "/");
   localStorage.setItem("mira.consent.v1", JSON.stringify({ version: CONSENT_VERSION }));
   localStorage.setItem("mira.voice.notice.v1", JSON.stringify({ version: VOICE_NOTICE_VERSION }));
 });

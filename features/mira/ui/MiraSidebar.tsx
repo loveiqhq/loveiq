@@ -15,6 +15,7 @@ import {
 } from "react";
 import type { NavEvent, NavPlace, NavSurface } from "@features/mira/server/config";
 import { Wordmark } from "./MiraShell";
+import { ConfirmDelete } from "./kit";
 import { Modal } from "./SupportPanel";
 import { miraApi } from "./api";
 import { sidebarCookie } from "./prefs";
@@ -186,6 +187,19 @@ const SUPPORT_GLYPH = (
   </>
 );
 const CLOSE_GLYPH = <path d="M6 6l12 12M18 6 6 18" />;
+const SEARCH_GLYPH = (
+  <>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m16 16 4.5 4.5" />
+  </>
+);
+const MORE_GLYPH = (
+  <>
+    <circle cx="5.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="18.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+  </>
+);
 /** Phones: the two lines people know from ChatGPT and Claude for "the menu". */
 const MENU_GLYPH = <path d="M4 8.5h16M4 15.5h11" />;
 
@@ -351,11 +365,10 @@ type SidebarProps = {
   /** A reply on its way, a voice session or the sign-up card: New chat waits. */
   newChatBusy?: boolean;
   onSupport: () => void;
-  /**
-   * On the chat page a chat opens by loading its page anew, so it starts exactly as it does from
-   * any link (the chat's state is never carried from one chat into the next).
-   */
-  reloadChats?: boolean;
+  /** On the chat page: a chat picked in the list opens in place, with no page load. */
+  onOpenChat?: (id: string) => void;
+  /** A chat deleted from the list (its ⋯): the chat page starts afresh when it was the open one. */
+  onChatDeleted?: (id: string) => void;
   /** The account, where the page knows it better than the layout (Home's own read). */
   name?: string | null;
   email?: string | null;
@@ -517,7 +530,8 @@ function SidebarBody({
   onNewChat,
   newChatBusy = false,
   onSupport,
-  reloadChats = false,
+  onOpenChat,
+  onChatDeleted,
   name,
   email,
   closed = false,
@@ -527,6 +541,20 @@ function SidebarBody({
   const nav = useMiraNav();
   const heading = useId();
   const [retrying, setRetrying] = useState(false);
+  const [searching, setSearching] = useState(false);
+  // ⌘K or Ctrl+K opens Search chats on wide screens, as in ChatGPT and Claude.
+  useEffect(() => {
+    if (surface !== "sidebar") return;
+    const key = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key !== "k" && e.key !== "K") return;
+      e.preventDefault();
+      setSearching(true);
+      navEvent("search_opened", { surface });
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [surface]);
   if (!nav) return null;
   const who = name ?? nav.name;
   const mail = email ?? nav.email;
@@ -540,16 +568,6 @@ function SidebarBody({
     </>
   );
   const newChatClass = `${ROW} font-semibold text-ap-ink hover:bg-ap-ink/[0.05] active:bg-ap-ink/[0.08] aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
-
-  const openChat = (on: boolean) => (e: MouseEvent<HTMLAnchorElement>) => {
-    // A new tab or window (a modifier, the middle button) is the browser's own: never held.
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    // The chat on screen is already open; and while Mira writes, a voice session runs or the
-    // sign-up card shows, the chat waits, as New chat does (its page would load over them).
-    if (on || newChatBusy) return e.preventDefault();
-    navEvent("chat_opened", { surface });
-    onNavigate?.();
-  };
 
   return (
     <>
@@ -585,6 +603,22 @@ function SidebarBody({
                 {newChatRow}
               </Link>
             )}
+          </li>
+          <li>
+            <button
+              type="button"
+              title={tip("Search chats")}
+              aria-haspopup="dialog"
+              aria-keyshortcuts={surface === "sidebar" ? "Meta+K Control+K" : undefined}
+              onClick={() => {
+                setSearching(true);
+                navEvent("search_opened", { surface });
+              }}
+              className={`${ROW} ${tone(false)}`}
+            >
+              <RowIcon>{SEARCH_GLYPH}</RowIcon>
+              <span className={LABEL}>Search chats</span>
+            </button>
           </li>
           {PLACES.map((p, i) => {
             const on = p.key === active;
@@ -623,43 +657,18 @@ function SidebarBody({
         </h2>
         {nav.chats && nav.chats.length ? (
           <ul className="flex flex-col gap-0.5">
-            {nav.chats.map((c) => {
-              const on = c.id === chatId;
-              const held = newChatBusy && !on;
-              const className = `${ROW} ${on ? "bg-ap-ink/[0.07] font-medium text-ap-ink" : "text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink active:bg-ap-ink/[0.08]"} ${held ? "cursor-not-allowed opacity-50" : ""}`;
-              const label = (
-                <span dir="auto" className="min-w-0 flex-1 truncate">
-                  {c.title}
-                </span>
-              );
-              const href = `/mira?chat=${c.id}`;
-              return (
-                <li key={c.id}>
-                  {reloadChats ? (
-                    <a
-                      href={href}
-                      aria-current={on ? "page" : undefined}
-                      aria-disabled={held || undefined}
-                      onClick={openChat(on)}
-                      className={className}
-                    >
-                      {label}
-                    </a>
-                  ) : (
-                    <Link
-                      href={href}
-                      prefetch={false}
-                      aria-current={on ? "page" : undefined}
-                      aria-disabled={held || undefined}
-                      onClick={openChat(on)}
-                      className={className}
-                    >
-                      {label}
-                    </Link>
-                  )}
-                </li>
-              );
-            })}
+            {nav.chats.map((c) => (
+              <ChatRow
+                key={c.id}
+                chat={c}
+                on={c.id === chatId}
+                busy={newChatBusy}
+                onOpenChat={onOpenChat}
+                onChatDeleted={onChatDeleted}
+                onNavigate={onNavigate}
+                surface={surface}
+              />
+            ))}
           </ul>
         ) : nav.failed ? (
           <p role="status" className="px-[10px] text-[13px] leading-snug text-ap-muted">
@@ -746,6 +755,301 @@ function SidebarBody({
           <span className="sr-only">, Settings</span>
         </Link>
       </div>
+      {searching ? (
+        <ChatSearch
+          onClose={() => setSearching(false)}
+          onPick={(id) => {
+            setSearching(false);
+            navEvent("chat_opened", { surface });
+            onNavigate?.();
+            onOpenChat?.(id);
+          }}
+          inPlace={Boolean(onOpenChat)}
+        />
+      ) : null}
     </>
+  );
+}
+
+/** A chat's ⋯ actions, as quiet pills in the row itself (no floating menu to clip or lose). */
+const TRAY = `inline-flex h-8 items-center rounded-full border border-ap-line bg-white px-3 text-[13px] font-semibold transition-colors hover:bg-ap-ground ${RING}`;
+
+/**
+ * One chat in the list: open it (in place on the chat page), or its ⋯ for Rename and Delete,
+ * right there in the row. Rename edits the title where it stands (Enter or leaving the field saves,
+ * Escape keeps it); Delete asks first, as every delete in Mira does.
+ */
+function ChatRow({
+  chat: c,
+  on,
+  busy,
+  onOpenChat,
+  onChatDeleted,
+  onNavigate,
+  surface,
+}: {
+  chat: ChatSummary;
+  on: boolean;
+  /** Mira writes, a voice session runs or the sign-up card shows: the list waits, as New chat does. */
+  busy: boolean;
+  onOpenChat?: (id: string) => void;
+  onChatDeleted?: (id: string) => void;
+  onNavigate?: () => void;
+  surface: NavSurface;
+}) {
+  const nav = useMiraNav();
+  const field = useId();
+  const row = useRef<HTMLLIElement | null>(null);
+  /** Rename is settled (saved, or kept with Escape): the field's blur as it goes changes nothing. */
+  const done = useRef(false);
+  // The name it had when the list was drawn: a new one (Mira's, or the person's) resolves in.
+  const [named] = useState(c.title);
+  const held = busy && !on;
+  const [mode, setMode] = useState<"idle" | "actions" | "rename" | "delete" | "busy">("idle");
+  const [draft, setDraft] = useState(c.title);
+  const [error, setError] = useState<string | null>(null);
+  const href = `/mira?chat=${c.id}`;
+  const open = (e: MouseEvent<HTMLAnchorElement>) => {
+    // A new tab or window (a modifier, the middle button) is the browser's own: never held.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    // The chat on screen is already open; and while Mira writes, a voice session runs or the
+    // sign-up card shows, the chat waits, as New chat does.
+    if (on || held) return e.preventDefault();
+    navEvent("chat_opened", { surface });
+    if (onOpenChat) {
+      e.preventDefault();
+      onOpenChat(c.id);
+    }
+    onNavigate?.();
+  };
+  async function rename() {
+    const title = draft.replace(/\s+/g, " ").trim();
+    if (!title || title === c.title) return setMode("idle");
+    done.current = true; // the blur as the field goes changes nothing
+    setMode("busy");
+    const r = await miraApi<{ title?: string }>(`/api/mira/chats/${c.id}`, {
+      method: "PATCH",
+      body: { title },
+    });
+    if (!r.ok) {
+      done.current = false;
+      setError(r.data.error ?? "That didn't save. Please try again.");
+      return setMode("rename");
+    }
+    nav?.setChats((all) =>
+      all.map((x) => (x.id === c.id ? { ...x, title: r.data.title ?? title } : x))
+    );
+    setError(null);
+    setMode("idle");
+  }
+  async function remove() {
+    if (mode === "busy") return;
+    setMode("busy");
+    const r = await miraApi(`/api/mira/chats/${c.id}`, { method: "DELETE" });
+    if (!r.ok && r.status !== 404) {
+      setError(r.data.error ?? "That didn't go through. Please try again.");
+      return setMode("delete");
+    }
+    // The focus goes on to the next chat in the list (or the one before), never to the page.
+    const li = row.current;
+    (li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector("a")?.focus();
+    nav?.setChats((all) => all.filter((x) => x.id !== c.id));
+    onChatDeleted?.(c.id);
+  }
+
+  if (mode === "rename" || (mode === "busy" && draft !== c.title && !error)) {
+    return (
+      <li className="px-0.5 py-0.5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void rename();
+          }}
+        >
+          <label htmlFor={field} className="sr-only">
+            Rename this chat
+          </label>
+          <input
+            id={field}
+            autoFocus
+            value={draft}
+            maxLength={80}
+            dir="auto"
+            aria-describedby={error ? `${field}-error` : undefined}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => {
+              if (!done.current) void rename();
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              done.current = true;
+              setDraft(c.title);
+              setError(null);
+              setMode("idle");
+            }}
+            className="h-9 w-full rounded-[10px] border border-ap-purple bg-white px-[10px] text-[16px] text-ap-ink outline-none"
+          />
+        </form>
+        {error ? (
+          <p
+            id={`${field}-error`}
+            role="alert"
+            className="px-[10px] pt-1 text-[12px] text-ap-bad-ink"
+          >
+            {error}
+          </p>
+        ) : null}
+      </li>
+    );
+  }
+  if (mode === "delete" || mode === "busy") {
+    return (
+      <li ref={row} className="py-1">
+        <ConfirmDelete
+          question={`Delete “${c.title}”? Its messages are deleted for good. This can't be undone.`}
+          busy={mode === "busy"}
+          error={error}
+          onConfirm={() => void remove()}
+          onKeep={() => {
+            setError(null);
+            setMode("idle");
+          }}
+        />
+      </li>
+    );
+  }
+  const linkClass = `${ROW} pr-10 ${on ? "bg-ap-ink/[0.07] font-medium text-ap-ink" : "text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink active:bg-ap-ink/[0.08]"} ${held ? "cursor-not-allowed opacity-50" : ""}`;
+  const label = (
+    <span
+      key={c.title}
+      dir="auto"
+      className={`min-w-0 flex-1 truncate ${c.title !== named ? "motion-safe:animate-mira-word" : ""}`}
+    >
+      {c.title}
+    </span>
+  );
+  return (
+    <li
+      className="group/chat relative"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && mode === "actions") setMode("idle");
+      }}
+    >
+      <Link
+        href={href}
+        prefetch={false}
+        aria-current={on ? "page" : undefined}
+        aria-disabled={held || undefined}
+        onClick={open}
+        className={linkClass}
+      >
+        {label}
+      </Link>
+      <button
+        type="button"
+        aria-label={`More for “${c.title}”`}
+        aria-expanded={mode === "actions"}
+        aria-disabled={busy || undefined}
+        onClick={() => {
+          if (!busy) setMode(mode === "actions" ? "idle" : "actions");
+        }}
+        className={`absolute right-1 top-0 flex h-11 w-8 items-center justify-center rounded-lg text-ap-muted hover:text-ap-ink lg:h-9 ${surface === "menu" || mode === "actions" || on ? "" : "transition-opacity duration-150 motion-reduce:transition-none lg:[@media(hover:hover)]:opacity-0 lg:[@media(hover:hover)]:group-focus-within/chat:opacity-100 lg:[@media(hover:hover)]:group-hover/chat:opacity-100"} ${RING}`}
+      >
+        <Icon size={18}>{MORE_GLYPH}</Icon>
+      </button>
+      {mode === "actions" ? (
+        <div className="flex gap-1.5 px-[10px] pb-2 pt-1 motion-safe:animate-mira-reply">
+          <button
+            type="button"
+            onClick={() => {
+              done.current = false;
+              setDraft(c.title);
+              setMode("rename");
+            }}
+            className={TRAY}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("delete")}
+            className={`${TRAY} text-ap-bad-ink`}
+          >
+            Delete
+          </button>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Search chats (29 Nov 2026): the person's chats by their names, as they type, newest first;
+ * Enter opens the first. Mira's own names make this worth having.
+ */
+function ChatSearch({
+  onClose,
+  onPick,
+  inPlace,
+}: {
+  onClose: () => void;
+  onPick: (id: string) => void;
+  inPlace: boolean;
+}) {
+  const nav = useMiraNav();
+  const [q, setQ] = useState("");
+  const list = useRef<HTMLUListElement | null>(null);
+  const all = nav?.chats ?? [];
+  const words = q.trim().toLowerCase();
+  const found = all.filter((c) => c.title.toLowerCase().includes(words)).slice(0, 50);
+  return (
+    <Modal label="Search chats" closeOnBackdrop onClose={onClose}>
+      <label htmlFor="mira-chat-search" className="font-serif text-[22px] font-medium">
+        Search chats
+      </label>
+      <input
+        id="mira-chat-search"
+        data-autofocus
+        type="search"
+        value={q}
+        autoComplete="off"
+        placeholder="A word from a chat's name"
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          list.current?.querySelector<HTMLAnchorElement>("a")?.click();
+        }}
+        className="mt-3 h-12 w-full rounded-full border border-ap-field bg-white px-5 text-[16px] text-ap-ink outline-none placeholder:text-ap-muted focus:border-ap-purple"
+      />
+      {found.length ? (
+        <ul ref={list} className="-mx-2 mt-3 flex max-h-[50dvh] flex-col gap-0.5 overflow-y-auto">
+          {found.map((c) => (
+            <li key={c.id}>
+              <Link
+                href={`/mira?chat=${c.id}`}
+                prefetch={false}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  if (inPlace) e.preventDefault();
+                  onPick(c.id);
+                }}
+                className={`${ROW} text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink`}
+              >
+                <span dir="auto" className="min-w-0 flex-1 truncate">
+                  {c.title}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p role="status" className="mt-4 text-[14px] text-ap-muted">
+          {all.length ? "No chat has that in its name." : "Your chats will show up here."}
+        </p>
+      )}
+    </Modal>
   );
 }

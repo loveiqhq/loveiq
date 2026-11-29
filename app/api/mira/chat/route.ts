@@ -47,9 +47,9 @@ import { crisisFor, requestCountry } from "@features/mira/server/crisis";
 import { goalsForPrompt } from "@features/mira/server/goals";
 import { invitationShown } from "@features/mira/server/intake";
 import { journalContext } from "@features/mira/server/journal";
-import { neutralTitle, shownTitle } from "@features/mira/server/chat-titles";
+import { cleanTitle, neutralTitle, shownTitle } from "@features/mira/server/chat-titles";
 import { isMinor, stopForMinor } from "@features/mira/server/minor";
-import { askModel, type MiraTurn } from "@features/mira/server/model";
+import { askTitle, askModel, type MiraTurn } from "@features/mira/server/model";
 import { CRISIS_QUIET_DAYS, hadCrisis, lastChat } from "@features/mira/server/nudges";
 import {
   STABLE_INSTRUCTIONS,
@@ -63,6 +63,8 @@ import { getMiraAccount } from "@features/mira/server/session";
 import {
   addMessages,
   createChat,
+  renameChat,
+  stillNamedByOpening,
   deleteAnonChats,
   findAssessment,
   getMessages,
@@ -490,6 +492,21 @@ export async function POST(request: Request) {
   let ask: string | null = null;
   let goal: string | null = null;
 
+  // Mira names the chat for its list while she answers (29 Nov 2026), from the person's own words
+  // only: a new chat, or one still named after its opening words (a "hi"), once there are enough
+  // words to name. A rename is kept, a crisis is never named (cleanTitle refuses its words too).
+  const theirWords = turns
+    .filter((t) => t.role === "user")
+    .map((t) => (typeof t.content === "string" ? t.content : ""))
+    .join("\n");
+  const naming: Promise<string | null> =
+    account && remember && theirWords.split(/\s+/).filter(Boolean).length >= 4
+      ? Promise.resolve()
+          .then(() => (chatId ? stillNamedByOpening(account.id, chatId) : true))
+          .then(async (due) => (due ? cleanTitle((await askTitle(theirWords)) ?? "") : null))
+          .catch(() => null)
+      : Promise.resolve(null);
+
   const result = await askModel(
     STABLE_INSTRUCTIONS,
     [
@@ -557,6 +574,15 @@ export async function POST(request: Request) {
   const now = new Date();
   const named =
     crisis || refused ? neutralTitle(now, timeZone) : message.replace(/\s+/g, " ").slice(0, 80);
+  // Mira's name, when it is ready by now or within a moment (never for a crisis, a declined reply
+  // or an under-18 stop).
+  const better =
+    crisis || refused || minor
+      ? null
+      : await Promise.race([
+          naming,
+          new Promise<null>((done) => setTimeout(() => done(null), 1_500)),
+        ]);
   // A spoken turn is tagged with its voice session in an account only (server/voice.ts).
   const voiceSession = account ? voice?.session : undefined;
   const exchange = [
@@ -564,6 +590,7 @@ export async function POST(request: Request) {
     { role: "assistant" as const, content: reply, sources, ask, goal, voiceSession },
     ...(invitation ? [{ role: "assistant" as const, content: invitation, voiceSession }] : []),
   ];
+  let titled = false; // Mira named the chat just now (AP › Mira › Menu)
   if (minor) {
     // An under-18 stop keeps nothing: stopForMinor deletes the account's chats, this one too,
     // and what this browser had kept signed out.
@@ -572,8 +599,12 @@ export async function POST(request: Request) {
   } else if (account && remember) {
     try {
       if (!chatId) {
-        chatId = await createChat(account.id, named);
-        title = shownTitle(named, now, timeZone);
+        chatId = await createChat(account.id, better ?? named);
+        titled = Boolean(better);
+        title = shownTitle(better ?? named, now, timeZone);
+      } else if (better && (await renameChat(account.id, chatId, better).catch(() => false))) {
+        title = better; // the list shows Mira's name for it from now on
+        titled = true;
       }
       const ids = await addMessages(chatId, exchange);
       messageId = ids[1] ?? null;
@@ -596,6 +627,7 @@ export async function POST(request: Request) {
   }
 
   if (isFirst) logMiraEvent("chat_started", who, { signedIn: Boolean(account), chip });
+  if (titled) logMiraEvent("chat_titled", who);
   // With its chat's id, so the picks forget it when that chat is deleted (round-3 R3-DATA-1).
   if (chip === -1 && out?.topic && !crisis) {
     logMiraEvent("chat_topic", who, { topic: out.topic, ...(chatId ? { chat: chatId } : {}) });

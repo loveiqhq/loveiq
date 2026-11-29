@@ -205,6 +205,50 @@ export async function askModel(
   return strip(await callModel(key, fallback, stable, personal, turns, left));
 }
 
+const TITLE_PROMPT =
+  "Name this conversation for a list of chats. Reply with the title only: two to six words, in the language the person writes in, in sentence case, with no quotes, emoji or full stop. Name the topic plainly and kindly. Never use a name, explicit or clinical sexual words, or words about crisis or self-harm.";
+
+/**
+ * A short name for a chat's list (29 Nov 2026), from the person's own words only (never Mira's),
+ * by the fallback model, which is quick and cheap: null when it isn't switched on, slow or
+ * unclear. chat-titles.ts cleanTitle checks what comes back.
+ */
+export async function askTitle(words: string): Promise<string | null> {
+  const key = process.env.MIRA_LLM_KEY;
+  if (!key) return null;
+  const model = fallbackModelName();
+  try {
+    const res = await fetchWithTimeout(apiUrl(), {
+      method: "POST",
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 24,
+        system: TITLE_PROMPT,
+        messages: [{ role: "user", content: words.slice(0, 1500) }],
+      }),
+      timeoutMs: 4_000,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      content?: ContentBlock[];
+      usage?: Usage;
+    } | null;
+    if (data?.usage) recordUsage(model, data.usage);
+    const text = (data?.content ?? [])
+      .filter((b) => b.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("");
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
 function strip({ retry: _retry, ...result }: Attempt): ModelResult {
   return result as ModelResult;
 }

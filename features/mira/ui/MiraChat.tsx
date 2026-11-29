@@ -23,6 +23,7 @@ import {
   type ChatSummary,
 } from "./MiraSidebar";
 import { ReviewsWelcome } from "./reviews/PublicReviews";
+import { AfterReveal, RevealText, moves, revealMs, wordsIn } from "./reveal";
 import { SignedOutNotice } from "./account/SignedOut";
 import { ReviewAsk, THUMBS_FOR_ASK, reviewAskDue } from "./reviews/ReviewAsk";
 import { TalkButton, VoiceEnded, VoicePanel } from "./voice/VoicePanel";
@@ -182,6 +183,10 @@ function Chat({
   const sidebarClosed = useMiraNav()!.closed;
   const [menuOpen, setMenuOpen] = useState(false);
   const [chatId, setChatId] = useState<string | null>(initialChatId);
+  /** A chat picked in the list, on its way (switchChat): no welcome or prompts meanwhile. */
+  const [opening, setOpening] = useState(false);
+  /** The chat asked for last: one asked for earlier that loads after it never takes its place. */
+  const wanted = useRef<string | null>(initialChatId);
   // Signed out: the chat Mira keeps from this browser (from 24 Nov 2026, under the tick that names
   // it), sent back with each message and carried into an account at sign-up.
   const [anonChat, setAnonChat] = useState<string | null>(null);
@@ -249,12 +254,15 @@ function Chat({
   /**
    * A saved chat, opened by its link (Home, the list, a nudge): on screen; gone (deleted: said so,
    * the address forgets it and a new chat begins); or not loaded (a blip: said so with Try again,
-   * and the chat is kept, so what is typed goes on in it). Round-2 audit CHAT-16.
+   * and the chat is kept, so what is typed goes on in it). Round-2 audit CHAT-16. Only the chat
+   * asked for last shows (false for one overtaken by another).
    */
   const openChat = useCallback(async (id: string) => {
+    wanted.current = id;
     const chat = await miraApi<{ messages: StoredTurn[]; added?: string[] }>(
       `/api/mira/chats/${id}`
     );
+    if (wanted.current !== id) return false;
     if (chat.ok) {
       setError(null);
       setUnloaded(false);
@@ -271,13 +279,14 @@ function Chat({
       );
     } else if (chat.status === 404) {
       setChatId(null);
-      window.history.replaceState(null, "", "/mira");
+      window.history.replaceState({ miraChat: null }, "", "/mira");
       setNotice("That chat isn't here any more. It may have been deleted.");
     } else if (chat.status === 401) {
       setLost(true);
     } else {
       setUnloaded(true);
     }
+    return true;
   }, []);
 
   useEffect(() => {
@@ -302,6 +311,15 @@ function Chat({
     }
     setTipSeen(local.styleTipSeen());
     void (async () => {
+      // Back from another page draws this page as it was first served, before chats were opened in
+      // place (switchChat) or begun anew: the chat this entry of the history last showed (marked by
+      // this page as it changed the address) comes back, else the one the page was served with.
+      const marked = (window.history.state as { miraChat?: string | null } | null)?.miraChat;
+      const asked = marked === undefined ? initialChatId : marked;
+      if (asked !== initialChatId) {
+        setChatId(asked);
+        setOpening(Boolean(asked));
+      }
       const me = await miraApi<{
         chats: ChatSummary[];
         profile: { style: Style; reply_language?: string | null; country?: string | null };
@@ -314,7 +332,8 @@ function Chat({
         setCountry(me.data.profile.country ?? null);
         setBodyDue(me.data.bodyCheck?.due ?? null);
       }
-      if (initialChatId) await openChat(initialChatId);
+      if (asked) await openChat(asked);
+      setOpening(false);
       setReady(true);
     })();
   }, [signedIn, initialChatId, openChat, resetChats]);
@@ -396,7 +415,7 @@ function Chat({
     const message = text.trim();
     // Past the free message too: the server answers a crisis message whatever the limits, and
     // gives any other the sign-up card (round-2 audit CHAT-22).
-    if (!message || sending) return;
+    if (!message || sending || opening) return;
     // A message right after Mira asked an intake question answers it, tapped or typed; a skip
     // doesn't. Only the question's id is sent, for the "how well Mira knows you" figures.
     const last = messages.at(-1);
@@ -558,14 +577,16 @@ function Chat({
           },
           ...c.filter((x) => x.id !== keptIn),
         ]);
-      window.history.replaceState(null, "", `/mira?chat=${keptIn}`);
+      window.history.replaceState({ miraChat: keptIn }, "", `/mira?chat=${keptIn}`);
     } else if (keptIn && signedIn) {
-      // A chat that goes on moves to the top of the list, where the next load puts it too.
+      // A chat that goes on moves to the top of the list, where the next load puts it too, under
+      // the name Mira gives it once its words say what it is about.
       setChats((c) => {
         const at = c.findIndex((x) => x.id === keptIn);
-        if (at <= 0) return c;
+        if (at < 0) return c;
+        const title = res.data.title ?? c[at]!.title;
         return [
-          { ...c[at]!, updated_at: new Date().toISOString() },
+          { ...c[at]!, title, updated_at: new Date().toISOString() },
           ...c.slice(0, at),
           ...c.slice(at + 1),
         ];
@@ -660,18 +681,80 @@ function Chat({
     }
   }
 
-  /** Off while the sign-up card shows, so the chat it promises to bring along isn't wiped. */
-  function newChat() {
-    if (sending || voiceOn) return; // a reply on its way, or a voice session, belongs to this chat
+  /** What the chat on screen leaves behind when another takes its place (New chat, the list). */
+  function leave() {
+    wanted.current = null;
     voice.dismissEnded();
     setMessages([]);
-    setChatId(null);
     setAnonChat(null); // a new chat is kept apart from the last one
     setError(null);
     setUnloaded(false);
     setNotice(null);
     setNps(null);
-    window.history.replaceState(null, "", "/mira");
+    setOpening(false);
+    setDeleting(null); // a question about the last chat is none about the next
+    setDeleteError(null);
+  }
+
+  /**
+   * A chat picked in the sidebar or the menu opens in place, with no page load: the address names
+   * it (Back and Forward step through the chats opened), the list stays as it was scrolled, and
+   * nothing of the last chat comes along (leave). Held, as New chat is, while Mira writes or a
+   * voice session runs.
+   */
+  async function switchChat(id: string, push = true) {
+    if (id === chatId || sending || voiceOn) return;
+    leave();
+    setChatId(id);
+    setOpening(true);
+    if (push) window.history.pushState({ miraChat: id }, "", `/mira?chat=${id}`);
+    if (!(await openChat(id))) return;
+    setOpening(false);
+    // Wide screens, where the list stays in view: on to the message box. Phones: the conversation,
+    // so the keyboard doesn't cover it.
+    const wide = window.matchMedia?.("(min-width: 1024px)").matches;
+    (wide ? inputRef.current : listRef.current)?.focus({ preventScroll: true });
+  }
+
+  /** A chat deleted from the list: the one on screen ends as with "Delete this chat". */
+  function chatGone(id: string) {
+    if (id !== chatId) return;
+    newChat();
+    setNotice("Chat deleted.");
+  }
+
+  // Back and Forward between chats opened in place: the address says which chat is on screen.
+  // While Mira writes or a voice session runs, the chat stays (as the sidebar holds it).
+  useEffect(() => {
+    if (!signedIn) return;
+    const moved = () => {
+      const here = new URL(window.location.href);
+      if (here.pathname !== "/mira") return; // back to another page: that page's own
+      const id = here.searchParams.get("chat");
+      if (id === chatId) return;
+      if (sending || voiceOn) {
+        window.history.pushState(
+          { miraChat: chatId },
+          "",
+          chatId ? `/mira?chat=${chatId}` : "/mira"
+        );
+      } else if (id) {
+        void switchChat(id, false);
+      } else {
+        leave();
+        setChatId(null);
+      }
+    };
+    window.addEventListener("popstate", moved);
+    return () => window.removeEventListener("popstate", moved);
+  });
+
+  /** Off while the sign-up card shows, so the chat it promises to bring along isn't wiped. */
+  function newChat() {
+    if (sending || voiceOn) return; // a reply on its way, or a voice session, belongs to this chat
+    leave();
+    setChatId(null);
+    window.history.replaceState({ miraChat: null }, "", "/mira");
     if (signedIn) return;
     // The free messages are used: a new chat needs the free account too.
     if (freeLeft === 0) {
@@ -829,14 +912,29 @@ function Chat({
   const empty = !started || atStart;
   // A saved chat that didn't load is no new chat: no welcome or prompts in its place.
   // A chat opened by its link loads first: the welcome would only flash before it.
-  const showWelcome = empty && (ready || !initialChatId) && !unloaded && !lost;
-  const showChips = ready && empty && !gate && !unloaded && !minor && !lost;
+  const showWelcome = empty && (ready || !initialChatId) && !unloaded && !lost && !opening;
+  const showChips = ready && empty && !gate && !unloaded && !minor && !lost && !opening;
+  // Mira's words arrive word by word (ui/reveal.tsx): a reply's second part (the invitation) waits
+  // for the first, and what follows each comes once its words are in. A crisis reply is there at
+  // once, as is every reply where nothing moves.
+  const reveal = new Map<number, { delay: number; after: number }>();
+  if (moves()) {
+    let at = 0;
+    messages.forEach((m, i) => {
+      if (m.role !== "assistant") return void (at = 0);
+      if (!m.live || m.crisis) return;
+      const takes = revealMs(wordsIn(withGuideLinks(m.content)));
+      reveal.set(i, { delay: at, after: at + takes });
+      at += takes;
+    });
+  }
+  const after = (i: number) => reveal.get(i)?.after ?? 0;
 
   return (
     <div className="bg-white font-sans text-ap-ink selection:bg-ap-lilac">
       {/* Signed in, wide screens: the sidebar beside the chat (MiraSidebar.tsx), the same one every
           signed-in page has; phones open it as the menu from the header. A chat in its list opens
-          by loading its page, so each starts exactly as it does from any link. */}
+          in place (switchChat), with nothing of the last one carried over. */}
       <div className="lg:flex">
         {signedIn ? (
           <MiraSidebar
@@ -845,7 +943,8 @@ function Chat({
             onNewChat={newChat}
             newChatBusy={sending || gate || voiceOn}
             onSupport={() => setSupportOpen(true)}
-            reloadChats
+            onOpenChat={(id) => void switchChat(id)}
+            onChatDeleted={chatGone}
           />
         ) : null}
         <div className="min-w-0 flex-1">
@@ -1020,9 +1119,15 @@ function Chat({
                           ) : (
                             <p
                               dir="auto"
-                              className={`whitespace-pre-wrap text-[16px] leading-[1.65] [overflow-wrap:anywhere] sm:max-w-[88%] ${m.live ? "motion-safe:animate-mira-reply" : ""}`}
+                              className={`whitespace-pre-wrap text-[16px] leading-[1.65] [overflow-wrap:anywhere] sm:max-w-[88%] ${m.live && !reveal.has(i) ? "motion-safe:animate-mira-reply" : ""}`}
                             >
-                              {withGuideLinks(m.content)}
+                              {reveal.has(i) ? (
+                                <RevealText delayMs={reveal.get(i)!.delay}>
+                                  {withGuideLinks(m.content)}
+                                </RevealText>
+                              ) : (
+                                withGuideLinks(m.content)
+                              )}
                             </p>
                           )}
                           {m.role === "assistant" &&
@@ -1030,76 +1135,88 @@ function Chat({
                           i === messages.length - 1 &&
                           !sending &&
                           !gate ? (
-                            <IntakeAnswers
-                              questionId={m.ask}
-                              onAnswer={(answer) => reply(answer)}
-                              onSkip={() => reply(SKIP_ANSWER, { skip: true })}
-                            />
+                            <AfterReveal afterMs={after(i)}>
+                              <IntakeAnswers
+                                questionId={m.ask}
+                                onAnswer={(answer) => reply(answer)}
+                                onSkip={() => reply(SKIP_ANSWER, { skip: true })}
+                              />
+                            </AfterReveal>
                           ) : null}
                           {isInvitation(m) && i === messages.length - 1 && !sending && !gate ? (
-                            <div className="flex flex-wrap gap-2">
-                              {miraConfig.intakeReplyButtons.map((label) => (
-                                <button
-                                  key={label}
-                                  type="button"
-                                  onClick={() => reply(label)}
-                                  className={ANSWER_CHIP}
-                                >
-                                  {label}
-                                </button>
-                              ))}
-                            </div>
+                            <AfterReveal afterMs={after(i)}>
+                              <div className="flex flex-wrap gap-2">
+                                {miraConfig.intakeReplyButtons.map((label) => (
+                                  <button
+                                    key={label}
+                                    type="button"
+                                    onClick={() => reply(label)}
+                                    className={ANSWER_CHIP}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                            </AfterReveal>
                           ) : null}
                           {m.role === "assistant" && m.goal && !minor ? (
-                            <GoalSuggestion text={m.goal} signedIn={signedIn} added={m.goalAdded} />
+                            <AfterReveal afterMs={after(i)}>
+                              <GoalSuggestion
+                                text={m.goal}
+                                signedIn={signedIn}
+                                added={m.goalAdded}
+                              />
+                            </AfterReveal>
                           ) : null}
                           {m.role === "assistant" && !isInvitation(m) ? (
-                            <div
-                              className={`-ml-2 flex flex-wrap items-center text-[12px] text-ap-muted ${m.live ? "[animation-delay:250ms] motion-safe:animate-mira-reply" : ""}`}
-                            >
-                              <button
-                                type="button"
-                                aria-label="Helpful"
-                                aria-pressed={m.rated === 1}
-                                aria-disabled={m.rated === -1 || undefined}
-                                onClick={() => rate(m, 1)}
-                                className={`${RATE_BUTTON} ${m.rated === 1 ? "text-ap-purple" : ""}`}
+                            <AfterReveal afterMs={after(i)}>
+                              <div
+                                className={`-ml-2 flex flex-wrap items-center text-[12px] text-ap-muted ${m.live && !reveal.has(i) ? "[animation-delay:250ms] motion-safe:animate-mira-reply" : ""}`}
                               >
-                                <ThumbIcon up />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label="Not helpful"
-                                aria-pressed={m.rated === -1}
-                                aria-disabled={m.rated === 1 || undefined}
-                                onClick={() => rate(m, -1)}
-                                className={`${RATE_BUTTON} ${m.rated === -1 ? "text-ap-purple" : ""}`}
-                              >
-                                <ThumbIcon />
-                              </button>
-                              {m.sources?.length ? (
-                                <span className="ml-1.5 [overflow-wrap:anywhere]">
-                                  Sources:{" "}
-                                  {m.sources.map((s, j) => (
-                                    <span key={s.id}>
-                                      {j > 0 ? ", " : ""}
-                                      {s.link ? (
-                                        <a
-                                          href={s.link}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="underline"
-                                        >
-                                          {s.label}
-                                        </a>
-                                      ) : (
-                                        s.label
-                                      )}
-                                    </span>
-                                  ))}
-                                </span>
-                              ) : null}
-                            </div>
+                                <button
+                                  type="button"
+                                  aria-label="Helpful"
+                                  aria-pressed={m.rated === 1}
+                                  aria-disabled={m.rated === -1 || undefined}
+                                  onClick={() => rate(m, 1)}
+                                  className={`${RATE_BUTTON} ${m.rated === 1 ? "text-ap-purple" : ""}`}
+                                >
+                                  <ThumbIcon up />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Not helpful"
+                                  aria-pressed={m.rated === -1}
+                                  aria-disabled={m.rated === 1 || undefined}
+                                  onClick={() => rate(m, -1)}
+                                  className={`${RATE_BUTTON} ${m.rated === -1 ? "text-ap-purple" : ""}`}
+                                >
+                                  <ThumbIcon />
+                                </button>
+                                {m.sources?.length ? (
+                                  <span className="ml-1.5 [overflow-wrap:anywhere]">
+                                    Sources:{" "}
+                                    {m.sources.map((s, j) => (
+                                      <span key={s.id}>
+                                        {j > 0 ? ", " : ""}
+                                        {s.link ? (
+                                          <a
+                                            href={s.link}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="underline"
+                                          >
+                                            {s.label}
+                                          </a>
+                                        ) : (
+                                          s.label
+                                        )}
+                                      </span>
+                                    ))}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </AfterReveal>
                           ) : null}
                         </div>
                       ))}
@@ -1164,14 +1281,20 @@ function Chat({
                       ) : null}
                       {sending ? (
                         <div className="flex items-center gap-2.5 py-1 motion-safe:animate-mira-reply">
-                          <Image
-                            src="/images/mira/mira.webp"
-                            alt=""
-                            width={24}
-                            height={24}
-                            unoptimized
-                            className="h-6 w-6 rounded-full object-cover"
-                          />
+                          <span className="relative flex h-6 w-6 shrink-0">
+                            <span
+                              aria-hidden="true"
+                              className="absolute -inset-1 rounded-full bg-ap-mist opacity-70 motion-safe:animate-mira-listen"
+                            />
+                            <Image
+                              src="/images/mira/mira.webp"
+                              alt=""
+                              width={24}
+                              height={24}
+                              unoptimized
+                              className="relative h-6 w-6 rounded-full object-cover"
+                            />
+                          </span>
                           <span aria-hidden="true" className="flex items-center gap-1.5">
                             {[0, 140, 280].map((delay) => (
                               <span
@@ -1295,7 +1418,7 @@ function Chat({
                           {voice.supported && !input.trim() ? (
                             <TalkButton
                               onClick={talk}
-                              disabled={sending || !ready}
+                              disabled={sending || !ready || opening}
                               invited={voice.invited}
                             />
                           ) : (
@@ -1438,7 +1561,8 @@ function Chat({
           onNewChat={newChat}
           newChatBusy={sending || gate || voiceOn}
           onSupport={() => setSupportOpen(true)}
-          reloadChats
+          onOpenChat={(id) => void switchChat(id)}
+          onChatDeleted={chatGone}
           onClose={() => setMenuOpen(false)}
         />
       ) : null}
