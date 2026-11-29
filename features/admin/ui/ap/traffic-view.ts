@@ -14,19 +14,19 @@ import {
   type GoodWhen,
   type Unit,
 } from "@features/admin/server/ap/format";
-import {
-  TILE_NEEDS,
-  type IntentRow,
-  type PerfRow,
-  type PerfTable,
-  type QualityDot,
-  type TrafficTiles,
+import type {
+  IntentRow,
+  PerfRow,
+  PerfTable,
+  QualityDot,
+  TrafficTiles,
 } from "@features/admin/server/ap/traffic";
 import {
   contribution,
   kpi,
   KPI_KEYS,
   ratioOrNull as q,
+  TILE_NEEDS,
   type Assumptions,
   type Counts,
   type KpiKey,

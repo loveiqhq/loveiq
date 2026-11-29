@@ -106,3 +106,18 @@ export function kpi(key: KpiKey, c: Counts, a: Assumptions): number | null {
 }
 
 export { div as ratioOrNull };
+
+export type Needs = "visitors" | "spend" | "people" | "starts";
+
+/** What each headline figure is made of: the first of these that is blocked blanks it. */
+export const TILE_NEEDS: Record<KpiKey, Needs[]> = {
+  spend: ["spend"],
+  cpc: ["spend"],
+  visitors: ["visitors"],
+  submitCvr: ["visitors", "people"],
+  contribPerVisitor: ["visitors", "spend", "people"],
+  revPerVisitor: ["visitors", "people"],
+  roas: ["spend", "people"],
+  visitorToPaid: ["visitors", "people"],
+  purchaseCvr: ["people"],
+};

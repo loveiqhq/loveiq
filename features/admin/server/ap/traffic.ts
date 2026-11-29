@@ -89,28 +89,21 @@ import {
   type VisitGroup,
 } from "./posthog";
 import { armLabel } from "@features/attribution/server/labels";
-import { DEFAULT_ASSUMPTIONS, kpi, KPI_KEYS, type Counts, type KpiKey } from "./traffic-math";
+import {
+  DEFAULT_ASSUMPTIONS,
+  kpi,
+  KPI_KEYS,
+  TILE_NEEDS,
+  type Counts,
+  type KpiKey,
+  type Needs,
+} from "./traffic-math";
 
 /** Why the pre-unlock figures are blank over a range starting before it was on sale. */
 const PRE_NOTE = `Pre-unlock figures start ${rangeLabel(PRE_ON_SALE_FROM, PRE_ON_SALE_FROM)}, the first whole day the €1.99 Core Archetype was on sale (pay to start): pick a range from that day on.`;
 
 // ---------------------------------------------------------------------------------------------
 // Payload
-
-type Needs = "visitors" | "spend" | "people" | "starts";
-
-/** What each headline figure is made of: the first of these that is blocked blanks it. */
-export const TILE_NEEDS: Record<KpiKey, Needs[]> = {
-  spend: ["spend"],
-  cpc: ["spend"],
-  visitors: ["visitors"],
-  submitCvr: ["visitors", "people"],
-  contribPerVisitor: ["visitors", "spend", "people"],
-  revPerVisitor: ["visitors", "people"],
-  roas: ["spend", "people"],
-  visitorToPaid: ["visitors", "people"],
-  purchaseCvr: ["people"],
-};
 
 /**
  * A headline figure's line over the range's points, at the default contribution assumptions:
