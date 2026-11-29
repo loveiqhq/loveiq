@@ -22,14 +22,25 @@ transforms:
         parsed, err = parse_json(.message)
         if err == null && is_object(parsed) { .log = parsed }
       }
-  drop_health_noise:
-    type: filter
-    inputs: [shape]
-    condition: '!contains(string(.message) ?? "", "/api/health")'
+      # Second layer behind Caddy's own filter: a Caddy line never leaves this host with a secret
+      # header or a query string, and `.message` (the raw original) is rebuilt from the redacted copy.
+      if .service == "caddy" && is_object(.log) {
+        secret = ["authorization", "proxy-authorization", "cookie", "set-cookie", "apikey", "x-api-key", "x-origin-verify"]
+        if is_object(.log.request.headers) {
+          .log.request.headers = filter(object!(.log.request.headers)) -> |key, _v| { !includes(secret, downcase(key)) }
+        }
+        if is_object(.log.resp_headers) {
+          .log.resp_headers = filter(object!(.log.resp_headers)) -> |key, _v| { !includes(secret, downcase(key)) }
+        }
+        if is_string(.log.request.uri) {
+          .log.request.uri = replace(string!(.log.request.uri), r'\?.*', "")
+        }
+        .message = encode_json(.log)
+      }
 
 sinks:
   axiom:
     type: axiom
-    inputs: [drop_health_noise]
+    inputs: [shape]
     token: ${AXIOM_TOKEN}
     dataset: ${AXIOM_DATASET}

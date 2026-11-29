@@ -9,7 +9,7 @@ Independent of the CDK code. Viewer -> CloudFront -> HTTPS `ORIGIN_DOMAIN` -> Ca
 | `caddy/Dockerfile`, `caddy/Caddyfile` | Caddy + Route 53 DNS-01; origin-verify gate, host allow-list, `X-Real-IP`, routing, logs.                                             |
 | `cron/Dockerfile`                     | supercronic + curl. Crontab is generated, not committed.                                                                              |
 | `gen-crontab.mjs` (+ test)            | `vercel.json` `crons` -> supercronic crontab. Test: `cd infra/host && node --test` (a directory argument no longer works on Node 24). |
-| `vector/vector.yaml`                  | Container logs -> Axiom; `/api/health` lines dropped.                                                                                 |
+| `vector/vector.yaml`                  | Container logs -> Axiom. Drops nothing; redacts Caddy request logs a second time.                                                     |
 | `deploy.sh`                           | Blue/green deploy and rollback, run on the host by CI over SSM.                                                                       |
 
 ## Deploy / rollback
@@ -49,8 +49,13 @@ Every key becomes a line of `app.env`, except keys starting `HOST_`: those confi
 `HOST_ORIGIN_DOMAIN` (e.g. `origin.aws.loveiq.org`), `HOST_SITE_HOSTS` (space-separated viewer hosts, becomes
 the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`, `HOST_GOOGLE_WIF_ALG` (optional, `RS256` default),
 `HOST_AXIOM_TOKEN`, `HOST_AXIOM_DATASET`. `CRON_SECRET` must also be present (copied to `cron.env`, the only
-secret the cron container sees). `loveiq/<stage>/origin-verify` is a plain string secret.
+secret the cron container sees). `loveiq/<stage>/origin-verify` is a plain string secret (confirmed).
 Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `host.env`).
+
+## TODO
+
+- CI should build the Caddy image (and the cron image) and push them to ECR; the host would then only pull. Today the
+  first deploy compiles Caddy on the host (~1.5 GB RAM, a few minutes).
 
 ## Facts for the CDK
 
@@ -60,7 +65,7 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
   AWS describes outbound identity federation as an account-level setting: check it is enabled for the account.
 - Security group: 443 from the CloudFront origin-facing prefix list only. Nothing else (no :80, no UDP).
 - The CloudFront viewer-request function must **overwrite** `X-Forwarded-Host` with the viewer's Host
-  (Caddy lowercases nothing; the allow-list match is case-insensitive). The origin request policy must forward
+  (confirmed it will; the allow-list match is case-insensitive). The origin request policy must forward
   `CloudFront-Viewer-Address` (AllViewerExceptHostHeader does). Origin timeout: Mira chat takes ~75 s.
 - Volumes (Docker named): `caddy_data` (certs, keep across rebuilds), `caddy_config`, `vector_data`, `run_loveiq`
   (tmpfs, token file). Host dirs: `/opt/loveiq/{host,state,caddy-active}`, root-owned. Disk: image layers + logs
@@ -69,6 +74,13 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
 - Compose pulls nothing for Caddy/cron: it **builds** them on the host (first deploy compiles Caddy, ~1.5 GB RAM, a few minutes).
 
 ## Design decisions worth knowing
+
+- **Logs**: one `(redact)` filter (headers `Authorization`, `Cookie`, `Apikey`, `X-Origin-Verify`, `Set-Cookie` deleted,
+  query string removed) is applied to the site access log **and** the global default logger, which carries
+  `http.log.error` entries that embed the request. Vector repeats the same redaction on the `caddy` service's
+  parsed JSON and rebuilds `.message` from it. Vector deliberately drops no events: matching a path
+  string inside a message would let anyone hide a request by putting `/api/health` in a URL or user-agent,
+  and nothing here emits real health-check noise (Docker/deploy probes run inside the containers and Next does not log requests).
 
 - **Client IP (`X-Real-IP`)**: set from `CloudFront-Viewer-Address` with only the last `:port` removed
   (`203.0.113.5:4431` -> `203.0.113.5`, `2001:db8::7:4431` -> `2001:db8::7`), via `header_regexp` that also only
@@ -97,7 +109,7 @@ one of which awaits the internal `waitUntil` set that every `after()` callback r
   `stop_grace_period` (120 s web, 300 s jobs) then SIGKILLs. Tasks longer than that are lost.
 - `after()` callbacks are registered when the request starts, before its response ends, so `server.close()` cannot resolve before they are tracked.
 - `NEXT_MANUAL_SIG_HANDLE` must **not** be set: it removes Next's handler, and without a custom one SIGTERM would just kill the process.
-- Requires node to be PID 1's child with signals delivered: `init: true` (tini) is set; the image must `exec node server.js`, not `npm start` or an un-`exec`'d shell script.
+- Requires node to be PID 1's child with signals delivered: `init: true` (tini) is set; the app image (PR #831: `WORKDIR /app`, `USER node`, `CMD ["node","server.js"]` in exec form) satisfies this; keep `init: true` for signal forwarding and zombie reaping.
 - Not covered: SIGKILL/OOM/host loss drop pending `after()` work; there is no retry queue.
 - `scheduleAfterResponse` (`shared/http/after-response.ts`) uses `after()` and only falls back to a detached promise outside a request, which would not be awaited.
 

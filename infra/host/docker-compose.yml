@@ -19,7 +19,7 @@ x-app: &app
   restart: unless-stopped
   init: true # tini as PID 1 forwards SIGTERM; the image must still `exec node server.js`
   read_only: true
-  # Assumes the image's WORKDIR is /app (Next writes its ISR/image cache under .next/cache).
+  # Image is PR #831: WORKDIR /app, USER node (Next writes its ISR/image cache under .next/cache).
   tmpfs: ["/tmp", "/app/.next/cache"]
   logging: *logging
   volumes:
