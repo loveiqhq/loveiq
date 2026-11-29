@@ -1513,26 +1513,18 @@ describe("funders' replies in the team's mail", () => {
         },
       ],
     });
-    expect(outcomePatch(row({ ajna_status: "Submitted" }), o("approved"), NOW)).toMatchObject({
-      ajna_status: "Won",
-    });
-    // A Submitted that came from an email (not from her) cannot be decided by another email.
-    const viaMail = row({
-      ajna_status: "Submitted",
-      change_log: [
-        {
-          at: "2026-12-10T04:00:00Z",
-          field: "ajna_status",
-          from: "Drafting",
-          to: "Submitted",
-          via: "email 2026-12-10: Eingang bestätigt",
-        },
-      ],
-    });
+    expect(
+      outcomePatch(row({ ajna_status: "Submitted", human_source: "sheet" }), o("approved"), NOW)
+    ).toMatchObject({ ajna_status: "Won", human_source: "email" });
+    // A Submitted that came from an email (not from her) cannot be decided by another email,
+    // whatever the change log still holds; her own edit makes it hers again.
+    const viaMail = row({ ajna_status: "Submitted", human_source: "email" });
     expect(outcomePatch(viaMail, o("approved"), NOW)?.ajna_status).toBeUndefined();
     expect(
-      outcomePatch({ ...viaMail, human_updated_at: "2026-12-11T00:00:00Z" }, o("approved"), NOW)
-        ?.ajna_status
+      outcomePatch(row({ ajna_status: "Submitted" }), o("approved"), NOW)?.ajna_status
+    ).toBeUndefined();
+    expect(
+      outcomePatch({ ...viaMail, human_source: "notion" }, o("approved"), NOW)?.ajna_status
     ).toBe("Won");
     // A decision on something not marked Submitted is logged, never applied.
     const early = outcomePatch(row({ ajna_status: "Drafting" }), o("rejected"), NOW);

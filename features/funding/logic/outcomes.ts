@@ -201,16 +201,13 @@ export function parseOutcomes(text: string, emails: ReturnType<typeof relevantEm
 
 const TO: Record<string, string> = { received: "Submitted", approved: "Won", rejected: "Rejected" };
 
-/** Her Submitted came from an email and she has not touched the row since. */
-export function submittedByEmail(r: OpportunityRow): boolean {
-  const last = [...r.change_log].reverse().find((c) => c.field === "ajna_status");
-  return (
-    !!last &&
-    last.to === "Submitted" &&
-    !!last.via?.startsWith("email ") &&
-    !(r.human_updated_at && Date.parse(r.human_updated_at) > Date.parse(last.at))
-  );
-}
+/**
+ * Her status was last set by her (in the Sheet or Notion), not by an email. Kept on the row
+ * itself (human_source), not in the capped change log, and fails closed: anything else, an
+ * email-made status included, is not hers (security review, 29 Nov 2026).
+ */
+export const setByHer = (r: OpportunityRow) =>
+  r.human_source === "sheet" || r.human_source === "notion";
 
 /**
  * What a reply changes on her row: the status moves forward only (Won and Rejected are final),
@@ -236,10 +233,7 @@ export function outcomePatch(
   // A decision only follows a submission she recorded herself (security review, 29 Nov 2026: a
   // forged "received" then a forged "approved" must not end an application); otherwise it is
   // logged only.
-  if (
-    (target === "Won" || target === "Rejected") &&
-    (current !== "Submitted" || submittedByEmail(r))
-  ) {
+  if ((target === "Won" || target === "Rejected") && (current !== "Submitted" || !setByHer(r))) {
     const entry: ChangeEntry = {
       at,
       field: "funder_reply",
@@ -253,6 +247,8 @@ export function outcomePatch(
   const entry: ChangeEntry = { at, field: "ajna_status", from: current, to: target, via };
   return {
     ajna_status: target,
+    // Marks the status as the email's, not hers, until she edits the row.
+    human_source: "email",
     ...(target === "Submitted" && !r.applied_on ? { applied_on: o.date } : {}),
     change_log: [...r.change_log, entry],
     last_changed_at: at,
