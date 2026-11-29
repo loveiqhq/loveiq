@@ -16,7 +16,7 @@ export default defineConfig({
     // Integration tests live in __tests__/integration/ and need real external
     // services (Supabase test branch, etc.). They are excluded from default
     // `npm test` and run via `npm run test:integration` only.
-    exclude: ["node_modules", "e2e", ".next", "__tests__/integration/**"],
+    exclude: ["node_modules", "e2e", ".next", "infra/**", "__tests__/integration/**"],
     // 15s is enough for the heaviest report-section render under parallel load
     // (measured: 99th-percentile ~6s on CI). 60s previously masked perf regressions.
     // Per-test override via `it("…", { timeout: 30_000 }, …)` if you genuinely need it.

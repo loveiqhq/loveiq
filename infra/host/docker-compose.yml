@@ -1,0 +1,195 @@
+# Run by deploy.sh as: docker compose --env-file /opt/loveiq/host.env -f docker-compose.yml ...
+# host.env (0600, written by deploy.sh) supplies IMAGE, IMAGE_BLUE, IMAGE_GREEN, STAGE, ORIGIN_DOMAIN,
+# ORIGIN_VERIFY, AWS_REGION, GOOGLE_WIF_AUDIENCE, AXIOM_TOKEN, AXIOM_DATASET.
+# RAM plan (4 GiB host, limits not reservations): web 2 x 896M (both only during a deploy) + jobs 1024M
+# + caddy 160M + vector 160M + google-token 96M + cron 48M = ~3.3 GB.
+name: loveiq
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-app-env: &app-env
+  env_file:
+    - path: /opt/loveiq/app.env
+      format: raw # values are literal: a `$` in a secret must not be interpolated
+
+x-app: &app
+  <<: *app-env
+  restart: unless-stopped
+  init: true # tini as PID 1 forwards SIGTERM; the image must still `exec node server.js`
+  read_only: true
+  # Image is PR #831: WORKDIR /app, USER node (Next writes its ISR/image cache under .next/cache).
+  tmpfs: ["/tmp", "/app/.next/cache"]
+  logging: *logging
+  volumes:
+    - run_loveiq:/run/loveiq:ro
+  healthcheck:
+    # /api/health answers JSON 200 (ok) or 503 (a dependency is down); either proves the process serves.
+    # Anything else (refused, timeout, HTML) is unhealthy. No curl/wget needed in the image.
+    test:
+      [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:3000/api/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.status===200||r.status===503?0:1),()=>process.exit(1))",
+      ]
+    interval: 15s
+    timeout: 6s
+    retries: 3
+    start_period: 30s
+
+x-app-environment: &app-environment
+  HOSTNAME: 0.0.0.0 # Docker sets HOSTNAME to the container id; Next would bind only that address
+  PORT: "3000"
+  KEEP_ALIVE_TIMEOUT: "65000" # longer than Caddy's 30 s upstream keepalive, or reused sockets get reset
+
+services:
+  caddy:
+    build: ./caddy
+    image: loveiq-caddy:local
+    restart: unless-stopped
+    command: ["caddy", "run", "--config", "/etc/caddy/active/Caddyfile", "--adapter", "caddyfile"]
+    network_mode: host # Route 53 via the instance role; listens on the host :443, admin API on 127.0.0.1:2019
+    environment:
+      ORIGIN_DOMAIN: ${ORIGIN_DOMAIN:?set HOST_ORIGIN_DOMAIN in the app secret}
+      ORIGIN_VERIFY: ${ORIGIN_VERIFY:?origin-verify secret is empty} # `:?` also rejects empty
+      AWS_REGION: ${AWS_REGION:?}
+      GOMEMLIMIT: 128MiB
+    volumes:
+      # Caddyfile, hosts.map and upstreams.caddy, all copied/rendered there by deploy.sh. State lives
+      # outside the replaced host dir, and a directory mount sees files replaced by mv.
+      - /opt/loveiq/run/caddy:/etc/caddy/active:ro
+      - caddy_data:/data # certificates and ACME account: losing this means re-issuing (rate limits)
+      - caddy_config:/config
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 160m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  web_blue:
+    <<: *app
+    image: ${IMAGE_BLUE:?}
+    ports: ["127.0.0.1:3001:3000"] # loopback only: Caddy (host network) reaches it; nothing else can
+    environment: *app-environment
+    stop_grace_period: 120s # drain + pending after() work (see README); SIGKILL after this
+    mem_limit: 896m
+  web_green:
+    <<: *app
+    image: ${IMAGE_GREEN:?}
+    ports: ["127.0.0.1:3002:3000"]
+    environment: *app-environment
+    stop_grace_period: 120s
+    mem_limit: 896m
+
+  jobs:
+    <<: *app
+    image: ${IMAGE:?}
+    ports: ["127.0.0.1:3003:3000"] # cron reaches it as http://jobs:3000 over the bridge
+    environment:
+      <<: *app-environment
+      NODE_OPTIONS: --max-old-space-size=768
+    stop_grace_period: 300s # crons run up to 300 s
+    mem_limit: 1024m
+
+  cron:
+    build: ./cron
+    image: loveiq-cron:local
+    restart: unless-stopped
+    environment:
+      TZ: UTC # Vercel cron schedules are UTC
+    volumes:
+      # Directories, not files: deploy.sh replaces files by rename, and a single-file bind mount
+      # would keep serving the old inode.
+      - /opt/loveiq/run/crontab.d:/etc/supercronic:ro
+      - /opt/loveiq/run/cron-secrets:/run/secrets:ro # cron-auth: a curl header file, the only secret here
+    read_only: true
+    mem_limit: 48m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "pidof", "supercronic"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  google-token:
+    # Mints the OIDC token Google workload identity federation exchanges for Google API access.
+    # `aws sts get-web-identity-token` is in AWS CLI v2.42.5 (pinned here). Reference:
+    # https://docs.aws.amazon.com/cli/latest/reference/sts/get-web-identity-token.html
+    # Needs sts:GetWebIdentityToken on the instance role (and, per AWS, outbound identity
+    # federation enabled on the account); the STS endpoint is regional, so --region is mandatory.
+    image: amazon/aws-cli:2.42.5@sha256:4e569d37c0b93893f660946f9b00a442b1172b1c4ba86338a3a1af3937ed62b5
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while :; do
+          if tok=$$(aws sts get-web-identity-token --audience "$$GOOGLE_WIF_AUDIENCE" \
+               --signing-algorithm RS256 --duration-seconds 900 \
+               --region "$$AWS_REGION" --query WebIdentityToken --output text) && [ -n "$$tok" ]; then
+            printf %s "$$tok" > /run/loveiq/.google-oidc.jwt.tmp \
+              && mv /run/loveiq/.google-oidc.jwt.tmp /run/loveiq/google-oidc.jwt
+            sleep 600   # 900 s lifetime, refreshed every 10 min: a missed round still leaves 5 min
+          else
+            echo "token refresh failed" >&2
+            sleep 30
+          fi
+        done
+    environment:
+      GOOGLE_WIF_AUDIENCE: ${GOOGLE_WIF_AUDIENCE:?set HOST_GOOGLE_WIF_AUDIENCE in the app secret}
+      AWS_REGION: ${AWS_REGION:?}
+      HOME: /tmp
+    network_mode: host # may use the instance role (IMDS hop limit is 1, so bridge containers cannot)
+    volumes:
+      - run_loveiq:/run/loveiq
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 96m
+    logging: *logging
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "test -s /run/loveiq/google-oidc.jwt && [ $$(( $$(date +%s) - $$(stat -c %Y /run/loveiq/google-oidc.jwt) )) -lt 1500 ]",
+        ]
+      interval: 60s
+      timeout: 5s
+      retries: 2
+      start_period: 90s
+
+  vector:
+    image: timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
+    restart: unless-stopped
+    command: ["--config", "/etc/vector/vector.yaml"]
+    environment:
+      AXIOM_TOKEN: ${AXIOM_TOKEN:?}
+      AXIOM_DATASET: ${AXIOM_DATASET:?}
+      STAGE: ${STAGE:?}
+    volumes:
+      - /opt/loveiq/run/vector:/etc/vector:ro # vector.yaml, copied there by deploy.sh
+      - /var/run/docker.sock:/var/run/docker.sock:ro # root-equivalent; vector is the only container with it
+      - vector_data:/var/lib/vector # checkpoints: a restart does not re-ship old logs
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 160m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8686/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  caddy_data:
+  caddy_config:
+  vector_data:
+  run_loveiq:
+    driver: local
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=0" }
