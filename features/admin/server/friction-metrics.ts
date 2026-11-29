@@ -23,7 +23,10 @@
  * money and attention go.
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { computeRate } from "@features/admin/server/digest-metrics";
+import { computeRate, type DropoutQuestion } from "@features/admin/server/digest-metrics";
+import { HIDDEN_QIDS } from "@features/survey/questionFlags";
+import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import { QUESTION_ORDER_WINNER } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 import { surveyQuestions } from "@/data/survey-data";
 
@@ -40,6 +43,18 @@ export function surveyQuestionNames(maxLen = 60): Map<string, string> {
     m.set(q.qId, q.question.length > maxLen ? `${q.question.slice(0, maxLen - 1)}…` : q.question);
   }
   return m;
+}
+
+/**
+ * q_id -> its number in the order people are asked today (hidden questions left out): the
+ * "Q58" of the weekly drop-off page. Survey 2.0's own screens have no number.
+ */
+export function classicQuestionNumbers(): Map<string, number> {
+  return new Map(
+    orderAskedQuestions(surveyQuestions, QUESTION_ORDER_WINNER)
+      .filter((q) => q.qId && !HIDDEN_QIDS.has(q.qId))
+      .map((q, i) => [q.qId, i + 1])
+  );
 }
 
 /** One row of the scoreboard. */
@@ -90,6 +105,11 @@ export interface FrictionQuestion {
 
 export interface FrictionSnapshot {
   questions: FrictionQuestion[];
+  /**
+   * Per question id (never per screen position, so the two question orders do not mix): the
+   * sessions that reached it and those whose last step ever was on it without finishing.
+   */
+  by_question?: DropoutQuestion[];
   total_rows: number;
   total_timed: number;
   median_ms: number;
@@ -124,6 +144,22 @@ async function fetchFrictionSnapshot(
   }
 }
 
+/** "Q58 — name" for a question id; the name or the id alone when it has no number. */
+function endLabel(qId: string, names: Map<string, string>, numbers: Map<string, number>): string {
+  const n = numbers.get(qId);
+  const name = names.get(qId);
+  if (n) return name ? `Q${n} — ${name}` : `Q${n}`;
+  return name ?? qId;
+}
+
+/** The same for a sentence: "Q58 (What is your email?)". */
+function endPlain(qId: string, names: Map<string, string>, numbers: Map<string, number>): string {
+  const n = numbers.get(qId);
+  const name = names.get(qId);
+  if (n) return name ? `Q${n} (${name})` : `Q${n}`;
+  return name ?? qId;
+}
+
 /** Human question label. `question_index` is 0-based; readers count from 1. */
 function qLabel(index: number, qId: string, names: Map<string, string>): string {
   const name = names.get(qId);
@@ -151,7 +187,8 @@ function secs(ms: number): string {
  */
 export function buildSurveySignals(
   snap: FrictionSnapshot,
-  questionNames: Map<string, string> = new Map()
+  questionNames: Map<string, string> = new Map(),
+  questionNumbers: Map<string, number> = classicQuestionNumbers()
 ): FrictionSignal[] {
   const signals: FrictionSignal[] = [];
   const qs = snap.questions ?? [];
@@ -164,32 +201,24 @@ export function buildSurveySignals(
   const plain = (q: FrictionQuestion) => qPlain(q.question_index, q.q_id, questionNames);
 
   // --- Drop-off / exit point -------------------------------------------------
-  const worstDrop = ranked
-    .map((q) => ({ q, pct: computeRate(q.abandons, q.visits) }))
-    .sort((a, b) => b.pct - a.pct)[0];
-  if (worstDrop) {
+  // Where most sessions END: the question with the most last steps (and not finished), and its
+  // share of the people who reached it. Both from get_survey_friction's by_question, the measure
+  // of the weekly drop-off page, so the line and the page agree. Not per screen position: the
+  // two question orders share positions.
+  const worstDrop = (snap.by_question ?? [])
+    .filter((e) => e.sessions >= FLOOR)
+    .sort((a, b) => b.quits - a.quits || b.sessions - a.sessions)[0];
+  if (worstDrop && worstDrop.quits > 0) {
+    const pct = computeRate(worstDrop.quits, worstDrop.sessions);
     signals.push({
-      /**
-       * "Where sessions end", not "Drop-off point".
-       *
-       * This counts sessions whose LAST event is this question. The weekly
-       * funnel chart also says "drop-off" but measures something else — the
-       * share who reach a question and never reach the NEXT one. Someone who
-       * reaches Q58, goes back, and abandons at Q30 is in one and not the other,
-       * so the two legitimately disagree: on the 30 days to 2026-09-18 this read
-       * 22% at Q58 while the chart read 16% at Q58 and 25% at Q57.
-       *
-       * Both are right. Publishing both into #ops under the same word is what
-       * was wrong, so this one now names its own definition.
-       */
       label: "Where sessions end",
       group: "Survey",
-      value: `${Math.round(worstDrop.pct)}%`,
-      where: label(worstDrop.q),
-      n: worstDrop.q.visits,
-      status: worstDrop.pct >= 10 ? "watch" : "quiet",
-      // Of the sessions that REACH it: the rate divides by visits to this question.
-      sentence: `${Math.round(worstDrop.pct)}% of sessions that reach ${plain(worstDrop.q)} end there.`,
+      value: `${Math.round(pct)}%`,
+      where: endLabel(worstDrop.q_id, questionNames, questionNumbers),
+      n: worstDrop.sessions,
+      status: pct >= 10 ? "watch" : "quiet",
+      // Of the sessions that REACH it: the share divides by the people who reached it.
+      sentence: `${Math.round(pct)}% of sessions that reach ${endPlain(worstDrop.q_id, questionNames, questionNumbers)} end there.`,
     });
   }
 

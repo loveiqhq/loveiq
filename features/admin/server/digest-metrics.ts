@@ -1179,11 +1179,14 @@ export interface BucketPerfSnapshot {
   days: BucketPerfDay[];
 }
 
-/** One question's reach count (window snapshot). Retention computed Node-side. */
+/**
+ * One question's window counts, per question id: the sessions that reached it and those whose
+ * last step ever was on it without finishing (get_survey_friction's `by_question`).
+ */
 export interface DropoutQuestion {
-  question_index: number;
   q_id: string;
   sessions: number;
+  quits: number;
 }
 
 export interface DropoutFunnelSnapshot {
@@ -1272,65 +1275,32 @@ export async function fetchBucketPerformance(
 }
 
 /**
- * Chart 7 source. Window-snapshot per-question reach counts, ordered by
- * question_index. Null on RPC failure.
+ * Chart 7 source. Per question id, who reached it and who ended there, from
+ * get_survey_friction (the measure of the weekly drop-off page): a quit is a session's last step
+ * ever, and not finished, so people who finish are not counted as leaving on the last questions.
+ * Null on RPC failure.
  */
-function coerceDropoutQuestions(raw: { questions?: unknown } | null): DropoutFunnelSnapshot | null {
-  if (!raw || !Array.isArray(raw.questions)) return null;
-  const questions: DropoutQuestion[] = [];
-  for (const item of raw.questions) {
-    if (!item || typeof item !== "object") continue;
-    const r = item as Record<string, unknown>;
-    const idxNum = Number(r.question_index);
-    if (!Number.isFinite(idxNum)) continue;
-    questions.push({
-      question_index: Math.trunc(idxNum),
-      q_id: typeof r.q_id === "string" ? r.q_id : "",
-      sessions: coerceNonNegInt(r.sessions),
-    });
-  }
-  // RPC already orders, but re-sort defensively in case of transport reorder.
-  questions.sort((a, b) => a.question_index - b.question_index);
-  return { questions };
-}
-
 export async function fetchDropoutFunnel(
   sinceIso: string,
   untilIso: string
 ): Promise<DropoutFunnelSnapshot | null> {
-  // NOTE: get_dropout_funnel excludes the retired email-FIRST arm
-  // (email_position IS DISTINCT FROM 'first') so this curve only ever contains
-  // the one question order we still ship — email asked last. See the 2026-08-16
-  // migration that retired the email-position A/B.
-  const raw = await callRpc<{ questions?: unknown }>("get_dropout_funnel", {
+  const raw = await callRpc<{ by_question?: unknown }>("get_survey_friction", {
     since_ts: sinceIso,
     until_ts: untilIso,
   });
-  return coerceDropoutQuestions(raw);
-}
-
-/**
- * Per-arm drop-out funnel for the email-position A/B (survey-email-position-ab).
- * Same shape as fetchDropoutFunnel but filtered to a single arm so the digest
- * can chart email-first vs email-last side by side. Null on RPC failure.
- *
- * HISTORICAL as of 2026-08-16: the experiment was retired ("last" shipped to
- * everyone) and nothing stamps `email_position` anymore, so both arms return
- * empty once the requested window no longer overlaps the experiment period —
- * at which point the digest's chart 7b self-disables (it returns null with no
- * drawable curve) and this fetcher can be deleted with it.
- */
-export async function fetchDropoutFunnelByArm(
-  sinceIso: string,
-  untilIso: string,
-  arm: "first" | "last"
-): Promise<DropoutFunnelSnapshot | null> {
-  const raw = await callRpc<{ questions?: unknown }>("get_dropout_funnel_by_arm", {
-    since_ts: sinceIso,
-    until_ts: untilIso,
-    arm,
-  });
-  return coerceDropoutQuestions(raw);
+  if (!raw || !Array.isArray(raw.by_question)) return null;
+  const questions: DropoutQuestion[] = [];
+  for (const item of raw.by_question) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.q_id !== "string" || !r.q_id) continue;
+    questions.push({
+      q_id: r.q_id,
+      sessions: coerceNonNegInt(r.sessions),
+      quits: coerceNonNegInt(r.quits),
+    });
+  }
+  return { questions };
 }
 
 /**

@@ -41,6 +41,7 @@ import {
   type FunnelCvrSnapshot,
   type BucketPerfSnapshot,
   type DropoutFunnelSnapshot,
+  type DropoutQuestion,
   computeRate,
   delta,
   isoWeekString,
@@ -50,6 +51,7 @@ import {
   fetchBucketPerformance,
   fetchDropoutFunnel,
 } from "@features/admin/server/digest-metrics";
+import { classicQuestionNumbers } from "@features/admin/server/friction-metrics";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -164,7 +166,7 @@ const CHART_CAPTIONS: Partial<Record<DigestImageKind, string>> = {
   "bucket-performance":
     "Each line is one price we showed. The share of people who bought at that price, as a 7-day running average. Both lines share one scale, so their heights compare.",
   "dropout-funnel":
-    "Where people quit the survey. Taller means more people left at that point. The last two positions are not questions — they are the contact-details screen and the final opt-in. The chart names the steepest drops under the title; they move week to week, so read them there rather than assuming where they are.",
+    "Where people quit the survey. For each question, the share of the people who reached it whose last step was there and who never finished. Taller means more people left at that point. People who finish are not counted as leaving. The chart names the steepest drops under the title; they move week to week, so read them there rather than assuming where they are.",
   "reactivation-email":
     "The follow-up emails we send to people who never opened or never bought. How each one performed.",
 };
@@ -514,36 +516,37 @@ export interface DropoutBar {
 }
 
 /**
- * Per-question drop-off bars from an ordered reach array. dropPct at question i
- * = (reached_i - reached_{i+1}) / reached_i. The last question has no successor
- * so it produces no bar. Questions reached by fewer than `floor` distinct
- * sessions are skipped (tiny-sample noise). Exported for unit testing.
+ * Per-question drop-off bars, the weekly drop-off page's measure: of the sessions that reached a
+ * question, the share whose last step ever was on it and who never finished. Per question id,
+ * numbered and ordered as the survey asks them today (`numbers`); questions that order does not
+ * ask (Survey 2.0's own screens) get no bar. Questions reached by fewer than `floor` sessions are
+ * skipped (tiny-sample noise). Exported for unit testing.
  */
 export function computeDropoutBars(
-  questions: Array<{ question_index: number; sessions: number }>,
+  questions: DropoutQuestion[],
+  numbers: Map<string, number> = classicQuestionNumbers(),
   floor = DROPOUT_REACH_FLOOR
 ): DropoutBar[] {
-  const bars: DropoutBar[] = [];
-  for (let i = 0; i < questions.length - 1; i += 1) {
-    const reached = questions[i]!.sessions;
-    const next = questions[i + 1]!.sessions;
-    if (reached < floor) continue;
-    const dropped = Math.max(0, reached - next);
-    bars.push({
-      label: `Q${questions[i]!.question_index + 1}`,
-      dropPct: computeRate(dropped, reached),
-      reached,
-    });
-  }
-  return bars;
+  return questions
+    .flatMap((q) => {
+      const n = numbers.get(q.q_id);
+      return n && q.sessions >= floor ? [{ n, q }] : [];
+    })
+    .sort((a, b) => a.n - b.n)
+    .map(({ n, q }) => ({
+      label: `Q${n}`,
+      dropPct: computeRate(q.quits, q.sessions),
+      reached: q.sessions,
+    }));
 }
 
 async function buildDropoutChartBlock(
   snap: DropoutFunnelSnapshot | null,
-  windowLabel: string
+  windowLabel: string,
+  questionNumbers?: Map<string, number>
 ): Promise<SlackBlock | null> {
-  if (!snap || snap.questions.length < 2) return null;
-  const bars = computeDropoutBars(snap.questions);
+  if (!snap) return null;
+  const bars = computeDropoutBars(snap.questions, questionNumbers);
   if (bars.length === 0) return null;
   /**
    * Compact payload so ~59 bars stay under Slack's ~3000-char image_url cap.
@@ -684,6 +687,8 @@ export async function buildFunnelDigestBlocks(opts: {
   cvr: FunnelCvrSnapshot | null;
   bucket: BucketPerfSnapshot | null;
   dropout: DropoutFunnelSnapshot | null;
+  /** Question numbers for the drop-off chart; the survey's own order by default. */
+  questionNumbers?: Map<string, number>;
   curr: DailyMetrics;
   prev: DailyMetrics;
   cadence: "DoD" | "WoW";
@@ -697,7 +702,10 @@ export async function buildFunnelDigestBlocks(opts: {
   for (const b of await buildCvrChartBlocks(opts.cvr, opts.windowLabel)) blocks.push(b);
   blocks.push(...(await buildBucketChartBlock(opts.bucket, opts.windowLabel)));
   blocks.push(
-    ...withCaption("dropout-funnel", await buildDropoutChartBlock(opts.dropout, opts.windowLabel))
+    ...withCaption(
+      "dropout-funnel",
+      await buildDropoutChartBlock(opts.dropout, opts.windowLabel, opts.questionNumbers)
+    )
   );
 
   // Text footer: Revenue (always) + Alerts (when breaches exist).

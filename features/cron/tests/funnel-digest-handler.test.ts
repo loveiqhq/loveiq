@@ -197,9 +197,9 @@ const bucketSnap: BucketPerfSnapshot = {
 };
 const dropoutSnap: DropoutFunnelSnapshot = {
   questions: [
-    { question_index: 0, q_id: "00000", sessions: 100 },
-    { question_index: 1, q_id: "00001", sessions: 80 },
-    { question_index: 2, q_id: "01002", sessions: 60 },
+    { q_id: "00000", sessions: 100, quits: 20 },
+    { q_id: "00001", sessions: 80, quits: 10 },
+    { q_id: "01002", sessions: 60, quits: 3 },
   ],
 };
 const nurtureSnap: NurturePerfSnapshot = {

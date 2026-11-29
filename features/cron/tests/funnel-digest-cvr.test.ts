@@ -9,6 +9,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { computeRate, type DailyMetrics } from "@features/admin/server/digest-metrics";
+import { classicQuestionNumbers } from "@features/admin/server/friction-metrics";
 import {
   buildFunnelDigestBlocks,
   shortDate,
@@ -33,39 +34,61 @@ describe("shortDate", () => {
 });
 
 describe("computeDropoutBars", () => {
-  it("computes per-question drop-off rate from consecutive reach", () => {
-    // 100 -> 80 = 20% quit at Q1; 80 -> 60 = 25% quit at Q2. Last question
-    // (index 2) has no successor → no bar.
-    const bars = computeDropoutBars([
-      { question_index: 0, sessions: 100 },
-      { question_index: 1, sessions: 80 },
-      { question_index: 2, sessions: 60 },
-    ]);
-    expect(bars).toHaveLength(2);
-    expect(bars[0]).toEqual({ label: "Q1", dropPct: 20, reached: 100 });
-    expect(bars[1]).toEqual({ label: "Q2", dropPct: 25, reached: 80 });
-  });
-  it("skips questions below the reach floor (tiny-sample noise)", () => {
-    // Q3 reached by only 3 (< floor 5) → no bar for it, even though 3 -> 0.
+  const numbers = new Map([
+    ["a", 1],
+    ["b", 2],
+    ["c", 3],
+  ]);
+  it("is the share of people who reached a question and ended there", () => {
+    // 20 of 100 ended on Q1, 10 of 80 on Q2.
     const bars = computeDropoutBars(
       [
-        { question_index: 0, sessions: 50 },
-        { question_index: 1, sessions: 3 },
-        { question_index: 2, sessions: 0 },
+        { q_id: "a", sessions: 100, quits: 20 },
+        { q_id: "b", sessions: 80, quits: 10 },
       ],
+      numbers
+    );
+    expect(bars).toEqual([
+      { label: "Q1", dropPct: 20, reached: 100 },
+      { label: "Q2", dropPct: 12.5, reached: 80 },
+    ]);
+  });
+  it("does not count people who finished as quitting on the last question", () => {
+    // Everyone who reaches the last question and finishes is a session there but
+    // not a quit; the old reach-minus-next measure called all of them a drop.
+    const bars = computeDropoutBars(
+      [
+        { q_id: "a", sessions: 100, quits: 10 },
+        { q_id: "c", sessions: 60, quits: 3 },
+      ],
+      numbers
+    );
+    expect(bars.map((b) => b.dropPct)).toEqual([10, 5]);
+  });
+  it("orders by the question's number and skips questions the classic order does not ask", () => {
+    const bars = computeDropoutBars(
+      [
+        { q_id: "17001", sessions: 90, quits: 40 },
+        { q_id: "b", sessions: 50, quits: 5 },
+        { q_id: "a", sessions: 100, quits: 1 },
+      ],
+      numbers
+    );
+    expect(bars.map((b) => b.label)).toEqual(["Q1", "Q2"]);
+  });
+  it("skips questions below the reach floor (tiny-sample noise)", () => {
+    const bars = computeDropoutBars(
+      [
+        { q_id: "a", sessions: 50, quits: 5 },
+        { q_id: "b", sessions: 3, quits: 3 },
+      ],
+      numbers,
       5
     );
-    expect(bars.map((b) => b.label)).toEqual(["Q1"]); // only index-0 (reach 50) qualifies
+    expect(bars.map((b) => b.label)).toEqual(["Q1"]);
   });
-  it("clamps negative drops to 0 (reach can't legitimately grow)", () => {
-    const bars = computeDropoutBars([
-      { question_index: 0, sessions: 50 },
-      { question_index: 1, sessions: 60 },
-    ]);
-    expect(bars[0]!.dropPct).toBe(0);
-  });
-  it("returns [] for fewer than 2 questions", () => {
-    expect(computeDropoutBars([{ question_index: 0, sessions: 100 }])).toEqual([]);
+  it("returns [] when nothing was reached", () => {
+    expect(computeDropoutBars([], numbers)).toEqual([]);
   });
 });
 
@@ -149,13 +172,16 @@ function bucketDays() {
   }));
 }
 
+/** The survey's question ids in the order people are asked them today. */
+const CLASSIC_IDS = [...classicQuestionNumbers()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+
 const fullSnaps = {
   cvr: { days: cvrDays() },
   bucket: { days: bucketDays() },
   dropout: {
     questions: [
-      { question_index: 0, q_id: "00000", sessions: 100 },
-      { question_index: 1, q_id: "00001", sessions: 70 },
+      { q_id: CLASSIC_IDS[0]!, sessions: 100, quits: 30 },
+      { q_id: CLASSIC_IDS[1]!, sessions: 70, quits: 7 },
     ],
   },
   nurture: { stages: [{ stage: "6h_no_view", sent: 50, purchased: 2 }] },
@@ -406,16 +432,18 @@ describe("Slack's image_url cap", () => {
     // Far past the cap; sessions stay above DROPOUT_REACH_FLOOR so every
     // question produces a bar rather than being skipped as tiny-sample noise.
     const manyQuestions = Array.from({ length: 200 }, (_, i) => ({
-      question_index: i,
       q_id: String(10000 + i),
       sessions: 500 - i,
+      quits: 20,
     }));
+    const manyNumbers = new Map(manyQuestions.map((q, i) => [q.q_id, i + 1]));
     const { blocks } = await buildFunnelDigestBlocks({
       title: "Test",
       windowLabel: "30d",
       cvr: { days: cvrDays() },
       bucket: null,
       dropout: { questions: manyQuestions },
+      questionNumbers: manyNumbers,
       nurture: null,
       curr,
       prev: curr,
@@ -450,10 +478,10 @@ describe("Slack's image_url cap", () => {
       cvr: { days: cvrDays() },
       bucket: null,
       dropout: {
-        questions: Array.from({ length: 59 }, (_, i) => ({
-          question_index: i,
-          q_id: String(16000 + i),
+        questions: CLASSIC_IDS.slice(0, 59).map((q_id, i) => ({
+          q_id,
           sessions: 500 - i * 5,
+          quits: 20,
         })),
       },
       nurture: null,
@@ -480,13 +508,13 @@ describe("Slack's image_url cap", () => {
 describe("drop-off payload precision", () => {
   it("sends one decimal so equal-looking bars can still be ranked", async () => {
     const curr = mkDaily();
-    // 1000 -> 949 is 5.1%; 949 -> 902 is 4.95%. Both print as "5%" and must not
+    // 51 of 1000 is 5.1%; 47 of 949 is 4.95%. Both print as "5%" and must not
     // arrive as the same number.
     const questions = [
-      { question_index: 0, q_id: "a", sessions: 1000 },
-      { question_index: 1, q_id: "b", sessions: 949 },
-      { question_index: 2, q_id: "c", sessions: 902 },
-      { question_index: 3, q_id: "d", sessions: 500 },
+      { q_id: CLASSIC_IDS[0]!, sessions: 1000, quits: 51 },
+      { q_id: CLASSIC_IDS[1]!, sessions: 949, quits: 47 },
+      { q_id: CLASSIC_IDS[2]!, sessions: 902, quits: 40 },
+      { q_id: CLASSIC_IDS[3]!, sessions: 500, quits: 10 },
     ];
     const { blocks } = await buildFunnelDigestBlocks({
       title: "Test",

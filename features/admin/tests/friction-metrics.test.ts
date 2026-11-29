@@ -33,6 +33,8 @@ const snap = (
   ...over,
 });
 
+const end = (q_id: string, sessions: number, quits: number) => ({ q_id, sessions, quits });
+
 const find = (sigs: ReturnType<typeof buildSurveySignals>, label: string) =>
   sigs.find((s) => s.label === label);
 
@@ -41,8 +43,11 @@ describe("buildSurveySignals", () => {
     // A number with no subject is not actionable. "21%" is a statistic;
     // "Q58 — What is your email?" is a decision.
     const sigs = buildSurveySignals(
-      snap([q({ question_index: 0, abandons: 2 }), q({ question_index: 57, abandons: 21 })]),
-      new Map([["q57", "What is your email?"]])
+      snap([q({ question_index: 0 })], {
+        by_question: [end("q0", 100, 2), end("q57", 100, 21)],
+      }),
+      new Map([["q57", "What is your email?"]]),
+      new Map([["q57", 58]])
     );
     const drop = find(sigs, "Where sessions end");
     expect(drop?.value).toBe("21%");
@@ -50,14 +55,49 @@ describe("buildSurveySignals", () => {
     expect(drop?.status).toBe("watch");
   });
 
+  it("picks the question with the MOST endings, not the highest rate", () => {
+    // 3 of 20 is 15% but three people; 40 of 400 is 10% and forty. The line says
+    // where sessions end, so it names the question where most of them do.
+    const drop = find(
+      buildSurveySignals(
+        snap([q({ question_index: 0 })], {
+          by_question: [end("thin", 20, 3), end("busy", 400, 40)],
+        })
+      ),
+      "Where sessions end"
+    );
+    expect(drop?.where).toContain("busy");
+    expect(drop?.value).toBe("10%");
+    expect(drop?.n).toBe(400);
+  });
+
+  it("takes its share from get_survey_friction's by_question, never from screen positions", () => {
+    // The old rule read abandon EVENTS per screen position (a tab switch sends
+    // one) and labelled the position by its most common question, so two orders
+    // sharing a position blended. Here position 5 has 50 abandon events and
+    // by_question says only 4 of 100 people ended on that question.
+    const sigs = buildSurveySignals(
+      snap([q({ question_index: 5, q_id: "q5", visits: 100, abandons: 50 })], {
+        by_question: [end("q5", 100, 4)],
+      })
+    );
+    expect(find(sigs, "Where sessions end")?.value).toBe("4%");
+  });
+
+  it("says nothing about where sessions end when by_question is missing", () => {
+    const sigs = buildSurveySignals(snap([q({ question_index: 0, abandons: 60 })]));
+    expect(find(sigs, "Where sessions end")).toBeUndefined();
+  });
+
   it("ignores questions too thin to carry a rate", () => {
     // 1 of 3 people leaving is 33% and means nothing. Ranking on it would put
     // a near-empty question at the top of the board every quiet week.
     const sigs = buildSurveySignals(
-      snap([
-        q({ question_index: 0, visits: 3, abandons: 1, timed: 3 }),
-        q({ question_index: 1, visits: 200, abandons: 10, timed: 200 }),
-      ])
+      snap([q({ question_index: 0 })], {
+        by_question: [end("q0", 3, 3), end("q1", 200, 10)],
+      }),
+      new Map(),
+      new Map([["q1", 2]])
     );
     expect(find(sigs, "Where sessions end")?.where).toBe("Q2");
   });
@@ -108,7 +148,9 @@ describe("buildSurveySignals", () => {
       // Slow AND with people going back: what the surprise proxy ranked on.
       q({ question_index: i, abandons: 10, median_ms: 90_000, backs: 30, skipped: 5 })
     );
-    const sigs = buildSurveySignals(snap([...early, ...late]));
+    const sigs = buildSurveySignals(
+      snap([...early, ...late], { by_question: [end("q6", 100, 10)] })
+    );
 
     for (const gone of [
       "Skipped questions",
@@ -221,9 +263,13 @@ describe("buildFrictionWatchList", () => {
           q({ question_index: 47, median_ms: 40_000, backs: 30 }),
           q({ question_index: 57, abandons: 40 }),
         ],
-        { median_ms: 9000 }
+        { median_ms: 9000, by_question: [end("q0", 100, 2), end("q57", 100, 40)] }
       ),
-      names
+      names,
+      new Map([
+        ["q47", 48],
+        ["q57", 58],
+      ])
     ),
     ...buildReportSignals(reportSnap()),
   ];
