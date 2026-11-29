@@ -254,4 +254,43 @@ describe("POST /api/mira/event", () => {
       { anonId: "anon_test_123456789" },
     ]);
   });
+
+  // The sidebar and the phone menu (29 Nov 2026): AP › Mira › Menu reads names, so the place goes
+  // in the name; never a chat's id or words.
+  it("logs the sidebar's moments with the place in the name", async () => {
+    vi.mocked(getMiraAccount).mockResolvedValue({ id: "u1", email: "lea@example.com" });
+    const res = await post({
+      type: "nav",
+      name: "place_opened",
+      place: "journal",
+      surface: "sidebar",
+    });
+    expect(res.status).toBe(200);
+    expect(logMiraEvent).toHaveBeenLastCalledWith(
+      "nav_place_journal",
+      { userId: "u1" },
+      { surface: "sidebar" }
+    );
+    await post({ type: "nav", name: "chat_opened", surface: "menu", chatId: "should-not-be-kept" });
+    expect(logMiraEvent).toHaveBeenLastCalledWith(
+      "nav_chat_opened",
+      { userId: "u1" },
+      { surface: "menu" }
+    );
+    await post({ type: "nav", name: "sidebar_closed" });
+    expect(logMiraEvent).toHaveBeenLastCalledWith("nav_sidebar_closed", { userId: "u1" }, {});
+  });
+
+  it("refuses a place without place_opened, place_opened without a place, and unknown names or places", async () => {
+    for (const body of [
+      { type: "nav", name: "chat_opened", place: "home" },
+      { type: "nav", name: "place_opened" },
+      { type: "nav", name: "place_opened", place: "admin" },
+      { type: "nav", name: "menu_opened", surface: "toolbar" },
+      { type: "nav", name: "everything_deleted" },
+    ]) {
+      expect((await post(body)).status).toBe(400);
+    }
+    expect(logMiraEvent).not.toHaveBeenCalled();
+  });
 });

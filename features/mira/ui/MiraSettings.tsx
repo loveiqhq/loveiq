@@ -17,6 +17,7 @@ import { StyleScales, type Style } from "./CoachingStylePanel";
 import { CRISIS_COUNTRY_OPTIONS } from "./countries";
 import { MiraFrame, PrimaryButton } from "./MiraShell";
 import { MiraAppFrame } from "./MiraAppFrame";
+import { useMiraNav } from "./MiraSidebar";
 import { THEME_CHOICES, ThemeIcon, useMiraLook } from "./MiraLook";
 import { forgetPendingSteps, miraApi, useSignedOut, type ApiResult } from "./api";
 import { AdultsOnly, ConfirmDelete } from "./kit";
@@ -161,6 +162,8 @@ export default function MiraSettings({
   checks,
 }: SettingsSlots = {}) {
   const router = useRouter();
+  // "Delete all chats" empties the sidebar's list as well (MiraSidebar.tsx).
+  const nav = useMiraNav();
   const [p, setP] = useState<Profile | null>(null);
   // The profile as the server has it, after the load and after each save.
   const stored = useRef<Profile | null>(null);
@@ -302,8 +305,10 @@ export default function MiraSettings({
     if (r.ok) {
       if (stored.current) stored.current = { ...stored.current, ...body } as Profile;
       setAccountDirty(false);
-      // The support lines (read in app/mira/layout.tsx) put the new country first at once.
+      // The support lines (read in app/mira/layout.tsx) put the new country first at once; a new
+      // name shows in the sidebar's account row straight away, with nothing to reload.
       if ("country" in body) router.refresh();
+      if ("name" in body) nav?.rename(typeof body.name === "string" ? body.name || null : null);
       return setStatus("account", { kind: "saved" });
     }
     setStatus("account", { kind: "error", text: r.data.error ?? "Unable to save." });
@@ -343,6 +348,7 @@ export default function MiraSettings({
     // Said, with what went, before the person goes anywhere (the welcome alone said nothing).
     if (what === "account") return setDeleted(true);
     setBusy(false);
+    nav?.resetChats([]);
     setStatus("data", { kind: "saved", text: "All your chats are deleted." });
   }
 

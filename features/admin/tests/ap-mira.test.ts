@@ -904,6 +904,19 @@ describe("fetchMira", () => {
       "session_attended",
       // One chat deleted (22 Nov 2026, DELETE /api/mira/chats/[id]): no id, no words.
       "chat_deleted",
+      // The sidebar and the phone menu (29 Nov 2026): the place is in the name.
+      "nav_place_home",
+      "nav_place_journal",
+      "nav_place_goals",
+      "nav_place_assessments",
+      "nav_place_recordings",
+      "nav_place_coaches",
+      "nav_place_guide",
+      "nav_place_settings",
+      "nav_chat_opened",
+      "nav_new_chat",
+      "nav_menu_opened",
+      "nav_sidebar_closed",
     ]);
     const paths = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
     expect(paths.find((p) => p.startsWith("/rest/v1/mira_nudge"))).toContain(
@@ -982,5 +995,47 @@ describe("GET /api/admin/ap/mira", () => {
     expect(res.headers.get("Cache-Control")).toMatch(/no-store/);
     const body = (await res.json()) as { tiles: Record<string, { value: number }> };
     expect(body.tiles.conversations!.value).toBe(3);
+  });
+});
+
+describe("Sidebar & menu (29 Nov 2026)", () => {
+  it("counts signed-in people once per row: places from the name, chats, new chats, the menu and the rail", () => {
+    const users = ["u1", "u2", "u3"].map((id) =>
+      account(id, `${id}@example.com`, "2026-12-01T10:00:00Z")
+    );
+    const d = data(users, [
+      ev("chat_opened", { user: "u1" }, "2026-12-10T10:00:00Z"),
+      ev("nav_place_home", { user: "u1" }, "2026-12-10T10:01:00Z"),
+      ev("nav_place_home", { user: "u1" }, "2026-12-11T10:01:00Z"),
+      ev("nav_place_journal", { user: "u1" }, "2026-12-10T10:02:00Z"),
+      ev("nav_chat_opened", { user: "u1" }, "2026-12-10T10:03:00Z"),
+      // Opened the chat and the menu, used nothing from it: counted, not as a use.
+      ev("chat_opened", { user: "u2" }, "2026-12-10T11:00:00Z"),
+      ev("nav_menu_opened", { user: "u2" }, "2026-12-10T11:01:00Z"),
+      ev("nav_new_chat", { user: "u3" }, "2026-12-10T12:00:00Z"),
+      ev("nav_sidebar_closed", { user: "u3" }, "2026-12-10T12:01:00Z"),
+      // Never counted: a browser that isn't signed in, a place before the range, an unknown place.
+      ev("nav_place_home", { anon: "browser-x" }, "2026-12-10T12:00:00Z"),
+      ev("nav_place_coaches", { user: "u1" }, "2026-11-01T10:00:00Z"),
+      ev("nav_place_admin", { user: "u1" }, "2026-12-10T10:05:00Z"),
+    ]);
+    expect(page(d, "2026-12-08", "2026-12-14").menu).toEqual({
+      people: 3,
+      used: 2,
+      places: {
+        home: 1,
+        journal: 1,
+        goals: 0,
+        assessments: 0,
+        recordings: 0,
+        coaches: 0,
+        guide: 0,
+        settings: 0,
+      },
+      chats: 1,
+      newChats: 1,
+      menu: 1,
+      closed: 1,
+    });
   });
 });

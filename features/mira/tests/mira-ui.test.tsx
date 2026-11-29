@@ -308,7 +308,9 @@ describe("Need support right now? in the chat", () => {
     });
     render(<MiraChat signedIn initialChatId={null} />);
     await waitFor(() => expect(calls("GET /api/mira/me")).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Need support right now?" }));
+    fireEvent.click(
+      within(screen.getByRole("main")).getByRole("button", { name: "Need support right now?" })
+    );
     expect(firstListed()).toMatch(/^Germany/);
   });
 
@@ -318,11 +320,15 @@ describe("Need support right now? in the chat", () => {
     });
     const first = render(<MiraChat signedIn initialChatId={null} />);
     await waitFor(() => expect(calls("GET /api/mira/me")).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Need support right now?" }));
+    fireEvent.click(
+      within(screen.getByRole("main")).getByRole("button", { name: "Need support right now?" })
+    );
     const elsewhere = firstListed();
     first.unmount();
     render(<MiraChat signedIn={false} initialChatId={null} />);
-    fireEvent.click(screen.getByRole("button", { name: "Need support right now?" }));
+    fireEvent.click(
+      within(screen.getByRole("main")).getByRole("button", { name: "Need support right now?" })
+    );
     expect(elsewhere).not.toBe(firstListed());
     expect(firstListed()).toMatch(/^United States/);
   });

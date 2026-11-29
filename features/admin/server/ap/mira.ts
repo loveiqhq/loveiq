@@ -47,6 +47,7 @@ import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { fetchAllRows, supabaseFetch } from "../supabase";
 import { COACH_KPI_EVENTS, coachesKpi, type CoachesKpi } from "./mira-coaches";
+import { NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import type { PageHead, Tile } from "./common";
 import { addDays } from "./days";
 import {
@@ -157,6 +158,13 @@ const EVENT_NAMES = [
   // One chat deleted from the chat list (22 Nov 2026, DELETE /api/mira/chats/[id]): no id, no
   // words. Read so a card can count it; none does yet.
   "chat_deleted",
+  // The sidebar and the phone menu (29 Nov 2026, features/mira/ui/MiraSidebar.tsx): the "Sidebar &
+  // menu" card. The place is in the name (nav_place_home…), so mira_ap_events needs no new detail.
+  ...NAV_PLACES.map((p) => `nav_place_${p}`),
+  "nav_chat_opened",
+  "nav_new_chat",
+  "nav_menu_opened",
+  "nav_sidebar_closed",
 ];
 
 /** A self-check event's check, and whether it is the finish. */
@@ -433,6 +441,15 @@ interface Person {
   from: { at: number; source: string } | null;
   /** Their self-check starts and finishes, oldest first. */
   checks: Array<{ at: number; check: string; done: boolean }>;
+  /**
+   * The sidebar and the phone menu: places opened from it, chats picked from its list, new chats
+   * started there, the phone menu opened, the wide screens' sidebar closed.
+   */
+  navPlaces: Array<{ at: number; place: NavPlace }>;
+  navChats: number[];
+  navNew: number[];
+  navMenu: number[];
+  navClosed: number[];
 }
 
 interface Counted {
@@ -577,6 +594,11 @@ export function prepare(data: MiraData): Prepared {
         sessions: [],
         from: null,
         checks: [],
+        navPlaces: [],
+        navChats: [],
+        navNew: [],
+        navMenu: [],
+        navClosed: [],
       };
       people.set(key, p);
     }
@@ -600,6 +622,13 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "style_tip_opened") p.tipOpened.push(at);
     else if (e.name === "style_saved") p.styleSaved.push(at);
     else if (CHECK_EVENTS.has(e.name)) p.checks.push({ at, ...CHECK_EVENTS.get(e.name)! });
+    else if (e.name.startsWith("nav_place_")) {
+      const place = e.name.slice("nav_place_".length) as NavPlace;
+      if ((NAV_PLACES as readonly string[]).includes(place)) p.navPlaces.push({ at, place });
+    } else if (e.name === "nav_chat_opened") p.navChats.push(at);
+    else if (e.name === "nav_new_chat") p.navNew.push(at);
+    else if (e.name === "nav_menu_opened") p.navMenu.push(at);
+    else if (e.name === "nav_sidebar_closed") p.navClosed.push(at);
     else if (e.name.startsWith("session_") || e.name === "minor_stop") {
       p.sessions.push({ at, name: e.name });
     }
@@ -1161,6 +1190,52 @@ function weeklySessions(prep: Prepared, w: Win) {
   return out;
 }
 
+/**
+ * The sidebar and the phone menu (29 Nov 2026): of the signed-in people who opened the chat or
+ * used the sidebar or menu in the range, how many used it (a place, a chat or New chat), people per
+ * place opened from it, and how many went back into a chat, started a new one, opened the phone
+ * menu or closed the sidebar. Each person counts once per row.
+ */
+export interface MenuFigures {
+  people: number;
+  used: number;
+  places: Record<NavPlace, number>;
+  chats: number;
+  newChats: number;
+  menu: number;
+  closed: number;
+}
+
+function menuFigures(prep: Prepared, w: Win): MenuFigures {
+  const places = new Map<NavPlace, number>(NAV_PLACES.map((p) => [p, 0]));
+  const out: MenuFigures = {
+    people: 0,
+    used: 0,
+    places: {} as Record<NavPlace, number>,
+    chats: 0,
+    newChats: 0,
+    menu: 0,
+    closed: 0,
+  };
+  for (const p of prep.people.values()) {
+    if (!p.account) continue; // the sidebar is signed-in only
+    const any = (times: number[]) => times.some((at) => within(at, w));
+    const opened = p.navPlaces.filter((e) => within(e.at, w));
+    const used = opened.length > 0 || any(p.navChats) || any(p.navNew);
+    if (!used && !any(p.opens) && !any(p.navMenu) && !any(p.navClosed)) continue;
+    out.people++;
+    if (used) out.used++;
+    for (const place of new Set(opened.map((e) => e.place))) {
+      places.set(place, (places.get(place) ?? 0) + 1);
+    }
+    if (any(p.navChats)) out.chats++;
+    if (any(p.navNew)) out.newChats++;
+    if (any(p.navMenu)) out.menu++;
+    if (any(p.navClosed)) out.closed++;
+  }
+  return { ...out, places: Object.fromEntries(places) as Record<NavPlace, number> };
+}
+
 function styleTipFunnel(prep: Prepared, w: Win) {
   const out = { shown: 0, opened: 0, saved: 0 };
   for (const p of prep.people.values()) {
@@ -1507,6 +1582,8 @@ export interface MiraPayload extends PageHead {
   keepCard: { shown: number; kept: number; accounts: number; notNow: number };
   /** The "Make Mira yours" tip in the range (styleTipFunnel). */
   styleTip: { shown: number; opened: number; saved: number };
+  /** The sidebar and the phone menu in the range (menuFigures). */
+  menu: MenuFigures;
   /** The "Sign-in" card (signInFigures). */
   signIn: SignInFigures;
   /** Weekly sessions in the range (weeklySessions). */
@@ -1801,6 +1878,7 @@ export function buildMiraPage(input: {
     },
     keepCard: keepCardFunnel(prep, w),
     styleTip: styleTipFunnel(prep, w),
+    menu: menuFigures(prep, w),
     // Data from before passkeys (a fixture) has none; null is a failed read.
     signIn: signInFigures(
       prep,

@@ -1,9 +1,10 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { getMiraAccount } from "@features/mira/server/session";
-import { getProfile } from "@features/mira/server/store";
+import { getProfile, listChats } from "@features/mira/server/store";
 import { MiraLookRoot } from "@features/mira/ui/MiraLook";
-import { LOOK_COOKIE, parseLook } from "@features/mira/ui/prefs";
+import { MiraNavRoot } from "@features/mira/ui/MiraSidebar";
+import { LOOK_COOKIE, SIDEBAR_COOKIE, parseLook, sidebarClosed } from "@features/mira/ui/prefs";
 
 /**
  * Every Mira page, in the theme and text size this browser chose (Settings › Appearance), read
@@ -11,19 +12,36 @@ import { LOOK_COOKIE, parseLook } from "@features/mira/ui/prefs";
  * System follows the device in CSS (tailwind.config.js).
  *
  * Signed in, also the account's country, so "Need support right now?" lists its lines first on
- * every page (round-2 SET-9). A layout renders again only on a full load or a refresh (sign-in,
- * sign-out and deleting the account refresh); a failed read keeps the lines' usual order.
+ * every page (round-2 SET-9), and the account's chats with its name, so the sidebar
+ * (MiraSidebar.tsx) has them from the first paint, open or closed as this browser left it. A
+ * layout renders again only on a full load or a refresh (sign-in, sign-out and deleting the
+ * account refresh); a failed read keeps the lines' usual order, and the sidebar says its chats
+ * didn't load, with Try again.
  */
 export default async function MiraLayout({ children }: { children: ReactNode }) {
   const jar = await cookies();
   const account = await getMiraAccount();
-  const profile = account ? await getProfile(account.id).catch(() => null) : null;
+  const [profile, chats] = account
+    ? await Promise.all([
+        getProfile(account.id).catch(() => null),
+        listChats(account.id).catch(() => null),
+      ])
+    : [null, null];
   return (
     <MiraLookRoot
       initial={parseLook(jar.get(LOOK_COOKIE)?.value)}
       country={profile?.country ?? null}
     >
-      {children}
+      <MiraNavRoot
+        chats={chats}
+        failed={Boolean(account) && chats === null}
+        remember={profile?.remember_chats ?? true}
+        name={profile?.name ?? null}
+        email={account?.email ?? null}
+        closed={sidebarClosed(jar.get(SIDEBAR_COOKIE)?.value)}
+      >
+        {children}
+      </MiraNavRoot>
     </MiraLookRoot>
   );
 }
