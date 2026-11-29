@@ -31,6 +31,8 @@ When the task starts from product language instead of a file path, begin with [`
 
 The helpers reached only through the modules above (`digest-metrics.ts`, `alerts.ts`, `health.ts`): `channel-efficiency.ts`, `conversion-leak-debugger.ts`, `digest-leak-scoring.ts`, `digest-recommendations.ts`, `digest-recommendation-compare.ts`, `digest-recommendation-history.ts`, `drilldowns.ts`, `forecasting.ts`, `metric-library.ts`, `next-level.ts`, `os-types.ts`, `segment-evaluator.ts`, `strategy.ts` (with `strategy/`), `value-realization.ts`, `workflow-tags.ts`.
 
+Survey drop-off in the #ops digests (the Monday chart in `funnel-digest`, the daily "Where sessions end" line in `friction-metrics.ts`) reads `get_survey_friction` `by_question`, per question id: a quit is a session's last step ever, not finished. Never reach-minus-next-reach, and never screen positions (the two question orders share them).
+
 ## Key entry files
 
 - `auth.ts`: `verifyAdminSession()`, the session gate every signed-in admin route uses (AP's through `ap/route-guard.ts`)
