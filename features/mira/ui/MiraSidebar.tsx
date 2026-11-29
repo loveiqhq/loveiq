@@ -574,6 +574,7 @@ function SidebarBody({
             ) : (
               <Link
                 href="/mira"
+                prefetch={false}
                 title={tip("New chat")}
                 onClick={() => {
                   navEvent("new_chat", { surface });
@@ -591,6 +592,7 @@ function SidebarBody({
               <li key={p.key} className={i === 0 ? "mt-2" : undefined}>
                 <Link
                   href={p.href}
+                  prefetch={false}
                   aria-current={on ? "page" : undefined}
                   title={tip(p.label)}
                   onClick={() => {
@@ -685,6 +687,7 @@ function SidebarBody({
                 Mira doesn’t keep your chats right now. You can change that in{" "}
                 <Link
                   href="/mira/settings#privacy"
+                  prefetch={false}
                   onClick={onNavigate}
                   className={`font-semibold text-ap-ink underline underline-offset-2 ${RING}`}
                 >
@@ -711,6 +714,7 @@ function SidebarBody({
         </button>
         <Link
           href={SETTINGS.href}
+          prefetch={false}
           aria-current={active === "settings" ? "page" : undefined}
           title={tip("Settings")}
           onClick={() => {
