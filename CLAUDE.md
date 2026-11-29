@@ -480,6 +480,7 @@ The middleware (`proxy.ts`) relaxes CSP in dev mode:
 - `lighthouse.yml` — Lighthouse CI
 - `load-test.yml` — Load testing
 - `visual-regression.yml` — Visual regression testing (Playwright screenshots)
+- `container-image.yml` — Builds the arm64 container image (AWS hosting) and smoke-tests it
 - `brain-daily.yml` — The company brain's daily brief and decision miner, run through `claude -p` on the Team subscription (`CLAUDE_CODE_OAUTH_TOKEN`), not on Vercel; started on time by Vercel's clock (`/api/cron/start-github-jobs`)
 
 Runs on push/PR to `main`.

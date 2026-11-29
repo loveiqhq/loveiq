@@ -322,3 +322,21 @@ group by path, status order by n desc limit 25;
 - [docs/api.md](../api.md)
 - [docs/admin-api.md](../admin-api.md)
 - [docs/architecture/TESTING.md](../architecture/TESTING.md)
+
+## Container image (AWS hosting)
+
+The app also builds as a container: `next start` in standalone mode, the same runtime CI's E2E
+tests. It's for the move to AWS (Nov 2026); Vercel keeps building as before, because
+`NEXT_OUTPUT=standalone` is only set inside the `Dockerfile`.
+
+- `NEXT_PUBLIC_*` values are build arguments (inlined at build time), one image per stage.
+  Server secrets are never build arguments: the host injects them when the container starts.
+- `generateBuildId` uses `NEXT_PUBLIC_COMMIT_SHA`, so every container of a deploy agrees.
+- `.github/workflows/container-image.yml` builds the arm64 image on GitHub's free Arm runners
+  and smoke-tests the running container (build id, pages, static files, image optimisation,
+  health, non-root) on every PR that touches the build.
+
+```bash
+docker build --build-arg NEXT_PUBLIC_SITE_URL=http://localhost:3000 -t loveiq-web .
+docker run --rm -p 3000:3000 --env-file .env.local loveiq-web
+```

@@ -1,0 +1,91 @@
+name: Container image
+
+# Builds the arm64 production image (Dockerfile) and smoke-tests the running container, so the
+# AWS host's runtime is proven on every change that could break it (AWS move, Nov 2026).
+# Nothing is pushed anywhere yet: the ECR push and deploy arrive with the AWS account.
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - next.config.js
+      - package.json
+      - package-lock.json
+      - .github/workflows/container-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke:
+    name: Build arm64 image and smoke-test it
+    # Free for public repositories, and native arm64: no emulation, same CPU as the AWS host.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: loveiq-web:ci
+          # The same public values CI's Build job uses; no secrets reach the image.
+          build-args: |
+            NEXT_PUBLIC_SITE_URL=https://www.loveiq.org
+            NEXT_PUBLIC_RECAPTCHA_SITE_KEY=dummy
+            NEXT_PUBLIC_DEPLOY_ENV=ci
+            NEXT_PUBLIC_COMMIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test the running container
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker run -d --name web -p 3000:3000 loveiq-web:ci
+          for i in $(seq 1 45); do curl -gfsS -o /dev/null http://127.0.0.1:3000/api/build-info && break; sleep 2; done
+          fail() { echo "::error::$1"; docker logs web | tail -80; exit 1; }
+
+          info=$(curl -gfsS http://127.0.0.1:3000/api/build-info)
+          echo "build-info: $info"
+          [ "$(echo "$info" | jq -r .sha)" = "$SHA" ] || fail "build-info sha is not this commit"
+          [ "$(echo "$info" | jq -r .publicDeployEnv)" = "ci" ] || fail "NEXT_PUBLIC_DEPLOY_ENV not baked in"
+
+          code=$(curl -gsS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)
+          [ "$code" = "200" ] || fail "home page answered $code"
+
+          # First <script src> chunk only (-o prints every match on the one-line page, so take one);
+          # -g because some chunk paths hold brackets curl would glob.
+          chunk=$(curl -gfsS http://127.0.0.1:3000/ | grep -o 'src="/_next/static/[^"]*\.js"' | head -n1 | sed 's/^src="//; s/"$//' || true)
+          echo "static chunk: $chunk"
+          [ -n "$chunk" ] || fail "no static chunk referenced by the home page"
+          code=$(curl -gsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3000$chunk")
+          [ "$code" = "200" ] || fail "static chunk $chunk answered $code"
+
+          img=$(cd public && find images -maxdepth 1 -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.webp' \) -print -quit)
+          [ -n "$img" ] || fail "no image in public/images to test optimisation with"
+          type=$(curl -gsS -o /dev/null -w '%{content_type}' "http://127.0.0.1:3000/_next/image?url=%2F${img//\//%2F}&w=64&q=75")
+          case "$type" in image/*) ;; *) fail "image optimisation returned '$type' for $img (sharp missing?)";; esac
+
+          code=$(curl -gsS -o /tmp/health.json -w '%{http_code}' http://127.0.0.1:3000/api/health)
+          # No database in CI: the route must still answer, healthy or degraded.
+          case "$code" in 200|503) ;; *) fail "health answered $code";; esac
+          jq -e . /tmp/health.json > /dev/null || fail "health did not answer JSON"
+
+          [ "$(docker exec web id -u)" != "0" ] || fail "container runs as root"
+          echo "Container smoke test passed: build id, pages, static files, image optimisation, health, non-root."
+
+      - name: Image size
+        if: always()
+        run: docker image ls loveiq-web:ci --format '{{.Repository}}:{{.Tag}} {{.Size}}'
