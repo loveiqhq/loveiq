@@ -27,6 +27,8 @@
  *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts)
  *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
  *                              features/survey/server/survey2Switch.ts)
+ *   crons_on_vercel / crons_on_aws — which hosting platform runs scheduled crons during the AWS
+ *                              move (read defaults ON / OFF, no rows needed: shared/http/cron-platform.ts)
  *
  * Add new flags by INSERT into system_flags + listing here so callers get
  * type-checked names.
@@ -75,7 +77,9 @@ export type SystemFlagKey =
   | "report_gate_choose_price"
   // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
   // screens. Off until Mark and Marcus check in.
-  | "survey_2";
+  | "survey_2"
+  | "crons_on_vercel"
+  | "crons_on_aws";
 
 const CACHE_TTL_MS = 30_000;
 const FAIL_OPEN_TTL_MS = 5_000;

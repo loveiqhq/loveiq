@@ -16,6 +16,7 @@ import { reportingDay } from "@shared/time/reporting-day";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
+import { cronsAllowedHere } from "@shared/http/cron-platform";
 import {
   PAY_TO_START_JOURNEY,
   PAY_TO_START_RETURN_PATH,
@@ -460,6 +461,18 @@ export async function proxy(request: NextRequest) {
   // PostHog proxy's sake. Must run first: everything below assumes a normalised path.
   const trailingSlashRedirect = stripTrailingSlash(request);
   if (trailingSlashRedirect) return trailingSlashRedirect;
+
+  // Scheduled crons run on exactly one hosting platform while Vercel and AWS both serve
+  // (shared/http/cron-platform.ts). 200, not an error, so the scheduler doesn't retry.
+  if (
+    request.nextUrl.pathname.startsWith("/api/cron/") &&
+    !(await cronsAllowedHere(request.nextUrl.pathname))
+  ) {
+    return NextResponse.json(
+      { skipped: true, reason: "cron-platform-inactive" },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   // Staging gate: when STAGING_PASSWORD is set, require a valid session cookie
   const STAGING_PASSWORD = process.env.STAGING_PASSWORD;
