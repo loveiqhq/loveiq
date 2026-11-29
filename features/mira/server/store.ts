@@ -410,11 +410,20 @@ export async function deleteChat(userId: string, chatId: string): Promise<boolea
   return ((await res.json()) as unknown[]).length > 0;
 }
 
-/** A chat's new title (Rename, or Mira's own name for it), for its owner only. */
-export async function renameChat(userId: string, chatId: string, title: string): Promise<boolean> {
+/**
+ * A chat's new title (Rename, or Mira's own name for it), for its owner only; with `from`, only
+ * while the title is still that (so Mira's name never replaces one given meanwhile).
+ */
+export async function renameChat(
+  userId: string,
+  chatId: string,
+  title: string,
+  from?: string
+): Promise<boolean> {
   if (!isUuid(chatId)) return false;
+  const still = from === undefined ? "" : `&title=eq.${enc(from)}`;
   const res = await supabaseFetch(
-    `/rest/v1/mira_chat?id=eq.${enc(chatId)}&user_id=eq.${enc(userId)}&select=id`,
+    `/rest/v1/mira_chat?id=eq.${enc(chatId)}&user_id=eq.${enc(userId)}${still}&select=id`,
     {
       method: "PATCH",
       headers: { Prefer: "return=representation" },
@@ -426,19 +435,22 @@ export async function renameChat(userId: string, chatId: string, title: string):
 }
 
 /**
- * True while a chat is still named after its opening words, as createChat named it: never renamed
- * by the person, nor named by Mira. Only such a chat gets Mira's own name (a "hi" grows a real one).
+ * A chat's title while it is still its opening words, as createChat named it (never renamed by the
+ * person, nor named by Mira); null once it is anything else. Only such a chat gets Mira's own name
+ * (a "hi" grows a real one).
  */
-export async function stillNamedByOpening(userId: string, chatId: string): Promise<boolean> {
-  if (!isUuid(chatId)) return false;
+export async function openingTitle(userId: string, chatId: string): Promise<string | null> {
+  if (!isUuid(chatId)) return null;
   const [chat] = await rows<{ title: string }>(
     `/rest/v1/mira_chat?id=eq.${enc(chatId)}&user_id=eq.${enc(userId)}&select=title&limit=1`
   );
-  if (!chat) return false;
+  if (!chat) return null;
   const [first] = await rows<{ content: string }>(
     `/rest/v1/mira_message?chat_id=eq.${enc(chatId)}&role=eq.user&select=content&order=id.asc&limit=1`
   );
-  return Boolean(first) && chat.title === first!.content.replace(/\s+/g, " ").slice(0, 80);
+  return first && chat.title === first.content.replace(/\s+/g, " ").slice(0, 80)
+    ? chat.title
+    : null;
 }
 
 /** Deletes every stored chat (and so its messages), and the rated replies' text kept with them. */

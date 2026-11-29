@@ -187,6 +187,13 @@ function Chat({
   const [opening, setOpening] = useState(false);
   /** The chat asked for last: one asked for earlier that loads after it never takes its place. */
   const wanted = useRef<string | null>(initialChatId);
+  /** The chat on screen, for what finishes later (a delete from the list) to check against. */
+  const onScreen = useRef<string | null>(initialChatId);
+  useEffect(() => {
+    onScreen.current = chatId;
+  }, [chatId]);
+  /** What was typed and not sent, per chat: back in a chat, its draft is there again. */
+  const drafts = useRef(new Map<string, string>());
   // Signed out: the chat Mira keeps from this browser (from 24 Nov 2026, under the tick that names
   // it), sent back with each message and carried into an account at sign-up.
   const [anonChat, setAnonChat] = useState<string | null>(null);
@@ -332,8 +339,9 @@ function Chat({
         setCountry(me.data.profile.country ?? null);
         setBodyDue(me.data.bodyCheck?.due ?? null);
       }
-      if (asked) await openChat(asked);
-      setOpening(false);
+      // A chat picked meanwhile (switchChat) is on its way: its own load ends the wait.
+      const shown = asked ? await openChat(asked) : true;
+      if (shown) setOpening(false);
       setReady(true);
     })();
   }, [signedIn, initialChatId, openChat, resetChats]);
@@ -694,6 +702,9 @@ function Chat({
     setOpening(false);
     setDeleting(null); // a question about the last chat is none about the next
     setDeleteError(null);
+    setReviewFrom(null);
+    if (!bodyStarted.current) setBodyOpen(false); // an offer nobody started; a check under way stays
+    setSaid("");
   }
 
   /**
@@ -702,10 +713,13 @@ function Chat({
    * nothing of the last chat comes along (leave). Held, as New chat is, while Mira writes or a
    * voice session runs.
    */
-  async function switchChat(id: string, push = true) {
+  async function switchChat(id: string | null, push = true) {
     if (id === chatId || sending || voiceOn) return;
+    drafts.current.set(chatId ?? "", input);
+    setInput(drafts.current.get(id ?? "") ?? "");
     leave();
     setChatId(id);
+    if (!id) return; // Back to the new chat this page began with
     setOpening(true);
     if (push) window.history.pushState({ miraChat: id }, "", `/mira?chat=${id}`);
     if (!(await openChat(id))) return;
@@ -718,7 +732,7 @@ function Chat({
 
   /** A chat deleted from the list: the one on screen ends as with "Delete this chat". */
   function chatGone(id: string) {
-    if (id !== chatId) return;
+    if (id !== onScreen.current) return; // the delete may answer after another chat was opened
     newChat();
     setNotice("Chat deleted.");
   }
@@ -738,11 +752,8 @@ function Chat({
           "",
           chatId ? `/mira?chat=${chatId}` : "/mira"
         );
-      } else if (id) {
-        void switchChat(id, false);
       } else {
-        leave();
-        setChatId(null);
+        void switchChat(id, false);
       }
     };
     window.addEventListener("popstate", moved);

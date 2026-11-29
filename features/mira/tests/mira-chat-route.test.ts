@@ -34,7 +34,7 @@ vi.mock("@features/mira/server/alerts", () => ({
   alertAnonShare: vi.fn(),
 }));
 vi.mock("@features/mira/server/store", () => ({
-  stillNamedByOpening: vi.fn().mockResolvedValue(false),
+  openingTitle: vi.fn().mockResolvedValue(null),
   renameChat: vi.fn().mockResolvedValue(true),
   addMessages: vi.fn().mockResolvedValue([11, 12]),
   createChat: vi.fn().mockResolvedValue("6f2c4a1e-1111-4222-8333-944455556666"),
@@ -75,7 +75,9 @@ import {
   getProfile,
   keepAnonExchange,
   logMiraEvent,
+  openingTitle,
   ownsChat,
+  renameChat,
   updateProfile,
 } from "@features/mira/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
@@ -877,6 +879,43 @@ describe("POST /api/mira/chat", () => {
     await post({ message: "I feel so low about my body", consent: true });
     expect(vi.mocked(createChat).mock.calls[0]![1]).toBe("I feel so low about my body");
     expect(titled()).toHaveLength(1);
+  });
+
+  it("names a chat begun with a bare hi once its words say more, only while it keeps its opening name", async () => {
+    const CHAT = "6f2c4a1e-1111-4222-8333-944455556666";
+    vi.mocked(getMiraAccount).mockResolvedValue({ id: "u1", email: "lea@example.com" });
+    vi.mocked(getProfile).mockResolvedValue({
+      id: "u1",
+      email: "lea@example.com",
+      name: "Lea",
+      country: "DE",
+      gender: null,
+      style: {},
+      remember_chats: true,
+      use_assessment: false,
+      consent_at: "2026-11-18T10:00:00Z",
+      consent_version: "mira-2026-11-18",
+    });
+    vi.mocked(ownsChat).mockResolvedValue(true);
+    vi.mocked(getMessages).mockResolvedValue([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "Hello" },
+    ] as never);
+    vi.mocked(openingTitle).mockResolvedValueOnce("hi");
+    vi.mocked(askTitle).mockResolvedValueOnce("Feeling watched at the gym");
+    const body = await (
+      await post({ message: "I feel watched at the gym lately", consent: true, chatId: CHAT })
+    ).json();
+    // Only while the title is still "hi": a name given meanwhile is never replaced.
+    expect(renameChat).toHaveBeenCalledWith("u1", CHAT, "Feeling watched at the gym", "hi");
+    expect(body.title).toBe("Feeling watched at the gym");
+    vi.mocked(renameChat).mockClear();
+    vi.mocked(askTitle).mockClear();
+    vi.mocked(openingTitle).mockResolvedValueOnce(null); // renamed since: no name is asked for
+    await post({ message: "and at work too, honestly", consent: true, chatId: CHAT });
+    expect(askTitle).not.toHaveBeenCalled();
+    expect(renameChat).not.toHaveBeenCalled();
+    vi.mocked(ownsChat).mockResolvedValue(false);
   });
 
   it("does not store anything when remembering is off", async () => {
