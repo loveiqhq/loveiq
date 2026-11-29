@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { captureUtmFromUrl, getStoredUtm } from "@shared/url/utm";
 import { SOURCE_COOKIE, SOURCE_HEADER, VOICE_NOTICE_VERSION } from "../server/config";
+import { serverEvents } from "../sse";
 import { ADULTS_ONLY } from "./kit";
 
 export type ApiResult<T> = {
@@ -80,24 +81,81 @@ export async function miraApi<T = Record<string, unknown>>(
       credentials: "same-origin",
       ...(init.keepalive ? { keepalive: true } : {}),
     });
-    const data = (await res.json().catch(() => ({}))) as T & { error?: string; minor?: unknown };
-    if (res.status === 401) {
-      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
-      return { ok: false, status: 401, signedOut: true, data: { ...data, error: SIGNED_OUT } };
-    }
-    if (res.status === 403 && data.minor === true) {
-      return { ok: false, status: 403, minor: true, data: { ...data, error: ADULTS_ONLY } };
-    }
-    return { ok: res.ok, status: res.status, data };
+    return settle<T>(res.status, (await res.json().catch(() => ({}))) as Answer<T>);
   } catch {
-    return {
-      ok: false,
-      status: 0,
-      data: { error: "No connection. Please check your internet and try again." } as T & {
-        error?: string;
-      },
-    };
+    return offline<T>();
   }
+}
+
+type Answer<T> = T & { error?: string; minor?: unknown };
+
+/** A route's answer as the pages read it: a lost sign-in and the under-18 stop in their one wording. */
+function settle<T>(status: number, data: Answer<T>): ApiResult<T> {
+  if (status === 401) {
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    return { ok: false, status: 401, signedOut: true, data: { ...data, error: SIGNED_OUT } };
+  }
+  if (status === 403 && data.minor === true) {
+    return { ok: false, status: 403, minor: true, data: { ...data, error: ADULTS_ONLY } };
+  }
+  return { ok: status >= 200 && status < 300, status, data };
+}
+
+function offline<T>(): ApiResult<T> {
+  return {
+    ok: false,
+    status: 0,
+    data: { error: "No connection. Please check your internet and try again." } as Answer<T>,
+  };
+}
+
+/**
+ * A message to Mira with her reply streamed as she writes it (29 Nov 2026, server/reply-stream.ts):
+ * `onText` gets her reply so far each time it grows. Resolves with the route's answer, as miraApi
+ * does (one sent whole, such as a crisis reply or the sign-up card, too); Stop (`signal`) rejects
+ * with the browser's AbortError.
+ */
+export async function streamChat<T = Record<string, unknown>>(
+  url: string,
+  body: Record<string, unknown>,
+  onText: (shown: string) => void,
+  signal: AbortSignal
+): Promise<ApiResult<T>> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-csrf-token": getCsrfToken(),
+        [SOURCE_HEADER]: miraSource(),
+      },
+      body: JSON.stringify({ ...body, stream: true }),
+      credentials: "same-origin",
+      signal,
+    });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return offline<T>();
+  }
+  if (!res.body || !(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+    return settle<T>(res.status, (await res.json().catch(() => ({}))) as Answer<T>);
+  }
+  let shown = "";
+  try {
+    for await (const { event, data } of serverEvents(res.body)) {
+      const d = (data ?? {}) as Record<string, unknown>;
+      if (event === "delta" && typeof d.t === "string") onText((shown += d.t));
+      else if (event === "replace" && typeof d.t === "string") onText((shown = d.t));
+      else if (event === "done") {
+        const { status, ...rest } = d;
+        return settle<T>(typeof status === "number" ? status : 200, rest as Answer<T>);
+      }
+    }
+  } catch (err) {
+    if (signal.aborted) throw err;
+  }
+  return offline<T>(); // the stream ended before its answer
 }
 
 /**

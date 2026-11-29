@@ -56,8 +56,17 @@ export function revealMs(words: number): number {
  * own delay, after `delayMs` (a reply's second part waits for the first). Whitespace stays text,
  * so lines break as they always did.
  */
-export function RevealText({ children, delayMs = 0 }: { children: ReactNode; delayMs?: number }) {
-  const step = stepMs(wordsIn(children));
+export function RevealText({
+  children,
+  delayMs = 0,
+  paced = true,
+}: {
+  children: ReactNode;
+  delayMs?: number;
+  /** False for words that arrive as she writes them (a streamed reply): each resolves as it comes. */
+  paced?: boolean;
+}) {
+  const step = paced ? stepMs(wordsIn(children)) : 0;
   let i = 0;
   const at = () => ({ animationDelay: `${delayMs + Math.round(i++ * step)}ms` });
   const out: ReactNode[] = [];

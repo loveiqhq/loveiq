@@ -28,6 +28,7 @@ vi.mock("@features/mira/server/anon", () => ({
 vi.mock("@features/mira/server/model", () => ({
   askModel: vi.fn(),
   askTitle: vi.fn().mockResolvedValue(null),
+  streamModel: vi.fn(),
 }));
 vi.mock("@features/mira/server/alerts", () => ({
   alertDailyCeiling: vi.fn(),
@@ -64,7 +65,8 @@ import {
 } from "@features/mira/server/config";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { cleanTitle } from "@features/mira/server/chat-titles";
-import { askModel, askTitle } from "@features/mira/server/model";
+import { askModel, askTitle, streamModel } from "@features/mira/server/model";
+import { serverEvents } from "@features/mira/sse";
 import { getMiraAccount } from "@features/mira/server/session";
 import {
   addMessages,
@@ -879,6 +881,24 @@ describe("POST /api/mira/chat", () => {
     await post({ message: "I feel so low about my body", consent: true });
     expect(vi.mocked(createChat).mock.calls[0]![1]).toBe("I feel so low about my body");
     expect(titled()).toHaveLength(1);
+  });
+
+  it("streams Mira's words as she writes them when the page asks, then the same answer as JSON", async () => {
+    vi.mocked(streamModel).mockImplementationOnce(async (_s, _p, _t, _u, onText) => {
+      for (const piece of ["You are ", "not alone. ", "[[TOPIC: other]]"]) onText(piece);
+      return { ok: true, text: "You are not alone. [[TOPIC: other]]", refused: false };
+    });
+    const res = await post({ message: "I feel judged at the gym", consent: true, stream: true });
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const events: Array<{ event: string | null; data: Record<string, unknown> }> = [];
+    for await (const e of serverEvents(res.body!)) events.push(e as (typeof events)[number]);
+    const words = events.filter((e) => e.event === "delta").map((e) => e.data.t);
+    expect(words.join("")).toBe("You are not alone.");
+    expect(events.at(-1)).toMatchObject({
+      event: "done",
+      data: { reply: "You are not alone.", status: 200 },
+    });
+    expect(askModel).not.toHaveBeenCalled();
   });
 
   it("names a chat begun with a bare hi once its words say more, only while it keeps its opening name", async () => {

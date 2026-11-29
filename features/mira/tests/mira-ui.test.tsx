@@ -30,15 +30,34 @@ import { Wordmark } from "@features/mira/ui/MiraShell";
 
 /** The audit fixes of 20 Nov 2026 on Mira's screens (the API routes are tested on their own). */
 
-type Reply = { status?: number; body: unknown };
+/** `stream`: a reply Mira writes as she goes (server-sent events); `open`: until the page stops it. */
+type Reply = { status?: number; body: unknown; stream?: Array<[string, unknown]>; open?: boolean };
 let replies: Record<string, (body: Record<string, unknown>) => Reply>;
 const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
   const key = `${init.method ?? "GET"} ${url.split("?")[0]}`;
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
   const r = replies[key]?.(body) ?? { body: { success: true } };
   const status = r.status ?? 200;
+  if (r.stream) return streamed(r.stream, r.open ? init.signal : undefined);
   return { ok: status < 400, status, json: async () => r.body } as Response;
 });
+function streamed(events: Array<[string, unknown]>, until?: AbortSignal | null): Response {
+  const encoder = new TextEncoder();
+  return {
+    ok: true,
+    status: 200,
+    headers: new Headers({ "content-type": "text/event-stream" }),
+    body: new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const [event, data] of events)
+          c.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        if (until)
+          until.addEventListener("abort", () => c.error(new DOMException("Aborted", "AbortError")));
+        else c.close();
+      },
+    }),
+  } as unknown as Response;
+}
 const calls = (key: string) =>
   fetchMock.mock.calls
     .filter(([url, init]) => `${init?.method ?? "GET"} ${url.split("?")[0]}` === key)
@@ -1750,5 +1769,43 @@ describe("Mira's wording", () => {
         .map((line) => `${f}: ${line.trim()}`)
     );
     expect(found).toEqual([]);
+  });
+});
+
+describe("Mira's words as she writes them (29 Nov 2026)", () => {
+  it("shows her reply growing in place, then the finished one with its buttons", async () => {
+    replies["POST /api/mira/chat"] = () => ({
+      body: null,
+      stream: [
+        ["delta", { t: "You are" }],
+        ["delta", { t: " not alone." }],
+        ["done", { reply: "You are not alone.", messageId: 7, status: 200 }],
+      ],
+    });
+    render(<MiraChat signedIn initialChatId={null} />);
+    typeAndSend("hi");
+    expect(await screen.findByText("You are not alone.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Helpful" })).toBeInTheDocument();
+    expect(calls("POST /api/mira/chat")[0]).toMatchObject({ message: "hi", stream: true });
+  });
+
+  it("keeps her words so far on Stop, and gives the message back when she hadn't begun", async () => {
+    replies["POST /api/mira/chat"] = () => ({
+      body: null,
+      stream: [["delta", { t: "You are not" }]],
+      open: true,
+    });
+    render(<MiraChat signedIn initialChatId={null} />);
+    typeAndSend("hi");
+    await screen.findByText("You are not");
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+    expect(screen.getByText("You are not")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Helpful" })).toBeNull();
+    replies["POST /api/mira/chat"] = () => ({ body: null, stream: [], open: true });
+    typeAndSend("again");
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(screen.getByLabelText("Message Mira")).toHaveValue("again"));
+    expect(screen.getByLabelText("Message Mira")).toHaveFocus();
   });
 });

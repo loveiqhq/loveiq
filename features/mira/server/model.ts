@@ -1,5 +1,6 @@
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
+import { serverEvents } from "../sse";
 import { alertBudgetUsedUp, recordUsage, type Usage } from "./alerts";
 import {
   DEFAULT_FALLBACK_MODEL,
@@ -90,6 +91,63 @@ export function isBudgetExhausted(status: number, body: ApiError): boolean {
   );
 }
 
+/** The Messages API request for one reply: the cached rules first, then the person's context. */
+function requestFor(
+  key: string,
+  model: string,
+  stable: string,
+  personal: string,
+  turns: MiraTurn[],
+  stream = false
+) {
+  const serverFallback = hasServerFallback(model);
+  return {
+    method: "POST",
+    headers: {
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01",
+      ...(serverFallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: MODEL_MAX_TOKENS,
+      system: [
+        { type: "text", text: stable, cache_control: { type: "ephemeral", ttl: "1h" } },
+        { type: "text", text: personal },
+      ],
+      messages: turns,
+      output_config: { effort: MODEL_EFFORT },
+      ...(serverFallback ? { fallbacks: "default" } : {}),
+      ...(stream ? { stream: true } : {}),
+    }),
+  };
+}
+
+/** A call the API answered with an error, and whether the other model is worth a try. */
+async function failure(res: Response, model: string): Promise<Attempt> {
+  const body = (await res.json().catch(() => ({}))) as ApiError;
+  // The fallback model bills the same workspace, so it is not tried.
+  if (isBudgetExhausted(res.status, body)) {
+    logger.warn({ status: res.status, model }, "mira: the AI budget is used up");
+    alertBudgetUsedUp(body.error?.message || `HTTP ${res.status}`);
+    return { ok: false, reason: "budget_exhausted", retry: false };
+  }
+  // Each model has its own rate limit, so a 429 is worth one try on the other model.
+  if (res.status === 429) return { ok: false, reason: "rate_limited", retry: true };
+  if (res.status === 529 || res.status === 503)
+    return { ok: false, reason: "overloaded", retry: true };
+  logger.error(
+    { status: res.status, type: body.error?.type, model },
+    "mira: the model refused the call"
+  );
+  return { ok: false, reason: "error", retry: res.status >= 500 };
+}
+
+/** Only a refusal's category id, for the event log; never the explanation, which may quote the chat. */
+const categoryOf = (refused: boolean, category: unknown) =>
+  refused && typeof category === "string" && /^[a-z_]{1,40}$/.test(category) ? { category } : {};
+
 async function callModel(
   key: string,
   model: string,
@@ -98,53 +156,17 @@ async function callModel(
   turns: MiraTurn[],
   timeoutMs: number
 ): Promise<Attempt> {
-  const serverFallback = hasServerFallback(model);
   let res: Response;
   try {
     res = await fetchWithTimeout(apiUrl(), {
-      method: "POST",
-      headers: {
-        "x-api-key": key,
-        "anthropic-version": "2023-06-01",
-        ...(serverFallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: MODEL_MAX_TOKENS,
-        system: [
-          { type: "text", text: stable, cache_control: { type: "ephemeral", ttl: "1h" } },
-          { type: "text", text: personal },
-        ],
-        messages: turns,
-        output_config: { effort: MODEL_EFFORT },
-        ...(serverFallback ? { fallbacks: "default" } : {}),
-      }),
+      ...requestFor(key, model, stable, personal, turns),
       timeoutMs,
     });
   } catch (err) {
     logger.error({ err: (err as Error)?.name, model }, "mira: the model request failed");
     return { ok: false, reason: "error", retry: true };
   }
-
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as ApiError;
-    // The fallback model bills the same workspace, so it is not tried.
-    if (isBudgetExhausted(res.status, body)) {
-      logger.warn({ status: res.status, model }, "mira: the AI budget is used up");
-      alertBudgetUsedUp(body.error?.message || `HTTP ${res.status}`);
-      return { ok: false, reason: "budget_exhausted", retry: false };
-    }
-    // Each model has its own rate limit, so a 429 is worth one try on the other model.
-    if (res.status === 429) return { ok: false, reason: "rate_limited", retry: true };
-    if (res.status === 529 || res.status === 503)
-      return { ok: false, reason: "overloaded", retry: true };
-    logger.error(
-      { status: res.status, type: body.error?.type, model },
-      "mira: the model refused the call"
-    );
-    return { ok: false, reason: "error", retry: res.status >= 500 };
-  }
+  if (!res.ok) return failure(res, model);
 
   const data = (await res.json().catch(() => null)) as {
     content?: ContentBlock[];
@@ -162,16 +184,104 @@ async function callModel(
     .join("")
     .trim();
   const refused = data.stop_reason === "refusal";
-  // Only the category's id, for the event log; never the explanation, which may quote the chat.
-  const category = data.stop_details?.category;
-  return {
-    ok: true,
-    text,
-    refused,
-    ...(refused && typeof category === "string" && /^[a-z_]{1,40}$/.test(category)
-      ? { category }
-      : {}),
+  return { ok: true, text, refused, ...categoryOf(refused, data.stop_details?.category) };
+}
+
+type StreamEventData = {
+  type?: string;
+  message?: { usage?: Usage };
+  delta?: {
+    type?: string;
+    text?: string;
+    stop_reason?: string;
+    stop_details?: { category?: unknown };
   };
+  usage?: Usage;
+  error?: { type?: string };
+};
+
+/**
+ * One streamed reply (29 Nov 2026): each piece of text goes to `onText` as it is written. Its
+ * first words must come within `firstMs` and the whole reply by `deadline`; a call that fails
+ * before any words may go to the other model, one that fails after them can't (what was said is
+ * not finished). A refusal mid-reply comes back `refused`, its words to be dropped; with the
+ * server-side fallback the other model goes on from them instead, in the same stream.
+ */
+async function streamOnce(
+  key: string,
+  model: string,
+  stable: string,
+  personal: string,
+  turns: MiraTurn[],
+  firstMs: number,
+  deadline: number,
+  onText: (piece: string) => void,
+  signal?: AbortSignal
+): Promise<Attempt> {
+  const stop = new AbortController();
+  const quit = () => stop.abort();
+  signal?.addEventListener("abort", quit, { once: true });
+  let wrote = false;
+  const firstTimer = setTimeout(
+    () => {
+      if (!wrote) stop.abort();
+    },
+    Math.max(0, firstMs)
+  );
+  const endTimer = setTimeout(quit, Math.max(0, deadline - Date.now()));
+  try {
+    let res: Response;
+    try {
+      res = await fetch(apiUrl(), {
+        ...requestFor(key, model, stable, personal, turns, true),
+        signal: stop.signal,
+      });
+    } catch (err) {
+      logger.error({ err: (err as Error)?.name, model }, "mira: the model request failed");
+      return { ok: false, reason: "error", retry: !signal?.aborted };
+    }
+    if (!res.ok) return failure(res, model);
+    if (!res.body) return { ok: false, reason: "error", retry: true };
+
+    let text = "";
+    let stopReason: string | undefined;
+    let category: unknown;
+    let usage: Usage | undefined;
+    try {
+      for await (const { data } of serverEvents(res.body)) {
+        const e = data as StreamEventData;
+        if (e.type === "message_start") usage = { ...e.message?.usage };
+        else if (e.type === "content_block_delta" && e.delta?.type === "text_delta") {
+          const piece = e.delta.text ?? "";
+          if (!piece) continue;
+          text += piece;
+          wrote = true;
+          onText(piece);
+        } else if (e.type === "message_delta") {
+          stopReason = e.delta?.stop_reason ?? stopReason;
+          category = e.delta?.stop_details?.category ?? category;
+          if (e.usage) usage = { ...usage, ...e.usage };
+        } else if (e.type === "error") {
+          const overloaded = e.error?.type === "overloaded_error";
+          return { ok: false, reason: overloaded ? "overloaded" : "error", retry: !wrote };
+        }
+      }
+    } catch (err) {
+      // Stopped by the person, past the deadline, or the connection dropped.
+      if (!signal?.aborted) {
+        logger.error({ err: (err as Error)?.name, model }, "mira: the model stream broke");
+      }
+      return { ok: false, reason: "error", retry: !wrote && !signal?.aborted };
+    }
+    // Every reply is billed, a refused one too: counted for the month's budget alerts.
+    if (usage) recordUsage(model, usage);
+    const refused = stopReason === "refusal";
+    return { ok: true, text: text.trim(), refused, ...categoryOf(refused, category) };
+  } finally {
+    clearTimeout(firstTimer);
+    clearTimeout(endTimer);
+    signal?.removeEventListener("abort", quit);
+  }
 }
 
 export async function askModel(
@@ -203,6 +313,55 @@ export async function askModel(
   const left = deadline - Date.now();
   if (left < 3_000) return strip(first);
   return strip(await callModel(key, fallback, stable, personal, turns, left));
+}
+
+/**
+ * askModel, streamed (29 Nov 2026): `onText` gets the reply as it is written. The fallback model
+ * answers only when the main one fails before its first words; `signal` stops it (the person
+ * pressed Stop or left).
+ */
+export async function streamModel(
+  stable: string,
+  personal: string,
+  turns: MiraTurn[],
+  until: number | undefined,
+  onText: (piece: string) => void,
+  signal?: AbortSignal
+): Promise<ModelResult> {
+  const key = process.env.MIRA_LLM_KEY;
+  if (!key) return { ok: false, reason: "unconfigured" };
+  const deadline = Math.min(Date.now() + MODEL_BUDGET_MS, until ?? Infinity);
+  if (deadline - Date.now() < 5_000) return { ok: false, reason: "error" };
+  let wrote = false;
+  const write = (piece: string) => {
+    wrote = true;
+    onText(piece);
+  };
+  const main = modelName();
+  const firstMs = Math.min(MODEL_FIRST_TRY_MS, deadline - Date.now());
+  const first = await streamOnce(
+    key,
+    main,
+    stable,
+    personal,
+    turns,
+    firstMs,
+    deadline,
+    write,
+    signal
+  );
+  const fallback = fallbackModelName();
+  if (first.ok || !first.retry || fallback === main || wrote || signal?.aborted)
+    return strip(first);
+  logger.warn(
+    { model: main, fallback, reason: first.reason },
+    "mira: the main model is down, answering with the fallback"
+  );
+  const left = deadline - Date.now();
+  if (left < 3_000) return strip(first);
+  return strip(
+    await streamOnce(key, fallback, stable, personal, turns, left, deadline, write, signal)
+  );
 }
 
 const TITLE_PROMPT =
