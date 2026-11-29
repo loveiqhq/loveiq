@@ -13,43 +13,70 @@ import { brainMcpUrl } from "@features/brain/server/night-shift";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
 
-import { matchExisting, mergeFinding } from "../logic/merge";
+import { recordNotice } from "@features/brain/server/notice";
+
+import { effectiveStatus, matchExisting, mergeFinding, urlKey } from "../logic/merge";
 import {
+  asPlans,
+  AUDIT_AREAS,
+  auditPrompt,
+  berlinDay,
+  cellPrompt,
+  cellsFor,
   checkPrompt,
   COMPANY_PROFILE,
-  discoverPrompt,
+  DEFAULT_LINES,
+  isCanary,
+  newOnly,
   parsePlans,
   parseScoutOutput,
-  plansDiscoverPrompt,
+  pickCells,
   plansPrompt,
   plansStale,
-  asPlans,
   PLANS_TOOLS,
   rowsToRecheck,
-  topicFor,
+  type Cell,
+  type Decision,
   type Plans,
   type ScoutOutput,
 } from "../logic/scout";
-import type { Finding, OpportunityRow } from "../logic/types";
+import { isPublicWebUrl, type Finding, type OpportunityRow } from "../logic/types";
 import { collectLeads } from "./collect";
 import {
+  addCells,
+  addSources,
   finishRun,
   insertRow,
+  loadCells,
   loadRows,
+  loadSources,
   loadWatch,
+  markCellSearched,
   patchRow,
+  patchSource,
   saveWatch,
   startRun,
+  type CellRow,
+  type SourceRow,
   type WatchRow,
 } from "./store";
 
 const MIN = 60_000;
-/** Per research pass; three a night, after a few minutes of collecting. */
-export const PASS_TIMEOUT_MS = 20 * MIN;
+/** Per research pass. */
+export const PASS_TIMEOUT_MS = 15 * MIN;
 const PLANS_TIMEOUT_MS = 8 * MIN;
-/** The whole night, for the stall watch: collect + plans + three passes. */
-export const SCOUT_BUDGET_SEC = (6 * MIN + PLANS_TIMEOUT_MS + 3 * PASS_TIMEOUT_MS) / 1000;
-const MAX_LEADS = 40;
+/** Grid passes a night, two cells each (Eman, 29 Nov 2026: use the headroom; still Sonnet). */
+const CELL_PASSES = 6;
+const CELLS_PER_PASS = 2;
+/** The whole night, for the stall watch: collect + context step + check + grid passes. */
+export const SCOUT_BUDGET_SEC =
+  (8 * MIN + PLANS_TIMEOUT_MS + (1 + CELL_PASSES) * PASS_TIMEOUT_MS) / 1000;
+/** The monthly audit: its areas three at a time, each up to 20 minutes. */
+const AUDIT_PASS_MS = 20 * MIN;
+const AUDIT_PARALLEL = 3;
+export const AUDIT_BUDGET_SEC =
+  (5 * MIN + Math.ceil(AUDIT_AREAS.length / AUDIT_PARALLEL) * AUDIT_PASS_MS) / 1000;
+const MAX_LEADS = 60;
 /** Unattended work runs on Sonnet, never Opus (Eman, 28 Nov 2026). */
 export const SCOUT_MODEL = "sonnet";
 const MAX_RECHECK = 30;
@@ -85,7 +112,11 @@ async function inEmptyDir<T>(work: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-function webPass(prompt: string, maxTurns: number): Promise<LlmResult> {
+function webPass(
+  prompt: string,
+  maxTurns: number,
+  timeoutMs = PASS_TIMEOUT_MS
+): Promise<LlmResult> {
   const binary = cliBinary();
   if (!binary)
     return Promise.resolve({
@@ -94,7 +125,7 @@ function webPass(prompt: string, maxTurns: number): Promise<LlmResult> {
       detail: "BRAIN_LLM_CLI is not set",
     });
   return inEmptyDir((dir) =>
-    runClaude(binary, webArgs(maxTurns), prompt, PASS_TIMEOUT_MS, dir, cliEnv(process.env))
+    runClaude(binary, webArgs(maxTurns), prompt, timeoutMs, dir, cliEnv(process.env))
   );
 }
 
@@ -203,43 +234,126 @@ export interface ScoutResult {
   error: string | null;
 }
 
+const profileNow = () => process.env.FUNDING_COMPANY_PROFILE?.trim() || COMPANY_PROFILE;
+
+/** Ajna's decisions for the context step (it has no web, so her notes stay inside). */
+const decisionsOf = (rows: readonly OpportunityRow[]): Decision[] =>
+  rows
+    .filter((r) => r.ajna_status && r.ajna_status !== "New" && r.ajna_status !== "Not started")
+    .sort(
+      (a, b) =>
+        Date.parse(b.human_updated_at ?? b.first_seen_at) -
+        Date.parse(a.human_updated_at ?? a.first_seen_at)
+    )
+    .slice(0, 60)
+    .map((r) => ({
+      name: r.name,
+      status: r.ajna_status!,
+      notes: r.notes ? r.notes.slice(0, 300) : null,
+    }));
+
+/** Refresh the write-up when it is a week old or Ajna has decided three things since. */
+async function contextStep(
+  rows: readonly OpportunityRow[],
+  now: Date,
+  counts: Record<string, unknown>
+) {
+  let plans = await latestPlans();
+  const since = plans
+    ? rows.filter(
+        (r) => r.human_updated_at && Date.parse(r.human_updated_at) > Date.parse(plans!.at)
+      ).length
+    : 0;
+  let limited = false;
+  if (plansStale(plans, now, since)) {
+    const res = await plansPass(plansPrompt(now, decisionsOf(rows)));
+    if (res.ok) {
+      try {
+        plans = parsePlans(res.text, now);
+        // "writeup", not "plans": the passes report their own counts under their names.
+        counts.writeup = plans;
+      } catch (err) {
+        counts.plans_error = String(err).slice(0, 200);
+      }
+    } else {
+      counts.plans_error = `${res.reason}: ${res.detail ?? ""}`.slice(0, 200);
+      limited = res.reason === "rate_limited";
+    }
+  }
+  return { plans, limited };
+}
+
+/** Sources the agent found worth re-reading every night. */
+async function keepSources(found: ScoutOutput["sources"], by: string) {
+  await addSources(
+    found
+      .filter((s) => isPublicWebUrl(s.url))
+      .map((s) => ({
+        url: s.url,
+        kind: s.kind,
+        geo: null,
+        area: s.area ?? null,
+        language: null,
+        sender: null,
+        added_by: by,
+      }))
+  ).catch((err) => logger.warn({ err: String(err) }, "funding scout: sources not saved"));
+}
+
+const dismissals = (parsed: ScoutOutput, at: string): WatchRow[] =>
+  parsed.dismissed.map((d) => ({
+    url: d.url,
+    opportunity_id: null,
+    content_hash: null,
+    last_fetched_at: at,
+    last_changed_at: null,
+    last_status: null,
+    title: d.title ?? null,
+    dismissed_reason: d.reason,
+  }));
+
 export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
   const runId = await startRun("scout");
   const counts: Record<string, unknown> = {};
   let limited = false;
   let error: string | null = null;
   let passesOk = 0;
+  const at = now.toISOString();
   try {
     const rows = await loadRows();
     const watch = await loadWatch();
+    const sources = await loadSources();
 
-    // 1. Leads, before any model.
-    const collected = await collectLeads(rows, watch, now);
+    // 1. Leads, before any model: the EU portal, the Förderdatenbank, changed pages, funders'
+    //    own feeds and listing pages, and funder newsletters in hr@.
+    const collected = await collectLeads(rows, watch, now, { sources });
     await saveWatch(collected.watch);
     Object.assign(counts, collected.counts);
     if (collected.errors.length) counts.collect_errors = collected.errors.slice(0, 10);
 
-    // 2. What we are building, refreshed once a week.
-    let plans = await latestPlans();
-    if (plansStale(plans, now)) {
-      const res = await plansPass(plansPrompt(now));
-      if (res.ok) {
-        try {
-          plans = parsePlans(res.text, now);
-          // "writeup", not "plans": the plans research pass reports its own counts under "plans".
-          counts.writeup = plans;
-        } catch (err) {
-          counts.plans_error = String(err).slice(0, 200);
-        }
-      } else {
-        counts.plans_error = `${res.reason}: ${res.detail ?? ""}`.slice(0, 200);
-        if (res.reason === "rate_limited") limited = true;
-      }
-    }
+    // 2. What we do and plan, our tools, and what Ajna's decisions teach (Jarvis, no web).
+    const context = await contextStep(rows, now, counts);
+    const plans = context.plans;
+    limited = context.limited;
 
-    // 3. The research passes.
+    // 3. The coverage grid: every line of business in every place, stalest first.
+    const lines = plans?.lines?.length ? plans.lines : DEFAULT_LINES;
+    const grid = cellsFor(lines);
+    let cellRows = await loadCells();
+    const missing = grid.filter((c) => !cellRows.some((r) => r.key === c.key));
+    if (missing.length) {
+      await addCells(missing);
+      cellRows = await loadCells();
+    }
+    const searched = new Map(cellRows.map((r) => [r.key, r.last_searched_at]));
+    const tonight = pickCells(grid, searched, CELL_PASSES * CELLS_PER_PASS);
+
+    // 4. The research passes: the night's leads and re-checks, then the grid.
+    // Newsletters are email anyone could send under a funder's name, so they get a pass of their
+    // own with only the general profile: no private facts, no plans, no Ajna's lessons.
+    const letters = collected.leads.filter((l) => l.source === "newsletter");
     const fresh = collected.leads
-      .filter((l) => !l.knownId)
+      .filter((l) => !l.knownId && l.source !== "newsletter")
       .sort(
         (a, b) =>
           (a.deadline ? Date.parse(a.deadline) : Infinity) -
@@ -254,13 +368,31 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       ),
     ].slice(0, MAX_RECHECK);
     counts.leads_checked = fresh.length;
+
+    // A feed or listing link counts as read only once a pass has it; the rest wait for tomorrow.
+    const taken = new Map<string, string[]>();
+    for (const l of fresh)
+      if (l.from) taken.set(l.from, [...(taken.get(l.from) ?? []), urlKey(l.url) ?? l.url]);
+    for (const u of collected.sourceUpdates) {
+      const keys = taken.get(u.url) ?? [];
+      const src = sources.find((x) => x.url === u.url);
+      const patch = keys.length
+        ? {
+            ...u.patch,
+            seen: [...new Set([...keys, ...(u.patch.seen ?? src?.seen ?? [])])].slice(0, 600),
+            items_found: (src?.items_found ?? 0) + keys.length,
+            last_found_at: at,
+          }
+        : u.patch;
+      await patchSource(u.url, patch).catch(() => {});
+    }
     counts.rechecked = recheck.length;
 
-    // The exact profile (where each founder lives) is a secret; the code holds the general one.
-    // Both, and the plans write-up, reach agents that browse hostile pages, so they stay at the
+    // The exact profile (where each founder lives, ages) is a secret; the code holds the general
+    // one. Both, and the write-up, reach agents that browse hostile pages, so they stay at the
     // level a grant application discloses anyway: no names, numbers or customer data.
-    const profile = process.env.FUNDING_COMPANY_PROFILE?.trim() || COMPANY_PROFILE;
-    const passes: { kind: string; prompt: () => string; turns: number }[] = [];
+    const profile = profileNow();
+    const passes: { kind: string; prompt: () => string; turns: number; cells?: Cell[] }[] = [];
     if (fresh.length || recheck.length) {
       passes.push({
         kind: "check",
@@ -268,17 +400,23 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
         turns: 90,
       });
     }
-    passes.push({
-      kind: "discover",
-      prompt: () => discoverPrompt(topicFor(now), rows, now, plans, profile),
-      turns: 80,
-    });
-    if (plans)
+    if (letters.length) {
       passes.push({
-        kind: "plans",
-        prompt: () => plansDiscoverPrompt(plans!, rows, now, profile),
-        turns: 60,
+        kind: "newsletters",
+        // No radar list either: the pass may only add what we do not have (newOnly below).
+        prompt: () => checkPrompt(letters, [], [], now, null, COMPANY_PROFILE),
+        turns: 50,
       });
+    }
+    for (let i = 0; i < tonight.length; i += CELLS_PER_PASS) {
+      const cells = tonight.slice(i, i + CELLS_PER_PASS);
+      passes.push({
+        kind: `grid${i / CELLS_PER_PASS + 1}`,
+        prompt: () => cellPrompt(cells, lines, rows, now, plans, profile),
+        turns: 70,
+        cells,
+      });
+    }
 
     for (const pass of passes) {
       if (limited) {
@@ -299,27 +437,67 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
         continue;
       }
       passesOk++;
-      const written = await apply(rows, parsed.findings, now, `scout:${pass.kind}`);
+      const untrusted = pass.kind === "newsletters";
+      const written = await apply(
+        rows,
+        untrusted ? newOnly(parsed.findings, rows) : parsed.findings,
+        now,
+        `scout:${pass.kind}`
+      );
       counts[pass.kind] = {
         ...written,
         rejected: parsed.rejected.length,
         dismissed: parsed.dismissed.length,
+        sources: parsed.sources.length,
+        ...(pass.cells ? { cells: pass.cells.map((c) => c.key) } : {}),
       };
       if (parsed.rejected.length) counts[`${pass.kind}_rejected`] = parsed.rejected.slice(0, 5);
-      const at = now.toISOString();
-      await saveWatch(
-        parsed.dismissed.map((d): WatchRow => ({
-          url: d.url,
-          opportunity_id: null,
-          content_hash: null,
-          last_fetched_at: at,
-          last_changed_at: null,
-          last_status: null,
-          title: d.title ?? null,
-          dismissed_reason: d.reason,
-        }))
+      // A dismissal never comes from an untrusted pass, and never overwrites the watch of a
+      // programme we track (that would stop its page being re-read).
+      if (!untrusted) {
+        const tracked = new Set([
+          ...watch.filter((w) => w.opportunity_id).map((w) => w.url),
+          ...rows.flatMap((r) => [r.source_url, r.apply_url].filter((u): u is string => !!u)),
+        ]);
+        await saveWatch(
+          dismissals(parsed, at).filter(
+            (w) => !w.url.startsWith("newsletter:") && !tracked.has(w.url)
+          )
+        );
+      }
+      if (!untrusted) await keepSources(parsed.sources, "agent");
+      if (pass.kind === "newsletters" && collected.newsletterKeys.length) {
+        // Read: never offered again, whatever the agent made of them.
+        await saveWatch(
+          collected.newsletterKeys.map((url): WatchRow => ({
+            url,
+            opportunity_id: null,
+            content_hash: null,
+            last_fetched_at: at,
+            last_changed_at: null,
+            last_status: null,
+            title: null,
+            dismissed_reason: "newsletter read",
+          }))
+        );
+      }
+      for (const c of pass.cells ?? []) {
+        const row = cellRows.find((r) => r.key === c.key);
+        if (row) await markCellSearched(row, written.added, at).catch(() => {});
+      }
+    }
+
+    // 5. Mondays: the week's coverage, as a Jarvis notice.
+    if (
+      new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short" }).format(
+        now
+      ) === "Mon"
+    ) {
+      await weeklyReport(now, counts).catch((err) =>
+        logger.warn({ err: String(err) }, "funding: weekly report failed")
       );
     }
+
     const ok = passesOk > 0;
     if (!ok) error = limited ? "rate_limited" : "no research pass finished";
     return { ok, limited, counts, error };
@@ -327,6 +505,175 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     error = err instanceof Error ? err.message : String(err);
     logger.error({ err }, "funding scout failed");
     return { ok: false, limited, counts, error };
+  } finally {
+    await finishRun(runId, error === null, counts, error ?? undefined).catch(() => {});
+  }
+}
+
+/** The last recall audit's result, for the weekly report. */
+async function latestAudit(): Promise<{ at: string; counts: Record<string, number> } | null> {
+  const res = await supabaseFetch(
+    "/rest/v1/funding_run?select=started_at,counts&kind=eq.audit&ok=eq.true&order=id.desc&limit=1"
+  );
+  if (!res.ok) return null;
+  const [row] = (await res.json()) as { started_at: string; counts: Record<string, number> }[];
+  return row ? { at: row.started_at, counts: row.counts } : null;
+}
+
+/**
+ * The week in one notice (Mondays): how much of the grid was searched, which sources answered,
+ * what was found and how, the last audit's miss rate, and any programme we must not lose that
+ * went quiet.
+ */
+async function weeklyReport(now: Date, tonight: Record<string, unknown>) {
+  const day = 86_400_000;
+  const [rows, cells, sources, watch, audit] = await Promise.all([
+    loadRows(),
+    loadCells(),
+    loadSources(),
+    loadWatch(),
+    latestAudit(),
+  ]);
+  const recent = (iso: string | null, days: number) =>
+    iso != null && now.getTime() - Date.parse(iso) <= days * day;
+  const covered = cells.filter((c) => recent(c.last_searched_at, 14)).length;
+  const stalest = [...cells]
+    .sort(
+      (a, b) =>
+        (a.last_searched_at ? Date.parse(a.last_searched_at) : 0) -
+        (b.last_searched_at ? Date.parse(b.last_searched_at) : 0)
+    )
+    .slice(0, 3);
+  const failing = sources.filter((s) => s.active && s.kind !== "newsletter" && s.last_error);
+  const newRows = rows.filter((r) => recent(r.first_seen_at, 7));
+  const byWay = newRows.reduce<Record<string, number>>(
+    (m, r) => (
+      (m[(r.discovered_via ?? "?").split(":")[0]!] =
+        (m[(r.discovered_via ?? "?").split(":")[0]!] ?? 0) + 1),
+      m
+    ),
+    {}
+  );
+  const pageGone = new Set(
+    watch.filter((w) => (w.last_status ?? 200) >= 400).map((w) => w.opportunity_id)
+  );
+  const canaries = rows.filter(isCanary);
+  const quiet = canaries.filter(
+    (r) =>
+      pageGone.has(r.id) || !recent(r.last_checked_at, 35) || effectiveStatus(r, now) === "closed"
+  );
+  const pct = cells.length ? Math.round((covered / cells.length) * 100) : 0;
+  await recordNotice({
+    kind: "funding-radar",
+    headline: `Funding radar this week: ${newRows.length} new, ${pct}% of the grid searched in 14 days${audit ? `, last audit missed ${audit.counts.missed ?? 0} of ${audit.counts.found ?? 0}` : ""}`,
+    detail: [
+      `Grid: ${covered} of ${cells.length} cells searched in the last 14 days. Longest unsearched: ${stalest.map((c) => c.key).join(", ") || "none"}.`,
+      `New this week: ${newRows.length} (${
+        Object.entries(byWay)
+          .map(([k, v]) => `${k} ${v}`)
+          .join(", ") || "none"
+      }).`,
+      `Sources: ${sources.filter((s) => s.active).length} active, ${sources.filter((s) => recent(s.last_found_at, 7)).length} brought something this week, ${failing.length} failing${
+        failing.length
+          ? `: ${failing
+              .slice(0, 5)
+              .map((s) => `${s.url} (${s.last_error})`)
+              .join("; ")}`
+          : ""
+      }.`,
+      audit
+        ? `Last recall audit (${audit.at.slice(0, 10)}): found ${audit.counts.found ?? 0}, already on the radar ${audit.counts.hits ?? 0}, missed ${audit.counts.missed ?? 0}.`
+        : "No recall audit yet (first of the month).",
+      `Programmes we must not lose: ${canaries.length}; gone quiet: ${quiet.length}${
+        quiet.length
+          ? ` (${quiet
+              .slice(0, 8)
+              .map((r) => r.name)
+              .join("; ")})`
+          : ""
+      }.`,
+      `Tonight: ${String(tonight.new_leads ?? 0)} new leads, ${String(tonight.newsletters ?? 0)} newsletters.`,
+    ].join("\n"),
+    meta: { week_of: berlinDay(now) },
+  });
+}
+
+// ---- The monthly recall audit ------------------------------------------------------------------
+
+async function inBatches<T, R>(
+  items: readonly T[],
+  size: number,
+  work: (t: T) => Promise<R>
+): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size)
+    out.push(...(await Promise.all(items.slice(i, i + size).map(work))));
+  return out;
+}
+
+/**
+ * Once a month: every broad area searched from scratch, without the radar's list, then compared
+ * with it. What the radar lacked is a miss: it becomes a row tonight (announced to Ajna as new),
+ * and the funder pages it came from join the sources read every night.
+ */
+export async function runAudit(now: Date = new Date()): Promise<ScoutResult> {
+  const runId = await startRun("audit");
+  const counts = { found: 0, hits: 0, missed: 0, failed_areas: 0, added: 0, miss_rate_pct: 0 };
+  let error: string | null = null;
+  try {
+    const rows = await loadRows();
+    const before = [...rows];
+    const plans = await latestPlans();
+    const profile = profileNow();
+    const results = await inBatches([...AUDIT_AREAS], AUDIT_PARALLEL, (area) =>
+      webPass(auditPrompt(area, now, plans, profile), 100, AUDIT_PASS_MS)
+    );
+    const missed: Finding[] = [];
+    for (const res of results) {
+      if (!res.ok) {
+        counts.failed_areas++;
+        continue;
+      }
+      let parsed: ScoutOutput;
+      try {
+        parsed = parseScoutOutput(res.text);
+      } catch {
+        counts.failed_areas++;
+        continue;
+      }
+      for (const f of parsed.findings) {
+        counts.found++;
+        if (matchExisting(f, before)) counts.hits++;
+        else if (!missed.some((m) => m.id === f.id)) missed.push(f);
+      }
+      await keepSources(parsed.sources, "audit");
+    }
+    counts.missed = missed.length;
+    const written = await apply(rows, missed, now, "audit");
+    counts.added = written.added;
+    counts.miss_rate_pct = counts.found ? Math.round((counts.missed / counts.found) * 100) : 0;
+    await recordNotice({
+      kind: "funding-radar",
+      headline: `Funding radar audit: ${counts.missed} of ${counts.found} found were missing (${counts.miss_rate_pct}%)`,
+      detail: [
+        `A fresh search of ${AUDIT_AREAS.length} areas found ${counts.found} programmes; ${counts.hits} were already on the radar, ${counts.missed} were not and are added now.`,
+        missed.length
+          ? `Added: ${missed
+              .slice(0, 20)
+              .map((m) => m.name)
+              .join("; ")}.`
+          : "",
+        counts.failed_areas ? `${counts.failed_areas} areas could not be searched.` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+    if (counts.failed_areas === AUDIT_AREAS.length) error = "no audit area finished";
+    return { ok: error === null, limited: false, counts, error };
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+    logger.error({ err }, "funding audit failed");
+    return { ok: false, limited: false, counts, error };
   } finally {
     await finishRun(runId, error === null, counts, error ?? undefined).catch(() => {});
   }

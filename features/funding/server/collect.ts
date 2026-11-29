@@ -8,16 +8,21 @@
  * a row (scout.ts). Leads already tracked or already set aside are dropped here.
  */
 import { createHash } from "node:crypto";
+import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
 import { nameKey, urlKey } from "../logic/merge";
+import { isFunderNewsletter, listingLinks, parseFeed, unseen, type Link } from "../logic/sources";
 import { isPublicWebUrl, type OpportunityRow } from "../logic/types";
-import type { WatchRow } from "./store";
+import { supabaseFetch } from "@features/admin/server/supabase";
+import type { SourceRow, WatchRow } from "./store";
 
 export interface Lead {
-  source: "eu" | "fdb" | "watch";
+  source: "eu" | "fdb" | "watch" | "feed" | "listing" | "newsletter";
   title: string;
   url: string;
   note: string;
@@ -25,9 +30,191 @@ export interface Lead {
   knownId?: string;
   /** For sorting: the soonest deadline the source states, if any. */
   deadline?: string;
+  /** For a feed or listing lead: the source it came from, marked read once a pass has had it. */
+  from?: string;
 }
 
 const UA = "Mozilla/5.0 (compatible; FundingRadar/1.0)";
+
+/** An IPv4 address that is not a public unicast one: private, loopback, link-local, CGNAT,
+ * documentation, benchmarking, IETF protocol assignments, multicast or reserved. */
+function privateV4(a: number, b: number, c: number): boolean {
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
+  );
+}
+
+/** The 16 bytes of an IPv6 address in any notation (with "::", or an IPv4 tail), or null. */
+function v6Bytes(ip: string): number[] | null {
+  let v = ip.toLowerCase().split("%")[0]!;
+  const tail = v.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (tail) {
+    const q = tail[1]!.split(".").map(Number);
+    if (q.length !== 4 || q.some((n) => !(n >= 0 && n <= 255))) return null;
+    v =
+      v.slice(0, -tail[1]!.length) +
+      `${((q[0]! << 8) | q[1]!).toString(16)}:${((q[2]! << 8) | q[3]!).toString(16)}`;
+  }
+  const halves = v.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - rest.length;
+  if ((halves.length === 1 && missing !== 0) || missing < 0) return null;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...rest];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.flatMap((g) => {
+    const n = parseInt(g, 16);
+    return [n >> 8, n & 255];
+  });
+}
+
+/**
+ * Whether an address is anything but a public unicast one. IPv6 forms that carry an IPv4 address
+ * (mapped, compatible, NAT64, 6to4) are judged by the address they carry; Teredo and the
+ * documentation range are refused outright.
+ */
+export function isPrivateAddress(ip: string): boolean {
+  if (!ip.includes(":")) {
+    const q = ip.split(".").map(Number);
+    if (q.length !== 4 || q.some((n) => !(n >= 0 && n <= 255))) return true;
+    return privateV4(q[0]!, q[1]!, q[2]!);
+  }
+  const b = v6Bytes(ip);
+  if (!b) return true;
+  const zeros = (from: number, to: number) => b.slice(from, to).every((x) => x === 0);
+  const v4At = (i: number) => privateV4(b[i]!, b[i + 1]!, b[i + 2]!);
+  if (zeros(0, 15) && (b[15] === 0 || b[15] === 1)) return true; // :: and ::1
+  if (zeros(0, 10) && b[10] === 0xff && b[11] === 0xff) return v4At(12); // ::ffff:a.b.c.d
+  if (zeros(0, 12)) return v4At(12); // ::a.b.c.d (compatible)
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) return v4At(12); // 64:ff9b::/96
+  if (b[0] === 0x20 && b[1] === 0x02) return v4At(2); // 2002::/16, 6to4
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3] === 0x00) return true; // Teredo
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x0d && b[3] === 0xb8) return true; // documentation
+  if ((b[0]! & 0xfe) === 0xfc) return true; // fc00::/7 unique local
+  if (b[0] === 0xfe && (b[1]! & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  if (b[0] === 0xff) return true; // multicast
+  return false;
+}
+
+/** A DNS lookup that refuses private addresses, so the connection uses only the address checked. */
+function guardedLookup(
+  hostname: string,
+  options: LookupOptions,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | LookupAddress[],
+    family?: number
+  ) => void
+): void {
+  dnsLookup(hostname, { all: true }, (err, addrs) => {
+    if (err) return callback(err, []);
+    const list = (Array.isArray(addrs) ? addrs : []) as LookupAddress[];
+    if (!list.length || list.some((a) => isPrivateAddress(a.address))) {
+      return callback(
+        Object.assign(new Error("resolves to a private address"), { code: "EPRIVATE" }),
+        []
+      );
+    }
+    if (options.all) return callback(null, list);
+    callback(null, list[0]!.address, list[0]!.family);
+  });
+}
+
+export interface Fetched {
+  ok: boolean;
+  status: number;
+  url: string;
+  text: () => Promise<string>;
+}
+
+const MAX_BODY = 4_000_000;
+
+/** One GET through Node's own client, its DNS answer checked and pinned (no second lookup). */
+function pinnedGet(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number
+): Promise<{ status: number; location: string | null; body: string }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const send = u.protocol === "https:" ? httpsRequest : httpRequest;
+    const timer = setTimeout(() => req.destroy(new Error("timeout")), timeoutMs);
+    const req = send(u, { method: "GET", headers, lookup: guardedLookup }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > MAX_BODY) req.destroy(new Error("page too large"));
+        else chunks.push(c);
+      });
+      res.on("end", () => {
+        clearTimeout(timer);
+        const charset = /charset=([\w-]+)/i
+          .exec(String(res.headers["content-type"] ?? ""))?.[1]
+          ?.toLowerCase();
+        const legacy =
+          charset === "iso-8859-1" || charset === "windows-1252" || charset === "latin1";
+        const raw = Buffer.concat(chunks);
+        resolve({
+          status: res.statusCode ?? 0,
+          location: typeof res.headers.location === "string" ? res.headers.location : null,
+          body: legacy ? new TextDecoder("windows-1252").decode(raw) : raw.toString("utf8"),
+        });
+      });
+      res.on("error", (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+    });
+    req.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    req.end();
+  });
+}
+
+/**
+ * A fetch for an address the radar did not choose itself (a page an agent reported, a source it
+ * added): public web addresses only, the host's addresses checked and the connection pinned to
+ * them, every redirect hop checked the same way. The risk is a request into the runner's own
+ * network; what comes back is only fingerprinted or read for links.
+ */
+async function safeFetch(
+  url: string,
+  init: { headers: Record<string, string>; timeoutMs: number }
+): Promise<Fetched> {
+  let current = url;
+  for (let hop = 0; hop < 5; hop++) {
+    if (!isPublicWebUrl(current)) throw new Error("not a public web address");
+    const res = await pinnedGet(current, init.headers, init.timeoutMs);
+    if (res.status >= 300 && res.status < 400 && res.location) {
+      current = new URL(res.location, current).toString();
+      continue;
+    }
+    const at = current;
+    return {
+      ok: res.status >= 200 && res.status < 300,
+      status: res.status,
+      url: at,
+      text: async () => res.body,
+    };
+  }
+  throw new Error("too many redirects");
+}
 
 // ---- What is known already ------------------------------------------------------------------
 
@@ -287,15 +474,165 @@ async function pool<T, R>(
 export interface Collected {
   leads: Lead[];
   watch: WatchRow[];
+  /** What each funder source showed tonight, to save once the leads are in hand. */
+  sourceUpdates: { url: string; patch: Partial<SourceRow> }[];
+  /** The newsletters read tonight, marked done once the check pass has read them. */
+  newsletterKeys: string[];
   counts: Record<string, number>;
   errors: string[];
+}
+
+/** Jarvis's index of hr@: bulk mail only (newsletters), never the applications. */
+/* eslint-disable no-secrets/no-secrets -- a REST path, not a secret */
+const NEWSLETTER_QUERY =
+  "/rest/v1/brain_chunk?select=source_id,title,body,meta&source=eq.gmail&meta->>mailbox=eq.hr@loveiq.org&meta->>bulk=eq.true";
+/* eslint-enable no-secrets/no-secrets */
+
+/** At most this many leads from one source a night; the rest stay unread for the next. */
+const PER_SOURCE = 15;
+
+/**
+ * Funders' own feeds and listing pages: what is new since last night. A link becomes a lead
+ * only when the radar does not know it; links held back by the per-source cap stay unread, so
+ * they come up the next night instead of being lost.
+ */
+async function sourceLeads(
+  sources: readonly SourceRow[],
+  known: ReturnType<typeof knownIndex>,
+  now: Date
+): Promise<{
+  leads: Lead[];
+  updates: { url: string; patch: Partial<SourceRow> }[];
+  errors: string[];
+}> {
+  const at = now.toISOString();
+  const readable = sources.filter(
+    (s) => s.active && s.kind !== "newsletter" && isPublicWebUrl(s.url)
+  );
+  const results = await pool(readable, 6, async (src) => {
+    try {
+      const res = await safeFetch(src.url, {
+        headers: {
+          "User-Agent": UA,
+          Accept: "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*",
+        },
+        timeoutMs: 15_000,
+      });
+      if (!res.ok)
+        return {
+          src,
+          status: res.status,
+          links: null as Link[] | null,
+          error: `http ${res.status}`,
+        };
+      const body = await res.text();
+      const links = src.kind === "rss" ? parseFeed(body, res.url) : listingLinks(body, res.url);
+      return { src, status: res.status, links, error: links.length ? null : "no links found" };
+    } catch (err) {
+      return { src, status: 0, links: null, error: String(err).slice(0, 120) };
+    }
+  });
+  const leads: Lead[] = [];
+  const updates: { url: string; patch: Partial<SourceRow> }[] = [];
+  const errors: string[] = [];
+  for (const { src, status, links, error } of results) {
+    if (!links) {
+      errors.push(`${src.url}: ${error}`);
+      updates.push({
+        url: src.url,
+        patch: { last_fetched_at: at, last_status: status, last_error: error },
+      });
+      continue;
+    }
+    const before = src.seen ?? [];
+    // The first read is a baseline: what a source shows already is remembered, not proposed.
+    // The research seed and the grid cover what exists; this diff is for what is new.
+    if (!before.length) {
+      updates.push({
+        url: src.url,
+        patch: {
+          last_fetched_at: at,
+          last_status: status,
+          last_error: error,
+          seen: unseen(links, []).seen,
+        },
+      });
+      continue;
+    }
+    const { fresh } = unseen(links, before);
+    const unknown = fresh.filter((l) => !known.has({ url: l.url, title: l.title }));
+    // Remembered now: only what the radar already knows. A lead is marked read by the scout once
+    // a pass has actually had it, so a link held back by tonight's caps comes up tomorrow.
+    const knownNow = fresh.filter((l) => !unknown.includes(l));
+    for (const l of unknown.slice(0, PER_SOURCE)) {
+      leads.push({
+        source: src.kind === "rss" ? "feed" : "listing",
+        // Another site's words: kept short, and marked as data in the prompt.
+        title: l.title.slice(0, 160),
+        url: l.url,
+        note: src.area ?? "a funder's own announcements",
+        from: src.url,
+      });
+    }
+    updates.push({
+      url: src.url,
+      patch: {
+        last_fetched_at: at,
+        last_status: status,
+        last_error: error,
+        seen: unseen(knownNow, before).seen,
+      },
+    });
+  }
+  return { leads, updates, errors };
+}
+
+/**
+ * Funder newsletters that reached hr@ (the hiring inbox, which Jarvis reads in full) in the last
+ * three days: bulk mail whose sender name is a funder's. Applications never match, so no
+ * applicant's details reach the scout.
+ */
+async function newsletterLeads(
+  watch: readonly WatchRow[],
+  now: Date
+): Promise<{ leads: Lead[]; keys: string[] }> {
+  const since = new Date(now.getTime() - 3 * 86_400_000).toISOString();
+  const res = await supabaseFetch(
+    `${NEWSLETTER_QUERY}&updated_at=gte.${encodeURIComponent(since)}&limit=100`
+  );
+  if (!res.ok) return { leads: [], keys: [] };
+  const chunks = (await res.json()) as {
+    source_id: string;
+    title: string;
+    body: string;
+    meta: { participants?: string[]; bulk?: boolean };
+  }[];
+  const done = new Set(watch.map((w) => w.url));
+  const leads: Lead[] = [];
+  const keys: string[] = [];
+  for (const c of chunks) {
+    const key = `newsletter:${c.source_id}`;
+    if (done.has(key) || keys.includes(key)) continue;
+    if (!isFunderNewsletter(c.meta?.participants ?? [], c.title ?? "", c.meta?.bulk === true))
+      continue;
+    keys.push(key);
+    if (leads.length >= 10) break;
+    const excerpt = (c.body ?? "").replace(/\s+/g, " ").slice(0, 800);
+    leads.push({
+      source: "newsletter",
+      title: c.title,
+      url: key,
+      note: `a funder's newsletter; find each call it announces on the funder's site. Text: ${excerpt}`,
+    });
+  }
+  return { leads, keys };
 }
 
 export async function collectLeads(
   rows: readonly OpportunityRow[],
   watch: readonly WatchRow[],
   now: Date,
-  opts: { maxWatch?: number } = {}
+  opts: { maxWatch?: number; sources?: readonly SourceRow[] } = {}
 ): Promise<Collected> {
   const known = knownIndex(rows, watch);
   const errors: string[] = [];
@@ -327,6 +664,18 @@ export async function collectLeads(
       errors.push(`fdb "${term}": ${String(err).slice(0, 120)}`);
     }
   }
+  // Funders' own feeds and listing pages, then their newsletters in hr@.
+  const fromSources = await sourceLeads(opts.sources ?? [], known, now);
+  for (const l of fromSources.leads) add(l);
+  errors.push(...fromSources.errors.slice(0, 10));
+  counts.source_leads = fromSources.leads.length;
+  counts.sources_failing = fromSources.errors.length;
+  const letters = await newsletterLeads(watch, now).catch(() => ({
+    leads: [] as Lead[],
+    keys: [] as string[],
+  }));
+  fresh.push(...letters.leads);
+  counts.newsletters = letters.leads.length;
   counts.new_leads = fresh.length;
 
   // Tracked pages, re-read for changed dates, amounts and status words.
@@ -335,11 +684,7 @@ export async function collectLeads(
   const at = now.toISOString();
   const read = await pool(pages, 6, async (p) => {
     try {
-      const res = await fetchWithTimeout(p.url, {
-        headers: { "User-Agent": UA },
-        timeoutMs: 12_000,
-        redirect: "follow",
-      });
+      const res = await safeFetch(p.url, { headers: { "User-Agent": UA }, timeoutMs: 12_000 });
       const html = res.ok ? await res.text() : "";
       return { p, status: res.status, hash: res.ok ? pageFingerprint(html) : null };
     } catch {
@@ -379,5 +724,12 @@ export async function collectLeads(
   counts.pages_changed = changed.length;
   if (errors.length)
     logger.warn({ errors: errors.slice(0, 5) }, "funding collect: some sources failed");
-  return { leads: [...changed, ...fresh], watch: saved, counts, errors };
+  return {
+    leads: [...changed, ...fresh],
+    watch: saved,
+    sourceUpdates: fromSources.updates,
+    newsletterKeys: letters.keys,
+    counts,
+    errors,
+  };
 }

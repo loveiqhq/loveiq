@@ -150,9 +150,14 @@ export function isPublicWebUrl(value: string): boolean {
   return !/(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/.test(host);
 }
 
+/** Stored as the URL parser writes it back, so no control character or line break survives. */
 const httpUrl = z.preprocess(
   blankToNull,
-  z.string().trim().refine(isPublicWebUrl, "a public web address")
+  z
+    .string()
+    .trim()
+    .refine(isPublicWebUrl, "a public web address")
+    .transform((u) => new URL(u).toString())
 );
 
 /**
@@ -296,6 +301,8 @@ export interface OpportunityRow extends HumanFields {
   deadline_alert_for: string | null;
   deadline_bucket_sent: number | null;
   deadline_alert_at: string | null;
+  target_alert_for?: string | null;
+  nudged_at?: string | null;
   active: boolean;
 }
 

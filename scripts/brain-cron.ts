@@ -21,6 +21,7 @@
  *                                                            # needs SLACK_BRAIN_BOT_TOKEN, ffmpeg
  *   npx tsx scripts/brain-cron.ts brain-funding              # the Funding Radar's nightly scout;
  *                                                            # also needs LOVEIQ_MCP_TOKEN
+ *   npx tsx scripts/brain-cron.ts brain-funding-audit        # its monthly recall audit
  *   npx tsx scripts/brain-cron.ts brain-brief --dry-run [?day=YYYY-MM-DD]   # print it, post nothing
  *
  * Needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, NEXT_PUBLIC_SITE_URL=https://loveiq.org (the
@@ -40,6 +41,7 @@ const ROUTES = {
   "brain-radar": () => import("@/app/api/cron/brain-radar/route"),
   "brain-slack-media": () => import("@/app/api/cron/brain-slack-media/route"),
   "brain-funding": () => import("@/app/api/cron/brain-funding/route"),
+  "brain-funding-audit": () => import("@/app/api/cron/brain-funding-audit/route"),
 };
 
 async function main(): Promise<number> {
@@ -48,7 +50,7 @@ async function main(): Promise<number> {
   const [name, query = ""] = args.filter((a) => a !== "--dry-run");
   if (!name || !(name in ROUTES) || (dryRun && name !== "brain-brief")) {
     console.error(
-      "Usage: npx tsx scripts/brain-cron.ts brain-brief|brain-mine|brain-night-shift|brain-health|brain-radar|brain-slack-media|brain-funding [?query]   (--dry-run: brain-brief only)"
+      "Usage: npx tsx scripts/brain-cron.ts brain-brief|brain-mine|brain-night-shift|brain-health|brain-radar|brain-slack-media|brain-funding|brain-funding-audit [?query]   (--dry-run: brain-brief only)"
     );
     return 2;
   }

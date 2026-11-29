@@ -10,29 +10,49 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
 1. **Nightly scout**, 03:41 UTC in GitHub Actions (`brain-daily.yml` job `brain-funding`, started
    by Vercel's clock in `features/cron/server/github-jobs.ts`; route
    `app/api/cron/brain-funding/route.ts`; `server/scout.ts`). On Sonnet, never Opus.
-   - Collects leads without a model (`server/collect.ts`): the EU Funding & Tenders portal's open
-     and forthcoming calls, Germany's Förderdatenbank (often behind a captcha: logged as
-     `fdb_bot_check`), and the tracked programme pages, whose dates, amounts and status words are
-     fingerprinted (`funding_watch`) so a changed page is re-checked that night.
-   - Once a week, the **plans step**: Jarvis's read tools over MCP and no web at all, so a hostile
-     page can never reach company records. It writes up what we are building (Patient Hub, Mira,
-     new assessments...) at grant-application level, with funding themes those plans unlock.
-   - Three research passes (`claude -p`, WebSearch and WebFetch only): **check** (new leads, and
-     known items due a re-check: Ajna's additions, deadlines within 30 days, "opens soon",
-     changed pages, three weeks unchecked), **discover** (one area per weekday, `ROTATION`), and
-     **plans** (one plans theme per night). Prompts and parsing: `logic/scout.ts`.
-   - Findings go through `logic/types.ts` (lenient parse) and `logic/merge.ts`: facts update, a
-     missing fact never erases a known one, a vaguer name never replaces a specific one, tracked
-     changes (deadline, status, value, eligibility, link) are logged. Same programme = same id,
-     or the same page under a similar name (`similarNames`: one brochure lists many programmes),
-     or the same name. Fit 0 = "nothing for us": kept, hidden, never re-proposed.
-2. **Hourly sync**, `:17` on Vercel (`app/api/cron/funding-sync/route.ts`, `server/sync.ts`):
+   - **Leads without a model** (`server/collect.ts`): the EU Funding & Tenders portal's open and
+     forthcoming calls (cascade "open calls" too), Germany's Förderdatenbank (often behind a
+     captcha: logged as `fdb_bot_check`), the tracked programme pages (dates, amounts and status
+     words fingerprinted in `funding_watch`, so a changed page is re-checked that night), every
+     **funder source** in `funding_source` (RSS/Atom feeds and listing pages, whose links are
+     compared night to night, `logic/sources.ts`), and **funder newsletters that reach hr@**
+     (bulk mail whose sender name is a funder's, read from Jarvis's index; applications never
+     match, so no applicant reaches the scout).
+   - **The context step**, weekly or after three new decisions by Ajna: Jarvis's read tools over
+     MCP and no web at all. It writes what we do and plan at grant-application level, our lines
+     of business (the grid's rows), the tools we pay for (from cost-watch) and lessons from
+     Ajna's decisions (her Ruled out notes stay inside this step; only the lessons go on).
+   - **The coverage grid** (`funding_cell`): every line of business in every place (EU, Germany,
+     Berlin, Austria, Portugal, Bosnia and Herzegovina, the Western Balkans, international), plus
+     credits for every tool we pay for. Six passes a night search the twelve cells searched
+     longest ago, in each place's languages, for every kind of support, including funding for
+     people (a founder or team member applying personally). Every cell comes round within two
+     weeks.
+   - The **check** pass first: the night's new leads, Ajna's additions, deadlines within 30 days,
+     "opens soon", changed pages, three weeks unchecked, and the programmes we must never lose
+     sight of (`isCanary`: hers, or fit 8+ we can apply to) once a month.
+   - Passes may name official pages worth re-reading nightly; they join `funding_source`.
+   - Findings go through `logic/types.ts` (lenient parse; "unknown" words are no fact) and
+     `logic/merge.ts`: facts update, a missing fact never erases a known one, a vaguer name never
+     replaces a specific one, real changes (deadline, status, amount, eligibility, link) are
+     logged. Same programme = same id, or the same page under a similar name, or the same name.
+     Fit 0 = "nothing for us": kept, hidden, never re-proposed.
+   - **Mondays**: a Jarvis notice with the week's coverage (grid searched in 14 days, sources
+     answering or failing, what was found and how, the last audit's miss rate, canaries gone
+     quiet).
+2. **Monthly recall audit**, the 1st at 04:41 UTC (job `brain-funding-audit`): seven broad areas
+   searched from scratch WITHOUT the radar's list, then compared with it. Misses become rows
+   (announced to Ajna as new) and their funders' pages become sources. The miss rate is the
+   number that says how much the radar misses.
+3. **Hourly sync**, `:17` on Vercel (`app/api/cron/funding-sync/route.ts`, `server/sync.ts`):
    reads Ajna's columns from the Sheet and Notion (`logic/human.ts`: an edit is a value that
    differs from what was last published; both edited differently, the Sheet wins and it is
    logged), imports what she added by hand (a Sheet row without an ID, a Notion page the radar
    does not know), rewrites the Sheet (`logic/sheet.ts`, one RAW write, her extra columns kept by
    ID), then Notion (`logic/notion-map.ts`, only changed properties), then the emails and the
    Jarvis notice.
+4. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
+   deadline worth a reminder and each of Ajna's target dates, for Google Calendar's "From URL".
 
 ## Ajna's columns are hers
 
@@ -49,7 +69,10 @@ To `FUNDING_ALERT_TO` (unset = none), through Resend, `logic/emails.ts`:
 
 - daily, between 08:00 and 20:00 Berlin, only on days with something to say: what is new (fit 3
   or more) and deadlines entering 14, 7 or 3 days;
-- a last call when 24 hours are left, any hour.
+- a last call when 24 hours are left, any hour;
+- in the daily email too: her own target dates ("Our deadline") within three days, once per date,
+  and items waiting on a gate (Gate pending) for 14 days with nothing changed, at most every 14
+  days.
 
 Nothing for an item she is done with (Submitted, Won, Later 2027, Ruled out), one we cannot apply
 to, a closed one, or a long shot (only another entity could apply, or fit 2 or less) unless her
@@ -57,15 +80,17 @@ status says she is working on it. A moved deadline starts its reminders again.
 
 ## Tables
 
-`supabase/migrations/20261128220000_funding_radar.sql`: `funding_opportunity` (one row per
-programme), `funding_watch` (pages re-read, leads set aside), `funding_run` (one row per scout or
-sync, with counts; the latest plans write-up lives in a scout run's `counts.plans`). Service role
+`supabase/migrations/20261128220000_funding_radar.sql` and `20261129010000_funding_radar_coverage.sql`:
+`funding_opportunity` (one row per programme), `funding_watch` (pages re-read, leads set aside,
+newsletters read), `funding_run` (one row per scout, sync or audit, with counts; the latest
+context write-up lives in a scout run's `counts.writeup`), `funding_cell` (the coverage grid),
+`funding_source` (feeds, listing pages, newsletters, with the links already seen). Service role
 only.
 
 ## By hand
 
 `scripts/funding-admin.ts`: `notion-schema`, `sheet-create`, `sheet-setup`, `sheet-share`, `seed`,
-`link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
+`sources`, `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
 `FUNDING_SHEET_OWNER`).
 
 **Belongs:** the radar's logic, its server code and tests. **Does not belong:** anything that
