@@ -134,10 +134,25 @@ export class HostStack extends Stack {
     role.addToPolicy(
       new iam.PolicyStatement({ actions: ["sts:GetWebIdentityToken"], resources: ["*"] })
     );
-    // Caddy's DNS-01 challenge for the origin certificate, in this sub-zone only.
+    // Caddy's DNS-01 challenge for the origin certificate: only the one TXT record it needs,
+    // so a compromised container can't repoint the origin name (A record) at another server.
     role.addToPolicy(
       new iam.PolicyStatement({
-        actions: ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets"],
+        actions: ["route53:ChangeResourceRecordSets"],
+        resources: [this.originZone.hostedZoneArn],
+        conditions: {
+          "ForAllValues:StringEquals": {
+            "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+              `_acme-challenge.${cfg.originDomain}`,
+            ],
+            "route53:ChangeResourceRecordSetsRecordTypes": ["TXT"],
+          },
+        },
+      })
+    );
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["route53:ListResourceRecordSets"],
         resources: [this.originZone.hostedZoneArn],
       })
     );

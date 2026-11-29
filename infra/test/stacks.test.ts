@@ -100,6 +100,26 @@ describe("host", () => {
     });
   });
 
+  it("lets the host change only Caddy's ACME TXT record in the origin zone", () => {
+    prod.host.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "route53:ChangeResourceRecordSets",
+            Condition: {
+              "ForAllValues:StringEquals": {
+                "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+                  "_acme-challenge.origin.aws.loveiq.org",
+                ],
+                "route53:ChangeResourceRecordSetsRecordTypes": ["TXT"],
+              },
+            },
+          }),
+        ]),
+      },
+    });
+  });
+
   it("generates the origin secret and replicates it to the edge region", () => {
     prod.host.hasResourceProperties("AWS::SecretsManager::Secret", {
       Name: "loveiq/prod/origin-verify",
