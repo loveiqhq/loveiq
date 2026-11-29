@@ -882,6 +882,20 @@ describe("a vendor's name is not proof of who sent it", () => {
     expect(slackText()).toContain("sender could not be verified");
   });
 
+  it("files a bill whose genuine Gmail stamp quotes header.b, as real ones do", async () => {
+    inbox = { "ec@loveiq.org": ["r"] };
+    more = {
+      r: {
+        day,
+        text: "Total €12.00 EUR",
+        auth: 'mx.google.com; dkim=pass header.i=@vercel.com header.s=s1 header.b="F5TUXa/V"; dkim=pass header.i=@amazonses.com header.s=224i; spf=pass (google.com: domain of bounces+1-2=loveiq.org@em.vercel.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=bounces+1-2=loveiq.org@em.vercel.com; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=vercel.com',
+      },
+    };
+    await run();
+    expect(sheetWrites[0]?.data[0]?.values[0]?.[0]).toBe(-12);
+    expect(slackText()).not.toContain("could not be verified");
+  });
+
   it("needs DMARC for exactly the From domain, not another one under the vendor", async () => {
     inbox = { "ec@loveiq.org": ["d"] };
     more = {

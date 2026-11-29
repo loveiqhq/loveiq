@@ -316,38 +316,54 @@ const underDomain = (domain: string, d: string) => domain === d || domain.endsWi
  * DMARC passed for exactly the From domain (at or under the vendor's), or DKIM passed for a
  * signing domain at or under the vendor's. ONLY THE FIRST header counts, and it must be stamped
  * by mx.google.com: Gmail prepends its own at delivery, so any below it may have been written by
- * the sender, "mx.google.com" included. Comments and quoted strings are cut before anything is
- * read, because they carry text the sender chose (its envelope address), and a method counts only
- * where it opens its own clause. A bill that can be faked is a number on the cost sheet.
+ * the sender, "mx.google.com" included.
+ *
+ * Nothing in it is cleaned up and then read. Every clause must have Gmail's own shape
+ * (method=result, at most one comment with no brackets or quotes in it, then property=value pairs
+ * with no ; ( ) or " inside a value), or the WHOLE header is void. The sender chooses its envelope
+ * address, which Gmail repeats in a comment and in smtp.mailfrom, so a ";" or a quote there must
+ * never open a clause of its own. All 25 vendor bills of October and November 2026 have that
+ * shape. A bill whose stamp cannot be read cleanly is reported, never filed.
  */
 export function authenticatedAs(
   results: string[],
   vendorDomain: string,
   fromDomain: string
 ): boolean {
-  let top = (results[0] ?? "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
-  for (let prev = ""; prev !== top;) {
-    prev = top;
-    top = top.replace(/\([^()]*\)/g, " ");
-  }
-  const [authserv = "", ...clauses] = top.split(";");
+  const [authserv = "", ...clauses] = (results[0] ?? "").split(";");
   if (authserv.trim().toLowerCase() !== "mx.google.com") return false;
-  return clauses.some((clause) => {
-    const m = /^\s*(dmarc|dkim)=pass(\s[\s\S]*)?$/i.exec(clause);
-    if (!m) return false;
-    const props = new Map(
-      [...(m[2] ?? "").matchAll(/([\w.-]+)=(\S+)/g)].map((p) => [
-        (p[1] ?? "").toLowerCase(),
-        (p[2] ?? "").toLowerCase(),
-      ])
-    );
-    if ((m[1] ?? "").toLowerCase() === "dmarc") {
-      const from = props.get("header.from") ?? "";
-      return from === fromDomain && underDomain(from, vendorDomain);
+  let verified = false;
+  for (const raw of clauses) {
+    const clause = raw.trim();
+    if (!clause) continue;
+    const head = /^([a-z-]+)=([a-z]+)(?=\s|$)/i.exec(clause);
+    if (!head) return false;
+    let rest = clause.slice(head[0].length);
+    const comment = /^\s*\([^()"]*\)/.exec(rest);
+    if (comment) rest = rest.slice(comment[0].length);
+    const props = new Map<string, string>();
+    for (const token of rest.trim() ? rest.trim().split(/\s+/) : []) {
+      if (!/^[a-z0-9.-]+=(?:"[^"();\\]*"|[^"();]+)$/i.test(token)) return false;
+      const eq = token.indexOf("=");
+      props.set(
+        token.slice(0, eq).toLowerCase(),
+        token
+          .slice(eq + 1)
+          .replace(/"/g, "")
+          .toLowerCase()
+      );
     }
-    const signer = (props.get("header.d") ?? props.get("header.i") ?? "").split("@").pop() ?? "";
-    return signer !== "" && underDomain(signer, vendorDomain);
-  });
+    const method = (head[1] ?? "").toLowerCase();
+    if ((head[2] ?? "").toLowerCase() !== "pass") continue;
+    if (method === "dmarc") {
+      const from = props.get("header.from") ?? "";
+      if (from === fromDomain && underDomain(from, vendorDomain)) verified = true;
+    } else if (method === "dkim") {
+      const signer = (props.get("header.d") ?? props.get("header.i") ?? "").split("@").pop() ?? "";
+      if (signer !== "" && underDomain(signer, vendorDomain)) verified = true;
+    }
+  }
+  return verified;
 }
 
 /** Senders whose bills are not company costs: never filed, never listed as unknown. */
