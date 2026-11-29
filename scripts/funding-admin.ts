@@ -8,6 +8,7 @@
  *   npx tsx scripts/funding-admin.ts sheet-share <email>     share FUNDING_SHEET_ID with <email>, as an editor
  *   npx tsx scripts/funding-admin.ts seed <file.json>...     import research findings ("seed": never announced as new)
  *   npx tsx scripts/funding-admin.ts sources <file.json>     add funders' feeds, listing pages and newsletters
+ *   npx tsx scripts/funding-admin.ts check-sources           re-read every source now; refresh "Check by hand"
  *   npx tsx scripts/funding-admin.ts link-report             Ajna's pages no row matches yet, with the closest rows
  *   npx tsx scripts/funding-admin.ts link <row-id> <page-id> tie a row to one of Ajna's Notion pages
  *   npx tsx scripts/funding-admin.ts sync                    run the hourly sync now (the first big Notion publish)
@@ -42,7 +43,16 @@ import {
   sheetToken,
   sheetUrl,
 } from "@features/funding/server/sheet-api";
-import { addSources, insertRow, loadRows, patchRow } from "@features/funding/server/store";
+import { collectLeads } from "@features/funding/server/collect";
+import {
+  addSources,
+  insertRow,
+  loadRows,
+  loadSources,
+  loadWatch,
+  patchRow,
+  patchSource,
+} from "@features/funding/server/store";
 import { runSync } from "@features/funding/server/sync";
 
 const NOTION = "https://api.notion.com/v1";
@@ -204,6 +214,20 @@ async function main(): Promise<number> {
       await addSources(rows);
       console.log(
         `${rows.length} sources offered (${raw.length - rows.length} skipped as unverified or malformed)`
+      );
+      return 0;
+    }
+    case "check-sources": {
+      // Re-read every funder source now and record what stopped any of them (captcha, blocked,
+      // needs a browser, down), so the "Check by hand" list is current without waiting a night.
+      const [rows, watch, sources] = await Promise.all([loadRows(), loadWatch(), loadSources()]);
+      const c = await collectLeads(rows, watch, new Date(), { sources, maxWatch: 0 });
+      for (const u of c.sourceUpdates) await patchSource(u.url, u.patch);
+      const blocked = c.sourceUpdates.filter((u) =>
+        /^(captcha|blocked|needs a browser|unreachable):/.test(u.patch.last_error ?? "")
+      );
+      console.log(
+        `${c.sourceUpdates.length} sources read, ${blocked.length} need a person: ${blocked.map((u) => `${u.url} (${u.patch.last_error})`).join("; ")}`
       );
       return 0;
     }

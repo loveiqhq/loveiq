@@ -51,7 +51,15 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
    does not know), rewrites the Sheet (`logic/sheet.ts`, one RAW write, her extra columns kept by
    ID), then Notion (`logic/notion-map.ts`, only changed properties), then the emails and the
    Jarvis notice.
-4. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
+4. **Check by hand** (Eman, 29 Nov 2026): every page the radar cannot read itself goes on the
+   Sheet's "Check by hand" tab, rebuilt hourly (`logic/manual.ts`): funder sources stopped by a
+   captcha, a block on robots, a list drawn by JavaScript, or a site that is down
+   (`classifyBlock` in `logic/sources.ts`), and programme pages it can no longer read (a captcha
+   is recorded as status 499). Each says why and what to look for; the person's own columns
+   (Checked on, Notes) are kept by address in `funding_manual`. The Monday email reminds Ajna of
+   pages nobody checked that week, and the Monday Jarvis report counts them. Sources an agent or
+   the audit added that show no call links are switched off instead of listed.
+5. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
    deadline worth a reminder and each of Ajna's target dates, for Google Calendar's "From URL".
 
 ## Ajna's columns are hers
@@ -84,13 +92,13 @@ status says she is working on it. A moved deadline starts its reminders again.
 `funding_opportunity` (one row per programme), `funding_watch` (pages re-read, leads set aside,
 newsletters read), `funding_run` (one row per scout, sync or audit, with counts; the latest
 context write-up lives in a scout run's `counts.writeup`), `funding_cell` (the coverage grid),
-`funding_source` (feeds, listing pages, newsletters, with the links already seen). Service role
-only.
+`funding_source` (feeds, listing pages, newsletters, with the links already seen),
+`funding_manual` (the person's columns on the "Check by hand" tab). Service role only.
 
 ## By hand
 
 `scripts/funding-admin.ts`: `notion-schema`, `sheet-create`, `sheet-setup`, `sheet-share`, `seed`,
-`sources`, `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
+`sources`, `check-sources`, `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
 `FUNDING_SHEET_OWNER`).
 
 **Belongs:** the radar's logic, its server code and tests. **Does not belong:** anything that

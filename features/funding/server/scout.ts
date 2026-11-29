@@ -42,12 +42,14 @@ import {
 } from "../logic/scout";
 import { isPublicWebUrl, type Finding, type OpportunityRow } from "../logic/types";
 import { collectLeads } from "./collect";
+import { dueForCheck, manualItems } from "../logic/manual";
 import {
   addCells,
   addSources,
   finishRun,
   insertRow,
   loadCells,
+  loadManual,
   loadRows,
   loadSources,
   loadWatch,
@@ -527,12 +529,13 @@ async function latestAudit(): Promise<{ at: string; counts: Record<string, numbe
  */
 async function weeklyReport(now: Date, tonight: Record<string, unknown>) {
   const day = 86_400_000;
-  const [rows, cells, sources, watch, audit] = await Promise.all([
+  const [rows, cells, sources, watch, audit, kept] = await Promise.all([
     loadRows(),
     loadCells(),
     loadSources(),
     loadWatch(),
     latestAudit(),
+    loadManual(),
   ]);
   const recent = (iso: string | null, days: number) =>
     iso != null && now.getTime() - Date.parse(iso) <= days * day;
@@ -563,6 +566,13 @@ async function weeklyReport(now: Date, tonight: Record<string, unknown>) {
       pageGone.has(r.id) || !recent(r.last_checked_at, 35) || effectiveStatus(r, now) === "closed"
   );
   const pct = cells.length ? Math.round((covered / cells.length) * 100) : 0;
+  const byHand = manualItems(
+    sources,
+    watch,
+    rows,
+    new Map(kept.map((k) => [k.url, { checked_on: k.checked_on, note: k.note }]))
+  );
+  const byHandDue = dueForCheck(byHand, now).length;
   await recordNotice({
     kind: "funding-radar",
     headline: `Funding radar this week: ${newRows.length} new, ${pct}% of the grid searched in 14 days${audit ? `, last audit missed ${audit.counts.missed ?? 0} of ${audit.counts.found ?? 0}` : ""}`,
@@ -592,6 +602,7 @@ async function weeklyReport(now: Date, tonight: Record<string, unknown>) {
               .join("; ")})`
           : ""
       }.`,
+      `Check by hand: ${byHand.length} pages the radar cannot read (captcha, blocked, needs a browser, down), ${byHandDue} not checked this week.`,
       `Tonight: ${String(tonight.new_leads ?? 0)} new leads, ${String(tonight.newsletters ?? 0)} newsletters.`,
     ].join("\n"),
     meta: { week_of: berlinDay(now) },

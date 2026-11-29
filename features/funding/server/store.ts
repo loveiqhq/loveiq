@@ -235,3 +235,34 @@ export async function addSources(
     "funding_sources_add"
   );
 }
+
+// ---- "Check by hand": the person's own columns --------------------------------------------
+
+const MANUAL = "/rest/v1/funding_manual";
+
+export interface ManualRow {
+  url: string;
+  checked_on: string | null;
+  note: string | null;
+}
+
+export async function loadManual(): Promise<ManualRow[]> {
+  const res = await must(
+    await supabaseFetch(`${MANUAL}?select=url,checked_on,note&limit=${MAX_ROWS}`),
+    "funding_manual"
+  );
+  return (await res.json()) as ManualRow[];
+}
+
+export async function saveManual(rows: ManualRow[]): Promise<void> {
+  const unique = [...new Map(rows.map((r) => [r.url, r])).values()];
+  if (!unique.length) return;
+  await must(
+    await supabaseFetch(`${MANUAL}?on_conflict=url`, {
+      method: "POST",
+      body: JSON.stringify(unique.map((r) => ({ ...r, updated_at: new Date().toISOString() }))),
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    }),
+    "funding_manual_save"
+  );
+}

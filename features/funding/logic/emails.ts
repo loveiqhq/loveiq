@@ -155,6 +155,7 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
   const nudges = email.nudges ?? [];
   const t = targets.length;
   const g = nudges.length;
+  const m = email.manualDue ?? 0;
   const subject =
     [
       n ? (c ? `${n} new` : plural(n, "new opportunity", "new opportunities")) : "",
@@ -168,17 +169,21 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
           "your target date is"
         )
       : "") ||
-    plural(g, "item waiting on a gate", "items waiting on a gate");
+    (g ? plural(g, "item waiting on a gate", "items waiting on a gate") : "") ||
+    plural(m, "page to check by hand", "pages to check by hand");
   const lead = [
     n ? `${plural(n, "new opportunity", "new opportunities")} that could fit us` : "",
     c ? `${plural(c, "deadline", "deadlines")} within 14 days` : "",
     t ? `${plural(t, "of your target dates", "of your target dates")} within 3 days` : "",
     g ? `${plural(g, "item", "items")} waiting on a gate for two weeks` : "",
+    m ? `${plural(m, "page", "pages")} the radar cannot read, to check by hand` : "",
   ]
     .filter(Boolean)
     .join(", and ");
   const targetLine = (r: OpportunityRow) =>
     `Your target date: ${r.our_deadline}${r.owner ? ` (owner: ${r.owner})` : ""}`;
+  const manualLine = (count: number) =>
+    `The radar cannot read ${plural(count, "page", "pages")} itself (a captcha, a block on robots, or a page that needs a browser), and nobody has checked ${count === 1 ? "it" : "them"} this week. ${count === 1 ? "It is" : "They are"} in the "Check by hand" tab of the Sheet, with what to look for.`;
   const nudgeLine = () =>
     "Waiting on a gate for two weeks with nothing changed. Still worth it? Update Your status or the notes.";
 
@@ -197,6 +202,7 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     g
       ? `<p style="${H}">Waiting on a gate</p>${nudges.map((r) => itemHtml(r, now, [nudgeLine()])).join("")}`
       : "",
+    m ? `<p style="${H}">Check by hand</p><p style="${P}">${escapeHtml(manualLine(m))}</p>` : "",
     footerLinksHtml(links),
   ].join("\n");
 
@@ -212,6 +218,7 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     g
       ? `\nWaiting on a gate\n${nudges.map((r) => itemText(r, now, [nudgeLine()])).join("\n\n")}`
       : "",
+    m ? `\nCheck by hand\n${manualLine(m)}` : "",
     "",
     footerText(links),
   ]

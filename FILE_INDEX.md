@@ -234,6 +234,7 @@
 | Funders' feeds, pages, newsletters   | `features/funding/logic/sources.ts`, `features/funding/server/collect.ts`                                               |
 | Coverage grid, context step, audit   | `features/funding/logic/scout.ts`, `app/api/cron/brain-funding-audit/route.ts`                                          |
 | Calendar feed for Ajna               | `app/api/funding/calendar/route.ts`, `features/funding/logic/calendar.ts`                                               |
+| Pages to check by hand               | `features/funding/logic/manual.ts`, `features/funding/logic/sources.ts` (`classifyBlock`)                               |
 | Tables                               | `supabase/migrations/20261128220000_funding_radar.sql`, `supabase/migrations/20261129010000_funding_radar_coverage.sql` |
 
 ## Testing

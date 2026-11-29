@@ -16,7 +16,14 @@ import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
 import { nameKey, urlKey } from "../logic/merge";
-import { isFunderNewsletter, listingLinks, parseFeed, unseen, type Link } from "../logic/sources";
+import {
+  classifyBlock,
+  isFunderNewsletter,
+  listingLinks,
+  parseFeed,
+  unseen,
+  type Link,
+} from "../logic/sources";
 import { isPublicWebUrl, type OpportunityRow } from "../logic/types";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import type { SourceRow, WatchRow } from "./store";
@@ -410,7 +417,10 @@ const TOKENS = new RegExp(
  * only changed its news teaser or a counter keeps its fingerprint, so it is not re-checked.
  */
 export function pageFingerprint(html: string): string {
-  const text = decode(html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " "));
+  // Bounded: the first megabyte, no block longer than 200 kB, so the scan stays linear.
+  const text = decode(
+    html.slice(0, 1_000_000).replace(/<(script|style|noscript)\b[\s\S]{0,200000}?<\/\1>/gi, " ")
+  );
   const tokens = [
     ...new Set((text.match(TOKENS) ?? []).map((t) => t.toLowerCase().replace(/\s+/g, " "))),
   ];
@@ -518,18 +528,50 @@ async function sourceLeads(
         },
         timeoutMs: 15_000,
       });
-      if (!res.ok)
+      const body = await res.text();
+      const links = res.ok
+        ? src.kind === "rss"
+          ? parseFeed(body, res.url)
+          : listingLinks(body, res.url)
+        : [];
+      // What stopped us, if anything: these go on the "Check by hand" list for a person.
+      const blocker = classifyBlock(res.status, res.url, body, links.length);
+      // A script-built page an agent or the audit added is not a curated list of calls (often a
+      // single vendor page whose programme the radar tracks anyway): switched off, not a to-do.
+      if (blocker === "needs a browser" && src.added_by !== "seed") {
         return {
           src,
           status: res.status,
           links: null as Link[] | null,
-          error: `http ${res.status}`,
+          error: "refused: a script-built page, not a list of calls",
         };
-      const body = await res.text();
-      const links = src.kind === "rss" ? parseFeed(body, res.url) : listingLinks(body, res.url);
-      return { src, status: res.status, links, error: links.length ? null : "no links found" };
+      }
+      if (blocker) {
+        return {
+          src,
+          status: res.status,
+          links: null as Link[] | null,
+          error: `${blocker}: http ${res.status}`,
+        };
+      }
+      // A source a researcher verified as a list of calls that shows us no links: we cannot parse
+      // it (often a list drawn after the page loads), so a person checks it.
+      if (!links.length && src.added_by === "seed") {
+        return {
+          src,
+          status: res.status,
+          links: null as Link[] | null,
+          error: `needs a browser: no call links in the page as fetched`,
+        };
+      }
+      return { src, status: res.status, links, error: links.length ? null : "no call links" };
     } catch (err) {
-      return { src, status: 0, links: null, error: String(err).slice(0, 120) };
+      const msg = String(err).slice(0, 100);
+      // An address that resolves privately is no funder's page: switched off, not a to-do.
+      const error = /private address|not a public web address/.test(msg)
+        ? `refused: ${msg}`
+        : `unreachable: ${msg}`;
+      return { src, status: 0, links: null, error };
     }
   });
   const leads: Lead[] = [];
@@ -540,7 +582,26 @@ async function sourceLeads(
       errors.push(`${src.url}: ${error}`);
       updates.push({
         url: src.url,
-        patch: { last_fetched_at: at, last_status: status, last_error: error },
+        patch: {
+          last_fetched_at: at,
+          last_status: status,
+          last_error: error,
+          ...(error?.startsWith("refused:") ? { active: false } : {}),
+        },
+      });
+      continue;
+    }
+    // A page an agent or the audit added that shows no call links and is not a script-built page
+    // is not a list of calls (often a single vendor page): switched off, so it is not noise.
+    if (!links.length && src.added_by !== "seed") {
+      updates.push({
+        url: src.url,
+        patch: {
+          last_fetched_at: at,
+          last_status: status,
+          last_error: "no call links: switched off",
+          active: false,
+        },
       });
       continue;
     }
@@ -685,7 +746,10 @@ export async function collectLeads(
   const read = await pool(pages, 6, async (p) => {
     try {
       const res = await safeFetch(p.url, { headers: { "User-Agent": UA }, timeoutMs: 12_000 });
-      const html = res.ok ? await res.text() : "";
+      const html = await res.text();
+      // 499 is the radar's own mark for a captcha page: it answered, but not with the programme.
+      if (classifyBlock(res.status, res.url, html, 1) === "captcha")
+        return { p, status: 499, hash: null };
       return { p, status: res.status, hash: res.ok ? pageFingerprint(html) : null };
     } catch {
       return { p, status: 0, hash: null };
