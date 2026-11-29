@@ -38,6 +38,10 @@ export default async function MiraLayout({ children }: { children: ReactNode }) 
         remember={profile?.remember_chats ?? true}
         name={profile?.name ?? null}
         email={account?.email ?? null}
+        timeZone={profile?.time_zone ?? null}
+        // The server's clock as it draws the page: the browser groups the chat list the same.
+        // eslint-disable-next-line react-hooks/purity
+        now={Date.now()}
         closed={sidebarClosed(jar.get(SIDEBAR_COOKIE)?.value)}
       >
         {children}

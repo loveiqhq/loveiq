@@ -16,9 +16,11 @@ vi.mock("@features/mira/server/store", () => ({
   logMiraEvent: vi.fn(),
   ownsChat: vi.fn(),
   renameChat: vi.fn(),
+  searchMessages: vi.fn(),
 }));
 
 import { DELETE, GET, PATCH } from "@/app/api/mira/chats/[id]/route";
+import { GET as SEARCH } from "@/app/api/mira/chats/search/route";
 import { getMiraAccount } from "@features/mira/server/session";
 import {
   deleteChat,
@@ -27,6 +29,7 @@ import {
   logMiraEvent,
   ownsChat,
   renameChat,
+  searchMessages,
 } from "@features/mira/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
@@ -182,5 +185,39 @@ describe("PATCH /api/mira/chats/[id]", () => {
     expect((await rename({ title: "A" })).status).toBe(429);
     vi.mocked(renameChat).mockRejectedValueOnce(new Error("down"));
     expect((await rename({ title: "A" })).status).toBe(500);
+  });
+});
+
+/** Search chats inside messages (29 Nov 2026): GET /api/mira/chats/search?q=. */
+describe("GET /api/mira/chats/search", () => {
+  const search = (q: string) =>
+    SEARCH(new Request(`http://localhost/api/mira/chats/search?q=${encodeURIComponent(q)}`));
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getMiraAccount).mockResolvedValue(LEA as never);
+  });
+
+  it("finds the account's own messages, one snippet per chat", async () => {
+    vi.mocked(searchMessages).mockResolvedValue([{ chatId: CHAT, title: "Gym", snippet: "…gym…" }]);
+    const res = await search("gym");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      results: [{ chatId: CHAT, title: "Gym", snippet: "…gym…" }],
+    });
+    expect(searchMessages).toHaveBeenCalledWith(LEA.id, "gym");
+  });
+
+  it("needs a sign-in, two to 80 characters and a calm pace", async () => {
+    vi.mocked(getMiraAccount).mockResolvedValueOnce(null);
+    expect((await search("gym")).status).toBe(401);
+    expect((await search("g")).status).toBe(400);
+    expect((await search("x".repeat(81))).status).toBe(400);
+    vi.mocked(checkRateLimit).mockResolvedValueOnce({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(),
+    } as never);
+    expect((await search("gym")).status).toBe(429);
+    expect(searchMessages).not.toHaveBeenCalled();
   });
 });

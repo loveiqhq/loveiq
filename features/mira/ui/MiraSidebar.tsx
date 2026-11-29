@@ -18,6 +18,7 @@ import { Wordmark } from "./MiraShell";
 import { ConfirmDelete } from "./kit";
 import { Modal } from "./SupportPanel";
 import { miraApi } from "./api";
+import type { FoundMessage } from "@features/mira/server/store";
 import { sidebarCookie } from "./prefs";
 
 /**
@@ -223,7 +224,68 @@ type Nav = {
   rename: (name: string | null) => void;
   reload: () => Promise<void>;
   setClosed: (closed: boolean) => void;
+  /** Pinned chats (their ids), kept in this browser (29 Nov 2026), first in the list. */
+  pins: ReadonlySet<string>;
+  togglePin: (id: string) => void;
+  /** The person's time zone and when the page was drawn: the list's date groups, the same on the server and in the browser. */
+  timeZone: string | null;
+  now: number;
 };
+
+const PINS_KEY = "mira.pins.v1";
+
+/**
+ * The list in groups (29 Nov 2026), the way ChatGPT and Claude group theirs: pinned chats first,
+ * then Today, Yesterday, the previous 7 and 30 days, then by month, in the person's own time zone
+ * as of the page's drawing (`now`), so the server and the browser draw the same.
+ */
+export function groupChats(
+  chats: readonly ChatSummary[],
+  pins: ReadonlySet<string>,
+  now: number,
+  timeZone: string | null
+): Array<{ label: string; chats: ChatSummary[] }> {
+  let zone = timeZone ?? "UTC";
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+  } catch {
+    zone = "UTC";
+  }
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const month = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    month: "long",
+    year: "numeric",
+  });
+  const today = Date.parse(day.format(now));
+  const labelOf = (c: ChatSummary) => {
+    if (pins.has(c.id)) return "Pinned";
+    const at = Date.parse(c.updated_at);
+    if (Number.isNaN(at)) return "Earlier";
+    const days = Math.round((today - Date.parse(day.format(at))) / 86_400_000);
+    if (days <= 0) return "Today";
+    if (days === 1) return "Yesterday";
+    if (days <= 7) return "Previous 7 days";
+    if (days <= 30) return "Previous 30 days";
+    return month.format(at);
+  };
+  const groups: Array<{ label: string; chats: ChatSummary[] }> = [];
+  const pinned = chats.filter((c) => pins.has(c.id));
+  if (pinned.length) groups.push({ label: "Pinned", chats: pinned });
+  for (const c of chats) {
+    if (pins.has(c.id)) continue;
+    const label = labelOf(c);
+    const last = groups.at(-1);
+    if (last && last.label === label) last.chats.push(c);
+    else groups.push({ label, chats: [c] });
+  }
+  return groups;
+}
 
 const NavContext = createContext<Nav | null>(null);
 
@@ -242,6 +304,8 @@ export function MiraNavRoot({
   name = null,
   email = null,
   closed = false,
+  timeZone = null,
+  now,
   children,
 }: {
   chats?: ChatSummary[] | null;
@@ -250,8 +314,39 @@ export function MiraNavRoot({
   name?: string | null;
   email?: string | null;
   closed?: boolean;
+  /** The person's time zone (their profile's), for the list's date groups. */
+  timeZone?: string | null;
+  /** When the server drew the page (ms), so the browser groups the list the same. */
+  now?: number;
   children: ReactNode;
 }) {
+  const [drawnAt] = useState(() => now ?? Date.now());
+  const [pins, setPins] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    try {
+      const kept: unknown = JSON.parse(localStorage.getItem(PINS_KEY) ?? "[]");
+      if (Array.isArray(kept)) {
+        // This browser's own pins, read once it is the browser drawing (none on the server).
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setPins(new Set(kept.filter((x): x is string => typeof x === "string")));
+      }
+    } catch {
+      // None kept, or storage closed (a private window): no pins.
+    }
+  }, []);
+  const togglePin = useCallback((id: string) => {
+    setPins((was) => {
+      const next = new Set(was);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem(PINS_KEY, JSON.stringify([...next]));
+      } catch {
+        // A private window: the pin holds for this page view.
+      }
+      return next;
+    });
+  }, []);
   const [list, setList] = useState(chats);
   const [readFailed, setFailed] = useState(failed);
   const [isClosed, setIsClosed] = useState(closed);
@@ -314,8 +409,16 @@ export function MiraNavRoot({
       rename: setShownName,
       reload,
       setClosed,
+      pins,
+      togglePin,
+      timeZone,
+      now: drawnAt,
     }),
     [
+      pins,
+      togglePin,
+      timeZone,
+      drawnAt,
       list,
       readFailed,
       remember,
@@ -656,20 +759,26 @@ function SidebarBody({
           Your chats
         </h2>
         {nav.chats && nav.chats.length ? (
-          <ul className="flex flex-col gap-0.5">
-            {nav.chats.map((c) => (
-              <ChatRow
-                key={c.id}
-                chat={c}
-                on={c.id === chatId}
-                busy={newChatBusy}
-                onOpenChat={onOpenChat}
-                onChatDeleted={onChatDeleted}
-                onNavigate={onNavigate}
-                surface={surface}
-              />
-            ))}
-          </ul>
+          groupChats(nav.chats, nav.pins, nav.now, nav.timeZone).map((g) => (
+            <section key={g.label} aria-label={g.label} className="mt-1 first:mt-0">
+              <h3 className="px-[10px] pb-1 pt-2 font-sans text-[12px] text-ap-muted">{g.label}</h3>
+              <ul className="flex flex-col gap-0.5">
+                {g.chats.map((c) => (
+                  <ChatRow
+                    key={c.id}
+                    chat={c}
+                    on={c.id === chatId}
+                    busy={newChatBusy}
+                    pinned={nav.pins.has(c.id)}
+                    onOpenChat={onOpenChat}
+                    onChatDeleted={onChatDeleted}
+                    onNavigate={onNavigate}
+                    surface={surface}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
         ) : nav.failed ? (
           <p role="status" className="px-[10px] text-[13px] leading-snug text-ap-muted">
             Your chats didn’t load.{" "}
@@ -784,6 +893,7 @@ function ChatRow({
   chat: c,
   on,
   busy,
+  pinned,
   onOpenChat,
   onChatDeleted,
   onNavigate,
@@ -793,6 +903,8 @@ function ChatRow({
   on: boolean;
   /** Mira writes, a voice session runs or the sign-up card shows: the list waits, as New chat does. */
   busy: boolean;
+  /** Pinned in this browser: first in the list, and its ⋯ offers Unpin. */
+  pinned: boolean;
   onOpenChat?: (id: string) => void;
   onChatDeleted?: (id: string) => void;
   onNavigate?: () => void;
@@ -861,7 +973,13 @@ function ChatRow({
     }
     // The focus goes on to the next chat in the list (or the one before), never to the page.
     const li = row.current;
-    (li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector("a")?.focus();
+    const rows = [...(li?.closest("nav")?.querySelectorAll("li") ?? [])];
+    const at = li ? rows.indexOf(li) : -1;
+    const near = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()];
+    near
+      .map((r) => r.querySelector("a"))
+      .find(Boolean)
+      ?.focus();
     nav?.setChats((all) => all.filter((x) => x.id !== c.id));
     onChatDeleted?.(c.id);
   }
@@ -976,6 +1094,17 @@ function ChatRow({
           <button
             type="button"
             onClick={() => {
+              if (!pinned) navEvent("chat_pinned", { surface });
+              nav?.togglePin(c.id);
+              setMode("idle");
+            }}
+            className={TRAY}
+          >
+            {pinned ? "Unpin" : "Pin"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               done.current = false;
               setDraft(c.title);
               setMode("rename");
@@ -1015,10 +1144,41 @@ function ChatSearch({
 }) {
   const nav = useMiraNav();
   const [q, setQ] = useState("");
-  const list = useRef<HTMLUListElement | null>(null);
+  const results = useRef<HTMLDivElement | null>(null);
   const all = nav?.chats ?? [];
   const words = q.trim().toLowerCase();
   const found = all.filter((c) => c.title.toLowerCase().includes(words)).slice(0, 50);
+  // Inside messages too (29 Nov 2026), from two letters, a moment after the typing stops.
+  const [inMessages, setInMessages] = useState<{ words: string; found: FoundMessage[] } | null>(
+    null
+  );
+  useEffect(() => {
+    if (words.length < 2) return;
+    let live = true;
+    const timer = window.setTimeout(async () => {
+      const r = await miraApi<{ results?: FoundMessage[] }>(
+        `/api/mira/chats/search?q=${encodeURIComponent(words)}`
+      );
+      if (live) setInMessages({ words, found: r.ok ? (r.data.results ?? []) : [] });
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [words]);
+  const byName = new Set(found.map((c) => c.id));
+  const messageHits =
+    words.length >= 2 && inMessages?.words === words
+      ? inMessages.found.filter((f) => !byName.has(f.chatId))
+      : [];
+  const settled = words.length < 2 || inMessages?.words === words;
+  const open = (id: string) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    if (busy) return e.preventDefault();
+    if (inPlace) e.preventDefault();
+    onPick(id);
+  };
+  const hitClass = `${ROW} text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
   return (
     <Modal label="Search chats" closeOnBackdrop onClose={onClose}>
       <label htmlFor="mira-chat-search" className="font-serif text-[22px] font-medium">
@@ -1030,43 +1190,68 @@ function ChatSearch({
         type="search"
         value={q}
         autoComplete="off"
-        placeholder="A word from a chat's name"
+        placeholder="A word from a chat or its messages"
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Enter") return;
           e.preventDefault();
-          list.current?.querySelector<HTMLAnchorElement>("a")?.click();
+          results.current?.querySelector<HTMLAnchorElement>("a")?.click();
         }}
         className="mt-3 h-12 w-full rounded-full border border-ap-field bg-white px-5 text-[16px] text-ap-ink outline-none placeholder:text-ap-muted focus:border-ap-purple [&::-webkit-search-cancel-button]:hidden"
       />
-      {found.length ? (
-        <ul ref={list} className="-mx-2 mt-3 flex max-h-[50dvh] flex-col gap-0.5 overflow-y-auto">
-          {found.map((c, i) => (
-            <li key={c.id}>
-              <Link
-                href={`/mira?chat=${c.id}`}
-                prefetch={false}
-                aria-disabled={busy || undefined}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                  if (busy) return e.preventDefault();
-                  if (inPlace) e.preventDefault();
-                  onPick(c.id);
-                }}
-                className={`${ROW} text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${i === 0 && words ? "bg-ap-ink/[0.05] text-ap-ink" : ""}`}
-              >
-                <span dir="auto" className="min-w-0 flex-1 truncate">
-                  {c.title}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p role="status" className="mt-4 text-[14px] text-ap-muted">
-          {all.length ? "No chat has that in its name." : "Your chats will show up here."}
-        </p>
-      )}
+      <div ref={results} className="-mx-2 mt-3 max-h-[50dvh] overflow-y-auto">
+        {found.length ? (
+          <ul className="flex flex-col gap-0.5">
+            {found.map((c, i) => (
+              <li key={c.id}>
+                <Link
+                  href={`/mira?chat=${c.id}`}
+                  prefetch={false}
+                  aria-disabled={busy || undefined}
+                  onClick={open(c.id)}
+                  className={`${hitClass} ${i === 0 && words ? "bg-ap-ink/[0.05] text-ap-ink" : ""}`}
+                >
+                  <span dir="auto" className="min-w-0 flex-1 truncate">
+                    {c.title}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {messageHits.length ? (
+          <>
+            <h3 className="px-[10px] pb-1 pt-3 text-[12px] text-ap-muted">In messages</h3>
+            <ul className="flex flex-col gap-0.5">
+              {messageHits.map((f, i) => (
+                <li key={f.chatId}>
+                  <Link
+                    href={`/mira?chat=${f.chatId}`}
+                    prefetch={false}
+                    aria-disabled={busy || undefined}
+                    onClick={open(f.chatId)}
+                    className={`${hitClass} !h-auto flex-col !items-start gap-0.5 !whitespace-normal py-2 ${i === 0 && !found.length ? "bg-ap-ink/[0.05] text-ap-ink" : ""}`}
+                  >
+                    <span dir="auto" className="w-full truncate font-medium text-ap-ink">
+                      {f.title}
+                    </span>
+                    <span dir="auto" className="line-clamp-2 text-[13px] text-ap-muted">
+                      {f.snippet}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {!found.length && !messageHits.length && settled ? (
+          <p role="status" className="px-2 pt-1 text-[14px] text-ap-muted">
+            {all.length
+              ? "No chat has that in its name or its messages."
+              : "Your chats will show up here."}
+          </p>
+        ) : null}
+      </div>
     </Modal>
   );
 }
