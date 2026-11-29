@@ -8,43 +8,76 @@
  * the path, e.g. /report/<token>, is a routing matter, not handled here).
  */
 
-// An absolute URL, or a string that starts with "/" (relative target), followed by ? or #.
-const URL_WITH_QUERY = /([a-z][a-z0-9+.-]*:\/\/[^\s?#"'<>]*|^\/[^\s?#]*)[?#][^\s"'<>]*/gi;
+// An absolute (or protocol-relative) URL, or a relative path that starts the string or follows
+// whitespace, ( = : or a quote; then ? or # and everything up to whitespace/quote.
+const URL_WITH_QUERY =
+  /((?:[a-z][a-z0-9+.-]*:)?\/\/[^\s?#"'<>]*|(?<![^\s(=:"'])\/[^\s?#"'<>]*)[?#][^\s"'<>]*/gi;
 
 export function stripUrlQuery<T>(value: T): T {
   if (typeof value !== "string" || !/[?#]/.test(value)) return value;
   return value.replace(URL_WITH_QUERY, "$1") as T;
 }
 
-/** Deep-copies plain objects/arrays, stripping query strings from every string. ponytail: depth-capped at 5. */
+/**
+ * Deep-copies any value for logging, stripping query strings from every string.
+ * URL-like objects (URL, NextURL: anything with a string href) become their stripped
+ * href; Errors and class instances are flattened to own enumerable props (what
+ * JSON.stringify would emit); toJSON is honoured. Past the depth cap a placeholder is
+ * returned, never the raw value.
+ */
 export function stripUrlQueryDeep(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return stripUrlQuery(value);
-  if (!value || typeof value !== "object" || depth >= 5) return value;
+  if (!value || typeof value !== "object") return value;
+  if (depth >= 5) return "[truncated]";
+  const o = value as Record<string, unknown>;
+  if (typeof o.href === "string") return stripUrlQuery(o.href);
+  if (typeof o.toJSON === "function")
+    return stripUrlQueryDeep((o.toJSON as () => unknown)(), depth + 1);
   if (Array.isArray(value)) return value.map((v) => stripUrlQueryDeep(v, depth + 1));
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return value; // Errors, Dates, class instances
-  return Object.fromEntries(
-    Object.entries(value).map(([k, v]) => [k, stripUrlQueryDeep(v, depth + 1)])
-  );
+  const entries = Object.entries(value);
+  if (value instanceof Error)
+    entries.push(["name", value.name], ["message", value.message], ["stack", value.stack]);
+  return Object.fromEntries(entries.map(([k, v]) => [k, stripUrlQueryDeep(v, depth + 1)]));
 }
 
-type SpanLike = { attributes: Record<string, unknown> };
+type Attrs = Record<string, unknown>;
+type SpanLike = {
+  name: string;
+  attributes: Attrs;
+  events?: { name: string; attributes?: Attrs }[];
+  links?: { attributes?: Attrs }[];
+  status?: { message?: string };
+};
+
+function cleanAttrs(attrs: Attrs | undefined) {
+  if (!attrs) return;
+  delete attrs["url.query"];
+  delete attrs["url.fragment"];
+  for (const [k, v] of Object.entries(attrs)) {
+    if (typeof v === "string") attrs[k] = stripUrlQuery(v);
+    else if (Array.isArray(v)) attrs[k] = v.map((x) => stripUrlQuery(x));
+  }
+}
 
 /**
- * Span processor that rewrites attributes in place in onEnd. Must be listed BEFORE
- * the exporting processors: @vercel/otel calls them in order and the batch processor
- * serialises the (mutated) span later.
+ * Span processor that rewrites the whole span in place in onEnd: name, attributes,
+ * event attributes and names, link attributes, status message. It must be listed BEFORE
+ * the exporting processors: @vercel/otel calls processors in order and the batch
+ * processors serialise the same (mutated) span object later, so the exporter only ever
+ * sees clean data. (Wrapping the exporter instead would mean rebuilding @vercel/otel's
+ * env-driven OTLP exporter config by hand.)
  */
 export const queryStrippingSpanProcessor = {
   onStart() {},
   onEnd(span: SpanLike) {
-    const attrs = span.attributes;
-    delete attrs["url.query"];
-    delete attrs["url.fragment"];
-    for (const [k, v] of Object.entries(attrs)) {
-      if (typeof v === "string") attrs[k] = stripUrlQuery(v);
-      else if (Array.isArray(v)) attrs[k] = v.map((x) => stripUrlQuery(x));
+    span.name = stripUrlQuery(span.name);
+    cleanAttrs(span.attributes);
+    for (const ev of span.events ?? []) {
+      ev.name = stripUrlQuery(ev.name);
+      cleanAttrs(ev.attributes);
     }
+    for (const link of span.links ?? []) cleanAttrs(link.attributes);
+    if (span.status?.message) span.status.message = stripUrlQuery(span.status.message);
   },
   forceFlush: () => Promise.resolve(),
   shutdown: () => Promise.resolve(),

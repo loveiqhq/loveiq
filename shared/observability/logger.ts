@@ -138,9 +138,21 @@ const logger = pino({
   timestamp: pino.stdTimeFunctions.isoTime,
   hooks: {
     logMethod(this, args, method, level) {
-      // Message strings (and the Slack mirror below, which reads them) too.
-      for (let i = 0; i < 2 && i < args.length; i++) {
-        if (typeof args[i] === "string") args[i] = stripUrlQuery(args[i]);
+      // Every string arg (message, printf args) and printf object args. args[0] as an
+      // object is handled by formatters.log; an Error there by the err serializer.
+      for (let i = 0; i < args.length; i++) {
+        const a: unknown = args[i];
+        if (typeof a === "string") args[i] = stripUrlQuery(a);
+        else if (i > 0 && a && typeof a === "object") {
+          const clean = stripUrlQueryDeep(a);
+          // %s calls String(arg): keep URL-likes and Errors printable.
+          args[i] =
+            typeof clean === "string"
+              ? clean
+              : a instanceof Error
+                ? stripUrlQuery(String(a))
+                : clean;
+        }
       }
       // Mirror error/fatal logs to the ops Slack channel so silent prod
       // failures get caught. Skipped when the log entry carries

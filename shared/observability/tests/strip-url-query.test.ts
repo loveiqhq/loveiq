@@ -1,6 +1,15 @@
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import { describe, expect, it, vi } from "vitest";
 
-import { stripUrlQuery, queryStrippingSpanProcessor } from "@shared/observability/strip-url-query";
+import {
+  stripUrlQuery,
+  stripUrlQueryDeep,
+  queryStrippingSpanProcessor,
+} from "@shared/observability/strip-url-query";
 
 describe("stripUrlQuery", () => {
   it("drops query and fragment from an email-bearing unsubscribe URL, keeping host and path", () => {
@@ -17,6 +26,15 @@ describe("stripUrlQuery", () => {
   it("strips a URL embedded in an error message", () => {
     expect(stripUrlQuery("timeout calling https://h.test/p?a=1 after 5s")).toBe(
       "timeout calling https://h.test/p after 5s"
+    );
+  });
+  it("strips relative URLs embedded mid-string", () => {
+    expect(stripUrlQuery("fetch failed for /api/unsubscribe?email=a@b.c")).toBe(
+      "fetch failed for /api/unsubscribe"
+    );
+    expect(stripUrlQuery("(see /report/x?t=1) and url=/a?b=2#c")).toBe("(see /report/x and url=/a");
+    expect(stripUrlQuery('{"u":"/a?b=2","v":"https://h.test/p?q=1"}')).toBe(
+      '{"u":"/a","v":"https://h.test/p"}'
     );
   });
   it("passes garbage through", () => {
@@ -51,7 +69,69 @@ describe("queryStrippingSpanProcessor", () => {
   });
 });
 
+describe("deep stripping", () => {
+  it("handles URL objects, class instances and the depth cap without leaking", () => {
+    class Req {
+      url = "https://h.test/a?token=1";
+    }
+    const deep = { a: { b: { c: { d: { e: { f: { g: "https://h.test/z?token=9" } } } } } } };
+    const out = JSON.stringify(
+      stripUrlQueryDeep({
+        u: new URL("https://h.test/u?email=a@b.c"),
+        r: new Req(),
+        e: new Error("x https://h.test/e?token=2"),
+        deep,
+      })
+    );
+    expect(out).not.toMatch(/token=|email=|a@b\.c/);
+    expect(out).toContain("https://h.test/u");
+  });
+});
+
+describe("queryStrippingSpanProcessor on a real tracer", () => {
+  it("cleans name, attributes, events, status and links in what the exporter receives", async () => {
+    const exporter = new InMemorySpanExporter();
+    const provider = new BasicTracerProvider({
+      spanProcessors: [queryStrippingSpanProcessor, new SimpleSpanProcessor(exporter)],
+    });
+    const tracer = provider.getTracer("t");
+    const linked = tracer.startSpan("other");
+    const span = tracer.startSpan("GET /unsubscribe?email=a@b.c&token=t", {
+      attributes: { "http.url": "https://h.test/u?email=a@b.c" },
+      links: [{ context: linked.spanContext(), attributes: { href: "/r?t=1" } }],
+    });
+    span.addEvent("exception", { "exception.message": "failed https://h.test/p?token=1" });
+    span.setStatus({ code: 2, message: "bad /api/x?token=1" });
+    span.end();
+    const [done] = exporter.getFinishedSpans();
+    expect(
+      JSON.stringify([done.name, done.attributes, done.events, done.status, done.links])
+    ).not.toMatch(/token=|email=|a@b\.c|\?t=1/);
+    expect(done.name).toBe("GET /unsubscribe");
+  });
+});
+
 describe("logger", () => {
+  it("strips every printf argument and URL-like objects", async () => {
+    vi.resetModules();
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((c: unknown) => {
+      lines.push(String(c));
+      return true;
+    });
+    const { default: logger } = await import("@shared/observability/logger");
+    logger.info(
+      "a %s b %s c %s d %j",
+      "/x?t=1",
+      "https://h.test/p?e=a@b.c",
+      new URL("https://h.test/q?z=1"),
+      {
+        u: "/r?k=2",
+      }
+    );
+    spy.mockRestore();
+    expect(lines.join("")).not.toMatch(/t=1|e=a@b|z=1|k=2/);
+  });
   it("strips a query from a logged URL field, message and error", async () => {
     vi.resetModules();
     const lines: string[] = [];
