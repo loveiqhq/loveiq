@@ -417,7 +417,10 @@ const TOKENS = new RegExp(
  * only changed its news teaser or a counter keeps its fingerprint, so it is not re-checked.
  */
 export function pageFingerprint(html: string): string {
-  const text = decode(html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " "));
+  // Bounded: the first megabyte, no block longer than 200 kB, so the scan stays linear.
+  const text = decode(
+    html.slice(0, 1_000_000).replace(/<(script|style|noscript)\b[\s\S]{0,200000}?<\/\1>/gi, " ")
+  );
   const tokens = [
     ...new Set((text.match(TOKENS) ?? []).map((t) => t.toLowerCase().replace(/\s+/g, " "))),
   ];
