@@ -124,3 +124,44 @@ export function isFunderNewsletter(
     bulk && !looksLikeApplication(title) && participants.some((p) => NEWSLETTER_SENDERS.test(p))
   );
 }
+
+/** Why a page could not be read by the radar, for the "Check by hand" list. */
+export type Blocker = "captcha" | "blocked" | "needs a browser" | "unreachable";
+
+const CAPTCHA_HOSTS =
+  /(^|\.)(perfdrive\.com|captcha\.|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com)$/i;
+const CAPTCHA_TEXT =
+  /radware captcha|captcha page|cf-chl|just a moment\.\.\.|attention required|are you a robot|verify you are human|hcaptcha|g-recaptcha/i;
+const JS_ONLY_TEXT =
+  /enable javascript|javascript is required|javascript must be enabled|<noscript>[^<]{0,200}javascript|ng-version=|id="__next"|data-reactroot|<app-root|id="root"><\/div>/i;
+
+/**
+ * What stopped the radar: a captcha (by the host it was sent to, or the page's words), a block on
+ * robots (401, 403, 429), a page whose list is drawn by JavaScript (it answered, but with no
+ * links and the marks of a script-built page), or a site that did not answer. Null: it was read.
+ */
+export function classifyBlock(
+  status: number,
+  finalUrl: string,
+  body: string,
+  linksFound: number
+): Blocker | null {
+  let host = "";
+  try {
+    host = new URL(finalUrl).hostname;
+  } catch {
+    // An address that does not parse was never reached.
+  }
+  if (CAPTCHA_HOSTS.test(host) || CAPTCHA_TEXT.test(body.slice(0, 20_000))) return "captcha";
+  if (status === 401 || status === 403 || status === 429) return "blocked";
+  if (status === 0 || status >= 500) return "unreachable";
+  if (status >= 200 && status < 300 && linksFound === 0) {
+    const text = body
+      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (JS_ONLY_TEXT.test(body) || text.length < 1500) return "needs a browser";
+  }
+  return null;
+}

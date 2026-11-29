@@ -47,24 +47,28 @@ async function google(url: string, token: string, init: { method?: string; body?
 
 const tabRange = (tab: string, a1: string) => encodeURIComponent(`'${tab}'!${a1}`);
 
-/** The Radar tab as shown (dates in the column's yyyy-mm-dd format), header row first. */
-export async function readRadar(id: string, token: string): Promise<string[][]> {
+/** A tab as shown (dates in the column's format), header row first. */
+export async function readTab(id: string, token: string, tab: string): Promise<string[][]> {
   const json = await google(
     // eslint-disable-next-line no-secrets/no-secrets -- an API query string, not a secret
-    `${SHEETS}/${id}/values/${tabRange(RADAR_TAB, "A1:BZ")}?valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`,
+    `${SHEETS}/${id}/values/${tabRange(tab, "A1:BZ")}?valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`,
     token
   );
   return ((json.values as string[][] | undefined) ?? []).map((r) => r.map((c) => String(c ?? "")));
 }
 
+/** The Radar tab as shown, header row first. */
+export const readRadar = (id: string, token: string) => readTab(id, token, RADAR_TAB);
+
 /**
- * The Radar tab rewritten in one call, RAW so a funder's text is never run as a formula. Padded
- * with empty cells over whatever the last write covered, so a shorter list leaves no stale rows
- * and the tab is never blank in between.
+ * A tab rewritten in one call, RAW so a funder's text is never run as a formula. Padded with
+ * empty cells over whatever the last write covered, so a shorter list leaves no stale rows and
+ * the tab is never blank in between.
  */
-export async function writeRadar(
+export async function writeTab(
   id: string,
   token: string,
+  tab: string,
   values: (string | number)[][],
   previous: readonly (readonly unknown[])[]
 ): Promise<void> {
@@ -74,9 +78,66 @@ export async function writeRadar(
     const row = values[i] ?? [];
     return [...row, ...Array(width - row.length).fill("")];
   });
-  await google(`${SHEETS}/${id}/values/${tabRange(RADAR_TAB, "A1")}${RAW}`, token, {
+  await google(`${SHEETS}/${id}/values/${tabRange(tab, "A1")}${RAW}`, token, {
     method: "PUT",
-    body: { range: `'${RADAR_TAB}'!A1`, majorDimension: "ROWS", values: padded },
+    body: { range: `'${tab}'!A1`, majorDimension: "ROWS", values: padded },
+  });
+}
+
+export const writeRadar = (
+  id: string,
+  token: string,
+  values: (string | number)[][],
+  previous: readonly (readonly unknown[])[]
+) => writeTab(id, token, RADAR_TAB, values, previous);
+
+/** Make sure a tab exists (added with a bold, frozen header row and set widths when new). */
+export async function ensureTab(
+  id: string,
+  token: string,
+  tab: string,
+  widths: readonly number[]
+): Promise<void> {
+  const meta = await google(`${SHEETS}/${id}?fields=sheets.properties`, token);
+  const sheets = (meta.sheets as { properties: { title: string } }[]) ?? [];
+  if (sheets.some((s) => s.properties.title === tab)) return;
+  const added = await google(`${SHEETS}/${id}:batchUpdate`, token, {
+    method: "POST",
+    body: {
+      requests: [
+        { addSheet: { properties: { title: tab, gridProperties: { frozenRowCount: 1 } } } },
+      ],
+    },
+  });
+  const sheetId =
+    (added.replies as { addSheet?: { properties?: { sheetId?: number } } }[] | undefined)?.[0]
+      ?.addSheet?.properties?.sheetId ?? null;
+  if (sheetId == null) return;
+  await google(`${SHEETS}/${id}:batchUpdate`, token, {
+    method: "POST",
+    body: {
+      requests: [
+        ...widths.map((w, i) => ({
+          updateDimensionProperties: {
+            range: { sheetId, dimension: "COLUMNS", startIndex: i, endIndex: i + 1 },
+            properties: { pixelSize: w },
+            fields: "pixelSize",
+          },
+        })),
+        {
+          repeatCell: {
+            range: { sheetId, startRowIndex: 0, endRowIndex: 1 },
+            cell: {
+              userEnteredFormat: {
+                backgroundColor: hex("#2b1747"),
+                textFormat: { bold: true, foregroundColor: hex("#ffffff") },
+              },
+            },
+            fields: "userEnteredFormat(backgroundColor,textFormat)",
+          },
+        },
+      ],
+    },
   });
 }
 
@@ -95,6 +156,7 @@ const HOW_IT_WORKS = [
   "",
   "Emails: one a day when something is new or a deadline is 14, 7 or 3 days away, and a last call 24 hours before a deadline.",
   "Times are Berlin time. Can we apply? is the radar's reading of the rules; check Why before relying on it.",
+  "Check by hand tab: pages the radar cannot read itself (a captcha, a block on robots, a page that needs a browser). Look at them weekly and fill Checked on; Mondays' email reminds you.",
 ];
 
 const cellFormat = (bg: string, bold = false) => ({

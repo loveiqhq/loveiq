@@ -68,6 +68,8 @@ export interface DailyEmail {
   targets?: OpportunityRow[];
   /** Waiting on a gate for two weeks with nothing changed. */
   nudges?: OpportunityRow[];
+  /** Pages only a person can check, not checked for a week (Mondays). */
+  manualDue?: number;
 }
 
 const berlinToday = (now: Date) =>

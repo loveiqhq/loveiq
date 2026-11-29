@@ -935,3 +935,103 @@ describe("what the third security review asked for", () => {
     expect(newOnly(findings, [row()]).map((f) => f.id)).toEqual(["brand-new-fund"]);
   });
 });
+
+describe("check by hand", () => {
+  it("names what stopped the radar", async () => {
+    const { classifyBlock } = await import("@features/funding/logic/sources");
+    expect(classifyBlock(200, "https://validate.perfdrive.com/?ssa=x", "<html></html>", 0)).toBe(
+      "captcha"
+    );
+    expect(classifyBlock(200, "https://x.org/", "<title>Just a moment...</title>", 0)).toBe(
+      "captcha"
+    );
+    expect(classifyBlock(403, "https://www.ffg.at/", "", 0)).toBe("blocked");
+    expect(classifyBlock(0, "https://x.org/", "", 0)).toBe("unreachable");
+    expect(
+      classifyBlock(
+        200,
+        "https://javnipoziv.undp.ba/",
+        "<html><body><a href='/Home/Index'>NASLOVNA</a><script>app()</script></body></html>",
+        0
+      )
+    ).toBe("needs a browser");
+    expect(
+      classifyBlock(
+        200,
+        "https://x.org/calls",
+        `<p>${"Real text about calls. ".repeat(100)}</p>`,
+        0
+      )
+    ).toBeNull();
+    expect(
+      classifyBlock(200, "https://x.org/calls", "<a href='/call'>Open call</a>", 3)
+    ).toBeNull();
+  });
+
+  it("lists blocked sources and unreadable programme pages, with her columns kept by address", async () => {
+    const { manualItems, manualValues, readManualColumns, dueForCheck } =
+      await import("@features/funding/logic/manual");
+    const sources = [
+      {
+        url: "https://www.foerderdatenbank.de/",
+        kind: "listing",
+        area: "Federal funding database",
+        active: true,
+        last_error: "captcha: http 200",
+        last_fetched_at: "2026-11-29T03:45:00Z",
+      },
+      {
+        url: "https://ok.example/",
+        kind: "rss",
+        area: "Fine feed",
+        active: true,
+        last_error: null,
+        last_fetched_at: null,
+      },
+      {
+        url: "https://off.example/",
+        kind: "listing",
+        area: "Switched off",
+        active: false,
+        last_error: "blocked: http 403",
+        last_fetched_at: null,
+      },
+    ];
+    const watch = [
+      {
+        url: "https://www.ffg.at/digital-health-austria",
+        opportunity_id: "ibb-gruendungsbonus-plus",
+        last_status: 403,
+        last_fetched_at: "2026-11-29T03:46:00Z",
+      },
+    ];
+    const kept = new Map([
+      [
+        "https://www.foerderdatenbank.de/",
+        { checked_on: "2026-11-25", note: "looked, nothing new" },
+      ],
+    ]);
+    const items = manualItems(sources, watch, [row()], kept);
+    expect(items.map((i) => i.why)).toEqual([
+      "Captcha: robots are stopped",
+      "The site blocks robots",
+    ]);
+    expect(items[1]!.what).toBe("Programme page: GründungsBONUS Plus");
+    const values = manualValues(items);
+    expect(values[0]).toContain("Checked on (you)");
+    expect(readManualColumns(values).get("https://www.foerderdatenbank.de/")).toEqual({
+      checked_on: "2026-11-25",
+      note: "looked, nothing new",
+    });
+    // Checked four days ago: not due yet. The FFG page was never checked: due.
+    expect(dueForCheck(items, NOW).map((i) => i.url)).toEqual([
+      "https://www.ffg.at/digital-health-austria",
+    ]);
+  });
+
+  it("reminds her on Mondays when pages wait for a look", () => {
+    const e = composeDaily({ newItems: [], closing: [], manualDue: 3 }, LINKS, NOW);
+    expect(e.subject).toBe("Funding radar: 3 pages to check by hand");
+    expect(e.text).toContain('"Check by hand" tab');
+  });
+});

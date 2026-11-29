@@ -33,6 +33,13 @@ import {
 } from "../logic/notion-map";
 import { berlinDay } from "../logic/scout";
 import {
+  dueForCheck,
+  MANUAL_TAB,
+  manualItems,
+  manualValues,
+  readManualColumns,
+} from "../logic/manual";
+import {
   extraColumns,
   radarValues,
   readHumanColumns,
@@ -41,8 +48,29 @@ import {
 } from "../logic/sheet";
 import { HUMAN_KEYS, slugId, type HumanFields, type OpportunityRow } from "../logic/types";
 import { sendFundingEmail, alertRecipients } from "./email";
-import { readRadar, sheetId, sheetToken, sheetUrl, writeRadar } from "./sheet-api";
-import { dailyEmailSent, finishRun, insertRow, loadRows, patchRow, startRun } from "./store";
+import {
+  ensureTab,
+  readRadar,
+  readTab,
+  sheetId,
+  sheetToken,
+  sheetUrl,
+  writeRadar,
+  writeTab,
+} from "./sheet-api";
+import {
+  dailyEmailSent,
+  finishRun,
+  insertRow,
+  loadManual,
+  loadRows,
+  loadSources,
+  loadWatch,
+  patchRow,
+  saveManual,
+  startRun,
+  type ManualRow,
+} from "./store";
 
 const notionUrl = `https://www.notion.so/${NOTION_DATABASE_ID.replace(/-/g, "")}`;
 
@@ -215,6 +243,41 @@ export async function runSync(opts: {
       }
     }
 
+    // ---- "Check by hand": what the radar cannot read itself, for a person ----------------------
+    let manualDue = 0;
+    if (id && sheet) {
+      try {
+        const [sources, watch, keptRows] = await Promise.all([
+          loadSources(),
+          loadWatch(),
+          loadManual(),
+        ]);
+        await ensureTab(id, sheet.token, MANUAL_TAB, [320, 360, 260, 360, 100, 120, 300]);
+        const shown = await readTab(id, sheet.token, MANUAL_TAB);
+        const kept = new Map(
+          keptRows.map((r) => [r.url, { checked_on: r.checked_on, note: r.note }])
+        );
+        const edits: ManualRow[] = [];
+        for (const [url, v] of readManualColumns(shown)) {
+          const prev = kept.get(url);
+          const day = asDay(v.checked_on);
+          // A date she typed that is not one keeps the last good one.
+          const checked_on = day === undefined ? (prev?.checked_on ?? null) : day;
+          if ((prev?.checked_on ?? null) !== checked_on || (prev?.note ?? null) !== v.note) {
+            edits.push({ url, checked_on, note: v.note });
+            kept.set(url, { checked_on, note: v.note });
+          }
+        }
+        await saveManual(edits);
+        const items = manualItems(sources, watch, rows, kept);
+        await writeTab(id, sheet.token, MANUAL_TAB, manualValues(items), shown);
+        manualDue = dueForCheck(items, now).length;
+        counts.manual = { items: items.length, due: manualDue, edits: edits.length };
+      } catch (err) {
+        errors.push(`check by hand: ${String(err).slice(0, 150)}`);
+      }
+    }
+
     // ---- Notion, row by row, within the time left ----------------------------------------------
     const notionDone = new Set<string>();
     let created = 0;
@@ -303,12 +366,23 @@ export async function runSync(opts: {
     const hour = berlinHour(now);
     const day = berlinDay(now);
     if (hour >= DAILY_FROM_HOUR && hour < DAILY_UNTIL_HOUR && !(await dailyEmailSent(day))) {
-      const email = dailyEmail(live, now);
+      const daily = dailyEmail(live, now);
+      // Mondays also remind her of the pages only a person can check.
+      const monday =
+        new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short" }).format(
+          now
+        ) === "Mon";
+      const email =
+        monday && manualDue > 0
+          ? { ...(daily ?? { newItems: [], closing: [] }), manualDue }
+          : daily;
       if (email) {
         const closing = email.closing.filter((c) => !email.newItems.some((n) => n.id === c.row.id));
+        const n = (count: number, one: string, many: string) =>
+          `${count} ${count === 1 ? one : many}`;
         await recordNotice({
           kind: "funding-radar",
-          headline: `Funding radar: ${email.newItems.length} new, ${closing.length} deadlines within 14 days`,
+          headline: `Funding radar: ${email.newItems.length} new, ${n(closing.length, "deadline", "deadlines")} within 14 days${email.manualDue ? `, ${n(email.manualDue, "page", "pages")} to check by hand` : ""}`,
           detail: [
             ...closing.map(
               (c) =>
