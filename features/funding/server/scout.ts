@@ -15,7 +15,7 @@ import logger from "@shared/observability/logger";
 
 import { recordNotice } from "@features/brain/server/notice";
 
-import { effectiveStatus, matchExisting, mergeFinding } from "../logic/merge";
+import { effectiveStatus, matchExisting, mergeFinding, urlKey } from "../logic/merge";
 import {
   asPlans,
   AUDIT_AREAS,
@@ -76,7 +76,7 @@ const AUDIT_PASS_MS = 20 * MIN;
 const AUDIT_PARALLEL = 3;
 export const AUDIT_BUDGET_SEC =
   (5 * MIN + Math.ceil(AUDIT_AREAS.length / AUDIT_PARALLEL) * AUDIT_PASS_MS) / 1000;
-const MAX_LEADS = 40;
+const MAX_LEADS = 60;
 /** Unattended work runs on Sonnet, never Opus (Eman, 28 Nov 2026). */
 export const SCOUT_MODEL = "sonnet";
 const MAX_RECHECK = 30;
@@ -328,7 +328,6 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     //    own feeds and listing pages, and funder newsletters in hr@.
     const collected = await collectLeads(rows, watch, now, { sources });
     await saveWatch(collected.watch);
-    for (const u of collected.sourceUpdates) await patchSource(u.url, u.patch).catch(() => {});
     Object.assign(counts, collected.counts);
     if (collected.errors.length) counts.collect_errors = collected.errors.slice(0, 10);
 
@@ -369,6 +368,24 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       ),
     ].slice(0, MAX_RECHECK);
     counts.leads_checked = fresh.length;
+
+    // A feed or listing link counts as read only once a pass has it; the rest wait for tomorrow.
+    const taken = new Map<string, string[]>();
+    for (const l of fresh)
+      if (l.from) taken.set(l.from, [...(taken.get(l.from) ?? []), urlKey(l.url) ?? l.url]);
+    for (const u of collected.sourceUpdates) {
+      const keys = taken.get(u.url) ?? [];
+      const src = sources.find((x) => x.url === u.url);
+      const patch = keys.length
+        ? {
+            ...u.patch,
+            seen: [...new Set([...keys, ...(u.patch.seen ?? src?.seen ?? [])])].slice(0, 600),
+            items_found: (src?.items_found ?? 0) + keys.length,
+            last_found_at: at,
+          }
+        : u.patch;
+      await patchSource(u.url, patch).catch(() => {});
+    }
     counts.rechecked = recheck.length;
 
     // The exact profile (where each founder lives, ages) is a secret; the code holds the general
@@ -435,7 +452,19 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
         ...(pass.cells ? { cells: pass.cells.map((c) => c.key) } : {}),
       };
       if (parsed.rejected.length) counts[`${pass.kind}_rejected`] = parsed.rejected.slice(0, 5);
-      await saveWatch(dismissals(parsed, at).filter((w) => !w.url.startsWith("newsletter:")));
+      // A dismissal never comes from an untrusted pass, and never overwrites the watch of a
+      // programme we track (that would stop its page being re-read).
+      if (!untrusted) {
+        const tracked = new Set([
+          ...watch.filter((w) => w.opportunity_id).map((w) => w.url),
+          ...rows.flatMap((r) => [r.source_url, r.apply_url].filter((u): u is string => !!u)),
+        ]);
+        await saveWatch(
+          dismissals(parsed, at).filter(
+            (w) => !w.url.startsWith("newsletter:") && !tracked.has(w.url)
+          )
+        );
+      }
       if (!untrusted) await keepSources(parsed.sources, "agent");
       if (pass.kind === "newsletters" && collected.newsletterKeys.length) {
         // Read: never offered again, whatever the agent made of them.

@@ -30,6 +30,8 @@ export interface Lead {
   knownId?: string;
   /** For sorting: the soonest deadline the source states, if any. */
   deadline?: string;
+  /** For a feed or listing lead: the source it came from, marked read once a pass has had it. */
+  from?: string;
 }
 
 const UA = "Mozilla/5.0 (compatible; FundingRadar/1.0)";
@@ -542,24 +544,34 @@ async function sourceLeads(
       });
       continue;
     }
-    const { fresh } = unseen(links, src.seen ?? []);
+    const before = src.seen ?? [];
+    // The first read is a baseline: what a source shows already is remembered, not proposed.
+    // The research seed and the grid cover what exists; this diff is for what is new.
+    if (!before.length) {
+      updates.push({
+        url: src.url,
+        patch: {
+          last_fetched_at: at,
+          last_status: status,
+          last_error: error,
+          seen: unseen(links, []).seen,
+        },
+      });
+      continue;
+    }
+    const { fresh } = unseen(links, before);
     const unknown = fresh.filter((l) => !known.has({ url: l.url, title: l.title }));
-    const taken = unknown.slice(0, PER_SOURCE);
-    // Remembered: what we pass on tonight and what the radar already knows. Held-back links stay unread.
-    const read = new Set(
-      [...taken, ...fresh.filter((l) => !unknown.includes(l))].map((l) => urlKey(l.url) ?? l.url)
-    );
-    const seenNow = unseen(
-      links.filter((l) => read.has(urlKey(l.url) ?? l.url)),
-      src.seen ?? []
-    ).seen;
-    for (const l of taken) {
+    // Remembered now: only what the radar already knows. A lead is marked read by the scout once
+    // a pass has actually had it, so a link held back by tonight's caps comes up tomorrow.
+    const knownNow = fresh.filter((l) => !unknown.includes(l));
+    for (const l of unknown.slice(0, PER_SOURCE)) {
       leads.push({
         source: src.kind === "rss" ? "feed" : "listing",
         // Another site's words: kept short, and marked as data in the prompt.
         title: l.title.slice(0, 160),
         url: l.url,
         note: src.area ?? "a funder's own announcements",
+        from: src.url,
       });
     }
     updates.push({
@@ -568,10 +580,7 @@ async function sourceLeads(
         last_fetched_at: at,
         last_status: status,
         last_error: error,
-        seen: seenNow,
-        ...(taken.length
-          ? { items_found: (src.items_found ?? 0) + taken.length, last_found_at: at }
-          : {}),
+        seen: unseen(knownNow, before).seen,
       },
     });
   }
