@@ -32,6 +32,7 @@ import {
   parseScoutOutput,
   pickCells,
   plansPrompt,
+  withFacts,
   plansStale,
   PLANS_TOOLS,
   rowsToRecheck,
@@ -316,7 +317,7 @@ async function contextStep(
     : 0;
   let limited = false;
   if (plansStale(plans, now, since)) {
-    const res = await plansPass(plansPrompt(now, decisionsOf(rows)));
+    const res = await plansPass(plansPrompt(now, decisionsOf(rows), profileNow()));
     if (res.ok) {
       try {
         plans = parsePlans(res.text, now);
@@ -441,6 +442,9 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     // The exact profile (where each founder lives, ages) is a secret; the code holds the general
     // one. Both, and the write-up, reach agents that browse hostile pages, so they stay at the
     // level a grant application discloses anyway: no names, numbers or customer data.
+    // The written profile only: facts read from internal records never reach a pass with the
+    // web, where a page could talk the agent into sending them somewhere (security review,
+    // 29 Nov 2026). Tonight's review, which has no tools at all, re-judges new rows with them.
     const profile = profileNow();
     const passes: { kind: string; prompt: () => string; turns: number; cells?: Cell[] }[] = [];
     if (fresh.length || recheck.length) {
@@ -537,8 +541,13 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       }
     }
 
-    // 5. The relevance review: tonight's slice of the list, re-judged against the company facts.
-    counts.review = await runReview(now, rowsToReview(rows, REVIEW_PER_NIGHT)).catch((err) => ({
+    // 5. The relevance review: tonight's slice of the list (rows never reviewed first, so tonight's
+    //    new ones), re-judged against the company facts and what changed in them since.
+    counts.review = await runReview(
+      now,
+      rowsToReview(rows, REVIEW_PER_NIGHT),
+      withFacts(profileNow(), plans)
+    ).catch((err) => ({
       error: String(err).slice(0, 200),
     }));
 
@@ -571,12 +580,12 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
  */
 export async function runReview(
   now: Date,
-  rows: OpportunityRow[]
+  rows: OpportunityRow[],
+  profile: string = profileNow()
 ): Promise<{ reviewed: number; changed: number; ruled_out: number; failed: number }> {
   const out = { reviewed: 0, changed: 0, ruled_out: 0, failed: 0 };
   const batches: OpportunityRow[][] = [];
   for (let i = 0; i < rows.length; i += REVIEW_BATCH) batches.push(rows.slice(i, i + REVIEW_BATCH));
-  const profile = profileNow();
   await inBatches(batches, 2, async (batch) => {
     const res = await textPass(reviewPrompt(batch, profile, now));
     let verdicts;
@@ -699,6 +708,8 @@ async function weeklyReport(now: Date, tonight: Record<string, unknown>) {
           : ""
       }.`,
       `Check by hand: ${byHand.length} pages the radar cannot read (captcha, blocked, needs a browser, down), ${byHandDue} not checked this week.`,
+      // What it now believes changed in the company, so a person can correct a wrong reading.
+      `Company changes it picked up from Jarvis: ${(await latestPlans())?.facts?.join("; ") || "none"}.`,
       `Tonight: ${String(tonight.new_leads ?? 0)} new leads, ${String(tonight.newsletters ?? 0)} newsletters.`,
     ].join("\n"),
     meta: { week_of: berlinDay(now) },
@@ -731,6 +742,9 @@ export async function runAudit(now: Date = new Date()): Promise<ScoutResult> {
     const rows = await loadRows();
     const before = [...rows];
     const plans = await latestPlans();
+    // The written profile only: facts read from internal records never reach a pass with the
+    // web, where a page could talk the agent into sending them somewhere (security review,
+    // 29 Nov 2026). Tonight's review, which has no tools at all, re-judges new rows with them.
     const profile = profileNow();
     const results = await inBatches([...AUDIT_AREAS], AUDIT_PARALLEL, (area) =>
       webPass(auditPrompt(area, now, plans, profile), 100, AUDIT_PASS_MS)
