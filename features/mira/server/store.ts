@@ -565,6 +565,7 @@ export type MiraEventName =
   | "followup_shown"
   | "followup_used"
   | "reply_copied"
+  | "reply_read_aloud"
   | "account_deleted"
   | "nudge_sent"
   | "nudge_clicked"

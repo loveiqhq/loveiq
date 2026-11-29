@@ -356,6 +356,7 @@ function ToolsCard({ data }: { data: Data }) {
           "More practical under her last reply (signed in)",
         ],
         ["Copied a reply", t.copied, "The copy button under a reply"],
+        ["Had a reply read aloud", t.readAloud, "Read aloud under a reply"],
         [
           "Were offered suggestions",
           t.followShown,
