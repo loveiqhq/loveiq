@@ -77,6 +77,10 @@ export function isBrainMessage(msg: string): boolean {
   return /^(brain[-_: ]|mcp )/i.test(msg);
 }
 
+// Cross-realm safe (vitest, vm contexts).
+const isError = (e: unknown): e is Error =>
+  e instanceof Error || Object.prototype.toString.call(e) === "[object Error]";
+
 const logger = pino({
   level: process.env.LOG_LEVEL || "info",
   redact: {
@@ -128,17 +132,20 @@ const logger = pino({
       return { level: label };
     },
     // Central query-string stripper: no logged URL may carry ?query or #fragment.
-    // `err` is left for its serializer below: flattening an Error here would break pino's
-    // Error detection and the "name" redaction would blank err.name.
+    // An Error `err` is left for its serializer below (flattening it here would break
+    // pino's Error detection and the "name" redaction would blank err.name); anything
+    // else under `err` is stripped like every other field.
     log: ({ err, ...rest }) => ({
       ...(stripUrlQueryDeep(rest) as Record<string, unknown>),
-      ...(err === undefined ? {} : { err }),
+      ...(err === undefined ? {} : { err: isError(err) ? err : stripUrlQueryDeep(err) }),
     }),
   },
   serializers: {
     // Errors (e.g. fetch failures) embed the request URL in message/stack.
-    err: (err: Error) =>
-      stripUrlQueryDeep({ ...pino.stdSerializers.err(err) }) as pino.SerializedError,
+    err: (err: unknown) =>
+      isError(err)
+        ? (stripUrlQueryDeep({ ...pino.stdSerializers.err(err) }) as pino.SerializedError)
+        : stripUrlQueryDeep(err),
   },
   timestamp: pino.stdTimeFunctions.isoTime,
   hooks: {

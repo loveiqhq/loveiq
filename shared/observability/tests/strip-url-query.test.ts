@@ -160,6 +160,22 @@ describe("queryStrippingSpanProcessor on a real tracer", () => {
 });
 
 describe("logger", () => {
+  it("strips a string err and a plain-object err", async () => {
+    vi.resetModules();
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((c: unknown) => {
+      lines.push(String(c));
+      return true;
+    });
+    const { default: logger } = await import("@shared/observability/logger");
+    logger.warn({ err: "failed https://x.test/?token=abc" }, "a");
+    logger.warn({ err: { url: "https://x.test/?t=1", message: "m /p?q=2" } }, "b");
+    spy.mockRestore();
+    const out = lines.join("");
+    expect(out).toContain("failed https://x.test/");
+    expect(out).not.toMatch(/token=|t=1|q=2/);
+  });
+
   it("strips every printf argument and URL-like objects", async () => {
     vi.resetModules();
     const lines: string[] = [];
