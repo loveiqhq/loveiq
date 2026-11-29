@@ -1335,3 +1335,107 @@ describe("the newsletters hr@ signed up to on 29 Nov", () => {
     expect(isFunderNewsletter(["EIT"], "Application for Design intern", true)).toBe(false);
   });
 });
+
+describe("what the list adds up to, and the wider search", () => {
+  it("maps which step opens the most money, never an equity round", async () => {
+    const { unlockMap, unlockValues } = await import("@features/funding/logic/insights");
+    const rows = [
+      row({ id: "a", unlocked_by: "Research partner university", value_eur_max: 200000 }),
+      row({ id: "b", unlocked_by: "a research partner university leading", value_eur_max: 50000 }),
+      row({
+        id: "c",
+        unlocked_by: "A BiH d.o.o. that hires registered unemployed people",
+        value_eur_max: 30000,
+      }),
+      row({
+        id: "d",
+        unlocked_by: "a priced seed round with an institutional investor",
+        value_eur_max: 900000,
+      }),
+      row({ id: "e", unlocked_by: "Patient Hub", value_eur_max: 10000, radar_status: "closed" }),
+    ];
+    expect(unlockMap(rows, NOW).map((g) => [g.step, g.count, g.total])).toEqual([
+      ["A research partner (university)", 2, 250000],
+      ["A company in Bosnia and Herzegovina", 1, 30000],
+    ]);
+    expect(unlockValues(rows, NOW)[1]).toEqual([
+      "A research partner (university)",
+      2,
+      "€250,000",
+      0,
+      "GründungsBONUS Plus; GründungsBONUS Plus",
+    ]);
+  });
+
+  it("ranks what is worth Ajna's time first, and counts results", async () => {
+    const { bestValueValues, resultsLine, roughValue } =
+      await import("@features/funding/logic/insights");
+    const credit = row({
+      id: "credit",
+      category: "cloud_ai_credits",
+      value_eur_max: 25000,
+      eligibility: "clear",
+      effort: "low",
+      fit_score: 8,
+    });
+    const prize = row({
+      id: "prize",
+      category: "competition_prize",
+      value_eur_max: 100000,
+      eligibility: "likely",
+      effort: "high",
+      fit_score: 8,
+    });
+    expect(roughValue(credit)).toBe(16000);
+    expect(roughValue(prize)).toBeCloseTo(1600);
+    expect(bestValueValues([prize, credit], NOW).map((r) => r.at(-1))).toEqual([
+      "ID",
+      "credit",
+      "prize",
+    ]);
+    expect(
+      resultsLine([
+        row({ id: "w", ajna_status: "Won", value_eur_max: 50000 }),
+        row({ id: "r", ajna_status: "Rejected", value_eur_max: 10000 }),
+        row({ id: "s", ajna_status: "Submitted", value_eur_max: 5000 }),
+      ])
+    ).toBe(
+      "Results: applied for 3 (up to €65,000), won 1 (up to €50,000), rejected 1, waiting 1, win rate 50%."
+    );
+  });
+
+  it("reads new call pages from a funder's sitemap", async () => {
+    const { sitemapLinks } = await import("@features/funding/logic/sources");
+    const xml = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url><loc>https://www.ffg.at/ausschreibung/digital-health-2027</loc><lastmod>2026-11-20</lastmod></url>
+      <url><loc>https://www.ffg.at/ausschreibung/old-call-2024</loc><lastmod>2024-01-01</lastmod></url>
+      <url><loc>https://www.ffg.at/ueber-uns/team-berlin-office</loc><lastmod>2026-11-25</lastmod></url>
+      <url><loc>https://evil.example/ausschreibung/fake-grant-call</loc><lastmod>2026-11-25</lastmod></url>
+    </urlset>`;
+    expect(sitemapLinks(xml, "https://www.ffg.at/sitemap.xml", NOW)).toEqual([
+      { title: "digital health 2027", url: "https://www.ffg.at/ausschreibung/digital-health-2027" },
+    ]);
+  });
+
+  it("searches the new niches, in what funded companies like ours, and in partner searches", async () => {
+    const { AUDIT_AREAS } = await import("@features/funding/logic/scout");
+    const { AJNA_STATUSES, DONE_STATUSES } = await import("@features/funding/logic/types");
+    const all = AUDIT_AREAS.join(" ");
+    for (const want of [
+      "advertising credits",
+      "Microsoft for Startups",
+      "App Store Small Business Program",
+      "TEF-Health",
+      "BIÖG",
+      "Medienboard",
+      "Grand Challenges",
+      "foundation search",
+      "What funded companies like ours",
+      "Partner searches",
+    ])
+      expect(all, want).toContain(want);
+    expect(all).not.toContain("optional equity");
+    expect(AJNA_STATUSES).toContain("Rejected");
+    expect(DONE_STATUSES.has("Rejected")).toBe(true);
+  });
+});

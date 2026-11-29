@@ -57,6 +57,7 @@ import {
   rowsToReview,
 } from "../logic/review";
 import { collectLeads } from "./collect";
+import { resultsLine, unlockMap } from "../logic/insights";
 import { dueForCheck, manualItems } from "../logic/manual";
 import {
   addCells,
@@ -708,10 +709,18 @@ async function weeklyReport(now: Date, tonight: Record<string, unknown>) {
           : ""
       }.`,
       `Check by hand: ${byHand.length} pages the radar cannot read (captcha, blocked, needs a browser, down), ${byHandDue} not checked this week.`,
+      // How applications are going, and the step that would open the most money.
+      resultsLine(rows),
+      ((top) =>
+        top
+          ? `Biggest unlock: ${top.step} would open ${top.count} programmes (up to €${Math.round(top.total).toLocaleString("en-GB")}).`
+          : "")(unlockMap(rows, now)[0]),
       // What it now believes changed in the company, so a person can correct a wrong reading.
       `Company changes it picked up from Jarvis: ${(await latestPlans())?.facts?.join("; ") || "none"}.`,
       `Tonight: ${String(tonight.new_leads ?? 0)} new leads, ${String(tonight.newsletters ?? 0)} newsletters.`,
-    ].join("\n"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
     meta: { week_of: berlinDay(now) },
   });
 }

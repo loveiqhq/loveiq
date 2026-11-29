@@ -73,6 +73,8 @@ export const AJNA_STATUSES = [
   "Drafting",
   "Submitted",
   "Won",
+  // The funder said no (Eman, 29 Nov 2026: track results), so the Monday report has a win rate.
+  "Rejected",
   "Later 2027",
   "Ruled out",
 ] as const;
@@ -81,6 +83,7 @@ export const AJNA_STATUSES = [
 export const DONE_STATUSES: ReadonlySet<string> = new Set([
   "Submitted",
   "Won",
+  "Rejected",
   "Later 2027",
   "Ruled out",
 ]);

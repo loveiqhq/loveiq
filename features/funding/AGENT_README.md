@@ -16,7 +16,10 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
      words fingerprinted in `funding_watch`, so a changed page is re-checked that night), every
      **funder source** in `funding_source` (RSS/Atom feeds and listing pages, whose links are
      compared night to night, `logic/sources.ts`; a list a script draws from a JSON block, like
-     IBB's programme list, is read from that data with `embeddedLinks`, no browser needed), and **funder newsletters that reach hr@**
+     IBB's programme list, is read from that data with `embeddedLinks`, no browser needed; a
+     funder's sitemap kept as a feed yields its call pages changed in the last 30 days,
+     `sitemapLinks`; Google News search feeds in German, English and Portuguese are read last,
+     five leads a night each), and **funder newsletters that reach hr@**
      (bulk mail whose sender name is a funder's, read from Jarvis's index; applications never
      match, so no applicant reaches the scout).
    - **The context step**, weekly or after three new decisions by Ajna: Jarvis's read tools over
@@ -46,7 +49,8 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
    - **Mondays**: a Jarvis notice with the week's coverage (grid searched in 14 days, sources
      answering or failing, what was found and how, the last audit's miss rate, canaries gone
      quiet).
-2. **Monthly recall audit**, the 1st at 04:41 UTC (job `brain-funding-audit`): seven broad areas
+2. **Monthly recall audit**, the 1st at 04:41 UTC (job `brain-funding-audit`): nine broad areas
+   (incl. what funded companies like ours, partner searches, foundation databases, ad credits)
    searched from scratch WITHOUT the radar's list, then compared with it. Misses become rows
    (announced to Ajna as new) and their funders' pages become sources. The miss rate is the
    number that says how much the radar misses.
@@ -71,7 +75,14 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
    Radar tab for a read-only "Ruled out" tab with the reason, get no Notion page, and a page the
    radar made that no person has edited goes to Notion's trash (30 days). Rows stay in the table,
    so nobody researches them again.
-6. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
+6. **What the list adds up to** (`logic/insights.ts`, hourly Sheet tabs): "Best value" ranks
+   what is open and not done by a rough worth per effort (the funder's maximum × the chance for
+   that kind of support and our eligibility × fit ÷ effort); "What unlocks most" groups the
+   radar's "Fits once" text into steps (a university partner, a company in Bosnia, staff on
+   payroll...) with the programmes and money each would open (equity rounds never count). The
+   Monday report adds the results (applied, won, rejected, win rate; Ajna's "Rejected" status)
+   and the biggest unlock.
+7. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
    deadline worth a reminder and each of Ajna's target dates, for Google Calendar's "From URL".
 
 ## Ajna's columns are hers

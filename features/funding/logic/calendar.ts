@@ -95,7 +95,7 @@ export function fundingCalendar(rows: readonly OpportunityRow[], now: Date): str
     if (
       r.our_deadline &&
       r.active &&
-      !["Submitted", "Won", "Ruled out"].includes(r.ajna_status ?? "")
+      !["Submitted", "Won", "Rejected", "Ruled out"].includes(r.ajna_status ?? "")
     ) {
       out.push(
         ...event([
