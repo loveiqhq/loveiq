@@ -1,0 +1,108 @@
+/**
+ * One place for every per-stage choice (AWS move, Nov 2026; plan: ~/.claude/plans/smooth-soaring-fountain.md).
+ * Sizes follow the plan's cost model: the host and the database are the only always-on costs.
+ */
+export type StageName = "prod" | "staging";
+
+export interface StageConfig {
+  readonly stage: StageName;
+  /** 12-digit AWS account id of the stage's account (from the environment; see bin/loveiq.ts). */
+  readonly account: string;
+  readonly region: "eu-central-1";
+  /** EC2 host running the containers (web, jobs, caddy, postgrest, gotrue, cron, vector). */
+  readonly hostInstanceType: string;
+  /** RDS PostgreSQL instance class. */
+  readonly dbInstanceClass: string;
+  readonly dbAllocatedStorageGb: number;
+  readonly dbMaxAllocatedStorageGb: number;
+  /** Point-in-time recovery window. */
+  readonly dbBackupRetentionDays: number;
+  /** Names the site is served on; the first is canonical. One certificate (ACM: 10 names max). */
+  readonly siteDomains: readonly string[];
+  /** Names that only 308 to the canonical name; a second distribution and certificate. */
+  readonly redirectDomains: readonly string[];
+  /** Origin host name in the Route 53 sub-zone we control (Caddy's TLS name for CloudFront). */
+  readonly originDomain: string;
+  /** Route 53 sub-zone delegated from united-domains (one NS record there; the main zones stay put). */
+  readonly originZone: string;
+  /** Keep the database's IPv6 egress open: only during logical replication from Supabase. */
+  readonly dbIpv6Egress: boolean;
+  /**
+   * vercel.app name still serving this stage's build. CloudFront falls back to it for
+   * `/_next/static` files S3 lacks (pages opened before the switch). Drop at decommission.
+   */
+  readonly vercelFallbackDomain?: string;
+  /** AWS WAF in front of CloudFront: off, counting only (first week), or blocking. */
+  readonly waf: "off" | "count" | "block";
+  /** GitHub environment the deploy workflow runs in; the deploy roles trust only it. */
+  readonly githubEnvironment: string;
+}
+
+export const GITHUB_REPO = "loveiqhq/loveiq";
+
+const REGION = "eu-central-1" as const;
+
+export function stageConfig(stage: StageName, account: string): StageConfig {
+  if (!/^\d{12}$/.test(account)) throw new Error(`${stage}: account id must be 12 digits`);
+  if (stage === "prod") {
+    return {
+      stage,
+      account,
+      region: REGION,
+      hostInstanceType: "t4g.medium",
+      dbInstanceClass: "t4g.small",
+      dbAllocatedStorageGb: 20,
+      dbMaxAllocatedStorageGb: 100,
+      dbBackupRetentionDays: 14,
+      siteDomains: ["www.loveiq.org", "api.loveiq.org", "assets.loveiq.org"],
+      // All 308 to www with path and query, as on Vercel today (apex included).
+      redirectDomains: [
+        "loveiq.org",
+        "loveiq.de",
+        "www.loveiq.de",
+        "myloveiq.org",
+        "www.myloveiq.org",
+        "tryloveiq.com",
+        "www.tryloveiq.com",
+        "loveiqreport.com",
+        "www.loveiqreport.com",
+      ],
+      originDomain: "origin.aws.loveiq.org",
+      originZone: "aws.loveiq.org",
+      dbIpv6Egress: false,
+      vercelFallbackDomain: "loveiq-web.vercel.app",
+      waf: "count",
+      githubEnvironment: "aws-production",
+    };
+  }
+  return {
+    stage,
+    account,
+    region: REGION,
+    hostInstanceType: "t4g.small",
+    dbInstanceClass: "t4g.micro",
+    dbAllocatedStorageGb: 20,
+    dbMaxAllocatedStorageGb: 50,
+    dbBackupRetentionDays: 7,
+    siteDomains: ["staging.loveiq.org", "main-staging.loveiq.org", "api-staging.loveiq.org"],
+    redirectDomains: [],
+    // Its own sub-zone in the staging account: no record of staging lives in prod's account.
+    originDomain: "origin.aws-staging.loveiq.org",
+    originZone: "aws-staging.loveiq.org",
+    dbIpv6Egress: false,
+    vercelFallbackDomain: "loveiq-staging.vercel.app",
+    // Staging sits behind its password gate; prod's week in count mode finds false positives.
+    waf: "off",
+    githubEnvironment: "aws-staging",
+  };
+}
+
+/** S3 bucket CloudFront serves `/_next/static` from (named, because the edge stack is in us-east-1). */
+export function staticBucketName(cfg: StageConfig): string {
+  return `loveiq-${cfg.stage}-static-${cfg.account}`;
+}
+
+/** Plain-string secret: CloudFront sends it as X-Origin-Verify, Caddy requires it. */
+export function originVerifySecretName(cfg: StageConfig): string {
+  return `loveiq/${cfg.stage}/origin-verify`;
+}

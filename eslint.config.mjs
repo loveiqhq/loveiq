@@ -14,6 +14,8 @@ const eslintConfig = [
       "coverage/**",
       "playwright-report/**",
       "test-results/**",
+      // AWS CDK package: its own dependencies, tsconfig and tests (infra/README.md).
+      "infra/**",
     ],
   },
   ...nextConfig,

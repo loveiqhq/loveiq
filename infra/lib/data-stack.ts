@@ -1,0 +1,131 @@
+import { Duration, RemovalPolicy, Stack, StackProps, Tags } from "aws-cdk-lib";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as rds from "aws-cdk-lib/aws-rds";
+import * as sns from "aws-cdk-lib/aws-sns";
+import { Construct } from "constructs";
+
+import type { StageConfig } from "./config";
+
+/**
+ * RDS PostgreSQL 17, single-AZ, private, encrypted, PITR. Replaces Supabase's database.
+ * Only the host's security group may connect (PostgREST, GoTrue, admin port-forwards via SSM).
+ * Extensions used today (pg_cron, pg_stat_statements, pg_trgm, pgcrypto, uuid-ossp, vector)
+ * all exist on RDS; supabase_vault is unused and not carried over.
+ */
+export class DataStack extends Stack {
+  readonly db: rds.DatabaseInstance;
+  readonly dbSecurityGroup: ec2.SecurityGroup;
+
+  constructor(
+    scope: Construct,
+    id: string,
+    cfg: StageConfig,
+    vpc: ec2.IVpc,
+    alerts: sns.ITopic,
+    props?: StackProps
+  ) {
+    super(scope, id, props);
+    const prod = cfg.stage === "prod";
+
+    this.dbSecurityGroup = new ec2.SecurityGroup(this, "DbSg", {
+      vpc,
+      description: "RDS: reachable only from the app host",
+      allowAllOutbound: false,
+      allowAllIpv6Outbound: cfg.dbIpv6Egress, // only while replicating from Supabase
+    });
+
+    const engine = rds.DatabaseInstanceEngine.postgres({
+      version: rds.PostgresEngineVersion.VER_17_9,
+    });
+    const parameters = new rds.ParameterGroup(this, "Params", {
+      engine,
+      parameters: {
+        shared_preload_libraries: "pg_stat_statements,pg_cron",
+        "cron.database_name": "postgres",
+        "rds.force_ssl": "1",
+        // Same statement ceiling Supabase gave the API roles is set per role after the move.
+        log_min_duration_statement: "2000",
+        timezone: "UTC",
+        // Logical replication FROM Supabase needs nothing here (RDS is the subscriber).
+      },
+    });
+
+    this.db = new rds.DatabaseInstance(this, "Db", {
+      engine,
+      parameterGroup: parameters,
+      instanceType: new ec2.InstanceType(cfg.dbInstanceClass),
+      vpc,
+      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      securityGroups: [this.dbSecurityGroup],
+      networkType: rds.NetworkType.DUAL,
+      publiclyAccessible: false,
+      multiAz: false,
+      allocatedStorage: cfg.dbAllocatedStorageGb,
+      maxAllocatedStorage: cfg.dbMaxAllocatedStorageGb,
+      storageType: rds.StorageType.GP3,
+      storageEncrypted: true,
+      credentials: rds.Credentials.fromGeneratedSecret("loveiq_admin"),
+      databaseName: "postgres",
+      backupRetention: Duration.days(cfg.dbBackupRetentionDays),
+      preferredBackupWindow: "02:00-02:30",
+      preferredMaintenanceWindow: "sun:02:45-sun:03:15",
+      autoMinorVersionUpgrade: true,
+      enablePerformanceInsights: true, // 7 days are free
+      deletionProtection: prod,
+      removalPolicy: RemovalPolicy.SNAPSHOT,
+      copyTagsToSnapshot: true,
+      monitoringInterval: Duration.seconds(0), // enhanced monitoring costs extra; Performance Insights covers it
+    });
+
+    const memoryMiB =
+      { "t4g.micro": 1024, "t4g.small": 2048, "t4g.medium": 4096 }[cfg.dbInstanceClass] ?? 2048;
+    const alarm = (
+      id: string,
+      metric: cloudwatch.IMetric,
+      threshold: number,
+      op: cloudwatch.ComparisonOperator,
+      what: string
+    ) =>
+      new cloudwatch.Alarm(this, id, {
+        metric,
+        threshold,
+        comparisonOperator: op,
+        evaluationPeriods: 3,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        alarmDescription: `loveiq ${cfg.stage} database: ${what}`,
+      }).addAlarmAction(new cwActions.SnsAction(alerts));
+    const lt = cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD;
+    const gt = cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD;
+    alarm(
+      "CpuCreditsCharged",
+      this.db.metric("CPUSurplusCreditsCharged", { statistic: "Sum", period: Duration.hours(1) }),
+      0,
+      gt,
+      "CPU above baseline long enough to be billed"
+    );
+    alarm(
+      "LowStorage",
+      this.db.metricFreeStorageSpace({ period: Duration.minutes(5) }),
+      4 * 1024 ** 3,
+      lt,
+      "under 4 GiB of storage left (autoscaling should have grown it)"
+    );
+    alarm(
+      "LowMemory",
+      this.db.metricFreeableMemory({ period: Duration.minutes(5) }),
+      memoryMiB * 0.1 * 1024 ** 2,
+      lt,
+      "under 10% of memory free"
+    );
+    alarm(
+      "ManyConnections",
+      this.db.metricDatabaseConnections({ period: Duration.minutes(5) }),
+      100,
+      gt,
+      "over 100 connections (leak, or PostgREST pool misconfigured)"
+    );
+    Tags.of(this).add("stage", cfg.stage);
+  }
+}
