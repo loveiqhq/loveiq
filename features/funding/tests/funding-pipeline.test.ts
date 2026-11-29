@@ -1183,22 +1183,29 @@ describe("the relevance review", () => {
   });
 
   it("trashes a page only when nothing on it is a person's", async () => {
-    const { hasForeignValue } = await import("@features/funding/logic/notion-map");
+    const { personTouched } = await import("@features/funding/logic/notion-map");
+    const r = row({ name: "X grant", value_text: "up to €50,000", effort: "medium" });
     const page = (properties: Record<string, unknown>) =>
-      ({ id: "p", properties }) as unknown as Parameters<typeof hasForeignValue>[0];
-    const radarOnly = page({
-      Instrument: { type: "title", title: [{ plain_text: "X" }] },
+      ({ id: "p", properties }) as unknown as Parameters<typeof personTouched>[0];
+    const radarOnly = {
+      Instrument: { type: "title", title: [{ plain_text: "X grant" }] },
+      Amount: { type: "rich_text", rich_text: [{ plain_text: "up to €50,000" }] },
+      Effort: { type: "select", select: { name: "Medium" } },
       "Fit (0-10)": { type: "number", number: 0 },
       Status: { type: "select", select: { name: "New" } },
       Updated: { type: "last_edited_time", last_edited_time: "2026-11-29T08:00:00Z" },
       Priority: { type: "select", select: null },
       Tags: { type: "multi_select", multi_select: [] },
-    });
-    expect(hasForeignValue(radarOnly)).toBe(false);
-    expect(hasForeignValue(page({ Priority: { type: "select", select: { name: "High" } } }))).toBe(
-      true
-    );
-    expect(hasForeignValue(page({ Comment: { type: "rich_text", rich_text: [{}] } }))).toBe(true);
+    };
+    expect(personTouched(page(radarOnly), r)).toBe(false);
+    // Renamed, a filled-once value changed, or a property the radar never writes filled.
+    for (const touched of [
+      { Instrument: { type: "title", title: [{ plain_text: "X grant (ask Mark)" }] } },
+      { Effort: { type: "select", select: { name: "High" } } },
+      { Priority: { type: "select", select: { name: "High" } } },
+      { Comment: { type: "rich_text", rich_text: [{ plain_text: "call them" }] } },
+    ])
+      expect(personTouched(page({ ...radarOnly, ...touched }), r)).toBe(true);
   });
 
   it("re-judges the longest unreviewed first, with the shared rules", async () => {

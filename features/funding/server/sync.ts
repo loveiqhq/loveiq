@@ -10,6 +10,7 @@ import {
   archiveNotionPage,
   createDatabaseRow,
   notionPageHasBlocks,
+  notionPageHasComments,
   notionSelfId,
   queryNotionDatabase,
   updateNotionPage,
@@ -25,7 +26,7 @@ import { asDay, reconcileHuman } from "../logic/human";
 import {
   changedProps,
   fillIfEmpty,
-  hasForeignValue,
+  personTouched,
   humanProperties,
   linkPages,
   NOTION_DATABASE_ID,
@@ -312,22 +313,24 @@ export async function runSync(opts: {
     let archived = 0;
     if (linked) {
       await withNotionDeadline(opts.deadline, async () => {
-        // A page only the radar has written: it made it, it edited it last, no property it never
-        // writes holds a value, and the page body is empty (the radar writes properties only).
-        // A person's earlier edit can hide behind the radar's later one in last_edited_by, so
-        // the body and the foreign properties are what prove it (security review, 29 Nov).
+        // A page only the radar has written: it made it and edited it last, every property holds
+        // what the radar wrote (personTouched), the body is empty (the radar writes properties
+        // only) and nobody commented. A person's earlier edit can hide behind the radar's later
+        // one in last_edited_by, so the page itself is what proves it (security review, 29 Nov).
+        // Comments that cannot be read count as a person's.
         const self = await notionSelfId().catch(() => "");
-        const radarsOwn = async (p: NotionPage) =>
+        const radarsOwn = async (p: NotionPage, r: OpportunityRow) =>
           !!self &&
           p.created_by?.id === self &&
           p.last_edited_by?.id === self &&
-          !hasForeignValue(p) &&
-          !(await notionPageHasBlocks(p.id));
+          !personTouched(p, r) &&
+          !(await notionPageHasBlocks(p.id)) &&
+          !(await notionPageHasComments(p.id).catch(() => true));
         for (const r of rows) {
           if (outOfTime()) break;
           const page = linked.pageFor.get(r.id);
           try {
-            if (page && isRuledOut(r) && untouchedByAjna(r) && (await radarsOwn(page))) {
+            if (page && isRuledOut(r) && untouchedByAjna(r) && (await radarsOwn(page, r))) {
               // Ruled out, and its page is still the radar's own: to the trash (30 days in
               // Notion), so her tracker holds only what we can apply to.
               await archiveNotionPage(page.id);

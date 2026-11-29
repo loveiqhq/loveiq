@@ -147,16 +147,8 @@ export function fillIfEmpty(r: OpportunityRow, page: NotionPage | null): Record<
   return out;
 }
 
-/** Every property the radar writes: its own, her columns' suggestions, and the ones it fills. */
-const RADAR_WRITES = new Set<string>([
-  "Instrument",
-  "Source",
-  "Level",
-  "Type",
-  "Effort",
-  ...Object.values(RADAR_PROPS),
-  ...Object.values(HUMAN_PROPS),
-]);
+/** Properties the radar overwrites every hour, and her columns (checked on the row instead). */
+const RADAR_OWNS = new Set<string>([...Object.values(RADAR_PROPS), ...Object.values(HUMAN_PROPS)]);
 const COMPUTED = new Set([
   "formula",
   "rollup",
@@ -168,10 +160,27 @@ const COMPUTED = new Set([
   "button",
 ]);
 
-/** A value in a property the radar never writes: a person put it there. */
-export function hasForeignValue(page: NotionPage): boolean {
+/**
+ * Whether a person has put anything on a page the radar made (security review, 29 Nov 2026): a
+ * value in a property the radar never writes, or, in one it writes only once (the name, Amount,
+ * Funding rate, Source, Level, Type, Effort), a value other than the radar's own.
+ */
+export function personTouched(page: NotionPage, r: OpportunityRow): boolean {
+  const once: Record<string, string | null> = {
+    Instrument: r.name.slice(0, 2000),
+    Amount: r.value_text,
+    "Funding rate": r.funding_rate,
+    Source: r.source_url,
+    Level: r.level ? (LEVEL_FOR[r.level] ?? null) : null,
+    Type: TYPE_FOR[r.category] ?? null,
+    Effort: r.effort ? label(r.effort) : null,
+  };
   return Object.entries(page.properties).some(([name, p]) => {
-    if (!p || RADAR_WRITES.has(name) || COMPUTED.has(p.type)) return false;
+    if (!p || RADAR_OWNS.has(name) || COMPUTED.has(p.type)) return false;
+    if (Object.hasOwn(once, name)) {
+      const now = propText(p);
+      return !!now && now !== (once[name]?.trim() || null);
+    }
     const v = (p as unknown as Record<string, unknown>)[p.type];
     if (v == null || v === false) return false;
     if (Array.isArray(v)) return v.length > 0;

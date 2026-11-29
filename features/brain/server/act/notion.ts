@@ -511,7 +511,19 @@ export async function notionSelfId(token?: string): Promise<string> {
 
 /** Whether a page has anything in its body (a block of any kind). */
 export async function notionPageHasBlocks(pageId: string, token?: string): Promise<boolean> {
-  const res = await notion(`/blocks/${pageId}/children?page_size=1`, { idempotent: true, token });
+  const res = await notion(`/blocks/${encodeURIComponent(pageId)}/children?page_size=1`, {
+    idempotent: true,
+    token,
+  });
+  return ((res.results as unknown[] | undefined) ?? []).length > 0;
+}
+
+/** Whether anyone has commented on a page. Throws when comments cannot be read. */
+export async function notionPageHasComments(pageId: string, token?: string): Promise<boolean> {
+  const res = await notion(`/comments?block_id=${encodeURIComponent(pageId)}&page_size=1`, {
+    idempotent: true,
+    token,
+  });
   return ((res.results as unknown[] | undefined) ?? []).length > 0;
 }
 
