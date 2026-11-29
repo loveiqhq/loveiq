@@ -109,6 +109,21 @@ const RECIPIENTS = [
     basis: "Your explicit consent, which you give with a tick before you first talk",
     where: "Decided by your browser's maker. It may be outside the EU.",
   },
+  // Mira's voice (30 Nov 2026, app/api/mira/voice/speak and features/mira/ui/voice/say.ts).
+  {
+    who: "ElevenLabs (Eleven Labs Inc.)",
+    role: "Processor. Its voice reads Mira's replies aloud when you are signed in and use Talk or Read aloud.",
+    gets: "The text of Mira's replies, a sentence at a time, and their language. Never your voice or your own messages. We delete each clip from ElevenLabs' history right after it is sent to you; its backups keep a deleted clip for up to 30 days.",
+    basis: "Your explicit consent",
+    where: "USA. EU–US Data Privacy Framework and EU standard contractual clauses.",
+  },
+  {
+    who: "Hugging Face",
+    role: "Hosts the files of the voice that runs on your device.",
+    gets: "Your IP address and browser details, when your browser first downloads that voice (for English, when ElevenLabs' voice isn't used). Never your words or your voice.",
+    basis: "Our legitimate interest",
+    where: "USA.",
+  },
 ];
 
 const COLUMNS = [
@@ -135,6 +150,8 @@ const COLUMNS = [
  * 24 Nov 2026 (Eman): a chat without an account is kept too, under the tick that says so, until
  * "Delete this chat", a sign-up or 12 months after its last message (wording for Sanjin and the
  * DPO to check).
+ * 30 Nov 2026 (Eman): Mira's voice. Signed in, ElevenLabs reads her replies aloud, each clip
+ * deleted from its history once sent; the voice on the device downloads its files from Hugging Face.
  */
 export default function MiraPrivacyPage() {
   return (
@@ -475,8 +492,12 @@ export default function MiraPrivacyPage() {
             which wording you saw.
           </li>
           <li>
-            Mira&apos;s replies are read aloud by a voice on your device. We never use an online
-            voice, so no other company gets her words for it.
+            When you are signed in, Mira&apos;s replies are read aloud by ElevenLabs&apos; voice:
+            our server sends it the text of each reply, a sentence at a time, and plays you the
+            sound. ElevenLabs never gets your voice or your own messages, and we delete each clip
+            from its history right after. Without an account, or if that voice can&apos;t answer, a
+            voice on your device reads them; for English, your browser first downloads that
+            voice&apos;s files from Hugging Face.
           </li>
           <li>
             The words show on the page as you speak, so our analytics tools see them there, as they

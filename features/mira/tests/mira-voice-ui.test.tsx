@@ -188,7 +188,7 @@ describe("Talk", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start talking" }));
     // The agreement is recorded with its wording's version.
     expect(calls("POST /api/mira/event").filter((b) => b.type === "voice_notice")).toEqual([
-      { type: "voice_notice", version: "mira-voice-2026-11-22" },
+      { type: "voice_notice", version: "mira-voice-2026-11-30" },
     ]);
     expect(mic()).toMatchObject({ started: true, continuous: true, interimResults: true });
     expect(mic().lang).toBe(navigator.language);
@@ -196,7 +196,7 @@ describe("Talk", () => {
     expect(screen.getByRole("status", { name: "" }).textContent).toContain("Mira is listening");
     // Asked once: the next session starts listening straight away.
     expect(JSON.parse(localStorage.getItem("mira.voice.notice.v1")!)).toEqual({
-      version: "mira-voice-2026-11-22",
+      version: "mira-voice-2026-11-30",
     });
   });
 

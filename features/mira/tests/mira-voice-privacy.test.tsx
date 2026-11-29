@@ -13,7 +13,11 @@ describe("Mira's privacy notice, on voice", () => {
     expect(text).toContain("Talking to Mira by voice");
     expect(text).toContain("Mira never receives your voice or any recording of it, only the text");
     expect(text).toContain("its maker's speech service (for example Apple's or Google's)");
-    expect(text).toContain("We never use an online voice");
+    expect(text).toContain("Mira's replies are read aloud by ElevenLabs' voice");
+    expect(text).toContain("ElevenLabs never gets your voice or your own messages");
+    expect(text).toContain("we delete each clip from its history right after");
+    expect(text).toContain("ElevenLabs (Eleven Labs Inc.)");
+    expect(text).toContain("downloads that voice's files from Hugging Face");
     expect(text).toContain("Your browser's speech service (for example Apple's or Google's)");
   });
 

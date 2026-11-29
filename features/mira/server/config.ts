@@ -61,7 +61,7 @@ export const USE_CHECKS_VERSION = "mira-checks-2026-11-22";
  * kept in the browser once agreed and recorded as voice_notice_agreed. Bump it when that wording
  * changes: a browser that agreed to an older one is asked again.
  */
-export const VOICE_NOTICE_VERSION = "mira-voice-2026-11-22";
+export const VOICE_NOTICE_VERSION = "mira-voice-2026-11-30"; // 30 Nov 2026: names ElevenLabs' voice
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_FALLBACK_MODEL = "claude-haiku-5-5";

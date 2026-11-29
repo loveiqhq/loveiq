@@ -14,6 +14,7 @@ import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent } from "@features/mira/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
+import { flushAfterResponse } from "@shared/http/after-response";
 import { checkRateLimit } from "@shared/http/ratelimit";
 
 const TEXT = "That makes sense. Wanting the lights off is a way of feeling safe.";
@@ -127,6 +128,21 @@ describe("POST /api/mira/voice/speak", () => {
       },
       previous_text: "Danke.",
     });
+  });
+
+  it("deletes the clip from ElevenLabs' history once it is sent", async () => {
+    upstream.mockImplementation(async (url: string) =>
+      String(url).includes("/v1/history/")
+        ? new Response(null, { status: 200 })
+        : new Response("mp3-bytes", { status: 200, headers: { "history-item-id": "clip-1" } })
+    );
+    const res = await post({ text: TEXT, lang: "en-US" });
+    expect(await res.text()).toBe("mp3-bytes");
+    await flushAfterResponse();
+    expect(upstream).toHaveBeenCalledWith(
+      "https://api.elevenlabs.io/v1/history/clip-1",
+      expect.objectContaining({ method: "DELETE", headers: { "xi-api-key": "xi-test-key" } })
+    );
   });
 
   it("takes the model and voice from MIRA_TTS_MODEL and MIRA_TTS_VOICE", async () => {
