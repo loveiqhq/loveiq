@@ -130,6 +130,11 @@ describe("host", () => {
     expect(steps).toContain("cdk-hnb659fds-assets");
     expect(steps).not.toContain("deploy/");
     expect(json(prod.ci)).not.toContain("deploy/*");
+    // The host reads that one object, not the whole assets bucket.
+    const reads = Object.values(prod.host.findResources("AWS::IAM::Policy"))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+      .filter((st: { Action: unknown }) => JSON.stringify(st.Action).includes("s3:GetObject"));
+    expect(JSON.stringify(reads)).not.toMatch(/assets[^"]*\/\*"/);
   });
 
   it("lets CI run only the deploy document, with an image from this stage's registry", () => {

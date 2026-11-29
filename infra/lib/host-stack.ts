@@ -285,7 +285,13 @@ export class HostStack extends Stack {
       path: path.join(__dirname, "..", "host"),
       exclude: ["*.test.mjs", "README.md"],
     });
-    hostFiles.grantRead(role);
+    // This one object, not the whole CDK assets bucket (other stacks' templates and code).
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:GetObject"],
+        resources: [hostFiles.bucket.arnForObjects(hostFiles.s3ObjectKey)],
+      })
+    );
 
     // CI's only way onto the host: fetch this commit's host files and run deploy.sh with an
     // image from THIS stage's repository. SSM checks the parameters against their patterns
