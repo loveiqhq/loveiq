@@ -58,6 +58,13 @@ backup a day for 7 days, so up to a day of writes can be lost.
 - **Locked:** encrypted with [age](https://age-encryption.org) to the public key in the
   workflow. **The private key is only in Eman's macOS Keychain ("LoveIQ DB backup key (age)")
   and his password manager. Without it no copy can be opened.**
+- **Second copy in AWS S3 (optional):** when the GitHub repository **variables**
+  `AWS_BACKUP_ROLE_ARN` (IAM role the workflow assumes through GitHub OIDC, PutObject only) and
+  `AWS_BACKUP_BUCKET` (bucket in the AWS backup account, eu-central-1, Object Lock) are set, each
+  run also uploads the same `.pgdump.age` and `.cron.sql` to `s3://<bucket>/db/` with a SHA-256
+  checksum. Unset, the step is skipped. Once set, a failed upload fails the run. Nothing is pruned
+  by the workflow: the bucket's lifecycle rule expires copies (30 days, same reason as below).
+  Fetch one with `aws s3 cp s3://<bucket>/db/<name> .` instead of step 1's curl; the key is the same.
 - **Kept 30 days** (four or five copies), because the privacy policy (§9) keeps a deleted
   account's data for at most 30 days. So a copy is at most a week old, and the oldest is a
   month old.
@@ -66,7 +73,7 @@ backup a day for 7 days, so up to a day of writes can be lost.
   in the last 28 days is still stored, because the token that stores a copy can also delete one.
 - **Access:** the login `loveiq_backup` (read-only through `pg_read_all_data`, `BYPASSRLS` so
   pg_dump sees every row) through the session port of the pooler. GitHub secrets
-  `BACKUP_DATABASE_URL` and `BACKUP_BLOB_READ_WRITE_TOKEN`; the store token is also in the
+  `BACKUP_DATABASE_URL` and `BACKUP_BLOB_READ_WRITE_TOKEN` (plus the two AWS variables above, which hold no secret); the store token is also in the
   Keychain ("LoveIQ DB backup Blob token"). Rotation: `docs/runbooks/SECURITY.md`.
 
 ### Restore the weekly copy

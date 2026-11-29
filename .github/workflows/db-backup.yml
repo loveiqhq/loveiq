@@ -11,7 +11,9 @@ name: Database Backup
 # private Vercel Blob store `loveiq-db-backups` (Frankfurt), which no Vercel project is
 # connected to. The key below can only lock a copy; the key that opens one is with Eman, not in
 # GitHub. Copies are deleted after 30 days, because the privacy policy (section 9) keeps a
-# deleted account's data for at most 30 days. Restore: docs/runbooks/DISASTER_RECOVERY.md §1.
+# deleted account's data for at most 30 days. When the repository variables AWS_BACKUP_ROLE_ARN
+# and AWS_BACKUP_BUCKET are set, the same files are also put into an S3 bucket in the AWS backup
+# account (Object Lock; its lifecycle rules do the expiry). Restore: docs/runbooks/DISASTER_RECOVERY.md §1.
 #
 # Started Sundays at 03:41 UTC by /api/cron/start-github-jobs (features/cron/server/github-jobs.ts).
 # There is no `schedule:` here, because GitHub starts this repository's scheduled jobs hours late.
@@ -38,6 +40,12 @@ jobs:
     name: Dump, test-restore, encrypt, store
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Job-level permissions replace the workflow's, so the two above are repeated.
+    # id-token is for the AWS sign-in below (OIDC); no other job gets it.
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     # This job holds the whole database in plain text for a few minutes, so the only code it
     # runs is pg_dump, age and the Blob client, pinned by scripts/db-backup/package-lock.json
     # and installed without install scripts. The app's `npm ci` runs in the job below.
@@ -164,6 +172,7 @@ jobs:
           fi
 
       - name: Encrypt and store
+        id: store
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
         run: |
@@ -178,6 +187,7 @@ jobs:
           name="db/$(date -u +%Y-%m-%dT%H%MZ)_run-${GITHUB_RUN_ID}.pgdump.age"
           node scripts/db-backup/blob.mjs upload "$RUNNER_TEMP/db.pgdump.age" "$name"
           node scripts/db-backup/blob.mjs upload "$RUNNER_TEMP/cron.sql" "${name%.pgdump.age}.cron.sql"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "SHA-256 of the dump before encryption: $plain_sha"
           {
             echo "### Database backup stored"
@@ -185,6 +195,35 @@ jobs:
             echo "- Encrypted size: $(stat -c %s "$RUNNER_TEMP/db.pgdump.age") bytes"
             echo "- SHA-256 of the dump before encryption: \`$plain_sha\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Second copy, in the AWS backup account (S3 with Object Lock; its lifecycle rules expire
+      # copies, so nothing is pruned here and the role can only PutObject). Skipped until the
+      # repository variables AWS_BACKUP_ROLE_ARN and AWS_BACKUP_BUCKET are set. Once set, a
+      # failed upload fails the run.
+      - name: Sign in to AWS
+        if: vars.AWS_BACKUP_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_BACKUP_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: db-backup-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Store the copy in S3
+        if: vars.AWS_BACKUP_ROLE_ARN != ''
+        env:
+          BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
+          NAME: ${{ steps.store.outputs.name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BUCKET" ] || [ -z "$NAME" ]; then
+            echo "::error::AWS_BACKUP_BUCKET or the copy name is empty, so the S3 copy cannot be stored."
+            exit 1
+          fi
+          # Object Lock buckets refuse an upload with no integrity header, hence the checksum.
+          aws s3 cp "$RUNNER_TEMP/db.pgdump.age" "s3://$BUCKET/$NAME" --checksum-algorithm SHA256 --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/cron.sql" "s3://$BUCKET/${NAME%.pgdump.age}.cron.sql" --checksum-algorithm SHA256 --only-show-errors
+          echo "- Second copy: \`$NAME\` in the S3 bucket \`$BUCKET\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Delete the plain dump, whatever happened
         if: always()

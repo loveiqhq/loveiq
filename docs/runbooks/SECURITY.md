@@ -248,6 +248,8 @@ would otherwise provide.
 
 - Supabase keeps daily backups for 7 days (no PITR), and `.github/workflows/db-backup.yml` keeps a weekly
   copy outside Supabase, encrypted with age, in the private Vercel Blob store `loveiq-db-backups` for 30 days.
+  When the repository variables `AWS_BACKUP_ROLE_ARN` and `AWS_BACKUP_BUCKET` are set, the same copy also goes to an S3 bucket with Object Lock
+  in the AWS backup account (OIDC role, PutObject only; the bucket's lifecycle expires it).
   Where they are, who holds the key, and how to restore: `docs/runbooks/DISASTER_RECOVERY.md` §1.
 - A copy decrypted on a laptop is every customer's data in plain text: delete it when done.
 
