@@ -99,3 +99,6 @@ strategy/
 # at staging would make `db push --linked` silently target the wrong database.
 # Pass --db-url or --project-ref explicitly instead.
 supabase/config.toml
+
+# Mira's on-device voice, copied from node_modules by scripts/copy-phonon.mjs (npm postinstall)
+/public/phonon/

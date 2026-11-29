@@ -63,11 +63,12 @@ const synth = {
 };
 /** The sentences she was given to say, the silent unlocking word left out. */
 const spoken = () => said.map((u) => u.text).filter((t) => t.trim());
-const finishSpeaking = () => {
+// Async: her next sentence is handed over through a promise (say.ts), not inside onend.
+const finishSpeaking = async () => {
   while (said.some((u) => u.text.trim() && !(u as { done?: boolean }).done)) {
     const u = said.find((x) => x.text.trim() && !(x as { done?: boolean }).done)!;
     (u as { done?: boolean }).done = true;
-    act(() => u.onend?.());
+    await act(async () => u.onend?.());
   }
 };
 
@@ -296,7 +297,7 @@ describe("a spoken turn", () => {
     await waitFor(() => expect(spoken()).toEqual(["That makes sense."]));
     expect(screen.getByText(REPLY)).toBeTruthy(); // and written in the chat
     expect(screen.getByText("Mira is speaking")).toBeTruthy();
-    finishSpeaking();
+    await finishSpeaking();
     expect(spoken()).toEqual([
       "That makes sense.",
       "Wanting the lights off is a way of feeling safe.",
@@ -369,7 +370,7 @@ describe("a spoken turn", () => {
     await waitFor(() => expect(spoken().length).toBeGreaterThan(0));
     const rec = mic(); // listening while she speaks (Chrome), and on into the person's turn
     rec.hear(["that makes sense", true]);
-    finishSpeaking();
+    await finishSpeaking();
     await waitFor(() => expect(screen.getByText("Mira is listening")).toBeTruthy());
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const late = "wanting the lights off is a way of feeling safe";
@@ -420,7 +421,7 @@ describe("a spoken turn", () => {
     await sayToMira("I want to kill myself");
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
     expect(listening()).toHaveLength(0);
-    finishSpeaking();
+    await finishSpeaking();
     expect(screen.getByText("Paused")).toBeTruthy();
     expect(listening()).toHaveLength(0);
   });
@@ -432,7 +433,7 @@ describe("a spoken turn", () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     talk();
     await sayToMira("Hi");
-    finishSpeaking();
+    await finishSpeaking();
     fireEvent.click(await screen.findByRole("button", { name: "A few years" }));
     await waitFor(() => expect(calls("POST /api/mira/chat")).toHaveLength(2));
     expect(calls("POST /api/mira/chat")[1]).toMatchObject({
@@ -453,7 +454,7 @@ describe("the end of a session", () => {
     // While she says it, the panel (and End) stays; the sign-up card follows.
     expect(screen.getByRole("region", { name: "Talking with Mira" })).toBeTruthy();
     expect(screen.queryByText("Keep talking with Mira, for free")).toBeNull();
-    finishSpeaking();
+    await finishSpeaking();
     await waitFor(() => expect(calls("POST /api/mira/recordings")).toHaveLength(1));
     const [end] = calls("POST /api/mira/recordings");
     expect(Object.keys(end!).sort()).toEqual([
@@ -554,7 +555,7 @@ describe("the end of a session", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/mira/me", expect.anything()));
     talk();
     await sayToMira("It's the lights");
-    finishSpeaking();
+    await finishSpeaking();
     await waitFor(() => expect(screen.getByText("Mira is listening")).toBeTruthy());
     vi.setSystemTime(new Date("2026-11-22T20:05:00Z"));
     leaveTab();
@@ -639,7 +640,7 @@ describe("an under-18 stop in a voice session", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/mira/me", expect.anything()));
     talk();
     await sayToMira("It's the lights");
-    finishSpeaking();
+    await finishSpeaking();
     await waitFor(() => expect(screen.getByText("Mira is listening")).toBeTruthy());
     const answer = holdChatAnswers();
     mic().hear(["I'm only 15 though", true]);
@@ -741,7 +742,7 @@ describe("the sign-up stop in a voice session (everyone signed out)", () => {
     talk();
     await sayToMira("It's the lights");
     await waitFor(() => expect(spoken().length).toBeGreaterThan(0));
-    finishSpeaking();
+    await finishSpeaking();
     await waitFor(() => expect(screen.getByText("Mira is listening")).toBeTruthy());
     const answer = holdChatAnswers();
     mic().hear(["and the mirror", true]);
@@ -947,7 +948,7 @@ describe("the microphone", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
     expect(listening()).toHaveLength(1); // listening for the person to cut in again
     fireEvent.click(screen.getByRole("button", { name: "Mute" }));
-    finishSpeaking();
+    await finishSpeaking();
     expect(screen.getByText("Microphone off")).toBeTruthy();
     expect(listening()).toHaveLength(0);
   });
