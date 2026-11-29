@@ -43,17 +43,25 @@ let ecbDown = false;
 /** More Vercel invoices by message id, each with its own day, text and Message-ID. */
 let more: Record<
   string,
-  { day: number; text: string; subject?: string; files?: string[]; from?: string }
+  {
+    day: number;
+    text: string;
+    subject?: string;
+    files?: string[];
+    from?: string;
+    auth?: string | null;
+  }
 > = {};
-/** The Workspace accounts the directory lists (null: the directory is down). */
-let directory: Array<{ primaryEmail: string; suspended?: boolean }> | null = null;
+const PASS =
+  "mx.google.com; dkim=pass header.i=@vercel.com header.s=s1; spf=pass; dmarc=pass (p=REJECT) header.from=vercel.com";
 const invoiceOn = (
   id: string,
   day: number,
   text: string,
   subject = "Your receipt",
   files = [`${id}.pdf`],
-  from = "Vercel Inc. <invoice@vercel.com>"
+  from = "Vercel Inc. <invoice@vercel.com>",
+  auth: string | null = PASS
 ) => ({
   internalDate: String(day),
   payload: {
@@ -61,6 +69,7 @@ const invoiceOn = (
       { name: "From", value: from },
       { name: "Subject", value: subject },
       { name: "Message-Id", value: `<${id}@vercel.com>` },
+      ...(auth === null ? [] : [{ name: "Authentication-Results", value: auth }]),
     ],
     parts: [
       ...files.map((filename) => ({ filename, body: { attachmentId: "a1" } })),
@@ -82,6 +91,7 @@ const invoice = (mailbox: string) => ({
       },
       { name: "Subject", value: "Your receipt" },
       { name: "Message-Id", value: "<receipt-1@vercel.com>" },
+      { name: "Authentication-Results", value: PASS },
     ],
     parts: [
       { filename: "receipt.pdf", body: { attachmentId: "a1" } },
@@ -117,11 +127,6 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
       json: async () => body,
       text: async () => text,
     });
-    if (u.includes("admin.googleapis.com/admin/directory")) {
-      if (!directory)
-        return { ok: false, status: 403, json: async () => ({}), text: async () => "no" };
-      return ok({ users: directory });
-    }
     if (u.includes("googleads.googleapis.com")) {
       if (adsAnswer === null)
         return { ok: false, status: 503, json: async () => ({}), text: async () => "down" };
@@ -147,7 +152,7 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
       const spec = more[id];
       return ok(
         spec
-          ? invoiceOn(id, spec.day, spec.text, spec.subject, spec.files, spec.from)
+          ? invoiceOn(id, spec.day, spec.text, spec.subject, spec.files, spec.from, spec.auth)
           : invoice(mailbox)
       );
     }
@@ -194,8 +199,6 @@ beforeEach(() => {
   relayedIn = "";
   ecbDown = false;
   more = {};
-  directory = null;
-  delete process.env.GOOGLE_WORKSPACE_ADMIN;
   adsAnswer = null;
   sheet = [HEADER, vercelRow(HEADER)];
   process.env.CRON_SECRET = "s";
@@ -588,56 +591,6 @@ describe("Google Ads, which sends no invoice by email", () => {
   });
 });
 
-describe("which mailboxes are read", () => {
-  it("reads every active Workspace account, the billing mailboxes first, and skips the suspended", async () => {
-    const asked: string[] = [];
-    gmailOpen = (m) => (asked.push(m), true);
-    process.env.GOOGLE_WORKSPACE_ADMIN = "ec@loveiq.org";
-    directory = [
-      { primaryEmail: "hr@novutalent.com" },
-      { primaryEmail: "left@loveiq.org", suspended: true },
-      { primaryEmail: "mb@loveiq.org" },
-      { primaryEmail: "ec@loveiq.org" },
-    ];
-    inbox = { "hr@novutalent.com": ["m1"] };
-    await run();
-    // The invoice sat in a mailbox the fixed list never read.
-    expect(asked).toEqual(["ec@loveiq.org", "mb@loveiq.org", "hr@novutalent.com"]);
-    expect(sheetWrites[0]?.data).toEqual([
-      { range: "Costs!S2:X2", values: [[-10, -10, -10, -10, -10, -10]] },
-    ]);
-    expect(slackText()).not.toContain("Could not list the Workspace accounts");
-  });
-
-  it("falls back to the four fixed mailboxes and says so when the directory cannot be read", async () => {
-    const asked: string[] = [];
-    gmailOpen = (m) => (asked.push(m), true);
-    process.env.GOOGLE_WORKSPACE_ADMIN = "ec@loveiq.org";
-    directory = null;
-    await run();
-    expect(asked).toEqual([
-      "ec@loveiq.org",
-      "mb@loveiq.org",
-      "mo@loveiq.org",
-      "teamwork@loveiq.org",
-    ]);
-    expect(slackText()).toContain("Could not list the Workspace accounts");
-  });
-
-  it("counts a mailbox that cannot be listed as an incomplete run, not a crash", async () => {
-    gmailOpen = () => true;
-    process.env.GOOGLE_WORKSPACE_ADMIN = "ec@loveiq.org";
-    directory = [{ primaryEmail: "ec@loveiq.org" }];
-    // The mock answers a Gmail list for a mailbox it has no id for with an empty one, so make
-    // listing fail through the token instead: a null token is the existing incomplete case.
-    gmailOpen = (m) => m === "ec@loveiq.org";
-    directory = [{ primaryEmail: "ec@loveiq.org" }, { primaryEmail: "nomail@loveiq.org" }];
-    await run();
-    expect(slackText()).toContain("no Gmail access to nomail@loveiq.org");
-    expect(sheetWrites).toEqual([]);
-  });
-});
-
 describe("a vendor on the sheet with no invoice for the closed month", () => {
   beforeEach(() => {
     gmailOpen = () => true;
@@ -729,10 +682,10 @@ describe("bills from senders the filing does not know", () => {
   });
 });
 
-describe("DataForSEO, billed through Paddle", () => {
-  it("files its Paddle receipt under DataForSEO and writes its line", async () => {
+describe("Paddle, which bills DataForSEO to Mark personally", () => {
+  it("is neither written to the sheet nor listed as an unknown sender", async () => {
     gmailOpen = () => true;
-    inbox = { "ec@loveiq.org": ["p1", "p2"] };
+    inbox = { "ec@loveiq.org": ["p1"] };
     more = {
       p1: {
         day: Date.UTC(2026, 8, 10, 12),
@@ -740,19 +693,79 @@ describe("DataForSEO, billed through Paddle", () => {
         subject: "Payment confirmed",
         from: "Paddle <help@paddle.com>",
       },
-      // Paddle mail that is not a payment is not DataForSEO's.
-      p2: {
-        day: Date.UTC(2026, 8, 11, 12),
-        text: "Total €9.00 EUR",
-        subject: "Our new features",
-        from: "Paddle <help@paddle.com>",
-      },
     };
     sheet = [HEADER, HEADER.map((c, i) => (i === 0 ? "DataForSEO" : i < 8 ? "" : -1))];
     await run();
-    expect(sheetWrites[0]?.data).toEqual([
-      { range: "Costs!S2:X2", values: [[-50, -50, -50, -50, -50, -50]] },
-    ]);
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).not.toContain("paddle.com");
+    expect(slackText()).not.toContain("Bills from senders");
+  });
+});
+
+describe("a vendor's name is not proof of who sent it", () => {
+  const day = Date.UTC(2026, 8, 10, 12);
+  const FAIL =
+    "mx.google.com; dkim=fail header.i=@vercel.com; spf=fail; dmarc=fail header.from=vercel.com";
+  const FORGED = "evil.example; dmarc=pass header.from=vercel.com";
+  const ALIEN =
+    "mx.google.com; dkim=pass header.i=@evil.example; dmarc=pass header.from=evil.example";
+  beforeEach(() => {
+    gmailOpen = () => true;
+  });
+
+  it("does not file or count a spoofed display name, and reports it as an unknown sender", async () => {
+    inbox = { "ec@loveiq.org": ["s"] };
+    more = {
+      s: { day, text: "Total €999.00 EUR", from: "Vercel Inc. <x@evil.example>", auth: ALIEN },
+    };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).toContain("x@evil.example");
+    expect(slackText()).toContain("doesn't know");
+  });
+
+  it("does not file or count a lookalike domain", async () => {
+    inbox = { "ec@loveiq.org": ["l"] };
+    more = {
+      l: { day, text: "Total €999.00 EUR", from: "<billing@vercel.com.evil.example>", auth: ALIEN },
+    };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).toContain("billing@vercel.com.evil.example");
+  });
+
+  it("does not file or count a vendor mail with no, failing or forged authentication, and says so", async () => {
+    inbox = { "ec@loveiq.org": ["none", "fail", "forged"] };
+    more = {
+      none: { day, text: "Total €999.00 EUR", auth: null },
+      fail: { day, text: "Total €999.00 EUR", auth: FAIL },
+      forged: { day, text: "Total €999.00 EUR", auth: FORGED },
+    };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).toContain("sender could not be verified");
+    expect(slackText()).toContain("invoice@vercel.com");
+    expect(slackText()).not.toContain("999");
+  });
+
+  it("files a genuine, aligned message (DMARC on a subdomain, or DKIM alone)", async () => {
+    inbox = { "ec@loveiq.org": ["a", "b"] };
+    more = {
+      a: {
+        day,
+        text: "Total €10.00 EUR",
+        from: "Vercel <n@mail.vercel.com>",
+        auth: "mx.google.com; dmarc=pass (p=NONE) header.from=mail.vercel.com",
+      },
+      b: {
+        day: day + 1000,
+        text: "Total €5.00 EUR",
+        auth: "mx.google.com; dkim=pass header.d=vercel.com; spf=fail",
+      },
+    };
+    await run();
+    expect(sheetWrites[0]?.data[0]?.values[0]?.[0]).toBe(-15);
+    expect(slackText()).not.toContain("could not be verified");
   });
 });
 

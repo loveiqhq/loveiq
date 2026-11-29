@@ -41,12 +41,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import {
-  getDelegatedToken,
-  GMAIL_SCOPE,
-  DRIVE_WRITE_SCOPE,
-  DIRECTORY_SCOPE,
-} from "@shared/http/google-oauth";
+import { getDelegatedToken, GMAIL_SCOPE, DRIVE_WRITE_SCOPE } from "@shared/http/google-oauth";
 import { googleAdsSearch } from "@shared/http/google-ads";
 import {
   COST_SHEET_ID,
@@ -201,61 +196,8 @@ export function driveQuoteEscape(name: string): string {
  * Not admin@: it is an alias of teamwork@ (its Gmail profile IS teamwork@), so walking
  * both read one mailbox twice. An email that still reaches two mailboxes is counted once,
  * by its Message-ID, in the walk below.
- *
- * These four are the FALLBACK and the first to be read: the run lists every active Workspace
- * account (companyMailboxes) and walks the billing ones first, so a run that is cut short by
- * the time budget has read the mailboxes that hold the vendor invoices.
  */
 const MAILBOXES = ["ec@loveiq.org", "mb@loveiq.org", "mo@loveiq.org", "teamwork@loveiq.org"];
-
-/**
- * Every active Workspace account, from the Admin Directory (the call and the subject are
- * brain-reconcile's), the billing mailboxes first. A directory that cannot be read gives the
- * fixed list and says why, which the Slack message repeats: a smaller walk is never silent.
- */
-async function companyMailboxes(): Promise<{ boxes: string[]; fellBack?: string }> {
-  const admin = process.env.GOOGLE_WORKSPACE_ADMIN?.trim();
-  if (!admin) return { boxes: MAILBOXES, fellBack: "GOOGLE_WORKSPACE_ADMIN is not set" };
-  try {
-    const token = await getDelegatedToken(admin, DIRECTORY_SCOPE);
-    if (!token) throw new Error("no directory token");
-    const emails: string[] = [];
-    let pageToken = "";
-    for (let page = 0; page < 10; page++) {
-      const json = await gapi<{
-        users?: Array<{ primaryEmail?: string; archived?: boolean; suspended?: boolean }>;
-        nextPageToken?: string;
-      }>(
-        "https://admin.googleapis.com/admin/directory/v1/users" +
-          // eslint-disable-next-line no-secrets/no-secrets -- query string, not a secret
-          `?customer=my_customer&maxResults=200&query=isSuspended=false` +
-          `&fields=${encodeURIComponent("nextPageToken,users(primaryEmail,archived,suspended)")}` +
-          (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""),
-        token
-      );
-      for (const u of json.users ?? []) {
-        if (u.primaryEmail && !u.archived && !u.suspended)
-          emails.push(u.primaryEmail.toLowerCase());
-      }
-      pageToken = json.nextPageToken ?? "";
-      if (!pageToken) break;
-    }
-    if (pageToken) throw new Error("more than 2,000 accounts");
-    if (!emails.length) throw new Error("no accounts listed");
-    return {
-      boxes: [
-        ...MAILBOXES.filter((m) => emails.includes(m)),
-        ...emails.filter((e) => !MAILBOXES.includes(e)),
-      ],
-    };
-  } catch (err) {
-    logger.warn({ err }, "file-invoices: the Workspace accounts could not be listed");
-    return {
-      boxes: MAILBOXES,
-      fellBack: err instanceof Error ? err.message.slice(0, 120) : "unknown",
-    };
-  }
-}
 
 /**
  * `sheetName` must match column A of the Costs tab exactly — the row is looked up
@@ -264,33 +206,62 @@ async function companyMailboxes(): Promise<{ boxes: string[]; fellBack?: string 
  */
 interface Vendor {
   sheetName: string;
-  match: RegExp;
+  /** The sender's address domain, or any subdomain of it. Never matched anywhere else in From. */
+  domains: string[];
   /** Google bills Workspace and Ads from ONE sender, so the sender alone is ambiguous. */
   subject?: RegExp;
 }
 
 const VENDORS: Vendor[] = [
-  { sheetName: "Claude", match: /anthropic\.com/i },
-  { sheetName: "ChatGPT", match: /openai\.com/i },
-  { sheetName: "Vercel", match: /vercel\.com/i },
-  { sheetName: "Resend", match: /resend\.com/i },
-  { sheetName: "CookieYes", match: /cookieyes\.com/i },
-  { sheetName: "Contentsquare", match: /contentsquare\.com/i },
-  { sheetName: "Jira", match: /atlassian\.com/i },
-  { sheetName: "Github", match: /github\.com/i },
-  { sheetName: "Slack", match: /slack\.com/i },
-  { sheetName: "Supabase", match: /supabase\.(io|com)/i },
+  { sheetName: "Claude", domains: ["anthropic.com"] },
+  { sheetName: "ChatGPT", domains: ["openai.com"] },
+  { sheetName: "Vercel", domains: ["vercel.com"] },
+  { sheetName: "Resend", domains: ["resend.com"] },
+  { sheetName: "CookieYes", domains: ["cookieyes.com"] },
+  { sheetName: "Contentsquare", domains: ["contentsquare.com"] },
+  { sheetName: "Jira", domains: ["atlassian.com"] },
+  { sheetName: "Github", domains: ["github.com"] },
+  { sheetName: "Slack", domains: ["slack.com"] },
+  { sheetName: "Supabase", domains: ["supabase.io", "supabase.com"] },
   // Both of Google's billing mails come from payments-noreply@google.com, so this
   // one MUST also match on subject or Ads mail would be filed as Workspace.
   {
     sheetName: "Google Workspace",
-    match: /google\.com/i,
+    domains: ["google.com"],
     subject: /Google Workspace/i,
   },
-  // Paddle (help@paddle.com) is DataForSEO's merchant of record, and its "Payment confirmed"
-  // mail carries the receipt PDF. If a second Paddle-billed tool appears, tell the two apart by
-  // the PDF or the body: the sender alone no longer says which tool was paid.
-  { sheetName: "DataForSEO", match: /paddle\.com/i, subject: /Payment confirmed/i },
+];
+
+/** The lowercase domain of the address a From header names ("Name <a@b.c>" or "a@b.c"). */
+export function senderDomain(from: string): string {
+  const addr = /<([^<>]*)>\s*$/.exec(from)?.[1] ?? from;
+  return (addr.trim().split("@").pop() ?? "").toLowerCase();
+}
+
+const underDomain = (domain: string, d: string) => domain === d || domain.endsWith(`.${d}`);
+
+/**
+ * Whether Google's own Authentication-Results show the message really came from `domain`:
+ * DMARC passed for a From domain at or under it, or DKIM passed for a signing domain at or under
+ * it. Only results stamped by mx.google.com count: a sender can write any header it likes, and
+ * a bill that can be faked is a number on the cost sheet.
+ */
+export function authenticatedAs(results: string[], domain: string): boolean {
+  return results
+    .filter((r) => /^\s*mx\.google\.com\s*;/i.test(r))
+    .some((r) => {
+      const dmarc = /dmarc=pass[^;]*?header\.from=([^\s;]+)/i.exec(r)?.[1];
+      if (dmarc && underDomain(dmarc.toLowerCase(), domain)) return true;
+      return [...r.matchAll(/dkim=pass[^;]*?header\.(?:d|i)=@?([^\s;]+)/gi)].some((m) =>
+        underDomain((m[1] ?? "").split("@").pop()!.toLowerCase(), domain)
+      );
+    });
+}
+
+/** Senders whose bills are not company costs: never filed, never listed as unknown. */
+const NOT_COMPANY_COSTS = [
+  // paddle.com: DataForSEO, paid personally by Mark, not a company cost.
+  /(^|\.)paddle\.com$/i,
 ];
 
 /** Mail that says it is a bill; a brochure or a CV from the same address must not count. */
@@ -617,7 +588,6 @@ export async function GET(request: Request) {
       );
     }
 
-    const { boxes: mailboxes, fellBack } = await companyMailboxes();
     // Bills from senders no VENDORS row matches, and the vendor+month pairs that DID bill.
     const unknownBills: Array<{
       from: string;
@@ -627,12 +597,13 @@ export async function GET(request: Request) {
       id: string;
     }> = [];
     const invoiced = new Set<string>();
+    const unverifiedBills: typeof unknownBills = [];
 
     let outOfTime = false;
     // A walk that did not cover every mailbox cannot vouch for the months it wrote: recorded
     // as an error and said in #ops, where both cases used to record "success" in silence.
     const incomplete: string[] = [];
-    for (const mailbox of mailboxes) {
+    for (const mailbox of MAILBOXES) {
       if (outOfTime) break;
       const gmailToken = await getDelegatedToken(mailbox, GMAIL_SCOPE);
       if (!gmailToken) {
@@ -644,22 +615,15 @@ export async function GET(request: Request) {
       // Every page: one page of 100 silently dropped the oldest invoices in a busy mailbox.
       const refs: Array<{ id: string }> = [];
       let pageToken: string | undefined;
-      try {
-        for (let page = 0; page < 10; page++) {
-          const list = await gapi<{ messages?: Array<{ id: string }>; nextPageToken?: string }>(
-            `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=100` +
-              (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""),
-            gmailToken
-          );
-          refs.push(...(list.messages || []));
-          pageToken = list.nextPageToken;
-          if (!pageToken) break;
-        }
-      } catch (err) {
-        // An account with no mail service must cost this run one mailbox, said in #ops, not all of it.
-        logger.warn({ err, mailbox }, "file-invoices: mailbox could not be listed");
-        incomplete.push(`could not list ${mailbox}`);
-        continue;
+      for (let page = 0; page < 10; page++) {
+        const list = await gapi<{ messages?: Array<{ id: string }>; nextPageToken?: string }>(
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=100` +
+            (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""),
+          gmailToken
+        );
+        refs.push(...(list.messages || []));
+        pageToken = list.nextPageToken;
+        if (!pageToken) break;
       }
       if (pageToken) incomplete.push(`more than 1,000 invoice emails in ${mailbox}`);
 
@@ -697,8 +661,10 @@ export async function GET(request: Request) {
           (h) => h.name.toLowerCase() === "message-id"
         )?.value;
 
+        const domain = senderDomain(from);
         const vendor = VENDORS.find(
-          (v) => v.match.test(from) && (!v.subject || v.subject.test(subject))
+          (v) =>
+            v.domains.some((d) => underDomain(domain, d)) && (!v.subject || v.subject.test(subject))
         );
         if (!vendor) {
           // A bill with a PDF from nobody the filing knows: listed for a person, never filed.
@@ -706,12 +672,32 @@ export async function GET(request: Request) {
           if (
             BILL_LIKE.test(subject) &&
             !/Applied Psychometrics/i.test(from) &&
+            !NOT_COMPANY_COSTS.some((re) => re.test(domain)) &&
             !NEVER_ATTACHES.some(
-              (n) => n.sender.test(from) && (!n.subject || n.subject.test(subject))
+              (n) => n.sender.test(domain) && (!n.subject || n.subject.test(subject))
             ) &&
             hasPdfPart(msg.payload as { filename?: string; parts?: unknown[] })
           ) {
             unknownBills.push({
+              from,
+              subject,
+              mailbox,
+              date: new Date(Number(msg.internalDate)).toISOString().slice(0, 10),
+              id: messageId ?? `${mailbox}/${ref.id}`,
+            });
+          }
+          continue;
+        }
+
+        // A vendor's name and address are not proof: the mail must pass Google's DMARC or DKIM check
+        // for the vendor's own domain, or its PDF is neither filed nor counted, only reported.
+        const results = (msg.payload.headers || [])
+          .filter((h) => h.name.toLowerCase() === "authentication-results")
+          .map((h) => h.value);
+        const vendorDomain = vendor.domains.find((d) => underDomain(domain, d)) ?? "";
+        if (!authenticatedAs(results, vendorDomain)) {
+          if (hasPdfPart(msg.payload as { filename?: string; parts?: unknown[] })) {
+            unverifiedBills.push({
               from,
               subject,
               mailbox,
@@ -1089,6 +1075,27 @@ export async function GET(request: Request) {
       );
     }
 
+    // The same mail in two mailboxes once, and a group-relayed copy of a vendor's mail not at all.
+    const billList = (list: typeof unknownBills, heading: string): string[] => {
+      const seen = new Set<string>();
+      const bills = list.filter((b) => {
+        if (seenMessageIds.has(b.id) || seen.has(b.id)) return false;
+        seen.add(b.id);
+        return true;
+      });
+      if (!bills.length) return [];
+      return [
+        `:mailbox_with_mail: *${heading}*`,
+        ...bills
+          .slice(0, 10)
+          .map(
+            (b) =>
+              `• ${escapeSlack(b.from)}: ${escapeSlack(b.subject)} (${escapeSlack(b.mailbox)}, ${b.date})`
+          ),
+        ...(bills.length > 10 ? [`_and ${bills.length - 10} more_`] : []),
+      ];
+    };
+
     const lines = [
       `:page_facing_up: *Invoice filing* — ${filed.length} PDF${filed.length === 1 ? "" : "s"} filed to Drive`,
       ...filed.map((f) => `• ${escapeSlack(f.vendor)}/${f.month}/${escapeSlack(f.file)}`),
@@ -1132,29 +1139,14 @@ export async function GET(request: Request) {
         ([label, names]) =>
           `:mag: No invoice for ${label} from: ${escapeSlack(names.join(", "))}. Cancelled? If so, set its line to 0.`
       ),
-      ...(() => {
-        // The same mail in two mailboxes once, and a group-relayed copy of a vendor's mail not at all.
-        const seen = new Set<string>();
-        const bills = unknownBills.filter((b) => {
-          if (seenMessageIds.has(b.id) || seen.has(b.id)) return false;
-          seen.add(b.id);
-          return true;
-        });
-        if (!bills.length) return [];
-        return [
-          `:mailbox_with_mail: *Bills from senders the filing doesn't know (not filed, not on the sheet):*`,
-          ...bills
-            .slice(0, 10)
-            .map(
-              (b) =>
-                `• ${escapeSlack(b.from)}: ${escapeSlack(b.subject)} (${escapeSlack(b.mailbox)}, ${b.date})`
-            ),
-          ...(bills.length > 10 ? [`_and ${bills.length - 10} more_`] : []),
-        ];
-      })(),
-      fellBack
-        ? `:warning: *Could not list the Workspace accounts (${escapeSlack(fellBack)}), so only the fixed mailboxes were read:* ${MAILBOXES.join(", ")}.`
-        : "",
+      ...billList(
+        unknownBills,
+        "Bills from senders the filing doesn't know (not filed, not on the sheet):"
+      ),
+      ...billList(
+        unverifiedBills,
+        "Not filed, sender could not be verified (no DMARC or DKIM pass for the vendor's domain):"
+      ),
       "",
       `_No invoice expected by email from: ${NEVER_ATTACHES.map((n) => `${n.sheetName} (${n.why})`).join("; ")}._`,
       incomplete.length

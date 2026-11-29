@@ -25,21 +25,21 @@ export const TOOL_CATEGORIES = ["Software", "Marketing", "Books", "Other"];
 export const NEVER_ATTACHES: Array<{
   sheetName: string;
   why: string;
-  /** Who writes to us (and about what), so the invoice filing does not list their mail as unknown. */
+  /** The sender's domain (and what it writes about), so the invoice filing does not list their mail as unknown. */
   sender: RegExp;
   subject?: RegExp;
 }> = [
-  { sheetName: "Figma", why: "emails a receipt link, not a PDF", sender: /figma\.com/i },
+  { sheetName: "Figma", why: "emails a receipt link, not a PDF", sender: /(^|\.)figma\.com$/i },
   {
     sheetName: "Adwords",
     why: "paid by card, so no invoice by email: the month's spend stands in until the invoice is entered",
-    sender: /google\.com/i,
+    sender: /(^|\.)google\.com$/i,
     subject: /Google Ads/i,
   },
   {
     sheetName: "Domain - united-domains",
     why: "registrar mails the portfolio owner only",
-    sender: /united-domains\./i,
+    sender: /(^|\.)united-domains\.[a-z]+$/i,
   },
 ];
 
