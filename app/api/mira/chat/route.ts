@@ -137,19 +137,25 @@ const schema = z.object({
 });
 
 /**
- * A chat where anyone may have given an age under 18 is answered whole, never streamed: Mira's
- * under-18 stop ([[MINOR]]) replaces whatever she wrote, which must not show first (security
- * review, 29 Nov 2026). The prompt also asks her to put that marker first, and the stream shows
- * nothing from a marker on. Broad on purpose: a false match only means the reply comes whole.
+ * A reply that may meet Mira's under-18 stop is answered whole, never streamed (security review,
+ * 29 Nov 2026): the stop ([[MINOR]]) replaces whatever she wrote, which must not show first. The
+ * prompt also asks her to put that marker first, and the stream shows nothing from a marker on;
+ * this is the net under it, fail-closed. The new message: any number from 5 to 17, in digits or
+ * words, or school words. Earlier messages: an age stated outright (an age given then met her
+ * stop then). Bounded quantifiers only, so no message can slow it.
  */
-const AGE =
-  "(?:1[0-7]|[5-9]|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|zehn|elf|zwölf|dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|diez|once|doce|trece|catorce|quince|dieciséis|diecisiete|dix|onze|douze|treize|quatorze|quinze|seize|dix-sept|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|doze|treze|catorze|dezesseis|dezessete)";
-const MAY_STATE_AGE = new RegExp(
-  `\\b(?:i'?m|i am|age|aged|ich bin|bin|tengo|tenho|j'?ai|ho|mam|ik ben|soy|sono|je suis)\\s+(?:only\\s+|just\\s+|nur\\s+|erst\\s+|solo\\s+|seulement\\s+)?${AGE}(?![\\d.,])` +
-    `|${AGE}\\s*-?\\s*(?:years?|yrs?|y\\/?o|jahre?|j\\.|ans|años|anni|anos|lat|jaar|yaş)` +
-    "|\\b(?:underage|minor|minderjährig|teen(?:ager)?s?|high school|middle school|schüler(?:in)?)\\b",
+const AGE_WORDS =
+  "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|zehn|elf|zwölf|dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|diez|once|doce|trece|catorce|quince|dieciséis|diecisiete|dix|onze|douze|treize|quatorze|quinze|seize|dix-sept|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|doze|treze|catorze|dezesseis|dezessete";
+const AGE = `(?:1[0-7]|[5-9]|${AGE_WORDS})`;
+const STATED_AGE =
+  `\\b(?:i[’']?m|i am|age|aged|ich bin|bin|tengo|tenho|j[’']?ai|ho|mam|ik ben|soy|sono|je suis)\\s{1,3}(?:(?:only|just|nur|erst|solo|seulement)\\s{1,3})?${AGE}(?!\\d)` +
+  `|(?<!\\d)${AGE}[\\s-]{0,3}(?:years?|yrs?|y\\/?o|jahre?|j\\.|ans|años|anni|anos|lat|jaar|yaş)` +
+  "|\\b(?:underage|minor|minderjährig|teen(?:ager)?s?|high school|middle school|schüler(?:in)?)\\b";
+const MAY_BE_MINOR_NOW = new RegExp(
+  `${STATED_AGE}|(?<!\\d)(?:1[0-7]|[5-9])(?!\\d)|\\b(?:${AGE_WORDS})\\b|\\b(?:school|schule|klasse|grade|class|eltern|parents|mum|mom)\\b`,
   "i"
 );
+const MAY_HAVE_BEEN_MINOR = new RegExp(STATED_AGE, "i");
 
 /** Signed out, a chat is kept only under the consent that names keeping it (24 Nov 2026). */
 const keepsSignedOut = (raw: Record<string, unknown>) => raw.consentVersion === CONSENT_VERSION;
@@ -629,7 +635,7 @@ export async function POST(request: Request) {
       await stopForMinor(account?.id ?? null);
       // A stopped reply is kept only in a chat that exists: the page that stopped it never hears a
       // new chat's id (reply-stream.ts).
-    } else if (account && remember && (chatId || !stopped)) {
+    } else if (account && remember && (!stopped || (chatId && seen))) {
       try {
         if (!chatId) {
           chatId = await createChat(account.id, better ?? named);
@@ -711,18 +717,19 @@ export async function POST(request: Request) {
     };
   }
 
-  const mayBeMinor = [
-    message,
-    ...turns.filter((t) => t.role === "user").map((t) => t.content),
-  ].some((words) => typeof words === "string" && MAY_STATE_AGE.test(words));
+  const mayBeMinor =
+    MAY_BE_MINOR_NOW.test(message) ||
+    turns.some(
+      (t) =>
+        t.role === "user" && typeof t.content === "string" && MAY_HAVE_BEEN_MINOR.test(t.content)
+    );
   if (!parsed.data.stream || mayBeMinor) {
     const done = await finish(await askModel(STABLE_INSTRUCTIONS, personal, turns, until));
     return NextResponse.json(done.body, { status: done.status });
   }
   return streamReply({
     signal: request.signal,
-    run: (onText, signal) =>
-      streamModel(STABLE_INSTRUCTIONS, personal, turns, until, onText, signal),
+    run: (onText) => streamModel(STABLE_INSTRUCTIONS, personal, turns, until, onText),
     finish,
   });
 }

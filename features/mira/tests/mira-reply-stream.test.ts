@@ -78,12 +78,10 @@ describe("streamReply", () => {
   it("on Stop, lets her finish out of sight, checks all she wrote and keeps the words shown", async () => {
     const page = new AbortController();
     const finish = vi.fn(async () => finished);
-    let modelSignal: AbortSignal | undefined;
     let end: (r: { ok: true; text: string; refused: boolean }) => void = () => undefined;
     const res = streamReply({
       signal: page.signal,
-      run: (onText, signal) => {
-        modelSignal = signal;
+      run: (onText) => {
         onText("You are not alone in this. Mos");
         return new Promise((resolve) => (end = resolve));
       },
@@ -92,42 +90,60 @@ describe("streamReply", () => {
     const reader = res.body!.getReader();
     await reader.read(); // the first words
     page.abort();
-    expect(modelSignal?.aborted).toBe(false); // she writes on
-    end({
-      ok: true,
-      text: "You are not alone in this. Most people feel it. [[MINOR]]",
-      refused: false,
-    });
+    end({ ok: true, text: "You are not alone in this. Most people feel it.", refused: false });
     await flushAfterResponse();
     expect(finish).toHaveBeenCalledTimes(1);
     expect(finish).toHaveBeenCalledWith(
-      {
-        ok: true,
-        text: "You are not alone in this. Most people feel it. [[MINOR]]",
-        refused: false,
-      },
+      { ok: true, text: "You are not alone in this. Most people feel it.", refused: false },
       true,
       "You are not alone in this."
     );
   });
 
-  it("on Stop before any words, stops the model and keeps nothing", async () => {
+  it("on Stop before any words (an under-18 reply shows none), still runs every check on it", async () => {
     const page = new AbortController();
     const finish = vi.fn(async () => finished);
-    let modelSignal: AbortSignal | undefined;
+    let end: (r: { ok: true; text: string; refused: boolean }) => void = () => undefined;
     streamReply({
       signal: page.signal,
-      run: (_onText, signal) => {
-        modelSignal = signal;
-        return new Promise(() => undefined);
+      run: (onText) => {
+        onText("[[MINOR]]\nThank you for telling me.");
+        return new Promise((resolve) => (end = resolve));
       },
       finish,
     });
     await new Promise((r) => setTimeout(r, 0));
     page.abort();
+    end({ ok: true, text: "[[MINOR]]\nThank you for telling me.", refused: false });
     await flushAfterResponse();
-    expect(modelSignal?.aborted).toBe(true);
-    expect(finish).not.toHaveBeenCalled();
+    expect(finish).toHaveBeenCalledWith(
+      { ok: true, text: "[[MINOR]]\nThank you for telling me.", refused: false },
+      true,
+      ""
+    );
+  });
+
+  it("on Stop, when her call then fails, still checks what she wrote and keeps none of it", async () => {
+    const page = new AbortController();
+    const finish = vi.fn(async () => finished);
+    let end: (r: { ok: false; reason: "error" }) => void = () => undefined;
+    streamReply({
+      signal: page.signal,
+      run: (onText) => {
+        onText("[[MINOR]]\nThank");
+        return new Promise((resolve) => (end = resolve));
+      },
+      finish,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    page.abort();
+    end({ ok: false, reason: "error" });
+    await flushAfterResponse();
+    expect(finish).toHaveBeenCalledWith(
+      { ok: true, text: "[[MINOR]]\nThank", refused: false },
+      true,
+      ""
+    );
   });
 
   it("shows nothing of a reply that begins with the under-18 marker", () => {

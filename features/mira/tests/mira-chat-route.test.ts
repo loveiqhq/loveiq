@@ -906,6 +906,9 @@ describe("POST /api/mira/chat", () => {
       ["I'm 16 and I hate my body", []],
       ["How do I stop comparing?", [{ role: "user", content: "ich bin fünfzehn" }]],
       ["Any tips?", [{ role: "user", content: "16yo here, gym is hard" }]],
+      ["I’m sixteen", []],
+      ["my parents say I look fine", []],
+      ["15", []],
     ] as const) {
       vi.mocked(askModel).mockResolvedValueOnce({ ok: true, text: "Thank you.", refused: false });
       const res = await post({ message, consent: true, stream: true, history });
