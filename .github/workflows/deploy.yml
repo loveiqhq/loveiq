@@ -37,6 +37,7 @@ jobs:
       id-token: write
     env:
       AWS_REGION: eu-central-1
+      DEPLOY_STAGE: ${{ inputs.stage }}
       STAGE: ${{ inputs.stage == 'production' && 'prod' || 'staging' }}
       REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
       STATIC_BUCKET: ${{ vars.STATIC_BUCKET }}
@@ -49,7 +50,7 @@ jobs:
         run: |
           missing=0
           for v in ROLE_ARN REPOSITORY_URI STATIC_BUCKET HOST_INSTANCE_ID SITE_URL; do
-            if [ -z "${!v}" ]; then echo "::error::$v is not set for environment aws-${{ inputs.stage }}"; missing=1; fi
+            if [ -z "${!v}" ]; then echo "::error::$v is not set for environment aws-$DEPLOY_STAGE"; missing=1; fi
           done
           exit "$missing"
 
@@ -151,7 +152,7 @@ jobs:
           info=$(curl -gfsS -m 20 "$SITE_URL/api/build-info")
           [ "$(jq -r .sha <<<"$info")" = "$GITHUB_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
           # isProductionSite() and the analytics gates read this; wrong here = silent analytics.
-          [ "$(jq -r .publicDeployEnv <<<"$info")" = "${{ inputs.stage }}" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
+          [ "$(jq -r .publicDeployEnv <<<"$info")" = "$DEPLOY_STAGE" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
           code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL/")
           [ "$code" = 200 ] || { echo "::error::home page answered $code"; exit 1; }
           curl -gsS -m 20 "$SITE_URL/api/health" | jq -e . > /dev/null
