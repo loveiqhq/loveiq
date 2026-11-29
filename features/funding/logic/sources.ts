@@ -258,7 +258,7 @@ export function unseen(
  * Applications and job-board notices never match, so no applicant reaches the scout.
  */
 export const NEWSLETTER_SENDERS =
-  /\b(ibb|investitionsbank|berlin partner|technologiestiftung|ffg|austria wirtschaftsservice|aws|eit|eit health|eit digital|european commission|cnect newsroom|wirtschaftsagentur|wellcome|deutsche forschungsgemeinschaft|dfg|stifterverband|deutsche-startups|deutsche startups|foerderberatung|förderberatung|funding (&|and) tenders|eic|european innovation council|eurostars|eureka|enterprise europe|startup portugal|iapmei|portugal 2030|ani|f6s|fundingbox|eu4business|ebrd|undp|giz|bmftr|bmbf|bmwe|bmwk|foerderinfo|förderinfo|kfw|bafa|sprind|dlr|vdi\/vde|ptj|projektträger|horizon europe|interreg|wb edif|innovation fund)\b/i;
+  /\b(ibb|investitionsbank|berlin partner|technologiestiftung|ffg|austria wirtschaftsservice|aws|eit|eit health|eit digital|european commission|cnect newsroom|connect newsroom|eismea|shaping europe|wirtschaftsagentur|wellcome|deutsche forschungsgemeinschaft|dfg|stifterverband|deutsche-startups|deutsche startups|foerderberatung|förderberatung|funding (&|and) tenders|eic|european innovation council|eurostars|eureka|enterprise europe|startup portugal|iapmei|portugal 2030|ani|f6s|fundingbox|eu4business|ebrd|undp|giz|bmftr|bmbf|bmwe|bmwk|foerderinfo|förderinfo|kfw|bafa|sprind|dlr|vdi\/vde|ptj|projektträger|horizon europe|interreg|wb edif|innovation fund)\b/i;
 
 /** A job application or a job-board notice, by subject ("Application for Design intern"). */
 export const looksLikeApplication = (title: string) =>

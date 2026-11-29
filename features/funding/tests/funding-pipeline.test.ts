@@ -1320,6 +1320,8 @@ describe("the newsletters hr@ signed up to on 29 Nov", () => {
     const { isFunderNewsletter } = await import("@features/funding/logic/sources");
     for (const sender of [
       "CNECT Newsroom No-Reply",
+      "Connect Newsroom",
+      "EISMEA-NO-REPLY-EIC@ec.europa.eu",
       "EIT",
       "Wirtschaftsagentur Wien",
       "Wellcome Trust",
