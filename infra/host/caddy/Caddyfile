@@ -82,7 +82,7 @@
 					request_header X-Real-IP {re.vaddr.1}
 
 					handle @cron {
-						reverse_proxy jobs:3000 {
+						reverse_proxy 127.0.0.1:3003 { # jobs (published on loopback only)
 							import upstream_headers
 							transport http {
 								dial_timeout 3s

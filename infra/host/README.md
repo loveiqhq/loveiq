@@ -3,15 +3,14 @@
 Everything the single EC2 host (t4g.medium, Amazon Linux 2023 arm64, SSM only) needs to run the app.
 Independent of the CDK code. Viewer -> CloudFront -> HTTPS `ORIGIN_DOMAIN` -> Caddy :443 -> Next :3000.
 
-| File                                  | What it does                                                                                                                          |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-compose.yml`                  | `caddy`, `web_blue`/`web_green`, `jobs`, `cron`, `vector`, `google-token`. Only host port: 443.                                       |
-| `caddy/Dockerfile`, `caddy/Caddyfile` | Caddy + Route 53 DNS-01; origin-verify gate, host allow-list, `X-Real-IP`, routing, logs.                                             |
-| `cron/Dockerfile`                     | supercronic + curl. Crontab is generated, not committed.                                                                              |
-| `gen-crontab.mjs` (+ test)            | `vercel.json` `crons` -> supercronic crontab. Test: `cd infra/host && node --test` (a directory argument no longer works on Node 24). |
-| `vector/vector.yaml`                  | Container logs -> Axiom. Drops nothing; redacts Caddy request logs a second time.                                                     |
-| `deploy.sh`                           | Blue/green deploy and rollback, run on the host by the SSM deploy document.                                                           |
-| `imds-block.sh`, `systemd/`           | Blocks the metadata service for app containers; re-applied at boot before Docker starts.                                              |
+| File                                  | What it does                                                                                                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-compose.yml`                  | `caddy`, `web_blue`/`web_green`, `jobs`, `cron`, `vector`, `google-token`. Caddy and google-token use the host network; web/jobs publish on `127.0.0.1` only. |
+| `caddy/Dockerfile`, `caddy/Caddyfile` | Caddy + Route 53 DNS-01; origin-verify gate, host allow-list, `X-Real-IP`, routing, logs.                                                                     |
+| `cron/Dockerfile`                     | supercronic + curl. Crontab is generated, not committed.                                                                                                      |
+| `gen-crontab.mjs` (+ test)            | `vercel.json` `crons` -> supercronic crontab. Test: `cd infra/host && node --test` (a directory argument no longer works on Node 24).                         |
+| `vector/vector.yaml`                  | Container logs -> Axiom. Drops nothing; redacts Caddy request logs a second time.                                                                             |
+| `deploy.sh`                           | Blue/green deploy and rollback, run on the host by the SSM deploy document.                                                                                   |
 
 ## Deploy / rollback
 
@@ -32,12 +31,7 @@ The image must be this account's `loveiq-web` in this region, by digest. Account
 instance identity document over IMDSv2 on the host, never from the argument.
 
 **Cron list**: `deploy.sh` runs `gen-crontab.mjs` (mounted from the host dir) inside the image being deployed against
-`/app/vercel.json`. The runner stage of the Dockerfile (PR #831, branch `aws/container`) needs one more line, after the
-`COPY ... /app/public ./public` line (`vercel.json` is not in `.dockerignore`):
-
-```dockerfile
-COPY --from=build --chown=node:node /app/vercel.json ./vercel.json
-```
+`/app/vercel.json`. The Dockerfile's runner stage copies it there (`COPY --from=build --chown=node:node /app/vercel.json ./vercel.json`).
 
 Without it `deploy.sh` stops with a message saying so.
 
@@ -78,9 +72,8 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
 
 ## Facts for the CDK
 
-- **IMDSv2 required, hop limit 2**: Caddy (Route 53) and the aws-cli sidecar read the instance role from a container.
-  Only those two may: they sit on the `meta` network (172.31.0.0/24); everything else is on `app` (172.30.0.0/24).
-  Pick VPC CIDRs that do not overlap. The google-token signing algorithm is fixed to `RS256`.
+- **IMDSv2 required, hop limit 1** (host-network containers, i.e. Caddy and the aws-cli sidecar, still work; bridge
+  containers cannot). The google-token signing algorithm is fixed to `RS256`.
 - Instance role: ECR pull; `secretsmanager:GetSecretValue` on both secrets; `sts:GetWebIdentityToken`; Route 53
   `ListHostedZonesByName`, `ListResourceRecordSets`, `ChangeResourceRecordSets`, `GetChange` on the origin sub-zone.
   AWS describes outbound identity federation as an account-level setting: check it is enabled for the account.
@@ -96,17 +89,16 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
 
 ## Design decisions worth knowing
 
-- **Metadata block**: `imds-block.sh` inserts `iptables -I DOCKER-USER 1 -d 169.254.169.254 ! -s 172.31.0.0/24 -j DROP`
-  (idempotent: `-C` first). Container traffic to the metadata address is forwarded by the host, so it crosses
-  FORWARD, and Docker's FORWARD chain jumps to DOCKER-USER before its own rules (Docker's documented purpose of
-  that chain); the DROP is inserted at position 1. `deploy.sh` re-checks both facts on the live host (first jump
-  in FORWARD is DOCKER-USER, our rule is line 1 of DOCKER-USER) and, after starting the new color, tries
-  `PUT /latest/api/token` from inside it and fails the deploy if that answers. A oneshot unit
-  (`Before=docker.service`) re-applies the rule at boot, before any container can start; it creates the chain itself,
-  which Docker then reuses. Caddy gets `gw_priority` on `meta` so its metadata calls carry a `meta` source address.
-  I could not run any of this here (no Docker, no iptables): the first deploy on a throwaway stage must show the probe passing
-  and Caddy still obtaining its certificate.
-
+- **Instance role access**: IMDS hop limit is **1**, so no bridge-network container can get a metadata token. Only
+  `caddy` (Route 53) and `google-token` (STS) need the role; they run with `network_mode: host`, where traffic adds no
+  hop. `web_blue`/`web_green`/`jobs` publish on `127.0.0.1:3001/3002/3003` only; Caddy dials those loopback ports
+  (`upstreams.caddy`, `deploy.sh` probes use them too). `cron` and `vector` are on the default bridge; `cron` reaches
+  `jobs` by service name. After starting the new color, `deploy.sh` does a `PUT /latest/api/token` from inside it and fails
+  the deploy if that answers (it proves hop limit 1 holds).
+- **Exposed ports**: Caddy :443 on the host (security group: CloudFront only) and its admin API on `127.0.0.1:2019`
+  (Caddy's default, loopback only; bridge containers reach the host by its bridge address, not its loopback). Nothing else
+  binds a public port: the app ports are loopback-only, Vector's API listens on `127.0.0.1` inside its own container, and
+  there is no :80 or UDP listener. Check with `ss -tln` on the first deploy.
 - **Logs**: one `(redact)` filter removes **all** request and response headers (Referer carries URLs with tokens;
   `X-Forwarded-For` and `CloudFront-Viewer-*` carry viewer IPs), `client_ip`, and the query string. It applies to the
   site access log **and** the global default logger, which carries `http.log.error` entries that embed the request.

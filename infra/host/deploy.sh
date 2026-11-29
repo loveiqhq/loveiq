@@ -68,19 +68,6 @@ ensure_compose() {
 }
 ensure_compose
 
-# --- metadata block for app containers (see imds-block.sh) -----------------------------------------
-install -m 0755 "$DIR/imds-block.sh" /usr/local/sbin/loveiq-imds-block
-install -m 0644 "$DIR/systemd/loveiq-imds-block.service" /etc/systemd/system/loveiq-imds-block.service
-systemctl daemon-reload
-systemctl enable loveiq-imds-block.service >/dev/null 2>&1
-bash /usr/local/sbin/loveiq-imds-block
-# Rule order: Docker's FORWARD chain must send traffic to DOCKER-USER before any of its own accept
-# rules, and our DROP must be the first rule in DOCKER-USER. Refuse to deploy if either is false.
-[[ $(iptables -S FORWARD | grep -m1 -e '-j ' | grep -o -e '-j [A-Z-]*') == "-j DOCKER-USER" ]] \
-  || die "FORWARD does not hand traffic to DOCKER-USER first"
-iptables -S DOCKER-USER | sed -n 2p | grep -q -e '-d 169.254.169.254/32 .*-j DROP' \
-  || die "metadata DROP is not the first DOCKER-USER rule"
-
 # --- image -----------------------------------------------------------------------------------------
 REGISTRY=${IMAGE%%/*}
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
@@ -144,7 +131,9 @@ for h in $SITE_HOSTS; do
   [[ $h =~ ^[A-Za-z0-9.-]+$ ]] || die "bad host in HOST_SITE_HOSTS: $h"
 done
 for h in $SITE_HOSTS; do printf '~(?i)^%s$ 1\n' "${h//./\\.}"; done | write_atomic "$ACTIVE_DIR/hosts.map"
-write_upstreams() { printf 'to web_%s:3000 web_%s:3000\n' "$1" "$2" | write_atomic "$ACTIVE_DIR/upstreams.caddy"; }
+# Colors are published on loopback only; Caddy runs on the host network and dials these.
+port_of() { case $1 in blue) echo 3001 ;; green) echo 3002 ;; *) die "bad color $1" ;; esac; }
+write_upstreams() { printf 'to 127.0.0.1:%s 127.0.0.1:%s\n' "$(port_of "$1")" "$(port_of "$2")" | write_atomic "$ACTIVE_DIR/upstreams.caddy"; }
 [[ -f $ACTIVE_DIR/upstreams.caddy ]] || write_upstreams blue green
 
 # Config files the containers mount live in $RUN (this directory is replaced on every infra change).
@@ -159,8 +148,9 @@ docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
   /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab"
 
 # --- helpers -------------------------------------------------------------------------------------
-probe() { dc exec -T "$1" node -e \
-  "fetch('http://127.0.0.1:3000$2',{signal:AbortSignal.timeout(5000)}).then(async r=>{console.log(await r.text());process.exit(0)},()=>process.exit(1))" 2>/dev/null; }
+probe() { # $1 = service (web_blue|web_green), $2 = path; through the published loopback port, as Caddy sees it
+  curl -sS -m 5 "http://127.0.0.1:$(port_of "${1#web_}")$2" 2>/dev/null
+}
 
 wait_ready() { # $1 = service; health must answer JSON (200 or 503) and build-info must be our commit
   local svc=$1 i body sha
@@ -182,7 +172,7 @@ caddy_reload() { dc exec -T caddy caddy reload --config /etc/caddy/active/Caddyf
 
 in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if unknown to the pool
   dc exec -T caddy wget -q -O - http://127.0.0.1:2019/reverse_proxy/upstreams \
-    | jq -r --arg a "web_$1:3000" '[.[] | select(.address == $a) | .num_requests] | add // 0'
+    | jq -r --arg a "127.0.0.1:$(port_of "$1")" '[.[] | select(.address == $a) | .num_requests] | add // 0'
 }
 
 # --- 1. supporting services (web_* and jobs are managed below) ----------------------------------
@@ -198,7 +188,7 @@ if ! wait_ready "web_$IDLE"; then
   die "web_$IDLE never became ready; $ACTIVE (if any) keeps serving"
 fi
 
-# Prove the block works from an app container: the token endpoint must NOT answer.
+# Prove IMDS hop limit 1 holds: a bridge container must NOT get a metadata token.
 if dc exec -T "web_$IDLE" node -e "fetch('http://169.254.169.254/latest/api/token',{method:'PUT',headers:{'X-aws-ec2-metadata-token-ttl-seconds':'5'},signal:AbortSignal.timeout(3000)}).then(()=>process.exit(0),()=>process.exit(1))" >/dev/null 2>&1; then
   dc stop -t 20 "web_$IDLE" >/dev/null || true
   die "app container can reach the instance metadata service"

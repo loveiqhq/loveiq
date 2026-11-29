@@ -17,7 +17,6 @@ x-app-env: &app-env
 x-app: &app
   <<: *app-env
   restart: unless-stopped
-  networks: [app]
   init: true # tini as PID 1 forwards SIGTERM; the image must still `exec node server.js`
   read_only: true
   # Image is PR #831: WORKDIR /app, USER node (Next writes its ISR/image cache under .next/cache).
@@ -51,10 +50,7 @@ services:
     image: loveiq-caddy:local
     restart: unless-stopped
     command: ["caddy", "run", "--config", "/etc/caddy/active/Caddyfile", "--adapter", "caddyfile"]
-    ports: ["443:443/tcp"] # the only host port
-    networks:
-      meta: { gw_priority: 100 } # default route via `meta`, so metadata calls leave with a `meta` address
-      app: {}
+    network_mode: host # Route 53 via the instance role; listens on the host :443, admin API on 127.0.0.1:2019
     environment:
       ORIGIN_DOMAIN: ${ORIGIN_DOMAIN:?set HOST_ORIGIN_DOMAIN in the app secret}
       ORIGIN_VERIFY: ${ORIGIN_VERIFY:?origin-verify secret is empty} # `:?` also rejects empty
@@ -80,12 +76,14 @@ services:
   web_blue:
     <<: *app
     image: ${IMAGE_BLUE:?}
+    ports: ["127.0.0.1:3001:3000"] # loopback only: Caddy (host network) reaches it; nothing else can
     environment: *app-environment
     stop_grace_period: 120s # drain + pending after() work (see README); SIGKILL after this
     mem_limit: 896m
   web_green:
     <<: *app
     image: ${IMAGE_GREEN:?}
+    ports: ["127.0.0.1:3002:3000"]
     environment: *app-environment
     stop_grace_period: 120s
     mem_limit: 896m
@@ -93,6 +91,7 @@ services:
   jobs:
     <<: *app
     image: ${IMAGE:?}
+    ports: ["127.0.0.1:3003:3000"] # cron reaches it as http://jobs:3000 over the bridge
     environment:
       <<: *app-environment
       NODE_OPTIONS: --max-old-space-size=768
@@ -111,7 +110,6 @@ services:
       - /opt/loveiq/run/crontab.d:/etc/supercronic:ro
       - /opt/loveiq/run/cron-secrets:/run/secrets:ro # cron-auth: a curl header file, the only secret here
     read_only: true
-    networks: [app]
     mem_limit: 48m
     logging: *logging
     healthcheck:
@@ -147,7 +145,7 @@ services:
       GOOGLE_WIF_AUDIENCE: ${GOOGLE_WIF_AUDIENCE:?set HOST_GOOGLE_WIF_AUDIENCE in the app secret}
       AWS_REGION: ${AWS_REGION:?}
       HOME: /tmp
-    networks: [meta]
+    network_mode: host # may use the instance role (IMDS hop limit is 1, so bridge containers cannot)
     volumes:
       - run_loveiq:/run/loveiq
     read_only: true
@@ -169,7 +167,6 @@ services:
     image: timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
     restart: unless-stopped
     command: ["--config", "/etc/vector/vector.yaml"]
-    networks: [app]
     environment:
       AXIOM_TOKEN: ${AXIOM_TOKEN:?}
       AXIOM_DATASET: ${AXIOM_DATASET:?}
@@ -188,16 +185,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-
-# Only caddy (Route 53) and google-token (STS) may use the instance role. IMDS hop limit is 2 so
-# containers can reach it at all; imds-block.sh drops 169.254.169.254 for every source outside
-# `meta`. Keep the subnet in sync with META_SUBNET in imds-block.sh. Pick ranges that do not
-# overlap the VPC (CDK).
-networks:
-  app:
-    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
-  meta:
-    ipam: { config: [{ subnet: 172.31.0.0/24 }] }
 
 volumes:
   caddy_data:
