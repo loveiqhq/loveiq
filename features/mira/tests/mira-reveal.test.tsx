@@ -59,6 +59,22 @@ describe("a reply arriving", () => {
     expect(wordsIn(["Hello there,\nfriend.", <a key="l">guide</a>])).toBe(4);
   });
 
+  it("starts over when its place is reused: with nothing to wait for, it shows at once", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <AfterReveal afterMs={900}>
+        <button type="button">Helpful</button>
+      </AfterReveal>
+    );
+    expect(screen.queryByRole("button", { name: "Helpful" })).toBeNull();
+    rerender(
+      <AfterReveal afterMs={0}>
+        <button type="button">Helpful</button>
+      </AfterReveal>
+    );
+    expect(screen.getByRole("button", { name: "Helpful" })).toBeInTheDocument();
+  });
+
   it("brings what follows only once the words are in, never before", () => {
     vi.useFakeTimers();
     render(

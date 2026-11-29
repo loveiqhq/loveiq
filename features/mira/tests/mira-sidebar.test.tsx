@@ -230,6 +230,7 @@ describe("the sidebar", () => {
     fireEvent.change(box, { target: { value: "  Body   image at work " } });
     fireEvent.submit(box.closest("form")!);
     await waitFor(() => expect(titles()).toEqual(["Body image at work", "Chat 2"]));
+    expect(screen.getByRole("button", { name: "More for “Body image at work”" })).toHaveFocus();
     const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
     expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({ title: "Body image at work" });
     fireEvent.click(screen.getByRole("button", { name: "More for “Chat 2”" }));
@@ -239,6 +240,7 @@ describe("the sidebar", () => {
     fireEvent.keyDown(again, { key: "Escape" });
     expect(titles()).toEqual(["Body image at work", "Chat 2"]);
     expect(patches()).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "More for “Chat 2”" })).toHaveFocus();
   });
 
   it("says so in the row when a new name doesn't save, and keeps the old one", async () => {
@@ -270,6 +272,18 @@ describe("the sidebar", () => {
     await waitFor(() => expect(titles()).toEqual(["Chat 2"]));
     expect(gone).toHaveBeenCalledWith(chat(1).id);
     expect(screen.getByRole("link", { name: "Chat 2" })).toHaveFocus();
+  });
+
+  it("holds the chats Search finds while Mira writes, as the list does", () => {
+    const opened = vi.fn();
+    sidebar({ onOpenChat: opened, newChatBusy: true });
+    fireEvent.click(screen.getByRole("button", { name: "Search chats" }));
+    const hit = within(screen.getByRole("dialog", { name: "Search chats" })).getByRole("link", {
+      name: "Chat 2",
+    });
+    expect(hit).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(hit);
+    expect(opened).not.toHaveBeenCalled();
   });
 
   it("holds a chat's ⋯ while Mira writes, as it holds the chats", () => {
@@ -435,6 +449,29 @@ describe("the chat keeps the sidebar's list", () => {
     act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
     await screen.findByText("Hello");
     expect(screen.queryByText("Work it is")).toBeNull();
+  });
+
+  it("keeps a draft with its own chat", async () => {
+    replies["GET /api/mira/me"] = () => ({
+      body: { profile: { style: {} }, chats: [chat(1), chat(2)] },
+    });
+    replies[`GET /api/mira/chats/${chat(1).id}`] = () => ({ body: { messages } });
+    replies[`GET /api/mira/chats/${chat(2).id}`] = () => ({
+      body: {
+        messages: [{ id: 6, role: "assistant", content: "Work it is", rating: null, ask: null }],
+      },
+    });
+    window.history.replaceState(null, "", `/mira?chat=${chat(1).id}`);
+    render(<MiraChat signedIn initialChatId={chat(1).id} />);
+    await screen.findByText("Hello");
+    const box = () => screen.getByLabelText("Message Mira");
+    fireEvent.change(box(), { target: { value: "half a thought" } });
+    fireEvent.click(screen.getByRole("link", { name: "Chat 2" }));
+    await screen.findByText("Work it is");
+    expect(box()).toHaveValue("");
+    fireEvent.click(screen.getByRole("link", { name: "Chat 1" }));
+    await screen.findByText("Hello");
+    expect(box()).toHaveValue("half a thought");
   });
 
   it("draws the chat this history entry last showed when Back comes from another page", async () => {

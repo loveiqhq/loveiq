@@ -64,7 +64,7 @@ import {
   addMessages,
   createChat,
   renameChat,
-  stillNamedByOpening,
+  openingTitle,
   deleteAnonChats,
   findAssessment,
   getMessages,
@@ -499,11 +499,17 @@ export async function POST(request: Request) {
     .filter((t) => t.role === "user")
     .map((t) => (typeof t.content === "string" ? t.content : ""))
     .join("\n");
+  // The chat's title while it is still its opening words ("" before the chat is made): Mira's name
+  // replaces only that, never a name given meanwhile (renameChat's `from`).
+  let openingName = null as string | null;
   const naming: Promise<string | null> =
     account && remember && theirWords.split(/\s+/).filter(Boolean).length >= 4
       ? Promise.resolve()
-          .then(() => (chatId ? stillNamedByOpening(account.id, chatId) : true))
-          .then(async (due) => (due ? cleanTitle((await askTitle(theirWords)) ?? "") : null))
+          .then(() => (chatId ? openingTitle(account.id, chatId) : ""))
+          .then(async (was) => {
+            openingName = was;
+            return was === null ? null : cleanTitle((await askTitle(theirWords)) ?? "");
+          })
           .catch(() => null)
       : Promise.resolve(null);
 
@@ -602,7 +608,11 @@ export async function POST(request: Request) {
         chatId = await createChat(account.id, better ?? named);
         titled = Boolean(better);
         title = shownTitle(better ?? named, now, timeZone);
-      } else if (better && (await renameChat(account.id, chatId, better).catch(() => false))) {
+      } else if (
+        better &&
+        openingName &&
+        (await renameChat(account.id, chatId, better, openingName).catch(() => false))
+      ) {
         title = better; // the list shows Mira's name for it from now on
         titled = true;
       }

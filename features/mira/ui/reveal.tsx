@@ -92,6 +92,12 @@ export function RevealText({ children, delayMs = 0 }: { children: ReactNode; del
  */
 export function AfterReveal({ afterMs, children }: { afterMs: number; children: ReactNode }) {
   const [shown, setShown] = useState(afterMs <= 0);
+  // Another wait in this place (a chat opened in place reuses it) starts over.
+  const [was, setWas] = useState(afterMs);
+  if (afterMs !== was) {
+    setWas(afterMs);
+    setShown(afterMs <= 0);
+  }
   useEffect(() => {
     if (afterMs <= 0) return;
     const timer = window.setTimeout(() => setShown(true), afterMs);

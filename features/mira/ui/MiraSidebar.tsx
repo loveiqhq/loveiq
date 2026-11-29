@@ -757,6 +757,7 @@ function SidebarBody({
       </div>
       {searching ? (
         <ChatSearch
+          busy={newChatBusy}
           onClose={() => setSearching(false)}
           onPick={(id) => {
             setSearching(false);
@@ -806,6 +807,14 @@ function ChatRow({
   const [named] = useState(c.title);
   const held = busy && !on;
   const [mode, setMode] = useState<"idle" | "actions" | "rename" | "delete" | "busy">("idle");
+  // Enter or Escape in the field: the focus comes back to the chat's ⋯, never to the page.
+  const more = useRef<HTMLButtonElement | null>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (mode !== "idle" || !refocus.current) return;
+    refocus.current = false;
+    more.current?.focus();
+  }, [mode]);
   const [draft, setDraft] = useState(c.title);
   const [error, setError] = useState<string | null>(null);
   const href = `/mira?chat=${c.id}`;
@@ -863,6 +872,7 @@ function ChatRow({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            refocus.current = true;
             void rename();
           }}
         >
@@ -885,6 +895,7 @@ function ChatRow({
               if (e.key !== "Escape") return;
               e.preventDefault();
               done.current = true;
+              refocus.current = true;
               setDraft(c.title);
               setError(null);
               setMode("idle");
@@ -949,6 +960,7 @@ function ChatRow({
       </Link>
       <button
         type="button"
+        ref={more}
         aria-label={`More for “${c.title}”`}
         aria-expanded={mode === "actions"}
         aria-disabled={busy || undefined}
@@ -990,10 +1002,13 @@ function ChatRow({
  * Enter opens the first. Mira's own names make this worth having.
  */
 function ChatSearch({
+  busy,
   onClose,
   onPick,
   inPlace,
 }: {
+  /** Mira writes, a voice session runs or the sign-up card shows: the chats wait, as in the list. */
+  busy: boolean;
   onClose: () => void;
   onPick: (id: string) => void;
   inPlace: boolean;
@@ -1031,12 +1046,14 @@ function ChatSearch({
               <Link
                 href={`/mira?chat=${c.id}`}
                 prefetch={false}
+                aria-disabled={busy || undefined}
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  if (busy) return e.preventDefault();
                   if (inPlace) e.preventDefault();
                   onPick(c.id);
                 }}
-                className={`${ROW} text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink`}
+                className={`${ROW} text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
               >
                 <span dir="auto" className="min-w-0 flex-1 truncate">
                   {c.title}
