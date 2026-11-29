@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { shortDate } from "@features/admin/server/ap/days";
 import { EMPTY, fmt } from "@features/admin/server/ap/format";
 import type { CohortRow, MiraPayload } from "@features/admin/server/ap/mira";
+import { NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { getCsrfToken } from "@shared/http/csrf-client";
@@ -240,6 +241,7 @@ function Overview({ data }: { data: Data }) {
       <Funnel data={data} />
       <KeepCard data={data} />
       <StyleTipCard data={data} />
+      <MenuCard data={data} />
       <SignInCard data={data} />
       <Sources data={data} />
     </Board>
@@ -281,6 +283,51 @@ function KeepCard({ data }: { data: Data }) {
         ["Tapped Not now", notNow, "Of those shown it, in the range"],
       ]}
       note="People: an account, or a browser before it signs in. Bars and shares are of the people shown the card in the range. An account counts when it was created after the person’s first Keep in the range, by its last day; signing in to an older account is no new one. Recorded from 21 Nov 2026."
+    />
+  );
+}
+
+/** Each place's name as the sidebar shows it. */
+const PLACE_NAMES: Record<NavPlace, string> = {
+  home: "Home",
+  journal: "Daily journal",
+  goals: "Challenges & goals",
+  assessments: "Assessments",
+  recordings: "Voice sessions",
+  coaches: "Coaches",
+  guide: "Guide",
+  settings: "Settings",
+};
+
+/**
+ * The sidebar and the phone menu (29 Nov 2026): whether signed-in people find Home and Mira's other
+ * places through it, and go back into their chats.
+ */
+function MenuCard({ data }: { data: Data }) {
+  const m = data.menu;
+  return (
+    <FunnelCard
+      id="menu"
+      title="Sidebar & menu"
+      description="Whether signed-in people find Home and Mira’s other places through the sidebar (wide screens) and the menu (phones), and go back into their chats."
+      base={m.people}
+      rows={[
+        [
+          "Used the sidebar or menu",
+          m.used,
+          "Opened a place or a chat from it, or started a new chat there",
+        ],
+        ...NAV_PLACES.map((p): [string, number, string] => [
+          `Opened ${PLACE_NAMES[p]}`,
+          m.places[p],
+          "From the sidebar or the menu",
+        ]),
+        ["Went back into a chat", m.chats, "Picked an earlier chat from the list"],
+        ["Started a new chat", m.newChats, "With New chat in the sidebar or the menu"],
+        ["Opened the phone menu", m.menu, "Phones and tablets, from the chat’s header"],
+        ["Closed the sidebar", m.closed, "Wide screens, to its rail of icons"],
+      ]}
+      note="People: signed-in accounts that opened the chat or used the sidebar or menu in the range; each counts once per row. Recorded from 29 Nov 2026 (staging) and the sidebar’s release in production."
     />
   );
 }

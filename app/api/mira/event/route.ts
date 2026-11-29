@@ -36,6 +36,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { COACH_EVENTS, coachEventProps, coachIdFor, COACHES } from "@features/mira/content/coaches";
 import { anonId } from "@features/mira/server/anon";
+import { NAV_EVENTS, NAV_PLACES, NAV_SURFACES, type NavEvent } from "@features/mira/server/config";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent, rateMessage } from "@features/mira/server/store";
@@ -111,6 +112,16 @@ const schema = z.discriminatedUnion("type", [
       "check_support_shown",
     ]),
   }),
+  // The sidebar and the phone menu (ui/MiraSidebar.tsx, 29 Nov 2026): which place, never a
+  // chat's id or words. A place comes with place_opened, and only with it.
+  z
+    .object({
+      type: z.literal("nav"),
+      name: z.enum(NAV_EVENTS),
+      place: z.enum(NAV_PLACES).optional(),
+      surface: z.enum(NAV_SURFACES).optional(),
+    })
+    .refine((b) => (b.name === "place_opened") === (b.place !== undefined)),
 ]);
 
 export async function POST(request: Request) {
@@ -201,6 +212,16 @@ export async function POST(request: Request) {
     case "track":
       // The privacy notice promises a count only: question 9's panel names no account or browser.
       logMiraEvent(body.name, body.name === "check_support_shown" ? {} : who);
+      break;
+    case "nav":
+      // The place goes in the name (nav_place_home…): AP › Mira reads names, so no new column.
+      logMiraEvent(
+        body.place
+          ? `nav_place_${body.place}`
+          : `nav_${body.name as Exclude<NavEvent, "place_opened">}`,
+        who,
+        body.surface ? { surface: body.surface } : {}
+      );
       break;
   }
   return NextResponse.json({ success: true });

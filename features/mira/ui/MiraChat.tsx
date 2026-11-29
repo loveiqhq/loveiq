@@ -14,6 +14,14 @@ import { ANSWER_CHIP, IntakeAnswers } from "./IntakeAnswers";
 import { ADULTS_ONLY, ConfirmDelete } from "./kit";
 import { Modal, SupportPanel, type SupportCountry } from "./SupportPanel";
 import { DISCLAIMER, LegalLinks, MiraCloud, Wordmark } from "./MiraShell";
+import {
+  MenuButton,
+  MiraMenu,
+  MiraSidebar,
+  WithMiraNav,
+  useMiraNav,
+  type ChatSummary,
+} from "./MiraSidebar";
 import { ReviewsWelcome } from "./reviews/PublicReviews";
 import { SignedOutNotice } from "./account/SignedOut";
 import { ReviewAsk, THUMBS_FOR_ASK, reviewAskDue } from "./reviews/ReviewAsk";
@@ -58,7 +66,6 @@ type Message = LocalTurn & {
 };
 type BodyDue = "baseline" | "week4" | null;
 type CrisisCountry = SupportCountry;
-type ChatSummary = { id: string; title: string; updated_at: string };
 /** A stored message as /api/mira/chats/[id] returns it. */
 type StoredTurn = Message & {
   id: number;
@@ -99,13 +106,7 @@ export function npsDue(firstOfChat: boolean, turns: Message[], crisisReply: bool
   return ask;
 }
 
-export default function MiraChat({
-  signedIn,
-  initialChatId,
-  starter = null,
-  session = false,
-  stopped = false,
-}: {
+type ChatProps = {
   signedIn: boolean;
   initialChatId: string | null;
   /**
@@ -126,7 +127,25 @@ export default function MiraChat({
    * stored chat for the page to reopen instead.
    */
   session?: boolean | string;
-}) {
+};
+
+/** The chat, under the sidebar's state: the layout's (MiraSidebar.tsx), or its own when rendered
+ * on its own. */
+export default function MiraChat(props: ChatProps) {
+  return (
+    <WithMiraNav>
+      <Chat {...props} />
+    </WithMiraNav>
+  );
+}
+
+function Chat({
+  signedIn,
+  initialChatId,
+  starter = null,
+  session = false,
+  stopped = false,
+}: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -157,7 +176,11 @@ export default function MiraChat({
   const [replyLanguage, setReplyLanguage] = useState<string | null>(null);
   // Settings' "Where you're based": "Need support right now?" lists its lines first (SET-9).
   const [country, setCountry] = useState<string | null>(null);
-  const [chats, setChats] = useState<ChatSummary[]>([]);
+  // The account's chats live with the sidebar (MiraSidebar.tsx); this page keeps them current as
+  // chats start, go on and go. The phone opens the sidebar as the menu.
+  const { setChats, resetChats } = useMiraNav()!;
+  const sidebarClosed = useMiraNav()!.closed;
+  const [menuOpen, setMenuOpen] = useState(false);
   const [chatId, setChatId] = useState<string | null>(initialChatId);
   // Signed out: the chat Mira keeps from this browser (from 24 Nov 2026, under the tick that names
   // it), sent back with each message and carried into an account at sign-up.
@@ -199,7 +222,7 @@ export default function MiraChat({
   const voice = useVoice({
     onTurn: (text, o) => void send(text, { ...o, voice: true }),
     chatId: () => chatId,
-    held: supportOpen || crisis !== null || styleOpen,
+    held: supportOpen || crisis !== null || styleOpen || menuOpen,
     replyLanguage,
   });
   const voiceOn = voice.phase !== "off";
@@ -285,7 +308,7 @@ export default function MiraChat({
         bodyCheck?: { due: BodyDue };
       }>("/api/mira/me");
       if (me.ok) {
-        setChats(me.data.chats);
+        resetChats(me.data.chats);
         setStyle(me.data.profile.style ?? {});
         setReplyLanguage(me.data.profile.reply_language ?? null);
         setCountry(me.data.profile.country ?? null);
@@ -294,7 +317,7 @@ export default function MiraChat({
       if (initialChatId) await openChat(initialChatId);
       setReady(true);
     })();
-  }, [signedIn, initialChatId, openChat]);
+  }, [signedIn, initialChatId, openChat, resetChats]);
 
   // Only the message list scrolls, never the page: the composer stays where the person typed.
   // A new reply of Mira's is shown from its start, so a long one (or a question with its answer
@@ -504,7 +527,7 @@ export default function MiraChat({
       setMinor(true);
       setConsented(false);
       setTick(false);
-      setChats([]);
+      if (signedIn) resetChats([]);
       return;
     }
     if (npsDue(firstOfChat, withReply, Boolean(res.data.crisis))) setNps("ask");
@@ -523,17 +546,30 @@ export default function MiraChat({
       setBodyOpen(true);
       void miraApi("/api/mira/event", { body: { type: "track", name: "body_check_offered" } });
     }
-    if (res.data.chatId && res.data.chatId !== chatId) {
-      setChatId(res.data.chatId);
-      setChats((c) => [
-        {
-          id: res.data.chatId!,
-          title: res.data.title ?? message.slice(0, 80),
-          updated_at: new Date().toISOString(),
-        },
-        ...c,
-      ]);
-      window.history.replaceState(null, "", `/mira?chat=${res.data.chatId}`);
+    const keptIn = res.data.chatId;
+    if (keptIn && keptIn !== chatId) {
+      setChatId(keptIn);
+      if (signedIn)
+        setChats((c) => [
+          {
+            id: keptIn,
+            title: res.data.title ?? message.slice(0, 80),
+            updated_at: new Date().toISOString(),
+          },
+          ...c.filter((x) => x.id !== keptIn),
+        ]);
+      window.history.replaceState(null, "", `/mira?chat=${keptIn}`);
+    } else if (keptIn && signedIn) {
+      // A chat that goes on moves to the top of the list, where the next load puts it too.
+      setChats((c) => {
+        const at = c.findIndex((x) => x.id === keptIn);
+        if (at <= 0) return c;
+        return [
+          { ...c[at]!, updated_at: new Date().toISOString() },
+          ...c.slice(0, at),
+          ...c.slice(at + 1),
+        ];
+      });
     }
   }
 
@@ -663,7 +699,7 @@ export default function MiraChat({
       return;
     }
     setDeleting(null);
-    setChats((all) => all.filter((c) => c.id !== id));
+    if (signedIn) setChats((all) => all.filter((c) => c.id !== id));
     if (!signedIn) local.saveChat(null);
     newChat();
     setNotice("Chat deleted.");
@@ -798,600 +834,614 @@ export default function MiraChat({
 
   return (
     <div className="bg-white font-sans text-ap-ink selection:bg-ap-lilac">
-      {/* Exactly one screen: header, the chat (or the welcome), the composer. Only the messages
-          scroll, so the composer stays where the person typed. The legal lines follow below. */}
-      <div className="relative flex h-dvh flex-col overflow-hidden">
-        <MiraCloud />
-
-        <header className="relative z-[2] flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-3 min-[360px]:px-4 sm:px-8 sm:pt-6">
-          <Wordmark onHome={goToStart} />
-          <div className="flex items-center gap-0.5">
-            {/* Only once a chat is under way: the welcome screen is the board's, logo and sign-in. */}
-            {started || chatId ? (
-              <>
-                <span className="relative">
-                  <button
-                    type="button"
-                    onClick={openStyle}
-                    disabled={!ready}
-                    aria-label="Coaching style"
-                    title="How Mira coaches you"
-                    className={`${ICON_BUTTON} ${showTip ? "bg-ap-ground ring-2 ring-ap-mist" : ""}`}
-                  >
-                    <SlidersIcon />
-                    <span className="hidden sm:inline">Coaching style</span>
-                    {tipSeen === false ? (
-                      <span
-                        aria-hidden="true"
-                        className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#bf66d9] ring-2 ring-white sm:right-0.5 sm:top-0.5"
-                      />
-                    ) : null}
-                  </button>
-                </span>
-                <button
-                  type="button"
-                  onClick={newChat}
-                  disabled={sending || gate || voiceOn}
-                  aria-label="New chat"
-                  title="New chat"
-                  className={ICON_BUTTON}
-                >
-                  <NewChatIcon />
-                  <span className="hidden sm:inline">New chat</span>
-                </button>
-              </>
-            ) : null}
-            {signedIn ? (
-              <Link
-                href="/mira/home"
-                className="ml-1.5 inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border border-ap-line bg-white px-4 text-[14px] font-bold"
-              >
-                Home
-              </Link>
-            ) : minor ? null : (
-              <Link
-                href="/mira/start"
-                className="ml-1.5 inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full bg-ap-ink px-4 text-[14px] font-bold text-white min-[360px]:px-[18px]"
-              >
-                Sign in
-              </Link>
-            )}
-          </div>
-        </header>
-
-        {/* "Make Mira yours", in its own room under the header, beside the highlighted button:
-            drawn over the conversation it hid the start of the reply it came with (round-4
-            R4-CORE-2), as the chat shows a new reply from its first line. */}
-        {showTip ? (
-          <div className="relative z-[2] shrink-0 px-3 pb-2 min-[360px]:px-4 sm:flex sm:justify-end sm:px-8">
-            <div
-              role="note"
-              aria-label="Tip"
-              className="rounded-[18px] border border-ap-line bg-white p-4 text-left shadow-[0_18px_40px_-18px_rgba(22,16,33,0.35)] motion-safe:animate-mira-in sm:w-[300px]"
-            >
-              <p className="font-serif text-[17px] font-semibold">Make Mira yours</p>
-              <p className="mt-1 text-[14px] leading-snug text-ap-body">
-                Choose how she coaches you: softer or more direct, solutions or root causes.
-              </p>
-              <div className="mt-3 flex items-center justify-end gap-1">
-                <button
-                  type="button"
-                  onClick={closeTip}
-                  className="min-h-[40px] px-3 text-[14px] font-semibold text-ap-muted"
-                >
-                  Not now
-                </button>
-                <button
-                  type="button"
-                  onClick={openStyle}
-                  className="inline-flex min-h-[40px] items-center rounded-full bg-ap-ink px-4 text-[14px] font-bold text-white transition-transform active:scale-[0.98]"
-                >
-                  Set it up
-                </button>
-              </div>
-            </div>
-          </div>
+      {/* Signed in, wide screens: the sidebar beside the chat (MiraSidebar.tsx), the same one every
+          signed-in page has; phones open it as the menu from the header. A chat in its list opens
+          by loading its page, so each starts exactly as it does from any link. */}
+      <div className="lg:flex">
+        {signedIn ? (
+          <MiraSidebar
+            active="chats"
+            chatId={chatId}
+            onNewChat={newChat}
+            newChatBusy={sending || gate || voiceOn}
+            onSupport={() => setSupportOpen(true)}
+            reloadChats
+          />
         ) : null}
+        <div className="min-w-0 flex-1">
+          {/* Exactly one screen: header, the chat (or the welcome), the composer. Only the messages
+          scroll, so the composer stays where the person typed. The legal lines follow below. */}
+          <div className="relative flex h-dvh flex-col overflow-hidden">
+            <MiraCloud />
 
-        <div className="relative z-[1] flex min-h-0 flex-1">
-          {/* Wide screens, signed in: the chat list, once there is more than one chat to go back
-              to (Mark on the canvas, 21 Nov: "only needed once the user has had multiple
-              conversations"). Home lists them on every screen size. */}
-          {signedIn && chats.length > 1 ? (
-            <nav
-              aria-label="Your chats"
-              className="hidden w-[248px] shrink-0 flex-col gap-0.5 overflow-y-auto py-3 pl-5 pr-2 lg:flex"
-            >
-              <p className="px-3 pb-1 text-[12px] font-semibold text-ap-muted">Your chats</p>
-              {chats.map((c) => (
-                <a
-                  key={c.id}
-                  href={`/mira?chat=${c.id}`}
-                  aria-current={c.id === chatId ? "page" : undefined}
-                  className={`truncate rounded-xl px-3 py-2 text-[13px] ${c.id === chatId ? "bg-ap-ground font-semibold" : "text-ap-body hover:bg-ap-ground"}`}
-                >
-                  {c.title}
-                </a>
-              ))}
-            </nav>
-          ) : null}
-
-          <main id="main-content" className="flex min-w-0 flex-1 flex-col">
-            {/* Wider screens: the welcome, the composer and the prompts sit together in the
-                middle (the board); the spacers give way to the chat once it starts. */}
-            {empty ? <div aria-hidden="true" className="hidden min-h-0 flex-1 sm:block" /> : null}
-            {/* Not a live region (round-2 audit A11Y-11: readers repeated the person's own words
-                and read the buttons as text): `said` below announces Mira's new reply. */}
-            <div
-              ref={listRef}
-              role="region"
-              aria-label="Conversation"
-              tabIndex={-1}
-              className={
-                empty
-                  ? "flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pb-[6dvh] outline-none sm:flex-initial sm:px-6 sm:pb-0"
-                  : "min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [mask-image:linear-gradient(to_bottom,transparent,#000_20px)] [scrollbar-color:rgb(var(--ap-mist))_transparent] [scrollbar-width:thin]"
-              }
-            >
-              {lost ? (
-                <div className="mx-auto w-full max-w-[760px]">
-                  <SignedOutNotice />
-                </div>
-              ) : null}
-              {showWelcome ? (
-                <div className="mx-auto flex max-w-[760px] flex-col items-center gap-3 py-6 text-center sm:gap-3.5 sm:pb-7 sm:pt-0">
-                  <h1 className="text-balance font-serif text-[30px] font-medium leading-[1.2] tracking-[-0.01em] motion-safe:animate-mira-in sm:text-[40px] [@media(max-height:480px)]:text-[24px]">
-                    Talk to{" "}
-                    <Image
-                      src="/images/mira/mira.webp"
-                      alt=""
-                      width={46}
-                      height={46}
-                      preload
-                      unoptimized
-                      className="inline-block h-[34px] w-[34px] rounded-full object-cover align-[-7px] [animation-delay:120ms] motion-safe:animate-mira-pop sm:h-[46px] sm:w-[46px] sm:align-[-10px]"
-                    />{" "}
-                    <span className={MIRA_INK}>Mira</span> about your body confidence
-                  </h1>
-                  <p className="max-w-[36ch] text-balance text-[13px] leading-snug text-ap-muted [animation-delay:260ms] motion-safe:animate-mira-in sm:max-w-none sm:text-[14px] [@media(max-height:480px)]:hidden">
-                    <SparkIcon />
-                    Trained on <b className="font-semibold text-ap-body">
-                      100+ scientific papers
-                    </b>{" "}
-                    &amp; <b className="font-semibold text-ap-body">100M+ words</b> of research on
-                    body confidence
-                  </p>
-                  <ReviewsWelcome place="under" />
-                </div>
-              ) : null}
-              {!empty ? (
-                <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 pb-4 pt-5 sm:px-6">
-                  <h1 className="sr-only">Your chat with Mira</h1>
-                  {messages.map((m, i) => (
-                    <div
-                      key={i}
-                      data-msg={i}
-                      className={
-                        m.role === "user" ? "flex flex-col items-end" : "flex flex-col gap-2"
-                      }
-                    >
-                      {m.role === "user" ? (
-                        <p
-                          dir="auto"
-                          className={`max-w-[85%] origin-bottom-right whitespace-pre-wrap rounded-[20px] bg-ap-ground px-4 py-2.5 text-[16px] leading-[1.6] [overflow-wrap:anywhere] sm:max-w-[70%] sm:px-[18px] sm:py-3 ${m.live ? "motion-safe:animate-mira-rise" : ""}`}
-                        >
-                          {m.content}
-                        </p>
-                      ) : (
-                        <p
-                          dir="auto"
-                          className={`whitespace-pre-wrap text-[16px] leading-[1.65] [overflow-wrap:anywhere] sm:max-w-[88%] ${m.live ? "motion-safe:animate-mira-reply" : ""}`}
-                        >
-                          {withGuideLinks(m.content)}
-                        </p>
-                      )}
-                      {m.role === "assistant" &&
-                      m.ask &&
-                      i === messages.length - 1 &&
-                      !sending &&
-                      !gate ? (
-                        <IntakeAnswers
-                          questionId={m.ask}
-                          onAnswer={(answer) => reply(answer)}
-                          onSkip={() => reply(SKIP_ANSWER, { skip: true })}
-                        />
-                      ) : null}
-                      {isInvitation(m) && i === messages.length - 1 && !sending && !gate ? (
-                        <div className="flex flex-wrap gap-2">
-                          {miraConfig.intakeReplyButtons.map((label) => (
-                            <button
-                              key={label}
-                              type="button"
-                              onClick={() => reply(label)}
-                              className={ANSWER_CHIP}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
-                      {m.role === "assistant" && m.goal && !minor ? (
-                        <GoalSuggestion text={m.goal} signedIn={signedIn} added={m.goalAdded} />
-                      ) : null}
-                      {m.role === "assistant" && !isInvitation(m) ? (
-                        <div
-                          className={`-ml-2 flex flex-wrap items-center text-[12px] text-ap-muted ${m.live ? "[animation-delay:250ms] motion-safe:animate-mira-reply" : ""}`}
-                        >
-                          <button
-                            type="button"
-                            aria-label="Helpful"
-                            aria-pressed={m.rated === 1}
-                            aria-disabled={m.rated === -1 || undefined}
-                            onClick={() => rate(m, 1)}
-                            className={`${RATE_BUTTON} ${m.rated === 1 ? "text-ap-purple" : ""}`}
-                          >
-                            <ThumbIcon up />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Not helpful"
-                            aria-pressed={m.rated === -1}
-                            aria-disabled={m.rated === 1 || undefined}
-                            onClick={() => rate(m, -1)}
-                            className={`${RATE_BUTTON} ${m.rated === -1 ? "text-ap-purple" : ""}`}
-                          >
-                            <ThumbIcon />
-                          </button>
-                          {m.sources?.length ? (
-                            <span className="ml-1.5 [overflow-wrap:anywhere]">
-                              Sources:{" "}
-                              {m.sources.map((s, j) => (
-                                <span key={s.id}>
-                                  {j > 0 ? ", " : ""}
-                                  {s.link ? (
-                                    <a
-                                      href={s.link}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="underline"
-                                    >
-                                      {s.label}
-                                    </a>
-                                  ) : (
-                                    s.label
-                                  )}
-                                </span>
-                              ))}
-                            </span>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                  {signedIn && voice.ended && voice.ended.chatId === chatId ? (
-                    <VoiceEnded voice={voice} />
-                  ) : null}
-                  {nps ? (
-                    <div className={CARD}>
-                      {nps === "thanks" ? (
-                        <p role="status" className="text-[14px] text-ap-body">
-                          Thank you, that helps us a lot.
-                        </p>
-                      ) : (
-                        <fieldset>
-                          <legend className="text-[14px] font-semibold">
-                            Quick question: how likely are you to recommend Mira to a friend?
-                          </legend>
-                          <div className="mt-3 flex flex-wrap gap-1.5">
-                            {Array.from({ length: 11 }, (_, n) => (
-                              <button
-                                key={n}
-                                type="button"
-                                onClick={() => answerNps(n)}
-                                aria-label={`${n} out of 10`}
-                                className="h-10 min-w-[40px] rounded-full border border-ap-line bg-white text-[14px] hover:border-ap-mist hover:bg-ap-ground"
-                              >
-                                {n}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="mt-2 flex justify-between text-[12px] text-ap-muted">
-                            <span>0 = not at all likely</span>
-                            <span>10 = extremely likely</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => answerNps(null)}
-                            className="mt-1 min-h-[44px] text-[13px] text-ap-muted underline"
-                          >
-                            Not now
-                          </button>
-                        </fieldset>
-                      )}
-                    </div>
-                  ) : null}
-                  {reviewFrom ? (
-                    <ReviewAsk from={reviewFrom} onClose={() => setReviewFrom(null)} />
-                  ) : null}
-                  {bodyOpen && bodyDue ? (
-                    <BodyCheck
-                      due={bodyDue}
-                      onStart={() => {
-                        bodyStarted.current = true;
-                      }}
-                      onClose={(done) => {
-                        setBodyOpen(false);
-                        bodyStarted.current = false;
-                        if (done) setBodyDue(null);
-                        else local.snoozeBodyCheck();
-                      }}
-                    />
-                  ) : null}
-                  {sending ? (
-                    <div className="flex items-center gap-2.5 py-1 motion-safe:animate-mira-reply">
-                      <Image
-                        src="/images/mira/mira.webp"
-                        alt=""
-                        width={24}
-                        height={24}
-                        unoptimized
-                        className="h-6 w-6 rounded-full object-cover"
-                      />
-                      <span aria-hidden="true" className="flex items-center gap-1.5">
-                        {[0, 140, 280].map((delay) => (
-                          <span
-                            key={delay}
-                            style={{ animationDelay: `${delay}ms` }}
-                            className="h-[7px] w-[7px] rounded-full bg-ap-purple opacity-60 motion-safe:animate-mira-dot"
-                          />
-                        ))}
-                      </span>
-                    </div>
-                  ) : null}
-                  {/* A saved chat can be deleted on its own (Settings deletes them all). Here,
-                      at its end, rather than in a header that has no room on a small phone.
-                      Signed out, a chat Mira kept (24 Nov 2026), with any other she kept here. */}
-                  {(signedIn ? chatId : anonChat) && !sending && !voiceOn ? (
-                    deleting ? (
-                      <ConfirmDelete
-                        question={
-                          signedIn
-                            ? "Delete this chat? Its messages, and any voice session in it, are deleted for good. Your other chats stay. This can't be undone."
-                            : "Delete this chat? It goes for good, here and on our servers, and so does any other chat Mira kept from this browser. This can't be undone."
-                        }
-                        action={deleting === "busy" ? "Deleting…" : "Delete"}
-                        busy={deleting === "busy"}
-                        error={deleteError}
-                        onConfirm={() => void deleteThisChat()}
-                        onKeep={() => setDeleting(null)}
-                      />
-                    ) : (
-                      <div className="flex justify-center">
-                        <button
-                          ref={deleteOpener}
-                          type="button"
-                          onClick={() => {
-                            setDeleteError(null);
-                            setDeleting("ask");
-                          }}
-                          className="min-h-[44px] px-3 text-[13px] text-ap-muted underline underline-offset-4 hover:text-ap-body"
-                        >
-                          Delete this chat
-                        </button>
-                      </div>
-                    )
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-
-            <p aria-live="polite" className="sr-only">
-              {said}
-            </p>
-            <div className="mx-auto w-full max-w-[760px] shrink-0 px-3 pt-1 sm:px-6 sm:pt-0">
-              {/* A voice session keeps its panel (and End) while Mira says her last free reply;
-                  the sign-up card follows once the session ends, above the composer, which
-                  stays: a crisis message is answered whatever the limits. */}
-              {voiceOn ? (
-                <VoicePanel voice={voice} onType={typeInstead} />
-              ) : (
-                <>
-                  {showGate ? (
-                    <div
-                      className={`${CARD} mb-2.5 flex flex-col gap-3 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] sm:flex-row sm:items-center sm:gap-4 sm:p-5`}
-                    >
-                      <div className="flex-1">
-                        <p className="font-serif text-[18px] font-semibold">
-                          Keep talking with Mira, for free
-                        </p>
-                        <p className="mt-1 text-[14px] leading-normal text-ap-body">
-                          You&apos;ve had your {FREE_LABEL} with Mira. Create a free account to
-                          carry on.
-                          {/* Only while there is a chat to bring along (one just deleted isn't). */}
-                          {started
-                            ? " She'll remember where you left off, and this chat comes with you."
-                            : null}
-                        </p>
-                      </div>
-                      {/* This browser's chat goes into the new account at sign-up. */}
-                      <Link
-                        href="/mira/start"
-                        className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white"
-                      >
-                        Create free account
-                      </Link>
-                    </div>
-                  ) : null}
-                  <div
-                    className={`flex flex-col gap-2.5 sm:gap-3.5 ${empty ? "[animation-delay:360ms] motion-safe:animate-mira-in" : ""}`}
-                  >
-                    {/* The pill's edge is a field's (A11Y-8): 3:1 or more on the page in both
-                        themes, and so is its focused purple (lavender is under 3:1 on white). */}
-                    <form
-                      ref={formRef}
-                      className="flex items-end gap-1.5 rounded-[28px] border border-ap-field bg-white py-1.5 pl-5 pr-1.5 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] transition-colors focus-within:border-ap-purple sm:py-2 sm:pl-6 sm:pr-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void send(input);
-                      }}
-                    >
-                      <label htmlFor="mira-input" className="sr-only">
-                        Message Mira
-                      </label>
-                      <textarea
-                        id="mira-input"
-                        ref={inputRef}
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          // Enter that picks a word in an input method (Japanese, Chinese…) is not a send.
-                          const composing = e.nativeEvent.isComposing || e.keyCode === 229;
-                          if (e.key === "Enter" && !e.shiftKey && !composing) {
-                            e.preventDefault();
-                            void send(input);
-                          }
-                        }}
-                        rows={1}
-                        maxLength={2000}
-                        enterKeyHint="send"
-                        placeholder="Ask Mira anything…"
-                        className="max-h-[168px] min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-6 caret-ap-purple outline-none placeholder:text-ap-muted sm:min-h-[48px] sm:py-3"
-                      />
-                      {voice.supported && !input.trim() ? (
-                        <TalkButton
-                          onClick={talk}
-                          disabled={sending || !ready}
-                          invited={voice.invited}
-                        />
-                      ) : (
-                        <button
-                          type="submit"
-                          aria-label="Send"
-                          disabled={sending || !input.trim()}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ap-ink text-white transition-[background-color,transform] active:scale-95 disabled:cursor-not-allowed disabled:bg-ap-muted disabled:active:scale-100 sm:h-12 sm:w-12"
-                        >
-                          <svg
-                            aria-hidden="true"
-                            width="18"
-                            height="18"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="M12 19V5" />
-                            <path d="M5 12l7-7 7 7" />
-                          </svg>
-                        </button>
-                      )}
-                    </form>
-                    {/* Phones: one row above the composer that scrolls sideways. Wider screens: under
-                      it, centred, never more than two rows (Mark, 21 Nov). */}
-                    {showChips ? (
-                      // Phones: a still row that scrolls sideways by hand, and a prompt that gets
-                      // the keyboard's focus is scrolled into view. It glided in an endless loop
-                      // until round-2 audit A11Y-6 (WCAG 2.2.2: nothing could stop it, and a
-                      // focused prompt slid off the screen). Wider screens: the board's two rows.
-                      <div className="order-first -mx-3 overflow-x-auto px-3 [mask-image:linear-gradient(to_right,transparent,#000_14px,#000_calc(100%-24px),transparent)] [scrollbar-width:none] sm:order-none sm:mx-0 sm:max-h-[66px] sm:overflow-hidden sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
-                        <div className="flex w-max gap-1.5 pr-1.5 sm:w-auto sm:flex-wrap sm:justify-center sm:pr-0">
-                          {miraConfig.starterChips.map((chip, i) => (
-                            <button
-                              key={chip}
-                              type="button"
-                              onClick={() => send(chip)}
-                              style={{ animationDelay: `${440 + Math.min(i, 7) * 45}ms` }}
-                              className={CHIP}
-                            >
-                              {chip}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                </>
-              )}
-              {/* Never after an under-18 stop (nobody under 18 is pointed at an account), nor
-                  right under a reply that brought the support lines, like the card. */}
-              {!gate &&
-              !minor &&
-              !lastHadLines &&
-              freeLeft !== null &&
-              freeLeft <= 3 &&
-              !signedIn ? (
-                <p className="mt-2 text-center text-[12px] text-ap-muted">
-                  {freeLeft === 0
-                    ? "That was your last free message: the next one needs a free account."
-                    : `${freeLeft} more free ${freeLeft === 1 ? "message" : "messages"} before you need a free account.`}
-                </p>
-              ) : null}
-              {/* Always there, so a screen reader hears the line when it comes. */}
-              <p
-                aria-live="polite"
-                className="mt-2 text-center text-[13px] text-ap-muted empty:mt-0"
-              >
-                {notice}
-              </p>
-              {error || (unloaded && chatId) ? (
-                <div className="mt-2 text-center">
-                  {unloaded && chatId ? (
-                    <p role="alert" className="text-[13px] text-ap-bad-ink">
-                      This chat didn&apos;t load. Please try again.{" "}
+            <header className="relative z-[2] flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-3 min-[360px]:px-4 sm:px-8 sm:pt-6">
+              <div className="flex min-w-0 items-center gap-1">
+                {signedIn ? (
+                  <span className="lg:hidden">
+                    <MenuButton open={menuOpen} onOpen={() => setMenuOpen(true)} />
+                  </span>
+                ) : null}
+                {/* Wide screens, signed in: the sidebar carries the logo, unless it is closed. */}
+                <span className={signedIn && !sidebarClosed ? "lg:hidden" : undefined}>
+                  <Wordmark onHome={goToStart} />
+                </span>
+              </div>
+              <div className="flex items-center gap-0.5">
+                {/* Only once a chat is under way: the welcome screen is the board's, logo and sign-in. */}
+                {started || chatId ? (
+                  <>
+                    <span className="relative">
                       <button
                         type="button"
-                        onClick={() => void openChat(chatId)}
-                        className="font-semibold underline"
+                        onClick={openStyle}
+                        disabled={!ready}
+                        aria-label="Coaching style"
+                        title="How Mira coaches you"
+                        className={`${ICON_BUTTON} ${showTip ? "bg-ap-ground ring-2 ring-ap-mist" : ""}`}
                       >
-                        Try again
+                        <SlidersIcon />
+                        <span className="hidden sm:inline">Coaching style</span>
+                        {tipSeen === false ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#bf66d9] ring-2 ring-white sm:right-0.5 sm:top-0.5"
+                          />
+                        ) : null}
                       </button>
-                    </p>
-                  ) : null}
-                  {error ? (
-                    <p role="alert" className="text-[13px] text-ap-bad-ink">
-                      {error.text}
-                      {error.signIn ? (
-                        <>
-                          {" "}
-                          {/* Back to this chat afterwards (round-3 R3-CHAT-11). */}
-                          <a href={signInHref()} className="font-semibold underline">
-                            Sign in again
-                          </a>
-                        </>
-                      ) : null}
-                    </p>
-                  ) : null}
-                  <p className="mt-0.5 text-[12px] text-ap-muted">
-                    If you&apos;re in danger right now, open{" "}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setSupportOpen(true)}
-                      className="underline"
+                      onClick={newChat}
+                      disabled={sending || gate || voiceOn}
+                      aria-label="New chat"
+                      title="New chat"
+                      className={`${ICON_BUTTON} ${signedIn ? "lg:hidden" : ""}`}
                     >
-                      Need support
+                      <NewChatIcon />
+                      <span className="hidden sm:inline">New chat</span>
                     </button>
+                  </>
+                ) : null}
+                {/* Signed in, Home and every other place are in the sidebar (the menu on phones). */}
+                {signedIn || minor ? null : (
+                  <Link
+                    href="/mira/start"
+                    className="ml-1.5 inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full bg-ap-ink px-4 text-[14px] font-bold text-white min-[360px]:px-[18px]"
+                  >
+                    Sign in
+                  </Link>
+                )}
+              </div>
+            </header>
+
+            {/* "Make Mira yours", in its own room under the header, beside the highlighted button:
+            drawn over the conversation it hid the start of the reply it came with (round-4
+            R4-CORE-2), as the chat shows a new reply from its first line. */}
+            {showTip ? (
+              <div className="relative z-[2] shrink-0 px-3 pb-2 min-[360px]:px-4 sm:flex sm:justify-end sm:px-8">
+                <div
+                  role="note"
+                  aria-label="Tip"
+                  className="rounded-[18px] border border-ap-line bg-white p-4 text-left shadow-[0_18px_40px_-18px_rgba(22,16,33,0.35)] motion-safe:animate-mira-in sm:w-[300px]"
+                >
+                  <p className="font-serif text-[17px] font-semibold">Make Mira yours</p>
+                  <p className="mt-1 text-[14px] leading-snug text-ap-body">
+                    Choose how she coaches you: softer or more direct, solutions or root causes.
                   </p>
+                  <div className="mt-3 flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={closeTip}
+                      className="min-h-[40px] px-3 text-[14px] font-semibold text-ap-muted"
+                    >
+                      Not now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openStyle}
+                      className="inline-flex min-h-[40px] items-center rounded-full bg-ap-ink px-4 text-[14px] font-bold text-white transition-transform active:scale-[0.98]"
+                    >
+                      Set it up
+                    </button>
+                  </div>
                 </div>
-              ) : null}
+              </div>
+            ) : null}
+
+            <div className="relative z-[1] flex min-h-0 flex-1">
+              <main id="main-content" className="flex min-w-0 flex-1 flex-col">
+                {/* Wider screens: the welcome, the composer and the prompts sit together in the
+                middle (the board); the spacers give way to the chat once it starts. */}
+                {empty ? (
+                  <div aria-hidden="true" className="hidden min-h-0 flex-1 sm:block" />
+                ) : null}
+                {/* Not a live region (round-2 audit A11Y-11: readers repeated the person's own words
+                and read the buttons as text): `said` below announces Mira's new reply. */}
+                <div
+                  ref={listRef}
+                  role="region"
+                  aria-label="Conversation"
+                  tabIndex={-1}
+                  className={
+                    empty
+                      ? "flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pb-[6dvh] outline-none sm:flex-initial sm:px-6 sm:pb-0"
+                      : "min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [mask-image:linear-gradient(to_bottom,transparent,#000_20px)] [scrollbar-color:rgb(var(--ap-mist))_transparent] [scrollbar-width:thin]"
+                  }
+                >
+                  {lost ? (
+                    <div className="mx-auto w-full max-w-[760px]">
+                      <SignedOutNotice />
+                    </div>
+                  ) : null}
+                  {showWelcome ? (
+                    <div className="mx-auto flex max-w-[760px] flex-col items-center gap-3 py-6 text-center sm:gap-3.5 sm:pb-7 sm:pt-0">
+                      <h1 className="text-balance font-serif text-[30px] font-medium leading-[1.2] tracking-[-0.01em] motion-safe:animate-mira-in sm:text-[40px] [@media(max-height:480px)]:text-[24px]">
+                        Talk to{" "}
+                        <Image
+                          src="/images/mira/mira.webp"
+                          alt=""
+                          width={46}
+                          height={46}
+                          preload
+                          unoptimized
+                          className="inline-block h-[34px] w-[34px] rounded-full object-cover align-[-7px] [animation-delay:120ms] motion-safe:animate-mira-pop sm:h-[46px] sm:w-[46px] sm:align-[-10px]"
+                        />{" "}
+                        <span className={MIRA_INK}>Mira</span> about your body confidence
+                      </h1>
+                      <p className="max-w-[36ch] text-balance text-[13px] leading-snug text-ap-muted [animation-delay:260ms] motion-safe:animate-mira-in sm:max-w-none sm:text-[14px] [@media(max-height:480px)]:hidden">
+                        <SparkIcon />
+                        Trained on{" "}
+                        <b className="font-semibold text-ap-body">
+                          100+ scientific papers
+                        </b> &amp; <b className="font-semibold text-ap-body">100M+ words</b> of
+                        research on body confidence
+                      </p>
+                      <ReviewsWelcome place="under" />
+                    </div>
+                  ) : null}
+                  {!empty ? (
+                    <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 pb-4 pt-5 sm:px-6">
+                      <h1 className="sr-only">Your chat with Mira</h1>
+                      {messages.map((m, i) => (
+                        <div
+                          key={i}
+                          data-msg={i}
+                          className={
+                            m.role === "user" ? "flex flex-col items-end" : "flex flex-col gap-2"
+                          }
+                        >
+                          {m.role === "user" ? (
+                            <p
+                              dir="auto"
+                              className={`max-w-[85%] origin-bottom-right whitespace-pre-wrap rounded-[20px] bg-ap-ground px-4 py-2.5 text-[16px] leading-[1.6] [overflow-wrap:anywhere] sm:max-w-[70%] sm:px-[18px] sm:py-3 ${m.live ? "motion-safe:animate-mira-rise" : ""}`}
+                            >
+                              {m.content}
+                            </p>
+                          ) : (
+                            <p
+                              dir="auto"
+                              className={`whitespace-pre-wrap text-[16px] leading-[1.65] [overflow-wrap:anywhere] sm:max-w-[88%] ${m.live ? "motion-safe:animate-mira-reply" : ""}`}
+                            >
+                              {withGuideLinks(m.content)}
+                            </p>
+                          )}
+                          {m.role === "assistant" &&
+                          m.ask &&
+                          i === messages.length - 1 &&
+                          !sending &&
+                          !gate ? (
+                            <IntakeAnswers
+                              questionId={m.ask}
+                              onAnswer={(answer) => reply(answer)}
+                              onSkip={() => reply(SKIP_ANSWER, { skip: true })}
+                            />
+                          ) : null}
+                          {isInvitation(m) && i === messages.length - 1 && !sending && !gate ? (
+                            <div className="flex flex-wrap gap-2">
+                              {miraConfig.intakeReplyButtons.map((label) => (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  onClick={() => reply(label)}
+                                  className={ANSWER_CHIP}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                          {m.role === "assistant" && m.goal && !minor ? (
+                            <GoalSuggestion text={m.goal} signedIn={signedIn} added={m.goalAdded} />
+                          ) : null}
+                          {m.role === "assistant" && !isInvitation(m) ? (
+                            <div
+                              className={`-ml-2 flex flex-wrap items-center text-[12px] text-ap-muted ${m.live ? "[animation-delay:250ms] motion-safe:animate-mira-reply" : ""}`}
+                            >
+                              <button
+                                type="button"
+                                aria-label="Helpful"
+                                aria-pressed={m.rated === 1}
+                                aria-disabled={m.rated === -1 || undefined}
+                                onClick={() => rate(m, 1)}
+                                className={`${RATE_BUTTON} ${m.rated === 1 ? "text-ap-purple" : ""}`}
+                              >
+                                <ThumbIcon up />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Not helpful"
+                                aria-pressed={m.rated === -1}
+                                aria-disabled={m.rated === 1 || undefined}
+                                onClick={() => rate(m, -1)}
+                                className={`${RATE_BUTTON} ${m.rated === -1 ? "text-ap-purple" : ""}`}
+                              >
+                                <ThumbIcon />
+                              </button>
+                              {m.sources?.length ? (
+                                <span className="ml-1.5 [overflow-wrap:anywhere]">
+                                  Sources:{" "}
+                                  {m.sources.map((s, j) => (
+                                    <span key={s.id}>
+                                      {j > 0 ? ", " : ""}
+                                      {s.link ? (
+                                        <a
+                                          href={s.link}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="underline"
+                                        >
+                                          {s.label}
+                                        </a>
+                                      ) : (
+                                        s.label
+                                      )}
+                                    </span>
+                                  ))}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                      {signedIn && voice.ended && voice.ended.chatId === chatId ? (
+                        <VoiceEnded voice={voice} />
+                      ) : null}
+                      {nps ? (
+                        <div className={CARD}>
+                          {nps === "thanks" ? (
+                            <p role="status" className="text-[14px] text-ap-body">
+                              Thank you, that helps us a lot.
+                            </p>
+                          ) : (
+                            <fieldset>
+                              <legend className="text-[14px] font-semibold">
+                                Quick question: how likely are you to recommend Mira to a friend?
+                              </legend>
+                              <div className="mt-3 flex flex-wrap gap-1.5">
+                                {Array.from({ length: 11 }, (_, n) => (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    onClick={() => answerNps(n)}
+                                    aria-label={`${n} out of 10`}
+                                    className="h-10 min-w-[40px] rounded-full border border-ap-line bg-white text-[14px] hover:border-ap-mist hover:bg-ap-ground"
+                                  >
+                                    {n}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="mt-2 flex justify-between text-[12px] text-ap-muted">
+                                <span>0 = not at all likely</span>
+                                <span>10 = extremely likely</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => answerNps(null)}
+                                className="mt-1 min-h-[44px] text-[13px] text-ap-muted underline"
+                              >
+                                Not now
+                              </button>
+                            </fieldset>
+                          )}
+                        </div>
+                      ) : null}
+                      {reviewFrom ? (
+                        <ReviewAsk from={reviewFrom} onClose={() => setReviewFrom(null)} />
+                      ) : null}
+                      {bodyOpen && bodyDue ? (
+                        <BodyCheck
+                          due={bodyDue}
+                          onStart={() => {
+                            bodyStarted.current = true;
+                          }}
+                          onClose={(done) => {
+                            setBodyOpen(false);
+                            bodyStarted.current = false;
+                            if (done) setBodyDue(null);
+                            else local.snoozeBodyCheck();
+                          }}
+                        />
+                      ) : null}
+                      {sending ? (
+                        <div className="flex items-center gap-2.5 py-1 motion-safe:animate-mira-reply">
+                          <Image
+                            src="/images/mira/mira.webp"
+                            alt=""
+                            width={24}
+                            height={24}
+                            unoptimized
+                            className="h-6 w-6 rounded-full object-cover"
+                          />
+                          <span aria-hidden="true" className="flex items-center gap-1.5">
+                            {[0, 140, 280].map((delay) => (
+                              <span
+                                key={delay}
+                                style={{ animationDelay: `${delay}ms` }}
+                                className="h-[7px] w-[7px] rounded-full bg-ap-purple opacity-60 motion-safe:animate-mira-dot"
+                              />
+                            ))}
+                          </span>
+                        </div>
+                      ) : null}
+                      {/* A saved chat can be deleted on its own (Settings deletes them all). Here,
+                      at its end, rather than in a header that has no room on a small phone.
+                      Signed out, a chat Mira kept (24 Nov 2026), with any other she kept here. */}
+                      {(signedIn ? chatId : anonChat) && !sending && !voiceOn ? (
+                        deleting ? (
+                          <ConfirmDelete
+                            question={
+                              signedIn
+                                ? "Delete this chat? Its messages, and any voice session in it, are deleted for good. Your other chats stay. This can't be undone."
+                                : "Delete this chat? It goes for good, here and on our servers, and so does any other chat Mira kept from this browser. This can't be undone."
+                            }
+                            action={deleting === "busy" ? "Deleting…" : "Delete"}
+                            busy={deleting === "busy"}
+                            error={deleteError}
+                            onConfirm={() => void deleteThisChat()}
+                            onKeep={() => setDeleting(null)}
+                          />
+                        ) : (
+                          <div className="flex justify-center">
+                            <button
+                              ref={deleteOpener}
+                              type="button"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setDeleting("ask");
+                              }}
+                              className="min-h-[44px] px-3 text-[13px] text-ap-muted underline underline-offset-4 hover:text-ap-body"
+                            >
+                              Delete this chat
+                            </button>
+                          </div>
+                        )
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                <p aria-live="polite" className="sr-only">
+                  {said}
+                </p>
+                <div className="mx-auto w-full max-w-[760px] shrink-0 px-3 pt-1 sm:px-6 sm:pt-0">
+                  {/* A voice session keeps its panel (and End) while Mira says her last free reply;
+                  the sign-up card follows once the session ends, above the composer, which
+                  stays: a crisis message is answered whatever the limits. */}
+                  {voiceOn ? (
+                    <VoicePanel voice={voice} onType={typeInstead} />
+                  ) : (
+                    <>
+                      {showGate ? (
+                        <div
+                          className={`${CARD} mb-2.5 flex flex-col gap-3 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] sm:flex-row sm:items-center sm:gap-4 sm:p-5`}
+                        >
+                          <div className="flex-1">
+                            <p className="font-serif text-[18px] font-semibold">
+                              Keep talking with Mira, for free
+                            </p>
+                            <p className="mt-1 text-[14px] leading-normal text-ap-body">
+                              You&apos;ve had your {FREE_LABEL} with Mira. Create a free account to
+                              carry on.
+                              {/* Only while there is a chat to bring along (one just deleted isn't). */}
+                              {started
+                                ? " She'll remember where you left off, and this chat comes with you."
+                                : null}
+                            </p>
+                          </div>
+                          {/* This browser's chat goes into the new account at sign-up. */}
+                          <Link
+                            href="/mira/start"
+                            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white"
+                          >
+                            Create free account
+                          </Link>
+                        </div>
+                      ) : null}
+                      <div
+                        className={`flex flex-col gap-2.5 sm:gap-3.5 ${empty ? "[animation-delay:360ms] motion-safe:animate-mira-in" : ""}`}
+                      >
+                        {/* The pill's edge is a field's (A11Y-8): 3:1 or more on the page in both
+                        themes, and so is its focused purple (lavender is under 3:1 on white). */}
+                        <form
+                          ref={formRef}
+                          className="flex items-end gap-1.5 rounded-[28px] border border-ap-field bg-white py-1.5 pl-5 pr-1.5 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] transition-colors focus-within:border-ap-purple sm:py-2 sm:pl-6 sm:pr-2"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void send(input);
+                          }}
+                        >
+                          <label htmlFor="mira-input" className="sr-only">
+                            Message Mira
+                          </label>
+                          <textarea
+                            id="mira-input"
+                            ref={inputRef}
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              // Enter that picks a word in an input method (Japanese, Chinese…) is not a send.
+                              const composing = e.nativeEvent.isComposing || e.keyCode === 229;
+                              if (e.key === "Enter" && !e.shiftKey && !composing) {
+                                e.preventDefault();
+                                void send(input);
+                              }
+                            }}
+                            rows={1}
+                            maxLength={2000}
+                            enterKeyHint="send"
+                            placeholder="Ask Mira anything…"
+                            className="max-h-[168px] min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-6 caret-ap-purple outline-none placeholder:text-ap-muted sm:min-h-[48px] sm:py-3"
+                          />
+                          {voice.supported && !input.trim() ? (
+                            <TalkButton
+                              onClick={talk}
+                              disabled={sending || !ready}
+                              invited={voice.invited}
+                            />
+                          ) : (
+                            <button
+                              type="submit"
+                              aria-label="Send"
+                              disabled={sending || !input.trim()}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ap-ink text-white transition-[background-color,transform] active:scale-95 disabled:cursor-not-allowed disabled:bg-ap-muted disabled:active:scale-100 sm:h-12 sm:w-12"
+                            >
+                              <svg
+                                aria-hidden="true"
+                                width="18"
+                                height="18"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M12 19V5" />
+                                <path d="M5 12l7-7 7 7" />
+                              </svg>
+                            </button>
+                          )}
+                        </form>
+                        {/* Phones: one row above the composer that scrolls sideways. Wider screens: under
+                      it, centred, never more than two rows (Mark, 21 Nov). */}
+                        {showChips ? (
+                          // Phones: a still row that scrolls sideways by hand, and a prompt that gets
+                          // the keyboard's focus is scrolled into view. It glided in an endless loop
+                          // until round-2 audit A11Y-6 (WCAG 2.2.2: nothing could stop it, and a
+                          // focused prompt slid off the screen). Wider screens: the board's two rows.
+                          <div className="order-first -mx-3 overflow-x-auto px-3 [mask-image:linear-gradient(to_right,transparent,#000_14px,#000_calc(100%-24px),transparent)] [scrollbar-width:none] sm:order-none sm:mx-0 sm:max-h-[66px] sm:overflow-hidden sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
+                            <div className="flex w-max gap-1.5 pr-1.5 sm:w-auto sm:flex-wrap sm:justify-center sm:pr-0">
+                              {miraConfig.starterChips.map((chip, i) => (
+                                <button
+                                  key={chip}
+                                  type="button"
+                                  onClick={() => send(chip)}
+                                  style={{ animationDelay: `${440 + Math.min(i, 7) * 45}ms` }}
+                                  className={CHIP}
+                                >
+                                  {chip}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
+                  {/* Never after an under-18 stop (nobody under 18 is pointed at an account), nor
+                  right under a reply that brought the support lines, like the card. */}
+                  {!gate &&
+                  !minor &&
+                  !lastHadLines &&
+                  freeLeft !== null &&
+                  freeLeft <= 3 &&
+                  !signedIn ? (
+                    <p className="mt-2 text-center text-[12px] text-ap-muted">
+                      {freeLeft === 0
+                        ? "That was your last free message: the next one needs a free account."
+                        : `${freeLeft} more free ${freeLeft === 1 ? "message" : "messages"} before you need a free account.`}
+                    </p>
+                  ) : null}
+                  {/* Always there, so a screen reader hears the line when it comes. */}
+                  <p
+                    aria-live="polite"
+                    className="mt-2 text-center text-[13px] text-ap-muted empty:mt-0"
+                  >
+                    {notice}
+                  </p>
+                  {error || (unloaded && chatId) ? (
+                    <div className="mt-2 text-center">
+                      {unloaded && chatId ? (
+                        <p role="alert" className="text-[13px] text-ap-bad-ink">
+                          This chat didn&apos;t load. Please try again.{" "}
+                          <button
+                            type="button"
+                            onClick={() => void openChat(chatId)}
+                            className="font-semibold underline"
+                          >
+                            Try again
+                          </button>
+                        </p>
+                      ) : null}
+                      {error ? (
+                        <p role="alert" className="text-[13px] text-ap-bad-ink">
+                          {error.text}
+                          {error.signIn ? (
+                            <>
+                              {" "}
+                              {/* Back to this chat afterwards (round-3 R3-CHAT-11). */}
+                              <a href={signInHref()} className="font-semibold underline">
+                                Sign in again
+                              </a>
+                            </>
+                          ) : null}
+                        </p>
+                      ) : null}
+                      <p className="mt-0.5 text-[12px] text-ap-muted">
+                        If you&apos;re in danger right now, open{" "}
+                        <button
+                          type="button"
+                          onClick={() => setSupportOpen(true)}
+                          className="underline"
+                        >
+                          Need support
+                        </button>
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+                {empty ? (
+                  <div aria-hidden="true" className="hidden min-h-0 flex-1 sm:block" />
+                ) : null}
+                {showWelcome ? <ReviewsWelcome place="foot" /> : null}
+                <p className="shrink-0 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 text-center text-[12px] leading-snug text-ap-muted sm:pb-5">
+                  Mira is an AI and can be wrong. She is not a therapist ·{" "}
+                  <button type="button" onClick={() => setSupportOpen(true)} className="underline">
+                    Need support right now?
+                  </button>
+                </p>
+              </main>
             </div>
-            {empty ? <div aria-hidden="true" className="hidden min-h-0 flex-1 sm:block" /> : null}
-            {showWelcome ? <ReviewsWelcome place="foot" /> : null}
-            <p className="shrink-0 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 text-center text-[12px] leading-snug text-ap-muted sm:pb-5">
-              Mira is an AI and can be wrong. She is not a therapist ·{" "}
-              <button type="button" onClick={() => setSupportOpen(true)} className="underline">
-                Need support right now?
-              </button>
-            </p>
-          </main>
+          </div>
+
+          <footer className="mx-auto max-w-[760px] px-4 pb-8 pt-4 sm:px-6">
+            <p className="text-[12px] leading-relaxed text-ap-muted">{DISCLAIMER}</p>
+            <LegalLinks className="mt-4" />
+          </footer>
         </div>
       </div>
 
-      <footer className="mx-auto max-w-[760px] px-4 pb-8 pt-4 sm:px-6">
-        <p className="text-[12px] leading-relaxed text-ap-muted">{DISCLAIMER}</p>
-        <LegalLinks className="mt-4" />
-      </footer>
-
+      {menuOpen ? (
+        <MiraMenu
+          active="chats"
+          chatId={chatId}
+          onNewChat={newChat}
+          newChatBusy={sending || gate || voiceOn}
+          onSupport={() => setSupportOpen(true)}
+          reloadChats
+          onClose={() => setMenuOpen(false)}
+        />
+      ) : null}
       {pending !== null ? (
         <Modal label="Before your first message" onClose={() => setPending(null)}>
           <h2

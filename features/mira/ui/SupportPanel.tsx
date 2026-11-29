@@ -100,11 +100,14 @@ export function Modal({
   label,
   onClose,
   closeOnBackdrop = false,
+  className,
   children,
 }: {
   label: string;
   onClose: () => void;
   closeOnBackdrop?: boolean;
+  /** In place of the panel's own box: the phone menu draws its own sheet (MiraSidebar.tsx). */
+  className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -180,7 +183,10 @@ export function Modal({
       // On phones it sits on the bottom bar where the page has one (--mira-dock, MiraAppFrame), so
       // the bar's labels never show cut beneath it (round-3 R3-UXA-12); elsewhere 1rem above the
       // edge, as before. From sm it is centred.
-      className="mb-[var(--mira-dock,1rem)] mt-auto max-h-[calc(100dvh-var(--mira-dock,1rem)-1.5rem)] w-[calc(100%-2rem)] max-w-[560px] overflow-y-auto rounded-3xl bg-white p-6 text-ap-ink shadow-xl backdrop:bg-black/30 sm:mb-auto sm:max-h-[90dvh]"
+      className={
+        className ??
+        "mb-[var(--mira-dock,1rem)] mt-auto max-h-[calc(100dvh-var(--mira-dock,1rem)-1.5rem)] w-[calc(100%-2rem)] max-w-[560px] overflow-y-auto rounded-3xl bg-white p-6 text-ap-ink shadow-xl backdrop:bg-black/30 sm:mb-auto sm:max-h-[90dvh]"
+      }
     >
       {children}
     </dialog>

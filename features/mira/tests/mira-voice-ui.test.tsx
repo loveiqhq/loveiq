@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
@@ -826,7 +826,7 @@ describe("the end card", () => {
     replies["POST /api/mira/recordings"] = () => ({ body: { kept: false } });
   };
   async function newChatAndType() {
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "New chat" }));
     fireEvent.change(screen.getByLabelText("Message Mira"), { target: { value: "A new topic" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(calls("POST /api/mira/chat")).toHaveLength(2));
@@ -911,7 +911,7 @@ describe("the end card", () => {
     await sayToMira("It's the lights");
     const saved = holdAnswers("/api/mira/recordings");
     fireEvent.click(screen.getByRole("button", { name: "End" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "New chat" }));
     await act(async () => saved.current({ body: { kept: false } }));
     fireEvent.change(screen.getByLabelText("Message Mira"), { target: { value: "A new topic" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));

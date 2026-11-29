@@ -75,6 +75,11 @@ const pairs = (p: Palette): Array<[string, string, string, number]> => [
   // The logo's BETA, "Your chats" and other small labels (muted, not quiet).
   ["Small labels (BETA, 'Your chats') on the page", p.muted, p.paper, 4.5],
   ["Small labels on a grey surface", p.muted, p.ground, 4.5],
+  // The sidebar (29 Nov 2026, MiraSidebar.tsx) on its grey: rows, the open one, the support line.
+  ["Sidebar: a row's words", p.body, p.ground, 4.5],
+  ["Sidebar: the open row's words on its tint", p.ink, over(p.ink, 0.07, p.ground), 4.5],
+  ["Sidebar: Need support right now?", p.plum, p.ground, 4.5],
+  ["Sidebar: the avatar's initial", p.plum, p.lilac, 4.5],
 ];
 
 describe("Mira's colour pairs", () => {

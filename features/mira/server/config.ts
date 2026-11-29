@@ -90,3 +90,31 @@ export const MINOR_COOKIE = "mira_minor";
  */
 export const SOURCE_HEADER = "x-mira-source";
 export const SOURCE_COOKIE = "mira_source";
+
+/**
+ * The sidebar's and the phone menu's moments (ui/MiraSidebar.tsx, 29 Nov 2026), counted on AP ›
+ * Mira › Menu: a place or a chat opened from it, a new chat, the phone menu opened, the wide
+ * screens' sidebar closed or opened. Ids only: never a chat's id or words.
+ */
+export const NAV_EVENTS = [
+  "menu_opened",
+  "sidebar_closed",
+  "sidebar_opened",
+  "place_opened",
+  "chat_opened",
+  "new_chat",
+] as const;
+export const NAV_PLACES = [
+  "home",
+  "journal",
+  "goals",
+  "assessments",
+  "recordings",
+  "coaches",
+  "guide",
+  "settings",
+] as const;
+export const NAV_SURFACES = ["sidebar", "menu"] as const;
+export type NavEvent = (typeof NAV_EVENTS)[number];
+export type NavPlace = (typeof NAV_PLACES)[number];
+export type NavSurface = (typeof NAV_SURFACES)[number];

@@ -34,6 +34,16 @@ export function lookCookie(look: MiraLook, secure: boolean): string {
   return `${LOOK_COOKIE}=${look.theme}.${look.text}; Path=/mira; Max-Age=${YEAR_S}; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
+/**
+ * The wide screens' sidebar, closed to its rail or open (MiraSidebar.tsx), kept like the look so
+ * the first HTML already has it and nothing jumps. Anything but "closed" is open.
+ */
+export const SIDEBAR_COOKIE = "mira_sidebar";
+export const sidebarClosed = (raw: string | null | undefined): boolean => raw === "closed";
+export function sidebarCookie(closed: boolean, secure: boolean): string {
+  return `${SIDEBAR_COOKIE}=${closed ? "closed" : "open"}; Path=/mira; Max-Age=${YEAR_S}; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
 /** The account's saved look (null where never chosen), over this browser's. */
 export function accountLook(
   saved: { theme?: string | null; text_size?: string | null },

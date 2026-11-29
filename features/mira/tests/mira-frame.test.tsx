@@ -22,9 +22,13 @@ const session = vi.hoisted(() => ({ account: null as null | { id: string; email:
 vi.mock("@features/mira/server/session", () => ({ getMiraAccount: async () => session.account }));
 const server = vi.hoisted(() => ({
   profile: null as null | { name: string | null; time_zone: string; country: string | null },
+  chats: [] as Array<{ id: string; title: string; updated_at: string }>,
   hadCrisis: async (_id: string, _since: Date): Promise<boolean> => false,
 }));
-vi.mock("@features/mira/server/store", () => ({ getProfile: async () => server.profile }));
+vi.mock("@features/mira/server/store", () => ({
+  getProfile: async () => server.profile,
+  listChats: async () => server.chats,
+}));
 vi.mock("@features/mira/server/nudges", async (original) => ({
   ...(await original<typeof import("@features/mira/server/nudges")>()),
   hadCrisis: (id: string, since: Date) => server.hadCrisis(id, since),
@@ -189,7 +193,15 @@ describe("the signed-in frame", () => {
         <p>Page</p>
       </MiraAppFrame>
     );
-  const menu = () => screen.getByRole("navigation", { name: "Mira" });
+  // jsdom has no CSS: the phone's bar and the wide screens' sidebar are both in the page.
+  const menu = () =>
+    screen
+      .getAllByRole("navigation", { name: "Mira" })
+      .find((n) => n.hasAttribute("data-mira-bar"))!;
+  const sidebar = () =>
+    screen
+      .getAllByRole("navigation", { name: "Mira" })
+      .find((n) => !n.hasAttribute("data-mira-bar"))!;
   /** Each menu link's address, in order (jsdom has no CSS: a phone and a desktop label both show). */
   const hrefs = () =>
     within(menu())
@@ -209,19 +221,9 @@ describe("the signed-in frame", () => {
 
   it("puts Home, Chat, Journal and Goals on the phone's bar and the rest in More (decision 8)", () => {
     frame("journal");
-    expect(hrefs()).toEqual([
-      "/mira/home",
-      "/mira",
-      "/mira/journal",
-      "/mira/goals",
-      "/mira/assessments",
-      "/mira/recordings",
-      "/mira/coaches",
-      "/mira/guide",
-      "/mira/settings",
-    ]);
-    // One name for the chat on phones and desktop alike (SET-11): never "Coach & chats".
-    expect(within(menu()).getByRole("link", { name: /^Chat/ })).toHaveTextContent("Chat with Mira");
+    expect(hrefs()).toEqual(["/mira/home", "/mira", "/mira/journal", "/mira/goals"]);
+    // SET-11: never "Coach & chats".
+    expect(within(menu()).getByRole("link", { name: "Chat" })).toHaveAttribute("href", "/mira");
     expect(menu()).not.toHaveTextContent("Coach & chats");
     const current = within(menu()).getAllByRole("link", { current: "page" });
     expect(current.map((a) => a.getAttribute("href"))).toEqual(["/mira/journal"]);
@@ -295,6 +297,39 @@ describe("the signed-in frame", () => {
   it("marks nothing as current on a page outside the menu", () => {
     frame(undefined);
     expect(within(menu()).queryAllByRole("link", { current: "page" })).toEqual([]);
+    expect(within(sidebar()).queryAllByRole("link", { current: "page" })).toEqual([]);
+  });
+
+  it("has the sidebar on wide screens: New chat, every place in order, the current one marked", () => {
+    frame("coaches");
+    expect(
+      within(sidebar())
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href"))
+    ).toEqual([
+      "/mira",
+      "/mira/home",
+      "/mira/journal",
+      "/mira/goals",
+      "/mira/assessments",
+      "/mira/recordings",
+      "/mira/coaches",
+      "/mira/guide",
+    ]);
+    expect(within(sidebar()).getByRole("link", { name: "New chat" })).toHaveAttribute(
+      "href",
+      "/mira"
+    );
+    expect(within(sidebar()).getByRole("link", { current: "page" })).toHaveAttribute(
+      "href",
+      "/mira/coaches"
+    );
+    // Settings is the account's own row at the sidebar's foot, as in ChatGPT and Claude.
+    expect(screen.getByRole("link", { name: /Settings$/ })).toHaveAttribute(
+      "href",
+      "/mira/settings"
+    );
+    expect(screen.getByRole("navigation", { name: "Your chats" })).toBeInTheDocument();
   });
 });
 
@@ -322,13 +357,17 @@ describe("the guide's frame (UX-3, SET-6)", () => {
   it("signed in, is the app's frame with Guide marked, so the menu and Home are one tap away", async () => {
     session.account = { id: "u1", email: "robin@example.com" };
     render(await GuideLayout({ children: <p>The guide</p> }));
-    const menu = screen.getByRole("navigation", { name: "Mira" });
-    expect(within(menu).getByRole("link", { current: "page" })).toHaveAttribute(
+    const side = screen
+      .getAllByRole("navigation", { name: "Mira" })
+      .find((n) => !n.hasAttribute("data-mira-bar"))!;
+    expect(within(side).getByRole("link", { current: "page" })).toHaveAttribute(
       "href",
       "/mira/guide"
     );
     expect(screen.getByRole("main")).toHaveTextContent("The guide");
-    expect(screen.getByRole("link", { name: /Mira home$/ })).toHaveAttribute("href", "/mira/home");
+    for (const logo of screen.getAllByRole("link", { name: /Mira home$/ })) {
+      expect(logo).toHaveAttribute("href", "/mira/home");
+    }
   });
 
   it("signed out, is the open pages' frame: the logo and the legal links, no menu", async () => {
@@ -385,7 +424,9 @@ describe("Home", () => {
     expect(screen.getByText("Loading your chats")).toBeInTheDocument();
     expect(await screen.findByText("Your chats didn’t load.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Start with Mira" })).toBeNull();
-    expect(screen.getByRole("link", { name: "New chat" })).toHaveAttribute("href", "/mira");
+    expect(
+      within(screen.getByRole("main")).getByRole("link", { name: "New chat" })
+    ).toHaveAttribute("href", "/mira");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Continue with Mira" })).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([url]) => url === "/api/mira/me")).toHaveLength(2);
@@ -564,7 +605,7 @@ describe("Home", () => {
     const quietPage = () => {
       expect(screen.getAllByText(ADULTS_ONLY)).toHaveLength(1);
       expect(screen.queryByRole("heading", { name: /with Mira$/ })).toBeNull();
-      expect(screen.queryByRole("link", { name: "New chat" })).toBeNull();
+      expect(within(screen.getByRole("main")).queryByRole("link", { name: "New chat" })).toBeNull();
       expect(screen.queryByRole("region", { name: "Daily journal" })).toBeNull();
       expect(screen.queryByRole("searchbox")).toBeNull();
       expect(screen.queryByRole("combobox")).toBeNull();
@@ -673,7 +714,7 @@ describe("Mira's own not-found page (SET-5)", () => {
     session.account = { id: "u1", email: "robin@example.com" };
     render(await MiraNotFound());
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("This page isn’t here");
-    expect(screen.getByRole("navigation", { name: "Mira" })).toBeInTheDocument();
+    expect(screen.getAllByRole("navigation", { name: "Mira" }).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", "/mira/home");
   });
 
@@ -718,8 +759,10 @@ describe("Mira's own error page (SET-17)", () => {
     const retry = vi.fn();
     render(<MiraError error={new Error("boom")} retry={retry} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("This page didn’t load");
-    const menu = screen.getByRole("navigation", { name: "Mira" });
-    expect(within(menu).getByRole("link", { current: "page" })).toHaveAttribute(
+    const side = screen
+      .getAllByRole("navigation", { name: "Mira" })
+      .find((n) => !n.hasAttribute("data-mira-bar"))!;
+    expect(within(side).getByRole("link", { current: "page" })).toHaveAttribute(
       "href",
       "/mira/assessments"
     );
@@ -778,6 +821,29 @@ describe("the support lines, from any page (SET-9)", () => {
 
   it("keep their usual order without one", () => {
     expect(open(null).getAllByRole("region")[0]).toHaveAccessibleName("United States");
+  });
+
+  it("hands the sidebar the account's chats, name and address, open unless this browser closed it", async () => {
+    session.account = { id: "u1", email: "kim@example.com" };
+    server.profile = { name: "Kim", time_zone: "Europe/Berlin", country: "DE" };
+    server.chats = [{ id: "c1", title: "Mirrors", updated_at: "2026-11-28T10:00:00Z" }];
+    const root = (await MiraLayout({ children: null })) as {
+      props: { children: { props: Record<string, unknown> } };
+    };
+    expect(root.props.children.props).toMatchObject({
+      chats: server.chats,
+      failed: false,
+      remember: true,
+      name: "Kim",
+      email: "kim@example.com",
+      closed: false,
+    });
+    session.account = null;
+    const out = (await MiraLayout({ children: null })) as {
+      props: { children: { props: Record<string, unknown> } };
+    };
+    expect(out.props.children.props).toMatchObject({ chats: null, failed: false, email: null });
+    server.chats = [];
   });
 
   it("take the country from the account once, in Mira's layout, for every page", async () => {
