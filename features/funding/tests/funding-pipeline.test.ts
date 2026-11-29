@@ -844,3 +844,52 @@ describe("the calendar feed", () => {
     expect(ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75)).toBe(true);
   });
 });
+
+describe("what the second security review asked for", () => {
+  it("never fetches a private, loopback or link-local address", async () => {
+    const { isPrivateAddress } = await import("@features/funding/server/collect");
+    for (const ip of [
+      "10.1.2.3",
+      "127.0.0.1",
+      "169.254.169.254",
+      "172.20.0.1",
+      "192.168.1.1",
+      "100.64.0.1",
+      "0.0.0.0",
+      "::1",
+      "fe80::1",
+      "fd00::1",
+      "::ffff:10.0.0.1",
+    ]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ["8.8.8.8", "185.199.108.153", "2a00:1450:4001::200e"])
+      expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+
+  it("stores links as the URL parser writes them, and the calendar never breaks a line on one", async () => {
+    const { parseFindings } = await import("@features/funding/logic/types");
+    const { fundingCalendar } = await import("@features/funding/logic/calendar");
+    const [f] = parseFindings([
+      {
+        id: "x-fund",
+        name: "X fund",
+        category: "grant",
+        source_url: "https://x.org/a\r\nX-EVIL:1",
+      },
+    ]).findings;
+    expect(f!.source_url).toBe("https://x.org/aX-EVIL:1");
+    const ics = fundingCalendar(
+      [
+        row({
+          id: "evil",
+          deadline_at: "2026-12-10T10:00:00Z",
+          deadline_kind: "fixed",
+          apply_url: "https://x.org/a\r\nX-EVIL:1",
+        }),
+      ],
+      NOW
+    );
+    expect(ics).not.toMatch(/\r\nX-EVIL/);
+  });
+});

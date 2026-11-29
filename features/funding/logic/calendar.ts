@@ -38,6 +38,9 @@ const day = (iso: string) => iso.slice(0, 10).replace(/-/g, "");
 const nextDay = (iso: string) =>
   day(new Date(Date.parse(`${iso.slice(0, 10)}T12:00:00Z`) + DAY_MS).toISOString());
 
+/** A link as one calendar value: never a line break, which would start a property of its own. */
+const uri = (u: string) => u.replace(/[\u0000-\u001f\u007f]/g, "");
+
 function event(lines: string[]): string[] {
   return ["BEGIN:VEVENT", ...lines, "END:VEVENT"];
 }
@@ -79,7 +82,7 @@ export function fundingCalendar(rows: readonly OpportunityRow[], now: Date): str
           `DTEND:${stamp(end)}`,
           `SUMMARY:${text(`Deadline: ${r.name}`)}`,
           `DESCRIPTION:${text(about)}`,
-          ...(link ? [`URL:${link}`] : []),
+          ...(link ? [`URL:${uri(link)}`] : []),
           "BEGIN:VALARM",
           "ACTION:DISPLAY",
           `DESCRIPTION:${text(`${r.name} closes tomorrow`)}`,
@@ -102,7 +105,7 @@ export function fundingCalendar(rows: readonly OpportunityRow[], now: Date): str
           `DTEND;VALUE=DATE:${nextDay(r.our_deadline)}`,
           `SUMMARY:${text(`Your target: ${r.name}`)}`,
           `DESCRIPTION:${text(about)}`,
-          ...(link ? [`URL:${link}`] : []),
+          ...(link ? [`URL:${uri(link)}`] : []),
         ])
       );
     }

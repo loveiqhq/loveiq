@@ -8,6 +8,7 @@
  * a row (scout.ts). Leads already tracked or already set aside are dropped here.
  */
 import { createHash } from "node:crypto";
+import { lookup } from "node:dns/promises";
 
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -30,6 +31,54 @@ export interface Lead {
 }
 
 const UA = "Mozilla/5.0 (compatible; FundingRadar/1.0)";
+
+/** Private, loopback, link-local, carrier-grade NAT, multicast and unique-local addresses. */
+export function isPrivateAddress(ip: string): boolean {
+  if (ip.includes(":")) {
+    const v = ip.toLowerCase();
+    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateAddress(mapped[1]!);
+    return (
+      v === "::1" || v === "::" || /^fe[89ab]/.test(v) || /^f[cd]/.test(v) || v.startsWith("ff")
+    );
+  }
+  const [a = 0, b = 0] = ip.split(".").map(Number);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    a >= 224
+  );
+}
+
+/**
+ * A fetch for an address the radar did not choose itself (a page an agent reported, a source it
+ * added): public web addresses only, the host resolved and refused when any of its addresses is
+ * private, and every redirect hop checked the same way. The risk is a request into the runner's
+ * own network; what comes back is only fingerprinted or read for links.
+ */
+async function safeFetch(
+  url: string,
+  init: { headers: Record<string, string>; timeoutMs: number }
+): Promise<Response> {
+  let current = url;
+  for (let hop = 0; hop < 5; hop++) {
+    if (!isPublicWebUrl(current)) throw new Error("not a public web address");
+    const addrs = await lookup(new URL(current).hostname, { all: true });
+    if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) {
+      throw new Error("resolves to a private address");
+    }
+    const res = await fetchWithTimeout(current, { ...init, redirect: "manual" });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!next) return res;
+    current = new URL(next, current).toString();
+  }
+  throw new Error("too many redirects");
+}
 
 // ---- What is known already ------------------------------------------------------------------
 
@@ -326,13 +375,12 @@ async function sourceLeads(
   );
   const results = await pool(readable, 6, async (src) => {
     try {
-      const res = await fetchWithTimeout(src.url, {
+      const res = await safeFetch(src.url, {
         headers: {
           "User-Agent": UA,
           Accept: "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*",
         },
         timeoutMs: 15_000,
-        redirect: "follow",
       });
       if (!res.ok)
         return {
@@ -374,7 +422,8 @@ async function sourceLeads(
     for (const l of taken) {
       leads.push({
         source: src.kind === "rss" ? "feed" : "listing",
-        title: l.title,
+        // Another site's words: kept short, and marked as data in the prompt.
+        title: l.title.slice(0, 160),
         url: l.url,
         note: src.area ?? "a funder's own announcements",
       });
@@ -424,7 +473,8 @@ async function newsletterLeads(
     if (!isFunderNewsletter(c.meta?.participants ?? [], c.title ?? "", c.meta?.bulk === true))
       continue;
     keys.push(key);
-    const excerpt = (c.body ?? "").replace(/\s+/g, " ").slice(0, 1200);
+    if (leads.length >= 10) break;
+    const excerpt = (c.body ?? "").replace(/\s+/g, " ").slice(0, 800);
     leads.push({
       source: "newsletter",
       title: c.title,
@@ -491,11 +541,7 @@ export async function collectLeads(
   const at = now.toISOString();
   const read = await pool(pages, 6, async (p) => {
     try {
-      const res = await fetchWithTimeout(p.url, {
-        headers: { "User-Agent": UA },
-        timeoutMs: 12_000,
-        redirect: "follow",
-      });
+      const res = await safeFetch(p.url, { headers: { "User-Agent": UA }, timeoutMs: 12_000 });
       const html = res.ok ? await res.text() : "";
       return { p, status: res.status, hash: res.ok ? pageFingerprint(html) : null };
     } catch {

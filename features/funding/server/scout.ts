@@ -349,8 +349,11 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     const tonight = pickCells(grid, searched, CELL_PASSES * CELLS_PER_PASS);
 
     // 4. The research passes: the night's leads and re-checks, then the grid.
+    // Newsletters are email anyone could send under a funder's name, so they get a pass of their
+    // own with only the general profile: no private facts, no plans, no Ajna's lessons.
+    const letters = collected.leads.filter((l) => l.source === "newsletter");
     const fresh = collected.leads
-      .filter((l) => !l.knownId)
+      .filter((l) => !l.knownId && l.source !== "newsletter")
       .sort(
         (a, b) =>
           (a.deadline ? Date.parse(a.deadline) : Infinity) -
@@ -377,6 +380,13 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
         kind: "check",
         prompt: () => checkPrompt(fresh, recheck, rows, now, plans, profile),
         turns: 90,
+      });
+    }
+    if (letters.length) {
+      passes.push({
+        kind: "newsletters",
+        prompt: () => checkPrompt(letters, [], rows, now, null, COMPANY_PROFILE),
+        turns: 50,
       });
     }
     for (let i = 0; i < tonight.length; i += CELLS_PER_PASS) {
@@ -419,7 +429,7 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       if (parsed.rejected.length) counts[`${pass.kind}_rejected`] = parsed.rejected.slice(0, 5);
       await saveWatch(dismissals(parsed, at).filter((w) => !w.url.startsWith("newsletter:")));
       await keepSources(parsed.sources, "agent");
-      if (pass.kind === "check" && collected.newsletterKeys.length) {
+      if (pass.kind === "newsletters" && collected.newsletterKeys.length) {
         // Read: never offered again, whatever the agent made of them.
         await saveWatch(
           collected.newsletterKeys.map((url): WatchRow => ({
