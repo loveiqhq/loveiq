@@ -163,9 +163,11 @@ export function createSpeaker(tiers: readonly Tier[], onChange: () => void = () 
 // ---- tier 1: the server's voice ----------------------------------------------------------------
 
 export const SPEAK_ROUTE = "/api/mira/voice/speak";
-/** A silent clip: playing it inside the Talk tap lets iOS play this element later, unprompted. */
-const SILENCE =
-  "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+/**
+ * A silent clip (a WAV, base64): playing it inside the Talk tap lets iOS play this element later,
+ * unprompted. Played from a blob: URL, as the page's media-src allows blob: and not data:.
+ */
+const SILENCE = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 
 export function serverTier(lang: string): Tier {
   return {
@@ -173,8 +175,14 @@ export function serverTier(lang: string): Tier {
     async make() {
       if (typeof Audio === "undefined") return null;
       const el = new Audio();
-      el.src = SILENCE; // in the tap's own turn, before any await
-      void el.play().catch(() => {});
+      const silence = URL.createObjectURL(
+        new Blob([Uint8Array.from(atob(SILENCE), (c) => c.charCodeAt(0))], { type: "audio/wav" })
+      );
+      el.src = silence; // in the tap's own turn, before any await
+      void el
+        .play()
+        .catch(() => {})
+        .finally(() => URL.revokeObjectURL(silence));
       const post = (text: string, previous: string | undefined, signal?: AbortSignal) =>
         fetch(SPEAK_ROUTE, {
           method: "POST",

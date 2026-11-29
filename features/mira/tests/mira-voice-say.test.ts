@@ -162,7 +162,7 @@ describe("the server's voice (tier 1)", () => {
       audio = this;
     }
     play() {
-      if (!this.src.startsWith("data:")) this.played.push(this.src);
+      if (this.src !== "blob:silence") this.played.push(this.src);
       return Promise.resolve();
     }
     removeAttribute() {}
@@ -184,14 +184,17 @@ describe("the server's voice (tier 1)", () => {
 
   beforeEach(() => {
     vi.stubGlobal("Audio", FakeAudio);
-    URL.createObjectURL = vi.fn(() => "blob:mira");
+    URL.createObjectURL = vi.fn((b: Blob) =>
+      b.type === "audio/wav" ? "blob:silence" : "blob:mira"
+    );
     URL.revokeObjectURL = vi.fn();
   });
   afterEach(() => vi.unstubAllGlobals());
 
   it("is ready only when the route says { ready: true }", async () => {
     for (const reply of [
-      { ok: false, json: async () => ({}) }, // 401, 403, 503
+      { ok: false, json: async () => ({}) }, // a failure
+      { ok: true, json: async () => ({ ready: false }) }, // signed out, under 18 or switched off
       { ok: true, json: async () => ({ success: true }) }, // some other 200
     ]) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply));
@@ -203,6 +206,10 @@ describe("the server's voice (tier 1)", () => {
     vi.stubGlobal("fetch", fetchMock);
     expect(await serverTier("en-US").make()).not.toBeNull();
     expect(fetchMock.mock.calls[0]![0]).toBe(SPEAK_ROUTE);
+    // The silent clip that unlocks iOS plays from a blob: URL: the page's media-src has no data:.
+    expect(URL.createObjectURL).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "audio/wav" })
+    );
     expect(bodies(fetchMock)[0]).toEqual({ text: "", lang: "en-US" });
   });
 
