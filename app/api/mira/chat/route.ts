@@ -49,7 +49,14 @@ import { invitationShown } from "@features/mira/server/intake";
 import { journalContext } from "@features/mira/server/journal";
 import { cleanTitle, neutralTitle, shownTitle } from "@features/mira/server/chat-titles";
 import { isMinor, stopForMinor } from "@features/mira/server/minor";
-import { askTitle, askModel, type MiraTurn } from "@features/mira/server/model";
+import {
+  askTitle,
+  askModel,
+  streamModel,
+  type MiraTurn,
+  type ModelResult,
+} from "@features/mira/server/model";
+import { streamReply, type Finished } from "@features/mira/server/reply-stream";
 import { CRISIS_QUIET_DAYS, hadCrisis, lastChat } from "@features/mira/server/nudges";
 import {
   STABLE_INSTRUCTIONS,
@@ -125,6 +132,8 @@ const schema = z.object({
   consentVersion: z.string().max(40).optional(),
   /** Signed out: the chat Mira kept from this browser (her last answer's `anonChat`). */
   anonChat: z.string().uuid().optional(),
+  /** The reply comes as it is written (reply-stream.ts), not whole (29 Nov 2026). */
+  stream: z.literal(true).optional(),
 });
 
 /** Signed out, a chat is kept only under the consent that names keeping it (24 Nov 2026). */
@@ -146,11 +155,8 @@ const MAX_BODY_CHARS = 200_000;
 /** The function's own limit (maxDuration, 75 s) less time to store the reply and answer. */
 const ROUTE_BUDGET_MS = 65_000;
 const PER_MINUTE = { bucket: "mira-chat", limit: 20, windowMs: 60_000 };
-const RESTING = () =>
-  NextResponse.json(
-    { error: "Mira is resting for today. Please come back tomorrow." },
-    { status: 503 }
-  );
+const RESTING_BODY = { error: "Mira is resting for today. Please come back tomorrow." };
+const RESTING = () => NextResponse.json(RESTING_BODY, { status: 503 });
 /**
  * Everyone's model calls together, per UTC day (so resting ends at midnight UTC; the team is
  * alerted once that day). Checked only for a message that goes to the model: after the person's
@@ -513,170 +519,192 @@ export async function POST(request: Request) {
           .catch(() => null)
       : Promise.resolve(null);
 
-  const result = await askModel(
-    STABLE_INSTRUCTIONS,
-    [
-      personalInstructions(style, person, {
-        topic: chip === -1,
-        voice: Boolean(voice),
-        invitation: inviting,
-      }),
-      ...(weekly === undefined
-        ? []
-        : [weeklySessionInstructions(weekly, { justBooked: answering === "weekly" })]),
-      ...(opening ? [sessionOpeningInstructions(weekly ?? null, earlier)] : []),
-    ].join("\n\n"),
-    turns,
-    started + ROUTE_BUDGET_MS
-  );
-  if (!result.ok) {
-    // The AI budget is used up (model.ts alerted the team): the resting answer, not "busy".
-    if (result.reason === "budget_exhausted") return RESTING();
-    const status = result.reason === "unconfigured" ? 503 : result.reason === "error" ? 502 : 503;
-    const error =
-      result.reason === "unconfigured"
-        ? "Mira isn't switched on yet."
-        : "Mira is busy for a moment. Please try again.";
-    return NextResponse.json({ error }, { status });
-  }
-  const out = result.refused ? null : parseReply(result.text);
-  const minor = Boolean(out?.minor);
-  if (out?.crisis && !out.text) {
-    // A stop rail fired and the reply held nothing else (the token, perhaps a Sources line):
-    // the fixed message, so the support panel still opens.
-    reply = miraConfig.crisisMessage;
-    crisis = true;
-  } else if (minor && !out?.crisis) {
-    reply = miraConfig.minorMessage; // Sanjin's message G, whatever the model wrote
-  } else if (!out?.text) {
-    // Declined or empty: a neutral line, and the support panel opens in case something happened.
-    reply = miraConfig.refusalMessage;
-    refused = true;
-  } else {
-    reply = out.text;
-    sources = out.sources;
-    crisis = out.crisis;
-    support = out.support;
-    ask = out.ask;
-    goal = out.goal ?? null; // parseReply never offers one beside a crisis or an under-18 stop
-  }
+  const personal = [
+    personalInstructions(style, person, {
+      topic: chip === -1,
+      voice: Boolean(voice),
+      invitation: inviting,
+    }),
+    ...(weekly === undefined
+      ? []
+      : [weeklySessionInstructions(weekly, { justBooked: answering === "weekly" })]),
+    ...(opening ? [sessionOpeningInstructions(weekly ?? null, earlier)] : []),
+  ].join("\n\n");
+  const until = started + ROUTE_BUDGET_MS;
+  const sent = parsed.data; // the checked body, for finish below
 
-  // The invitation is its own message after Mira's reply (with reply buttons). Not when her reply
-  // already asked an intake question: that question's buttons come first.
-  const invitation =
-    inviting && !crisis && !refused && !support && !minor && !ask
-      ? miraConfig.intakeInvitation
-      : null;
+  /**
+   * Everything after the model has answered (or failed), the same for a reply sent whole and one
+   * streamed as it is written (reply-stream.ts): the reply the person sees, stored and counted.
+   * `stopped`: they stopped her mid-reply, and `result` holds the words they saw.
+   */
+  async function finish(result: ModelResult, stopped = false): Promise<Finished> {
+    if (!result.ok) {
+      // The AI budget is used up (model.ts alerted the team): the resting answer, not "busy".
+      if (result.reason === "budget_exhausted") return { status: 503, body: RESTING_BODY };
+      const status = result.reason === "unconfigured" ? 503 : result.reason === "error" ? 502 : 503;
+      const error =
+        result.reason === "unconfigured"
+          ? "Mira isn't switched on yet."
+          : "Mira is busy for a moment. Please try again.";
+      return { status, body: { error } };
+    }
+    const out = result.refused ? null : parseReply(result.text);
+    const minor = Boolean(out?.minor);
+    if (out?.crisis && !out.text) {
+      // A stop rail fired and the reply held nothing else (the token, perhaps a Sources line):
+      // the fixed message, so the support panel still opens.
+      reply = miraConfig.crisisMessage;
+      crisis = true;
+    } else if (minor && !out?.crisis) {
+      reply = miraConfig.minorMessage; // Sanjin's message G, whatever the model wrote
+    } else if (!out?.text) {
+      // Declined or empty: a neutral line, and the support panel opens in case something happened.
+      reply = miraConfig.refusalMessage;
+      refused = true;
+    } else {
+      reply = out.text;
+      sources = out.sources;
+      crisis = out.crisis;
+      support = out.support;
+      ask = out.ask;
+      goal = out.goal ?? null; // parseReply never offers one beside a crisis or an under-18 stop
+    }
 
-  // A declined reply, and the question-9 check-in, open the support lines the way a crisis reply
-  // does (the browser's `crisis`); only a crisis is counted as one (crisis_shown).
-  const lines = crisis || refused || support;
-  let messageId: number | null = null;
-  let title: string | undefined; // a new chat's, as it is shown (Home, the chat list)
-  let anonChat: string | null = null; // the chat kept from this browser, signed out
-  // A new chat is named after its first message, unless the reply to it was a crisis or a
-  // declined one: then by its date, never those words (round-2 audit CHAT-17, lead decision 5).
-  // The question-9 check-in's lines come from a check, not the message, which names it.
-  const now = new Date();
-  const named =
-    crisis || refused ? neutralTitle(now, timeZone) : message.replace(/\s+/g, " ").slice(0, 80);
-  // Mira's name, when it is ready by now or within a moment (never for a crisis, a declined reply
-  // or an under-18 stop).
-  const better =
-    crisis || refused || minor
-      ? null
-      : await Promise.race([
-          naming,
-          new Promise<null>((done) => setTimeout(() => done(null), 1_500)),
-        ]);
-  // A spoken turn is tagged with its voice session in an account only (server/voice.ts).
-  const voiceSession = account ? voice?.session : undefined;
-  const exchange = [
-    { role: "user" as const, content: message, voiceSession },
-    { role: "assistant" as const, content: reply, sources, ask, goal, voiceSession },
-    ...(invitation ? [{ role: "assistant" as const, content: invitation, voiceSession }] : []),
-  ];
-  let titled = false; // Mira named the chat just now (AP › Mira › Menu)
-  if (minor) {
-    // An under-18 stop keeps nothing: stopForMinor deletes the account's chats, this one too,
-    // and what this browser had kept signed out.
-    chatId = null;
-    await stopForMinor(account?.id ?? null);
-  } else if (account && remember) {
-    try {
-      if (!chatId) {
-        chatId = await createChat(account.id, better ?? named);
-        titled = Boolean(better);
-        title = shownTitle(better ?? named, now, timeZone);
-      } else if (
-        better &&
-        openingName &&
-        (await renameChat(account.id, chatId, better, openingName).catch(() => false))
-      ) {
-        title = better; // the list shows Mira's name for it from now on
-        titled = true;
+    // The invitation is its own message after Mira's reply (with reply buttons). Not when her reply
+    // already asked an intake question: that question's buttons come first.
+    const invitation =
+      inviting && !crisis && !refused && !support && !minor && !ask && !stopped
+        ? miraConfig.intakeInvitation
+        : null;
+
+    // A declined reply, and the question-9 check-in, open the support lines the way a crisis reply
+    // does (the browser's `crisis`); only a crisis is counted as one (crisis_shown).
+    const lines = crisis || refused || support;
+    let messageId: number | null = null;
+    let title: string | undefined; // a new chat's, as it is shown (Home, the chat list)
+    let anonChat: string | null = null; // the chat kept from this browser, signed out
+    // A new chat is named after its first message, unless the reply to it was a crisis or a
+    // declined one: then by its date, never those words (round-2 audit CHAT-17, lead decision 5).
+    // The question-9 check-in's lines come from a check, not the message, which names it.
+    const now = new Date();
+    const named =
+      crisis || refused ? neutralTitle(now, timeZone) : message.replace(/\s+/g, " ").slice(0, 80);
+    // Mira's name, when it is ready by now or within a moment (never for a crisis, a declined reply
+    // or an under-18 stop).
+    const better =
+      crisis || refused || minor || stopped
+        ? null
+        : await Promise.race([
+            naming,
+            new Promise<null>((done) => setTimeout(() => done(null), 1_500)),
+          ]);
+    // A spoken turn is tagged with its voice session in an account only (server/voice.ts).
+    const voiceSession = account ? voice?.session : undefined;
+    const exchange = [
+      { role: "user" as const, content: message, voiceSession },
+      { role: "assistant" as const, content: reply, sources, ask, goal, voiceSession },
+      ...(invitation ? [{ role: "assistant" as const, content: invitation, voiceSession }] : []),
+    ];
+    let titled = false; // Mira named the chat just now (AP › Mira › Menu)
+    if (minor) {
+      // An under-18 stop keeps nothing: stopForMinor deletes the account's chats, this one too,
+      // and what this browser had kept signed out.
+      chatId = null;
+      await stopForMinor(account?.id ?? null);
+      // A stopped reply is kept only in a chat that exists: the page that stopped it never hears a
+      // new chat's id (reply-stream.ts).
+    } else if (account && remember && (chatId || !stopped)) {
+      try {
+        if (!chatId) {
+          chatId = await createChat(account.id, better ?? named);
+          titled = Boolean(better);
+          title = shownTitle(better ?? named, now, timeZone);
+        } else if (
+          better &&
+          openingName &&
+          (await renameChat(account.id, chatId, better, openingName).catch(() => false))
+        ) {
+          title = better; // the list shows Mira's name for it from now on
+          titled = true;
+        }
+        const ids = await addMessages(chatId, exchange);
+        messageId = ids[1] ?? null;
+      } catch (err) {
+        // The person still gets the reply; only the saved copy is missing.
+        logger.error({ err }, "mira: the exchange was not stored");
       }
-      const ids = await addMessages(chatId, exchange);
-      messageId = ids[1] ?? null;
-    } catch (err) {
-      // The person still gets the reply; only the saved copy is missing.
-      logger.error({ err }, "mira: the exchange was not stored");
+    } else if (anon && keepsSignedOut(sent) && !stopped) {
+      try {
+        anonChat = await keepAnonExchange(
+          { anonId: anon, consentVersion: CONSENT_VERSION },
+          sent.anonChat,
+          named,
+          exchange
+        );
+      } catch (err) {
+        // As above: the reply still goes out.
+        logger.error({ err }, "mira: a signed-out exchange was not kept");
+      }
     }
-  } else if (anon && keepsSignedOut(parsed.data)) {
-    try {
-      anonChat = await keepAnonExchange(
-        { anonId: anon, consentVersion: CONSENT_VERSION },
-        parsed.data.anonChat,
-        named,
-        exchange
-      );
-    } catch (err) {
-      // As above: the reply still goes out.
-      logger.error({ err }, "mira: a signed-out exchange was not kept");
+
+    if (isFirst) logMiraEvent("chat_started", who, { signedIn: Boolean(account), chip });
+    if (titled) logMiraEvent("chat_titled", who);
+    // With its chat's id, so the picks forget it when that chat is deleted (round-3 R3-DATA-1).
+    if (chip === -1 && out?.topic && !crisis) {
+      logMiraEvent("chat_topic", who, { topic: out.topic, ...(chatId ? { chat: chatId } : {}) });
     }
+    if (answering && INTAKE_IDS.has(answering))
+      logMiraEvent("intake_answered", who, { q: answering });
+    // A reply that was only markers gets the refusal message: it referred nobody.
+    if (out?.refer && !refused) logMiraEvent("referred", who);
+    logMiraEvent("message_sent", who, { signedIn: Boolean(account), chars: message.length });
+    logMiraEvent("reply_shown", who, { sources: sources.map((s) => s.id), crisis });
+    if (stopped) logMiraEvent("reply_stopped", who);
+    if (crisis) logMiraEvent("crisis_shown", who, { country });
+    if (refused) {
+      // Apart from crisis_shown, so the crisis count stays true. The category's id, never text.
+      const why = result.refused ? "refusal" : "empty";
+      logMiraEvent("reply_declined", who, { why, category: result.category ?? null });
+    }
+    if (minor) logMiraEvent("minor_stop", who, { signedIn: Boolean(account) });
+    if (goal) logMiraEvent("goal_suggested", who, { signedIn: Boolean(account) });
+    // The reply that used the last free message brings the sign-up card, never beside the support
+    // lines or an under-18 stop.
+    if (freeLeft === 0 && !lines && !minor) {
+      logMiraEvent("gate_shown", who, { limit: ANON_FREE_MESSAGES });
+    }
+    return {
+      status: 200,
+      body: {
+        reply,
+        sources,
+        crisis: lines,
+        crisisLines: lines ? crisisFor(country) : undefined,
+        chatId,
+        messageId,
+        ...(title ? { title } : {}),
+        ...(minor ? { minor: true } : {}),
+        // A referral (the event's own rule): the chat asks for no rating after it (reviews/ReviewAsk).
+        ...(out?.refer && !refused ? { refer: true } : {}),
+        ...(ask ? { ask } : {}),
+        ...(goal ? { goal } : {}),
+        ...(invitation ? { invitation } : {}),
+        ...(freeLeft === null ? {} : { freeLeft }),
+        ...(anonChat ? { anonChat } : {}),
+      },
+    };
   }
 
-  if (isFirst) logMiraEvent("chat_started", who, { signedIn: Boolean(account), chip });
-  if (titled) logMiraEvent("chat_titled", who);
-  // With its chat's id, so the picks forget it when that chat is deleted (round-3 R3-DATA-1).
-  if (chip === -1 && out?.topic && !crisis) {
-    logMiraEvent("chat_topic", who, { topic: out.topic, ...(chatId ? { chat: chatId } : {}) });
+  if (!parsed.data.stream) {
+    const done = await finish(await askModel(STABLE_INSTRUCTIONS, personal, turns, until));
+    return NextResponse.json(done.body, { status: done.status });
   }
-  if (answering && INTAKE_IDS.has(answering))
-    logMiraEvent("intake_answered", who, { q: answering });
-  // A reply that was only markers gets the refusal message: it referred nobody.
-  if (out?.refer && !refused) logMiraEvent("referred", who);
-  logMiraEvent("message_sent", who, { signedIn: Boolean(account), chars: message.length });
-  logMiraEvent("reply_shown", who, { sources: sources.map((s) => s.id), crisis });
-  if (crisis) logMiraEvent("crisis_shown", who, { country });
-  if (refused) {
-    // Apart from crisis_shown, so the crisis count stays true. The category's id, never text.
-    const why = result.refused ? "refusal" : "empty";
-    logMiraEvent("reply_declined", who, { why, category: result.category ?? null });
-  }
-  if (minor) logMiraEvent("minor_stop", who, { signedIn: Boolean(account) });
-  if (goal) logMiraEvent("goal_suggested", who, { signedIn: Boolean(account) });
-  // The reply that used the last free message brings the sign-up card, never beside the support
-  // lines or an under-18 stop.
-  if (freeLeft === 0 && !lines && !minor) {
-    logMiraEvent("gate_shown", who, { limit: ANON_FREE_MESSAGES });
-  }
-  return NextResponse.json({
-    reply,
-    sources,
-    crisis: lines,
-    crisisLines: lines ? crisisFor(country) : undefined,
-    chatId,
-    messageId,
-    ...(title ? { title } : {}),
-    ...(minor ? { minor: true } : {}),
-    // A referral (the event's own rule): the chat asks for no rating after it (reviews/ReviewAsk).
-    ...(out?.refer && !refused ? { refer: true } : {}),
-    ...(ask ? { ask } : {}),
-    ...(goal ? { goal } : {}),
-    ...(invitation ? { invitation } : {}),
-    ...(freeLeft === null ? {} : { freeLeft }),
-    ...(anonChat ? { anonChat } : {}),
+  return streamReply({
+    signal: request.signal,
+    run: (onText, signal) =>
+      streamModel(STABLE_INSTRUCTIONS, personal, turns, until, onText, signal),
+    finish,
   });
 }
 

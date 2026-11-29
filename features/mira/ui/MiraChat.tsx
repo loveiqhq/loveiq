@@ -29,6 +29,8 @@ import { ReviewAsk, THUMBS_FOR_ASK, reviewAskDue } from "./reviews/ReviewAsk";
 import { TalkButton, VoiceEnded, VoicePanel } from "./voice/VoicePanel";
 import { useVoice } from "./voice/useVoice";
 import {
+  streamChat,
+  type ApiResult,
   local,
   miraApi,
   signInHref,
@@ -58,6 +60,12 @@ import {
 type Message = LocalTurn & {
   messageId?: number | null;
   live?: boolean;
+  /** Her words as she writes them (a streamed reply): growing in place, until `done`. */
+  streaming?: boolean;
+  /** Written as a stream: its words resolved as they came, so nothing replays once it is done. */
+  streamed?: boolean;
+  /** Stopped mid-reply by the person (Stop): her words so far, kept as they were shown. */
+  stopped?: boolean;
   /**
    * A small goal Mira offers with this reply (Challenges & goals), kept with the reply (round-2
    * audit CHAT-9); `goalAdded` once the account's goals hold it (a reopened chat says "Added").
@@ -228,6 +236,10 @@ function Chat({
   const formRef = useRef<HTMLFormElement | null>(null);
   /** The index of the reply that just arrived, for the scroll to its start. */
   const replyAt = useRef<number | null>(null);
+  /** The next change of the list leaves the view as it is (a streamed reply, read where it is). */
+  const stay = useRef(false);
+  /** Stops the reply on its way (the composer's Stop). */
+  const stopper = useRef<AbortController | null>(null);
   useReloadWhenRestored();
   // Talking to Mira (features/mira/ui/voice): spoken turns go through send like typed ones, and
   // the microphone waits while a panel is open over the chat (the support lines above all).
@@ -352,6 +364,10 @@ function Chat({
   useEffect(() => {
     const list = listRef.current;
     if (!list || messages.length === 0) return;
+    if (stay.current) {
+      stay.current = false;
+      return;
+    }
     const reply =
       replyAt.current === null ? null : list.querySelector(`[data-msg="${replyAt.current}"]`);
     replyAt.current = null;
@@ -450,7 +466,62 @@ function Chat({
     setSending(true);
     // A spoken turn has the voice panel's own status ("Mira is thinking"), so not this line too.
     setSaid(opts.voice ? "" : "Mira is writing…");
-    const res = await miraApi<{
+    // Mira's words as she writes them (server/reply-stream.ts): one message of hers that grows in
+    // place, shown from where it starts; Stop keeps what she wrote so far.
+    const controller = new AbortController();
+    stopper.current = controller;
+    let shownSoFar = "";
+    const showing = (text: string) => {
+      if (!shownSoFar) replyAt.current = next.length;
+      shownSoFar = text;
+      setMessages([
+        ...next,
+        { role: "assistant", content: text, live: true, streaming: true, streamed: true },
+      ]);
+    };
+    let res: ApiResult<ChatAnswer>;
+    try {
+      res = await streamChat<ChatAnswer>("/api/mira/chat", chatBody(), showing, controller.signal);
+    } catch {
+      // Stopped: her words so far stay as they were shown (the server keeps them too, in a chat
+      // that exists); with none yet, the message goes back in the box, as if never sent.
+      stopper.current = null;
+      setSending(false);
+      setSaid("");
+      if (shownSoFar) {
+        stay.current = true;
+        setMessages([
+          ...next,
+          { role: "assistant", content: shownSoFar, live: true, streamed: true, stopped: true },
+        ]);
+      } else {
+        setMessages(messages);
+        setInput(message);
+      }
+      inputRef.current?.focus();
+      return;
+    }
+    stopper.current = null;
+    function chatBody(): Record<string, unknown> {
+      return {
+        message,
+        consent: true,
+        ...(chatId ? { chatId } : {}),
+        // Always what the page shows: with "Remember our conversations" off nothing new is stored,
+        // so a saved chat needs it too (round-3 R3-CHAT-1); the server reads its own copy while on.
+        history,
+        // Signed in: a sign-in that ended meanwhile asks for a new one, never goes anonymous.
+        ...(signedIn ? { signedIn: true } : { style }),
+        // Signed out, once this wording was agreed to (now, or before): the server keeps the chat
+        // only under it, in the chat it kept before.
+        ...(!signedIn && (consented || opts.agreed) ? { consentVersion: CONSENT_VERSION } : {}),
+        ...(!signedIn && anonChat ? { anonChat } : {}),
+        ...(answering ? { answering } : {}),
+        ...(opts.voice ? { voice: { session: voice.sessionId() ?? undefined } } : {}),
+        ...(opts.session ? { session: true } : {}),
+      };
+    }
+    type ChatAnswer = {
       reply?: string;
       sources?: Source[];
       crisis?: boolean;
@@ -469,25 +540,7 @@ function Chat({
       refer?: boolean;
       /** Signed out: the chat Mira kept this exchange in (24 Nov 2026). */
       anonChat?: string;
-    }>("/api/mira/chat", {
-      body: {
-        message,
-        consent: true,
-        ...(chatId ? { chatId } : {}),
-        // Always what the page shows: with "Remember our conversations" off nothing new is stored,
-        // so a saved chat needs it too (round-3 R3-CHAT-1); the server reads its own copy while on.
-        history,
-        // Signed in: a sign-in that ended meanwhile asks for a new one, never goes anonymous.
-        ...(signedIn ? { signedIn: true } : { style }),
-        // Signed out, once this wording was agreed to (now, or before): the server keeps the chat
-        // only under it, in the chat it kept before.
-        ...(!signedIn && (consented || opts.agreed) ? { consentVersion: CONSENT_VERSION } : {}),
-        ...(!signedIn && anonChat ? { anonChat } : {}),
-        ...(answering ? { answering } : {}),
-        ...(opts.voice ? { voice: { session: voice.sessionId() ?? undefined } } : {}),
-        ...(opts.session ? { session: true } : {}),
-      },
-    });
+    };
     setSending(false);
     if (opts.voice) voice.answered(res); // she says the reply, or listens again
     // Said out loud: not read out by the live line as well (round-3 R3-CHAT-12). A device with no
@@ -521,6 +574,7 @@ function Chat({
       {
         role: "assistant",
         live: true,
+        ...(shownSoFar ? { streamed: true } : {}),
         content: res.data.reply,
         sources: res.data.sources,
         messageId: res.data.messageId,
@@ -532,7 +586,9 @@ function Chat({
         ? [{ role: "assistant" as const, content: res.data.invitation, live: true }]
         : []),
     ];
-    replyAt.current = next.length;
+    // Streamed, it is already where it was written: nothing moves. Whole, it is shown from its start.
+    if (shownSoFar) stay.current = true;
+    else replyAt.current = next.length;
     setMessages(withReply);
     setSaid(
       spoken ? "" : `Mira: ${[res.data.reply, res.data.invitation].filter(Boolean).join(" ")}`
@@ -928,12 +984,13 @@ function Chat({
   // Mira's words arrive word by word (ui/reveal.tsx): a reply's second part (the invitation) waits
   // for the first, and what follows each comes once its words are in. A crisis reply is there at
   // once, as is every reply where nothing moves.
+  const moving = moves();
   const reveal = new Map<number, { delay: number; after: number }>();
-  if (moves()) {
+  if (moving) {
     let at = 0;
     messages.forEach((m, i) => {
       if (m.role !== "assistant") return void (at = 0);
-      if (!m.live || m.crisis) return;
+      if (!m.live || m.crisis || m.streamed) return;
       const takes = revealMs(wordsIn(withGuideLinks(m.content)));
       reveal.set(i, { delay: at, after: at + takes });
       at += takes;
@@ -1130,10 +1187,10 @@ function Chat({
                           ) : (
                             <p
                               dir="auto"
-                              className={`whitespace-pre-wrap text-[16px] leading-[1.65] [overflow-wrap:anywhere] sm:max-w-[88%] ${m.live && !reveal.has(i) ? "motion-safe:animate-mira-reply" : ""}`}
+                              className={`whitespace-pre-wrap text-[16px] leading-[1.65] [overflow-wrap:anywhere] sm:max-w-[88%] ${m.live && !reveal.has(i) && !m.streamed ? "motion-safe:animate-mira-reply" : ""}`}
                             >
-                              {reveal.has(i) ? (
-                                <RevealText delayMs={reveal.get(i)!.delay}>
+                              {reveal.has(i) || (m.streamed && moving) ? (
+                                <RevealText delayMs={reveal.get(i)?.delay ?? 0} paced={!m.streamed}>
                                   {withGuideLinks(m.content)}
                                 </RevealText>
                               ) : (
@@ -1179,7 +1236,10 @@ function Chat({
                               />
                             </AfterReveal>
                           ) : null}
-                          {m.role === "assistant" && !isInvitation(m) ? (
+                          {m.role === "assistant" &&
+                          !isInvitation(m) &&
+                          !m.streaming &&
+                          !m.stopped ? (
                             <AfterReveal afterMs={after(i)}>
                               <div
                                 className={`-ml-2 flex flex-wrap items-center text-[12px] text-ap-muted ${m.live && !reveal.has(i) ? "[animation-delay:250ms] motion-safe:animate-mira-reply" : ""}`}
@@ -1290,7 +1350,7 @@ function Chat({
                           }}
                         />
                       ) : null}
-                      {sending ? (
+                      {sending && !messages.at(-1)?.streaming ? (
                         <div className="flex items-center gap-2.5 py-1 motion-safe:animate-mira-reply">
                           <span className="relative flex h-6 w-6 shrink-0">
                             <span
@@ -1426,7 +1486,26 @@ function Chat({
                             placeholder="Ask Mira anything…"
                             className="max-h-[168px] min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-6 caret-ap-purple outline-none placeholder:text-ap-muted sm:min-h-[48px] sm:py-3"
                           />
-                          {voice.supported && !input.trim() ? (
+                          {sending && !voiceOn ? (
+                            <button
+                              key="stop"
+                              type="button"
+                              aria-label="Stop"
+                              onClick={() => stopper.current?.abort()}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ap-ink text-white transition-[background-color,transform] active:scale-95 sm:h-12 sm:w-12"
+                            >
+                              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+                                <rect
+                                  x="1"
+                                  y="1"
+                                  width="12"
+                                  height="12"
+                                  rx="2.5"
+                                  fill="currentColor"
+                                />
+                              </svg>
+                            </button>
+                          ) : voice.supported && !input.trim() ? (
                             <TalkButton
                               onClick={talk}
                               disabled={sending || !ready || opening}

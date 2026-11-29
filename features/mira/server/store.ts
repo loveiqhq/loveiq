@@ -514,6 +514,7 @@ export type MiraEventName =
   // One chat renamed from the sidebar (29 Nov 2026): no id, no words.
   | "chat_renamed"
   | "chat_titled"
+  | "reply_stopped"
   | "account_deleted"
   | "nudge_sent"
   | "nudge_clicked"
