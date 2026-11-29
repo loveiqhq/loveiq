@@ -18,6 +18,7 @@ import logger from "@shared/observability/logger";
 import { nameKey, urlKey } from "../logic/merge";
 import {
   classifyBlock,
+  dropBlocks,
   isFunderNewsletter,
   listingLinks,
   parseFeed,
@@ -352,7 +353,8 @@ export const FDB_TERMS = [
 
 const decode = (s: string) =>
   s
-    .replace(/<[^>]+>/g, " ")
+    // A tag never spans another "<", so the scan is linear whatever the page.
+    .replace(/<[^<>]*>/g, " ")
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
@@ -366,11 +368,13 @@ const decode = (s: string) =>
 export function fdbLeadsFrom(html: string): Lead[] {
   const out: Lead[] = [];
   for (const card of html.split('class="card card--horizontal card--fundingprogram"').slice(1)) {
-    const link = card.match(/card--title">\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+    const link = card.match(
+      /card--title">\s*<a[^<>]{0,2000}href="([^"<>]{1,2000})"[^<>]{0,2000}>([\s\S]{0,2000}?)<\/a>/
+    );
     if (!link) continue;
     const path = link[1]!;
     if (!/Foerderprogramm\/(Bund|EU|Land\/Berlin)\//.test(path)) continue;
-    const status = card.match(/subtitle--text">\s*<strong>([\s\S]*?)<\/strong>/);
+    const status = card.match(/subtitle--text">\s*<strong>([\s\S]{0,2000}?)<\/strong>/);
     out.push({
       source: "fdb",
       title: decode(link[2]!),
@@ -417,10 +421,7 @@ const TOKENS = new RegExp(
  * only changed its news teaser or a counter keeps its fingerprint, so it is not re-checked.
  */
 export function pageFingerprint(html: string): string {
-  // Bounded: the first megabyte, no block longer than 200 kB, so the scan stays linear.
-  const text = decode(
-    html.slice(0, 1_000_000).replace(/<(script|style|noscript)\b[\s\S]{0,200000}?<\/\1>/gi, " ")
-  );
+  const text = decode(dropBlocks(html.slice(0, 1_000_000), ["script", "style", "noscript"]));
   const tokens = [
     ...new Set((text.match(TOKENS) ?? []).map((t) => t.toLowerCase().replace(/\s+/g, " "))),
   ];

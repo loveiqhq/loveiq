@@ -11,19 +11,93 @@ export interface Link {
   url: string;
 }
 
+// Every scan below is linear (security review, 29 Nov): no regex may run on to the end of the
+// page once per tag, so a hostile page costs a few reads of itself, never one read per "<".
+
 const decode = (s: string) =>
   s
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, " ")
+    .split("<![CDATA[")
+    .join("")
+    .split("]]>")
+    .join("")
+    // A tag never spans another "<", so a page full of unclosed ones is read once.
+    .replace(/<[^<>]*>/g, " ")
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#0?39;|&apos;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    // A code point past Unicode would throw and lose the whole feed.
+    .replace(/&#(\d{1,12});/g, (_, n: string) =>
+      Number(n) <= 0x10ffff ? String.fromCodePoint(Number(n)) : " "
+    )
     .replace(/\s+/g, " ")
     .trim();
+
+/** Raw-text blocks: unclosed, they run to the end of the page, as in a browser. */
+const RAW = new Set(["script", "style", "noscript"]);
+
+/**
+ * Each <tag ...>inner</tag> of a page, in order. An opener never spans another "<", each close
+ * is searched for once from its opener, and a tag whose close is missing is not searched for
+ * again, so the whole page is read a few times at most.
+ */
+function* elements(html: string, tags: string): Generator<{ attrs: string; inner: string }> {
+  const open = new RegExp(`<(${tags})(?=[\\s>/])([^<>]{0,2000})>`, "gi");
+  const unclosed = new Set<string>();
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tag = m[1]!.toLowerCase();
+    if (unclosed.has(tag)) continue;
+    const close = new RegExp(`</${tag}\\s*>`, "gi");
+    close.lastIndex = open.lastIndex;
+    const c = close.exec(html);
+    if (!c) {
+      unclosed.add(tag);
+      continue;
+    }
+    yield { attrs: m[2]!, inner: html.slice(open.lastIndex, c.index) };
+    open.lastIndex = close.lastIndex;
+  }
+}
+
+const first = (block: string, tag: string): string | null => {
+  for (const e of elements(block, tag)) return e.inner;
+  return null;
+};
+
+/** The page without the given blocks (scripts, menus...), read the same linear way. */
+export function dropBlocks(html: string, tags: readonly string[]): string {
+  const open = new RegExp(`<(${tags.join("|")})(?=[\\s>/])`, "gi");
+  const unclosed = new Set<string>();
+  let out = "";
+  let at = 0;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tag = m[1]!.toLowerCase();
+    if (unclosed.has(tag)) continue;
+    const close = new RegExp(`</${tag}\\s*>`, "gi");
+    close.lastIndex = open.lastIndex;
+    if (close.exec(html)) {
+      out += `${html.slice(at, m.index)} `;
+      at = open.lastIndex = close.lastIndex;
+    } else if (RAW.has(tag)) {
+      return out + html.slice(at, m.index);
+    } else {
+      // A broken menu is left in, so it never hides the page's links.
+      unclosed.add(tag);
+    }
+  }
+  return out + html.slice(at);
+}
+
+/** A path with its %-escapes read; a malformed escape is kept as it stands. */
+const unescapePath = (p: string) => {
+  try {
+    return decodeURIComponent(p);
+  } catch {
+    return p;
+  }
+};
 
 const absolute = (href: string, base: string): string | null => {
   try {
@@ -38,14 +112,13 @@ const absolute = (href: string, base: string): string | null => {
 /** The items of an RSS or Atom feed. */
 export function parseFeed(xml: string, base: string): Link[] {
   const out: Link[] = [];
-  // Bounded: a hostile or broken feed must not make the scan quadratic.
-  for (const block of xml.slice(0, 2_000_000).match(/<(item|entry)\b[\s\S]{0,20000}?<\/\1>/gi) ??
-    []) {
-    const title = decode(block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
+  for (const { inner: block } of elements(xml.slice(0, 2_000_000), "item|entry")) {
+    const title = decode(first(block, "title") ?? "");
+    const guid = first(block, "guid")?.trim();
     const link =
-      block.match(/<link\b[^>]*href="([^"]+)"/i)?.[1] ??
-      block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i)?.[1] ??
-      block.match(/<guid\b[^>]*>(https?:[\s\S]*?)<\/guid>/i)?.[1];
+      block.match(/<link\b[^<>]{0,2000}?href="([^"<>]{1,2000})"/i)?.[1] ??
+      first(block, "link") ??
+      (guid && /^https?:/i.test(guid) ? guid : undefined);
     const url = link ? absolute(link.trim(), base) : null;
     if (title && url && isPublicWebUrl(url)) out.push({ title, url });
   }
@@ -72,20 +145,25 @@ export function listingLinks(html: string, pageUrl: string): Link[] {
   const prefix = page.pathname.replace(/\/[^/]*$/, "/");
   const seen = new Set<string>();
   const out: Link[] = [];
-  // Bounded: the first megabyte, and no block longer than 200 kB, so the scan stays linear.
-  const clean = html
-    .slice(0, 1_000_000)
-    .replace(/<(script|style|noscript|nav|footer|header)\b[\s\S]{0,200000}?<\/\1>/gi, " ");
-  for (const m of clean.matchAll(/<a\b[^>]*href="([^"#][^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
-    const url = absolute(m[1]!, pageUrl);
-    const title = decode(m[2]!);
+  const clean = dropBlocks(html.slice(0, 1_000_000), [
+    "script",
+    "style",
+    "noscript",
+    "nav",
+    "footer",
+    "header",
+  ]);
+  for (const { attrs, inner } of elements(clean, "a")) {
+    const href = attrs.match(/href="([^"#][^"]*)"/i)?.[1];
+    if (!href) continue;
+    const url = absolute(href, pageUrl);
+    const title = decode(inner);
     if (!url || !isPublicWebUrl(url) || title.length < 12) continue;
     const u = new URL(url);
     if (!u.hostname.replace(/^www\./, "").endsWith(host) || NAV.test(u.pathname)) continue;
     if (u.pathname === page.pathname) continue;
     const callLike =
-      CALL_WORDS.test(title) ||
-      CALL_WORDS.test(decodeURIComponent(u.pathname).replace(/[-_/]/g, " "));
+      CALL_WORDS.test(title) || CALL_WORDS.test(unescapePath(u.pathname).replace(/[-_/]/g, " "));
     if (!callLike && !(prefix.length > 1 && u.pathname.startsWith(prefix))) continue;
     const key = urlKey(url) ?? url;
     if (seen.has(key)) continue;
@@ -163,8 +241,8 @@ export function classifyBlock(
   if (status === 401 || status === 403 || status === 429) return "blocked";
   if (status === 0 || status >= 500) return "unreachable";
   if (status >= 200 && status < 300 && linksFound === 0) {
-    const text = head
-      .replace(/<(script|style)\b[\s\S]{0,50000}?<\/\1>/gi, " ")
+    // The visible text of the first megabyte: a long inline script in the head is not text.
+    const text = dropBlocks(body.slice(0, 1_000_000), ["script", "style"])
       .replace(/<[^<>]{0,2000}>/g, " ")
       .replace(/\s+/g, " ")
       .trim();

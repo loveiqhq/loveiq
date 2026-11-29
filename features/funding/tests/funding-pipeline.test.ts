@@ -1035,3 +1035,56 @@ describe("check by hand", () => {
     expect(e.text).toContain('"Check by hand" tab');
   });
 });
+
+describe("what the fourth security review asked for", () => {
+  // Each of these took minutes with the old windowed regexes (one scan per unclosed tag).
+  const HOSTILE = [
+    "<script ".repeat(140_000),
+    "<nav ".repeat(200_000),
+    '<a href="/x">'.repeat(80_000),
+    "<".repeat(1_000_000),
+    `<a href="/call/1">${"<b ".repeat(300_000)}</a>`,
+  ];
+  const ms = (f: () => unknown) => {
+    const t = performance.now();
+    f();
+    return performance.now() - t;
+  };
+
+  it("reads a hostile page in one linear pass", async () => {
+    const { listingLinks, parseFeed, classifyBlock } =
+      await import("@features/funding/logic/sources");
+    for (const page of HOSTILE) {
+      expect(ms(() => listingLinks(page, "https://www.ffg.at/calls/"))).toBeLessThan(1500);
+      expect(ms(() => classifyBlock(200, "https://www.ffg.at/", page, 0))).toBeLessThan(1500);
+      expect(ms(() => pageFingerprint(page))).toBeLessThan(1500);
+    }
+    for (const feed of [
+      "<item>".repeat(300_000),
+      `<item><link href="${"a".repeat(1_000_000)}`,
+      `<item><title>${"<![CDATA[".repeat(100_000)}</title></item>`,
+    ])
+      expect(ms(() => parseFeed(feed, "https://x.org/"))).toBeLessThan(1500);
+  });
+
+  it("keeps a page's links when a menu is left open, and survives broken escapes", async () => {
+    const { listingLinks, parseFeed } = await import("@features/funding/logic/sources");
+    const html =
+      '<header><a href="/x">Home</a><main><a href="/calls/eu-health-2027">Open call: EU health 2027</a>' +
+      '<a href="/calls/%E0%A4%A">Funding call with a broken escape</a>';
+    expect(listingLinks(html, "https://www.ffg.at/calls/").map((l) => l.url)).toEqual([
+      "https://www.ffg.at/calls/eu-health-2027",
+      "https://www.ffg.at/calls/%E0%A4%A",
+    ]);
+    // An unclosed script still hides everything after it, as in a browser.
+    expect(
+      listingLinks('<script>var a="<a href=/calls/x>Call x grant</a>"', "https://www.ffg.at/calls/")
+    ).toEqual([]);
+    expect(
+      parseFeed(
+        "<rss><item><title>Grant &#99999999; call</title><link>https://x.org/c</link></item></rss>",
+        "https://x.org/"
+      )
+    ).toEqual([{ title: "Grant call", url: "https://x.org/c" }]);
+  });
+});
