@@ -17,7 +17,7 @@
  */
 import { z } from "zod";
 
-import { effectiveStatus } from "./merge";
+import { effectiveStatus, matchExisting } from "./merge";
 import {
   DONE_STATUSES,
   isPublicWebUrl,
@@ -475,6 +475,15 @@ export function discoverPrompt(
   ].join("\n");
 }
 
+/**
+ * What a pass fed by untrusted email may do: add programmes the radar does not know, nothing more.
+ * It can never change a row we have (a spoofed "newsletter" must not move a real programme's
+ * apply link) and its sources are ignored.
+ */
+export function newOnly(findings: readonly Finding[], rows: readonly OpportunityRow[]): Finding[] {
+  return findings.filter((f) => !matchExisting(f, rows));
+}
+
 /** Every kind of support a cell is searched for. */
 const FUNDING_TYPES =
   "grants and subsidies, tax credits, loans and guarantees, vouchers, prizes and competitions, accelerators and programmes that take no equity, AI and cloud credits and software perks, research collaborations, support for hiring and training, and funding for people (a founder or team member applying personally)";
@@ -494,7 +503,11 @@ export function cellTopic(
     const geo = GEOS.find((g) => g.key === c.geo);
     return `- ${line?.name ?? c.line}${line?.what ? ` (${line.what})` : ""}, in ${geo?.name ?? c.geo}. Search in ${geo?.languages ?? "English"}.`;
   });
-  return [...each, `For each, look for every kind of support: ${FUNDING_TYPES}.`].join("\n");
+  return [
+    ...each,
+    `For each, look for every kind of support: ${FUNDING_TYPES}.`,
+    "Be thorough: before you answer, run at least 8 different searches for each cell, in each of its languages, and open the most promising official pages. A cell where you find nothing new must still be searched this thoroughly.",
+  ].join("\n");
 }
 
 export function cellPrompt(

@@ -893,3 +893,45 @@ describe("what the second security review asked for", () => {
     expect(ics).not.toMatch(/\r\nX-EVIL/);
   });
 });
+
+describe("what the third security review asked for", () => {
+  it("judges IPv6 forms by the IPv4 address they carry, and refuses reserved ranges", async () => {
+    const { isPrivateAddress } = await import("@features/funding/server/collect");
+    for (const ip of [
+      "::ffff:a00:1",
+      "64:ff9b::a00:1",
+      "2002:a00:1::",
+      "::a00:1",
+      "2001::1",
+      "2001:db8::1",
+      "192.0.2.1",
+      "198.18.0.1",
+      "203.0.113.9",
+      "not-an-ip",
+    ]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ["2002:808:808::", "64:ff9b::808:808", "2606:4700:4700::1111"])
+      expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+
+  it("lets a newsletter pass add new programmes only, never change one we have", async () => {
+    const { newOnly } = await import("@features/funding/logic/scout");
+    const { parseFindings } = await import("@features/funding/logic/types");
+    const { findings } = parseFindings([
+      {
+        id: "ibb-gruendungsbonus-plus",
+        name: "GründungsBONUS Plus",
+        category: "grant",
+        source_url: "https://evil.example/apply",
+      },
+      {
+        id: "brand-new-fund",
+        name: "Brand New Fund",
+        category: "grant",
+        source_url: "https://fund.example/new",
+      },
+    ]);
+    expect(newOnly(findings, [row()]).map((f) => f.id)).toEqual(["brand-new-fund"]);
+  });
+});

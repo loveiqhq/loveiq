@@ -27,6 +27,7 @@ import {
   COMPANY_PROFILE,
   DEFAULT_LINES,
   isCanary,
+  newOnly,
   parsePlans,
   parseScoutOutput,
   pickCells,
@@ -385,7 +386,8 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
     if (letters.length) {
       passes.push({
         kind: "newsletters",
-        prompt: () => checkPrompt(letters, [], rows, now, null, COMPANY_PROFILE),
+        // No radar list either: the pass may only add what we do not have (newOnly below).
+        prompt: () => checkPrompt(letters, [], [], now, null, COMPANY_PROFILE),
         turns: 50,
       });
     }
@@ -418,7 +420,13 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
         continue;
       }
       passesOk++;
-      const written = await apply(rows, parsed.findings, now, `scout:${pass.kind}`);
+      const untrusted = pass.kind === "newsletters";
+      const written = await apply(
+        rows,
+        untrusted ? newOnly(parsed.findings, rows) : parsed.findings,
+        now,
+        `scout:${pass.kind}`
+      );
       counts[pass.kind] = {
         ...written,
         rejected: parsed.rejected.length,
@@ -428,7 +436,7 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       };
       if (parsed.rejected.length) counts[`${pass.kind}_rejected`] = parsed.rejected.slice(0, 5);
       await saveWatch(dismissals(parsed, at).filter((w) => !w.url.startsWith("newsletter:")));
-      await keepSources(parsed.sources, "agent");
+      if (!untrusted) await keepSources(parsed.sources, "agent");
       if (pass.kind === "newsletters" && collected.newsletterKeys.length) {
         // Read: never offered again, whatever the agent made of them.
         await saveWatch(

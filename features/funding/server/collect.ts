@@ -8,7 +8,9 @@
  * a row (scout.ts). Leads already tracked or already set aside are dropped here.
  */
 import { createHash } from "node:crypto";
-import { lookup } from "node:dns/promises";
+import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -32,17 +34,9 @@ export interface Lead {
 
 const UA = "Mozilla/5.0 (compatible; FundingRadar/1.0)";
 
-/** Private, loopback, link-local, carrier-grade NAT, multicast and unique-local addresses. */
-export function isPrivateAddress(ip: string): boolean {
-  if (ip.includes(":")) {
-    const v = ip.toLowerCase();
-    const mapped = v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]!);
-    return (
-      v === "::1" || v === "::" || /^fe[89ab]/.test(v) || /^f[cd]/.test(v) || v.startsWith("ff")
-    );
-  }
-  const [a = 0, b = 0] = ip.split(".").map(Number);
+/** An IPv4 address that is not a public unicast one: private, loopback, link-local, CGNAT,
+ * documentation, benchmarking, IETF protocol assignments, multicast or reserved. */
+function privateV4(a: number, b: number, c: number): boolean {
   return (
     a === 0 ||
     a === 10 ||
@@ -50,32 +44,172 @@ export function isPrivateAddress(ip: string): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
   );
 }
 
+/** The 16 bytes of an IPv6 address in any notation (with "::", or an IPv4 tail), or null. */
+function v6Bytes(ip: string): number[] | null {
+  let v = ip.toLowerCase().split("%")[0]!;
+  const tail = v.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (tail) {
+    const q = tail[1]!.split(".").map(Number);
+    if (q.length !== 4 || q.some((n) => !(n >= 0 && n <= 255))) return null;
+    v =
+      v.slice(0, -tail[1]!.length) +
+      `${((q[0]! << 8) | q[1]!).toString(16)}:${((q[2]! << 8) | q[3]!).toString(16)}`;
+  }
+  const halves = v.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - rest.length;
+  if ((halves.length === 1 && missing !== 0) || missing < 0) return null;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...rest];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.flatMap((g) => {
+    const n = parseInt(g, 16);
+    return [n >> 8, n & 255];
+  });
+}
+
+/**
+ * Whether an address is anything but a public unicast one. IPv6 forms that carry an IPv4 address
+ * (mapped, compatible, NAT64, 6to4) are judged by the address they carry; Teredo and the
+ * documentation range are refused outright.
+ */
+export function isPrivateAddress(ip: string): boolean {
+  if (!ip.includes(":")) {
+    const q = ip.split(".").map(Number);
+    if (q.length !== 4 || q.some((n) => !(n >= 0 && n <= 255))) return true;
+    return privateV4(q[0]!, q[1]!, q[2]!);
+  }
+  const b = v6Bytes(ip);
+  if (!b) return true;
+  const zeros = (from: number, to: number) => b.slice(from, to).every((x) => x === 0);
+  const v4At = (i: number) => privateV4(b[i]!, b[i + 1]!, b[i + 2]!);
+  if (zeros(0, 15) && (b[15] === 0 || b[15] === 1)) return true; // :: and ::1
+  if (zeros(0, 10) && b[10] === 0xff && b[11] === 0xff) return v4At(12); // ::ffff:a.b.c.d
+  if (zeros(0, 12)) return v4At(12); // ::a.b.c.d (compatible)
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) return v4At(12); // 64:ff9b::/96
+  if (b[0] === 0x20 && b[1] === 0x02) return v4At(2); // 2002::/16, 6to4
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3] === 0x00) return true; // Teredo
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x0d && b[3] === 0xb8) return true; // documentation
+  if ((b[0]! & 0xfe) === 0xfc) return true; // fc00::/7 unique local
+  if (b[0] === 0xfe && (b[1]! & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  if (b[0] === 0xff) return true; // multicast
+  return false;
+}
+
+/** A DNS lookup that refuses private addresses, so the connection uses only the address checked. */
+function guardedLookup(
+  hostname: string,
+  options: LookupOptions,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | LookupAddress[],
+    family?: number
+  ) => void
+): void {
+  dnsLookup(hostname, { all: true }, (err, addrs) => {
+    if (err) return callback(err, []);
+    const list = (Array.isArray(addrs) ? addrs : []) as LookupAddress[];
+    if (!list.length || list.some((a) => isPrivateAddress(a.address))) {
+      return callback(
+        Object.assign(new Error("resolves to a private address"), { code: "EPRIVATE" }),
+        []
+      );
+    }
+    if (options.all) return callback(null, list);
+    callback(null, list[0]!.address, list[0]!.family);
+  });
+}
+
+export interface Fetched {
+  ok: boolean;
+  status: number;
+  url: string;
+  text: () => Promise<string>;
+}
+
+const MAX_BODY = 4_000_000;
+
+/** One GET through Node's own client, its DNS answer checked and pinned (no second lookup). */
+function pinnedGet(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number
+): Promise<{ status: number; location: string | null; body: string }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const send = u.protocol === "https:" ? httpsRequest : httpRequest;
+    const timer = setTimeout(() => req.destroy(new Error("timeout")), timeoutMs);
+    const req = send(u, { method: "GET", headers, lookup: guardedLookup }, (res) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      res.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > MAX_BODY) req.destroy(new Error("page too large"));
+        else chunks.push(c);
+      });
+      res.on("end", () => {
+        clearTimeout(timer);
+        const charset = /charset=([\w-]+)/i
+          .exec(String(res.headers["content-type"] ?? ""))?.[1]
+          ?.toLowerCase();
+        const legacy =
+          charset === "iso-8859-1" || charset === "windows-1252" || charset === "latin1";
+        const raw = Buffer.concat(chunks);
+        resolve({
+          status: res.statusCode ?? 0,
+          location: typeof res.headers.location === "string" ? res.headers.location : null,
+          body: legacy ? new TextDecoder("windows-1252").decode(raw) : raw.toString("utf8"),
+        });
+      });
+      res.on("error", (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+    });
+    req.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    req.end();
+  });
+}
+
 /**
  * A fetch for an address the radar did not choose itself (a page an agent reported, a source it
- * added): public web addresses only, the host resolved and refused when any of its addresses is
- * private, and every redirect hop checked the same way. The risk is a request into the runner's
- * own network; what comes back is only fingerprinted or read for links.
+ * added): public web addresses only, the host's addresses checked and the connection pinned to
+ * them, every redirect hop checked the same way. The risk is a request into the runner's own
+ * network; what comes back is only fingerprinted or read for links.
  */
 async function safeFetch(
   url: string,
   init: { headers: Record<string, string>; timeoutMs: number }
-): Promise<Response> {
+): Promise<Fetched> {
   let current = url;
   for (let hop = 0; hop < 5; hop++) {
     if (!isPublicWebUrl(current)) throw new Error("not a public web address");
-    const addrs = await lookup(new URL(current).hostname, { all: true });
-    if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) {
-      throw new Error("resolves to a private address");
+    const res = await pinnedGet(current, init.headers, init.timeoutMs);
+    if (res.status >= 300 && res.status < 400 && res.location) {
+      current = new URL(res.location, current).toString();
+      continue;
     }
-    const res = await fetchWithTimeout(current, { ...init, redirect: "manual" });
-    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-    if (!next) return res;
-    current = new URL(next, current).toString();
+    const at = current;
+    return {
+      ok: res.status >= 200 && res.status < 300,
+      status: res.status,
+      url: at,
+      text: async () => res.body,
+    };
   }
   throw new Error("too many redirects");
 }
