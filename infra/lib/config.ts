@@ -29,13 +29,21 @@ export interface StageConfig {
   readonly dbIpv6Egress: boolean;
   /**
    * vercel.app name still serving this stage's build. CloudFront falls back to it for
-   * `/_next/static` files S3 lacks (pages opened before the switch). Drop at decommission.
+   * `/_next/static` files S3 lacks (pages opened before the switch). REMOVE within 14 days
+   * of the cutover and always BEFORE the Vercel project is deleted: a released vercel.app
+   * name could be claimed by someone else, who would then serve scripts on our site.
    */
   readonly vercelFallbackDomain?: string;
   /** AWS WAF in front of CloudFront: off, counting only (first week), or blocking. */
   readonly waf: "off" | "count" | "block";
   /** GitHub environment the deploy workflow runs in; the deploy roles trust only it. */
   readonly githubEnvironment: string;
+  /**
+   * Audience of Google's workload identity provider for this stage's AWS pool
+   * (//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/...).
+   * Until set, the host may not mint identity tokens at all.
+   */
+  readonly googleWifAudience?: string;
 }
 
 export const GITHUB_REPO = "loveiqhq/loveiq";

@@ -51,7 +51,12 @@ export class CiStack extends Stack {
     scope: Construct,
     id: string,
     cfg: StageConfig,
-    host: { repository: ecr.IRepository; staticBucket: s3.IBucket; instance: ec2.Instance },
+    host: {
+      repository: ecr.IRepository;
+      staticBucket: s3.IBucket;
+      instance: ec2.Instance;
+      deployDocumentName: string;
+    },
     props?: StackProps
   ) {
     super(scope, id, props);
@@ -64,13 +69,18 @@ export class CiStack extends Stack {
       description: "GitHub deploy.yml: push image, upload static files, run deploy.sh via SSM",
     });
     host.repository.grantPullPush(this.deployRole);
-    host.staticBucket.grantPut(this.deployRole);
+    host.staticBucket.grantPut(this.deployRole, "_next/static/*");
+    host.staticBucket.grantPut(this.deployRole, "deploy/*");
     host.staticBucket.grantRead(this.deployRole); // list + get, for `aws s3 sync`
     const instanceArn = `arn:aws:ec2:${this.region}:${this.account}:instance/${host.instance.instanceId}`;
+    // Only the deploy document, never AWS-RunShellScript: CI can deploy, not run anything.
     this.deployRole.addToPolicy(
       new iam.PolicyStatement({
         actions: ["ssm:SendCommand"],
-        resources: [instanceArn, `arn:aws:ssm:${this.region}::document/AWS-RunShellScript`],
+        resources: [
+          instanceArn,
+          `arn:aws:ssm:${this.region}:${this.account}:document/${host.deployDocumentName}`,
+        ],
       })
     );
     this.deployRole.addToPolicy(

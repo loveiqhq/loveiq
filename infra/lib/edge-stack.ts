@@ -83,8 +83,23 @@ export class EdgeStack extends Stack {
       functionAssociations,
     };
     // PostHog proxy (same three routes as next.config.js rewrites). Not cached here, as today.
+    // PostHog gets the query (compression, version) and body, never our cookies or
+    // Authorization: they'd hand a third party admin and staging sessions. CloudFront adds
+    // the viewer IP in X-Forwarded-For itself, which is what PostHog's geo-IP reads.
+    const posthogRequests = new cloudfront.OriginRequestPolicy(this, "PostHogRequests", {
+      comment: "PostHog relay: query and content headers only, no cookies",
+      cookieBehavior: cloudfront.OriginRequestCookieBehavior.none(),
+      queryStringBehavior: cloudfront.OriginRequestQueryStringBehavior.all(),
+      headerBehavior: cloudfront.OriginRequestHeaderBehavior.allowList(
+        // posthog-js signals gzip with ?compression=, not Content-Encoding.
+        "Content-Type",
+        "Origin",
+        "User-Agent"
+      ),
+    });
     const posthog = (host: string): cloudfront.BehaviorOptions => ({
       ...dynamic,
+      originRequestPolicy: posthogRequests,
       origin: new origins.HttpOrigin(host, {
         protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
       }),
@@ -227,6 +242,21 @@ function webAcl(scope: Construct, cfg: StageConfig): wafv2.CfnWebACL {
       managed("AWSManagedRulesAmazonIpReputationList", 0),
       managed("AWSManagedRulesKnownBadInputsRuleSet", 1),
       managed("AWSManagedRulesCommonRuleSet", 2, ["SizeRestrictions_BODY"]),
+      {
+        // Flood guard per viewer IP (the app rate-limits per route on top). 3,000 requests in
+        // 5 minutes is 10 a second, sustained: far above a person, even behind a shared NAT.
+        name: "RatePerIp",
+        priority: 3,
+        statement: {
+          rateBasedStatement: { limit: 3000, evaluationWindowSec: 300, aggregateKeyType: "IP" },
+        },
+        action: cfg.waf === "block" ? { block: {} } : { count: {} },
+        visibilityConfig: {
+          cloudWatchMetricsEnabled: true,
+          sampledRequestsEnabled: true,
+          metricName: "RatePerIp",
+        },
+      },
     ],
   });
 }

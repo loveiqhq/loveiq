@@ -120,6 +120,18 @@ describe("host", () => {
     });
   });
 
+  it("can't mint identity tokens until the Google audience is configured", () => {
+    expect(json(prod.host)).not.toContain("sts:GetWebIdentityToken");
+  });
+
+  it("lets CI run only the deploy document, with an image from this stage's registry", () => {
+    expect(json(prod.ci)).not.toContain("AWS-RunShellScript");
+    const doc = Object.values(prod.host.findResources("AWS::SSM::Document"))[0].Properties;
+    expect(doc.Content.parameters.ImageDigest.allowedPattern).toBe("^sha256:[0-9a-f]{64}$");
+    expect(doc.Content.parameters.Commit.allowedPattern).toBe("^[0-9a-f]{40}$");
+    expect(JSON.stringify(doc.Content.mainSteps)).toContain("@{{ ImageDigest }}");
+  });
+
   it("generates the origin secret and replicates it to the edge region", () => {
     prod.host.hasResourceProperties("AWS::SecretsManager::Secret", {
       Name: "loveiq/prod/origin-verify",
@@ -135,6 +147,9 @@ describe("host", () => {
           Match.objectLike({
             Principal: { Service: "cloudfront.amazonaws.com" },
             Action: "s3:GetObject",
+            Resource: Match.objectLike({
+              "Fn::Join": Match.arrayWith([Match.arrayWith(["/_next/static/*"])]),
+            }),
             Condition: Match.objectLike({ StringEquals: { "AWS:SourceAccount": "111111111111" } }),
           }),
         ]),
@@ -188,6 +203,24 @@ describe("edge", () => {
       "/relay/array/*",
       "/relay/*",
     ]);
+  });
+
+  it("sends PostHog no cookies and no Authorization header", () => {
+    const d = site(prod.edge);
+    const relay = d.CacheBehaviors.filter((b: { PathPattern: string }) =>
+      b.PathPattern.startsWith("/relay/")
+    );
+    expect(relay).toHaveLength(3);
+    for (const b of relay) expect(b.OriginRequestPolicyId).not.toBe(ALL_VIEWER_EXCEPT_HOST);
+    prod.edge.hasResourceProperties("AWS::CloudFront::OriginRequestPolicy", {
+      OriginRequestPolicyConfig: Match.objectLike({
+        CookiesConfig: { CookieBehavior: "none" },
+        HeadersConfig: {
+          HeaderBehavior: "whitelist",
+          Headers: Match.not(Match.arrayWith(["Authorization"])),
+        },
+      }),
+    });
   });
 
   it("falls back to Vercel for static files S3 doesn't have yet", () => {

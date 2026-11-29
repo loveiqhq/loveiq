@@ -6,6 +6,7 @@ import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as route53 from "aws-cdk-lib/aws-route53";
 import * as s3 from "aws-cdk-lib/aws-s3";
+import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { Construct } from "constructs";
@@ -29,6 +30,8 @@ export class HostStack extends Stack {
   readonly appSecret: secretsmanager.Secret;
   readonly originVerify: secretsmanager.Secret;
   readonly originZone: route53.PublicHostedZone;
+  /** The only command CI may run on the host (see deployDocument below). */
+  readonly deployDocumentName: string;
 
   constructor(
     scope: Construct,
@@ -63,11 +66,12 @@ export class HostStack extends Stack {
       ],
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    // CloudFront (OAC) reads objects, only for distributions in this stage's own account.
+    // CloudFront (OAC) reads the static files, only for distributions in this stage's own
+    // account. `deploy/` (host files per commit) is not readable through CloudFront.
     this.staticBucket.addToResourcePolicy(
       new iam.PolicyStatement({
         actions: ["s3:GetObject"],
-        resources: [this.staticBucket.arnForObjects("*")],
+        resources: [this.staticBucket.arnForObjects("_next/static/*")],
         principals: [new iam.ServicePrincipal("cloudfront.amazonaws.com")],
         conditions: {
           StringEquals: { "AWS:SourceAccount": cfg.account },
@@ -130,10 +134,22 @@ export class HostStack extends Stack {
     this.repository.grantPull(role);
     this.appSecret.grantRead(role);
     this.originVerify.grantRead(role);
-    // The google-token sidecar mints an OIDC JWT for Google's workload identity federation.
-    role.addToPolicy(
-      new iam.PolicyStatement({ actions: ["sts:GetWebIdentityToken"], resources: ["*"] })
-    );
+    this.staticBucket.grantRead(role, "deploy/*");
+    // The google-token sidecar mints an OIDC JWT for Google's workload identity federation:
+    // for that one audience and algorithm only, so a stolen role can't sign for anyone else.
+    if (cfg.googleWifAudience) {
+      role.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["sts:GetWebIdentityToken"],
+          resources: ["*"],
+          conditions: {
+            "ForAllValues:StringEquals": { "sts:IdentityTokenAudience": [cfg.googleWifAudience] },
+            Null: { "sts:IdentityTokenAudience": "false" },
+            StringEquals: { "sts:SigningAlgorithm": "RS256" },
+          },
+        })
+      );
+    }
     // Caddy's DNS-01 challenge for the origin certificate: only the one TXT record it needs,
     // so a compromised container can't repoint the origin name (A record) at another server.
     role.addToPolicy(
@@ -260,6 +276,47 @@ export class HostStack extends Stack {
       alarmDescription:
         "Host CPU above baseline long enough to be billed: size up or find the cause",
     }).addAlarmAction(new cwActions.SnsAction(alerts));
+
+    // CI's only way onto the host: fetch this commit's host files and run deploy.sh with an
+    // image from THIS stage's repository. SSM checks the parameters against their patterns
+    // before the script sees them, so nothing else can be injected.
+    const deployDocument = new ssm.CfnDocument(this, "DeployDocument", {
+      name: `LoveIQ-Deploy-${cfg.stage}`,
+      documentType: "Command",
+      updateMethod: "NewVersion",
+      content: {
+        schemaVersion: "2.2",
+        description: `Deploy a commit of loveiq-web to the ${cfg.stage} host, or roll back`,
+        parameters: {
+          Action: { type: "String", allowedValues: ["deploy", "rollback"], default: "deploy" },
+          Commit: { type: "String", allowedPattern: "^[0-9a-f]{40}$", default: "0".repeat(40) },
+          ImageDigest: {
+            type: "String",
+            allowedPattern: "^sha256:[0-9a-f]{64}$",
+            default: `sha256:${"0".repeat(64)}`,
+          },
+        },
+        mainSteps: [
+          {
+            action: "aws:runShellScript",
+            name: "deploy",
+            inputs: {
+              timeoutSeconds: "1800",
+              runCommand: [
+                "set -euo pipefail",
+                'if [ "{{ Action }}" = rollback ]; then exec /opt/loveiq/host/deploy.sh rollback; fi',
+                "tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT",
+                `aws s3 cp "s3://${this.staticBucket.bucketName}/deploy/{{ Commit }}/host.tgz" "$tmp/host.tgz" --only-show-errors`,
+                "install -d -m 0755 /opt/loveiq/host",
+                'tar -xzf "$tmp/host.tgz" -C /opt/loveiq/host',
+                `/opt/loveiq/host/deploy.sh "${this.repository.repositoryUri}@{{ ImageDigest }}" ${cfg.stage} {{ Commit }}`,
+              ],
+            },
+          },
+        ],
+      },
+    });
+    this.deployDocumentName = deployDocument.ref;
 
     new CfnOutput(this, "HostInstanceId", { value: this.instance.instanceId });
     new CfnOutput(this, "RepositoryUri", { value: this.repository.repositoryUri });
