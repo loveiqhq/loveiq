@@ -32,7 +32,7 @@ describe("stripUrlQuery", () => {
     expect(stripUrlQuery("fetch failed for /api/unsubscribe?email=a@b.c")).toBe(
       "fetch failed for /api/unsubscribe"
     );
-    expect(stripUrlQuery("(see /report/x?t=1) and url=/a?b=2#c")).toBe("(see /report/x and url=/a");
+    expect(stripUrlQuery("(see /docs/x?t=1) and url=/a?b=2#c")).toBe("(see /docs/x and url=/a");
     expect(stripUrlQuery('{"u":"/a?b=2","v":"https://h.test/p?q=1"}')).toBe(
       '{"u":"/a","v":"https://h.test/p"}'
     );
@@ -66,6 +66,54 @@ describe("queryStrippingSpanProcessor", () => {
       "http.method": "GET",
       "http.status_code": 200,
     });
+  });
+});
+
+describe("secrets and tokens in the path", () => {
+  it("redacts the whole path of webhook hosts", () => {
+    expect(stripUrlQuery("https://hooks.slack.com/services/T000/B000/sEcReT")).toBe(
+      "https://hooks.slack.com/[redacted]"
+    );
+    expect(stripUrlQuery("POST https://discord.com/api/webhooks/123/sEcReT?wait=1 failed")).toBe(
+      "POST https://discord.com/api/webhooks/[redacted] failed"
+    );
+  });
+  it("masks bearer tokens and private ids in known routes, keeping the rest", () => {
+    const cases: [string, string][] = [
+      ["/report/tok123", "/report/[token]"],
+      ["https://www.loveiq.org/report/tok123?promo=x", "https://www.loveiq.org/report/[token]"],
+      ["GET /report/tok123", "GET /report/[token]"],
+      ["/api/report/share/abc-1", "/api/report/share/[id]"],
+      ["/api/mira/chats/c1/messages", "/api/mira/chats/[id]/messages"],
+      ["/api/admin/submissions/42/timeline", "/api/admin/submissions/[id]/timeline"],
+      ["/admin/submissions/42", "/admin/submissions/[id]"],
+    ];
+    for (const [i, o] of cases) expect(stripUrlQuery(i)).toBe(o);
+  });
+  it("leaves static and already-masked routes alone", () => {
+    for (const u of [
+      "/report/[token]",
+      "/api/report/preview",
+      "/api/report",
+      "/api/admin/submissions/bulk-delete",
+      "/api/admin/submissions",
+      "GET /api/mira/chats/[id]",
+    ])
+      expect(stripUrlQuery(u)).toBe(u);
+  });
+  it("masks span name and url attributes", () => {
+    const span = {
+      name: "GET /report/tok123",
+      attributes: {
+        "http.url": "https://h.test/report/tok123?x=1",
+        "url.path": "/report/tok123",
+        "http.target": "/api/mira/chats/c9",
+        "http.route": "/report/[token]",
+      } as Record<string, unknown>,
+    };
+    queryStrippingSpanProcessor.onEnd(span);
+    expect(JSON.stringify(span)).not.toMatch(/tok123|c9/);
+    expect(span.attributes["http.route"]).toBe("/report/[token]");
   });
 });
 

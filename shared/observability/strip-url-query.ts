@@ -4,9 +4,27 @@
  * One sanitizer, applied centrally (span processor in instrumentation.ts,
  * pino config in logger.ts), so call sites need no changes.
  *
- * Keeps scheme, host and path. Paths themselves are NOT touched (a token in
- * the path, e.g. /report/<token>, is a routing matter, not handled here).
+ * Keeps scheme, host and path, except: (1) webhook hosts whose secret IS the path lose
+ * it entirely, and (2) the table below masks bearer tokens / private ids in known routes.
+ * Routing is untouched; only what is recorded changes. Add a row when a new route carries
+ * a token in its path.
  */
+
+const SEG = `[^/\\s?#"'<>\\[]+`; // one path segment that is not already a [placeholder]
+const PATH_MASKS: [RegExp, string][] = [
+  [/(hooks\.slack\.com)\/[^\s?#"'<>]*/gi, "$1/[redacted]"],
+  [/(discord(?:app)?\.com\/api\/webhooks)\/[^\s?#"'<>]*/gi, "$1/[redacted]"],
+  [new RegExp(`(?<!\\/api)(\\/report\\/)${SEG}`, "g"), "$1[token]"],
+  [new RegExp(`(\\/api\\/report\\/share\\/)${SEG}`, "g"), "$1[id]"],
+  [new RegExp(`(\\/api\\/mira\\/chats\\/)${SEG}`, "g"), "$1[id]"],
+  [
+    new RegExp(
+      `(\\/(?:api\\/)?admin\\/submissions\\/)(?!bulk-delete(?:[/?#\\s"'<>]|$))${SEG}`,
+      "g"
+    ),
+    "$1[id]",
+  ],
+];
 
 // An absolute (or protocol-relative) URL, or a relative path that starts the string or follows
 // whitespace, ( = : or a quote; then ? or # and everything up to whitespace/quote.
@@ -14,8 +32,11 @@ const URL_WITH_QUERY =
   /((?:[a-z][a-z0-9+.-]*:)?\/\/[^\s?#"'<>]*|(?<![^\s(=:"'])\/[^\s?#"'<>]*)[?#][^\s"'<>]*/gi;
 
 export function stripUrlQuery<T>(value: T): T {
-  if (typeof value !== "string" || !/[?#]/.test(value)) return value;
-  return value.replace(URL_WITH_QUERY, "$1") as T;
+  if (typeof value !== "string") return value;
+  let out: string = value;
+  if (out.includes("/")) for (const [re, to] of PATH_MASKS) out = out.replace(re, to);
+  if (/[?#]/.test(out)) out = out.replace(URL_WITH_QUERY, "$1");
+  return out as T;
 }
 
 /**
