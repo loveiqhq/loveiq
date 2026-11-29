@@ -205,6 +205,10 @@ export function driveQuoteEscape(name: string): string {
  * These four are the FALLBACK and the first to be read: the run lists every active Workspace
  * account (companyMailboxes) and walks the billing ones first, so a run that is cut short by
  * the time budget has read the mailboxes that hold the vendor invoices.
+ *
+ * Bills are FILED and written only from these four. A vendor bill found in anyone else's inbox
+ * is listed for a person instead: it may be that person's own subscription, and a verified
+ * sender proves who sent a bill, not who pays it.
  */
 const MAILBOXES = ["ec@loveiq.org", "mb@loveiq.org", "mo@loveiq.org", "teamwork@loveiq.org"];
 
@@ -268,6 +272,11 @@ interface Vendor {
   domains: string[];
   /** Google bills Workspace and Ads from ONE sender, so the sender alone is ambiguous. */
   subject?: RegExp;
+  /**
+   * Exact billing addresses, for a vendor whose domain anyone can make send mail (google.com
+   * also carries Calendar, Forms and Drive mail). When set, only these addresses count.
+   */
+  senders?: string[];
 }
 
 const VENDORS: Vendor[] = [
@@ -285,33 +294,60 @@ const VENDORS: Vendor[] = [
   {
     sheetName: "Google Workspace",
     domains: ["google.com"],
+    senders: ["payments-noreply@google.com"],
     subject: /Google Workspace/i,
   },
 ];
 
-/** The lowercase domain of the address a From header names ("Name <a@b.c>" or "a@b.c"). */
+/** The lowercase address a From header names ("Name <a@b.c>" or "a@b.c"). */
+export function senderAddress(from: string): string {
+  return (/<([^<>]*)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase();
+}
+
+/** The domain of that address. */
 export function senderDomain(from: string): string {
-  const addr = /<([^<>]*)>\s*$/.exec(from)?.[1] ?? from;
-  return (addr.trim().split("@").pop() ?? "").toLowerCase();
+  return senderAddress(from).split("@").pop() ?? "";
 }
 
 const underDomain = (domain: string, d: string) => domain === d || domain.endsWith(`.${d}`);
 
 /**
- * Whether Google's own Authentication-Results show the message really came from `domain`:
- * DMARC passed for a From domain at or under it, or DKIM passed for a signing domain at or under
- * it. ONLY THE FIRST header counts, and it must be stamped by mx.google.com: Gmail prepends its
- * own at delivery, so it is the topmost, and any below it may have been written by the sender,
- * "mx.google.com" included. A bill that can be faked is a number on the cost sheet.
+ * Whether Google's own Authentication-Results show the message really came from the vendor:
+ * DMARC passed for exactly the From domain (at or under the vendor's), or DKIM passed for a
+ * signing domain at or under the vendor's. ONLY THE FIRST header counts, and it must be stamped
+ * by mx.google.com: Gmail prepends its own at delivery, so any below it may have been written by
+ * the sender, "mx.google.com" included. Comments and quoted strings are cut before anything is
+ * read, because they carry text the sender chose (its envelope address), and a method counts only
+ * where it opens its own clause. A bill that can be faked is a number on the cost sheet.
  */
-export function authenticatedAs(results: string[], domain: string): boolean {
-  const top = results[0];
-  if (!top || !/^\s*mx\.google\.com\s*;/i.test(top)) return false;
-  const dmarc = /dmarc=pass[^;]*?header\.from=([^\s;]+)/i.exec(top)?.[1];
-  if (dmarc && underDomain(dmarc.toLowerCase(), domain)) return true;
-  return [...top.matchAll(/dkim=pass[^;]*?header\.(?:d|i)=@?([^\s;]+)/gi)].some((m) =>
-    underDomain((m[1] ?? "").split("@").pop()!.toLowerCase(), domain)
-  );
+export function authenticatedAs(
+  results: string[],
+  vendorDomain: string,
+  fromDomain: string
+): boolean {
+  let top = (results[0] ?? "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  for (let prev = ""; prev !== top;) {
+    prev = top;
+    top = top.replace(/\([^()]*\)/g, " ");
+  }
+  const [authserv = "", ...clauses] = top.split(";");
+  if (authserv.trim().toLowerCase() !== "mx.google.com") return false;
+  return clauses.some((clause) => {
+    const m = /^\s*(dmarc|dkim)=pass(\s[\s\S]*)?$/i.exec(clause);
+    if (!m) return false;
+    const props = new Map(
+      [...(m[2] ?? "").matchAll(/([\w.-]+)=(\S+)/g)].map((p) => [
+        (p[1] ?? "").toLowerCase(),
+        (p[2] ?? "").toLowerCase(),
+      ])
+    );
+    if ((m[1] ?? "").toLowerCase() === "dmarc") {
+      const from = props.get("header.from") ?? "";
+      return from === fromDomain && underDomain(from, vendorDomain);
+    }
+    const signer = (props.get("header.d") ?? props.get("header.i") ?? "").split("@").pop() ?? "";
+    return signer !== "" && underDomain(signer, vendorDomain);
+  });
 }
 
 /** Senders whose bills are not company costs: never filed, never listed as unknown. */
@@ -654,6 +690,7 @@ export async function GET(request: Request) {
     }> = [];
     const invoiced = new Set<string>();
     const unverifiedBills: typeof unknownBills = [];
+    const otherInboxBills: typeof unknownBills = [];
 
     const { boxes: mailboxes, fellBack } = await companyMailboxes();
     let outOfTime = false;
@@ -668,7 +705,9 @@ export async function GET(request: Request) {
         incomplete.push(`no Gmail access to ${mailbox}`);
         continue;
       }
-      const q = encodeURIComponent(`has:attachment filename:pdf newer_than:${LOOKBACK_DAYS}d`);
+      const q = encodeURIComponent(
+        `has:attachment filename:pdf newer_than:${LOOKBACK_DAYS}d -in:sent -in:drafts`
+      );
       // Every page: one page of 100 silently dropped the oldest invoices in a busy mailbox.
       const refs: Array<{ id: string }> = [];
       let pageToken: string | undefined;
@@ -703,11 +742,15 @@ export async function GET(request: Request) {
 
         const msg = await gapi<{
           internalDate: string;
+          labelIds?: string[];
           payload: { headers?: Array<{ name: string; value: string }> };
         }>(
           `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.id}?format=full`,
           gmailToken
         );
+        // Mail written from inside a mailbox (sent, drafts) never passed Gmail's own check, so
+        // every header on it, an "mx.google.com" stamp included, is whatever its writer chose.
+        if (msg.labelIds?.some((l) => l === "SENT" || l === "DRAFT")) continue;
 
         const headers = Object.fromEntries(
           (msg.payload.headers || []).map((h) => [h.name, h.value])
@@ -725,10 +768,13 @@ export async function GET(request: Request) {
           (h) => h.name.toLowerCase() === "message-id"
         )?.value;
 
+        const address = senderAddress(from);
         const domain = senderDomain(from);
         const vendor = VENDORS.find(
           (v) =>
-            v.domains.some((d) => underDomain(domain, d)) && (!v.subject || v.subject.test(subject))
+            v.domains.some((d) => underDomain(domain, d)) &&
+            (!v.senders || v.senders.includes(address)) &&
+            (!v.subject || v.subject.test(subject))
         );
         if (!vendor) {
           // A bill with a PDF from nobody the filing knows: listed for a person, never filed.
@@ -759,9 +805,26 @@ export async function GET(request: Request) {
           .filter((h) => h.name.toLowerCase() === "authentication-results")
           .map((h) => h.value);
         const vendorDomain = vendor.domains.find((d) => underDomain(domain, d)) ?? "";
-        if (!authenticatedAs(results, vendorDomain)) {
+        if (!authenticatedAs(results, vendorDomain, domain)) {
           if (hasPdfPart(msg.payload as { filename?: string; parts?: unknown[] })) {
             unverifiedBills.push({
+              from,
+              subject,
+              mailbox,
+              date: new Date(Number(msg.internalDate)).toISOString().slice(0, 10),
+              id: messageId ?? `${mailbox}/${ref.id}`,
+            });
+          }
+          continue;
+        }
+
+        // Outside the four billing mailboxes a verified vendor bill may be someone's own
+        // subscription: listed for a person, never filed. The billing mailboxes are read first, so
+        // a copy one of them already filed is skipped here.
+        if (!MAILBOXES.includes(mailbox)) {
+          if (messageId && seenMessageIds.has(messageId)) continue;
+          if (hasPdfPart(msg.payload as { filename?: string; parts?: unknown[] })) {
+            otherInboxBills.push({
               from,
               subject,
               mailbox,
@@ -1210,6 +1273,10 @@ export async function GET(request: Request) {
       ...billList(
         unverifiedBills,
         "Not filed, sender could not be verified (no DMARC or DKIM pass for the vendor's domain):"
+      ),
+      ...billList(
+        otherInboxBills,
+        "Vendor bills in other inboxes (not filed: ours, or someone's own? If ours, move that vendor's billing email to ec@):"
       ),
       fellBack
         ? `:warning: *Could not list the Workspace accounts (${escapeSlack(fellBack)}), so only the fixed mailboxes were read:* ${MAILBOXES.join(", ")}.`

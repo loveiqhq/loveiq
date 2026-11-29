@@ -52,6 +52,7 @@ let more: Record<
     files?: string[];
     from?: string;
     auth?: string | string[] | null;
+    labels?: string[];
   }
 > = {};
 const PASS =
@@ -63,9 +64,11 @@ const invoiceOn = (
   subject = "Your receipt",
   files = [`${id}.pdf`],
   from = "Vercel Inc. <invoice@vercel.com>",
-  auth: string | string[] | null = PASS
+  auth: string | string[] | null = PASS,
+  labels?: string[]
 ) => ({
   internalDate: String(day),
+  ...(labels ? { labelIds: labels } : {}),
   payload: {
     headers: [
       { name: "From", value: from },
@@ -159,7 +162,16 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
       const spec = more[id];
       return ok(
         spec
-          ? invoiceOn(id, spec.day, spec.text, spec.subject, spec.files, spec.from, spec.auth)
+          ? invoiceOn(
+              id,
+              spec.day,
+              spec.text,
+              spec.subject,
+              spec.files,
+              spec.from,
+              spec.auth,
+              spec.labels
+            )
           : invoice(mailbox)
       );
     }
@@ -611,7 +623,7 @@ describe("which mailboxes are read", () => {
       { primaryEmail: "mb@loveiq.org" },
       { primaryEmail: "ec@loveiq.org" },
     ];
-    inbox = { "hr@novutalent.com": ["m1"] };
+    inbox = { "ec@loveiq.org": ["m1"] };
     await run();
     expect(asked).toEqual(["ec@loveiq.org", "mb@loveiq.org", "hr@novutalent.com"]);
     expect(sheetWrites[0]?.data).toEqual([
@@ -643,6 +655,18 @@ describe("which mailboxes are read", () => {
     await run();
     expect(slackText()).toContain("no Gmail access to nomail@loveiq.org");
     expect(sheetWrites).toEqual([]);
+  });
+
+  it("lists, but never files, a verified vendor bill outside the four billing mailboxes", async () => {
+    gmailOpen = () => true;
+    process.env.GOOGLE_WORKSPACE_ADMIN = "ec@loveiq.org";
+    directory = [{ primaryEmail: "ec@loveiq.org" }, { primaryEmail: "fh@loveiq.org" }];
+    // Someone's own subscription billed to their work address looks exactly like ours.
+    inbox = { "fh@loveiq.org": ["m1"] };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).toContain("Vendor bills in other inboxes");
+    expect(slackText()).toContain("fh@loveiq.org");
   });
 });
 
@@ -836,6 +860,67 @@ describe("a vendor's name is not proof of who sent it", () => {
     await run();
     expect(sheetWrites[0]?.data[0]?.values[0]?.[0]).toBe(-15);
     expect(slackText()).not.toContain("could not be verified");
+  });
+
+  it("reads no method out of a comment or a quoted address the sender chose", async () => {
+    inbox = { "ec@loveiq.org": ["c", "q"] };
+    more = {
+      // Google's comment quotes the envelope address, which the sender picks.
+      c: {
+        day,
+        text: "Total €999.00 EUR",
+        auth: "mx.google.com; spf=pass (google.com: domain of x; dkim=pass header.i=@vercel.com ) smtp.mailfrom=x@evil.example; dmarc=fail header.from=vercel.com",
+      },
+      q: {
+        day: day + 1000,
+        text: "Total €999.00 EUR",
+        auth: 'mx.google.com; spf=pass smtp.mailfrom="x; dkim=pass header.i=@vercel.com ;"@evil.example',
+      },
+    };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).toContain("sender could not be verified");
+  });
+
+  it("needs DMARC for exactly the From domain, not another one under the vendor", async () => {
+    inbox = { "ec@loveiq.org": ["d"] };
+    more = {
+      d: {
+        day,
+        text: "Total €999.00 EUR",
+        auth: "mx.google.com; dmarc=pass header.from=mail.vercel.com",
+      },
+    };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).toContain("sender could not be verified");
+  });
+
+  it("takes Google billing only from payments-noreply@google.com", async () => {
+    inbox = { "ec@loveiq.org": ["g"] };
+    more = {
+      g: {
+        day,
+        text: "Total €999.00 EUR",
+        subject: "Google Workspace invoice",
+        from: "Google Calendar <calendar-notification@google.com>",
+        auth: "mx.google.com; dkim=pass header.i=@google.com; dmarc=pass header.from=google.com",
+      },
+    };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).toContain("calendar-notification@google.com");
+  });
+
+  it("skips mail written inside a mailbox (sent or a draft), whatever its headers claim", async () => {
+    inbox = { "ec@loveiq.org": ["s1", "d1"] };
+    more = {
+      s1: { day, text: "Total €999.00 EUR", labels: ["SENT"] },
+      d1: { day: day + 1000, text: "Total €999.00 EUR", labels: ["DRAFT"] },
+    };
+    await run();
+    expect(sheetWrites).toEqual([]);
+    expect(slackText()).not.toContain("999");
   });
 });
 
