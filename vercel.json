@@ -47,10 +47,6 @@
       "schedule": "41 * * * *"
     },
     {
-      "path": "/api/cron/conversion-digest",
-      "schedule": "0 9 * * *"
-    },
-    {
       "path": "/api/cron/kpi-weekly",
       "schedule": "15 8 * * *"
     },
@@ -121,10 +117,6 @@
     {
       "path": "/api/cron/ux-review",
       "schedule": "17,47 * * * *"
-    },
-    {
-      "path": "/api/cron/funnel-digest",
-      "schedule": "40 8 * * 1"
     },
     {
       "path": "/api/cron/file-invoices",
