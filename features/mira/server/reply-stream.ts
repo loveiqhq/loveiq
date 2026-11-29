@@ -10,8 +10,9 @@ import type { ModelResult } from "./model";
  * streamed (a declined reply, an under-18 stop, a crisis with no words of its own).
  *
  * Stop (the page goes away mid-reply): the model writes on after the response (its last words
- * cost little), so every check the route makes runs on all she wrote; only the words the person
- * saw are kept as her reply (`stopped`), and nothing is kept when her reply didn't finish.
+ * cost little), so every check the route makes runs on all she wrote (an under-18 stop above all,
+ * whose reply shows nothing); only the words the person saw are kept as her reply (`stopped`):
+ * none when they saw none, or when her reply didn't finish (security review, 29 Nov 2026).
  */
 
 /** The route's answer, the same whether the reply is sent whole or streamed. */
@@ -48,31 +49,26 @@ export function visibleSoFar(raw: string): string {
 export function streamReply(o: {
   /** The request's own: it aborts when the page goes away. */
   signal: AbortSignal;
-  run: (onText: (piece: string) => void, signal: AbortSignal) => Promise<ModelResult>;
+  run: (onText: (piece: string) => void) => Promise<ModelResult>;
   /** `seen`: on Stop, the words the person saw, kept as her reply. */
   finish: (result: ModelResult, stopped?: boolean, seen?: string) => Promise<Finished>;
 }): Response {
   const encoder = new TextEncoder();
-  const upstream = new AbortController();
   let raw = "";
   let shown = "";
   let settled = false; // the reply is being finished: a Stop now changes nothing
   let stopped = false;
   let running: Promise<ModelResult> | null = null;
   const stop = () => {
-    if (settled || stopped) return;
+    if (settled || stopped || !running) return;
     stopped = true;
     const seen = shown;
-    if (!seen.trim() || !running) {
-      upstream.abort(); // nothing shown: nothing to keep
-      return;
-    }
-    // All she writes goes through the route's checks (an under-18 stop, a crisis, a refusal),
-    // never only the words shown, which leave them out (security review, 29 Nov 2026).
     const whole = running;
     scheduleAfterResponse("mira-stopped-reply", async () => {
       const result = await whole;
+      // Her call failed after Stop: the checks still run on what she wrote, and nothing is kept.
       if (result.ok) await o.finish(result, true, seen);
+      else await o.finish({ ok: true, text: raw, refused: false }, true, "");
     });
   };
   o.signal.addEventListener("abort", stop, { once: true });
@@ -95,7 +91,7 @@ export function streamReply(o: {
           if (next.startsWith(shown)) send("delta", { t: next.slice(shown.length) });
           else send("replace", { t: next });
           shown = next;
-        }, upstream.signal)
+        })
         .catch((): ModelResult => ({ ok: false, reason: "error" }));
       const result = await running;
       if (stopped) {
