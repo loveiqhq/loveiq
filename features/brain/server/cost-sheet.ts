@@ -37,6 +37,11 @@ export const NEVER_ATTACHES: Array<{
     subject: /Google Ads/i,
   },
   {
+    sheetName: "ChatGPT",
+    why: "OpenAI emails no invoices since May 2026; the plan is in the admin console",
+    sender: /(^|\.)openai\.com$/i,
+  },
+  {
     sheetName: "Domain - united-domains",
     why: "registrar mails the portfolio owner only",
     sender: /(^|\.)united-domains\.[a-z]+$/i,

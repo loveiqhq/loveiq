@@ -41,7 +41,12 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { getDelegatedToken, GMAIL_SCOPE, DRIVE_WRITE_SCOPE } from "@shared/http/google-oauth";
+import {
+  getDelegatedToken,
+  GMAIL_SCOPE,
+  DRIVE_WRITE_SCOPE,
+  DIRECTORY_SCOPE,
+} from "@shared/http/google-oauth";
 import { googleAdsSearch } from "@shared/http/google-ads";
 import {
   COST_SHEET_ID,
@@ -196,8 +201,61 @@ export function driveQuoteEscape(name: string): string {
  * Not admin@: it is an alias of teamwork@ (its Gmail profile IS teamwork@), so walking
  * both read one mailbox twice. An email that still reaches two mailboxes is counted once,
  * by its Message-ID, in the walk below.
+ *
+ * These four are the FALLBACK and the first to be read: the run lists every active Workspace
+ * account (companyMailboxes) and walks the billing ones first, so a run that is cut short by
+ * the time budget has read the mailboxes that hold the vendor invoices.
  */
 const MAILBOXES = ["ec@loveiq.org", "mb@loveiq.org", "mo@loveiq.org", "teamwork@loveiq.org"];
+
+/**
+ * Every active Workspace account, from the Admin Directory (the call and the subject are
+ * brain-reconcile's), the billing mailboxes first. A directory that cannot be read gives the
+ * fixed list and says why, which the Slack message repeats: a smaller walk is never silent.
+ */
+async function companyMailboxes(): Promise<{ boxes: string[]; fellBack?: string }> {
+  const admin = process.env.GOOGLE_WORKSPACE_ADMIN?.trim();
+  if (!admin) return { boxes: MAILBOXES, fellBack: "GOOGLE_WORKSPACE_ADMIN is not set" };
+  try {
+    const token = await getDelegatedToken(admin, DIRECTORY_SCOPE);
+    if (!token) throw new Error("no directory token");
+    const emails: string[] = [];
+    let pageToken = "";
+    for (let page = 0; page < 10; page++) {
+      const json = await gapi<{
+        users?: Array<{ primaryEmail?: string; archived?: boolean; suspended?: boolean }>;
+        nextPageToken?: string;
+      }>(
+        "https://admin.googleapis.com/admin/directory/v1/users" +
+          // eslint-disable-next-line no-secrets/no-secrets -- query string, not a secret
+          `?customer=my_customer&maxResults=200&query=isSuspended=false` +
+          `&fields=${encodeURIComponent("nextPageToken,users(primaryEmail,archived,suspended)")}` +
+          (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""),
+        token
+      );
+      for (const u of json.users ?? []) {
+        if (u.primaryEmail && !u.archived && !u.suspended)
+          emails.push(u.primaryEmail.toLowerCase());
+      }
+      pageToken = json.nextPageToken ?? "";
+      if (!pageToken) break;
+    }
+    if (pageToken) throw new Error("more than 2,000 accounts");
+    if (!emails.length) throw new Error("no accounts listed");
+    return {
+      boxes: [
+        ...MAILBOXES.filter((m) => emails.includes(m)),
+        ...emails.filter((e) => !MAILBOXES.includes(e)),
+      ],
+    };
+  } catch (err) {
+    logger.warn({ err }, "file-invoices: the Workspace accounts could not be listed");
+    return {
+      boxes: MAILBOXES,
+      fellBack: err instanceof Error ? err.message.slice(0, 120) : "unknown",
+    };
+  }
+}
 
 /**
  * `sheetName` must match column A of the Costs tab exactly — the row is looked up
@@ -214,7 +272,6 @@ interface Vendor {
 
 const VENDORS: Vendor[] = [
   { sheetName: "Claude", domains: ["anthropic.com"] },
-  { sheetName: "ChatGPT", domains: ["openai.com"] },
   { sheetName: "Vercel", domains: ["vercel.com"] },
   { sheetName: "Resend", domains: ["resend.com"] },
   { sheetName: "CookieYes", domains: ["cookieyes.com"] },
@@ -243,19 +300,18 @@ const underDomain = (domain: string, d: string) => domain === d || domain.endsWi
 /**
  * Whether Google's own Authentication-Results show the message really came from `domain`:
  * DMARC passed for a From domain at or under it, or DKIM passed for a signing domain at or under
- * it. Only results stamped by mx.google.com count: a sender can write any header it likes, and
- * a bill that can be faked is a number on the cost sheet.
+ * it. ONLY THE FIRST header counts, and it must be stamped by mx.google.com: Gmail prepends its
+ * own at delivery, so it is the topmost, and any below it may have been written by the sender,
+ * "mx.google.com" included. A bill that can be faked is a number on the cost sheet.
  */
 export function authenticatedAs(results: string[], domain: string): boolean {
-  return results
-    .filter((r) => /^\s*mx\.google\.com\s*;/i.test(r))
-    .some((r) => {
-      const dmarc = /dmarc=pass[^;]*?header\.from=([^\s;]+)/i.exec(r)?.[1];
-      if (dmarc && underDomain(dmarc.toLowerCase(), domain)) return true;
-      return [...r.matchAll(/dkim=pass[^;]*?header\.(?:d|i)=@?([^\s;]+)/gi)].some((m) =>
-        underDomain((m[1] ?? "").split("@").pop()!.toLowerCase(), domain)
-      );
-    });
+  const top = results[0];
+  if (!top || !/^\s*mx\.google\.com\s*;/i.test(top)) return false;
+  const dmarc = /dmarc=pass[^;]*?header\.from=([^\s;]+)/i.exec(top)?.[1];
+  if (dmarc && underDomain(dmarc.toLowerCase(), domain)) return true;
+  return [...top.matchAll(/dkim=pass[^;]*?header\.(?:d|i)=@?([^\s;]+)/gi)].some((m) =>
+    underDomain((m[1] ?? "").split("@").pop()!.toLowerCase(), domain)
+  );
 }
 
 /** Senders whose bills are not company costs: never filed, never listed as unknown. */
@@ -599,11 +655,12 @@ export async function GET(request: Request) {
     const invoiced = new Set<string>();
     const unverifiedBills: typeof unknownBills = [];
 
+    const { boxes: mailboxes, fellBack } = await companyMailboxes();
     let outOfTime = false;
     // A walk that did not cover every mailbox cannot vouch for the months it wrote: recorded
     // as an error and said in #ops, where both cases used to record "success" in silence.
     const incomplete: string[] = [];
-    for (const mailbox of MAILBOXES) {
+    for (const mailbox of mailboxes) {
       if (outOfTime) break;
       const gmailToken = await getDelegatedToken(mailbox, GMAIL_SCOPE);
       if (!gmailToken) {
@@ -615,15 +672,22 @@ export async function GET(request: Request) {
       // Every page: one page of 100 silently dropped the oldest invoices in a busy mailbox.
       const refs: Array<{ id: string }> = [];
       let pageToken: string | undefined;
-      for (let page = 0; page < 10; page++) {
-        const list = await gapi<{ messages?: Array<{ id: string }>; nextPageToken?: string }>(
-          `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=100` +
-            (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""),
-          gmailToken
-        );
-        refs.push(...(list.messages || []));
-        pageToken = list.nextPageToken;
-        if (!pageToken) break;
+      try {
+        for (let page = 0; page < 10; page++) {
+          const list = await gapi<{ messages?: Array<{ id: string }>; nextPageToken?: string }>(
+            `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${q}&maxResults=100` +
+              (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""),
+            gmailToken
+          );
+          refs.push(...(list.messages || []));
+          pageToken = list.nextPageToken;
+          if (!pageToken) break;
+        }
+      } catch (err) {
+        // An account with no mail service must cost this run one mailbox, said in #ops, not all of it.
+        logger.warn({ err, mailbox }, "file-invoices: mailbox could not be listed");
+        incomplete.push(`could not list ${mailbox}`);
+        continue;
       }
       if (pageToken) incomplete.push(`more than 1,000 invoice emails in ${mailbox}`);
 
@@ -1147,6 +1211,9 @@ export async function GET(request: Request) {
         unverifiedBills,
         "Not filed, sender could not be verified (no DMARC or DKIM pass for the vendor's domain):"
       ),
+      fellBack
+        ? `:warning: *Could not list the Workspace accounts (${escapeSlack(fellBack)}), so only the fixed mailboxes were read:* ${MAILBOXES.join(", ")}.`
+        : "",
       "",
       `_No invoice expected by email from: ${NEVER_ATTACHES.map((n) => `${n.sheetName} (${n.why})`).join("; ")}._`,
       incomplete.length
