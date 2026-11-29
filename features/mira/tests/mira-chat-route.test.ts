@@ -901,11 +901,17 @@ describe("POST /api/mira/chat", () => {
     expect(askModel).not.toHaveBeenCalled();
   });
 
-  it("answers a message that may give an age under 18 whole, never streamed", async () => {
-    vi.mocked(askModel).mockResolvedValueOnce({ ok: true, text: "Thank you.", refused: false });
-    const res = await post({ message: "I'm 16 and I hate my body", consent: true, stream: true });
-    expect(res.headers.get("content-type")).toContain("application/json");
-    expect(await res.json()).toMatchObject({ reply: "Thank you." });
+  it("answers whole, never streamed, where any message may give an age under 18", async () => {
+    for (const [message, history] of [
+      ["I'm 16 and I hate my body", []],
+      ["How do I stop comparing?", [{ role: "user", content: "ich bin fünfzehn" }]],
+      ["Any tips?", [{ role: "user", content: "16yo here, gym is hard" }]],
+    ] as const) {
+      vi.mocked(askModel).mockResolvedValueOnce({ ok: true, text: "Thank you.", refused: false });
+      const res = await post({ message, consent: true, stream: true, history });
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toMatchObject({ reply: "Thank you." });
+    }
     expect(streamModel).not.toHaveBeenCalled();
   });
 

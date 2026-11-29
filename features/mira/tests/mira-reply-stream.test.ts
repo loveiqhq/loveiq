@@ -75,33 +75,63 @@ describe("streamReply", () => {
     });
   });
 
-  it("on Stop, stops the model and keeps only the words that were shown, after the response", async () => {
+  it("on Stop, lets her finish out of sight, checks all she wrote and keeps the words shown", async () => {
     const page = new AbortController();
     const finish = vi.fn(async () => finished);
     let modelSignal: AbortSignal | undefined;
+    let end: (r: { ok: true; text: string; refused: boolean }) => void = () => undefined;
     const res = streamReply({
       signal: page.signal,
       run: (onText, signal) => {
         modelSignal = signal;
         onText("You are not alone in this. Mos");
-        return new Promise((resolve) =>
-          signal.addEventListener("abort", () => resolve({ ok: false, reason: "error" }))
-        );
+        return new Promise((resolve) => (end = resolve));
       },
       finish,
     });
     const reader = res.body!.getReader();
     await reader.read(); // the first words
     page.abort();
+    expect(modelSignal?.aborted).toBe(false); // she writes on
+    end({
+      ok: true,
+      text: "You are not alone in this. Most people feel it. [[MINOR]]",
+      refused: false,
+    });
     await flushAfterResponse();
-    expect(modelSignal?.aborted).toBe(true);
     expect(finish).toHaveBeenCalledTimes(1);
-    // The route checks all she wrote (an under-18 stop, a crisis); the words shown are her reply.
     expect(finish).toHaveBeenCalledWith(
-      { ok: true, text: "You are not alone in this. Mos", refused: false },
+      {
+        ok: true,
+        text: "You are not alone in this. Most people feel it. [[MINOR]]",
+        refused: false,
+      },
       true,
       "You are not alone in this."
     );
+  });
+
+  it("on Stop before any words, stops the model and keeps nothing", async () => {
+    const page = new AbortController();
+    const finish = vi.fn(async () => finished);
+    let modelSignal: AbortSignal | undefined;
+    streamReply({
+      signal: page.signal,
+      run: (_onText, signal) => {
+        modelSignal = signal;
+        return new Promise(() => undefined);
+      },
+      finish,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    page.abort();
+    await flushAfterResponse();
+    expect(modelSignal?.aborted).toBe(true);
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing of a reply that begins with the under-18 marker", () => {
+    expect(visibleSoFar("[[MINOR]]\nThank you for telling me. Mira is for adults.")).toBe("");
   });
 });
 

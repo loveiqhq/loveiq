@@ -9,8 +9,9 @@ import type { ModelResult } from "./model";
  * holds, its status included. The reply that counts is `done`'s: it may differ from the words
  * streamed (a declined reply, an under-18 stop, a crisis with no words of its own).
  *
- * Stop (the page goes away mid-reply): the model stops too, and the words the person saw are
- * finished as a reply of their own (`stopped`), after the response.
+ * Stop (the page goes away mid-reply): the model writes on after the response (its last words
+ * cost little), so every check the route makes runs on all she wrote; only the words the person
+ * saw are kept as her reply (`stopped`), and nothing is kept when her reply didn't finish.
  */
 
 /** The route's answer, the same whether the reply is sent whole or streamed. */
@@ -57,17 +58,21 @@ export function streamReply(o: {
   let shown = "";
   let settled = false; // the reply is being finished: a Stop now changes nothing
   let stopped = false;
+  let running: Promise<ModelResult> | null = null;
   const stop = () => {
     if (settled || stopped) return;
     stopped = true;
-    upstream.abort();
     const seen = shown;
-    if (!seen.trim()) return;
-    // All she wrote so far goes through the route's checks (an under-18 stop, a crisis, markers),
+    if (!seen.trim() || !running) {
+      upstream.abort(); // nothing shown: nothing to keep
+      return;
+    }
+    // All she writes goes through the route's checks (an under-18 stop, a crisis, a refusal),
     // never only the words shown, which leave them out (security review, 29 Nov 2026).
-    const written = raw;
+    const whole = running;
     scheduleAfterResponse("mira-stopped-reply", async () => {
-      await o.finish({ ok: true, text: written, refused: false }, true, seen);
+      const result = await whole;
+      if (result.ok) await o.finish(result, true, seen);
     });
   };
   o.signal.addEventListener("abort", stop, { once: true });
@@ -81,9 +86,8 @@ export function streamReply(o: {
           stop(); // the page went away
         }
       };
-      let result: ModelResult;
-      try {
-        result = await o.run((piece) => {
+      running = o
+        .run((piece) => {
           if (stopped) return;
           raw += piece;
           const next = visibleSoFar(raw);
@@ -91,10 +95,9 @@ export function streamReply(o: {
           if (next.startsWith(shown)) send("delta", { t: next.slice(shown.length) });
           else send("replace", { t: next });
           shown = next;
-        }, upstream.signal);
-      } catch {
-        result = { ok: false, reason: "error" };
-      }
+        }, upstream.signal)
+        .catch((): ModelResult => ({ ok: false, reason: "error" }));
+      const result = await running;
       if (stopped) {
         try {
           controller.close();

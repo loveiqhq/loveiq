@@ -137,12 +137,19 @@ const schema = z.object({
 });
 
 /**
- * A message that may give an age under 18 is answered whole, never streamed: Mira's under-18 stop
- * ([[MINOR]], written last) replaces whatever she wrote, which must not show first (security
- * review, 29 Nov 2026). Broad on purpose: a false match only means the reply comes whole.
+ * A chat where anyone may have given an age under 18 is answered whole, never streamed: Mira's
+ * under-18 stop ([[MINOR]]) replaces whatever she wrote, which must not show first (security
+ * review, 29 Nov 2026). The prompt also asks her to put that marker first, and the stream shows
+ * nothing from a marker on. Broad on purpose: a false match only means the reply comes whole.
  */
-const MAY_STATE_AGE =
-  /\b(?:[5-9]|1[0-7])\b|\b(?:years?|yrs?)\s*old\b|\byo\b|jahre|\bans\b|años|anni|\banos\b|\blat\b|jaar|yaş|teen|minor|underage|minderjährig|schule|school|klasse|grade/i;
+const AGE =
+  "(?:1[0-7]|[5-9]|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|zehn|elf|zwölf|dreizehn|vierzehn|fünfzehn|sechzehn|siebzehn|diez|once|doce|trece|catorce|quince|dieciséis|diecisiete|dix|onze|douze|treize|quatorze|quinze|seize|dix-sept|undici|dodici|tredici|quattordici|quindici|sedici|diciassette|doze|treze|catorze|dezesseis|dezessete)";
+const MAY_STATE_AGE = new RegExp(
+  `\\b(?:i'?m|i am|age|aged|ich bin|bin|tengo|tenho|j'?ai|ho|mam|ik ben|soy|sono|je suis)\\s+(?:only\\s+|just\\s+|nur\\s+|erst\\s+|solo\\s+|seulement\\s+)?${AGE}(?![\\d.,])` +
+    `|${AGE}\\s*-?\\s*(?:years?|yrs?|y\\/?o|jahre?|j\\.|ans|años|anni|anos|lat|jaar|yaş)` +
+    "|\\b(?:underage|minor|minderjährig|teen(?:ager)?s?|high school|middle school|schüler(?:in)?)\\b",
+  "i"
+);
 
 /** Signed out, a chat is kept only under the consent that names keeping it (24 Nov 2026). */
 const keepsSignedOut = (raw: Record<string, unknown>) => raw.consentVersion === CONSENT_VERSION;
@@ -704,7 +711,11 @@ export async function POST(request: Request) {
     };
   }
 
-  if (!parsed.data.stream || MAY_STATE_AGE.test(message)) {
+  const mayBeMinor = [
+    message,
+    ...turns.filter((t) => t.role === "user").map((t) => t.content),
+  ].some((words) => typeof words === "string" && MAY_STATE_AGE.test(words));
+  if (!parsed.data.stream || mayBeMinor) {
     const done = await finish(await askModel(STABLE_INSTRUCTIONS, personal, turns, until));
     return NextResponse.json(done.body, { status: done.status });
   }
