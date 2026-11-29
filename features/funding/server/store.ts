@@ -5,6 +5,7 @@
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 
+import type { MailChunk } from "../logic/outcomes";
 import type { OpportunityRow } from "../logic/types";
 
 const ROWS = "/rest/v1/funding_opportunity";
@@ -265,4 +266,15 @@ export async function saveManual(rows: ManualRow[]): Promise<void> {
     }),
     "funding_manual_save"
   );
+}
+
+/** The team's mail Jarvis indexed since a time (threads, newest part last), for funders' replies. */
+export async function loadMail(since: string): Promise<MailChunk[]> {
+  const res = await must(
+    await supabaseFetch(
+      `/rest/v1/brain_chunk?select=source_id,title,body,meta&source=eq.gmail&updated_at=gte.${encodeURIComponent(since)}&order=updated_at.desc&limit=800`
+    ),
+    "funding_mail"
+  );
+  return (await res.json()) as MailChunk[];
 }

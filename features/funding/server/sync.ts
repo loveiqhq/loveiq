@@ -498,6 +498,10 @@ export async function runSync(opts: {
               (c) =>
                 `Closing: ${c.row.name}, ${c.row.deadline_at?.slice(0, 10)} (${c.bucket} days or less)`
             ),
+            ...(email.replies ?? []).map(
+              (x) =>
+                `Funder reply: ${x.row.name}: ${x.change.field} ${x.change.from ?? ""} → ${x.change.to} (${x.change.via})`
+            ),
             ...email.newItems
               .slice(0, 15)
               .map((r) => `New: ${r.name} (${r.funder ?? "?"}), fit ${r.fit_score ?? "?"}/10`),
@@ -513,6 +517,8 @@ export async function runSync(opts: {
               await patchRow(r.id, { target_alert_for: r.our_deadline });
             for (const r of email.nudges ?? [])
               await patchRow(r.id, { nudged_at: now.toISOString() });
+            for (const id of new Set((email.replies ?? []).map((x) => x.row.id)))
+              await patchRow(id, { status_alerted_at: now.toISOString() });
             for (const c of email.closing) {
               await patchRow(c.row.id, {
                 deadline_bucket_sent: c.bucket,

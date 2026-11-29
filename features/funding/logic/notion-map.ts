@@ -82,7 +82,7 @@ const url = (u: string | null | undefined) => ({ url: u || null });
 const latestChange = (r: OpportunityRow) => {
   const c = r.change_log?.[r.change_log.length - 1];
   return c
-    ? `${c.at.slice(0, 10)}: ${c.field.replace(/_/g, " ")} ${c.from ?? "none"} → ${c.to ?? "none"}`
+    ? `${c.at.slice(0, 10)}: ${c.field.replace(/_/g, " ")} ${c.from ?? "none"} → ${c.to ?? "none"}${c.via ? ` (${c.via})` : ""}`
     : "";
 };
 

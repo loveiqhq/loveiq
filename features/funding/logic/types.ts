@@ -307,6 +307,8 @@ export interface OpportunityRow extends HumanFields {
   target_alert_for?: string | null;
   nudged_at?: string | null;
   reviewed_at?: string | null;
+  /** The last funder reply (an email-made change) her email told her about. */
+  status_alerted_at?: string | null;
   active: boolean;
 }
 
@@ -343,4 +345,6 @@ export interface ChangeEntry {
   field: string;
   from: string | number | null;
   to: string | number | null;
+  /** Where the change came from, when not the funder's page: "email <date>: <their words>". */
+  via?: string;
 }

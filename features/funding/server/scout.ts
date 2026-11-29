@@ -31,7 +31,9 @@ import {
   parsePlans,
   parseScoutOutput,
   pickCells,
+  parseSame,
   plansPrompt,
+  samePrompt,
   withFacts,
   plansStale,
   PLANS_TOOLS,
@@ -58,6 +60,13 @@ import {
 } from "../logic/review";
 import { collectLeads } from "./collect";
 import { resultsLine, unlockMap } from "../logic/insights";
+import {
+  followedRows,
+  outcomePatch,
+  outcomesPrompt,
+  parseOutcomes,
+  relevantEmails,
+} from "../logic/outcomes";
 import { dueForCheck, manualItems } from "../logic/manual";
 import {
   addCells,
@@ -77,6 +86,7 @@ import {
   type CellRow,
   type SourceRow,
   type WatchRow,
+  loadMail,
 } from "./store";
 
 const MIN = 60_000;
@@ -89,13 +99,15 @@ const CELLS_PER_PASS = 2;
 /** One batch of the relevance review: no tools, one answer. */
 const REVIEW_TIMEOUT_MS = 6 * MIN;
 /** The whole night, for the stall watch: collect + context step + check + grid passes + review. */
+// Passes: the check, the grid passes and the newsletters; then the review and the replies.
 export const SCOUT_BUDGET_SEC =
-  (8 * MIN + PLANS_TIMEOUT_MS + (1 + CELL_PASSES) * PASS_TIMEOUT_MS + REVIEW_TIMEOUT_MS) / 1000;
+  (8 * MIN + PLANS_TIMEOUT_MS + (2 + CELL_PASSES) * PASS_TIMEOUT_MS + 2 * REVIEW_TIMEOUT_MS) / 1000;
 /** The monthly audit: its areas three at a time, each up to 20 minutes. */
 const AUDIT_PASS_MS = 20 * MIN;
 const AUDIT_PARALLEL = 3;
+// The areas three at a time, then the pass that drops finds we already have.
 export const AUDIT_BUDGET_SEC =
-  (5 * MIN + Math.ceil(AUDIT_AREAS.length / AUDIT_PARALLEL) * AUDIT_PASS_MS) / 1000;
+  (5 * MIN + Math.ceil(AUDIT_AREAS.length / AUDIT_PARALLEL) * AUDIT_PASS_MS + 6 * MIN) / 1000;
 const MAX_LEADS = 60;
 /** Unattended work runs on Sonnet, never Opus (Eman, 28 Nov 2026). */
 export const SCOUT_MODEL = "sonnet";
@@ -552,7 +564,12 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       error: String(err).slice(0, 200),
     }));
 
-    // 6. Mondays: the week's coverage, as a Jarvis notice.
+    // 6. Funders' replies in the team's mail: Ajna's status moves forward, her email tells her.
+    counts.replies = await runReplies(now, rows).catch((err) => ({
+      error: String(err).slice(0, 200),
+    }));
+
+    // 7. Mondays: the week's coverage, as a Jarvis notice.
     if (
       new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short" }).format(
         now
@@ -616,6 +633,34 @@ export async function runReview(
     }
   });
   return out;
+}
+
+/**
+ * Funders' replies (Eman, 29 Nov 2026): the last four days of the team's mail in Jarvis, the
+ * emails naming a programme Ajna works on, read by a pass with no tools. A status moves forward
+ * only, and only on a sentence really in the email.
+ */
+export async function runReplies(
+  now: Date,
+  rows: OpportunityRow[]
+): Promise<{ emails: number; changed: number; failed?: string }> {
+  const followed = followedRows(rows);
+  if (!followed.length) return { emails: 0, changed: 0 };
+  const mail = await loadMail(new Date(now.getTime() - 4 * 86_400_000).toISOString());
+  const emails = relevantEmails(mail, followed);
+  if (!emails.length) return { emails: 0, changed: 0 };
+  const res = await textPass(outcomesPrompt(emails, followed, now));
+  if (!res.ok) return { emails: emails.length, changed: 0, failed: res.reason };
+  let changed = 0;
+  for (const o of parseOutcomes(res.text, emails)) {
+    const r = rows.find((x) => x.id === o.application);
+    const patch = r ? outcomePatch(r, o, now) : null;
+    if (!r || !patch) continue;
+    await patchRow(r.id, patch as Record<string, unknown>);
+    Object.assign(r, patch);
+    changed++;
+  }
+  return { emails: emails.length, changed };
 }
 
 /** The last recall audit's result, for the weekly report. */
@@ -777,6 +822,23 @@ export async function runAudit(now: Date = new Date()): Promise<ScoutResult> {
         else if (!missed.some((m) => m.id === f.id)) missed.push(f);
       }
       await keepSources(parsed.sources, "audit");
+    }
+    // Finds the radar has under another name, language or edition are hits, not misses.
+    if (missed.length) {
+      const res = await textPass(samePrompt(missed, rows));
+      if (res.ok) {
+        try {
+          const same = parseSame(
+            res.text,
+            missed.map((m) => m.id),
+            new Set(rows.map((r) => r.id))
+          );
+          counts.hits += same.size;
+          missed.splice(0, missed.length, ...missed.filter((m) => !same.has(m.id)));
+        } catch {
+          // Unreadable answer: every find stays a miss, as before.
+        }
+      }
     }
     counts.missed = missed.length;
     const written = await apply(rows, missed, now, "audit");
