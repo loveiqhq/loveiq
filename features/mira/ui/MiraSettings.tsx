@@ -20,7 +20,7 @@ import { MiraAppFrame } from "./MiraAppFrame";
 import { useMiraNav } from "./MiraSidebar";
 import { THEME_CHOICES, ThemeIcon, useMiraLook } from "./MiraLook";
 import { forgetPendingSteps, miraApi, useSignedOut, type ApiResult } from "./api";
-import { AdultsOnly, ConfirmDelete } from "./kit";
+import { FOCUS_RING, AdultsOnly, ConfirmDelete } from "./kit";
 import { LoadFailed, useRetry } from "./kit/load-failed";
 import { SignedOutNotice } from "./account/SignedOut";
 import type { TextSize, Theme } from "./prefs";
@@ -154,6 +154,88 @@ const TEXT_CHOICES: Array<[TextSize, string]> = [
   ["large", "Large"],
 ];
 
+/**
+ * "What Mira remembers" (29 Nov 2026): everything she knows about the person when she replies,
+ * besides the chat they are in, each with where to change or remove it. Her chats and the LoveIQ
+ * result have their switches just below; the rest lives in its own section or page.
+ */
+function Remembered({
+  p,
+  chats,
+  hasChecks,
+  hasJournal,
+}: {
+  p: Profile;
+  chats: number | null;
+  hasChecks: boolean;
+  hasJournal: boolean;
+}) {
+  const region = (code: string | null) => {
+    if (!code || code === "OTHER") return null;
+    try {
+      return new Intl.DisplayNames(["en-GB"], { type: "region" }).of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
+  const rows: Array<[label: string, value: string, href: string | null]> = [
+    ["Your name", p.name || "Not given", "#account"],
+    ["Your gender", p.gender || "Not given", "#account"],
+    ["Where you live", region(p.country) ?? "Not given", "#account"],
+    [
+      "The language she replies in",
+      p.reply_language ? "Set by you" : "The one you write in",
+      "#language",
+    ],
+    [
+      "How she coaches you",
+      Object.keys(p.style ?? {}).length ? "Your own settings" : "Her default",
+      "#coaching",
+    ],
+    ["Your chats", p.remember_chats ? (chats ? `Kept: ${chats}` : "Kept") : "Not kept", null],
+    ["Your LoveIQ result", p.use_assessment ? "She may use it" : "Not used", null],
+    ...(hasChecks
+      ? ([["Your self-check results", "In Assessments", "#checks"]] as Array<
+          [string, string, string | null]
+        >)
+      : []),
+    ...(hasJournal
+      ? ([["Your journal", "In Daily journal", "#journal"]] as Array<
+          [string, string, string | null]
+        >)
+      : []),
+    ["Your goals", "On your goals page", "/mira/goals"],
+  ];
+  return (
+    <div className="mb-4">
+      <p className="px-1 text-[14px] leading-relaxed text-ap-body">
+        When Mira replies, she knows the chat you are in and only this. Change or remove any of it
+        where it lives.
+      </p>
+      <dl className="mt-3 divide-y divide-ap-line rounded-2xl border border-ap-line bg-white">
+        {rows.map(([label, value, href]) => (
+          <div key={label} className="flex min-h-[52px] items-center gap-3 px-4 py-2.5">
+            <dt className="min-w-0 flex-1 text-[14px] text-ap-ink">{label}</dt>
+            <dd className="flex shrink-0 items-center gap-3 text-[14px] text-ap-muted">
+              <span dir="auto" className="max-w-[12rem] truncate">
+                {value}
+              </span>
+              {href ? (
+                <Link
+                  href={href}
+                  className={`rounded-full px-2 py-1 font-semibold text-ap-plum underline-offset-2 hover:underline ${FOCUS_RING}`}
+                >
+                  Change<span className="sr-only">: {label.toLowerCase()}</span>
+                </Link>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export default function MiraSettings({
   security,
   sharedReview,
@@ -193,7 +275,7 @@ export default function MiraSettings({
       ...(security ? ([["security", "Sign-in & security"]] as Array<[SectionId, string]>) : []),
       // Each named as its heading says (and as the menu does: the self-checks are Assessments).
       ["coaching", "How Mira coaches you"],
-      ["privacy", "What Mira may use"],
+      ["privacy", "What Mira remembers"],
       ...(checks ? ([["checks", "Assessments"]] as Array<[SectionId, string]>) : []),
       ...(sharedReview ? ([["sharing", "Your rating of Mira"]] as Array<[SectionId, string]>) : []),
       ["notifications", "Notifications"],
@@ -561,7 +643,13 @@ export default function MiraSettings({
                     />
                   </SettingsSection>
 
-                  <SettingsSection id="privacy" title="What Mira may use" status={status.privacy}>
+                  <SettingsSection id="privacy" title="What Mira remembers" status={status.privacy}>
+                    <Remembered
+                      p={p}
+                      chats={nav?.chats?.length ?? null}
+                      hasChecks={Boolean(checks)}
+                      hasJournal={Boolean(journal)}
+                    />
                     <SettingsGroup>
                       <Switch
                         label="Remember our conversations"
