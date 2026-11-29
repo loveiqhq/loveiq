@@ -34,9 +34,13 @@ export function cleanTitle(raw: string): string | null {
     .replace(/^["“”'‘’«»]+/, "")
     .replace(/[.!?:;,"“”'‘’«»]+$/, "")
     .trim();
-  const words = one.split(" ").filter(Boolean).length;
-  if (!one || words < 1 || words > 8 || one.length > 60 || isCrisisMessage(one)) return null;
-  return one.charAt(0).toUpperCase() + one.slice(1);
+  const words = one.split(" ").filter(Boolean);
+  if (!one || words.length > 8 || one.length > 60 || isCrisisMessage(one)) return null;
+  // Title Case ("Gym Body Comparison Struggles"), which the model gives now and then, becomes the
+  // list's sentence case; from three words, so a German pair of nouns keeps its capitals.
+  const titled = words.length >= 3 && words.every((w) => /^\p{Lu}\p{Ll}/u.test(w));
+  const cased = titled ? [words[0], ...words.slice(1).map((w) => w.toLowerCase())].join(" ") : one;
+  return cased.charAt(0).toUpperCase() + cased.slice(1);
 }
 
 export function shownTitle(title: string, created: Date, timeZone?: string | null): string {

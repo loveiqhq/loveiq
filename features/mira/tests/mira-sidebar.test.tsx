@@ -230,7 +230,9 @@ describe("the sidebar", () => {
     fireEvent.change(box, { target: { value: "  Body   image at work " } });
     fireEvent.submit(box.closest("form")!);
     await waitFor(() => expect(titles()).toEqual(["Body image at work", "Chat 2"]));
-    expect(screen.getByRole("button", { name: "More for “Body image at work”" })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "More for “Body image at work”" })).toHaveFocus()
+    );
     const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
     expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({ title: "Body image at work" });
     fireEvent.click(screen.getByRole("button", { name: "More for “Chat 2”" }));
@@ -240,7 +242,9 @@ describe("the sidebar", () => {
     fireEvent.keyDown(again, { key: "Escape" });
     expect(titles()).toEqual(["Body image at work", "Chat 2"]);
     expect(patches()).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "More for “Chat 2”" })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "More for “Chat 2”" })).toHaveFocus()
+    );
   });
 
   it("says so in the row when a new name doesn't save, and keeps the old one", async () => {

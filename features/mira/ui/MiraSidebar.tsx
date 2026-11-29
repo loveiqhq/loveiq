@@ -1037,11 +1037,11 @@ function ChatSearch({
           e.preventDefault();
           list.current?.querySelector<HTMLAnchorElement>("a")?.click();
         }}
-        className="mt-3 h-12 w-full rounded-full border border-ap-field bg-white px-5 text-[16px] text-ap-ink outline-none placeholder:text-ap-muted focus:border-ap-purple"
+        className="mt-3 h-12 w-full rounded-full border border-ap-field bg-white px-5 text-[16px] text-ap-ink outline-none placeholder:text-ap-muted focus:border-ap-purple [&::-webkit-search-cancel-button]:hidden"
       />
       {found.length ? (
         <ul ref={list} className="-mx-2 mt-3 flex max-h-[50dvh] flex-col gap-0.5 overflow-y-auto">
-          {found.map((c) => (
+          {found.map((c, i) => (
             <li key={c.id}>
               <Link
                 href={`/mira?chat=${c.id}`}
@@ -1053,7 +1053,7 @@ function ChatSearch({
                   if (inPlace) e.preventDefault();
                   onPick(c.id);
                 }}
-                className={`${ROW} text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+                className={`${ROW} text-ap-body hover:bg-ap-ink/[0.05] hover:text-ap-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${i === 0 && words ? "bg-ap-ink/[0.05] text-ap-ink" : ""}`}
               >
                 <span dir="auto" className="min-w-0 flex-1 truncate">
                   {c.title}
