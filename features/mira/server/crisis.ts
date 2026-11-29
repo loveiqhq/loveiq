@@ -29,8 +29,20 @@ export function crisisFor(country: string | null | undefined): CrisisCountry {
   return DATA.countries.find((c) => c.code === code) ?? DATA.fallback;
 }
 
-/** The visitor's country from Vercel's geo header (two letters), when present. */
+/**
+ * The visitor's country (two letters), when present. Each hosting platform sets ONE trusted
+ * header and overwrites a visitor's copy of it: Vercel's `x-vercel-ip-country`, CloudFront's
+ * `cloudfront-viewer-country` (AWS move, Nov 2026). The platform's own header is read first,
+ * so a visitor can't choose their crisis list by sending the other platform's header.
+ */
 export function requestCountry(request: Request): string | null {
-  const code = request.headers.get("x-vercel-ip-country");
-  return code && /^[A-Z]{2}$/.test(code) ? code : null;
+  const order =
+    process.env.VERCEL === "1"
+      ? ["x-vercel-ip-country", "cloudfront-viewer-country"]
+      : ["cloudfront-viewer-country", "x-vercel-ip-country"];
+  for (const name of order) {
+    const code = request.headers.get(name);
+    if (code && /^[A-Z]{2}$/.test(code)) return code;
+  }
+  return null;
 }

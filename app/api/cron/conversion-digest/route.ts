@@ -204,7 +204,8 @@ const PRICING_CUTOVER_ISO = PRICE_TEST_START_AT;
 let previewSequence = 0;
 
 function deployStamp(): string {
-  const sha = process.env.VERCEL_GIT_COMMIT_SHA;
+  // NEXT_PUBLIC_COMMIT_SHA: the commit the AWS image is built from (no Vercel names there).
+  const sha = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.NEXT_PUBLIC_COMMIT_SHA;
   if (sha && sha.length >= 7) return sha.slice(0, 7);
   return `dev-${process.env.HOSTNAME ?? "local"}`;
 }
