@@ -1439,3 +1439,141 @@ describe("what the list adds up to, and the wider search", () => {
     expect(DONE_STATUSES.has("Rejected")).toBe(true);
   });
 });
+
+describe("funders' replies in the team's mail", () => {
+  const bonus = row({ ajna_status: "Gate pending", funder: "IBB Business Team" });
+  const mail = (over: Partial<import("@features/funding/logic/outcomes").MailChunk> = {}) => ({
+    source_id: "thread:1",
+    title: "Ihr Antrag GründungsBONUS Plus",
+    body: "IBB Business Team (2026-12-10): Sehr geehrte Damen und Herren, wir bestätigen den Eingang Ihres Antrags auf GründungsBONUS Plus.",
+    meta: {
+      participants: ["IBB Business Team", "Applied Psychometrics"],
+      at: "2026-12-10T09:00:00Z",
+      mailbox: "ad@loveiq.org",
+    },
+    ...over,
+  });
+
+  it("picks the emails about what we applied for, never newsletters", async () => {
+    const { keywordsOf, relevantEmails } = await import("@features/funding/logic/outcomes");
+    expect(keywordsOf(row({ name: "SME Fund 2026", funder: "EUIPO" }))).toEqual(["euipo"]);
+    expect(keywordsOf(bonus)).toEqual(["ibb", "gründungsbonus"]);
+    const found = relevantEmails(
+      [
+        mail(),
+        mail({ source_id: "news", meta: { bulk: true } }),
+        mail({
+          source_id: "other",
+          title: "Lunch",
+          body: "see you",
+          meta: { participants: ["Marcus"] },
+        }),
+      ],
+      [bonus]
+    );
+    expect(found.map((e) => [e.id, e.rows])).toEqual([["thread:1", ["ibb-gruendungsbonus-plus"]]]);
+  });
+
+  it("trusts only a sentence that is really in the email", async () => {
+    const { parseOutcomes, relevantEmails } = await import("@features/funding/logic/outcomes");
+    const emails = relevantEmails([mail()], [bonus]);
+    const answer = (quote: string, application = "ibb-gruendungsbonus-plus") =>
+      JSON.stringify({
+        outcomes: [
+          { email: "thread:1", application, outcome: "received", date: "2026-12-10", quote },
+        ],
+      });
+    expect(parseOutcomes(answer("wir bestätigen den Eingang Ihres Antrags"), emails)).toHaveLength(
+      1
+    );
+    expect(parseOutcomes(answer("Ihr Antrag wurde bewilligt"), emails)).toHaveLength(0);
+    expect(
+      parseOutcomes(answer("wir bestätigen den Eingang Ihres Antrags", "y-combinator"), emails)
+    ).toHaveLength(0);
+  });
+
+  it("moves her status forward only, and logs the email as the reason", async () => {
+    const { outcomePatch } = await import("@features/funding/logic/outcomes");
+    const o = (outcome: "received" | "approved" | "rejected" | "more_info") => ({
+      email: "thread:1",
+      application: bonus.id,
+      outcome,
+      date: "2026-12-10",
+      quote: "wir bestätigen den Eingang",
+    });
+    expect(outcomePatch(bonus, o("received"), NOW)).toMatchObject({
+      ajna_status: "Submitted",
+      applied_on: "2026-12-10",
+      change_log: [
+        {
+          field: "ajna_status",
+          from: "Gate pending",
+          to: "Submitted",
+          via: "email 2026-12-10: wir bestätigen den Eingang",
+        },
+      ],
+    });
+    expect(outcomePatch(row({ ajna_status: "Submitted" }), o("approved"), NOW)).toMatchObject({
+      ajna_status: "Won",
+    });
+    // Final is final, and the same email is never logged twice.
+    expect(outcomePatch(row({ ajna_status: "Won" }), o("rejected"), NOW)).toBeNull();
+    const logged = row({
+      ajna_status: "Submitted",
+      change_log: [
+        {
+          at: "x",
+          field: "funder_reply",
+          from: null,
+          to: "asks for more",
+          via: "email 2026-12-10: wir bestätigen den Eingang",
+        },
+      ],
+    });
+    expect(outcomePatch(logged, o("more_info"), NOW)).toBeNull();
+    expect(
+      outcomePatch(row({ ajna_status: "Submitted" }), o("more_info"), NOW)?.ajna_status
+    ).toBeUndefined();
+  });
+
+  it("tells her in the next email, once", async () => {
+    const { dailyEmail } = await import("@features/funding/logic/alerts");
+    const change = {
+      at: "2026-11-29T04:00:00Z",
+      field: "ajna_status",
+      from: "Submitted",
+      to: "Won",
+      via: "email 2026-11-28: Ihr Antrag wurde bewilligt",
+    };
+    const won = row({
+      ajna_status: "Won",
+      alerted_new_at: "2026-11-01T00:00:00Z",
+      change_log: [change],
+    });
+    const e = dailyEmail([won], NOW)!;
+    expect(e.replies).toHaveLength(1);
+    const composed = composeDaily(e, LINKS, NOW);
+    expect(composed.subject).toBe("Funding radar: 1 reply from a funder");
+    expect(composed.text).toContain("Your status is now Won (was Submitted).");
+    expect(dailyEmail([{ ...won, status_alerted_at: "2026-11-29T05:00:00Z" }], NOW)).toBeNull();
+  });
+});
+
+describe("funders' replies: senders that email us for everything", () => {
+  it("never ties a Google notification to a Google programme by sender alone", async () => {
+    const { relevantEmails } = await import("@features/funding/logic/outcomes");
+    const cloud = row({
+      id: "google-cloud-start-tier",
+      name: "Google for Startups Cloud Program",
+      funder: "Google",
+      ajna_status: "Researching",
+    });
+    const alert = {
+      source_id: "g1",
+      title: "Security alert",
+      body: "A new sign-in",
+      meta: { participants: ["Google"], at: "2026-11-28T00:00:00Z" },
+    };
+    expect(relevantEmails([alert], [cloud])).toEqual([]);
+  });
+});

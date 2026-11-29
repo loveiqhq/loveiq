@@ -152,7 +152,7 @@ const HOW_IT_WORKS = [
   "Your columns (shaded): Your status, Owner, Your notes, Your target date, Applied on. Edit them here or in Notion; the radar keeps them and copies them across within the hour.",
   "Every other column is rewritten each hour, so edits there are lost. Add a column of your own at the end if you need one: it is kept.",
   "To add something the radar missed: type its name in a new row in the Radar tab (leave ID empty). It is picked up within the hour and checked the next night.",
-  "Done with something? Set Your status to Submitted, Won, Rejected, Later 2027 or Ruled out and its reminders stop. Won and Rejected feed the Monday results line.",
+  "Done with something? Set Your status to Submitted, Won, Rejected, Later 2027 or Ruled out and its reminders stop. A funder's reply in our mail (received, approved, rejected) moves Your status by itself, and the morning email tells you.",
   "",
   "Emails: one a day when something is new or a deadline is 14, 7 or 3 days away, and a last call 24 hours before a deadline.",
   "Times are Berlin time. Can we apply? is the radar's reading of the rules; check Why before relying on it.",

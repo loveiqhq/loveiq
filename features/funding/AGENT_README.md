@@ -46,6 +46,14 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
      re-judged every ten days or so and a change in the facts reaches every row. Each gets one of
      four answers (`WHO_CAN_APPLY`, which the research passes use too): the company, the founders
      (their holding or a new company), a team member personally, or nobody.
+   - **Funders' replies** (`logic/outcomes.ts`, Eman 29 Nov 2026): the last four days of the
+     team's mail in Jarvis (not newsletters, not the radar's own emails), where the funder is
+     among the people or the subject names a programme Ajna works on, read by a pass with no
+     tools. Received → Submitted (fills Applied on), approved → Won, rejected → Rejected, asks
+     for more → logged only. A status only moves forward, only on a sentence really in the email
+     (checked in code), with the email as the reason in the log; her next email has a "From the
+     funders" section (`status_alerted_at`). Big-tech senders (Google, Microsoft...) count only
+     when the subject names the programme.
    - **Mondays**: a Jarvis notice with the week's coverage (grid searched in 14 days, sources
      answering or failing, what was found and how, the last audit's miss rate, canaries gone
      quiet).
@@ -112,7 +120,8 @@ status says she is working on it. A moved deadline starts its reminders again.
 ## Tables
 
 `supabase/migrations/20261128220000_funding_radar.sql`, `20261129010000_funding_radar_coverage.sql`,
-`20261129080000_funding_manual.sql` and `20261129120000_funding_review.sql`:
+`20261129080000_funding_manual.sql`, `20261129120000_funding_review.sql` and
+`20261129130000_funding_status_alerts.sql`:
 `funding_opportunity` (one row per programme), `funding_watch` (pages re-read, leads set aside,
 newsletters read), `funding_run` (one row per scout, sync or audit, with counts; the latest
 context write-up lives in a scout run's `counts.writeup`), `funding_cell` (the coverage grid),

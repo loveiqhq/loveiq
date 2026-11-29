@@ -6,7 +6,7 @@ import { escapeHtml, EMAIL_FONT, wrapEmailShell } from "@shared/emails/shared";
 
 import type { DailyEmail } from "./alerts";
 import { berlinTime, label } from "./sheet";
-import type { OpportunityRow } from "./types";
+import type { ChangeEntry, OpportunityRow } from "./types";
 
 export interface Links {
   sheetUrl: string | null;
@@ -156,8 +156,11 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
   const t = targets.length;
   const g = nudges.length;
   const m = email.manualDue ?? 0;
+  const replies = email.replies ?? [];
+  const f = replies.length;
   const subject =
     [
+      f ? plural(f, "reply from a funder", "replies from funders") : "",
       n ? (c ? `${n} new` : plural(n, "new opportunity", "new opportunities")) : "",
       c ? plural(c, "deadline coming up", "deadlines coming up") : "",
     ]
@@ -172,6 +175,7 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     (g ? plural(g, "item waiting on a gate", "items waiting on a gate") : "") ||
     plural(m, "page to check by hand", "pages to check by hand");
   const lead = [
+    f ? plural(f, "reply from a funder", "replies from funders") : "",
     n ? `${plural(n, "new opportunity", "new opportunities")} that could fit us` : "",
     c ? `${plural(c, "deadline", "deadlines")} within 14 days` : "",
     t ? `${plural(t, "of your target dates", "of your target dates")} within 3 days` : "",
@@ -184,12 +188,17 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     `Your target date: ${r.our_deadline}${r.owner ? ` (owner: ${r.owner})` : ""}`;
   const manualLine = (count: number) =>
     `The radar cannot read ${plural(count, "page", "pages")} itself (a captcha, a block on robots, or a page that needs a browser), and nobody has checked ${count === 1 ? "it" : "them"} this week. ${count === 1 ? "It is" : "They are"} in the "Check by hand" tab of the Sheet, with what to look for.`;
+  const replyLine = (c: ChangeEntry) =>
+    `${c.field === "ajna_status" ? `Your status is now ${c.to} (was ${c.from}).` : "They ask for more: documents or answers."} From their ${c.via ?? "email"}. Please check the email.`;
   const nudgeLine = () =>
     "Waiting on a gate for two weeks with nothing changed. Still worth it? Update Your status or the notes.";
 
   const html = [
     `<p style="${P}">Hi Ajna,</p>`,
     `<p style="${P}">Today's radar: ${escapeHtml(lead)}.</p>`,
+    f
+      ? `<p style="${H}">From the funders</p>${replies.map((x) => itemHtml(x.row, now, [replyLine(x.change)])).join("")}`
+      : "",
     c
       ? `<p style="${H}">Deadlines coming up</p>${closing.map((r) => itemHtml(r, now)).join("")}`
       : "",
@@ -210,6 +219,9 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     "Hi Ajna,",
     "",
     `Today's radar: ${lead}.`,
+    f
+      ? `\nFrom the funders\n${replies.map((x) => itemText(x.row, now, [replyLine(x.change)])).join("\n\n")}`
+      : "",
     c ? `\nDeadlines coming up\n${closing.map((r) => itemText(r, now)).join("\n\n")}` : "",
     n ? `\nNew, best fit first\n${email.newItems.map((r) => itemText(r, now)).join("\n\n")}` : "",
     t

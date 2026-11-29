@@ -6,8 +6,9 @@
  * Nothing is sent for an item she is done with (DONE_STATUSES), one the radar judged not
  * eligible, or a closed one. A moved deadline starts its reminders again.
  */
+import { repliesDue } from "./outcomes";
 import { effectiveStatus } from "./merge";
-import { DONE_STATUSES, type OpportunityRow } from "./types";
+import { DONE_STATUSES, type ChangeEntry, type OpportunityRow } from "./types";
 
 const DAY_MS = 86_400_000;
 
@@ -70,6 +71,8 @@ export interface DailyEmail {
   nudges?: OpportunityRow[];
   /** Pages only a person can check, not checked for a week (Mondays). */
   manualDue?: number;
+  /** Funders' replies read in the team's mail since her last email about them. */
+  replies?: { row: OpportunityRow; change: ChangeEntry }[];
 }
 
 const berlinToday = (now: Date) =>
@@ -125,8 +128,9 @@ export function dailyEmail(rows: readonly OpportunityRow[], now: Date): DailyEma
     .sort((a, b) => Date.parse(a.row.deadline_at!) - Date.parse(b.row.deadline_at!));
   const targets = targetsDue(rows, now);
   const nudges = nudgesDue(rows, now);
-  return newItems.length || closing.length || targets.length || nudges.length
-    ? { newItems, closing, targets, nudges }
+  const replies = repliesDue(rows);
+  return newItems.length || closing.length || targets.length || nudges.length || replies.length
+    ? { newItems, closing, targets, nudges, replies }
     : null;
 }
 

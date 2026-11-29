@@ -57,10 +57,11 @@ jobs:
     # the decision radar after it get 40: the radar's first run reads every topic. The Slack
     # screenshots get 30: ten minutes of starting files, a last recording of up to about six,
     # and the installs before them (MEDIA_JOB_SEC in slack-media.ts says the same).
-    # The Funding Radar's scout gets 150: collecting, the context step (8) and up to seven
-    # research passes of up to 15 each (SCOUT_BUDGET_SEC in scout.ts says the same); its monthly
-    # audit 90: seven areas, three at a time, 20 each (AUDIT_BUDGET_SEC).
-    timeout-minutes: ${{ inputs.job == 'brain-night-shift' && 75 || inputs.job == 'brain-funding' && 150 || inputs.job == 'brain-funding-audit' && 90 || (inputs.job == 'brain-mine' || inputs.job == 'brain-radar') && 40 || inputs.job == 'brain-slack-media' && 30 || 20 }}
+    # The Funding Radar's scout gets 170: collecting, the context step (8), up to eight research
+    # passes of up to 15 each (the check, six grid passes, newsletters) and two passes without
+    # tools of up to 6 (the review, funders' replies); SCOUT_BUDGET_SEC in scout.ts says the same.
+    # Its monthly audit 90: nine areas, three at a time, 20 each (AUDIT_BUDGET_SEC).
+    timeout-minutes: ${{ inputs.job == 'brain-night-shift' && 75 || inputs.job == 'brain-funding' && 170 || inputs.job == 'brain-funding-audit' && 90 || (inputs.job == 'brain-mine' || inputs.job == 'brain-radar') && 40 || inputs.job == 'brain-slack-media' && 30 || 20 }}
     env:
       JOB: ${{ inputs.job }}
     # One of each job at a time. Overlap would be harmless (the brief's day claim and the
