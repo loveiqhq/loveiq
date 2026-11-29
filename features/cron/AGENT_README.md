@@ -6,12 +6,12 @@
 
 **`vercel.json` and `brain-daily.yml` are the source of truth for WHICH of them run** — a
 route on disk is not a scheduled job, and the difference has hidden a dead job before. 49
-routes exist: 34 are scheduled in `vercel.json`, 8 run in GitHub Actions, 1 is started on demand
-by Jarvis, and 6 do not run at all (a test in `tests/cron-stall.test.ts` keeps these lists true):
+routes exist: 32 are scheduled in `vercel.json`, 8 run in GitHub Actions, 1 is started on demand
+by Jarvis, and 8 do not run at all (a test in `tests/cron-stall.test.ts` keeps these lists true):
 
 - _Product & ops_ — invite-reminders, survey-paused, nurture-sequence, unlock-feedback, initial-unlock-gift,
-  email-journeys, payment-fulfillment-sweep, anomaly-watcher, security-storm-detector, conversion-digest,
-  funnel-digest, file-invoices, journey-backfill, ux-review, start-github-jobs, kpi-dropoff,
+  email-journeys, payment-fulfillment-sweep, anomaly-watcher, security-storm-detector,
+  file-invoices, journey-backfill, ux-review, start-github-jobs, kpi-dropoff,
   kpi-weekly, mira-nudges, mira-memory, funding-sync (the Funding Radar's Sheet, Notion and emails)
 - _Company brain_ — brain-fast, brain-ingest, brain-drive, brain-meeting-notes, brain-gmail,
   brain-notion, brain-calendar, brain-clarity, brain-crm, brain-evidence, brain-papers,
@@ -27,7 +27,8 @@ by Jarvis, and 6 do not run at all (a test in `tests/cron-stall.test.ts` keeps t
 CLAUDE.md, "Postponed / TODO"), and `chapter-nudge`, `deep-engagement-alert`,
 `product-digest`, `tech-digest` and `table-size-digest` were retired without deleting the
 code. Check `vercel.json` before assuming one of these runs; `cron_run` shows their last
-real execution was July 2026.
+real execution was July 2026. `conversion-digest` (daily) and `funnel-digest` (Mondays) stopped
+on 29 Nov 2026: the team reads those numbers in AP-Analytics, so #prod-alerts keeps only alerts.
 
 **GitHub Actions jobs are started by Vercel's clock, and watched.** GitHub's own schedule
 starts this repo's jobs 4.5 to 5.5 hours late and drops the slots that fall due meanwhile

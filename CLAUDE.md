@@ -1103,11 +1103,11 @@ Two consequences worth keeping in view rather than rediscovering:
   `fetchCronHealth`, the only aggregate view of cron health, so that view has no
   schedule invoking it either.
 
-  **`funnel-digest` is running again**, weekly only (`40 8 * * 1`, Mondays). It was
-  paused for being "a rail of pictures with no decision attached"; it now leads with
-  the numbers and carries six charts, and its DAILY arm stays off deliberately
-  (`DAILY_ENABLED = false`) because the 09:00 conversion digest already carries the
-  decisions and the two would print the same figures twice.
+  **`funnel-digest` and `conversion-digest` stopped on 29 Nov 2026** (the Monday
+  chart post and the daily 09:00 numbers post in #prod-alerts). The team reads those
+  numbers in AP-Analytics, so the alerts channel keeps only alerts. The code stays:
+  re-adding a schedule in `vercel.json`, and its line in
+  `features/cron/server/cron-stall.ts`, turns one back on.
 
 - **Add retention for unbounded telemetry tables** not yet covered.
   **Windows decided 2026-09-21; the switch stays off until the purge cron above
