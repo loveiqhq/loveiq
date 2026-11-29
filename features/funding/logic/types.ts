@@ -307,9 +307,17 @@ export interface OpportunityRow extends HumanFields {
   active: boolean;
 }
 
-/** Ajna has not touched it: no status of her own, no edit in the Sheet or in Notion. */
+/**
+ * Ajna has not touched it: no status of her own, no edit in the Sheet or in Notion, and none of
+ * her other columns filled (the radar never suggests those).
+ */
 export const untouchedByAjna = (r: OpportunityRow) =>
-  (!r.ajna_status || r.ajna_status === "New") && !r.human_updated_at;
+  (!r.ajna_status || r.ajna_status === "New") &&
+  !r.human_updated_at &&
+  !r.owner &&
+  !r.notes &&
+  !r.our_deadline &&
+  !r.applied_on;
 
 /**
  * Nothing any of us can apply to: her own "Ruled out", or, on a row she has not touched, the

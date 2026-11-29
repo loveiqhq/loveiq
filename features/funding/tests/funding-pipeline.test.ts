@@ -1178,6 +1178,27 @@ describe("the relevance review", () => {
       ["Pro FIT", "IBB", "75% personally", "You", "https://www.ibb.de/apply"],
     ]);
     expect(wantsPage(out, NOW)).toBe(false);
+    // Any of her columns filled is her touch, even before the sync has stamped the edit.
+    expect(isRuledOut(row({ ...out, notes: "ask IBB first" }))).toBe(false);
+  });
+
+  it("trashes a page only when nothing on it is a person's", async () => {
+    const { hasForeignValue } = await import("@features/funding/logic/notion-map");
+    const page = (properties: Record<string, unknown>) =>
+      ({ id: "p", properties }) as unknown as Parameters<typeof hasForeignValue>[0];
+    const radarOnly = page({
+      Instrument: { type: "title", title: [{ plain_text: "X" }] },
+      "Fit (0-10)": { type: "number", number: 0 },
+      Status: { type: "select", select: { name: "New" } },
+      Updated: { type: "last_edited_time", last_edited_time: "2026-11-29T08:00:00Z" },
+      Priority: { type: "select", select: null },
+      Tags: { type: "multi_select", multi_select: [] },
+    });
+    expect(hasForeignValue(radarOnly)).toBe(false);
+    expect(hasForeignValue(page({ Priority: { type: "select", select: { name: "High" } } }))).toBe(
+      true
+    );
+    expect(hasForeignValue(page({ Comment: { type: "rich_text", rich_text: [{}] } }))).toBe(true);
   });
 
   it("re-judges the longest unreviewed first, with the shared rules", async () => {

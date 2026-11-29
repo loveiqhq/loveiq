@@ -147,6 +147,39 @@ export function fillIfEmpty(r: OpportunityRow, page: NotionPage | null): Record<
   return out;
 }
 
+/** Every property the radar writes: its own, her columns' suggestions, and the ones it fills. */
+const RADAR_WRITES = new Set<string>([
+  "Instrument",
+  "Source",
+  "Level",
+  "Type",
+  "Effort",
+  ...Object.values(RADAR_PROPS),
+  ...Object.values(HUMAN_PROPS),
+]);
+const COMPUTED = new Set([
+  "formula",
+  "rollup",
+  "created_time",
+  "created_by",
+  "last_edited_time",
+  "last_edited_by",
+  "unique_id",
+  "button",
+]);
+
+/** A value in a property the radar never writes: a person put it there. */
+export function hasForeignValue(page: NotionPage): boolean {
+  return Object.entries(page.properties).some(([name, p]) => {
+    if (!p || RADAR_WRITES.has(name) || COMPUTED.has(p.type)) return false;
+    const v = (p as unknown as Record<string, unknown>)[p.type];
+    if (v == null || v === false) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    if (typeof v === "string") return v.trim().length > 0;
+    return true;
+  });
+}
+
 /** A page as the Notion API returns it, reduced to what the sync reads. */
 export interface NotionPage {
   id: string;

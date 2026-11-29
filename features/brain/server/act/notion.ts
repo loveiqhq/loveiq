@@ -509,6 +509,12 @@ export async function notionSelfId(token?: string): Promise<string> {
   return String(me.id ?? "");
 }
 
+/** Whether a page has anything in its body (a block of any kind). */
+export async function notionPageHasBlocks(pageId: string, token?: string): Promise<boolean> {
+  const res = await notion(`/blocks/${pageId}/children?page_size=1`, { idempotent: true, token });
+  return ((res.results as unknown[] | undefined) ?? []).length > 0;
+}
+
 /** Move a page to the trash; Notion keeps it there for 30 days. */
 export async function archiveNotionPage(pageId: string, token?: string): Promise<void> {
   await notion(`/pages/${pageId}`, {
