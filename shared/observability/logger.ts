@@ -1,5 +1,6 @@
 import pino, { type LogFn } from "pino";
 import { notifySlack } from "@shared/observability/slack";
+import { stripUrlQuery, stripUrlQueryDeep } from "@shared/observability/strip-url-query";
 
 // Best-effort fire-and-forget queue. We can't import `next/server`'s
 // `after()` here because this module is imported by middleware + every
@@ -126,10 +127,21 @@ const logger = pino({
     level(label) {
       return { level: label };
     },
+    // Central query-string stripper: no logged URL may carry ?query or #fragment.
+    log: (obj) => stripUrlQueryDeep(obj) as Record<string, unknown>,
+  },
+  serializers: {
+    // Errors (e.g. fetch failures) embed the request URL in message/stack.
+    err: (err: Error) =>
+      stripUrlQueryDeep({ ...pino.stdSerializers.err(err) }) as pino.SerializedError,
   },
   timestamp: pino.stdTimeFunctions.isoTime,
   hooks: {
     logMethod(this, args, method, level) {
+      // Message strings (and the Slack mirror below, which reads them) too.
+      for (let i = 0; i < 2 && i < args.length; i++) {
+        if (typeof args[i] === "string") args[i] = stripUrlQuery(args[i]);
+      }
       // Mirror error/fatal logs to the ops Slack channel so silent prod
       // failures get caught. Skipped when the log entry carries
       // `slack: false` (slack.ts uses this to break the recursion loop

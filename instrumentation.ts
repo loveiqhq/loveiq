@@ -19,7 +19,13 @@
  */
 
 import { registerOTel } from "@vercel/otel";
+import { queryStrippingSpanProcessor } from "@shared/observability/strip-url-query";
 
 export function register() {
-  registerOTel({ serviceName: "loveiq-web" });
+  // The stripper must come first: it rewrites span attributes (http.url, url.full,
+  // http.target, ...) before the "auto" exporting processors serialise them.
+  registerOTel({
+    serviceName: "loveiq-web",
+    spanProcessors: [queryStrippingSpanProcessor, "auto"],
+  });
 }
