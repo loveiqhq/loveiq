@@ -93,9 +93,9 @@ describe("host", () => {
     expect(json(prod.host)).not.toMatch(/"FromPort":22\b/);
   });
 
-  it("requires IMDSv2 with room for containers, and encrypts its disk", () => {
+  it("requires IMDSv2 that containers can't reach, and encrypts its disk", () => {
     prod.host.hasResourceProperties("AWS::EC2::Instance", {
-      MetadataOptions: Match.objectLike({ HttpTokens: "required", HttpPutResponseHopLimit: 2 }),
+      MetadataOptions: Match.objectLike({ HttpTokens: "required", HttpPutResponseHopLimit: 1 }),
       BlockDeviceMappings: [Match.objectLike({ Ebs: Match.objectLike({ Encrypted: true }) })],
     });
   });

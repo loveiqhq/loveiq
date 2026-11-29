@@ -191,10 +191,11 @@ export class HostStack extends Stack {
       securityGroup: this.hostSecurityGroup,
       role,
       ipv6AddressCount: 1,
-      // IMDSv2 only; hop limit 2 so containers (Caddy's Route 53 plugin, the token sidecar)
-      // can use the instance role.
+      // IMDSv2 only, hop limit 1: no bridge-network container can reach the instance role.
+      // The two that need it (Caddy for Route 53, the Google token sidecar) use the host's
+      // network (infra/host/docker-compose.yml).
       httpTokens: ec2.HttpTokens.REQUIRED,
-      httpPutResponseHopLimit: 2,
+      httpPutResponseHopLimit: 1,
       httpEndpoint: true,
       detailedMonitoring: false,
       blockDevices: [
