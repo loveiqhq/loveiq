@@ -217,6 +217,30 @@ export function embeddedLinks(html: string, pageUrl: string): Link[] {
   return out;
 }
 
+/**
+ * New pages in a funder's sitemap (Eman, 29 Nov 2026: scraping): a programme page is in the
+ * sitemap before any list links to it. Only pages changed in the last 30 days whose address reads
+ * like a call, named by their address; read the same linear way as everything else.
+ */
+export function sitemapLinks(xml: string, base: string, now: Date): Link[] {
+  const keep = callLinkFilter(base);
+  const since = now.getTime() - 30 * 86_400_000;
+  const out: Link[] = [];
+  for (const { inner } of elements(xml.slice(0, 5_000_000), "url")) {
+    const loc = first(inner, "loc")?.trim();
+    const changed = Date.parse(first(inner, "lastmod")?.trim() ?? "");
+    if (!loc || !(changed >= since)) continue;
+    const words = unescapePath(loc.replace(/[?#].*$/, "").replace(/\/+$/, ""))
+      .split("/")
+      .pop()!
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/[-_]+/g, " ");
+    const link = keep(loc, decode(words));
+    if (link) out.push(link);
+  }
+  return out;
+}
+
 /** Links not read before, and the updated memory of what was (newest first, capped). */
 export function unseen(
   links: readonly Link[],

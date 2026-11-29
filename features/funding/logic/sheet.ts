@@ -9,6 +9,8 @@ import { AJNA_STATUSES, isRuledOut, type HumanFields, type OpportunityRow } from
 
 export const RADAR_TAB = "Radar";
 export const RULED_OUT_TAB = "Ruled out";
+export const BEST_VALUE_TAB = "Best value";
+export const UNLOCKS_TAB = "What unlocks most";
 
 const BERLIN = "Europe/Berlin";
 

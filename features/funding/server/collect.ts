@@ -21,6 +21,7 @@ import {
   dropBlocks,
   embeddedLinks,
   isFunderNewsletter,
+  sitemapLinks,
   listingLinks,
   parseFeed,
   unseen,
@@ -502,6 +503,9 @@ const NEWSLETTER_QUERY =
 
 /** At most this many leads from one source a night; the rest stay unread for the next. */
 const PER_SOURCE = 15;
+/** News searches (Google News feeds) are secondhand: fewer a night, read after funders' own pages. */
+const isNews = (url: string) => /^https:\/\/news\.google\.com\//.test(url);
+const PER_NEWS_SOURCE = 5;
 
 /**
  * Funders' own feeds and listing pages: what is new since last night. A link becomes a lead
@@ -518,9 +522,9 @@ async function sourceLeads(
   errors: string[];
 }> {
   const at = now.toISOString();
-  const readable = sources.filter(
-    (s) => s.active && s.kind !== "newsletter" && isPublicWebUrl(s.url)
-  );
+  const readable = sources
+    .filter((s) => s.active && s.kind !== "newsletter" && isPublicWebUrl(s.url))
+    .sort((a, b) => Number(isNews(a.url)) - Number(isNews(b.url)));
   const results = await pool(readable, 6, async (src) => {
     try {
       const res = await safeFetch(src.url, {
@@ -539,6 +543,9 @@ async function sourceLeads(
       // No <a> tags with calls: the list may be in the page's own data (a JSON block a script
       // draws from), read without a browser.
       if (res.ok && src.kind === "listing" && !links.length) links = embeddedLinks(body, res.url);
+      // A sitemap kept as a feed: its pages changed in the last 30 days that read like calls.
+      if (res.ok && src.kind === "rss" && !links.length && /<urlset\b/i.test(body.slice(0, 4000)))
+        links = sitemapLinks(body, res.url, now);
       // What stopped us, if anything: these go on the "Check by hand" list for a person.
       const blocker = classifyBlock(res.status, res.url, body, links.length);
       // A script-built page an agent or the audit added is not a curated list of calls (often a
@@ -630,7 +637,7 @@ async function sourceLeads(
     // Remembered now: only what the radar already knows. A lead is marked read by the scout once
     // a pass has actually had it, so a link held back by tonight's caps comes up tomorrow.
     const knownNow = fresh.filter((l) => !unknown.includes(l));
-    for (const l of unknown.slice(0, PER_SOURCE)) {
+    for (const l of unknown.slice(0, isNews(src.url) ? PER_NEWS_SOURCE : PER_SOURCE)) {
       leads.push({
         source: src.kind === "rss" ? "feed" : "listing",
         // Another site's words: kept short, and marked as data in the prompt.

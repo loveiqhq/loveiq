@@ -22,6 +22,7 @@ import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
 
 import { dailyEmail, lastCalls } from "../logic/alerts";
+import { bestValueValues, unlockValues } from "../logic/insights";
 import { composeDaily, composeLastCall, type Links } from "../logic/emails";
 import { asDay, reconcileHuman } from "../logic/human";
 import {
@@ -55,6 +56,8 @@ import {
   readManualRows,
   RULED_OUT_TAB,
   ruledOutValues,
+  BEST_VALUE_TAB,
+  UNLOCKS_TAB,
   type Extras,
 } from "../logic/sheet";
 import {
@@ -317,6 +320,22 @@ export async function runSync(opts: {
         counts.manual = { items: items.length, due: manualDue, edits: edits.length };
       } catch (err) {
         errors.push(`check by hand: ${String(err).slice(0, 150)}`);
+      }
+      // "Best value" and "What unlocks most": what the list adds up to (read-only for her).
+      for (const [tab, values, widths] of [
+        [
+          BEST_VALUE_TAB,
+          bestValueValues(rows, now),
+          [360, 150, 110, 110, 80, 110, 140, 120, 320, 220],
+        ],
+        [UNLOCKS_TAB, unlockValues(rows, now), [300, 140, 160, 160, 640]],
+      ] as const) {
+        try {
+          await ensureTab(id, sheet.token, tab, [...widths]);
+          await writeTab(id, sheet.token, tab, values, await readTab(id, sheet.token, tab));
+        } catch (err) {
+          errors.push(`${tab}: ${String(err).slice(0, 150)}`);
+        }
       }
       // "Ruled out": the radar's verdicts and why. Not written when it could not be read, so a
       // "Bring back" she typed is never wiped unread.
