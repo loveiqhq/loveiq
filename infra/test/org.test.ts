@@ -1,0 +1,37 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+const scp = (name: string) => JSON.parse(readFileSync(`${__dirname}/../org/${name}.json`, "utf8"));
+
+describe("organization guardrails (infra/org)", () => {
+  it("fit the 5,120-character SCP limit", () => {
+    for (const name of ["scp-region-guard", "scp-guardrails"]) {
+      expect(JSON.stringify(scp(name)).length).toBeLessThanOrEqual(5120);
+    }
+  });
+
+  it("keep workloads in Frankfurt, with us-east-1 only for CloudFront's pieces", () => {
+    const [statement] = scp("scp-region-guard").Statement;
+    expect(statement.Effect).toBe("Deny");
+    expect(statement.Condition.StringNotEquals["aws:RequestedRegion"]).toEqual([
+      "eu-central-1",
+      "us-east-1",
+    ]);
+    // Regional data services must stay inside the guard.
+    for (const action of ["rds:*", "s3:*", "ec2:*", "secretsmanager:*", "logs:*"]) {
+      expect(statement.NotAction).not.toContain(action);
+    }
+  });
+
+  it("stop anyone but a break-glass admin deleting databases or unlocking backups", () => {
+    const sids = scp("scp-guardrails").Statement.map((s: { Sid: string }) => s.Sid);
+    expect(sids).toEqual(
+      expect.arrayContaining([
+        "KeepTheAuditTrail",
+        "DatabasesAndBackupsNeedABreakGlassAdmin",
+        "BackupBucketsStayLocked",
+      ])
+    );
+  });
+});
