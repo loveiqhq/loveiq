@@ -65,8 +65,9 @@ jobs:
           code=$(curl -gsS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)
           [ "$code" = "200" ] || fail "home page answered $code"
 
-          # Only real <script src> chunks; -g because some chunk paths hold brackets curl would glob.
-          chunk=$(curl -gfsS http://127.0.0.1:3000/ | grep -o -m1 'src="/_next/static/[^"]*\.js"' | sed 's/^src="//; s/"$//' || true)
+          # First <script src> chunk only (-o prints every match on the one-line page, so take one);
+          # -g because some chunk paths hold brackets curl would glob.
+          chunk=$(curl -gfsS http://127.0.0.1:3000/ | grep -o 'src="/_next/static/[^"]*\.js"' | head -n1 | sed 's/^src="//; s/"$//' || true)
           echo "static chunk: $chunk"
           [ -n "$chunk" ] || fail "no static chunk referenced by the home page"
           code=$(curl -gsS -o /dev/null -w '%{http_code}' "http://127.0.0.1:3000$chunk")
