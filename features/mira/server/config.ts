@@ -99,6 +99,7 @@ export const SOURCE_COOKIE = "mira_source";
 export const NAV_EVENTS = [
   "menu_opened",
   "search_opened",
+  "chat_pinned",
   "sidebar_closed",
   "sidebar_opened",
   "place_opened",

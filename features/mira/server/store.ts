@@ -434,6 +434,39 @@ export async function renameChat(
   return ((await res.json()) as unknown[]).length > 0;
 }
 
+/** A message found by Search chats (29 Nov 2026): its chat, that chat's name, and where it says it. */
+export type FoundMessage = { chatId: string; title: string; snippet: string };
+
+/**
+ * Search chats inside messages (29 Nov 2026): the account's own chats only (mira_chat!inner on
+ * its user_id), newest first, the first match of each chat, with a short snippet around it. The
+ * words are matched as typed, case aside; PostgREST's pattern characters are taken out first.
+ */
+export async function searchMessages(userId: string, words: string): Promise<FoundMessage[]> {
+  const q = words
+    .replace(/[*%_,()\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (q.length < 2) return [];
+  const found = await rows<{ chat_id: string; content: string; mira_chat: { title: string } }>(
+    `/rest/v1/mira_message?select=chat_id,content,mira_chat!inner(title,user_id)&mira_chat.user_id=eq.${enc(userId)}&content=ilike.${encodeURIComponent(`*${q}*`)}&order=id.desc&limit=60`
+  );
+  const seen = new Set<string>();
+  const out: FoundMessage[] = [];
+  for (const m of found) {
+    if (seen.has(m.chat_id)) continue;
+    seen.add(m.chat_id);
+    const text = m.content.replace(/\s+/g, " ");
+    const at = Math.max(0, text.toLowerCase().indexOf(q.toLowerCase()));
+    const start = Math.max(0, at - 40);
+    const end = Math.min(text.length, at + q.length + 60);
+    const snippet = `${start > 0 ? "…" : ""}${text.slice(start, end).trim()}${end < text.length ? "…" : ""}`;
+    out.push({ chatId: m.chat_id, title: m.mira_chat.title, snippet });
+    if (out.length === 10) break;
+  }
+  return out;
+}
+
 /** Some of a chat's messages by id: the exchange an edit or a rewrite replaced (29 Nov 2026). */
 export async function deleteMessages(userId: string, chatId: string, ids: number[]): Promise<void> {
   const clean = ids.filter((id) => Number.isInteger(id) && id > 0);

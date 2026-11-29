@@ -328,6 +328,7 @@ function MenuCard({ data }: { data: Data }) {
         ["Opened the phone menu", m.menu, "Phones and tablets, from the chat’s header"],
         ["Closed the sidebar", m.closed, "Wide screens, to its rail of icons"],
         ["Searched their chats", m.search, "Search chats in the sidebar or the menu, or ⌘K"],
+        ["Pinned a chat", m.pinned, "From the chat’s ⋯ in the list"],
         ["Renamed a chat", m.renamed, "From the chat’s ⋯ in the list"],
         ["Had a chat named by Mira", m.titled, "Mira names a chat from its first words"],
       ]}

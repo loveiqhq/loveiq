@@ -13,6 +13,7 @@ import {
   useMiraNav,
   type ChatSummary,
 } from "@features/mira/ui/MiraSidebar";
+import { groupChats } from "@features/mira/ui/MiraSidebar";
 import { sidebarClosed, sidebarCookie } from "@features/mira/ui/prefs";
 
 /**
@@ -189,7 +190,7 @@ describe("the sidebar", () => {
     expect(navEvents()).toEqual([{ type: "nav", name: "chat_opened", surface: "sidebar" }]);
   });
 
-  it("finds chats by their names as they are typed, opens the first on Enter, says when none match", () => {
+  it("finds chats by their names as they are typed, opens the first on Enter, says when none match", async () => {
     const opened = vi.fn();
     const named = { ...chat(3), title: "Body image at work" };
     sidebar({ onOpenChat: opened }, { chats: [chat(1), chat(2), named] });
@@ -210,7 +211,9 @@ describe("the sidebar", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "Search chats" }), {
       target: { value: "holiday" },
     });
-    expect(screen.getByRole("status")).toHaveTextContent("No chat has that in its name.");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "No chat has that in its name or its messages."
+    );
     expect(navEvents()).toEqual([
       { type: "nav", name: "search_opened", surface: "sidebar" },
       { type: "nav", name: "chat_opened", surface: "sidebar" },
@@ -276,6 +279,66 @@ describe("the sidebar", () => {
     await waitFor(() => expect(titles()).toEqual(["Chat 2"]));
     expect(gone).toHaveBeenCalledWith(chat(1).id);
     expect(screen.getByRole("link", { name: "Chat 2" })).toHaveFocus();
+  });
+
+  it("groups the list as the person's day sees it, pinned chats first", () => {
+    const now = Date.parse("2026-11-29T22:30:00Z"); // 23:30 on the 29th in Berlin
+    const at = (iso: string, id: string): ChatSummary => ({ id, title: id, updated_at: iso });
+    const chats = [
+      at("2026-11-29T21:00:00Z", "today"),
+      at("2026-11-28T10:00:00Z", "yesterday"),
+      at("2026-11-24T10:00:00Z", "week"),
+      at("2026-11-05T10:00:00Z", "month"),
+      at("2026-09-10T10:00:00Z", "september"),
+    ];
+    const groups = groupChats(chats, new Set(["week"]), now, "Europe/Berlin");
+    expect(groups.map((g) => [g.label, g.chats.map((c) => c.id)])).toEqual([
+      ["Pinned", ["week"]],
+      ["Today", ["today"]],
+      ["Yesterday", ["yesterday"]],
+      ["Previous 30 days", ["month"]],
+      ["September 2026", ["september"]],
+    ]);
+    // In Tokyo it is already 07:30 on the 30th: the 28th's chat is two days back there.
+    expect(groupChats(chats, new Set(), now, "Asia/Tokyo").slice(0, 2)).toEqual([
+      { label: "Today", chats: [chats[0]] },
+      { label: "Previous 7 days", chats: [chats[1], chats[2]] },
+    ]);
+  });
+
+  it("pins a chat from its ⋯, first in the list and kept in this browser", () => {
+    sidebar({ onOpenChat: () => undefined });
+    fireEvent.click(screen.getByRole("button", { name: "More for “Chat 2”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    expect(
+      within(screen.getByRole("region", { name: "Pinned" }))
+        .getAllByRole("link")
+        .map((a) => a.textContent)
+    ).toEqual(["Chat 2"]);
+    expect(JSON.parse(localStorage.getItem("mira.pins.v1")!)).toEqual([chat(2).id]);
+    expect(navEvents()).toEqual([{ type: "nav", name: "chat_pinned", surface: "sidebar" }]);
+    fireEvent.click(screen.getByRole("button", { name: "More for “Chat 2”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unpin" }));
+    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
+  });
+
+  it("finds words inside messages too, with where they are said", async () => {
+    const opened = vi.fn();
+    replies["GET /api/mira/chats/search"] = () => ({
+      body: {
+        results: [{ chatId: chat(1).id, title: "Chat 1", snippet: "…the gym mirrors make me…" }],
+      },
+    });
+    sidebar({ onOpenChat: opened });
+    fireEvent.click(screen.getByRole("button", { name: "Search chats" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search chats" }), {
+      target: { value: "gym" },
+    });
+    const dialog = screen.getByRole("dialog", { name: "Search chats" });
+    expect(await within(dialog).findByText("In messages")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText("…the gym mirrors make me…"));
+    expect(opened).toHaveBeenCalledWith(chat(1).id);
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/mira/chats/search?q=gym")).toBe(true);
   });
 
   it("holds the chats Search finds while Mira writes, as the list does", () => {

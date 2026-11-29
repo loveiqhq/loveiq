@@ -166,6 +166,7 @@ const EVENT_NAMES = [
   "nav_menu_opened",
   "nav_sidebar_closed",
   "nav_search_opened",
+  "nav_chat_pinned",
   "chat_renamed",
   "chat_titled",
   // Mira's reply tools (29 Nov 2026): Stop, Edit, Shorter, More practical, Copy, suggestions.
@@ -462,6 +463,7 @@ interface Person {
   navMenu: number[];
   navClosed: number[];
   navSearch: number[];
+  navPinned: number[];
   renamed: number[];
   titled: number[];
   stopped: number[];
@@ -621,6 +623,7 @@ export function prepare(data: MiraData): Prepared {
         navMenu: [],
         navClosed: [],
         navSearch: [],
+        navPinned: [],
         renamed: [],
         titled: [],
         stopped: [],
@@ -661,6 +664,7 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "nav_menu_opened") p.navMenu.push(at);
     else if (e.name === "nav_sidebar_closed") p.navClosed.push(at);
     else if (e.name === "nav_search_opened") p.navSearch.push(at);
+    else if (e.name === "nav_chat_pinned") p.navPinned.push(at);
     else if (e.name === "chat_renamed") p.renamed.push(at);
     else if (e.name === "chat_titled") p.titled.push(at);
     else if (e.name === "reply_stopped") p.stopped.push(at);
@@ -1247,6 +1251,8 @@ export interface MenuFigures {
   closed: number;
   /** Opened Search chats. */
   search: number;
+  /** Pinned a chat (in this browser). */
+  pinned: number;
   /** Renamed a chat from its ⋯. */
   renamed: number;
   /** Had a chat named by Mira from its first words. */
@@ -1264,6 +1270,7 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
     menu: 0,
     closed: 0,
     search: 0,
+    pinned: 0,
     renamed: 0,
     titled: 0,
   };
@@ -1284,6 +1291,7 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
     if (any(p.navMenu)) out.menu++;
     if (any(p.navClosed)) out.closed++;
     if (any(p.navSearch)) out.search++;
+    if (any(p.navPinned)) out.pinned++;
     if (any(p.renamed)) out.renamed++;
     if (any(p.titled)) out.titled++;
   }

@@ -918,6 +918,7 @@ describe("fetchMira", () => {
       "nav_menu_opened",
       "nav_sidebar_closed",
       "nav_search_opened",
+      "nav_chat_pinned",
       "chat_renamed",
       "chat_titled",
       "reply_stopped",
@@ -1051,6 +1052,7 @@ describe("Sidebar & menu (29 Nov 2026)", () => {
       menu: 1,
       closed: 1,
       search: 1,
+      pinned: 0,
       renamed: 1,
       titled: 1,
     });
