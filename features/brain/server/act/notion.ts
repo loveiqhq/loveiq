@@ -509,6 +509,14 @@ export async function notionSelfId(token?: string): Promise<string> {
   return String(me.id ?? "");
 }
 
+/** One page as Notion returns it now: its properties, who made it, who edited it last. */
+export async function getNotionPage(
+  pageId: string,
+  token?: string
+): Promise<Record<string, unknown>> {
+  return notion(`/pages/${encodeURIComponent(pageId)}`, { idempotent: true, token });
+}
+
 /** Whether a page has anything in its body (a block of any kind). */
 export async function notionPageHasBlocks(pageId: string, token?: string): Promise<boolean> {
   const res = await notion(`/blocks/${encodeURIComponent(pageId)}/children?page_size=1`, {

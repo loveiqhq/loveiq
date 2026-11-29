@@ -160,27 +160,22 @@ const COMPUTED = new Set([
   "button",
 ]);
 
-/**
- * Whether a person has put anything on a page the radar made (security review, 29 Nov 2026): a
- * value in a property the radar never writes, or, in one it writes only once (the name, Amount,
- * Funding rate, Source, Level, Type, Effort), a value other than the radar's own.
- */
-export function personTouched(page: NotionPage, r: OpportunityRow): boolean {
-  const once: Record<string, string | null> = {
-    Instrument: r.name.slice(0, 2000),
-    Amount: r.value_text,
-    "Funding rate": r.funding_rate,
-    Source: r.source_url,
-    Level: r.level ? (LEVEL_FOR[r.level] ?? null) : null,
-    Type: TYPE_FOR[r.category] ?? null,
-    Effort: r.effort ? label(r.effort) : null,
-  };
+/** What the radar writes only once, on a new page (her tracker's own columns, filled if empty). */
+const onceValues = (r: OpportunityRow): Record<string, string | null> => ({
+  Instrument: r.name.slice(0, 2000),
+  Amount: r.value_text,
+  "Funding rate": r.funding_rate,
+  Source: r.source_url,
+  Level: r.level ? (LEVEL_FOR[r.level] ?? null) : null,
+  Type: TYPE_FOR[r.category] ?? null,
+  Effort: r.effort ? label(r.effort) : null,
+});
+const ONCE = new Set(Object.keys(onceValues({ name: "" } as OpportunityRow)));
+
+/** A value in a property the radar never writes: a person put it there. */
+export function foreignValue(page: NotionPage): boolean {
   return Object.entries(page.properties).some(([name, p]) => {
-    if (!p || RADAR_OWNS.has(name) || COMPUTED.has(p.type)) return false;
-    if (Object.hasOwn(once, name)) {
-      const now = propText(p);
-      return !!now && now !== (once[name]?.trim() || null);
-    }
+    if (!p || RADAR_OWNS.has(name) || ONCE.has(name) || COMPUTED.has(p.type)) return false;
     const v = (p as unknown as Record<string, unknown>)[p.type];
     if (v == null || v === false) return false;
     if (Array.isArray(v)) return v.length > 0;
@@ -188,6 +183,22 @@ export function personTouched(page: NotionPage, r: OpportunityRow): boolean {
     return true;
   });
 }
+
+/**
+ * A property the radar writes only once (the name, Amount, Funding rate, Source, Level, Type,
+ * Effort) holding another value now: a person's change, or the radar's own facts moved on since.
+ */
+export function onceChanged(page: NotionPage, r: OpportunityRow): boolean {
+  const once = onceValues(r);
+  return Object.entries(once).some(([name, radar]) => {
+    const now = propText(page.properties[name]);
+    return !!now && now !== (radar?.trim() || null);
+  });
+}
+
+/** Whether anything on a page the radar made may be a person's (security review, 29 Nov 2026). */
+export const personTouched = (page: NotionPage, r: OpportunityRow) =>
+  foreignValue(page) || onceChanged(page, r);
 
 /** A page as the Notion API returns it, reduced to what the sync reads. */
 export interface NotionPage {

@@ -1152,17 +1152,20 @@ describe("the relevance review", () => {
 
   it("moves what none of us can apply to off the list, never her own rows", async () => {
     const { isRuledOut } = await import("@features/funding/logic/types");
-    const { ruledOutValues } = await import("@features/funding/logic/sheet");
+    const { keptBy, readBringBack, ruledOutValues } = await import("@features/funding/logic/sheet");
     const { wantsPage } = await import("@features/funding/logic/notion-map");
     const out = row({ ...noviGrad, eligibility: "not_eligible", fit_score: 0 });
     const hers = row({ id: "hers", eligibility: "not_eligible", ajna_status: "Drafting" });
-    const herNo = row({
-      id: "her-no",
-      name: "Pro FIT",
-      ajna_status: "Ruled out",
-      notes: "75% personally",
+    // Her own "Ruled out" stays on the Radar tab, hers to change.
+    const herNo = row({ id: "her-no", name: "Pro FIT", ajna_status: "Ruled out" });
+    // A row she added herself is hers, even with her columns empty and fit 0.
+    const added = row({
+      id: "added",
+      fit_score: 0,
+      active: false,
+      discovered_via: "ajna (notion)",
     });
-    expect([out, hers, herNo].map(isRuledOut)).toEqual([true, false, true]);
+    expect([out, hers, herNo, added].map(isRuledOut)).toEqual([true, false, false, false]);
     // A company we would have to found for almost nothing is out too; a real long shot stays.
     const usEntity = { eligibility: "needs_other_entity" as const };
     expect(isRuledOut(row({ ...usEntity, fit_score: 1 }))).toBe(true);
@@ -1170,13 +1173,24 @@ describe("the relevance review", () => {
     expect(radarValues([out, hers, herNo, row()], NOW).map((r) => r.at(-1))).toEqual([
       "ID",
       "ibb-gruendungsbonus-plus",
+      "her-no",
       "hers",
     ]);
     expect(ruledOutValues([out, hers, herNo])).toEqual([
-      ["Programme", "Funder", "Why we can't apply", "Decided by", "Link"],
-      [out.name, "IBB", "Needs a first employee", "Radar", "https://www.ibb.de/apply"],
-      ["Pro FIT", "IBB", "75% personally", "You", "https://www.ibb.de/apply"],
+      ["Programme", "Funder", "Why we can't apply", "Link", "Bring back? (type yes)", "ID"],
+      [out.name, "IBB", "Needs a first employee", "https://www.ibb.de/apply", "", out.id],
     ]);
+    // A value in one of her own Sheet columns keeps a ruled-out row on the Radar tab.
+    const extras = { headers: ["Contact"], byId: new Map([[out.id, ["anna@ibb.de"]]]) };
+    expect(radarValues([out], NOW, extras).map((r) => r.at(-2))).toEqual(["ID", out.id]);
+    expect(ruledOutValues([out], keptBy(extras))).toHaveLength(1);
+    expect(
+      readBringBack([
+        ["Programme", "Funder", "Why we can't apply", "Link", "Bring back? (type yes)", "ID"],
+        ["A", "", "", "", "yes", "a-id"],
+        ["B", "", "", "", "", "b-id"],
+      ])
+    ).toEqual(["a-id"]);
     expect(wantsPage(out, NOW)).toBe(false);
     // Any of her columns filled is her touch, even before the sync has stamped the edit.
     expect(isRuledOut(row({ ...out, notes: "ask IBB first" }))).toBe(false);
