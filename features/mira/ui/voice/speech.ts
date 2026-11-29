@@ -168,7 +168,7 @@ export function forSpeech(text: string): string {
 }
 
 /** A piece this short (an "Okay.") is said together with the sentence after it. */
-const SHORTEST = 7;
+export const SHORTEST = 7;
 
 /** A reply as sentences: long utterances stall in some browsers, and the caption follows her. */
 export function sentences(text: string): string[] {

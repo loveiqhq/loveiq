@@ -3,15 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { VOICE_NOTICE_VERSION } from "../../server/config";
 import { local, miraApi } from "../api";
+import { defaultSpeaker, type Engine, type Speaker } from "./say";
 import {
   chooseMode,
   forSpeech,
-  pickVoice,
   readAfterSpeaking,
   readWhileSpeaking,
   recognitionLang,
   recognizerClass,
   sentences,
+  SHORTEST,
   type RecognitionMode,
   type Recognizer,
   type RecognizerClass,
@@ -23,7 +24,9 @@ import {
  * caller's `onTurn`), and her reply is read aloud by a voice on the device while the recognizer
  * listens for the person to cut in (barge-in), except in Apple's WebKit, where listening during
  * speech can mute the speech: there a tap on her photo stops her. The chat answers through
- * `answered`. Nothing here sends audio anywhere; the session's end is counted and, signed in,
+ * `answered` (a reply that is still streaming can be said as it comes, `partial`). Her voice is
+ * say.ts's: the server's natural voice when it is switched on, else Phonon on the device, else
+ * the browser's own. Nothing here sends audio anywhere; the session's end is counted and, signed in,
  * kept as words (POST /api/mira/recordings).
  */
 
@@ -107,6 +110,10 @@ export function useVoice(options: {
   const [ended, setEnded] = useState<VoiceEnded | null>(null);
   /** The device has no voice of its own: her replies stay in writing. */
   const [voiceless, setVoiceless] = useState(false);
+  /** The engine saying her replies (say.ts); null: none can, or no session. */
+  const [engine, setEngine] = useState<Engine | null>(null);
+  /** Her voice is still being made (the on-device model downloads): the panel says so. */
+  const [gettingVoice, setGettingVoice] = useState(false);
   const [supported, setSupported] = useState(false);
   /** Opened from "Start a voice session" (/mira?talk=1): Talk asks to be tapped. */
   const [invited, setInvited] = useState(false);
@@ -129,6 +136,20 @@ export function useVoice(options: {
     /** Until then, her words heard late are skipped (readAfterSpeaking). */
     echoUntil: 0,
     speech: 0,
+    speaker: null as Speaker | null,
+    /** The speaker has chosen its engine (its readiness check and model load are over). */
+    ready: false,
+    preparing: null as Promise<void> | null,
+    /** The sentences waiting to be said, and whether one is being said now. */
+    q: [] as string[],
+    playing: false,
+    /** A streamed reply is still coming: an empty queue waits for `answered` instead of ending. */
+    open: false,
+    /** How much of the reply's text `partial` has taken (and that text), so `answered` adds the rest. */
+    cut: 0,
+    cutText: "",
+    /** She was cut off (or the turn is over): the rest of a streaming reply is not said. */
+    partialOff: false,
     /**
      * The session is over once her reply is said: "end" (no free message left), or "forget"
      * (an under-18 stop, which ends it at once and keeps nothing).
@@ -147,10 +168,7 @@ export function useVoice(options: {
     started: 0,
     quickEnds: 0,
     last: null as SessionEnd | null,
-    timers: {} as Record<
-      "turn" | "thinking" | "watchdog",
-      ReturnType<typeof setTimeout> | undefined
-    >,
+    timers: {} as Record<"turn" | "thinking", ReturnType<typeof setTimeout> | undefined>,
   }).current;
   const latest = useRef(options);
   useEffect(() => {
@@ -286,6 +304,7 @@ export function useVoice(options: {
     m.heard = "";
     setHeard("");
     m.turns += 1;
+    resetReply();
     set("thinking");
     m.timers.thinking = setTimeout(() => answered({ ok: false, data: {} }), THINKING_LIMIT_MS);
     latest.current.onTurn(text.trim(), opts);
@@ -316,6 +335,7 @@ export function useVoice(options: {
     // No free message was left, or this reply used the last one: no turn can follow, so the
     // session ends and the sign-up card takes over (after she says the reply, if she can).
     const last = (d.gate && !d.reply) || (d.freeLeft === 0 && !d.crisis);
+    if (m.open) return finishStreamed(res, last); // she has been saying it as it came
     if (m.phase !== "thinking") return last ? end() : undefined; // left meanwhile: it's on screen
     if (d.gate && !d.reply) return end();
     if (!res.ok || !d.reply) return listen(); // the chat shows what went wrong; they can say it again
@@ -323,51 +343,122 @@ export function useVoice(options: {
     speak([d.reply, d.invitation].filter(Boolean).join("\n\n"));
   }
 
-  function speak(reply: string) {
-    const parts = sentences(forSpeech(reply));
-    const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-    const voice = synth ? pickVoice(synth.getVoices(), m.lang) : null;
-    setVoiceless(!voice);
-    if (!synth || !voice || parts.length === 0) return afterSpeaking();
-    m.said = parts.join(" ");
-    set("speaking");
-    if (m.duplex) micOn(); // to hear the person cut in
-    const speech = ++m.speech;
-    const say = (i: number) => {
-      if (speech !== m.speech) return;
-      if (i >= parts.length) return afterSpeaking();
-      const u = new SpeechSynthesisUtterance(parts[i]);
-      u.voice = voice;
-      u.lang = voice.lang;
-      u.rate = 0.96;
-      let done = false;
-      const next = () => {
-        if (done) return;
-        done = true;
-        clear("watchdog");
-        say(i + 1);
-      };
-      u.onend = next;
-      u.onerror = next;
-      setSaying(parts[i]!);
-      // Some browsers never say an utterance has ended: move on after its time.
-      m.timers.watchdog = setTimeout(next, 2500 + parts[i]!.split(/\s+/).length * 550);
-      synth.speak(u);
-    };
-    synth.cancel();
-    say(0);
+  /** A new turn: nothing of the last reply is waiting, said or counted. */
+  function resetReply() {
+    m.q = [];
+    m.playing = false;
+    m.open = false;
+    m.cut = 0;
+    m.cutText = "";
+    m.partialOff = false;
+    m.said = "";
   }
 
-  /** Stops her voice, and anything queued after it. */
+  /** Whether some engine can say her reply; the panel is told when none can. */
+  function canSpeak(): boolean {
+    const can = (m.speaker?.engine() ?? null) !== null;
+    setVoiceless(!can);
+    return can;
+  }
+
+  /** The streamed reply is complete: she says what `partial` hasn't, then the turn ends as usual. */
+  function finishStreamed(res: VoiceAnswer, last: boolean) {
+    const d = res.data;
+    m.open = false;
+    m.after = res.ok && d.reply && last ? "end" : null;
+    if (res.ok && d.reply) {
+      const full = [d.reply, d.invitation].filter(Boolean).join("\n\n");
+      const rest = after(full, m.cutText);
+      if (rest === null) {
+        // The checks changed what she wrote after it was said (a stop, the support lines): the
+        // final text is what counts, so she stops and says that instead.
+        hush();
+        return speak(full);
+      }
+      enqueue(sentences(forSpeech(rest)));
+    }
+    pump(); // nothing left to say: the turn goes on
+  }
+
+  function speak(reply: string) {
+    if (!m.ready) {
+      // Her voice is still being chosen (the model loads once): say it as soon as it is.
+      const speaker = m.speaker;
+      void m.preparing?.then(() => {
+        if (m.speaker === speaker && m.phase === "thinking") speak(reply);
+      });
+      return;
+    }
+    const parts = sentences(forSpeech(reply));
+    if (parts.length === 0 || !canSpeak()) return afterSpeaking();
+    m.said = "";
+    enqueue(parts);
+  }
+
+  /** Sentences to say after the ones already waiting; the first of a reply starts her speaking. */
+  function enqueue(parts: string[]) {
+    if (parts.length === 0) return;
+    m.said = `${m.said} ${parts.join(" ")}`.trim();
+    if (m.playing && m.q.length === 0) m.speaker?.prefetch(parts[0]!); // made while the last plays
+    m.q.push(...parts);
+    if (m.phase !== "speaking") {
+      set("speaking");
+      if (m.duplex) micOn(); // to hear the person cut in
+    }
+    pump();
+  }
+
+  /** Says the next waiting sentence while the one after it is already being made. */
+  function pump() {
+    if (m.playing) return;
+    const sentence = m.q.shift();
+    if (sentence === undefined) return m.open ? undefined : afterSpeaking();
+    const speaker = m.speaker;
+    if (!speaker) return afterSpeaking();
+    m.playing = true;
+    const speech = m.speech;
+    setSaying(sentence);
+    if (m.q[0] !== undefined) speaker.prefetch(m.q[0]);
+    void speaker.speak(sentence).then(() => {
+      if (speech !== m.speech) return; // cut off meanwhile
+      m.playing = false;
+      pump();
+    });
+  }
+
+  /**
+   * A reply that is still streaming (MiraChat's showing(text)): says each sentence as soon as it
+   * is complete, so she starts speaking while she is still writing. Call it with ALL the text so
+   * far, as often as it grows; only finished sentences are taken, each once. `answered` then says
+   * what is left. Not for a crisis or an under-18 reply (those are answered whole).
+   */
+  function partial(textSoFar: string) {
+    if (!m.ready || m.partialOff || (m.phase !== "thinking" && m.phase !== "speaking")) return;
+    const rest = textSoFar.slice(m.cut);
+    // Complete up to the last sentence end followed by a space, or the last line break.
+    let edge = 0;
+    for (const hit of rest.matchAll(/[.!?…]+["'”)\]]*\s+|\n+/g)) edge = hit.index + hit[0].length;
+    if (edge === 0) return;
+    const spoken = forSpeech(rest.slice(0, edge));
+    if (spoken && spoken.length < SHORTEST) return; // an "Okay." waits for the sentence after it
+    if (!m.open && !canSpeak()) return void (m.partialOff = true);
+    m.cut += edge;
+    m.cutText = textSoFar.slice(0, m.cut);
+    m.open = true;
+    clear("thinking"); // she is answering: the limit counts from the last words
+    m.timers.thinking = setTimeout(() => answered({ ok: false, data: {} }), THINKING_LIMIT_MS);
+    enqueue(sentences(spoken));
+  }
+
+  /** Stops her voice, and anything queued after it (and the rest of a reply still streaming). */
   function hush() {
     m.speech++;
-    clear("watchdog");
+    m.q = [];
+    m.playing = false;
+    m.open = false;
+    m.partialOff = true;
     setSaying("");
-    try {
-      window.speechSynthesis?.cancel();
-    } catch {
-      // Nothing to stop.
-    }
+    m.speaker?.stop();
   }
 
   function afterSpeaking() {
@@ -397,6 +488,7 @@ export function useVoice(options: {
     if (!Recognizer || m.phase !== "off") return;
     unlockSpeech();
     window.speechSynthesis?.getVoices(); // Chrome loads its voices on the first ask
+    m.speaker?.close();
     Object.assign(m, {
       Recognizer,
       lang: recognitionLang(latest.current.replyLanguage, navigator.language),
@@ -409,6 +501,21 @@ export function useVoice(options: {
       awaySince: null,
       after: null,
       quickEnds: 0,
+    });
+    resetReply();
+    // Her voice, picked here in the tap: the server's if it answers, else Phonon, else the device.
+    const sync = () => {
+      setEngine(m.speaker?.engine() ?? null);
+      setGettingVoice(m.speaker?.loading() ?? false);
+    };
+    const speaker = defaultSpeaker(m.lang, sync);
+    m.speaker = speaker;
+    sync();
+    m.ready = false;
+    m.preparing = speaker.prepare().then(() => {
+      if (m.speaker !== speaker) return;
+      m.ready = true;
+      sync();
     });
     setEnded(null);
     setTrouble(null);
@@ -487,6 +594,10 @@ export function useVoice(options: {
     const waiting = m.phase === "thinking";
     micOff();
     hush();
+    m.speaker?.close();
+    m.speaker = null;
+    setEngine(null);
+    setGettingVoice(false);
     clear("thinking");
     set("off");
     setHeard("");
@@ -586,6 +697,10 @@ export function useVoice(options: {
     downloading,
     ended,
     voiceless,
+    /** Which voice says her replies: "server" (natural), "phonon" (on this device), "device". */
+    engine,
+    /** Her voice is still loading: the panel says "Getting Mira's voice ready". */
+    gettingVoice,
     /** The session a spoken turn belongs to, sent with it so a kept chat tags its messages. */
     sessionId: () => m.session,
     /** Saying a reply out loud right now (read at once after `answered`, before a render). */
@@ -593,6 +708,14 @@ export function useVoice(options: {
     start,
     agree,
     answered,
+    /**
+     * A reply still streaming: call with ALL its text so far, as often as it grows. Each finished
+     * sentence is said once, as soon as it is complete (she starts speaking before she has
+     * finished writing); `answered(res)` then says only what is left and ends the turn. Ignored
+     * outside a voice turn and after she was cut off. Don't call it for a crisis or under-18
+     * reply (those are answered whole): `answered` says them.
+     */
+    partial,
     say,
     toggleMute,
     resume,
@@ -605,6 +728,16 @@ export function useVoice(options: {
       setEnded(null);
     },
   };
+}
+
+/** What follows the text already said, whitespace aside; null when `full` doesn't begin with it. */
+function after(full: string, said: string): string | null {
+  const squash = (s: string) => s.replace(/\s+/g, "");
+  if (!squash(full).startsWith(squash(said))) return null;
+  let left = squash(said).length;
+  let i = 0;
+  while (left > 0 && i < full.length) if (!/\s/.test(full[i++]!)) left--;
+  return full.slice(i);
 }
 
 /** iOS lets a page speak only after speech began inside a tap: a silent word does it. */

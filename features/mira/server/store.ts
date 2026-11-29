@@ -567,6 +567,8 @@ export type MiraEventName =
   | "voice_session_ended"
   | "voice_points_opened"
   | "voice_notice_agreed"
+  // Natural voice (29 Nov 2026, app/api/mira/voice/speak): { engine, chars }, never words.
+  | "voice_spoken"
   // Sign-in & security (22 Nov 2026): passkeys, the "Use Face ID next time?" offer, devices
   // signed out, email changes and Google connected (signup_completed's method "passkey" too).
   | "passkey_offer_shown"
