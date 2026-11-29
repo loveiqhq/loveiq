@@ -1516,6 +1516,24 @@ describe("funders' replies in the team's mail", () => {
     expect(outcomePatch(row({ ajna_status: "Submitted" }), o("approved"), NOW)).toMatchObject({
       ajna_status: "Won",
     });
+    // A Submitted that came from an email (not from her) cannot be decided by another email.
+    const viaMail = row({
+      ajna_status: "Submitted",
+      change_log: [
+        {
+          at: "2026-12-10T04:00:00Z",
+          field: "ajna_status",
+          from: "Drafting",
+          to: "Submitted",
+          via: "email 2026-12-10: Eingang bestätigt",
+        },
+      ],
+    });
+    expect(outcomePatch(viaMail, o("approved"), NOW)?.ajna_status).toBeUndefined();
+    expect(
+      outcomePatch({ ...viaMail, human_updated_at: "2026-12-11T00:00:00Z" }, o("approved"), NOW)
+        ?.ajna_status
+    ).toBe("Won");
     // A decision on something not marked Submitted is logged, never applied.
     const early = outcomePatch(row({ ajna_status: "Drafting" }), o("rejected"), NOW);
     expect(early?.ajna_status).toBeUndefined();
@@ -1579,5 +1597,29 @@ describe("funders' replies: senders that email us for everything", () => {
       meta: { participants: ["Google"], at: "2026-11-28T00:00:00Z" },
     };
     expect(relevantEmails([alert], [cloud])).toEqual([]);
+  });
+});
+
+describe("the audit does not add what we already have", () => {
+  it("drops finds the radar has under another name", async () => {
+    const { parseSame, samePrompt } = await import("@features/funding/logic/scout");
+    const found = [
+      {
+        id: "bafa-know-how",
+        name: "Förderung unternehmerischen Know-hows",
+        funder: "BAFA",
+        what_we_get: null,
+      },
+      { id: "aws-activate", name: "AWS Activate", funder: "Amazon", what_we_get: null },
+    ];
+    expect(samePrompt(found, [row()])).toContain(
+      "bafa-know-how | Förderung unternehmerischen Know-hows | BAFA"
+    );
+    const same = parseSame(
+      '{"same": [{"new": "bafa-know-how", "as": "bafa-unternehmensberatung-kmu"}, {"new": "aws-activate", "as": "made-up"}]}',
+      found.map((f) => f.id),
+      new Set(["bafa-unternehmensberatung-kmu"])
+    );
+    expect([...same]).toEqual([["bafa-know-how", "bafa-unternehmensberatung-kmu"]]);
   });
 });

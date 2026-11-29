@@ -31,7 +31,9 @@ import {
   parsePlans,
   parseScoutOutput,
   pickCells,
+  parseSame,
   plansPrompt,
+  samePrompt,
   withFacts,
   plansStale,
   PLANS_TOOLS,
@@ -103,8 +105,9 @@ export const SCOUT_BUDGET_SEC =
 /** The monthly audit: its areas three at a time, each up to 20 minutes. */
 const AUDIT_PASS_MS = 20 * MIN;
 const AUDIT_PARALLEL = 3;
+// The areas three at a time, then the pass that drops finds we already have.
 export const AUDIT_BUDGET_SEC =
-  (5 * MIN + Math.ceil(AUDIT_AREAS.length / AUDIT_PARALLEL) * AUDIT_PASS_MS) / 1000;
+  (5 * MIN + Math.ceil(AUDIT_AREAS.length / AUDIT_PARALLEL) * AUDIT_PASS_MS + 6 * MIN) / 1000;
 const MAX_LEADS = 60;
 /** Unattended work runs on Sonnet, never Opus (Eman, 28 Nov 2026). */
 export const SCOUT_MODEL = "sonnet";
@@ -819,6 +822,23 @@ export async function runAudit(now: Date = new Date()): Promise<ScoutResult> {
         else if (!missed.some((m) => m.id === f.id)) missed.push(f);
       }
       await keepSources(parsed.sources, "audit");
+    }
+    // Finds the radar has under another name, language or edition are hits, not misses.
+    if (missed.length) {
+      const res = await textPass(samePrompt(missed, rows));
+      if (res.ok) {
+        try {
+          const same = parseSame(
+            res.text,
+            missed.map((m) => m.id),
+            new Set(rows.map((r) => r.id))
+          );
+          counts.hits += same.size;
+          missed.splice(0, missed.length, ...missed.filter((m) => !same.has(m.id)));
+        } catch {
+          // Unreadable answer: every find stays a miss, as before.
+        }
+      }
     }
     counts.missed = missed.length;
     const written = await apply(rows, missed, now, "audit");

@@ -201,6 +201,17 @@ export function parseOutcomes(text: string, emails: ReturnType<typeof relevantEm
 
 const TO: Record<string, string> = { received: "Submitted", approved: "Won", rejected: "Rejected" };
 
+/** Her Submitted came from an email and she has not touched the row since. */
+export function submittedByEmail(r: OpportunityRow): boolean {
+  const last = [...r.change_log].reverse().find((c) => c.field === "ajna_status");
+  return (
+    !!last &&
+    last.to === "Submitted" &&
+    !!last.via?.startsWith("email ") &&
+    !(r.human_updated_at && Date.parse(r.human_updated_at) > Date.parse(last.at))
+  );
+}
+
 /**
  * What a reply changes on her row: the status moves forward only (Won and Rejected are final),
  * a first "received" also fills Applied on, and "asks for more" is logged without a status
@@ -222,9 +233,13 @@ export function outcomePatch(
   const current = r.ajna_status ?? "New";
   // Won and Rejected are final: a later email changes nothing.
   if ((RANK[current] ?? 0) >= 4) return null;
-  // A decision only follows a submission she recorded (security review, 29 Nov 2026: a forged
-  // email must not end an application she has not sent yet); otherwise it is logged only.
-  if ((target === "Won" || target === "Rejected") && current !== "Submitted") {
+  // A decision only follows a submission she recorded herself (security review, 29 Nov 2026: a
+  // forged "received" then a forged "approved" must not end an application); otherwise it is
+  // logged only.
+  if (
+    (target === "Won" || target === "Rejected") &&
+    (current !== "Submitted" || submittedByEmail(r))
+  ) {
     const entry: ChangeEntry = {
       at,
       field: "funder_reply",
