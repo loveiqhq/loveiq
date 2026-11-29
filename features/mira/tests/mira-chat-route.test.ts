@@ -25,12 +25,17 @@ vi.mock("@features/mira/server/anon", () => ({
   anonId: vi.fn().mockResolvedValue("anon_test_123456789"),
   knownAnonId: vi.fn().mockResolvedValue("anon_test_123456789"),
 }));
-vi.mock("@features/mira/server/model", () => ({ askModel: vi.fn() }));
+vi.mock("@features/mira/server/model", () => ({
+  askModel: vi.fn(),
+  askTitle: vi.fn().mockResolvedValue(null),
+}));
 vi.mock("@features/mira/server/alerts", () => ({
   alertDailyCeiling: vi.fn(),
   alertAnonShare: vi.fn(),
 }));
 vi.mock("@features/mira/server/store", () => ({
+  stillNamedByOpening: vi.fn().mockResolvedValue(false),
+  renameChat: vi.fn().mockResolvedValue(true),
   addMessages: vi.fn().mockResolvedValue([11, 12]),
   createChat: vi.fn().mockResolvedValue("6f2c4a1e-1111-4222-8333-944455556666"),
   deleteChats: vi.fn().mockResolvedValue(undefined),
@@ -58,7 +63,8 @@ import {
   MODEL_FIRST_TRY_MS,
 } from "@features/mira/server/config";
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { askModel } from "@features/mira/server/model";
+import { cleanTitle } from "@features/mira/server/chat-titles";
+import { askModel, askTitle } from "@features/mira/server/model";
 import { getMiraAccount } from "@features/mira/server/session";
 import {
   addMessages,
@@ -839,6 +845,40 @@ describe("POST /api/mira/chat", () => {
     expect(body.chatId).toBe("6f2c4a1e-1111-4222-8333-944455556666");
   });
 
+  // Mira's own name for a chat (29 Nov 2026): from the person's words only, once there are enough,
+  // cleaned, never with crisis words.
+  it("names a new chat with Mira's title from the person's words, and waits on a bare hi", async () => {
+    vi.mocked(getMiraAccount).mockResolvedValue({ id: "u1", email: "lea@example.com" });
+    vi.mocked(getProfile).mockResolvedValue({
+      id: "u1",
+      email: "lea@example.com",
+      name: "Lea",
+      country: "DE",
+      gender: null,
+      style: {},
+      remember_chats: true,
+      use_assessment: false,
+      consent_at: "2026-11-18T10:00:00Z",
+      consent_version: "mira-2026-11-18",
+    });
+    await post({ message: "hi", consent: true });
+    expect(askTitle).not.toHaveBeenCalled();
+    vi.mocked(createChat).mockClear();
+    vi.mocked(askTitle).mockResolvedValueOnce('"Comparing myself to others."');
+    const body = await (await post({ message: "I compare myself a lot", consent: true })).json();
+    expect(askTitle).toHaveBeenCalledWith("I compare myself a lot");
+    expect(vi.mocked(createChat).mock.calls[0]![1]).toBe("Comparing myself to others");
+    expect(body.title).toBe("Comparing myself to others");
+    const titled = () => vi.mocked(logMiraEvent).mock.calls.filter(([n]) => n === "chat_titled");
+    expect(titled()).toHaveLength(1);
+    // A title with crisis words is never used: the chat keeps its opening words.
+    vi.mocked(createChat).mockClear();
+    vi.mocked(askTitle).mockResolvedValueOnce("I want to kill myself");
+    await post({ message: "I feel so low about my body", consent: true });
+    expect(vi.mocked(createChat).mock.calls[0]![1]).toBe("I feel so low about my body");
+    expect(titled()).toHaveLength(1);
+  });
+
   it("does not store anything when remembering is off", async () => {
     vi.mocked(getMiraAccount).mockResolvedValue({ id: "u1", email: "lea@example.com" });
     vi.mocked(getProfile).mockResolvedValue({
@@ -1502,5 +1542,22 @@ describe("DELETE /api/mira/chat", () => {
     const failed = await remove();
     expect(failed.status).toBe(500);
     expect(await failed.json()).toEqual({ error: "Unable to delete this chat." });
+  });
+});
+
+describe("cleanTitle: Mira's names for chats", () => {
+  it("keeps one plain line of 1 to 8 words with its apostrophes, and drops what wraps it", () => {
+    expect(cleanTitle('Title: "Feeling like I don\'t belong."')).toBe(
+      "Feeling like I don't belong"
+    );
+    expect(cleanTitle("**body image at the gym**\nmore text")).toBe("Body image at the gym");
+    expect(cleanTitle("“Comparing myself to others”")).toBe("Comparing myself to others");
+  });
+
+  it("gives no name for nothing, one too long, or crisis words", () => {
+    expect(cleanTitle("")).toBeNull();
+    expect(cleanTitle('""')).toBeNull();
+    expect(cleanTitle("one two three four five six seven eight nine")).toBeNull();
+    expect(cleanTitle("I want to kill myself")).toBeNull();
   });
 });

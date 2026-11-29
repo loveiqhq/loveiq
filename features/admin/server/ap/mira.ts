@@ -165,6 +165,9 @@ const EVENT_NAMES = [
   "nav_new_chat",
   "nav_menu_opened",
   "nav_sidebar_closed",
+  "nav_search_opened",
+  "chat_renamed",
+  "chat_titled",
 ];
 
 /** A self-check event's check, and whether it is the finish. */
@@ -450,6 +453,9 @@ interface Person {
   navNew: number[];
   navMenu: number[];
   navClosed: number[];
+  navSearch: number[];
+  renamed: number[];
+  titled: number[];
 }
 
 interface Counted {
@@ -599,6 +605,9 @@ export function prepare(data: MiraData): Prepared {
         navNew: [],
         navMenu: [],
         navClosed: [],
+        navSearch: [],
+        renamed: [],
+        titled: [],
       };
       people.set(key, p);
     }
@@ -629,6 +638,9 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "nav_new_chat") p.navNew.push(at);
     else if (e.name === "nav_menu_opened") p.navMenu.push(at);
     else if (e.name === "nav_sidebar_closed") p.navClosed.push(at);
+    else if (e.name === "nav_search_opened") p.navSearch.push(at);
+    else if (e.name === "chat_renamed") p.renamed.push(at);
+    else if (e.name === "chat_titled") p.titled.push(at);
     else if (e.name.startsWith("session_") || e.name === "minor_stop") {
       p.sessions.push({ at, name: e.name });
     }
@@ -1204,6 +1216,12 @@ export interface MenuFigures {
   newChats: number;
   menu: number;
   closed: number;
+  /** Opened Search chats. */
+  search: number;
+  /** Renamed a chat from its ⋯. */
+  renamed: number;
+  /** Had a chat named by Mira from its first words. */
+  titled: number;
 }
 
 function menuFigures(prep: Prepared, w: Win): MenuFigures {
@@ -1216,13 +1234,17 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
     newChats: 0,
     menu: 0,
     closed: 0,
+    search: 0,
+    renamed: 0,
+    titled: 0,
   };
   for (const p of prep.people.values()) {
     if (!p.account) continue; // the sidebar is signed-in only
     const any = (times: number[]) => times.some((at) => within(at, w));
     const opened = p.navPlaces.filter((e) => within(e.at, w));
     const used = opened.length > 0 || any(p.navChats) || any(p.navNew);
-    if (!used && !any(p.opens) && !any(p.navMenu) && !any(p.navClosed)) continue;
+    const touched = [p.opens, p.navMenu, p.navClosed, p.navSearch, p.renamed, p.titled].some(any);
+    if (!used && !touched) continue;
     out.people++;
     if (used) out.used++;
     for (const place of new Set(opened.map((e) => e.place))) {
@@ -1232,6 +1254,9 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
     if (any(p.navNew)) out.newChats++;
     if (any(p.navMenu)) out.menu++;
     if (any(p.navClosed)) out.closed++;
+    if (any(p.navSearch)) out.search++;
+    if (any(p.renamed)) out.renamed++;
+    if (any(p.titled)) out.titled++;
   }
   return { ...out, places: Object.fromEntries(places) as Record<NavPlace, number> };
 }

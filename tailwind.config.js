@@ -222,6 +222,11 @@ module.exports = {
           "0%, 60%, 100%": { transform: "translateY(0)", opacity: "0.35" },
           "30%": { transform: "translateY(-3px)", opacity: "1" },
         },
+        // Mira's reply, word by word (features/mira/ui/reveal.tsx): each word out of a soft blur.
+        "mira-word": {
+          "0%": { opacity: "0", filter: "blur(5px)" },
+          "100%": { opacity: "1", filter: "blur(0)" },
+        },
         // "Use Face ID next time?" (features/mira/ui/account): a line sweeps the face mark.
         "mira-scan": {
           "0%, 100%": { transform: "translateY(10px)", opacity: "0" },
@@ -245,6 +250,7 @@ module.exports = {
         "mira-pop": "mira-pop 0.7s cubic-bezier(0.16, 1, 0.3, 1) both",
         "mira-rise": "mira-rise 0.26s cubic-bezier(0.16, 1, 0.3, 1) both",
         "mira-dot": "mira-dot 1.1s ease-in-out infinite",
+        "mira-word": "mira-word 0.38s cubic-bezier(0.16, 1, 0.3, 1) both",
         // Talking to Mira (features/mira/ui/voice): her photo's halo breathes while she listens.
         "mira-listen": "mira-breathe 3.2s ease-in-out infinite",
         "mira-scan": "mira-scan 2.4s ease-in-out infinite",

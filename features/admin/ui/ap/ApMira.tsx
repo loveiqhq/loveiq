@@ -326,6 +326,9 @@ function MenuCard({ data }: { data: Data }) {
         ["Started a new chat", m.newChats, "With New chat in the sidebar or the menu"],
         ["Opened the phone menu", m.menu, "Phones and tablets, from the chat’s header"],
         ["Closed the sidebar", m.closed, "Wide screens, to its rail of icons"],
+        ["Searched their chats", m.search, "Search chats in the sidebar or the menu, or ⌘K"],
+        ["Renamed a chat", m.renamed, "From the chat’s ⋯ in the list"],
+        ["Had a chat named by Mira", m.titled, "Mira names a chat from its first words"],
       ]}
       note="People: signed-in accounts that opened the chat or used the sidebar or menu in the range; each counts once per row. Recorded from 29 Nov 2026 (staging) and the sidebar’s release in production."
     />

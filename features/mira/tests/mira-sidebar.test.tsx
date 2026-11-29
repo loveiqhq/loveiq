@@ -74,7 +74,7 @@ function sidebar(
 
 describe("the sidebar", () => {
   it("leads with New chat, then every place, then the person's chats, the open one marked", () => {
-    sidebar({ active: "chats", chatId: chat(2).id, reloadChats: true });
+    sidebar({ active: "chats", chatId: chat(2).id, onOpenChat: () => undefined });
     expect(
       within(screen.getByRole("navigation", { name: "Mira" }))
         .getAllByRole("link")
@@ -158,7 +158,7 @@ describe("the sidebar", () => {
   });
 
   it("leaves the chat on screen as it is when its own row is tapped", () => {
-    sidebar({ chatId: chat(1).id, reloadChats: true });
+    sidebar({ chatId: chat(1).id, onOpenChat: () => undefined });
     const tap = new MouseEvent("click", { bubbles: true, cancelable: true });
     screen.getByRole("link", { name: "Chat 1" }).dispatchEvent(tap);
     expect(tap.defaultPrevented).toBe(true);
@@ -166,7 +166,7 @@ describe("the sidebar", () => {
   });
 
   it("holds the other chats while Mira writes, as New chat does, and keeps a new tab the browser's", () => {
-    sidebar({ chatId: chat(1).id, reloadChats: true, newChatBusy: true });
+    sidebar({ chatId: chat(1).id, onOpenChat: () => undefined, newChatBusy: true });
     const other = screen.getByRole("link", { name: "Chat 2" });
     expect(other).toHaveAttribute("aria-disabled", "true");
     const tap = new MouseEvent("click", { bubbles: true, cancelable: true });
@@ -177,6 +177,107 @@ describe("the sidebar", () => {
     screen.getByRole("link", { name: "Chat 1" }).dispatchEvent(newTab);
     expect(newTab.defaultPrevented).toBe(false);
     expect(navEvents()).toEqual([]);
+  });
+
+  it("opens a chat in place on the chat page, with no page load, and counts it", () => {
+    const opened = vi.fn();
+    sidebar({ chatId: chat(1).id, onOpenChat: opened });
+    const tap = new MouseEvent("click", { bubbles: true, cancelable: true });
+    screen.getByRole("link", { name: "Chat 2" }).dispatchEvent(tap);
+    expect(tap.defaultPrevented).toBe(true);
+    expect(opened).toHaveBeenCalledWith(chat(2).id);
+    expect(navEvents()).toEqual([{ type: "nav", name: "chat_opened", surface: "sidebar" }]);
+  });
+
+  it("finds chats by their names as they are typed, opens the first on Enter, says when none match", () => {
+    const opened = vi.fn();
+    const named = { ...chat(3), title: "Body image at work" };
+    sidebar({ onOpenChat: opened }, { chats: [chat(1), chat(2), named] });
+    fireEvent.click(screen.getByRole("button", { name: "Search chats" }));
+    const box = screen.getByRole("searchbox", { name: "Search chats" });
+    const found = () =>
+      within(screen.getByRole("dialog", { name: "Search chats" }))
+        .queryAllByRole("link")
+        .map((a) => a.textContent);
+    expect(found()).toEqual(["Chat 1", "Chat 2", "Body image at work"]);
+    fireEvent.change(box, { target: { value: "  BODY " } });
+    expect(found()).toEqual(["Body image at work"]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(opened).toHaveBeenCalledWith(named.id);
+    expect(screen.queryByRole("dialog", { name: "Search chats" })).toBeNull();
+    // ⌘K (or Ctrl+K) opens it too.
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search chats" }), {
+      target: { value: "holiday" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("No chat has that in its name.");
+    expect(navEvents()).toEqual([
+      { type: "nav", name: "search_opened", surface: "sidebar" },
+      { type: "nav", name: "chat_opened", surface: "sidebar" },
+      { type: "nav", name: "search_opened", surface: "sidebar" },
+    ]);
+  });
+
+  it("renames a chat in its row from its ⋯: Enter saves, Escape keeps the name", async () => {
+    replies[`PATCH /api/mira/chats/${chat(1).id}`] = (b) => ({
+      body: { success: true, title: b.title },
+    });
+    sidebar({ onOpenChat: () => undefined });
+    fireEvent.click(screen.getByRole("button", { name: "More for “Chat 1”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const box = screen.getByRole("textbox", { name: "Rename this chat" });
+    expect(box).toHaveValue("Chat 1");
+    fireEvent.change(box, { target: { value: "  Body   image at work " } });
+    fireEvent.submit(box.closest("form")!);
+    await waitFor(() => expect(titles()).toEqual(["Body image at work", "Chat 2"]));
+    const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({ title: "Body image at work" });
+    fireEvent.click(screen.getByRole("button", { name: "More for “Chat 2”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const again = screen.getByRole("textbox", { name: "Rename this chat" });
+    fireEvent.change(again, { target: { value: "Something else" } });
+    fireEvent.keyDown(again, { key: "Escape" });
+    expect(titles()).toEqual(["Body image at work", "Chat 2"]);
+    expect(patches()).toHaveLength(1);
+  });
+
+  it("says so in the row when a new name doesn't save, and keeps the old one", async () => {
+    replies[`PATCH /api/mira/chats/${chat(1).id}`] = () => ({
+      status: 500,
+      body: { error: "Unable to rename this chat." },
+    });
+    sidebar({ onOpenChat: () => undefined });
+    fireEvent.click(screen.getByRole("button", { name: "More for “Chat 1”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const box = screen.getByRole("textbox", { name: "Rename this chat" });
+    fireEvent.change(box, { target: { value: "New name" } });
+    fireEvent.submit(box.closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to rename this chat.");
+    expect(box).toHaveValue("New name");
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(titles()).toEqual(["Chat 1", "Chat 2"]);
+  });
+
+  it("deletes a chat from its ⋯ after asking, hands the focus on, and tells the chat page", async () => {
+    replies[`DELETE /api/mira/chats/${chat(1).id}`] = () => ({ body: { success: true } });
+    const gone = vi.fn();
+    sidebar({ chatId: chat(1).id, onOpenChat: () => undefined, onChatDeleted: gone });
+    fireEvent.click(screen.getByRole("button", { name: "More for “Chat 1”" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("group", { name: /Delete “Chat 1”\?/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(titles()).toEqual(["Chat 2"]));
+    expect(gone).toHaveBeenCalledWith(chat(1).id);
+    expect(screen.getByRole("link", { name: "Chat 2" })).toHaveFocus();
+  });
+
+  it("holds a chat's ⋯ while Mira writes, as it holds the chats", () => {
+    sidebar({ chatId: chat(1).id, onOpenChat: () => undefined, newChatBusy: true });
+    const more = screen.getByRole("button", { name: "More for “Chat 2”" });
+    expect(more).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(more);
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
   });
 
   it("never turns a list that didn't load into a lone new chat; a signed-out Try again goes quiet", async () => {
@@ -305,6 +406,84 @@ describe("the chat keeps the sidebar's list", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete this chat" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(titles()).toEqual(["Chat 2"]));
+  });
+
+  it("opens a chat from the list in place: its address, its words alone, and Back to the last one", async () => {
+    replies["GET /api/mira/me"] = () => ({
+      body: { profile: { style: {} }, chats: [chat(1), chat(2)] },
+    });
+    replies[`GET /api/mira/chats/${chat(1).id}`] = () => ({ body: { messages } });
+    replies[`GET /api/mira/chats/${chat(2).id}`] = () => ({
+      body: {
+        messages: [
+          { id: 5, role: "user", content: "about work", rating: null, ask: null },
+          { id: 6, role: "assistant", content: "Work it is", rating: null, ask: null },
+        ],
+      },
+    });
+    window.history.replaceState(null, "", `/mira?chat=${chat(1).id}`);
+    render(<MiraChat signedIn initialChatId={chat(1).id} />);
+    await screen.findByText("Hello");
+    fireEvent.click(screen.getByRole("link", { name: "Chat 2" }));
+    await screen.findByText("Work it is");
+    expect(screen.queryByText("Hello")).toBeNull();
+    expect(window.location.search).toBe(`?chat=${chat(2).id}`);
+    expect(screen.getByRole("link", { name: "Chat 2" })).toHaveAttribute("aria-current", "page");
+    expect(router.push).not.toHaveBeenCalled();
+    // Back: the address names the first chat again, and so does the page.
+    window.history.replaceState(null, "", `/mira?chat=${chat(1).id}`);
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+    await screen.findByText("Hello");
+    expect(screen.queryByText("Work it is")).toBeNull();
+  });
+
+  it("draws the chat this history entry last showed when Back comes from another page", async () => {
+    replies["GET /api/mira/me"] = () => ({
+      body: { profile: { style: {} }, chats: [chat(1), chat(2)] },
+    });
+    replies[`GET /api/mira/chats/${chat(2).id}`] = () => ({ body: { messages } });
+    // Served with chat 1, then chat 2 was opened in place: Back restores the page as served.
+    window.history.replaceState({ miraChat: chat(2).id }, "", `/mira?chat=${chat(2).id}`);
+    render(<MiraChat signedIn initialChatId={chat(1).id} />);
+    await screen.findByText("Hello");
+    expect(screen.getByRole("link", { name: "Chat 2" })).toHaveAttribute("aria-current", "page");
+    expect(fetchMock.mock.calls.some(([url]) => url === `/api/mira/chats/${chat(1).id}`)).toBe(
+      false
+    );
+  });
+
+  it("gives a chat that goes on Mira's name for it once she has one", async () => {
+    replies["GET /api/mira/me"] = () => ({
+      body: { profile: { style: {} }, chats: [chat(1), chat(2)] },
+    });
+    replies[`GET /api/mira/chats/${chat(2).id}`] = () => ({ body: { messages } });
+    replies["POST /api/mira/chat"] = (b) => ({
+      body: { reply: "Yes", chatId: b.chatId, messageId: 3, title: "Feeling seen at the gym" },
+    });
+    window.history.replaceState(null, "", `/mira?chat=${chat(2).id}`);
+    render(<MiraChat signedIn initialChatId={chat(2).id} />);
+    await screen.findByText("Hello");
+    send("more about the gym");
+    await waitFor(() => expect(titles()).toEqual(["Feeling seen at the gym", "Chat 1"]));
+  });
+
+  it("starts a new chat when the chat on screen is deleted from the list", async () => {
+    replies["GET /api/mira/me"] = () => ({
+      body: { profile: { style: {} }, chats: [chat(1), chat(2)] },
+    });
+    replies[`GET /api/mira/chats/${chat(1).id}`] = () => ({ body: { messages } });
+    replies[`DELETE /api/mira/chats/${chat(1).id}`] = () => ({ body: { success: true } });
+    window.history.replaceState(null, "", `/mira?chat=${chat(1).id}`);
+    render(<MiraChat signedIn initialChatId={chat(1).id} />);
+    await screen.findByText("Hello");
+    const list = screen.getByRole("navigation", { name: "Your chats" });
+    fireEvent.click(within(list).getByRole("button", { name: "More for “Chat 1”" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(titles()).toEqual(["Chat 2"]));
+    expect(screen.queryByText("Hello")).toBeNull();
+    expect(screen.getByText("Chat deleted.")).toBeInTheDocument();
+    expect(window.location.search).toBe("");
   });
 
   it("starts a new chat from the sidebar's New chat, as the header's does, and counts it", async () => {

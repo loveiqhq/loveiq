@@ -15,9 +15,10 @@ vi.mock("@features/mira/server/store", () => ({
   goalTexts: vi.fn().mockResolvedValue([]),
   logMiraEvent: vi.fn(),
   ownsChat: vi.fn(),
+  renameChat: vi.fn(),
 }));
 
-import { DELETE, GET } from "@/app/api/mira/chats/[id]/route";
+import { DELETE, GET, PATCH } from "@/app/api/mira/chats/[id]/route";
 import { getMiraAccount } from "@features/mira/server/session";
 import {
   deleteChat,
@@ -25,6 +26,7 @@ import {
   goalTexts,
   logMiraEvent,
   ownsChat,
+  renameChat,
 } from "@features/mira/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
@@ -119,5 +121,66 @@ describe("GET /api/mira/chats/[id]", () => {
     const res = await open();
     expect(res.status).toBe(200);
     expect((await res.json()).added).toEqual([]);
+  });
+});
+
+const rename = (body: unknown) =>
+  PATCH(
+    new Request(`http://localhost/api/mira/chats/${CHAT}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ id: CHAT }) }
+  );
+
+/** Rename, from a chat's ⋯ in the sidebar (29 Nov 2026): PATCH /api/mira/chats/[id]. */
+describe("PATCH /api/mira/chats/[id]", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(verifyCsrfToken).mockResolvedValue(true);
+    vi.mocked(getMiraAccount).mockResolvedValue(LEA as never);
+    vi.mocked(renameChat).mockResolvedValue(true);
+  });
+
+  it("renames the account's own chat to one line of words, and counts it without them", async () => {
+    const res = await rename({ title: "  Body\nimage\tat   work " });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, title: "Body image at work" });
+    expect(renameChat).toHaveBeenCalledWith(LEA.id, CHAT, "Body image at work");
+    expect(logMiraEvent).toHaveBeenCalledWith("chat_renamed", { userId: LEA.id });
+  });
+
+  it("answers 404 for a chat that isn't theirs (or is gone)", async () => {
+    vi.mocked(renameChat).mockResolvedValue(false);
+    expect((await rename({ title: "Mine now" })).status).toBe(404);
+    expect(logMiraEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty name, a long one, control characters alone and anything else sent", async () => {
+    const bodies = [
+      { title: "   " },
+      { title: "x".repeat(81) },
+      { title: "\u0007" },
+      { title: "ok", id: "x" },
+      {},
+      "nope",
+    ];
+    for (const body of bodies) expect((await rename(body)).status).toBe(400);
+    expect(renameChat).not.toHaveBeenCalled();
+  });
+
+  it("needs the CSRF token, a sign-in and a calm pace, and says so when the save fails", async () => {
+    vi.mocked(verifyCsrfToken).mockResolvedValueOnce(false);
+    expect((await rename({ title: "A" })).status).toBe(403);
+    vi.mocked(getMiraAccount).mockResolvedValueOnce(null);
+    expect((await rename({ title: "A" })).status).toBe(401);
+    vi.mocked(checkRateLimit).mockResolvedValueOnce({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(),
+    } as never);
+    expect((await rename({ title: "A" })).status).toBe(429);
+    vi.mocked(renameChat).mockRejectedValueOnce(new Error("down"));
+    expect((await rename({ title: "A" })).status).toBe(500);
   });
 });

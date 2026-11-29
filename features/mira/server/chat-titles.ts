@@ -18,6 +18,27 @@ export const neutralTitle = (at: Date, timeZone?: string | null) =>
  * still named after crisis words (from before titles were neutral, or carried in from an
  * anonymous chat at sign-up) is shown by its date too. Dates in the person's own time zone.
  */
+/**
+ * Mira's own name for a chat (29 Nov 2026, model.ts askTitle), cleaned: one line, no quotes or
+ * closing full stop, 1 to 8 words, at most 60 characters. Null for anything else, and for a title
+ * with crisis words, so a chat is never listed by them (lead decision 5).
+ */
+export function cleanTitle(raw: string): string | null {
+  // Quotes only around it: an apostrophe inside ("don't") stays.
+  const one = raw
+    .split("\n")[0]!
+    .replace(/[*_#`]/g, "")
+    .replace(/^\s*title:\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^["“”'‘’«»]+/, "")
+    .replace(/[.!?:;,"“”'‘’«»]+$/, "")
+    .trim();
+  const words = one.split(" ").filter(Boolean).length;
+  if (!one || words < 1 || words > 8 || one.length > 60 || isCrisisMessage(one)) return null;
+  return one.charAt(0).toUpperCase() + one.slice(1);
+}
+
 export function shownTitle(title: string, created: Date, timeZone?: string | null): string {
   const day = localDay(created, timeZone ?? "UTC");
   if (title === SESSION_OPENING) return `Weekly session · ${dayLabel(day)}`;

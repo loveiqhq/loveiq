@@ -48,6 +48,8 @@ beforeEach(() => {
   replies = { "GET /api/mira/me": () => ({ body: { profile: { style: {} }, chats: [] } }) };
   vi.stubGlobal("fetch", fetchMock);
   localStorage.clear();
+  // The chat marks the history entries it changes (miraChat): none carries over between tests.
+  window.history.replaceState(null, "", "/");
 });
 afterEach(() => {
   cleanup();

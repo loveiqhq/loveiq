@@ -917,6 +917,9 @@ describe("fetchMira", () => {
       "nav_new_chat",
       "nav_menu_opened",
       "nav_sidebar_closed",
+      "nav_search_opened",
+      "chat_renamed",
+      "chat_titled",
     ]);
     const paths = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
     expect(paths.find((p) => p.startsWith("/rest/v1/mira_nudge"))).toContain(
@@ -1014,6 +1017,10 @@ describe("Sidebar & menu (29 Nov 2026)", () => {
       ev("nav_menu_opened", { user: "u2" }, "2026-12-10T11:01:00Z"),
       ev("nav_new_chat", { user: "u3" }, "2026-12-10T12:00:00Z"),
       ev("nav_sidebar_closed", { user: "u3" }, "2026-12-10T12:01:00Z"),
+      ev("nav_search_opened", { user: "u1" }, "2026-12-10T10:04:00Z"),
+      ev("chat_renamed", { user: "u2" }, "2026-12-10T11:02:00Z"),
+      ev("chat_titled", { user: "u3" }, "2026-12-10T12:02:00Z"),
+      ev("chat_titled", { user: "u3" }, "2026-12-11T12:02:00Z"),
       // Never counted: a browser that isn't signed in, a place before the range, an unknown place.
       ev("nav_place_home", { anon: "browser-x" }, "2026-12-10T12:00:00Z"),
       ev("nav_place_coaches", { user: "u1" }, "2026-11-01T10:00:00Z"),
@@ -1036,6 +1043,9 @@ describe("Sidebar & menu (29 Nov 2026)", () => {
       newChats: 1,
       menu: 1,
       closed: 1,
+      search: 1,
+      renamed: 1,
+      titled: 1,
     });
   });
 });
