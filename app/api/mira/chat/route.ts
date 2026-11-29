@@ -47,10 +47,16 @@ import { crisisFor, requestCountry } from "@features/mira/server/crisis";
 import { goalsForPrompt } from "@features/mira/server/goals";
 import { invitationShown } from "@features/mira/server/intake";
 import { journalContext } from "@features/mira/server/journal";
-import { cleanTitle, neutralTitle, shownTitle } from "@features/mira/server/chat-titles";
+import {
+  cleanFollowUps,
+  cleanTitle,
+  neutralTitle,
+  shownTitle,
+} from "@features/mira/server/chat-titles";
 import { isMinor, stopForMinor } from "@features/mira/server/minor";
 import {
   askTitle,
+  askFollowUps,
   askModel,
   streamModel,
   type MiraTurn,
@@ -70,6 +76,7 @@ import { getMiraAccount } from "@features/mira/server/session";
 import {
   addMessages,
   createChat,
+  deleteMessages,
   renameChat,
   openingTitle,
   deleteAnonChats,
@@ -134,7 +141,22 @@ const schema = z.object({
   anonChat: z.string().uuid().optional(),
   /** The reply comes as it is written (reply-stream.ts), not whole (29 Nov 2026). */
   stream: z.literal(true).optional(),
+  /**
+   * Signed in, in a stored chat: this message takes the place of the person's last one, and of
+   * Mira's reply to it (Edit, 29 Nov 2026); with `rewrite`, the same message again, for her
+   * last reply shorter or more practical.
+   */
+  replaceLast: z.literal(true).optional(),
+  rewrite: z.enum(["shorter", "practical"]).optional(),
 });
+
+/** A rewrite of Mira's last reply, asked from its buttons (29 Nov 2026), for this reply only. */
+const REWRITE = {
+  shorter:
+    "For this reply: the person asked for your last answer again, shorter. Say the same in two or three short sentences, in the same language.",
+  practical:
+    "For this reply: the person asked for your last answer again, more practical. Give one or two small, concrete steps they can try today, briefly, in the same language.",
+} as const;
 
 /**
  * A reply that may meet Mira's under-18 stop is answered whole, never streamed (security review,
@@ -384,6 +406,8 @@ export async function POST(request: Request) {
   let style: CoachingStyle | undefined = bodyStyle;
   let person: Parameters<typeof personalInstructions>[1] = { signedIn: false };
   let turns: MiraTurn[];
+  /** The stored rows an edit or a rewrite replaces (their ids), once the new exchange is kept. */
+  let replacing: number[] = [];
   let chatId: string | null = null;
   let remember = false;
   let freeLeft: number | null = null;
@@ -443,7 +467,16 @@ export async function POST(request: Request) {
       if (askedChatId && remember && (await ownsChat(account.id, askedChatId))) {
         chatId = askedChatId;
         const stored = await getMessages(account.id, chatId, HISTORY_TURNS);
-        turns = cleanHistory(stored.map((m) => ({ role: m.role, content: m.content })));
+        // Edit or a rewrite: the last exchange is left out, from the person's last message on, and
+        // its rows go once the new exchange is stored.
+        const cut = parsed.data.replaceLast ? stored.map((m) => m.role).lastIndexOf("user") : -1;
+        if (cut >= 0) replacing = stored.slice(cut).map((m) => m.id);
+        turns = cleanHistory(
+          (cut >= 0 ? stored.slice(0, cut) : stored).map((m) => ({
+            role: m.role,
+            content: m.content,
+          }))
+        );
       } else {
         turns = cleanHistory(history ?? []);
       }
@@ -550,6 +583,7 @@ export async function POST(request: Request) {
       ? []
       : [weeklySessionInstructions(weekly, { justBooked: answering === "weekly" })]),
     ...(opening ? [sessionOpeningInstructions(weekly ?? null, earlier)] : []),
+    ...(parsed.data.rewrite && parsed.data.replaceLast ? [REWRITE[parsed.data.rewrite]] : []),
   ].join("\n\n");
   const until = started + ROUTE_BUDGET_MS;
   const sent = parsed.data; // the checked body, for finish below
@@ -651,6 +685,8 @@ export async function POST(request: Request) {
         }
         const ids = await addMessages(chatId, exchange);
         messageId = ids[1] ?? null;
+        // The exchange this one replaced goes now that the new one is kept.
+        if (replacing.length > 0) await deleteMessages(account.id, chatId, replacing);
       } catch (err) {
         // The person still gets the reply; only the saved copy is missing.
         logger.error({ err }, "mira: the exchange was not stored");
@@ -682,6 +718,11 @@ export async function POST(request: Request) {
     logMiraEvent("message_sent", who, { signedIn: Boolean(account), chars: message.length });
     logMiraEvent("reply_shown", who, { sources: sources.map((s) => s.id), crisis });
     if (stopped) logMiraEvent("reply_stopped", who);
+    if (sent.replaceLast && replacing.length > 0) {
+      // The kind in the name: AP reads events by name (mira_ap_events).
+      if (sent.rewrite) logMiraEvent(`reply_rewritten_${sent.rewrite}`, who);
+      else logMiraEvent("message_edited", who);
+    }
     if (crisis) logMiraEvent("crisis_shown", who, { country });
     if (refused) {
       // Apart from crisis_shown, so the crisis count stays true. The category's id, never text.
@@ -731,6 +772,15 @@ export async function POST(request: Request) {
     signal: request.signal,
     run: (onText) => streamModel(STABLE_INSTRUCTIONS, personal, turns, until, onText),
     finish,
+    // What the person might say next: signed in, typed, and never beside the support lines, an
+    // under-18 stop, a question with answer buttons, a goal offer or the invitation.
+    followUps: async ({ body }) => {
+      if (!account || voice || typeof body.reply !== "string") return [];
+      if (body.crisis || body.minor || body.ask || body.goal || body.invitation) return [];
+      const items = cleanFollowUps(await askFollowUps(message, body.reply));
+      if (items.length > 0) logMiraEvent("followup_shown", { userId: account.id });
+      return items;
+    },
   });
 }
 

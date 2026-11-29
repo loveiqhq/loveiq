@@ -434,6 +434,17 @@ export async function renameChat(
   return ((await res.json()) as unknown[]).length > 0;
 }
 
+/** Some of a chat's messages by id: the exchange an edit or a rewrite replaced (29 Nov 2026). */
+export async function deleteMessages(userId: string, chatId: string, ids: number[]): Promise<void> {
+  const clean = ids.filter((id) => Number.isInteger(id) && id > 0);
+  if (clean.length === 0 || !(await ownsChat(userId, chatId))) return;
+  const res = await supabaseFetch(
+    `/rest/v1/mira_message?chat_id=eq.${enc(chatId)}&id=in.(${clean.join(",")})`,
+    { method: "DELETE" }
+  );
+  if (!res.ok) throw new Error(`mira message delete failed (${res.status})`);
+}
+
 /**
  * A chat's title while it is still its opening words, as createChat named it (never renamed by the
  * person, nor named by Mira); null once it is anything else. Only such a chat gets Mira's own name
@@ -515,6 +526,12 @@ export type MiraEventName =
   | "chat_renamed"
   | "chat_titled"
   | "reply_stopped"
+  | "message_edited"
+  | "reply_rewritten_shorter"
+  | "reply_rewritten_practical"
+  | "followup_shown"
+  | "followup_used"
+  | "reply_copied"
   | "account_deleted"
   | "nudge_sent"
   | "nudge_clicked"

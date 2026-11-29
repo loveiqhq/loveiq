@@ -43,6 +43,29 @@ export function cleanTitle(raw: string): string | null {
   return cased.charAt(0).toUpperCase() + cased.slice(1);
 }
 
+/**
+ * Mira's suggestions for what the person might say next (29 Nov 2026, model.ts askFollowUps):
+ * up to three, one line each, as the person would say them, 2 to 60 characters, never crisis
+ * words, without numbering, bullets or quotes, each once.
+ */
+export function cleanFollowUps(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const line of raw.split("\n")) {
+    const one = line
+      .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "")
+      .replace(/^["“”'‘’«»]+|["“”'‘’«»]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const key = one.toLowerCase();
+    if (one.length < 2 || one.length > 60 || seen.has(key) || isCrisisMessage(one)) continue;
+    seen.add(key);
+    out.push(one);
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
 export function shownTitle(title: string, created: Date, timeZone?: string | null): string {
   const day = localDay(created, timeZone ?? "UTC");
   if (title === SESSION_OPENING) return `Weekly session · ${dayLabel(day)}`;

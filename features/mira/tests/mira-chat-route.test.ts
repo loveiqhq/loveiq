@@ -28,6 +28,7 @@ vi.mock("@features/mira/server/anon", () => ({
 vi.mock("@features/mira/server/model", () => ({
   askModel: vi.fn(),
   askTitle: vi.fn().mockResolvedValue(null),
+  askFollowUps: vi.fn().mockResolvedValue(""),
   streamModel: vi.fn(),
 }));
 vi.mock("@features/mira/server/alerts", () => ({
@@ -43,6 +44,7 @@ vi.mock("@features/mira/server/store", () => ({
   updateProfile: vi.fn().mockResolvedValue(undefined),
   findAssessment: vi.fn().mockResolvedValue(null),
   getMessages: vi.fn().mockResolvedValue([]),
+  deleteMessages: vi.fn().mockResolvedValue(undefined),
   getProfile: vi.fn(),
   logMiraEvent: vi.fn(),
   ownsChat: vi.fn().mockResolvedValue(false),
@@ -64,13 +66,14 @@ import {
   MODEL_FIRST_TRY_MS,
 } from "@features/mira/server/config";
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { cleanTitle } from "@features/mira/server/chat-titles";
-import { askModel, askTitle, streamModel } from "@features/mira/server/model";
+import { cleanFollowUps, cleanTitle } from "@features/mira/server/chat-titles";
+import { askFollowUps, askModel, askTitle, streamModel } from "@features/mira/server/model";
 import { serverEvents } from "@features/mira/sse";
 import { getMiraAccount } from "@features/mira/server/session";
 import {
   addMessages,
   createChat,
+  deleteMessages,
   deleteAnonChats,
   deleteChats,
   getMessages,
@@ -901,6 +904,89 @@ describe("POST /api/mira/chat", () => {
     expect(askModel).not.toHaveBeenCalled();
   });
 
+  describe("Edit and rewrites (29 Nov 2026)", () => {
+    const CHAT = "6f2c4a1e-1111-4222-8333-944455556666";
+    const signedIn = () => {
+      vi.mocked(getMiraAccount).mockResolvedValue({ id: "u1", email: "lea@example.com" });
+      vi.mocked(getProfile).mockResolvedValue({
+        id: "u1",
+        email: "lea@example.com",
+        name: "Lea",
+        country: "DE",
+        gender: null,
+        style: {},
+        remember_chats: true,
+        use_assessment: false,
+        consent_at: "2026-11-18T10:00:00Z",
+        consent_version: "mira-2026-11-18",
+      });
+      vi.mocked(ownsChat).mockResolvedValue(true);
+      vi.mocked(getMessages).mockResolvedValue([
+        { id: 1, role: "user", content: "first" },
+        { id: 2, role: "assistant", content: "one" },
+        { id: 3, role: "user", content: "typo questoin" },
+        { id: 4, role: "assistant", content: "two" },
+      ] as never);
+    };
+
+    it("leaves the last exchange out on Edit, and its rows go once the new one is kept", async () => {
+      signedIn();
+      vi.mocked(askModel).mockResolvedValueOnce({ ok: true, text: "Better.", refused: false });
+      await post({ message: "fixed question", consent: true, chatId: CHAT, replaceLast: true });
+      const turns = vi
+        .mocked(askModel)
+        .mock.calls[0]![2].map(({ role, content }) => ({ role, content }));
+      expect(turns).toEqual([
+        { role: "user", content: "first" },
+        { role: "assistant", content: "one" },
+        { role: "user", content: "fixed question" },
+      ]);
+      expect(deleteMessages).toHaveBeenCalledWith("u1", CHAT, [3, 4]);
+      expect(logMiraEvent).toHaveBeenCalledWith("message_edited", expect.anything());
+      vi.mocked(ownsChat).mockResolvedValue(false);
+    });
+
+    it("asks for her last reply again, shorter, in its place", async () => {
+      signedIn();
+      vi.mocked(askModel).mockResolvedValueOnce({ ok: true, text: "Short.", refused: false });
+      await post({
+        message: "typo questoin",
+        consent: true,
+        chatId: CHAT,
+        replaceLast: true,
+        rewrite: "shorter",
+      });
+      expect(vi.mocked(askModel).mock.calls[0]![1]).toContain("again, shorter");
+      expect(deleteMessages).toHaveBeenCalledWith("u1", CHAT, [3, 4]);
+      expect(logMiraEvent).toHaveBeenCalledWith("reply_rewritten_shorter", expect.anything());
+      vi.mocked(ownsChat).mockResolvedValue(false);
+    });
+
+    it("follows a streamed reply with what the person might say next, cleaned", async () => {
+      signedIn();
+      vi.mocked(streamModel).mockImplementationOnce(async (_s, _p, _t, _u, onText) => {
+        onText("Try one small thing. ");
+        return { ok: true, text: "Try one small thing.", refused: false };
+      });
+      vi.mocked(askFollowUps).mockResolvedValueOnce(
+        "1. Like what?\n- I tried that already\nI want to kill myself\nLike what?"
+      );
+      const res = await post({
+        message: "I feel stuck",
+        consent: true,
+        chatId: CHAT,
+        stream: true,
+      });
+      const events: Array<{ event: string | null; data: Record<string, unknown> }> = [];
+      for await (const e of serverEvents(res.body!)) events.push(e as (typeof events)[number]);
+      expect(events.at(-1)).toEqual({
+        event: "followups",
+        data: { items: ["Like what?", "I tried that already"] },
+      });
+      vi.mocked(ownsChat).mockResolvedValue(false);
+    });
+  });
+
   it("answers whole, never streamed, where any message may give an age under 18", async () => {
     for (const [message, history] of [
       ["I'm 16 and I hate my body", []],
@@ -1618,6 +1704,17 @@ describe("DELETE /api/mira/chat", () => {
     const failed = await remove();
     expect(failed.status).toBe(500);
     expect(await failed.json()).toEqual({ error: "Unable to delete this chat." });
+  });
+});
+
+describe("cleanFollowUps: what the person might say next", () => {
+  it("keeps up to three plain lines, each once, never crisis words", () => {
+    expect(
+      cleanFollowUps(
+        '1. "Like what?"\n- Show me one\n• like what?\nI want to kill myself\nOne more\nAnd another'
+      )
+    ).toEqual(["Like what?", "Show me one", "One more"]);
+    expect(cleanFollowUps("")).toEqual([]);
   });
 });
 

@@ -11,7 +11,7 @@ import { CoachingStylePanel, type Style } from "./CoachingStylePanel";
 import { track } from "./coaches/data";
 import { GOAL_STARTER, GoalSuggestion } from "./goals/GoalSuggestion";
 import { ANSWER_CHIP, IntakeAnswers } from "./IntakeAnswers";
-import { ADULTS_ONLY, ConfirmDelete } from "./kit";
+import { ADULTS_ONLY, ConfirmDelete, FOCUS_RING } from "./kit";
 import { Modal, SupportPanel, type SupportCountry } from "./SupportPanel";
 import { DISCLAIMER, LegalLinks, MiraCloud, Wordmark } from "./MiraShell";
 import {
@@ -66,6 +66,8 @@ type Message = LocalTurn & {
   streamed?: boolean;
   /** Stopped mid-reply by the person (Stop): her words so far, kept as they were shown. */
   stopped?: boolean;
+  /** What the person might say next, as Mira suggests it after this reply (signed in). */
+  followUps?: string[];
   /**
    * A small goal Mira offers with this reply (Challenges & goals), kept with the reply (round-2
    * audit CHAT-9); `goalAdded` once the account's goals hold it (a reopened chat says "Added").
@@ -240,6 +242,10 @@ function Chat({
   const stay = useRef(false);
   /** Stops the reply on its way (the composer's Stop). */
   const stopper = useRef<AbortController | null>(null);
+  /** Editing the person's last message (Edit): Send takes its place and Mira's reply to it. */
+  const [editing, setEditing] = useState(false);
+  /** The reply just copied (its index), for a moment's "Copied". */
+  const [copied, setCopied] = useState<number | null>(null);
   useReloadWhenRestored();
   // Talking to Mira (features/mira/ui/voice): spoken turns go through send like typed ones, and
   // the microphone waits while a panel is open over the chat (the support lines above all).
@@ -434,7 +440,15 @@ function Chat({
 
   async function send(
     text: string,
-    opts: { skip?: boolean; agreed?: boolean; voice?: boolean; session?: boolean } = {}
+    opts: {
+      skip?: boolean;
+      agreed?: boolean;
+      voice?: boolean;
+      session?: boolean;
+      /** Edit, or a rewrite: this message takes the place of the person's last one and her reply. */
+      replace?: boolean;
+      rewrite?: "shorter" | "practical";
+    } = {}
   ) {
     const message = text.trim();
     // Past the free message too: the server answers a crisis message whatever the limits, and
@@ -442,7 +456,11 @@ function Chat({
     if (!message || sending || opening) return;
     // A message right after Mira asked an intake question answers it, tapped or typed; a skip
     // doesn't. Only the question's id is sent, for the "how well Mira knows you" figures.
-    const last = messages.at(-1);
+    // Edit, or her last reply shorter or more practical: this message takes the place of the
+    // person's last one and Mira's reply to it (the server drops that exchange once this is kept).
+    const cut = opts.replace ? messages.map((m) => m.role).lastIndexOf("user") : -1;
+    const base = cut >= 0 ? messages.slice(0, cut) : messages;
+    const last = base.at(-1);
     const answering = !opts.skip && last?.role === "assistant" ? last.ask : null;
     // An offer nobody started gives way to the conversation; a check in progress stays.
     if (bodyOpen && !bodyStarted.current) setBodyOpen(false);
@@ -459,8 +477,9 @@ function Chat({
     setAtStart(false); // sent from the start screen: the chat it goes on comes back
     if (showTip) setTipSeen(true);
     const firstOfChat = !chatId && messages.length === 0;
-    const history = messages.map(({ role, content }) => ({ role, content })).slice(-24);
-    const next: Message[] = [...messages, { role: "user", content: message, live: true }];
+    const history = base.map(({ role, content }) => ({ role, content })).slice(-24);
+    const next: Message[] = [...base, { role: "user", content: message, live: true }];
+    if (opts.replace) setEditing(false);
     setMessages(next);
     setInput("");
     setSending(true);
@@ -481,7 +500,19 @@ function Chat({
     };
     let res: ApiResult<ChatAnswer>;
     try {
-      res = await streamChat<ChatAnswer>("/api/mira/chat", chatBody(), showing, controller.signal);
+      res = await streamChat<ChatAnswer>(
+        "/api/mira/chat",
+        chatBody(),
+        showing,
+        controller.signal,
+        // Her suggestions, under her reply while it is still the last thing in the chat.
+        (items) =>
+          setMessages((all) => {
+            const at = next.length;
+            if (all.length !== at + 1 || all[at]?.role !== "assistant") return all;
+            return all.map((m, i) => (i === at ? { ...m, followUps: items } : m));
+          })
+      );
     } catch {
       // Stopped: her words so far stay as they were shown (the server keeps them too, in a chat
       // that exists); with none yet, the message goes back in the box, as if never sent.
@@ -519,6 +550,8 @@ function Chat({
         ...(answering ? { answering } : {}),
         ...(opts.voice ? { voice: { session: voice.sessionId() ?? undefined } } : {}),
         ...(opts.session ? { session: true } : {}),
+        ...(opts.replace ? { replaceLast: true } : {}),
+        ...(opts.rewrite ? { rewrite: opts.rewrite } : {}),
       };
     }
     type ChatAnswer = {
@@ -703,6 +736,39 @@ function Chat({
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }
 
+  /** A reply tool's moment, for AP › Mira (no words). */
+  const note = (name: string) => void miraApi("/api/mira/event", { body: { type: "track", name } });
+
+  /** Edit: the person's last message back in the box; Send takes its place and Mira's reply. */
+  function editLast(text: string) {
+    setEditing(true);
+    setInput(text);
+    window.setTimeout(() => {
+      const box = inputRef.current;
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    }, 0);
+  }
+  function cancelEdit() {
+    setEditing(false);
+    setInput("");
+    inputRef.current?.focus();
+  }
+
+  /** Her last reply again, shorter or more practical, in its place (the person's message stays). */
+  function rewrite(kind: "shorter" | "practical") {
+    const at = messages.map((m) => m.role).lastIndexOf("user");
+    if (at >= 0) void send(messages[at]!.content, { replace: true, rewrite: kind });
+  }
+
+  function copy(i: number, text: string) {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(i);
+      note("reply_copied");
+      window.setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500);
+    });
+  }
+
   /** An answer button: answered out loud in voice mode, as typed when the session can't take it. */
   const reply = (text: string, o?: { skip?: boolean }) => {
     if (!voiceOn || !voice.say(text, o)) void send(text, o);
@@ -758,6 +824,7 @@ function Chat({
     setOpening(false);
     setDeleting(null); // a question about the last chat is none about the next
     setDeleteError(null);
+    setEditing(false);
     setReviewFrom(null);
     if (!bodyStarted.current) setBodyOpen(false); // an offer nobody started; a check under way stays
     setSaid("");
@@ -985,6 +1052,8 @@ function Chat({
   // for the first, and what follows each comes once its words are in. A crisis reply is there at
   // once, as is every reply where nothing moves.
   const moving = moves();
+  /** The person's last message: the one Edit offers to change. */
+  const lastUserAt = messages.map((m) => m.role).lastIndexOf("user");
   const reveal = new Map<number, { delay: number; after: number }>();
   if (moving) {
     let at = 0;
@@ -1184,7 +1253,23 @@ function Chat({
                             >
                               {m.content}
                             </p>
-                          ) : (
+                          ) : null}
+                          {m.role === "user" &&
+                          signedIn &&
+                          i === lastUserAt &&
+                          !sending &&
+                          !voiceOn &&
+                          !editing ? (
+                            <button
+                              type="button"
+                              onClick={() => editLast(m.content)}
+                              className={`-mr-2 inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-ap-muted transition-colors hover:text-ap-ink ${FOCUS_RING}`}
+                            >
+                              <PencilIcon />
+                              Edit
+                            </button>
+                          ) : null}
+                          {m.role === "user" ? null : (
                             <p
                               dir="auto"
                               className={`whitespace-pre-wrap text-[16px] leading-[1.65] [overflow-wrap:anywhere] sm:max-w-[88%] ${m.live && !reveal.has(i) && !m.streamed ? "motion-safe:animate-mira-reply" : ""}`}
@@ -1264,6 +1349,37 @@ function Chat({
                                 >
                                   <ThumbIcon />
                                 </button>
+                                <button
+                                  type="button"
+                                  aria-label={copied === i ? "Copied" : "Copy"}
+                                  onClick={() => copy(i, m.content)}
+                                  className={`${RATE_BUTTON} ${copied === i ? "text-ap-purple" : ""}`}
+                                >
+                                  {copied === i ? <CheckIcon /> : <CopyIcon />}
+                                </button>
+                                {signedIn &&
+                                i === messages.length - 1 &&
+                                lastUserAt >= 0 &&
+                                !sending &&
+                                !voiceOn &&
+                                !m.crisis ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => rewrite("shorter")}
+                                      className={TOOL_CHIP}
+                                    >
+                                      Shorter
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => rewrite("practical")}
+                                      className={TOOL_CHIP}
+                                    >
+                                      More practical
+                                    </button>
+                                  </>
+                                ) : null}
                                 {m.sources?.length ? (
                                   <span className="ml-1.5 [overflow-wrap:anywhere]">
                                     Sources:{" "}
@@ -1286,6 +1402,34 @@ function Chat({
                                     ))}
                                   </span>
                                 ) : null}
+                              </div>
+                            </AfterReveal>
+                          ) : null}
+                          {m.role === "assistant" &&
+                          m.followUps?.length &&
+                          i === messages.length - 1 &&
+                          !sending &&
+                          !gate &&
+                          !voiceOn ? (
+                            <AfterReveal afterMs={after(i)}>
+                              <div
+                                role="group"
+                                aria-label="Things you might say next"
+                                className="flex flex-wrap gap-2"
+                              >
+                                {m.followUps.map((s) => (
+                                  <button
+                                    key={s}
+                                    type="button"
+                                    onClick={() => {
+                                      note("followup_used");
+                                      reply(s);
+                                    }}
+                                    className={ANSWER_CHIP}
+                                  >
+                                    {s}
+                                  </button>
+                                ))}
                               </div>
                             </AfterReveal>
                           ) : null}
@@ -1456,12 +1600,26 @@ function Chat({
                       >
                         {/* The pill's edge is a field's (A11Y-8): 3:1 or more on the page in both
                         themes, and so is its focused purple (lavender is under 3:1 on white). */}
+                        {editing ? (
+                          <div className="mb-2 flex items-center justify-between gap-3 rounded-full bg-ap-ground px-4 py-1.5 text-[13px] text-ap-body">
+                            <span>
+                              Editing your message: Send puts it in place of the last one.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={cancelEdit}
+                              className={`shrink-0 rounded-full px-2 font-semibold text-ap-ink hover:underline ${FOCUS_RING}`}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : null}
                         <form
                           ref={formRef}
                           className="flex items-end gap-1.5 rounded-[28px] border border-ap-field bg-white py-1.5 pl-5 pr-1.5 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] transition-colors focus-within:border-ap-purple sm:py-2 sm:pl-6 sm:pr-2"
                           onSubmit={(e) => {
                             e.preventDefault();
-                            void send(input);
+                            void send(input, editing ? { replace: true } : {});
                           }}
                         >
                           <label htmlFor="mira-input" className="sr-only">
@@ -1473,6 +1631,11 @@ function Chat({
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={(e) => {
+                              if (e.key === "Escape" && editing) {
+                                e.preventDefault();
+                                cancelEdit();
+                                return;
+                              }
                               // Enter that picks a word in an input method (Japanese, Chinese…) is not a send.
                               const composing = e.nativeEvent.isComposing || e.keyCode === 229;
                               if (e.key === "Enter" && !e.shiftKey && !composing) {
@@ -1807,6 +1970,64 @@ function SparkIcon() {
       className="mr-1.5 inline-block align-[-2px]"
     >
       <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+    </svg>
+  );
+}
+
+/** A reply tool beside the thumbs: a quiet text pill (Shorter, More practical). */
+const TOOL_CHIP = `inline-flex h-8 items-center rounded-full px-3 text-[12px] font-medium text-ap-muted transition-colors hover:bg-ap-ink/[0.05] hover:text-ap-ink ${FOCUS_RING}`;
+
+function CopyIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="9" y="9" width="11" height="11" rx="2.5" />
+      <path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z" />
     </svg>
   );
 }

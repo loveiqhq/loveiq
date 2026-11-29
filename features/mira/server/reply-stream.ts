@@ -52,6 +52,8 @@ export function streamReply(o: {
   run: (onText: (piece: string) => void) => Promise<ModelResult>;
   /** `seen`: on Stop, the words the person saw, kept as her reply. */
   finish: (result: ModelResult, stopped?: boolean, seen?: string) => Promise<Finished>;
+  /** After `done`: what the person might say next (`followups`), when the reply may have them. */
+  followUps?: (done: Finished) => Promise<string[]>;
 }): Response {
   const encoder = new TextEncoder();
   let raw = "";
@@ -111,6 +113,10 @@ export function streamReply(o: {
         done = { status: 500, body: { error: "Mira couldn't answer just now. Please try again." } };
       }
       send("done", { ...done.body, status: done.status });
+      if (o.followUps && done.status === 200) {
+        const items = await o.followUps(done).catch(() => []);
+        if (items.length > 0) send("followups", { items });
+      }
       try {
         controller.close();
       } catch {
