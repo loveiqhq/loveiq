@@ -1846,6 +1846,18 @@ describe("Mira's words as she writes them (29 Nov 2026)", () => {
       expect(screen.queryByText(/Editing your message/)).toBeNull();
     });
 
+    it("sends an edit with Enter as well as with Send", async () => {
+      saved();
+      fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      replies["POST /api/mira/chat"] = () => ({ body: { reply: "Here is how.", chatId: CHAT } });
+      const box = screen.getByLabelText("Message Mira");
+      fireEvent.change(box, { target: { value: "How do I stop comparing myself at the gym?" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await screen.findByText("Here is how.");
+      expect(calls("POST /api/mira/chat").at(-1)).toMatchObject({ replaceLast: true });
+      expect(screen.queryByText("How do I stop comparing?")).toBeNull();
+    });
+
     it("asks for her last reply shorter, keeping the question", async () => {
       saved();
       replies["POST /api/mira/chat"] = () => ({ body: { reply: "Name one thing.", chatId: CHAT } });

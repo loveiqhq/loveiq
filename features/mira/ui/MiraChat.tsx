@@ -481,7 +481,7 @@ function Chat({
     const firstOfChat = !chatId && messages.length === 0;
     const history = base.map(({ role, content }) => ({ role, content })).slice(-24);
     const next: Message[] = [...base, { role: "user", content: message, live: true }];
-    if (opts.replace) setEditing(false);
+    setEditing(false); // any send ends an edit: the box it was in is emptied below
     setMessages(next);
     setInput("");
     setSending(true);
@@ -1683,7 +1683,8 @@ function Chat({
                               const composing = e.nativeEvent.isComposing || e.keyCode === 229;
                               if (e.key === "Enter" && !e.shiftKey && !composing) {
                                 e.preventDefault();
-                                void send(input);
+                                // Through the form, so Enter sends as Send does (an edit too).
+                                e.currentTarget.form?.requestSubmit();
                               }
                             }}
                             rows={1}

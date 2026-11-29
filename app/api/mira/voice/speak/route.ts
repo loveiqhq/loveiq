@@ -3,8 +3,8 @@
  *
  *   POST { text, lang, previous? }  one sentence of Mira's reply, spoken by ElevenLabs and
  *        streamed back as audio/mpeg. text is at most 600 characters; an EMPTY text is the
- *        browser's readiness check: 200 { ready: true } once everything below passes, and no
- *        audio is made. Signed in only (401), never for someone stopped as under 18 (403
+ *        browser's readiness check: always 200 { ready }, true once everything below passes,
+ *        and no audio is made (a voice that is off leaves no error in the console). Signed in only (401), never for someone stopped as under 18 (403
  *        { minor: true }), 503 while ELEVENLABS_API_KEY is unset. The text is Mira's own reply,
  *        which tells ElevenLabs what the person said to her: it is OFF until the team sets the
  *        key, and the voice notice (AGENT_README, "Natural voice") must go live with it. The text
@@ -64,11 +64,13 @@ export async function POST(request: Request) {
 
   try {
     const account = await getMiraAccount();
-    if (!account) return refuse("Please sign in.", 401);
-    if (await isMinor(account.id)) return refuse("Mira is only for adults.", 403, { minor: true });
+    const minor = account ? await isMinor(account.id) : false;
     const key = process.env.ELEVENLABS_API_KEY;
+    // The readiness check is always a 200, so a voice that is off leaves no error in the console.
+    if (!text) return NextResponse.json({ ready: Boolean(account && !minor && key) });
+    if (!account) return refuse("Please sign in.", 401);
+    if (minor) return refuse("Mira is only for adults.", 403, { minor: true });
     if (!key) return refuse("Mira's voice isn't switched on yet.", 503);
-    if (!text) return NextResponse.json({ ready: true });
 
     // ponytail: the limiter counts calls, so a sentence costs one call per UNIT characters.
     const units = Math.ceil(text.length / UNIT);

@@ -26,6 +26,12 @@ const post = (body: unknown) =>
     })
   );
 const allowed = { allowed: true, remaining: 10, resetAt: new Date() };
+/** The readiness check (empty text) is always a 200, so a voice that is off logs no console error. */
+const notReady = async () => {
+  const res = await post({ text: "", lang: "en-US" });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ ready: false });
+};
 
 describe("POST /api/mira/voice/speak", () => {
   const upstream = vi.fn();
@@ -56,6 +62,7 @@ describe("POST /api/mira/voice/speak", () => {
     vi.mocked(getMiraAccount).mockResolvedValue(null);
     const res = await post({ text: TEXT, lang: "en-US" });
     expect(res.status).toBe(401);
+    await notReady();
     expect(upstream).not.toHaveBeenCalled();
   });
 
@@ -64,15 +71,16 @@ describe("POST /api/mira/voice/speak", () => {
     const res = await post({ text: TEXT, lang: "en-US" });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ minor: true });
+    await notReady();
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("is off (503) until ELEVENLABS_API_KEY is set, whatever is asked", async () => {
+  it("is off (503) until ELEVENLABS_API_KEY is set, and not ready", async () => {
     delete process.env.ELEVENLABS_API_KEY;
     const res = await post({ text: TEXT, lang: "en-US" });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "Mira's voice isn't switched on yet." });
-    expect((await post({ text: "", lang: "en-US" })).status).toBe(503); // the readiness check too
+    await notReady();
     expect(upstream).not.toHaveBeenCalled();
   });
 
