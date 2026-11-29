@@ -1,0 +1,11 @@
+[Unit]
+Description=Block instance metadata for app containers
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /usr/local/sbin/loveiq-imds-block
+
+[Install]
+WantedBy=multi-user.target

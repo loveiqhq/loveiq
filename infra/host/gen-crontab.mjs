@@ -1,4 +1,6 @@
-// vercel.json `crons` -> supercronic crontab. Vercel schedules are UTC; the cron container sets TZ=UTC.
+// vercel.json `crons` -> supercronic crontab. The bearer token is read by curl from a header file
+// (deploy.sh renders it), so it never appears on a command line or in the process list.
+// Vercel schedules are UTC; the cron container sets TZ=UTC.
 // Usage: node gen-crontab.mjs [path/to/vercel.json] > crontab
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -20,7 +22,7 @@ export function generateCrontab(vercelConfig) {
       throw new Error(`bad cron schedule for ${path}: ${schedule}`);
     const max = functions[`app${path}/route.ts`]?.maxDuration ?? DEFAULT_MAX_DURATION_S;
     lines.push(
-      `${schedule} curl -fsS -o /dev/null -m ${max + SLACK_S} -H "Authorization: Bearer $CRON_SECRET" http://jobs:3000${path}`
+      `${schedule} curl -fsS -o /dev/null -m ${max + SLACK_S} -H @/run/secrets/cron-auth http://jobs:3000${path}`
     );
   }
   return `${lines.join("\n")}\n`;

@@ -15,7 +15,7 @@ test("one curl line per cron, timeout from maxDuration plus slack", () => {
   assert.equal(lines.length, 2);
   assert.equal(
     lines[0],
-    '8 * * * * curl -fsS -o /dev/null -m 80 -H "Authorization: Bearer $CRON_SECRET" http://jobs:3000/api/cron/a'
+    "8 * * * * curl -fsS -o /dev/null -m 80 -H @/run/secrets/cron-auth http://jobs:3000/api/cron/a"
   );
   assert.match(lines[1], /^13,43 \*\/2 \* \* 1-5 curl .* -m 330 .*\/api\/cron\/b$/);
 });

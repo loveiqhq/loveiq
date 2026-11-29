@@ -9,4 +9,5 @@ RUN apk add --no-cache curl ca-certificates \
  && echo "${SUPERCRONIC_SHA256}  /usr/local/bin/supercronic" | sha256sum -c - \
  && chmod 0755 /usr/local/bin/supercronic
 USER nobody
-ENTRYPOINT ["supercronic", "-json", "/etc/supercronic/crontab"]
+# -inotify: the crontab is replaced by rename on every deploy; reload it without a restart
+ENTRYPOINT ["supercronic", "-json", "-inotify", "/etc/supercronic/crontab"]

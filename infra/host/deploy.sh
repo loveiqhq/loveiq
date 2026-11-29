@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Runs ON the host, via SSM, from CI.
-#   deploy.sh <IMAGE> <STAGE> [EXPECTED_SHA]   deploy IMAGE (ECR ref pinned by digest)
-#   deploy.sh rollback                         redeploy the previous image
-# Expects this directory (and the repo-root vercel.json) at /opt/loveiq/host/. Never prints secrets:
-# no `set -x`, secret values only ever pass through pipes and 0600 files.
+#   bash deploy.sh <IMAGE> <STAGE> <COMMIT_SHA>   deploy IMAGE (ECR ref pinned by digest)
+#   bash deploy.sh rollback                       redeploy the previous image
+# Invoked as `bash` (zip extraction drops exec bits) from /opt/loveiq/host, a directory that is
+# REPLACED on every infra change: nothing durable lives there. State is in /opt/loveiq/{state,run}
+# and /opt/loveiq/*.env. Never prints secrets: no `set -x`, values only pass through pipes and
+# root/0400-0600 files.
 set -euo pipefail
 umask 077
 
 ROOT=/opt/loveiq
+RUN=$ROOT/run
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE=$ROOT/state
-ACTIVE_DIR=$ROOT/caddy-active
+ACTIVE_DIR=$RUN/caddy
 COMPOSE_VERSION=v2.39.4
 PLUGIN_DIR=/usr/local/lib/docker/cli-plugins
 
@@ -28,14 +31,22 @@ else
   STAGE=${2:?stage required}
   EXPECTED_SHA=${3:-}
 fi
-[[ $IMAGE =~ ^[0-9]+\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] \
-  || die "IMAGE must be an ECR reference pinned by digest"
-REGION=${BASH_REMATCH[1]}
+# Account and region come from this instance's identity document (IMDSv2, from the host itself), never
+# from the argument: the only image we run is this account's loveiq-web in this region, by digest.
+imds_token=$(curl -fsS --retry 5 --retry-all-errors -X PUT http://169.254.169.254/latest/api/token \
+  -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+identity=$(curl -fsS --retry 5 --retry-all-errors -H "X-aws-ec2-metadata-token: $imds_token" \
+  http://169.254.169.254/latest/dynamic/instance-identity/document)
+ACCOUNT=$(jq -r .accountId <<<"$identity"); REGION=$(jq -r .region <<<"$identity")
+unset imds_token identity
+[[ $ACCOUNT =~ ^[0-9]{12}$ && $REGION =~ ^[a-z0-9-]+$ ]] || die "could not read account/region from IMDS"
+[[ $IMAGE =~ ^${ACCOUNT}\.dkr\.ecr\.${REGION}\.amazonaws\.com/loveiq-web@sha256:[0-9a-f]{64}$ ]] \
+  || die "IMAGE must be ${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/loveiq-web@sha256:<64 hex>"
 [[ $STAGE =~ ^[a-z0-9-]+$ ]] || die "bad STAGE"
 [[ -z $EXPECTED_SHA || $EXPECTED_SHA =~ ^[0-9a-f]{7,40}$ ]] || die "bad SHA"
 export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
 
-mkdir -p "$STATE" "$ACTIVE_DIR"
+mkdir -p "$STATE" "$RUN/caddy" "$RUN/vector" "$RUN/crontab.d" "$RUN/cron-secrets"
 exec 9>"$ROOT/deploy.lock"
 flock -n 9 || die "another deploy is running"
 
@@ -56,6 +67,19 @@ ensure_compose() {
   docker compose version >/dev/null
 }
 ensure_compose
+
+# --- metadata block for app containers (see imds-block.sh) -----------------------------------------
+install -m 0755 "$DIR/imds-block.sh" /usr/local/sbin/loveiq-imds-block
+install -m 0644 "$DIR/systemd/loveiq-imds-block.service" /etc/systemd/system/loveiq-imds-block.service
+systemctl daemon-reload
+systemctl enable loveiq-imds-block.service >/dev/null 2>&1
+bash /usr/local/sbin/loveiq-imds-block
+# Rule order: Docker's FORWARD chain must send traffic to DOCKER-USER before any of its own accept
+# rules, and our DROP must be the first rule in DOCKER-USER. Refuse to deploy if either is false.
+[[ $(iptables -S FORWARD | grep -m1 -e '-j ' | grep -o -e '-j [A-Z-]*') == "-j DOCKER-USER" ]] \
+  || die "FORWARD does not hand traffic to DOCKER-USER first"
+iptables -S DOCKER-USER | sed -n 2p | grep -q -e '-d 169.254.169.254/32 .*-j DROP' \
+  || die "metadata DROP is not the first DOCKER-USER rule"
 
 # --- image -----------------------------------------------------------------------------------------
 REGISTRY=${IMAGE%%/*}
@@ -83,7 +107,11 @@ jq -e '[to_entries[] | select(.value | tostring | test("\n"))] | length == 0' <<
 jq -r 'to_entries[] | select(.key | startswith("HOST_") | not)
        | select(.key | test("^[A-Za-z_][A-Za-z0-9_]*$")) | "\(.key)=\(.value | tostring)"' <<<"$APP_JSON" \
   | write_atomic "$ROOT/app.env"
-jq -r '"CRON_SECRET=\(.CRON_SECRET // error("CRON_SECRET missing"))"' <<<"$APP_JSON" | write_atomic "$ROOT/cron.env"
+# curl reads the bearer from this header file (`-H @file`): never on a command line / in `ps`.
+# Owned by the cron container's user (nobody), unreadable to everyone else.
+jq -r '"Authorization: Bearer \(.CRON_SECRET // error("CRON_SECRET missing"))"' <<<"$APP_JSON" \
+  | write_atomic "$RUN/cron-secrets/cron-auth"
+chown 65534:65534 "$RUN/cron-secrets/cron-auth"; chmod 0400 "$RUN/cron-secrets/cron-auth"
 HOST_KV=$(jq -r 'to_entries[] | select(.key | startswith("HOST_")) | select(.key != "HOST_SITE_HOSTS") | "\(.key[5:])=\(.value | tostring)"' <<<"$APP_JSON")
 SITE_HOSTS=$(jq -r '.HOST_SITE_HOSTS // empty' <<<"$APP_JSON")
 [[ -n $SITE_HOSTS ]] || die "HOST_SITE_HOSTS missing from the app secret"
@@ -119,10 +147,16 @@ for h in $SITE_HOSTS; do printf '~(?i)^%s$ 1\n' "${h//./\\.}"; done | write_atom
 write_upstreams() { printf 'to web_%s:3000 web_%s:3000\n' "$1" "$2" | write_atomic "$ACTIVE_DIR/upstreams.caddy"; }
 [[ -f $ACTIVE_DIR/upstreams.caddy ]] || write_upstreams blue green
 
-# crontab: generated with the app image's own node, from the repo-root vercel.json
-[[ -f $DIR/vercel.json ]] || die "$DIR/vercel.json missing (CI must ship it next to this script)"
+# Config files the containers mount live in $RUN (this directory is replaced on every infra change).
+install -m 0644 "$DIR/caddy/Caddyfile" "$ACTIVE_DIR/Caddyfile"
+install -m 0644 "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml"
+
+# crontab: generated with the image's own node, from the vercel.json the image carries at /app/vercel.json
+# (a `COPY --from=build --chown=node:node /app/vercel.json ./vercel.json` line in the runner stage).
+docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").accessSync("/app/vercel.json")' 2>/dev/null \
+  || die "image has no /app/vercel.json (add the COPY line to the Dockerfile runner stage)"
 docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
-  /host/gen-crontab.mjs /host/vercel.json | write_atomic "$ROOT/crontab"
+  /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab"
 
 # --- helpers -------------------------------------------------------------------------------------
 probe() { dc exec -T "$1" node -e \
@@ -144,7 +178,7 @@ wait_ready() { # $1 = service; health must answer JSON (200 or 503) and build-in
   return 1
 }
 
-caddy_reload() { dc exec -T caddy caddy reload --config /etc/caddy/conf/Caddyfile --adapter caddyfile >/dev/null; }
+caddy_reload() { dc exec -T caddy caddy reload --config /etc/caddy/active/Caddyfile --adapter caddyfile >/dev/null; }
 
 in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if unknown to the pool
   dc exec -T caddy wget -q -O - http://127.0.0.1:2019/reverse_proxy/upstreams \
@@ -162,6 +196,12 @@ if ! wait_ready "web_$IDLE"; then
   dc logs --no-color --tail 40 "web_$IDLE" >&2 || true
   dc stop -t 20 "web_$IDLE" >/dev/null || true
   die "web_$IDLE never became ready; $ACTIVE (if any) keeps serving"
+fi
+
+# Prove the block works from an app container: the token endpoint must NOT answer.
+if dc exec -T "web_$IDLE" node -e "fetch('http://169.254.169.254/latest/api/token',{method:'PUT',headers:{'X-aws-ec2-metadata-token-ttl-seconds':'5'},signal:AbortSignal.timeout(3000)}).then(()=>process.exit(0),()=>process.exit(1))" >/dev/null 2>&1; then
+  dc stop -t 20 "web_$IDLE" >/dev/null || true
+  die "app container can reach the instance metadata service"
 fi
 
 # --- 3. shift traffic: new color first, old color only as fallback --------------------------------

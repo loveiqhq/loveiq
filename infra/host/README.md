@@ -10,22 +10,41 @@ Independent of the CDK code. Viewer -> CloudFront -> HTTPS `ORIGIN_DOMAIN` -> Ca
 | `cron/Dockerfile`                     | supercronic + curl. Crontab is generated, not committed.                                                                              |
 | `gen-crontab.mjs` (+ test)            | `vercel.json` `crons` -> supercronic crontab. Test: `cd infra/host && node --test` (a directory argument no longer works on Node 24). |
 | `vector/vector.yaml`                  | Container logs -> Axiom. Drops nothing; redacts Caddy request logs a second time.                                                     |
-| `deploy.sh`                           | Blue/green deploy and rollback, run on the host by CI over SSM.                                                                       |
+| `deploy.sh`                           | Blue/green deploy and rollback, run on the host by the SSM deploy document.                                                           |
+| `imds-block.sh`, `systemd/`           | Blocks the metadata service for app containers; re-applied at boot before Docker starts.                                              |
 
 ## Deploy / rollback
 
-CI ships `infra/host/` and the repo-root `vercel.json` to `/opt/loveiq/host/` (the script needs
-`vercel.json` next to it), then over SSM runs:
+CDK packages `infra/host/` as an S3 asset (a zip only the infra pipeline can write). The SSM document
+`LoveIQ-Deploy-<stage>` extracts it into a fresh `/opt/loveiq/host` (replaced on every infra change) and runs, as root:
 
 ```bash
-sudo /opt/loveiq/host/deploy.sh <account>.dkr.ecr.<region>.amazonaws.com/<repo>@sha256:<digest> <stage> <commit-sha>
-sudo /opt/loveiq/host/deploy.sh rollback      # previous image, same blue/green flow
+bash /opt/loveiq/host/deploy.sh "<account>.dkr.ecr.<region>.amazonaws.com/loveiq-web@sha256:<digest>" <stage> <commit-sha>
+bash /opt/loveiq/host/deploy.sh rollback      # previous image, same blue/green flow
 ```
+
+Zip extraction drops exec bits, so everything is invoked through `bash` or `node`. Nothing durable lives in
+`/opt/loveiq/host`: state is in `/opt/loveiq/state` (current/previous release, active color) and
+`/opt/loveiq/run` (Caddy snippets and Caddyfile copy, Vector config, crontab, the cron header file), plus
+`/opt/loveiq/{app,host}.env` (0600). Containers mount those directories, never the replaced one.
+
+The image must be this account's `loveiq-web` in this region, by digest. Account and region are read from the
+instance identity document over IMDSv2 on the host, never from the argument.
+
+**Cron list**: `deploy.sh` runs `gen-crontab.mjs` (mounted from the host dir) inside the image being deployed against
+`/app/vercel.json`. The runner stage of the Dockerfile (PR #831, branch `aws/container`) needs one more line, after the
+`COPY ... /app/public ./public` line (`vercel.json` is not in `.dockerignore`):
+
+```dockerfile
+COPY --from=build --chown=node:node /app/vercel.json ./vercel.json
+```
+
+Without it `deploy.sh` stops with a message saying so.
 
 `deploy.sh`: installs the Compose plugin if missing (pinned v2.39.4, checksum-verified, retried), ECR login,
 pull, renders `/opt/loveiq/app.env` (0600) from secret `loveiq/<stage>/app`, starts the idle color,
 waits until `/api/health` answers JSON (200 or 503) and `/api/build-info` `sha` equals the commit, rewrites
-`caddy-active/upstreams.caddy` (new color first) and `caddy reload`s, waits until Caddy reports 0 in-flight
+`run/caddy/upstreams.caddy` (new color first) and `caddy reload`s, waits until Caddy reports 0 in-flight
 requests to the old color, then `docker compose stop -t 120` on it. `state/previous` keeps the last release.
 Production requires the commit sha (arg 3, or the image label `org.opencontainers.image.revision`). Staging
 (password gate) redirects `/api/build-info` to the login page, so there the sha is not checkable and the
@@ -47,9 +66,9 @@ Every key becomes a line of `app.env`, except keys starting `HOST_`: those confi
 `host.env` without the prefix, and are not passed to the app:
 
 `HOST_ORIGIN_DOMAIN` (e.g. `origin.aws.loveiq.org`), `HOST_SITE_HOSTS` (space-separated viewer hosts, becomes
-the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`, `HOST_GOOGLE_WIF_ALG` (optional, `RS256` default),
-`HOST_AXIOM_TOKEN`, `HOST_AXIOM_DATASET`. `CRON_SECRET` must also be present (copied to `cron.env`, the only
-secret the cron container sees). `loveiq/<stage>/origin-verify` is a plain string secret (confirmed).
+the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`,
+`HOST_AXIOM_TOKEN`, `HOST_AXIOM_DATASET`. `CRON_SECRET` must also be present: it is rendered into a 0400 curl
+header file (`run/cron-secrets/cron-auth`, owned by the cron container's user), the only secret that container sees, so it is never on a command line or in `ps`. `loveiq/<stage>/origin-verify` is a plain string secret (confirmed).
 Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `host.env`).
 
 ## TODO
@@ -60,6 +79,8 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
 ## Facts for the CDK
 
 - **IMDSv2 required, hop limit 2**: Caddy (Route 53) and the aws-cli sidecar read the instance role from a container.
+  Only those two may: they sit on the `meta` network (172.31.0.0/24); everything else is on `app` (172.30.0.0/24).
+  Pick VPC CIDRs that do not overlap. The google-token signing algorithm is fixed to `RS256`.
 - Instance role: ECR pull; `secretsmanager:GetSecretValue` on both secrets; `sts:GetWebIdentityToken`; Route 53
   `ListHostedZonesByName`, `ListResourceRecordSets`, `ChangeResourceRecordSets`, `GetChange` on the origin sub-zone.
   AWS describes outbound identity federation as an account-level setting: check it is enabled for the account.
@@ -68,17 +89,30 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
   (confirmed it will; the allow-list match is case-insensitive). The origin request policy must forward
   `CloudFront-Viewer-Address` (AllViewerExceptHostHeader does). Origin timeout: Mira chat takes ~75 s.
 - Volumes (Docker named): `caddy_data` (certs, keep across rebuilds), `caddy_config`, `vector_data`, `run_loveiq`
-  (tmpfs, token file). Host dirs: `/opt/loveiq/{host,state,caddy-active}`, root-owned. Disk: image layers + logs
+  (tmpfs, token file). Host dirs: `/opt/loveiq/{host,state,run}`, root-owned (`host` is replaced on each infra change). Disk: image layers + logs
   (json-file 3 x 10 MB per container).
 - Env the app sees beyond the secret: `HOSTNAME=0.0.0.0`, `PORT=3000`, `KEEP_ALIVE_TIMEOUT=65000`.
 - Compose pulls nothing for Caddy/cron: it **builds** them on the host (first deploy compiles Caddy, ~1.5 GB RAM, a few minutes).
 
 ## Design decisions worth knowing
 
-- **Logs**: one `(redact)` filter (headers `Authorization`, `Cookie`, `Apikey`, `X-Origin-Verify`, `Set-Cookie` deleted,
-  query string removed) is applied to the site access log **and** the global default logger, which carries
-  `http.log.error` entries that embed the request. Vector repeats the same redaction on the `caddy` service's
-  parsed JSON and rebuilds `.message` from it. Vector deliberately drops no events: matching a path
+- **Metadata block**: `imds-block.sh` inserts `iptables -I DOCKER-USER 1 -d 169.254.169.254 ! -s 172.31.0.0/24 -j DROP`
+  (idempotent: `-C` first). Container traffic to the metadata address is forwarded by the host, so it crosses
+  FORWARD, and Docker's FORWARD chain jumps to DOCKER-USER before its own rules (Docker's documented purpose of
+  that chain); the DROP is inserted at position 1. `deploy.sh` re-checks both facts on the live host (first jump
+  in FORWARD is DOCKER-USER, our rule is line 1 of DOCKER-USER) and, after starting the new color, tries
+  `PUT /latest/api/token` from inside it and fails the deploy if that answers. A oneshot unit
+  (`Before=docker.service`) re-applies the rule at boot, before any container can start; it creates the chain itself,
+  which Docker then reuses. Caddy gets `gw_priority` on `meta` so its metadata calls carry a `meta` source address.
+  I could not run any of this here (no Docker, no iptables): the first deploy on a throwaway stage must show the probe passing
+  and Caddy still obtaining its certificate.
+
+- **Logs**: one `(redact)` filter removes **all** request and response headers (Referer carries URLs with tokens;
+  `X-Forwarded-For` and `CloudFront-Viewer-*` carry viewer IPs), `client_ip`, and the query string. It applies to the
+  site access log **and** the global default logger, which carries `http.log.error` entries that embed the request.
+  Method, host, path, status, duration and size remain. Vector repeats the redaction on the `caddy` service's parsed
+  JSON and rebuilds `.message` from it. Logs go to Axiom's default (US) endpoint because the org is in the US today;
+  moving to Axiom's EU region is a separate decision. Vector deliberately drops no events: matching a path
   string inside a message would let anyone hide a request by putting `/api/health` in a URL or user-agent,
   and nothing here emits real health-check noise (Docker/deploy probes run inside the containers and Next does not log requests).
 
