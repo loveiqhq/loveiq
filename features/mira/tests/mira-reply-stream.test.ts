@@ -96,9 +96,11 @@ describe("streamReply", () => {
     await flushAfterResponse();
     expect(modelSignal?.aborted).toBe(true);
     expect(finish).toHaveBeenCalledTimes(1);
+    // The route checks all she wrote (an under-18 stop, a crisis); the words shown are her reply.
     expect(finish).toHaveBeenCalledWith(
-      { ok: true, text: "You are not alone in this.", refused: false },
-      true
+      { ok: true, text: "You are not alone in this. Mos", refused: false },
+      true,
+      "You are not alone in this."
     );
   });
 });
