@@ -124,6 +124,14 @@ describe("host", () => {
     expect(json(prod.host)).not.toContain("sts:GetWebIdentityToken");
   });
 
+  it("ships host scripts with infrastructure deploys only, never from CI", () => {
+    const doc = Object.values(prod.host.findResources("AWS::SSM::Document"))[0].Properties;
+    const steps = JSON.stringify(doc.Content.mainSteps);
+    expect(steps).toContain("cdk-hnb659fds-assets");
+    expect(steps).not.toContain("deploy/");
+    expect(json(prod.ci)).not.toContain("deploy/*");
+  });
+
   it("lets CI run only the deploy document, with an image from this stage's registry", () => {
     expect(json(prod.ci)).not.toContain("AWS-RunShellScript");
     const doc = Object.values(prod.host.findResources("AWS::SSM::Document"))[0].Properties;

@@ -5,7 +5,10 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as route53 from "aws-cdk-lib/aws-route53";
+import * as path from "node:path";
+
 import * as s3 from "aws-cdk-lib/aws-s3";
+import * as s3assets from "aws-cdk-lib/aws-s3-assets";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as sns from "aws-cdk-lib/aws-sns";
@@ -66,7 +69,7 @@ export class HostStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
     // CloudFront (OAC) reads the static files, only for distributions in this stage's own
-    // account. `deploy/` (host files per commit) is not readable through CloudFront.
+    // account.
     this.staticBucket.addToResourcePolicy(
       new iam.PolicyStatement({
         actions: ["s3:GetObject"],
@@ -133,7 +136,6 @@ export class HostStack extends Stack {
     this.repository.grantPull(role);
     this.appSecret.grantRead(role);
     this.originVerify.grantRead(role);
-    this.staticBucket.grantRead(role, "deploy/*");
     // The google-token sidecar mints an OIDC JWT for Google's workload identity federation:
     // for that one audience and algorithm only, so a stolen role can't sign for anyone else.
     if (cfg.googleWifAudience) {
@@ -277,6 +279,14 @@ export class HostStack extends Stack {
         "Host CPU above baseline long enough to be billed: size up or find the cause",
     }).addAlarmAction(new cwActions.SnsAction(alerts));
 
+    // infra/host as a zip in the CDK assets bucket. Only infrastructure deploys write it, so CI
+    // (which can only pass a commit and an image digest) can never change what runs as root.
+    const hostFiles = new s3assets.Asset(this, "HostFiles", {
+      path: path.join(__dirname, "..", "host"),
+      exclude: ["*.test.mjs", "README.md"],
+    });
+    hostFiles.grantRead(role);
+
     // CI's only way onto the host: fetch this commit's host files and run deploy.sh with an
     // image from THIS stage's repository. SSM checks the parameters against their patterns
     // before the script sees them, so nothing else can be injected.
@@ -304,12 +314,14 @@ export class HostStack extends Stack {
               timeoutSeconds: "1800",
               runCommand: [
                 "set -euo pipefail",
-                'if [ "{{ Action }}" = rollback ]; then exec /opt/loveiq/host/deploy.sh rollback; fi',
+                'if [ "{{ Action }}" = rollback ]; then exec bash /opt/loveiq/host/deploy.sh rollback; fi',
                 "tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT",
-                `aws s3 cp "s3://${this.staticBucket.bucketName}/deploy/{{ Commit }}/host.tgz" "$tmp/host.tgz" --only-show-errors`,
-                "install -d -m 0755 /opt/loveiq/host",
-                'tar -xzf "$tmp/host.tgz" -C /opt/loveiq/host',
-                `/opt/loveiq/host/deploy.sh "${this.repository.repositoryUri}@{{ ImageDigest }}" ${cfg.stage} {{ Commit }}`,
+                `aws s3 cp "${hostFiles.s3ObjectUrl}" "$tmp/host.zip" --only-show-errors`,
+                'python3 -m zipfile -e "$tmp/host.zip" "$tmp/host"',
+                "rm -rf /opt/loveiq/host.prev; if [ -d /opt/loveiq/host ]; then mv /opt/loveiq/host /opt/loveiq/host.prev; fi",
+                'mv "$tmp/host" /opt/loveiq/host',
+                // Zip drops exec bits; everything runs through bash or node explicitly.
+                `bash /opt/loveiq/host/deploy.sh "${this.repository.repositoryUri}@{{ ImageDigest }}" ${cfg.stage} {{ Commit }}`,
               ],
             },
           },

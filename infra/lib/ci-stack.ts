@@ -70,7 +70,6 @@ export class CiStack extends Stack {
     });
     host.repository.grantPullPush(this.deployRole);
     host.staticBucket.grantPut(this.deployRole, "_next/static/*");
-    host.staticBucket.grantPut(this.deployRole, "deploy/*");
     host.staticBucket.grantRead(this.deployRole); // list + get, for `aws s3 sync`
     const instanceArn = `arn:aws:ec2:${this.region}:${this.account}:instance/${host.instance.instanceId}`;
     // Only the deploy document, never AWS-RunShellScript: CI can deploy, not run anything.
