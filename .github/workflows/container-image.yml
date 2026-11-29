@@ -65,12 +65,13 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/)
           [ "$code" = "200" ] || fail "home page answered $code"
 
-          chunk=$(curl -fsS http://127.0.0.1:3000/ | grep -o '/_next/static/[^"]*\.js' | head -1)
+          chunk=$(curl -fsS http://127.0.0.1:3000/ | grep -o -m1 '/_next/static/[^"]*\.js' || true)
           [ -n "$chunk" ] || fail "no static chunk referenced by the home page"
           code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3000$chunk")
           [ "$code" = "200" ] || fail "static chunk $chunk answered $code"
 
-          img=$(cd public && ls images/*.png images/*.jpg images/*.webp 2>/dev/null | head -1)
+          img=$(cd public && find images -maxdepth 1 -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.webp' \) -print -quit)
+          [ -n "$img" ] || fail "no image in public/images to test optimisation with"
           type=$(curl -s -o /dev/null -w '%{content_type}' "http://127.0.0.1:3000/_next/image?url=%2F${img//\//%2F}&w=64&q=75")
           case "$type" in image/*) ;; *) fail "image optimisation returned '$type' for $img (sharp missing?)";; esac
 
