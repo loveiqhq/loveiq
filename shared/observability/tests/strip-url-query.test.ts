@@ -198,5 +198,8 @@ describe("logger", () => {
     expect(out).toContain("https://x.test/unsubscribe");
     expect(out).toContain("fetched https://x.test/p");
     expect(out).not.toMatch(/token=|email=|a@b\.com|\?q=1|\?t=1/);
+    // the error keeps pino's shape (type Error, not flattened or redacted)
+    expect(out).toContain('"type":"Error"');
+    expect(out).not.toContain("[REDACTED]");
   });
 });

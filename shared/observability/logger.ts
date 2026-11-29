@@ -128,7 +128,12 @@ const logger = pino({
       return { level: label };
     },
     // Central query-string stripper: no logged URL may carry ?query or #fragment.
-    log: (obj) => stripUrlQueryDeep(obj) as Record<string, unknown>,
+    // `err` is left for its serializer below: flattening an Error here would break pino's
+    // Error detection and the "name" redaction would blank err.name.
+    log: ({ err, ...rest }) => ({
+      ...(stripUrlQueryDeep(rest) as Record<string, unknown>),
+      ...(err === undefined ? {} : { err }),
+    }),
   },
   serializers: {
     // Errors (e.g. fetch failures) embed the request URL in message/stack.
