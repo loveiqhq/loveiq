@@ -926,6 +926,7 @@ describe("fetchMira", () => {
       "reply_rewritten_shorter",
       "reply_rewritten_practical",
       "reply_copied",
+      "reply_read_aloud",
       "followup_shown",
       "followup_used",
     ]);

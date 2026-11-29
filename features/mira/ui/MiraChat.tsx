@@ -23,6 +23,8 @@ import {
   type ChatSummary,
 } from "./MiraSidebar";
 import { ReviewsWelcome } from "./reviews/PublicReviews";
+import { defaultSpeaker, type Speaker } from "./voice/say";
+import { forSpeech, recognitionLang, sentences } from "./voice/speech";
 import { AfterReveal, RevealText, moves, revealMs, wordsIn } from "./reveal";
 import { SignedOutNotice } from "./account/SignedOut";
 import { ReviewAsk, THUMBS_FOR_ASK, reviewAskDue } from "./reviews/ReviewAsk";
@@ -493,6 +495,8 @@ function Chat({
     const showing = (text: string) => {
       if (!shownSoFar) replyAt.current = next.length;
       shownSoFar = text;
+      // A spoken turn: she says each sentence as soon as it is written (useVoice's partial).
+      if (opts.voice) voice.partial(text);
       setMessages([
         ...next,
         { role: "assistant", content: text, live: true, streaming: true, streamed: true },
@@ -761,6 +765,33 @@ function Chat({
     if (at >= 0) void send(messages[at]!.content, { replace: true, rewrite: kind });
   }
 
+  /** Read aloud: one of her replies in her voice (say.ts: the best voice this device has). */
+  const reader = useRef<Speaker | null>(null);
+  const [readingAt, setReadingAt] = useState<number | null>(null);
+  function stopReading() {
+    reader.current?.stop();
+    reader.current?.close();
+    reader.current = null;
+    setReadingAt(null);
+  }
+  async function readAloud(i: number, text: string) {
+    const again = readingAt === i;
+    stopReading();
+    if (again) return;
+    // Made inside the tap, so a phone lets it play.
+    const speaker = defaultSpeaker(recognitionLang(replyLanguage, navigator.language));
+    reader.current = speaker;
+    setReadingAt(i);
+    note("reply_read_aloud");
+    const parts = sentences(forSpeech(text));
+    for (let k = 0; k < parts.length; k++) {
+      if (reader.current !== speaker) return;
+      if (parts[k + 1]) speaker.prefetch(parts[k + 1]!);
+      await speaker.speak(parts[k]!);
+    }
+    if (reader.current === speaker) stopReading();
+  }
+
   function copy(i: number, text: string) {
     void navigator.clipboard?.writeText(text).then(() => {
       setCopied(i);
@@ -825,6 +856,7 @@ function Chat({
     setDeleting(null); // a question about the last chat is none about the next
     setDeleteError(null);
     setEditing(false);
+    stopReading();
     setReviewFrom(null);
     if (!bodyStarted.current) setBodyOpen(false); // an offer nobody started; a check under way stays
     setSaid("");
@@ -1349,6 +1381,17 @@ function Chat({
                                 >
                                   <ThumbIcon />
                                 </button>
+                                {!voiceOn ? (
+                                  <button
+                                    type="button"
+                                    aria-label={readingAt === i ? "Stop reading" : "Read aloud"}
+                                    aria-pressed={readingAt === i}
+                                    onClick={() => void readAloud(i, m.content)}
+                                    className={`${RATE_BUTTON} ${readingAt === i ? "text-ap-purple" : ""}`}
+                                  >
+                                    <SpeakerIcon on={readingAt === i} />
+                                  </button>
+                                ) : null}
                                 <button
                                   type="button"
                                   aria-label={copied === i ? "Copied" : "Copy"}
@@ -1976,6 +2019,29 @@ function SparkIcon() {
 
 /** A reply tool beside the thumbs: a quiet text pill (Shorter, More practical). */
 const TOOL_CHIP = `inline-flex h-8 items-center rounded-full px-3 text-[12px] font-medium text-ap-muted transition-colors hover:bg-ap-ink/[0.05] hover:text-ap-ink ${FOCUS_RING}`;
+
+function SpeakerIcon({ on }: { on: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />
+      {on ? (
+        <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" />
+      ) : (
+        <path d="M16 9.5a3.5 3.5 0 0 1 0 5" />
+      )}
+    </svg>
+  );
+}
 
 function CopyIcon() {
   return (
