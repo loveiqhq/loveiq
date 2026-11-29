@@ -189,7 +189,7 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
   const manualLine = (count: number) =>
     `The radar cannot read ${plural(count, "page", "pages")} itself (a captcha, a block on robots, or a page that needs a browser), and nobody has checked ${count === 1 ? "it" : "them"} this week. ${count === 1 ? "It is" : "They are"} in the "Check by hand" tab of the Sheet, with what to look for.`;
   const replyLine = (c: ChangeEntry) =>
-    `${c.field === "ajna_status" ? `Your status is now ${c.to} (was ${c.from}).` : "They ask for more: documents or answers."} From their ${c.via ?? "email"}. Please check the email.`;
+    `${c.field === "ajna_status" ? `Your status is now ${c.to} (was ${c.from}).` : c.to === "asks for more" ? "They ask for more: documents or answers." : `They ${c.to} it, but it was not marked Submitted, so your status is unchanged.`} From their ${c.via ?? "email"}. Please check the email; if it is wrong, set Your status back.`;
   const nudgeLine = () =>
     "Waiting on a gate for two weeks with nothing changed. Still worth it? Update Your status or the notes.";
 

@@ -1516,6 +1516,10 @@ describe("funders' replies in the team's mail", () => {
     expect(outcomePatch(row({ ajna_status: "Submitted" }), o("approved"), NOW)).toMatchObject({
       ajna_status: "Won",
     });
+    // A decision on something not marked Submitted is logged, never applied.
+    const early = outcomePatch(row({ ajna_status: "Drafting" }), o("rejected"), NOW);
+    expect(early?.ajna_status).toBeUndefined();
+    expect(early?.change_log?.at(-1)).toMatchObject({ field: "funder_reply", to: "says rejected" });
     // Final is final, and the same email is never logged twice.
     expect(outcomePatch(row({ ajna_status: "Won" }), o("rejected"), NOW)).toBeNull();
     const logged = row({

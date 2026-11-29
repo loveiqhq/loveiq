@@ -220,6 +220,20 @@ export function outcomePatch(
   }
   const target = TO[o.outcome];
   const current = r.ajna_status ?? "New";
+  // Won and Rejected are final: a later email changes nothing.
+  if ((RANK[current] ?? 0) >= 4) return null;
+  // A decision only follows a submission she recorded (security review, 29 Nov 2026: a forged
+  // email must not end an application she has not sent yet); otherwise it is logged only.
+  if ((target === "Won" || target === "Rejected") && current !== "Submitted") {
+    const entry: ChangeEntry = {
+      at,
+      field: "funder_reply",
+      from: null,
+      to: `says ${o.outcome}`,
+      via,
+    };
+    return { change_log: [...r.change_log, entry], last_changed_at: at };
+  }
   if (!target || (RANK[target] ?? 0) <= (RANK[current] ?? 0)) return null;
   const entry: ChangeEntry = { at, field: "ajna_status", from: current, to: target, via };
   return {
