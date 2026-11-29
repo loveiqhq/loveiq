@@ -1591,6 +1591,10 @@ describe("cleanTitle: Mira's names for chats", () => {
     );
     expect(cleanTitle("**body image at the gym**\nmore text")).toBe("Body image at the gym");
     expect(cleanTitle("“Comparing myself to others”")).toBe("Comparing myself to others");
+    // Title Case becomes sentence case; an acronym, or a German noun pair, stays as it is.
+    expect(cleanTitle("Gym Body Comparison Struggles")).toBe("Gym body comparison struggles");
+    expect(cleanTitle("Gym BMI Worries")).toBe("Gym BMI Worries");
+    expect(cleanTitle("Körperbild Vergleich")).toBe("Körperbild Vergleich");
   });
 
   it("gives no name for nothing, one too long, or crisis words", () => {

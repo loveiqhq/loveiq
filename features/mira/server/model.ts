@@ -206,7 +206,7 @@ export async function askModel(
 }
 
 const TITLE_PROMPT =
-  "Name this conversation for a list of chats. Reply with the title only: two to six words, in the language the person writes in, in sentence case, with no quotes, emoji or full stop. Name the topic plainly and kindly. Never use a name, explicit or clinical sexual words, or words about crisis or self-harm.";
+  "Name this conversation for a list of chats. Reply with the title only: two to six words, in the language the person writes in, in sentence case (a capital on the first word and on names only, as in ‘Comparing myself at the gym’), with no quotes, emoji or full stop. Name the topic plainly and kindly. Never use a name, explicit or clinical sexual words, or words about crisis or self-harm.";
 
 /**
  * A short name for a chat's list (29 Nov 2026), from the person's own words only (never Mira's),
