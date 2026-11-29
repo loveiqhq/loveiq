@@ -1519,3 +1519,30 @@ describe("pay to start, retired", () => {
     expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit")).toBe("pay_to_start");
   });
 });
+
+describe("proxy: scheduled crons run on one platform only (AWS move)", () => {
+  beforeEach(() => {
+    __resetSystemFlagsCacheForTests();
+    mockJson.mockClear();
+    vi.stubEnv("VERCEL", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("answers a cron with 'skipped' when this platform's crons are off", async () => {
+    vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "false");
+    await proxy(makeNextRequest("http://localhost:3000/api/cron/brain-fast"));
+    expect(mockJson).toHaveBeenCalledWith(
+      { skipped: true, reason: "cron-platform-inactive" },
+      expect.objectContaining({ status: 200 })
+    );
+  });
+
+  it("lets the cron through when this platform's crons are on", async () => {
+    vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "true");
+    await proxy(makeNextRequest("http://localhost:3000/api/cron/brain-fast"));
+    expect(mockJson).not.toHaveBeenCalledWith(
+      { skipped: true, reason: "cron-platform-inactive" },
+      expect.anything()
+    );
+  });
+});
