@@ -5,9 +5,10 @@
  * keeps hers: it reads them first and writes them back with the rest.
  */
 import { effectiveStatus } from "./merge";
-import { AJNA_STATUSES, type HumanFields, type OpportunityRow } from "./types";
+import { AJNA_STATUSES, isRuledOut, type HumanFields, type OpportunityRow } from "./types";
 
 export const RADAR_TAB = "Radar";
+export const RULED_OUT_TAB = "Ruled out";
 
 const BERLIN = "Europe/Berlin";
 
@@ -153,9 +154,14 @@ export const STATUS_OPTIONS = [...AJNA_STATUSES];
 
 /**
  * The order Ajna reads in: open things with a deadline first (soonest first), then open rolling
- * ones by fit, then the rest; closed and not-eligible last.
+ * ones by fit, then the rest; closed and not-eligible last. What none of us can apply to is on the
+ * Ruled out tab instead.
  */
-export function sortForSheet(rows: readonly OpportunityRow[], now: Date): OpportunityRow[] {
+export function sortForSheet(
+  rows: readonly OpportunityRow[],
+  now: Date,
+  keep: (r: OpportunityRow) => boolean = () => false
+): OpportunityRow[] {
   const tier = (r: OpportunityRow) => {
     const status = effectiveStatus(r, now);
     if (status === "closed" || r.eligibility === "not_eligible") return 3;
@@ -163,7 +169,7 @@ export function sortForSheet(rows: readonly OpportunityRow[], now: Date): Opport
     return status === "forthcoming" ? 2 : 1;
   };
   return [...rows]
-    .filter((r) => r.active)
+    .filter((r) => (r.active && !isRuledOut(r)) || keep(r))
     .sort(
       (a, b) =>
         tier(a) - tier(b) ||
@@ -171,6 +177,59 @@ export function sortForSheet(rows: readonly OpportunityRow[], now: Date): Opport
         (b.fit_score ?? -1) - (a.fit_score ?? -1) ||
         a.name.localeCompare(b.name)
     );
+}
+
+/** A row with a value in one of her own columns stays on the Radar tab, so the value is kept. */
+export const keptBy =
+  (extras: Extras) =>
+  (r: OpportunityRow): boolean =>
+    (extras.byId.get(r.id) ?? []).some((v) => String(v ?? "").trim() !== "");
+
+const BRING_BACK = "Bring back? (type yes)";
+export const RULED_OUT_HEADERS = [
+  "Programme",
+  "Funder",
+  "Why we can't apply",
+  "Link",
+  BRING_BACK,
+  "ID",
+] as const;
+
+/**
+ * The Ruled out tab: the radar's verdicts that none of us can apply, and why, so nobody
+ * researches them again. Anything typed in "Bring back" makes the row hers: back on the Radar.
+ */
+export function ruledOutValues(
+  rows: readonly OpportunityRow[],
+  keep: (r: OpportunityRow) => boolean = () => false
+): Cell[][] {
+  return [
+    [...RULED_OUT_HEADERS],
+    ...rows
+      .filter((r) => isRuledOut(r) && !keep(r))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((r) => [
+        r.name,
+        r.funder ?? "",
+        r.eligibility_reason || r.fit_reason || "",
+        r.apply_url || r.source_url || "",
+        "",
+        r.id,
+      ]),
+  ];
+}
+
+/** The IDs she asked to bring back: any value in the Ruled out tab's "Bring back" column. */
+export function readBringBack(values: readonly (readonly unknown[])[]): string[] {
+  const head = (values[0] ?? []).map((v) => String(v ?? "").trim());
+  const ask = head.indexOf(BRING_BACK);
+  const id = head.indexOf("ID");
+  if (ask < 0 || id < 0) return [];
+  return values
+    .slice(1)
+    .filter((row) => String(row[ask] ?? "").trim() !== "")
+    .map((row) => String(row[id] ?? "").trim())
+    .filter(Boolean);
 }
 
 /** Columns Ajna added herself: kept, by ID, after the radar's own. */
@@ -187,7 +246,7 @@ export function radarValues(
 ): Cell[][] {
   return [
     [...HEADERS, ...extras.headers],
-    ...sortForSheet(rows, now).map((r) => [
+    ...sortForSheet(rows, now, keptBy(extras)).map((r) => [
       ...COLUMNS.map((c) => c.value(r, now)),
       ...extras.headers.map((_, i) => extras.byId.get(r.id)?.[i] ?? ""),
     ]),

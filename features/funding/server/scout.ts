@@ -40,7 +40,21 @@ import {
   type Plans,
   type ScoutOutput,
 } from "../logic/scout";
-import { isPublicWebUrl, type Finding, type OpportunityRow } from "../logic/types";
+import {
+  isPublicWebUrl,
+  isRuledOut,
+  untouchedByAjna,
+  type Finding,
+  type OpportunityRow,
+} from "../logic/types";
+import {
+  parseReview,
+  REVIEW_BATCH,
+  REVIEW_PER_NIGHT,
+  reviewPatch,
+  reviewPrompt,
+  rowsToReview,
+} from "../logic/review";
 import { collectLeads } from "./collect";
 import { dueForCheck, manualItems } from "../logic/manual";
 import {
@@ -70,9 +84,11 @@ const PLANS_TIMEOUT_MS = 8 * MIN;
 /** Grid passes a night, two cells each (Eman, 29 Nov 2026: use the headroom; still Sonnet). */
 const CELL_PASSES = 6;
 const CELLS_PER_PASS = 2;
-/** The whole night, for the stall watch: collect + context step + check + grid passes. */
+/** One batch of the relevance review: no tools, one answer. */
+const REVIEW_TIMEOUT_MS = 6 * MIN;
+/** The whole night, for the stall watch: collect + context step + check + grid passes + review. */
 export const SCOUT_BUDGET_SEC =
-  (8 * MIN + PLANS_TIMEOUT_MS + (1 + CELL_PASSES) * PASS_TIMEOUT_MS) / 1000;
+  (8 * MIN + PLANS_TIMEOUT_MS + (1 + CELL_PASSES) * PASS_TIMEOUT_MS + REVIEW_TIMEOUT_MS) / 1000;
 /** The monthly audit: its areas three at a time, each up to 20 minutes. */
 const AUDIT_PASS_MS = 20 * MIN;
 const AUDIT_PARALLEL = 3;
@@ -128,6 +144,38 @@ function webPass(
     });
   return inEmptyDir((dir) =>
     runClaude(binary, webArgs(maxTurns), prompt, timeoutMs, dir, cliEnv(process.env))
+  );
+}
+
+/** The relevance review: no tool at all (no web, no files, no Jarvis), one answer. */
+function textPass(prompt: string): Promise<LlmResult> {
+  const binary = cliBinary();
+  if (!binary)
+    return Promise.resolve({
+      ok: false,
+      reason: "unconfigured",
+      detail: "BRAIN_LLM_CLI is not set",
+    });
+  const args = [
+    "-p",
+    "--output-format",
+    "json",
+    "--model",
+    SCOUT_MODEL,
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--permission-mode",
+    "dontAsk",
+    "--max-turns",
+    "2",
+    "--setting-sources",
+    "project",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+  ];
+  return inEmptyDir((dir) =>
+    runClaude(binary, args, prompt, REVIEW_TIMEOUT_MS, dir, cliEnv(process.env))
   );
 }
 
@@ -207,8 +255,8 @@ async function apply(
       const { patch, changes, isNew } = mergeFinding(existing, f, now, via);
       // Fit 0 is "nothing for us": kept so nobody checks it again, never shown, unless Ajna
       // has given it a status of her own.
-      const untouched =
-        (!existing?.ajna_status || existing.ajna_status === "New") && !existing?.notion_page_id;
+      // (A page the radar made is not hers: only her status or her edits count.)
+      const untouched = !existing || untouchedByAjna(existing);
       const active = !(f.fit_score === 0 && untouched);
       if (isNew) {
         await insertRow({ ...patch, active });
@@ -489,7 +537,12 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
       }
     }
 
-    // 5. Mondays: the week's coverage, as a Jarvis notice.
+    // 5. The relevance review: tonight's slice of the list, re-judged against the company facts.
+    counts.review = await runReview(now, rowsToReview(rows, REVIEW_PER_NIGHT)).catch((err) => ({
+      error: String(err).slice(0, 200),
+    }));
+
+    // 6. Mondays: the week's coverage, as a Jarvis notice.
     if (
       new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short" }).format(
         now
@@ -510,6 +563,49 @@ export async function runScout(now: Date = new Date()): Promise<ScoutResult> {
   } finally {
     await finishRun(runId, error === null, counts, error ?? undefined).catch(() => {});
   }
+}
+
+/**
+ * Re-judge rows against today's company facts, without the web (Eman, 29 Nov 2026): what none
+ * of us can apply to moves to the Ruled out tab. Two batches side by side.
+ */
+export async function runReview(
+  now: Date,
+  rows: OpportunityRow[]
+): Promise<{ reviewed: number; changed: number; ruled_out: number; failed: number }> {
+  const out = { reviewed: 0, changed: 0, ruled_out: 0, failed: 0 };
+  const batches: OpportunityRow[][] = [];
+  for (let i = 0; i < rows.length; i += REVIEW_BATCH) batches.push(rows.slice(i, i + REVIEW_BATCH));
+  const profile = profileNow();
+  await inBatches(batches, 2, async (batch) => {
+    const res = await textPass(reviewPrompt(batch, profile, now));
+    let verdicts;
+    try {
+      if (!res.ok) throw new Error(res.reason);
+      verdicts = parseReview(res.text, new Set(batch.map((r) => r.id)));
+    } catch (err) {
+      out.failed++;
+      logger.warn({ err: String(err) }, "funding review: a batch failed");
+      return;
+    }
+    for (const v of verdicts) {
+      const r = batch.find((x) => x.id === v.id)!;
+      const wasOut = isRuledOut(r);
+      const patch = reviewPatch(r, v, now);
+      try {
+        await patchRow(r.id, patch as Record<string, unknown>);
+      } catch (err) {
+        out.failed++;
+        logger.warn({ err: String(err), id: r.id }, "funding review: a row was not written");
+        continue;
+      }
+      Object.assign(r, patch);
+      out.reviewed++;
+      if (Object.keys(patch).length > 1) out.changed++;
+      if (!wasOut && isRuledOut(r)) out.ruled_out++;
+    }
+  });
+  return out;
 }
 
 /** The last recall audit's result, for the weekly report. */

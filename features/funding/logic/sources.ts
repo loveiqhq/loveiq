@@ -140,11 +140,7 @@ const NAV =
  * either named like a call or filed under the listing's own path.
  */
 export function listingLinks(html: string, pageUrl: string): Link[] {
-  const page = new URL(pageUrl);
-  const host = page.hostname.replace(/^www\./, "");
-  const prefix = page.pathname.replace(/\/[^/]*$/, "/");
-  const seen = new Set<string>();
-  const out: Link[] = [];
+  const keep = callLinkFilter(pageUrl);
   const clean = dropBlocks(html.slice(0, 1_000_000), [
     "script",
     "style",
@@ -153,23 +149,71 @@ export function listingLinks(html: string, pageUrl: string): Link[] {
     "footer",
     "header",
   ]);
+  const out: Link[] = [];
   for (const { attrs, inner } of elements(clean, "a")) {
     const href = attrs.match(/href="([^"#][^"]*)"/i)?.[1];
-    if (!href) continue;
+    const link = href ? keep(href, decode(inner)) : null;
+    if (link) out.push(link);
+  }
+  return out;
+}
+
+/**
+ * A listing's rule for which links are calls: on the same site, not navigation, not the page
+ * itself, and either named like a call or filed under the listing's own path. Each link once.
+ */
+function callLinkFilter(pageUrl: string): (href: string, title: string) => Link | null {
+  const page = new URL(pageUrl);
+  const host = page.hostname.replace(/^www\./, "");
+  const prefix = page.pathname.replace(/\/[^/]*$/, "/");
+  const seen = new Set<string>();
+  return (href, title) => {
     const url = absolute(href, pageUrl);
-    const title = decode(inner);
-    if (!url || !isPublicWebUrl(url) || title.length < 12) continue;
+    if (!url || !isPublicWebUrl(url) || title.length < 12) return null;
     const u = new URL(url);
-    if (!u.hostname.replace(/^www\./, "").endsWith(host) || NAV.test(u.pathname)) continue;
-    if (u.pathname === page.pathname) continue;
+    if (!u.hostname.replace(/^www\./, "").endsWith(host) || NAV.test(u.pathname)) return null;
+    if (u.pathname === page.pathname) return null;
     const callLike =
       CALL_WORDS.test(title) || CALL_WORDS.test(unescapePath(u.pathname).replace(/[-_/]/g, " "));
-    if (!callLike && !(prefix.length > 1 && u.pathname.startsWith(prefix))) continue;
+    if (!callLike && !(prefix.length > 1 && u.pathname.startsWith(prefix))) return null;
     const key = urlKey(url) ?? url;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return null;
     seen.add(key);
-    out.push({ title, url });
+    return { title, url };
+  };
+}
+
+const DATA_URL =
+  /\\?"(?:url|href|link|path|permalink)\\?"\s*:\s*\\?"((?:[^"\\<>\s]|\\\/){1,400})/gi;
+const DATA_TITLE = /\\?"(?:title|headline|linkText|heading|name)\\?"\s*:\s*\\?"([^"\\<>]{3,200})/i;
+
+/**
+ * Links a page keeps in its own data instead of in anchors (Eman, 29 Nov 2026: scraping): a list
+ * drawn by JavaScript from a JSON block, like IBB's programme list, has no <a> tags to read until
+ * a browser runs it, but its "url" values are in the HTML. Each is named by the first "title"
+ * after it, before the next "url" (or the path's own words), then filtered like any listing.
+ * Bounded: the first 2 MB, 3,000 links, and a title within 8 kB.
+ */
+export function embeddedLinks(html: string, pageUrl: string): Link[] {
+  const text = html.slice(0, 2_000_000);
+  const keep = callLinkFilter(pageUrl);
+  const found: { href: string; at: number; end: number }[] = [];
+  for (const m of text.matchAll(DATA_URL)) {
+    found.push({ href: m[1]!.replace(/\\\//g, "/"), at: m.index, end: m.index + m[0].length });
+    if (found.length >= 3000) break;
   }
+  const out: Link[] = [];
+  found.forEach((f, i) => {
+    const until = Math.min(found[i + 1]?.at ?? text.length, f.end + 8000);
+    const named = text.slice(f.end, until).match(DATA_TITLE)?.[1];
+    const slug = unescapePath(f.href.replace(/[?#].*$/, "").replace(/\/+$/, ""))
+      .split("/")
+      .pop()!
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/[-_]+/g, " ");
+    const link = keep(f.href, decode(named ?? slug));
+    if (link) out.push(link);
+  });
   return out;
 }
 

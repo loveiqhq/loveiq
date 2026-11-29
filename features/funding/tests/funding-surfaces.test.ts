@@ -154,7 +154,9 @@ describe("the Sheet", () => {
         row({ id: "rolling-high", fit_score: 9 }),
         row({ id: "later", deadline_at: "2027-03-01T10:00:00Z", deadline_kind: "fixed" }),
         row({ id: "sooner", deadline_at: "2026-12-10T10:00:00Z", deadline_kind: "fixed" }),
-        row({ id: "no", eligibility: "not_eligible", fit_score: 10 }),
+        // Hers (a status of her own): kept, last. The radar's own "not eligible": Ruled out tab.
+        row({ id: "no", eligibility: "not_eligible", fit_score: 10, ajna_status: "Researching" }),
+        row({ id: "ruled-out", eligibility: "not_eligible", fit_score: 10 }),
       ],
       NOW
     );

@@ -7,7 +7,12 @@
  * (published_human) moves on only once both took it, so an edit is never mistaken for an old value.
  */
 import {
+  archiveNotionPage,
   createDatabaseRow,
+  getNotionPage,
+  notionPageHasBlocks,
+  notionPageHasComments,
+  notionSelfId,
   queryNotionDatabase,
   updateNotionPage,
   withNotionDeadline,
@@ -22,6 +27,8 @@ import { asDay, reconcileHuman } from "../logic/human";
 import {
   changedProps,
   fillIfEmpty,
+  foreignValue,
+  onceChanged,
   humanProperties,
   linkPages,
   NOTION_DATABASE_ID,
@@ -43,10 +50,20 @@ import {
   extraColumns,
   radarValues,
   readHumanColumns,
+  keptBy,
+  readBringBack,
   readManualRows,
+  RULED_OUT_TAB,
+  ruledOutValues,
   type Extras,
 } from "../logic/sheet";
-import { HUMAN_KEYS, slugId, type HumanFields, type OpportunityRow } from "../logic/types";
+import {
+  HUMAN_KEYS,
+  isRuledOut,
+  slugId,
+  type HumanFields,
+  type OpportunityRow,
+} from "../logic/types";
 import { sendFundingEmail, alertRecipients } from "./email";
 import {
   ensureTab,
@@ -166,7 +183,7 @@ export async function runSync(opts: {
         try {
           await insertRow(row);
           taken.add(rid);
-          rows.push(row as unknown as OpportunityRow);
+          rows.push({ ...row, active: true, change_log: [] } as unknown as OpportunityRow);
           extras.byId.set(rid, m.extra);
           imported++;
         } catch (err) {
@@ -217,13 +234,16 @@ export async function runSync(opts: {
       );
       conflicts.push(...result.conflicts.map((c) => `${r.id} ${c}`));
       if (!result.edited) continue;
+      // Her edit makes the row hers: shown again if the radar had hidden it, and it counts this
+      // very hour (a ruled-out row's page is never trashed after it).
+      const mark = {
+        human_updated_at: now.toISOString(),
+        human_source: result.source,
+        active: true,
+      };
       try {
-        await patchRow(r.id, {
-          ...result.human,
-          human_updated_at: now.toISOString(),
-          human_source: result.source,
-        });
-        Object.assign(r, result.human);
+        await patchRow(r.id, { ...result.human, ...mark });
+        Object.assign(r, result.human, mark);
         edited++;
       } catch (err) {
         errors.push(`edit ${r.id}: ${String(err).slice(0, 120)}`);
@@ -231,6 +251,28 @@ export async function runSync(opts: {
     }
     counts.edited = edited;
     if (conflicts.length) counts.conflicts = conflicts.slice(0, 10);
+
+    // ---- "Bring back" on the Ruled out tab: she disagrees with the radar, so the row is hers ----
+    let ruledShown: string[][] | null = null;
+    if (id && sheet) {
+      try {
+        await ensureTab(id, sheet.token, RULED_OUT_TAB, [360, 240, 560, 360, 160, 240]);
+        ruledShown = await readTab(id, sheet.token, RULED_OUT_TAB);
+        let back = 0;
+        for (const rid of readBringBack(ruledShown)) {
+          const r = rows.find((x) => x.id === rid);
+          if (!r || !isRuledOut(r)) continue;
+          const mark = { human_updated_at: now.toISOString(), human_source: "sheet", active: true };
+          await patchRow(r.id, mark);
+          Object.assign(r, mark);
+          back++;
+        }
+        if (back) counts.brought_back = back;
+      } catch (err) {
+        ruledShown = null;
+        errors.push(`ruled out read: ${String(err).slice(0, 150)}`);
+      }
+    }
 
     // ---- The Sheet, right away -----------------------------------------------------------------
     let sheetWritten = !id;
@@ -276,19 +318,67 @@ export async function runSync(opts: {
       } catch (err) {
         errors.push(`check by hand: ${String(err).slice(0, 150)}`);
       }
+      // "Ruled out": the radar's verdicts and why. Not written when it could not be read, so a
+      // "Bring back" she typed is never wiped unread.
+      if (ruledShown) {
+        try {
+          const values = ruledOutValues(rows, keptBy(extras));
+          await writeTab(id, sheet.token, RULED_OUT_TAB, values, ruledShown);
+          counts.ruled_out = values.length - 1;
+        } catch (err) {
+          errors.push(`ruled out: ${String(err).slice(0, 150)}`);
+        }
+      }
     }
 
     // ---- Notion, row by row, within the time left ----------------------------------------------
     const notionDone = new Set<string>();
     let created = 0;
     let updated = 0;
+    let archived = 0;
     if (linked) {
       await withNotionDeadline(opts.deadline, async () => {
+        // What a ruled-out row's page says about people, read fresh just before deciding:
+        // "radar" (only the radar has written it: to the trash), "person" (someone worked on it:
+        // the row is theirs from now on, back on the Radar), "unsure" (kept, nothing changes).
+        // A person's earlier edit can hide behind the radar's later one in last_edited_by, so
+        // the page itself is what proves it (security review, 29 Nov 2026).
+        const self = await notionSelfId().catch(() => "");
+        const kept = keptBy(extras);
+        const verdict = async (pageId: string, r: OpportunityRow) => {
+          if (!self) return "unsure";
+          const p = (await getNotionPage(pageId)) as unknown as NotionPage;
+          if (p.archived || p.in_trash || p.created_by?.id !== self) return "unsure";
+          if (p.last_edited_by?.id !== self || foreignValue(p)) return "person";
+          if (onceChanged(p, r)) return "unsure";
+          if (await notionPageHasBlocks(p.id)) return "person";
+          const commented = await notionPageHasComments(p.id).catch(() => null);
+          return commented === null ? "unsure" : commented ? "person" : "radar";
+        };
         for (const r of rows) {
           if (outOfTime()) break;
           const page = linked.pageFor.get(r.id);
           try {
-            if (page) {
+            const v = page && isRuledOut(r) && !kept(r) ? await verdict(page.id, r) : null;
+            if (v === "person") {
+              const mark = {
+                human_updated_at: now.toISOString(),
+                human_source: "notion",
+                active: true,
+              };
+              await patchRow(r.id, mark);
+              Object.assign(r, mark);
+              counts.notion_worked_on = Number(counts.notion_worked_on ?? 0) + 1;
+            }
+            if (page && v === "radar") {
+              // Ruled out, and its page is still the radar's own: to the trash (30 days in
+              // Notion), so her tracker holds only what we can apply to.
+              await archiveNotionPage(page.id);
+              await patchRow(r.id, { notion_page_id: null });
+              r.notion_page_id = null;
+              archived++;
+              notionDone.add(r.id);
+            } else if (page) {
               const desired = {
                 ...radarProperties(r, now),
                 ...humanProperties(humanOf(r)),
@@ -323,6 +413,7 @@ export async function runSync(opts: {
     }
     counts.notion_created = created;
     counts.notion_updated = updated;
+    counts.notion_archived = archived;
 
     // ---- What both surfaces now show -----------------------------------------------------------
     if (sheetWritten) {

@@ -15,7 +15,8 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
      captcha: logged as `fdb_bot_check`), the tracked programme pages (dates, amounts and status
      words fingerprinted in `funding_watch`, so a changed page is re-checked that night), every
      **funder source** in `funding_source` (RSS/Atom feeds and listing pages, whose links are
-     compared night to night, `logic/sources.ts`), and **funder newsletters that reach hr@**
+     compared night to night, `logic/sources.ts`; a list a script draws from a JSON block, like
+     IBB's programme list, is read from that data with `embeddedLinks`, no browser needed), and **funder newsletters that reach hr@**
      (bulk mail whose sender name is a funder's, read from Jarvis's index; applications never
      match, so no applicant reaches the scout).
    - **The context step**, weekly or after three new decisions by Ajna: Jarvis's read tools over
@@ -37,6 +38,11 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
      replaces a specific one, real changes (deadline, status, amount, eligibility, link) are
      logged. Same programme = same id, or the same page under a similar name, or the same name.
      Fit 0 = "nothing for us": kept, hidden, never re-proposed.
+   - **The relevance review** (`logic/review.ts`): the 60 rows reviewed longest ago are
+     re-judged against the company facts each night, no tools at all, so the whole list is
+     re-judged every ten days or so and a change in the facts reaches every row. Each gets one of
+     four answers (`WHO_CAN_APPLY`, which the research passes use too): the company, the founders
+     (their holding or a new company), a team member personally, or nobody.
    - **Mondays**: a Jarvis notice with the week's coverage (grid searched in 14 days, sources
      answering or failing, what was found and how, the last audit's miss rate, canaries gone
      quiet).
@@ -59,7 +65,13 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
    (Checked on, Notes) are kept by address in `funding_manual`. The Monday email reminds Ajna of
    pages nobody checked that week, and the Monday Jarvis report counts them. Sources an agent or
    the audit added that show no call links are switched off instead of listed.
-5. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
+5. **Ruled out** (Eman, 29 Nov 2026: "remove stuff we cannot apply to"): `isRuledOut` in
+   `logic/types.ts`: Ajna's own "Ruled out", or, on a row she has not touched, not eligible, fit
+   0, or another company we would have to found for almost nothing (fit 1). Such rows leave the
+   Radar tab for a read-only "Ruled out" tab with the reason, get no Notion page, and a page the
+   radar made that no person has edited goes to Notion's trash (30 days). Rows stay in the table,
+   so nobody researches them again.
+6. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
    deadline worth a reminder and each of Ajna's target dates, for Google Calendar's "From URL".
 
 ## Ajna's columns are hers
@@ -88,17 +100,19 @@ status says she is working on it. A moved deadline starts its reminders again.
 
 ## Tables
 
-`supabase/migrations/20261128220000_funding_radar.sql` and `20261129010000_funding_radar_coverage.sql`:
+`supabase/migrations/20261128220000_funding_radar.sql`, `20261129010000_funding_radar_coverage.sql`,
+`20261129080000_funding_manual.sql` and `20261129120000_funding_review.sql`:
 `funding_opportunity` (one row per programme), `funding_watch` (pages re-read, leads set aside,
 newsletters read), `funding_run` (one row per scout, sync or audit, with counts; the latest
 context write-up lives in a scout run's `counts.writeup`), `funding_cell` (the coverage grid),
 `funding_source` (feeds, listing pages, newsletters, with the links already seen),
-`funding_manual` (the person's columns on the "Check by hand" tab). Service role only.
+`funding_manual` (the person's columns on the "Check by hand" tab). `funding_opportunity.reviewed_at`
+orders the relevance review. Service role only.
 
 ## By hand
 
 `scripts/funding-admin.ts`: `notion-schema`, `sheet-create`, `sheet-setup`, `sheet-share`, `seed`,
-`sources`, `check-sources`, `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
+`sources`, `check-sources`, `review [--all]`, `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
 `FUNDING_SHEET_OWNER`).
 
 **Belongs:** the radar's logic, its server code and tests. **Does not belong:** anything that

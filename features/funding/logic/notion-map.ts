@@ -9,7 +9,7 @@
  */
 import { effectiveStatus, nameKey, similarNames, urlKey } from "./merge";
 import { label } from "./sheet";
-import { slugId, type HumanFields, type OpportunityRow } from "./types";
+import { isRuledOut, slugId, type HumanFields, type OpportunityRow } from "./types";
 
 export const NOTION_DATA_SOURCE_ID = "38bcb17f-6569-4469-94ba-2ff2e7638840";
 export const NOTION_DATABASE_ID = "8d9badab-3b59-4a38-858c-0e3e6e683020";
@@ -115,7 +115,12 @@ export function radarProperties(r: OpportunityRow, now: Date): Record<string, un
  * the Sheet (greyed at the bottom), and get a page the day that changes.
  */
 export function wantsPage(r: OpportunityRow, now: Date): boolean {
-  return r.active && r.eligibility !== "not_eligible" && effectiveStatus(r, now) !== "closed";
+  return (
+    r.active &&
+    !isRuledOut(r) &&
+    r.eligibility !== "not_eligible" &&
+    effectiveStatus(r, now) !== "closed"
+  );
 }
 
 /** Ajna's columns for a page the radar creates: the radar's suggestion until she changes them. */
@@ -142,10 +147,65 @@ export function fillIfEmpty(r: OpportunityRow, page: NotionPage | null): Record<
   return out;
 }
 
+/** Properties the radar overwrites every hour, and her columns (checked on the row instead). */
+const RADAR_OWNS = new Set<string>([...Object.values(RADAR_PROPS), ...Object.values(HUMAN_PROPS)]);
+const COMPUTED = new Set([
+  "formula",
+  "rollup",
+  "created_time",
+  "created_by",
+  "last_edited_time",
+  "last_edited_by",
+  "unique_id",
+  "button",
+]);
+
+/** What the radar writes only once, on a new page (her tracker's own columns, filled if empty). */
+const onceValues = (r: OpportunityRow): Record<string, string | null> => ({
+  Instrument: r.name.slice(0, 2000),
+  Amount: r.value_text,
+  "Funding rate": r.funding_rate,
+  Source: r.source_url,
+  Level: r.level ? (LEVEL_FOR[r.level] ?? null) : null,
+  Type: TYPE_FOR[r.category] ?? null,
+  Effort: r.effort ? label(r.effort) : null,
+});
+const ONCE = new Set(Object.keys(onceValues({ name: "" } as OpportunityRow)));
+
+/** A value in a property the radar never writes: a person put it there. */
+export function foreignValue(page: NotionPage): boolean {
+  return Object.entries(page.properties).some(([name, p]) => {
+    if (!p || RADAR_OWNS.has(name) || ONCE.has(name) || COMPUTED.has(p.type)) return false;
+    const v = (p as unknown as Record<string, unknown>)[p.type];
+    if (v == null || v === false) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    if (typeof v === "string") return v.trim().length > 0;
+    return true;
+  });
+}
+
+/**
+ * A property the radar writes only once (the name, Amount, Funding rate, Source, Level, Type,
+ * Effort) holding another value now: a person's change, or the radar's own facts moved on since.
+ */
+export function onceChanged(page: NotionPage, r: OpportunityRow): boolean {
+  const once = onceValues(r);
+  return Object.entries(once).some(([name, radar]) => {
+    const now = propText(page.properties[name]);
+    return !!now && now !== (radar?.trim() || null);
+  });
+}
+
+/** Whether anything on a page the radar made may be a person's (security review, 29 Nov 2026). */
+export const personTouched = (page: NotionPage, r: OpportunityRow) =>
+  foreignValue(page) || onceChanged(page, r);
+
 /** A page as the Notion API returns it, reduced to what the sync reads. */
 export interface NotionPage {
   id: string;
   last_edited_time?: string;
+  created_by?: { id?: string };
+  last_edited_by?: { id?: string };
   archived?: boolean;
   in_trash?: boolean;
   properties: Record<string, NotionProp | undefined>;
