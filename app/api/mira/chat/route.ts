@@ -136,6 +136,14 @@ const schema = z.object({
   stream: z.literal(true).optional(),
 });
 
+/**
+ * A message that may give an age under 18 is answered whole, never streamed: Mira's under-18 stop
+ * ([[MINOR]], written last) replaces whatever she wrote, which must not show first (security
+ * review, 29 Nov 2026). Broad on purpose: a false match only means the reply comes whole.
+ */
+const MAY_STATE_AGE =
+  /\b(?:[5-9]|1[0-7])\b|\b(?:years?|yrs?)\s*old\b|\byo\b|jahre|\bans\b|años|anni|\banos\b|\blat\b|jaar|yaş|teen|minor|underage|minderjährig|schule|school|klasse|grade/i;
+
 /** Signed out, a chat is kept only under the consent that names keeping it (24 Nov 2026). */
 const keepsSignedOut = (raw: Record<string, unknown>) => raw.consentVersion === CONSENT_VERSION;
 
@@ -538,7 +546,7 @@ export async function POST(request: Request) {
    * streamed as it is written (reply-stream.ts): the reply the person sees, stored and counted.
    * `stopped`: they stopped her mid-reply, and `result` holds the words they saw.
    */
-  async function finish(result: ModelResult, stopped = false): Promise<Finished> {
+  async function finish(result: ModelResult, stopped = false, seen?: string): Promise<Finished> {
     if (!result.ok) {
       // The AI budget is used up (model.ts alerted the team): the resting answer, not "busy".
       if (result.reason === "budget_exhausted") return { status: 503, body: RESTING_BODY };
@@ -563,7 +571,7 @@ export async function POST(request: Request) {
       reply = miraConfig.refusalMessage;
       refused = true;
     } else {
-      reply = out.text;
+      reply = stopped && seen ? seen : out.text; // stopped: only the words that were shown
       sources = out.sources;
       crisis = out.crisis;
       support = out.support;
@@ -696,7 +704,7 @@ export async function POST(request: Request) {
     };
   }
 
-  if (!parsed.data.stream) {
+  if (!parsed.data.stream || MAY_STATE_AGE.test(message)) {
     const done = await finish(await askModel(STABLE_INSTRUCTIONS, personal, turns, until));
     return NextResponse.json(done.body, { status: done.status });
   }

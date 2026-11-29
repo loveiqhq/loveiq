@@ -48,7 +48,8 @@ export function streamReply(o: {
   /** The request's own: it aborts when the page goes away. */
   signal: AbortSignal;
   run: (onText: (piece: string) => void, signal: AbortSignal) => Promise<ModelResult>;
-  finish: (result: ModelResult, stopped?: boolean) => Promise<Finished>;
+  /** `seen`: on Stop, the words the person saw, kept as her reply. */
+  finish: (result: ModelResult, stopped?: boolean, seen?: string) => Promise<Finished>;
 }): Response {
   const encoder = new TextEncoder();
   const upstream = new AbortController();
@@ -62,8 +63,11 @@ export function streamReply(o: {
     upstream.abort();
     const seen = shown;
     if (!seen.trim()) return;
+    // All she wrote so far goes through the route's checks (an under-18 stop, a crisis, markers),
+    // never only the words shown, which leave them out (security review, 29 Nov 2026).
+    const written = raw;
     scheduleAfterResponse("mira-stopped-reply", async () => {
-      await o.finish({ ok: true, text: seen, refused: false }, true);
+      await o.finish({ ok: true, text: written, refused: false }, true, seen);
     });
   };
   o.signal.addEventListener("abort", stop, { once: true });
