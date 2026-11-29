@@ -50,6 +50,17 @@ mkdir -p "$STATE" "$RUN/caddy" "$RUN/vector" "$RUN/crontab.d" "$RUN/cron-secrets
 exec 9>"$ROOT/deploy.lock"
 flock -n 9 || die "another deploy is running"
 
+# Defense in depth beside IMDS hop limit 1: drop all forwarded (container) traffic to the metadata
+# service. Caddy and google-token use the host network, so they are never forwarded. Docker
+# creates DOCKER-USER at start and keeps our rule; a reboot clears it until the next deploy, and
+# hop limit 1 alone still holds then.
+if command -v iptables >/dev/null 2>&1 && iptables -L DOCKER-USER -n >/dev/null 2>&1; then
+  iptables -C DOCKER-USER -d 169.254.169.254 -j DROP 2>/dev/null \
+    || iptables -I DOCKER-USER 1 -d 169.254.169.254 -j DROP
+else
+  log "warning: no DOCKER-USER chain; relying on IMDS hop limit 1 alone"
+fi
+
 # --- docker compose v2 plugin (user data installs docker only) -----------------------------------
 ensure_compose() {
   docker compose version >/dev/null 2>&1 && return 0

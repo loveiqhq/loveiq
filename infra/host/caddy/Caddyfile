@@ -42,7 +42,8 @@
 }
 
 {$ORIGIN_DOMAIN} {
-	# DNS-01 only: port 80 is closed. Credentials come from the instance role (IMDSv2, hop limit 2).
+	# DNS-01 only: port 80 is closed. Credentials come from the instance role over IMDSv2: Caddy runs
+	# on the host network, the only way past hop limit 1.
 	tls {
 		dns route53
 	}
