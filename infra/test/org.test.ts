@@ -29,7 +29,7 @@ describe("organization guardrails (infra/org)", () => {
     expect(sids).toEqual(
       expect.arrayContaining([
         "KeepTheAuditTrail",
-        "DatabasesAndBackupsNeedABreakGlassAdmin",
+        "OnlyBreakGlassDeletesOrSharesData",
         "BackupBucketsStayLocked",
       ])
     );
@@ -44,6 +44,15 @@ describe("organization guardrails (infra/org)", () => {
       "s3:PutBucketAcl",
     ]) {
       expect(actions).toContain(a);
+    }
+  });
+
+  it("never lets CloudFormation delete data or unlock backups", () => {
+    const cfn = "arn:aws:iam::*:role/cdk-hnb659fds-cfn-exec-role-*";
+    for (const s of scp("scp-guardrails").Statement) {
+      const exempt = JSON.stringify(s.Condition ?? {});
+      if (s.Sid !== "DatabaseChangesOnlyThroughCloudFormationOrBreakGlass")
+        expect(exempt).not.toContain(cfn);
     }
   });
 });

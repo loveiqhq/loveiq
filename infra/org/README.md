@@ -33,6 +33,10 @@ done
 
 SCPs never restrict the management account; they cover every member account.
 
+**Order:** deploy `LoveIQ-backup` (step 4) before attaching `scp-guardrails`: once it is on, nobody but a
+break-glass admin, CloudFormation included, can change the backup bucket's policy, lifecycle or lock.
+To change that stack later, an admin detaches the policy, deploys, and re-attaches it.
+
 Then, in Identity Center, assign `eman` + `AdministratorAccess` to the three new accounts, and
 create the profiles `loveiq-prod`, `loveiq-staging`, `loveiq-backup` in `~/.aws/config`.
 
