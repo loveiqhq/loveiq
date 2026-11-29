@@ -42,13 +42,23 @@
       "Sid": "DatabasesAndBackupsNeedABreakGlassAdmin",
       "Effect": "Deny",
       "Action": [
-        "rds:DeleteDBInstance",
-        "rds:DeleteDBCluster",
-        "rds:DeleteDBSnapshot",
-        "rds:DeleteDBClusterSnapshot",
-        "rds:ModifyDBInstance",
+        "backup:DeleteBackupPlan",
+        "backup:DeleteBackupSelection",
         "backup:DeleteBackupVault",
-        "backup:DeleteRecoveryPoint"
+        "backup:DeleteBackupVaultLockConfiguration",
+        "backup:DeleteRecoveryPoint",
+        "backup:PutBackupVaultAccessPolicy",
+        "backup:UpdateRecoveryPointLifecycle",
+        "rds:DeleteDBCluster",
+        "rds:DeleteDBClusterAutomatedBackup",
+        "rds:DeleteDBClusterSnapshot",
+        "rds:DeleteDBInstance",
+        "rds:DeleteDBInstanceAutomatedBackup",
+        "rds:DeleteDBSnapshot",
+        "rds:ModifyDBCluster",
+        "rds:ModifyDBClusterSnapshotAttribute",
+        "rds:ModifyDBInstance",
+        "rds:ModifyDBSnapshotAttribute"
       ],
       "Resource": "*",
       "Condition": {
@@ -64,14 +74,21 @@
       "Sid": "BackupBucketsStayLocked",
       "Effect": "Deny",
       "Action": [
+        "s3:BypassGovernanceRetention",
         "s3:DeleteBucket",
-        "s3:PutBucketObjectLockConfiguration",
-        "s3:PutLifecycleConfiguration",
-        "s3:PutBucketPolicy",
         "s3:DeleteBucketPolicy",
-        "s3:PutBucketVersioning"
+        "s3:DeleteObjectVersion",
+        "s3:PutBucketAcl",
+        "s3:PutBucketObjectLockConfiguration",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPolicy",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketVersioning",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutObjectRetention",
+        "s3:PutReplicationConfiguration"
       ],
-      "Resource": "arn:aws:s3:::loveiq-db-backups-*",
+      "Resource": ["arn:aws:s3:::loveiq-db-backups-*", "arn:aws:s3:::loveiq-db-backups-*/*"],
       "Condition": {
         "ArnNotLike": {
           "aws:PrincipalArn": [

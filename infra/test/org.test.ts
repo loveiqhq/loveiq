@@ -34,4 +34,16 @@ describe("organization guardrails (infra/org)", () => {
       ])
     );
   });
+
+  it("close the exfiltration paths: shared snapshots, replicated backups", () => {
+    const actions = scp("scp-guardrails").Statement.flatMap((s: { Action: string[] }) => s.Action);
+    for (const a of [
+      "rds:ModifyDBSnapshotAttribute",
+      "rds:DeleteDBInstanceAutomatedBackup",
+      "s3:PutReplicationConfiguration",
+      "s3:PutBucketAcl",
+    ]) {
+      expect(actions).toContain(a);
+    }
+  });
 });
