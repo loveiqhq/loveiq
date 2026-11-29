@@ -1,0 +1,35 @@
+# Ships every loveiq-* container's logs to Axiom. Env: AXIOM_TOKEN, AXIOM_DATASET, STAGE.
+data_dir: /var/lib/vector
+api:
+  enabled: true
+  address: 127.0.0.1:8686 # for the container healthcheck only; not published
+
+sources:
+  containers:
+    type: docker_logs
+    include_containers: ["loveiq-"] # prefix match on the compose project name
+    exclude_containers: ["loveiq-vector"] # never ship our own output back to ourselves
+
+transforms:
+  shape:
+    type: remap
+    inputs: [containers]
+    source: |
+      .stage = get_env_var("STAGE") ?? "unknown"
+      .service = .label."com.docker.compose.service" ?? .container_name
+      # pino (app) and Caddy log one JSON object per line: lift it so Axiom can query fields.
+      if starts_with(string(.message) ?? "", "{") {
+        parsed, err = parse_json(.message)
+        if err == null && is_object(parsed) { .log = parsed }
+      }
+  drop_health_noise:
+    type: filter
+    inputs: [shape]
+    condition: '!contains(string(.message) ?? "", "/api/health")'
+
+sinks:
+  axiom:
+    type: axiom
+    inputs: [drop_health_noise]
+    token: ${AXIOM_TOKEN}
+    dataset: ${AXIOM_DATASET}

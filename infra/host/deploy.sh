@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Runs ON the host, via SSM, from CI.
+#   deploy.sh <IMAGE> <STAGE> [EXPECTED_SHA]   deploy IMAGE (ECR ref pinned by digest)
+#   deploy.sh rollback                         redeploy the previous image
+# Expects this directory (and the repo-root vercel.json) at /opt/loveiq/host/. Never prints secrets:
+# no `set -x`, secret values only ever pass through pipes and 0600 files.
+set -euo pipefail
+umask 077
+
+ROOT=/opt/loveiq
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+STATE=$ROOT/state
+ACTIVE_DIR=$ROOT/caddy-active
+COMPOSE_VERSION=v2.39.4
+PLUGIN_DIR=/usr/local/lib/docker/cli-plugins
+
+log() { echo "[deploy] $*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+# --- inputs ------------------------------------------------------------------------------------
+if [[ "${1:-}" == rollback ]]; then
+  [[ -s $STATE/previous ]] || die "no previous release recorded"
+  read -r IMAGE STAGE EXPECTED_SHA < "$STATE/previous"
+  [[ $EXPECTED_SHA == - ]] && EXPECTED_SHA="" || true
+  log "rolling back to $IMAGE"
+else
+  IMAGE=${1:?usage: deploy.sh <IMAGE@sha256:...> <STAGE> [SHA] | rollback}
+  STAGE=${2:?stage required}
+  EXPECTED_SHA=${3:-}
+fi
+[[ $IMAGE =~ ^[0-9]+\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] \
+  || die "IMAGE must be an ECR reference pinned by digest"
+REGION=${BASH_REMATCH[1]}
+[[ $STAGE =~ ^[a-z0-9-]+$ ]] || die "bad STAGE"
+[[ -z $EXPECTED_SHA || $EXPECTED_SHA =~ ^[0-9a-f]{7,40}$ ]] || die "bad SHA"
+export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
+
+mkdir -p "$STATE" "$ACTIVE_DIR"
+exec 9>"$ROOT/deploy.lock"
+flock -n 9 || die "another deploy is running"
+
+# --- docker compose v2 plugin (user data installs docker only) -----------------------------------
+ensure_compose() {
+  docker compose version >/dev/null 2>&1 && return 0
+  log "installing docker compose $COMPOSE_VERSION"
+  local base=https://github.com/docker/compose/releases/download/$COMPOSE_VERSION tmp
+  tmp=$(mktemp -d)
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/docker-compose" "$base/docker-compose-linux-aarch64"
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/sum" "$base/docker-compose-linux-aarch64.sha256"
+  # The .sha256 file names the asset; check the hash against the file we saved under another name.
+  [[ "$(awk '{print $1}' "$tmp/sum")" == "$(sha256sum "$tmp/docker-compose" | awk '{print $1}')" ]] \
+    || die "docker compose checksum mismatch"
+  install -d -m 0755 "$PLUGIN_DIR"
+  install -m 0755 "$tmp/docker-compose" "$PLUGIN_DIR/docker-compose"
+  rm -rf "$tmp"
+  docker compose version >/dev/null
+}
+ensure_compose
+
+# --- image -----------------------------------------------------------------------------------------
+REGISTRY=${IMAGE%%/*}
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+docker pull -q "$IMAGE" >/dev/null
+if [[ -z $EXPECTED_SHA ]]; then
+  EXPECTED_SHA=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE" 2>/dev/null || true)
+  [[ $EXPECTED_SHA == "<no value>" ]] && EXPECTED_SHA="" || true
+fi
+[[ -n $EXPECTED_SHA || $STAGE != production ]] || die "production deploys need the expected commit sha"
+
+# --- secrets -> files (never echoed) -------------------------------------------------------------
+write_atomic() { local dst=$1 tmp; tmp=$(mktemp "$dst.XXXXXX"); cat > "$tmp"; mv "$tmp" "$dst"; }
+
+APP_JSON=$(aws secretsmanager get-secret-value --secret-id "loveiq/$STAGE/app" \
+  --query SecretString --output text)
+ORIGIN_VERIFY=$(aws secretsmanager get-secret-value --secret-id "loveiq/$STAGE/origin-verify" \
+  --query SecretString --output text)
+[[ -n $ORIGIN_VERIFY && $ORIGIN_VERIFY != None ]] || die "origin-verify secret is empty"
+
+# Keys starting HOST_ configure this host (not the app): they go to host.env without the prefix.
+# env_file `raw` format: KEY=value, value taken literally; a newline in a value would corrupt it.
+jq -e '[to_entries[] | select(.value | tostring | test("\n"))] | length == 0' <<<"$APP_JSON" >/dev/null \
+  || die "a secret value contains a newline"
+jq -r 'to_entries[] | select(.key | startswith("HOST_") | not)
+       | select(.key | test("^[A-Za-z_][A-Za-z0-9_]*$")) | "\(.key)=\(.value | tostring)"' <<<"$APP_JSON" \
+  | write_atomic "$ROOT/app.env"
+jq -r '"CRON_SECRET=\(.CRON_SECRET // error("CRON_SECRET missing"))"' <<<"$APP_JSON" | write_atomic "$ROOT/cron.env"
+HOST_KV=$(jq -r 'to_entries[] | select(.key | startswith("HOST_")) | select(.key != "HOST_SITE_HOSTS") | "\(.key[5:])=\(.value | tostring)"' <<<"$APP_JSON")
+SITE_HOSTS=$(jq -r '.HOST_SITE_HOSTS // empty' <<<"$APP_JSON")
+[[ -n $SITE_HOSTS ]] || die "HOST_SITE_HOSTS missing from the app secret"
+unset APP_JSON
+
+# --- state: which color serves now ---------------------------------------------------------------
+ACTIVE=""; [[ -s $STATE/active ]] && ACTIVE=$(<"$STATE/active")
+[[ $ACTIVE == blue || $ACTIVE == green ]] || ACTIVE=""
+case $ACTIVE in blue) IDLE=green ;; *) IDLE=blue ;; esac
+OLD_IMAGE=""; [[ -s $STATE/current ]] && read -r OLD_IMAGE _ < "$STATE/current" || true
+OLD=${OLD_IMAGE:-$IMAGE}
+# Each color has its own image variable, so nothing but this script can swap the serving color's image.
+if [[ -z $ACTIVE ]]; then IMAGE_BLUE=$IMAGE IMAGE_GREEN=$IMAGE
+elif [[ $ACTIVE == blue ]]; then IMAGE_BLUE=$OLD IMAGE_GREEN=$IMAGE
+else IMAGE_BLUE=$IMAGE IMAGE_GREEN=$OLD; fi
+OTHER=${ACTIVE:-green}   # the color that is not being started
+
+{
+  printf 'IMAGE=%s\nIMAGE_BLUE=%s\nIMAGE_GREEN=%s\nSTAGE=%s\nAWS_REGION=%s\nORIGIN_VERIFY=%s\n' \
+    "$IMAGE" "$IMAGE_BLUE" "$IMAGE_GREEN" "$STAGE" "$REGION" "$ORIGIN_VERIFY"
+  printf '%s\n' "$HOST_KV"
+} | write_atomic "$ROOT/host.env"
+unset ORIGIN_VERIFY HOST_KV
+
+dc() { docker compose --env-file "$ROOT/host.env" -f "$DIR/docker-compose.yml" "$@"; }
+
+# --- caddy snippets ------------------------------------------------------------------------------
+# Host allow-list as case-insensitive, dot-escaped, anchored regex keys for Caddy's `map`.
+for h in $SITE_HOSTS; do
+  [[ $h =~ ^[A-Za-z0-9.-]+$ ]] || die "bad host in HOST_SITE_HOSTS: $h"
+done
+for h in $SITE_HOSTS; do printf '~(?i)^%s$ 1\n' "${h//./\\.}"; done | write_atomic "$ACTIVE_DIR/hosts.map"
+write_upstreams() { printf 'to web_%s:3000 web_%s:3000\n' "$1" "$2" | write_atomic "$ACTIVE_DIR/upstreams.caddy"; }
+[[ -f $ACTIVE_DIR/upstreams.caddy ]] || write_upstreams blue green
+
+# crontab: generated with the app image's own node, from the repo-root vercel.json
+[[ -f $DIR/vercel.json ]] || die "$DIR/vercel.json missing (CI must ship it next to this script)"
+docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
+  /host/gen-crontab.mjs /host/vercel.json | write_atomic "$ROOT/crontab"
+
+# --- helpers -------------------------------------------------------------------------------------
+probe() { dc exec -T "$1" node -e \
+  "fetch('http://127.0.0.1:3000$2',{signal:AbortSignal.timeout(5000)}).then(async r=>{console.log(await r.text());process.exit(0)},()=>process.exit(1))" 2>/dev/null; }
+
+wait_ready() { # $1 = service; health must answer JSON (200 or 503) and build-info must be our commit
+  local svc=$1 i body sha
+  for i in $(seq 1 60); do
+    if body=$(probe "$svc" /api/health) && jq -e . >/dev/null 2>&1 <<<"$body"; then
+      body=$(probe "$svc" /api/build-info || true)
+      sha=$(jq -r '.sha // empty' 2>/dev/null <<<"$body" || true)
+      if [[ -z $EXPECTED_SHA ]]; then return 0; fi
+      if [[ -n $sha && ( $sha == "$EXPECTED_SHA"* || $EXPECTED_SHA == "$sha"* ) ]]; then return 0; fi
+      # A staging password gate redirects /api/build-info to the login page: no JSON, no sha.
+      if [[ -z $sha && $STAGE != production ]]; then log "build-info unreadable (staging gate?), sha not checked"; return 0; fi
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+caddy_reload() { dc exec -T caddy caddy reload --config /etc/caddy/conf/Caddyfile --adapter caddyfile >/dev/null; }
+
+in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if unknown to the pool
+  dc exec -T caddy wget -q -O - http://127.0.0.1:2019/reverse_proxy/upstreams \
+    | jq -r --arg a "web_$1:3000" '[.[] | select(.address == $a) | .num_requests] | add // 0'
+}
+
+# --- 1. supporting services (web_* and jobs are managed below) ----------------------------------
+dc build -q caddy cron
+dc up -d --no-build cron vector google-token caddy
+
+# --- 2. start the idle color on the new image ----------------------------------------------------
+log "starting web_$IDLE"
+dc up -d --no-deps --force-recreate "web_$IDLE"
+if ! wait_ready "web_$IDLE"; then
+  dc logs --no-color --tail 40 "web_$IDLE" >&2 || true
+  dc stop -t 20 "web_$IDLE" >/dev/null || true
+  die "web_$IDLE never became ready; $ACTIVE (if any) keeps serving"
+fi
+
+# --- 3. shift traffic: new color first, old color only as fallback --------------------------------
+write_upstreams "$IDLE" "$OTHER"
+caddy_reload || { write_upstreams "$OTHER" "$IDLE"; dc stop -t 20 "web_$IDLE" >/dev/null || true; die "caddy reload failed; reverted"; }
+log "traffic now prefers web_$IDLE"
+
+# jobs moves to the new image only now that the new web color proved itself. Its 300 s grace lets a
+# running cron finish; a cron that fires during the restart gets a connection error and runs next hour.
+dc up -d --no-build --force-recreate jobs
+
+# --- 4. drain and retire the old color ------------------------------------------------------------
+if [[ -n $ACTIVE ]]; then
+  quiet=0
+  for _ in $(seq 1 150); do # > Caddy's 120 s read timeout: no request can outlive this
+    if [[ $(in_flight "$ACTIVE" || echo 1) == 0 ]]; then quiet=$((quiet + 1)); else quiet=0; fi
+    [[ $quiet -ge 3 ]] && break
+    sleep 1
+  done
+  [[ $quiet -ge 3 ]] || log "WARNING: web_$ACTIVE still had requests after 150 s; stopping anyway"
+  # SIGTERM: Next stops accepting, finishes in-flight requests and pending after() tasks, then exits
+  # (see README). -t is compose's stop_grace_period (120 s) before SIGKILL.
+  dc stop -t 120 "web_$ACTIVE"
+  dc rm -f "web_$ACTIVE" >/dev/null
+fi
+
+# --- 5. record -----------------------------------------------------------------------------------
+[[ ! -s $STATE/current ]] || write_atomic "$STATE/previous" < "$STATE/current"
+echo "$IMAGE $STAGE ${EXPECTED_SHA:--}" | write_atomic "$STATE/current"
+echo "$IDLE" | write_atomic "$STATE/active"
+docker image prune -f >/dev/null   # dangling layers only: the previous release stays for rollback
+log "done: web_$IDLE serves $IMAGE"

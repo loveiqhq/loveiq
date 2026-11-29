@@ -37,6 +37,8 @@
   ],
   "ignoreRegExpList": ["/`[^`]+`/", "/```[\\s\\S]*?```/", "HexValues", "Urls", "EmailAddresses"],
   "words": [
+    "supercronic",
+    "opencontainers",
     "Amtsgericht",
     "appliedpsychometrics",
     "Baileys",
