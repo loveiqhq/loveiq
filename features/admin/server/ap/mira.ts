@@ -168,6 +168,14 @@ const EVENT_NAMES = [
   "nav_search_opened",
   "chat_renamed",
   "chat_titled",
+  // Mira's reply tools (29 Nov 2026): Stop, Edit, Shorter, More practical, Copy, suggestions.
+  "reply_stopped",
+  "message_edited",
+  "reply_rewritten_shorter",
+  "reply_rewritten_practical",
+  "reply_copied",
+  "followup_shown",
+  "followup_used",
 ];
 
 /** A self-check event's check, and whether it is the finish. */
@@ -456,6 +464,13 @@ interface Person {
   navSearch: number[];
   renamed: number[];
   titled: number[];
+  stopped: number[];
+  edited: number[];
+  shorter: number[];
+  practical: number[];
+  copied: number[];
+  followShown: number[];
+  followUsed: number[];
 }
 
 interface Counted {
@@ -608,6 +623,13 @@ export function prepare(data: MiraData): Prepared {
         navSearch: [],
         renamed: [],
         titled: [],
+        stopped: [],
+        edited: [],
+        shorter: [],
+        practical: [],
+        copied: [],
+        followShown: [],
+        followUsed: [],
       };
       people.set(key, p);
     }
@@ -641,6 +663,13 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "nav_search_opened") p.navSearch.push(at);
     else if (e.name === "chat_renamed") p.renamed.push(at);
     else if (e.name === "chat_titled") p.titled.push(at);
+    else if (e.name === "reply_stopped") p.stopped.push(at);
+    else if (e.name === "message_edited") p.edited.push(at);
+    else if (e.name === "reply_rewritten_shorter") p.shorter.push(at);
+    else if (e.name === "reply_rewritten_practical") p.practical.push(at);
+    else if (e.name === "reply_copied") p.copied.push(at);
+    else if (e.name === "followup_shown") p.followShown.push(at);
+    else if (e.name === "followup_used") p.followUsed.push(at);
     else if (e.name.startsWith("session_") || e.name === "minor_stop") {
       p.sessions.push({ at, name: e.name });
     }
@@ -1261,6 +1290,44 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
   return { ...out, places: Object.fromEntries(places) as Record<NavPlace, number> };
 }
 
+/** Mira's reply tools (29 Nov 2026): people who wrote to her in the range, and who used each. */
+export interface ToolFigures {
+  people: number;
+  stopped: number;
+  edited: number;
+  shorter: number;
+  practical: number;
+  copied: number;
+  followShown: number;
+  followUsed: number;
+}
+
+function toolFigures(prep: Prepared, w: Win): ToolFigures {
+  const out: ToolFigures = {
+    people: 0,
+    stopped: 0,
+    edited: 0,
+    shorter: 0,
+    practical: 0,
+    copied: 0,
+    followShown: 0,
+    followUsed: 0,
+  };
+  for (const p of prep.people.values()) {
+    const any = (times: number[]) => times.some((at) => within(at, w));
+    if (!any(p.msgs)) continue;
+    out.people++;
+    if (any(p.stopped)) out.stopped++;
+    if (any(p.edited)) out.edited++;
+    if (any(p.shorter)) out.shorter++;
+    if (any(p.practical)) out.practical++;
+    if (any(p.copied)) out.copied++;
+    if (any(p.followShown)) out.followShown++;
+    if (any(p.followUsed)) out.followUsed++;
+  }
+  return out;
+}
+
 function styleTipFunnel(prep: Prepared, w: Win) {
   const out = { shown: 0, opened: 0, saved: 0 };
   for (const p of prep.people.values()) {
@@ -1609,6 +1676,8 @@ export interface MiraPayload extends PageHead {
   styleTip: { shown: number; opened: number; saved: number };
   /** The sidebar and the phone menu in the range (menuFigures). */
   menu: MenuFigures;
+  /** Mira's reply tools in the range (toolFigures). */
+  tools: ToolFigures;
   /** The "Sign-in" card (signInFigures). */
   signIn: SignInFigures;
   /** Weekly sessions in the range (weeklySessions). */
@@ -1904,6 +1973,7 @@ export function buildMiraPage(input: {
     keepCard: keepCardFunnel(prep, w),
     styleTip: styleTipFunnel(prep, w),
     menu: menuFigures(prep, w),
+    tools: toolFigures(prep, w),
     // Data from before passkeys (a fixture) has none; null is a failed read.
     signIn: signInFigures(
       prep,

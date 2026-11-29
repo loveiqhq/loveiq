@@ -242,6 +242,7 @@ function Overview({ data }: { data: Data }) {
       <KeepCard data={data} />
       <StyleTipCard data={data} />
       <MenuCard data={data} />
+      <ToolsCard data={data} />
       <SignInCard data={data} />
       <Sources data={data} />
     </Board>
@@ -331,6 +332,37 @@ function MenuCard({ data }: { data: Data }) {
         ["Had a chat named by Mira", m.titled, "Mira names a chat from its first words"],
       ]}
       note="People: signed-in accounts that opened the chat or used the sidebar or menu in the range; each counts once per row. Recorded from 29 Nov 2026 (staging) and the sidebar’s release in production."
+    />
+  );
+}
+
+/** Mira's reply tools (29 Nov 2026): Stop, Edit, Shorter, More practical, Copy, suggestions. */
+function ToolsCard({ data }: { data: Data }) {
+  const t = data.tools;
+  return (
+    <FunnelCard
+      id="reply-tools"
+      title="Reply tools"
+      description="Whether people who write to Mira use the tools around her replies, and her suggestions for what to say next."
+      base={t.people}
+      rows={[
+        ["Stopped a reply", t.stopped, "The Stop button while she writes"],
+        ["Edited their message", t.edited, "Edit on their last message (signed in)"],
+        ["Asked for it shorter", t.shorter, "Shorter under her last reply (signed in)"],
+        [
+          "Asked for it more practical",
+          t.practical,
+          "More practical under her last reply (signed in)",
+        ],
+        ["Copied a reply", t.copied, "The copy button under a reply"],
+        [
+          "Were offered suggestions",
+          t.followShown,
+          "What they might say next, under her reply (signed in)",
+        ],
+        ["Used a suggestion", t.followUsed, "Tapped one of them"],
+      ]}
+      note="People: an account, or a browser before it signs in, that wrote to Mira in the range; each counts once per row. Recorded from 29 Nov 2026 (staging) and the tools' release in production."
     />
   );
 }

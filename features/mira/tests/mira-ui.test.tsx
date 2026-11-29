@@ -1808,4 +1808,82 @@ describe("Mira's words as she writes them (29 Nov 2026)", () => {
     await waitFor(() => expect(screen.getByLabelText("Message Mira")).toHaveValue("again"));
     expect(screen.getByLabelText("Message Mira")).toHaveFocus();
   });
+
+  describe("reply tools", () => {
+    const CHAT = "00000000-0000-4000-8000-000000000001";
+    const saved = () => {
+      replies[`GET /api/mira/chats/${CHAT}`] = () => ({
+        body: {
+          messages: [
+            { id: 1, role: "user", content: "How do I stop comparing?", rating: null, ask: null },
+            {
+              id: 2,
+              role: "assistant",
+              content: "Notice it, then name one thing you like.",
+              rating: null,
+              ask: null,
+            },
+          ],
+        },
+      });
+      window.history.replaceState(null, "", `/mira?chat=${CHAT}`);
+      render(<MiraChat signedIn initialChatId={CHAT} />);
+    };
+
+    it("edits the last message in place of the last exchange", async () => {
+      saved();
+      fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      expect(screen.getByLabelText("Message Mira")).toHaveValue("How do I stop comparing?");
+      expect(screen.getByText(/Editing your message/)).toBeInTheDocument();
+      replies["POST /api/mira/chat"] = () => ({ body: { reply: "Here is how.", chatId: CHAT } });
+      typeAndSend("How do I stop comparing myself at the gym?");
+      await screen.findByText("Here is how.");
+      expect(calls("POST /api/mira/chat").at(-1)).toMatchObject({
+        message: "How do I stop comparing myself at the gym?",
+        replaceLast: true,
+      });
+      expect(screen.queryByText("How do I stop comparing?")).toBeNull();
+      expect(screen.queryByText(/Editing your message/)).toBeNull();
+    });
+
+    it("asks for her last reply shorter, keeping the question", async () => {
+      saved();
+      replies["POST /api/mira/chat"] = () => ({ body: { reply: "Name one thing.", chatId: CHAT } });
+      fireEvent.click(await screen.findByRole("button", { name: "Shorter" }));
+      await screen.findByText("Name one thing.");
+      expect(calls("POST /api/mira/chat").at(-1)).toMatchObject({
+        message: "How do I stop comparing?",
+        replaceLast: true,
+        rewrite: "shorter",
+      });
+      expect(screen.queryByText("Notice it, then name one thing you like.")).toBeNull();
+    });
+
+    it("copies a reply and says so", async () => {
+      const writeText = vi.fn(async () => undefined);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      saved();
+      fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
+      await screen.findByRole("button", { name: "Copied" });
+      expect(writeText).toHaveBeenCalledWith("Notice it, then name one thing you like.");
+    });
+
+    it("offers what the person might say next, and sends one when tapped", async () => {
+      replies["POST /api/mira/chat"] = () => ({
+        body: null,
+        stream: [
+          ["delta", { t: "Try one small thing." }],
+          ["done", { reply: "Try one small thing.", messageId: 9, status: 200 }],
+          ["followups", { items: ["Like what?", "I tried that"] }],
+        ],
+      });
+      render(<MiraChat signedIn initialChatId={null} />);
+      typeAndSend("I feel stuck");
+      const group = await screen.findByRole("group", { name: "Things you might say next" });
+      replies["POST /api/mira/chat"] = () => ({ body: { reply: "For example…" } });
+      fireEvent.click(within(group).getByRole("button", { name: "Like what?" }));
+      await screen.findByText("For example…");
+      expect(calls("POST /api/mira/chat").at(-1)).toMatchObject({ message: "Like what?" });
+    });
+  });
 });

@@ -408,6 +408,54 @@ export async function askTitle(words: string): Promise<string | null> {
   }
 }
 
+const FOLLOW_UP_PROMPT =
+  "Below are a person's last message to their coach and the coach's reply. Suggest up to three short things the person might want to say next, written as the person (first person), in the language the person writes in, each under eight words, one per line, with no numbering, quotes or emoji. Plain and kind. Never words about crisis or self-harm, never explicit sexual words, never a name.";
+
+/**
+ * Up to three things the person might say next (29 Nov 2026), by the fallback model, quick and
+ * cheap, from their message and Mira's reply: "" when it isn't switched on, slow or unclear.
+ * chat-titles.ts cleanFollowUps checks what comes back.
+ */
+export async function askFollowUps(said: string, reply: string): Promise<string> {
+  const key = process.env.MIRA_LLM_KEY;
+  if (!key) return "";
+  const model = fallbackModelName();
+  try {
+    const res = await fetchWithTimeout(apiUrl(), {
+      method: "POST",
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 80,
+        system: FOLLOW_UP_PROMPT,
+        messages: [
+          {
+            role: "user",
+            content: `Their message:\n${said.slice(0, 1500)}\n\nThe coach's reply:\n${reply.slice(0, 2500)}`,
+          },
+        ],
+      }),
+      timeoutMs: 4_000,
+    });
+    if (!res.ok) return "";
+    const data = (await res.json().catch(() => null)) as {
+      content?: ContentBlock[];
+      usage?: Usage;
+    } | null;
+    if (data?.usage) recordUsage(model, data.usage);
+    return (data?.content ?? [])
+      .filter((b) => b.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
 function strip({ retry: _retry, ...result }: Attempt): ModelResult {
   return result as ModelResult;
 }

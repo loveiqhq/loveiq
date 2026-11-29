@@ -110,6 +110,9 @@ const schema = z.discriminatedUnion("type", [
       "mood_check_started",
       "loneliness_check_started",
       "check_support_shown",
+      // Mira's reply tools (29 Nov 2026): a suggestion used, a reply copied.
+      "followup_used",
+      "reply_copied",
     ]),
   }),
   // The sidebar and the phone menu (ui/MiraSidebar.tsx, 29 Nov 2026): which place, never a

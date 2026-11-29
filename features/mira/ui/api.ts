@@ -119,7 +119,9 @@ export async function streamChat<T = Record<string, unknown>>(
   url: string,
   body: Record<string, unknown>,
   onText: (shown: string) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  /** After her answer: what the person might say next (the route's `followups`). */
+  onFollowUps?: (items: string[]) => void
 ): Promise<ApiResult<T>> {
   let res: Response;
   try {
@@ -141,21 +143,33 @@ export async function streamChat<T = Record<string, unknown>>(
   if (!res.body || !(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
     return settle<T>(res.status, (await res.json().catch(() => ({}))) as Answer<T>);
   }
-  let shown = "";
-  try {
-    for await (const { event, data } of serverEvents(res.body)) {
-      const d = (data ?? {}) as Record<string, unknown>;
-      if (event === "delta" && typeof d.t === "string") onText((shown += d.t));
-      else if (event === "replace" && typeof d.t === "string") onText((shown = d.t));
-      else if (event === "done") {
-        const { status, ...rest } = d;
-        return settle<T>(typeof status === "number" ? status : 200, rest as Answer<T>);
+  const events = serverEvents(res.body);
+  // Answered at `done`; the stream is read on after it, for the suggestions that may follow.
+  return new Promise<ApiResult<T>>((resolve, reject) => {
+    let answered = false;
+    let shown = "";
+    void (async () => {
+      try {
+        for await (const { event, data } of events) {
+          const d = (data ?? {}) as Record<string, unknown>;
+          if (event === "delta" && typeof d.t === "string") onText((shown += d.t));
+          else if (event === "replace" && typeof d.t === "string") onText((shown = d.t));
+          else if (event === "done" && !answered) {
+            answered = true;
+            const { status, ...rest } = d;
+            resolve(settle<T>(typeof status === "number" ? status : 200, rest as Answer<T>));
+          } else if (event === "followups" && Array.isArray(d.items)) {
+            onFollowUps?.(d.items.filter((s): s is string => typeof s === "string"));
+          }
+        }
+        if (!answered) resolve(offline<T>()); // the stream ended before its answer
+      } catch (err) {
+        if (answered) return;
+        if (signal.aborted) reject(err);
+        else resolve(offline<T>());
       }
-    }
-  } catch (err) {
-    if (signal.aborted) throw err;
-  }
-  return offline<T>(); // the stream ended before its answer
+    })();
+  });
 }
 
 /**

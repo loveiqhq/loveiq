@@ -920,6 +920,13 @@ describe("fetchMira", () => {
       "nav_search_opened",
       "chat_renamed",
       "chat_titled",
+      "reply_stopped",
+      "message_edited",
+      "reply_rewritten_shorter",
+      "reply_rewritten_practical",
+      "reply_copied",
+      "followup_shown",
+      "followup_used",
     ]);
     const paths = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
     expect(paths.find((p) => p.startsWith("/rest/v1/mira_nudge"))).toContain(
