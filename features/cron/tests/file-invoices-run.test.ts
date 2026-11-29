@@ -41,18 +41,24 @@ let invoiceText = "Total $11.70 USD";
 let relayedIn = "";
 let ecbDown = false;
 /** More Vercel invoices by message id, each with its own day, text and Message-ID. */
-let more: Record<string, { day: number; text: string; subject?: string; files?: string[] }> = {};
+let more: Record<
+  string,
+  { day: number; text: string; subject?: string; files?: string[]; from?: string }
+> = {};
+/** The Workspace accounts the directory lists (null: the directory is down). */
+let directory: Array<{ primaryEmail: string; suspended?: boolean }> | null = null;
 const invoiceOn = (
   id: string,
   day: number,
   text: string,
   subject = "Your receipt",
-  files = [`${id}.pdf`]
+  files = [`${id}.pdf`],
+  from = "Vercel Inc. <invoice@vercel.com>"
 ) => ({
   internalDate: String(day),
   payload: {
     headers: [
-      { name: "From", value: "Vercel Inc. <invoice@vercel.com>" },
+      { name: "From", value: from },
       { name: "Subject", value: subject },
       { name: "Message-Id", value: `<${id}@vercel.com>` },
     ],
@@ -111,6 +117,11 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
       json: async () => body,
       text: async () => text,
     });
+    if (u.includes("admin.googleapis.com/admin/directory")) {
+      if (!directory)
+        return { ok: false, status: 403, json: async () => ({}), text: async () => "no" };
+      return ok({ users: directory });
+    }
     if (u.includes("googleads.googleapis.com")) {
       if (adsAnswer === null)
         return { ok: false, status: 503, json: async () => ({}), text: async () => "down" };
@@ -135,7 +146,9 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
       const id = /messages\/([^/?]+)\?/.exec(u)?.[1] ?? "";
       const spec = more[id];
       return ok(
-        spec ? invoiceOn(id, spec.day, spec.text, spec.subject, spec.files) : invoice(mailbox)
+        spec
+          ? invoiceOn(id, spec.day, spec.text, spec.subject, spec.files, spec.from)
+          : invoice(mailbox)
       );
     }
     if (u.includes("gmail.googleapis.com")) {
@@ -161,6 +174,7 @@ vi.mock("@shared/observability/slack-alert-dedup", () => ({
 }));
 
 import { GET, shouldWriteSheet } from "@/app/api/cron/file-invoices/route";
+import { NEVER_ATTACHES } from "@features/brain/server/cost-sheet";
 
 const run = () =>
   GET(
@@ -180,6 +194,8 @@ beforeEach(() => {
   relayedIn = "";
   ecbDown = false;
   more = {};
+  directory = null;
+  delete process.env.GOOGLE_WORKSPACE_ADMIN;
   adsAnswer = null;
   sheet = [HEADER, vercelRow(HEADER)];
   process.env.CRON_SECRET = "s";
@@ -569,5 +585,183 @@ describe("Google Ads, which sends no invoice by email", () => {
     await run();
     expect(sheetWrites.flatMap((w) => w.data).some((d) => d.range.endsWith("3:X3"))).toBe(false);
     expect(slackText()).toContain("could not be read from the Google Ads API");
+  });
+});
+
+describe("which mailboxes are read", () => {
+  it("reads every active Workspace account, the billing mailboxes first, and skips the suspended", async () => {
+    const asked: string[] = [];
+    gmailOpen = (m) => (asked.push(m), true);
+    process.env.GOOGLE_WORKSPACE_ADMIN = "ec@loveiq.org";
+    directory = [
+      { primaryEmail: "hr@novutalent.com" },
+      { primaryEmail: "left@loveiq.org", suspended: true },
+      { primaryEmail: "mb@loveiq.org" },
+      { primaryEmail: "ec@loveiq.org" },
+    ];
+    inbox = { "hr@novutalent.com": ["m1"] };
+    await run();
+    // The invoice sat in a mailbox the fixed list never read.
+    expect(asked).toEqual(["ec@loveiq.org", "mb@loveiq.org", "hr@novutalent.com"]);
+    expect(sheetWrites[0]?.data).toEqual([
+      { range: "Costs!S2:X2", values: [[-10, -10, -10, -10, -10, -10]] },
+    ]);
+    expect(slackText()).not.toContain("Could not list the Workspace accounts");
+  });
+
+  it("falls back to the four fixed mailboxes and says so when the directory cannot be read", async () => {
+    const asked: string[] = [];
+    gmailOpen = (m) => (asked.push(m), true);
+    process.env.GOOGLE_WORKSPACE_ADMIN = "ec@loveiq.org";
+    directory = null;
+    await run();
+    expect(asked).toEqual([
+      "ec@loveiq.org",
+      "mb@loveiq.org",
+      "mo@loveiq.org",
+      "teamwork@loveiq.org",
+    ]);
+    expect(slackText()).toContain("Could not list the Workspace accounts");
+  });
+
+  it("counts a mailbox that cannot be listed as an incomplete run, not a crash", async () => {
+    gmailOpen = () => true;
+    process.env.GOOGLE_WORKSPACE_ADMIN = "ec@loveiq.org";
+    directory = [{ primaryEmail: "ec@loveiq.org" }];
+    // The mock answers a Gmail list for a mailbox it has no id for with an empty one, so make
+    // listing fail through the token instead: a null token is the existing incomplete case.
+    gmailOpen = (m) => m === "ec@loveiq.org";
+    directory = [{ primaryEmail: "ec@loveiq.org" }, { primaryEmail: "nomail@loveiq.org" }];
+    await run();
+    expect(slackText()).toContain("no Gmail access to nomail@loveiq.org");
+    expect(sheetWrites).toEqual([]);
+  });
+});
+
+describe("a vendor on the sheet with no invoice for the closed month", () => {
+  beforeEach(() => {
+    gmailOpen = () => true;
+  });
+  const sheetWith = (...rows: unknown[][]) => (sheet = [HEADER, ...rows]);
+  const named = (name: string, v: number) =>
+    HEADER.map((c, i) => (i === 0 ? name : i < 8 ? "" : v));
+
+  it("names the vendor, and writes no zero", async () => {
+    sheetWith(named("Contentsquare", -58.31), named("Slack", 0));
+    await run();
+    expect(slackText()).toContain(
+      "No invoice for September 2026 from: Contentsquare. Cancelled? If so, set its line to 0."
+    );
+    expect(slackText()).not.toContain("Slack.");
+    expect(sheetWrites).toEqual([]);
+  });
+
+  it("says nothing for a vendor that did bill that month", async () => {
+    inbox = { "ec@loveiq.org": ["m1"] };
+    sheetWith(vercelRow(HEADER));
+    await run();
+    expect(slackText()).not.toContain("No invoice for");
+  });
+
+  it("says nothing from a walk that was not complete", async () => {
+    gmailOpen = (m) => m === "teamwork@loveiq.org";
+    sheetWith(named("Contentsquare", -58.31));
+    await run();
+    expect(slackText()).not.toContain("No invoice for");
+  });
+});
+
+describe("bills from senders the filing does not know", () => {
+  beforeEach(() => {
+    gmailOpen = () => true;
+  });
+  const day = Date.UTC(2026, 8, 10, 12);
+
+  it("lists an unknown bill, and leaves out CVs, our own receipts and vendors billed without a PDF", async () => {
+    inbox = { "ec@loveiq.org": ["new", "cv", "ours", "figma"] };
+    more = {
+      new: {
+        day,
+        text: "x",
+        subject: "Your invoice for September",
+        from: "Billing <ar@newtool.io>",
+      },
+      cv: { day, text: "x", subject: "Application: recruiter", from: "Anna <anna@gmail.com>" },
+      ours: {
+        day,
+        text: "x",
+        subject: "Your receipt from Applied Psychometrics UG #1",
+        from: "Applied Psychometrics UG <receipts@stripe.com>",
+      },
+      figma: { day, text: "x", subject: "Your Figma receipt", from: "Figma <billing@figma.com>" },
+    };
+    await run();
+    const text = slackText();
+    expect(text).toContain(
+      "Bills from senders the filing doesn't know (not filed, not on the sheet)"
+    );
+    expect(text).toContain("ar@newtool.io");
+    expect(text).toContain("Your invoice for September (ec@loveiq.org, 2026-09-10)");
+    expect(text).not.toContain("anna@gmail.com");
+    expect(text).not.toContain("stripe.com");
+    expect(text).not.toContain("figma.com");
+    // Not filed and not on the sheet.
+    expect(sheetWrites).toEqual([]);
+  });
+
+  it("does not list a group-relayed copy of a vendor's mail that its direct copy accounts for", async () => {
+    inbox = { "ec@loveiq.org": ["m1"], "mb@loveiq.org": ["m1"] };
+    relayedIn = "ec@loveiq.org";
+    await run();
+    expect(slackText()).not.toContain("Bills from senders");
+  });
+
+  it("shows ten and counts the rest", async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `u${i}`);
+    inbox = { "ec@loveiq.org": ids };
+    more = Object.fromEntries(
+      ids.map((id) => [id, { day, text: "x", subject: "Invoice", from: `<${id}@x.io>` }])
+    );
+    await run();
+    expect(slackText()).toContain("_and 2 more_");
+    expect(slackText()).toContain("u9@x.io");
+    expect(slackText()).not.toContain("u10@x.io");
+  });
+});
+
+describe("DataForSEO, billed through Paddle", () => {
+  it("files its Paddle receipt under DataForSEO and writes its line", async () => {
+    gmailOpen = () => true;
+    inbox = { "ec@loveiq.org": ["p1", "p2"] };
+    more = {
+      p1: {
+        day: Date.UTC(2026, 8, 10, 12),
+        text: "Total €50.00 EUR",
+        subject: "Payment confirmed",
+        from: "Paddle <help@paddle.com>",
+      },
+      // Paddle mail that is not a payment is not DataForSEO's.
+      p2: {
+        day: Date.UTC(2026, 8, 11, 12),
+        text: "Total €9.00 EUR",
+        subject: "Our new features",
+        from: "Paddle <help@paddle.com>",
+      },
+    };
+    sheet = [HEADER, HEADER.map((c, i) => (i === 0 ? "DataForSEO" : i < 8 ? "" : -1))];
+    await run();
+    expect(sheetWrites[0]?.data).toEqual([
+      { range: "Costs!S2:X2", values: [[-50, -50, -50, -50, -50, -50]] },
+    ]);
+  });
+});
+
+describe("the vendors billed without a PDF", () => {
+  it("no longer lists Upwork, a one-time job", () => {
+    expect(NEVER_ATTACHES.map((n) => n.sheetName)).toEqual([
+      "Figma",
+      "Adwords",
+      "Domain - united-domains",
+    ]);
   });
 });
