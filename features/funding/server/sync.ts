@@ -325,6 +325,10 @@ export async function runSync(opts: {
             await sendFundingEmail(composeDaily(email, links, now));
             for (const r of email.newItems)
               await patchRow(r.id, { alerted_new_at: now.toISOString() });
+            for (const r of email.targets ?? [])
+              await patchRow(r.id, { target_alert_for: r.our_deadline });
+            for (const r of email.nudges ?? [])
+              await patchRow(r.id, { nudged_at: now.toISOString() });
             for (const c of email.closing) {
               await patchRow(c.row.id, {
                 deadline_bucket_sent: c.bucket,
@@ -333,7 +337,12 @@ export async function runSync(opts: {
               });
             }
             counts.daily_email = day;
-            counts.daily_items = { new: email.newItems.length, closing: closing.length };
+            counts.daily_items = {
+              new: email.newItems.length,
+              closing: closing.length,
+              targets: email.targets?.length ?? 0,
+              nudges: email.nudges?.length ?? 0,
+            };
           } catch (err) {
             errors.push(`daily email: ${String(err).slice(0, 200)}`);
           }

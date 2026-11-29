@@ -259,7 +259,8 @@ describe("Ajna's emails", () => {
   });
 
   it("writes the daily email only on days with something to say", () => {
-    expect(dailyEmail([row()], NOW)).toBeNull();
+    // Nothing new, no deadline near, and its gate was nudged a moment ago.
+    expect(dailyEmail([row({ nudged_at: NOW.toISOString() })], NOW)).toBeNull();
     const email = dailyEmail(
       [
         row({ id: "fresh", name: "Fresh", alerted_new_at: null, fit_score: 9 }),

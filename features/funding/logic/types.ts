@@ -296,6 +296,8 @@ export interface OpportunityRow extends HumanFields {
   deadline_alert_for: string | null;
   deadline_bucket_sent: number | null;
   deadline_alert_at: string | null;
+  target_alert_for?: string | null;
+  nudged_at?: string | null;
   active: boolean;
 }
 

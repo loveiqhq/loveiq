@@ -7,6 +7,7 @@
  *   npx tsx scripts/funding-admin.ts sheet-setup             apply the formats and views to FUNDING_SHEET_ID again
  *   npx tsx scripts/funding-admin.ts sheet-share <email>     share FUNDING_SHEET_ID with <email>, as an editor
  *   npx tsx scripts/funding-admin.ts seed <file.json>...     import research findings ("seed": never announced as new)
+ *   npx tsx scripts/funding-admin.ts sources <file.json>     add funders' feeds, listing pages and newsletters
  *   npx tsx scripts/funding-admin.ts link-report             Ajna's pages no row matches yet, with the closest rows
  *   npx tsx scripts/funding-admin.ts link <row-id> <page-id> tie a row to one of Ajna's Notion pages
  *   npx tsx scripts/funding-admin.ts sync                    run the hourly sync now (the first big Notion publish)
@@ -32,7 +33,7 @@ import {
   RADAR_PROPS,
   type NotionPage,
 } from "@features/funding/logic/notion-map";
-import { parseFindings, type OpportunityRow } from "@features/funding/logic/types";
+import { isPublicWebUrl, parseFindings, type OpportunityRow } from "@features/funding/logic/types";
 import {
   createSheet,
   setupSheet,
@@ -41,7 +42,7 @@ import {
   sheetToken,
   sheetUrl,
 } from "@features/funding/server/sheet-api";
-import { insertRow, loadRows, patchRow } from "@features/funding/server/store";
+import { addSources, insertRow, loadRows, patchRow } from "@features/funding/server/store";
 import { runSync } from "@features/funding/server/sync";
 
 const NOTION = "https://api.notion.com/v1";
@@ -172,6 +173,39 @@ async function main(): Promise<number> {
       }
       console.log(JSON.stringify(totals));
       return totals.failed ? 1 : 0;
+    }
+    case "sources": {
+      // Funders' feeds, listing pages and newsletters, from a researcher's JSON list.
+      const file = args[0];
+      if (!file) throw new Error("Usage: sources <file.json>");
+      const raw = JSON.parse(readFileSync(file, "utf8")) as {
+        url?: string;
+        kind?: string;
+        geo?: string;
+        area?: string;
+        language?: string;
+        sender_domain?: string | null;
+        verified?: boolean;
+      }[];
+      const rows = raw
+        .filter(
+          (r) => r.url && (r.kind === "rss" || r.kind === "listing" || r.kind === "newsletter")
+        )
+        .filter((r) => r.kind === "newsletter" || (r.verified !== false && isPublicWebUrl(r.url!)))
+        .map((r) => ({
+          url: r.url!,
+          kind: r.kind!,
+          geo: r.geo ?? null,
+          area: r.area ?? null,
+          language: r.language ?? null,
+          sender: r.sender_domain ?? null,
+          added_by: "seed",
+        }));
+      await addSources(rows);
+      console.log(
+        `${rows.length} sources offered (${raw.length - rows.length} skipped as unverified or malformed)`
+      );
+      return 0;
     }
     case "link-report": {
       // Ajna's pages the radar cannot tie to a row by name or page, with the closest rows.

@@ -151,18 +151,36 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
   const closing = email.closing.filter((c) => !newIds.has(c.row.id)).map((c) => c.row);
   const n = email.newItems.length;
   const c = closing.length;
-  const subject = [
-    n ? (c ? `${n} new` : plural(n, "new opportunity", "new opportunities")) : "",
-    c ? plural(c, "deadline coming up", "deadlines coming up") : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const targets = email.targets ?? [];
+  const nudges = email.nudges ?? [];
+  const t = targets.length;
+  const g = nudges.length;
+  const subject =
+    [
+      n ? (c ? `${n} new` : plural(n, "new opportunity", "new opportunities")) : "",
+      c ? plural(c, "deadline coming up", "deadlines coming up") : "",
+    ]
+      .filter(Boolean)
+      .join(", ") ||
+    (t
+      ? plural(t, "of your target dates is close", "of your target dates are close").replace(
+          /^1 of your target dates is/,
+          "your target date is"
+        )
+      : "") ||
+    plural(g, "item waiting on a gate", "items waiting on a gate");
   const lead = [
     n ? `${plural(n, "new opportunity", "new opportunities")} that could fit us` : "",
     c ? `${plural(c, "deadline", "deadlines")} within 14 days` : "",
+    t ? `${plural(t, "of your target dates", "of your target dates")} within 3 days` : "",
+    g ? `${plural(g, "item", "items")} waiting on a gate for two weeks` : "",
   ]
     .filter(Boolean)
     .join(", and ");
+  const targetLine = (r: OpportunityRow) =>
+    `Your target date: ${r.our_deadline}${r.owner ? ` (owner: ${r.owner})` : ""}`;
+  const nudgeLine = () =>
+    "Waiting on a gate for two weeks with nothing changed. Still worth it? Update Your status or the notes.";
 
   const html = [
     `<p style="${P}">Hi Ajna,</p>`,
@@ -173,6 +191,12 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     n
       ? `<p style="${H}">New, best fit first</p>${email.newItems.map((r) => itemHtml(r, now)).join("")}`
       : "",
+    t
+      ? `<p style="${H}">Your target dates</p>${targets.map((r) => itemHtml(r, now, [targetLine(r)])).join("")}`
+      : "",
+    g
+      ? `<p style="${H}">Waiting on a gate</p>${nudges.map((r) => itemHtml(r, now, [nudgeLine()])).join("")}`
+      : "",
     footerLinksHtml(links),
   ].join("\n");
 
@@ -182,6 +206,12 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     `Today's radar: ${lead}.`,
     c ? `\nDeadlines coming up\n${closing.map((r) => itemText(r, now)).join("\n\n")}` : "",
     n ? `\nNew, best fit first\n${email.newItems.map((r) => itemText(r, now)).join("\n\n")}` : "",
+    t
+      ? `\nYour target dates\n${targets.map((r) => itemText(r, now, [targetLine(r)])).join("\n\n")}`
+      : "",
+    g
+      ? `\nWaiting on a gate\n${nudges.map((r) => itemText(r, now, [nudgeLine()])).join("\n\n")}`
+      : "",
     "",
     footerText(links),
   ]

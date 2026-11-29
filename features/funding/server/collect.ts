@@ -13,11 +13,13 @@ import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
 import { nameKey, urlKey } from "../logic/merge";
+import { isFunderNewsletter, listingLinks, parseFeed, unseen, type Link } from "../logic/sources";
 import { isPublicWebUrl, type OpportunityRow } from "../logic/types";
-import type { WatchRow } from "./store";
+import { supabaseFetch } from "@features/admin/server/supabase";
+import type { SourceRow, WatchRow } from "./store";
 
 export interface Lead {
-  source: "eu" | "fdb" | "watch";
+  source: "eu" | "fdb" | "watch" | "feed" | "listing" | "newsletter";
   title: string;
   url: string;
   note: string;
@@ -287,15 +289,157 @@ async function pool<T, R>(
 export interface Collected {
   leads: Lead[];
   watch: WatchRow[];
+  /** What each funder source showed tonight, to save once the leads are in hand. */
+  sourceUpdates: { url: string; patch: Partial<SourceRow> }[];
+  /** The newsletters read tonight, marked done once the check pass has read them. */
+  newsletterKeys: string[];
   counts: Record<string, number>;
   errors: string[];
+}
+
+/** Jarvis's index of hr@: bulk mail only (newsletters), never the applications. */
+/* eslint-disable no-secrets/no-secrets -- a REST path, not a secret */
+const NEWSLETTER_QUERY =
+  "/rest/v1/brain_chunk?select=source_id,title,body,meta&source=eq.gmail&meta->>mailbox=eq.hr@loveiq.org&meta->>bulk=eq.true";
+/* eslint-enable no-secrets/no-secrets */
+
+/** At most this many leads from one source a night; the rest stay unread for the next. */
+const PER_SOURCE = 15;
+
+/**
+ * Funders' own feeds and listing pages: what is new since last night. A link becomes a lead
+ * only when the radar does not know it; links held back by the per-source cap stay unread, so
+ * they come up the next night instead of being lost.
+ */
+async function sourceLeads(
+  sources: readonly SourceRow[],
+  known: ReturnType<typeof knownIndex>,
+  now: Date
+): Promise<{
+  leads: Lead[];
+  updates: { url: string; patch: Partial<SourceRow> }[];
+  errors: string[];
+}> {
+  const at = now.toISOString();
+  const readable = sources.filter(
+    (s) => s.active && s.kind !== "newsletter" && isPublicWebUrl(s.url)
+  );
+  const results = await pool(readable, 6, async (src) => {
+    try {
+      const res = await fetchWithTimeout(src.url, {
+        headers: {
+          "User-Agent": UA,
+          Accept: "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*",
+        },
+        timeoutMs: 15_000,
+        redirect: "follow",
+      });
+      if (!res.ok)
+        return {
+          src,
+          status: res.status,
+          links: null as Link[] | null,
+          error: `http ${res.status}`,
+        };
+      const body = await res.text();
+      const links = src.kind === "rss" ? parseFeed(body, res.url) : listingLinks(body, res.url);
+      return { src, status: res.status, links, error: links.length ? null : "no links found" };
+    } catch (err) {
+      return { src, status: 0, links: null, error: String(err).slice(0, 120) };
+    }
+  });
+  const leads: Lead[] = [];
+  const updates: { url: string; patch: Partial<SourceRow> }[] = [];
+  const errors: string[] = [];
+  for (const { src, status, links, error } of results) {
+    if (!links) {
+      errors.push(`${src.url}: ${error}`);
+      updates.push({
+        url: src.url,
+        patch: { last_fetched_at: at, last_status: status, last_error: error },
+      });
+      continue;
+    }
+    const { fresh } = unseen(links, src.seen ?? []);
+    const unknown = fresh.filter((l) => !known.has({ url: l.url, title: l.title }));
+    const taken = unknown.slice(0, PER_SOURCE);
+    // Remembered: what we pass on tonight and what the radar already knows. Held-back links stay unread.
+    const read = new Set(
+      [...taken, ...fresh.filter((l) => !unknown.includes(l))].map((l) => urlKey(l.url) ?? l.url)
+    );
+    const seenNow = unseen(
+      links.filter((l) => read.has(urlKey(l.url) ?? l.url)),
+      src.seen ?? []
+    ).seen;
+    for (const l of taken) {
+      leads.push({
+        source: src.kind === "rss" ? "feed" : "listing",
+        title: l.title,
+        url: l.url,
+        note: src.area ?? "a funder's own announcements",
+      });
+    }
+    updates.push({
+      url: src.url,
+      patch: {
+        last_fetched_at: at,
+        last_status: status,
+        last_error: error,
+        seen: seenNow,
+        ...(taken.length
+          ? { items_found: (src.items_found ?? 0) + taken.length, last_found_at: at }
+          : {}),
+      },
+    });
+  }
+  return { leads, updates, errors };
+}
+
+/**
+ * Funder newsletters that reached hr@ (the hiring inbox, which Jarvis reads in full) in the last
+ * three days: bulk mail whose sender name is a funder's. Applications never match, so no
+ * applicant's details reach the scout.
+ */
+async function newsletterLeads(
+  watch: readonly WatchRow[],
+  now: Date
+): Promise<{ leads: Lead[]; keys: string[] }> {
+  const since = new Date(now.getTime() - 3 * 86_400_000).toISOString();
+  const res = await supabaseFetch(
+    `${NEWSLETTER_QUERY}&updated_at=gte.${encodeURIComponent(since)}&limit=100`
+  );
+  if (!res.ok) return { leads: [], keys: [] };
+  const chunks = (await res.json()) as {
+    source_id: string;
+    title: string;
+    body: string;
+    meta: { participants?: string[]; bulk?: boolean };
+  }[];
+  const done = new Set(watch.map((w) => w.url));
+  const leads: Lead[] = [];
+  const keys: string[] = [];
+  for (const c of chunks) {
+    const key = `newsletter:${c.source_id}`;
+    if (done.has(key) || keys.includes(key)) continue;
+    if (!isFunderNewsletter(c.meta?.participants ?? [], c.title ?? "", c.meta?.bulk === true))
+      continue;
+    keys.push(key);
+    const excerpt = (c.body ?? "").replace(/\s+/g, " ").slice(0, 1200);
+    leads.push({
+      source: "newsletter",
+      title: c.title,
+      url: key,
+      note: `a funder's newsletter; find each call it announces on the funder's site. Text: ${excerpt}`,
+    });
+  }
+  return { leads, keys };
 }
 
 export async function collectLeads(
   rows: readonly OpportunityRow[],
   watch: readonly WatchRow[],
   now: Date,
-  opts: { maxWatch?: number } = {}
+  opts: { maxWatch?: number; sources?: readonly SourceRow[] } = {}
 ): Promise<Collected> {
   const known = knownIndex(rows, watch);
   const errors: string[] = [];
@@ -327,6 +471,18 @@ export async function collectLeads(
       errors.push(`fdb "${term}": ${String(err).slice(0, 120)}`);
     }
   }
+  // Funders' own feeds and listing pages, then their newsletters in hr@.
+  const fromSources = await sourceLeads(opts.sources ?? [], known, now);
+  for (const l of fromSources.leads) add(l);
+  errors.push(...fromSources.errors.slice(0, 10));
+  counts.source_leads = fromSources.leads.length;
+  counts.sources_failing = fromSources.errors.length;
+  const letters = await newsletterLeads(watch, now).catch(() => ({
+    leads: [] as Lead[],
+    keys: [] as string[],
+  }));
+  fresh.push(...letters.leads);
+  counts.newsletters = letters.leads.length;
   counts.new_leads = fresh.length;
 
   // Tracked pages, re-read for changed dates, amounts and status words.
@@ -379,5 +535,12 @@ export async function collectLeads(
   counts.pages_changed = changed.length;
   if (errors.length)
     logger.warn({ errors: errors.slice(0, 5) }, "funding collect: some sources failed");
-  return { leads: [...changed, ...fresh], watch: saved, counts, errors };
+  return {
+    leads: [...changed, ...fresh],
+    watch: saved,
+    sourceUpdates: fromSources.updates,
+    newsletterKeys: letters.keys,
+    counts,
+    errors,
+  };
 }

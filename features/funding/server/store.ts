@@ -49,7 +49,7 @@ export async function patchRow(id: string, patch: Record<string, unknown>): Prom
   );
 }
 
-export async function startRun(kind: "scout" | "sync"): Promise<number | null> {
+export async function startRun(kind: "scout" | "sync" | "audit"): Promise<number | null> {
   const res = await supabaseFetch(RUNS, {
     method: "POST",
     body: JSON.stringify({ kind }),
@@ -120,5 +120,118 @@ export async function saveWatch(rows: WatchRow[]): Promise<void> {
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
     }),
     "funding_watch_save"
+  );
+}
+
+// ---- The coverage grid ---------------------------------------------------------------------
+
+const CELLS = "/rest/v1/funding_cell";
+
+export interface CellRow {
+  key: string;
+  line: string;
+  geo: string;
+  last_searched_at: string | null;
+  searches: number;
+  found: number;
+}
+
+export async function loadCells(): Promise<CellRow[]> {
+  const res = await must(
+    await supabaseFetch(`${CELLS}?select=*&limit=${MAX_ROWS}`),
+    "funding_cells"
+  );
+  return (await res.json()) as CellRow[];
+}
+
+/** New cells (a new line of business) join the grid unsearched; existing ones are left alone. */
+export async function addCells(cells: { key: string; line: string; geo: string }[]): Promise<void> {
+  if (!cells.length) return;
+  await must(
+    await supabaseFetch(`${CELLS}?on_conflict=key`, {
+      method: "POST",
+      body: JSON.stringify(cells),
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+    }),
+    "funding_cells_add"
+  );
+}
+
+export async function markCellSearched(cell: CellRow, found: number, at: string): Promise<void> {
+  await must(
+    await supabaseFetch(`${CELLS}?key=eq.${encodeURIComponent(cell.key)}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        last_searched_at: at,
+        searches: cell.searches + 1,
+        found: cell.found + found,
+      }),
+      headers: MINIMAL,
+    }),
+    "funding_cell_mark"
+  );
+}
+
+// ---- Funders' own feeds, pages and newsletters -----------------------------------------------
+
+const SOURCES = "/rest/v1/funding_source";
+
+export interface SourceRow {
+  url: string;
+  kind: "rss" | "listing" | "newsletter";
+  geo: string | null;
+  area: string | null;
+  language: string | null;
+  sender: string | null;
+  added_by: string;
+  active: boolean;
+  seen: string[];
+  last_fetched_at: string | null;
+  last_status: number | null;
+  last_error: string | null;
+  items_found: number;
+  last_found_at: string | null;
+}
+
+export async function loadSources(): Promise<SourceRow[]> {
+  const res = await must(
+    await supabaseFetch(`${SOURCES}?select=*&limit=${MAX_ROWS}`),
+    "funding_sources"
+  );
+  return (await res.json()) as SourceRow[];
+}
+
+export async function patchSource(url: string, patch: Partial<SourceRow>): Promise<void> {
+  await must(
+    await supabaseFetch(`${SOURCES}?url=eq.${encodeURIComponent(url)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+      headers: MINIMAL,
+    }),
+    "funding_source_patch"
+  );
+}
+
+/** New sources only: one already known keeps its memory of what it showed. */
+export async function addSources(
+  rows: {
+    url: string;
+    kind: string;
+    geo: string | null;
+    area: string | null;
+    language: string | null;
+    sender: string | null;
+    added_by: string;
+  }[]
+): Promise<void> {
+  const unique = [...new Map(rows.map((r) => [r.url, r])).values()];
+  if (!unique.length) return;
+  await must(
+    await supabaseFetch(`${SOURCES}?on_conflict=url`, {
+      method: "POST",
+      body: JSON.stringify(unique),
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+    }),
+    "funding_sources_add"
   );
 }

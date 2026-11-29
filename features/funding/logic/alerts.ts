@@ -64,6 +64,46 @@ export function worthAnnouncing(row: OpportunityRow, now: Date): boolean {
 export interface DailyEmail {
   newItems: OpportunityRow[];
   closing: { row: OpportunityRow; bucket: Exclude<Bucket, 1> }[];
+  /** Her own target dates ("Our deadline") within three days. */
+  targets?: OpportunityRow[];
+  /** Waiting on a gate for two weeks with nothing changed. */
+  nudges?: OpportunityRow[];
+}
+
+const berlinToday = (now: Date) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(now);
+const addDays = (day: string, n: number) =>
+  new Date(Date.parse(`${day}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
+/** Her own target dates within three days (Berlin days), each reminded once per date. */
+export function targetsDue(rows: readonly OpportunityRow[], now: Date): OpportunityRow[] {
+  const today = berlinToday(now);
+  const last = addDays(today, 3);
+  return rows
+    .filter(
+      (r) =>
+        r.active &&
+        r.our_deadline != null &&
+        r.our_deadline >= today &&
+        r.our_deadline <= last &&
+        !(r.ajna_status && DONE_STATUSES.has(r.ajna_status)) &&
+        r.target_alert_for !== r.our_deadline
+    )
+    .sort((a, b) => a.our_deadline!.localeCompare(b.our_deadline!));
+}
+
+/** Items waiting on a gate for 14 days with nothing changed, nudged at most every 14 days. */
+export function nudgesDue(rows: readonly OpportunityRow[], now: Date): OpportunityRow[] {
+  const days = (iso: string | null) =>
+    iso ? (now.getTime() - Date.parse(iso)) / DAY_MS : Infinity;
+  return rows.filter(
+    (r) =>
+      r.active &&
+      r.ajna_status === "Gate pending" &&
+      days(r.human_updated_at ?? r.first_seen_at) >= 14 &&
+      days(r.nudged_at ?? null) >= 14 &&
+      effectiveStatus(r, now) !== "closed"
+  );
 }
 
 /**
@@ -81,7 +121,11 @@ export function dailyEmail(rows: readonly OpportunityRow[], now: Date): DailyEma
         x.bucket != null && x.bucket !== 1
     )
     .sort((a, b) => Date.parse(a.row.deadline_at!) - Date.parse(b.row.deadline_at!));
-  return newItems.length || closing.length ? { newItems, closing } : null;
+  const targets = targetsDue(rows, now);
+  const nudges = nudgesDue(rows, now);
+  return newItems.length || closing.length || targets.length || nudges.length
+    ? { newItems, closing, targets, nudges }
+    : null;
 }
 
 /** The items whose 24-hour last call is due this hour. */

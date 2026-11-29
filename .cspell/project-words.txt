@@ -184,3 +184,5 @@ Arjas
 Brotto
 Ghacobak
 Förderdatenbank
+funder
+funders

@@ -13,11 +13,8 @@ import {
   discoverPrompt,
   parsePlans,
   parseScoutOutput,
-  plansDiscoverPrompt,
   plansStale,
-  ROTATION,
   rowsToRecheck,
-  topicFor,
   type Plans,
 } from "@features/funding/logic/scout";
 import { extraColumns, HEADERS, radarValues, readManualRows } from "@features/funding/logic/sheet";
@@ -164,8 +161,8 @@ describe("the scout's answer", () => {
     expect(out.findings).toHaveLength(1);
     expect(out.findings[0]!.fit_score).toBe(7);
     expect(out.rejected).toHaveLength(1);
-    // One bad dismissal throws the list away rather than half-trusting it.
-    expect(out.dismissed).toHaveLength(0);
+    // Each dismissal on its own: the bad one is dropped, the good one kept.
+    expect(out.dismissed.map((d) => d.url)).toEqual(["https://eu.example/topic"]);
     expect(() => parseScoutOutput("no json here")).toThrow("scout_output_not_json");
   });
 
@@ -232,15 +229,6 @@ describe("what the scout is told", () => {
     expect(p).toContain("We are building a Patient Hub.");
     expect(p).toContain('"unlocked_by"');
     expect(discoverPrompt("Tonight: credits", [row()], NOW)).toContain("Tonight: credits");
-    expect(plansDiscoverPrompt(plans, [], NOW)).toMatch(
-      /Tonight's theme: (digital prevention|validation studies)/
-    );
-  });
-
-  it("gives each Berlin weekday its own area", () => {
-    // 2026-11-29 is a Sunday; 23:30 UTC on Sunday is already Monday in Berlin.
-    expect(topicFor(NOW)).toBe(ROTATION[0]);
-    expect(topicFor(new Date("2026-11-29T23:30:00Z"))).toBe(ROTATION[1]);
   });
 });
 
@@ -649,5 +637,210 @@ describe("what tonight's real run taught", () => {
         at: NOW.toISOString(),
       })?.themes
     ).toEqual(["prevention"]);
+  });
+});
+
+describe("the coverage grid", () => {
+  it("puts every line of business in every place, plus our tools, and searches the stalest first", async () => {
+    const { cellsFor, pickCells, GEOS, DEFAULT_LINES, TOOLS_CELL, cellTopic } =
+      await import("@features/funding/logic/scout");
+    const cells = cellsFor(DEFAULT_LINES);
+    expect(cells).toHaveLength(DEFAULT_LINES.length * GEOS.length + 1);
+    expect(cells.some((c) => c.key === TOOLS_CELL)).toBe(true);
+    const searched = new Map(
+      cells.map((c) => [c.key, "2026-11-20T00:00:00Z"] as [string, string | null])
+    );
+    searched.set("research|portugal", null);
+    searched.set("assessments|berlin", "2026-11-01T00:00:00Z");
+    expect(pickCells(cells, searched, 2).map((c) => c.key)).toEqual([
+      "research|portugal",
+      "assessments|berlin",
+    ]);
+    const topic = cellTopic(
+      [
+        { key: "research|bosnia_herzegovina", line: "research", geo: "bosnia_herzegovina" },
+        { key: TOOLS_CELL, line: "tools", geo: "international" },
+      ],
+      DEFAULT_LINES,
+      {
+        summary: "x".repeat(50),
+        themes: ["a"],
+        tools: ["Vercel", "PostHog"],
+        at: NOW.toISOString(),
+      }
+    );
+    expect(topic).toContain("javni poziv");
+    expect(topic).toContain("Vercel, PostHog");
+    expect(topic).toContain("funding for people");
+  });
+
+  it("reads the richer write-up and keeps working with an old one", async () => {
+    const { parsePlans, asPlans, plansStale } = await import("@features/funding/logic/scout");
+    const p = parsePlans(
+      JSON.stringify({
+        summary: "A subscription home for psychological self-understanding with an AI coach.",
+        themes: ["prevention"],
+        lines: [{ key: "Patient Hub!", name: "Patient Hub", what: "subscription app" }],
+        tools: ["Vercel"],
+        preferences: ["needs Berlin employees: score low"],
+      }),
+      NOW
+    );
+    expect(p.lines?.[0]?.key).toBe("patient-hub");
+    expect(
+      asPlans({
+        summary: "Older write-up without lines, still fine to use.",
+        themes: ["x"],
+        at: NOW.toISOString(),
+      })?.lines
+    ).toBeUndefined();
+    expect(plansStale(p, new Date(NOW.getTime() + DAY), 3)).toBe(true);
+    expect(plansStale(p, new Date(NOW.getTime() + DAY), 2)).toBe(false);
+  });
+
+  it("re-checks a programme we must not lose once a month", async () => {
+    const { rowsToRecheck, isCanary } = await import("@features/funding/logic/scout");
+    const hers = row({
+      id: "hers",
+      ajna_status: "Drafting",
+      last_checked_at: new Date(NOW.getTime() - 31 * DAY).toISOString(),
+    });
+    expect(isCanary(hers)).toBe(true);
+    expect(isCanary(row({ fit_score: 5 }))).toBe(false);
+    expect(rowsToRecheck([hers], NOW, 5).map((r) => r.why)).toEqual([
+      "one we must never lose sight of, not checked for a month",
+    ]);
+  });
+
+  it("keeps the good items of an answer and the sources the agent found", async () => {
+    const { parseScoutOutput } = await import("@features/funding/logic/scout");
+    const out = parseScoutOutput(
+      JSON.stringify({
+        findings: [],
+        dismissed: [
+          { url: "newsletter:abc", reason: "no call in it" },
+          { url: "x", reason: "" },
+        ],
+        sources: [
+          { url: "https://www.ffg.at/ausschreibungen", kind: "listing", area: "FFG calls" },
+          { url: "http://10.0.0.1/feed", kind: "rss" },
+        ],
+      })
+    );
+    expect(out.dismissed.map((d) => d.url)).toEqual(["newsletter:abc"]);
+    expect(out.sources.map((s) => s.url)).toEqual(["https://www.ffg.at/ausschreibungen"]);
+  });
+});
+
+describe("funders' own feeds, pages and newsletters", () => {
+  it("reads RSS and Atom items", async () => {
+    const { parseFeed } = await import("@features/funding/logic/sources");
+    const rss = `<rss><channel><item><title><![CDATA[Bekanntmachung: KI in der Pr&#228;vention]]></title><link>https://www.bmftr.bund.de/x.html</link></item></channel></rss>`;
+    const atom = `<feed><entry><title>Open call 3</title><link href="/calls/3" /></entry></feed>`;
+    expect(parseFeed(rss, "https://www.bmftr.bund.de/")).toEqual([
+      { title: "Bekanntmachung: KI in der Prävention", url: "https://www.bmftr.bund.de/x.html" },
+    ]);
+    expect(parseFeed(atom, "https://fundingbox.com/feed")).toEqual([
+      { title: "Open call 3", url: "https://fundingbox.com/calls/3" },
+    ]);
+  });
+
+  it("takes a listing page's call links, not its navigation", async () => {
+    const { listingLinks } = await import("@features/funding/logic/sources");
+    const html = `<nav><a href="/programme/x">Programme navigation link</a></nav>
+      <a href="/ausschreibungen/digital-health-2027">Ausschreibung Digital Health 2027</a>
+      <a href="/impressum">Impressum und Datenschutz Seite</a>
+      <a href="https://other.example/call">Call on another site entirely</a>
+      <a href="/ausschreibungen/abc">Short</a>
+      <a href="/news/team-event">Our summer team event recap story</a>`;
+    expect(listingLinks(html, "https://www.ffg.at/ausschreibungen/").map((l) => l.url)).toEqual([
+      "https://www.ffg.at/ausschreibungen/digital-health-2027",
+    ]);
+  });
+
+  it("remembers what a source showed, and leaves the rest for tomorrow", async () => {
+    const { unseen } = await import("@features/funding/logic/sources");
+    const links = [
+      { title: "a", url: "https://x.org/a" },
+      { title: "b", url: "https://x.org/b" },
+    ];
+    const first = unseen(links, []);
+    expect(first.fresh).toHaveLength(2);
+    expect(unseen(links, first.seen).fresh).toHaveLength(0);
+  });
+
+  it("reads funder newsletters in hr@, never applications", async () => {
+    const { isFunderNewsletter } = await import("@features/funding/logic/sources");
+    expect(isFunderNewsletter(["IBB Business Team"], "Neue Förderaufrufe im Dezember", true)).toBe(
+      true
+    );
+    expect(isFunderNewsletter(["IBB Business Team"], "Apply now: GründungsBONUS", true)).toBe(true);
+    expect(isFunderNewsletter(["Jane Doe"], "Application for Design intern", false)).toBe(false);
+    expect(isFunderNewsletter(["LinkedIn"], "New applicants for your job", true)).toBe(false);
+    expect(isFunderNewsletter(["FFG"], "Application for Marketing role", true)).toBe(false);
+  });
+});
+
+describe("her own dates, and items waiting on a gate", () => {
+  it("reminds her of a target date within three days, once per date", async () => {
+    const { targetsDue } = await import("@features/funding/logic/alerts");
+    const due = row({ id: "t", our_deadline: "2026-12-01" });
+    expect(
+      targetsDue([due, row({ id: "far", our_deadline: "2026-12-20" })], NOW).map((r) => r.id)
+    ).toEqual(["t"]);
+    expect(targetsDue([{ ...due, target_alert_for: "2026-12-01" }], NOW)).toEqual([]);
+    expect(targetsDue([{ ...due, ajna_status: "Submitted" }], NOW)).toEqual([]);
+  });
+
+  it("nudges a gate untouched for two weeks, at most every two weeks", async () => {
+    const { nudgesDue } = await import("@features/funding/logic/alerts");
+    const old = new Date(NOW.getTime() - 15 * DAY).toISOString();
+    const waiting = row({ id: "g", ajna_status: "Gate pending", human_updated_at: old });
+    expect(nudgesDue([waiting], NOW).map((r) => r.id)).toEqual(["g"]);
+    expect(
+      nudgesDue([{ ...waiting, nudged_at: new Date(NOW.getTime() - 3 * DAY).toISOString() }], NOW)
+    ).toEqual([]);
+    expect(nudgesDue([{ ...waiting, human_updated_at: NOW.toISOString() }], NOW)).toEqual([]);
+  });
+
+  it("says so in the daily email", () => {
+    const e = composeDaily(
+      { newItems: [], closing: [], targets: [row({ our_deadline: "2026-12-01" })], nudges: [] },
+      LINKS,
+      NOW
+    );
+    expect(e.subject).toBe("Funding radar: your target date is close");
+    expect(e.text).toContain("Your target date: 2026-12-01");
+  });
+});
+
+describe("the calendar feed", () => {
+  it("has each deadline and her target dates, escaped and folded", async () => {
+    const { fundingCalendar } = await import("@features/funding/logic/calendar");
+    const ics = fundingCalendar(
+      [
+        row({
+          id: "sme-fund",
+          name: "SME Fund; trademarks, designs",
+          deadline_at: "2026-12-04T22:59:00Z",
+          deadline_kind: "fixed",
+          what_we_get: "x".repeat(200),
+        }),
+        row({ id: "own", our_deadline: "2026-12-15", ajna_status: "Drafting" }),
+        row({
+          id: "done",
+          deadline_at: "2026-12-04T22:59:00Z",
+          deadline_kind: "fixed",
+          ajna_status: "Submitted",
+        }),
+      ],
+      NOW
+    );
+    expect(ics).toContain("UID:sme-fund-deadline@funding.loveiq.org");
+    expect(ics).toContain("DTEND:20261204T225900Z");
+    expect(ics).toContain("SUMMARY:Deadline: SME Fund\\; trademarks\\, designs");
+    expect(ics).toContain("DTSTART;VALUE=DATE:20261215");
+    expect(ics).not.toContain("done-deadline");
+    expect(ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75)).toBe(true);
   });
 });
