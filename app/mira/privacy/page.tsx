@@ -112,7 +112,7 @@ const RECIPIENTS = [
   // Mira's voice (30 Nov 2026, app/api/mira/voice/speak and features/mira/ui/voice/say.ts).
   {
     who: "ElevenLabs (Eleven Labs Inc.)",
-    role: "Processor. Its voice reads Mira's replies aloud when you are signed in and use Talk or Read aloud.",
+    role: "Processor. Its voice reads Mira's replies aloud when you use Talk or Read aloud, signed in or not.",
     gets: "The text of Mira's replies, a sentence at a time, and their language. Never your voice or your own messages. We delete each clip from ElevenLabs' history right after it is sent to you; its backups keep a deleted clip for up to 30 days.",
     basis: "Your explicit consent",
     where: "USA. EU–US Data Privacy Framework and EU standard contractual clauses.",
@@ -492,12 +492,12 @@ export default function MiraPrivacyPage() {
             which wording you saw.
           </li>
           <li>
-            When you are signed in, Mira&apos;s replies are read aloud by ElevenLabs&apos; voice:
-            our server sends it the text of each reply, a sentence at a time, and plays you the
-            sound. ElevenLabs never gets your voice or your own messages, and we delete each clip
-            from its history right after. Without an account, or if that voice can&apos;t answer, a
-            voice on your device reads them; for English, your browser first downloads that
-            voice&apos;s files from Hugging Face.
+            With Talk or Read aloud, signed in or not, Mira&apos;s replies are read aloud by
+            ElevenLabs&apos; voice: our server sends it the text of each reply, a sentence at a
+            time, and plays you the sound. ElevenLabs never gets your voice or your own messages,
+            and we delete each clip from its history right after. If that voice can&apos;t answer
+            (without an account, a few minutes a day), a voice on your device reads them; for
+            English, your browser first downloads that voice&apos;s files from Hugging Face.
           </li>
           <li>
             The words show on the page as you speak, so our analytics tools see them there, as they

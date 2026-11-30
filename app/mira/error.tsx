@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MIRA_HOME, MVP_ONLY } from "@features/mira/server/config";
 import { usePathname } from "next/navigation";
 import posthog from "posthog-js";
 import { useEffect } from "react";
@@ -53,10 +54,10 @@ export default function MiraError({ error, retry }: { error: unknown; retry: () 
       <div className="mt-6 flex flex-wrap gap-3">
         <PrimaryButton onClick={() => recoverFromError(error, retry)}>Try again</PrimaryButton>
         <Link
-          href={page ? "/mira/home" : "/mira"}
+          href={page ? MIRA_HOME : "/mira"}
           className="inline-flex min-h-[48px] items-center rounded-full border border-ap-line px-6 text-[15px] font-semibold transition-colors hover:bg-ap-ground"
         >
-          {page ? "Go to Home" : "Talk to Mira"}
+          {page && !MVP_ONLY ? "Go to Home" : "Talk to Mira"}
         </Link>
       </div>
     </div>

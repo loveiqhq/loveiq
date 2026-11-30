@@ -1,6 +1,13 @@
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /**
  * Weekly sessions say and do what really happened: the under-18 stop is told apart from other
  * refusals, a cancellation that wasn't emailed comes with its calendar update, attendance counts

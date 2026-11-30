@@ -6,10 +6,19 @@ vi.mock("@shared/http/ratelimit", () => ({
   getClientIp: vi.fn().mockReturnValue("127.0.0.1"),
 }));
 vi.mock("@features/mira/server/session", () => ({ getMiraAccount: vi.fn() }));
+vi.mock("@features/mira/server/anon", () => ({
+  anonId: vi.fn().mockResolvedValue("anon_test_123456789"),
+}));
 vi.mock("@features/mira/server/minor", () => ({ isMinor: vi.fn().mockResolvedValue(false) }));
 vi.mock("@features/mira/server/store", () => ({ logMiraEvent: vi.fn() }));
 
-import { CHARS_PER_DAY, POST } from "@/app/api/mira/voice/speak/route";
+import {
+  ANON_ALL_CHARS_PER_DAY,
+  ANON_CHARS_PER_DAY,
+  CHARS_PER_DAY,
+  POST,
+} from "@/app/api/mira/voice/speak/route";
+import { anonId } from "@features/mira/server/anon";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent } from "@features/mira/server/store";
@@ -59,12 +68,59 @@ describe("POST /api/mira/voice/speak", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("is for signed-in people only (401)", async () => {
-    vi.mocked(getMiraAccount).mockResolvedValue(null);
-    const res = await post({ text: TEXT, lang: "en-US" });
-    expect(res.status).toBe(401);
-    await notReady();
-    expect(upstream).not.toHaveBeenCalled();
+  describe("signed out (Talk before an account)", () => {
+    beforeEach(() => vi.mocked(getMiraAccount).mockResolvedValue(null));
+    const anonCalls = () =>
+      vi
+        .mocked(checkRateLimit)
+        .mock.calls.filter(([, c]) => c.bucket.startsWith("mira-speak-anon"));
+
+    it("speaks within the anon budgets: per browser, per network and for everyone", async () => {
+      const res = await post({ text: TEXT, lang: "en-US" });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("mp3-bytes");
+      const day = new Date().toISOString().slice(0, 10);
+      expect(anonCalls().map(([key, c]) => [key, c.bucket, c.limit * 100])).toEqual([
+        ["anon_test_123456789", "mira-speak-anon-day", ANON_CHARS_PER_DAY],
+        ["127.0.0.1", "mira-speak-anon-ip", ANON_CHARS_PER_DAY * 3],
+        [`all:${day}`, "mira-speak-anon-all", ANON_ALL_CHARS_PER_DAY],
+      ]);
+      expect(vi.mocked(checkRateLimit).mock.calls.map(([, c]) => c.bucket)).not.toContain(
+        "mira-speak-day"
+      );
+    });
+
+    it("is ready without an account, and answers 429 when the browser's, the network's or everyone's budget is used up", async () => {
+      expect(await (await post({ text: "", lang: "en-US" })).json()).toEqual({ ready: true });
+      for (const bucket of ["mira-speak-anon-day", "mira-speak-anon-ip", "mira-speak-anon-all"]) {
+        vi.mocked(checkRateLimit).mockImplementation(async (_key, config) => ({
+          ...allowed,
+          allowed: config.bucket !== bucket,
+        }));
+        expect((await post({ text: TEXT, lang: "en-US" })).status).toBe(429);
+      }
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it("refuses a browser stopped as under 18 (403 minor), and is not ready", async () => {
+      vi.mocked(isMinor).mockResolvedValue(true);
+      const res = await post({ text: TEXT, lang: "en-US" });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ minor: true });
+      expect(isMinor).toHaveBeenCalledWith(null);
+      await notReady();
+      expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it("logs voice_spoken under the browser id, flagged as signed out", async () => {
+      await post({ text: TEXT, lang: "en-US" });
+      expect(anonId).toHaveBeenCalled();
+      expect(logMiraEvent).toHaveBeenCalledWith(
+        "voice_spoken",
+        { userId: null, anonId: "anon_test_123456789" },
+        { engine: "server", chars: TEXT.length, signedIn: false }
+      );
+    });
   });
 
   it("answers an account stopped as under 18 with 403 { minor: true }", async () => {
@@ -158,8 +214,8 @@ describe("POST /api/mira/voice/speak", () => {
     await post({ text: TEXT, lang: "en-US" });
     expect(logMiraEvent).toHaveBeenCalledWith(
       "voice_spoken",
-      { userId: "user-1" },
-      { engine: "server", chars: TEXT.length }
+      { userId: "user-1", anonId: null },
+      { engine: "server", chars: TEXT.length, signedIn: true }
     );
     expect(JSON.stringify(vi.mocked(logMiraEvent).mock.calls)).not.toContain("lights");
   });

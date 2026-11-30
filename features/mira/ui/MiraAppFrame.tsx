@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { useSupportCountry } from "./MiraLook";
 import { DISCLAIMER, LegalLinks, Wordmark } from "./MiraShell";
 import { Icon, MiraSidebar, PAGES, WithMiraNav, type MiraPage } from "./MiraSidebar";
@@ -64,7 +65,11 @@ function Frame({ active, email, name, children }: FrameProps) {
   const country = useSupportCountry();
   useReloadWhenRestored();
   // The page shown when it is one of More's: the bar marks More, and says which (R3-UXA-12).
-  const inMore = PAGES.find((p) => !p.short && p.key === active);
+  // The phone's bar: the pages with a short name; in the MVP (the chat and Settings) both, so
+  // the bar never shows one place beside More.
+  const onBar = MVP_ONLY ? PAGES : PAGES.filter((p) => p.short);
+  const hasMore = onBar.length < PAGES.length;
+  const inMore = PAGES.find((p) => !onBar.includes(p) && p.key === active);
   return (
     <div className="flex min-h-screen flex-col bg-white pb-[var(--mira-dock)] font-sans text-ap-ink selection:bg-ap-lilac [--mira-dock:calc(var(--mira-bar)+env(safe-area-inset-bottom)+var(--liq-consent-h,0px))] lg:flex-row lg:[--mira-dock:0px]">
       <MiraSidebar active={active} email={email} name={name} onSupport={() => setSupport(true)} />
@@ -77,8 +82,13 @@ function Frame({ active, email, name, children }: FrameProps) {
           data-mira-bar
           className="fixed inset-x-0 bottom-[var(--liq-consent-h,0px)] z-30 border-t border-ap-line bg-white pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
         >
-          <ul className="mx-auto grid h-[var(--mira-bar)] max-w-[560px] grid-cols-5 px-1">
-            {PAGES.filter((p) => p.short).map((p) => {
+          <ul
+            className="mx-auto grid h-[var(--mira-bar)] max-w-[560px] px-1"
+            style={{
+              gridTemplateColumns: `repeat(${onBar.length + (hasMore ? 1 : 0)}, minmax(0, 1fr))`,
+            }}
+          >
+            {onBar.map((p) => {
               const on = p.key === active;
               return (
                 <li key={p.key} className="py-1">
@@ -90,26 +100,28 @@ function Frame({ active, email, name, children }: FrameProps) {
                     <span aria-hidden="true" className={pill(on)}>
                       <Icon>{p.icon}</Icon>
                     </span>
-                    {p.short}
+                    {p.short ?? p.label}
                   </Link>
                 </li>
               );
             })}
-            <li className="py-1">
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                aria-expanded={more}
-                onClick={() => setMore(true)}
-                className={`${placeClass(Boolean(inMore))} w-full`}
-              >
-                <span aria-hidden="true" className={pill(Boolean(inMore))}>
-                  <Icon>{MORE_ICON}</Icon>
-                </span>
-                More
-                {inMore ? <span className="sr-only">, current: {inMore.label}</span> : null}
-              </button>
-            </li>
+            {hasMore ? (
+              <li className="py-1">
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={more}
+                  onClick={() => setMore(true)}
+                  className={`${placeClass(Boolean(inMore))} w-full`}
+                >
+                  <span aria-hidden="true" className={pill(Boolean(inMore))}>
+                    <Icon>{MORE_ICON}</Icon>
+                  </span>
+                  More
+                  {inMore ? <span className="sr-only">, current: {inMore.label}</span> : null}
+                </button>
+              </li>
+            ) : null}
           </ul>
         </nav>
       </header>

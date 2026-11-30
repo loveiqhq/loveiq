@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { notFound, redirect } from "next/navigation";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { getMiraAccount } from "@features/mira/server/session";
 import RecordingDetail from "@features/mira/ui/recordings/RecordingDetail";
 
@@ -25,6 +26,7 @@ export const dynamic = "force-dynamic";
  * sign-in comes back to this session (server/session.ts safeNext lets it through).
  */
 export default async function Page({ params }: Props) {
+  if (MVP_ONLY) redirect("/mira"); // hidden in the MVP: the chat (config.ts)
   const { id } = await params;
   if (!isId(id)) notFound();
   if (!(await getMiraAccount())) {

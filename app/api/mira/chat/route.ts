@@ -1,8 +1,8 @@
 /**
  * POST /api/mira/chat — one message to Mira, one reply back.
  *
- * Anonymous: the browser keeps the chat and sends the recent turns, and every message is counted
- * per browser id (ANON_FREE_MESSAGES, then the sign-up card), with a daily message cap per browser
+ * Anonymous: the browser keeps the chat and sends the recent turns, and every new chat is counted
+ * per browser id (ANON_FREE_CHATS, then the sign-up card), with a daily message cap per browser
  * and per network against cost and abuse. From 24 Nov 2026 (Eman) each answered exchange is also
  * kept under the browser id (store.ts keepAnonExchange; a crisis one too), but only when the
  * browser agreed to the consent that names keeping it (`consentVersion` is CONSENT_VERSION) and
@@ -34,13 +34,14 @@ import miraConfig from "@features/mira/content/mira-config.json";
 import { alertAnonShare, alertDailyCeiling } from "@features/mira/server/alerts";
 import { anonId, knownAnonId } from "@features/mira/server/anon";
 import {
-  ANON_FREE_MESSAGES,
+  ANON_FREE_CHATS,
   ANON_GLOBAL_DAILY_MESSAGES,
   CONSENT_VERSION,
   DAILY_MESSAGES,
   GLOBAL_DAILY_MESSAGES,
   HISTORY_TURNS,
   MAX_MESSAGE_CHARS,
+  MVP_ONLY,
 } from "@features/mira/server/config";
 import { checksForMira } from "@features/mira/server/checks";
 import { crisisFor, requestCountry } from "@features/mira/server/crisis";
@@ -437,15 +438,18 @@ export async function POST(request: Request) {
       timeZone = profile.time_zone ?? null;
       country = profile.country && profile.country !== "OTHER" ? profile.country : country;
       // Challenges & goals: their goals on the go, read beside the result, so Mira can check in.
-      const goals = goalsForPrompt(account.id, profile.time_zone).catch((err) => {
-        logger.warn({ err }, "mira: goals were not read for the chat");
-        return [];
-      });
+      // The MVP hides goals, self-checks, weekly sessions and the journal: Mira reads none of them.
+      const goals = MVP_ONLY
+        ? Promise.resolve([])
+        : goalsForPrompt(account.id, profile.time_zone).catch((err) => {
+            logger.warn({ err }, "mira: goals were not read for the chat");
+            return [];
+          });
       const [assessment, checks, slot, last] = await Promise.all([
         profile.use_assessment ? findAssessment(account.email).catch(() => null) : null,
         // Self-check bands only with "Mira may use my check results"; a failed read adds none.
-        checksForMira(account.id).catch(() => []),
-        getSlot(account.id).catch(() => undefined),
+        MVP_ONLY ? [] : checksForMira(account.id).catch(() => []),
+        MVP_ONLY ? undefined : getSlot(account.id).catch(() => undefined),
         opening && profile.remember_chats ? sessionMemory(account.id).catch(() => null) : null,
       ]);
       weekly = slot;
@@ -461,7 +465,7 @@ export async function POST(request: Request) {
         checks,
       };
       // The daily journal's last 7 days, only if the person let Mira read it (server/journal.ts).
-      person.journal = await journalContext(account.id).catch(() => null);
+      person.journal = MVP_ONLY ? null : await journalContext(account.id).catch(() => null);
       // A saved chat is read from storage only while remembering is on: with it off nothing new is
       // stored, so the conversation on the page is the only full one (round-2 audit CHAT-8).
       if (askedChatId && remember && (await ownsChat(account.id, askedChatId))) {
@@ -502,24 +506,27 @@ export async function POST(request: Request) {
           { status: 429 }
         );
       }
-      // Every message is counted per browser id, then the sign-up card. ponytail: a cleared
-      // cookie is a new id with another free message (the per-network daily cap above bounds
-      // that), and a reply the model then fails to write still used it. Upgrade: count after
-      // the reply.
-      const free = await checkRateLimit(anon!, {
-        bucket: "mira-anon-messages",
-        limit: ANON_FREE_MESSAGES,
-        windowMs: 30 * DAY_MS,
-      });
-      if (!free.allowed) {
-        logMiraEvent("gate_shown", who, { limit: ANON_FREE_MESSAGES });
-        return NextResponse.json({ gate: true, freeLeft: 0 });
+      // Six free conversations (Marcus's gate board, 30 Nov 2026): a message that starts a chat
+      // is counted per browser id, the rest of that chat is free within the daily caps above, and
+      // a seventh chat gets the sign-up card. ponytail: a cleared cookie is a new id with six more,
+      // and a client that sends made-up turns never starts a chat; the per-browser and per-network
+      // daily caps above, and signed-out chats' half of the ceiling below, bound both.
+      if (turns.length === 0) {
+        const free = await checkRateLimit(anon!, {
+          bucket: "mira-anon-chats",
+          limit: ANON_FREE_CHATS,
+          windowMs: 30 * DAY_MS,
+        });
+        if (!free.allowed) {
+          logMiraEvent("gate_shown", who, { limit: ANON_FREE_CHATS });
+          return NextResponse.json({ gate: true, freeLeft: 0 });
+        }
+        freeLeft = free.remaining;
       }
       // Only now, as this message goes to the model, its half of the ceiling first (SEC-R4-1).
-      // ponytail: a resting day spends the browser's free message; give it back (a release in
+      // ponytail: a resting day spends the browser's free chat; give it back (a release in
       // shared/http/ratelimit.ts) if resting days ever become common.
       if (!(await signedOutMayAsk()) || !(await everyoneMayAsk())) return RESTING();
-      freeLeft = free.remaining;
     }
   } catch (err) {
     logger.error({ err }, "mira: could not load the conversation");
@@ -531,13 +538,12 @@ export async function POST(request: Request) {
 
   const isFirst = turns.length === 0;
   // Sanjin's intake invitation follows a first reply in the account's first chat only (round-2
-  // audit CHAT-2); never after a weekly session's opening: it is their session, not a first chat;
-  // nor with the reply that uses the last free message, as nobody could answer it without an
-  // account (round-3 R3-CHAT-3). Offered when that can't be read.
+  // audit CHAT-2); never after a weekly session's opening: it is their session, not a first chat.
+  // The last free chat gets it too: the rest of a chat is free (6 free conversations, 30 Nov
+  // 2026). Offered when that can't be read.
   const inviting =
     isFirst &&
     !opening &&
-    freeLeft !== 0 &&
     !(account && remember && (await invitationShown(account.id).catch(() => false)));
   // Which starter chip opened the chat, as its index (-1: the person's own words), never text.
   // A weekly session's opening line is the app's, neither (null).
@@ -623,7 +629,8 @@ export async function POST(request: Request) {
       crisis = out.crisis;
       support = out.support;
       ask = out.ask;
-      goal = out.goal ?? null; // parseReply never offers one beside a crisis or an under-18 stop
+      // parseReply never offers one beside a crisis or an under-18 stop; the MVP hides goals.
+      goal = MVP_ONLY ? null : (out.goal ?? null);
     }
 
     // The invitation is its own message after Mira's reply (with reply buttons). Not when her reply
@@ -731,11 +738,6 @@ export async function POST(request: Request) {
     }
     if (minor) logMiraEvent("minor_stop", who, { signedIn: Boolean(account) });
     if (goal) logMiraEvent("goal_suggested", who, { signedIn: Boolean(account) });
-    // The reply that used the last free message brings the sign-up card, never beside the support
-    // lines or an under-18 stop.
-    if (freeLeft === 0 && !lines && !minor) {
-      logMiraEvent("gate_shown", who, { limit: ANON_FREE_MESSAGES });
-    }
     return {
       status: 200,
       body: {

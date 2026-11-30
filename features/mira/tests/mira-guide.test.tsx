@@ -12,6 +12,13 @@ import { cardById } from "@features/mira/server/cards";
 import { STABLE_INSTRUCTIONS } from "@features/mira/server/prompt";
 import MiraHome from "@features/mira/ui/MiraHome";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /** The body confidence guide (/mira/guide) against Sanjin's spec "Body Confidence Guide Prompt". */
 
 const dom = (el: ReactElement) => new DOMParser().parseFromString(renderToString(el), "text/html");

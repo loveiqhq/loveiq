@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -204,7 +205,12 @@ function Remembered({
           [string, string, string | null]
         >)
       : []),
-    ["Your goals", "On your goals page", "/mira/goals"],
+    // Goals are hidden in the MVP (config.ts).
+    ...(MVP_ONLY
+      ? []
+      : ([["Your goals", "On your goals page", "/mira/goals"]] as Array<
+          [string, string, string | null]
+        >)),
   ];
   return (
     <div className="mb-4">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MIRA_HOME } from "@features/mira/server/config";
 import type { ReactNode } from "react";
 
 /**
@@ -12,7 +13,7 @@ import type { ReactNode } from "react";
 export function Wordmark({ home = false, onHome }: { home?: boolean; onHome?: () => void }) {
   return (
     <Link
-      href={home ? "/mira/home" : "/mira"}
+      href={home ? MIRA_HOME : "/mira"}
       // A box of its own, so the focus ring has an edge to follow: an inline link around the grid
       // drew Mira's ring around nothing (round 3).
       className="block w-fit rounded-lg no-underline"

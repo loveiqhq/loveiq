@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { CHECK_IDS, checkById } from "@features/mira/content/checks";
 import { GUIDE_PRACTICES } from "@features/mira/content/guide";
 import { miraLinkPreview } from "@features/mira/link-preview";
@@ -31,6 +32,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  * out of the browser's bundle.
  */
 export default async function Page({ params }: Props) {
+  if (MVP_ONLY) redirect("/mira"); // hidden in the MVP: the chat (config.ts)
   const { check } = await params;
   if (!isCheck(check)) notFound();
   if (!(await getMiraAccount())) {

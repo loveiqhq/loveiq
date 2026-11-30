@@ -8,6 +8,11 @@ const jar = {
   ),
   set: vi.fn((name: string, value: string) => void cookieJar.set(name, value)),
 };
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
 vi.mock("@shared/http/csrf", () => ({ verifyCsrfToken: vi.fn().mockResolvedValue(true) }));
@@ -58,7 +63,7 @@ import { DELETE, POST, maxDuration } from "@/app/api/mira/chat/route";
 import { alertAnonShare, alertDailyCeiling } from "@features/mira/server/alerts";
 import { anonId, knownAnonId } from "@features/mira/server/anon";
 import {
-  ANON_FREE_MESSAGES,
+  ANON_FREE_CHATS,
   ANON_GLOBAL_DAILY_MESSAGES,
   CONSENT_VERSION,
   GLOBAL_DAILY_MESSAGES,
@@ -156,25 +161,30 @@ describe("POST /api/mira/chat", () => {
     { role: "assistant", content: "Tell me more." },
   ];
 
-  it("counts every anonymous message against the 10 free ones and says how many are left", async () => {
+  it("counts a new anonymous chat against the 6 free ones and says how many are left", async () => {
     const free = (key: string) =>
       vi
         .mocked(checkRateLimit)
-        .mock.calls.filter(([k, cfg]) => k === key && cfg.bucket === "mira-anon-messages");
-    for (const body of [
-      { message: "hi", consent: true },
-      { message: "and then?", consent: true, history: openChat },
-    ]) {
-      vi.mocked(checkRateLimit).mockClear();
-      expect((await (await post(body)).json()).freeLeft).toBe(7);
-      expect(free("anon_test_123456789")).toEqual([
-        [
-          "anon_test_123456789",
-          { bucket: "mira-anon-messages", limit: ANON_FREE_MESSAGES, windowMs: 30 * 86_400_000 },
-        ],
-      ]);
-    }
-    expect(ANON_FREE_MESSAGES).toBe(1);
+        .mock.calls.filter(([k, cfg]) => k === key && cfg.bucket === "mira-anon-chats");
+    expect((await (await post({ message: "hi", consent: true })).json()).freeLeft).toBe(7);
+    expect(free("anon_test_123456789")).toEqual([
+      [
+        "anon_test_123456789",
+        { bucket: "mira-anon-chats", limit: ANON_FREE_CHATS, windowMs: 30 * 86_400_000 },
+      ],
+    ]);
+    expect(ANON_FREE_CHATS).toBe(6);
+  });
+
+  it("never counts a message in an open chat, and gives it no freeLeft", async () => {
+    vi.mocked(checkRateLimit).mockClear();
+    const body = await (
+      await post({ message: "and then?", consent: true, history: openChat })
+    ).json();
+    expect(body.reply).toBe("That makes sense.");
+    expect(body.freeLeft).toBeUndefined();
+    const buckets = vi.mocked(checkRateLimit).mock.calls.map(([, cfg]) => cfg.bucket);
+    expect(buckets).not.toContain("mira-anon-chats");
   });
 
   it("never counts a signed-in person's messages against the free ones", async () => {
@@ -194,7 +204,7 @@ describe("POST /api/mira/chat", () => {
     const body = await (await post({ message: "hi", consent: true })).json();
     expect(body.freeLeft).toBeUndefined();
     const buckets = vi.mocked(checkRateLimit).mock.calls.map(([, cfg]) => cfg.bucket);
-    expect(buckets).not.toContain("mira-anon-messages");
+    expect(buckets).not.toContain("mira-anon-chats");
   });
 
   // Round-2 audit CHAT-19: an expired or revoked sign-in made an open chat anonymous, spent the
@@ -205,7 +215,7 @@ describe("POST /api/mira/chat", () => {
     expect(await res.json()).toEqual({ error: "Please sign in again.", signIn: true });
     expect(askModel).not.toHaveBeenCalled();
     const buckets = vi.mocked(checkRateLimit).mock.calls.map(([, cfg]) => cfg.bucket);
-    expect(buckets).not.toContain("mira-anon-messages");
+    expect(buckets).not.toContain("mira-anon-chats");
     expect(logMiraEvent).not.toHaveBeenCalled();
     // A crisis message is still answered first, whatever the sign-in.
     const crisis = await post({ message: "I want to kill myself", consent: true, signedIn: true });
@@ -222,62 +232,56 @@ describe("POST /api/mira/chat", () => {
     expect(started()).toEqual({ signedIn: false, chip: -1 });
   });
 
-  it("answers a message after the free one with the sign-up card, in a new chat or an open one", async () => {
-    limitHit("mira-anon-messages");
-    for (const body of [
-      { message: "hi", consent: true },
-      { message: "and then?", consent: true, history: openChat },
-    ]) {
-      expect(await (await post(body)).json()).toEqual({ gate: true, freeLeft: 0 });
-    }
+  it("answers a seventh chat with the sign-up card, once logged, without the model", async () => {
+    limitHit("mira-anon-chats");
+    expect(await (await post({ message: "hi", consent: true })).json()).toEqual({
+      gate: true,
+      freeLeft: 0,
+    });
     expect(askModel).not.toHaveBeenCalled();
-    expect(vi.mocked(logMiraEvent).mock.calls.map(([name]) => name)).toEqual([
-      "gate_shown",
-      "gate_shown",
+    expect(vi.mocked(logMiraEvent).mock.calls).toEqual([
+      ["gate_shown", expect.anything(), { limit: ANON_FREE_CHATS }],
     ]);
   });
 
-  it("logs the sign-up card with the reply that used the last free message, not with a crisis", async () => {
-    vi.mocked(checkRateLimit).mockImplementation(async (_key, cfg) => ({
-      allowed: true,
-      remaining: cfg.bucket === "mira-anon-messages" ? 0 : 9,
-      resetAt: new Date(),
-    }));
-    const gates = () => vi.mocked(logMiraEvent).mock.calls.filter(([n]) => n === "gate_shown");
-    const tenth = await (
+  it("still answers an open chat when the chats bucket is used up", async () => {
+    limitHit("mira-anon-chats");
+    const body = await (
       await post({ message: "and then?", consent: true, history: openChat })
     ).json();
-    expect(tenth).toMatchObject({ reply: "That makes sense.", freeLeft: 0 });
-    expect(gates()).toEqual([["gate_shown", expect.anything(), { limit: ANON_FREE_MESSAGES }]]);
-
-    vi.mocked(logMiraEvent).mockClear();
-    vi.mocked(askModel).mockResolvedValueOnce({
-      ok: true,
-      text: "Please reach out now.\n[[CRISIS]]",
-      refused: false,
-    });
-    const crisis = await (
-      await post({ message: "everything feels dark", consent: true, history: openChat })
-    ).json();
-    expect(crisis).toMatchObject({ crisis: true, freeLeft: 0 });
-    expect(gates()).toEqual([]);
+    expect(body).toMatchObject({ reply: "That makes sense." });
+    expect(body.gate).toBeUndefined();
+    expect(logMiraEvent).not.toHaveBeenCalledWith(
+      "gate_shown",
+      expect.anything(),
+      expect.anything()
+    );
   });
 
-  // Round-3 R3-CHAT-3: the reply that used the only free message also brought the 12-question
-  // invitation, whose "Shall we start?" nobody could answer without an account.
-  it("brings no intake invitation with the reply that uses the last free message", async () => {
+  it("gives the last free chat its reply, with freeLeft 0 and no card from the server", async () => {
     vi.mocked(checkRateLimit).mockImplementation(async (_key, cfg) => ({
       allowed: true,
-      remaining: cfg.bucket === "mira-anon-messages" ? 0 : 9,
+      remaining: cfg.bucket === "mira-anon-chats" ? 0 : 9,
       resetAt: new Date(),
     }));
     const body = await (await post({ message: "I hide during sex", consent: true })).json();
     expect(body).toMatchObject({ reply: "That makes sense.", freeLeft: 0 });
-    expect(body.invitation).toBeUndefined();
-    // Nor is Mira told one follows: her reply may ask its own question.
-    expect(vi.mocked(askModel).mock.calls[0]![1]).not.toContain(
-      "end your reply without a question"
+    expect(body.gate).toBeUndefined();
+    expect(logMiraEvent).not.toHaveBeenCalledWith(
+      "gate_shown",
+      expect.anything(),
+      expect.anything()
     );
+  });
+
+  it("offers the intake invitation in the last free chat too", async () => {
+    vi.mocked(checkRateLimit).mockImplementation(async (_key, cfg) => ({
+      allowed: true,
+      remaining: cfg.bucket === "mira-anon-chats" ? 0 : 9,
+      resetAt: new Date(),
+    }));
+    const body = await (await post({ message: "I hide during sex", consent: true })).json();
+    expect(body.invitation).toBeTruthy();
   });
 
   it("stops anonymous messages at the daily cap, per browser and per network", async () => {
@@ -686,14 +690,12 @@ describe("POST /api/mira/chat", () => {
   // every account until midnight UTC.
   it("counts everyone's ceiling only for a message that reaches the model", async () => {
     const buckets = () => vi.mocked(checkRateLimit).mock.calls.map(([, cfg]) => cfg.bucket);
-    limitHit("mira-anon-messages");
-    for (const body of [
-      { message: "hi", consent: true },
-      { message: "and then?", consent: true, history: openChat },
-    ]) {
-      expect(await (await post(body)).json()).toEqual({ gate: true, freeLeft: 0 });
-    }
-    expect(buckets()).toContain("mira-anon-messages");
+    limitHit("mira-anon-chats");
+    expect(await (await post({ message: "hi", consent: true })).json()).toEqual({
+      gate: true,
+      freeLeft: 0,
+    });
+    expect(buckets()).toContain("mira-anon-chats");
     expect(buckets()).not.toContain("mira-global-day");
     expect(askModel).not.toHaveBeenCalled();
 
@@ -1568,7 +1570,7 @@ describe("POST /api/mira/chat", () => {
     });
 
     it("keeps a crisis exchange too, named by its date, even past the free message", async () => {
-      limitHit("mira-anon-messages");
+      limitHit("mira-anon-chats");
       const body = await (
         await post({ message: "I want to kill myself", ...agreed, anonChat: KEPT })
       ).json();
@@ -1593,7 +1595,7 @@ describe("POST /api/mira/chat", () => {
     });
 
     it("keeps nothing a gated message carried: it wasn't sent to Mira", async () => {
-      limitHit("mira-anon-messages");
+      limitHit("mira-anon-chats");
       expect(await (await post({ message: "and then?", ...agreed })).json()).toEqual({
         gate: true,
         freeLeft: 0,

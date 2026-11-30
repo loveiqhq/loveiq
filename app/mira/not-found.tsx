@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MIRA_HOME } from "@features/mira/server/config";
 import { getMiraAccount } from "@features/mira/server/session";
 import { MiraAppFrame } from "@features/mira/ui/MiraAppFrame";
 import { MiraFrame } from "@features/mira/ui/MiraShell";
@@ -27,10 +28,10 @@ export default async function MiraNotFound() {
         The link may be old, or the address may have a typo.
       </p>
       <Link
-        href={signedIn ? "/mira/home" : "/mira"}
+        href={signedIn ? MIRA_HOME : "/mira"}
         className="mt-6 inline-flex min-h-[48px] items-center rounded-full bg-ap-ink px-6 text-[15px] font-bold text-white transition-colors hover:bg-ap-ink/90"
       >
-        {signedIn ? "Go to Home" : "Talk to Mira"}
+        {signedIn && MIRA_HOME !== "/mira" ? "Go to Home" : "Talk to Mira"}
       </Link>
     </div>
   );

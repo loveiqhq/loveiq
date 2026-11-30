@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { redirect } from "next/navigation";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { getMiraAccount } from "@features/mira/server/session";
 import MiraSettings from "@features/mira/ui/MiraSettings";
 import SecuritySettings from "@features/mira/ui/account/SecuritySettings";
@@ -22,10 +23,11 @@ export default async function Page() {
   return (
     <MiraSettings
       security={<SecuritySettings />}
-      checks={<ChecksSettings />}
+      // The MVP hides self-checks, the journal and weekly sessions (config.ts).
+      checks={MVP_ONLY ? null : <ChecksSettings />}
       sharedReview={<SharedReviewSettings />}
-      journal={<JournalSettings />}
-      weeklySession={<WeeklySessionSettings />}
+      journal={MVP_ONLY ? null : <JournalSettings />}
+      weeklySession={MVP_ONLY ? null : <WeeklySessionSettings />}
     />
   );
 }

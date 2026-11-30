@@ -72,10 +72,10 @@ describe("a spoken turn", () => {
     expect(typed).not.toContain("SPOKEN CONVERSATION");
   });
 
-  it("uses a signed-out person's free message like a typed one", async () => {
+  it("counts a signed-out person's new spoken chat against the free chats like a typed one", async () => {
     await post({ message: "hi", consent: true, voice: { session: SESSION } });
     expect(
-      vi.mocked(checkRateLimit).mock.calls.some(([, cfg]) => cfg.bucket === "mira-anon-messages")
+      vi.mocked(checkRateLimit).mock.calls.some(([, cfg]) => cfg.bucket === "mira-anon-chats")
     ).toBe(true);
   });
 

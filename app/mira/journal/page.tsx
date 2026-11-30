@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { getMiraAccount } from "@features/mira/server/session";
 import JournalPage from "@features/mira/ui/journal/JournalPage";
@@ -21,6 +22,7 @@ export default async function Page({
 }: {
   searchParams: Promise<{ checkin?: string | string[] }>;
 }) {
+  if (MVP_ONLY) redirect("/mira"); // hidden in the MVP: the chat (config.ts)
   const checkIn = (await searchParams).checkin === "1";
   const account = await getMiraAccount();
   if (!account) {

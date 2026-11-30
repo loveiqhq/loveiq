@@ -332,9 +332,10 @@ export function useVoice(options: {
       m.last.chatId = m.chatId;
       return void save();
     }
-    // No free message was left, or this reply used the last one: no turn can follow, so the
-    // session ends and the sign-up card takes over (after she says the reply, if she can).
-    const last = (d.gate && !d.reply) || (d.freeLeft === 0 && !d.crisis);
+    // No free conversation was left (the server's gate, a seventh chat): no turn can follow, so
+    // the session ends and the sign-up card takes over. The last free conversation itself goes on
+    // (6 free conversations, 30 Nov 2026).
+    const last = Boolean(d.gate && !d.reply);
     if (m.open) return finishStreamed(res, last); // she has been saying it as it came
     if (m.phase !== "thinking") return last ? end() : undefined; // left meanwhile: it's on screen
     if (d.gate && !d.reply) return end();
