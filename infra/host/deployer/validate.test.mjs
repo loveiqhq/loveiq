@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -168,4 +168,49 @@ test("host.env: bad values and code are refused, never executed", () => {
     assert.notEqual(loadEnv(bad).status, 0, bad);
   }
   assert.equal(bash(`test -e "${marker}"`).status, 1, "host.env content must never run");
+});
+
+// --- origin secret and Caddy header handling ---------------------------------------------------
+test("the origin secret must be 32+ plain characters", () => {
+  const check = (v) =>
+    bash(`source "${COMMON}"; validate_origin_secret "$1"`.replace('"$1"', `'${v}'`)).status;
+  assert.equal(check("a".repeat(32)), 0);
+  assert.equal(check("Ab1._~-".repeat(5)), 0);
+  for (const bad of [
+    "",
+    "a".repeat(31),
+    `${"a".repeat(32)} x`,
+    `${"a".repeat(32)}$`,
+    `${"a".repeat(32)}"`,
+    `${"a".repeat(32)}\``,
+  ]) {
+    assert.notEqual(check(bad), 0, bad);
+  }
+});
+
+test("Caddyfile: Front Door ID and secret are both required, the secret is stripped before Next, nothing logs it", () => {
+  const caddy = readFileSync(join(here, "..", "caddy", "Caddyfile"), "utf8");
+  const block = caddy.match(/@verified \{\n([\s\S]*?)\n\t\}/)?.[1] ?? "";
+  assert.match(block, /header X-Azure-FDID "\{\$AFD_FDID\}"/);
+  assert.match(block, /\{http\.request\.header\.X-Origin-Verify\} == "\{\$ORIGIN_VERIFY\}"/);
+  // The gate wraps everything; anything that does not pass it falls through to the 403.
+  assert.match(caddy, /handle @verified \{[\s\S]*respond "Forbidden" 403\s*\}\s*\}\s*$/);
+  // Stripped before any proxying.
+  const strip = caddy.indexOf("request_header -X-Origin-Verify");
+  assert.ok(
+    strip > 0 && strip < caddy.indexOf("reverse_proxy"),
+    "strip comes before reverse_proxy"
+  );
+  // All headers are removed from every log.
+  assert.match(caddy, /request>headers delete/);
+  // Real client address only from the trusted header, never from XFF.
+  assert.match(caddy, /request_header X-Real-IP \{re\.sockip\.1\}/);
+  assert.doesNotMatch(caddy.replace(/#.*$/gm, ""), /X-Forwarded-For|X-Azure-ClientIP/);
+});
+
+test("compose refuses an empty origin secret and the app never receives it", () => {
+  const compose = readFileSync(join(here, "..", "docker-compose.yml"), "utf8");
+  assert.match(compose, /ORIGIN_VERIFY: \$\{ORIGIN_VERIFY:\?/);
+  const deploy = readFileSync(join(here, "..", "deploy.sh"), "utf8");
+  assert.match(deploy, /select\(\.key != "ORIGIN_VERIFY_SECRET"\)/);
 });

@@ -52,6 +52,9 @@ validate_host_env() {
   for h in $ALLOWED_HOSTS; do [[ $h =~ $host ]] || die "host.env: ALLOWED_HOSTS has a bad host"; done
 }
 
+# validate_origin_secret VALUE: at least 32 characters, only A-Z a-z 0-9 . _ ~ - (no quote, space or $).
+validate_origin_secret() { [[ ${1:-} =~ ^[A-Za-z0-9._~-]{32,}$ ]]; }
+
 # imds_token RESOURCE -> access token of the host identity on stdout. HOST_CLIENT_ID is passed when
 # known (needed as soon as the VM has more than one identity).
 imds_token() {

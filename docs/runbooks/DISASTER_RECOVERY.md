@@ -58,13 +58,14 @@ backup a day for 7 days, so up to a day of writes can be lost.
 - **Locked:** encrypted with [age](https://age-encryption.org) to the public key in the
   workflow. **The private key is only in Eman's macOS Keychain ("LoveIQ DB backup key (age)")
   and his password manager. Without it no copy can be opened.**
-- **Second copy in AWS S3 (optional):** when the GitHub repository **variables**
-  `AWS_BACKUP_ROLE_ARN` (IAM role the workflow assumes through GitHub OIDC, PutObject only) and
-  `AWS_BACKUP_BUCKET` (bucket in the AWS backup account, eu-central-1, Object Lock) are set, each
-  run also uploads the same `.pgdump.age` and `.cron.sql` to `s3://<bucket>/db/` with a SHA-256
-  checksum. Unset, the step is skipped. Once set, a failed upload fails the run. Nothing is pruned
-  by the workflow: the bucket's lifecycle rule expires copies (30 days, same reason as below).
-  Fetch one with `aws s3 cp s3://<bucket>/db/<name> .` instead of step 1's curl; the key is the same.
+- **Second copy in Azure Blob (optional):** when the GitHub repository **variables**
+  `AZURE_CLIENT_ID_BACKUP` (the identity the workflow signs in as through GitHub OIDC, blob write only),
+  `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and `AZURE_BACKUP_STORAGE_ACCOUNT` (the backup storage
+  account in West Europe) are set, each run also uploads the same `.pgdump.age` and `.cron.sql` to the
+  container `db-backups` (immutable, 28-day locked retention) and records the SHA-256 in the blob's
+  metadata and the run summary. Unset, the step is skipped. Once set, a failed upload fails the run.
+  Nothing is pruned by the workflow: the account's lifecycle rule expires copies (30 days, same reason
+  as below). Download one with `az storage blob download` (`--auth-mode login`, container `db-backups`, blob `db/<name>`) instead of step 1's curl; the key is the same.
 - **Kept 30 days** (four or five copies), because the privacy policy (§9) keeps a deleted
   account's data for at most 30 days. So a copy is at most a week old, and the oldest is a
   month old.

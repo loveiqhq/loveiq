@@ -98,9 +98,10 @@ pattern as the Key Vault and queue calls. The login lives in `DOCKER_CONFIG=/run
 ### Secrets
 
 Key Vault secret `app-env` is one JSON object. Every key becomes a line of `/run/loveiq-env/app.env` (tmpfs, 0600),
-except keys starting `HOST_`: they never reach the app. Of those only `HOST_AXIOM_TOKEN`, `HOST_AXIOM_DATASET` and
-optionally `HOST_AXIOM_URL` are used (the Axiom ingest endpoint; the EU org needs its EU URL) and land in
-`/run/loveiq-env/compose.env`. `CRON_SECRET` must be present: it is rendered into a 0400 curl header file
+except keys starting `HOST_` and `ORIGIN_VERIFY_SECRET`: those never reach the app. Of the `HOST_` keys only
+`HOST_AXIOM_TOKEN` and `HOST_AXIOM_DATASET` are used; with `ORIGIN_VERIFY_SECRET` they land in
+`/run/loveiq-env/compose.env`. Logs go to Axiom EU: the endpoint `https://eu-central-1.aws.edge.axiom.co` is set in
+`vector/vector.yaml`, only the token and dataset come from the vault. `CRON_SECRET` must be present: it is rendered into a 0400 curl header file
 (`/run/loveiq-env/cron-secrets/cron-auth`, owned by the cron container's user), the only secret that container
 sees. Add `GOOGLE_OIDC_TOKEN_FILE=/run/loveiq/google-oidc.jwt` and the Google federation variables to the app keys.
 Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `compose.env`).
@@ -120,7 +121,12 @@ only: `/api/health` returns 503 when Supabase blips, and an active check on it w
 
 ## Caddy: what it checks, in order
 
-1. The `X-Azure-FDID` header must equal `FRONT_DOOR_ID`, else **403**.
+1. The `X-Azure-FDID` header must equal `FRONT_DOOR_ID` AND `X-Origin-Verify` must equal the vault key
+   `ORIGIN_VERIFY_SECRET` (32+ characters of `A-Z a-z 0-9 . _ ~ -`), else **403**. Front Door's rule set overwrites
+   `X-Origin-Verify` on every request, so a client-sent value never survives; the Front Door ID alone is not secret
+   (any Front Door can send it), the secret header closes that. Caddy deletes `X-Origin-Verify` before proxying, so
+   Next never sees it, and the log filter drops all headers. The compare is a plain string match (Caddy offers no
+   constant-time one). To rotate: change the Front Door rule and the vault value, then redeploy (`deploy.sh redeploy`).
 2. `X-Forwarded-Host` must be in `ALLOWED_HOSTS` (case-insensitive), else **403**. Front Door overwrites that header.
    It goes to Next as `Host` and `X-Forwarded-Host`.
 3. `X-Azure-SocketIP` must be a plain address, else **400** (an empty `X-Real-IP` would put all such traffic in one

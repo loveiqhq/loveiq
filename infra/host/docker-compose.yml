@@ -1,7 +1,7 @@
 # Run by deploy.sh as: docker compose --env-file /run/loveiq-env/compose.env -f docker-compose.yml ...
 # compose.env (tmpfs, 0600, written by deploy.sh) supplies IMAGE, IMAGE_BLUE, IMAGE_GREEN (all
 # <acr>.azurecr.io/loveiq-web@sha256:...), STAGE, ORIGIN_DOMAIN, AFD_FDID, AZURE_SUBSCRIPTION_ID,
-# AZURE_DNS_RESOURCE_GROUP, HOST_CLIENT_ID, GOOGLE_WIF_RESOURCE, AXIOM_TOKEN, AXIOM_DATASET, AXIOM_URL (optional).
+# AZURE_DNS_RESOURCE_GROUP, HOST_CLIENT_ID, GOOGLE_WIF_RESOURCE, AXIOM_TOKEN, AXIOM_DATASET, ORIGIN_VERIFY.
 # RAM plan (4 GiB host, limits not reservations): web 2 x 896M (both only during a deploy) + jobs 1024M
 # + caddy 160M + vector 160M + google-token 96M + cron 48M = ~3.3 GB.
 name: loveiq
@@ -55,6 +55,7 @@ services:
     environment:
       ORIGIN_DOMAIN: ${ORIGIN_DOMAIN:?set ORIGIN_HOSTNAME in /etc/loveiq/host.env}
       AFD_FDID: ${AFD_FDID:?set FRONT_DOOR_ID in /etc/loveiq/host.env} # `:?` also rejects empty
+      ORIGIN_VERIFY: ${ORIGIN_VERIFY:?ORIGIN_VERIFY_SECRET is missing from app-env}
       AZURE_SUBSCRIPTION_ID: ${AZURE_SUBSCRIPTION_ID:?}
       AZURE_DNS_RESOURCE_GROUP: ${AZURE_DNS_RESOURCE_GROUP:?}
       GOMEMLIMIT: 128MiB
@@ -161,7 +162,6 @@ services:
     environment:
       AXIOM_TOKEN: ${AXIOM_TOKEN:?}
       AXIOM_DATASET: ${AXIOM_DATASET:?}
-      AXIOM_URL: ${AXIOM_URL:-}
       STAGE: ${STAGE:?}
     volumes:
       - /opt/loveiq/run/vector:/etc/vector:ro # vector.yaml, copied there by deploy.sh

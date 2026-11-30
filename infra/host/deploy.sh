@@ -95,6 +95,7 @@ jq -e '[to_entries[] | select(.value | tostring | test("\n"))] | length == 0' <<
   || die "a secret value contains a newline"
 # Keys starting HOST_ belong to the host, not the app. Only the two Axiom keys are used.
 jq -r 'to_entries[] | select(.key | startswith("HOST_") | not)
+       | select(.key != "ORIGIN_VERIFY_SECRET")   # Caddy only, never the app
        | select(.key | test("^[A-Za-z_][A-Za-z0-9_]*$")) | "\(.key)=\(.value | tostring)"' <<<"$APP_JSON" \
   | write_atomic "$SECRETS/app.env"
 # curl reads the bearer from this header file (`-H @file`): never on a command line / in `ps`.
@@ -104,11 +105,14 @@ jq -r '"Authorization: Bearer \(.CRON_SECRET // error("CRON_SECRET missing"))"' 
 chown 65534:65534 "$SECRETS/cron-secrets/cron-auth"; chmod 0400 "$SECRETS/cron-secrets/cron-auth"
 AXIOM_TOKEN=$(jq -r '.HOST_AXIOM_TOKEN // empty' <<<"$APP_JSON")
 AXIOM_DATASET=$(jq -r '.HOST_AXIOM_DATASET // empty' <<<"$APP_JSON")
-AXIOM_URL=$(jq -r '.HOST_AXIOM_URL // empty' <<<"$APP_JSON")
+ORIGIN_VERIFY=$(jq -r '.ORIGIN_VERIFY_SECRET // empty' <<<"$APP_JSON")
 unset APP_JSON
 [[ -n $AXIOM_TOKEN && -n $AXIOM_DATASET ]] || die "HOST_AXIOM_TOKEN / HOST_AXIOM_DATASET missing from app-env"
 # compose interpolates `$` in --env-file values.
-[[ $AXIOM_TOKEN != *'$'* && $AXIOM_DATASET != *'$'* && $AXIOM_URL != *'$'* ]] || die "HOST_AXIOM_* must not contain a dollar sign"
+[[ $AXIOM_TOKEN != *'$'* && $AXIOM_DATASET != *'$'* ]] || die "HOST_AXIOM_* must not contain a dollar sign"
+# The origin secret Front Door adds as X-Origin-Verify; Caddy only. Plain characters, so it is safe in
+# the Caddyfile and in compose.env, and long enough to be a secret.
+validate_origin_secret "$ORIGIN_VERIFY" || die "ORIGIN_VERIFY_SECRET in app-env is missing, too short or has odd characters"
 
 # --- state: which color serves now ---------------------------------------------------------------
 ACTIVE=""; [[ -s $STATE/active ]] && ACTIVE=$(<"$STATE/active")
@@ -126,10 +130,10 @@ OTHER=${ACTIVE:-green}   # the color that is not being started
   printf 'IMAGE=%s\nIMAGE_BLUE=%s\nIMAGE_GREEN=%s\nSTAGE=%s\n' "$IMAGE" "$IMAGE_BLUE" "$IMAGE_GREEN" "$STAGE"
   printf 'ORIGIN_DOMAIN=%s\nAFD_FDID=%s\nAZURE_SUBSCRIPTION_ID=%s\nAZURE_DNS_RESOURCE_GROUP=%s\n' \
     "$ORIGIN_HOSTNAME" "$FRONT_DOOR_ID" "$AZURE_SUBSCRIPTION_ID" "$DNS_RESOURCE_GROUP"
-  printf 'HOST_CLIENT_ID=%s\nGOOGLE_WIF_RESOURCE=%s\nAXIOM_TOKEN=%s\nAXIOM_DATASET=%s\nAXIOM_URL=%s\n' \
-    "$HOST_CLIENT_ID" "$GOOGLE_WIF_RESOURCE" "$AXIOM_TOKEN" "$AXIOM_DATASET" "$AXIOM_URL"
+  printf 'HOST_CLIENT_ID=%s\nGOOGLE_WIF_RESOURCE=%s\nAXIOM_TOKEN=%s\nAXIOM_DATASET=%s\nORIGIN_VERIFY=%s\n' \
+    "$HOST_CLIENT_ID" "$GOOGLE_WIF_RESOURCE" "$AXIOM_TOKEN" "$AXIOM_DATASET" "$ORIGIN_VERIFY"
 } | write_atomic "$SECRETS/compose.env"
-unset AXIOM_TOKEN AXIOM_DATASET AXIOM_URL
+unset AXIOM_TOKEN AXIOM_DATASET ORIGIN_VERIFY
 
 dc() { docker compose --env-file "$SECRETS/compose.env" -f "$DIR/docker-compose.yml" "$@"; }
 
