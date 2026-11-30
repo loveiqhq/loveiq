@@ -562,6 +562,19 @@ describe("AP source classes", () => {
     for (const [ref, source] of Object.entries(byRef)) {
       expect(classifySource(t(null, null, { ref })), ref).toBe(source);
     }
+    // The AI assistants GEO phase 1 added (3 Dec 2026), as their pages link out: AI, not Referral.
+    for (const ref of [
+      "chat.deepseek.com",
+      "www.deepseek.com",
+      "grok.com",
+      "www.meta.ai",
+      "chat.mistral.ai",
+    ]) {
+      expect(classifySource(t(null, null, { ref })), ref).toBe("ai");
+    }
+    // A look-alike host is still another site.
+    expect(classifySource(t(null, null, { ref: "notgrok.com" }))).toBe("referral");
+    expect(classifySource(t(null, null, { ref: "meta.ai.example.com" }))).toBe("referral");
     // No referrer is Direct; a tagged visit or a Meta click keeps its tags' source.
     expect(classifySource(t(null, null))).toBe("direct");
     expect(classifySource(t("partner", null, { ref: "chatgpt.com" }))).toBe("referral");

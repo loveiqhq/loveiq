@@ -51,4 +51,24 @@ describe("robots.txt", () => {
       );
     }
   });
+
+  it("names the AI tools' search crawlers and fetchers too, each welcome to the public pages", async () => {
+    // Cosmetic ("*" lets them in already), so our policy toward each reads as intended.
+    const rules = [(await robotsFor("https://www.loveiq.org")).rules].flat();
+    for (const agent of [
+      "GPTBot",
+      "OAI-SearchBot",
+      "ChatGPT-User",
+      "ClaudeBot",
+      "Claude-SearchBot",
+      "Claude-User",
+      "PerplexityBot",
+      "Perplexity-User",
+      "meta-externalagent",
+    ]) {
+      const rule = rules.find((r) => r.userAgent === agent);
+      expect(rule, agent).toBeDefined();
+      expect(rule!.allow, agent).toBe("/");
+    }
+  });
 });

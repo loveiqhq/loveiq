@@ -5,9 +5,11 @@ import {
   getLandingPath,
   getStoredUtm,
   GLOBAL_UTM_KEY,
+  hostOfReferrer,
   LANDING_PATH_KEY,
   LEGACY_UTM_KEY,
   rememberLandingPath,
+  sanitizeReferrerHost,
   withoutTrackingParams,
 } from "@shared/url/utm";
 
@@ -395,5 +397,43 @@ describe("withoutTrackingParams", () => {
 
   it("leaves a path with no query alone", () => {
     expect(withoutTrackingParams("/survey")).toBe("/survey");
+  });
+});
+
+describe("hostOfReferrer — the referring site, as the visit log keeps it (proxy.ts)", () => {
+  it("keeps only the hostname, lowercased: never the address, which can carry the words searched", () => {
+    expect(hostOfReferrer("https://Chatgpt.com/c/68a1?model=x")).toBe("chatgpt.com");
+    expect(hostOfReferrer("https://www.google.com/search?q=love+quiz")).toBe("www.google.com");
+    expect(hostOfReferrer("android-app://com.google.android.gm/")).toBe("com.google.android.gm");
+  });
+
+  it("gives none for no referrer, a malformed one, our own pages, Stripe's checkout or the page's own host", () => {
+    for (const referrer of [null, undefined, "", "not a url"]) {
+      expect(hostOfReferrer(referrer), String(referrer)).toBeNull();
+    }
+    expect(hostOfReferrer("https://www.loveiq.org/glossary/desire")).toBeNull();
+    expect(hostOfReferrer("https://staging.loveiq.org/")).toBeNull();
+    expect(hostOfReferrer("https://checkout.stripe.com/c/pay/cs_live_x")).toBeNull();
+    // A preview deployment's own pages, on a host that is neither of ours above.
+    expect(
+      hostOfReferrer("https://loveiq-git-x.vercel.app/a", "loveiq-git-x.vercel.app")
+    ).toBeNull();
+    expect(hostOfReferrer("https://perplexity.ai/", "loveiq-git-x.vercel.app")).toBe(
+      "perplexity.ai"
+    );
+  });
+});
+
+describe("sanitizeReferrerHost — a host cleaned where it is written", () => {
+  it("lowercases, keeps letters, digits, dots and hyphens, and caps it at 100", () => {
+    expect(sanitizeReferrerHost("Evil.COM/<x>")).toBe("evil.comx");
+    expect(sanitizeReferrerHost(`${"a".repeat(150)}.com`)).toHaveLength(100);
+  });
+
+  it("gives none for nothing, or for our own sites", () => {
+    expect(sanitizeReferrerHost(undefined)).toBeUndefined();
+    expect(sanitizeReferrerHost("<>")).toBeUndefined();
+    expect(sanitizeReferrerHost("www.loveiq.org")).toBeUndefined();
+    expect(sanitizeReferrerHost("checkout.stripe.com")).toBeUndefined();
   });
 });

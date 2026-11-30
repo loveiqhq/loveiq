@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
 import { ADMIN_TEAM_EMAIL } from "@shared/auth/admin-team";
@@ -10,11 +10,13 @@ import {
   isLiveLandingArm,
   type LandingVariant,
 } from "@shared/experiments/landingVariant";
-import { sanitizeUtmSource } from "@shared/url/utm";
+import { hostOfReferrer, sanitizeUtmSource } from "@shared/url/utm";
 import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
+import { aiRobotOf, aiRobotPath } from "@shared/http/ai-robot";
+import { recordAiRobotFetch } from "@shared/observability/recordAiRobotFetch";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import { cronsAllowedHere } from "@shared/http/cron-platform";
 import {
@@ -471,6 +473,9 @@ const INTERNAL_HEADERS = [
   "x-liq-new-visit",
   "x-liq-new-visit-utm",
   "x-liq-new-visit-offer",
+  "x-liq-new-visit-ref",
+  "x-liq-new-visit-medium",
+  "x-liq-new-visit-campaign",
   "x-liq-new-survey",
   "x-admin-email",
 ] as const;
@@ -484,6 +489,21 @@ function withoutInternalHeaders(headers: Headers): Headers {
 /** The admin's pages and API, behind the admin gate below. */
 function isAdminPath(path: string): boolean {
   return path.startsWith("/admin") || path.startsWith("/api/admin");
+}
+
+/**
+ * An AI robot's fetch of a page (shared/http/ai-robot.ts), counted per page and day once the
+ * response is on its way: which pages the AI tools read, and how often. A bot is never a visit
+ * (BOT_UA_REGEX), so this count is the only trace one leaves in our data. GETs only, and never
+ * the API or the dashboard.
+ */
+function countAiRobotFetch(request: NextRequest): void {
+  if (request.method !== "GET") return;
+  const path = request.nextUrl.pathname;
+  if (path.startsWith("/api") || path.startsWith("/_next") || isAdminPath(path)) return;
+  const robot = aiRobotOf(request.headers.get("user-agent"));
+  if (!robot) return;
+  after(() => recordAiRobotFetch(robot, aiRobotPath(path)));
 }
 
 /** Next's router prefetch, by the two headers the matcher's `missing` used to name. */
@@ -555,6 +575,8 @@ export async function proxy(request: NextRequest) {
       }
     }
   }
+
+  countAiRobotFetch(request);
 
   // Next's own router prefetch is gated above and gets nothing else here: no CSP, no cookie, no
   // visit counted. The matcher used to leave prefetches out (`missing`), which skipped the
@@ -795,6 +817,19 @@ export async function proxy(request: NextRequest) {
       sanitizeUtmSource(request.nextUrl.searchParams.get("utm_source")) ??
       (hasGoogleClickId ? "google" : undefined);
     if (utmSource) requestHeaders.set("x-liq-new-visit-utm", utmSource);
+    // Where the visit came from, by the survey tracker's rule (hostOfReferrer): the referring
+    // site's host, so an untagged visit from an AI assistant, a search engine or a social site
+    // can be told from Direct; and the link's medium and campaign, cleaned like its source.
+    // Each is NULL on the row when absent (recordVisit.ts cleans them again where it writes).
+    const referrerHost = hostOfReferrer(
+      request.headers.get("referer"),
+      new URL(request.url).hostname
+    );
+    if (referrerHost) requestHeaders.set("x-liq-new-visit-ref", referrerHost);
+    const utmMedium = sanitizeUtmSource(request.nextUrl.searchParams.get("utm_medium"));
+    if (utmMedium) requestHeaders.set("x-liq-new-visit-medium", utmMedium);
+    const utmCampaign = sanitizeUtmSource(request.nextUrl.searchParams.get("utm_campaign"));
+    if (utmCampaign) requestHeaders.set("x-liq-new-visit-campaign", utmCampaign);
   }
 
   /**
