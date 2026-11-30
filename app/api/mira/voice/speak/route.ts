@@ -97,14 +97,17 @@ export async function POST(request: Request) {
             ANON_ALL_CHARS_PER_DAY,
           ],
         ];
-    const budget = await Promise.all(
-      budgets.flatMap(([id, bucket, chars]) =>
+    // One budget after another, stopping at the first that is used up, so a refused call never
+    // spends the next: above all the budget every signed-out browser shares (security review,
+    // 30 Nov 2026).
+    for (const [id, bucket, chars] of budgets) {
+      const spent = await Promise.all(
         Array.from({ length: units }, () =>
           checkRateLimit(id, { bucket, limit: chars / UNIT, windowMs: DAY_MS })
         )
-      )
-    );
-    if (budget.some((b) => !b.allowed)) return refuse("Please try again later.", 429);
+      );
+      if (spent.some((b) => !b.allowed)) return refuse("Please try again later.", 429);
+    }
 
     const voice = encodeURIComponent(process.env.MIRA_TTS_VOICE || DEFAULT_VOICE);
     const code = parsed.data.lang.split("-")[0]!.toLowerCase();
