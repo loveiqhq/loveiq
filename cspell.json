@@ -24,7 +24,6 @@
   "ignorePaths": [
     "node_modules/**",
     "**/node_modules/**",
-    "infra/cdk.out/**",
     ".next/**",
     ".agents/**",
     ".claude/**",

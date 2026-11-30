@@ -1,0 +1,20 @@
+name: Install Bicep
+description: Download the pinned Bicep CLI release, verify its SHA-256, put it on PATH as `bicep` and export BICEP.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BICEP_VERSION: v0.49.2
+        # linux-x64 asset of the release above; matches the digest GitHub shows for it.
+        BICEP_SHA256: 0ab9de90c2493f206f8281bae74f9ee2d5ed3605548dab1adf41fef185e1f7c5
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/bicep"
+        mkdir -p "$dir"
+        curl -fsSL --retry 5 -o "$dir/bicep" \
+          "https://github.com/Azure/bicep/releases/download/${BICEP_VERSION}/bicep-linux-x64"
+        echo "${BICEP_SHA256}  $dir/bicep" | sha256sum -c -
+        chmod +x "$dir/bicep"
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "BICEP=$dir/bicep" >> "$GITHUB_ENV"

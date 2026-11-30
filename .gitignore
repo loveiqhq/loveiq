@@ -102,6 +102,3 @@ supabase/config.toml
 
 # Vitest blob reports and cache (CI shards their runs; `vitest --merge-reports` reads .vitest/blob)
 .vitest/
-
-# AWS CDK synth output (infra/)
-infra/cdk.out

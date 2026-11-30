@@ -1,0 +1,31 @@
+{
+  "analyzers": {
+    "core": {
+      "enabled": true,
+      "rules": {
+        "no-hardcoded-env-urls": { "level": "error" },
+        "no-unused-params": { "level": "error" },
+        "no-unused-vars": { "level": "error" },
+        "no-unused-existing-resources": { "level": "error" },
+        "no-unnecessary-dependson": { "level": "error" },
+        "use-parent-property": { "level": "error" },
+        "use-recent-api-versions": { "level": "warning", "maxAgeInDays": 730 },
+        "secure-secrets-in-params": { "level": "error" },
+        "secure-parameter-default": { "level": "error" },
+        "outputs-should-not-contain-secrets": { "level": "error" },
+        "protect-commandtoexecute-secrets": { "level": "error" },
+        "admin-username-should-not-be-literal": { "level": "error" },
+        "use-stable-vm-image": { "level": "error" },
+        "use-secure-value-for-secure-inputs": { "level": "error" },
+        "prefer-interpolation": { "level": "error" },
+        "simplify-interpolation": { "level": "error" },
+        "no-conflicting-metadata": { "level": "error" },
+        "explicit-values-for-loc-params": { "level": "error" },
+        "no-loc-expr-outside-params": { "level": "off" },
+        "artifacts-parameters": { "level": "error" },
+        "max-asserts": { "level": "error" },
+        "nested-deployment-template-scoping": { "level": "error" }
+      }
+    }
+  }
+}
