@@ -55,7 +55,7 @@ Survey answers were collected for archetype scoring. A future product decision c
 
 ### R3.3 — Vendor processor risk (MEDIUM)
 
-Stripe, Resend, Supabase and Vercel each process some personal data. Microsoft (Clarity) receives personal data as an INDEPENDENT CONTROLLER, not a processor — see ROPA §"Microsoft Clarity is an independent controller".
+Stripe, Resend and Microsoft Azure (hosting and database) each process some personal data. Microsoft (Clarity) receives personal data as an INDEPENDENT CONTROLLER, not a processor — see ROPA §"Microsoft Clarity is an independent controller".
 
 - **Mitigations**: DPAs on file with each processor (out-of-repo legal docs). No DPA exists or is obtainable for Clarity — Microsoft runs it as its own controller and does not sign processor addenda. **As of 2026-08-10 there is no technical safeguard either**: consent-gating and the survey mask were both removed by owner decision, so Art. 9 answers reach an independent controller with neither a contract nor consent behind them. Needs legal sign-off. Resend open and click tracking: on for the whole sending domain by owner decision 2026-10-14 (clicks had stayed on; opens follow the disclosure in privacy policy §7.3), see `docs/runbooks/SECURITY.md` T-13/T-14 and §6 below. Our own per-email record keeps ids and a time only.
 
@@ -102,7 +102,7 @@ pseudonymised special-category data, not anonymous data.
     and there is no link sharing. Every upload first checks the folder and every file it will
     replace are still like that (owned by `ec@`, individual loveiq.org accounts only, no link,
     domain or group sharing) and writes nothing if not.
-  - Refreshes run on the server (Vercel, already a processor of this data) when someone asks
+  - Refreshes run on the server (Microsoft Azure, already a processor of this data) when someone asks
     Jarvis, or from a laptop with the script. The data never passes through a chat or an AI
     model. Anyone who can use Jarvis can start one; that changes how fresh the copy is, not who
     can open it.
@@ -158,7 +158,7 @@ named, reachable person to wanting help with their sex life.
 
 Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the residual-risk audit plan (`C:\claude-home\plans\read-the-file-read-txt-mutable-quilt.md`).
 
-- TLS in transit; Supabase encryption at rest
+- TLS in transit; encryption at rest on Azure
 - CSP (R-11 report-uri), HSTS preload (R-12), CORP (T-16), COOP, X-Frame-Options DENY
 - CSRF double-submit cookie + rotation on admin login (R-03)
 - Rate-limiting per-IP + per-IP+submission (R-08 IPv6 /64 collapse, R-18 per-submission cap)
@@ -167,7 +167,7 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
 - Webhook signature verification + livemode guard (Stripe T-01) + idempotency (Stripe payment_webhook_event UNIQUE; Resend resend_webhook_event UNIQUE; per-email events keyed per email and kind, so a retry adds no row)
 - Optimistic locking on admin PATCH (F-05)
 - Kill switches for survey/nurture (F-12)
-- Backups: Supabase's daily backups (7 days, no PITR) and a weekly encrypted copy outside Supabase (30 days); DR runbook (F-11)
+- Backups: the Azure database's own backups (14 days) and a weekly encrypted copy in a separate Azure storage account (30 days); DR runbook (F-11)
 
 ## 6. Outstanding gaps (re-review when these change)
 
@@ -272,34 +272,33 @@ are left out of Mira's statistics.
   (`mira_nudge`: kind, fixed subject, day, sent, delivered, first opened, clicked) and sign-in code
   rows (`mira_sign_in_code`: address, time, guesses).
 - Technical: a random browser id (`mira_anon` cookie, one year), the sign-in cookie (`mira-auth`),
-  IP and email addresses as rate-limit keys (Upstash), request logs (Vercel).
+  IP and email addresses as rate-limit keys (Upstash), request logs (Azure).
 - Analytics: what the site-wide tools record on Mira's pages, which includes the chat as it
   appears on screen.
 
 **Flow**: the browser sends each message with the chat so far (the latest 24 turns) to
-`/api/mira/chat` on Vercel in Frankfurt. A message plainly about suicide or self-harm gets a fixed
+`/api/mira/chat` on Azure in the Netherlands. A message plainly about suicide or self-harm gets a fixed
 reply and support lines without a model call (`features/mira/server/safety.ts`). Otherwise the
 route sends the fixed instructions (no personal data), the person's context and the turns to
 Anthropic's Messages API. It sets no `inference_geo`, so Anthropic routes the request globally. For
-account holders with memory on, the turns are stored in Supabase in Zurich. Anonymous chats stay in
+account holders with memory on, the turns are stored in our database on Azure in the Netherlands. Anonymous chats stay in
 the browser's local storage until a sign-up carries them into the account. Nothing logs the prompt
 or the conversation.
 
 ### 7.3 Recipients and transfers
 
-| Recipient                                             | Role                              | What it receives                                                                  | Where, and transfer basis                                                                          |
-| ----------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Anthropic Ireland, Limited, with Anthropic, PBC (USA) | Processor (Commercial Terms, DPA) | the messages, the chat so far, the person's context; the nudge prompts            | stored in the USA; requests routed to the USA, Europe, Asia or Australia; SCCs (Modules 2 and 3)   |
-| Supabase Inc.                                         | Processor                         | everything Mira stores, and the sign-in users                                     | Zurich (`eu-central-2`): Swiss adequacy decision; Supabase Inc.'s own access: its DPA (to confirm) |
-| Vercel Inc.                                           | Processor                         | every request (IP, user agent, URL), messages in transit                          | functions in Frankfurt (`fra1`); company in the USA: DPF and SCCs                                  |
-| Resend Inc.                                           | Processor                         | email address, sign-in codes, nudge text; opens and clicks with IP and user agent | USA: SCCs                                                                                          |
-| Upstash Inc.                                          | Processor                         | rate-limit keys: IP address, email address, browser id                            | region to confirm; SCCs in its DPA (to confirm)                                                    |
-| Google Ireland Ltd. (Sign in with Google)             | Independent controller            | the email address it confirms, and that the person signed in to the "Mira" client | USA: DPF                                                                                           |
-| PostHog Inc.                                          | Processor                         | events, autocapture and session recordings of Mira's pages, chat text included    | EU (Frankfurt); PostHog Inc. is in the DPF                                                         |
-| Microsoft Ireland Operations Ltd. (Clarity)           | Independent controller            | recordings and heatmaps of Mira's pages, chat text included, without consent      | USA: DPF                                                                                           |
-| Google Ireland Ltd. (Analytics, Tag Manager)          | Processor                         | page views and events; identifiers only with cookie consent                       | USA: DPF                                                                                           |
-| Google Ireland Ltd. (Ads)                             | Independent controller            | its tag runs on Mira's pages and may set `_gcl_au` before the banner is answered  | USA: DPF                                                                                           |
-| CookieYes Ltd.                                        | Processor                         | the consent record                                                                | UK: adequacy decision                                                                              |
+| Recipient                                             | Role                              | What it receives                                                                                    | Where, and transfer basis                                                                        |
+| ----------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Anthropic Ireland, Limited, with Anthropic, PBC (USA) | Processor (Commercial Terms, DPA) | the messages, the chat so far, the person's context; the nudge prompts                              | stored in the USA; requests routed to the USA, Europe, Asia or Australia; SCCs (Modules 2 and 3) |
+| Microsoft Ireland Operations Limited (Azure)          | Processor                         | everything Mira stores, the sign-in users, every request (IP, user agent, URL), messages in transit | Netherlands (West Europe), EU; Microsoft's DPA and SCCs (to confirm)                             |
+| Resend Inc.                                           | Processor                         | email address, sign-in codes, nudge text; opens and clicks with IP and user agent                   | USA: SCCs                                                                                        |
+| Upstash Inc.                                          | Processor                         | rate-limit keys: IP address, email address, browser id                                              | region to confirm; SCCs in its DPA (to confirm)                                                  |
+| Google Ireland Ltd. (Sign in with Google)             | Independent controller            | the email address it confirms, and that the person signed in to the "Mira" client                   | USA: DPF                                                                                         |
+| PostHog Inc.                                          | Processor                         | events, autocapture and session recordings of Mira's pages, chat text included                      | EU (Frankfurt); PostHog Inc. is in the DPF                                                       |
+| Microsoft Ireland Operations Ltd. (Clarity)           | Independent controller            | recordings and heatmaps of Mira's pages, chat text included, without consent                        | USA: DPF                                                                                         |
+| Google Ireland Ltd. (Analytics, Tag Manager)          | Processor                         | page views and events; identifiers only with cookie consent                                         | USA: DPF                                                                                         |
+| Google Ireland Ltd. (Ads)                             | Independent controller            | its tag runs on Mira's pages and may set `_gcl_au` before the banner is answered                    | USA: DPF                                                                                         |
+| CookieYes Ltd.                                        | Processor                         | the consent record                                                                                  | UK: adequacy decision                                                                            |
 
 Google's roles are Google's own list: Analytics and Tag Manager are processor services, Google Ads a
 controller service ([business.safety.google/adsservices](https://business.safety.google/adsservices/)).
@@ -420,7 +419,7 @@ Google's tags and CookieYes load too. Clarity runs without consent site-wide (ow
 #### M6 — Transfers to the USA (MEDIUM)
 
 - **Measures**: Anthropic as a processor under SCCs, deleting within 30 days and not training on
-  the data; the context sent is minimal. Resend under SCCs; Vercel, Google, Microsoft and PostHog
+  the data; the context sent is minimal. Resend under SCCs; Google, Microsoft and PostHog
   under the DPF.
 - **Residual**: medium. US authorities' access remains possible. Sex and health topics may trip
   Anthropic's trust and safety classifiers more often than other chats, and a flagged chat is kept
@@ -463,7 +462,7 @@ Google's tags and CookieYes load too. Clarity runs without consent site-wide (ow
   any words and unlinks the rest.
 - Sign-in codes: deleted when used, otherwise after a day. Sign-ins that never finished sign-up:
   24 hours.
-- Backups: Supabase's daily backups for 7 days and the weekly copy for 30 days
+- Backups: the Azure database's own backups for 14 days and the weekly copy for 30 days
   ([DISASTER_RECOVERY.md](../runbooks/DISASTER_RECOVERY.md)).
 - Rate-limit counters: expire by themselves, within 30 days at most.
 - Anthropic: 30 days; flagged chats up to 2 years, classification scores up to 7 years.
@@ -503,7 +502,7 @@ take one of the M5 measures.
    Germany) and that no zero data retention agreement exists; check the DPF list and the list of
    subprocessors. The DPA's "special categories: None" (Schedule 1, B.3) stays as it is (7.7,
    item 5).
-2. **Supabase and Upstash**: confirm the SCCs for Supabase Inc.'s own access and Upstash's region.
+2. **Microsoft Azure and Upstash**: confirm Microsoft's DPA and SCCs for its own access, that Front Door's edge handling of requests is covered, and Upstash's region.
 3. **Consent scope**: resolved 20 Nov 2026: the consent now names counting "without my words, how
    Mira is used and whether she helps" (labels, body check comparisons), within version
    `mira-2026-11-21`, which had not shipped yet.

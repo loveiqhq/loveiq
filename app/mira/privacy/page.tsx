@@ -24,19 +24,11 @@ const RECIPIENTS = [
       "Stored in the USA. It may be processed in the USA, Europe, Asia or Australia. EU standard contractual clauses.",
   },
   {
-    who: "Supabase",
-    role: "Processor. Our database and sign-in.",
-    gets: "Everything Mira saves about you, as listed above.",
-    basis: "As for each kind of data above",
-    where: "Zurich, Switzerland. The EU recognises Switzerland as safe (adequacy decision).",
-  },
-  {
-    who: "Vercel",
-    role: "Processor. Hosts the site; our servers run in Frankfurt.",
-    gets: "Your IP address, browser details and the pages you open. Your messages pass through.",
-    basis: "Our contract with you; our legitimate interest",
-    where:
-      "Frankfurt, Germany. Vercel is a US company: EU–US Data Privacy Framework and EU standard contractual clauses.",
+    who: "Microsoft Azure (Microsoft Ireland Operations Limited)",
+    role: "Processor. Hosts the site, our database and sign-in.",
+    gets: "Everything Mira saves about you, as listed above. Also your IP address, browser details and the pages you open. Your messages pass through.",
+    basis: "As for each kind of data above; our contract with you; our legitimate interest",
+    where: "The Netherlands (EU).",
   },
   {
     who: "Resend",
