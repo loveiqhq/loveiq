@@ -184,4 +184,5 @@ volumes:
   vector_data:
   run_loveiq:
     driver: local
-    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=0" }
+    # Owned by nobody (65534): google-token writes the token as that user; the app mounts it read-only.
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=65534,gid=65534" }

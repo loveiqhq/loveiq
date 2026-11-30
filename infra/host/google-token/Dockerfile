@@ -4,5 +4,7 @@
 FROM alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 RUN apk add --no-cache curl jq ca-certificates
 COPY refresh.sh /usr/local/bin/refresh.sh
-# Runs as root with every capability dropped (compose): /run/loveiq is a root-owned tmpfs volume.
+# Non-root (nobody), every capability dropped (compose). /run/loveiq is a tmpfs volume owned by
+# 65534 (docker-compose.yml), so the token is writable here, readable by the app, and never on disk.
+USER 65534:65534
 ENTRYPOINT ["/bin/sh", "/usr/local/bin/refresh.sh"]
