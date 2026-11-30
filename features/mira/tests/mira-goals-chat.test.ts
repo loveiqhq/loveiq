@@ -40,6 +40,13 @@ import { askModel } from "@features/mira/server/model";
 import { getMiraAccount } from "@features/mira/server/session";
 import { getProfile, logMiraEvent } from "@features/mira/server/store";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /** Challenges & goals in the chat: Mira's suggestion reaches the page, her context gets the goals. */
 
 const LEA = { id: "6f2c4a1e-1111-4222-8333-944455556666", email: "lea@example.com" };

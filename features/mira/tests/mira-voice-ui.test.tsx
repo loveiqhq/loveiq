@@ -8,6 +8,13 @@ import { CONSENT_VERSION, VOICE_NOTICE_VERSION } from "@features/mira/server/con
 import MiraChat from "@features/mira/ui/MiraChat";
 import { TURN_PAUSE_MS } from "@features/mira/ui/voice/useVoice";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /** Talking to Mira in the chat: the browser's recognizer and voice are fakes the test drives. */
 
 type Result = [text: string, final: boolean];
@@ -188,7 +195,7 @@ describe("Talk", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start talking" }));
     // The agreement is recorded with its wording's version.
     expect(calls("POST /api/mira/event").filter((b) => b.type === "voice_notice")).toEqual([
-      { type: "voice_notice", version: "mira-voice-2026-11-30" },
+      { type: "voice_notice", version: VOICE_NOTICE_VERSION },
     ]);
     expect(mic()).toMatchObject({ started: true, continuous: true, interimResults: true });
     expect(mic().lang).toBe(navigator.language);
@@ -196,8 +203,9 @@ describe("Talk", () => {
     expect(screen.getByRole("status", { name: "" }).textContent).toContain("Mira is listening");
     // Asked once: the next session starts listening straight away.
     expect(JSON.parse(localStorage.getItem("mira.voice.notice.v1")!)).toEqual({
-      version: "mira-voice-2026-11-30",
+      version: VOICE_NOTICE_VERSION,
     });
+    expect(VOICE_NOTICE_VERSION).toBe("mira-voice-2026-11-30b");
   });
 
   it("asks again when the notice's wording changed since this browser agreed", async () => {
@@ -445,16 +453,19 @@ describe("a spoken turn", () => {
 });
 
 describe("the end of a session", () => {
-  it("counts a signed-out session's end, never its words, and leaves the sign-up card after the free message", async () => {
+  it("counts a signed-out session's end, never its words, and goes on after the last free chat's reply, with no sign-up card", async () => {
     replies["POST /api/mira/chat"] = () => ({ body: { reply: REPLY, sources: [], freeLeft: 0 } });
     render(<MiraChat signedIn={false} initialChatId={null} />);
     talk();
     await sayToMira("It's the lights");
     await waitFor(() => expect(spoken().length).toBeGreaterThan(0));
-    // While she says it, the panel (and End) stays; the sign-up card follows.
+    // The last free conversation goes on: the panel stays, and she listens again.
     expect(screen.getByRole("region", { name: "Talking with Mira" })).toBeTruthy();
-    expect(screen.queryByText("Keep talking with Mira, for free")).toBeNull();
+    expect(screen.queryByText("You've used your 6 free conversations")).toBeNull();
     await finishSpeaking();
+    await waitFor(() => expect(screen.getByText("Mira is listening")).toBeTruthy());
+    expect(screen.queryByText("You've used your 6 free conversations")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "End" }));
     await waitFor(() => expect(calls("POST /api/mira/recordings")).toHaveLength(1));
     const [end] = calls("POST /api/mira/recordings");
     expect(Object.keys(end!).sort()).toEqual([
@@ -466,7 +477,8 @@ describe("the end of a session", () => {
       "turns",
     ]);
     expect(end).toMatchObject({ mode: "service", turns: 1, chatId: null });
-    expect(screen.getByText("Keep talking with Mira, for free")).toBeTruthy();
+    // The card comes only when the server answers gate, or New chat is pressed at none left.
+    expect(screen.queryByText("You've used your 6 free conversations")).toBeNull();
     expect(screen.queryByRole("region", { name: "Talking with Mira" })).toBeNull();
   });
 
@@ -625,8 +637,8 @@ describe("an under-18 stop in a voice session", () => {
     talk();
     await sayToMira("I'm 15");
     await waitFor(() => expect(screen.getByText(STOP_G)).toBeTruthy());
-    expect(screen.queryByText("Keep talking with Mira, for free")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Create free account" })).toBeNull();
+    expect(screen.queryByText("You've used your 6 free conversations")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Sign up free" })).toBeNull();
   });
 
   it("keeps nothing when End was tapped while that turn was on its way: no save, no 'couldn't be saved'", async () => {
@@ -695,22 +707,23 @@ describe("the sign-up stop in a voice session (everyone signed out)", () => {
   const lastFree = () => {
     replies["POST /api/mira/chat"] = () => ({ body: { reply: REPLY, sources: [], freeLeft: 0 } });
   };
-  const signUpCard = () => screen.queryByText("Keep talking with Mira, for free");
+  const signUpCard = () => screen.queryByText("You've used your 6 free conversations");
+  // The reply that used the last free conversation goes on (no card, she listens again); only the
+  // server's gate, a seventh chat, ends the session and brings the card.
 
-  it("ends the session when the person talks over her last free reply, and shows the sign-up card", async () => {
+  it("goes on when the person talks over her last free reply", async () => {
     lastFree();
     render(<MiraChat signedIn={false} initialChatId={null} />);
     talk();
     await sayToMira("It's the lights");
     await waitFor(() => expect(spoken().length).toBeGreaterThan(0));
     mic().hear(["wait I have one more question", false]);
-    expect(screen.queryByRole("region", { name: "Talking with Mira" })).toBeNull();
-    expect(signUpCard()).toBeTruthy();
-    expect(listening()).toHaveLength(0);
+    expect(screen.getByRole("region", { name: "Talking with Mira" })).toBeTruthy();
+    expect(signUpCard()).toBeNull();
     expect(calls("POST /api/mira/chat")).toHaveLength(1);
   });
 
-  it("ends the session when the tab is left during her last free reply: no Resume", async () => {
+  it("goes on when the tab is left and come back to during her last free reply", async () => {
     lastFree();
     render(<MiraChat signedIn={false} initialChatId={null} />);
     talk();
@@ -718,12 +731,11 @@ describe("the sign-up stop in a voice session (everyone signed out)", () => {
     await waitFor(() => expect(spoken().length).toBeGreaterThan(0));
     leaveTab();
     comeBack();
-    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
-    expect(signUpCard()).toBeTruthy();
-    expect(listening()).toHaveLength(0);
+    expect(screen.getByRole("region", { name: "Talking with Mira" })).toBeTruthy();
+    expect(signUpCard()).toBeNull();
   });
 
-  it("ends the session on Try again after the microphone failed during her last free reply", async () => {
+  it("goes on after Try again when the microphone failed during her last free reply", async () => {
     lastFree();
     render(<MiraChat signedIn={false} initialChatId={null} />);
     talk();
@@ -731,8 +743,18 @@ describe("the sign-up stop in a voice session (everyone signed out)", () => {
     await waitFor(() => expect(spoken().length).toBeGreaterThan(0));
     act(() => mic().onerror?.({ error: "network" }));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("region", { name: "Talking with Mira" })).toBeTruthy();
+    expect(signUpCard()).toBeNull();
+  });
+
+  it("ends the session and shows the sign-up card when a spoken turn is answered with the gate", async () => {
+    replies["POST /api/mira/chat"] = () => ({ body: { gate: true, freeLeft: 0 } });
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    talk();
+    mic().hear(["It's the lights", true]);
+    fireEvent.click(screen.getByRole("button", { name: "Send what you said" }));
+    await waitFor(() => expect(signUpCard()).toBeTruthy());
     expect(screen.queryByRole("region", { name: "Talking with Mira" })).toBeNull();
-    expect(signUpCard()).toBeTruthy();
     expect(listening()).toHaveLength(0);
   });
 

@@ -4,17 +4,21 @@
  *   POST { text, lang, previous? }  one sentence of Mira's reply, spoken by ElevenLabs and
  *        streamed back as audio/mpeg. text is at most 600 characters; an EMPTY text is the
  *        browser's readiness check: always 200 { ready }, true once everything below passes, and
- *        no audio is made (a voice that is off leaves no error in the console). Signed in only
- *        (401), never for someone stopped as under 18 (403 { minor: true }), 503 while
+ *        no audio is made (a voice that is off leaves no error in the console). Signed in, or signed
+ *        out within smaller budgets (Marcus, LoveIQ Sync 30 Nov 2026: Talk before an account); never
+ *        for someone stopped as under 18 (403 { minor: true }), 503 while
  *        ELEVENLABS_API_KEY is unset. The text is Mira's own reply, which tells ElevenLabs what the
  *        person said to her: /mira/privacy and the voice notice name it (on since 30 Nov 2026), and
  *        each clip is deleted from ElevenLabs' history once it is sent (forget). The text is never
  *        logged; the KPI is voice_spoken { engine: "server", chars }.
  *
- * CSRF, per-IP rate limit, and a daily character budget per account (CHARS_PER_DAY).
+ * CSRF, per-IP rate limit, and a daily character budget per account (CHARS_PER_DAY); signed out,
+ * per browser, per network and for every signed-out browser together (ANON_CHARS_PER_DAY,
+ * ANON_ALL_CHARS_PER_DAY).
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { anonId } from "@features/mira/server/anon";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 import { logMiraEvent } from "@features/mira/server/store";
@@ -34,6 +38,11 @@ const OUTPUT_FORMAT = "mp3_44100_64";
 const UPSTREAM_MS = 15_000;
 /** Characters one account may have spoken per day. */
 export const CHARS_PER_DAY = 30_000;
+/** Signed out: characters one browser may have spoken per day (three of them per network)... */
+export const ANON_CHARS_PER_DAY = 3_000;
+/** ...and every signed-out browser together, so a voice nobody signed up for can't spend the plan. */
+export const ANON_ALL_CHARS_PER_DAY = 20_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** The budget is counted in units of this many characters (the rate limiter counts calls). */
 const UNIT = 100;
 
@@ -66,23 +75,33 @@ export async function POST(request: Request) {
 
   try {
     const account = await getMiraAccount();
-    const minor = account ? await isMinor(account.id) : false;
+    // Signed out, the browser's own id (made here on Talk's first readiness check, after its consent).
+    const anon = account ? null : await anonId();
+    const minor = await isMinor(account?.id ?? null);
     const key = process.env.ELEVENLABS_API_KEY;
     // The readiness check is always a 200, so a voice that is off leaves no error in the console.
-    if (!text) return NextResponse.json({ ready: Boolean(account && !minor && key) });
-    if (!account) return refuse("Please sign in.", 401);
+    if (!text) return NextResponse.json({ ready: Boolean(!minor && key) });
     if (minor) return refuse("Mira is only for adults.", 403, { minor: true });
     if (!key) return refuse("Mira's voice isn't switched on yet.", 503);
 
     // ponytail: the limiter counts calls, so a sentence costs one call per UNIT characters.
     const units = Math.ceil(text.length / UNIT);
+    const budgets: Array<[string, string, number]> = account
+      ? [[account.id, "mira-speak-day", CHARS_PER_DAY]]
+      : [
+          [anon!, "mira-speak-anon-day", ANON_CHARS_PER_DAY],
+          [getClientIp(request), "mira-speak-anon-ip", ANON_CHARS_PER_DAY * 3],
+          [
+            `all:${new Date().toISOString().slice(0, 10)}`,
+            "mira-speak-anon-all",
+            ANON_ALL_CHARS_PER_DAY,
+          ],
+        ];
     const budget = await Promise.all(
-      Array.from({ length: units }, () =>
-        checkRateLimit(account.id, {
-          bucket: "mira-speak-day",
-          limit: CHARS_PER_DAY / UNIT,
-          windowMs: 24 * 60 * 60 * 1000,
-        })
+      budgets.flatMap(([id, bucket, chars]) =>
+        Array.from({ length: units }, () =>
+          checkRateLimit(id, { bucket, limit: chars / UNIT, windowMs: DAY_MS })
+        )
       )
     );
     if (budget.some((b) => !b.allowed)) return refuse("Please try again later.", 429);
@@ -114,7 +133,11 @@ export async function POST(request: Request) {
       logger.warn({ status: upstream.status }, "mira voice: the speech service refused");
       return refuse("Unable to speak right now.", 502);
     }
-    logMiraEvent("voice_spoken", { userId: account.id }, { engine: "server", chars: text.length });
+    logMiraEvent(
+      "voice_spoken",
+      { userId: account?.id ?? null, anonId: anon },
+      { engine: "server", chars: text.length, signedIn: Boolean(account) }
+    );
     const clip = upstream.headers.get("history-item-id");
     if (clip) scheduleAfterResponse("mira-voice-forget", () => forget(key, clip));
     return new Response(upstream.body, {

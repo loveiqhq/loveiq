@@ -3,9 +3,15 @@ import miraConfig from "../content/mira-config.json";
 import { MIRA_SYSTEM_PROMPT } from "../content/system-prompt";
 import { REPLY_LANGUAGES } from "../reply-languages";
 import { SESSION_OPENING, slotLabel, zoneLabel } from "./calendar";
-import { SKIP_ANSWER } from "./config";
+import { MVP_ONLY, SKIP_ANSWER } from "./config";
 import { renderCards } from "./cards";
 import type { CheckForMira } from "./checks";
+
+/** Mira may offer a goal ([[GOAL:…]]) only while goals are shown: the MVP hides them (config.ts). */
+const GOAL_OFFER = MVP_ONLY
+  ? ""
+  : `
+- When the person settles on a small, concrete step they want to try, or asks for help setting a goal, you may offer it as a goal: add [[GOAL:the step]], at most 80 characters, written as something they do, such as [[GOAL:Leave one soft light on for the first minute]]. The app shows "Add as a goal" under your reply. At most one per reply, only when they seem to want it, never in a crisis reply and never for someone under 18.`;
 
 /**
  * Mira's instructions for one message, in two parts:
@@ -112,8 +118,7 @@ MARKERS FOR THE APP
 The app reads these markers and removes them before the person sees your reply. Put each on its own line at the very end, after the Sources line, and never add one to a crisis reply.
 - When your message asks one of the intake questions, add its marker, such as [[ASK:onset]], with the id in square brackets above. The app then shows that question's answers as buttons. One per message, and only for these questions.
 - When your reply suggests a therapist, a doctor or another health professional (rails 11 and 12, or a medical review alongside coaching), add [[REFER]].
-- When the person says or clearly shows that they are under 18 now (not when they talk about their past), add [[MINOR]] (rail 15), and put it first: on its own line at the very start of your reply, before anything else. It is the one marker that also goes in a crisis reply.
-- When the person settles on a small, concrete step they want to try, or asks for help setting a goal, you may offer it as a goal: add [[GOAL:the step]], at most 80 characters, written as something they do, such as [[GOAL:Leave one soft light on for the first minute]]. The app shows "Add as a goal" under your reply. At most one per reply, only when they seem to want it, never in a crisis reply and never for someone under 18.
+- When the person says or clearly shows that they are under 18 now (not when they talk about their past), add [[MINOR]] (rail 15), and put it first: on its own line at the very start of your reply, before anything else. It is the one marker that also goes in a crisis reply.${GOAL_OFFER}
 
 EVIDENCE CARDS
 These are the only research sources you may draw on. Cite a card by its id in your Sources line.

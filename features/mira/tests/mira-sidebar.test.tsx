@@ -16,6 +16,13 @@ import {
 import { groupChats } from "@features/mira/ui/MiraSidebar";
 import { sidebarClosed, sidebarCookie } from "@features/mira/ui/prefs";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /**
  * Mira's sidebar (29 Nov 2026): one sidebar on every signed-in page, the way ChatGPT and Claude
  * taught people to read one. New chat, every place, the person's chats, the account; closed to a

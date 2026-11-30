@@ -28,6 +28,13 @@ import SignUpFlow from "@features/mira/ui/SignUpFlow";
 import { Modal, SupportPanel } from "@features/mira/ui/SupportPanel";
 import { Wordmark } from "@features/mira/ui/MiraShell";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /** The audit fixes of 20 Nov 2026 on Mira's screens (the API routes are tested on their own). */
 
 /** `stream`: a reply Mira writes as she goes (server-sent events); `open`: until the page stops it. */
@@ -85,6 +92,8 @@ const typeAndSend = (text: string) => {
 /** This browser already gave the first-message consent, in the current wording. */
 const giveConsent = () =>
   localStorage.setItem("mira.consent.v1", JSON.stringify({ version: CONSENT_VERSION }));
+/** The sign-up card's title: it shows only when the server says gate, or New chat is pressed at 0. */
+const CARD = "You've used your 6 free conversations";
 /** The track events the page sent, by name. */
 const tracked = () =>
   calls("POST /api/mira/event")
@@ -462,7 +471,7 @@ describe("Chat", () => {
     // message goes straight to the fixed reply (or the crisis lines), never to the model.
     typeAndSend("hello");
     await waitFor(() => expect(calls("POST /api/mira/chat")).toHaveLength(2));
-    expect(screen.queryByRole("dialog", { name: "Before your first message" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Before you talk to Mira" })).toBeNull();
   });
 
   // Round-3 R3-ACCT-8 (lead decision): a stopped browser's next visit opened the usual welcome,
@@ -492,7 +501,7 @@ describe("Chat", () => {
     expect(screen.queryByRole("button", { name: miraConfig.starterChips[0] })).toBeNull();
     typeAndSend("hello");
     await waitFor(() => expect(calls("POST /api/mira/chat")).toHaveLength(1));
-    expect(screen.queryByRole("dialog", { name: "Before your first message" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Before you talk to Mira" })).toBeNull();
     expect(screen.queryByText(/free message|free account/)).toBeNull();
   });
 
@@ -1058,8 +1067,8 @@ describe("Body check", () => {
 });
 
 describe("First-message consent (wording of 21 Nov 2026)", () => {
-  // Asked in a short step when the first message is sent (Mark's minimal chat, 21 Nov 2026).
-  const step = () => screen.getByRole("dialog", { name: "Before your first message" });
+  // Asked in a short step: it opens with the page, and again at the first send or Talk once put off.
+  const step = () => screen.getByRole("dialog", { name: "Before you talk to Mira" });
   const required = () => within(step()).getByRole("checkbox", { name: /18 or older/ });
   const start = () => within(step()).getByRole("button", { name: "Start chatting" });
   const consentEvents = () => calls("POST /api/mira/event").filter((b) => b.type === "consent");
@@ -1069,7 +1078,7 @@ describe("First-message consent (wording of 21 Nov 2026)", () => {
     replies["POST /api/mira/chat"] = () => ({ body: { reply: "Try this." } });
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByRole("dialog", { name: "Before your first message" });
+    await screen.findByRole("dialog", { name: "Before you talk to Mira" });
     expect(required()).not.toBeChecked();
     expect(within(step()).getAllByRole("checkbox")).toHaveLength(1); // the rating box went (21 Nov)
     expect(start()).toBeDisabled();
@@ -1092,7 +1101,7 @@ describe("First-message consent (wording of 21 Nov 2026)", () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
     fireEvent.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" })
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Not now" })
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByLabelText("Message Mira")).toHaveValue("hi");
@@ -1104,15 +1113,16 @@ describe("First-message consent (wording of 21 Nov 2026)", () => {
     expect(calls("POST /api/mira/chat")).toEqual([
       expect.objectContaining({ message: miraConfig.starterChips[0] }),
     ]);
-    // The prompt went away with the welcome: focus is on the conversation, not lost.
-    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Conversation" }));
+    // The prompt went away with the welcome: focus went back to where the box was left (the
+    // composer, since the consent box opened with the page), not lost to the page.
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it("asks again in a browser that ticked an older wording, and not after this one", async () => {
     localStorage.setItem("mira.consent.v1", JSON.stringify("mira-2026-11-18"));
     const first = render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByRole("dialog", { name: "Before your first message" });
+    await screen.findByRole("dialog", { name: "Before you talk to Mira" });
     expect(required()).not.toBeChecked();
     first.unmount();
 
@@ -1121,6 +1131,38 @@ describe("First-message consent (wording of 21 Nov 2026)", () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
     await screen.findByText("Try this.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens with the page for a signed-out browser without the consent, and Not now closes it until the first send", async () => {
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    const box = await screen.findByRole("dialog", { name: "Before you talk to Mira" });
+    expect(
+      within(box).getByRole("heading", { name: "Before you talk to Mira" })
+    ).toBeInTheDocument();
+    expect(
+      within(box).getByText("No account needed. Mira can be wrong and is not a therapist.")
+    ).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: "Cancel" })).toBeNull();
+    fireEvent.click(within(box).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(consentEvents()).toEqual([]);
+    typeAndSend("hi");
+    expect(
+      await screen.findByRole("dialog", { name: "Before you talk to Mira" })
+    ).toBeInTheDocument();
+    expect(calls("POST /api/mira/chat")).toHaveLength(0);
+  });
+
+  it("opens no box with the page for a browser that already agreed, or a signed-in one", async () => {
+    giveConsent();
+    const first = render(<MiraChat signedIn={false} initialChatId={null} />);
+    await screen.findByLabelText("Message Mira");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    first.unmount();
+    localStorage.clear();
+    render(<MiraChat signedIn initialChatId={null} />);
+    await screen.findByLabelText("Message Mira");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -1167,13 +1209,18 @@ describe("Welcome", () => {
 
   it("the logo goes back to the start without losing the chat the sign-up card keeps", async () => {
     giveConsent();
-    replies["POST /api/mira/chat"] = () => ({ body: { reply: "Try this.", freeLeft: 0 } });
+    replies["POST /api/mira/chat"] = (b) =>
+      b.message === "hi"
+        ? { body: { reply: "Try this.", freeLeft: 0 } }
+        : { body: { gate: true, freeLeft: 0 } };
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByText("Keep talking with Mira, for free");
+    await screen.findByText("Try this.");
+    typeAndSend("again");
+    await screen.findByText(CARD);
     fireEvent.click(screen.getByRole("link", { name: "Applied Psychometrics BETA, talk to Mira" }));
     expect(screen.getByRole("heading", { level: 1, name: /Talk to/ })).toBeInTheDocument();
-    expect(screen.getByText("Keep talking with Mira, for free")).toBeInTheDocument();
+    expect(screen.getByText(CARD)).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem("mira.chat.v1")!).turns).toHaveLength(2);
     // The composer stays there too: what is sent from it belongs to that chat, which comes back
     // (and a message the account must send waits in the box, R3-CHAT-4).
@@ -1402,14 +1449,14 @@ describe("after a voice session", () => {
     fireEvent.click(b);
   };
 
-  // Round-3 R3-ACCT-8: Talk opened "Before your first message" for a browser with no tick on
+  // Round-3 R3-ACCT-8: Talk opened "Before you talk to Mira" for a browser with no tick on
   // file, which is every browser stopped as under 18.
   it("never asks a stopped browser for the 18+ tick before Talk either", async () => {
     localStorage.removeItem("mira.consent.v1"); // the stop forgets it
     render(<MiraChat signedIn={false} initialChatId={null} stopped />);
     press(talk().getAttribute("aria-label")!);
     expect(await screen.findByRole("heading", { name: "Before you talk" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Before your first message" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Before you talk to Mira" })).toBeNull();
   });
 
   it("gives the focus back to Talk when the notice is put off", async () => {
@@ -1435,7 +1482,7 @@ describe("after a voice session", () => {
 // Eman, 24 Nov 2026: a chat without an account is kept too, under the consent that names it.
 describe("A chat Mira keeps without an account", () => {
   const KEPT = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
-  const step = () => screen.getByRole("dialog", { name: "Before your first message" });
+  const step = () => screen.getByRole("dialog", { name: "Before you talk to Mira" });
   const sent = () => calls("POST /api/mira/chat");
   const deletes = () => fetchMock.mock.calls.filter(([, i]) => i?.method === "DELETE");
   const ask = () => screen.getByRole("group", { name: /^Delete this chat\?/ });
@@ -1443,7 +1490,7 @@ describe("A chat Mira keeps without an account", () => {
   it("is named in the tick: kept, to coach and for her team to read to improve her", async () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByRole("dialog", { name: "Before your first message" });
+    await screen.findByRole("dialog", { name: "Before you talk to Mira" });
     expect(within(step()).getByRole("checkbox").closest("label")).toHaveTextContent(
       "I'm 18 or older, and I agree that Mira may process what I share about my sex life and health to coach me, and to count, without my words, how Mira is used and whether she helps. Mira keeps our conversation, to coach me and so her team can read it to improve her. Our analytics tools also see what I type."
     );
@@ -1453,7 +1500,7 @@ describe("A chat Mira keeps without an account", () => {
     replies["POST /api/mira/chat"] = () => ({ body: { reply: "Try this." } });
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByRole("dialog", { name: "Before your first message" });
+    await screen.findByRole("dialog", { name: "Before you talk to Mira" });
     fireEvent.click(within(step()).getByRole("checkbox"));
     fireEvent.click(within(step()).getByRole("button", { name: "Start chatting" }));
     await screen.findByText("Try this.");
@@ -1543,46 +1590,66 @@ describe("A chat Mira keeps without an account", () => {
     expect(screen.queryByRole("button", { name: "Delete this chat" })).toBeNull();
   });
 
-  it("the sign-up card promises the chat comes along only while there is one", async () => {
+  it("the sign-up card leaves the delete as it was, and names what an account gives", async () => {
     giveConsent();
-    replies["POST /api/mira/chat"] = () => ({
-      body: { reply: "Try this.", freeLeft: 0, anonChat: KEPT },
-    });
+    replies["POST /api/mira/chat"] = (b) =>
+      b.message === "hi"
+        ? { body: { reply: "Try this.", freeLeft: 0, anonChat: KEPT } }
+        : { body: { gate: true, freeLeft: 0 } };
     replies["DELETE /api/mira/chat"] = () => ({ body: { success: true } });
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    const card = () => screen.getByText(/had your free message with Mira/);
-    await screen.findByText("Keep talking with Mira, for free");
-    expect(card()).toHaveTextContent("this chat comes with you");
+    await screen.findByText("Try this.");
+    typeAndSend("and then?");
+    await screen.findByText(CARD);
+    expect(
+      screen.getByText(/Create a free account to keep talking with Mira\. Your chats are saved/)
+    ).toHaveTextContent("she remembers what matters to you.");
     fireEvent.click(screen.getByRole("button", { name: "Delete this chat" }));
     fireEvent.click(within(ask()).getByRole("button", { name: "Delete" }));
     await screen.findByText("Chat deleted.");
-    expect(screen.getByText("Keep talking with Mira, for free")).toBeInTheDocument();
-    expect(card()).toHaveTextContent(
-      "You've had your free message with Mira. Create a free account to carry on."
-    );
-    expect(card()).not.toHaveTextContent(/this chat|left off/);
+    expect(screen.getByText(CARD)).toBeInTheDocument();
   });
 });
 
-describe("Free messages", () => {
-  it("shows the sign-up card once the last free message is answered, and keeps the chat", async () => {
+describe("Free conversations", () => {
+  it("shows no card right after a reply with none left, only the line under the composer", async () => {
     giveConsent();
     replies["POST /api/mira/chat"] = () => ({ body: { reply: "Try this.", freeLeft: 0 } });
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByText("Keep talking with Mira, for free");
-    // The card carries the "Keep this chat" promise (round-2 audit CHAT-25: that card could no
-    // longer show with one free message, so it went).
-    expect(screen.getByText(/had your free message with Mira/)).toHaveTextContent(
-      "this chat comes with you"
+    await screen.findByText("Try this.");
+    expect(screen.queryByText(CARD)).toBeNull();
+    expect(
+      screen.getByText("This is your last free conversation: a new one needs a free account.")
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Mira")).toBeInTheDocument();
+  });
+
+  it("shows the card when New chat is pressed with none left, and keeps the chat", async () => {
+    giveConsent();
+    replies["POST /api/mira/chat"] = () => ({ body: { reply: "Try this.", freeLeft: 0 } });
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    typeAndSend("hi");
+    await screen.findByText("Try this.");
+    fireEvent.click(screen.getAllByRole("button", { name: /New chat/ })[0]!);
+    expect(await screen.findByText(CARD)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Create a free account to keep talking with Mira\. Your chats are saved/)
+    ).toHaveTextContent("she remembers what matters to you.");
+    expect(screen.getByRole("link", { name: "Have an account? Sign in" })).toHaveAttribute(
+      "href",
+      "/mira/start"
     );
-    expect(screen.queryByRole("link", { name: "Keep this chat" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Sign up free" })).toHaveAttribute(
+      "href",
+      "/mira/start"
+    );
+    expect(screen.queryByText("Keep talking with Mira, for free")).toBeNull();
     // Round-2 audit CHAT-22: the composer stays, so a message about a crisis can still be sent.
     expect(screen.getByLabelText("Message Mira")).toBeInTheDocument();
-    expect(screen.getByText("Try this.")).toBeInTheDocument();
-    // New chat would wipe the chat the card promises to bring along.
-    for (const b of screen.getAllByRole("button", { name: /New chat/ })) expect(b).toBeDisabled();
+    // The page goes back to the start, and the chat the card promises to bring along is kept.
+    expect(screen.getByRole("heading", { level: 1, name: /Talk to/ })).toBeInTheDocument();
     // Saved by an effect after the card renders: on a busy machine it lands a moment later.
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem("mira.chat.v1")!)).toMatchObject({
@@ -1590,10 +1657,10 @@ describe("Free messages", () => {
         freeLeft: 0,
       })
     );
-    expect(tracked()).not.toContain("keep_card_shown");
+    expect(tracked()).toContain("gate_shown");
   });
 
-  it("after the free message, a crisis message is answered and any other gets the sign-up card", async () => {
+  it("shows the card when the server answers gate, and a crisis message is still answered", async () => {
     giveConsent();
     replies["POST /api/mira/chat"] = (b) =>
       b.message === "hi"
@@ -1603,13 +1670,13 @@ describe("Free messages", () => {
           : { body: { gate: true, freeLeft: 0 } };
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByText("Keep talking with Mira, for free");
+    await screen.findByText("Try this.");
     typeAndSend("everything feels dark");
     await screen.findByText("Please reach out now.");
     // Never beside the reply that brought the support lines.
-    expect(screen.queryByText("Keep talking with Mira, for free")).toBeNull();
+    expect(screen.queryByText(CARD)).toBeNull();
     typeAndSend("and then?");
-    expect(await screen.findByText("Keep talking with Mira, for free")).toBeInTheDocument();
+    expect(await screen.findByText(CARD)).toBeInTheDocument();
     expect(calls("POST /api/mira/chat").map((b) => b.message)).toEqual([
       "hi",
       "everything feels dark",
@@ -1627,13 +1694,14 @@ describe("Free messages", () => {
         : { body: { gate: true, freeLeft: 0 } };
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
-    await screen.findByText("Keep talking with Mira, for free");
+    await screen.findByText("Try this.");
     const said = document.querySelector<HTMLElement>(".sr-only[aria-live='polite']")!;
     typeAndSend("and then?");
     const notSent = await screen.findByText(
       "That message wasn't sent: create a free account to send it."
     );
     expect(notSent).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByText(CARD)).toBeInTheDocument();
     expect(screen.getByLabelText("Message Mira")).toHaveValue("and then?");
     // No bubble left waiting for a reply, here or in the chat the account brings along.
     expect(document.querySelectorAll("[data-msg]")).toHaveLength(2);
@@ -1650,19 +1718,19 @@ describe("Free messages", () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("everything feels dark");
     await screen.findByText("Please reach out now.");
-    expect(screen.queryByText("Keep talking with Mira, for free")).toBeNull();
+    expect(screen.queryByText(CARD)).toBeNull();
     expect(screen.getByLabelText("Message Mira")).toBeInTheDocument();
     // Nor its one-line version under the composer.
-    expect(screen.queryByText(/free message|free account/)).toBeNull();
+    expect(screen.queryByText(/free conversation|free account/)).toBeNull();
   });
 
-  it("counts the last three down in messages", async () => {
+  it("counts the last three down in conversations", async () => {
     giveConsent();
     replies["POST /api/mira/chat"] = () => ({ body: { reply: "Try this.", freeLeft: 3 } });
     render(<MiraChat signedIn={false} initialChatId={null} />);
     typeAndSend("hi");
     expect(
-      await screen.findByText("3 more free messages before you need a free account.")
+      await screen.findByText("3 more free conversations before you need a free account.")
     ).toBeInTheDocument();
   });
 });
@@ -1678,26 +1746,37 @@ describe("Sign-up ticks, honeypot and where it ends", () => {
     fireEvent.click(screen.getByRole("button", { name: "Verify and continue" }));
   };
 
-  it("needs three ticks; the LoveIQ result one starts unticked and goes with the code check", async () => {
+  it("needs two ticks; the LoveIQ result one starts unticked and goes with the code check", async () => {
     render(<SignUpFlow />);
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@b.co" } });
     const send = screen.getByRole("button", { name: "Send me a code" });
     const assessment = box(/Use my LoveIQ test result to tailor my coaching/);
     expect(assessment).not.toBeChecked();
+    expect(
+      screen.getAllByRole("checkbox", { name: /./ }).filter((c) => c.hasAttribute("aria-required"))
+    ).toHaveLength(2);
+    expect(screen.queryByText("Beta version")).toBeNull();
+    expect(screen.queryByText(/It takes a minute/)).toBeNull();
+    expect(
+      screen.getByText("Took a test? Use the same email to link your result.")
+    ).toBeInTheDocument();
     // Round-3 R3-ACCT-4: only a new account takes it; a returning sign-in keeps the saved choice.
     expect(screen.getByText("Optional, for a new account")).toBeInTheDocument();
     expect(screen.queryByText(/team may read replies I rate/)).toBeNull(); // the box went (21 Nov)
-    fireEvent.click(box(/18 years of age or older/));
+    const adultAndConsent = box(
+      /I confirm that I am 18 or older, and I agree that Mira may process what I share about my sex life and health to coach me/
+    );
+    expect(adultAndConsent.closest("label")).toHaveTextContent(
+      "I confirm that I am 18 or older, and I agree that Mira may process what I share about my sex life and health to coach me, and to count, without my words, how Mira is used and whether she helps."
+    );
     fireEvent.click(box(/I accept the terms of use and I have read the privacy notice/));
     // Never a silently dead button (A11Y-14): it says what is missing and goes to it.
     expect(send).not.toHaveAttribute("aria-disabled");
     fireEvent.click(send);
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Please tick the three boxes to go on."
-    );
-    expect(document.activeElement).toBe(box(/sex life and health to coach me/));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please tick both boxes to go on.");
+    expect(document.activeElement).toBe(adultAndConsent);
     expect(calls("POST /api/mira/auth")).toEqual([]);
-    fireEvent.click(box(/sex life and health to coach me/));
+    fireEvent.click(adultAndConsent);
     expect(screen.getByRole("link", { name: "terms of use" })).toHaveAttribute(
       "href",
       "/terms-of-use"
@@ -1709,6 +1788,7 @@ describe("Sign-up ticks, honeypot and where it ends", () => {
     fireEvent.click(assessment);
     await signIn();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/mira/home"));
+    expect(calls("POST /api/mira/auth")[0]).toMatchObject({ adult: true, consent: true });
     expect(calls("POST /api/mira/auth")[1]).toMatchObject({
       action: "verify",
       useAssessment: true,

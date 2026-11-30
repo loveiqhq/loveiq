@@ -39,6 +39,13 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { POST } from "@/app/api/mira/chat/route";
 import { askModel } from "@features/mira/server/model";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200 });
 let share = "off";
 

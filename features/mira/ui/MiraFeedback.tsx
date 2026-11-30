@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MIRA_HOME, MVP_ONLY } from "@features/mira/server/config";
 import { useState } from "react";
 import { COACHES } from "@features/mira/content/coaches";
 import { PrimaryButton } from "./MiraShell";
@@ -60,8 +61,8 @@ export default function MiraFeedback({ minor: stopped = false }: { minor?: boole
 
   return (
     <MiraAppFrame active="feedback">
-      <Link href="/mira/home" className="text-[14px] text-ap-plum">
-        ← Back to home
+      <Link href={MIRA_HOME} className="text-[14px] text-ap-plum">
+        {MVP_ONLY ? "← Back to the chat" : "← Back to home"}
       </Link>
       <h1 className="mt-3 font-serif text-[34px] font-medium">Help us shape what comes next</h1>
       <p className="mt-1 text-[15px] text-ap-body">

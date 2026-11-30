@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { MIRA_HOME } from "@features/mira/server/config";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CRISIS_COUNTRY_OPTIONS } from "./countries";
 import { LegalLinks, MiraCloud, PrimaryButton, Wordmark } from "./MiraShell";
@@ -41,7 +42,7 @@ const STEPS: Array<{ key: Step; label: string }> = [
 ];
 
 const ENTER_EMAIL = "Please enter your email address.";
-const TICK_THREE = "Please tick the three boxes to go on.";
+const TICK_BOTH = "Please tick both boxes to go on.";
 
 const GOOGLE_ERRORS: Record<string, string> = {
   cancelled: "Google sign-in was cancelled. Try again, or use your email.",
@@ -197,7 +198,7 @@ export default function SignUpFlow({
    *  sign-up again (it would forward here once more). Refresh: no page the router kept from
    *  before the sign-in comes back signed out. */
   function goHome() {
-    router.replace(next ?? "/mira/home");
+    router.replace(next ?? MIRA_HOME);
     router.refresh();
   }
 
@@ -548,7 +549,7 @@ export default function SignUpFlow({
                     return emailField.current?.focus();
                   }
                   if (!adult || !terms || !consent) {
-                    setError(TICK_THREE);
+                    setError(TICK_BOTH);
                     return e.currentTarget
                       .querySelector<HTMLInputElement>('input[aria-required="true"]:not(:checked)')
                       ?.focus();
@@ -562,14 +563,8 @@ export default function SignUpFlow({
                     tabIndex={-1}
                     className="font-serif text-[34px] font-medium leading-tight outline-none"
                   >
-                    Create your free account{" "}
-                    <span className="inline-block whitespace-nowrap align-middle rounded-full border border-ap-line px-2.5 py-0.5 font-sans text-[12px] font-semibold tracking-[0.04em] text-ap-muted">
-                      Beta version
-                    </span>
+                    Create your free account
                   </h1>
-                  <p className="mt-2 text-[15px] text-ap-body">
-                    It takes a minute. Your current chat comes with you.
-                  </p>
                 </div>
                 <label className="flex flex-col gap-2 text-[14px] font-semibold">
                   Email
@@ -599,11 +594,24 @@ export default function SignUpFlow({
                   className="sr-only"
                 />
                 <p className="-mt-2 text-[13px] text-ap-muted">
-                  Took the LoveIQ test already? Use the same email and we&apos;ll connect your
-                  result.
+                  Took a test? Use the same email to link your result.
                 </p>
-                <Tick checked={adult} onChange={setAdult} required>
-                  I confirm that I am 18 years of age or older.
+                {/* Two ticks, not three (Mark, LoveIQ Sync 30 Nov 2026): 18+ goes with the consent to
+                  sensitive data, which stays apart from the terms (GDPR Art. 7(2)). */}
+                <Tick
+                  checked={adult && consent}
+                  onChange={(v) => {
+                    setAdult(v);
+                    setConsent(v);
+                  }}
+                  required
+                >
+                  I confirm that I am 18 or older, and I agree that Mira may process what I share
+                  about my sex life and health to coach me, and to count, without my words, how Mira
+                  is used and whether she helps.{" "}
+                  <Link href="/mira/privacy" target="_blank" className="underline">
+                    How Mira handles your data
+                  </Link>
                 </Tick>
                 <Tick checked={terms} onChange={setTerms} required>
                   I accept the{" "}
@@ -615,13 +623,6 @@ export default function SignUpFlow({
                     privacy notice
                   </a>
                   .
-                </Tick>
-                <Tick checked={consent} onChange={setConsent} required>
-                  Mira may process what I share about my sex life and health to coach me, and to
-                  count, without my words, how Mira is used and whether she helps.{" "}
-                  <Link href="/mira/privacy" target="_blank" className="underline">
-                    How Mira handles your data
-                  </Link>
                 </Tick>
                 <p className="-mb-2 text-[13px] text-ap-muted">Optional, for a new account</p>
                 <Tick checked={useAssessment} onChange={setUseAssessment}>

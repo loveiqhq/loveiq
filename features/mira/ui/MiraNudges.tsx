@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MIRA_HOME } from "@features/mira/server/config";
 import { useEffect, useRef, useState } from "react";
 import nudgeConfig from "@features/mira/content/nudges.json";
 import { EmailLinkPage, HEADING, LINK, LinkDoesNotWork } from "./EmailLinkPage";
@@ -416,7 +417,7 @@ export default function MiraNudges({
             ))}
           </dl>
           <div className="mt-2 flex flex-col items-center gap-1.5">
-            <Link href="/mira/home" className={PILL}>
+            <Link href={MIRA_HOME} className={PILL}>
               Back to Mira
             </Link>
             <button

@@ -19,6 +19,13 @@ import RecordingPage from "@/app/mira/recordings/[id]/page";
 import RecordingDetail from "@features/mira/ui/recordings/RecordingDetail";
 import RecordingsPage, { RecordingsCard } from "@features/mira/ui/recordings/Recordings";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /** Voice sessions, kept as words: Home's card, the list page and one session's page. */
 
 type Reply = { status?: number; body: unknown };

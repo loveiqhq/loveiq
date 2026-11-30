@@ -3,6 +3,14 @@ import { describe, expect, it } from "vitest";
 import { isTickableDay, localDay, progress, weekStart } from "@features/mira/server/goal-progress";
 import { STABLE_INSTRUCTIONS, personalInstructions } from "@features/mira/server/prompt";
 import { CRISIS_TOKEN, parseReply } from "@features/mira/server/safety";
+import { vi } from "vitest";
+
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
 
 /** Challenges & goals: the logic under the API and the screens (routes and UI have their own). */
 

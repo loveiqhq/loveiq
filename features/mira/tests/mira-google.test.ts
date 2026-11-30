@@ -56,6 +56,13 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { logMiraEvent, upsertProfileAtSignIn } from "@features/mira/server/store";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 const CLIENT = "123-abc.apps.googleusercontent.com";
 const S = {
   state: "state_aaaaaaaaaaaaaaaa",

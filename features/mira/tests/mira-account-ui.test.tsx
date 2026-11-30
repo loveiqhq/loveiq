@@ -28,6 +28,13 @@ import SecuritySettings, { lastActive } from "@features/mira/ui/account/Security
 import SharedReviewSettings from "@features/mira/ui/reviews/SharedReviewSettings";
 import { unlockMark, unlockName } from "@features/mira/ui/account/passkeys";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 type Reply = { status?: number; body: unknown };
 let replies: Record<string, (body: Record<string, unknown>) => Reply>;
 const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -72,7 +79,7 @@ afterEach(() => {
 const tickAll = () =>
   screen
     .getAllByRole("checkbox")
-    .slice(0, 3)
+    .slice(0, 2) // 18+ with the consent, and the terms
     .forEach((b) => fireEvent.click(b));
 async function codeSignIn(verifyReply: unknown) {
   replies["POST /api/mira/auth"] = (b) =>
@@ -319,7 +326,7 @@ describe("The code step", () => {
     render(<SignUpFlow />);
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "lea@example.com" } });
     tickAll();
-    fireEvent.click(screen.getAllByRole("checkbox")[3]!); // the optional LoveIQ result
+    fireEvent.click(screen.getAllByRole("checkbox")[2]!); // the optional LoveIQ result
     fireEvent.click(screen.getByRole("button", { name: "Send me a code" }));
     await screen.findByRole("heading", { name: "Check your inbox" });
   };
@@ -334,7 +341,7 @@ describe("The code step", () => {
     await screen.findByRole("heading", { name: "Check your inbox" });
     fireEvent.click(screen.getByRole("button", { name: "Change email" }));
     const boxes = await screen.findAllByRole("checkbox");
-    expect(boxes.length).toBeGreaterThanOrEqual(4);
+    expect(boxes.length).toBeGreaterThanOrEqual(3);
     for (const box of boxes) expect(box).not.toBeChecked();
   });
 

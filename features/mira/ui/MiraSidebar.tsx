@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import type { NavEvent, NavPlace, NavSurface } from "@features/mira/server/config";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { Wordmark } from "./MiraShell";
 import { ConfirmDelete } from "./kit";
 import { Modal } from "./SupportPanel";
@@ -52,7 +53,7 @@ type Page = { href: string; label: string; key: MiraPage; icon: ReactNode; short
  * `short` name has its place on the phone's bottom bar (round-2 decision 8); the rest are in the
  * bar's More sheet.
  */
-export const PAGES: Page[] = [
+const ALL_PAGES: Page[] = [
   {
     href: "/mira/home",
     label: "Home",
@@ -142,6 +143,11 @@ export const PAGES: Page[] = [
     ),
   },
 ];
+
+/** The MVP (config.ts MVP_ONLY): the chat and Settings only, the rest hidden until Marcus approves it. */
+export const PAGES = MVP_ONLY
+  ? ALL_PAGES.filter((p) => p.key === "chats" || p.key === "settings")
+  : ALL_PAGES;
 
 /** The sidebar's places: every page but the chat (New chat and the list are the chat's way in)
  * and Settings (the account at the foot leads there, as in ChatGPT and Claude). */

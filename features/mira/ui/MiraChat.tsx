@@ -5,7 +5,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import miraConfig from "@features/mira/content/mira-config.json";
 import { SESSION_OPENING } from "@features/mira/server/calendar";
-import { ANON_FREE_MESSAGES, CONSENT_VERSION, SKIP_ANSWER } from "@features/mira/server/config";
+import {
+  ANON_FREE_CHATS,
+  CONSENT_VERSION,
+  MVP_ONLY,
+  SKIP_ANSWER,
+} from "@features/mira/server/config";
 import { BodyCheck } from "./BodyCheck";
 import { CoachingStylePanel, type Style } from "./CoachingStylePanel";
 import { track } from "./coaches/data";
@@ -179,6 +184,9 @@ function Chat({
   const [gate, setGate] = useState(false);
   const [consented, setConsented] = useState(signedIn);
   const [tick, setTick] = useState(false);
+  // Marcus's board (30 Nov 2026): the 18+ and consent box comes before Mira, not at the first
+  // message. Closed without agreeing, it waits for the first message or Talk, as before.
+  const [consentLater, setConsentLater] = useState(false);
   // A first message waiting for the consent step: sent once the person agrees.
   const [pending, setPending] = useState<string | null>(null);
   // Until this browser's chat (or the opened one) is loaded, the consent tick and the starter
@@ -357,7 +365,7 @@ function Chat({
         setStyle(me.data.profile.style ?? {});
         setReplyLanguage(me.data.profile.reply_language ?? null);
         setCountry(me.data.profile.country ?? null);
-        setBodyDue(me.data.bodyCheck?.due ?? null);
+        setBodyDue(MVP_ONLY ? null : (me.data.bodyCheck?.due ?? null)); // no checks in the MVP
       }
       // A chat picked meanwhile (switchChat) is on its way: its own load ends the wait.
       const shown = asked ? await openChat(asked) : true;
@@ -632,10 +640,8 @@ function Chat({
     );
     setFreeLeft(res.data.freeLeft ?? freeLeft);
     if (res.data.anonChat) setAnonChat(res.data.anonChat);
-    // The last free message's reply brings the sign-up card. Not beside a crisis reply: the
-    // composer stays, and the server answers a crisis message whatever the limits. Nor after an
-    // under-18 stop: nobody under 18 is asked to make an account.
-    if (res.data.freeLeft === 0 && !res.data.crisis && !res.data.minor) setGate(true);
+    // The last free conversation goes on to its end: only a new chat past it gets the sign-up
+    // card (the server's gate, or New chat with none left), never beside a crisis or an under-18 stop.
     if (res.data.crisis && res.data.crisisLines) setCrisis(res.data.crisisLines);
     if (res.data.refer) referred.current = true;
     if (res.data.minor) {
@@ -698,14 +704,16 @@ function Chat({
   /** The consent step's "Start chatting": the tick is recorded, then the waiting message goes. */
   function agree() {
     const text = pending;
-    if (!tick || text === null) return;
+    if (!tick) return;
     local.saveConsent({ version: CONSENT_VERSION });
     setConsented(true);
     void miraApi("/api/mira/event", { body: { type: "consent", version: CONSENT_VERSION } });
     setPending(null);
-    // "" when Talk opened the step: then the microphone starts, else the waiting message goes.
+    setConsentLater(false);
+    // "" when Talk opened the step: then the microphone starts, else the waiting message goes;
+    // none when it opened with the page.
     if (text === "") voice.start();
-    else void send(text, { agreed: true });
+    else if (text) void send(text, { agreed: true });
   }
 
   /**
@@ -1618,15 +1626,14 @@ function Chat({
                         >
                           <div className="flex-1">
                             <p className="font-serif text-[18px] font-semibold">
-                              Keep talking with Mira, for free
+                              You&apos;ve used your {ANON_FREE_CHATS} free conversations
                             </p>
                             <p className="mt-1 text-[14px] leading-normal text-ap-body">
-                              You&apos;ve had your {FREE_LABEL} with Mira. Create a free account to
-                              carry on.
-                              {/* Only while there is a chat to bring along (one just deleted isn't). */}
-                              {started
-                                ? " She'll remember where you left off, and this chat comes with you."
-                                : null}
+                              Create a free account to keep talking with Mira. Your chats are saved,
+                              and she remembers what matters to you.{" "}
+                              <Link href="/mira/start" className="underline">
+                                Have an account? Sign in
+                              </Link>
                             </p>
                           </div>
                           {/* This browser's chat goes into the new account at sign-up. */}
@@ -1634,7 +1641,7 @@ function Chat({
                             href="/mira/start"
                             className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white"
                           >
-                            Create free account
+                            Sign up free
                           </Link>
                         </div>
                       ) : null}
@@ -1778,8 +1785,8 @@ function Chat({
                   !signedIn ? (
                     <p className="mt-2 text-center text-[12px] text-ap-muted">
                       {freeLeft === 0
-                        ? "That was your last free message: the next one needs a free account."
-                        : `${freeLeft} more free ${freeLeft === 1 ? "message" : "messages"} before you need a free account.`}
+                        ? "This is your last free conversation: a new one needs a free account."
+                        : `${freeLeft} more free ${freeLeft === 1 ? "conversation" : "conversations"} before you need a free account.`}
                     </p>
                   ) : null}
                   {/* Always there, so a screen reader hears the line when it comes. */}
@@ -1863,14 +1870,20 @@ function Chat({
           onClose={() => setMenuOpen(false)}
         />
       ) : null}
-      {pending !== null ? (
-        <Modal label="Before your first message" onClose={() => setPending(null)}>
+      {pending !== null || (ready && !signedIn && !consented && !minor && !consentLater) ? (
+        <Modal
+          label="Before you talk to Mira"
+          onClose={() => {
+            setPending(null);
+            setConsentLater(true);
+          }}
+        >
           <h2
             data-autofocus
             tabIndex={-1}
             className="font-serif text-[22px] font-medium outline-none"
           >
-            Before your first message
+            Before you talk to Mira
           </h2>
           <div className="mt-3 flex flex-col gap-3 text-[14px] leading-snug text-ap-body">
             <label className="flex items-start gap-3">
@@ -1894,10 +1907,13 @@ function Chat({
           <div className="mt-5 flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setPending(null)}
+              onClick={() => {
+                setPending(null);
+                setConsentLater(true);
+              }}
               className="min-h-[44px] px-4 text-[15px] font-semibold text-ap-muted"
             >
-              Cancel
+              Not now
             </button>
             <button
               type="button"
@@ -1908,6 +1924,9 @@ function Chat({
               Start chatting
             </button>
           </div>
+          <p className="mt-3 text-[13px] text-ap-muted">
+            No account needed. Mira can be wrong and is not a therapist.
+          </p>
         </Modal>
       ) : null}
       {styleOpen ? (
@@ -1931,8 +1950,6 @@ const MIRA_INK =
 const CARD = "rounded-[20px] border border-ap-line bg-white/90 p-4";
 const CHIP =
   "h-[34px] shrink-0 whitespace-nowrap rounded-full border border-ap-line bg-white px-[13px] text-[13px] font-medium text-ap-body transition-[background-color,border-color,transform] hover:border-ap-mist hover:bg-ap-ground active:scale-[0.97] motion-safe:animate-mira-in sm:h-[30px]";
-const FREE_LABEL =
-  ANON_FREE_MESSAGES === 1 ? "free message" : `${ANON_FREE_MESSAGES} free messages`;
 /** A message after the free one(s), back in the box (R3-CHAT-4). */
 const NOT_SENT = "That message wasn't sent: create a free account to send it.";
 const ICON_BUTTON =

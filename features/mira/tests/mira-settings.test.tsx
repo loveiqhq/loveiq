@@ -19,6 +19,13 @@ import { MiraLookRoot, useMiraLook } from "@features/mira/ui/MiraLook";
 import SignUpFlow from "@features/mira/ui/SignUpFlow";
 import { DEFAULT_LOOK } from "@features/mira/ui/prefs";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /** Settings (board 08c, 21 Nov 2026 upgrade): autosave, the look, the reply language, the slots. */
 
 const PROFILE = {

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { MVP_ONLY } from "@features/mira/server/config";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { sessionKey } from "@features/mira/server/calendar";
 import { getMiraAccount } from "@features/mira/server/session";
@@ -23,6 +24,7 @@ export const dynamic = "force-dynamic";
  * no token, so a forwarded invite opens nothing: signed out, it signs in first and comes back.
  */
 export default async function Page() {
+  if (MVP_ONLY) redirect("/mira"); // hidden in the MVP: the chat (config.ts)
   const account = await getMiraAccount();
   if (!account) redirect(`/mira/start?next=${encodeURIComponent("/mira/session")}`);
   const now = new Date();

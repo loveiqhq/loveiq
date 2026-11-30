@@ -20,6 +20,13 @@ import { SessionStop } from "@features/mira/ui/weekly-session/SessionStop";
 import { sessionLinks } from "@features/mira/server/session-emails";
 import { getMiraAccount, safeNext } from "@features/mira/server/session";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /** Links into Mira's pages from emails, Google's return and the stop page, and where they land. */
 
 const PROFILE = {

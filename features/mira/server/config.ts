@@ -2,11 +2,11 @@
  * Mira's fixed numbers, in one place. The calls behind them (Eman delegated them on 18 Nov
  * 2026, after the AI Mira Synch of 17 Nov and Marcus's canvas):
  *
- * - FREE MESSAGES. Marcus's board 01b asked for a free account "after 10 conversations"; the
- *   team moved it to 10 messages on 20 Nov 2026, and Eman to ONE on 21 Nov ("lets do it after
- *   one message", after Mark's canvas note "after 1-2 messages ask for a sign in"). An anonymous
- *   browser may send one (counted per browser id over 30 days; a crisis message is never
- *   counted); the reply to it brings the sign-up card and the next needs a free account.
+ * - FREE CONVERSATIONS. Marcus's gate board (MVP Scope, 30 Nov 2026) "You've used your 6 free
+ *   conversations"; Eman chose it the same evening (before: 1 message from 21 Nov, 10 on 20 Nov).
+ *   An anonymous browser may start six chats (counted per browser id over 30 days; a crisis
+ *   message is never counted); the rest of each chat is free within the daily caps, and a
+ *   seventh chat needs the free account.
  * - DAILY MESSAGES. Free in the beta, so a daily cap per person (and per network for anonymous
  *   chats) keeps cost and abuse in check; it never applies to a crisis message.
  * - MODEL. Sanjin's coach config (09, "RFD" 18 Nov): Claude Sonnet as the main model and Claude
@@ -15,7 +15,18 @@
  *   also asks for EU-only processing, which Anthropic's own API doesn't offer (that needs Google
  *   Cloud or Amazon Bedrock in the EU): open, with the key decision.
  */
-export const ANON_FREE_MESSAGES = 1;
+export const ANON_FREE_CHATS = 6;
+
+/**
+ * The MVP (LoveIQ Sync 30 Nov 2026, Marcus and Mark: "only a chat window and somebody to sign
+ * up"; Eman: staging first). Only the chat, the sign-up and Settings show: Home, the journal,
+ * goals, assessments, voice sessions, coaches and weekly sessions stay built but hidden (the
+ * menu, their pages, which open the chat, and Mira's offers of a goal or a session) until Marcus
+ * approves his MVP Scope page. false brings them all back.
+ */
+export const MVP_ONLY = true;
+/** Where a signed-in person lands: the chat in the MVP, else Home. */
+export const MIRA_HOME = MVP_ONLY ? "/mira" : "/mira/home";
 export const DAILY_MESSAGES = 50;
 
 /**
@@ -61,7 +72,7 @@ export const USE_CHECKS_VERSION = "mira-checks-2026-11-22";
  * kept in the browser once agreed and recorded as voice_notice_agreed. Bump it when that wording
  * changes: a browser that agreed to an older one is asked again.
  */
-export const VOICE_NOTICE_VERSION = "mira-voice-2026-11-30"; // 30 Nov 2026: names ElevenLabs' voice
+export const VOICE_NOTICE_VERSION = "mira-voice-2026-11-30b"; // 30 Nov 2026: ElevenLabs' voice, signed out too
 
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_FALLBACK_MODEL = "claude-haiku-5-5";

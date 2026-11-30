@@ -51,6 +51,13 @@ import { getMiraAccount } from "@features/mira/server/session";
 import { addMessages, getProfile, logMiraEvent } from "@features/mira/server/store";
 import { getSlot, markJoined } from "@features/mira/server/weekly-sessions";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 const SLOT = {
   id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
   weekday: 2,

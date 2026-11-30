@@ -54,6 +54,13 @@ import { PrimaryButton, Wordmark } from "@features/mira/ui/MiraShell";
 import { ADULTS_ONLY, AdultsOnly, ConfirmDelete, SectionLink } from "@features/mira/ui/kit";
 import { shortDate } from "@features/mira/ui/kit/dates";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 /**
  * The round-2 audit's frame and shared parts (22 Nov 2026): the ink button, the signed-in frame,
  * Home, and the parts every stream shares (features/mira/ui/kit).
