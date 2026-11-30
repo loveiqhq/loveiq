@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# The LoveIQ web app as a container: `next start` in standalone mode (AWS move, Nov 2026).
+# The LoveIQ web app as a container: `next start` in standalone mode (Azure move, Nov 2026).
 # The same runtime CI's E2E already tests, so after(), proxy.ts, instrumentation, image
 # optimisation and long cron routes behave exactly as they do there.
 #
@@ -10,7 +10,7 @@
 #
 # NEXT_PUBLIC_* values are inlined into the bundle at build time, so each stage (production,
 # staging, mainline) gets its own image. Server secrets are NOT build args: the host injects
-# them at container start from Secrets Manager. No .env file is ever copied in (.dockerignore).
+# them at container start from Azure Key Vault. No .env file is ever copied in (.dockerignore).
 
 ARG NODE_IMAGE=node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 

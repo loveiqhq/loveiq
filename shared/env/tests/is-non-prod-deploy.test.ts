@@ -304,12 +304,12 @@ describe("the Vercel environment overrides a production-looking site URL", () =>
 });
 
 /**
- * Off Vercel (AWS, 2026-11-29 move): the platform-neutral `NEXT_PUBLIC_DEPLOY_ENV` (inlined
+ * Off Vercel (Azure, 2026-11-30 move): the platform-neutral `NEXT_PUBLIC_DEPLOY_ENV` (inlined
  * at build) and `DEPLOY_ENV` (runtime, server only) say which environment this is. They are
  * read BEFORE Vercel's names, and on Vercel neither is set, so nothing changes there.
  */
 describe("platform-neutral deploy environment", () => {
-  function onAws(
+  function onAzure(
     publicEnv: string | undefined,
     runtimeEnv: string | undefined,
     url = "https://www.loveiq.org"
@@ -322,33 +322,33 @@ describe("platform-neutral deploy environment", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", url);
   }
 
-  it("identifies the AWS production build as the live site", () => {
-    onAws("production", "production");
+  it("identifies the Azure production build as the live site", () => {
+    onAzure("production", "production");
     expect(isProductionSite()).toBe(true);
     expect(isNonProdDeploy()).toBe(false);
   });
 
   it("falls back to the runtime DEPLOY_ENV on the server", () => {
-    onAws(undefined, "production");
+    onAzure(undefined, "production");
     expect(isProductionSite()).toBe(true);
   });
 
   it("never treats a non-production deploy as the live site, whatever URL it bakes in", () => {
     for (const env of ["staging", "preview", "mainline", "ci"]) {
-      onAws(env, env);
+      onAzure(env, env);
       expect(isProductionSite(), env).toBe(false);
       expect(isNonProdDeploy(), env).toBe(true);
     }
   });
 
   it("lets the neutral value win over a contradicting Vercel value", () => {
-    onAws("staging", undefined);
+    onAzure("staging", undefined);
     vi.stubEnv("VERCEL_ENV", "production");
     expect(isProductionSite()).toBe(false);
   });
 
   it("still treats no environment at all as not the live site", () => {
-    onAws(undefined, undefined);
+    onAzure(undefined, undefined);
     expect(isProductionSite()).toBe(false);
   });
 });

@@ -139,7 +139,7 @@ export function formatSecurity(m: TechMetrics): string[] {
  * (local / dev). First 7 chars of the SHA are enough for human ID + git log lookup.
  */
 export function formatDeployMarker(): string | null {
-  // NEXT_PUBLIC_COMMIT_SHA: the commit the AWS image is built from (no Vercel names there).
+  // NEXT_PUBLIC_COMMIT_SHA: the commit the container image is built from (no Vercel names there).
   const sha = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.NEXT_PUBLIC_COMMIT_SHA;
   const dpl = process.env.VERCEL_DEPLOYMENT_ID;
   if (!sha && !dpl) return null;

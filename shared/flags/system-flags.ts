@@ -27,8 +27,8 @@
  *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts)
  *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
  *                              features/survey/server/survey2Switch.ts)
- *   crons_on_vercel / crons_on_aws — which hosting platform runs scheduled crons during the AWS
- *                              move (read defaults ON / OFF, no rows needed: shared/http/cron-platform.ts)
+ *   crons_on_vercel / crons_on_azure — which hosting platform runs scheduled crons during the Azure
+ *                              move (read defaults ON / OFF, no rows needed; crons_on_aws is the old name of crons_on_azure: shared/http/cron-platform.ts)
  *
  * Add new flags by INSERT into system_flags + listing here so callers get
  * type-checked names.
@@ -79,6 +79,8 @@ export type SystemFlagKey =
   // screens. Off until Mark and Marcus check in.
   | "survey_2"
   | "crons_on_vercel"
+  | "crons_on_azure"
+  // Old name of crons_on_azure, still honoured until the flag is flipped.
   | "crons_on_aws";
 
 const CACHE_TTL_MS = 30_000;

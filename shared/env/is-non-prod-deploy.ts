@@ -43,10 +43,10 @@
 function vercelEnvironment(): string | undefined {
   return (
     /**
-     * PLATFORM-NEUTRAL NAMES FIRST (AWS move, 29 Nov 2026). Off Vercel nothing sets the
-     * `VERCEL_*` names, so `isProductionSite()` would read "no environment" on the AWS
+     * PLATFORM-NEUTRAL NAMES FIRST (Azure move, 30 Nov 2026). Off Vercel nothing sets the
+     * `VERCEL_*` names, so `isProductionSite()` would read "no environment" on the Azure
      * production build and switch GA4, Ads, Clarity and PostHog production tagging OFF.
-     * The AWS build sets `NEXT_PUBLIC_DEPLOY_ENV` (inlined, so the client sees it too) and
+     * The Azure build sets `NEXT_PUBLIC_DEPLOY_ENV` (inlined, so the client sees it too) and
      * the runtime `DEPLOY_ENV` (server-only twin, same role as `VERCEL_ENV` below). Neither
      * is set on Vercel, so there this falls through to Vercel's names exactly as before.
      * They are literal `process.env.X` reads on purpose: Next only inlines literal accesses.

@@ -7,7 +7,7 @@ const nextConfig = {
   transpilePackages: ["lenis"],
   poweredByHeader: false,
   /**
-   * Container hosting (AWS move, Nov 2026): the Docker build sets NEXT_OUTPUT=standalone, so the
+   * Container hosting (Azure move, Nov 2026): the Docker build sets NEXT_OUTPUT=standalone, so the
    * image runs `node server.js` with only the files the server traced. Unset on Vercel, which
    * builds its own output, so nothing changes there.
    */
