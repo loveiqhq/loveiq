@@ -1,0 +1,17 @@
+[Unit]
+Description=LoveIQ: bring the compose stack back after a reboot (re-renders secrets from Key Vault)
+# Secrets live on tmpfs and are gone after a reboot; this redeploys the current release, which
+# renders them again. With no release recorded yet it does nothing.
+After=network-online.target docker.service loveiq-imds-block.service
+Wants=network-online.target loveiq-imds-block.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=DOCKER_CONFIG=/run/loveiq-env/docker
+ExecStart=/usr/bin/bash /opt/loveiq/host/deploy.sh redeploy
+TimeoutStartSec=1200
+
+[Install]
+WantedBy=multi-user.target

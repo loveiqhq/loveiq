@@ -1,4 +1,5 @@
-# Ships every loveiq-* container's logs to Axiom (default endpoint: the org is in the US today). Env: AXIOM_TOKEN, AXIOM_DATASET, STAGE.
+# Ships every loveiq-* container's logs to Axiom. Env: AXIOM_TOKEN, AXIOM_DATASET, STAGE and optionally
+# AXIOM_URL (the ingest endpoint; the EU org needs its EU URL, from the app-env key HOST_AXIOM_URL).
 data_dir: /var/lib/vector
 api:
   enabled: true
@@ -38,5 +39,6 @@ sinks:
   axiom:
     type: axiom
     inputs: [shape]
+    url: ${AXIOM_URL:-https://api.axiom.co}
     token: ${AXIOM_TOKEN}
     dataset: ${AXIOM_DATASET}

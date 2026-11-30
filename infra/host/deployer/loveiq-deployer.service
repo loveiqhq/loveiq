@@ -1,0 +1,23 @@
+[Unit]
+Description=LoveIQ pull-based deployer (storage queue -> deploy.sh)
+After=network-online.target docker.service loveiq-imds-block.service loveiq-boot.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash /opt/loveiq/host/deployer/deployer.sh
+Restart=always
+RestartSec=10
+RuntimeDirectory=loveiq-deployer
+RuntimeDirectoryMode=0700
+# deploy.sh's registry login lives on tmpfs and is gone after a reboot.
+Environment=DOCKER_CONFIG=/run/loveiq-env/docker
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+# Stopping the service must not kill a deploy half way: give it time (restart is skipped by install.sh while one runs).
+TimeoutStopSec=1600
+
+[Install]
+WantedBy=multi-user.target
