@@ -52,7 +52,7 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 - **Data**: personal_report row, signed access token, share-link tokens
 - **Basis**: (b) contract — generating + delivering the report
 - **Retention**: tokens permanent (revocable); optional expiry via `expires_at` column (F-17)
-- **Token revocation**: ops sets `revoked_at` via Supabase dashboard or direct SQL (no admin UI yet; documented limitation)
+- **Token revocation**: ops sets `revoked_at` via direct SQL on the database (no admin UI yet; documented limitation)
 
 ### A5 — Transactional email (purchase confirmation, share-link delivery)
 
@@ -81,7 +81,7 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 - **Data**: an opaque entitlement token (httpOnly cookie, 30 days), the email Stripe collects at checkout, the price shown and paid, the Stripe session and payment intent, the visit's attribution (`utm_tracker`), and when it was paid and claimed (`prepaid_report_access`)
 - **Basis**: (b) contract: the buyer pays for a survey and a report delivered after it, and the row is how the paid survey is identified and the confirmation email (with the link back to the survey) is sent
 - **Retention**: with the payment, for accounting; DSAR erasure strips `customer_email` and `utm_tracker`, export returns the rows without the token
-- **Subprocessors**: Stripe, Resend (the confirmation email), Supabase
+- **Subprocessors**: Stripe, Resend (the confirmation email), Microsoft Azure (hosting and database)
 
 ### A8 — Engagement analytics
 

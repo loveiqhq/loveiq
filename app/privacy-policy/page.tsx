@@ -286,11 +286,10 @@ export default function PrivacyPolicyPage() {
 
               <h3 className="text-gray-900 font-medium mb-2">7.1 Infrastructure and hosting</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
-                <li>Vercel Inc. (USA / EU) - application hosting and edge delivery</li>
                 <li>
-                  Supabase Inc. - managed Postgres database and authentication backend. Our database
-                  is hosted in Zurich, Switzerland, for which the European Commission has issued an
-                  adequacy decision.
+                  Microsoft Azure (Microsoft Ireland Operations Limited) - application hosting,
+                  database, sign-in backend and file storage. Our servers and our database are in
+                  the Netherlands (EU).
                 </li>
                 <li>Upstash Inc. (USA / EU) - Redis-compatible key-value store (rate-limiting)</li>
               </ul>
@@ -475,9 +474,8 @@ export default function PrivacyPolicyPage() {
               </p>
               <ul className="list-disc list-inside space-y-1">
                 <li>
-                  Adequacy decisions of the European Commission, for example for Switzerland (where
-                  our database is), the United Kingdom, and US companies certified under the EU-US
-                  Data Privacy Framework
+                  Adequacy decisions of the European Commission, for example for the United Kingdom
+                  and US companies certified under the EU-US Data Privacy Framework
                 </li>
                 <li>EU Standard Contractual Clauses</li>
                 <li>Additional technical and organizational safeguards</li>
