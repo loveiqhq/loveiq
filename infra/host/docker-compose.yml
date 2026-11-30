@@ -1,6 +1,7 @@
-# Run by deploy.sh as: docker compose --env-file /opt/loveiq/host.env -f docker-compose.yml ...
-# host.env (0600, written by deploy.sh) supplies IMAGE, IMAGE_BLUE, IMAGE_GREEN, STAGE, ORIGIN_DOMAIN,
-# ORIGIN_VERIFY, AWS_REGION, GOOGLE_WIF_AUDIENCE, AXIOM_TOKEN, AXIOM_DATASET.
+# Run by deploy.sh as: docker compose --env-file /run/loveiq-env/compose.env -f docker-compose.yml ...
+# compose.env (tmpfs, 0600, written by deploy.sh) supplies IMAGE, IMAGE_BLUE, IMAGE_GREEN (all
+# <acr>.azurecr.io/loveiq-web@sha256:...), STAGE, ORIGIN_DOMAIN, AFD_FDID, AZURE_SUBSCRIPTION_ID,
+# AZURE_DNS_RESOURCE_GROUP, HOST_CLIENT_ID, GOOGLE_WIF_RESOURCE, AXIOM_TOKEN, AXIOM_DATASET, ORIGIN_VERIFY.
 # RAM plan (4 GiB host, limits not reservations): web 2 x 896M (both only during a deploy) + jobs 1024M
 # + caddy 160M + vector 160M + google-token 96M + cron 48M = ~3.3 GB.
 name: loveiq
@@ -11,7 +12,7 @@ x-logging: &logging
 
 x-app-env: &app-env
   env_file:
-    - path: /opt/loveiq/app.env
+    - path: /run/loveiq-env/app.env # tmpfs; rendered from the Key Vault secret app-env
       format: raw # values are literal: a `$` in a secret must not be interpolated
 
 x-app: &app
@@ -50,11 +51,13 @@ services:
     image: loveiq-caddy:local
     restart: unless-stopped
     command: ["caddy", "run", "--config", "/etc/caddy/active/Caddyfile", "--adapter", "caddyfile"]
-    network_mode: host # Route 53 via the instance role; listens on the host :443, admin API on 127.0.0.1:2019
+    network_mode: host # Azure DNS via the host identity (IMDS); listens on the host :443, admin API on 127.0.0.1:2019
     environment:
-      ORIGIN_DOMAIN: ${ORIGIN_DOMAIN:?set HOST_ORIGIN_DOMAIN in the app secret}
-      ORIGIN_VERIFY: ${ORIGIN_VERIFY:?origin-verify secret is empty} # `:?` also rejects empty
-      AWS_REGION: ${AWS_REGION:?}
+      ORIGIN_DOMAIN: ${ORIGIN_DOMAIN:?set ORIGIN_HOSTNAME in /etc/loveiq/host.env}
+      AFD_FDID: ${AFD_FDID:?set FRONT_DOOR_ID in /etc/loveiq/host.env} # `:?` also rejects empty
+      ORIGIN_VERIFY: ${ORIGIN_VERIFY:?ORIGIN_VERIFY_SECRET is missing from app-env}
+      AZURE_SUBSCRIPTION_ID: ${AZURE_SUBSCRIPTION_ID:?}
+      AZURE_DNS_RESOURCE_GROUP: ${AZURE_DNS_RESOURCE_GROUP:?}
       GOMEMLIMIT: 128MiB
     volumes:
       # Caddyfile, hosts.map and upstreams.caddy, all copied/rendered there by deploy.sh. State lives
@@ -108,7 +111,7 @@ services:
       # Directories, not files: deploy.sh replaces files by rename, and a single-file bind mount
       # would keep serving the old inode.
       - /opt/loveiq/run/crontab.d:/etc/supercronic:ro
-      - /opt/loveiq/run/cron-secrets:/run/secrets:ro # cron-auth: a curl header file, the only secret here
+      - /run/loveiq-env/cron-secrets:/run/secrets:ro # tmpfs; cron-auth: a curl header file, the only secret here
     read_only: true
     mem_limit: 48m
     logging: *logging
@@ -119,44 +122,33 @@ services:
       retries: 3
 
   google-token:
-    # Mints the OIDC token Google workload identity federation exchanges for Google API access.
-    # `aws sts get-web-identity-token` is in AWS CLI v2.42.5 (pinned here). Reference:
-    # https://docs.aws.amazon.com/cli/latest/reference/sts/get-web-identity-token.html
-    # Needs sts:GetWebIdentityToken on the instance role (and, per AWS, outbound identity
-    # federation enabled on the account); the STS endpoint is regional, so --region is mandatory.
-    image: amazon/aws-cli:2.42.5@sha256:4e569d37c0b93893f660946f9b00a442b1172b1c4ba86338a3a1af3937ed62b5
+    # Mints the token Google workload identity federation exchanges for Google API access: the host
+    # identity's token from Azure IMDS for the Entra app ID URI GOOGLE_WIF_RESOURCE (see
+    # google-token/refresh.sh). Refreshed well before expiry; written atomically to the file the app
+    # reads through GOOGLE_OIDC_TOKEN_FILE=/run/loveiq/google-oidc.jwt.
+    build: ./google-token
+    image: loveiq-google-token:local
     restart: unless-stopped
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        while :; do
-          if tok=$$(aws sts get-web-identity-token --audience "$$GOOGLE_WIF_AUDIENCE" \
-               --signing-algorithm RS256 --duration-seconds 900 \
-               --region "$$AWS_REGION" --query WebIdentityToken --output text) && [ -n "$$tok" ]; then
-            printf %s "$$tok" > /run/loveiq/.google-oidc.jwt.tmp \
-              && mv /run/loveiq/.google-oidc.jwt.tmp /run/loveiq/google-oidc.jwt
-            sleep 600   # 900 s lifetime, refreshed every 10 min: a missed round still leaves 5 min
-          else
-            echo "token refresh failed" >&2
-            sleep 30
-          fi
-        done
     environment:
-      GOOGLE_WIF_AUDIENCE: ${GOOGLE_WIF_AUDIENCE:?set HOST_GOOGLE_WIF_AUDIENCE in the app secret}
-      AWS_REGION: ${AWS_REGION:?}
-      HOME: /tmp
-    network_mode: host # may use the instance role (IMDS hop limit is 1, so bridge containers cannot)
+      GOOGLE_WIF_RESOURCE: ${GOOGLE_WIF_RESOURCE:?}
+      HOST_CLIENT_ID: ${HOST_CLIENT_ID:?}
+    # Host network: with Caddy (Azure DNS) the only containers allowed to reach IMDS. Bridge
+    # containers are dropped by the DOCKER-USER rule (loveiq-imds-block.service) and deploy.sh proves it.
+    network_mode: host
     volumes:
       - run_loveiq:/run/loveiq
     read_only: true
     tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 96m
     logging: *logging
     healthcheck:
+      # Refreshed at least every 10 minutes; 20 minutes of silence is a failure.
       test:
         [
           "CMD-SHELL",
-          "test -s /run/loveiq/google-oidc.jwt && [ $$(( $$(date +%s) - $$(stat -c %Y /run/loveiq/google-oidc.jwt) )) -lt 1500 ]",
+          "test -s /run/loveiq/google-oidc.jwt && [ $$(( $$(date +%s) - $$(stat -c %Y /run/loveiq/google-oidc.jwt) )) -lt 1200 ]",
         ]
       interval: 60s
       timeout: 5s
@@ -192,4 +184,5 @@ volumes:
   vector_data:
   run_loveiq:
     driver: local
-    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=0" }
+    # Owned by nobody (65534): google-token writes the token as that user; the app mounts it read-only.
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=65534,gid=65534" }

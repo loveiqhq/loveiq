@@ -1,0 +1,14 @@
+[Unit]
+Description=LoveIQ: block Docker bridge containers from the Azure metadata service
+# Docker creates the DOCKER-USER chain at start; the rule must go in after that.
+After=docker.service
+Requires=docker.service
+Before=loveiq-boot.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash -c 'source /opt/loveiq/host/common/common.sh && ensure_imds_block'
+
+[Install]
+WantedBy=multi-user.target

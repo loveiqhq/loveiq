@@ -11,9 +11,10 @@ name: Database Backup
 # private Vercel Blob store `loveiq-db-backups` (Frankfurt), which no Vercel project is
 # connected to. The key below can only lock a copy; the key that opens one is with Eman, not in
 # GitHub. Copies are deleted after 30 days, because the privacy policy (section 9) keeps a
-# deleted account's data for at most 30 days. When the repository variables AWS_BACKUP_ROLE_ARN
-# and AWS_BACKUP_BUCKET are set, the same files are also put into an S3 bucket in the AWS backup
-# account (Object Lock; its lifecycle rules do the expiry). Restore: docs/runbooks/DISASTER_RECOVERY.md §1.
+# deleted account's data for at most 30 days. When the repository variables AZURE_CLIENT_ID_BACKUP,
+# AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID and AZURE_BACKUP_STORAGE_ACCOUNT are set, the same files are
+# also put into the Azure backup storage account (container db-backups, immutable; its lifecycle rule
+# does the expiry). Restore: docs/runbooks/DISASTER_RECOVERY.md §1.
 #
 # Started Sundays at 03:41 UTC by /api/cron/start-github-jobs (features/cron/server/github-jobs.ts).
 # There is no `schedule:` here, because GitHub starts this repository's scheduled jobs hours late.
@@ -41,7 +42,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Job-level permissions replace the workflow's, so the two above are repeated.
-    # id-token is for the AWS sign-in in "Store the copy in S3" (OIDC); no other job gets it.
+    # id-token is for the Azure sign-in in "Store the copy in Azure Blob" (OIDC); no other job gets it.
+    # The environment is part of the OIDC subject the backup identity trusts (main branch only).
+    environment: azure-production
     permissions:
       contents: read
       actions: read
@@ -196,40 +199,45 @@ jobs:
             echo "- SHA-256 of the dump before encryption: \`$plain_sha\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Second copy, in the AWS backup account (S3 with Object Lock; its lifecycle rules expire
-      # copies, so nothing is pruned here and the role can only PutObject). Skipped until the
-      # repository variables AWS_BACKUP_ROLE_ARN and AWS_BACKUP_BUCKET are set. Once set, a
-      # failed upload fails the run.
-      - name: Store the copy in S3
-        if: vars.AWS_BACKUP_ROLE_ARN != ''
+      # Second copy, in the Azure backup storage account (immutable container; its lifecycle rule
+      # expires copies, so nothing is pruned here and the identity can only write blobs). Skipped
+      # until the repository variables below are all set. Once set, a failed upload fails the run.
+      - name: Store the copy in Azure Blob
+        if: vars.AZURE_CLIENT_ID_BACKUP != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' && vars.AZURE_BACKUP_STORAGE_ACCOUNT != ''
         env:
-          ROLE_ARN: ${{ vars.AWS_BACKUP_ROLE_ARN }}
-          BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
+          CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_BACKUP }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          ACCOUNT: ${{ vars.AZURE_BACKUP_STORAGE_ACCOUNT }}
           NAME: ${{ steps.store.outputs.name }}
-          AWS_REGION: eu-central-1
         run: |
           set -euo pipefail
-          if [ -z "$BUCKET" ] || [ -z "$NAME" ]; then
-            echo "::error::AWS_BACKUP_BUCKET or the copy name is empty, so the S3 copy cannot be stored."
+          if [ -z "$NAME" ]; then
+            echo "::error::The copy name is empty, so the Azure copy cannot be stored."
             exit 1
           fi
-          # Signs in with GitHub's OIDC token and the runner's own aws CLI, not a third-party
+          # Signs in with GitHub's OIDC token and the runner's own az CLI, not a third-party
           # action: this job holds the database in plain text, so it runs no outside code.
           oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
-          creds=$(aws sts assume-role-with-web-identity --role-arn "$ROLE_ARN" \
-            --role-session-name "db-backup-$GITHUB_RUN_ID" --web-identity-token "$oidc" \
-            --duration-seconds 900 --query Credentials --output json)
-          AWS_ACCESS_KEY_ID=$(jq -r .AccessKeyId <<<"$creds")
-          AWS_SECRET_ACCESS_KEY=$(jq -r .SecretAccessKey <<<"$creds")
-          AWS_SESSION_TOKEN=$(jq -r .SessionToken <<<"$creds")
-          echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
-          echo "::add-mask::$AWS_SESSION_TOKEN"
-          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-          # Object Lock buckets refuse an upload with no integrity header, hence the checksum.
-          aws s3 cp "$RUNNER_TEMP/db.pgdump.age" "s3://$BUCKET/$NAME" --checksum-algorithm SHA256 --only-show-errors
-          aws s3 cp "$RUNNER_TEMP/cron.sql" "s3://$BUCKET/${NAME%.pgdump.age}.cron.sql" --checksum-algorithm SHA256 --only-show-errors
-          echo "- Second copy: \`$NAME\` in the S3 bucket \`$BUCKET\`" >> "$GITHUB_STEP_SUMMARY"
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$oidc"
+          az login --service-principal --username "$CLIENT_ID" --tenant "$TENANT_ID" \
+            --federated-token "$oidc" --allow-no-subscriptions --output none
+          az account set --subscription "$SUBSCRIPTION_ID"
+          for pair in "$RUNNER_TEMP/db.pgdump.age:$NAME" "$RUNNER_TEMP/cron.sql:${NAME%.pgdump.age}.cron.sql"; do
+            file=${pair%%:*}; blob=${pair#*:}
+            sha=$(sha256sum "$file" | cut -d' ' -f1)
+            # Never overwrite: names carry the run id, and the container is immutable anyway.
+            az storage blob upload --account-name "$ACCOUNT" --container-name db-backups --name "$blob" \
+              --file "$file" --auth-mode login --overwrite false --metadata "sha256=$sha" "run=$GITHUB_RUN_ID" \
+              --no-progress --output none
+            stored=$(az storage blob show --account-name "$ACCOUNT" --container-name db-backups --name "$blob" \
+              --auth-mode login --query properties.contentLength --output tsv)
+            [ "$stored" = "$(stat -c %s "$file")" ] || { echo "::error::The stored copy has another size than the file."; exit 1; }
+            echo "SHA-256 of $blob: $sha"
+            echo "- Azure copy: \`$blob\` in \`$ACCOUNT/db-backups\`, SHA-256 \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          az logout > /dev/null 2>&1 || true
 
       - name: Delete the plain dump, whatever happened
         if: always()
