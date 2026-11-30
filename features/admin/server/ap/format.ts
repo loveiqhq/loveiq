@@ -95,6 +95,16 @@ function written(unit: Unit, a: number, digits?: number): string {
   }
 }
 
+/**
+ * A rate with the decimals a section asks for, where the one-decimal rule is lifted: the Report
+ * view funnel's two (Marcus, 24 Nov 2026). Never "<0.1%" or ">99.9%": its shares are written as is.
+ */
+export function pctDigits(v: number | null | undefined, digits: number): string {
+  return v === null || v === undefined || !Number.isFinite(v)
+    ? EMPTY
+    : `${(v * 100).toFixed(digits)}%`;
+}
+
 export interface Delta {
   text: string;
   tone: Tone;

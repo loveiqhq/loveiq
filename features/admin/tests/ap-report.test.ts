@@ -101,11 +101,8 @@ describe("report page", () => {
     expect(foot("invite")).toBe(
       "of report openers invited a friend to the test (0 of 2) · not compared: before 18 Sep"
     );
-    expect(foot("read")).toMatch(
-      /^per reader, all visits, each up to 30 min( · median \d+:\d\d)? · recorded for \d+ of \d+ · not compared: before 18 Sep$/
-    );
     // The tiles say it in grey where the change would stand, and carry no earlier figure.
-    for (const k of ["read", "median", "returned", "initiated", "invite"]) {
+    for (const k of ["median", "returned", "initiated", "invite"]) {
       expect(p.tiles.find((t) => t.key === k)).toMatchObject({
         prev: null,
         note: "No comparison before 18\u00a0Sep",
@@ -128,9 +125,6 @@ describe("report page", () => {
     });
     expect(q.notes.join(" ")).toContain("Before 18 Sep 2026");
     for (const t of [...q.tiles, ...q.wizard.tiles]) expect(t.foot).not.toMatch(/18 Sep|cookies/);
-    expect(q.tiles.find((t) => t.key === "read")!.foot).toMatch(
-      /^per reader, all visits, each up to 30 min( · median \d+:\d\d)? · recorded for \d+ of \d+$/
-    );
   });
 
   it("the wizard's four tiles compare like the others, and fewer leaving reads as better", () => {
@@ -1090,42 +1084,9 @@ describe("report page, on screen", () => {
       expect.stringContaining("Unlocking your report is fully risk free"),
       expect.stringContaining("Report parts & chapters"),
     ]);
-    const campaigns = within(screen.getByRole("table", { name: "Email campaigns" }));
-    expect(campaigns.getByText("25.0%")).toBeInTheDocument();
-    // Opened and Clicked: the count, its share of the delivered emails under it.
-    expect(campaigns.getByText("50.0% of 8 delivered")).toBeInTheDocument();
-    expect(campaigns.getByText("12.5% of 8 delivered")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Clicks are of the emails delivered since 20 Sep 2026, and opens of those delivered since 25 Sep 2026/
-      )
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Opens are inflated by Apple Mail/)).toBeInTheDocument();
-    // The design's names; a retired campaign with nothing in the range reads 0 sent and 0 bought.
-    expect(rowNames("Email campaigns")).toEqual([
-      expect.stringContaining("72h no unlock"),
-      expect.stringContaining("54h no unlock"),
-      expect.stringContaining("30h no unlock"),
-      expect.stringContaining("6h no view"),
-      expect.stringContaining("78h no unlock"),
-    ]);
-    const retired = campaigns.getAllByRole("row")[2]!;
-    expect(
-      within(retired)
-        .getAllByRole("cell")
-        .slice(1)
-        .map((c) => c.textContent)
-    ).toEqual(["0", "—", "—", "—", "—", "0"]);
-    // Both sort, blanks last whichever way: the retired campaigns' "—" stay under the live one.
-    const live = expect.stringContaining("72h no unlock");
-    const byOpened = campaigns.getByRole("button", { name: "Sort by Opened" });
-    fireEvent.click(byOpened);
-    expect(rowNames("Email campaigns")[0]).toEqual(live);
-    fireEvent.click(byOpened);
-    expect(byOpened.parentElement).toHaveAttribute("aria-sort", "ascending");
-    expect(rowNames("Email campaigns")[0]).toEqual(live);
-    fireEvent.click(campaigns.getByRole("button", { name: "Sort by Clicked" }));
-    expect(rowNames("Email campaigns")[0]).toEqual(live);
+    // The email campaigns block is gone from Returns (Marcus's board, 24 Nov 2026).
+    expect(screen.queryByRole("table", { name: "Email campaigns" })).toBeNull();
+    expect(screen.queryByText("Email campaigns that bring readers back")).toBeNull();
   });
 
   it("draws the tiles' changes as percentages, searches the feedback, and the design's highlights", () => {
@@ -1379,37 +1340,6 @@ describe("report page, on screen", () => {
     expect(screen.getByText("Reading per chapter is not recorded yet")).toBeInTheDocument();
   });
 
-  it("shows — for opens and clicks in a range that starts before they were counted", () => {
-    screenData.payload = page({
-      extras: {
-        ...extras,
-        emails: [
-          {
-            stage: "72h_no_unlock",
-            sent: 8,
-            opened: 4,
-            clicked: 1,
-            returned: 2,
-            bought: 1,
-            revenue: 3.49,
-          },
-        ],
-      },
-    });
-    render(createElement(ApReport));
-    const campaigns = within(screen.getByRole("table", { name: "Email campaigns" }));
-    const rows = campaigns.getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(5);
-    for (const row of rows) {
-      // Status and Sent, then Opened and Clicked.
-      const cells = within(row)
-        .getAllByRole("cell")
-        .map((c) => c.textContent);
-      expect(cells.slice(2, 4)).toEqual(["—", "—"]);
-    }
-    expect(screen.getByText(/Opens and clicks are not recorded yet\./)).toBeInTheDocument();
-  });
-
   it("filters the feedback log from its headers' funnels", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
@@ -1436,7 +1366,7 @@ describe("report page, on screen", () => {
     expect(screen.getByText("No votes match the filters.")).toBeInTheDocument();
   });
 
-  it("filters the log by user ID, and the campaigns and chapters by their funnels", () => {
+  it("filters the log by user ID, and the chapters by their funnel", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
     const log = within(document.getElementById("feedback")!);
@@ -1446,16 +1376,6 @@ describe("report page, on screen", () => {
     fireEvent.change(users, { target: { value: `#${sub.user}` } });
     const want = payload.feedback.log.filter((r) => r.user === sub.user).length;
     expect(screen.getByText(`Feedback log · ${want} of ${want}`)).toBeInTheDocument();
-
-    const campaigns = within(screen.getByRole("table", { name: "Email campaigns" }));
-    const before = campaigns.getAllByRole("row").length;
-    fireEvent.click(campaigns.getByRole("button", { name: "Filter Status" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Filter status" }), {
-      target: { value: "Retired" },
-    });
-    const retired = payload.returns.campaigns.filter((c) => c.status === "Retired").length;
-    expect(campaigns.getAllByRole("row")).toHaveLength(1 + retired);
-    expect(before).toBe(1 + payload.returns.campaigns.length);
 
     const chapters = within(screen.getByRole("table", { name: "Chapters" }));
     fireEvent.click(chapters.getByRole("button", { name: "Filter Chapter" }));
@@ -1615,7 +1535,10 @@ describe("report page, on screen", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
     const nav = within(screen.getByRole("navigation", { name: "Report sections" }));
-    expect(nav.getByRole("link", { name: "Wizard" })).toHaveAttribute("aria-current", "true");
+    expect(nav.getByRole("link", { name: "Report view funnel" })).toHaveAttribute(
+      "aria-current",
+      "true"
+    );
     act(() =>
       seen(
         [
@@ -1628,7 +1551,9 @@ describe("report page, on screen", () => {
       )
     );
     expect(nav.getByRole("link", { name: "Chapters" })).toHaveAttribute("aria-current", "true");
-    expect(nav.getByRole("link", { name: "Wizard" })).not.toHaveAttribute("aria-current");
+    expect(nav.getByRole("link", { name: "Report view funnel" })).not.toHaveAttribute(
+      "aria-current"
+    );
   });
 
   it("keeps the section nav and the chapter sort in one row that scrolls, the current pill bold", () => {
@@ -1639,7 +1564,7 @@ describe("report page, on screen", () => {
     expect(nav).not.toHaveClass("flex-wrap");
     expect(nav.parentElement).toHaveClass("overflow-x-auto", "max-w-full");
     // The design's 700 for the section in view, 600 for the rest.
-    expect(within(nav).getByRole("link", { name: "Wizard" })).toHaveClass("font-bold");
+    expect(within(nav).getByRole("link", { name: "Report view funnel" })).toHaveClass("font-bold");
     expect(within(nav).getByRole("link", { name: "Chapters" })).toHaveClass("font-semibold");
     expect(within(nav).getByRole("link", { name: "Chapters" })).not.toHaveClass("font-bold");
     const pills = screen.getByRole("group", { name: "Sort chapters by" });
@@ -2111,6 +2036,7 @@ describe("the guided tour", () => {
       render(createElement(ApReport));
       const nav = within(screen.getByRole("navigation", { name: "Report sections" }));
       expect(nav.getAllByRole("link").map((l) => l.textContent)).toEqual([
+        "Report view funnel",
         "Wizard",
         "Guided tour",
         "Time & returns",

@@ -17,6 +17,7 @@ import {
   sparkGeometry,
   type Tone,
   type Unit,
+  pctDigits,
 } from "@features/admin/server/ap/format";
 
 import { Info, type TrendSource, type Worked } from "./field-info";
@@ -378,8 +379,14 @@ export function KpiTileV2({
   titles,
   foot = false,
   info,
+  accent,
+  pctDigits: pctDecimals,
 }: {
   tile: Tile;
+  /** Decimals for a rate where the section lifts the one-decimal rule (Report view funnel: 2). */
+  pctDigits?: number;
+  /** A colour-coded tile (Report view funnel): a top border, a dot before the label, the line and the value. */
+  accent?: { c: string; vc: string };
   /** The tile's info card: its field key, this range's figures and its 12-week line. */
   info?: { k: string; worked?: Worked; trend?: TrendSource };
   level?: boolean;
@@ -399,17 +406,30 @@ export function KpiTileV2({
 }) {
   const d =
     tile.blocked || tile.note !== undefined ? null : deltaRel(tile.value, tile.prev, tile.goodWhen);
-  const value = tile.blocked ? EMPTY : fmt(tile.unit, tile.value, digits);
+  const value = tile.blocked
+    ? EMPTY
+    : pctDecimals !== undefined
+      ? pctDigits(tile.value, pctDecimals)
+      : fmt(tile.unit, tile.value, digits);
   const red = negativeBad && !tile.blocked && tile.value !== null && tile.value < 0;
   return (
     <div
       className={`${level ? "row-span-4 grid grid-rows-subgrid" : "flex flex-col"} gap-2 rounded-[20px] border border-ap-line bg-white px-[18px] py-4 text-ap-ink shadow-ap`}
+      style={accent ? { borderTop: `4px solid ${accent.c}` } : undefined}
     >
       <Eyebrow>
+        {accent && (
+          <span
+            aria-hidden="true"
+            className="mr-2 inline-block h-2 w-2 rounded-full align-middle"
+            style={{ background: accent.c }}
+          />
+        )}
         <InfoLabel label={tile.label} info={info} />
       </Eyebrow>
       <span
         className={`font-serif text-[28px] font-semibold leading-none tabular-nums ${red ? "text-ap-bad" : "text-ap-ink"}`}
+        style={accent && !red ? { color: accent.vc } : undefined}
       >
         {value === EMPTY ? value : value + suffix}
       </span>
@@ -443,6 +463,7 @@ export function KpiTileV2({
         unit={tile.unit}
         digits={digits}
         suffix={suffix}
+        color={accent?.c}
       />
     </div>
   );
