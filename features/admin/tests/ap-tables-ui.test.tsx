@@ -100,63 +100,6 @@ describe("the dashboard's prices table", () => {
   });
 });
 
-describe("the report's email campaigns table", () => {
-  it("narrows to the campaign picked in its funnel", () => {
-    const extras: ReportExtras = {
-      wizard: [],
-      map_steppers: [],
-      chapters: [],
-      paywall_clicks: [],
-      chapter_stats: [],
-      chapter_readers: 0,
-      chapter_stats_from: null,
-      wizard_skips: [],
-      wizard_skips_from: null,
-      issues: [],
-      feedback: [],
-      votes_total: 0,
-      emails: [
-        { stage: "72h_no_unlock", sent: 40, bought: 2, revenue: 6.98, returned: 5 },
-        { stage: "54h_no_unlock", sent: 12, bought: 0, revenue: 0, returned: 1 },
-      ],
-      email_events_from: null,
-      email_opens_from: null,
-    } as ReportExtras;
-    const facts = factsFixture();
-    screenData.byUrl = {
-      "/api/admin/ap/report": buildReportPage({
-        facts,
-        previous: null,
-        benchmark: facts,
-        extras,
-        returns: null,
-        filters,
-        today: TODAY,
-        now,
-      }),
-    };
-    render(<ApReport />);
-    const table = screen.getByRole("table", { name: "Email campaigns" });
-    const names = () =>
-      within(table)
-        .queryAllByRole("rowheader")
-        .map((r) => r.textContent ?? "");
-    expect(names()).toHaveLength(5);
-
-    fireEvent.click(within(table).getByRole("button", { name: "Filter Campaign" }));
-    const pick = screen.getByRole("combobox", { name: /filter campaign/i });
-    const options = within(pick)
-      .getAllByRole("option")
-      .map((o) => o.textContent);
-    expect(options[0]).toBe("All");
-    fireEvent.change(pick, { target: { value: options.find((o) => o?.startsWith("54h")) } });
-    expect(names()).toHaveLength(1);
-    expect(names()[0]).toMatch(/^54h no unlock/);
-    fireEvent.change(pick, { target: { value: "" } });
-    expect(names()).toHaveLength(5);
-  });
-});
-
 describe("a headline tile's change", () => {
   const tile = (over: Partial<Tile>): Tile => ({
     key: "k",

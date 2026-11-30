@@ -9,9 +9,10 @@ import { WIZARD_DRAWER } from "@features/survey/ui/wizard/wizardContent";
 import { RETIRED_NAMES } from "@features/admin/ui/ap/retired-chapters";
 import { POSTGREST_MAX_ROWS, supabaseFetch } from "@features/admin/server/supabase";
 import { EMAIL_NAMES } from "@features/attribution/server/slack-journey";
-import { reportingDayStart } from "@shared/time/reporting-day";
+import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { assessmentScope } from "./assessment";
+import { FREE_GATE_ON_DAY } from "./payment";
 import { addDays, shortDate } from "./days";
 import { EMAILS } from "./email-registry";
 import { PRE_ON_SALE_FROM, PRE_PLANS, preBuysOf, type Facts, type SubFact } from "./facts";
@@ -37,7 +38,7 @@ import {
   ageMatched,
   sameAge,
 } from "./metrics";
-import { freePreBlocked, head, readFoot, type PageHead, type Tile } from "./common";
+import { freePreBlocked, head, type PageHead, type Tile } from "./common";
 import { POSTHOG_FROM, type PostHogResult, type ReportReturns } from "./posthog";
 import { AGE_BANDS, ageBand, genderLabel } from "./survey-page";
 import { teamUserIds } from "./team";
@@ -701,8 +702,38 @@ export interface TimeGroup {
   benchMedianMs: number | null;
 }
 
+/** One bar of the Report view funnel. */
+export interface ViewStep {
+  key: string;
+  label: string;
+  /** 1: a reactivation email's row, under "Viewed via reactivation". */
+  level: 0 | 1;
+  kind: "before" | "after" | "react" | "never";
+  /** Finished surveys at the step; null when it is not recorded for the range. */
+  count: number | null;
+  /** count ÷ finished surveys. */
+  share: number | null;
+  /** Reactivation rows: of the count, those who paid; the rest did not. */
+  paid: number | null;
+}
+
+export interface ViewFunnel {
+  /** The day the €1.99 page went on, as the page writes it: the funnel counts finishers from it. */
+  from: string;
+  /** Why the funnel is blank for this range, or null. */
+  blocked: string | null;
+  /** Saw the report, Right after the survey, Only through reactivation. */
+  tiles: ReportTile[];
+  steps: ViewStep[];
+  /** When the email behind a reactivation view is recorded from, and whether this range has it. */
+  emailsFrom: string;
+  emailsRecorded: boolean;
+}
+
 export interface ReportPayload extends PageHead {
   launched: boolean;
+  /** The Report view funnel: from finished survey to a viewed report, and what brought the view. */
+  viewFunnel: ViewFunnel;
   /**
    * Why the sections about readers (slides, time in report, returns but its ways back and the
    * campaigns, which are all traffic) are blank under these filters (peopleBlocked), or null.
@@ -951,6 +982,149 @@ function berlinDays(a: string, b: string): number {
   return Math.round((Date.parse(day(b)) - Date.parse(day(a))) / 86_400_000);
 }
 
+/**
+ * How a finished survey's report was first viewed, for the Report view funnel. A view is a
+ * report session (a gate view is none: the €1.99 page opens no session until the reader is let
+ * through). A first view on the survey's own Berlin day, by a reader who paid, is "right after";
+ * one on a later day, by a reader who saw the €1.99 page, came through reactivation (the gift,
+ * a code or their own link). Anything else has no view after the paywall: never.
+ */
+export type ViewKind = "right_after" | "reactivation" | "never";
+
+export function viewKind(s: SubFact, gateSeen: ReadonlySet<number>): ViewKind {
+  if (!(s.visits > 0 && s.openedAt)) return "never";
+  const sameDay = reportingDay(new Date(s.openedAt)) === s.day;
+  if (sameDay) return s.paidAt ? "right_after" : "never";
+  return gateSeen.has(s.id) ? "reactivation" : "never";
+}
+
+/** The four reactivation emails the funnel breaks a view down by, by their stage tag. */
+const REACTIVATION_EMAILS: Array<{ key: string; label: string; stages: string[] }> = [
+  { key: "initial_gift", label: "E07 gift email", stages: ["initial_gift"] },
+  { key: "unlock_feedback", label: "“Why didn’t you unlock?” email", stages: ["unlock_feedback"] },
+  { key: "h72", label: "“Still locked after 72 hours” reminder", stages: ["72h_no_unlock"] },
+  {
+    key: "promo",
+    label: "Promotional emails",
+    // The retired nurture ladder's codes and Mark's switched-off rework.
+    stages: [
+      "6h_no_view",
+      "30h_no_unlock",
+      "54h_no_unlock",
+      "78h_no_unlock",
+      "what_199_opens",
+      "gift_unopened",
+      "back_into_report",
+    ],
+  },
+];
+
+/** Where the email behind a return is recorded from: the day after reader_return's release. */
+export const VIEW_EMAILS_FROM = RETURN_PINGS_FROM;
+
+/**
+ * The funnel's counts over a range's finished surveys (from the day the €1.99 page went on):
+ * each finisher once, under the first way their report was viewed. `rows` are the "Came back"
+ * rows (null: not read); each reactivated reader is placed under the first email whose link
+ * brought them, when the range is one the emails are recorded for.
+ */
+export function viewCounts(
+  subs: SubFact[],
+  gateSeen: ReadonlySet<number>,
+  rows: ReaderReturn[] | null,
+  emailsRecorded: boolean
+) {
+  const base = subs.filter((s) => s.day >= FREE_GATE_ON_DAY);
+  const first = new Map<number, string>();
+  for (const r of [...(rows ?? [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    const email = r.via ? REACTIVATION_EMAILS.find((e) => e.stages.includes(r.via!)) : undefined;
+    if (email && !first.has(r.sid)) first.set(r.sid, email.key);
+  }
+  let after = 0;
+  let react = 0;
+  let reactPaid = 0;
+  const byEmail = new Map(REACTIVATION_EMAILS.map((e) => [e.key, { n: 0, paid: 0 }]));
+  for (const s of base) {
+    const kind = viewKind(s, gateSeen);
+    if (kind === "right_after") after += 1;
+    if (kind !== "reactivation") continue;
+    react += 1;
+    if (s.paidAt) reactPaid += 1;
+    const cell = byEmail.get(first.get(s.id) ?? "");
+    if (cell) {
+      cell.n += 1;
+      if (s.paidAt) cell.paid += 1;
+    }
+  }
+  return {
+    finished: base.length,
+    wizard: base.length,
+    paywall: base.filter((s) => gateSeen.has(s.id)).length,
+    after,
+    react,
+    reactPaid,
+    byEmail: emailsRecorded && rows ? byEmail : null,
+    never: base.length - after - react,
+  };
+}
+
+/** The view rate of a period's finished surveys: viewed after the paywall ÷ finished. */
+const viewShare = (subs: SubFact[], gateSeen: ReadonlySet<number>, kind?: ViewKind) => {
+  const base = subs.filter((s) => s.day >= FREE_GATE_ON_DAY);
+  return ratio(
+    base.filter((s) => {
+      const k = viewKind(s, gateSeen);
+      return kind ? k === kind : k !== "never";
+    }).length,
+    base.length
+  );
+};
+
+const viewParts = (subs: SubFact[], gateSeen: ReadonlySet<number>, kind?: ViewKind): Parts => {
+  const base = subs.filter((s) => s.day >= FREE_GATE_ON_DAY);
+  return {
+    num: base.filter((s) => {
+      const k = viewKind(s, gateSeen);
+      return kind ? k === kind : k !== "never";
+    }).length,
+    den: base.length,
+  };
+};
+
+export function buildViewSteps(c: ReturnType<typeof viewCounts>): ViewStep[] {
+  const share = (n: number) => ratio(n, c.finished);
+  const step = (
+    key: string,
+    label: string,
+    kind: ViewStep["kind"],
+    count: number | null,
+    extra: Partial<ViewStep> = {}
+  ): ViewStep => ({
+    key,
+    label,
+    level: 0,
+    kind,
+    count,
+    share: count === null ? null : share(count),
+    paid: null,
+    ...extra,
+  });
+  return [
+    step("submitted", "Survey submitted", "before", c.finished),
+    step("wizard", "Report wizard", "before", c.wizard),
+    step("paywall", "Paywall", "before", c.paywall),
+    step("after", "Viewed right after the survey", "after", c.after),
+    step("react", "Viewed via reactivation", "react", c.react, { paid: c.reactPaid }),
+    ...REACTIVATION_EMAILS.map((e) =>
+      step(`react_${e.key}`, e.label, "react", c.byEmail ? c.byEmail.get(e.key)!.n : null, {
+        level: 1,
+        paid: c.byEmail ? c.byEmail.get(e.key)!.paid : null,
+      })
+    ),
+    step("never", "Never viewed", "never", c.never),
+  ];
+}
+
 export function buildReportPage(input: {
   facts: Facts;
   previous: Facts | null;
@@ -979,6 +1153,8 @@ export function buildReportPage(input: {
   gateOn?: boolean | null;
   /** The "Came back" rows (fetchReaderReturns); null when they could not be read. */
   pings?: ReaderReturn[] | null;
+  /** Surveys whose report met the EUR 1.99 page (readGateSeen); null when it could not be read. */
+  gateSeen?: ReadonlySet<number> | null;
   filters: ApFilters;
   today: string;
   now: Date;
@@ -999,7 +1175,6 @@ export function buildReportPage(input: {
   const readers = subs.filter((s) => s.openedAt);
   const rec = recorded(subs);
   const prevSubs = prevAged ? subsIn(prevAged, scope) : [];
-  const readMean = (list: SubFact[]) => mean(recorded(list).map((s) => s.readMs));
   const per = (pick: (x: SubFact[]) => number, list: SubFact[]) =>
     ratio(pick(list), list.filter((s) => s.openedAt).length);
   const returnedShare = (list: SubFact[]) =>
@@ -1075,6 +1250,34 @@ export function buildReportPage(input: {
     : null;
   const readTimes = (list: SubFact[]) => recorded(list).map((s) => s.readMs);
   const readMedian = (list: SubFact[]) => median(readTimes(list));
+  // The Report view funnel's base: finished surveys from the day the EUR 1.99 page went on.
+  const gateSeen = input.gateSeen ?? null;
+  const seen: ReadonlySet<number> = gateSeen ?? new Set<number>();
+  const vfBlocked =
+    tablet ??
+    (facts.to < FREE_GATE_ON_DAY
+      ? `Counted from ${rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY)}`
+      : gateSeen
+        ? null
+        : "The €1.99 page's viewers could not be read just now. Try again in a minute.");
+  const viewTile = (
+    key: string,
+    label: string,
+    kind: ViewKind | undefined,
+    foot: string
+  ): ReportTile => ({
+    ...tile(
+      key,
+      label,
+      "pct",
+      viewShare(subs, seen, kind),
+      previous ? viewShare(prevSubs, seen, kind) : null,
+      foot,
+      spark((l) => viewShare(l, seen, kind)),
+      vfBlocked
+    ),
+    parts: viewParts(subs, seen, kind),
+  });
   const tiles: ReportTile[] = [
     tile(
       "opened",
@@ -1085,20 +1288,14 @@ export function buildReportPage(input: {
       `${p ? `vs ${n(p.opened)} · ` : ""}${fmt("pct", ratio(t.opened, t.subs))} of submissions`,
       trend(facts, scope, (x) => x.opened)
     ),
-    {
-      ...tile(
-        "read",
-        "Avg. read time",
-        "mmss",
-        readMean(subs),
-        prevComparable ? readMean(prevSubs) : null,
-        `${readFoot(readMedian(subs))} · recorded for ${n(rec.length)} of ${n(readers.length)}${withheld}`,
-        // Reading times were recorded only with cookie consent before 18 Sep 2026: a week of two
-        // timed readers would dwarf the rest, so the line starts there.
-        sparkFull((l) => readMean(l))
-      ),
-      ...noCmpNote,
-    },
+    // Marcus's board of 24 Nov 2026 swaps Avg. read time for the share of finished surveys whose
+    // report was viewed after the EUR 1.99 page (the Report view funnel's "Saw the report").
+    viewTile(
+      "view",
+      "Report view rate",
+      undefined,
+      "of finished surveys: report opened after the €1.99 page"
+    ),
     {
       ...tile(
         "median",
@@ -1204,13 +1401,12 @@ export function buildReportPage(input: {
     ),
   ];
   // What each rate and average is worked out of, for its info card.
-  const readSum = rec.reduce((a, s) => a + s.readMs, 0);
   const openers = (pick: (s: SubFact) => unknown): Parts => ({
     num: readers.filter(pick).length,
     den: readers.length,
   });
+  const readSum = rec.reduce((a, s) => a + s.readMs, 0);
   const tileParts: Record<string, Parts> = {
-    read: { num: readSum, den: rec.length },
     returned: openers((s) => s.returnedAt),
     initiated: openers((s) => s.clickedAt),
     share: openers((s) => s.shared),
@@ -1828,6 +2024,27 @@ export function buildReportPage(input: {
     ...head(f, today, now, true),
     launched: launched(scope),
     blocked: tablet,
+    viewFunnel: {
+      from: rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY),
+      blocked: vfBlocked,
+      tiles: [
+        viewTile("vf_saw", "Saw the report", undefined, ""),
+        viewTile("vf_after", "Right after the survey", "right_after", ""),
+        viewTile("vf_react", "Only through reactivation", "reactivation", ""),
+      ],
+      steps: vfBlocked
+        ? buildViewSteps(viewCounts([], seen, null, false)).map((x) => ({
+            ...x,
+            count: null,
+            share: null,
+            paid: null,
+          }))
+        : buildViewSteps(
+            viewCounts(subs, seen, input.pings ?? null, f.from >= VIEW_EMAILS_FROM && !!input.pings)
+          ),
+      emailsFrom: rangeLabel(VIEW_EMAILS_FROM, VIEW_EMAILS_FROM),
+      emailsRecorded: f.from >= VIEW_EMAILS_FROM,
+    },
     tiles: tiles.map((t) => (tileParts[t.key] ? { ...t, parts: tileParts[t.key] } : t)),
     wizard: {
       tiles: wizardTiles.map((t) => ({
