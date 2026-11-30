@@ -54,12 +54,12 @@ watched GitHub job is on the clock, and a test fails if one is left on GitHub's 
 - Email templates (invite reminders → `features/invite/emails/`; report-related → `features/report/server/emails/`).
 - Stripe webhook (that's event-driven, not cron — `features/checkout/server/`).
 
-## Which platform runs the crons (AWS move, Nov 2026)
+## Which platform runs the crons (Azure move, Nov 2026)
 
-While Vercel and AWS both serve the same database, `proxy.ts` lets a scheduled `/api/cron/*` request
-through only on the platform whose system flag is on: `crons_on_vercel` (default on) or `crons_on_aws`
-(default off). The other platform answers `200 {"skipped": true, "reason": "cron-platform-inactive"}`.
+While Vercel and Azure both serve the same database, `proxy.ts` lets a scheduled `/api/cron/*` request
+through only on the platform whose system flag is on: `crons_on_vercel` (default on) or `crons_on_azure`
+(default off; the old name `crons_on_aws` is still honoured until the flag is flipped). The other platform answers `200 {"skipped": true, "reason": "cron-platform-inactive"}`.
 On-demand jobs (`/api/cron/team-export`) are never gated. Cutover is one SQL update, effective within
-the flags' 30 s cache: `UPDATE system_flags SET enabled = (key = 'crons_on_aws') WHERE key IN
-('crons_on_vercel', 'crons_on_aws')`. To run a cron locally through the server, set
-`SYSTEM_FLAG_crons_on_aws=true`. See `shared/http/cron-platform.ts`.
+the flags' 30 s cache: `UPDATE system_flags SET enabled = (key = 'crons_on_azure') WHERE key IN
+('crons_on_vercel', 'crons_on_azure')` (insert the two rows first, `ON CONFLICT DO NOTHING`). To run a cron locally through the server, set
+`SYSTEM_FLAG_crons_on_azure=true`. See `shared/http/cron-platform.ts`.

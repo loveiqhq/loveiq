@@ -323,10 +323,10 @@ group by path, status order by n desc limit 25;
 - [docs/admin-api.md](../admin-api.md)
 - [docs/architecture/TESTING.md](../architecture/TESTING.md)
 
-## Container image (AWS hosting)
+## Container image (Azure hosting)
 
 The app also builds as a container: `next start` in standalone mode, the same runtime CI's E2E
-tests. It's for the move to AWS (Nov 2026); Vercel keeps building as before, because
+tests. It's for the move to Azure, West Europe (Nov 2026); Vercel keeps building as before, because
 `NEXT_OUTPUT=standalone` is only set inside the `Dockerfile`.
 
 - `NEXT_PUBLIC_*` values are build arguments (inlined at build time), one image per stage.

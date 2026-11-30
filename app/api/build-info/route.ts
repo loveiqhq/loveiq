@@ -38,7 +38,7 @@ export async function GET() {
        */
       publicEnv: process.env.NEXT_PUBLIC_VERCEL_ENV ?? null,
       /**
-       * The platform-neutral pair the gates read FIRST (AWS move, 29 Nov 2026): the AWS
+       * The platform-neutral pair the gates read FIRST (Azure move, 30 Nov 2026): the Azure
        * production build must report "production" in both, or analytics is off there.
        * Both are null on Vercel, which keeps using the two fields above.
        */

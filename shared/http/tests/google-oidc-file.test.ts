@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * AWS token source: a sidecar writes the OIDC JWT to GOOGLE_OIDC_TOKEN_FILE.
+ * Host-sidecar token source (Azure): a sidecar writes the OIDC JWT to GOOGLE_OIDC_TOKEN_FILE.
  * Precedence: explicit param / request header, then VERCEL_OIDC_TOKEN, then the file.
  */
 
