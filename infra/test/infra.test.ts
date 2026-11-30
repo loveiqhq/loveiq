@@ -447,33 +447,45 @@ describe("Front Door", () => {
     expect(fd("profile").body.properties.originResponseTimeoutSeconds).toBe(120);
   });
 
-  const appHeader = (name: string, r: "body" | "raw" = "body") =>
-    fd("ruleApp")[r].properties.actions.find((a: any) => a.parameters.headerName === name); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const header = (rule: string, name: string, r: "body" | "raw" = "body") =>
+    fd(rule)[r].properties.actions.find((a: any) => a.parameters.headerName === name);
 
-  it("overwrites x-viewer-country with {geo_country}", () => {
-    const a = appHeader("x-viewer-country");
-    expect(a.name).toBe("ModifyRequestHeader");
-    expect(a.parameters).toMatchObject({
-      headerAction: "Overwrite",
-      headerName: "x-viewer-country",
-      value: "{geo_country}",
-    });
+  it("overwrites x-viewer-country with {geo_country} for both stages", () => {
+    for (const rule of ["ruleProd", "ruleStaging"]) {
+      const a = header(rule, "x-viewer-country");
+      expect(a.name).toBe("ModifyRequestHeader");
+      expect(a.parameters).toMatchObject({
+        headerAction: "Overwrite",
+        headerName: "x-viewer-country",
+        value: "{geo_country}",
+      });
+    }
   });
 
-  it("overwrites X-Origin-Verify with a secure parameter, never a literal", () => {
-    expect(appHeader("X-Origin-Verify").parameters).toMatchObject({ headerAction: "Overwrite" });
-    const raw = appHeader("X-Origin-Verify", "raw").parameters.value;
-    expect(raw).toBe("[parameters('originVerifySecret')]");
-    // Secure all the way from the params file: frontdoor, shared and main all declare it securestring.
-    expect(fd("ruleApp").paramDefs.originVerifySecret.type).toBe("securestring");
-    expect(one(shared, "acr").paramDefs).toBeDefined();
-    const sharedDef = ofType(shared, "Microsoft.Cdn/profiles")[0];
-    expect(sharedDef.paramDefs.originVerifySecret.type).toBe("securestring");
+  it("overwrites X-Origin-Verify with each stage's own secure parameter, never a literal", () => {
+    const want = { ruleProd: "originVerifySecretProd", ruleStaging: "originVerifySecretStaging" };
+    for (const [rule, param] of Object.entries(want)) {
+      expect(header(rule, "X-Origin-Verify").parameters).toMatchObject({
+        headerAction: "Overwrite",
+      });
+      expect(header(rule, "X-Origin-Verify", "raw").parameters.value).toBe(
+        `[parameters('${param}')]`
+      );
+      expect(fd(rule).paramDefs[param].type).toBe("securestring");
+    }
+    // Declared securestring in shared and main too, with no literal default.
+    const sharedMod = ofType(shared, "Microsoft.Cdn/profiles")[0];
     const main = require("node:fs").readFileSync(`${__dirname}/../main.bicep`, "utf8") as string;
-    expect(main).toMatch(/@secure\(\)\s+param originVerifySecret string = ''/);
-    // Both app routes use the rule set that carries it.
-    for (const r of ["routeProd", "routeStaging"])
-      expect(JSON.stringify(fd(r).raw.properties.ruleSets)).toContain("AppHeaders");
+    for (const p of ["originVerifySecretProd", "originVerifySecretStaging"]) {
+      expect(sharedMod.paramDefs[p].type).toBe("securestring");
+      expect(main).toMatch(new RegExp(`@secure\\(\\)\\s+param ${p} string = ''`));
+    }
+    // Each app route uses its own stage's rule set and no other.
+    const sets = (r: string) => JSON.stringify(fd(r).raw.properties.ruleSets);
+    expect(sets("routeProd")).toContain("ProdHeaders");
+    expect(sets("routeProd")).not.toContain("StagingHeaders");
+    expect(sets("routeStaging")).toContain("StagingHeaders");
+    expect(sets("routeStaging")).not.toContain("ProdHeaders");
   });
 
   it("runs no health probes: every origin group has a single origin", () => {
@@ -596,6 +608,9 @@ describe("registry, DNS, guardrails", () => {
 
   it("DNS zones are locked against deletion, and the origin names exist per stage", () => {
     expect(one(shared, "noDelete", "dns-zones").body.properties.level).toBe("CanNotDelete");
+    const zones = one(shared, "zone", "dns-zones").params.zones as string[];
+    expect(zones).toHaveLength(8);
+    expect(zones).toContain("adriatecharena.com");
     const a = (rs: Res[]) => one(rs, "originA").body.properties;
     expect(a(prod).ARecords).toHaveLength(1);
     expect(one(prod, "originA").path.at(-1)).toBeTruthy();
@@ -609,9 +624,9 @@ describe("registry, DNS, guardrails", () => {
     expect(p.parameters.listOfAllowedLocations.value).toEqual(["westeurope", "global"]);
   });
 
-  it("budget is $150 a month with 50/80/100% alerts", () => {
+  it("budget is $250 a month with 50/80/100% alerts", () => {
     const b = one(shared, "budget").body.properties;
-    expect(b.amount).toBe(150);
+    expect(b.amount).toBe(250);
     expect(b.timeGrain).toBe("Monthly");
     expect(
       Object.values<any>(b.notifications)

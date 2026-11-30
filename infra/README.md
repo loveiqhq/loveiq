@@ -12,11 +12,11 @@ It is not Bicep: it ships to the VMs as a zip in blob container `host-bundle`.
 
 | Resource group      | Contents                                                                                                                |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `rg-loveiq-shared`  | Front Door `afd-loveiq` (+ WAF policy), 7 DNS zones, ACR, ops storage, static storage, action group, GitHub identities  |
+| `rg-loveiq-shared`  | Front Door `afd-loveiq` (+ WAF policy), 8 DNS zones, ACR, ops storage, static storage, action group, GitHub identities  |
 | `rg-loveiq-prod`    | VNet + NSG, VM `vm-loveiq-prod`, PostgreSQL `psql-loveiq-prod`, Key Vault `kv-loveiq-prod`, host identity, VM/DB alerts |
 | `rg-loveiq-staging` | the same, smaller database, `staging` names                                                                             |
 | `rg-loveiq-backup`  | immutable backup storage account, `id-gh-backup`                                                                        |
-| subscription        | policy "allowed locations" (westeurope + global), $150/month budget with 50/80/100% alerts, resource groups             |
+| subscription        | policy "allowed locations" (westeurope + global), $250/month budget with 50/80/100% alerts, resource groups             |
 
 ```text
 infra/
@@ -49,10 +49,12 @@ CI (`infra.yml`) runs the same on PRs that touch `infra/`, with Bicep v0.49.2 pi
 - **Network.** The NSG allows inbound 443 only from service tag `AzureFrontDoor.Backend` and everything from the
   Azure platform address 168.63.129.16; an explicit deny at priority 4096 overrides the default allow-VNet rule.
   No SSH. Caddy additionally rejects requests whose `X-Azure-FDID` is not our Front Door, or whose `X-Origin-Verify`
-  is not the shared secret Front Door stamps on every app request (rule set `AppHeaders`, overwritten so a client
-  value never survives). The secret is the `@secure()` param `originVerifySecret` (env `LOVEIQ_ORIGIN_VERIFY_SECRET`,
-  CI secret `ORIGIN_VERIFY_SECRET`); put the same value into each stage's `app-env` Key Vault secret. It is visible
-  to anyone who can read the Front Door profile, which is why FDID is the primary check.
+  is that stage's secret, which Front Door stamps on every app request (rule sets `ProdHeaders` and `StagingHeaders`,
+  overwritten so a client value never survives). One `@secure()` param per stage, `originVerifySecretProd` and
+  `originVerifySecretStaging` (env `LOVEIQ_ORIGIN_VERIFY_SECRET_PROD` / `_STAGING`, CI secrets
+  `ORIGIN_VERIFY_SECRET_PROD` / `_STAGING`); put each into its own stage's `app-env` Key Vault secret as
+  `ORIGIN_VERIFY_SECRET`. A secret is visible to anyone who can read the Front Door profile, which is why FDID is
+  the primary check.
 - **No health probes.** Every origin group has one origin (Caddy would 403 a probe anyway), so probes are off and
   there is no origin-health alert: the metric would have no data. Front Door 5xx and the VM/PostgreSQL alerts remain.
 - **One identity per VM.** Only the user-assigned host identity, never a system-assigned one: caddy-dns/azure and the
@@ -122,7 +124,7 @@ CI (`infra.yml`) runs the same on PRs that touch `infra/`, with Bicep v0.49.2 pi
    `azure-infra` (main only, required reviewer). Repository variables for `infra-deploy.yml`: `AZURE_TENANT_ID`,
    `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID_INFRA` (= `az identity show -g rg-loveiq-shared -n id-gh-infra --query clientId`),
    `OPS_EMAIL`, `ADMIN_SSH_PUBLIC_KEY` (a public key, kept for break-glass). Secrets in environment `azure-infra`:
-   `ORIGIN_VERIFY_SECRET` (random, 24+ characters), `PG_ADMIN_PASSWORD_PROD`, `PG_ADMIN_PASSWORD_STAGING` (random, 24+ characters; keep a copy in the password manager,
+   `ORIGIN_VERIFY_SECRET_PROD`, `ORIGIN_VERIFY_SECRET_STAGING` (random, 24+ characters each), `PG_ADMIN_PASSWORD_PROD`, `PG_ADMIN_PASSWORD_STAGING` (random, 24+ characters; keep a copy in the password manager,
    a redeploy with a different value resets the database password). The client IDs of `id-gh-deploy-prod`,
    `id-gh-deploy-staging` and `id-gh-backup` go into the variables the deploy and backup workflows read.
    Until the three Azure variables exist, `infra-deploy.yml` is skipped, not failed.
@@ -137,13 +139,25 @@ CI (`infra.yml`) runs the same on PRs that touch `infra/`, with Bicep v0.49.2 pi
    (`GOOGLE_OIDC_TOKEN_FILE`). Verify issuer and claims in the staging spike before trusting this.
 8. **Front Door ID into the host config.** Automatic: stage deployments read it from the shared profile and
    cloud-init writes it to `/etc/loveiq/host.env` as `FRONT_DOOR_ID`. To check:
-   `az afd profile show -g rg-loveiq-shared --profile-name afd-loveiq --query frontDoorId -o tsv`. Also put the
-   `ORIGIN_VERIFY_SECRET` value into each stage's `app-env` secret (see design notes).
+   `az afd profile show -g rg-loveiq-shared --profile-name afd-loveiq --query frontDoorId -o tsv`. Also put each stage's
+   origin secret into its `app-env` secret as `ORIGIN_VERIFY_SECRET` (see design notes).
 9. **Nameserver delegation, per zone.** `az network dns zone show -g rg-loveiq-shared -n <zone> --query nameServers`,
    set those at the registrar, lower TTLs to 60 first, and keep the old DNS provider for 72 hours. Then migrate
    the records and add the CNAME or alias records to the Front Door endpoint hostname (output `frontDoorEndpoint`).
 10. **Later, by hand.** Defender for Cloud Foundational CSPM (free), cost anomaly alerts to the ops mailbox, Microsoft
     for Startups business verification within 90 days, and Key Vault secrets (`app-env`) per stage.
+
+## Staging spike checklist (things only Azure can answer)
+
+- **Caddy ACME cleanup against the DNS lock.** The zones carry a CanNotDelete lock, and locks apply to child record
+  sets. If caddy-dns/azure removes its `_acme-challenge.<origin>` TXT record set after validation (instead of emptying
+  it), that delete is refused and renewals fail. Test a certificate issue and a forced renewal on staging. Fallback:
+  keep the lock, create a small unlocked zone for challenges, delegate `_acme-challenge.<origin>` to it with a CNAME
+  and point Caddy there.
+- Quota for Standard_B2pls_v2 and Burstable PostgreSQL in westeurope; an empty TXT record set is accepted.
+- `{geo_country}` reaches the app as `x-viewer-country`; `/relay/*` reaches PostHog with the prefix stripped.
+- Front Door adds `X-Azure-FDID` and `X-Origin-Verify`, Caddy accepts both and refuses direct requests.
+- Mira's 75 s requests complete through the 120 s origin timeout.
 
 ## Deploying and rolling back
 
@@ -166,10 +180,10 @@ Estimates from list prices as remembered, not from the Azure calculator. Check t
 | PostgreSQL: prod B2s, staging B1ms, 2 x 32 GiB       | 60 to 75   |
 | Front Door Standard (base fee, plus requests/egress) | 35 to 50   |
 | 2 static public IPs                                  | 7          |
-| ACR Basic, DNS (7 zones), storage, Key Vault, alerts | 12 to 20   |
+| ACR Basic, DNS (8 zones), storage, Key Vault, alerts | 12 to 20   |
 | **Total**                                            | 170 to 220 |
 
-That is above the $150 budget: expect the 100% alert. Sponsorship credits cover it; raise `budgetAmount` once real
+The budget is $250 a month (alerts at 50/80/100%), above this estimate. Sponsorship credits cover it; tune `budgetAmount` once real
 numbers are in.
 
 ## What each identity can do

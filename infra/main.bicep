@@ -14,7 +14,7 @@ param opsEmail string
 param githubRepo string = 'loveiqhq/loveiq'
 
 // ---- budget and policy (shared stack) ----
-param budgetAmount int = 150
+param budgetAmount int = 250
 @description('First day of a month, ISO date.')
 param budgetStartDate string = '2026-12-01'
 param allowedLocations array = ['westeurope', 'global']
@@ -28,7 +28,9 @@ param stagingOriginHost string = 'origin-staging.loveiq.org'
 @allowed(['Detection', 'Prevention'])
 param wafMode string = 'Detection'
 @secure()
-param originVerifySecret string = ''
+param originVerifySecretProd string = ''
+@secure()
+param originVerifySecretStaging string = ''
 @allowed(['Locked', 'Unlocked'])
 param backupImmutabilityState string = 'Locked'
 param bootstrap bool = false
@@ -133,7 +135,8 @@ module shared 'modules/shared.bicep' = if (stack == 'shared') {
     prodOriginHost: prodOriginHost
     stagingOriginHost: stagingOriginHost
     wafMode: wafMode
-    originVerifySecret: originVerifySecret
+    originVerifySecretProd: originVerifySecretProd
+    originVerifySecretStaging: originVerifySecretStaging
     backupImmutabilityState: backupImmutabilityState
     bootstrap: bootstrap
   }

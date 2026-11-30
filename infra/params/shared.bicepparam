@@ -14,14 +14,17 @@ param dnsZones = [
   'loveiqreport.com'
   'appliedpsychometrics.org'
   'novutalent.com'
+  'adriatecharena.com'
 ]
 
 param wwwHost = 'www.loveiq.org'
 param prodOriginHost = 'origin.loveiq.org'
 param stagingOriginHost = 'origin-staging.loveiq.org'
 
-// Secret, 24+ characters: the same value goes into each stage's `app-env` Key Vault secret.
-param originVerifySecret = readEnvironmentVariable('LOVEIQ_ORIGIN_VERIFY_SECRET', '')
+// Secrets, 24+ characters, one per stage: each goes into that stage's `app-env` Key Vault secret
+// as ORIGIN_VERIFY_SECRET.
+param originVerifySecretProd = readEnvironmentVariable('LOVEIQ_ORIGIN_VERIFY_SECRET_PROD', '')
+param originVerifySecretStaging = readEnvironmentVariable('LOVEIQ_ORIGIN_VERIFY_SECRET_STAGING', '')
 
 // Detection for the first week, then Prevention.
 param wafMode = 'Detection'

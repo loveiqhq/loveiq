@@ -22,11 +22,14 @@ param staticOriginHost string
 @allowed(['Detection', 'Prevention'])
 param wafMode string = 'Detection'
 param rateLimitPerMinute int = 1000
-// Second origin check next to X-Azure-FDID: Caddy requires this header too. The same value is part
-// of the stage's `app-env` Key Vault secret on the host side.
+// Second origin check next to X-Azure-FDID: Caddy requires this header too. Each value is also the
+// ORIGIN_VERIFY_SECRET in that stage's `app-env` Key Vault secret on the host side.
 @secure()
 @minLength(24)
-param originVerifySecret string
+param originVerifySecretProd string
+@secure()
+@minLength(24)
+param originVerifySecretStaging string
 
 var profileName = 'afd-loveiq'
 var methods = ['GET', 'HEAD', 'POST', 'OPTIONS', 'PUT', 'PATCH', 'DELETE']
@@ -126,16 +129,16 @@ resource validationTxt 'Microsoft.Network/dnsZones/TXT@2018-05-01' = [
 
 // ---- rule sets -------------------------------------------------------------------------------
 
-resource rsApp 'Microsoft.Cdn/profiles/ruleSets@2025-06-01' = {
+// The app trusts x-viewer-country, Caddy trusts X-Origin-Verify. Overwrite (not append) so a
+// client-sent value never survives. One secret per stage, so a leak in staging never opens prod.
+resource rsProd 'Microsoft.Cdn/profiles/ruleSets@2025-06-01' = {
   parent: profile
-  name: 'AppHeaders'
+  name: 'ProdHeaders'
 }
 
-// The app trusts x-viewer-country, Caddy trusts X-Origin-Verify. Overwrite (not append) so a
-// client-sent value never survives.
-resource ruleApp 'Microsoft.Cdn/profiles/ruleSets/rules@2025-06-01' = {
-  parent: rsApp
-  name: 'OverwriteAppHeaders'
+resource ruleProd 'Microsoft.Cdn/profiles/ruleSets/rules@2025-06-01' = {
+  parent: rsProd
+  name: 'OverwriteProdHeaders'
   properties: {
     order: 1
     actions: [
@@ -154,7 +157,40 @@ resource ruleApp 'Microsoft.Cdn/profiles/ruleSets/rules@2025-06-01' = {
           typeName: 'DeliveryRuleHeaderActionParameters'
           headerAction: 'Overwrite'
           headerName: 'X-Origin-Verify'
-          value: originVerifySecret
+          value: originVerifySecretProd
+        }
+      }
+    ]
+  }
+}
+
+resource rsStaging 'Microsoft.Cdn/profiles/ruleSets@2025-06-01' = {
+  parent: profile
+  name: 'StagingHeaders'
+}
+
+resource ruleStaging 'Microsoft.Cdn/profiles/ruleSets/rules@2025-06-01' = {
+  parent: rsStaging
+  name: 'OverwriteStagingHeaders'
+  properties: {
+    order: 1
+    actions: [
+      {
+        name: 'ModifyRequestHeader'
+        parameters: {
+          typeName: 'DeliveryRuleHeaderActionParameters'
+          headerAction: 'Overwrite'
+          headerName: 'x-viewer-country'
+          value: '{geo_country}'
+        }
+      }
+      {
+        name: 'ModifyRequestHeader'
+        parameters: {
+          typeName: 'DeliveryRuleHeaderActionParameters'
+          headerAction: 'Overwrite'
+          headerName: 'X-Origin-Verify'
+          value: originVerifySecretStaging
         }
       }
     ]
@@ -331,7 +367,7 @@ resource routeRelay 'Microsoft.Cdn/profiles/afdEndpoints/routes@2025-06-01' = {
 resource routeProd 'Microsoft.Cdn/profiles/afdEndpoints/routes@2025-06-01' = {
   parent: endpoint
   name: 'route-app-prod'
-  dependsOn: [origin, ruleApp, ruleAlias, customDomain]
+  dependsOn: [origin, ruleProd, ruleAlias, customDomain]
   properties: {
     customDomains: [
       for d in filter(domains, d => d.role != 'staging'): {
@@ -339,7 +375,7 @@ resource routeProd 'Microsoft.Cdn/profiles/afdEndpoints/routes@2025-06-01' = {
       }
     ]
     originGroup: { id: group[0].id }
-    ruleSets: [{ id: rsAlias.id }, { id: rsApp.id }]
+    ruleSets: [{ id: rsAlias.id }, { id: rsProd.id }]
     supportedProtocols: ['Http', 'Https']
     patternsToMatch: ['/*']
     forwardingProtocol: 'HttpsOnly'
@@ -352,7 +388,7 @@ resource routeProd 'Microsoft.Cdn/profiles/afdEndpoints/routes@2025-06-01' = {
 resource routeStaging 'Microsoft.Cdn/profiles/afdEndpoints/routes@2025-06-01' = {
   parent: endpoint
   name: 'route-app-staging'
-  dependsOn: [origin, ruleApp, customDomain]
+  dependsOn: [origin, ruleStaging, customDomain]
   properties: {
     customDomains: [
       for d in filter(domains, d => d.role == 'staging'): {
@@ -360,7 +396,7 @@ resource routeStaging 'Microsoft.Cdn/profiles/afdEndpoints/routes@2025-06-01' = 
       }
     ]
     originGroup: { id: group[1].id }
-    ruleSets: [{ id: rsApp.id }]
+    ruleSets: [{ id: rsStaging.id }]
     supportedProtocols: ['Http', 'Https']
     patternsToMatch: ['/*']
     forwardingProtocol: 'HttpsOnly'

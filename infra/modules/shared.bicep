@@ -15,7 +15,9 @@ param prodOriginHost string
 param stagingOriginHost string
 param wafMode string
 @secure()
-param originVerifySecret string
+param originVerifySecretProd string
+@secure()
+param originVerifySecretStaging string
 param backupImmutabilityState string
 // True only for the first deploy from a laptop (an Owner): creates the custom role and the
 // subscription-level assignments of id-gh-infra, which it must not be able to change itself.
@@ -74,7 +76,8 @@ module frontDoor 'frontdoor.bicep' = {
     stagingOriginHost: stagingOriginHost
     staticOriginHost: staticStorage.outputs.blobHost
     wafMode: wafMode
-    originVerifySecret: originVerifySecret
+    originVerifySecretProd: originVerifySecretProd
+    originVerifySecretStaging: originVerifySecretStaging
   }
 }
 
