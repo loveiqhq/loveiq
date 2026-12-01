@@ -22,8 +22,14 @@ test("prod-only checks compare against prod, never production", () => {
 });
 
 test("a changed Vector config restarts Vector (a running one never re-reads it)", () => {
-  assert.match(src, /cmp -s "\$DIR\/vector\/vector\.yaml" "\$RUN\/vector\/vector\.yaml" \|\| vector_changed=1/);
+  assert.match(
+    src,
+    /cmp -s "\$DIR\/vector\/vector\.yaml" "\$RUN\/vector\/vector\.yaml" \|\| vector_changed=1/
+  );
   assert.match(src, /if \[\[ \$vector_changed == 1 \]\]; then .*dc restart vector/);
   // The check must come before install, or it always sees identical files.
-  assert.ok(src.indexOf("cmp -s \"$DIR/vector/vector.yaml\"") < src.indexOf("install -m 0644 \"$DIR/vector/vector.yaml\""));
+  assert.ok(
+    src.indexOf('cmp -s "$DIR/vector/vector.yaml"') <
+      src.indexOf('install -m 0644 "$DIR/vector/vector.yaml"')
+  );
 });
