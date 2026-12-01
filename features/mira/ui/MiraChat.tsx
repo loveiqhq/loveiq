@@ -1629,6 +1629,17 @@ function Chat({
                       ) : null}
                     </div>
                   ) : null}
+                  {/* In the chat itself, under the welcome or the messages, so on a phone the box
+                  below keeps its place and nothing hides the welcome (Mark, 30 Nov 2026). */}
+                  {needsConsent ? (
+                    <div className="mx-auto w-full max-w-[760px] px-3 pb-3 sm:px-6">
+                      <ConsentStep
+                        ticks={ticks}
+                        onTick={setConsentTick}
+                        asked={consentAsked ? (pending === "" ? "talk" : "message") : null}
+                      />
+                    </div>
+                  ) : null}
                 </div>
 
                 <p aria-live="polite" className="sr-only">
@@ -1771,13 +1782,6 @@ function Chat({
                             </button>
                           )}
                         </form>
-                        {needsConsent ? (
-                          <ConsentStep
-                            ticks={ticks}
-                            onTick={setConsentTick}
-                            asked={consentAsked ? (pending === "" ? "talk" : "message") : null}
-                          />
-                        ) : null}
                         {/* Phones: one row above the composer that scrolls sideways. Wider screens: under
                       it, centred, never more than two rows (Mark, 21 Nov). */}
                         {showChips ? (
