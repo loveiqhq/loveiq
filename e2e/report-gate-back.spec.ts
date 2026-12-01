@@ -266,11 +266,14 @@ test.describe("Back on the EUR 1.99 page", () => {
 test.describe("Back on the EUR 1.99 page after the tour", () => {
   const PREVIEW = "/report?preview=1&v4=1&gate=tour";
   const bubble = (page: Page) => page.locator(".rv4-tour__bubble[data-state='in']");
+  // A tour stop moves on animation frames; a CI runner that paints in software delivers them
+  // a second apart, and one stop took the whole 5 s default there (report-guided-tour.spec.ts).
+  const STOP_MS = 20_000;
 
   /** Next through every stop, then Finish. */
   async function walkTour(page: Page) {
     for (;;) {
-      await expect(bubble(page)).toBeVisible();
+      await expect(bubble(page)).toBeVisible({ timeout: STOP_MS });
       const finish = bubble(page).getByRole("button", { name: "Finish", exact: true });
       if (await finish.isVisible()) {
         await finish.click();
@@ -306,7 +309,11 @@ test.describe("Back on the EUR 1.99 page after the tour", () => {
 
     await page.goBack();
     await expect(gatePage(page)).toBeVisible();
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(Math.round(left));
+    // Within a pixel: the page was left at a fractional offset (1154.6) and Safari puts back
+    // the whole pixel under it (1154), where the old check rounded one side and not the other.
+    await expect
+      .poll(() => page.evaluate((from) => Math.abs(window.scrollY - from) <= 1, left))
+      .toBe(true);
     expect(await tapped(page, "initial_gate_browser_back")).toEqual([{ to: "exit_page" }]);
   });
 });
