@@ -27,8 +27,9 @@ function load(): Promise<TodaysReviews | null> {
   return inflight;
 }
 
-export function usePublicReviews(): TodaysReviews | null {
-  const [reviews, setReviews] = useState<TodaysReviews | null>(null);
+/** `undefined` while the figures load, `null` when there are none to show yet. */
+export function usePublicReviews(): TodaysReviews | null | undefined {
+  const [reviews, setReviews] = useState<TodaysReviews | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     void load().then((r) => {

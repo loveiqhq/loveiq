@@ -59,13 +59,14 @@ const EXAMPLES: Array<{ name: string; photo: string; quote: Array<string | [stri
 
 export function ExampleReviews({ place }: { place: "under" | "foot" }) {
   // The real ones, once there are enough of them, take this place (PublicReviews.tsx).
+  // Not while that is still being asked (undefined), so an example never flashes beside a real one.
   const real = usePublicReviews();
-  if (real) return null;
+  if (real !== null) return null;
   return (
     <section
       aria-label="Example reviews"
       tabIndex={0}
-      className={`overflow-x-auto outline-none [mask-image:linear-gradient(to_right,transparent,#000_28px,#000_calc(100%-28px),transparent)] [scrollbar-width:none] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ap-purple [@media(max-height:480px)]:hidden [&::-webkit-scrollbar]:hidden ${place === "under" ? "-mx-5 w-[calc(100%+40px)] px-5 pt-2 sm:hidden" : "mx-auto w-full max-w-[760px] shrink-0 px-6 pb-1 pt-3 max-sm:hidden"}`}
+      className={`overflow-x-auto outline-none motion-safe:animate-mira-in [mask-image:linear-gradient(to_right,transparent,#000_28px,#000_calc(100%-28px),transparent)] [scrollbar-width:none] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ap-purple [@media(max-height:480px)]:hidden [&::-webkit-scrollbar]:hidden ${place === "under" ? "-mx-5 w-[calc(100%+40px)] px-5 pt-2 sm:hidden" : "mx-auto w-full max-w-[760px] shrink-0 px-6 pb-1 pt-3 max-sm:hidden"}`}
     >
       <ul className="flex w-max snap-x gap-3 py-1 pr-6">
         {EXAMPLES.map((r) => (
