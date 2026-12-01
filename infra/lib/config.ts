@@ -105,6 +105,10 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
     // Staging sits behind its password gate; prod's week in count mode finds false positives.
     waf: "off",
     githubEnvironment: "aws-staging",
+    // Google project loveiq-brain, pool aws-hosts, provider staging: its attribute condition admits
+    // only this stage's host role, which may impersonate ga4-reader (1 Dec 2026).
+    googleWifAudience:
+      "//iam.googleapis.com/projects/824530086559/locations/global/workloadIdentityPools/aws-hosts/providers/staging",
   };
 }
 
