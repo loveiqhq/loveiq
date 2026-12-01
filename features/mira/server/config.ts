@@ -59,7 +59,7 @@ export const SKIP_ANSWER = "I’d rather skip this one.";
  * an older version is asked again. Pure constants, so the chat page imports this file too.
  * Signed out, a chat is kept only under this version (the chat route), and with it.
  */
-export const CONSENT_VERSION = "mira-2026-11-24"; // the chat's tick names keeping it (24 Nov)
+export const CONSENT_VERSION = "mira-2026-12-01"; // 1 Dec: the step moved into the chat, with the terms as a second tick
 
 /**
  * The wording of "Mira may use my check results" (ui/checks/ChecksSettings.tsx), recorded with
