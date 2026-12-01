@@ -602,6 +602,20 @@ describe("proxy middleware", () => {
     );
   });
 
+  it("allows /api/build-info through the staging gate, so a deploy can check its commit", async () => {
+    process.env.STAGING_PASSWORD = "test-staging-pw";
+
+    await proxy(makeNextRequest("http://localhost:3000/api/build-info"));
+
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "api_request",
+        path: "/api/build-info",
+      })
+    );
+  });
+
   it("allows /api/stripe/webhook through the staging gate", async () => {
     process.env.STAGING_PASSWORD = "test-staging-pw";
 

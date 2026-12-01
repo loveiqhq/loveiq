@@ -481,6 +481,9 @@ export async function proxy(request: NextRequest) {
     const isPublic =
       path === "/login" ||
       path === "/api/health" ||
+      // Commit sha and deploy env only, the same as production serves publicly. The AWS
+      // deploy (deploy.sh, deploy.yml) reads it to prove which build answers.
+      path === "/api/build-info" ||
       path === "/api/stripe/webhook" ||
       // Slack posts events here signed, not cookied, so it can never satisfy the
       // staging gate — same reason the two webhooks above are exempt. Without

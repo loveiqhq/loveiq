@@ -16,7 +16,9 @@ transforms:
     inputs: [containers]
     source: |
       .stage = get_env_var("STAGE") ?? "unknown"
-      .service = .label."com.docker.compose.service" ?? .container_name
+      # A path read cannot fail, so `??` is a compile error (E651): fall back explicitly.
+      .service = .label."com.docker.compose.service"
+      if .service == null { .service = .container_name }
       # pino (app) and Caddy log one JSON object per line: lift it so Axiom can query fields.
       if starts_with(string(.message) ?? "", "{") {
         parsed, err = parse_json(.message)
