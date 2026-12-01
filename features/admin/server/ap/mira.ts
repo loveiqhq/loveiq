@@ -166,6 +166,8 @@ const EVENT_NAMES = [
   "nav_menu_opened",
   "nav_sidebar_closed",
   "nav_search_opened",
+  "nav_locked_opened",
+  "nav_signup_opened",
   "nav_chat_pinned",
   "chat_renamed",
   "chat_titled",
@@ -464,6 +466,8 @@ interface Person {
   navMenu: number[];
   navClosed: number[];
   navSearch: number[];
+  navLocked: number[];
+  navSignup: number[];
   navPinned: number[];
   renamed: number[];
   titled: number[];
@@ -625,6 +629,8 @@ export function prepare(data: MiraData): Prepared {
         navMenu: [],
         navClosed: [],
         navSearch: [],
+        navLocked: [],
+        navSignup: [],
         navPinned: [],
         renamed: [],
         titled: [],
@@ -667,6 +673,8 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "nav_menu_opened") p.navMenu.push(at);
     else if (e.name === "nav_sidebar_closed") p.navClosed.push(at);
     else if (e.name === "nav_search_opened") p.navSearch.push(at);
+    else if (e.name === "nav_locked_opened") p.navLocked.push(at);
+    else if (e.name === "nav_signup_opened") p.navSignup.push(at);
     else if (e.name === "nav_chat_pinned") p.navPinned.push(at);
     else if (e.name === "chat_renamed") p.renamed.push(at);
     else if (e.name === "chat_titled") p.titled.push(at);
@@ -1261,6 +1269,10 @@ export interface MenuFigures {
   renamed: number;
   /** Had a chat named by Mira from its first words. */
   titled: number;
+  /** Signed out: browsers that tried a part that needs an account (Search chats, Your chats). */
+  guestLocked: number;
+  /** Signed out: browsers that went on to sign up from the sidebar, the menu or its prompt. */
+  guestSignup: number;
 }
 
 function menuFigures(prep: Prepared, w: Win): MenuFigures {
@@ -1277,10 +1289,17 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
     pinned: 0,
     renamed: 0,
     titled: 0,
+    guestLocked: 0,
+    guestSignup: 0,
   };
   for (const p of prep.people.values()) {
-    if (!p.account) continue; // the sidebar is signed-in only
     const any = (times: number[]) => times.some((at) => within(at, w));
+    // Signed out (1 Dec 2026): the same sidebar, with search and the chats behind an account.
+    if (!p.account) {
+      if (any(p.navLocked)) out.guestLocked++;
+      if (any(p.navSignup)) out.guestSignup++;
+      continue;
+    }
     const opened = p.navPlaces.filter((e) => within(e.at, w));
     const used = opened.length > 0 || any(p.navChats) || any(p.navNew);
     const touched = [p.opens, p.navMenu, p.navClosed, p.navSearch, p.renamed, p.titled].some(any);

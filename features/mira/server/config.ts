@@ -116,6 +116,9 @@ export const NAV_EVENTS = [
   "place_opened",
   "chat_opened",
   "new_chat",
+  // Signed out (1 Dec 2026): a part that needs an account was tried, or its sign-up opened.
+  "locked_opened",
+  "signup_opened",
 ] as const;
 export const NAV_PLACES = [
   "home",
