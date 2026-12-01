@@ -8,8 +8,9 @@ The management account holds billing, credits and logins; the workloads live in 
 
 1. IAM Identity Center → Enable (organization instance, eu-central-1). This also creates the
    organization.
-2. Create the user `eman` (`ec@loveiq.org`) with MFA, and the permission set
-   `AdministratorAccess` (AWS managed, 4 h sessions). Assign it to the management account.
+2. Create the user `ec@loveiq.org` with MFA, and the permission set `AdministratorAccess`
+   (AWS managed, 12 h sessions, the maximum). Assign it to the management account. Its role,
+   `AWSReservedSSO_AdministratorAccess_*`, is the break-glass identity the guardrails exempt.
 3. Billing → Billing preferences: invoices by PDF to ec@; Tax settings: the company's VAT ID.
 
 ## 2. From a terminal (`aws sso login --profile loveiq-mgmt`)
@@ -24,7 +25,7 @@ for name in prod staging backup; do
 done
 aws organizations list-create-account-status --states SUCCEEDED   # note the three account ids
 
-for f in scp-region-guard scp-guardrails; do
+for f in scp-region-guard; do # scp-guardrails only after LoveIQ-backup is deployed (see Order)
   id=$(aws organizations create-policy --type SERVICE_CONTROL_POLICY --name "loveiq-$f" \
     --description "see infra/org/$f.json" --content "file://$f.json" --query Policy.PolicySummary.Id --output text)
   aws organizations attach-policy --policy-id "$id" --target-id "$ROOT"
@@ -37,7 +38,7 @@ SCPs never restrict the management account; they cover every member account.
 break-glass admin, CloudFormation included, can change the backup bucket's policy, lifecycle or lock.
 To change that stack later, an admin detaches the policy, deploys, and re-attaches it.
 
-Then, in Identity Center, assign `eman` + `AdministratorAccess` to the three new accounts, and
+Then, in Identity Center, assign `ec@loveiq.org` + `AdministratorAccess` to the three new accounts, and
 create the profiles `loveiq-prod`, `loveiq-staging`, `loveiq-backup` in `~/.aws/config`.
 
 ## 3. Cost guards (management account)
