@@ -146,6 +146,9 @@ services:
       AWS_REGION: ${AWS_REGION:?}
       HOME: /tmp
     network_mode: host # may use the instance role (IMDS hop limit is 1, so bridge containers cannot)
+    user: "65534:65534" # nobody; /run/loveiq is a tmpfs owned by it, so the token is never on disk
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - run_loveiq:/run/loveiq
     read_only: true
@@ -192,4 +195,5 @@ volumes:
   vector_data:
   run_loveiq:
     driver: local
-    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=0" }
+    # Owned by nobody (65534): google-token writes the token as that user; the app mounts it read-only.
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=65534,gid=65534" }
