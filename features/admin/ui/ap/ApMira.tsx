@@ -367,6 +367,7 @@ function ToolsCard({ data }: { data: Data }) {
         ],
         ["Copied a reply", t.copied, "The copy button under a reply"],
         ["Had a reply read aloud", t.readAloud, "Read aloud under a reply"],
+        ["Dictated a message", t.dictated, "The microphone in the message box"],
         [
           "Were offered suggestions",
           t.followShown,

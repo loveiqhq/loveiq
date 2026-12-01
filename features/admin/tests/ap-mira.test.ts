@@ -929,6 +929,7 @@ describe("fetchMira", () => {
       "reply_rewritten_practical",
       "reply_copied",
       "reply_read_aloud",
+      "dictation_started",
       "followup_shown",
       "followup_used",
     ]);

@@ -16,7 +16,7 @@ import { CoachingStylePanel, type Style } from "./CoachingStylePanel";
 import { track } from "./coaches/data";
 import { GOAL_STARTER, GoalSuggestion } from "./goals/GoalSuggestion";
 import { ANSWER_CHIP, IntakeAnswers } from "./IntakeAnswers";
-import { ADULTS_ONLY, ConfirmDelete, FOCUS_RING } from "./kit";
+import { ADULTS_ONLY, ConfirmDelete, FOCUS_RING, SIGN_UP_BUTTON } from "./kit";
 import { SupportPanel, type SupportCountry } from "./SupportPanel";
 import { DISCLAIMER, LegalLinks, MiraCloud, Wordmark } from "./MiraShell";
 import {
@@ -27,13 +27,15 @@ import {
   useMiraNav,
   type ChatSummary,
 } from "./MiraSidebar";
+import { ExampleReviews } from "./reviews/ExampleReviews";
 import { ReviewsWelcome } from "./reviews/PublicReviews";
 import { defaultSpeaker, type Speaker } from "./voice/say";
 import { forSpeech, recognitionLang, sentences } from "./voice/speech";
 import { AfterReveal, RevealText, moves, revealMs, wordsIn } from "./reveal";
 import { SignedOutNotice } from "./account/SignedOut";
 import { ReviewAsk, THUMBS_FOR_ASK, reviewAskDue } from "./reviews/ReviewAsk";
-import { TalkButton, VoiceEnded, VoicePanel } from "./voice/VoicePanel";
+import { useDictation } from "./voice/Dictate";
+import { SpeechNotice, TalkButton, VoiceEnded, VoicePanel } from "./voice/VoicePanel";
 import { useVoice } from "./voice/useVoice";
 import {
   streamChat,
@@ -270,6 +272,14 @@ function Chat({
     replyLanguage,
   });
   const voiceOn = voice.phase !== "off";
+  // The message box's microphone (voice/Dictate.tsx): words into the box, sent like typing.
+  const dictation = useDictation({
+    replyLanguage,
+    base: () => inputRef.current?.value ?? "",
+    onText: setInput,
+    onTrouble: setNotice,
+  });
+  const dictating = dictation.phase === "listening";
 
   // A voice session's panel goes when the session ends (End, the notice's "Not now", a stop), and
   // the button that had the focus goes with it: focus goes back to Talk, or to the message box
@@ -285,7 +295,7 @@ function Chat({
     hadVoice.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
     const talkButton = formRef.current?.querySelector<HTMLButtonElement>(
-      'button[type="button"]:not(:disabled)'
+      'button[aria-label="Talk to Mira"]:not(:disabled)'
     );
     (talkButton ?? inputRef.current)?.focus();
   }, [voiceOn]);
@@ -468,6 +478,7 @@ function Chat({
     // Past the free message too: the server answers a crisis message whatever the limits, and
     // gives any other the sign-up card (round-2 audit CHAT-22).
     if (!message || sending || opening) return;
+    dictation.stop(); // nothing more is written into the box once it is sent
     // A message right after Mira asked an intake question answers it, tapped or typed; a skip
     // doesn't. Only the question's id is sent, for the "how well Mira knows you" figures.
     // Edit, or her last reply shorter or more practical: this message takes the place of the
@@ -755,6 +766,7 @@ function Chat({
    * after an under-18 stop, as for typing (round-3 R3-ACCT-8).
    */
   function talk() {
+    dictation.stop();
     if (consented || minor) voice.start();
     else {
       setPending("");
@@ -1166,40 +1178,53 @@ function Chat({
                 </span>
               </div>
               <div className="flex items-center gap-0.5">
-                {/* Only once a chat is under way: the welcome screen is the board's, logo and sign-in. */}
-                {started || chatId ? (
-                  <>
-                    <span className="relative">
-                      <button
-                        type="button"
-                        onClick={openStyle}
-                        disabled={!ready}
-                        aria-label="Coaching style"
-                        title="How Mira coaches you"
-                        className={`${ICON_BUTTON} ${showTip ? "bg-ap-ground ring-2 ring-ap-mist" : ""}`}
-                      >
-                        <SlidersIcon />
-                        <span className="hidden sm:inline">Coaching style</span>
-                        {tipSeen === false ? (
-                          <span
-                            aria-hidden="true"
-                            className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#bf66d9] ring-2 ring-white sm:right-0.5 sm:top-0.5"
-                          />
-                        ) : null}
-                      </button>
-                    </span>
+                {/* Signed out, the board's "About body confidence" (the guide) and Coaching style show
+                on the welcome too (Hana's final board, 1 Dec 2026); New chat once a chat is under way.
+                Phones: the icons only. */}
+                {!signedIn && !minor ? (
+                  <Link
+                    href="/mira/guide"
+                    aria-label="About body confidence"
+                    title="About body confidence"
+                    className={`${ICON_BUTTON} ${FOCUS_RING}`}
+                  >
+                    <BookIcon />
+                    <span className="hidden sm:inline">About body confidence</span>
+                  </Link>
+                ) : null}
+                {started || chatId || (!signedIn && !minor) ? (
+                  <span className="relative">
                     <button
                       type="button"
-                      onClick={newChat}
-                      disabled={sending || gate || voiceOn}
-                      aria-label="New chat"
-                      title="New chat"
-                      className={`${ICON_BUTTON} ${signedIn || !minor ? "lg:hidden" : ""}`}
+                      onClick={openStyle}
+                      disabled={!ready}
+                      aria-label="Coaching style"
+                      title="How Mira coaches you"
+                      className={`${ICON_BUTTON} ${showTip ? "bg-ap-ground ring-2 ring-ap-mist" : ""}`}
                     >
-                      <NewChatIcon />
-                      <span className="hidden sm:inline">New chat</span>
+                      <SlidersIcon />
+                      <span className="hidden sm:inline">Coaching style</span>
+                      {tipSeen === false ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#bf66d9] ring-2 ring-white sm:right-0.5 sm:top-0.5"
+                        />
+                      ) : null}
                     </button>
-                  </>
+                  </span>
+                ) : null}
+                {started || chatId ? (
+                  <button
+                    type="button"
+                    onClick={newChat}
+                    disabled={sending || gate || voiceOn}
+                    aria-label="New chat"
+                    title="New chat"
+                    className={`${ICON_BUTTON} ${signedIn || !minor ? "lg:hidden" : ""}`}
+                  >
+                    <NewChatIcon />
+                    <span className="hidden sm:inline">New chat</span>
+                  </button>
                 ) : null}
                 {/* Signed in, Home and every other place are in the sidebar (the menu on phones). */}
                 {signedIn || minor ? null : (
@@ -1296,6 +1321,7 @@ function Chat({
                         research on body confidence
                       </p>
                       <ReviewsWelcome place="under" />
+                      {signedIn ? null : <ExampleReviews place="under" />}
                     </div>
                   ) : null}
                   {!empty ? (
@@ -1509,6 +1535,19 @@ function Chat({
                           ) : null}
                         </div>
                       ))}
+                      {/* At once, from the tap: Mira is writing, until her first words (the standard
+                      chat cue; 1 Dec 2026, Eman: "let it be immediately"). */}
+                      {sending && !voiceOn && messages.at(-1)?.role === "user" ? (
+                        <div aria-hidden="true" className="flex h-7 items-center gap-1.5 pl-0.5">
+                          {[0, 180, 360].map((d) => (
+                            <span
+                              key={d}
+                              style={{ animationDelay: `${d}ms` }}
+                              className="h-2 w-2 rounded-full bg-ap-muted/60 motion-safe:animate-pulse"
+                            />
+                          ))}
+                        </div>
+                      ) : null}
                       {signedIn && voice.ended && voice.ended.chatId === chatId ? (
                         <VoiceEnded voice={voice} />
                       ) : null}
@@ -1654,29 +1693,51 @@ function Chat({
                     <VoicePanel voice={voice} onType={typeInstead} />
                   ) : (
                     <>
+                      {dictation.phase === "notice" ? (
+                        <div className="mb-2.5">
+                          <SpeechNotice
+                            title="Before you dictate"
+                            action="Start dictating"
+                            onCancel={() => dictation.stop()}
+                            onAgree={dictation.agree}
+                            focus
+                          />
+                        </div>
+                      ) : null}
                       {showGate ? (
-                        <div
-                          className={`${CARD} mb-2.5 flex flex-col gap-3 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] sm:flex-row sm:items-center sm:gap-4 sm:p-5`}
-                        >
-                          <div className="flex-1">
-                            <p className="font-serif text-[18px] font-semibold">
-                              You&apos;ve used your {ANON_FREE_CHATS} free conversations
-                            </p>
-                            <p className="mt-1 text-[14px] leading-normal text-ap-body">
-                              Create a free account to keep talking with Mira. Your chats are saved,
-                              and she remembers what matters to you.{" "}
-                              <Link href="/mira/start" className="underline">
-                                Have an account? Sign in
-                              </Link>
-                            </p>
+                        <div className="mb-2.5 flex flex-col gap-3 rounded-[20px] border border-ap-mist bg-white/95 p-4 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] sm:flex-row sm:items-center sm:gap-4 sm:p-5">
+                          <div className="flex flex-1 items-start gap-3 sm:items-center sm:gap-4">
+                            <Image
+                              src="/images/mira/mira.webp"
+                              alt=""
+                              width={52}
+                              height={52}
+                              unoptimized
+                              className="h-11 w-11 shrink-0 rounded-full object-cover sm:h-[52px] sm:w-[52px]"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-serif text-[18px] font-semibold">
+                                You&apos;ve used your {ANON_FREE_CHATS} free conversations
+                              </p>
+                              <p className="mt-1 text-[14px] leading-normal text-ap-body">
+                                Create a free account to keep talking with Mira. Your chats are
+                                saved, and she remembers what matters to you.
+                              </p>
+                            </div>
                           </div>
                           {/* This browser's chat goes into the new account at sign-up. */}
-                          <Link
-                            href="/mira/start"
-                            className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white"
-                          >
-                            Sign up free
-                          </Link>
+                          <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:items-center">
+                            <Link href="/mira/start" className={`${SIGN_UP_BUTTON} px-6`}>
+                              Sign up free
+                            </Link>
+                            <Link
+                              href="/mira/start"
+                              className={`text-center text-[13px] text-ap-muted ${FOCUS_RING}`}
+                            >
+                              Have an account?{" "}
+                              <span className="font-semibold text-ap-ink underline">Sign in</span>
+                            </Link>
+                          </div>
                         </div>
                       ) : null}
                       <div
@@ -1713,7 +1774,10 @@ function Chat({
                             id="mira-input"
                             ref={inputRef}
                             value={input}
-                            onChange={(e) => setInput(e.target.value)}
+                            onChange={(e) => {
+                              if (dictating) dictation.stop(); // their own typing takes over
+                              setInput(e.target.value);
+                            }}
                             onKeyDown={(e) => {
                               if (e.key === "Escape" && editing) {
                                 e.preventDefault();
@@ -1734,6 +1798,18 @@ function Chat({
                             placeholder="Ask Mira anything…"
                             className="max-h-[168px] min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-6 caret-ap-purple outline-none placeholder:text-ap-muted sm:min-h-[48px] sm:py-3"
                           />
+                          {dictation.supported && !minor ? (
+                            <button
+                              type="button"
+                              onClick={() => (dictating ? dictation.stop(true) : dictation.start())}
+                              aria-pressed={dictating}
+                              aria-label="Dictate a message"
+                              title={dictating ? "Stop dictating" : "Dictate a message"}
+                              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors sm:h-12 sm:w-12 ${dictating ? "bg-ap-lilac text-ap-plum" : "text-ap-body hover:bg-ap-ground"} ${FOCUS_RING}`}
+                            >
+                              <MicIcon />
+                            </button>
+                          ) : null}
                           {sending && !voiceOn ? (
                             <button
                               key="stop"
@@ -1875,6 +1951,7 @@ function Chat({
                   <div aria-hidden="true" className="hidden min-h-0 flex-1 sm:block" />
                 ) : null}
                 {showWelcome ? <ReviewsWelcome place="foot" /> : null}
+                {showWelcome && !signedIn ? <ExampleReviews place="foot" /> : null}
                 <p className="shrink-0 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 text-center text-[12px] leading-snug text-ap-muted sm:pb-5">
                   Mira is an AI and can be wrong. She is not a therapist ·{" "}
                   <button type="button" onClick={() => setSupportOpen(true)} className="underline">
@@ -1969,6 +2046,43 @@ function SlidersIcon() {
       strokeLinecap="round"
     >
       <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4" />
+    </svg>
+  );
+}
+
+function BookIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+    </svg>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
     </svg>
   );
 }

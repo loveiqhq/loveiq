@@ -16,7 +16,7 @@ import {
 import type { NavEvent, NavPlace, NavSurface } from "@features/mira/server/config";
 import { MVP_ONLY } from "@features/mira/server/config";
 import { Wordmark } from "./MiraShell";
-import { ConfirmDelete } from "./kit";
+import { ConfirmDelete, SIGN_UP_BUTTON } from "./kit";
 import { Modal } from "./SupportPanel";
 import { miraApi } from "./api";
 import type { FoundMessage } from "@features/mira/server/store";
@@ -789,10 +789,6 @@ function SidebarBody({
               setLocked("chats");
               navEvent("locked_opened", { surface });
             }}
-            onSignUp={() => {
-              navEvent("signup_opened", { surface });
-              onNavigate?.();
-            }}
           />
         ) : nav.chats && nav.chats.length ? (
           groupChats(nav.chats, nav.pins, nav.now, nav.timeZone).map((g) => (
@@ -854,6 +850,32 @@ function SidebarBody({
         ) : null}
       </nav>
 
+      {/* Signed out: Hana's "Keep this conversation" (final board, 1 Dec 2026), at the foot of the
+      sidebar and the phone menu; not on the closed rail. */}
+      {guest ? (
+        <section
+          aria-labelledby={`${heading}-keep`}
+          className="mx-3 mb-3 shrink-0 rounded-2xl border border-ap-line bg-white p-3.5 group-data-[closed=true]/side:hidden"
+        >
+          <h2 id={`${heading}-keep`} className="font-sans text-[14px] font-bold text-ap-ink">
+            Keep this conversation
+          </h2>
+          <p className="mt-1 text-[13px] leading-snug text-ap-body">
+            Sign up free so Mira remembers what matters to you, on every device.
+          </p>
+          <Link
+            href="/mira/start"
+            prefetch={false}
+            onClick={() => {
+              navEvent("signup_opened", { surface });
+              onNavigate?.();
+            }}
+            className={`${SIGN_UP_BUTTON} mt-3 w-full`}
+          >
+            Sign up free
+          </Link>
+        </section>
+      ) : null}
       <div className="mt-auto shrink-0 border-t border-ap-line px-3 pb-3 pt-2">
         <button
           type="button"
@@ -1390,7 +1412,7 @@ const LOCK_GLYPH = (
  * 2026, agreed: "when people try to click it, they must sign in"). The rows are shapes, never
  * made-up chats; a tap asks for the account, as Search chats does.
  */
-function GuestChats({ onLocked, onSignUp }: { onLocked: () => void; onSignUp: () => void }) {
+function GuestChats({ onLocked }: { onLocked: () => void }) {
   return (
     <div className="px-[10px]">
       <button
@@ -1408,17 +1430,6 @@ function GuestChats({ onLocked, onSignUp }: { onLocked: () => void; onSignUp: ()
           ))}
         </span>
       </button>
-      <p className="mt-2 text-[13px] leading-snug text-ap-body">
-        Sign up free and Mira keeps your chats here, ready to search and pick up again.
-      </p>
-      <Link
-        href="/mira/start"
-        prefetch={false}
-        onClick={onSignUp}
-        className={`mt-3 inline-flex min-h-[40px] items-center rounded-full bg-ap-ink px-4 text-[13px] font-bold text-white ${RING}`}
-      >
-        Sign up free
-      </Link>
     </div>
   );
 }

@@ -114,6 +114,8 @@ const schema = z.discriminatedUnion("type", [
       "followup_used",
       "reply_copied",
       "reply_read_aloud",
+      // The message box's microphone (1 Dec 2026): dictation started.
+      "dictation_started",
     ]),
   }),
   // The sidebar and the phone menu (ui/MiraSidebar.tsx, 29 Nov 2026): which place, never a

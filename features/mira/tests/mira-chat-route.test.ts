@@ -1195,7 +1195,7 @@ describe("POST /api/mira/chat", () => {
   });
 
   it("asks the model for a topic only on a first message in the person's own words", async () => {
-    await post({ message: "I only feel okay with the lights off", consent: true });
+    await post({ message: "I only feel okay when the lights are off", consent: true });
     expect(vi.mocked(askModel).mock.calls[0]![1]).toContain("FIRST MESSAGE TOPIC");
     vi.mocked(askModel).mockClear();
     await post({ message: miraConfig.starterChips[0], consent: true });
@@ -1243,7 +1243,7 @@ describe("POST /api/mira/chat", () => {
       text: "That sounds hard.\n[[TOPIC:hiding]]",
       refused: false,
     });
-    await post({ message: "I only feel okay with the lights off", consent: true });
+    await post({ message: "I only feel okay when the lights are off", consent: true });
     expect(events("chat_topic")).toEqual([
       { topic: "hiding", chat: "6f2c4a1e-1111-4222-8333-944455556666" },
     ]);
@@ -1256,7 +1256,7 @@ describe("POST /api/mira/chat", () => {
       refused: false,
     });
     const body = await (
-      await post({ message: "I only feel okay with the lights off", consent: true })
+      await post({ message: "I only feel okay when the lights are off", consent: true })
     ).json();
     expect(body.reply).toBe("That sounds hard.");
     expect(events("chat_topic")).toEqual([{ topic: "hiding" }]);

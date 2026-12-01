@@ -12,6 +12,9 @@ import { useEffect, useId, useRef } from "react";
 export const FOCUS_RING =
   "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ap-purple";
 
+/** Sign up free on Hana's final boards (1 Dec 2026): a pill in Mira's gradient, white words. */
+export const SIGN_UP_BUTTON = `inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-full bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)] px-5 text-[15px] font-bold text-white transition-[filter,transform] hover:brightness-105 active:scale-[0.98] ${FOCUS_RING}`;
+
 /** Decision 9: the one refusal for every `403 { minor: true }`. */
 export const ADULTS_ONLY = "Mira is only for adults.";
 

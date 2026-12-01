@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AdultsOnly } from "../kit";
 import { INSTALL_WAIT_MS } from "./speech";
 import type { Voice, VoiceTrouble } from "./useVoice";
@@ -69,56 +69,89 @@ const TROUBLE: Record<VoiceTrouble, [title: string, text: string]> = {
 
 const VOICE_LOADING = "Getting Mira's voice ready…";
 
-export function VoicePanel({ voice, onType }: { voice: Voice; onType: () => void }) {
+/**
+ * The speech service's notice (VOICE_NOTICE_VERSION): before Talk listens, and before the message
+ * box's microphone (Dictate.tsx), wherever speech leaves the device. One wording, one agreement,
+ * kept in this browser by either. `focus`: the tick takes the keyboard's focus as it opens.
+ */
+export function SpeechNotice({
+  title,
+  action,
+  onCancel,
+  onAgree,
+  focus = false,
+}: {
+  title: string;
+  action: string;
+  onCancel: () => void;
+  onAgree: () => void;
+  focus?: boolean;
+}) {
   const [tick, setTick] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  const heading = useId();
+  useEffect(() => {
+    if (focus) box.current?.focus();
+  }, [focus]);
+  return (
+    <section
+      aria-labelledby={heading}
+      className="rounded-[24px] border border-ap-line bg-white p-5 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] motion-safe:animate-mira-in"
+    >
+      <h2 id={heading} className="font-serif text-[19px] font-semibold">
+        {title}
+      </h2>
+      <p className="mt-1.5 text-[14px] leading-normal text-ap-body">
+        On this browser, its own speech service (for example Apple&apos;s or Google&apos;s) turns
+        your voice into text, under that company&apos;s terms. Mira never receives or keeps any
+        audio: only the text, like a typed message. ElevenLabs&apos; voice reads her replies aloud:
+        it gets their text, never your voice.
+      </p>
+      <label className="mt-3 flex min-h-[44px] items-start gap-3 text-[14px] leading-snug text-ap-ink">
+        <input
+          ref={box}
+          type="checkbox"
+          checked={tick}
+          onChange={(e) => setTick(e.target.checked)}
+          className="mt-[2px] h-[18px] w-[18px] shrink-0 accent-ap-purple"
+        />
+        <span>
+          I agree that my browser&apos;s speech service (for example Apple&apos;s or Google&apos;s)
+          hears what I say to Mira, under that company&apos;s terms, possibly outside the EU.
+        </span>
+      </label>
+      <div className="mt-2 flex items-center justify-end gap-1">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-[44px] px-4 text-[14px] font-semibold text-ap-muted"
+        >
+          Not now
+        </button>
+        <button
+          type="button"
+          onClick={onAgree}
+          disabled={!tick}
+          className="inline-flex min-h-[44px] items-center rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white disabled:cursor-not-allowed disabled:bg-ap-track disabled:text-ap-muted"
+        >
+          {action}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function VoicePanel({ voice, onType }: { voice: Voice; onType: () => void }) {
   const { phase, pause, trouble, heard, saying } = voice;
 
   if (phase === "notice") {
     return (
-      <section
-        aria-labelledby="mira-voice-notice"
-        className="rounded-[24px] border border-ap-line bg-white p-5 shadow-[0_6px_24px_-14px_rgba(22,16,33,0.25)] motion-safe:animate-mira-in"
-      >
-        <h2 id="mira-voice-notice" className="font-serif text-[19px] font-semibold">
-          Before you talk
-        </h2>
-        <p className="mt-1.5 text-[14px] leading-normal text-ap-body">
-          On this browser, its own speech service (for example Apple&apos;s or Google&apos;s) turns
-          your voice into text, under that company&apos;s terms. Mira never receives or keeps any
-          audio: only the text, like a typed message. ElevenLabs&apos; voice reads her replies
-          aloud: it gets their text, never your voice.
-        </p>
-        <label className="mt-3 flex min-h-[44px] items-start gap-3 text-[14px] leading-snug text-ap-ink">
-          <input
-            type="checkbox"
-            checked={tick}
-            onChange={(e) => setTick(e.target.checked)}
-            className="mt-[2px] h-[18px] w-[18px] shrink-0 accent-ap-purple"
-          />
-          <span>
-            I agree that my browser&apos;s speech service (for example Apple&apos;s or
-            Google&apos;s) hears what I say to Mira, under that company&apos;s terms, possibly
-            outside the EU.
-          </span>
-        </label>
-        <div className="mt-2 flex items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={voice.end}
-            className="min-h-[44px] px-4 text-[14px] font-semibold text-ap-muted"
-          >
-            Not now
-          </button>
-          <button
-            type="button"
-            onClick={voice.agree}
-            disabled={!tick}
-            className="inline-flex min-h-[44px] items-center rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white disabled:cursor-not-allowed disabled:bg-ap-track disabled:text-ap-muted"
-          >
-            Start talking
-          </button>
-        </div>
-      </section>
+      <SpeechNotice
+        title="Before you talk"
+        action="Start talking"
+        onCancel={voice.end}
+        onAgree={voice.agree}
+      />
     );
   }
 

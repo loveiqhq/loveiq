@@ -78,8 +78,11 @@ type SessionEnd = {
   turns: number;
 };
 
-/** The silence after the person's words that ends their turn: patient, people pause on this. */
-export const TURN_PAUSE_MS = 1600;
+/**
+ * The silence after the person's words that ends their turn: about the usual end-of-turn pause in
+ * voice assistants (Eman, 1 Dec 2026: no waiting). The recognizer's own end of a phrase adds to it.
+ */
+export const TURN_PAUSE_MS = 800;
 /**
  * How long after she stops her own words may still come back from the recognizer (VOI-V5).
  * ponytail: a fixed window, not measured on real devices; tune it here if Chrome is later.
