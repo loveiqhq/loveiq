@@ -155,7 +155,6 @@ xoxb
 Humangraph
 Sanjin
 Fatih
-FDID
 BFNE
 FSCRS
 Helgeson

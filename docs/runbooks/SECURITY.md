@@ -248,9 +248,8 @@ would otherwise provide.
 
 - Supabase keeps daily backups for 7 days (no PITR), and `.github/workflows/db-backup.yml` keeps a weekly
   copy outside Supabase, encrypted with age, in the private Vercel Blob store `loveiq-db-backups` for 30 days.
-  When the repository variables `AZURE_CLIENT_ID_BACKUP`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and `AZURE_BACKUP_STORAGE_ACCOUNT` are set,
-  the same copy also goes to the container `db-backups` (immutable, locked time-based retention) of the Azure backup storage account
-  (OIDC identity that can only write blobs; the lifecycle rule expires it).
+  When the repository variables `AWS_BACKUP_ROLE_ARN` and `AWS_BACKUP_BUCKET` are set, the same copy also goes to an S3 bucket with Object Lock
+  in the AWS backup account (OIDC role, PutObject only; the bucket's lifecycle expires it).
   Where they are, who holds the key, and how to restore: `docs/runbooks/DISASTER_RECOVERY.md` §1.
 - A copy decrypted on a laptop is every customer's data in plain text: delete it when done.
 

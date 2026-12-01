@@ -1,8 +1,8 @@
 name: Container image
 
 # Builds the arm64 production image (Dockerfile) and smoke-tests the running container, so the
-# Azure host's runtime is proven on every change that could break it (Azure move, Nov 2026).
-# Nothing is pushed from here: the push to the registry (ACR) is the deploy workflow's job (deploy.yml).
+# AWS host's runtime is proven on every change that could break it (AWS move, Nov 2026).
+# Nothing is pushed anywhere yet: the ECR push and deploy arrive with the AWS account.
 
 on:
   pull_request:
@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build-and-smoke:
     name: Build arm64 image and smoke-test it
-    # Free for public repositories, and native arm64: no emulation, same CPU as the Azure host (Arm).
+    # Free for public repositories, and native arm64: no emulation, same CPU as the AWS host.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:

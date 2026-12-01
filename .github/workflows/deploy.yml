@@ -1,163 +1,95 @@
-# Deploys main to Azure. Manual for now: Actions -> "Deploy (Azure)" -> Run workflow -> pick a stage.
+# Deploys main to AWS. Manual for now: Actions → "Deploy (AWS)" → Run workflow → pick a stage.
+# Only this file, run from main in the protected GitHub environment aws-<stage>, can assume the
+# stage's deploy role (infra/lib/ci-stack.ts). That role can push the image, upload static files
+# and run one SSM document, LoveIQ-Deploy-<stage>, which fetches nothing from CI but a commit
+# and an image digest (host scripts ship with infrastructure deploys, not here).
 #
-# CI never runs anything on the host. It pushes an image to the registry, uploads static files, and
-# puts {commit, imageDigest, action} on the storage queue deploy-<stage>; the host's own deployer
-# (infra/host/deployer, signed in as the VM identity) validates the message and runs the deploy,
-# then posts the outcome to deploy-<stage>-results, which this workflow polls.
-# Rollback: run it with action=rollback and the commit and digest of the release to go back to
-# (the previous run's summary shows both); the host refuses anything but its recorded previous release.
-#
-# Order matters: static files reach blob storage BEFORE the host switches, so new pages find their chunks.
-#
-# Inert until configured: the first job checks the repository variables AZURE_TENANT_ID,
-# AZURE_SUBSCRIPTION_ID and AZURE_CLIENT_ID_DEPLOY_PROD / AZURE_CLIENT_ID_DEPLOY_STAGING and skips
-# the run (it does not fail) while any is missing. Each GitHub environment, azure-production and
-# azure-staging (main branch only), then needs these variables: AZURE_ACR_NAME,
-# AZURE_OPS_STORAGE_ACCOUNT, AZURE_STATIC_STORAGE_ACCOUNT, and every NEXT_PUBLIC_* below (the same
-# public values the Vercel project has). The identity id-gh-deploy-<stage> needs only: AcrPush on the
-# registry, Storage Blob Data Contributor on the static container, Storage Queue Data Message Sender
-# on deploy-<stage> and Storage Queue Data Reader on deploy-<stage>-results.
-name: Deploy (Azure)
+# Order matters: static files reach S3 BEFORE the host switches, so new pages find their chunks.
+# Each environment needs these variables (non-secret; values from the CDK outputs, and the
+# same public NEXT_PUBLIC_* values the Vercel project has): AWS_DEPLOY_ROLE_ARN,
+# ECR_REPOSITORY_URI, STATIC_BUCKET, HOST_INSTANCE_ID, and every NEXT_PUBLIC_* below.
+name: Deploy (AWS)
 
 on:
   workflow_dispatch:
     inputs:
       stage:
-        description: Where to deploy
+        description: Where to deploy main
         type: choice
         options: [staging, production]
         required: true
-      action:
-        description: deploy builds main; rollback goes back to the release below
-        type: choice
-        options: [deploy, rollback]
-        default: deploy
-      rollback_commit:
-        description: "Rollback only: commit of the release to return to (40 hex)"
-        type: string
-        required: false
-      rollback_digest:
-        description: "Rollback only: image digest of that release (sha256:...)"
-        type: string
-        required: false
 
 permissions: {}
 
 concurrency:
-  group: deploy-azure-${{ inputs.stage }}
+  group: deploy-aws-${{ inputs.stage }}
   cancel-in-progress: false
 
 jobs:
-  check:
-    name: Is Azure set up?
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    outputs:
-      ready: ${{ steps.vars.outputs.ready }}
-      client_id: ${{ steps.vars.outputs.client_id }}
-    steps:
-      - id: vars
-        env:
-          STAGE: ${{ inputs.stage }}
-          TENANT: ${{ vars.AZURE_TENANT_ID }}
-          SUBSCRIPTION: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          CLIENT_PROD: ${{ vars.AZURE_CLIENT_ID_DEPLOY_PROD }}
-          CLIENT_STAGING: ${{ vars.AZURE_CLIENT_ID_DEPLOY_STAGING }}
-        run: |
-          set -euo pipefail
-          if [ "$STAGE" = production ]; then client=$CLIENT_PROD; else client=$CLIENT_STAGING; fi
-          if [ -z "$TENANT" ] || [ -z "$SUBSCRIPTION" ] || [ -z "$client" ]; then
-            echo "::notice::Azure is not set up for $STAGE yet (AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID or the deploy client id is missing). Nothing was deployed."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-          echo "client_id=$client" >> "$GITHUB_OUTPUT"   # an application id, not a secret
-
   deploy:
     name: Build, upload and switch (${{ inputs.stage }})
-    needs: check
-    if: needs.check.outputs.ready == 'true'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    environment: azure-${{ inputs.stage }}
-    # The only job that can ask GitHub for an OIDC token.
+    environment: aws-${{ inputs.stage }}
     permissions:
       contents: read
       id-token: write
-    outputs:
-      site_url: ${{ steps.config.outputs.site_url }}
-      commit: ${{ steps.config.outputs.commit }}
     env:
-      STAGE: ${{ inputs.stage == 'production' && 'prod' || 'staging' }}
+      AWS_REGION: eu-central-1
       DEPLOY_STAGE: ${{ inputs.stage }}
-      ACTION: ${{ inputs.action }}
-      ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
-      OPS_ACCOUNT: ${{ vars.AZURE_OPS_STORAGE_ACCOUNT }}
-      STATIC_ACCOUNT: ${{ vars.AZURE_STATIC_STORAGE_ACCOUNT }}
+      STAGE: ${{ inputs.stage == 'production' && 'prod' || 'staging' }}
+      REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
+      STATIC_BUCKET: ${{ vars.STATIC_BUCKET }}
+      HOST_INSTANCE_ID: ${{ vars.HOST_INSTANCE_ID }}
       SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
-      ROLLBACK_COMMIT: ${{ inputs.rollback_commit }}
-      ROLLBACK_DIGEST: ${{ inputs.rollback_digest }}
     steps:
-      - name: Check the inputs and this environment
-        id: config
+      - name: Check this environment is configured
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         run: |
-          set -euo pipefail
           missing=0
-          for v in ACR_NAME OPS_ACCOUNT STATIC_ACCOUNT SITE_URL; do
-            if [ -z "${!v}" ]; then echo "::error::$v is not set for environment azure-$DEPLOY_STAGE"; missing=1; fi
+          for v in ROLE_ARN REPOSITORY_URI STATIC_BUCKET HOST_INSTANCE_ID SITE_URL; do
+            if [ -z "${!v}" ]; then echo "::error::$v is not set for environment aws-$DEPLOY_STAGE"; missing=1; fi
           done
-          [ "$missing" = 0 ] || exit 1
-          if [ "$ACTION" = rollback ]; then
-            [[ "$ROLLBACK_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::rollback_commit must be 40 lower-case hex"; exit 1; }
-            [[ "$ROLLBACK_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::rollback_digest must be sha256: and 64 lower-case hex"; exit 1; }
-            echo "commit=$ROLLBACK_COMMIT" >> "$GITHUB_OUTPUT"
-          else
-            echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          fi
-          echo "site_url=$SITE_URL" >> "$GITHUB_OUTPUT"
+          exit "$missing"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.action == 'deploy'
         with:
           persist-credentials: false
 
-      - name: Sign in to Azure
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          client-id: ${{ needs.check.outputs.client_id }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      # The image tag carries the stage: NEXT_PUBLIC_DEPLOY_ENV is baked in, so staging and
-      # production images of one commit differ. A re-run for the same commit reuses its image.
-      - name: Find an existing image for this commit
-        id: existing
-        if: inputs.action == 'deploy'
-        run: |
-          digest=$(az acr repository show --name "$ACR_NAME" --image "loveiq-web:$STAGE-$GITHUB_SHA" \
-            --query digest --output tsv 2>/dev/null || true)
-          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "digest=$digest" >> "$GITHUB_OUTPUT"; fi
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: deploy-${{ github.run_id }}
+          role-duration-seconds: 3600
 
       - name: Log in to the image registry
-        if: inputs.action == 'deploy' && steps.existing.outputs.digest == ''
-        run: az acr login --name "$ACR_NAME"
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
+
+      # Tags are immutable, so a re-run for the same commit reuses the image it already built.
+      - name: Find an existing image for this commit
+        id: existing
+        run: |
+          digest=$(aws ecr describe-images --repository-name "${REPOSITORY_URI#*/}" \
+            --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "digest=$digest" >> "$GITHUB_OUTPUT"; fi
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: inputs.action == 'deploy' && steps.existing.outputs.digest == ''
+        if: steps.existing.outputs.digest == ''
 
       - name: Build and push the image
         id: build
-        if: inputs.action == 'deploy' && steps.existing.outputs.digest == ''
+        if: steps.existing.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/arm64
           push: true
           provenance: false
-          tags: ${{ vars.AZURE_ACR_NAME }}.azurecr.io/loveiq-web:${{ env.STAGE }}-${{ github.sha }}
+          tags: ${{ vars.ECR_REPOSITORY_URI }}:${{ github.sha }}
           build-args: |
             NEXT_PUBLIC_DEPLOY_ENV=${{ inputs.stage }}
             NEXT_PUBLIC_COMMIT_SHA=${{ github.sha }}
@@ -181,116 +113,51 @@ jobs:
 
       - name: Upload static files
         id: image
-        if: inputs.action == 'deploy'
         env:
           DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest"; exit 1; }
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
-          az acr login --name "$ACR_NAME"
-          image="$ACR_NAME.azurecr.io/loveiq-web@$DIGEST"
-          docker pull --quiet "$image"
-          cid=$(docker create "$image")
+          docker pull --quiet "$REPOSITORY_URI@$DIGEST"
+          cid=$(docker create "$REPOSITORY_URI@$DIGEST")
           docker cp "$cid:/app/.next/static" "$RUNNER_TEMP/static"
           docker rm "$cid" > /dev/null
-          # No deletes: chunks of earlier builds stay for pages opened before this deploy. Names carry
-          # a content hash, so rewriting a file that exists changes nothing.
-          az storage blob upload-batch --account-name "$STATIC_ACCOUNT" --destination static \
-            --destination-path _next/static --source "$RUNNER_TEMP/static" --auth-mode login \
-            --overwrite true --content-cache-control "public, max-age=31536000, immutable" --no-progress --output none
+          # No --delete: chunks of earlier builds stay for pages opened before this deploy.
+          aws s3 sync "$RUNNER_TEMP/static" "s3://$STATIC_BUCKET/_next/static/" \
+            --cache-control "public, max-age=31536000, immutable" --only-show-errors
 
-      - name: Send the deploy message and wait for the host
+      - name: Switch the host
         env:
-          DIGEST: ${{ steps.image.outputs.digest || inputs.rollback_digest }}
-          COMMIT: ${{ steps.config.outputs.commit }}
+          DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           set -euo pipefail
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad digest or commit"; exit 1; }
-          queue="https://$OPS_ACCOUNT.queue.core.windows.net"
-          tok=$(az account get-access-token --resource https://storage.azure.com/ --query accessToken --output tsv)
-          echo "::add-mask::$tok"
-          call() { curl -fsS -m 30 --config <(printf 'header = "Authorization: Bearer %s"\n' "$tok") -H 'x-ms-version: 2023-11-03' "$@"; }
-
-          msg=$(jq -nc --arg a "$ACTION" --arg c "$COMMIT" --arg d "$DIGEST" '{action:$a, commit:$c, imageDigest:$d}')
-          printf '<QueueMessage><MessageText>%s</MessageText></QueueMessage>' "$msg" \
-            | call -X POST -H 'Content-Type: application/xml' --data-binary @- \
-                "$queue/deploy-$STAGE/messages?messagettl=1800" > /dev/null
-          echo "Sent $ACTION of ${COMMIT:0:12} ($DIGEST)."
-          {
-            echo "### $ACTION to $DEPLOY_STAGE"
-            echo "- Commit: \`$COMMIT\`"
-            echo "- Image digest: \`$DIGEST\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          # Peek (no lock, no delete): the host's results expire on their own after an hour. Match
-          # on commit + digest + action, so another run's result is never taken for ours.
-          for _ in $(seq 1 120); do
+          id=$(aws ssm send-command --document-name "LoveIQ-Deploy-$STAGE" --instance-ids "$HOST_INSTANCE_ID" \
+            --parameters "Commit=$GITHUB_SHA,ImageDigest=$DIGEST" --timeout-seconds 600 \
+            --query Command.CommandId --output text)
+          echo "SSM command $id"
+          for _ in $(seq 1 180); do
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$HOST_INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
             sleep 10
-            xml=$(call "$queue/deploy-$STAGE-results/messages?peekonly=true&numofmessages=32" || true)
-            result=$(printf %s "$xml" | tr -d '\r\n' | sed 's|</QueueMessage>|\n|g' \
-              | sed -n 's|.*<MessageText>\(.*\)</MessageText>.*|\1|p' \
-              | sed -e 's/&quot;/"/g' -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g' \
-              | jq -c --arg c "$COMMIT" --arg d "$DIGEST" --arg a "$ACTION" \
-                  'select(type == "object" and .commit == $c and .imageDigest == $d and .action == $a)' 2>/dev/null \
-              | tail -n1 || true)
-            [ -n "$result" ] || continue
-            echo "Host log tail:"; jq -r .logTail <<<"$result"
-            [ "$(jq -r .ok <<<"$result")" = true ] || { echo "::error::the host reports the $ACTION failed"; exit 1; }
-            echo "The host finished at $(jq -r .finishedAt <<<"$result")."
-            exit 0
           done
-          echo "::error::no answer from the host within 20 minutes (is loveiq-deployer running?)"
-          exit 1
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$HOST_INSTANCE_ID" \
+            --query StandardOutputContent --output text | tail -60
+          [ "$status" = Success ] || { echo "::error::deploy on the host ended $status"; exit 1; }
 
-  smoke:
-    name: Smoke test through Front Door
-    needs: deploy
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {} # public URLs only: no credentials, no token
-    env:
-      SITE_URL: ${{ needs.deploy.outputs.site_url }}
-      COMMIT: ${{ needs.deploy.outputs.commit }}
-      DEPLOY_STAGE: ${{ inputs.stage }}
-    steps:
-      - name: Check the live site
+      - name: Smoke test through CloudFront
         run: |
           set -euo pipefail
-          # Front Door may need a moment to stop serving the old origin response.
-          info=""
-          for _ in 1 2 3 4 5 6; do
-            info=$(curl -gfsS -m 20 "$SITE_URL/api/build-info" || true)
-            [ "$(jq -r .sha 2>/dev/null <<<"$info" || true)" = "$COMMIT" ] && break
-            sleep 10
-          done
-          if jq -e . >/dev/null 2>&1 <<<"$info"; then
-            [ "$(jq -r .sha <<<"$info")" = "$COMMIT" ] || { echo "::error::the site serves another build: $info"; exit 1; }
-            # isProductionSite() and the analytics gates read this; wrong here = silent analytics.
-            [ "$(jq -r .publicDeployEnv <<<"$info")" = "$DEPLOY_STAGE" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
-          elif [ "$DEPLOY_STAGE" = production ]; then
-            echo "::error::build-info did not answer JSON on production"; exit 1
-          else
-            echo "::warning::build-info is not readable (staging password gate?): the commit was checked on the host only"
-          fi
-          code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL/api/health")
-          case "$code" in 200 | 503) ;; *) echo "::error::health answered $code"; exit 1 ;; esac
+          info=$(curl -gfsS -m 20 "$SITE_URL/api/build-info")
+          [ "$(jq -r .sha <<<"$info")" = "$GITHUB_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
+          # isProductionSite() and the analytics gates read this; wrong here = silent analytics.
+          [ "$(jq -r .publicDeployEnv <<<"$info")" = "$DEPLOY_STAGE" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
+          code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL/")
+          [ "$code" = 200 ] || { echo "::error::home page answered $code"; exit 1; }
           curl -gsS -m 20 "$SITE_URL/api/health" | jq -e . > /dev/null
-          if [ "$DEPLOY_STAGE" = production ]; then
-            for path in / /survey /about /glossary /privacy-policy; do
-              code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL$path")
-              [ "$code" = 200 ] || { echo "::error::$path answered $code"; exit 1; }
-            done
-            home=$(curl -gfsS -m 20 "$SITE_URL/")
+          if [ "$STAGE" = prod ]; then
             # Production must carry the analytics tags (isProductionSite needs the deploy env).
-            grep -q 'googletagmanager' <<<"$home" || { echo "::error::no analytics tag on production"; exit 1; }
-            # A static chunk must come through Front Door from blob storage, not from the app.
-            chunk=$(grep -o 'src="/_next/static/[^"]*\.js"' <<<"$home" | head -n1 | sed 's/^src="//; s/"$//' || true)
-            [ -n "$chunk" ] || { echo "::error::no static chunk on the home page"; exit 1; }
-            code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL$chunk")
-            [ "$code" = 200 ] || { echo "::error::static chunk answered $code"; exit 1; }
-          else
-            code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL/")
-            case "$code" in 200 | 302 | 303 | 307) ;; *) echo "::error::home answered $code"; exit 1 ;; esac
+            curl -gfsS -m 20 "$SITE_URL/" | grep -q 'googletagmanager' || { echo "::error::no analytics tag on production"; exit 1; }
           fi
-          echo "Deployed ${COMMIT:0:12} to $DEPLOY_STAGE."
+          echo "Deployed $GITHUB_SHA to $STAGE."
