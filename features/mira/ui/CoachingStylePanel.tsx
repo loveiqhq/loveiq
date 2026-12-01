@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import miraConfig from "@features/mira/content/mira-config.json";
+import { useMiraScreenSettings } from "./MiraScreenSettings";
 import { PrimaryButton } from "./MiraShell";
 import { Modal } from "./SupportPanel";
 
@@ -18,10 +19,12 @@ const SCALES = miraConfig.styleScales as Scale[];
  * unselected points are ringed in muted, 4.5:1 on the page (round-2 audit A11Y-9 / CHAT-12).
  */
 export function StyleScales({ value, onChange }: { value: Style; onChange: (v: Style) => void }) {
+  // The coach studio's published scale words (ui/MiraScreenSettings.tsx).
+  const scales = useMiraScreenSettings().styleScales as Scale[];
   const id = useId();
   return (
     <div className="flex flex-col divide-y divide-ap-line rounded-2xl border border-ap-line px-4">
-      {SCALES.map((s) => {
+      {scales.map((s) => {
         const v = value[s.key] ?? 3;
         return (
           <fieldset key={s.key} className="py-3">

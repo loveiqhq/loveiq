@@ -87,6 +87,8 @@ export const NAV: NavGroup[] = [
         level: 2,
       },
       { key: "mira-nudges", label: "Nudge emails", href: MIRA, anchor: "nudges", level: 2 },
+      // Board 09: the coaches' settings, edited and published (1 Dec 2026).
+      { key: "mira-studio", label: "Coach studio", href: `${MIRA}/studio`, level: 1 },
     ],
   },
   {
@@ -122,6 +124,7 @@ export function activeKey(pathname: string): string {
   if (p === `${ASSESSMENT_A}/survey`) return "a-survey";
   if (p === `${ASSESSMENT_A}/report`) return "a-report";
   if (p === MIRA) return "mira";
+  if (p === `${MIRA}/studio`) return "mira-studio";
   if (p === `${AP_BASE}/sources`) return "sources";
   if (p === `${AP_BASE}/explorer`) return "explorer";
   return "";
