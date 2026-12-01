@@ -42,7 +42,7 @@ unset imds_token identity
 [[ $ACCOUNT =~ ^[0-9]{12}$ && $REGION =~ ^[a-z0-9-]+$ ]] || die "could not read account/region from IMDS"
 [[ $IMAGE =~ ^${ACCOUNT}\.dkr\.ecr\.${REGION}\.amazonaws\.com/loveiq-web@sha256:[0-9a-f]{64}$ ]] \
   || die "IMAGE must be ${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/loveiq-web@sha256:<64 hex>"
-[[ $STAGE =~ ^[a-z0-9-]+$ ]] || die "bad STAGE"
+case $STAGE in prod|staging) ;; *) die "unknown stage" ;; esac # CDK stage names; the prod-only checks below compare against "prod"
 [[ -z $EXPECTED_SHA || $EXPECTED_SHA =~ ^[0-9a-f]{7,40}$ ]] || die "bad SHA"
 export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
 
@@ -87,7 +87,7 @@ if [[ -z $EXPECTED_SHA ]]; then
   EXPECTED_SHA=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE" 2>/dev/null || true)
   [[ $EXPECTED_SHA == "<no value>" ]] && EXPECTED_SHA="" || true
 fi
-[[ -n $EXPECTED_SHA || $STAGE != production ]] || die "production deploys need the expected commit sha"
+[[ -n $EXPECTED_SHA || $STAGE != prod ]] || die "prod deploys need the expected commit sha"
 
 # --- secrets -> files (never echoed) -------------------------------------------------------------
 write_atomic() { local dst=$1 tmp; tmp=$(mktemp "$dst.XXXXXX"); cat > "$tmp"; mv "$tmp" "$dst"; }
@@ -172,7 +172,7 @@ wait_ready() { # $1 = service; health must answer JSON (200 or 503) and build-in
       if [[ -z $EXPECTED_SHA ]]; then return 0; fi
       if [[ -n $sha && ( $sha == "$EXPECTED_SHA"* || $EXPECTED_SHA == "$sha"* ) ]]; then return 0; fi
       # A staging password gate redirects /api/build-info to the login page: no JSON, no sha.
-      if [[ -z $sha && $STAGE != production ]]; then log "build-info unreadable (staging gate?), sha not checked"; return 0; fi
+      if [[ -z $sha && $STAGE != prod ]]; then log "build-info unreadable (staging gate?), sha not checked"; return 0; fi
     fi
     sleep 2
   done
