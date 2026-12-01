@@ -10,6 +10,10 @@
 - **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`.
 - **Client-safe** (`NEXT_PUBLIC_*` prefix, exposed in browser bundles by design): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_GTM_ID`.
 - Never expose the Supabase service role key to the client; keep all DB access server-side.
+- **Staging password gate** (`proxy.ts`, on when `STAGING_PASSWORD` is set): every path redirects to
+  `/login` except `/login`, `/api/health`, `/api/build-info` (commit sha and deploy env only, public on
+  production too; deploys read it), the signed webhooks, the bearer-token routes (`/api/mcp`,
+  `/api/cron/*`), `/api/staging-*`, `/admin` (its own sign-in) and static files.
 
 ## Secrets rotation schedule
 
