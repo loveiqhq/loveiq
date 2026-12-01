@@ -1,0 +1,56 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OnlyFrankfurtPlusUsEast1ForCloudFrontPieces",
+      "Effect": "Deny",
+      "NotAction": [
+        "a4b:*",
+        "account:*",
+        "acm:*",
+        "aws-marketplace:*",
+        "aws-portal:*",
+        "billing:*",
+        "budgets:*",
+        "ce:*",
+        "chatbot:*",
+        "cloudfront:*",
+        "cloudwatch:DescribeAlarms",
+        "cur:*",
+        "ec2:DescribeRegions",
+        "freetier:*",
+        "globalaccelerator:*",
+        "health:*",
+        "iam:*",
+        "identitystore:*",
+        "invoicing:*",
+        "kms:*",
+        "organizations:*",
+        "payments:*",
+        "pricing:*",
+        "route53:*",
+        "route53domains:*",
+        "s3:GetBucketLocation",
+        "s3:ListAllMyBuckets",
+        "savingsplans:*",
+        "servicequotas:*",
+        "shield:*",
+        "sso-directory:*",
+        "sso:*",
+        "sts:*",
+        "support:*",
+        "tax:*",
+        "trustedadvisor:*",
+        "waf:*",
+        "wafv2:*",
+        "wellarchitected:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": ["eu-central-1", "us-east-1"]
+        }
+      }
+    }
+  ]
+}

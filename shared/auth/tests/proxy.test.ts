@@ -1520,7 +1520,7 @@ describe("pay to start, retired", () => {
   });
 });
 
-describe("proxy: scheduled crons run on one platform only (Azure move)", () => {
+describe("proxy: scheduled crons run on one platform only (AWS move)", () => {
   beforeEach(() => {
     __resetSystemFlagsCacheForTests();
     mockJson.mockClear();
@@ -1529,7 +1529,6 @@ describe("proxy: scheduled crons run on one platform only (Azure move)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("answers a cron with 'skipped' when this platform's crons are off", async () => {
-    vi.stubEnv("SYSTEM_FLAG_crons_on_azure", "false");
     vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "false");
     await proxy(makeNextRequest("http://localhost:3000/api/cron/brain-fast"));
     expect(mockJson).toHaveBeenCalledWith(
@@ -1539,7 +1538,7 @@ describe("proxy: scheduled crons run on one platform only (Azure move)", () => {
   });
 
   it("lets the cron through when this platform's crons are on", async () => {
-    vi.stubEnv("SYSTEM_FLAG_crons_on_azure", "true");
+    vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "true");
     await proxy(makeNextRequest("http://localhost:3000/api/cron/brain-fast"));
     expect(mockJson).not.toHaveBeenCalledWith(
       { skipped: true, reason: "cron-platform-inactive" },

@@ -1,4 +1,4 @@
-# Ships every loveiq-* container's logs to Axiom EU (the org is in the EU region). Env: AXIOM_TOKEN, AXIOM_DATASET, STAGE.
+# Ships every loveiq-* container's logs to Axiom (Axiom EU endpoint: the org is in the EU region). Env: AXIOM_TOKEN, AXIOM_DATASET, STAGE.
 data_dir: /var/lib/vector
 api:
   enabled: true

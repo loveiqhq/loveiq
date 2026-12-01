@@ -462,7 +462,7 @@ export async function proxy(request: NextRequest) {
   const trailingSlashRedirect = stripTrailingSlash(request);
   if (trailingSlashRedirect) return trailingSlashRedirect;
 
-  // Scheduled crons run on exactly one hosting platform while Vercel and Azure both serve
+  // Scheduled crons run on exactly one hosting platform while Vercel and AWS both serve
   // (shared/http/cron-platform.ts). 200, not an error, so the scheduler doesn't retry.
   if (
     request.nextUrl.pathname.startsWith("/api/cron/") &&

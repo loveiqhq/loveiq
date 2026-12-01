@@ -155,7 +155,6 @@ xoxb
 Humangraph
 Sanjin
 Fatih
-FDID
 BFNE
 FSCRS
 Helgeson
@@ -187,8 +186,3 @@ Ghacobak
 Förderdatenbank
 funder
 funders
-westeurope
-FDID
-bicepparam
-dnsauth
-adriatecharena

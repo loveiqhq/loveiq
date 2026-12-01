@@ -1,0 +1,317 @@
+import { readFileSync } from "node:fs";
+
+import { App } from "aws-cdk-lib";
+import { Match, Template } from "aws-cdk-lib/assertions";
+import { describe, expect, it } from "vitest";
+
+import { buildBackup, buildStage } from "../lib/app";
+import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
+import { stageConfig } from "../lib/config";
+
+const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
+const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
+
+// Same feature flags the CLI gets from cdk.json.
+const newApp = () =>
+  new App({ context: JSON.parse(readFileSync(`${__dirname}/../cdk.json`, "utf8")).context });
+
+function templates(stage: "prod" | "staging", account: string) {
+  const stacks = buildStage(newApp(), stageConfig(stage, account));
+  const out = {} as Record<keyof typeof stacks, Template>;
+  for (const [k, v] of Object.entries(stacks))
+    out[k as keyof typeof stacks] = Template.fromStack(v);
+  return out;
+}
+const prod = templates("prod", "111111111111");
+const staging = templates("staging", "222222222222");
+const json = (t: Template) => JSON.stringify(t.toJSON());
+
+describe("network", () => {
+  it("has no NAT gateway and no database internet route", () => {
+    for (const t of [prod.network, staging.network]) {
+      t.resourceCountIs("AWS::EC2::NatGateway", 0);
+      t.resourceCountIs("AWS::EC2::EgressOnlyInternetGateway", 0);
+    }
+  });
+});
+
+describe("database", () => {
+  it("is private, encrypted, TLS-only and recoverable", () => {
+    prod.data.hasResourceProperties("AWS::RDS::DBInstance", {
+      PubliclyAccessible: false,
+      StorageEncrypted: true,
+      DeletionProtection: true,
+      BackupRetentionPeriod: 14,
+      NetworkType: "DUAL",
+    });
+    prod.data.hasResourceProperties("AWS::RDS::DBParameterGroup", {
+      Parameters: Match.objectLike({ "rds.force_ssl": "1" }),
+    });
+    staging.data.hasResourceProperties("AWS::RDS::DBInstance", {
+      DeletionProtection: false,
+      BackupRetentionPeriod: 7,
+    });
+  });
+
+  it("opens no port to any address range", () => {
+    expect(json(prod.data)).not.toMatch(/"CidrIp(v6)?":"(0\.0\.0\.0\/0|::\/0)"[^}]*"FromPort"/);
+    prod.host.hasResourceProperties("AWS::EC2::SecurityGroupIngress", {
+      FromPort: 5432,
+      ToPort: 5432,
+      SourceSecurityGroupId: Match.anyValue(),
+    });
+  });
+});
+
+describe("host", () => {
+  it("takes HTTPS from CloudFront only, never SSH", () => {
+    const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup")).flatMap(
+      (g) => g.Properties.SecurityGroupIngress ?? []
+    );
+    expect(inline).toEqual([]);
+    const rules = Object.values(prod.host.findResources("AWS::EC2::SecurityGroupIngress")).map(
+      (r) => r.Properties
+    );
+    expect(rules).toHaveLength(2);
+    expect(rules).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          IpProtocol: "tcp",
+          FromPort: 443,
+          ToPort: 443,
+          SourcePrefixListId: expect.anything(),
+        }),
+        expect.objectContaining({
+          IpProtocol: "tcp",
+          FromPort: 5432,
+          ToPort: 5432,
+          SourceSecurityGroupId: expect.anything(),
+        }),
+      ])
+    );
+    // (Egress to 0.0.0.0/0 is expected: ECR, Secrets Manager, ACME, Axiom.)
+    expect(json(prod.host)).not.toMatch(/"FromPort":22\b/);
+  });
+
+  it("requires IMDSv2 that containers can't reach, and encrypts its disk", () => {
+    prod.host.hasResourceProperties("AWS::EC2::Instance", {
+      MetadataOptions: Match.objectLike({ HttpTokens: "required", HttpPutResponseHopLimit: 1 }),
+      BlockDeviceMappings: [Match.objectLike({ Ebs: Match.objectLike({ Encrypted: true }) })],
+    });
+  });
+
+  it("lets the host change only Caddy's ACME TXT record in the origin zone", () => {
+    prod.host.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "route53:ChangeResourceRecordSets",
+            Condition: {
+              "ForAllValues:StringEquals": {
+                "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+                  "_acme-challenge.origin.aws.loveiq.org",
+                ],
+                "route53:ChangeResourceRecordSetsRecordTypes": ["TXT"],
+              },
+            },
+          }),
+        ]),
+      },
+    });
+  });
+
+  it("can't mint identity tokens until the Google audience is configured", () => {
+    expect(json(prod.host)).not.toContain("sts:GetWebIdentityToken");
+  });
+
+  it("ships host scripts with infrastructure deploys only, never from CI", () => {
+    const doc = Object.values(prod.host.findResources("AWS::SSM::Document"))[0].Properties;
+    const steps = JSON.stringify(doc.Content.mainSteps);
+    expect(steps).toContain("cdk-hnb659fds-assets");
+    expect(steps).not.toContain("deploy/");
+    expect(json(prod.ci)).not.toContain("deploy/*");
+    // The host reads that one object, not the whole assets bucket.
+    const reads = Object.values(prod.host.findResources("AWS::IAM::Policy"))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+      .filter((st: { Action: unknown }) => JSON.stringify(st.Action).includes("s3:GetObject"));
+    expect(JSON.stringify(reads)).not.toMatch(/assets[^"]*\/\*"/);
+  });
+
+  it("lets CI run only the deploy document, with an image from this stage's registry", () => {
+    expect(json(prod.ci)).not.toContain("AWS-RunShellScript");
+    const doc = Object.values(prod.host.findResources("AWS::SSM::Document"))[0].Properties;
+    expect(doc.Content.parameters.ImageDigest.allowedPattern).toBe("^sha256:[0-9a-f]{64}$");
+    expect(doc.Content.parameters.Commit.allowedPattern).toBe("^[0-9a-f]{40}$");
+    expect(JSON.stringify(doc.Content.mainSteps)).toContain("@{{ ImageDigest }}");
+  });
+
+  it("generates the origin secret and replicates it to the edge region", () => {
+    prod.host.hasResourceProperties("AWS::SecretsManager::Secret", {
+      Name: "loveiq/prod/origin-verify",
+      GenerateSecretString: Match.objectLike({ ExcludePunctuation: true }),
+      ReplicaRegions: [{ Region: "us-east-1" }],
+    });
+  });
+
+  it("lets only this account's CloudFront read static files", () => {
+    prod.host.hasResourceProperties("AWS::S3::BucketPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Principal: { Service: "cloudfront.amazonaws.com" },
+            Action: "s3:GetObject",
+            Resource: Match.objectLike({
+              "Fn::Join": Match.arrayWith([Match.arrayWith(["/_next/static/*"])]),
+            }),
+            Condition: Match.objectLike({ StringEquals: { "AWS:SourceAccount": "111111111111" } }),
+          }),
+        ]),
+      },
+    });
+  });
+});
+
+describe("edge", () => {
+  const distributions = (t: Template) =>
+    Object.values(t.findResources("AWS::CloudFront::Distribution")).map(
+      (d) => d.Properties.DistributionConfig
+    );
+  const site = (t: Template) =>
+    distributions(t).find((d) => d.Aliases.includes(d.Aliases[0]) && d.Origins.length > 1);
+
+  it("sends the origin secret as a reference, never a value, with a 120 s timeout", () => {
+    const origin = site(prod.edge).Origins.find(
+      (o: { DomainName: string }) => o.DomainName === "origin.aws.loveiq.org"
+    );
+    expect(origin.CustomOriginConfig).toMatchObject({
+      OriginProtocolPolicy: "https-only",
+      OriginReadTimeout: 120,
+    });
+    expect(origin.OriginCustomHeaders).toEqual([
+      {
+        HeaderName: "X-Origin-Verify",
+        HeaderValue: "{{resolve:secretsmanager:loveiq/prod/origin-verify:SecretString:::}}",
+      },
+    ]);
+  });
+
+  it("never caches dynamic responses and forwards everything but Host", () => {
+    const d = site(prod.edge);
+    expect(d.DefaultCacheBehavior).toMatchObject({
+      CachePolicyId: CACHING_DISABLED,
+      OriginRequestPolicyId: ALL_VIEWER_EXCEPT_HOST,
+      ViewerProtocolPolicy: "redirect-to-https",
+    });
+    expect(d.ViewerCertificate.MinimumProtocolVersion).toBe("TLSv1.2_2021");
+  });
+
+  it("runs the host check on every behavior", () => {
+    const d = site(prod.edge);
+    for (const b of [d.DefaultCacheBehavior, ...d.CacheBehaviors]) {
+      expect(b.FunctionAssociations).toHaveLength(1);
+    }
+    expect(d.CacheBehaviors.map((b: { PathPattern: string }) => b.PathPattern)).toEqual([
+      "/_next/static/*",
+      "/relay/static/*",
+      "/relay/array/*",
+      "/relay/*",
+    ]);
+  });
+
+  it("sends PostHog no cookies and no Authorization header", () => {
+    const d = site(prod.edge);
+    const relay = d.CacheBehaviors.filter((b: { PathPattern: string }) =>
+      b.PathPattern.startsWith("/relay/")
+    );
+    expect(relay).toHaveLength(3);
+    for (const b of relay) expect(b.OriginRequestPolicyId).not.toBe(ALL_VIEWER_EXCEPT_HOST);
+    prod.edge.hasResourceProperties("AWS::CloudFront::OriginRequestPolicy", {
+      OriginRequestPolicyConfig: Match.objectLike({
+        CookiesConfig: { CookieBehavior: "none" },
+        HeadersConfig: {
+          HeaderBehavior: "whitelist",
+          Headers: Match.not(Match.arrayWith(["Authorization"])),
+        },
+      }),
+    });
+  });
+
+  it("falls back to Vercel for static files S3 doesn't have yet", () => {
+    const d = site(prod.edge);
+    expect(d.OriginGroups.Items[0].FailoverCriteria.StatusCodes.Items).toEqual(
+      expect.arrayContaining([403, 404])
+    );
+    expect(d.Origins.map((o: { DomainName: string }) => o.DomainName)).toContain(
+      "loveiq-web.vercel.app"
+    );
+  });
+
+  it("redirects every alias domain from a second distribution (prod only)", () => {
+    const redirect = distributions(prod.edge).find((d) => d.Aliases.includes("loveiq.de"));
+    expect(redirect.Aliases).toHaveLength(9);
+    expect(redirect.Aliases).toContain("loveiq.org");
+    expect(distributions(staging.edge)).toHaveLength(1);
+  });
+
+  it("counts with WAF on prod first, and has none on staging", () => {
+    prod.edge.hasResourceProperties("AWS::WAFv2::WebACL", {
+      Scope: "CLOUDFRONT",
+      Rules: Match.arrayWith([Match.objectLike({ OverrideAction: { Count: {} } })]),
+    });
+    staging.edge.resourceCountIs("AWS::WAFv2::WebACL", 0);
+    expect(site(prod.edge).WebACLId).toBeDefined();
+  });
+});
+
+describe("ci", () => {
+  it("binds each role to one workflow file on main in the stage's environment", () => {
+    prod.ci.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: "loveiq-prod-deploy",
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Condition: {
+              StringEquals: {
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                "token.actions.githubusercontent.com:sub":
+                  "repo:loveiqhq/loveiq:environment:aws-production:job_workflow_ref:loveiqhq/loveiq/.github/workflows/deploy.yml@refs/heads/main",
+              },
+            },
+          }),
+        ],
+      },
+    });
+    expect(json(prod.ci)).not.toMatch(/StringLike|repo:loveiqhq\/loveiq:\*/);
+  });
+});
+
+describe("backup account", () => {
+  const backup = Template.fromStack(buildBackup(newApp(), "333333333333"));
+
+  it("locks copies and deletes them within the privacy policy's 30 days", () => {
+    expect(BACKUP_LOCK_DAYS).toBeLessThan(BACKUP_EXPIRY_DAYS);
+    expect(BACKUP_EXPIRY_DAYS + 1).toBeLessThanOrEqual(30);
+    backup.hasResourceProperties("AWS::S3::Bucket", {
+      ObjectLockEnabled: true,
+      ObjectLockConfiguration: {
+        ObjectLockEnabled: "Enabled",
+        Rule: { DefaultRetention: { Mode: "COMPLIANCE", Days: BACKUP_LOCK_DAYS } },
+      },
+      PublicAccessBlockConfiguration: Match.objectLike({
+        BlockPublicAcls: true,
+        RestrictPublicBuckets: true,
+      }),
+    });
+  });
+
+  it("gives db-backup.yml on main PutObject and nothing else", () => {
+    const policies = Object.values(backup.findResources("AWS::IAM::Policy"));
+    const actions = policies.flatMap((p) =>
+      p.Properties.PolicyDocument.Statement.map((s: { Action: string }) => s.Action)
+    );
+    expect(actions).toEqual(["s3:PutObject"]);
+    expect(json(backup)).toContain(
+      "repo:loveiqhq/loveiq:ref:refs/heads/main:job_workflow_ref:loveiqhq/loveiq/.github/workflows/db-backup.yml@refs/heads/main"
+    );
+  });
+});

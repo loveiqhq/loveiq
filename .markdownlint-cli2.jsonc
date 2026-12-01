@@ -26,6 +26,7 @@
   "globs": ["**/*.md"],
   "ignores": [
     "**/node_modules",
+    "infra/cdk.out",
     ".next",
     ".agents",
     ".claude",
