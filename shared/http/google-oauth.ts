@@ -544,7 +544,7 @@ export function readVercelOidcToken(request: Request): string | null {
 }
 
 /**
- * Azure: a sidecar on the host mints the OIDC JWT (the VM identity's token for an Entra app ID URI) and writes it atomically to
+ * AWS: a sidecar on the host mints the OIDC JWT and writes it atomically to
  * `GOOGLE_OIDC_TOKEN_FILE` (shared tmpfs). Read per exchange, not cached: the file is
  * tiny, rotates every ~10 minutes, and the Google ACCESS token (cached above) is what
  * saves the round trips. A missing, empty or unreadable file means "no token", exactly
