@@ -40,6 +40,8 @@ sinks:
   axiom:
     type: axiom
     inputs: [shape]
-    url: https://eu-central-1.aws.edge.axiom.co
+    # EU edge: `region` posts to https://<region>/v1/ingest/<dataset>. A `url` without a path appends the
+    # legacy /v1/datasets/<dataset>/ingest, which the edge answers 404 (every event dropped, 1 Dec 2026).
+    region: eu-central-1.aws.edge.axiom.co
     token: ${AXIOM_TOKEN}
     dataset: ${AXIOM_DATASET}
