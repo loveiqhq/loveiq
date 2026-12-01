@@ -280,6 +280,13 @@ function Chat({
     onTrouble: setNotice,
   });
   const dictating = dictation.phase === "listening";
+  const micRef = useRef<HTMLButtonElement>(null);
+  // Another chat, an edit begun or ended, a session opening: the box is no longer the one the
+  // microphone was writing into (review, 1 Dec 2026).
+  useEffect(() => {
+    dictation.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatId, editing, opening]);
 
   // A voice session's panel goes when the session ends (End, the notice's "Not now", a stop), and
   // the button that had the focus goes with it: focus goes back to Talk, or to the message box
@@ -1186,7 +1193,7 @@ function Chat({
                     href="/mira/guide"
                     aria-label="About body confidence"
                     title="About body confidence"
-                    className={`${ICON_BUTTON} ${FOCUS_RING}`}
+                    className={`${ICON_BUTTON} ${FOCUS_RING} max-[359px]:hidden`}
                   >
                     <BookIcon />
                     <span className="hidden sm:inline">About body confidence</span>
@@ -1288,7 +1295,7 @@ function Chat({
                   tabIndex={-1}
                   className={
                     empty
-                      ? "flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pb-[6dvh] outline-none sm:flex-initial sm:px-6 sm:pb-0"
+                      ? "flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-[6dvh] outline-none before:flex-1 before:content-[''] after:flex-1 after:content-[''] sm:flex-initial sm:px-6 sm:pb-0"
                       : "min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [mask-image:linear-gradient(to_bottom,transparent,#000_20px)] [scrollbar-color:rgb(var(--ap-mist))_transparent] [scrollbar-width:thin]"
                   }
                 >
@@ -1320,8 +1327,7 @@ function Chat({
                         </b> &amp; <b className="font-semibold text-ap-body">100M+ words</b> of
                         research on body confidence
                       </p>
-                      <ReviewsWelcome place="under" />
-                      {signedIn ? null : <ExampleReviews place="under" />}
+                      <ReviewsWelcome place="under" />{" "}
                     </div>
                   ) : null}
                   {!empty ? (
@@ -1680,6 +1686,9 @@ function Chat({
                       />
                     </div>
                   ) : null}
+                  {/* Phones: the example reviews after the consent step, which comes first (the
+                  centring above lets a tall welcome scroll instead of losing its top). */}
+                  {showWelcome && !signedIn ? <ExampleReviews place="under" /> : null}
                 </div>
 
                 <p aria-live="polite" className="sr-only">
@@ -1698,8 +1707,14 @@ function Chat({
                           <SpeechNotice
                             title="Before you dictate"
                             action="Start dictating"
-                            onCancel={() => dictation.stop()}
-                            onAgree={dictation.agree}
+                            onCancel={() => {
+                              dictation.stop();
+                              micRef.current?.focus();
+                            }}
+                            onAgree={() => {
+                              dictation.agree();
+                              micRef.current?.focus();
+                            }}
                             focus
                           />
                         </div>
@@ -1800,7 +1815,9 @@ function Chat({
                           />
                           {dictation.supported && !minor ? (
                             <button
+                              ref={micRef}
                               type="button"
+                              disabled={!ready || opening}
                               onClick={() => (dictating ? dictation.stop(true) : dictation.start())}
                               aria-pressed={dictating}
                               aria-label="Dictate a message"

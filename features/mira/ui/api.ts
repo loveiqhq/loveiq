@@ -293,7 +293,11 @@ type LocalChat = {
 export type LocalConsent = { version: string };
 
 export const local = {
-  chat: () => read<LocalChat>(LOCAL_CHAT),
+  /** A chat saved in another shape (an older page, a hand edit) is no chat: never a broken page. */
+  chat: () => {
+    const c = read<LocalChat>(LOCAL_CHAT);
+    return c && typeof c === "object" && Array.isArray(c.turns) ? c : null;
+  },
   saveChat: (v: LocalChat | null) => write(LOCAL_CHAT, v),
   /** A tick from before 21 Nov 2026 was its version alone (a string), so it is asked again. */
   consent: () => {

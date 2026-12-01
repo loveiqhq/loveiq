@@ -40,12 +40,18 @@ export function useDictation(options: {
   const [supported, setSupported] = useState(false);
   const [phase, setPhase] = useState<"off" | "notice" | "listening">("off");
   const rec = useRef<Recognizer | null>(null);
+  /** Each start and stop: a start still waiting on the browser's answer never opens the microphone. */
+  const gen = useRef(0);
 
   useEffect(() => {
     // After mount: the server can't know the browser. Not offered where it can't listen.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSupported(recognizerClass() !== null);
-    return () => rec.current?.abort();
+    const token = gen; // the same ref: a start still waiting never opens the microphone after this
+    return () => {
+      token.current++;
+      rec.current?.abort();
+    };
   }, []);
 
   const lang = () => recognitionLang(latest.current.replyLanguage, navigator.language);
@@ -91,7 +97,9 @@ export function useDictation(options: {
   function start() {
     const Recognizer = recognizerClass();
     if (!Recognizer || phase !== "off") return;
+    const mine = ++gen.current;
     const go = (onDevice: boolean) => {
+      if (gen.current !== mine) return; // stopped (sent, Talk, a double tap) before the browser answered
       if (onDevice || local.voiceNoticeSeen()) listen(Recognizer, onDevice);
       else setPhase("notice");
     };
@@ -115,19 +123,27 @@ export function useDictation(options: {
   }
 
   /**
-   * Off. `keep`: the browser hands over its last words first (the microphone tapped again); without
-   * it nothing more is written (the message sent, typing, Talk).
+   * Off. `keep`: the browser hands over its last words first (the microphone tapped again), and
+   * if it never says it has stopped, off anyway after a moment; without it nothing more is
+   * written (the message sent, typing, Talk, another chat).
    */
   function stop(keep = false) {
+    gen.current++;
     const r = rec.current;
-    if (!keep) rec.current = null;
-    if (r && !keep) r.onresult = r.onerror = r.onend = null;
+    if (!r) return setPhase("off");
+    const done = () => {
+      if (rec.current !== r) return;
+      rec.current = null;
+      r.onresult = r.onerror = r.onend = null;
+      setPhase("off");
+    };
     try {
-      r?.[keep ? "stop" : "abort"]();
+      r[keep ? "stop" : "abort"]();
     } catch {
       // Already stopped.
     }
-    if (!keep || !r) setPhase("off");
+    if (keep) window.setTimeout(done, 1500);
+    else done();
   }
 
   return { supported, phase, start, agree, stop };
