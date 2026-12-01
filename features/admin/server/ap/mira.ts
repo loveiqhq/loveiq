@@ -178,6 +178,7 @@ const EVENT_NAMES = [
   "reply_rewritten_practical",
   "reply_copied",
   "reply_read_aloud",
+  "dictation_started",
   "followup_shown",
   "followup_used",
 ];
@@ -477,6 +478,7 @@ interface Person {
   practical: number[];
   copied: number[];
   readAloud: number[];
+  dictated: number[];
   followShown: number[];
   followUsed: number[];
 }
@@ -640,6 +642,7 @@ export function prepare(data: MiraData): Prepared {
         practical: [],
         copied: [],
         readAloud: [],
+        dictated: [],
         followShown: [],
         followUsed: [],
       };
@@ -684,6 +687,7 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "reply_rewritten_practical") p.practical.push(at);
     else if (e.name === "reply_copied") p.copied.push(at);
     else if (e.name === "reply_read_aloud") p.readAloud.push(at);
+    else if (e.name === "dictation_started") p.dictated.push(at);
     else if (e.name === "followup_shown") p.followShown.push(at);
     else if (e.name === "followup_used") p.followUsed.push(at);
     else if (e.name.startsWith("session_") || e.name === "minor_stop") {
@@ -1330,6 +1334,7 @@ export interface ToolFigures {
   practical: number;
   copied: number;
   readAloud: number;
+  dictated: number;
   followShown: number;
   followUsed: number;
 }
@@ -1343,6 +1348,7 @@ function toolFigures(prep: Prepared, w: Win): ToolFigures {
     practical: 0,
     copied: 0,
     readAloud: 0,
+    dictated: 0,
     followShown: 0,
     followUsed: 0,
   };
@@ -1356,6 +1362,7 @@ function toolFigures(prep: Prepared, w: Win): ToolFigures {
     if (any(p.practical)) out.practical++;
     if (any(p.copied)) out.copied++;
     if (any(p.readAloud)) out.readAloud++;
+    if (any(p.dictated)) out.dictated++;
     if (any(p.followShown)) out.followShown++;
     if (any(p.followUsed)) out.followUsed++;
   }

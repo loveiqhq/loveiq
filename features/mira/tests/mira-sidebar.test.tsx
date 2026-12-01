@@ -631,8 +631,9 @@ describe("the chat keeps the sidebar's list", () => {
     for (const link of screen.getAllByRole("link", { name: "Sign in" })) {
       expect(link).toHaveAttribute("href", "/mira/start");
     }
-    const list = screen.getByRole("navigation", { name: "Your chats" });
-    expect(within(list).getByRole("link", { name: "Sign up free" })).toHaveAttribute(
+    // Hana's "Keep this conversation" card at the sidebar's foot (1 Dec 2026).
+    const keep = screen.getAllByRole("region", { name: "Keep this conversation" })[0]!;
+    expect(within(keep).getByRole("link", { name: "Sign up free" })).toHaveAttribute(
       "href",
       "/mira/start"
     );
