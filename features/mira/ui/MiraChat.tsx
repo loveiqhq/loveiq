@@ -1135,8 +1135,9 @@ function Chat({
           signed-in page has; phones open it as the menu from the header. A chat in its list opens
           in place (switchChat), with nothing of the last one carried over. */}
       <div className="lg:flex">
-        {signedIn ? (
+        {signedIn || !minor ? (
           <MiraSidebar
+            guest={!signedIn}
             active="chats"
             chatId={chatId}
             onNewChat={newChat}
@@ -1154,13 +1155,13 @@ function Chat({
 
             <header className="relative z-[2] flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-3 min-[360px]:px-4 sm:px-8 sm:pt-6">
               <div className="flex min-w-0 items-center gap-1">
-                {signedIn ? (
+                {signedIn || !minor ? (
                   <span className="lg:hidden">
                     <MenuButton open={menuOpen} onOpen={() => setMenuOpen(true)} />
                   </span>
                 ) : null}
                 {/* Wide screens, signed in: the sidebar carries the logo, unless it is closed. */}
-                <span className={signedIn && !sidebarClosed ? "lg:hidden" : undefined}>
+                <span className={(signedIn || !minor) && !sidebarClosed ? "lg:hidden" : undefined}>
                   <Wordmark onHome={goToStart} />
                 </span>
               </div>
@@ -1193,7 +1194,7 @@ function Chat({
                       disabled={sending || gate || voiceOn}
                       aria-label="New chat"
                       title="New chat"
-                      className={`${ICON_BUTTON} ${signedIn ? "lg:hidden" : ""}`}
+                      className={`${ICON_BUTTON} ${signedIn || !minor ? "lg:hidden" : ""}`}
                     >
                       <NewChatIcon />
                       <span className="hidden sm:inline">New chat</span>
@@ -1893,6 +1894,7 @@ function Chat({
 
       {menuOpen ? (
         <MiraMenu
+          guest={!signedIn}
           active="chats"
           chatId={chatId}
           onNewChat={newChat}

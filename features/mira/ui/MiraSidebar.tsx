@@ -481,6 +481,12 @@ type SidebarProps = {
   /** The account, where the page knows it better than the layout (Home's own read). */
   name?: string | null;
   email?: string | null;
+  /**
+   * Signed out (Eman, LoveIQ Sync 30 Nov 2026, agreed: "push the whole section, and when people
+   * try to click it, they must sign in"): the same sidebar, with search and the chats behind a
+   * free account.
+   */
+  guest?: boolean;
 };
 
 /**
@@ -643,6 +649,7 @@ function SidebarBody({
   onChatDeleted,
   name,
   email,
+  guest = false,
   closed = false,
   surface,
   onNavigate,
@@ -651,6 +658,8 @@ function SidebarBody({
   const heading = useId();
   const [retrying, setRetrying] = useState(false);
   const [searching, setSearching] = useState(false);
+  // Signed out: what was tried that needs an account (Search chats, or Your chats).
+  const [locked, setLocked] = useState<null | "search" | "chats">(null);
   // ⌘K or Ctrl+K opens Search chats on wide screens, as in ChatGPT and Claude.
   useEffect(() => {
     if (surface !== "sidebar") return;
@@ -658,12 +667,17 @@ function SidebarBody({
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       if (e.key !== "k" && e.key !== "K") return;
       e.preventDefault();
+      if (guest) {
+        setLocked("search");
+        navEvent("locked_opened", { surface });
+        return;
+      }
       setSearching(true);
       navEvent("search_opened", { surface });
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [surface]);
+  }, [surface, guest]);
   if (!nav) return null;
   const who = name ?? nav.name;
   const mail = email ?? nav.email;
@@ -720,6 +734,11 @@ function SidebarBody({
               aria-haspopup="dialog"
               aria-keyshortcuts={surface === "sidebar" ? "Meta+K Control+K" : undefined}
               onClick={() => {
+                if (guest) {
+                  setLocked("search");
+                  navEvent("locked_opened", { surface });
+                  return;
+                }
                 setSearching(true);
                 navEvent("search_opened", { surface });
               }}
@@ -764,7 +783,18 @@ function SidebarBody({
         >
           Your chats
         </h2>
-        {nav.chats && nav.chats.length ? (
+        {guest ? (
+          <GuestChats
+            onLocked={() => {
+              setLocked("chats");
+              navEvent("locked_opened", { surface });
+            }}
+            onSignUp={() => {
+              navEvent("signup_opened", { surface });
+              onNavigate?.();
+            }}
+          />
+        ) : nav.chats && nav.chats.length ? (
           groupChats(nav.chats, nav.pins, nav.now, nav.timeZone).map((g) => (
             <section key={g.label} aria-label={g.label} className="mt-1 first:mt-0">
               <h3 className="px-[10px] pb-1 pt-2 font-sans text-[12px] text-ap-muted">{g.label}</h3>
@@ -836,40 +866,117 @@ function SidebarBody({
           </span>
           <span className={LABEL}>Need support right now?</span>
         </button>
-        <Link
-          href={SETTINGS.href}
-          prefetch={false}
-          aria-current={active === "settings" ? "page" : undefined}
-          title={tip("Settings")}
-          onClick={() => {
-            if (active !== "settings") navEvent("place_opened", { place: "settings", surface });
-            onNavigate?.();
-          }}
-          className={`${ROW} mt-1 h-14 ${tone(active === "settings")} font-normal`}
-        >
-          <span
-            aria-hidden="true"
-            className="-ml-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ap-lilac text-[13px] font-bold text-ap-plum"
+        {guest ? (
+          <Link
+            href="/mira/start"
+            prefetch={false}
+            title={tip("Sign in")}
+            onClick={() => {
+              navEvent("signup_opened", { surface });
+              onNavigate?.();
+            }}
+            className={`${ROW} mt-1 h-14 ${tone(false)} font-normal`}
           >
-            {initial}
-          </span>
-          <span className={`${LABEL} flex flex-col gap-0.5 leading-tight`}>
-            <span className="truncate font-semibold text-ap-ink">
-              {who || mail || "Your account"}
+            <span
+              aria-hidden="true"
+              className="-ml-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ap-lilac text-ap-plum"
+            >
+              <Icon size={17}>{PERSON_GLYPH}</Icon>
             </span>
-            {who && mail ? (
-              <span className="truncate text-[12px] text-ap-muted">{mail}</span>
-            ) : null}
-          </span>
-          <span
-            aria-hidden="true"
-            className="text-ap-muted transition-opacity duration-150 group-data-[closed=true]/side:opacity-0"
+            <span className={`${LABEL} flex flex-col gap-0.5 leading-tight`}>
+              <span className="truncate font-semibold text-ap-ink">Sign in</span>
+              <span className="truncate text-[12px] text-ap-muted">or sign up free</span>
+            </span>
+          </Link>
+        ) : (
+          <Link
+            href={SETTINGS.href}
+            prefetch={false}
+            aria-current={active === "settings" ? "page" : undefined}
+            title={tip("Settings")}
+            onClick={() => {
+              if (active !== "settings") navEvent("place_opened", { place: "settings", surface });
+              onNavigate?.();
+            }}
+            className={`${ROW} mt-1 h-14 ${tone(active === "settings")} font-normal`}
           >
-            <Icon size={18}>{SETTINGS.icon}</Icon>
-          </span>
-          <span className="sr-only">, Settings</span>
-        </Link>
+            <span
+              aria-hidden="true"
+              className="-ml-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ap-lilac text-[13px] font-bold text-ap-plum"
+            >
+              {initial}
+            </span>
+            <span className={`${LABEL} flex flex-col gap-0.5 leading-tight`}>
+              <span className="truncate font-semibold text-ap-ink">
+                {who || mail || "Your account"}
+              </span>
+              {who && mail ? (
+                <span className="truncate text-[12px] text-ap-muted">{mail}</span>
+              ) : null}
+            </span>
+            <span
+              aria-hidden="true"
+              className="text-ap-muted transition-opacity duration-150 group-data-[closed=true]/side:opacity-0"
+            >
+              <Icon size={18}>{SETTINGS.icon}</Icon>
+            </span>
+            <span className="sr-only">, Settings</span>
+          </Link>
+        )}
       </div>
+      {locked ? (
+        <Modal
+          label={locked === "search" ? "Search your chats" : "Keep your chats"}
+          closeOnBackdrop
+          onClose={() => setLocked(null)}
+        >
+          <h2
+            data-autofocus
+            tabIndex={-1}
+            className="font-serif text-[22px] font-medium outline-none"
+          >
+            {locked === "search" ? "Search your chats" : "Keep your chats"}
+          </h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-ap-body">
+            With a free account, Mira keeps your chats here, so you can search them and pick up
+            where you left off.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLocked(null)}
+              className={`min-h-[44px] rounded-full px-4 text-[15px] font-semibold text-ap-muted ${RING}`}
+            >
+              Not now
+            </button>
+            <Link
+              href="/mira/start"
+              prefetch={false}
+              onClick={() => {
+                navEvent("signup_opened", { surface });
+                onNavigate?.();
+              }}
+              className={`inline-flex min-h-[44px] items-center rounded-full bg-ap-ink px-5 text-[15px] font-bold text-white ${RING}`}
+            >
+              Sign up free
+            </Link>
+          </div>
+          <p className="mt-3 text-[13px] text-ap-muted">
+            Have an account?{" "}
+            <Link
+              href="/mira/start"
+              prefetch={false}
+              onClick={() => {
+                navEvent("signup_opened", { surface });
+                onNavigate?.();
+              }}
+              className={`underline underline-offset-2 ${RING}`}
+            >
+              Sign in
+            </Link>
+          </p>
+        </Modal>
+      ) : null}
       {searching ? (
         <ChatSearch
           busy={newChatBusy}
@@ -1259,5 +1366,59 @@ function ChatSearch({
         ) : null}
       </div>
     </Modal>
+  );
+}
+
+/** A person outline: the signed-out account row. */
+const PERSON_GLYPH = (
+  <>
+    <circle cx="12" cy="8.5" r="3.5" />
+    <path d="M5 20a7 7 0 0 1 14 0" />
+  </>
+);
+
+/** A padlock: what a free account opens. */
+const LOCK_GLYPH = (
+  <>
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </>
+);
+
+/**
+ * Signed out, "Your chats" as the list would look, behind a free account (Eman, LoveIQ Sync 30 Nov
+ * 2026, agreed: "when people try to click it, they must sign in"). The rows are shapes, never
+ * made-up chats; a tap asks for the account, as Search chats does.
+ */
+function GuestChats({ onLocked, onSignUp }: { onLocked: () => void; onSignUp: () => void }) {
+  return (
+    <div className="px-[10px]">
+      <button
+        type="button"
+        onClick={onLocked}
+        aria-label="Your chats, with a free account"
+        className={`block w-full rounded-[10px] text-left text-ap-muted hover:bg-ap-ink/[0.04] ${RING}`}
+      >
+        <span aria-hidden="true" className="flex flex-col gap-1 py-1">
+          {[78, 58, 68].map((w) => (
+            <span key={w} className="flex h-8 items-center gap-2.5 px-1.5">
+              <Icon size={15}>{LOCK_GLYPH}</Icon>
+              <span className="h-2 rounded-full bg-ap-ink/[0.09]" style={{ width: `${w}%` }} />
+            </span>
+          ))}
+        </span>
+      </button>
+      <p className="mt-2 text-[13px] leading-snug text-ap-body">
+        Sign up free and Mira keeps your chats here, ready to search and pick up again.
+      </p>
+      <Link
+        href="/mira/start"
+        prefetch={false}
+        onClick={onSignUp}
+        className={`mt-3 inline-flex min-h-[40px] items-center rounded-full bg-ap-ink px-4 text-[13px] font-bold text-white ${RING}`}
+      >
+        Sign up free
+      </Link>
+    </div>
   );
 }

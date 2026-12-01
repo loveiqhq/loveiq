@@ -918,6 +918,8 @@ describe("fetchMira", () => {
       "nav_menu_opened",
       "nav_sidebar_closed",
       "nav_search_opened",
+      "nav_locked_opened",
+      "nav_signup_opened",
       "nav_chat_pinned",
       "chat_renamed",
       "chat_titled",
@@ -1056,6 +1058,25 @@ describe("Sidebar & menu (29 Nov 2026)", () => {
       pinned: 0,
       renamed: 1,
       titled: 1,
+      guestLocked: 0,
+      guestSignup: 0,
     });
+  });
+
+  // Signed out, the same sidebar with search and the chats behind an account (1 Dec 2026).
+  it("counts signed-out browsers that tried a locked part, and those that went on to sign up", () => {
+    const users = [account("u1", "u1@example.com", "2026-12-01T10:00:00Z")];
+    const d = data(users, [
+      ev("nav_locked_opened", { anon: "browser-a" }, "2026-12-10T10:00:00Z"),
+      ev("nav_locked_opened", { anon: "browser-a" }, "2026-12-10T10:05:00Z"),
+      ev("nav_signup_opened", { anon: "browser-a" }, "2026-12-10T10:06:00Z"),
+      ev("nav_locked_opened", { anon: "browser-b" }, "2026-12-11T09:00:00Z"),
+      // Not in these rows: a signed-in account, and a browser before the range.
+      ev("nav_signup_opened", { user: "u1" }, "2026-12-10T11:00:00Z"),
+      ev("nav_signup_opened", { anon: "browser-c" }, "2026-11-20T10:00:00Z"),
+    ]);
+    const menu = page(d, "2026-12-08", "2026-12-14").menu;
+    expect(menu.guestLocked).toBe(2);
+    expect(menu.guestSignup).toBe(1);
   });
 });

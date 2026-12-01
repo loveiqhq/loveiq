@@ -624,9 +624,43 @@ describe("the chat keeps the sidebar's list", () => {
     expect(navEvents()).toEqual([{ type: "nav", name: "menu_opened" }]);
   });
 
-  it("stays as it was signed out: the logo and Sign in, no sidebar, no menu", () => {
+  // Eman, LoveIQ Sync 30 Nov 2026 (agreed): signed out, the same sidebar, and what needs an
+  // account asks for one, so people see what is behind it.
+  it("shows the sidebar signed out too, with search behind a free account", () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
-    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/mira/start");
+    for (const link of screen.getAllByRole("link", { name: "Sign in" })) {
+      expect(link).toHaveAttribute("href", "/mira/start");
+    }
+    const list = screen.getByRole("navigation", { name: "Your chats" });
+    expect(within(list).getByRole("link", { name: "Sign up free" })).toHaveAttribute(
+      "href",
+      "/mira/start"
+    );
+    expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Search chats" })[0]!);
+    const ask = screen.getByRole("dialog", { name: "Search your chats" });
+    expect(screen.queryByRole("dialog", { name: "Search chats" })).toBeNull();
+    expect(navEvents()).toContainEqual(expect.objectContaining({ name: "locked_opened" }));
+    const signUp = within(ask).getByRole("link", { name: "Sign up free" });
+    expect(signUp).toHaveAttribute("href", "/mira/start");
+    fireEvent.click(signUp);
+    expect(navEvents()).toContainEqual(expect.objectContaining({ name: "signup_opened" }));
+  });
+
+  it("asks for the account when the locked chats are tapped", () => {
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Your chats, with a free account" }));
+    const ask = screen.getByRole("dialog", { name: "Keep your chats" });
+    expect(within(ask).getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/mira/start"
+    );
+    fireEvent.click(within(ask).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("dialog", { name: "Keep your chats" })).toBeNull();
+  });
+
+  it("shows no sidebar or menu once stopped as under 18: nobody under 18 is pointed at an account", () => {
+    render(<MiraChat signedIn={false} initialChatId={null} stopped />);
     expect(screen.queryByRole("navigation", { name: "Your chats" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
   });

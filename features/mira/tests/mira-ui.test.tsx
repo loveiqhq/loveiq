@@ -1649,10 +1649,11 @@ describe("Free conversations", () => {
       "href",
       "/mira/start"
     );
-    expect(screen.getByRole("link", { name: "Sign up free" })).toHaveAttribute(
-      "href",
-      "/mira/start"
-    );
+    // The card's own link (the signed-out sidebar has one too).
+    const cardSignUp = screen
+      .getAllByRole("link", { name: "Sign up free" })
+      .find((a) => !a.closest("nav"));
+    expect(cardSignUp).toHaveAttribute("href", "/mira/start");
     expect(screen.queryByText("Keep talking with Mira, for free")).toBeNull();
     // Round-2 audit CHAT-22: the composer stays, so a message about a crisis can still be sent.
     expect(screen.getByLabelText("Message Mira")).toBeInTheDocument();
