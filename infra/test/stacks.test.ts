@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
 import { stageConfig } from "../lib/config";
+import { HOST_AMI } from "../lib/host-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
@@ -64,6 +65,13 @@ describe("database", () => {
 });
 
 describe("host", () => {
+  it("boots the image pinned in code, never a looked-up latest one", () => {
+    for (const t of [prod.host, staging.host]) {
+      const [instance] = Object.values(t.findResources("AWS::EC2::Instance"));
+      expect(instance.Properties.ImageId).toBe(HOST_AMI);
+    }
+  });
+
   it("takes HTTPS from CloudFront only, never SSH", () => {
     const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup")).flatMap(
       (g) => g.Properties.SecurityGroupIngress ?? []

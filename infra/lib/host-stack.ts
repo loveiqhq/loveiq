@@ -24,6 +24,9 @@ import { StageConfig, originVerifySecretName, staticBucketName } from "./config"
  * Also owns what the host reads: the ECR repository, the static-assets bucket CloudFront serves
  * `/_next/static` from, the stage's app secret, and the Route 53 sub-zone for the origin name.
  */
+/** Amazon Linux 2023, arm64, eu-central-1 (the image the staging host booted, 1 Dec 2026). */
+export const HOST_AMI = "ami-023a99092f9d39447";
+
 export class HostStack extends Stack {
   readonly hostSecurityGroup: ec2.SecurityGroup;
   readonly instance: ec2.Instance;
@@ -184,12 +187,10 @@ export class HostStack extends Stack {
       vpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       instanceType: new ec2.InstanceType(cfg.hostInstanceType),
-      // Pinned per synth context so a newer AMI never silently replaces the server;
-      // patches arrive through SSM Patch Manager instead.
-      machineImage: ec2.MachineImage.latestAmazonLinux2023({
-        cpuType: ec2.AmazonLinuxCpuType.ARM_64,
-        cachedInContext: true,
-      }),
+      // Pinned in code, not in a local synth context, so a deploy from any checkout uses the same
+      // image and a newer AMI never silently replaces the server. Change it on purpose: it
+      // replaces the host. Patches arrive through SSM Patch Manager instead.
+      machineImage: ec2.MachineImage.genericLinux({ [cfg.region]: HOST_AMI }),
       securityGroup: this.hostSecurityGroup,
       role,
       ipv6AddressCount: 1,
