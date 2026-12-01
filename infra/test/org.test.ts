@@ -9,7 +9,9 @@ describe("organization guardrails (infra/org)", () => {
     for (const name of ["scp-region-guard", "scp-guardrails"]) {
       expect(JSON.stringify(scp(name)).length).toBeLessThanOrEqual(5120);
       // The file as committed (with whitespace) also fits, so a size check never depends on formatting.
-      expect(readFileSync(`${__dirname}/../org/${name}.json`, "utf8").length).toBeLessThanOrEqual(5120);
+      expect(readFileSync(`${__dirname}/../org/${name}.json`, "utf8").length).toBeLessThanOrEqual(
+        5120
+      );
     }
   });
 
@@ -49,17 +51,25 @@ describe("organization guardrails (infra/org)", () => {
     }
   });
 
-  it("never exempts anyone by role name except the break-glass SSO admin", () => {
+  it("never lets CloudFormation delete data or unlock backups", () => {
+    const cfn = "arn:aws:iam::*:role/cdk-hnb659fds-cfn-exec-role-*";
     for (const s of scp("scp-guardrails").Statement) {
-      expect(JSON.stringify(s.Condition ?? {})).not.toContain("cfn-exec-role");
+      const exempt = JSON.stringify(s.Condition ?? {});
+      if (s.Sid !== "DatabaseChangesOnlyThroughCloudFormationOrBreakGlass")
+        expect(exempt).not.toContain(cfn);
     }
   });
 
-  it("recognise CloudFormation by aws:CalledVia, and keep its roles unforgeable", () => {
-    const { Statement } = scp("scp-guardrails");
-    const calledVia = { "aws:CalledVia": "cloudformation.amazonaws.com" };
-    const byId = (id: string) => Statement.find((s: { Sid: string }) => s.Sid === id);
-    const cdk = byId("CdkRolesCannotBeForged");
+  it("exempts by identity only: no statement is bypassable through aws:CalledVia", () => {
+    for (const s of scp("scp-guardrails").Statement) {
+      expect(JSON.stringify(s.Condition ?? {})).not.toContain("CalledVia");
+    }
+  });
+
+  it("keep the cdk roles unforgeable: only the break-glass SSO admin can create or change them", () => {
+    const cdk = scp("scp-guardrails").Statement.find(
+      (s: { Sid: string }) => s.Sid === "CdkRolesCannotBeForged"
+    );
     expect(cdk.Resource).toBe("arn:aws:iam::*:role/cdk-hnb659fds-*");
     for (const a of [
       "iam:CreateRole",
@@ -71,10 +81,12 @@ describe("organization guardrails (infra/org)", () => {
     ]) {
       expect(cdk.Action).toContain(a);
     }
-    expect(cdk.Condition["ForAllValues:StringNotEquals"]).toEqual(calledVia);
-    expect(byId("DatabaseChangesOnlyThroughCloudFormationOrBreakGlass").Condition[
-      "ForAllValues:StringNotEquals"
-    ]).toEqual(calledVia);
+    expect(cdk.Condition).toEqual({
+      ArnNotLike: {
+        "aws:PrincipalArn":
+          "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*",
+      },
+    });
   });
 
   it("block tampering with detection: IP/threat lists, findings, ingestion", () => {
