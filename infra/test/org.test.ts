@@ -8,6 +8,8 @@ describe("organization guardrails (infra/org)", () => {
   it("fit the 5,120-character SCP limit", () => {
     for (const name of ["scp-region-guard", "scp-guardrails"]) {
       expect(JSON.stringify(scp(name)).length).toBeLessThanOrEqual(5120);
+      // The file as committed (with whitespace) also fits, so a size check never depends on formatting.
+      expect(readFileSync(`${__dirname}/../org/${name}.json`, "utf8").length).toBeLessThanOrEqual(5120);
     }
   });
 
@@ -47,12 +49,50 @@ describe("organization guardrails (infra/org)", () => {
     }
   });
 
-  it("never lets CloudFormation delete data or unlock backups", () => {
-    const cfn = "arn:aws:iam::*:role/cdk-hnb659fds-cfn-exec-role-*";
+  it("never exempts anyone by role name except the break-glass SSO admin", () => {
     for (const s of scp("scp-guardrails").Statement) {
-      const exempt = JSON.stringify(s.Condition ?? {});
-      if (s.Sid !== "DatabaseChangesOnlyThroughCloudFormationOrBreakGlass")
-        expect(exempt).not.toContain(cfn);
+      expect(JSON.stringify(s.Condition ?? {})).not.toContain("cfn-exec-role");
+    }
+  });
+
+  it("recognise CloudFormation by aws:CalledVia, and keep its roles unforgeable", () => {
+    const { Statement } = scp("scp-guardrails");
+    const calledVia = { "aws:CalledVia": "cloudformation.amazonaws.com" };
+    const byId = (id: string) => Statement.find((s: { Sid: string }) => s.Sid === id);
+    const cdk = byId("CdkRolesCannotBeForged");
+    expect(cdk.Resource).toBe("arn:aws:iam::*:role/cdk-hnb659fds-*");
+    for (const a of [
+      "iam:CreateRole",
+      "iam:UpdateAssumeRolePolicy",
+      "iam:PutRolePolicy",
+      "iam:AttachRolePolicy",
+      "iam:UpdateRole",
+      "iam:TagRole",
+    ]) {
+      expect(cdk.Action).toContain(a);
+    }
+    expect(cdk.Condition["ForAllValues:StringNotEquals"]).toEqual(calledVia);
+    expect(byId("DatabaseChangesOnlyThroughCloudFormationOrBreakGlass").Condition[
+      "ForAllValues:StringNotEquals"
+    ]).toEqual(calledVia);
+  });
+
+  it("block tampering with detection: IP/threat lists, findings, ingestion", () => {
+    const { Action } = scp("scp-guardrails").Statement.find(
+      (s: { Sid: string }) => s.Sid === "KeepTheAuditTrail"
+    );
+    for (const a of [
+      "guardduty:CreateIPSet",
+      "guardduty:UpdateIPSet",
+      "guardduty:DeleteIPSet",
+      "guardduty:CreateThreatIntelSet",
+      "guardduty:UpdateThreatIntelSet",
+      "guardduty:DeleteThreatIntelSet",
+      "guardduty:ArchiveFindings",
+      "guardduty:UpdateFindingsFeedback",
+      "cloudtrail:StopEventDataStoreIngestion",
+    ]) {
+      expect(Action).toContain(a);
     }
   });
 });

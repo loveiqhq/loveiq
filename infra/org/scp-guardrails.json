@@ -9,17 +9,26 @@
         "cloudtrail:DeleteTrail",
         "cloudtrail:PutEventSelectors",
         "cloudtrail:PutInsightSelectors",
+        "cloudtrail:StopEventDataStoreIngestion",
         "cloudtrail:StopLogging",
         "cloudtrail:UpdateTrail",
+        "guardduty:ArchiveFindings",
         "guardduty:CreateFilter",
+        "guardduty:CreateIPSet",
+        "guardduty:CreateThreatIntelSet",
         "guardduty:DeleteDetector",
+        "guardduty:DeleteIPSet",
         "guardduty:DeleteMembers",
         "guardduty:DeletePublishingDestination",
+        "guardduty:DeleteThreatIntelSet",
         "guardduty:DisassociateFromAdministratorAccount",
         "guardduty:DisassociateFromMasterAccount",
         "guardduty:UpdateDetector",
         "guardduty:UpdateFilter",
-        "guardduty:UpdateMalwareScanSettings"
+        "guardduty:UpdateFindingsFeedback",
+        "guardduty:UpdateIPSet",
+        "guardduty:UpdateMalwareScanSettings",
+        "guardduty:UpdateThreatIntelSet"
       ],
       "Resource": "*",
       "Condition": {
@@ -31,13 +40,19 @@
     {
       "Sid": "StayInTheOrganization",
       "Effect": "Deny",
-      "Action": ["organizations:LeaveOrganization"],
+      "Action": [
+        "organizations:LeaveOrganization"
+      ],
       "Resource": "*"
     },
     {
       "Sid": "NoLongLivedKeys",
       "Effect": "Deny",
-      "Action": ["iam:CreateUser", "iam:CreateAccessKey", "iam:CreateLoginProfile"],
+      "Action": [
+        "iam:CreateUser",
+        "iam:CreateAccessKey",
+        "iam:CreateLoginProfile"
+      ],
       "Resource": "*",
       "Condition": {
         "ArnNotLike": {
@@ -73,16 +88,40 @@
       }
     },
     {
+      "Sid": "CdkRolesCannotBeForged",
+      "Effect": "Deny",
+      "Action": [
+        "iam:AttachRolePolicy",
+        "iam:CreateRole",
+        "iam:PutRolePolicy",
+        "iam:TagRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:UpdateRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/cdk-hnb659fds-*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*"
+        },
+        "ForAllValues:StringNotEquals": {
+          "aws:CalledVia": "cloudformation.amazonaws.com"
+        }
+      }
+    },
+    {
       "Sid": "DatabaseChangesOnlyThroughCloudFormationOrBreakGlass",
       "Effect": "Deny",
-      "Action": ["rds:ModifyDBCluster", "rds:ModifyDBInstance"],
+      "Action": [
+        "rds:ModifyDBCluster",
+        "rds:ModifyDBInstance"
+      ],
       "Resource": "*",
       "Condition": {
         "ArnNotLike": {
-          "aws:PrincipalArn": [
-            "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*",
-            "arn:aws:iam::*:role/cdk-hnb659fds-cfn-exec-role-*"
-          ]
+          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*"
+        },
+        "ForAllValues:StringNotEquals": {
+          "aws:CalledVia": "cloudformation.amazonaws.com"
         }
       }
     },
@@ -104,7 +143,10 @@
         "s3:PutObjectRetention",
         "s3:PutReplicationConfiguration"
       ],
-      "Resource": ["arn:aws:s3:::loveiq-db-backups-*", "arn:aws:s3:::loveiq-db-backups-*/*"],
+      "Resource": [
+        "arn:aws:s3:::loveiq-db-backups-*",
+        "arn:aws:s3:::loveiq-db-backups-*/*"
+      ],
       "Condition": {
         "ArnNotLike": {
           "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*"
