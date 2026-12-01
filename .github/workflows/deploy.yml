@@ -153,8 +153,10 @@ jobs:
           [ "$(jq -r .sha <<<"$info")" = "$GITHUB_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
           # isProductionSite() and the analytics gates read this; wrong here = silent analytics.
           [ "$(jq -r .publicDeployEnv <<<"$info")" = "$DEPLOY_STAGE" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
-          code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL/")
-          [ "$code" = 200 ] || { echo "::error::home page answered $code"; exit 1; }
+          # Staging sits behind its password gate: "/" answers 307 to /login, so check the login page there.
+          page=/; [ "$STAGE" = staging ] && page=/login
+          code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL$page")
+          [ "$code" = 200 ] || { echo "::error::$page answered $code"; exit 1; }
           curl -gsS -m 20 "$SITE_URL/api/health" | jq -e . > /dev/null
           if [ "$STAGE" = prod ]; then
             # Production must carry the analytics tags (isProductionSite needs the deploy env).
