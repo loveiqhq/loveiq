@@ -14,7 +14,7 @@ const eslintConfig = [
       "coverage/**",
       "playwright-report/**",
       "test-results/**",
-      // Azure Bicep: its tests run with their own vitest config (npm run test:infra).
+      // AWS CDK package: its own dependencies, tsconfig and tests (infra/README.md).
       "infra/**",
     ],
   },

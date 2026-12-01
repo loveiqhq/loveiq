@@ -1,0 +1,26 @@
+{
+  "name": "loveiq-infra",
+  "private": true,
+  "description": "AWS infrastructure for LoveIQ (CDK). Separate from the app: its own dependencies, lockfile and tests.",
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "synth": "cdk synth --quiet",
+    "cdk": "cdk"
+  },
+  "engines": {
+    "node": ">=22.22.1 <23.0.0"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "aws-cdk": "2.1149.0",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18"
+  }
+}

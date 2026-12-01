@@ -187,8 +187,3 @@ Ghacobak
 Förderdatenbank
 funder
 funders
-westeurope
-FDID
-bicepparam
-dnsauth
-adriatecharena
