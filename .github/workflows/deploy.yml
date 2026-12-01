@@ -1,4 +1,5 @@
-# Deploys main to AWS. Manual for now: Actions → "Deploy (AWS)" → Run workflow → pick a stage.
+# Deploys to AWS: main to production, the `staging` branch to staging (deploy-staging-on-push.yml
+# dispatches it on every push there). Manual for production: Actions → "Deploy (AWS)" → Run workflow → pick a stage.
 # Only this file, run from main in the protected GitHub environment aws-<stage>, can assume the
 # stage's deploy role (infra/lib/ci-stack.ts). That role can push the image, upload static files
 # and run one SSM document, LoveIQ-Deploy-<stage>, which fetches nothing from CI but a commit
@@ -18,6 +19,10 @@ on:
         type: choice
         options: [staging, production]
         required: true
+      commit:
+        description: "Staging only: the commit on the staging branch to deploy (default: its tip)"
+        type: string
+        required: false
 
 permissions: {}
 
@@ -54,8 +59,28 @@ jobs:
           done
           exit "$missing"
 
+      # Production deploys main (this run's commit). Staging deploys the `staging` branch, the branch the
+      # team tests on, built by this trusted workflow from main: never by a workflow file from staging.
+      - name: Choose the commit to deploy
+        id: commit
+        env:
+          WANT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ "$STAGE" = prod ]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"; echo "BUILD_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"; exit 0
+          fi
+          git init -q pick && cd pick
+          git fetch -q --filter=blob:none "https://github.com/$GITHUB_REPOSITORY" +refs/heads/staging:refs/remotes/origin/staging
+          tip=$(git rev-parse origin/staging)
+          sha=${WANT:-$tip}
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full 40-hex sha"; exit 1; }
+          git merge-base --is-ancestor "$sha" "$tip" || { echo "::error::$sha is not on the staging branch"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"; echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.commit.outputs.sha }}
           persist-credentials: false
 
       - name: Sign in to AWS
@@ -74,7 +99,7 @@ jobs:
         id: existing
         run: |
           digest=$(aws ecr describe-images --repository-name "${REPOSITORY_URI#*/}" \
-            --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+            --image-ids imageTag="$BUILD_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
           if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "digest=$digest" >> "$GITHUB_OUTPUT"; fi
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -89,10 +114,10 @@ jobs:
           platforms: linux/arm64
           push: true
           provenance: false
-          tags: ${{ vars.ECR_REPOSITORY_URI }}:${{ github.sha }}
+          tags: ${{ vars.ECR_REPOSITORY_URI }}:${{ steps.commit.outputs.sha }}
           build-args: |
             NEXT_PUBLIC_DEPLOY_ENV=${{ inputs.stage }}
-            NEXT_PUBLIC_COMMIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_COMMIT_SHA=${{ steps.commit.outputs.sha }}
             NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
             NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
             NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
@@ -133,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           id=$(aws ssm send-command --document-name "LoveIQ-Deploy-$STAGE" --instance-ids "$HOST_INSTANCE_ID" \
-            --parameters "Commit=$GITHUB_SHA,ImageDigest=$DIGEST" --timeout-seconds 600 \
+            --parameters "Commit=$BUILD_SHA,ImageDigest=$DIGEST" --timeout-seconds 600 \
             --query Command.CommandId --output text)
           echo "SSM command $id"
           for _ in $(seq 1 180); do
@@ -150,7 +175,7 @@ jobs:
         run: |
           set -euo pipefail
           info=$(curl -gfsS -m 20 "$SITE_URL/api/build-info")
-          [ "$(jq -r .sha <<<"$info")" = "$GITHUB_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
+          [ "$(jq -r .sha <<<"$info")" = "$BUILD_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
           # isProductionSite() and the analytics gates read this; wrong here = silent analytics.
           [ "$(jq -r .publicDeployEnv <<<"$info")" = "$DEPLOY_STAGE" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
           # Staging sits behind its password gate: "/" answers 307 to /login, so check the login page there.
@@ -162,4 +187,4 @@ jobs:
             # Production must carry the analytics tags (isProductionSite needs the deploy env).
             curl -gfsS -m 20 "$SITE_URL/" | grep -q 'googletagmanager' || { echo "::error::no analytics tag on production"; exit 1; }
           fi
-          echo "Deployed $GITHUB_SHA to $STAGE."
+          echo "Deployed $BUILD_SHA to $STAGE."
