@@ -65,6 +65,8 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
 
 ## Safety
 
+- CI (`infra.yml`) runs `vector validate` on `host/vector/vector.yaml` with the image
+  `docker-compose.yml` pins: a config that does not compile would crash-loop log shipping.
 - Prod stacks have termination protection. The database has deletion protection and leaves a
   snapshot if removed. The buckets and the image registry are kept if a stack is deleted.
 - The database is reachable only from the host. The host has no SSH and takes HTTPS only from
