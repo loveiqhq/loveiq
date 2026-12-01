@@ -1,4 +1,5 @@
 # Ships every loveiq-* container's logs to Axiom (Axiom EU endpoint: the org is in the EU region). Env: AXIOM_TOKEN, AXIOM_DATASET, STAGE.
+# ${VAR} is interpolated (docker-compose.yml enables it), so a literal $ anywhere here, VRL included, must be $$.
 data_dir: /var/lib/vector
 api:
   enabled: true

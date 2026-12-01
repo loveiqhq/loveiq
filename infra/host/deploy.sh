@@ -149,6 +149,8 @@ write_upstreams() { printf 'to 127.0.0.1:%s 127.0.0.1:%s\n' "$(port_of "$1")" "$
 
 # Config files the containers mount live in $RUN (this directory is replaced on every infra change).
 install -m 0644 "$DIR/caddy/Caddyfile" "$ACTIVE_DIR/Caddyfile"
+# A running Vector never re-reads its config, and `dc up -d` leaves it running: note a change, restart below.
+vector_changed=0; cmp -s "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml" || vector_changed=1
 install -m 0644 "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml"
 
 # crontab: generated with the image's own node, from the vercel.json the image carries at /app/vercel.json
@@ -189,6 +191,7 @@ in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if un
 # --- 1. supporting services (web_* and jobs are managed below) ----------------------------------
 dc build -q caddy cron
 dc up -d --no-build cron vector google-token caddy
+if [[ $vector_changed == 1 ]]; then log "vector config changed: restarting vector"; dc restart vector >/dev/null; fi
 
 # --- 2. start the idle color on the new image ----------------------------------------------------
 log "starting web_$IDLE"

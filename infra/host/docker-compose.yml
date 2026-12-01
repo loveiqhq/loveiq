@@ -171,6 +171,9 @@ services:
     restart: unless-stopped
     command: ["--config", "/etc/vector/vector.yaml"]
     environment:
+      # Vector 0.62 leaves ${VAR} in its config literal unless this is on (it sent the text
+      # "${AXIOM_TOKEN}" as the token, 1 Dec 2026). The values come only from root-owned host.env.
+      VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: "true"
       AXIOM_TOKEN: ${AXIOM_TOKEN:?}
       AXIOM_DATASET: ${AXIOM_DATASET:?}
       STAGE: ${STAGE:?}

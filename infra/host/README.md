@@ -103,7 +103,7 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
   `X-Forwarded-For` and `CloudFront-Viewer-*` carry viewer IPs), `client_ip`, and the query string. It applies to the
   site access log **and** the global default logger, which carries `http.log.error` entries that embed the request.
   Method, host, path, status, duration and size remain. Vector repeats the redaction on the `caddy` service's parsed
-  JSON and rebuilds `.message` from it. Logs go to Axiom's EU endpoint (`eu-central-1.aws.edge.axiom.co`) because the org is in the EU region. Vector deliberately drops no events: matching a path
+  JSON and rebuilds `.message` from it. Logs go to Axiom's EU endpoint (`eu-central-1.aws.edge.axiom.co`) because the org is in the EU region. Vector 0.62 only substitutes `${VAR}` in its config with `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true`, which the compose file sets for it; deploy.sh restarts Vector when `vector.yaml` changes. Vector deliberately drops no events: matching a path
   string inside a message would let anyone hide a request by putting `/api/health` in a URL or user-agent,
   and nothing here emits real health-check noise (Docker/deploy probes run inside the containers and Next does not log requests).
 
