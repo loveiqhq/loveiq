@@ -48,5 +48,5 @@ jobs:
         run: |
           img=$(grep -oE 'timberio/vector:[^ ]+@sha256:[0-9a-f]{64}' docker-compose.yml)
           docker run --rm -v "$PWD/vector/vector.yaml:/etc/vector/vector.yaml:ro" \
-            -e AXIOM_TOKEN=ci -e AXIOM_DATASET=ci -e STAGE=ci \
+            -e VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true -e AXIOM_TOKEN=ci -e AXIOM_DATASET=ci -e STAGE=ci \
             "$img" validate --no-environment /etc/vector/vector.yaml
