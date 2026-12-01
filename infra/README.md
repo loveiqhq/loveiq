@@ -47,6 +47,10 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
    us-east-1) before the first Edge deploy. Mira chat can take 75 seconds.
 3. **Certificates:** the first Edge deploy waits until ACM validates. Add the CNAME records ACM
    lists to the zones at united-domains.
+   **CAA trap:** a name that is still a CNAME to Vercel inherits Vercel's CAA record, which
+   allows no Amazon CA, and ACM validation FAILS (staging, 1 Dec 2026). Before the prod
+   certificate, point `www` and `assets` at Vercel's A record instead of its CNAME, so Vercel
+   keeps serving while ACM can issue.
 4. **Origin sub-zone:** after the Host deploy, add one NS record at united-domains for
    `aws.loveiq.org` (staging: `aws-staging.loveiq.org`) with the four name servers in the
    `OriginZoneNameServers` output. The main zones stay at united-domains.
