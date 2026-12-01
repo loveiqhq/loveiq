@@ -183,8 +183,9 @@ describe("Talk", () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     talk();
     expect(FakeRecognizer.made).toHaveLength(0);
+    expect(screen.getByText("Tick both boxes and Talk starts.")).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: /18 or older/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Start chatting" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /I accept the/ }));
     // No on-device recognition here: the one-time notice, which needs its tick.
     expect(screen.getByRole("heading", { name: "Before you talk" })).toBeTruthy();
     expect(screen.getByText(/Mira never receives or keeps any audio/)).toBeTruthy();

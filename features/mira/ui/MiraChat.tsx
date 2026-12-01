@@ -17,7 +17,7 @@ import { track } from "./coaches/data";
 import { GOAL_STARTER, GoalSuggestion } from "./goals/GoalSuggestion";
 import { ANSWER_CHIP, IntakeAnswers } from "./IntakeAnswers";
 import { ADULTS_ONLY, ConfirmDelete, FOCUS_RING } from "./kit";
-import { Modal, SupportPanel, type SupportCountry } from "./SupportPanel";
+import { SupportPanel, type SupportCountry } from "./SupportPanel";
 import { DISCLAIMER, LegalLinks, MiraCloud, Wordmark } from "./MiraShell";
 import {
   MenuButton,
@@ -183,10 +183,14 @@ function Chat({
   const [freeLeft, setFreeLeft] = useState<number | null>(null);
   const [gate, setGate] = useState(false);
   const [consented, setConsented] = useState(signedIn);
-  const [tick, setTick] = useState(false);
-  // Marcus's board (30 Nov 2026): the 18+ and consent box comes before Mira, not at the first
-  // message. Closed without agreeing, it waits for the first message or Talk, as before.
-  const [consentLater, setConsentLater] = useState(false);
+  // The consent step sits in the chat, under the box, not in a pop-up (Mark, LoveIQ Sync 30 Nov
+  // 2026: "not a popup that you need to click away … integrated into the chat window to have less
+  // friction"), with the two ticks of Marcus's board "01 · confirm 18+ and terms": 18+ with the
+  // consent to sensitive data, and the terms apart from it (GDPR Art. 7(2)). Both ticked is the
+  // agreement; a message or Talk tried before it waits, and goes the moment both are ticked.
+  const [ticks, setTicks] = useState({ adult: false, terms: false });
+  // What was tried before the ticks ("" Talk), so the step can say why it is pointed out.
+  const [consentAsked, setConsentAsked] = useState(false);
   // A first message waiting for the consent step: sent once the person agrees.
   const [pending, setPending] = useState<string | null>(null);
   // Until this browser's chat (or the opened one) is loaded, the consent tick and the starter
@@ -480,6 +484,7 @@ function Chat({
     // crisis lines) and none reaches the model, so nobody under 18 is asked to tick 18+.
     if (!consented && !opts.agreed && !minor) {
       setPending(message);
+      askConsent();
       return;
     }
     setError(null);
@@ -652,7 +657,7 @@ function Chat({
       setAnonChat(null);
       setMinor(true);
       setConsented(false);
-      setTick(false);
+      setTicks({ adult: false, terms: false });
       if (signedIn) resetChats([]);
       return;
     }
@@ -701,19 +706,31 @@ function Chat({
     }
   }
 
-  /** The consent step's "Start chatting": the tick is recorded, then the waiting message goes. */
+  /** One tick of the consent step; the second one ticked is the agreement. */
+  function setConsentTick(which: "adult" | "terms", value: boolean) {
+    const next = { ...ticks, [which]: value };
+    setTicks(next);
+    if (next.adult && next.terms) agree();
+  }
+
+  /** Both ticked: recorded, then what waited goes ("" was Talk: the microphone starts). */
   function agree() {
     const text = pending;
-    if (!tick) return;
     local.saveConsent({ version: CONSENT_VERSION });
     setConsented(true);
     void miraApi("/api/mira/event", { body: { type: "consent", version: CONSENT_VERSION } });
     setPending(null);
-    setConsentLater(false);
-    // "" when Talk opened the step: then the microphone starts, else the waiting message goes;
-    // none when it opened with the page.
+    setConsentAsked(false);
     if (text === "") voice.start();
     else if (text) void send(text, { agreed: true });
+  }
+
+  /** A message or Talk before the ticks: the step is pointed out and the first box left takes focus. */
+  function askConsent() {
+    setConsentAsked(true);
+    document
+      .querySelector<HTMLInputElement>('#mira-consent input[type="checkbox"]:not(:checked)')
+      ?.focus();
   }
 
   /**
@@ -739,7 +756,10 @@ function Chat({
    */
   function talk() {
     if (consented || minor) voice.start();
-    else setPending("");
+    else {
+      setPending("");
+      askConsent();
+    }
   }
 
   /** "Type instead" on a voice problem: back to the composer. */
@@ -1088,6 +1108,8 @@ function Chat({
   // A chat opened by its link loads first: the welcome would only flash before it.
   const showWelcome = empty && (ready || !initialChatId) && !unloaded && !lost && !opening;
   const showChips = ready && empty && !gate && !unloaded && !minor && !lost && !opening;
+  /** Signed out and not agreed yet: the consent step shows in the chat, under the box. */
+  const needsConsent = ready && !signedIn && !consented && !minor;
   // Mira's words arrive word by word (ui/reveal.tsx): a reply's second part (the invitation) waits
   // for the first, and what follows each comes once its words are in. A crisis reply is there at
   // once, as is every reply where nothing moves.
@@ -1749,6 +1771,13 @@ function Chat({
                             </button>
                           )}
                         </form>
+                        {needsConsent ? (
+                          <ConsentStep
+                            ticks={ticks}
+                            onTick={setConsentTick}
+                            asked={consentAsked ? (pending === "" ? "talk" : "message") : null}
+                          />
+                        ) : null}
                         {/* Phones: one row above the composer that scrolls sideways. Wider screens: under
                       it, centred, never more than two rows (Mark, 21 Nov). */}
                         {showChips ? (
@@ -1869,65 +1898,6 @@ function Chat({
           onChatDeleted={chatGone}
           onClose={() => setMenuOpen(false)}
         />
-      ) : null}
-      {pending !== null || (ready && !signedIn && !consented && !minor && !consentLater) ? (
-        <Modal
-          label="Before you talk to Mira"
-          onClose={() => {
-            setPending(null);
-            setConsentLater(true);
-          }}
-        >
-          <h2
-            data-autofocus
-            tabIndex={-1}
-            className="font-serif text-[22px] font-medium outline-none"
-          >
-            Before you talk to Mira
-          </h2>
-          <div className="mt-3 flex flex-col gap-3 text-[14px] leading-snug text-ap-body">
-            <label className="flex items-start gap-3">
-              <input
-                type="checkbox"
-                checked={tick}
-                onChange={(e) => setTick(e.target.checked)}
-                className="mt-[2px] h-[18px] w-[18px] shrink-0 accent-ap-purple"
-              />
-              <span>
-                I&apos;m 18 or older, and I agree that Mira may process what I share about my sex
-                life and health to coach me, and to count, without my words, how Mira is used and
-                whether she helps. Mira keeps our conversation, to coach me and so her team can read
-                it to improve her. Our analytics tools also see what I type.{" "}
-                <Link href="/mira/privacy" className="underline">
-                  How Mira handles your data
-                </Link>
-              </span>
-            </label>
-          </div>
-          <div className="mt-5 flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setPending(null);
-                setConsentLater(true);
-              }}
-              className="min-h-[44px] px-4 text-[15px] font-semibold text-ap-muted"
-            >
-              Not now
-            </button>
-            <button
-              type="button"
-              onClick={agree}
-              disabled={!tick}
-              className="inline-flex min-h-[44px] items-center rounded-full bg-ap-ink px-5 text-[15px] font-bold text-white disabled:cursor-not-allowed disabled:bg-ap-track disabled:text-ap-muted"
-            >
-              Start chatting
-            </button>
-          </div>
-          <p className="mt-3 text-[13px] text-ap-muted">
-            No account needed. Mira can be wrong and is not a therapist.
-          </p>
-        </Modal>
       ) : null}
       {styleOpen ? (
         <CoachingStylePanel value={style} onClose={() => setStyleOpen(false)} onSave={saveStyle} />
@@ -2141,5 +2111,95 @@ function ThumbIcon({ up = false }: { up?: boolean }) {
         </>
       )}
     </svg>
+  );
+}
+
+/**
+ * The consent step, in the chat under the box (Mark, LoveIQ Sync 30 Nov 2026), worded as Marcus's
+ * board "01 · confirm 18+ and terms": 18+ with the consent to sensitive data (the wording
+ * CONSENT_VERSION names), then the terms on their own. Ticking both is the agreement (MiraChat).
+ */
+function ConsentStep({
+  ticks,
+  onTick,
+  asked,
+}: {
+  ticks: { adult: boolean; terms: boolean };
+  onTick: (which: "adult" | "terms", value: boolean) => void;
+  /** Something waits for the ticks: a typed message, or Talk. */
+  asked: "message" | "talk" | null;
+}) {
+  const box = "mt-[2px] h-[18px] w-[18px] shrink-0 cursor-pointer accent-ap-purple";
+  const link = "underline underline-offset-2";
+  return (
+    <section
+      id="mira-consent"
+      aria-labelledby="mira-consent-title"
+      className={`mt-3 rounded-[22px] border bg-white px-4 py-3.5 text-left shadow-[0_6px_24px_-18px_rgba(22,16,33,0.3)] transition-colors sm:px-5 ${asked ? "border-ap-purple" : "border-ap-field"}`}
+    >
+      <h2 id="mira-consent-title" className="font-serif text-[17px] font-medium text-ap-ink">
+        Before you talk to Mira
+      </h2>
+      <div className="mt-2 flex flex-col gap-2.5 text-[14px] leading-snug text-ap-body">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            checked={ticks.adult}
+            onChange={(e) => onTick("adult", e.target.checked)}
+            className={box}
+          />
+          <span>
+            I&apos;m 18 or older, and I agree that Mira may process what I share about my sex life
+            and health to coach me, and to count, without my words, how Mira is used and whether she
+            helps. Mira keeps our conversation, to coach me and so her team can read it to improve
+            her. Our analytics tools also see what I type.{" "}
+            <Link href="/mira/privacy" className={link}>
+              How Mira handles your data
+            </Link>
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            checked={ticks.terms}
+            onChange={(e) => onTick("terms", e.target.checked)}
+            className={box}
+          />
+          <span>
+            I accept the{" "}
+            <a href="/terms-and-conditions" target="_blank" className={link}>
+              Terms &amp; Conditions
+            </a>
+            ,{" "}
+            <a href="/terms-of-use" target="_blank" className={link}>
+              Terms of Use
+            </a>{" "}
+            and{" "}
+            <a href="/digital-content-terms" target="_blank" className={link}>
+              Digital Content &amp; Subscription Terms
+            </a>
+            , and I have read the{" "}
+            <a href="/privacy-policy" target="_blank" className={link}>
+              Privacy Policy
+            </a>{" "}
+            and the{" "}
+            <a href="/medical-disclaimer" target="_blank" className={link}>
+              Medical &amp; Psychological Disclaimer
+            </a>
+            .
+          </span>
+        </label>
+      </div>
+      <p
+        role="status"
+        className={`mt-2.5 text-[13px] ${asked ? "font-semibold text-ap-plum" : "text-ap-muted"}`}
+      >
+        {asked === "talk"
+          ? "Tick both boxes and Talk starts."
+          : asked
+            ? "Tick both boxes and your message goes to Mira."
+            : "No account needed. Mira can be wrong and is not a therapist."}
+      </p>
+    </section>
   );
 }
