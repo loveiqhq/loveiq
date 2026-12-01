@@ -37,6 +37,13 @@ export async function GET() {
        * doing nothing, and every preview is loading the real analytics tags again.
        */
       publicEnv: process.env.NEXT_PUBLIC_VERCEL_ENV ?? null,
+      /**
+       * The platform-neutral pair the gates read FIRST (AWS move, 29 Nov 2026): the AWS
+       * production build must report "production" in both, or analytics is off there.
+       * Both are null on Vercel, which keeps using the two fields above.
+       */
+      deployEnv: process.env.DEPLOY_ENV ?? null,
+      publicDeployEnv: process.env.NEXT_PUBLIC_DEPLOY_ENV ?? null,
     },
     {
       headers: {

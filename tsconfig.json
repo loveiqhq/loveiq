@@ -48,6 +48,7 @@
     "__tests__",
     "features/**/tests",
     "shared/**/tests",
-    "supabase/functions"
+    "supabase/functions",
+    "infra"
   ]
 }

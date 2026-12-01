@@ -302,3 +302,53 @@ describe("the Vercel environment overrides a production-looking site URL", () =>
     expect(isProductionSite()).toBe(false);
   });
 });
+
+/**
+ * Off Vercel (AWS, 2026-11-29 move): the platform-neutral `NEXT_PUBLIC_DEPLOY_ENV` (inlined
+ * at build) and `DEPLOY_ENV` (runtime, server only) say which environment this is. They are
+ * read BEFORE Vercel's names, and on Vercel neither is set, so nothing changes there.
+ */
+describe("platform-neutral deploy environment", () => {
+  function onAws(
+    publicEnv: string | undefined,
+    runtimeEnv: string | undefined,
+    url = "https://www.loveiq.org"
+  ) {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_VERCEL_ENV", undefined);
+    vi.stubEnv("VERCEL_ENV", undefined);
+    vi.stubEnv("NEXT_PUBLIC_DEPLOY_ENV", publicEnv);
+    vi.stubEnv("DEPLOY_ENV", runtimeEnv);
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", url);
+  }
+
+  it("identifies the AWS production build as the live site", () => {
+    onAws("production", "production");
+    expect(isProductionSite()).toBe(true);
+    expect(isNonProdDeploy()).toBe(false);
+  });
+
+  it("falls back to the runtime DEPLOY_ENV on the server", () => {
+    onAws(undefined, "production");
+    expect(isProductionSite()).toBe(true);
+  });
+
+  it("never treats a non-production deploy as the live site, whatever URL it bakes in", () => {
+    for (const env of ["staging", "preview", "mainline", "ci"]) {
+      onAws(env, env);
+      expect(isProductionSite(), env).toBe(false);
+      expect(isNonProdDeploy(), env).toBe(true);
+    }
+  });
+
+  it("lets the neutral value win over a contradicting Vercel value", () => {
+    onAws("staging", undefined);
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(isProductionSite()).toBe(false);
+  });
+
+  it("still treats no environment at all as not the live site", () => {
+    onAws(undefined, undefined);
+    expect(isProductionSite()).toBe(false);
+  });
+});

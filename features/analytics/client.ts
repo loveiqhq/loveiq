@@ -130,6 +130,9 @@ const PERSISTED_EVENTS = new Set([
   "paygate_exit_leave",
   // The report opened from an email's link (from=email / utm_source=email): a return
   "email_return",
+  // A minute on the report with input in the last 30 s (a real read): #report-reactivations
+  // waits for it
+  "report_active_1min",
 ]);
 
 /**
@@ -1084,6 +1087,30 @@ export const trackReportEngagement = (
   persistAnalyticsEvent(eventName, params, thresholdSeconds * 1000);
 };
 
+/**
+ * The email a report page was opened from, in one word, as the server's return rows write it
+ * (features/attribution/server/return-ping.ts): the link's campaign, "email" for one of our
+ * links that names none, null for any other link.
+ */
+export const pageEmailVia = (search: string): string | null => {
+  const emailReturn = emailReturnOf(new URLSearchParams(search));
+  return emailReturn ? (emailReturn.campaign ?? "email") : null;
+};
+
+/**
+ * A minute of active reading: on screen, with a touch, click, wheel or key press in the last 30
+ * seconds (useReportEngagementTimers). Our own table only, no GA4 or PostHog event:
+ * #report-reactivations posts a returning reader once it arrives
+ * (features/attribution/server/reactivation-post.ts).
+ */
+export const trackReportActiveMinute = (reportType: ReportEngagementType, via: string | null) => {
+  persistAnalyticsEvent(
+    "report_active_1min",
+    { active_seconds: 60, report_type: reportType, via },
+    60_000
+  );
+};
+
 /** The survey's Pause (back since Marcus's review of 20.10): where, and how far in. */
 export const trackSurveyPause = (qId: string, progress: number) => {
   track("survey_pause", { question_id: qId, progress_pct: progress });
@@ -1534,14 +1561,24 @@ export const trackSurveyFormError = (params: {
  * No on the last question (16015) and moved on (features/survey/optInSheet.ts). Once per
  * run. PostHog and GA4; before the submit there is no submission to persist it against.
  */
-export const trackOptInSheetShown = () =>
+export const trackOptInSheetShown = () => {
+  optInSheetOpenedAt = Date.now();
   track("survey_optin_sheet_shown", { question_id: "16015" });
+};
+
+/**
+ * When the miss-out sheet opened on this page, for how long it stayed open (`ms_open`, as the
+ * sheets between questions send). The sheet never stays open across a reload, so a close always
+ * follows its own opening here (AP-Analytics, 25 Nov 2026: timing from the two events' times
+ * could pair a person's show in one run with a close in another).
+ */
+let optInSheetOpenedAt: number | null = null;
 
 /**
  * How the sheet closed: "yes" (the reader opted in after all), "not_now" (the No stands)
- * or "dismissed" (closed without a choice: `via` says how). The outcome is the reader's
- * marketing choice, so it goes to PostHog only, like an answer (trackLandingCardAnswer);
- * GA4 sees only that the sheet closed.
+ * or "dismissed" (closed without a choice: `via` says how), and how long it was open. The
+ * outcome is the reader's marketing choice, so it goes to PostHog only, like an answer
+ * (trackLandingCardAnswer); GA4 sees only that the sheet closed.
  */
 export const trackOptInSheetClosed = ({
   outcome,
@@ -1549,12 +1586,15 @@ export const trackOptInSheetClosed = ({
 }: {
   outcome: OptInSheetOutcome;
   via?: OptInSheetDismissVia | "back";
-}) =>
+}) => {
+  const msOpen = optInSheetOpenedAt === null ? null : Date.now() - optInSheetOpenedAt;
+  optInSheetOpenedAt = null;
   track(
     "survey_optin_sheet_closed",
     { question_id: "16015" },
-    { outcome, ...(via ? { via } : {}) }
+    { outcome, ...(via ? { via } : {}), ...(msOpen === null ? {} : { ms_open: msOpen }) }
   );
+};
 
 /**
  * A sheet between questions opened (features/survey/surveySheets.ts): which one, over which
@@ -1811,16 +1851,21 @@ export const trackCtaSeen = (params: { cta: CtaSeen }) => track("cta_seen", para
  * only saved to the browser until the survey starts. `value` is the point picked (1-7), sent
  * to PostHog only, by owner decision (DPIA §6, 2026-10-13): question 1 rates the reader's sex
  * life, special-category data, which GA4 is not given. `changed`: a pick was already there
- * (an earlier tap, or a saved draft).
+ * (an earlier tap, or a saved draft). `question`: the survey question the card asks, sent
+ * with the value to PostHog only, since 26 Nov 2026, when the pain-point page's version C
+ * began asking Q10003 where every other card asks Q01002: without it, a value would not
+ * say which question it answers.
  */
 export const trackLandingCardAnswer = ({
   value,
+  question,
   ...params
 }: {
   location: "hero" | "footer";
   changed: boolean;
   value: number;
-}) => track("landing_card_answer", params, { value });
+  question: string;
+}) => track("landing_card_answer", params, { value, question });
 
 /**
  * The landing pages' sections, top to bottom (`data-landing-section` on each root): the

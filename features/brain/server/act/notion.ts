@@ -503,6 +503,38 @@ export async function createDatabaseRow(
   return String(page.id ?? "");
 }
 
+/** The integration's own user id: what only it created and last edited, no person touched. */
+export async function notionSelfId(token?: string): Promise<string> {
+  const me = await notion("/users/me", { idempotent: true, token });
+  return String(me.id ?? "");
+}
+
+/** One page as Notion returns it now: its properties, who made it, who edited it last. */
+export async function getNotionPage(
+  pageId: string,
+  token?: string
+): Promise<Record<string, unknown>> {
+  return notion(`/pages/${encodeURIComponent(pageId)}`, { idempotent: true, token });
+}
+
+/** Whether a page has anything in its body (a block of any kind). */
+export async function notionPageHasBlocks(pageId: string, token?: string): Promise<boolean> {
+  const res = await notion(`/blocks/${encodeURIComponent(pageId)}/children?page_size=1`, {
+    idempotent: true,
+    token,
+  });
+  return ((res.results as unknown[] | undefined) ?? []).length > 0;
+}
+
+/** Whether anyone has commented on a page. Throws when comments cannot be read. */
+export async function notionPageHasComments(pageId: string, token?: string): Promise<boolean> {
+  const res = await notion(`/comments?block_id=${encodeURIComponent(pageId)}&page_size=1`, {
+    idempotent: true,
+    token,
+  });
+  return ((res.results as unknown[] | undefined) ?? []).length > 0;
+}
+
 /** Move a page to the trash; Notion keeps it there for 30 days. */
 export async function archiveNotionPage(pageId: string, token?: string): Promise<void> {
   await notion(`/pages/${pageId}`, {

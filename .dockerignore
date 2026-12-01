@@ -1,0 +1,25 @@
+# Never ship secrets or local state into an image.
+.env
+.env.*
+!.env.example
+**/.env.local
+# Rebuilt inside the image.
+node_modules
+.next
+# Not needed to build or run.
+.git
+.github
+.husky
+coverage
+playwright-report
+test-results
+e2e
+__tests__
+load-tests
+docs
+*.md
+!README.md
+.vercel
+.vscode
+.idea
+*.log

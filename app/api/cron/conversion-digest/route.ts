@@ -204,7 +204,8 @@ const PRICING_CUTOVER_ISO = PRICE_TEST_START_AT;
 let previewSequence = 0;
 
 function deployStamp(): string {
-  const sha = process.env.VERCEL_GIT_COMMIT_SHA;
+  // NEXT_PUBLIC_COMMIT_SHA: the commit the AWS image is built from (no Vercel names there).
+  const sha = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.NEXT_PUBLIC_COMMIT_SHA;
   if (sha && sha.length >= 7) return sha.slice(0, 7);
   return `dev-${process.env.HOSTNAME ?? "local"}`;
 }
@@ -536,8 +537,8 @@ interface DigestInput {
   /**
    * The landing pair the per-arm blocks compare, in reading order, and the day that
    * comparison starts. Production omits both and gets round 4's live arms (V3's
-   * video page, then V4's pain-point page) from LANDING_TEST_START_DAY. A read of
-   * round 2 passes ["white_prev", "white"] and 2026-08-21.
+   * video page, then V4 C, the pain-point page's version C) from LANDING_TEST_START_DAY.
+   * A read of round 2 passes ["white_prev", "white"] and 2026-08-21.
    *
    * The day matters even with new arm values: the per-arm series take their x-axis
    * from every day the RPC returns, so without the cut the first week after launch

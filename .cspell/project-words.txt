@@ -32,6 +32,7 @@ JSYR
 Lenis
 Lora
 Manrope
+Metabase
 Marcus
 PGRST
 PITR
@@ -51,6 +52,7 @@ Sexualist
 Stripe
 Subprocessors
 Subresource
+Substack
 Supabase
 Svix
 TDDDG
@@ -187,3 +189,7 @@ Arjas
 Brotto
 MDCG
 phqscreeners
+Ghacobak
+Förderdatenbank
+funder
+funders

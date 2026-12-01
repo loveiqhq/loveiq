@@ -1,6 +1,14 @@
 import { defineConfig } from "vitest/config";
 import path from "path";
 
+/**
+ * Tests run in UTC everywhere, as CI's runners do (28 Nov 2026). A test that reads the time zone
+ * gave one answer in CI and another on a laptop: Survey 2.0's phone field picks the browser's own
+ * country, so in Sarajevo a test expecting Germany's +49 saw +387 and failed the pre-push gate.
+ * Set before the test workers start, which inherit it.
+ */
+process.env.TZ = "UTC";
+
 export default defineConfig({
   test: {
     environment: "node",
@@ -8,7 +16,7 @@ export default defineConfig({
     // Integration tests live in __tests__/integration/ and need real external
     // services (Supabase test branch, etc.). They are excluded from default
     // `npm test` and run via `npm run test:integration` only.
-    exclude: ["node_modules", "e2e", ".next", "__tests__/integration/**"],
+    exclude: ["node_modules", "e2e", ".next", "infra/**", "__tests__/integration/**"],
     // 15s is enough for the heaviest report-section render under parallel load
     // (measured: 99th-percentile ~6s on CI). 60s previously masked perf regressions.
     // Per-test override via `it("…", { timeout: 30_000 }, …)` if you genuinely need it.

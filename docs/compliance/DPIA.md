@@ -81,7 +81,7 @@ Append-only tables grow without bound; a future DSAR delete must still complete 
 
 If Q16015 copy changes, we lose proof of what each user consented to.
 
-- **Mitigation**: T-11 `marketing_opt_in_terms_version` column + `MARKETING_OPT_IN_TERMS_VERSION` code constant. A Yes given once the "miss out" sheet has been shown after a No, in it or on the question after closing it (since 2026-11-10's design, [survey.md](../survey.md)), is stored as `MARKETING_OPT_IN_SHEET_TERMS_VERSION`, which names both the question's version and the sheet copy's (`OPT_IN_SHEET_COPY_VERSION`), so a change to either text keeps the proof.
+- **Mitigation**: T-11 `marketing_opt_in_terms_version` column + `MARKETING_OPT_IN_TERMS_VERSION` code constant. A Yes given once the "miss out" sheet has been shown after a No, in it or on the question after closing it (since 2026-11-10's design, [survey.md](../survey.md)), is stored as `MARKETING_OPT_IN_SHEET_TERMS_VERSION`, which names both the question's version and the sheet copy's (`OPT_IN_SHEET_COPY_VERSION`), so a change to either text keeps the proof. Survey 2.0 (behind the `survey_2` switch, [survey.md](../survey.md)) words both consents its own way, so it has its own versions: `CONSENT_TERMS_VERSION_SURVEY_2` for its consent screen (the 18+ and the sex-life data as two ticks, the terms by continuing; LAWFUL_BASIS A2), dated 2026-11-23, and `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2` (+ the sheet's) for Q16015, a switch under the email on its details screen that starts off, dated 2026-11-24. Its expert question (Q17004) adds a phone number on a Yes, for a call about a free talk: kept as the answer's text, masked in the team copy and AP's explorer, kept out of session recordings, and posted with the name and country (the email masked) to the private Slack channel #expert-talks, where Mark and Marcus pick up the calls; a DSAR delete removes that post by hand (LAWFUL_BASIS A27, privacy policy §3.6). The server picks them from the run's answers (a 2.0 run answers 17001–17003).
 
 ### R3.8 — Team data export (MEDIUM — pseudonymised by decision, 2026-10-11)
 
@@ -89,8 +89,8 @@ Every customer and product table is exported as CSV to a Google Drive folder sha
 named team members (Eman, Marcus, Mark, Fatih, Sanjin, Ajna), so the team can explore the data.
 What identifies a person is masked: emails become a per-copy keyed code (the same address, the
 same code within one copy), and names, birthdays, IP addresses, report links and tokens, card
-details, receipt links, promo codes, the email, name and postcode answers and the raw payment
-and booking payloads read `[masked]`. Answers about people's sex lives remain, so the copy is
+details, receipt links, promo codes, the email, name and postcode answers, the phone number left on
+Survey 2.0's expert question (17004) and the raw payment and booking payloads read `[masked]`. Answers about people's sex lives remain, so the copy is
 pseudonymised special-category data, not anonymous data.
 
 - **Decision**: Eman, 2026-10-11: "mask the emails and names and those sensitive info",
@@ -116,18 +116,43 @@ pseudonymised special-category data, not anonymous data.
   one of the two open questions, and the internal ids link back to the database, which Jarvis
   can read.
 
+### R3.9 — Expert call-back requests in Slack (MEDIUM — decided by the data protection officer, 2026-11-28)
+
+Survey 2.0 (behind `survey_2`, off) asks if the reader wants a free talk with an expert (Q17004).
+A Yes stores the phone number and posts the first name, the whole number and the country, the email
+masked, to the private Slack channel #expert-talks (LAWFUL_BASIS A27, ROPA activity 23). It ties a
+named, reachable person to wanting help with their sex life.
+
+- **In place**: explicit consent (Art. 9(2)(a), privacy policy §3.6, §5); a private channel; no
+  answers in the post and only the survey's id in its notification text; the answers read in the
+  admin through the post's link (AP's explorer, behind the sign-in), and the post asks that they
+  stay out of Slack; the reader's text posted verbatim, so it can't mention or link; the number
+  masked in the team copy, AP and Jarvis, and never logged; Jarvis never indexes the channel; a
+  DSAR delete names the post to remove by hand.
+- **Decided by the data protection officer, 2026-11-28**: no end date: the number and the post
+  stay until the reader asks us to delete them, as privacy policy §9 says; the expert sees what
+  the call needs of the answers, in the admin (§3.6); the talk is free, with no strings attached;
+  experts outside LoveIQ take calls only after signing a processor agreement (Art. 28 GDPR), and
+  are never added to the channel.
+- **How the call is made, decided by the data protection officer, 2026-11-28**: Mark and Marcus
+  call (or an outside expert under a processor agreement), from a work phone. The caller gives
+  their first name and LoveIQ, and names the talk only once they know it's the reader. A voicemail
+  says only "LoveIQ, we'll try again". The number is never saved as a contact, and a note of the
+  call keeps only the date and the outcome, never what was said. Every #expert-talks post carries
+  these rules ("How we call", `features/survey/server/expertTalkPost.ts`).
+
 ## 4. Data subject rights: how we handle a deletion request, a data export, a DSAR, unsubscribe and the right to be forgotten
 
-| Right (GDPR article)              | Status                                                                     | Mechanism                                                                           |
-| --------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Access (Art. 15)                  | ✅ DSAR export endpoint                                                    | `/api/admin/data-subject` action=export (F-01)                                      |
-| Rectification (Art. 16)           | ✅ Admin PATCH supports first_name + email (T-08)                          | `/api/admin/submissions/[id]` PATCH                                                 |
-| Erasure (Art. 17)                 | ✅ DSAR delete endpoint                                                    | `/api/admin/data-subject` action=delete (F-01), then refresh the team export (R3.8) |
-| Restriction (Art. 18)             | ✅ `app_user.processing_restricted_at` column + nurture-cron filter (T-09) | Admin UI for setting it is a follow-up                                              |
-| Portability (Art. 20)             | ✅ DSAR export JSON                                                        | F-01                                                                                |
-| Objection (Art. 21)               | ✅ Unsubscribe one-click + suppression list                                | `/api/unsubscribe` + Resend Audience cleanup (R-05)                                 |
-| Automated decisions (Art. 22)     | ✅ Not solely automated decision-making with legal/significant effect      | Self-knowledge product; no Art. 22 mechanism required                               |
-| Withdrawal of consent (Art. 7(3)) | ✅ Unsubscribe + DSAR delete                                               | `/api/unsubscribe` + `/api/admin/data-subject` action=delete                        |
+| Right (GDPR article)              | Status                                                                     | Mechanism                                                                                                                                      |
+| --------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access (Art. 15)                  | ✅ DSAR export endpoint                                                    | `/api/admin/data-subject` action=export (F-01)                                                                                                 |
+| Rectification (Art. 16)           | ✅ Admin PATCH supports first_name + email (T-08)                          | `/api/admin/submissions/[id]` PATCH                                                                                                            |
+| Erasure (Art. 17)                 | ✅ DSAR delete endpoint                                                    | `/api/admin/data-subject` action=delete (F-01), then refresh the team export (R3.8) and delete any #expert-talks post its warnings name (R3.9) |
+| Restriction (Art. 18)             | ✅ `app_user.processing_restricted_at` column + nurture-cron filter (T-09) | Admin UI for setting it is a follow-up                                                                                                         |
+| Portability (Art. 20)             | ✅ DSAR export JSON                                                        | F-01                                                                                                                                           |
+| Objection (Art. 21)               | ✅ Unsubscribe one-click + suppression list                                | `/api/unsubscribe` + Resend Audience cleanup (R-05)                                                                                            |
+| Automated decisions (Art. 22)     | ✅ Not solely automated decision-making with legal/significant effect      | Self-knowledge product; no Art. 22 mechanism required                                                                                          |
+| Withdrawal of consent (Art. 7(3)) | ✅ Unsubscribe + DSAR delete                                               | `/api/unsubscribe` + `/api/admin/data-subject` action=delete; an expert call-back by email (LAWFUL_BASIS A27)                                  |
 
 ## 5. Security controls
 
@@ -137,7 +162,7 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
 - CSP (R-11 report-uri), HSTS preload (R-12), CORP (T-16), COOP, X-Frame-Options DENY
 - CSRF double-submit cookie + rotation on admin login (R-03)
 - Rate-limiting per-IP + per-IP+submission (R-08 IPv6 /64 collapse, R-18 per-submission cap)
-- Admin idle timeout 30 min (R-13); concurrent-session cap (T-15)
+- Admin sign-in: one team password for a single admin account, mixed with a server-only secret before Supabase checks it, rate-limited and audited (since 22 Nov 2026, replacing personal emailed links and their concurrent-session cap, T-15); idle timeout 30 min (R-13)
 - RLS service_role-only on all PII tables (F-18 integration test)
 - Webhook signature verification + livemode guard (Stripe T-01) + idempotency (Stripe payment_webhook_event UNIQUE; Resend resend_webhook_event UNIQUE; per-email events keyed per email and kind, so a retry adds no row)
 - Optimistic locking on admin PATCH (F-05)
@@ -170,7 +195,9 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
   2026-08-24 and 2026-10-13. Masking them at the source (#578) shipped and was reverted the
   same evening at the owner's request; the data stays in PostHog (EU, processor under the DPA),
   as with the replays above. The landing card's own `landing_card_answer` event carries the
-  value picked on question 1 (1-7) as well, to PostHog only, never to GA4 (also 2026-10-13).
+  value picked on its question (1-7) as well, with the question's id: Q01002 on the video page
+  and the pain-point page's B, Q10003 on its version C. Both go to PostHog only, never to GA4
+  (also 2026-10-13).
 - **Email opens and clicks are tracked without consent — owner decision 2026-10-14.** Resend's
   open image and wrapped links are on for every email from the sending domain, transactional ones
   included, and every email about the reader's report is kept per reader (`email_message_event`:

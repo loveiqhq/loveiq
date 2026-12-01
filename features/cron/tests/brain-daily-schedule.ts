@@ -9,6 +9,8 @@ type BrainDailyJob =
   | "brain-radar"
   | "brain-health"
   | "brain-slack-media"
+  | "brain-funding"
+  | "brain-funding-audit"
   | "brain-battery-retrieval"
   | "brain-battery-mcp";
 
@@ -47,7 +49,21 @@ export function brainDailySchedules(): Record<BrainDailyJob, string> {
   const night = cronOf("brain-night-shift");
   const health = cronOf("brain-health");
   const media = cronOf("brain-slack-media");
-  if (!brief || !mine || !night || !health || !media) {
+  const funding = cronOf("brain-funding");
+  // Monthly: the hours it runs on the 1st of October 2026, and on no other day that month.
+  const monthly = (job: string) => {
+    const hours = (d: number) =>
+      [...Array(24).keys()].filter((h) =>
+        jobsDue(new Date(Date.UTC(2026, 9, d, h, 41))).some(
+          (j) => j.workflow === "brain-daily.yml" && j.inputs?.job === job
+        )
+      );
+    const first = hours(1).join(",");
+    const others = [...Array(30).keys()].every((i) => hours(i + 2).length === 0);
+    return first && others ? `41 ${first} 1 * *` : undefined;
+  };
+  const audit = monthly("brain-funding-audit");
+  if (!brief || !mine || !night || !health || !media || !funding || !audit) {
     throw new Error(
       "the clock no longer starts the brief, miner, Night Shift and Slack screenshots daily and the health report on Mondays"
     );
@@ -62,6 +78,8 @@ export function brainDailySchedules(): Record<BrainDailyJob, string> {
       "brain-night-shift",
       "brain-health",
       "brain-slack-media",
+      "brain-funding",
+      "brain-funding-audit",
     ].every(runs)
   ) {
     throw new Error(
@@ -79,6 +97,8 @@ export function brainDailySchedules(): Record<BrainDailyJob, string> {
     "brain-radar": mine,
     "brain-health": health,
     "brain-slack-media": media,
+    "brain-funding": funding,
+    "brain-funding-audit": audit,
     "brain-battery-retrieval": health,
     "brain-battery-mcp": health,
   };

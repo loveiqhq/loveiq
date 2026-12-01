@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
+import { ADMIN_TEAM_EMAIL } from "@shared/auth/admin-team";
 import logger from "@shared/observability/logger";
 import {
   LANDING_VARIANT_COOKIE,
@@ -14,12 +15,15 @@ import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
+import { isFeatureEnabled } from "@shared/flags/system-flags";
+import { cronsAllowedHere } from "@shared/http/cron-platform";
 import {
   PAY_TO_START_JOURNEY,
   PAY_TO_START_RETURN_PATH,
   readPrepaidToken,
 } from "@features/pay-to-start/logic/journey";
 import {
+  PAY_TO_START_OFFER_IDS,
   PAY_TO_START_STATUS_PATH,
   getOfferDefinition,
   type PayToStartOfferId,
@@ -112,7 +116,9 @@ const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
 
 /**
  * Landing variant for a `/` request. **Round 4: a 50/50 split between "video" (round 3's
- * video page, the control) and "pain_point" (Marcus's new pain-point page).**
+ * video page, the control) and, since the 2026-11-24 sync, "pain_point_c" (Marcus's
+ * pain-point page asking Q10003).** "pain_point" (the page as released, B)
+ * is paused: never assigned, and re-rolled like an earlier round's value.
  * See shared/experiments/landingVariant.ts for all four rounds.
  *
  * Order matters:
@@ -122,9 +128,10 @@ const LANDING_BOT_UA_REGEX = BOT_UA_REGEX;
  *   - `?variant=` is a QA override for any valid value (it also re-stamps the cookie
  *     below, so the arm sticks for the rest of the session);
  *   - an existing cookie wins only when it holds a LIVE arm, so a returning visitor
- *     keeps theirs. "white_card", "white_video", "white", "white_prev" and "control"
- *     belong to earlier rounds and are re-rolled: round 3's two are the ones that matter,
- *     since kept sticky they would have parked every returning round-3 visitor;
+ *     keeps theirs. "pain_point" (paused B), "white_card", "white_video", "white",
+ *     "white_prev" and "control" are re-rolled: B's returning visitors get a fresh coin
+ *     flip between A and C, and round 3's two would have parked every returning
+ *     round-3 visitor;
  *   - otherwise a coin flip from crypto, not Math.random.
  *
  * Round 2 (V2 "white" vs V1 "white_prev"), for the record:
@@ -154,7 +161,7 @@ function resolveLandingVariant(request: NextRequest): LandingVariant {
 
   const buf = new Uint8Array(1);
   crypto.getRandomValues(buf);
-  return (buf[0]! & 1) === 0 ? "video" : "pain_point";
+  return (buf[0]! & 1) === 0 ? "video" : "pain_point_c";
 }
 
 // Daily dedup flag for the consent-independent unique-visit count (the
@@ -216,6 +223,18 @@ export function payToStartOfferOf(path: string, offerParam: string | null): PayT
 }
 
 /**
+ * Pay to start is retired (27 Nov 2026, Marcus's "Pay to start is retired"): while its switch,
+ * `pay_to_start_checkout`, is off, a visitor to either offer's page goes to the free survey, not
+ * to a buy button that sells nothing. Read as the checkout reads it, so a switch that can't be
+ * read is on and the page shows as before. A buyer's ways back stay: the status page and the
+ * email's continue link are other paths, and an offer page with `?continue=` is that link saying
+ * why it could not open the survey.
+ */
+const PAY_TO_START_OFFER_PAGES: readonly string[] = PAY_TO_START_OFFER_IDS.map(
+  (id) => getOfferDefinition(id).landingPath
+);
+
+/**
  * True when this request is the survey page itself, by the same rules
  * `shouldCountVisit` uses (document GET, not a bot, not a prefetch). Exported
  * for unit testing.
@@ -229,8 +248,8 @@ export function shouldCountSurveyView(request: NextRequest): boolean {
 /**
  * True when this request is a real, countable page view for the daily
  * unique-visit metric: a top-level document GET on a public page, not a bot, not
- * `/api|/admin|/jarvis|/login|/_next`. (Next prefetches are already excluded by the
- * matcher; `sec-purpose` is belt-and-suspenders.) Exported for unit testing.
+ * `/api|/admin|/jarvis|/login|/_next`. (Next's prefetches stop before this in the proxy,
+ * isNextPrefetch; `sec-purpose` is belt-and-suspenders.) Exported for unit testing.
  */
 export function shouldCountVisit(request: NextRequest): boolean {
   if (request.method !== "GET") return false;
@@ -443,11 +462,54 @@ export function permissionsPolicy(path: string): string {
   return `geolocation=(), microphone=${mic}, camera=(), autoplay=(self), payment=()`;
 }
 
+/**
+ * Headers only this proxy sets (a genuine new visit or survey, the signed-in admin). A client's
+ * own copies are dropped before the app sees a request: the root layout writes visit rows from
+ * the visit headers.
+ */
+const INTERNAL_HEADERS = [
+  "x-liq-new-visit",
+  "x-liq-new-visit-utm",
+  "x-liq-new-visit-offer",
+  "x-liq-new-survey",
+  "x-admin-email",
+] as const;
+
+function withoutInternalHeaders(headers: Headers): Headers {
+  const clean = new Headers(headers);
+  for (const name of INTERNAL_HEADERS) clean.delete(name);
+  return clean;
+}
+
+/** The admin's pages and API, behind the admin gate below. */
+function isAdminPath(path: string): boolean {
+  return path.startsWith("/admin") || path.startsWith("/api/admin");
+}
+
+/** Next's router prefetch, by the two headers the matcher's `missing` used to name. */
+function isNextPrefetch(request: NextRequest): boolean {
+  return (
+    request.headers.has("next-router-prefetch") || request.headers.get("purpose") === "prefetch"
+  );
+}
+
 export async function proxy(request: NextRequest) {
   // Restore Next's trailing-slash redirect, which next.config.js disables for the
   // PostHog proxy's sake. Must run first: everything below assumes a normalised path.
   const trailingSlashRedirect = stripTrailingSlash(request);
   if (trailingSlashRedirect) return trailingSlashRedirect;
+
+  // Scheduled crons run on exactly one hosting platform while Vercel and AWS both serve
+  // (shared/http/cron-platform.ts). 200, not an error, so the scheduler doesn't retry.
+  if (
+    request.nextUrl.pathname.startsWith("/api/cron/") &&
+    !(await cronsAllowedHere(request.nextUrl.pathname))
+  ) {
+    return NextResponse.json(
+      { skipped: true, reason: "cron-platform-inactive" },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   // Staging gate: when STAGING_PASSWORD is set, require a valid session cookie
   const STAGING_PASSWORD = process.env.STAGING_PASSWORD;
@@ -456,6 +518,9 @@ export async function proxy(request: NextRequest) {
     const isPublic =
       path === "/login" ||
       path === "/api/health" ||
+      // Commit sha and deploy env only, the same as production serves publicly. The AWS
+      // deploy (deploy.sh, deploy.yml) reads it to prove which build answers.
+      path === "/api/build-info" ||
       path === "/api/stripe/webhook" ||
       // Slack posts events here signed, not cookied, so it can never satisfy the
       // staging gate — same reason the two webhooks above are exempt. Without
@@ -491,6 +556,15 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // Next's own router prefetch is gated above and gets nothing else here: no CSP, no cookie, no
+  // visit counted. The matcher used to leave prefetches out (`missing`), which skipped the
+  // staging gate too: any request could add the header and read a gated page (23 Nov 2026).
+  // An admin path runs the whole proxy, its admin gate included, and a client's own copies of
+  // the headers only this proxy sets never reach the app (review of #803, 28 Nov 2026).
+  if (isNextPrefetch(request) && !isAdminPath(request.nextUrl.pathname)) {
+    return NextResponse.next({ request: { headers: withoutInternalHeaders(request.headers) } });
+  }
+
   // A short link (features/short-links) is answered here, before anything below, so its own
   // request is never counted as a visit: the tagged landing page it redirects to is.
   const shortCode =
@@ -504,6 +578,21 @@ export async function proxy(request: NextRequest) {
 
   const miraLink = moveMiraLinkToken(request);
   if (miraLink) return miraLink;
+  // A retired pay-to-start page (PAY_TO_START_OFFER_PAGES), answered before the visit is counted
+  // too: the survey it sends to is the visit, with the ad's tags it came with. Temporary and never
+  // stored, because the switch can come back.
+  if (
+    PAY_TO_START_OFFER_PAGES.includes(request.nextUrl.pathname) &&
+    !request.nextUrl.searchParams.has("continue") &&
+    !(await isFeatureEnabled("pay_to_start_checkout"))
+  ) {
+    const survey = new URL(request.url);
+    survey.pathname = "/survey";
+    return NextResponse.redirect(survey, {
+      status: 307,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
 
   // Generate a random nonce for CSP
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
@@ -629,17 +718,12 @@ export async function proxy(request: NextRequest) {
     .join("; ");
 
   // Clone the request headers and set CSP nonce for use in components
-  const requestHeaders = new Headers(request.headers);
+  // Strip any inbound copies of our internal headers so a client can't spoof them (they are set
+  // below only for a genuine new daily visit, or a signed-in admin). Without this,
+  // `x-liq-new-visit` + `x-liq-new-visit-utm` echoed by a client would reach the root layout and
+  // inject fake visitor rows / channel labels into funnel_event.
+  const requestHeaders = withoutInternalHeaders(request.headers);
   requestHeaders.set("x-nonce", nonce);
-  // Strip any inbound copies of our internal visit headers so a client can't
-  // spoof them (they are set below only for a genuine new daily visit). Without
-  // this, `x-liq-new-visit` + `x-liq-new-visit-utm` echoed by a client would
-  // reach the root layout and inject fake visitor rows / channel labels into
-  // funnel_event. These headers are only ever produced by this middleware.
-  requestHeaders.delete("x-liq-new-visit");
-  requestHeaders.delete("x-liq-new-visit-utm");
-  requestHeaders.delete("x-liq-new-visit-offer");
-  requestHeaders.delete("x-liq-new-survey");
 
   // R-22: mint a request correlation id per request. Honor an inbound
   // x-request-id from the client/edge if present (helps trace across
@@ -787,7 +871,10 @@ export async function proxy(request: NextRequest) {
         return url;
       };
 
-      if (!user) {
+      // The admin opens only for the team account (Eman, 22 Nov 2026: "only login with password").
+      // A session made anywhere else on the site (a Jarvis code, a teammate's own account) shares
+      // this cookie but is not an admin sign-in.
+      if (!user || user.email?.toLowerCase() !== ADMIN_TEAM_EMAIL) {
         if (isApiAdmin) {
           return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
         }
@@ -802,32 +889,25 @@ export async function proxy(request: NextRequest) {
       const lastActivityRaw = request.cookies.get("__admin_activity")?.value;
       const lastActivity = lastActivityRaw ? parseInt(lastActivityRaw, 10) : NaN;
       const now = Date.now();
-      if (Number.isFinite(lastActivity) && now - lastActivity > ADMIN_IDLE_TIMEOUT_MS) {
-        // Idle — force re-auth. JSON 401 for API callers, redirect for pages.
+      if (!Number.isFinite(lastActivity) || now - lastActivity > ADMIN_IDLE_TIMEOUT_MS) {
+        // Idle — force re-auth. JSON 401 for API callers, redirect for pages. NO stamp is idle
+        // too: every sign-in writes one, and it lives 7 days while the session cookie lasts 400
+        // and refreshes, so a stampless session idled past a week (until 22 Nov 2026 it was let
+        // in). The stale stamp is KEPT for the same reason: deleting it, as this did, made the
+        // next request stampless and a reload walked straight back in. Only a sign-in writes a
+        // fresh one.
         if (isApiAdmin) {
-          const resp = NextResponse.json(
+          return NextResponse.json(
             { error: "Session idle — please re-authenticate." },
             { status: 401 }
           );
-          resp.cookies.delete("__admin_activity");
-          return resp;
         }
-        const redirect = NextResponse.redirect(signIn("idle_timeout"));
-        redirect.cookies.delete("__admin_activity");
-        return redirect;
+        return NextResponse.redirect(signIn("idle_timeout"));
       }
       // Bump activity. SameSite=lax + secure in prod. httpOnly because the
-      // client never reads it and the Edge middleware is the only writer.
-      //
-      // maxAge MUST outlive the Supabase session, NOT merely the 30-min idle
-      // window. If the cookie expired before the session, a long-idle request
-      // would arrive with NO `__admin_activity` cookie → lastActivity = NaN →
-      // the idle check below is SKIPPED → the admin is let straight back in on
-      // a still-valid Supabase session, silently defeating the timeout for the
-      // exact walked-away-laptop case it targets. 7 days comfortably exceeds
-      // any realistic idle-but-still-authenticated window (and Supabase's own
-      // session cookie expiry bounds anything longer), so the absence of the
-      // cookie reliably coincides with an absent session (handled by !user).
+      // client never reads it and the proxy and the sign-in are its only writers.
+      // A missing stamp is refused above, so its 7-day maxAge only bounds how
+      // long a browser keeps it.
       response.cookies.set("__admin_activity", String(now), {
         httpOnly: true,
         sameSite: "lax",
@@ -1020,11 +1100,10 @@ export const config = {
       // video in many byte-range requests, and every one would otherwise run this whole
       // middleware for a static file it has nothing to add to. The staging gate already
       // lets .mp4 through (STATIC_MEDIA_RE), so a gated preview loses nothing either.
+      //
+      // Next's prefetches are NOT left out here (they were, with `missing`, until 28 Nov 2026):
+      // that skipped the staging gate too. The proxy gates them and stops (isNextPrefetch).
       source: "/((?!_next/static|_next/image|favicon.ico|images/|videos/|relay/).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
     },
   ],
 };

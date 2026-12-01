@@ -1,0 +1,165 @@
+# Deploys main to AWS. Manual for now: Actions → "Deploy (AWS)" → Run workflow → pick a stage.
+# Only this file, run from main in the protected GitHub environment aws-<stage>, can assume the
+# stage's deploy role (infra/lib/ci-stack.ts). That role can push the image, upload static files
+# and run one SSM document, LoveIQ-Deploy-<stage>, which fetches nothing from CI but a commit
+# and an image digest (host scripts ship with infrastructure deploys, not here).
+#
+# Order matters: static files reach S3 BEFORE the host switches, so new pages find their chunks.
+# Each environment needs these variables (non-secret; values from the CDK outputs, and the
+# same public NEXT_PUBLIC_* values the Vercel project has): AWS_DEPLOY_ROLE_ARN,
+# ECR_REPOSITORY_URI, STATIC_BUCKET, HOST_INSTANCE_ID, and every NEXT_PUBLIC_* below.
+name: Deploy (AWS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Where to deploy main
+        type: choice
+        options: [staging, production]
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: deploy-aws-${{ inputs.stage }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, upload and switch (${{ inputs.stage }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    environment: aws-${{ inputs.stage }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-central-1
+      DEPLOY_STAGE: ${{ inputs.stage }}
+      STAGE: ${{ inputs.stage == 'production' && 'prod' || 'staging' }}
+      REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
+      STATIC_BUCKET: ${{ vars.STATIC_BUCKET }}
+      HOST_INSTANCE_ID: ${{ vars.HOST_INSTANCE_ID }}
+      SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+    steps:
+      - name: Check this environment is configured
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          missing=0
+          for v in ROLE_ARN REPOSITORY_URI STATIC_BUCKET HOST_INSTANCE_ID SITE_URL; do
+            if [ -z "${!v}" ]; then echo "::error::$v is not set for environment aws-$DEPLOY_STAGE"; missing=1; fi
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: deploy-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Log in to the image registry
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
+
+      # Tags are immutable, so a re-run for the same commit reuses the image it already built.
+      - name: Find an existing image for this commit
+        id: existing
+        run: |
+          digest=$(aws ecr describe-images --repository-name "${REPOSITORY_URI#*/}" \
+            --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "digest=$digest" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.existing.outputs.digest == ''
+
+      - name: Build and push the image
+        id: build
+        if: steps.existing.outputs.digest == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ vars.ECR_REPOSITORY_URI }}:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_DEPLOY_ENV=${{ inputs.stage }}
+            NEXT_PUBLIC_COMMIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
+            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+            NEXT_PUBLIC_RECAPTCHA_SITE_KEY=${{ vars.NEXT_PUBLIC_RECAPTCHA_SITE_KEY }}
+            NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+            NEXT_PUBLIC_STRIPE_CHECKOUT_PREVIEW_MODE=${{ vars.NEXT_PUBLIC_STRIPE_CHECKOUT_PREVIEW_MODE }}
+            NEXT_PUBLIC_GTM_ID=${{ vars.NEXT_PUBLIC_GTM_ID }}
+            NEXT_PUBLIC_POSTHOG_HOST=${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
+            NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=${{ vars.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN }}
+            NEXT_PUBLIC_TRUSTPILOT_ENABLED=${{ vars.NEXT_PUBLIC_TRUSTPILOT_ENABLED }}
+            NEXT_PUBLIC_TRUSTPILOT_BUSINESS_UNIT_ID=${{ vars.NEXT_PUBLIC_TRUSTPILOT_BUSINESS_UNIT_ID }}
+            NEXT_PUBLIC_TRUSTPILOT_DOMAIN=${{ vars.NEXT_PUBLIC_TRUSTPILOT_DOMAIN }}
+            NEXT_PUBLIC_MIRA_GUIDE_URL=${{ vars.NEXT_PUBLIC_MIRA_GUIDE_URL }}
+            NEXT_PUBLIC_TRUSTPILOT_SCORE=${{ vars.NEXT_PUBLIC_TRUSTPILOT_SCORE }}
+            NEXT_PUBLIC_TRUSTPILOT_REVIEW_COUNT=${{ vars.NEXT_PUBLIC_TRUSTPILOT_REVIEW_COUNT }}
+            NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_CAROUSEL=${{ vars.NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_CAROUSEL }}
+            NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_MICRO=${{ vars.NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_MICRO }}
+
+      - name: Upload static files
+        id: image
+        env:
+          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest"; exit 1; }
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          docker pull --quiet "$REPOSITORY_URI@$DIGEST"
+          cid=$(docker create "$REPOSITORY_URI@$DIGEST")
+          docker cp "$cid:/app/.next/static" "$RUNNER_TEMP/static"
+          docker rm "$cid" > /dev/null
+          # No --delete: chunks of earlier builds stay for pages opened before this deploy.
+          aws s3 sync "$RUNNER_TEMP/static" "s3://$STATIC_BUCKET/_next/static/" \
+            --cache-control "public, max-age=31536000, immutable" --only-show-errors
+
+      - name: Switch the host
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          id=$(aws ssm send-command --document-name "LoveIQ-Deploy-$STAGE" --instance-ids "$HOST_INSTANCE_ID" \
+            --parameters "Commit=$GITHUB_SHA,ImageDigest=$DIGEST" --timeout-seconds 600 \
+            --query Command.CommandId --output text)
+          echo "SSM command $id"
+          for _ in $(seq 1 180); do
+            status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$HOST_INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 10
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$HOST_INSTANCE_ID" \
+            --query StandardOutputContent --output text | tail -60
+          [ "$status" = Success ] || { echo "::error::deploy on the host ended $status"; exit 1; }
+
+      - name: Smoke test through CloudFront
+        run: |
+          set -euo pipefail
+          info=$(curl -gfsS -m 20 "$SITE_URL/api/build-info")
+          [ "$(jq -r .sha <<<"$info")" = "$GITHUB_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
+          # isProductionSite() and the analytics gates read this; wrong here = silent analytics.
+          [ "$(jq -r .publicDeployEnv <<<"$info")" = "$DEPLOY_STAGE" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
+          # Staging sits behind its password gate: "/" answers 307 to /login, so check the login page there.
+          page=/; [ "$STAGE" = staging ] && page=/login
+          code=$(curl -gsS -o /dev/null -m 20 -w '%{http_code}' "$SITE_URL$page")
+          [ "$code" = 200 ] || { echo "::error::$page answered $code"; exit 1; }
+          curl -gsS -m 20 "$SITE_URL/api/health" | jq -e . > /dev/null
+          if [ "$STAGE" = prod ]; then
+            # Production must carry the analytics tags (isProductionSite needs the deploy env).
+            curl -gfsS -m 20 "$SITE_URL/" | grep -q 'googletagmanager' || { echo "::error::no analytics tag on production"; exit 1; }
+          fi
+          echo "Deployed $GITHUB_SHA to $STAGE."

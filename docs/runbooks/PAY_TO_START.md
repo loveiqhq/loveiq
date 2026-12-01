@@ -10,9 +10,11 @@ takes the survey, and the report opens unlocked or pre-unlocked. How it works is
 
 The `pay_to_start_checkout` system flag. There is no screen for it: `PATCH
 /api/admin/system-flags` with an admin session, as `docs/runbooks/DISASTER_RECOVERY.md` §3
-shows, with `{"key":"pay_to_start_checkout","enabled":false}`. Off: every button on the page
-answers "Checkout is paused for a moment" and nothing is charged; the page stays up, so an ad
-keeps landing somewhere. A checkout already open at Stripe can still be paid and is honoured.
+shows, with `{"key":"pay_to_start_checkout","enabled":false}`. Off is pay to start retired (27
+Nov 2026): the checkout sells nothing, and `proxy.ts` sends a visitor to either offer's page to
+the free survey (`/survey`, a 307 that keeps the address's parameters). A buyer's ways back stay:
+the status page, the email's continue link and an offer page with `?continue=`. A checkout
+already open at Stripe can still be paid and is honoured. On again, both pages sell within 30 s.
 
 The page also refuses to sell while the survey is closed or `survey_submissions` is off.
 
@@ -137,10 +139,12 @@ payment; either entitlement works on its own.
 
 ## Reading it
 
-AP-Analytics → Assessment A → Pay to start puts every funnel that sells the report side by
-side: pay after the report, pay to start at EUR 29.99 and at EUR 1.99, and EUR 1.99 after the
-survey (the pre-unlock gate, `docs/runbooks/PRE_UNLOCK.md`), with visit → paying customer,
-revenue per visit and ROAS first. Each funnel's ads are Google Ads' spend on the page an ad
+AP-Analytics → Assessment A → Funnel and paywall (renamed from Pay to start by Marcus on 19 Nov
+2026, when pay to start was paused) no longer shows the pay-to-start funnels: it puts the free survey
+before the paywall (1–22 Oct 2026) beside EUR 1.99 after the survey (the pre-unlock gate,
+`docs/runbooks/PRE_UNLOCK.md`), with the running paywall test on top. Until then it put every
+funnel that sells the report side by side, with visit → paying customer, revenue per visit and
+ROAS first. Each funnel's ads are Google Ads' spend on the page an ad
 lands on (`landing_page_view`, by day). Each offer's visits are `funnel_event` rows labelled
 `pay_to_start` with the page's `offer` (`full` or `pre`, migration `20261023150000`), written
 from 23 Oct 2026; earlier visits to the two pages carry no offer, count in neither column, and
@@ -152,13 +156,14 @@ traffic only" reads the ad clicks as visits and a buyer as paid traffic when the
 tracker (`prepaid_report_access.utm_tracker`) holds a Google Ads click.
 
 The Dashboard's funnel comparison and the Landing page's pay-to-start table read the same
-figures (`payToStartFor` in `features/admin/server/ap/pay-to-start.ts`), so the three pages
-agree. Elsewhere in Assessment A a buyer's finished survey and payments count under All funnels
+figures (`payToStartFor` in `features/admin/server/ap/pay-to-start.ts`) for the range. Funnel
+and paywall reads its free funnel over 1–22 Oct 2026 whatever the range (Marcus, 19 Nov), so
+only a range of exactly those days makes its "Before the paywall" column agree with them. Elsewhere in Assessment A a buyer's finished survey and payments count under All funnels
 and leave under the Funnel filter's Free survey (its ad spend is then blank: the account's spend
 includes pay to start's campaigns); a section whose records can't tell a buyer apart (the
 survey's question funnel, the report's chapters and tour) says so instead. The Payment page's
-payment types put each sale in one row: pay to start · full and · EUR 1.99 by the payment's
-journey, what a buyer bought on the report afterwards, the report's EUR 1.99 gate, and the
-upgrade after a paid EUR 1.99. A purchase is dated by when it was paid, though its payment row
-is written only when the buyer's survey claims it. Pricing tests leave pay to start's surveys out. Pre-unlock rates start on 23 Oct 2026, the first whole day the
+payment types put each sale in one row; since pay to start was retired (27 Nov 2026) its
+purchases (by the payment's journey) and what its buyers bought on the report afterwards share
+one "Pay to start (retired)" row, shown only in a range that has them. A purchase is dated by
+when it was paid, though its payment row is written only when the buyer's survey claims it. Pre-unlock rates start on 23 Oct 2026, the first whole day the
 EUR 1.99 was on sale: a range starting earlier shows them blank, never 0%.

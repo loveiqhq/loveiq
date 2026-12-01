@@ -474,9 +474,12 @@ export function tallyAxis(
 }
 
 /**
- * Which arm a submission was in, for the axes whose arms are recorded: landing and survey
- * are stamped on the submission, pricing on its quote. Nothing stamps a paywall arm since
- * the forced paywall was removed on 2026-08-31, so that axis reads nothing.
+ * Which arm a submission was in, for the axes whose arms are recorded: landing is stamped on
+ * the submission, pricing on its quote. Nothing stamps a paywall arm since the forced paywall
+ * was removed on 2026-08-31, nor a survey arm: the survey theme's stamp went with its test
+ * (2026-08-25), and the Survey 2.0 test's halves (registry #14) are the version each run was
+ * asked, which AP-Analytics reads from the runs themselves (ap/survey2-test.ts). Those axes
+ * read nothing.
  *
  * Pricing counts only readers who finished after the current price lists went live
  * (PRICE_TEST_START_AT: list B was lowered on 2026-10-08). A reader is read in the list
@@ -488,9 +491,7 @@ export function armReader(
   axis: ExperimentAxis,
   outcomes: ArmOutcomes
 ): ((id: number, tracker: string | null) => string | null) | null {
-  if (axis === "landing" || axis === "survey")
-    // eslint-disable-next-line security/detect-object-injection -- axis is "landing" or "survey" here.
-    return (_id, tracker) => readStampedArms(tracker)[axis];
+  if (axis === "landing") return (_id, tracker) => readStampedArms(tracker).landing;
   if (axis === "pricing") {
     const launch = Date.parse(PRICE_TEST_START_AT);
     const finishedAt = new Map(

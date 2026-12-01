@@ -13,7 +13,9 @@
  *   report_paywall_enforced
  *   chapter_nudge
  *   pricing_uplift_enabled   — when OFF, all per-visitor price boosts are paused (base prices only)
- *   pay_to_start_checkout    — when OFF, /sexual-archetype sells nothing (20261018120000)
+ *   pay_to_start_checkout    — when OFF, pay to start is retired (27 Nov 2026): its checkout sells
+ *                              nothing and proxy.ts sends visitors to its two offer pages to /survey
+ *                              (20261018120000; read default ON)
  *   unlock_feedback          — when OFF, the "why didn't you unlock?" email stops (20261019120000)
  *   report_initial_unlock_gate — when ON, surveys submitted from then on meet the EUR 1.99
  *                              gate before their report (20261020090000; read default OFF)
@@ -23,6 +25,10 @@
  *                              (20261108230000; read default OFF: features/email-journeys)
  *   survey_sheet_*             — the sheets between survey questions, one per sheet (read
  *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts)
+ *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
+ *                              features/survey/server/survey2Switch.ts)
+ *   crons_on_vercel / crons_on_aws — which hosting platform runs scheduled crons during the AWS
+ *                              move (read defaults ON / OFF, no rows needed: shared/http/cron-platform.ts)
  *
  * Add new flags by INSERT into system_flags + listing here so callers get
  * type-checked names.
@@ -66,7 +72,14 @@ export type SystemFlagKey =
   | "survey_sheet_desire"
   | "survey_sheet_report_map"
   // Mark's redesigned EUR 1.99 page (12 Nov 2026): the Core Archetype shown on the gate. Off.
-  | "report_gate_archetype_reveal";
+  | "report_gate_archetype_reveal"
+  // The EUR 1.99 page's price test (24 Nov 2026): half the readers choose their price. Off.
+  | "report_gate_choose_price"
+  // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
+  // screens. Off until Mark and Marcus check in.
+  | "survey_2"
+  | "crons_on_vercel"
+  | "crons_on_aws";
 
 const CACHE_TTL_MS = 30_000;
 const FAIL_OPEN_TTL_MS = 5_000;

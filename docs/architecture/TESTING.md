@@ -136,7 +136,7 @@ test.beforeEach(async ({ page }) => {
 **Pre-push hook rule:**
 E2E tests must NOT be in pre-push hooks — they take 3–6 minutes and pre-push has to stay fast enough that nobody reaches for `--no-verify`. Pre-push runs only `npm test` (Vitest).
 
-The full E2E suite runs **in CI**, as a five-way matrix (one browser project per runner, `--workers=2`, `fail-fast: false`) on every push to `main` and on every pull request from this repository, Dependabot's included — see the `e2e` job in `.github/workflows/ci.yml`. Run it locally with `npm run test:e2e` when you have touched UI.
+The full E2E suite runs **in CI**, each browser project split over its own runners (3 per project, 5 for the two WebKit projects; `--workers=2` on each runner, `fail-fast: false`), on every push to `main` and on every pull request from this repository, Dependabot's included. The split is by measured time, not test count: `scripts/e2e-shard.mjs` gives each runner its spec files, longest first onto the least-loaded one, from `e2e/shard-durations.json`. A new spec needs nothing: it weighs the median until the weights are refreshed (`node scripts/e2e-shard.mjs --from-logs <dir>` on a CI run's E2E job logs). The `E2E` check passes only when every shard did; see the `e2e` and `e2e-result` jobs in `.github/workflows/ci.yml`. Unit tests run in four shards (`--reporter=blob`), and the `Test` check merges them (`vitest --merge-reports --coverage`) so the coverage thresholds judge the whole suite. Unit tests run in UTC everywhere (`vitest.config.ts`), as CI does. Run it locally with `npm run test:e2e` when you have touched UI.
 
 **CI job:** `.github/workflows/visual-regression.yml` ("Playwright visual regression")
 

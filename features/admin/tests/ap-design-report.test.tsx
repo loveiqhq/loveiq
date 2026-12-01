@@ -278,7 +278,6 @@ describe("what each info card is worked out of", () => {
     });
     const p = page({ facts: f, benchmark: f });
     expect(p.tiles.find((t) => t.key === "returned")!.parts).toEqual({ num: 1, den: 2 });
-    expect(p.tiles.find((t) => t.key === "read")!.parts).toEqual({ num: 400_000, den: 2 });
     expect(p.wizard.tiles.find((t) => t.key === "left")!.parts).toEqual({ num: 1, den: 3 });
     const box = (k: string) => [...p.time.boxes, ...p.returns.boxes].find((b) => b.key === k)!;
     expect(box("session").parts).toEqual({ num: 400_000, den: 4 });
@@ -345,6 +344,7 @@ describe("the report page on screen", () => {
     render(createElement(ApReport));
     const nav = within(screen.getByRole("navigation", { name: "Report sections" }));
     expect(nav.getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "Report view funnel",
       "Wizard",
       "Guided tour",
       "Time & returns",
@@ -370,14 +370,8 @@ describe("the report page on screen", () => {
     expect(screen.getByText("Sessions per reader")).toBeInTheDocument();
     expect(screen.queryByText("Visits per reader")).toBeNull();
     expect(screen.getByText("Bookmark / direct")).toBeInTheDocument();
-    // A retired campaign with nothing in the range: 0 sent, 0 bought, the rest blank.
-    const campaigns = within(screen.getByRole("table", { name: "Email campaigns" }));
-    const retired = campaigns.getAllByRole("row")[2]!;
-    expect(
-      within(retired)
-        .getAllByRole("cell")
-        .map((c) => c.textContent)
-    ).toEqual(["Retired", "0", "—", "—", "—", "—", "0"]);
+    // The email campaigns block is gone from Returns (Marcus's board, 24 Nov 2026).
+    expect(screen.queryByRole("table", { name: "Email campaigns" })).toBeNull();
   });
 
   it("puts a defined info icon on every figure", () => {
@@ -390,6 +384,7 @@ describe("the report page on screen", () => {
       // The headline tiles and the wizard's.
       ...payload.tiles.map((t) => t.label),
       ...payload.wizard.tiles.map((t) => t.label),
+      ...payload.viewFunnel.tiles.map((t) => t.label),
       // The wizard's columns, the boxes, the charts.
       "Median time",
       "Reached",
@@ -406,13 +401,7 @@ describe("the report page on screen", () => {
       "In this band",
       "Returned by then",
       "What brought readers back",
-      // The campaigns' and chapters' columns, the feedback figures.
-      "Sent",
-      "Opened",
-      "Clicked",
-      "Returned",
-      "Return rate",
-      "Purchased",
+      // The chapters' columns, the feedback figures.
       "Reach",
       "Feedback · good / bad",
       "Show more CTR",

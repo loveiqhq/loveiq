@@ -10,7 +10,9 @@
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
+import { SURVEY_SHEET_IDS, type SurveySheetId } from "@features/survey/surveySheets";
 import { hogqlTable } from "@features/ux-review/server/review";
+import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 
 import { windowOf } from "./filters";
@@ -416,6 +418,229 @@ export async function fetchSurveyIntroClicks(
       answered: answered ?? 0,
       reachedQ1: reachedQ1 ?? 0,
       silhouette: silhouette ?? 0,
+    },
+  };
+}
+
+/**
+ * The first day a sheet between the survey's questions opened on the live site: the opt-in's
+ * miss-out sheet on 16 Nov 2026 (Mark's six followed on 17 Nov, the expert's and State of
+ * Desire's on 18 Nov).
+ */
+export const SHEETS_FROM = "2026-11-16";
+
+/**
+ * The opt-in's "Sure you want to miss out?" sheet (features/survey/optInSheet.ts): AP's seventh
+ * sheet. It has no switch (always on) and its own events, survey_optin_sheet_shown and
+ * survey_optin_sheet_closed, whose `outcome` "yes" is its tap.
+ */
+export const MISS_OUT_SHEET = "missOut";
+
+/** The sheets AP reads: Mark's six (features/survey/surveySheets.ts) and the miss-out sheet. */
+export type ApSheetId = SurveySheetId | typeof MISS_OUT_SHEET;
+export const AP_SHEET_IDS: readonly ApSheetId[] = [...SURVEY_SHEET_IDS, MISS_OUT_SHEET];
+
+/**
+ * Each sheet's first day on the live site (Berlin), from its switch's switch-on in system_flags
+ * (the miss-out sheet has no switch: its release). A range that starts earlier counts it from then.
+ */
+export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
+  science: "2026-11-17",
+  trustpilot: "2026-11-17",
+  expert: "2026-11-18",
+  halfway: "2026-11-17",
+  desire: "2026-11-18",
+  reportMap: "2026-11-17",
+  [MISS_OUT_SHEET]: SHEETS_FROM,
+};
+const isApSheetId = (value: unknown): value is ApSheetId =>
+  typeof value === "string" && (AP_SHEET_IDS as readonly string[]).includes(value);
+
+/** What PostHog saw of the sheets between the survey's questions, one sheet or all of them. */
+export interface SheetFigures {
+  /** People it opened for, in the range (PostHog's person: once however many runs). */
+  saw: number;
+  /** Of them, those whose outcome is known: they closed it, or opened it 30 minutes ago or more. */
+  settled: number;
+  /** Opened it, never closed it, and 30 minutes have passed: they left the survey on it. */
+  leftOpen: number;
+  /** Closed it, by "Keep going", the scrim, a swipe, Esc, Back or the map's Previous. */
+  closed: number;
+  /** How long it stayed open before it was closed, the median over those who closed it. */
+  medianMs: number | null;
+  /**
+   * Tapped what the sheet offers: the State of Desire sheet's "Email me a 5€ off code" ticked, or
+   * the miss-out sheet's "Yes, I want to keep learning".
+   */
+  ticked: number;
+}
+
+export interface SurveySheetsSeen {
+  /** Each sheet PostHog saw open for these runs; a sheet nobody met is missing. */
+  bySheet: Partial<Record<ApSheetId, SheetFigures>>;
+  /** Every sheet together: the same figures over all of them. */
+  all: SheetFigures;
+}
+
+/**
+ * The sheets in each question order's runs, as the page's question funnel splits them; `control2`
+ * the Survey 2.0 test's Control, the new order's runs begun from its switch-on.
+ */
+export type SurveySheetsByOrder = Record<
+  "survey" | "test" | "survey2" | "control2",
+  SurveySheetsSeen
+>;
+
+const NO_SHEET: SheetFigures = {
+  saw: 0,
+  settled: 0,
+  leftOpen: 0,
+  closed: 0,
+  medianMs: null,
+  ticked: 0,
+};
+
+/**
+ * The sheets between the survey's questions (features/survey/surveySheets.ts), from their own
+ * events: survey_sheet_shown when one opens (once per run), survey_sheet_closed when it goes,
+ * with how long it was open and, for the State of Desire sheet, whether its box was ticked. The
+ * opt-in's miss-out sheet sends survey_optin_sheet_shown and survey_optin_sheet_closed (with its
+ * outcome, "yes" its tap, and its ms_open from 25 Nov 2026; before then its time open is read
+ * from the two events' times).
+ * PostHog is not consent-gated on the site, so it sees nearly every survey run (not blockers').
+ *
+ * Counted as the question funnel counts: the runs begun in the range (a person's first survey
+ * event, looked for up to 30 days back), split by the order their questions came in. A run in
+ * the new order (C13's, everyone's since the test ended) answers 03011 before 01005; one in the
+ * old order, 01005 first; every run answers one of them third, before any sheet. A Survey 2.0 run
+ * (behind the `survey_2` switch) answers 10003 first (11003, its second screen, when the landing
+ * page's version C answered 10003 and the survey skipped it) and never the name question (00001),
+ * which every classic run answers first (2.0 asks the name on its details page, sent as 00010); it is
+ * told apart before the classic orders, since it too answers 03011 before 01005. A person counts
+ * once per sheet. Left with it open: never closed it, answered nothing and finished nothing
+ * after it opened (a reload while it was open never reopens it and sends no close, yet the run
+ * carries on; the miss-out sheet opens on the last question, so finishing is going on). A sheet
+ * opened in the last 30 minutes and not closed yet is still being read, neither left nor settled. Mark's measures (17 Nov 2026), signed off with the sheets' Test
+ * Repository row at the 19 Nov sync. The new order's runs begun from Survey 2.0's switch-on are
+ * read once more on their own (`control2`): the Survey 2.0 test's Control.
+ */
+export async function fetchSurveySheets(
+  from: string,
+  to: string
+): Promise<PostHogResult<SurveySheetsByOrder>> {
+  const { since, until } = windowOf({ from, to });
+  const staff = await notStaff();
+  const settledAt = "now() - INTERVAL 30 MINUTE";
+  // The Survey 2.0 test's Control. Its branches below leave 'control2' unaliased: HogQL reads a
+  // SELECT alias in WHERE before the column, so 'control2' AS run_order made this false for
+  // every row (the Control's sheets read 0 on production, 28 Nov 2026).
+  const test2 = `run_order = 'test' AND began >= ${at(new Date(SURVEY_2_TEST_START))}`;
+  // Left with it open: never closed it, answered or finished nothing after it opened (a reload
+  // while it was open never reopens it and sends no close, but the run carries on), and 30
+  // minutes have passed.
+  const figures = `count() AS saw,
+           countIf(closes > 0 OR went_on OR shown_at < ${settledAt}) AS settled,
+           countIf(closes = 0 AND NOT went_on AND shown_at < ${settledAt}) AS left_open,
+           countIf(closes > 0) AS closed,
+           quantileIf(0.5)(ms, closes > 0) AS median_ms,
+           countIf(ticked = 1) AS ticked`;
+  const q = `
+    WITH runs AS (
+      SELECT person_id,
+             minIf(timestamp, event IN ('survey_started', 'survey_answer')) AS began,
+             minIf(timestamp, event = 'survey_answer' AND properties.question_id = '03011') AS at_new,
+             minIf(timestamp, event = 'survey_answer' AND properties.question_id = '01005') AS at_old,
+             minIf(timestamp, event = 'survey_answer' AND properties.question_id IN ('10003', '11003')) AS at_s2,
+             minIf(timestamp, event = 'survey_answer' AND properties.question_id = '00001') AS at_name,
+             maxIf(timestamp, event = 'survey_answer') AS last_answer,
+             maxIf(timestamp, event = 'survey_completed') AS completed
+      FROM events
+      WHERE event IN ('survey_started', 'survey_answer', 'survey_completed')
+        AND properties.$host = '${HOST}'
+        AND timestamp >= ${at(since)} - INTERVAL 30 DAY AND timestamp < ${at(until)} + INTERVAL 1 DAY${staff}
+      GROUP BY person_id
+      HAVING began >= ${at(since)} AND began < ${at(until)}
+    ),
+    per AS (
+      SELECT person_id,
+             if(startsWith(event, 'survey_optin_sheet'), '${MISS_OUT_SHEET}', toString(properties.sheet)) AS sheet,
+             countIf(event IN ('survey_sheet_shown', 'survey_optin_sheet_shown')) AS shows,
+             minIf(timestamp, event IN ('survey_sheet_shown', 'survey_optin_sheet_shown')) AS shown_at,
+             countIf(event IN ('survey_sheet_closed', 'survey_optin_sheet_closed')) AS closes,
+             maxIf(toFloat(properties.ms_open), event IN ('survey_sheet_closed', 'survey_optin_sheet_closed')) AS ms_open,
+             minIf(timestamp, event = 'survey_optin_sheet_closed') AS optin_closed_at,
+             maxIf(if(toString(properties.ticked) = 'true' OR toString(properties.outcome) = 'yes', 1, 0),
+                   event IN ('survey_sheet_closed', 'survey_optin_sheet_closed')) AS ticked
+      FROM events
+      WHERE event IN ('survey_sheet_shown', 'survey_sheet_closed', 'survey_optin_sheet_shown', 'survey_optin_sheet_closed')
+        AND properties.$host = '${HOST}'
+        AND timestamp >= ${at(since)} AND timestamp < ${at(until)} + INTERVAL 1 DAY${staff}
+      GROUP BY person_id, sheet
+    ),
+    seen AS (
+      SELECT per.person_id AS person_id, per.sheet AS sheet, per.shown_at AS shown_at,
+             per.closes AS closes, per.ticked AS ticked,
+             if(per.sheet = '${MISS_OUT_SHEET}' AND per.ms_open IS NULL, toFloat(dateDiff('millisecond', per.shown_at, per.optin_closed_at)), per.ms_open) AS ms,
+             runs.last_answer > per.shown_at OR runs.completed > per.shown_at AS went_on,
+             runs.began AS began,
+             multiIf(toUnixTimestamp(runs.at_s2) > 0 AND (toUnixTimestamp(runs.at_name) = 0 OR runs.at_s2 < runs.at_name), 'survey2',
+                     toUnixTimestamp(runs.at_new) > 0 AND (toUnixTimestamp(runs.at_old) = 0 OR runs.at_new < runs.at_old), 'test',
+                     toUnixTimestamp(runs.at_old) > 0, 'survey', '') AS run_order
+      FROM per INNER JOIN runs ON per.person_id = runs.person_id
+      WHERE per.shows > 0
+    )
+    SELECT * FROM (
+      SELECT run_order, sheet, ${figures} FROM seen WHERE run_order != '' GROUP BY run_order, sheet
+      UNION ALL
+      SELECT run_order, '' AS sheet, ${figures} FROM seen WHERE run_order != '' GROUP BY run_order
+      UNION ALL
+      SELECT 'control2', sheet, ${figures} FROM seen WHERE ${test2} GROUP BY sheet
+      UNION ALL
+      SELECT 'control2', '' AS sheet, ${figures} FROM seen WHERE ${test2}
+    )
+    LIMIT 40`;
+  const r = await rows(q, 40);
+  if (!r.ok) return r;
+  const empty = (): { bySheet: Array<[ApSheetId, SheetFigures]>; all: SheetFigures } => ({
+    bySheet: [],
+    all: NO_SHEET,
+  });
+  const orders = { survey: empty(), test: empty(), survey2: empty(), control2: empty() };
+  for (const row of r.value) {
+    const [order, sheet, saw, settled, leftOpen, closed, medianMs, ticked] = row;
+    if (order !== "survey" && order !== "test" && order !== "survey2" && order !== "control2")
+      continue;
+    const figures: SheetFigures = {
+      saw: Number(saw) || 0,
+      settled: Number(settled) || 0,
+      leftOpen: Number(leftOpen) || 0,
+      closed: Number(closed) || 0,
+      // PostHog writes a median of nothing as NaN (or null): no close, no time.
+      medianMs: Number(closed) > 0 && Number.isFinite(Number(medianMs)) ? Number(medianMs) : null,
+      ticked: Number(ticked) || 0,
+    };
+    const into =
+      order === "test"
+        ? orders.test
+        : order === "survey2"
+          ? orders.survey2
+          : order === "control2"
+            ? orders.control2
+            : orders.survey;
+    if (sheet === "") into.all = figures;
+    else if (isApSheetId(sheet)) into.bySheet.push([sheet, figures]);
+  }
+  const done = (o: ReturnType<typeof empty>): SurveySheetsSeen => ({
+    bySheet: Object.fromEntries(o.bySheet),
+    all: o.all,
+  });
+  return {
+    ok: true,
+    value: {
+      survey: done(orders.survey),
+      test: done(orders.test),
+      survey2: done(orders.survey2),
+      control2: done(orders.control2),
     },
   };
 }

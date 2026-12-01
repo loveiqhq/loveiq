@@ -7,6 +7,10 @@
       "schedule": "8 * * * *"
     },
     {
+      "path": "/api/cron/funding-sync",
+      "schedule": "17 * * * *"
+    },
+    {
       "path": "/api/cron/nurture-sequence",
       "schedule": "23 * * * *"
     },
@@ -41,10 +45,6 @@
     {
       "path": "/api/cron/start-github-jobs",
       "schedule": "41 * * * *"
-    },
-    {
-      "path": "/api/cron/conversion-digest",
-      "schedule": "0 9 * * *"
     },
     {
       "path": "/api/cron/kpi-weekly",
@@ -119,10 +119,6 @@
       "schedule": "17,47 * * * *"
     },
     {
-      "path": "/api/cron/funnel-digest",
-      "schedule": "40 8 * * 1"
-    },
-    {
       "path": "/api/cron/file-invoices",
       "schedule": "40 6 3 * *"
     },
@@ -140,6 +136,9 @@
     }
   ],
   "functions": {
+    "app/api/cron/funding-sync/route.ts": {
+      "maxDuration": 300
+    },
     "app/api/cron/brain-mine/route.ts": {
       "maxDuration": 300
     },

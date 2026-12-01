@@ -71,6 +71,11 @@ export function jobsDue(at: Date): GithubJob[] {
   // The weekly copy of the database kept outside Supabase, encrypted.
   if (at.getUTCDay() === 0 && hour === 3) jobs.push({ workflow: "db-backup.yml" });
   if (monday && hour === 1) jobs.push(brain("brain-health"));
+  // The Funding Radar's scout, after the Night Shift and the persona walks, so the three do not
+  // compete for the seat; the hourly funding-sync publishes what it found by morning.
+  if (hour === 3) jobs.push(brain("brain-funding"));
+  // Its recall audit, on the 1st of each month, after that night's scout.
+  if (at.getUTCDate() === 1 && hour === 4) jobs.push(brain("brain-funding-audit"));
   // The brief, and two retries: its day claim makes a retry a no-op once one delivered.
   if (hour >= 6 && hour <= 8) jobs.push(brain("brain-brief"));
   // The decision miner after the brief's last retry; the radar runs inside its job.

@@ -7,6 +7,23 @@ const nextConfig = {
   transpilePackages: ["lenis"],
   poweredByHeader: false,
   /**
+   * Container hosting (AWS move, Nov 2026): the Docker build sets NEXT_OUTPUT=standalone, so the
+   * image runs `node server.js` with only the files the server traced. Unset on Vercel, which
+   * builds its own output, so nothing changes there.
+   */
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
+  /**
+   * One build id per commit, so every container of a deploy (and both colours of a blue/green
+   * swap) agrees on it. Null on Vercel, where no commit SHA is passed, keeps Next's own id.
+   */
+  generateBuildId: async () => process.env.NEXT_PUBLIC_COMMIT_SHA || null,
+  /**
+   * CI's browser-test builds skip Next's own type check (31 of their 61 s, 28 Nov 2026): the
+   * same commit's Lint job runs `tsc --noEmit` and its Build job checks every type. Only the
+   * E2E job sets E2E_SKIP_TYPECHECK; every other build, Vercel's included, checks types.
+   */
+  typescript: { ignoreBuildErrors: process.env.E2E_SKIP_TYPECHECK === "1" },
+  /**
    * Publish browser source maps so production stack traces are readable.
    *
    * Without these, every frame PostHog captures resolves to a minified name —

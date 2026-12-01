@@ -1,5 +1,6 @@
 import pino, { type LogFn } from "pino";
 import { notifySlack } from "@shared/observability/slack";
+import { stripUrlQuery, stripUrlQueryDeep } from "@shared/observability/strip-url-query";
 
 // Best-effort fire-and-forget queue. We can't import `next/server`'s
 // `after()` here because this module is imported by middleware + every
@@ -76,6 +77,10 @@ export function isBrainMessage(msg: string): boolean {
   return /^(brain[-_: ]|mcp )/i.test(msg);
 }
 
+// Cross-realm safe (vitest, vm contexts).
+const isError = (e: unknown): e is Error =>
+  e instanceof Error || Object.prototype.toString.call(e) === "[object Error]";
+
 const logger = pino({
   level: process.env.LOG_LEVEL || "info",
   redact: {
@@ -126,10 +131,41 @@ const logger = pino({
     level(label) {
       return { level: label };
     },
+    // Central query-string stripper: no logged URL may carry ?query or #fragment.
+    // An Error `err` is left for its serializer below (flattening it here would break
+    // pino's Error detection and the "name" redaction would blank err.name); anything
+    // else under `err` is stripped like every other field.
+    log: ({ err, ...rest }) => ({
+      ...(stripUrlQueryDeep(rest) as Record<string, unknown>),
+      ...(err === undefined ? {} : { err: isError(err) ? err : stripUrlQueryDeep(err) }),
+    }),
+  },
+  serializers: {
+    // Errors (e.g. fetch failures) embed the request URL in message/stack.
+    err: (err: unknown) =>
+      isError(err)
+        ? (stripUrlQueryDeep({ ...pino.stdSerializers.err(err) }) as pino.SerializedError)
+        : stripUrlQueryDeep(err),
   },
   timestamp: pino.stdTimeFunctions.isoTime,
   hooks: {
     logMethod(this, args, method, level) {
+      // Every string arg (message, printf args) and printf object args. args[0] as an
+      // object is handled by formatters.log; an Error there by the err serializer.
+      for (let i = 0; i < args.length; i++) {
+        const a: unknown = args[i];
+        if (typeof a === "string") args[i] = stripUrlQuery(a);
+        else if (i > 0 && a && typeof a === "object") {
+          const clean = stripUrlQueryDeep(a);
+          // %s calls String(arg): keep URL-likes and Errors printable.
+          args[i] =
+            typeof clean === "string"
+              ? clean
+              : a instanceof Error
+                ? stripUrlQuery(String(a))
+                : clean;
+        }
+      }
       // Mirror error/fatal logs to the ops Slack channel so silent prod
       // failures get caught. Skipped when the log entry carries
       // `slack: false` (slack.ts uses this to break the recursion loop

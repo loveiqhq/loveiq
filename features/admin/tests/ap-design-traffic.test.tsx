@@ -334,17 +334,20 @@ describe("the Traffic builder, as the design reads", () => {
           ...facts.visits,
           { day: "2026-10-16", arm: "video", src: null, n: 10 },
           { day: "2026-10-16", arm: "pain_point", src: null, n: 10 },
+          { day: "2026-10-16", arm: "pain_point_c", src: null, n: 10 },
         ],
       },
     }).breakdowns.landing.rows.map((r) => [r.key, r.name, r.sub]);
     // One name per page, as the Landing page's table has it; the line under it says which test
-    // and which version, so round 3's video page and round 4's can't be taken for each other.
+    // and whether the page is its control or its variant, so round 3's video page and round 4's
+    // can't be taken for each other. The video page is the control of the running test, #12.
     expect(names).toEqual(
       expect.arrayContaining([
-        ["video", "Video page (V3)", "Pain-point page vs. video page · A"],
-        ["pain_point", "Pain-point page (V4)", "Pain-point page vs. video page · B"],
-        ["white_card", "Question card (V2)", "Video page vs. question card · A"],
-        ["white_video", "Video page (V3)", "Video page vs. question card · B"],
+        ["video", "Video page (V3)", "Pain-point page C vs. video page · Control"],
+        ["pain_point_c", "Pain-point page C (V4 C)", "Pain-point page C vs. video page · Variant"],
+        ["pain_point", "Pain-point page (V4)", "Pain-point page vs. video page · Variant"],
+        ["white_card", "Question card (V2)", "Video page vs. question card · Control"],
+        ["white_video", "Video page (V3)", "Video page vs. question card · Variant"],
       ])
     );
   });
@@ -357,7 +360,9 @@ describe("the Traffic builder, as the design reads", () => {
       "Direct / unattributed",
     ]);
     expect([...new Set(p.experiments.arms.map((a) => `${a.test}: ${a.note}`))]).toEqual([
-      "Pain-point page vs. video page: Since 18 Nov 2026 · live",
+      "Pain-point page C vs. video page: Since 27 Nov 2026 · live",
+      // B's days, paused on 26 Nov 2026 for version C.
+      "Pain-point page vs. video page: 18 Nov – 26 Nov 2026 · ended",
       // Registry #6's days, written as an ended test is.
       "Video page vs. question card: 14 Oct – 11 Nov 2026 · ended",
       "Pricing 3.0: Since 8 Oct 2026, 17:23 · live",
@@ -506,6 +511,22 @@ describe("the Traffic page, as drawn", () => {
     const card = within(document.getElementById("experiments")!);
     expect(card.getAllByText("ended below 95%")).toHaveLength(1);
     expect(card.getAllByText("not yet")).toHaveLength(1);
+  });
+
+  it("sends the Survey 2.0 test to its readout on the Survey page, once the range reaches it", () => {
+    // An October range: the test began on 28 Nov 2026, so it has no readout to send anyone to.
+    page();
+    const october = within(document.getElementById("experiments")!);
+    expect(october.queryByRole("link", { name: "Survey page" })).toBeNull();
+    cleanup();
+    const p = traffic();
+    view.payload = { ...p, range: { ...p.range, to: "2026-11-28" } };
+    render(<ApTraffic />);
+    const card = within(document.getElementById("experiments")!);
+    expect(card.getByRole("link", { name: "Survey page" })).toHaveAttribute(
+      "href",
+      "/admin/ap/assessment-a/survey#survey2-test"
+    );
   });
 
   it("describes the scorecard as the design does", () => {

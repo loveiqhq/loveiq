@@ -21,7 +21,8 @@
  * error — it invents a 16x result for a test that was already over.
  */
 
-import type { GateRevealArm } from "@shared/experiments/gateRevealArm";
+import type { GateArmStamp } from "@shared/experiments/gatePriceArm";
+import type { InitialGiftArm } from "@shared/experiments/initialGiftArm";
 
 /** The four experiment axes we can attribute a person to, server-side. */
 export type ExperimentAxis = "landing" | "survey" | "pricing" | "paywall";
@@ -84,18 +85,31 @@ const UNKNOWN: ArmLabel = {
 const LABELS: Record<ExperimentAxis, Record<string, ArmLabel>> = {
   landing: {
     // Round 4's two live arms (from LANDING_TEST_START_DAY), first so charts read them in
-    // the test's order, A then B. `video` is V3 exactly as round 3 kept it, so it takes V3's
-    // name and blue; `pain_point` is Marcus's new page, V4, in the categorical order's next
-    // hue: blue and orange already belong to V1/V3 and V2, permanently.
+    // the test's order, A then C. `video` is V3 exactly as round 3 kept it, so it takes V3's
+    // name and blue. `pain_point_c` is version C of Marcus's page (sync 24.11): V4 asking
+    // Q10003. It keeps V4's emerald, because the colour follows the page: B is
+    // retired and charts draw only live arms, so the two never share a chart, as `video`
+    // keeps V3's blue beside the retired `white_video`. Checked 24.11 with the data-viz
+    // validator: no new hue clears blue, orange and emerald at once (violets fail against
+    // blue, pinks against emerald under deutan and orange in plain sight), and emerald
+    // with blue passes every check (CVD 24.9 deutan, normal vision 27.2).
     video: {
       short: "Landing Page V3 (Video in Hero)",
       long: "Landing Page V3: video in the hero",
       color: SERIES.BLUE,
     },
+    pain_point_c: {
+      short: "Landing Page V4 C (Pain Points, Turn-Ons Question)",
+      long: "Landing Page V4 C: the pain-point page, asking about turn-ons",
+      color: SERIES.EMERALD,
+    },
+    // Round 4's B, the pain-point page as released (V4): paused at the 24.11 sync, when
+    // version C took its half. Its name stays V4's, so its readouts read as before.
     pain_point: {
       short: "Landing Page V4 (Pain Points)",
       long: "Landing Page V4: the pain-point page",
       color: SERIES.EMERALD,
+      retired: true,
     },
     // Marketing's naming convention (2026-08-27), adopted verbatim so the words in
     // Slack, in AP-Analytics and in a meeting are the same words. It replaced "Landing
@@ -312,13 +326,36 @@ export const AXIS_TITLES: Record<ExperimentAxis, string> = {
 
 /**
  * Mark's 50/50 of the EUR 1.99 page (shared/experiments/gateRevealArm.ts), named for
- * #incoming-surveys (Mark, 17 Nov: "whether the Core Archetype was shown or not"). Kept apart
- * from ExperimentAxis on purpose: the axes drive the readouts, the trends and the digest,
- * and none of them reads this test yet.
+ * #incoming-surveys (Mark, 17 Nov: "whether the Core Archetype was shown or not"), and the
+ * price test that replaced it (shared/experiments/gatePriceArm.ts, Marcus 24 Nov: "A · Fixed
+ * €1.99", "B · Choose your price"), stamped under the same key. Kept apart from ExperimentAxis
+ * on purpose: the axes drive the readouts, the trends and the digest, and none of them reads
+ * these tests yet.
  */
 export const GATE_REVEAL_TITLE = "€1.99 page";
 
-export const GATE_REVEAL_LABELS: Record<GateRevealArm, string> = {
+export const GATE_REVEAL_LABELS: Record<GateArmStamp, string> = {
   reveal: "Core Archetype shown (new page)",
   control: "Core Archetype not shown (today's page)",
+  choose: "Choose your price (new page)",
+  fixed: "Fixed €1.99 (today's page)",
 };
+
+/**
+ * The E07 gift email's holdout (shared/experiments/initialGiftArm.ts), named for the Slack
+ * posts. Kept apart from ExperimentAxis like the 50/50 above: no readout reads it through the
+ * axes. `gift` was handed the Core Archetype free a day after the EUR 1.99 page stopped them.
+ */
+export const GIFT_EMAIL_TITLE = "Gift email (E07)";
+
+export const GIFT_EMAIL_LABELS: Record<InitialGiftArm, string> = {
+  gift: "Gifted (Core Archetype free on day 1)",
+  holdout: "Held out (no gift email)",
+};
+
+/**
+ * A reader whose first page was not the landing page (/survey, a glossary term): the landing
+ * test's cookie is set on "/" only, so they were in no arm, and "Not recorded" would read as
+ * a stamp that failed.
+ */
+export const NO_LANDING_PAGE = "No landing page";

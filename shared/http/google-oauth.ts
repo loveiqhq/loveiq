@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
+
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
@@ -175,7 +178,7 @@ export async function getGoogleAccessToken(
    * Tried FIRST, before the refresh token, because on production it should always
    * win; locally `VERCEL_OIDC_TOKEN` is absent and the rest of the chain applies.
    */
-  const oidc = oidcToken ?? process.env.VERCEL_OIDC_TOKEN;
+  const oidc = oidcToken ?? (process.env.VERCEL_OIDC_TOKEN || readOidcTokenFile(true));
   const wifAudience = process.env.GOOGLE_WORKLOAD_IDENTITY_AUDIENCE;
   if (oidc && wifAudience) {
     const federated = await federate(oidc, wifAudience);
@@ -540,12 +543,58 @@ export function readVercelOidcToken(request: Request): string | null {
   return request.headers.get(VERCEL_OIDC_HEADER) ?? process.env.VERCEL_OIDC_TOKEN ?? null;
 }
 
+/**
+ * AWS: a sidecar on the host mints the OIDC JWT and writes it atomically to
+ * `GOOGLE_OIDC_TOKEN_FILE` (shared tmpfs). Read per exchange, not cached: the file is
+ * tiny, rotates every ~10 minutes, and the Google ACCESS token (cached above) is what
+ * saves the round trips. A missing, empty or unreadable file means "no token", exactly
+ * like an absent Vercel token. Never logs the token or the path.
+ */
+function readOidcTokenFile(report = false): string | null {
+  const path = process.env.GOOGLE_OIDC_TOKEN_FILE?.trim();
+  if (!path) return null;
+  if (!isAbsolute(path)) {
+    if (report)
+      logger.warn("google oauth: GOOGLE_OIDC_TOKEN_FILE is not an absolute path, ignored");
+    return null;
+  }
+  try {
+    // path comes from operator-set env, not user input
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    const token = readFileSync(path, "utf8").trim();
+    if (token) return token;
+    if (report) logger.warn("google oauth: GOOGLE_OIDC_TOKEN_FILE is empty, no OIDC token");
+  } catch (err) {
+    if (report) {
+      logger.warn(
+        { code: (err as NodeJS.ErrnoException).code },
+        "google oauth: GOOGLE_OIDC_TOKEN_FILE is unreadable, no OIDC token"
+      );
+    }
+  }
+  return null;
+}
+
 export function googleCredentialShape(oidcToken?: string | null): string {
+  // Which source supplied the token: names only. A passed-in token equal to the env
+  // value is the env one; any other passed-in token came from the request header.
+  const envOidc = process.env.VERCEL_OIDC_TOKEN || null;
+  const fileOidc = readOidcTokenFile();
+  const oidcSrc = oidcToken
+    ? oidcToken === envOidc
+      ? "env"
+      : "request"
+    : envOidc
+      ? "env"
+      : fileOidc
+        ? "file"
+        : "none";
   const flags = [
     // The RESOLVED token, not the env var. Reporting the env var was itself
     // misleading: it is only populated in local dev, so this would have kept
     // saying oidc=0 in production even after the header fix worked.
-    `oidc=${(oidcToken ?? process.env.VERCEL_OIDC_TOKEN) ? 1 : 0}`,
+    `oidc=${oidcSrc === "none" ? 0 : 1}`,
+    `oidcsrc=${oidcSrc}`,
     `wif=${process.env.GOOGLE_WORKLOAD_IDENTITY_AUDIENCE ? 1 : 0}`,
     `imp=${process.env.GOOGLE_IMPERSONATE_SERVICE_ACCOUNT ? 1 : 0}`,
     `sakey=${process.env.GOOGLE_SERVICE_ACCOUNT_KEY ? 1 : 0}`,

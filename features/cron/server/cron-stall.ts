@@ -54,24 +54,11 @@ export const CRON_MAX_AGE_MS: Record<string, number> = {
   // Every 30 minutes, so 90 minutes of silence is two missed ticks — the same
   // window the route itself looks back over.
   "ux-review": 90 * 60_000,
-  "conversion-digest": 26 * 3_600_000,
   // Daily at 08:30 UTC, keeping the drop-off KPI page in Notion current: summary, picture, rows.
   "kpi-dropoff": 26 * 3_600_000,
   // Daily at 08:15 UTC, keeping 📊 KPI in Notion live: columns, High KPI summaries, rows.
   "kpi-weekly": 26 * 3_600_000,
-  /**
-   * WEEKLY, so eight days of silence is one missed run. Re-enabled 2026-09-19
-   * after 2026-07-26's pause, and weekly rather than daily on purpose: the daily
-   * and weekly messages carry the same 30-day chart rail, and `conversion-digest`
-   * already posts a decision plus the per-experiment charts every morning.
-   *
-   * A generous window matters more here than elsewhere — a weekly cron that dies
-   * is invisible for a week by definition, which is exactly the failure this
-   * watch list exists to catch.
-   */
-  "funnel-digest": 8 * 24 * 3_600_000,
-  // Daily, twenty minutes after the conversion digest, so it checks the numbers that were
-  // just published. Silent on a normal day like the brief and the miner — a disagreement is
+  // Daily at 09:20 UTC. Silent on a normal day like the brief and the miner — a disagreement is
   // the only thing it posts — so it is watched for exactly that reason: a dead reconciler
   // and a set of numbers that agree look identical from the outside.
   "brain-reconcile": 26 * 3_600_000,
@@ -125,6 +112,15 @@ export const CRON_MAX_AGE_MS: Record<string, number> = {
   // Daily, straight after the miner in the same GitHub job: decisions that may not both
   // stand. It records a run whether or not anything changed, so a missing day shows.
   "brain-radar": 26 * 3_600_000,
+  // Nightly at 03:41 in GitHub Actions: the Funding Radar's scout. It records a run whether or
+  // not it found anything, so a missing night means Ajna's deadlines went unchecked.
+  "brain-funding": 26 * 3_600_000,
+  // MONTHLY, the 1st at 04:41 in GitHub Actions: the Funding Radar's recall audit. 32 days is
+  // one missed month, and a missed month means nobody measured what the radar misses.
+  "brain-funding-audit": 32 * 24 * 3_600_000,
+  // Hourly at :17: the Funding Radar's Sheet, Notion and emails. Three hours is two missed
+  // runs, and a 24-hour last call cannot wait longer than that.
+  "funding-sync": 3 * 3_600_000,
   // Every six hours in GitHub Actions: Slack screenshots described in words. It records a
   // run whether or not anything was new, so thirteen hours is two missed runs.
   "brain-slack-media": 13 * 3_600_000,
@@ -188,6 +184,8 @@ export const GITHUB_WORKFLOW: Record<string, string> = {
   "brain-night-shift": "brain-daily.yml",
   "brain-radar": "brain-daily.yml",
   "brain-slack-media": "brain-daily.yml",
+  "brain-funding": "brain-daily.yml",
+  "brain-funding-audit": "brain-daily.yml",
   // All three run in brain-daily.yml's `brain-health` job; start that one.
   "brain-health": "brain-daily.yml",
   "brain-battery-retrieval": "brain-daily.yml",

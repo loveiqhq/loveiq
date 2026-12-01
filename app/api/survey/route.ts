@@ -2,7 +2,11 @@ import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { z } from "zod";
-import { QUESTION_ORDER_ARM_KEY, questionOrderArmAt } from "@shared/experiments/questionOrderArm";
+import {
+  isSurvey2Run,
+  QUESTION_ORDER_ARM_KEY,
+  questionOrderArmOfSubmission,
+} from "@shared/experiments/questionOrderArm";
 import {
   EMAIL_QUESTION_ARM_KEY,
   EMAIL_QUESTION_WINNER,
@@ -48,10 +52,12 @@ import {
   isInInitialGateCohort,
   joinInitialGateCohort,
 } from "@features/report/server/initialGateState";
-import { gateRevealArmFor } from "@features/report/server/gateRevealSwitch";
-import { GATE_REVEAL_ARM_KEY } from "@shared/experiments/gateRevealArm";
+import { gatePriceArmFor, gateRevealArmFor } from "@features/report/server/gateRevealSwitch";
+import { GATE_REVEAL_ARM_KEY, type GateRevealArm } from "@shared/experiments/gateRevealArm";
+import type { GatePriceArm } from "@shared/experiments/gatePriceArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import { surveyAnswersSchema } from "@features/survey/server/answersSchema";
+import { expertTalkRequestOf, postExpertTalkRequest } from "@features/survey/server/expertTalkPost";
 import {
   computeSurveyScoring,
   ensureSubmissionScored,
@@ -83,6 +89,20 @@ import {
 import { initialUnlockEmail } from "@features/report/server/emails/initial-unlock";
 import { reportFullEmail } from "@features/report/server/emails/report-full";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
+
+/**
+ * The half the pre-report wizard's map names the EUR 1.99 page's offer by (the reply's
+ * `initialGateArm`): Mark's 50/50's own half; in the price test that replaced it, today's page
+ * (`fixed`) as that 50/50's `control`, its EUR 1.99, and nothing for the half that chooses its
+ * price, whose map then names no price at all (offerForGateArm's "today").
+ */
+function wizardGateArm(
+  revealArm: GateRevealArm | null,
+  priceArm: GatePriceArm | null
+): GateRevealArm | null {
+  if (priceArm) return priceArm === "fixed" ? "control" : null;
+  return revealArm;
+}
 
 let _resend: Resend | null = null;
 function getResend(): Resend | null {
@@ -228,15 +248,22 @@ async function replyWithExistingSubmission(
     scheduleAfterResponse("pts-claim-report", () => reportClaimProblem(claim, existing.id));
   }
   const gated = await isInInitialGateCohort(existing.id);
-  const revealArm = gated && !prepaidToken ? await gateRevealArmFor(sessionId) : null;
+  const [revealArm, priceArm] =
+    gated && !prepaidToken
+      ? await Promise.all([gateRevealArmFor(sessionId), gatePriceArmFor(sessionId)])
+      : [null, null];
+  const wizardArm = wizardGateArm(revealArm, priceArm);
   const response = NextResponse.json(
     {
       success: true,
       submissionId: existing.id,
       ...(reportToken ? { reportToken } : {}),
       ...(claim ? claimResponseFields(claim) : {}),
-      ...(gated ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS } : {}),
-      ...(revealArm ? { initialGateArm: revealArm } : {}),
+      // No price for the half that chooses its own.
+      ...(gated && priceArm !== "choose"
+        ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS }
+        : {}),
+      ...(wizardArm ? { initialGateArm: wizardArm } : {}),
     },
     { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
   );
@@ -580,20 +607,57 @@ export async function POST(request: Request) {
    * Only stamped when a session id is present, which preserves the
    * "no session, no stamp" rule the landing arm follows: a crawler or a direct
    * hit still produces no utm_tracker at all rather than a bare {} .
+   *
+   * SURVEY 2.0 (Mark's Survey Review, 19 Nov 2026) is a third order, given by a switch rather
+   * than the session id, so it can't be recomputed from the start. Its answers say it instead:
+   * every 2.0 run answers its three closing questions (17001-17003), which no other order asks
+   * (questionOrderArmOfSubmission).
    */
-  const questionOrderArm = sessionId ? questionOrderArmAt(sessionId, Date.parse(startedAt)) : null;
+  const questionOrderArm = sessionId
+    ? questionOrderArmOfSubmission(sessionId, Date.parse(startedAt), Object.keys(answers))
+    : null;
   /**
    * Mark's 50/50 of his new EUR 1.99 page (gateRevealArm.ts), while its switch is on: from the
    * same session id, so it is the half the browser's sheets followed and the report's gate will
    * follow. A buyer who paid before the survey meets no EUR 1.99 page, so is in neither half.
+   * The price test that replaced it (gatePriceArm.ts) by the same rules, from the same session:
+   * while it runs the 50/50 gives no half, and its own (`fixed`, `choose`) is stamped instead.
    */
-  const gateRevealArm = sessionId && !prepaidToken ? await gateRevealArmFor(sessionId) : null;
+  const [gateRevealArm, gatePriceArm] =
+    sessionId && !prepaidToken
+      ? await Promise.all([gateRevealArmFor(sessionId), gatePriceArmFor(sessionId)])
+      : [null, null];
 
+  let mergedUtmTracker = await stampLandingArm(utmTracker, { arm: !prepaidToken });
+  /**
+   * The first page this browser opened. Unlike the stamps below it is attribution, which
+   * the session id cannot give back, so it may start a tracker of its own: a visitor who
+   * came straight to a glossary term from an AI chat carries no campaign, no referrer and
+   * no landing cookie, and their first page is the whole answer to "where from". AP reads
+   * the tracker's keys, so a tracker holding only this classifies as a null one does.
+   * A report's address holds its token, which must not reach the database. A crawler or
+   * our own probes start none: proxy.ts's filter for a visit, the same regex and cookie.
+   *
+   * It goes FIRST (23 Nov 2026). Stamped after the arms, it started a tracker they had
+   * already been refused for, so a reader who came straight to /survey kept no arm at all:
+   * 6 of the 7 such finishers from 17 to 23 Nov had no EUR 1.99 page half on record, and
+   * the Slack posts and payments that read the stamp showed none. Near the 1000-char
+   * budget the first page now wins over the arms, which the session id gives back.
+   */
+  const notVisitor =
+    BOT_UA_REGEX.test(request.headers.get("user-agent") || "") ||
+    isProbeRequest(request.headers.get("cookie"));
+  if (landingPath && !notVisitor) {
+    mergedUtmTracker = mergeTrackerArm(
+      mergedUtmTracker ?? "{}",
+      LANDING_PATH_TRACKER_KEY,
+      redactReportToken(landingPath).slice(0, 100)
+    );
+  }
   // A visitor who paid before the survey is in no landing arm (stampLandingArm), and is
   // labelled by the server, never the browser: `journey` is stripped from everyone
-  // else's tracker. Like every stamp here it never creates a tracker; the entitlement's
+  // else's tracker. Like every stamp below it never creates a tracker; the entitlement's
   // consumed_submission_id is the record, the label a convenience for grouping.
-  let mergedUtmTracker = await stampLandingArm(utmTracker, { arm: !prepaidToken });
   mergedUtmTracker = mergeTrackerArm(
     mergedUtmTracker,
     JOURNEY_TRACKER_KEY,
@@ -608,14 +672,15 @@ export async function POST(request: Request) {
    * have no tracker and all of them have a session id — so stamping the arm
    * unconditionally would pull every one of them into those charts as 'direct',
    * inflating that bucket by more than half. So the C13 arm only joins a tracker
-   * that exists already: the client's, or the one the landing stamp made.
+   * that exists already: the client's, the one the landing stamp made, or the one the
+   * first page started above.
    *
    * The arm is a pure function of the session id and the run's start, both stored on
    * the submission, so nothing is lost: an unstamped respondent's arm is recomputed
    * rather than read. The stamp is a convenience for grouping, never the record.
    *
-   * It commits only if it still fits the 1000-char budget, AFTER the landing arm,
-   * so a tracker near the limit loses this stamp and keeps the older one. A client's
+   * It commits only if it still fits the 1000-char budget, AFTER the landing arm and
+   * the first page, so a tracker near the limit loses this stamp and keeps the older ones. A client's
    * own `question_order_arm` is dropped either way, as the landing stamp drops its
    * `landing_variant`: the arm is derived, never claimed. The rules live in
    * `mergeTrackerArm`, shared with the email question test's arm below.
@@ -636,27 +701,13 @@ export async function POST(request: Request) {
     // session id: our survey always sends one, so we can't say what such a caller saw.
     sessionId && !prepaidToken ? EMAIL_QUESTION_WINNER : null
   );
-  // Mark's 50/50, by the same rules: derived, never claimed, never starting a tracker.
-  mergedUtmTracker = mergeTrackerArm(mergedUtmTracker, GATE_REVEAL_ARM_KEY, gateRevealArm);
-  /**
-   * The first page this browser opened. Unlike the arms above it is attribution, which
-   * the session id cannot give back, so it may start a tracker of its own: a visitor who
-   * came straight to a glossary term from an AI chat carries no campaign, no referrer and
-   * no landing cookie, and their first page is the whole answer to "where from". AP reads
-   * the tracker's keys, so a tracker holding only this classifies as a null one does.
-   * A report's address holds its token, which must not reach the database. A crawler or
-   * our own probes start none: proxy.ts's filter for a visit, the same regex and cookie.
-   */
-  const notVisitor =
-    BOT_UA_REGEX.test(request.headers.get("user-agent") || "") ||
-    isProbeRequest(request.headers.get("cookie"));
-  if (landingPath && !notVisitor) {
-    mergedUtmTracker = mergeTrackerArm(
-      mergedUtmTracker ?? "{}",
-      LANDING_PATH_TRACKER_KEY,
-      redactReportToken(landingPath).slice(0, 100)
-    );
-  }
+  // Mark's 50/50, by the same rules: derived, never claimed, never starting a tracker. The price
+  // test's half under the same key, so the tracker gains no key the sparklines don't know.
+  mergedUtmTracker = mergeTrackerArm(
+    mergedUtmTracker,
+    GATE_REVEAL_ARM_KEY,
+    gatePriceArm ?? gateRevealArm
+  );
 
   if (website) {
     // Honeypot field was filled — almost certainly a bot. Fire-and-forget
@@ -712,6 +763,7 @@ export async function POST(request: Request) {
       optionOrder,
       marketingOptIn,
       marketingOptInVia,
+      survey2: isSurvey2Run(Object.keys(answers)),
       stateOfDesireTicked: stateOfDesireTicked === true,
     });
     const tSubmit = performance.now();
@@ -861,6 +913,23 @@ export async function POST(request: Request) {
         stateOfDesireTicked: stateOfDesireTicked === true,
       });
     });
+
+    // Survey 2.0's free expert talk (LoveIQ Sync, 26 Nov 2026): a Yes with a number goes to
+    // #expert-talks for Mark and Marcus, once. A job of its own, so the journey post's reads
+    // never hold it up and its failure never takes the request with it.
+    const expertTalk = isExisting
+      ? null
+      : expertTalkRequestOf({
+          submissionId,
+          firstName: normalizedFirstName,
+          email: normalizedEmail,
+          answers,
+        });
+    if (expertTalk) {
+      scheduleAfterResponse("survey-expert-talk-slack", async () => {
+        await postExpertTalkRequest(expertTalk);
+      });
+    }
 
     scheduleAfterResponse("personal-report-bootstrap", async () => {
       await ensurePersonalReportForSubmission({
@@ -1070,11 +1139,17 @@ export async function POST(request: Request) {
         // route tells it, to a reader allowed to see it.
         // Pay to start: whether the report is unlocked, and the wizard its offer shows.
         ...(claim ? claimResponseFields(claim) : {}),
-        // The EUR 1.99 gate will stop this reader: the pre-report map names its price.
-        ...(gated ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS } : {}),
+        // The EUR 1.99 gate will stop this reader: the pre-report map names its price. Not for
+        // the price test's half that chooses its own.
+        ...(gated && gatePriceArm !== "choose"
+          ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS }
+          : {}),
         // Which half of Mark's 50/50 that gate is: his new page, or today's. The wizard's map
-        // names that page's offer, as the survey's sheets did (Mark, 13 and 16 Nov).
-        ...(gated && gateRevealArm ? { initialGateArm: gateRevealArm } : {}),
+        // names that page's offer, as the survey's sheets did (Mark, 13 and 16 Nov); in the
+        // price test, today's page's EUR 1.99, or no price for the other half (wizardGateArm).
+        ...(gated && wizardGateArm(gateRevealArm, gatePriceArm)
+          ? { initialGateArm: wizardGateArm(gateRevealArm, gatePriceArm) }
+          : {}),
       },
       {
         // The response carries a fresh report access token — never let

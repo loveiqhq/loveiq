@@ -30,7 +30,7 @@ const isLocalTarget = targetHost === "localhost" || targetHost === "127.0.0.1";
  * The pin reaches `next dev` only. A production build — CI's e2e job, and
  * visual-regression.yml — names the cookie `__Host-liq_lv` (below), so there a
  * bare `/` is still a coin flip. A spec whose assertions depend on the arm opens
- * `/?variant=video` or `/?variant=pain_point` instead, as the visual
+ * `/?variant=video` or `/?variant=pain_point_c` instead, as the visual
  * baselines, the a11y list and the landing specs do.
  *
  * Remote: deliberately NO arm cookie. Deployed builds name it `__Host-liq_lv`, and
@@ -140,11 +140,19 @@ export default defineConfig({
   // leave it ambiguous which of the two was actually measured.
   webServer: isLocalTarget
     ? {
-        command: "npm run build && npm run start",
+        // CI builds in its own step first (E2E_PREBUILT, ci.yml), so here it only starts it.
+        command:
+          process.env.E2E_PREBUILT === "1" ? "npm run start" : "npm run build && npm run start",
         url: baseURL,
         // The survey's `?sheets=` preview, which production refuses, works on this test
         // server only (e2e/survey-sheets.spec.ts); no spec without the parameter sees a sheet.
-        env: { ...process.env, SURVEY_SHEETS_PREVIEW: "1" } as Record<string, string>,
+        // Pay to start's switch is pinned on: off, proxy.ts sends both offer pages to /survey
+        // (retired 27 Nov 2026), and pay-to-start.spec.ts and the a11y list open those pages.
+        env: {
+          ...process.env,
+          SURVEY_SHEETS_PREVIEW: "1",
+          SYSTEM_FLAG_pay_to_start_checkout: "true",
+        } as Record<string, string>,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
         stdout: "ignore",

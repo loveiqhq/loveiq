@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest";
+import { http, HttpResponse } from "msw";
+import { server } from "@/__tests__/__fixtures__/msw-server";
 
 // Mock crypto for deterministic nonce generation
 vi.stubGlobal("crypto", {
@@ -94,6 +96,7 @@ import {
   shouldCountVisit,
 } from "@/proxy";
 import { renderBrandHeader } from "@shared/emails/shared";
+import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 import logger from "@shared/observability/logger";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -257,7 +260,7 @@ describe("proxy middleware", () => {
 
   it("keeps pages and API responses Cross-Origin-Resource-Policy: same-origin", async () => {
     // Signed in, so the admin paths reach the header instead of returning a 401 first.
-    mockGetUser.mockResolvedValue({ data: { user: { email: "admin@loveiq.org" } } });
+    mockGetUser.mockResolvedValue({ data: { user: { email: "ap-team@loveiq.org" } } });
     // The last two end in .png but sit under /api and /admin: the submission API
     // parseInt()s `2373.png` to 2373 and answers with that submission.
     for (const path of [
@@ -269,7 +272,15 @@ describe("proxy middleware", () => {
     ]) {
       // Cleared per path: a path that never sets the header must not pass on the last one's.
       mockResponseHeaders.clear();
-      await proxy(makeNextRequest(`http://localhost:3000${path}`));
+      await proxy(
+        makeNextRequest(
+          `http://localhost:3000${path}`,
+          undefined,
+          undefined,
+          undefined,
+          String(Date.now())
+        )
+      );
       expect(mockResponseHeaders.get("Cross-Origin-Resource-Policy"), path).toBe("same-origin");
     }
   });
@@ -504,6 +515,94 @@ describe("proxy middleware", () => {
     expect(csp).toContain("frame-ancestors 'none'");
   });
 
+  /**
+   * The matcher used to leave Next's prefetches out (`missing`), and with them the staging gate:
+   * any request carrying a `next-router-prefetch` header read a gated page in full (found 23 Nov
+   * 2026, confirmed on staging). The proxy now runs on them, gates them, and stops there, so a
+   * prefetch still gets no CSP, no cookie and no visit counted, as before.
+   */
+  describe("Next prefetches", () => {
+    const VALID_STAGING_SESSION = Array.from({ length: 32 }, (_, i) =>
+      i.toString(16).padStart(2, "0")
+    ).join("");
+    const prefetch = (url: string, header: [string, string], cookie?: string) => {
+      const request = makeNextRequest(url, cookie) as unknown as { headers: Headers };
+      request.headers.set(header[0], header[1]);
+      return request as never;
+    };
+
+    it("are not left out by the matcher, so the staging gate meets them", async () => {
+      expect(config.matcher[0]).not.toHaveProperty("missing");
+      process.env.STAGING_PASSWORD = "test-staging-pw";
+
+      await proxy(prefetch("http://localhost:3000/mira", ["next-router-prefetch", "1"]));
+      expect(mockRedirect).toHaveBeenCalledWith(
+        expect.objectContaining({ href: "http://localhost:3000/login?next=%2Fmira" })
+      );
+      mockRedirect.mockClear();
+      await proxy(prefetch("http://localhost:3000/mira", ["purpose", "prefetch"]));
+      expect(mockRedirect).toHaveBeenCalledTimes(1);
+    });
+
+    it("get nothing else from the proxy once through the gate: no CSP, no cookie, no visit", async () => {
+      process.env.STAGING_PASSWORD = "test-staging-pw";
+      await proxy(
+        prefetch(
+          "http://localhost:3000/survey",
+          ["next-router-prefetch", "1"],
+          VALID_STAGING_SESSION
+        )
+      );
+      delete process.env.STAGING_PASSWORD;
+      await proxy(prefetch("http://localhost:3000/", ["next-router-prefetch", "1"]));
+
+      expect(mockRedirect).not.toHaveBeenCalled();
+      expect(mockResponseHeaders.size).toBe(0);
+      expect(mockCookiesSet).not.toHaveBeenCalled();
+      expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    // Review of #803 (automated security review, 28 Nov): the early return also skipped the
+    // admin gate and the stripping of our internal headers. An admin path runs the whole proxy,
+    // and a prefetch never passes a client's own copy of a header only this proxy may set.
+    it("meet the admin gate on an admin path", async () => {
+      await proxy(prefetch("http://localhost:3000/admin/ap", ["next-router-prefetch", "1"]));
+      expect(mockRedirect).toHaveBeenCalledWith(
+        expect.objectContaining({ href: expect.stringContaining("/admin/login") })
+      );
+    });
+
+    it("never pass on a client's own copy of a header only the proxy sets", async () => {
+      const request = prefetch("http://localhost:3000/", [
+        "next-router-prefetch",
+        "1",
+      ]) as unknown as {
+        headers: Headers;
+      };
+      for (const name of [
+        "x-liq-new-visit",
+        "x-liq-new-visit-utm",
+        "x-liq-new-visit-offer",
+        "x-liq-new-survey",
+        "x-admin-email",
+      ]) {
+        request.headers.set(name, "spoofed");
+      }
+      await proxy(request as never);
+      const passed = mockNextOpts.value?.request?.headers;
+      expect(passed).toBeInstanceOf(Headers);
+      for (const name of [
+        "x-liq-new-visit",
+        "x-liq-new-visit-utm",
+        "x-liq-new-visit-offer",
+        "x-liq-new-survey",
+        "x-admin-email",
+      ]) {
+        expect(passed!.get(name)).toBeNull();
+      }
+    });
+  });
+
   it("allows /api/health through the staging gate", async () => {
     process.env.STAGING_PASSWORD = "test-staging-pw";
 
@@ -514,6 +613,20 @@ describe("proxy middleware", () => {
       expect.objectContaining({
         type: "api_request",
         path: "/api/health",
+      })
+    );
+  });
+
+  it("allows /api/build-info through the staging gate, so a deploy can check its commit", async () => {
+    process.env.STAGING_PASSWORD = "test-staging-pw";
+
+    await proxy(makeNextRequest("http://localhost:3000/api/build-info"));
+
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "api_request",
+        path: "/api/build-info",
       })
     );
   });
@@ -598,7 +711,7 @@ describe("proxy middleware", () => {
     const adminUrl = "http://localhost:3000/admin/dashboard";
 
     it("re-stamps __admin_activity with a 7-day maxAge on active admin requests", async () => {
-      mockGetUser.mockResolvedValue({ data: { user: { email: "admin@loveiq.org" } } });
+      mockGetUser.mockResolvedValue({ data: { user: { email: "ap-team@loveiq.org" } } });
       const fiveMinAgo = String(Date.now() - 5 * 60 * 1000);
 
       await proxy(makeNextRequest(adminUrl, undefined, undefined, undefined, fiveMinAgo));
@@ -614,18 +727,56 @@ describe("proxy middleware", () => {
     });
 
     it("forces re-auth (redirect) when the last activity is older than 30 minutes", async () => {
-      mockGetUser.mockResolvedValue({ data: { user: { email: "admin@loveiq.org" } } });
+      mockGetUser.mockResolvedValue({ data: { user: { email: "ap-team@loveiq.org" } } });
       const fortyMinAgo = String(Date.now() - 40 * 60 * 1000);
 
-      await proxy(makeNextRequest(adminUrl, undefined, undefined, undefined, fortyMinAgo));
+      const res = await proxy(
+        makeNextRequest(adminUrl, undefined, undefined, undefined, fortyMinAgo)
+      );
 
       expect(mockRedirect).toHaveBeenCalledWith(
         expect.objectContaining({ href: expect.stringContaining("error=idle_timeout") })
       );
+      // The stale stamp stays, so a reload is idle again rather than stampless and let in.
+      expect(
+        (res as unknown as { cookies: { delete: Mock } }).cookies.delete
+      ).not.toHaveBeenCalled();
+      expect(mockCookiesSet.mock.calls.some((call) => call[0] === "__admin_activity")).toBe(false);
+    });
+
+    it("treats a session with no activity stamp as idle (a sign-in always writes one)", async () => {
+      mockGetUser.mockResolvedValue({ data: { user: { email: "ap-team@loveiq.org" } } });
+      await proxy(makeNextRequest(adminUrl));
+      expect(mockRedirect).toHaveBeenCalledWith(
+        expect.objectContaining({ href: expect.stringContaining("error=idle_timeout") })
+      );
+      expect(mockCookiesSet.mock.calls.some((call) => call[0] === "__admin_activity")).toBe(false);
+    });
+
+    it("opens the admin only for the team account: another session on the site is not a sign-in", async () => {
+      mockGetUser.mockResolvedValue({ data: { user: { email: "mb@loveiq.org" } } });
+      const fresh = String(Date.now());
+      await proxy(makeNextRequest(adminUrl, undefined, undefined, undefined, fresh));
+      expect(mockRedirect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          href: "http://localhost:3000/admin/login?next=%2Fadmin%2Fdashboard",
+        })
+      );
+      const res = await proxy(
+        makeNextRequest(
+          "http://localhost:3000/api/admin/stats",
+          undefined,
+          undefined,
+          undefined,
+          fresh
+        )
+      );
+      expect((res as unknown as { status: number }).status).toBe(401);
+      expect(mockCookiesSet.mock.calls.some((call) => call[0] === "__admin_activity")).toBe(false);
     });
 
     it("returns 401 JSON (not a redirect) for idle /api/admin/* callers", async () => {
-      mockGetUser.mockResolvedValue({ data: { user: { email: "admin@loveiq.org" } } });
+      mockGetUser.mockResolvedValue({ data: { user: { email: "ap-team@loveiq.org" } } });
       const fortyMinAgo = String(Date.now() - 40 * 60 * 1000);
 
       const res = await proxy(
@@ -640,6 +791,9 @@ describe("proxy middleware", () => {
 
       expect((res as unknown as { status: number }).status).toBe(401);
       expect(mockRedirect).not.toHaveBeenCalled();
+      expect(
+        (res as unknown as { cookies: { delete: Mock } }).cookies.delete
+      ).not.toHaveBeenCalled();
     });
   });
 
@@ -667,7 +821,7 @@ describe("proxy middleware", () => {
     });
 
     it("keeps it when the idle timeout signs the admin out", async () => {
-      mockGetUser.mockResolvedValue({ data: { user: { email: "admin@loveiq.org" } } });
+      mockGetUser.mockResolvedValue({ data: { user: { email: "ap-team@loveiq.org" } } });
       await proxy(
         makeNextRequest(
           "http://localhost:3000/admin/ap?period=7d",
@@ -726,12 +880,13 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
   const variantHeader = () => mockNextOpts.value?.request?.headers?.get("x-landing-variant");
   const withCookie = (arm: string) =>
     makeNextRequest("http://localhost:3000/", undefined, undefined, undefined, undefined, arm);
-  const LIVE = ["video", "pain_point"];
+  // Since the 24 Nov 2026 sync: the video page against the pain-point page's version C.
+  const LIVE = ["video", "pain_point_c"];
 
   it("assigns one of the two live arms on / and mints it as a sticky cookie", async () => {
     await proxy(makeNextRequest("http://localhost:3000/"));
-    // Round 4 is the video page vs the new pain-point page, 50/50 — either is valid here,
-    // and both sides of the coin are proved reachable below.
+    // Round 4 is the video page vs the pain-point page's version C, 50/50 — either is valid
+    // here, and both sides of the coin are proved reachable below.
     expect(LIVE).toContain(variantHeader());
     const calls = landingCookieCalls();
     expect(calls).toHaveLength(1);
@@ -745,15 +900,15 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
     /**
      * Driven through crypto.getRandomValues directly, so a coin that could only ever
      * land on one side — the bug a hard-coded arm would be — fails here rather than
-     * passing by never being exercised. Even bytes are arm A, odd bytes arm B.
+     * passing by never being exercised. Even bytes are arm A, odd bytes arm C.
      */
     const original = globalThis.crypto.getRandomValues;
     try {
       for (const [byte, arm] of [
         [0, "video"],
-        [1, "pain_point"],
+        [1, "pain_point_c"],
         [2, "video"],
-        [255, "pain_point"],
+        [255, "pain_point_c"],
       ] as const) {
         (globalThis.crypto as { getRandomValues: (a: Uint8Array) => Uint8Array }).getRandomValues =
           (buf: Uint8Array) => {
@@ -804,9 +959,17 @@ describe("proxy middleware — landing A/B (__liq_lv)", () => {
      * `white` is the one that matters: every visitor between round 2's end
      * (2026-09-19) and this round's launch holds it for a year. Kept sticky, it would
      * have parked every returning visitor in arm A, and only new visitors could ever
-     * reach B. `white_prev` and `control` are older still.
+     * reach B. `white_prev` and `control` are older still. `pain_point` is B, paused at the
+     * 24 Nov 2026 sync: its visitors get a fresh coin between A and C.
      */
-    for (const old of ["white", "white_prev", "control", "white_card", "white_video"]) {
+    for (const old of [
+      "white",
+      "white_prev",
+      "control",
+      "white_card",
+      "white_video",
+      "pain_point",
+    ]) {
       mockNextOpts.value = null;
       mockCookiesSet.mockClear();
       await proxy(withCookie(old));
@@ -1002,7 +1165,7 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     await proxy(makeVisitRequest({ dest: "document" }));
     // The visit is tagged with the arm this same request was assigned on "/".
     const visitArm = mockNextOpts.value?.request?.headers?.get("x-liq-new-visit");
-    expect(["video", "pain_point"]).toContain(visitArm);
+    expect(["video", "pain_point_c"]).toContain(visitArm);
     expect(visitArm).toBe(mockNextOpts.value?.request?.headers?.get("x-landing-variant"));
     const dvCall = mockCookiesSet.mock.calls.find((c) => c[0] === "liq_dv");
     expect(dvCall).toBeDefined();
@@ -1336,5 +1499,118 @@ describe("Mira's email links", () => {
   it("caps what it keeps, so a pasted wall of text can't fill the cookie", async () => {
     await proxy(makeNextRequest(`https://www.loveiq.org/mira/nudges?t=${"a".repeat(5000)}`));
     expect(cookieSet().mock.calls[0]![1]).toHaveLength(200);
+  });
+});
+
+/**
+ * Pay to start is retired (27 Nov 2026). While its switch is off, a visitor to either offer's
+ * page goes to the free survey, answered before the visit is counted; a buyer's ways back stay.
+ * The switch is read from a stand-in PostgREST, as production reads it.
+ */
+describe("pay to start, retired", () => {
+  const DB = "https://flags.test";
+  const OFFER_PAGES = ["/sexual-archetype", "/sexual-archetype/initial"];
+  let switchReads = 0;
+
+  /** system_flags as PostgREST answers for the switch: its row, or no answer at all. */
+  function switchIs(state: "on" | "off" | "unreadable") {
+    server.use(
+      http.get(`${DB}/rest/v1/system_flags`, ({ request }) => {
+        if (new URL(request.url).searchParams.get("key") !== "eq.pay_to_start_checkout") {
+          return HttpResponse.json([]);
+        }
+        switchReads++;
+        return state === "unreadable"
+          ? HttpResponse.error()
+          : HttpResponse.json([{ enabled: state === "on" }]);
+      })
+    );
+  }
+
+  /** A person's page load: a document GET, which the visit count would count. */
+  function visit(path: string) {
+    const request = makeNextRequest(`https://www.loveiq.org${path}`) as unknown as {
+      headers: Headers;
+    };
+    request.headers.set("sec-fetch-dest", "document");
+    return request as never;
+  }
+
+  beforeEach(() => {
+    process.env.SUPABASE_URL = DB;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
+    __resetSystemFlagsCacheForTests();
+    switchReads = 0;
+    mockRedirect.mockClear();
+    mockCookiesSet.mockClear();
+    mockNextOpts.value = null;
+  });
+
+  afterEach(() => {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    __resetSystemFlagsCacheForTests();
+  });
+
+  it("sends a visitor to the free survey while the switch is off, with the address's parameters", async () => {
+    switchIs("off");
+    for (const page of OFFER_PAGES) {
+      mockRedirect.mockClear();
+      await proxy(visit(`${page}?utm_source=google&utm_campaign=pts&gclid=Cj0abc`));
+      expect(mockRedirect, page).toHaveBeenCalledTimes(1);
+      const [target, init] = mockRedirect.mock.calls[0] as unknown as [
+        URL,
+        { status: number; headers: Record<string, string> },
+      ];
+      expect(target.toString(), page).toBe(
+        "https://www.loveiq.org/survey?utm_source=google&utm_campaign=pts&gclid=Cj0abc"
+      );
+      // Temporary and never stored: the switch can come back.
+      expect(init.status).toBe(307);
+      expect(init.headers["Cache-Control"]).toBe("private, no-store");
+    }
+    // Answered before the visit is counted: the survey it lands on is the day's visit.
+    expect(mockNextOpts.value).toBeNull();
+    expect(mockCookiesSet.mock.calls.find((c) => c[0] === "liq_dv")).toBeUndefined();
+  });
+
+  it("shows both pages as before while the switch is on", async () => {
+    switchIs("on");
+    for (const page of OFFER_PAGES) {
+      mockNextOpts.value = null;
+      await proxy(visit(`${page}?utm_source=google`));
+      // The page's own handling ran, its visit labelled pay_to_start as before.
+      expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit"), page).toBe(
+        "pay_to_start"
+      );
+    }
+    expect(switchReads).toBe(1);
+    expect(mockRedirect).not.toHaveBeenCalled();
+  });
+
+  it("keeps a buyer's ways back while the switch is off", async () => {
+    switchIs("off");
+    for (const path of [
+      // The continue link explaining why it could not open the survey, on either offer's page.
+      "/sexual-archetype?continue=invalid",
+      "/sexual-archetype/initial?continue=refunded&utm_campaign=pts_s2",
+      "/sexual-archetype?continue=used",
+      // The status page Stripe returns to, and the continue link itself.
+      "/sexual-archetype/checkout?session_id=cs_test_e2eAbcdefghijKLMN&offer=pre",
+      `/sexual-archetype/continue?t=rpp_${"a".repeat(32)}`,
+    ]) {
+      mockNextOpts.value = null;
+      await proxy(visit(path));
+      expect(mockNextOpts.value, path).not.toBeNull();
+    }
+    expect(mockRedirect).not.toHaveBeenCalled();
+  });
+
+  it("shows the page as before when the switch can't be read", async () => {
+    switchIs("unreadable");
+    await proxy(visit("/sexual-archetype"));
+    expect(switchReads).toBe(1);
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit")).toBe("pay_to_start");
   });
 });

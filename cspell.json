@@ -23,6 +23,8 @@
   ],
   "ignorePaths": [
     "node_modules/**",
+    "**/node_modules/**",
+    "infra/cdk.out/**",
     ".next/**",
     ".agents/**",
     ".claude/**",
@@ -37,6 +39,10 @@
   ],
   "ignoreRegExpList": ["/`[^`]+`/", "/```[\\s\\S]*?```/", "HexValues", "Urls", "EmailAddresses"],
   "words": [
+    "Apikey",
+    "imds",
+    "supercronic",
+    "opencontainers",
     "Amtsgericht",
     "appliedpsychometrics",
     "Baileys",

@@ -218,7 +218,15 @@ changed its prices in the middle of the 2.x test, on 2026-08-24. `rpc/get_price_
 lists every change: the three 2.x ones are pinned there, with the deploy each moment comes
 from, and the history records every later one. A payment's own
 `metadata.experimentGroup` is stamped at checkout and never changes, so sales by price
-list (`get_business_numbers` with `group_by: price_list`) were always right.
+list (`get_business_numbers` with `group_by: price_list`) were always right. Since
+2026-11-24 a report checkout's payment also carries `metadata.gateRevealArm`, its buyer's half
+of the EUR 1.99 page test, copied from the survey's `utm_tracker.gate_reveal_arm` at
+fulfillment: null when the survey has no stamp, and absent on pay-to-start, E07 gift and
+unlock-feedback rows. Its values are `control` / `reveal` (Mark's 50/50) or, from the price test
+that replaced it (switch `report_gate_choose_price`), `fixed` / `choose`. A sale on the
+"Choose your price" half also carries `metadata.priceOption` (`tight`, `fair`, `support` or `custom`)
+beside `currentPrice`, the price paid; EUR 0 chosen there is a EUR 0 `initial` row with
+`priceOption: "free"` (no Stripe), which grants the same EUR 10 credit as the E07 gift.
 
 `essentials` (EUR 9.99) and `core` (EUR 39) are no longer sold; their buyers keep what they
 bought. Before 3.0, `full_report` was EUR 29 and `all_reports` EUR 49 for everyone.
@@ -272,6 +280,13 @@ that still fires. Both measured 2026-09-10.
 
 **58 questions**, generated from `data/survey-source.csv` into `data/survey-data.ts`.
 They fall into ten categories:
+
+> **2026-11-23, Survey 2.0.** The classic survey asks 62 questions. Survey 2.0 (Mark's survey
+> review, behind the `survey_2` switch, off in production) asks 61 screens in its own order: its
+> three closing questions 17001–17003 (enjoyment, reflection, a fair price) are in the data but
+> asked only there, and it puts name, email, newsletter, country and postal code on one details
+> screen. Which survey a reader took depends on the switch ([survey.md](../survey.md#survey-20)).
+> The counts below are from 2026-09-23.
 
 | Questions | Category                                   |
 | --------: | ------------------------------------------ |

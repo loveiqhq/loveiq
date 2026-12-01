@@ -657,6 +657,28 @@ describe("buildHeadline", () => {
     expect(lines.flat().length + lines.length - 1).toBeLessThan(100);
   });
 
+  it("says Survey 2.0's people are left out, and where its drop-off is, only when it had some", () => {
+    const line = (survey2?: number) =>
+      text(
+        buildHeadline({
+          rows,
+          weeks,
+          tallies,
+          tests: [],
+          today: "2026-10-12",
+          marker: "m",
+          survey2,
+        })
+      )
+        .split("\n")
+        .find((l) => l.startsWith("Survey 2.0"));
+    expect(line(42)).toBe(
+      "Survey 2.0 is left out of this page: 42 people in these weeks. It asks the questions in its own order and words, so its drop-off is on AP-Analytics › Survey."
+    );
+    expect(line(0)).toBeUndefined();
+    expect(line()).toBeUndefined();
+  });
+
   it("formats week ranges across months", () => {
     expect(weekRange("2026-10-05")).toBe("5 to 11 Oct");
     expect(weekRange("2026-09-28")).toBe("28 Sep to 4 Oct");

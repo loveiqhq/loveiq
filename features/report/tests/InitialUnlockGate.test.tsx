@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockTrackViewed = vi.fn();
@@ -614,5 +614,391 @@ describe("with the archetype on the gate (report_gate_archetype_reveal)", () => 
     renderGate();
     expect(document.querySelector("[data-gate-reveal]")).toBeNull();
     expect(pageText()).toContain("Find Out Your");
+  });
+});
+
+// Marcus, 24 Nov 2026 (RFD, board "Paygate · €1,99 (Figma recreation) copy 2"): the half that
+// met the Core Archetype page picks its price instead; the other half keeps today's page. His
+// hotfix of 27 Nov (board "copy 3" and "Custom €0,00 · Are you sure?"): EUR 1.99 "If money is
+// tight" took the EUR 0 tile's place, and an own amount of EUR 0 asks "Are you sure?" first.
+describe("the price test's Choose your price half", () => {
+  const scrollIntoView = vi.fn();
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+  const renderChoose = () => renderGate({ ...GATE, priceArm: "choose" });
+  const card = () => document.querySelector<HTMLElement>(".iug-card--choose")!;
+  const cta = () => card().querySelector<HTMLButtonElement>(".rpg-card__cta")!;
+  const sticky = () => stickyBar().querySelector<HTMLButtonElement>("button")!;
+  const amount = () => screen.getByLabelText("Your own amount in euros") as HTMLInputElement;
+  const pick = (name: RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
+  const sent = () =>
+    JSON.parse(String(fetchMock.mock.calls.at(-1)![1].body)) as Record<string, unknown>;
+
+  it("draws the board: Unlock Your Sexual Archetypes, the card with four tiles, EUR 6.99 picked", () => {
+    renderChoose();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Unlock Your Sexual Archetypes"
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Pay What Is Fair to You, Choose a Price." })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Choose your price" })).toBeInTheDocument();
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((r) => r.closest("label")!.textContent)).toEqual([
+      "€1.99If money is tight",
+      "€6.99Recommended",
+      "€19.99Support our research",
+      "Your own amount",
+    ]);
+    expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
+    expect(cta().textContent).toBe("Unlock for €6.99  →");
+    expect(sticky().textContent).toBe("Unlock for €6.99 now →");
+    // The board's new first line, then today's four, the guarantee above them.
+    expect(Array.from(card().querySelectorAll("li")).map((li) => li.textContent)).toEqual([
+      "One-time payment, no subscription",
+      "Your Core Archetype and what drives it",
+      "How you rank against all 14 archetypes",
+      "3x full chapters + 4x partly open",
+      "€10 credit toward your Full Report",
+    ]);
+    expect(pageText()).toContain("14-day money-back guarantee.");
+    // Nothing of today's card, and no EUR 0 tile: EUR 0 is only ever an own amount.
+    expect(pageText()).not.toContain("Your Personal Results");
+    expect(pageText()).not.toContain("Paying nothing is fair");
+    expect(screen.queryByRole("radio", { name: /€0/ })).toBeNull();
+  });
+
+  it("says why the reader chooses, with the income guide under it", () => {
+    renderChoose();
+    const box = screen.getByRole("region", { name: "Why You Choose the Price" });
+    const text = (box.textContent ?? "").replace(/\s+/g, " ");
+    for (const line of [
+      "We believe in fairness. So you set the price, not us.",
+      "Knowing your sexuality shouldn’t depend on your budget.",
+      "€1.99Really can’t afford more? Then €1.99 is fair.",
+      "Paying more keeps it affordable for those who can’t, and funds our research.",
+    ]) {
+      expect(text.replace(/ /g, "")).toContain(line.replace(/ /g, ""));
+    }
+    const guide = screen.getByRole("table", { name: "A fair guide by monthly net income" });
+    expect(
+      Array.from(guide.querySelectorAll("tr")).map((tr) => [
+        tr.querySelector("th")!.textContent,
+        tr.querySelector("td")!.textContent,
+        tr.className,
+      ])
+    ).toEqual([
+      ["Under €500", "€1.99", ""],
+      ["€500 to €2,000", "€6.99", ""],
+      ["Over €2,000", "€19.99 or more", "is-highlight"],
+    ]);
+  });
+
+  it("puts every heading in the report's 02.10 heading case", () => {
+    renderChoose();
+    for (const h of screen.getAllByRole("heading").map((x) => x.textContent ?? "")) {
+      expect(h).toBe(titleCase(h));
+    }
+  });
+
+  it("has the card's button and the bar follow the pick", () => {
+    renderChoose();
+    pick(/€1\.99/);
+    expect(cta().textContent).toContain("Unlock for €1.99");
+    expect(sticky().textContent).toContain("Unlock for €1.99 now");
+    pick(/€19\.99/);
+    expect(cta().textContent).toContain("Unlock for €19.99");
+    fireEvent.focus(amount());
+    expect(screen.getByRole("radio", { name: "Your own amount" })).toBeChecked();
+    expect(cta().textContent).toContain("Enter your amount");
+    fireEvent.change(amount(), { target: { value: "4,5" } });
+    expect(cta().textContent).toContain("Unlock for €4.50");
+    expect(sticky().textContent).toContain("Unlock for €4.50 now");
+    fireEvent.change(amount(), { target: { value: "0.30" } });
+    expect(cta().textContent).toContain("Enter your amount");
+    expect(pageText()).toContain("Your own amount can be from €0.50 to €100.");
+    expect(amount()).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(amount(), { target: { value: "699" } });
+    expect(cta().textContent).toContain("Enter your amount");
+    // EUR 0 is no amount out of range: it is the free result, asked about before it is taken.
+    fireEvent.change(amount(), { target: { value: "0,00" } });
+    expect(cta().textContent).toContain("Get my result for free");
+    expect(sticky().textContent).toContain("Get my result for free");
+    expect(pageText()).not.toContain("Your own amount can be from");
+    expect(amount()).not.toHaveAttribute("aria-invalid");
+  });
+
+  // A keyboard or screen-reader user arrowing through the four prices stays in the group: the
+  // own amount's field takes the focus only when its words are clicked or tapped.
+  it("keeps the arrows in the radio group when they reach the own amount", () => {
+    renderChoose();
+    const own = screen.getByRole("radio", { name: "Your own amount" });
+    fireEvent.keyDown(screen.getByRole("radio", { name: /€19\.99/ }), { key: "ArrowRight" });
+    fireEvent.click(own);
+    expect(own).toBeChecked();
+    expect(document.activeElement).not.toBe(amount());
+    fireEvent.pointerDown(own);
+    pick(/€1\.99/);
+    fireEvent.pointerDown(own);
+    fireEvent.click(own);
+    expect(document.activeElement).toBe(amount());
+  });
+
+  it("sends the pick, and the amount for an own amount; EUR 6.99 begins a checkout of 6.99", async () => {
+    fetchMock.mockImplementation(() =>
+      reply({ enabled: true, url: "https://checkout.stripe.com/c/pay/cs_1" })
+    );
+    renderChoose();
+    fireEvent.click(cta());
+    await settle();
+    expect(sent()).toMatchObject({ reportToken: GATE.reportToken, priceOption: "fair" });
+    expect(sent()).not.toHaveProperty("amountCents");
+    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 6.99, "EUR");
+    expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_1");
+  });
+
+  it("sends an own amount in cents", async () => {
+    fetchMock.mockImplementation(() =>
+      reply({ enabled: true, url: "https://checkout.stripe.com/c/pay/cs_2" })
+    );
+    renderChoose();
+    fireEvent.focus(amount());
+    fireEvent.change(amount(), { target: { value: "12,50" } });
+    fireEvent.click(sticky());
+    await settle();
+    expect(sent()).toMatchObject({ priceOption: "custom", amountCents: 1250 });
+    expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky" });
+  });
+
+  it("charges EUR 1.99 for the tile for when money is tight", async () => {
+    fetchMock.mockImplementation(() =>
+      reply({ enabled: true, url: "https://checkout.stripe.com/c/pay/cs_3" })
+    );
+    renderChoose();
+    pick(/€1\.99/);
+    fireEvent.click(cta());
+    await settle();
+    expect(sent()).toMatchObject({ priceOption: "tight" });
+    expect(sent()).not.toHaveProperty("amountCents");
+    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 1.99, "EUR");
+  });
+
+  describe("an own amount of EUR 0: the board's “Are you sure?”", () => {
+    const sheet = () => screen.getByRole("dialog", { name: "Are You Sure? €0.00 Means Free." });
+    const inSheet = (name: string) => within(sheet()).getByRole("button", { name });
+    const typeZero = () => {
+      fireEvent.focus(amount());
+      fireEvent.change(amount(), { target: { value: "0" } });
+    };
+
+    it("asks first, from either button, with the fair guide and the three prices, and sends nothing", () => {
+      renderChoose();
+      typeZero();
+      fireEvent.click(cta());
+      expect(sheet()).toBeInTheDocument();
+      const heading = within(sheet()).getByRole("heading", { level: 2 }).textContent ?? "";
+      expect(heading).toBe(titleCase(heading));
+      const text = (sheet().textContent ?? "").replace(/\s+/g, " ");
+      expect(text).toContain(
+        "That’s okay if money is really tight. We believe in fairness, so you set the price, not us."
+      );
+      expect(text).toContain(
+        "Every payment keeps LoveIQ affordable for those who can’t pay more, and funds our research."
+      );
+      const guide = within(sheet()).getByRole("table", {
+        name: "A fair guide by monthly net income",
+      });
+      expect(Array.from(guide.querySelectorAll("tr")).map((tr) => tr.textContent)).toEqual([
+        "Under €500€1.99",
+        "€500 to €2,000€6.99",
+        "Over €2,000€19.99 or more",
+      ]);
+      const prices = within(within(sheet()).getByRole("group")).getAllByRole("button");
+      expect(prices.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+        ["€1.99", "false"],
+        ["€6.99", "true"],
+        ["€19.99", "false"],
+      ]);
+      expect(inSheet("Unlock for €6.99")).toBeInTheDocument();
+      expect(inSheet("Yes, continue for free")).toBeInTheDocument();
+      // The page behind it can't be reached while it is up.
+      expect(document.querySelector("main")).toHaveAttribute("inert");
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Escape is cancelled as it closes the sheet: a close request made of it would reach the
+      // gate's own watcher once the sheet is gone, and open the exit page.
+      expect(fireEvent.keyDown(sheet(), { key: "Escape" })).toBe(false);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.querySelector("main")).not.toHaveAttribute("inert");
+      fireEvent.click(sticky());
+      expect(sheet()).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("takes EUR 0 only from “Yes, continue for free”: the report the server opened, no checkout begun", async () => {
+      const opened = `https://www.loveiq.org/report/${GATE.reportToken}?unlocked=initial`;
+      fetchMock.mockImplementation(() => reply({ enabled: true, url: opened }));
+      renderChoose();
+      typeZero();
+      fireEvent.click(sticky());
+      fireEvent.click(inSheet("Yes, continue for free"));
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(sent()).toMatchObject({ reportToken: GATE.reportToken, priceOption: "free" });
+      expect(sent()).not.toHaveProperty("amountCents");
+      expect(mockTrackBeginCheckout).not.toHaveBeenCalled();
+      expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky" });
+      expect(assign).toHaveBeenCalledWith(opened);
+    });
+
+    it("begins a checkout from its prices instead, its button following the pick", async () => {
+      fetchMock.mockImplementation(() =>
+        reply({ enabled: true, url: "https://checkout.stripe.com/c/pay/cs_4" })
+      );
+      renderChoose();
+      typeZero();
+      fireEvent.click(cta());
+      fireEvent.click(inSheet("€19.99"));
+      expect(inSheet("€19.99")).toHaveAttribute("aria-pressed", "true");
+      expect(inSheet("€6.99")).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(inSheet("Unlock for €19.99"));
+      await settle();
+      expect(sent()).toMatchObject({ priceOption: "support" });
+      expect(sent()).not.toHaveProperty("amountCents");
+      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 19.99, "EUR");
+      expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_4");
+    });
+
+    it("closes with nothing sent from its handle, the page behind it or Back, the button that opened it focused again", () => {
+      renderChoose();
+      typeZero();
+      fireEvent.click(cta());
+      fireEvent.click(inSheet("Close"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(cta());
+
+      fireEvent.click(sticky());
+      fireEvent.click(document.querySelector(".iug-zero__backdrop")!);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(sticky());
+
+      fireEvent.click(cta());
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("says inside it when the free result can't be opened", async () => {
+      fetchMock.mockImplementation(() => reply({ error: "Service unavailable." }, 503));
+      renderChoose();
+      typeZero();
+      fireEvent.click(cta());
+      fireEvent.click(inSheet("Yes, continue for free"));
+      await settle();
+      // A 5xx body is internal: the page's own words for it, as on the card.
+      expect(within(sheet()).getByRole("alert").textContent).toMatch(/couldn.t prepare/i);
+      expect(inSheet("Yes, continue for free")).not.toBeDisabled();
+    });
+
+    // Review of #799: the sheet opens under the finger, its "Yes, continue for free" where the
+    // sticky bar's button was, so a double tap's second tap took EUR 0 unseen (measured on
+    // Pixel 7 and iPhone 15 Pro at 200 to 350 ms). The exit page's tap shield takes it instead.
+    it("takes no tap for a moment as it opens, and counts the press as any Unlock press", () => {
+      // Shields the tests before this one put up are still on their real-time 400 ms.
+      document.querySelectorAll("[data-exit-tap-shield]").forEach((el) => el.remove());
+      vi.useFakeTimers();
+      try {
+        renderChoose();
+        typeZero();
+        fireEvent.click(sticky());
+        expect(sheet()).toBeInTheDocument();
+        expect(document.querySelector("[data-exit-tap-shield]")).not.toBeNull();
+        expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky" });
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        expect(document.querySelector("[data-exit-tap-shield]")).toBeNull();
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Review of #799: its keys worked only while the focus was inside it. A button pressed in it
+    // is disabled while its checkout starts, which drops the focus to the page, and Safari skips
+    // buttons on Tab by default, which let the focus leave it. Every key is taken on the window.
+    it("closes on Escape and keeps Tab inside it, wherever the focus is", () => {
+      renderChoose();
+      typeZero();
+      fireEvent.click(cta());
+      const buttons = within(sheet()).getAllByRole("button");
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(false);
+      expect(document.activeElement).toBe(buttons[0]);
+      fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(buttons.at(-1));
+      fireEvent.keyDown(document.body, { key: "Tab" });
+      expect(document.activeElement).toBe(buttons[0]);
+      (document.activeElement as HTMLElement).blur();
+      expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("opens without an error the card's button met before it", async () => {
+      fetchMock.mockImplementation(() => reply({ error: "Service unavailable." }, 503));
+      renderChoose();
+      fireEvent.click(cta());
+      await settle();
+      expect(screen.getByRole("alert").textContent).toMatch(/couldn.t prepare/i);
+      typeZero();
+      fireEvent.click(cta());
+      expect(within(sheet()).queryByRole("alert")).toBeNull();
+    });
+  });
+
+  it("sends nothing for an own amount that can't be charged: its field takes the focus", async () => {
+    renderChoose();
+    fireEvent.focus(amount());
+    fireEvent.change(amount(), { target: { value: "0,2" } });
+    fireEvent.click(sticky());
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(amount());
+    expect(scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("brings the picker into view, its pick focused, when the exit page sends the reader back", () => {
+    renderChoose();
+    act(() => {
+      window.dispatchEvent(new Event("iug:pick-price"));
+    });
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: /€6\.99/ }));
+  });
+
+  it("counts the price test's exposure in its half, never the reveal's", () => {
+    renderChoose();
+    expect(mockTrackExposure).toHaveBeenCalledTimes(1);
+    expect(mockTrackExposure).toHaveBeenCalledWith({
+      experiment: "gate_price_2026_11",
+      variant: "choose",
+      surface: "gate",
+    });
+  });
+
+  it("keeps today's page for the other half, counted as the price test's control", () => {
+    renderGate({ ...GATE, priceArm: "fixed" });
+    expect(mockTrackExposure).toHaveBeenCalledWith({
+      experiment: "gate_price_2026_11",
+      variant: "fixed",
+      surface: "gate",
+    });
+    expect(pageText()).toContain("Find Out Your");
+    expect(pageText()).toContain("Your Personal Results");
+    expect(cardCta()).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).toBeNull();
   });
 });

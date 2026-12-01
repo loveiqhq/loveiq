@@ -10,6 +10,10 @@
 - **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`.
 - **Client-safe** (`NEXT_PUBLIC_*` prefix, exposed in browser bundles by design): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_GTM_ID`.
 - Never expose the Supabase service role key to the client; keep all DB access server-side.
+- **Staging password gate** (`proxy.ts`, on when `STAGING_PASSWORD` is set): every path redirects to
+  `/login` except `/login`, `/api/health`, `/api/build-info` (commit sha and deploy env only, public on
+  production too; deploys read it), the signed webhooks, the bearer-token routes (`/api/mcp`,
+  `/api/cron/*`), `/api/staging-*`, `/admin` (its own sign-in) and static files.
 
 ## Secrets rotation schedule
 
@@ -94,7 +98,7 @@ Both behaviours have three problems for us:
 1. **Privacy disclosure gap** — our privacy policy did not list Resend as
    a click/open tracking processor. Closed 2026-10-14 (privacy policy §7.3).
 2. **Brand** — `resend-links.com` in hover-preview erodes trust on
-   transactional emails (purchase confirms, share links, magic links).
+   transactional emails (purchase confirms, share links).
 3. **Compliance** — the open pixel is a tracking technology that requires
    consent in some EU jurisdictions; transactional emails arguably escape
    under legitimate interest, but marketing nurtures do not.
@@ -248,6 +252,8 @@ would otherwise provide.
 
 - Supabase keeps daily backups for 7 days (no PITR), and `.github/workflows/db-backup.yml` keeps a weekly
   copy outside Supabase, encrypted with age, in the private Vercel Blob store `loveiq-db-backups` for 30 days.
+  When the repository variables `AWS_BACKUP_ROLE_ARN` and `AWS_BACKUP_BUCKET` are set, the same copy also goes to an S3 bucket with Object Lock
+  in the AWS backup account (OIDC role, PutObject only; the bucket's lifecycle expires it).
   Where they are, who holds the key, and how to restore: `docs/runbooks/DISASTER_RECOVERY.md` §1.
 - A copy decrypted on a laptop is every customer's data in plain text: delete it when done.
 
@@ -280,12 +286,66 @@ detail is in `docs/runbooks/COMPANY_BRAIN.md` ("Connecting Claude to it").
 - **The shared `LOVEIQ_MCP_TOKEN`** remains for the unattended jobs. Rotate it after
   everyone has connected as themselves. Its calls log as `actor = 'shared'`.
 
+## Admin sign-in: the team password (since 2026-11-22)
+
+Eman's decision (22 Nov 2026): the admin signs in with one password for the whole team, as staging's
+`/login` does, instead of an emailed link per person. He chose it knowing the trade-offs below.
+
+- **How it works.** `/admin/login` asks only for the password. `POST /api/admin/login` (CSRF first,
+  5 tries a minute per address) has Supabase Auth check it as the password of the team account
+  `ap-team@loveiq.org` (`shared/auth/admin-team.ts`), mixed first with the server-only secret
+  `ADMIN_TEAM_PASSWORD_SECRET` (HMAC-SHA256). Supabase's own sign-in endpoint is open to anyone with
+  the project's public key, so the team password alone opens nothing there. The account must be in
+  `admin_users` (role `admin`): if it is not, the new session is ended and the answer is a wrong
+  password's (same status, body and headers). Every sign-in writes a `login` row to
+  `admin_audit_log` and posts "Admin login with the team password" to #ops.
+- **Only the team account opens the admin.** `proxy.ts` refuses any other session on every
+  `/admin` page and `/api/admin` call, and the one-time link's callback refuses any other account.
+  A session made elsewhere on the site (a Jarvis sign-in code, a teammate's own account, still in
+  `admin_users`) shares the cookie but opens nothing. So the ways in are the password, and an
+  operator's one-time link for the team account (`generate_link` with the service key, never
+  emailed).
+- **Shared account, so nothing ends the teammates' sessions:** not a sign-in, not a sign-out
+  (`signOut({ scope: "local" })`, this browser only), not the callback's refusals (also local).
+- **Idle.** After 30 minutes without activity, or with no activity stamp at all (every sign-in
+  writes one; it lives 7 days, the session cookie 400), the proxy sends the browser back to the
+  sign-in and keeps refusing until a sign-in writes a fresh stamp. The Supabase session itself
+  stays, opening nothing.
+- **The session cookies** are `httpOnly` (forced in `sign-in.ts`, the proxy's refresh in
+  `shared/auth/supabase-middleware.ts` and `features/admin/server/supabase-server.ts`; the SDK's own
+  default leaves them readable by page scripts, and nothing in the browser reads them).
+- **What it costs.** Everyone signed in is the same admin: the audit log, saved filters and the
+  explorer's unlocks no longer say who. Whoever has the password can read raw survey answers and
+  send emails to customers. The password is in Notion and indexed by the brain (his choice), so
+  anyone with Notion or Jarvis access has it.
+- **Where it lives.** The row "AP-Analytics admin (loveiq.org/admin)" in Notion's Company Accounts
+  Directory (Operations & Admin), where the team keeps its log-ins; the brain indexes that
+  database, `pass` column included. Supabase holds only the mixed value (bcrypt), the same in
+  production and staging. The secret is in Vercel (loveiq-web: production, preview, development;
+  loveiq-staging: production, preview) and in Eman's Keychain (`loveiq-admin-team-password-secret`).
+- **Keep `ap-team@loveiq.org` an address nobody receives mail at.** Supabase emails a sign-in or
+  recovery link to an account's address to anyone who asks with the public key, so a mailbox,
+  group or catch-all for it would be a way in without the password.
+- **Change it** (a leaver, or a leak): pick a new random password of 29+ characters (a password
+  generator's, never a memorable one), compute the value Supabase must hold,
+  `node -e 'console.log(require("crypto").createHmac("sha256", process.env.ADMIN_TEAM_PASSWORD_SECRET).update(process.argv[1]).digest("base64url"))' '<new password>'`
+  with the secret in the environment, set it on `ap-team@loveiq.org` in both projects
+  (`PUT /auth/v1/admin/users/<id>` with the service key, `{"password": "<that value>"}`), end its
+  open sessions (`DELETE FROM auth.sessions WHERE user_id = '<id>'`), then update the Notion row.
+  A leaver's own account opens nothing in the admin already. Changing the secret itself needs the
+  same `PUT` with the new mix, and a redeploy.
+- **Jarvis shares the session cookie.** `/jarvis/connect` reads the same Supabase session, so a
+  browser signed in to the admin says "`ap-team@loveiq.org` cannot use Jarvis" there; its "Sign
+  out" (this browser only) and the person's own code fix it, after which the admin asks for the
+  password again.
+
 ## Admin sign-in return path (`next`)
 
 Since 2026-10-16 a link to an AP-Analytics view keeps its view through the sign-in. `proxy.ts`
 sends a signed-out (or idle) visitor to `/admin/login?next=<the page>`, the login page posts
-`next` with the email, `/api/admin/login` puts it on the magic link, and
-`/admin/auth/callback` redirects there after the usual session, allowlist and audit checks.
+`next` with the password, and `/api/admin/login` answers with it after the session, allowlist and
+audit steps; the page then opens it. An operator's one-time link carries it the same way to
+`/admin/auth/callback`.
 
 - **Every hop reads it through `safeAdminNext` (`shared/url/admin-next.ts`)**, so it cannot
   become an open redirect. Only a same-site path passes: it starts with `/admin/`, uses only
@@ -376,13 +436,14 @@ protected branches are free on every GitHub plan — and the organisation is on
 
 **What is enabled on `main` now:**
 
-|                        |                                                             |
-| ---------------------- | ----------------------------------------------------------- |
-| Force pushes           | **blocked**                                                 |
-| Branch deletion        | **blocked**                                                 |
-| Required pull request  | **required** (0 approvals) — enabled 2026-09-19, see below  |
-| Required status checks | **`Lint`, `Test`, `Build`** — enabled 2026-09-19            |
-| Admin bypass           | allowed (`enforce_admins: false`), deliberately — see below |
+|                        |                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| Force pushes           | **blocked**                                                                          |
+| Branch deletion        | **blocked**                                                                          |
+| Required pull request  | **required** (0 approvals) — enabled 2026-09-19, see below                           |
+| Required status checks | **`Lint`, `Test`, `Build`** (2026-09-19), **`E2E`** (2026-11-28)                     |
+| Auto-merge             | **off, deliberately** (Eman, 2026-11-28): every PR into `main` is merged by a person |
+| Admin bypass           | allowed (`enforce_admins: false`), deliberately — see below                          |
 
 Verified by attempting both against an identically-configured throwaway branch:
 `remote rejected … (protected branch hook declined)`.
@@ -410,7 +471,8 @@ JSON
 ```
 
 **Enabled 2026-09-19, after the above.** `main` now also requires a pull request
-and three green checks (`Lint`, `Test`, `Build`) before merge:
+and green checks before merge: `Lint`, `Test`, `Build`, and `E2E` since 2026-11-28 (the
+summary of the sharded browser tests):
 
 ```bash
 gh api repos/loveiqhq/loveiq/branches/main/protection --jq \
@@ -562,10 +624,10 @@ the pipeline otherwise lacks (no SBOM signing / SLSA today).
   scheduled full-history (`fetch-depth: 0`) scan to catch older leaks.
 - **Dependency Review** is GHAS-gated and disabled; `npm audit --audit-level=high`
   (blocks merge) + OSV-Scanner cover dependency CVEs.
-- **E2E runs in CI but is not a required check**: `ci.yml` runs it on every push
+- **E2E is a required check since 2026-11-28**: `ci.yml` runs it on every push
   to `main` and every pull request from a branch in this repository
-  (Dependabot's included; PRs from forks are skipped), and the merge gate stays
-  Lint, Test and Build.
+  (Dependabot's included; PRs from forks are skipped), as 19 shards summed up by
+  the `E2E` check, which branch protection requires with Lint, Test and Build.
 - **Prod deploy gating** (approvals / rollback) lives in Vercel project settings,
   not this repo — the revert runbook above is the rollback path.
 

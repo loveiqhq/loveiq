@@ -166,6 +166,8 @@ import { reportingDateTime, reportingDay, reportingDayStart } from "@shared/time
 import {
   LANDING_HERO_LAST_DAY,
   LANDING_HERO_RESTART_DAY,
+  LANDING_PAIN_POINT_LAST_DAY,
+  LANDING_PAIN_POINT_START_DAY,
   LANDING_TEST_START_DAY,
   LANDING_VARIANT_EXPERIMENT,
 } from "@shared/experiments/landingVariant";
@@ -2056,10 +2058,14 @@ export const TOOLS = [
       "opened a page with 'variant=' in properties.$current_url (the team's arm override). " +
       "THE LANDING TEST, round 4: experiment_exposure with properties.experiment = " +
       `'${LANDING_VARIANT_EXPERIMENT}' is a visitor shown an arm (properties.variant 'video' is ` +
-      "the video page, 'pain_point' Marcus's new pain-point page); events after it carry the " +
+      "the video page, 'pain_point_c' version C of Marcus's pain-point page, which asks " +
+      "question 10003 where B asks 01002); events after it carry the " +
       `arm as properties.landing_variant. Its readouts start on ${LANDING_TEST_START_DAY} (from ` +
       `toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), read in the project's Berlin time): ` +
-      "compare the arms from then. Round 3 ('landing-hero-video-ab': 'white_card' question 1 " +
+      "compare the arms from then. Before it, 'pain_point' (the pain-point page as released, " +
+      `asking question 01002 beside its film) ran against 'video' from ${LANDING_PAIN_POINT_START_DAY} ` +
+      `to ${LANDING_PAIN_POINT_LAST_DAY}, when it was paused for version C. ` +
+      "Round 3 ('landing-hero-video-ab': 'white_card' question 1 " +
       `against 'white_video' the presenter video, read from ${LANDING_HERO_RESTART_DAY} to ` +
       `${LANDING_HERO_LAST_DAY}) ended with the video kept, and 'video' is that same page. ` +
       "A page view still does not mean it was seen: cta_seen with " +
@@ -2075,7 +2081,9 @@ export const TOOLS = [
       "complete carry it from that release), and hero_video_error with properties.reason for " +
       "a start that failed ('abandoned': the visitor left while it was starting). " +
       "Added 2026-10-13: landing_card_answer (a tap on question 1's card, properties.location " +
-      "'hero' or 'footer', properties.value the point picked, 1 to 7), cta_click with properties.element " +
+      `'hero' or 'footer', properties.value the point picked, 1 to 7, and from ${LANDING_PAIN_POINT_LAST_DAY} ` +
+      "properties.question the survey question it answers: '10003' on 'pain_point_c', '01002' " +
+      "everywhere else and on every earlier event), cta_click with properties.element " +
       "'question_card' (that card's Continue; without it, the button beside it), " +
       "section_seen (properties.section, once per section per page: how far down a visitor " +
       "got) and cta_seen 'sticky_bar'. Round 4's new page adds cta_click locations " +
@@ -2106,7 +2114,7 @@ export const TOOLS = [
             `'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_TEST_START_DAY} 00:00:00')), ` +
             "person_id, NULL)) AS played FROM events WHERE event = " +
             `'experiment_exposure' AND properties.experiment = '${LANDING_VARIANT_EXPERIMENT}' AND ` +
-            "properties.variant IN ('video', 'pain_point') AND " +
+            "properties.variant IN ('video', 'pain_point_c') AND " +
             `properties.$host = 'www.loveiq.org' AND timestamp >= toDateTime('${LANDING_TEST_START_DAY} ` +
             "00:00:00') AND person_id NOT IN (SELECT person_id FROM events WHERE timestamp >= " +
             `toDateTime('${LANDING_TEST_START_DAY} 00:00:00') AND (match(toString(properties.$current_url), ` +
@@ -2680,15 +2688,17 @@ export const TOOLS = [
   },
   {
     name: "check_copy",
-    title: "Check report copy against the house rules",
+    title: "Check copy against the house rules",
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
-      "Checks report copy against the rules set for every chapter, in code, and prints the " +
-      "sentence behind each finding: no em dashes, no phrases that read as machine-written, no " +
-      "absolute claims, a plain reading level, length against the shipped chapter, no line that " +
-      "would fit every archetype, no line lifted from another chapter, and the chapter's own " +
-      "shipped voice (person, sentence length, headings). Pass `text` for a draft, with its " +
-      "`chapter` and `archetype` when known. Leave `text` out and pass both to audit the copy " +
+      "Checks copy against the house rules, in code, and prints the sentence behind each " +
+      "finding: no em dashes, no phrases that read as machine-written, no absolute claims, a " +
+      "plain reading level, no line lifted from a report chapter. Any text works: an artifact " +
+      "(its scripts and styles are skipped), an email, a page, a post, a Slack message. For a " +
+      "report chapter it also checks length against the shipped chapter, no line that would fit " +
+      "every archetype, and the chapter's own shipped voice (person, sentence length, " +
+      "headings). Pass `text` for a draft, with its `chapter` and `archetype` when it is report " +
+      "copy. Leave `text` out and pass both to audit the copy " +
       "that already shipped. It checks wording, not meaning: whether a claim is backed by " +
       "research still needs reading.",
     inputSchema: {
@@ -8208,6 +8218,10 @@ export const MCP_INSTRUCTIONS =
   "fields such as a Notion task's status or assignee. " +
   "Scores are not comparable between questions, so read the text rather than " +
   "thresholding on the number, and when two sources conflict prefer the later date.\n\n" +
+  "HOW WE WRITE: in LoveIQ's house voice, the loveiq-voice skill. For the team (an " +
+  "artifact, a Slack message, a doc), the result, decision or ask goes first, then only " +
+  "what's new. For users, the reader comes first, in plain words. Run check_copy on what " +
+  "you write before you call it ready.\n\n" +
   "EXACT TEXT: find_text lists every record holding an exact link or web address, email " +
   "address, phone, invoice or id number, or name, newest first with the line it is on and the " +
   "true total. Use it for anything exact: search ranks by meaning and never promises every " +
