@@ -36,12 +36,17 @@ export function crisisFor(country: string | null | undefined): CrisisCountry {
  * so a visitor can't choose their crisis list by sending the other platform's header.
  */
 export function requestCountry(request: Request): string | null {
+  return headerCountry(request.headers);
+}
+
+/** requestCountry from a page's own headers (next/headers): the guide's Mira preview. */
+export function headerCountry(headers: Pick<Headers, "get">): string | null {
   const order =
     process.env.VERCEL === "1"
       ? ["x-vercel-ip-country", "cloudfront-viewer-country"]
       : ["cloudfront-viewer-country", "x-vercel-ip-country"];
   for (const name of order) {
-    const code = request.headers.get(name);
+    const code = headers.get(name);
     if (code && /^[A-Z]{2}$/.test(code)) return code;
   }
   return null;

@@ -749,9 +749,10 @@ export default function MiraPrivacyPage() {
         </p>
         <p className="mt-3">
           Mira&apos;s body confidence guide is a page to read. It asks for nothing and keeps nothing
-          you type: the Mira on the page is a scripted preview that sends nothing. We count, as
-          steps, which of its parts are used (a practice opened, a step ticked, a rating, a link
-          opened or shared), never your words; like the rest of Mira&apos;s log, the counts are
+          you type: the Mira on the page is a scripted preview, and your words stay in your browser.
+          We count, as steps, which of its parts are used (a practice opened, a step ticked, a
+          suggestion tapped or a message sent in the preview, a rating, a link opened or shared),
+          never your words or what they are about; like the rest of Mira&apos;s log, the counts are
           deleted after 12 months.
         </p>
       </article>

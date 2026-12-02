@@ -61,7 +61,8 @@ describe("guideEventProps", () => {
     expect(guideEventProps("practice_research_opened", "1")).toEqual({ practice: 1 });
     expect(guideEventProps("theory_part_opened", "4")).toEqual({ part: 4 });
     expect(guideEventProps("mira_chip", "dare2")).toEqual({ node: "dare2" });
-    expect(guideEventProps("mira_message", "fallback")).toEqual({ node: "fallback" });
+    // A typed message is counted bare: which reply it got would say what the words were about.
+    expect(guideEventProps("mira_message")).toEqual({});
     expect(guideEventProps("resource_tab", "research")).toEqual({ tab: "research" });
     expect(guideEventProps("resource_click", "top3-1")).toEqual({ list: "top3", item: 1 });
     expect(guideEventProps("resource_click", "books-10")).toEqual({ list: "books", item: 10 });
@@ -109,6 +110,8 @@ describe("guideEventProps", () => {
       ["theory_part_opened", "5"],
       ["mira_chip", "hello"],
       ["mira_message", "I feel watched"],
+      ["mira_message", "fallback"],
+      ["mira_message", "safety"],
       ["resource_tab", "web"],
       ["resource_click", "books-0"],
       ["resource_click", "books-11"],
@@ -142,6 +145,13 @@ describe("POST /api/mira/event { type: 'guide' }", () => {
       "guide_match_submit",
       { anonId: "anon_test_123456789" },
       { variant: "v2-lead" }
+    );
+
+    await post({ type: "guide", name: "mira_message" });
+    expect(logMiraEvent).toHaveBeenLastCalledWith(
+      "guide_mira_message",
+      { anonId: "anon_test_123456789" },
+      {}
     );
   });
 

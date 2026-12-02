@@ -20,8 +20,8 @@ export const GUIDE_EVENTS = [
   "practice_research_opened",
   // A part of "Why it happens" shown: "1".."4".
   "theory_part_opened",
-  // The scripted Mira preview: a suggestion tapped, or a message typed and sent. Either way the
-  // detail is the answer it led to (its id), never what was typed.
+  // The scripted Mira preview: a suggestion tapped (the id of the answer it led to), or a message
+  // typed and sent (no detail: never the words, nor which answer they got).
   "mira_chip",
   "mira_message",
   // The resources: a tab chosen, and a resource opened ("top3-<n>" or "<tab>-<n>").

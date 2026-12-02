@@ -1,6 +1,6 @@
 import type { MIRA_PREVIEW } from "@features/guides/content/body-confidence";
 import type { ChatNode } from "@features/guides/content/body-confidence-lists";
-import { MiraChat } from "./MiraChat";
+import { MiraChat, type Crisis } from "./MiraChat";
 import { GRAD_TEXT, H2 } from "./styles";
 
 /**
@@ -13,11 +13,13 @@ export function MiraPreview({
   start,
   startChips,
   chat,
+  crisis,
 }: {
   copy: typeof MIRA_PREVIEW;
   start: string;
   startChips: string[];
   chat: Record<string, ChatNode>;
+  crisis: Crisis;
 }) {
   return (
     <section className="bg-white py-[80px] max-[640px]:pt-[48px] max-[640px]:pb-[56px]" id="chat">
@@ -53,6 +55,7 @@ export function MiraPreview({
           start={start}
           startChips={startChips}
           chat={chat}
+          crisis={crisis}
         />
       </div>
     </section>

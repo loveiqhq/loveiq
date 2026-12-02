@@ -33,6 +33,7 @@ import {
   WEEKS,
   WHY_TABS,
 } from "@features/guides/content/body-confidence-lists";
+import miraConfig from "@features/mira/content/mira-config.json";
 
 /**
  * Everything the guide's page draws. The ui components get it as props: none of them may import
@@ -71,6 +72,11 @@ export const GUIDE_CONTENT = {
   sources: SOURCES,
   share: SHARE,
   rate: RATE,
+  /**
+   * Mira's own answer to a message about harming oneself, and her button to the support lines
+   * (features/mira): her preview on this page stops on the same words she does.
+   */
+  crisis: { reply: miraConfig.crisisMessage, support: "Need support right now?" },
 };
 
 export type GuideContent = typeof GUIDE_CONTENT;
