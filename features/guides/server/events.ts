@@ -49,8 +49,10 @@ export function guideEventProps(
     case "theory_part_opened":
       return /^[1-4]$/.test(d) ? { part: Number(d) } : null;
     case "mira_chip":
-    case "mira_message":
       return Object.hasOwn(CHAT, d) ? { node: d } : null;
+    case "mira_message":
+      // Counted bare: which reply a typed message got would say what the words were about.
+      return detail === undefined ? {} : null;
     case "resource_tab":
       return TABS.has(d) ? { tab: d } : null;
     case "resource_click": {

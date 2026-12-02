@@ -534,13 +534,7 @@ export function PracticeCarousel({
 
       <div className="flex flex-col gap-[20px]">
         <div className="pcar relative flex gap-[24px] items-start">
-          <div
-            className="m-ptrack"
-            id="practice-detail"
-            ref={trackRef}
-            onScroll={onTrackScroll}
-            aria-live="polite"
-          >
+          <div className="m-ptrack" id="practice-detail" ref={trackRef} onScroll={onTrackScroll}>
             {practices.map((p, i) => (
               <article
                 key={p.id}
@@ -575,6 +569,11 @@ export function PracticeCarousel({
             </>
           )}
         </div>
+        {/* Which practice shows, read out as it changes; the cards themselves aren't a live
+            region, so a move doesn't read a whole card and a ticked step reads nothing. */}
+        <p role="status" className="sr-only">
+          {fill(copy.dot, { n: index + 1, name: practices[index]?.name ?? "" })}
+        </p>
 
         <div className="pcar-nav flex items-center justify-center gap-[16px]">
           <button
