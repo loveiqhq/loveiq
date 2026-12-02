@@ -4,6 +4,9 @@
 -- version (features/mira/server/coach-config.ts) and falls back to the settings in code when there
 -- is none. Additive only. Follows 20261124010000.
 -- Rollback: supabase/rollbacks/20261201090000_mira_coach_config_down.sql
+-- migration-lint: ignore (the two unique indexes are built on a new, empty table in the same
+--   transaction as the table: CREATE INDEX CONCURRENTLY cannot run in a transaction and would
+--   spare no lock here)
 --
 -- mira_coach_config: one row per saved version of one coach's settings (config, the shape in
 --   coach-config.ts). status: draft (at most one per coach, what the studio edits), published (at

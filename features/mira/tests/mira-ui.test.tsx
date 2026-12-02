@@ -1268,7 +1268,7 @@ describe("Welcome", () => {
 
   // 2 Dec 2026, Eman: the real reviews from the report's old paywall replace the invented examples,
   // with no tags on the cards ("no need for tags") and no Pause button on their row.
-  it("shows the real reviews of the LoveIQ report, with no Pause button on their row", async () => {
+  it("shows the real reviews of the LoveIQ report, and a tap on their row pauses it until the next tap", async () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     const [row] = await screen.findAllByRole("region", { name: "Reviews of the LoveIQ report" });
     const list = within(row!).getByRole("list");
@@ -1276,7 +1276,17 @@ describe("Welcome", () => {
       expect(within(list).getByText(name)).toBeInTheDocument();
     }
     expect(screen.queryByText("Example")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Reviews of the LoveIQ report/ })).toBeNull();
+    // No visible button (Eman: "remove pause button from them"): the whole row is the toggle.
+    const [toggle] = screen.getAllByRole("button", { name: "Pause: Reviews of the LoveIQ report" });
+    expect(toggle).toBeEmptyDOMElement();
+    fireEvent.click(toggle!);
+    expect(
+      screen.getAllByRole("button", { name: "Play: Reviews of the LoveIQ report" })[0]
+    ).toHaveAttribute("aria-pressed", "true");
+    // Inline, so the animation's own shorthand can't set it running again (2 Dec 2026).
+    expect(
+      toggle!.parentElement!.querySelector<HTMLElement>("section > div")!.style.animationPlayState
+    ).toBe("paused");
   });
 
   it("hands the logo's link no function outside the chat, so server-rendered pages can use it", () => {

@@ -64,7 +64,7 @@ export function ReportReviews({ place }: { place: "under" | "foot" }) {
       list
       pauseButton={false}
       rowClassName="flex shrink-0 snap-x gap-3 py-1 pr-3"
-      className={`shrink-0 motion-safe:animate-mira-in [@media(max-height:480px)]:hidden ${place === "under" ? "-mx-5 w-[calc(100%+40px)] px-5 pt-2 sm:hidden" : "mx-auto w-full max-w-[760px] px-6 pb-1 pt-3 max-sm:hidden"}`}
+      className={`shrink-0 motion-safe:animate-mira-in [@media(max-height:480px)]:hidden ${place === "under" ? "-mx-5 w-[calc(100%+40px)] px-5 pt-2 sm:hidden" : "mx-auto w-full max-w-[760px] px-6 pb-1 pt-3 max-sm:hidden [@media(max-height:740px)]:hidden"}`}
       render={(copy) =>
         REVIEWS.map((r) => (
           <li
@@ -84,7 +84,7 @@ export function ReportReviews({ place }: { place: "under" | "foot" }) {
               <span
                 role="img"
                 aria-label="5 out of 5 stars"
-                className="text-[11px] leading-none text-ap-orange"
+                className="text-[11px] leading-none text-[#e8551f]"
               >
                 ★★★★★
               </span>

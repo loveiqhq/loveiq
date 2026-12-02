@@ -1358,7 +1358,7 @@ function Chat({
                         />{" "}
                         <span className={MIRA_INK}>Mira</span> about your body confidence
                       </h1>
-                      <p className="max-w-[36ch] text-balance text-[13px] leading-snug text-ap-muted [animation-delay:260ms] motion-safe:animate-mira-in sm:max-w-none sm:text-[14px] [@media(max-height:480px)]:hidden">
+                      <p className="max-w-[36ch] text-balance text-[13px] leading-snug text-ap-muted [animation-delay:260ms] motion-safe:animate-mira-in sm:max-w-none sm:text-[14px] [@media(max-height:780px)]:hidden">
                         <SparkIcon />
                         Trained on{" "}
                         <b className="font-semibold text-ap-body">

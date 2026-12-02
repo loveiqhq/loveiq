@@ -20,6 +20,8 @@ const RAW = "?valueInputOption=RAW";
 export const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 
 export const sheetId = () => process.env.FUNDING_SHEET_ID?.trim() || null;
+/** Eman's own Sheet: AI, cloud and software credits and perks (`isTech`). Unset = no tech desk. */
+export const techSheetId = () => process.env.FUNDING_TECH_SHEET_ID?.trim() || null;
 const owner = () => process.env.FUNDING_SHEET_OWNER?.trim() || "ec@loveiq.org";
 
 export const sheetUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
@@ -157,6 +159,22 @@ const HOW_IT_WORKS = [
   "Emails: one a day when something is new or a deadline is 14, 7 or 3 days away, and a last call 24 hours before a deadline.",
   "Times are Berlin time. Can we apply? is the radar's reading of the rules; check Why before relying on it.",
   "Check by hand tab: pages the radar cannot read itself (a captcha, a block on robots, a page that needs a browser). Look at them weekly and fill Checked on; Mondays' email reminds you.",
+  "AI, cloud and software credits and perks are in Eman's own Sheet, LoveIQ Tech Credits, since 2 December 2026.",
+];
+
+const HOW_IT_WORKS_TECH = [
+  "How the Tech Credits Sheet works",
+  "",
+  "Eman's part of the Funding Radar: AI, cloud and software credits and perks (AI model providers, GPU and cloud programmes, startup offers on the tools we use) that fit, or could fit, Applied Psychometrics. Every night the radar checks the providers' own pages; every hour it refreshes this Sheet. Grants, prizes and everything else stay in Ajna's Funding Radar.",
+  "",
+  "Radar tab: everything we can or could apply to, soonest deadline first. The other tabs are views of it, except Ruled out (what none of us can apply to, with the reason; type yes in Bring back to return one) and Best value (worth per effort, a rough guide).",
+  "Your columns (shaded): Your status, Owner, Your notes, Your target date, Applied on. The radar keeps them.",
+  "Every other column is rewritten each hour, so edits there are lost. Add a column of your own at the end if you need one: it is kept.",
+  "To add something the radar missed: type its name in a new row in the Radar tab (leave ID empty). It is picked up within the hour and checked the next night.",
+  "Done with something? Set Your status to Submitted, Won, Rejected, Later 2027 or Ruled out and its reminders stop. A provider's reply in our mail (received, approved, rejected) moves Your status by itself once you have set it to Submitted, and the morning email tells you.",
+  "",
+  "Emails to Eman: one a day when something is new or a deadline is 14, 7 or 3 days away, and a last call 24 hours before a deadline.",
+  "Times are Berlin time. Can we apply? is the radar's reading of the rules; check Why before relying on it.",
 ];
 
 const cellFormat = (bg: string, bold = false) => ({
@@ -173,13 +191,17 @@ function hex(h: string) {
   return { red: ((n >> 16) & 255) / 255, green: ((n >> 8) & 255) / 255, blue: (n & 255) / 255 };
 }
 
-/** Create the spreadsheet with its tabs; returns its id. */
-export async function createSheet(token: string): Promise<string> {
-  const tabs = [RADAR_TAB, ...viewFormulas().map((v) => v.tab), "How it works"];
+/** Create the spreadsheet with its tabs (Ajna's, or Eman's tech one); returns its id. */
+export async function createSheet(token: string, tech = false): Promise<string> {
+  const tabs = [RADAR_TAB, ...viewFormulas(tech).map((v) => v.tab), "How it works"];
   const json = await google(SHEETS, token, {
     method: "POST",
     body: {
-      properties: { title: "LoveIQ Funding Radar", locale: "en_GB", timeZone: "Europe/Berlin" },
+      properties: {
+        title: tech ? "LoveIQ Tech Credits" : "LoveIQ Funding Radar",
+        locale: "en_GB",
+        timeZone: "Europe/Berlin",
+      },
       sheets: tabs.map((title, index) => ({
         properties: {
           title,
@@ -196,7 +218,7 @@ export async function createSheet(token: string): Promise<string> {
 }
 
 /** Formats, validation, views and the how-to. Safe to run again: it sets, never appends. */
-export async function setupSheet(id: string, token: string): Promise<void> {
+export async function setupSheet(id: string, token: string, tech = false): Promise<void> {
   const meta = await google(
     `${SHEETS}/${id}?fields=sheets.properties,sheets.protectedRanges,sheets.conditionalFormats`,
     token
@@ -243,7 +265,7 @@ export async function setupSheet(id: string, token: string): Promise<void> {
       requests.push({ deleteConditionalFormatRule: { sheetId: s.properties.sheetId, index: i } });
     }
   }
-  const views = viewFormulas();
+  const views = viewFormulas(tech);
   for (const sid of [radar, ...views.map((v) => tab(v.tab).properties.sheetId)]) {
     COLUMNS.forEach((c, i) =>
       requests.push({
@@ -437,7 +459,7 @@ export async function setupSheet(id: string, token: string): Promise<void> {
     body: {
       range: `'How it works'!A1`,
       majorDimension: "ROWS",
-      values: HOW_IT_WORKS.map((l) => [l]),
+      values: (tech ? HOW_IT_WORKS_TECH : HOW_IT_WORKS).map((l) => [l]),
     },
   });
 }
