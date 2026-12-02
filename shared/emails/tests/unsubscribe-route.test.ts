@@ -161,13 +161,21 @@ describe("/api/unsubscribe route", () => {
   });
 
   it("labels a campaign-less link minted before tracking as benign backlog", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(SOURCE_TRACKING_SINCE - 7 * 24 * 60 * 60 * 1000)); // a week before
-    const token = generateUnsubscribeToken(EMAIL, SECRET); // 3-part, no campaign
-    vi.useRealTimers();
-    const res = await POST(
-      confirmed(`https://loveiq.org/api/unsubscribe?token=${encodeURIComponent(token)}`)
-    );
+    // Minted a week before tracking began and clicked a day later. The clock stays there for the
+    // click too: on the real calendar the link reached its own expiry on 2 Dec 2026 and the test
+    // began to fail for everyone.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let res: Response;
+    try {
+      vi.setSystemTime(new Date(SOURCE_TRACKING_SINCE - 7 * 24 * 60 * 60 * 1000)); // a week before
+      const token = generateUnsubscribeToken(EMAIL, SECRET); // 3-part, no campaign
+      vi.setSystemTime(new Date(SOURCE_TRACKING_SINCE - 6 * 24 * 60 * 60 * 1000));
+      res = await POST(
+        confirmed(`https://loveiq.org/api/unsubscribe?token=${encodeURIComponent(token)}`)
+      );
+    } finally {
+      vi.useRealTimers();
+    }
     expect(res.status).toBe(200);
     expect(slackText()).toContain("(sent before source tracking)");
     expect(slackText()).not.toContain("(source unknown)");

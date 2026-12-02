@@ -11,7 +11,11 @@ import SignUpFlow from "@features/mira/ui/SignUpFlow";
 export const metadata: Metadata = {
   title: "Create your free account | LoveIQ",
   robots: { index: false, follow: false },
-  ...miraLinkPreview("/mira/start", "Create your free Mira account | LoveIQ"),
+  ...miraLinkPreview(
+    "/mira/start",
+    "Create your free Mira account | LoveIQ",
+    "Create a free account to keep your chats with Mira, LoveIQ's AI coach for body confidence in sex."
+  ),
 };
 
 export const dynamic = "force-dynamic";
