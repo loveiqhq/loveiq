@@ -1,0 +1,21 @@
+<!-- cspell:words SESII -->
+
+# features/libido-blueprint
+
+**Purpose:** the Libido Blueprint survey (Desire Blueprint on the board): its questions, show/skip
+rules and scoring, built from Sanjin's "Libido-Blueprint-Survey-Spec-v1.1" (2 Dec 2026). The spec
+is the source of truth: when it changes, change the code and the test to match.
+
+**Entry:**
+
+- `logic/items.ts` — every question in order, who sees it, and the rules (Logic L1 to L13).
+- `logic/norms.ts` — norms N1, N2, N3 and N4b, and the norm-group lookups (L8, L10).
+- `logic/score.ts` — `scoreLibidoBlueprint`: answers in, the result to store out (S1 to S17, R1 to R11).
+- `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the
+  rarity table against its rounding rule.
+
+**Rules:**
+
+- The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
+  questions, answer labels and instructions never go in it: only ids, order, answer values and reversals.
+- Report texts and report logic are specified separately and are not built here yet.
