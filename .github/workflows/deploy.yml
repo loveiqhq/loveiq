@@ -1,10 +1,12 @@
-# Deploys main to AWS. Manual for now: Actions → "Deploy (AWS)" → Run workflow → pick a stage.
+# Deploys to AWS: main to production, the `staging` branch to staging (deploy-staging-on-push.yml
+# dispatches it on every push there). Manual for production: Actions → "Deploy (AWS)" → Run workflow → pick a stage.
 # Only this file, run from main in the protected GitHub environment aws-<stage>, can assume the
 # stage's deploy role (infra/lib/ci-stack.ts). That role can push the image, upload static files
 # and run one SSM document, LoveIQ-Deploy-<stage>, which fetches nothing from CI but a commit
 # and an image digest (host scripts ship with infrastructure deploys, not here).
 #
-# Order matters: static files reach S3 BEFORE the host switches, so new pages find their chunks.
+# Two jobs: `build` (no AWS access at all; it may build code from the staging branch) hands an image tarball
+# to `deploy` (the only job that can assume the deploy role). Order matters: static files reach S3 BEFORE the host switches, so new pages find their chunks.
 # Each environment needs these variables (non-secret; values from the CDK outputs, and the
 # same public NEXT_PUBLIC_* values the Vercel project has): AWS_DEPLOY_ROLE_ARN,
 # ECR_REPOSITORY_URI, STATIC_BUCKET, HOST_INSTANCE_ID, and every NEXT_PUBLIC_* below.
@@ -18,6 +20,10 @@ on:
         type: choice
         options: [staging, production]
         required: true
+      commit:
+        description: "Staging only: the commit on the staging branch to deploy (default: its tip)"
+        type: string
+        required: false
 
 permissions: {}
 
@@ -26,73 +32,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Build, upload and switch (${{ inputs.stage }})
+  # Builds the image from the chosen commit. For staging that is code from the `staging` branch, which agents
+  # push to directly, so this job gets NO id-token and no AWS role: it cannot reach AWS whatever it builds.
+  # aws-build-<stage> holds only the public NEXT_PUBLIC_* build values (keep them equal to aws-<stage>'s).
+  build:
+    name: Build (${{ inputs.stage }})
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    environment: aws-${{ inputs.stage }}
+    timeout-minutes: 45
+    environment: aws-build-${{ inputs.stage }}
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     env:
-      AWS_REGION: eu-central-1
-      DEPLOY_STAGE: ${{ inputs.stage }}
       STAGE: ${{ inputs.stage == 'production' && 'prod' || 'staging' }}
-      REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
-      STATIC_BUCKET: ${{ vars.STATIC_BUCKET }}
-      HOST_INSTANCE_ID: ${{ vars.HOST_INSTANCE_ID }}
-      SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
     steps:
-      - name: Check this environment is configured
+      # Production deploys main (this run's commit). Staging deploys the `staging` branch, the branch the
+      # team tests on, built by this trusted workflow from main: never by a workflow file from staging.
+      - name: Choose the commit to deploy
+        id: commit
         env:
-          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          WANT: ${{ inputs.commit }}
         run: |
-          missing=0
-          for v in ROLE_ARN REPOSITORY_URI STATIC_BUCKET HOST_INSTANCE_ID SITE_URL; do
-            if [ -z "${!v}" ]; then echo "::error::$v is not set for environment aws-$DEPLOY_STAGE"; missing=1; fi
-          done
-          exit "$missing"
+          set -euo pipefail
+          if [ "$STAGE" = prod ]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"; echo "BUILD_SHA=$GITHUB_SHA" >> "$GITHUB_ENV"; exit 0
+          fi
+          git init -q pick && cd pick
+          git fetch -q --filter=blob:none "https://github.com/$GITHUB_REPOSITORY" +refs/heads/staging:refs/remotes/origin/staging
+          tip=$(git rev-parse origin/staging)
+          sha=${WANT:-$tip}
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full 40-hex sha"; exit 1; }
+          git merge-base --is-ancestor "$sha" "$tip" || { echo "::error::$sha is not on the staging branch"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"; echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.commit.outputs.sha }}
           persist-credentials: false
 
-      - name: Sign in to AWS
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: eu-central-1
-          role-session-name: deploy-${{ github.run_id }}
-          role-duration-seconds: 3600
-
-      - name: Log in to the image registry
-        run: aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
-
-      # Tags are immutable, so a re-run for the same commit reuses the image it already built.
-      - name: Find an existing image for this commit
-        id: existing
-        run: |
-          digest=$(aws ecr describe-images --repository-name "${REPOSITORY_URI#*/}" \
-            --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
-          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "digest=$digest" >> "$GITHUB_OUTPUT"; fi
-
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.existing.outputs.digest == ''
 
-      - name: Build and push the image
-        id: build
-        if: steps.existing.outputs.digest == ''
+      - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/arm64
-          push: true
+          push: false
           provenance: false
-          tags: ${{ vars.ECR_REPOSITORY_URI }}:${{ github.sha }}
+          tags: loveiq-web:${{ steps.commit.outputs.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
           build-args: |
             NEXT_PUBLIC_DEPLOY_ENV=${{ inputs.stage }}
-            NEXT_PUBLIC_COMMIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_COMMIT_SHA=${{ steps.commit.outputs.sha }}
             NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
             NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
             NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
@@ -111,15 +104,86 @@ jobs:
             NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_CAROUSEL=${{ vars.NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_CAROUSEL }}
             NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_MICRO=${{ vars.NEXT_PUBLIC_TRUSTPILOT_TEMPLATE_ID_MICRO }}
 
-      - name: Upload static files
-        id: image
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          compression-level: 1
+
+  # Pushes the built image and switches the host. Runs only this workflow's own steps (from main), never
+  # code from the build's checkout: it loads the image tarball and copies files out of it.
+  deploy:
+    name: Upload and switch (${{ inputs.stage }})
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    environment: aws-${{ inputs.stage }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-central-1
+      DEPLOY_STAGE: ${{ inputs.stage }}
+      STAGE: ${{ inputs.stage == 'production' && 'prod' || 'staging' }}
+      REPOSITORY_URI: ${{ vars.ECR_REPOSITORY_URI }}
+      STATIC_BUCKET: ${{ vars.STATIC_BUCKET }}
+      HOST_INSTANCE_ID: ${{ vars.HOST_INSTANCE_ID }}
+      SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+      BUILD_SHA: ${{ needs.build.outputs.sha }}
+    steps:
+      - name: Check this environment is configured
         env:
-          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          missing=0
+          for v in ROLE_ARN REPOSITORY_URI STATIC_BUCKET HOST_INSTANCE_ID SITE_URL; do
+            if [ -z "${!v}" ]; then echo "::error::$v is not set for environment aws-$DEPLOY_STAGE"; missing=1; fi
+          done
+          exit "$missing"
+
+      - name: Check the commit from the build
+        run: '[[ "$BUILD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad commit from the build job"; exit 1; }'
+
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: deploy-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Log in to the image registry
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      # Tags are immutable, so a re-run for the same commit reuses the image already in the registry.
+      - name: Push the image
+        id: image
         run: |
           set -euo pipefail
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest"; exit 1; }
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
-          docker pull --quiet "$REPOSITORY_URI@$DIGEST"
+          docker load --quiet -i "$RUNNER_TEMP/image.tar" > /dev/null
+          digest_of() { aws ecr describe-images --repository-name "${REPOSITORY_URI#*/}" \
+            --image-ids imageTag="$BUILD_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true; }
+          digest=$(digest_of)
+          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            docker tag "loveiq-web:$BUILD_SHA" "$REPOSITORY_URI:$BUILD_SHA"
+            docker push --quiet "$REPOSITORY_URI:$BUILD_SHA" > /dev/null
+            digest=$(digest_of)
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Upload static files
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull --quiet "$REPOSITORY_URI@$DIGEST" > /dev/null
           cid=$(docker create "$REPOSITORY_URI@$DIGEST")
           docker cp "$cid:/app/.next/static" "$RUNNER_TEMP/static"
           docker rm "$cid" > /dev/null
@@ -133,7 +197,7 @@ jobs:
         run: |
           set -euo pipefail
           id=$(aws ssm send-command --document-name "LoveIQ-Deploy-$STAGE" --instance-ids "$HOST_INSTANCE_ID" \
-            --parameters "Commit=$GITHUB_SHA,ImageDigest=$DIGEST" --timeout-seconds 600 \
+            --parameters "Commit=$BUILD_SHA,ImageDigest=$DIGEST" --timeout-seconds 600 \
             --query Command.CommandId --output text)
           echo "SSM command $id"
           for _ in $(seq 1 180); do
@@ -150,7 +214,7 @@ jobs:
         run: |
           set -euo pipefail
           info=$(curl -gfsS -m 20 "$SITE_URL/api/build-info")
-          [ "$(jq -r .sha <<<"$info")" = "$GITHUB_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
+          [ "$(jq -r .sha <<<"$info")" = "$BUILD_SHA" ] || { echo "::error::the site serves another build: $info"; exit 1; }
           # isProductionSite() and the analytics gates read this; wrong here = silent analytics.
           [ "$(jq -r .publicDeployEnv <<<"$info")" = "$DEPLOY_STAGE" ] || { echo "::error::build says deploy env $(jq -r .publicDeployEnv <<<"$info")"; exit 1; }
           # Staging sits behind its password gate: "/" answers 307 to /login, so check the login page there.
@@ -162,4 +226,4 @@ jobs:
             # Production must carry the analytics tags (isProductionSite needs the deploy env).
             curl -gfsS -m 20 "$SITE_URL/" | grep -q 'googletagmanager' || { echo "::error::no analytics tag on production"; exit 1; }
           fi
-          echo "Deployed $GITHUB_SHA to $STAGE."
+          echo "Deployed $BUILD_SHA to $STAGE."
