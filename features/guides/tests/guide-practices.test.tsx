@@ -123,11 +123,25 @@ describe("the practices section", () => {
     });
     expect(cards).toHaveLength(7);
     expect(marked()).toEqual(at(1));
-    expect(document.getElementById("practice-detail")).toHaveAttribute("aria-live", "polite");
+    // One short line says which practice shows; the seven cards themselves aren't read out.
+    expect(document.getElementById("practice-detail")).not.toHaveAttribute("aria-live");
+    expect(screen.getByRole("status")).toHaveTextContent(`Practice 1: ${PRACTICES[0]!.name}`);
 
     expect(pager.prev).toHaveAttribute("aria-disabled", "true");
     expect(pager.next).toHaveAttribute("aria-disabled", "false");
     screen.getByRole("button", { name: `Next practice: ${PRACTICES[1]!.name}` });
+  });
+
+  it("says which practice shows in one short line, and nothing when a step is ticked", () => {
+    page();
+    const status = screen.getByRole("status");
+    fireEvent.click(pager.next);
+    expect(status).toHaveTextContent(`Practice 2: ${PRACTICES[1]!.name}`);
+    fireEvent.click(tile(5));
+    expect(status).toHaveTextContent(`Practice 5: ${PRACTICES[4]!.name}`);
+    fireEvent.click(step(5, 1));
+    expect(status).toHaveTextContent(`Practice 5: ${PRACTICES[4]!.name}`);
+    expect(document.querySelectorAll("[aria-live]")).toHaveLength(0);
   });
 
   it("lets the next practice peek in, hidden from assistive tech", () => {

@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { RATE, SHARE } from "@features/guides/content/body-confidence";
 import { fill } from "./fill";
 import { useShareRate } from "./share-rate";
+import { PHONE } from "./useSwipeTrack";
 
 function Svg({
   size,
@@ -200,19 +201,21 @@ const TILE =
 const TILE_ICON = "w-[48px] h-[48px] rounded-full inline-flex items-center justify-center";
 
 /**
- * Phones: the share sheet, rising from the foot of the screen over a dimmed page. A dialog: it
- * takes focus (its close button) and gives it back as it closes, by its buttons, its backdrop or
- * Escape.
+ * Phones: the share sheet, rising from the foot of the screen over a dimmed page. A modal dialog:
+ * it takes focus (its close button), the page behind it is inert and holds still while it shows,
+ * and it gives focus back as it closes, by its buttons, its backdrop or Escape.
  */
 export function ShareSheet({ copy }: { copy: typeof SHARE }) {
   const s = useShareRate();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (s.shareOpen) closeRef.current?.focus();
   }, [s.shareOpen]);
+  useHoldPage(boxRef, s.shareOpen);
   if (!s.shareOpen) return null;
   return (
-    <div className="hidden max-[640px]:flex fixed inset-0 z-[80] flex-col justify-end">
+    <div ref={boxRef} className="hidden max-[640px]:flex fixed inset-0 z-[80] flex-col justify-end">
       <button
         type="button"
         onClick={s.closeShare}
@@ -222,6 +225,54 @@ export function ShareSheet({ copy }: { copy: typeof SHARE }) {
       <SheetBody copy={copy} closeRef={closeRef} />
     </div>
   );
+}
+
+/**
+ * While the sheet shows, everything else on the page is inert and holds still, so focus, taps and
+ * a screen reader stay in it, as its aria-modal says. The same state opens the wider screens'
+ * panel, which is no dialog, so this follows the width the sheet shows at (PHONE), turn by turn.
+ */
+function useHoldPage(box: RefObject<HTMLElement | null>, open: boolean) {
+  useEffect(() => {
+    const el = box.current;
+    const phone = window.matchMedia?.(PHONE);
+    if (!open || !el || !phone) return;
+    let release: (() => void) | null = null;
+    const follow = () => {
+      release?.();
+      release = phone.matches ? holdPage(el) : null;
+    };
+    follow();
+    phone.addEventListener("change", follow);
+    return () => {
+      phone.removeEventListener("change", follow);
+      release?.();
+    };
+  }, [box, open]);
+}
+
+/**
+ * Makes every other part of the page inert (each level's other children, up to <body>) and stops
+ * it scrolling. Returns the undo, which leaves alone whatever was inert already.
+ */
+function holdPage(el: HTMLElement): () => void {
+  const held: Element[] = [];
+  let node = el;
+  while (node !== document.body && node.parentElement) {
+    for (const other of node.parentElement.children) {
+      if (other === node || other.hasAttribute("inert")) continue;
+      other.setAttribute("inert", "");
+      held.push(other);
+    }
+    node = node.parentElement;
+  }
+  const root = document.documentElement;
+  const overflow = root.style.overflow;
+  root.style.overflow = "hidden";
+  return () => {
+    for (const other of held) other.removeAttribute("inert");
+    root.style.overflow = overflow;
+  };
 }
 
 function SheetBody({

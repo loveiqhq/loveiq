@@ -18,14 +18,17 @@ import { Theory } from "./Theory";
 /**
  * The body confidence guide, section by section as Mark's board "MVP v2" (2 Dec 2026) draws it.
  * The copy comes in as props (features/guides/server/content.ts). `specialists` shows the
- * specialist match, which production keeps off until it may store what it asks for.
+ * specialist match, which production keeps off until it may store what it asks for. `country`
+ * (two letters, or null) puts that country's support lines first in Mira's preview.
  */
 export function GuidePage({
   content: c,
   specialists,
+  country = null,
 }: {
   content: GuideContent;
   specialists: boolean;
+  country?: string | null;
 }) {
   return (
     <GuideRoot>
@@ -42,6 +45,7 @@ export function GuidePage({
               start={c.chatStart}
               startChips={c.chatStartChips}
               chat={c.chat}
+              crisis={{ ...c.crisis, country }}
             />
           </Theory>
           <Practices copy={c.practice} practices={c.practices} stages={c.stages} weeks={c.weeks} />

@@ -197,3 +197,46 @@ describe("sharing the guide", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+/**
+ * The sheet says it is modal (aria-modal), so on phones it is: while it shows, everything else on
+ * the page is inert and holds still, and focus can't wander under the dimmed layer. The same
+ * state opens the wider screens' panel, which is no dialog and leaves the page as it is.
+ */
+describe("the page behind the phone's share sheet", () => {
+  const width = (phone: boolean) =>
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: phone && query === "(max-width: 640px)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is inert and still while the sheet shows, and gives focus back once it has gone", () => {
+    width(true);
+    page();
+    const opener = screen.getByRole("button", { name: HEADER.share });
+    opener.focus();
+    fireEvent.click(opener);
+    const box = screen.getByRole("dialog", { name: SHARE.sheet }).parentElement!;
+    const behind = Array.from(box.parentElement!.children).filter((el) => el !== box);
+    expect(behind.map((el) => el.tagName)).toEqual(["HEADER", "MAIN", "DIV"]);
+    for (const el of behind) expect(el).toHaveAttribute("inert");
+    expect(box).not.toHaveAttribute("inert");
+    expect(document.documentElement.style.overflow).toBe("hidden");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    for (const el of behind) expect(el).not.toHaveAttribute("inert");
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("stays as it is when the wider screens' panel opens", () => {
+    width(false);
+    page();
+    fireEvent.click(screen.getByRole("button", { name: HEADER.share }));
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+    expect(document.documentElement.style.overflow).toBe("");
+  });
+});

@@ -38,14 +38,23 @@ export function ShareRateProvider({ children }: { children: ReactNode }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
+  /** The opener to give focus back to once the panel has gone. */
+  const giveBack = useRef<HTMLElement | null>(null);
 
   const closeShare = useCallback(() => {
     setShareOpen(false);
     setCopied(false);
-    const from = opener.current;
+    giveBack.current = opener.current;
     opener.current = null;
-    from?.focus();
   }, []);
+
+  // Only once the panel has gone: until then the phone's sheet holds the page inert, and an
+  // inert button takes no focus.
+  useEffect(() => {
+    if (shareOpen) return;
+    giveBack.current?.focus();
+    giveBack.current = null;
+  }, [shareOpen]);
 
   useEffect(() => {
     if (!shareOpen) return;
