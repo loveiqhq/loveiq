@@ -108,9 +108,7 @@ export function ExampleReviews({ place }: { place: "under" | "foot" }) {
                 )}
                 ”
               </p>
-              <span className="mt-1.5 inline-block rounded-full bg-ap-ground px-2 py-0.5 text-[11px] text-ap-muted">
-                Example
-              </span>
+              
             </div>
           </li>
         ))
