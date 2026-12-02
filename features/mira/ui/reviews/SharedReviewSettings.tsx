@@ -143,7 +143,7 @@ export default function SharedReviewSettings() {
       ) : review ? (
         <div className="flex flex-col gap-3 rounded-2xl border border-ap-line p-4">
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] text-ap-body">
-            <span aria-hidden="true" className="tracking-[0.12em] text-ap-orange">
+            <span aria-hidden="true" className="tracking-[0.12em] text-[#e8551f]">
               {"★".repeat(review.stars)}
               <span className="text-ap-mist">{"★".repeat(5 - review.stars)}</span>
             </span>

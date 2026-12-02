@@ -34,7 +34,9 @@ export function Marquee({
   phoneOnly?: boolean;
   /** The items are `<li>`s: both rows are lists, so a screen reader says how many there are. */
   list?: boolean;
-  /** Off: no Pause button; the row still stops on hover and focus (a tap on phones) and for reduced motion. */
+  /** Off: no visible Pause button; the whole row is an invisible toggle instead (a tap, a click,
+   * or Enter) that alone stops and starts it (no hover or focus pause, so the next tap always
+   * starts it again), and it stays still for reduced motion. */
   pauseButton?: boolean;
   className?: string;
 }) {
@@ -42,7 +44,6 @@ export function Marquee({
   const moves = phoneOnly
     ? "max-sm:motion-safe:animate-mira-marquee"
     : "motion-safe:animate-mira-marquee";
-  const still = paused ? "[animation-play-state:paused]" : "";
   const Row = list ? "ul" : "div";
   return (
     <div className={`group/marquee relative ${className}`}>
@@ -52,8 +53,14 @@ export function Marquee({
         className={`overflow-hidden outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ap-purple motion-reduce:overflow-x-auto motion-reduce:[scrollbar-width:none] ${fadeClassName}`}
       >
         <div
-          style={{ animationDuration: `${seconds}s` }}
-          className={`flex w-max ${phoneOnly ? "sm:w-auto" : ""} ${moves} ${still} group-hover/marquee:[animation-play-state:paused] group-focus-within/marquee:[animation-play-state:paused]`}
+          style={{
+            animationDuration: `${seconds}s`,
+            // Inline, so a pause always wins: the animation's own shorthand reset a class's
+            // play-state to running, and the Pause button only seemed to work while it held the
+            // focus (found 2 Dec 2026).
+            animationPlayState: paused ? "paused" : undefined,
+          }}
+          className={`flex w-max ${phoneOnly ? "sm:w-auto" : ""} ${moves} ${pauseButton ? "group-hover/marquee:[animation-play-state:paused] group-focus-within/marquee:[animation-play-state:paused]" : ""}`}
         >
           <Row className={rowClassName}>{render(false)}</Row>
           <Row
@@ -81,7 +88,18 @@ export function Marquee({
             )}
           </svg>
         </button>
-      ) : null}
+      ) : (
+        // No visible button (2 Dec 2026, Eman): the whole row is the toggle, so a tap or a click
+        // stops it until the next one, and Enter or Space does the same (WCAG 2.2.2).
+        <button
+          type="button"
+          onClick={() => setPaused((p) => !p)}
+          aria-pressed={paused}
+          aria-label={paused ? `Play: ${label}` : `Pause: ${label}`}
+          title={paused ? "Play" : "Pause"}
+          className={`absolute inset-0 cursor-pointer rounded-[18px] motion-reduce:hidden ${FOCUS_RING}`}
+        />
+      )}
     </div>
   );
 }
