@@ -92,10 +92,10 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
     dbAllocatedStorageGb: 20,
     dbMaxAllocatedStorageGb: 50,
     dbBackupRetentionDays: 7,
-    // staging.loveiq.org stays on Vercel (the `staging` branch). While it is a CNAME to Vercel it
-    // inherits Vercel's CAA record (no Amazon), so ACM cannot issue a certificate that names it
-    // (validation FAILED, 1 Dec 2026). Add it back once its DNS no longer points at Vercel.
-    siteDomains: ["main-staging.loveiq.org", "api-staging.loveiq.org"],
+    // staging.loveiq.org serves the `staging` branch (deploy.yml). Deploy this only after its DNS stops
+    // being a CNAME to Vercel (an A record first): a Vercel CNAME inherits Vercel's CAA record, which
+    // admits no Amazon CA, and ACM validation FAILS (1 Dec 2026). main-staging stays as an alias.
+    siteDomains: ["staging.loveiq.org", "main-staging.loveiq.org", "api-staging.loveiq.org"],
     redirectDomains: [],
     // Its own sub-zone in the staging account: no record of staging lives in prod's account.
     originDomain: "origin.aws-staging.loveiq.org",
