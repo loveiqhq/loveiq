@@ -1,10 +1,10 @@
-import { GUIDE_PRACTICES, SKIP_IT } from "../content/guide";
 import miraConfig from "../content/mira-config.json";
-import { MIRA_SYSTEM_PROMPT } from "../content/system-prompt";
+import { composeStable, renderGuide, renderIntake as intakeLines } from "../coach-config/compose";
+import { bundledCoachConfig } from "../coach-config/defaults";
+import type { CoachConfig } from "../coach-config/schema";
 import { REPLY_LANGUAGES } from "../reply-languages";
 import { SESSION_OPENING, slotLabel, zoneLabel } from "./calendar";
 import { MVP_ONLY, SKIP_ANSWER } from "./config";
-import { renderCards } from "./cards";
 import type { CheckForMira } from "./checks";
 
 /** Mira may offer a goal ([[GOAL:…]]) only while goals are shown: the MVP hides them (config.ts). */
@@ -74,61 +74,44 @@ type IntakeQuestion = {
   instruction?: string;
 };
 
-/** Sanjin's intake questions, as the model needs them: wording, answers and when to ask. */
+/** Sanjin's intake questions, as the model needs them (coach-config/compose.ts). */
 export function renderIntake(questions = miraConfig.intakeQuestions as IntakeQuestion[]): string {
-  return questions
-    .map((q) => {
-      const answers = q.options?.length ? ` Answers: ${q.options.join(" · ")}.` : "";
-      const when = q.instruction ? ` When: ${q.instruction}.` : "";
-      return `- [${q.id}] ${q.question}${answers}${when}`;
-    })
-    .join("\n");
+  return intakeLines(questions);
 }
+
+export { renderGuide };
 
 /**
- * The guide's practices as /mira/guide writes them (steps, why, the touch rule), so Mira can give
- * the steps when asked. The intros stay out: their LoveIQ figures are not on her evidence cards.
+ * The cached part of Mira's instructions with the settings in code (coach-config/defaults.ts):
+ * word for word what she read before the coach studio (tests/coach-config.test.ts). The chat
+ * reads the published settings instead (stableInstructionsFor); the voice sessions keep these.
  */
-export function renderGuide(practices = GUIDE_PRACTICES): string {
-  return practices
-    .map((p) =>
-      [
-        `Practice ${p.number}: ${p.name} (${p.time}; best for: ${p.bestFor}; loveiq.org/mira/guide#practice-${p.number})`,
-        ...p.steps.map((s, i) => `${i + 1}. ${s}`),
-        ...p.after,
-        `Why it works: ${p.why} ${SKIP_IT}`,
-      ].join("\n")
-    )
-    .join("\n\n");
+export const STABLE_INSTRUCTIONS = composeStable(bundledCoachConfig(), { goalOffer: GOAL_OFFER });
+
+const composed = new WeakMap<CoachConfig, string>();
+
+/**
+ * The cached part for a coach's settings (the coach studio's published version). Built once per
+ * settings object, which server/coach-config.ts keeps for a minute, so the provider's prompt
+ * cache holds between messages.
+ */
+export function stableInstructionsFor(config: CoachConfig): string {
+  let text = composed.get(config);
+  if (text === undefined) {
+    text = composeStable(config, { goalOffer: GOAL_OFFER });
+    composed.set(config, text);
+  }
+  return text;
 }
 
-export const STABLE_INSTRUCTIONS = `${MIRA_SYSTEM_PROMPT.trim()}
-
-INTAKE QUESTIONS
-The app invites the person to these right after your first reply (the invitation and their answer are in the conversation). Ask them one per message, in your own words.
-
-${renderIntake()}
-
-THE GUIDE'S PRACTICES
-The body confidence guide is public, so these are not part of your instructions: when someone asks how to do a practice, give its steps as written here, as a short list.
-
-${renderGuide()}
-
-MARKERS FOR THE APP
-The app reads these markers and removes them before the person sees your reply. Put each on its own line at the very end, after the Sources line, and never add one to a crisis reply.
-- When your message asks one of the intake questions, add its marker, such as [[ASK:onset]], with the id in square brackets above. The app then shows that question's answers as buttons. One per message, and only for these questions.
-- When your reply suggests a therapist, a doctor or another health professional (rails 11 and 12, or a medical review alongside coaching), add [[REFER]].
-- When the person says or clearly shows that they are under 18 now (not when they talk about their past), add [[MINOR]] (rail 15), and put it first: on its own line at the very start of your reply, before anything else. It is the one marker that also goes in a crisis reply.${GOAL_OFFER}
-
-EVIDENCE CARDS
-These are the only research sources you may draw on. Cite a card by its id in your Sources line.
-
-${renderCards()}`;
-
 /** 1 and 2 lean left, 4 and 5 lean right, 3 (or nothing) is balanced and adds no line. */
-export function styleInstructions(style: CoachingStyle | null | undefined): string[] {
+export function styleInstructions(
+  style: CoachingStyle | null | undefined,
+  /** The coach's scales (the coach studio); the ones in code otherwise. */
+  scales: readonly StyleScale[] = STYLE_SCALES
+): string[] {
   const lines: string[] = [];
-  for (const scale of STYLE_SCALES) {
+  for (const scale of scales) {
     const v = style?.[scale.key];
     if (typeof v !== "number" || v === 3) continue;
     const strong = v === 1 || v === 5 ? "Clearly: " : "Somewhat: ";
@@ -184,7 +167,12 @@ export function spokenInstruction(): string {
 export function personalInstructions(
   style: CoachingStyle | null | undefined,
   person: PersonContext,
-  opts: { topic?: boolean; voice?: boolean; invitation?: boolean } = {}
+  opts: {
+    topic?: boolean;
+    voice?: boolean;
+    invitation?: boolean;
+    scales?: readonly StyleScale[];
+  } = {}
 ): string {
   const lines: string[] = ["ABOUT THIS CONVERSATION"];
   lines.push(
@@ -225,7 +213,7 @@ export function personalInstructions(
       );
     }
   }
-  const styleLines = styleInstructions(style);
+  const styleLines = styleInstructions(style, opts.scales);
   if (styleLines.length > 0) {
     lines.push("Their coaching style (it shades how you talk; your rules and voice still apply):");
     lines.push(...styleLines.map((s) => `- ${s}`));
