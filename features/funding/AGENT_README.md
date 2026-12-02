@@ -110,8 +110,9 @@ both desks.
 While `FUNDING_TECH_SHEET_ID` is set, those rows leave Ajna's surfaces: not on her Sheet's tabs, not
 in her emails, no new Notion page, and a page in her tracker that only the radar ever wrote goes to
 Notion's trash (30 days); one a person worked on is left as it was, no longer updated or read.
-Unset, nothing moves: everything stays hers, as before. A row typed in by hand stays on its
-person's desk when a later check changes its category (`logic/merge.ts`). His calendar feed is
+Unset, nothing moves: everything stays hers, as before. Each desk reads only the rows it holds
+now, so an old line left in the other Sheet never undoes an edit; and a row a person typed in or
+works on keeps its desk when a later check changes its category (`logic/merge.ts`). His calendar feed is
 `/api/funding/calendar?key=...&desk=tech`; hers no longer carries his rows.
 
 ## Ajna's columns are hers

@@ -6,6 +6,7 @@
 import {
   addedByPerson,
   isTech,
+  untouchedByAjna,
   type ChangeEntry,
   type Finding,
   type OpportunityRow,
@@ -138,12 +139,13 @@ export function mergeFinding(
     // A vaguer name for the same programme ("Transfer BONUS") keeps the more specific one.
     if (field === "name" && nameKey(String(existing.name)).includes(nameKey(String(next))))
       continue;
-    // Rows a person typed in keep the name they gave them (a page of hers can be a whole category),
-    // and stay on that person's desk: a re-read never moves one between Ajna's and Eman's Sheets.
+    // Rows a person typed in keep the name they gave them (a page of hers can be a whole category).
     if (field === "name" && addedByPerson(existing)) continue;
+    // A row a person typed in or works on stays on that person's desk: a re-read never moves it
+    // between Ajna's and Eman's Sheets (an edit made in the old Sheet that hour would be lost).
     if (
       field === "category" &&
-      addedByPerson(existing) &&
+      !untouchedByAjna(existing) &&
       isTech({ category: String(next) }) !== isTech(existing)
     )
       continue;

@@ -163,6 +163,9 @@ describe("which rows are Eman's", () => {
     const finding = { id: "x", name: "NVIDIA Inception", category: "grant" } as never;
     const his = mergeFinding(row({ discovered_via: "eman (sheet)" }), finding, NOW);
     expect(his.patch.category).toBeUndefined();
+    // Nor one somebody works on: an edit in the old Sheet that hour would be lost.
+    const worked = mergeFinding(row({ ajna_status: "Researching" }), finding, NOW);
+    expect(worked.patch.category).toBeUndefined();
     // The radar's own rows still follow the facts.
     const radar = mergeFinding(row(), finding, NOW);
     expect(radar.patch.category).toBe("grant");
@@ -180,9 +183,21 @@ describe("Eman's emails and calendar", () => {
     expect(last.text).toMatch(/^Hi Eman,/);
   });
 
-  it("go only to real addresses in his list", () => {
-    expect(alertRecipients("ec@loveiq.org, nonsense")).toEqual(["ec@loveiq.org"]);
-    expect(alertRecipients(undefined)).toEqual([]);
+  it("go only to the people in his own setting, never to Ajna's", () => {
+    const saved = { a: process.env.FUNDING_ALERT_TO, t: process.env.FUNDING_TECH_ALERT_TO };
+    try {
+      process.env.FUNDING_ALERT_TO = "ad@loveiq.org";
+      delete process.env.FUNDING_TECH_ALERT_TO;
+      expect(alertRecipients("FUNDING_TECH_ALERT_TO")).toEqual([]);
+      process.env.FUNDING_TECH_ALERT_TO = "ec@loveiq.org, nonsense";
+      expect(alertRecipients("FUNDING_TECH_ALERT_TO")).toEqual(["ec@loveiq.org"]);
+      expect(alertRecipients()).toEqual(["ad@loveiq.org"]);
+    } finally {
+      if (saved.a === undefined) delete process.env.FUNDING_ALERT_TO;
+      else process.env.FUNDING_ALERT_TO = saved.a;
+      if (saved.t === undefined) delete process.env.FUNDING_TECH_ALERT_TO;
+      else process.env.FUNDING_TECH_ALERT_TO = saved.t;
+    }
   });
 
   it("his Sheet has no Credits & perks view (it is all credits and perks)", () => {
@@ -243,6 +258,17 @@ describe("the hourly sync splits the radar between the two desks", () => {
             : ""
     );
     io.sheets.set("EMAN-SHEET", [HEADERS, typed, stale]);
+    // And an old line of his tech row left in Ajna's Sheet (a write of hers that failed): not read.
+    const leftover = HEADERS.map((h) =>
+      h === "Name"
+        ? "NVIDIA Inception"
+        : h === "ID"
+          ? "nvidia-inception"
+          : h === "Your status"
+            ? "Not started"
+            : ""
+    );
+    io.sheets.set("AJNA-SHEET", [HEADERS, leftover]);
   });
   afterEach(() => {
     process.env = { ...env };
@@ -286,9 +312,10 @@ describe("the hourly sync splits the radar between the two desks", () => {
     expect(toEman[0]!.text).not.toContain("Berlin Innovative");
 
     // Each desk reads only its own rows' columns from its Sheet.
-    expect(io.patched.filter((p) => p.id === "berlin-grant" && "ajna_status" in p.patch)).toEqual(
-      []
-    );
+    const statusPatches = (id: string) =>
+      io.patched.filter((p) => p.id === id && "ajna_status" in p.patch);
+    expect(statusPatches("berlin-grant")).toEqual([]);
+    expect(statusPatches("nvidia-inception")).toEqual([]);
 
     expect(result.counts.daily_email).toBe("2026-12-03");
     expect(result.counts.tech_daily_email).toBe("2026-12-03");
@@ -306,5 +333,15 @@ describe("the hourly sync splits the radar between the two desks", () => {
     expect(io.sent.map((x) => x.to.join())).toEqual(["ad@loveiq.org"]);
     expect(io.sent[0]!.text).toContain("NVIDIA Inception");
     expect(result.counts.tech).toBeUndefined();
+  });
+
+  it("with his Sheet set but no address of his, nobody gets his emails", async () => {
+    delete process.env.FUNDING_TECH_ALERT_TO;
+    const { runSync } = await import("@features/funding/server/sync");
+    const result = await runSync({ now: NOW, deadline: Date.now() + 60_000 });
+    expect(result.errors).toEqual([]);
+    expect(io.sent.map((x) => x.to.join())).toEqual(["ad@loveiq.org"]);
+    expect(io.sent.some((x) => /^Tech credits/.test(x.subject))).toBe(false);
+    expect(result.counts.tech_daily_email).toBeUndefined();
   });
 });

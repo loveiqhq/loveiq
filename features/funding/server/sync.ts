@@ -245,11 +245,12 @@ export async function runSync(opts: {
     const conflicts: string[] = [];
     for (const r of rows) {
       const page = linked?.pageFor.get(r.id);
-      // A tech row's columns are Eman's, in his Sheet: a page left in her Notion no longer speaks
-      // for it. Her Sheet still does, for the hour the row is leaving it.
+      // A tech row's columns are Eman's, in his Sheet: neither a page left in her Notion nor an old
+      // line in her Sheet (one her last write could not remove) speaks for it, or a stale value
+      // would undo his edit. Each desk reads only the rows it holds now.
       const result = reconcileHuman(
         r,
-        sheet ? fromSheet.get(r.id) : undefined,
+        sheet && !eman(r) ? fromSheet.get(r.id) : undefined,
         page && !eman(r) ? readHumanProps(page) : undefined
       );
       conflicts.push(...result.conflicts.map((c) => `${r.id} ${c}`));
@@ -781,7 +782,7 @@ export async function syncTechDesk(o: {
     live: mine.filter((r) => r.active),
     links: { sheetUrl: sheetUrl(id), notionUrl: null, siteUrl: getEmailSiteUrl() },
     now,
-    to: alertRecipients(process.env.FUNDING_TECH_ALERT_TO),
+    to: alertRecipients("FUNDING_TECH_ALERT_TO"),
     reader: EMAN,
     dailyKey: "tech_daily_email",
     manualDue,
