@@ -753,9 +753,10 @@ function Chat({
     // On a phone the step can sit under the box: scroll it, its words included, into view (2 Dec
     // 2026, Eman: Talk "doesn't do anything" signed out).
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    document
-      .getElementById("mira-consent")
-      ?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    const step = document.getElementById("mira-consent");
+    if (typeof step?.scrollIntoView === "function") {
+      step.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    }
   }
 
   /**
