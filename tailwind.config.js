@@ -223,6 +223,11 @@ module.exports = {
           "30%": { transform: "translateY(-3px)", opacity: "1" },
         },
         // Mira's reply, word by word (features/mira/ui/reveal.tsx): each word out of a soft blur.
+        // A row that glides sideways (features/mira/ui/Marquee.tsx): two copies, half its width.
+        "mira-marquee": {
+          "0%": { transform: "translateX(0)" },
+          "100%": { transform: "translateX(-50%)" },
+        },
         "mira-word": {
           "0%": { opacity: "0", filter: "blur(5px)" },
           "100%": { opacity: "1", filter: "blur(0)" },
@@ -251,6 +256,8 @@ module.exports = {
         "mira-rise": "mira-rise 0.26s cubic-bezier(0.16, 1, 0.3, 1) both",
         "mira-dot": "mira-dot 1.1s ease-in-out infinite",
         "mira-word": "mira-word 0.38s cubic-bezier(0.16, 1, 0.3, 1) both",
+        // Its length is set per row (Marquee's `seconds`); this is the fallback.
+        "mira-marquee": "mira-marquee 40s linear infinite",
         // Talking to Mira (features/mira/ui/voice): her photo's halo breathes while she listens.
         "mira-listen": "mira-breathe 3.2s ease-in-out infinite",
         "mira-scan": "mira-scan 2.4s ease-in-out infinite",

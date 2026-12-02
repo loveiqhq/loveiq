@@ -1240,12 +1240,20 @@ describe("Welcome", () => {
   // Round-2 audit A11Y-6 (WCAG 2.2.2, 2.4.7): on phones the prompts glided in an endless loop
   // with no way to stop it, and a focused prompt slid off the screen. A still row instead, which
   // scrolls by hand, as it already did with reduced motion.
-  it("lists each starter prompt once, in a still row", async () => {
-    const { container } = render(<MiraChat signedIn initialChatId={null} />);
+  // 2 Dec 2026, Eman: the prompts glide on phones; WCAG 2.2.2 needs a way to stop them (Marquee.tsx).
+  it("lists each starter prompt once for screen readers, in a row its Pause button stops", async () => {
+    render(<MiraChat signedIn initialChatId={null} />);
     const chip = miraConfig.starterChips[0];
     expect(await screen.findAllByRole("button", { name: chip })).toHaveLength(1);
-    expect(screen.getAllByText(chip)).toHaveLength(1);
-    expect(container.innerHTML).not.toContain("mira-marquee");
+    // The loop's copy: hidden from screen readers and out of the tab order, a tap still works.
+    const copies = screen.getAllByText(chip).filter((el) => el.closest('[aria-hidden="true"]'));
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toHaveAttribute("tabindex", "-1");
+    fireEvent.click(screen.getByRole("button", { name: "Pause: Things to ask Mira" }));
+    expect(screen.getByRole("button", { name: "Play: Things to ask Mira" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
   });
 
   it("hands the logo's link no function outside the chat, so server-rendered pages can use it", () => {
