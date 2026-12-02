@@ -161,10 +161,12 @@ describe("/api/unsubscribe route", () => {
   });
 
   it("labels a campaign-less link minted before tracking as benign backlog", async () => {
-    vi.useFakeTimers();
+    // Only the clock is faked, and it stays faked for the click: with the real date, a link minted
+    // a week before tracking passed its 180-day lifetime on 2 Dec 2026 and the route refused it.
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(SOURCE_TRACKING_SINCE - 7 * 24 * 60 * 60 * 1000)); // a week before
     const token = generateUnsubscribeToken(EMAIL, SECRET); // 3-part, no campaign
-    vi.useRealTimers();
+    vi.setSystemTime(new Date(SOURCE_TRACKING_SINCE)); // clicked a week later
     const res = await POST(
       confirmed(`https://loveiq.org/api/unsubscribe?token=${encodeURIComponent(token)}`)
     );
