@@ -1258,12 +1258,25 @@ describe("Welcome", () => {
 
   // 2 Dec 2026: the gliding row (Marquee.tsx) drew its rows as divs, so the review cards' <li>s sat
   // outside any list, and a screen reader no longer said how many there are.
-  it("reads the example reviews as one list of four", async () => {
+  it("reads the reviews as one list of four", async () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
-    const rows = await screen.findAllByRole("region", { name: "Example reviews" });
+    const rows = await screen.findAllByRole("region", { name: "Reviews of the LoveIQ report" });
     for (const row of rows) {
       expect(within(within(row).getByRole("list")).getAllByRole("listitem")).toHaveLength(4);
     }
+  });
+
+  // 2 Dec 2026, Eman: the real reviews from the report's old paywall replace the invented examples,
+  // with no tags on the cards ("no need for tags") and no Pause button on their row.
+  it("shows the real reviews of the LoveIQ report, with no Pause button on their row", async () => {
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    const [row] = await screen.findAllByRole("region", { name: "Reviews of the LoveIQ report" });
+    const list = within(row!).getByRole("list");
+    for (const name of ["Dorian", "Philipp", "Richard", "Marija"]) {
+      expect(within(list).getByText(name)).toBeInTheDocument();
+    }
+    expect(screen.queryByText("Example")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Reviews of the LoveIQ report/ })).toBeNull();
   });
 
   it("hands the logo's link no function outside the chat, so server-rendered pages can use it", () => {
