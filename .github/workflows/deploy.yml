@@ -161,20 +161,20 @@ jobs:
           name: image
           path: ${{ runner.temp }}
 
-      # Tags are immutable, so a re-run for the same commit reuses the image already in the registry.
+      # Tags are immutable: re-running a commit already pushed cannot push again, so it uses the registry's copy.
+      # The digest comes from Docker itself (RepoDigests): the deploy role has no ecr:DescribeImages, on purpose.
       - name: Push the image
         id: image
         run: |
           set -euo pipefail
           docker load --quiet -i "$RUNNER_TEMP/image.tar" > /dev/null
-          digest_of() { aws ecr describe-images --repository-name "${REPOSITORY_URI#*/}" \
-            --image-ids imageTag="$BUILD_SHA" --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true; }
-          digest=$(digest_of)
-          if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            docker tag "loveiq-web:$BUILD_SHA" "$REPOSITORY_URI:$BUILD_SHA"
-            docker push --quiet "$REPOSITORY_URI:$BUILD_SHA" > /dev/null
-            digest=$(digest_of)
+          docker tag "loveiq-web:$BUILD_SHA" "$REPOSITORY_URI:$BUILD_SHA"
+          if ! docker push --quiet "$REPOSITORY_URI:$BUILD_SHA" > /dev/null 2> "$RUNNER_TEMP/push.err"; then
+            grep -qi 'already exists' "$RUNNER_TEMP/push.err" || { cat "$RUNNER_TEMP/push.err" >&2; exit 1; }
+            docker pull --quiet "$REPOSITORY_URI:$BUILD_SHA" > /dev/null
           fi
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$REPOSITORY_URI:$BUILD_SHA" \
+            | grep -m1 "^$REPOSITORY_URI@" | cut -d@ -f2 || true)
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest"; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
