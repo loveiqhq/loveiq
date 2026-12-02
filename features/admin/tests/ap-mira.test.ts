@@ -32,6 +32,7 @@ import {
   type MiraData,
   type MiraEventRow,
   type MiraNudgeRow,
+  type MiraReplyRow,
   type MiraUserRow,
 } from "@features/admin/server/ap/mira";
 import miraConfig from "@features/mira/content/mira-config.json";
@@ -1079,5 +1080,130 @@ describe("Sidebar & menu (29 Nov 2026)", () => {
     const menu = page(d, "2026-12-08", "2026-12-14").menu;
     expect(menu.guestLocked).toBe(2);
     expect(menu.guestSignup).toBe(1);
+  });
+});
+
+// Which published settings wrote each reply, and how it was rated (2 Dec 2026).
+describe("Replies by settings version", () => {
+  const reply = (
+    who: { anon?: string; user?: string },
+    at: string,
+    version: number | null,
+    rating: number | null = null
+  ): MiraReplyRow => ({
+    at: Date.parse(at),
+    user_id: who.user ?? null,
+    anon_id: who.anon ?? null,
+    version,
+    rating,
+  });
+  const versions = (replies: MiraReplyRow[] | null, events: MiraEventRow[] = []) =>
+    page(
+      {
+        ...data(
+          [
+            account("u1", "u1@example.com", "2026-12-01T10:00:00Z"),
+            account("s1", "eman@loveiq.org", "2026-12-01T10:00:00Z"),
+          ],
+          events
+        ),
+        replies,
+      },
+      "2026-12-08",
+      "2026-12-14"
+    ).versions;
+
+  it("counts replies, rated replies and the thumbs-up share per version, the settings in code as null", () => {
+    expect(
+      versions([
+        reply({ user: "u1" }, "2026-12-09T10:00:00Z", null),
+        reply({ user: "u1" }, "2026-12-09T10:01:00Z", null, 1),
+        reply({ anon: "browser-a" }, "2026-12-10T10:00:00Z", 2, 1),
+        reply({ anon: "browser-a" }, "2026-12-10T10:01:00Z", 2, 1),
+        reply({ user: "u1" }, "2026-12-10T10:02:00Z", 2, -1),
+        reply({ user: "u1" }, "2026-12-10T10:03:00Z", 2),
+        reply({ user: "u1" }, "2026-12-11T10:00:00Z", 3),
+      ])
+    ).toEqual([
+      { version: 3, replies: 1, rated: 0, ups: 0 },
+      { version: 2, replies: 4, rated: 3, ups: 2 },
+      { version: null, replies: 2, rated: 1, ups: 1 },
+    ]);
+  });
+
+  it("leaves out the team (an address, a team browser) and replies outside the range", () => {
+    const teamBrowser = {
+      ...ev("chat_opened", { anon: "team-b" }, "2026-12-09T09:00:00Z"),
+      team: true as const,
+    };
+    expect(
+      versions(
+        [
+          reply({ user: "u1" }, "2026-12-09T10:00:00Z", 2, 1),
+          reply({ user: "s1" }, "2026-12-09T10:00:00Z", 2, -1),
+          reply({ anon: "team-b" }, "2026-12-09T10:00:00Z", 2, -1),
+          reply({ user: "u1" }, "2026-12-07T22:00:00Z", 2, -1),
+          reply({ user: "u1" }, "2026-12-15T10:00:00Z", 2, -1),
+        ],
+        [teamBrowser]
+      )
+    ).toEqual([{ version: 2, replies: 1, rated: 1, ups: 1 }]);
+  });
+
+  it("says nothing was measured when the replies could not be read, and has no rows with none", () => {
+    expect(versions(null)).toBeNull();
+    expect(versions([])).toEqual([]);
+  });
+
+  it("reads the assistant's replies with their version, rating and chat's owner, paged", async () => {
+    database([], (path) => {
+      if (path.startsWith("/rest/v1/mira_user")) return [];
+      if (path.startsWith("/rest/v1/mira_message"))
+        return [
+          {
+            created_at: "2026-12-09T10:00:00Z",
+            rating: 1,
+            config_version: 2,
+            mira_chat: { user_id: "u1", anon_id: null },
+          },
+          {
+            created_at: "2026-12-09T10:01:00Z",
+            rating: null,
+            config_version: null,
+            mira_chat: null,
+          },
+        ];
+      return [];
+    });
+    const { replies } = await fetchMira();
+    expect(replies).toEqual([
+      {
+        at: Date.parse("2026-12-09T10:00:00Z"),
+        user_id: "u1",
+        anon_id: null,
+        version: 2,
+        rating: 1,
+      },
+      {
+        at: Date.parse("2026-12-09T10:01:00Z"),
+        user_id: null,
+        anon_id: null,
+        version: null,
+        rating: null,
+      },
+    ]);
+    const path = mockFetchAllRows.mock.calls
+      .map(([p]) => String(p))
+      .find((p) => p.includes("mira_message"));
+    expect(path).toContain("role=eq.assistant");
+  });
+
+  it("is null, not an error, when the replies' table cannot be read", async () => {
+    database([], (path) => {
+      if (path.startsWith("/rest/v1/mira_message"))
+        throw new Error("column config_version missing");
+      return [];
+    });
+    expect((await fetchMira()).replies).toBeNull();
   });
 });

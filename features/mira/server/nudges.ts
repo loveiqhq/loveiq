@@ -5,6 +5,9 @@ import { isEmailSuppressed } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import logger from "@shared/observability/logger";
 import nudgeConfig from "../content/nudges.json";
+import { bundledCoachConfig } from "../coach-config/defaults";
+import type { CoachConfig } from "../coach-config/schema";
+import { getCoachConfig } from "./coach-config";
 import { supportSince } from "./checks";
 import { miraEmail } from "./email-shell";
 import { askModel, isModelConfigured } from "./model";
@@ -28,6 +31,7 @@ export type NudgeTime = "08:00" | "19:00" | "21:30";
 
 type NudgeKind = (typeof nudgeConfig.types)[number] & { id: NudgeType };
 export const NUDGE_KINDS = nudgeConfig.types as NudgeKind[];
+type NudgeSettings = CoachConfig["nudges"];
 export const NUDGE_TYPES = NUDGE_KINDS.map((k) => k.id);
 export const kindOf = (id: NudgeType) => NUDGE_KINDS.find((k) => k.id === id)!;
 
@@ -176,8 +180,11 @@ export function allowedTypes(input: {
   chattedYesterday: boolean;
   /** A week since the last progress nudge that went (or since sign-up, before the first). */
   progressDue: boolean;
+  /** Types switched off in the coach studio. */
+  off?: ReadonlySet<string>;
 }): NudgeType[] {
   return NUDGE_TYPES.filter((t) => {
+    if (input.off?.has(t)) return false;
     if (t === input.lastType) return false;
     if (input.kept && !input.kept.includes(t)) return false;
     if (t === "agreement") return input.chattedYesterday;
@@ -210,20 +217,28 @@ export function nextNudgeAt(
 
 // ── The model's part: one short body, in Sanjin's words ───────────────────────────────────────
 
-export const NUDGE_INSTRUCTIONS = `# Mira's daily nudge email
+/** The nudge settings in code; the coach studio's published ones replace them (runNudges). */
+const IN_CODE: NudgeSettings = bundledCoachConfig().nudges;
+
+export function nudgeInstructions(settings: NudgeSettings = IN_CODE): string {
+  const kinds = settings.types.filter((k) => k.on);
+  return `# Mira's daily nudge email
 
 You are Mira, an AI coach for body confidence in sex. Write today's nudge email to a person who chats with you.
 
-${nudgeConfig.instructions}
+${settings.instructions}
 
 The subject is set by the app (the kind's own teaser), so write only the body: one or two short paragraphs, at most three sentences in all, greeting them by first name if you know it. Plain words, warm, never pushy. Never mention weight, sizes, food, body shape or appearance goals; never diagnose; never promise what a practice will do. If the last chat touched self-harm, abuse, an eating disorder or someone under 18, or you can't write a nudge that fits, reply with {"skip": true}.
 
 Kinds of nudge (choose exactly one of the ids you are given):
-${NUDGE_KINDS.map((k) => `- ${k.id} · ${k.title}. When: ${k.when}. Goal: ${k.goal}. Example: "${k.example}"`).join("\n")}
+${kinds.map((k) => `- ${k.id} · ${k.title}. When: ${k.when}. Goal: ${k.goal}. Example: "${k.example}"`).join("\n")}
 
 Choose in this order: an open agreement from the last chat comes first, then progress, then a root-cause or practice question. "celebrate" only after real progress the person named.
 
 Reply with JSON only, no other text: {"type": "<id>", "body": "<the email body>"}`;
+}
+
+export const NUDGE_INSTRUCTIONS = nudgeInstructions();
 
 export function parseNudge(
   raw: string,
@@ -247,10 +262,10 @@ export function parseNudge(
 // ── The email ─────────────────────────────────────────────────────────────────────────────────
 
 /** "Mira <address>": the neutral sender of every Mira email (the weekly session's too). */
-export function from(): string {
+export function from(senderName: string = nudgeConfig.senderName): string {
   const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
   const address = /<([^>]+)>/.exec(configured)?.[1] ?? configured;
-  return `${nudgeConfig.senderName} <${address}>`;
+  return `${senderName} <${address}>`;
 }
 
 export function nudgeEmail(input: {
@@ -258,13 +273,16 @@ export function nudgeEmail(input: {
   body: string;
   openUrl: string;
   prefsUrl: string;
+  /** The coach studio's published nudge settings; the ones in code otherwise. */
+  settings?: NudgeSettings;
 }): { subject: string; html: string; text: string } {
-  const kind = kindOf(input.type);
-  // The teaser alone: nothing about the chats or what they are about (Eman, 20 Nov 2026).
-  const subject = kind.teaser;
+  const kind = input.settings?.types.find((t) => t.id === input.type) ?? kindOf(input.type);
+  // The teaser, and only a suffix the team set: nothing about the chats (Eman, 20 Nov 2026).
+  const suffix = input.settings?.subjectSuffix ?? "";
+  const subject = suffix ? kind.teaser + " " + suffix : kind.teaser;
   // The neutral preheader comes first in the shell, so an inbox preview shows it and not the body.
   const { html, text } = miraEmail({
-    preheader: nudgeConfig.preheader,
+    preheader: input.settings?.preheader ?? nudgeConfig.preheader,
     paragraphs: input.body
       .split(/\n\s*\n/)
       .map((p) => p.trim())
@@ -378,6 +396,10 @@ export async function runNudges(
   };
   if (!isModelConfigured()) return (skip("no-model"), summary);
   if (!secret() || !process.env.RESEND_API_KEY) return (skip("no-email-setup"), summary);
+  // The coach studio's published nudge settings (else the ones in code).
+  const settings = (await getCoachConfig()).config.nudges;
+  if (!settings.enabled) return (skip("switched-off"), summary);
+  const off = new Set(settings.types.filter((t) => !t.on).map((t) => t.id));
   const mail = (resend ??= new Resend(process.env.RESEND_API_KEY));
 
   const started = Date.now();
@@ -411,6 +433,7 @@ export async function runNudges(
       daysSinceChat: Math.floor((now.getTime() - lastSaid) / DAY_MS),
       chattedYesterday: lastDay === yesterday,
       progressDue: now.getTime() - progressFrom >= PROGRESS_EVERY_DAYS * DAY_MS,
+      off,
     });
     if (!allowed.length) return skip("no-kind-fits");
 
@@ -423,7 +446,7 @@ export async function runNudges(
       `Days since they last wrote: ${Math.floor((now.getTime() - lastSaid) / DAY_MS)}.`,
       `The last chat, oldest first:\n${transcript}`,
     ].join("\n");
-    const result = await askModel(NUDGE_INSTRUCTIONS, personal, [
+    const result = await askModel(nudgeInstructions(settings), personal, [
       { role: "user", content: "Write today's nudge as JSON." },
     ]);
     const nudge = result.ok && !result.refused ? parseNudge(result.text, allowed) : null;
@@ -452,10 +475,10 @@ export async function runNudges(
       const openUrl = `${site}/api/mira/nudge?t=${enc(makeToken("open", id)!)}`;
       const prefsUrl = `${site}/mira/nudges?t=${enc(makeToken("prefs", user.id)!)}`;
       const unsubscribeUrl = `${site}/api/mira/nudges/unsubscribe?t=${enc(makeToken("prefs", user.id)!)}`;
-      const email = nudgeEmail({ type: nudge.type, body: nudge.body, openUrl, prefsUrl });
+      const email = nudgeEmail({ type: nudge.type, body: nudge.body, openUrl, prefsUrl, settings });
       const mailed = await mail.emails.send(
         {
-          from: from(),
+          from: from(settings.senderName),
           to: user.email,
           subject: email.subject,
           html: email.html,

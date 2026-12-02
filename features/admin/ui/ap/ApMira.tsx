@@ -831,6 +831,7 @@ function Engagement({ data }: { data: Data }) {
       <ApMiraCoaches k={data.coaches} />
       <GoalsCard data={data} />
       <VoiceCard data={data} />
+      <VersionsCard data={data} />
       {/* The daily journal's card (features/admin/server/ap/mira-journal.ts). */}
       <ApMiraJournal journal={data.journal} />
       <WeeklySessions data={data} />
@@ -895,6 +896,65 @@ function VoiceCard({ data }: { data: Data }) {
         Speech on the device: Chrome turned speech into text on the device; otherwise the
         browser&rsquo;s own service did (Apple&rsquo;s or Google&rsquo;s). Never audio, never words:
         ids and numbers only. Recorded from 22 Nov 2026.
+      </p>
+    </Card>
+  );
+}
+
+/** Replies per settings version (2 Dec 2026): what each published version of Mira's settings did. */
+function VersionsCard({ data }: { data: Data }) {
+  const rows = data.versions;
+  return (
+    <Card id="versions" labelledBy="h-versions">
+      <SectionHead
+        id="h-versions"
+        level={3}
+        title="Replies by settings version"
+        description="Which published settings wrote Mira's replies, and how those replies were rated."
+      />
+      {rows === null ? (
+        <p className={NOTE}>Not measured: the replies could not be read.</p>
+      ) : rows.length === 0 ? (
+        <p className={NOTE}>No replies in this range.</p>
+      ) : (
+        <div className="max-w-[860px] overflow-x-auto">
+          <table className="w-full min-w-[420px] border-collapse text-sm tabular-nums">
+            <caption className="sr-only">Replies by settings version</caption>
+            <thead>
+              <tr className="border-b border-ap-line text-left">
+                <th scope="col" className={HEAD}>
+                  Settings
+                </th>
+                <th scope="col" className={`${HEAD} text-right`}>
+                  Replies
+                </th>
+                <th scope="col" className={`${HEAD} text-right`}>
+                  Rated
+                </th>
+                <th scope="col" className={`${HEAD} text-right`}>
+                  Thumbs up
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.version ?? "code"} className="border-b border-ap-line last:border-0">
+                  <th scope="row" className="px-3 py-2 text-left font-medium">
+                    {r.version === null ? "In code" : `Version ${r.version}`}
+                  </th>
+                  <td className="px-3 py-2 text-right">{count(r.replies)}</td>
+                  <td className="px-3 py-2 text-right">{count(r.rated)}</td>
+                  <td className="px-3 py-2 text-right">{pct(share(r.ups, r.rated))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className={NOTE}>
+        Mira&rsquo;s replies written in the range, the team left out. Rated: replies with a thumb;
+        thumbs up: the share of those. &ldquo;In code&rdquo; is every reply the settings in code
+        wrote, which includes all of them before the coach studio. Recorded from 1 Dec 2026.
       </p>
     </Card>
   );

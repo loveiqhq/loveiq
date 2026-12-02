@@ -249,6 +249,17 @@ export interface MiraBodyCheckRow {
   created_at: string;
 }
 
+/** One of Mira's stored replies: who it was for, which published settings wrote it, its thumb. */
+export interface MiraReplyRow {
+  at: number;
+  user_id: string | null;
+  anon_id: string | null;
+  /** The published coach-studio version that wrote it; null: the settings in code did. */
+  version: number | null;
+  /** 1 thumbs up, -1 thumbs down, null unrated. */
+  rating: number | null;
+}
+
 /** A voice session's end (voice_session_ended) or its key points' first opening. */
 export interface MiraVoiceRow {
   name: "voice_session_ended" | "voice_points_opened";
@@ -286,6 +297,8 @@ export interface MiraData {
   journal?: JournalRows | null;
   /** Beta feedback, newest first (mira-feedback.ts); null when it could not be read. */
   feedback?: MiraFeedbackRow[] | null;
+  /** Mira's stored replies, for the settings-versions card; null when they can't be read. */
+  replies?: MiraReplyRow[] | null;
 }
 
 /**
@@ -294,7 +307,7 @@ export interface MiraData {
  * answer (every event's time) nears tens of megabytes.
  */
 export async function fetchMira(): Promise<MiraData> {
-  const [users, events, nudges, bodyChecks, goals, reviews, voice, passkeys, feedback] =
+  const [users, events, nudges, bodyChecks, goals, reviews, voice, passkeys, feedback, replies] =
     await Promise.all([
       fetchAllRows<MiraUserRow>(
         "/rest/v1/mira_user?select=id,email,created_at,style,use_assessment,is_team,theme,text_size,reply_language,use_checks&order=id.asc"
@@ -326,6 +339,15 @@ export async function fetchMira(): Promise<MiraData> {
       ),
       // Only the Beta feedback card: unreadable, that card says so and the page stays.
       fetchFeedback(),
+      // Only the settings-versions card: unreadable (or before config_version), it says so.
+      fetchAllRows<{
+        created_at: string;
+        rating: number | null;
+        config_version: number | null;
+        mira_chat: { user_id: string | null; anon_id: string | null } | null;
+      }>(
+        "/rest/v1/mira_message?role=eq.assistant&select=created_at,rating,config_version,mira_chat(user_id,anon_id)&order=id.asc"
+      ).catch(() => null),
     ]);
   if (!users || !events || !nudges || !bodyChecks || !voice) {
     throw new Error("Mira's tables could not be read");
@@ -356,6 +378,14 @@ export async function fetchMira(): Promise<MiraData> {
     // Its own card: a failed read says so there and leaves the rest of the page standing.
     journal: await fetchJournal(),
     feedback,
+    replies:
+      replies?.map((r) => ({
+        at: Date.parse(r.created_at),
+        user_id: r.mira_chat?.user_id ?? null,
+        anon_id: r.mira_chat?.anon_id ?? null,
+        version: r.config_version,
+        rating: r.rating,
+      })) ?? null,
   };
 }
 
@@ -1644,6 +1674,28 @@ export function voiceFigures(prep: Prepared, rows: MiraVoiceRow[], w: Win): Voic
   };
 }
 
+export interface VersionFigures {
+  /** The published settings version; null: the settings in code. */
+  version: number | null;
+  replies: number;
+  rated: number;
+  ups: number;
+}
+
+/** Replies in the range per settings version, newest version first, the settings in code last. */
+export function versionFigures(prep: Prepared, rows: MiraReplyRow[], w: Win): VersionFigures[] {
+  const by = new Map<number | null, VersionFigures>();
+  for (const r of rows) {
+    if (!within(r.at, w) || prep.personOf(r) === null) continue;
+    const f = by.get(r.version) ?? { version: r.version, replies: 0, rated: 0, ups: 0 };
+    f.replies++;
+    if (r.rating === 1 || r.rating === -1) f.rated++;
+    if (r.rating === 1) f.ups++;
+    by.set(r.version, f);
+  }
+  return [...by.values()].sort((a, b) => (b.version ?? 0) - (a.version ?? 0));
+}
+
 /**
  * The "Sign-in" card (22 Nov 2026), the team left out: sign-ins in the range by method (every
  * sign-in logs signup_completed with its method), today's accounts with a passkey, the "Use Face
@@ -1752,6 +1804,8 @@ export interface MiraPayload extends PageHead {
   ratings: Ratings;
   /** Talking to Mira by voice, in the range (voiceFigures). */
   voice: VoiceFigures;
+  /** Replies per settings version in the range (versionFigures); null when they can't be read. */
+  versions: VersionFigures[] | null;
   /** The self-checks (selfChecks). */
   selfChecks: SelfChecks;
   /** The daily journal's KPI card (mira-journal.ts). */
@@ -2038,6 +2092,8 @@ export function buildMiraPage(input: {
         : goalFigures(input.data.goals ?? { goals: [], logs: [] }, prep, w, now.getTime()),
     ratings: ratingsOf(prep, input.data.reviews, w.since, w.until),
     voice: voiceFigures(prep, input.data.voice ?? [], w),
+    versions:
+      input.data.replies === null ? null : versionFigures(prep, input.data.replies ?? [], w),
     selfChecks: selfChecks(prep, w),
     journal: journalFigures(
       input.data.journal,
