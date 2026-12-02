@@ -163,6 +163,33 @@ describe("GET /api/cron/kpi-dropoff", () => {
     );
   });
 
+  it("keeps Survey 2.0's runs out of the classic rows, and says so", async () => {
+    // Begun after Survey 2.0's switch-on: nobody was asked it before.
+    const survey2 = {
+      ...someone,
+      startedAt: Date.parse("2026-11-28T18:00:00Z"),
+      reached: ["10003", "11003"],
+      leftAt: "11003",
+    };
+    mockRuns.mockResolvedValue([
+      ...Array.from({ length: 30 }, () => someone),
+      ...Array.from({ length: 10 }, () => survey2),
+    ]);
+    expect((await call()).status).toBe(200);
+    const [, plan] = mockApply.mock.calls[0] as [string, SyncPlan];
+    // 10003 is the classic order's 8th question too: 2.0's runs would have filled its row.
+    expect(plan.create.some((r) => r.qId === "10003" || r.qId === "11003")).toBe(false);
+    const name = plan.create.find((r) => r.qId === "00001" && r.segment === "All traffic");
+    expect(name?.reached).toBe(30);
+    const callout = mockCallout.mock.calls[0]![1] as { lines: Array<Array<{ text: string }>> };
+    expect(
+      callout.lines
+        .flat()
+        .map((s) => s.text)
+        .join("")
+    ).toContain("Survey 2.0 is left out of this page: 30 people in these weeks.");
+  });
+
   it("writes nothing without its own Notion connection", async () => {
     delete process.env.NOTION_KPI_TOKEN;
     expect((await call()).status).toBe(500);

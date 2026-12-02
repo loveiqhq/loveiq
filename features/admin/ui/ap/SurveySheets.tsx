@@ -1,9 +1,11 @@
 "use client";
 
+import type { Table } from "@features/admin/server/ap/common";
 import { fmt } from "@features/admin/server/ap/format";
+import { AP_SHEET_IDS } from "@features/admin/server/ap/posthog";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
-import { SURVEY_SHEET_IDS } from "@features/survey/surveySheets";
+import { isRetiredSheet } from "@features/survey/surveySheets";
 
 import { Info } from "./field-info";
 import { AllTraffic, Card, SectionHead, StatBox, TileGrid } from "./kit";
@@ -14,8 +16,9 @@ import {
   sheetConversion,
   sheetNumber,
   sheetSpots,
+  tapConversion,
 } from "./sheets";
-import { hasOrderChoice, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
+import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
 import { overFive } from "./SurveyTimeDrop";
 
 /** The table's columns, as drawn: badge and name, where it sits, then the four figures. */
@@ -45,7 +48,7 @@ export default function SheetsSection({
   // Without the questions (their read failed) there is nothing to place a sheet against.
   const placed = asked.length > 0;
   const all = figures?.all;
-  const tapped = figures?.bySheet.desire;
+  const taps = tapConversion(figures?.bySheet);
   return (
     <Card id="sheets" labelledBy="h-sheets">
       <SectionHead
@@ -57,7 +60,7 @@ export default function SheetsSection({
         description={
           // More than one order in the range, or the questions unread (the order is then the page's pick).
           !data.questions || hasOrderChoice(data.questions)
-            ? `Runs in ${order === "survey2" ? ORDER_NAMES.survey2 : order === "test" ? "the new order (C13)" : "the old order"}${data.questions ? ", as picked in the Question funnel" : ""}.`
+            ? `Runs in ${ORDER_IN_WORDS[order]}${data.questions ? ", as picked in the Question funnel" : ""}.`
             : undefined
         }
       />
@@ -69,7 +72,7 @@ export default function SheetsSection({
       />
       {seen === null ? (
         <p className="m-0 text-sm text-ap-muted">
-          The sheets went live on 17 Nov 2026: pick a range that reaches that day.
+          The first sheet went live on 16 Nov 2026: pick a range that reaches that day.
         </p>
       ) : !seen.ok ? (
         <p className="m-0 text-sm text-ap-bad-ink">{seen.error}</p>
@@ -104,15 +107,15 @@ export default function SheetsSection({
               stat={{
                 label: "Conversion",
                 unit: "pct",
-                value: sheetConversion(tapped),
+                value: taps.rate,
                 info: "survey.sheetConversion",
-                note: tapped ? clicks(tapped.ticked) : undefined,
+                note: figures ? clicks(taps.taps) : undefined,
               }}
             />
           </TileGrid>
           {from && (
             <p className="m-0 text-xs text-ap-muted">
-              Read from {from}, when the first sheets went live.
+              Read from {from}, when the first sheet went live.
             </p>
           )}
           <div className="overflow-x-auto rounded-[14px] border border-ap-line">
@@ -125,13 +128,14 @@ export default function SheetsSection({
                 <Head label="Median time" info="survey.sheetTime" right />
                 <Head label="Conversion" info="survey.sheetConversion" right />
               </div>
-              {SURVEY_SHEET_IDS.map((id) => {
+              {AP_SHEET_IDS.map((id) => {
                 const meta = SHEET_NAMES[id];
                 const f = figures?.bySheet[id];
                 const spot = spots.get(id);
                 const q = spot ? asked[spot.q] : undefined;
                 const bounce = sheetBounce(f);
-                const off = on !== null && !on.includes(id);
+                const retired = isRetiredSheet(id);
+                const off = !retired && on !== null && !on.includes(id);
                 return (
                   <div
                     key={id}
@@ -149,6 +153,9 @@ export default function SheetsSection({
                         <span className="text-[13px] font-bold leading-snug text-ap-ink">
                           {meta.name}
                         </span>
+                        {retired && (
+                          <span className="text-[11px] text-ap-muted">Taken out on 26 Nov</span>
+                        )}
                         {off && <span className="text-[11px] text-ap-muted">Switched off now</span>}
                       </span>
                     </span>
@@ -199,6 +206,70 @@ export default function SheetsSection({
       )}
     </Card>
   );
+}
+
+/**
+ * The section's table for the page's CSV, one order's runs: a row per sheet in Mark's order, with
+ * where it sits and the figures the table shows, as numbers, then every sheet together (the tiles).
+ */
+export function sheetsCsvTable(
+  data: SurveyPayload,
+  rows: QuestionRow[],
+  order: SurveyOrder
+): Table {
+  const figures = data.sheets.seen?.ok ? data.sheets.seen.value[order] : null;
+  const asked = rows.filter((r) => r.n > 0);
+  const spots = new Map(sheetSpots(rows, order).map((s) => [s.id, s]));
+  const on = data.sheets.on;
+  const all = figures?.all;
+  const taps = tapConversion(figures?.bySheet);
+  return {
+    columns: [
+      { label: "Sheet", unit: "text" },
+      { label: "Where it sits", unit: "text" },
+      { label: "Saw it", unit: "count" },
+      { label: "Bounce rate", unit: "pct" },
+      { label: "Median time", unit: "mmss" },
+      { label: "Conversion", unit: "pct" },
+      { label: "Clicks", unit: "count" },
+    ],
+    rows: [
+      ...AP_SHEET_IDS.map((id) => {
+        const f = figures?.bySheet[id];
+        const spot = spots.get(id);
+        const tap = SHEET_NAMES[id].tap === true;
+        const retired = isRetiredSheet(id);
+        const off = !retired && on !== null && !on.includes(id);
+        return {
+          label: `${sheetNumber(id)} · ${SHEET_NAMES[id].name}${retired ? " (taken out on 26 Nov)" : off ? " (switched off now)" : ""}`,
+          values: [
+            spot
+              ? `${spot.where} · ${asked[spot.q]!.id}`
+              : asked.length
+                ? "Not in this order"
+                : null,
+            f ? f.saw : 0,
+            sheetBounce(f),
+            f?.medianMs ?? null,
+            tap ? sheetConversion(f) : null,
+            tap ? (f?.ticked ?? 0) : null,
+          ],
+        };
+      }),
+      // The section's tiles: every sheet together, and the Conversion tile (both sheets to tap).
+      {
+        label: "All sheets",
+        values: [
+          null,
+          all?.saw ?? 0,
+          sheetBounce(all),
+          all?.medianMs ?? null,
+          taps.rate,
+          figures ? taps.taps : null,
+        ],
+      },
+    ],
+  };
 }
 
 /** "1 click", "3 clicks". */

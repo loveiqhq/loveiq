@@ -90,6 +90,18 @@ reasons and reviews.
   in both halves, once per gate view; `utm_tracker.gate_reveal_arm` on submissions made while it
   runs (the same arm comes back from `session_id`). Count from the day the switch went on, leave out
   readers who paid before the survey, and judge on EUR 1.99 sales per gate view.
+  - Since 24 Nov 2026 a report checkout's payment carries its buyer's half too,
+    `payment.metadata.gateRevealArm` (off the survey's stamp, so Metabase and exports split
+    sales without a join; null when the survey has none), and every Slack post names it:
+    #incoming-surveys, #payments' "Experiments they were in" and #report-reactivations. A
+    survey begun straight on /survey was stamped no arm until then: its first page now starts
+    the tracker before the arms join it.
+- **Live since 17 Nov 2026, 09:01:50 UTC** (`GATE_REVEAL_START_AT`; the page, the sheets that
+  follow the arm and the stamp all began with the switch). Registry #11 decides it on EUR 1.99
+  payments per free finisher. Read it on AP-Analytics › Payment › "€1.99 page test": per half,
+  free finishers, who reached the page (`personal_report.initial_gate_seen_at`), who paid EUR 1.99
+  (the Pre-unlock tiles' rule, so E07's €0 gift does not count), both rates and full-report
+  purchases, with the shared readouts' "too early" floors (`features/admin/server/ap/gate-reveal-test.ts`).
 - **Where the board and today differ, the page says today's:** a 14-day guarantee (the board's 7),
   "3x full chapters" (the board's 4×), and the credit "toward your Full Report" (the board's
   "Premium Report").
@@ -111,18 +123,27 @@ readout is "Assessment A · Payment copy" in the AP canvas (`5SkhvkohZMdPfohcbwg
   its own switch says (`gateRevealArmFor` gives no half), and the same session split
   (`shared/experiments/gatePriceArm.ts`) gives the half that met the reveal **Choose your
   price** (`choose`) and the other today's page (`fixed`). A reader whose survey sheets told
-  them the archetype was free lands on a page with a EUR 0 price.
+  them the archetype was free can still take it for EUR 0, as an own amount of 0 (below).
 - **The page** (`features/report/ui/gate/GateChoosePrice.tsx`): today's gate with the board's
   changes only: "Unlock Your Sexual Archetypes", the card "Pay What Is Fair to You, Choose a
-  Price." with four tiles (EUR 0 "Paying nothing is fair", EUR 6.99 "Recommended" and picked as
+  Price." with four tiles (EUR 1.99 "If money is tight", EUR 6.99 "Recommended" and picked as
   the page opens, EUR 19.99 "Support our research", the reader's own amount, EUR 0.50 to 100),
   "One-time payment, no subscription" as the first line under the guarantee, and the box "Why
   You Choose the Price" with the income guide. The button and the sticky bar follow the pick.
   Prices, options and limits: `features/report/logic/choosePrice.ts`.
+- **EUR 0 (Marcus's hotfix, 27 Nov 2026,** boards "Paygate · €1,99 (Figma recreation) copy 3"
+  and "Custom €0,00 · Are you sure?"): the EUR 0 tile ("Paying nothing is fair") gave its place
+  to EUR 1.99 (`tight`). A reader who types 0 as their own amount sees "Get my result for free",
+  and either button opens the sheet "Are You Sure? €0.00 Means Free." (`GateZeroConfirm`): why a
+  payment helps, the income guide, the three prices (EUR 6.99 picked) with "Unlock for …", and
+  "Yes, continue for free", the only way EUR 0 is sent (`priceOption: "free"`, as before). It adds
+  no history entry: Escape, its handle, the page behind it and a phone's back close it; a
+  browser's Back opens the exit page as on the gate, and the sheet closes with it.
 - **Paying:** `POST /api/stripe/initial-unlock` takes `priceOption` (and `amountCents` for an own
   amount), reads the survey's session and charges only when the server deals that reader the
-  `choose` half: EUR 6.99, 19.99 or the amount. EUR 0 skips Stripe: a succeeded EUR 0 `initial`
+  `choose` half: EUR 1.99, 6.99, 19.99 or the amount. EUR 0 skips Stripe: a succeeded EUR 0 `initial`
   row (`metadata.priceOption = "free"`, `grantChosenFreeInitialUnlock`), then the report opens.
+  One per report: `payment_chosen_free_once` (20261127210000) refuses a second at the same moment.
   Every price carries the EUR 10 credit (`getReportCredits`). The full report's exit page names
   the price paid ("You earned it with your €6.99 unlock"), and a EUR 0 choice is worded as the gift.
 - **The halves elsewhere** (Fatih, 24 Nov): the choosing half skips the halfway sheet and the
@@ -130,14 +151,17 @@ readout is "Assessment A · Payment copy" in the AP canvas (`5SkhvkohZMdPfohcbwg
   and its exit page says "Choose your price" where it said EUR 1.99, both buttons back to the
   picker. Today's page's half is unchanged: its EUR 1.99 sheets, wizard map, menu and exit page.
 - **Records:** the survey's server stamps `utm_tracker.gate_reveal_arm` = `fixed` or `choose`
-  (same key, so the funnel digest's list of tracker stamps needs no change); payments carry
-  `metadata.priceOption` and `currentPrice`. Exposure:
+  (same key, so the funnel digest's list of tracker stamps needs no change); payments carry it as
+  `metadata.gateRevealArm`, with `metadata.priceOption` and `currentPrice`. Exposure:
   `experiment: gate_price_2026_11`. Slack: "€1.99 page: _Choose your price_ (new page)" or
   "_Fixed €1.99_ (today's page)".
 - **Reading it:** AP-Analytics › Payment › "Pre-unlock price test: €1.99 vs choose your price"
   (`features/admin/server/ap/gate-price-test.ts`), in #11's place: per half, free finishers,
   reached, paid, pay rate, average price, revenue per finisher (the decider) and full reports;
-  under B its paid picks and the EUR 0 claims.
+  under B its paid picks and the EUR 0 claims, named and shaded as Marcus's board draws them. The
+  sentence under the table doesn't call it until every price has 5 paying readers in its half
+  (the board's bar). #11's readout on the Funnel and paywall page keeps the price test's
+  finishers out of both its halves.
 - **Previews:** `/report?preview=1&v4=1&gate=1&price=1` (Choose your price) or `&price=0` (today's
   page), and `&gate=tour&price=1`; the survey with `?price=1&reveal=1&sheets=all` (the choosing
   half, no halfway sheet or map) or `&reveal=0`.
@@ -179,6 +203,8 @@ charging the difference is a person's call.
 A EUR 1.99 paid on a report E07 had already gifted (a Stripe page opened before the gift,
 paid after it, or a payment landing as the cron gifts) posts `initial_paid_after_gift` to the
 ops channel, from the webhook or from the cron, whichever sees it: refund that EUR 1.99. The
+webhook posts the same for any price paid after the reader took the unlock for EUR 0 on Choose
+your price (a checkout opened at EUR 6.99, EUR 0 taken in another tab): refund it too. The
 gift keeps the Core Archetype and the EUR 10 credit open, so the reader loses nothing, and a
 `credited_payment_refunded` that follows it needs no charge: the gift covers that credit.
 
@@ -186,9 +212,10 @@ gift keeps the Core Archetype and the EUR 10 credit open, so the reader loses no
 
 - AP-Analytics, Focus: "Completion → pre-unlock", EUR 1.99 sales per finished survey and the
   revenue per sale. The Payment page's segments and the Landing page's arms carry the rate.
-- AP-Analytics, Pay to start: the gate as a funnel of its own ("EUR 1.99 after the survey")
-  beside pay after the report and pay to start, from its cohort (stamped at the survey's
-  submit; the old-user campaign's later stamps stay with pay after the report). The free
+- AP-Analytics, Funnel and paywall (Pay to start until Marcus's rename of 19 Nov 2026): the gate as a funnel of its
+  own ("EUR 1.99 after the survey") beside the free survey before the paywall, from its cohort (stamped at the survey's
+  submit; the old-user campaign's later stamps are not the gate's, and since the free funnel
+  here is read over 1–22 Oct they no longer show on this page). The free
   landing's visits, ads and survey starts go to the gate by day: on the day it is switched,
   by its share of that day's finished surveys.
 - The pre-report map names the price to a reader the gate will stop: "Read your opening
@@ -197,14 +224,15 @@ gift keeps the Core Archetype and the EUR 10 credit open, so the reader loses no
 - The behaviour checks (`features/ux-signals`) know the gate (27.10): its checkout, return and
   unlock (plan `initial`) are never the report's paywall or payment, and a visit that went no
   further than the gate, or its checkout, ends at "gate". The proof walks keep its events.
-- AP-Analytics, Pay to start, the gate's funnel: "Pressed Unlock" (on the card, on the bar,
+- AP-Analytics, Funnel and paywall, the gate's funnel: "Pressed Unlock" (on the card, on the bar,
   and since 28.10 on the gate's exit page: `place` `exit_card` / `exit_sticky`) and, under "Saw
   the €1.99 page", who pressed "Not ready to unlock yet" and who pressed the browser's own Back
   there, from the page's own events (`initial_gate_cta_click` with its `place`,
   `initial_gate_back`, stored since 27.10, and `initial_gate_browser_back`, stored once the
   page's Back opens the exit page). Since 28.10 "Not ready" opens the exit page, where readers
   can still unlock, so it no longer means they left.
-- AP-Analytics, Payment, "Paygate exits" (28.10): for both exit pages, who reached each, why
+- AP-Analytics, Payment, "Paygate exits" (28.10 to 27.11.2026; the section left the page with
+  Marcus's Payment board of 24.11, the events are still stored): for both exit pages, who reached each, why
   not today (each reader's latest reason), who wrote a sentence, pressed Unlock there, paid
   within 24 hours, and how they left, from the pages' own `paygate_exit_*` events. Their
   sentences are shown masked. For the gate's own exit page, "How they reached it": who came by

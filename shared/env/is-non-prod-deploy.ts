@@ -42,6 +42,17 @@
  */
 function vercelEnvironment(): string | undefined {
   return (
+    /**
+     * PLATFORM-NEUTRAL NAMES FIRST (AWS move, 29 Nov 2026). Off Vercel nothing sets the
+     * `VERCEL_*` names, so `isProductionSite()` would read "no environment" on the AWS
+     * production build and switch GA4, Ads, Clarity and PostHog production tagging OFF.
+     * The AWS build sets `NEXT_PUBLIC_DEPLOY_ENV` (inlined, so the client sees it too) and
+     * the runtime `DEPLOY_ENV` (server-only twin, same role as `VERCEL_ENV` below). Neither
+     * is set on Vercel, so there this falls through to Vercel's names exactly as before.
+     * They are literal `process.env.X` reads on purpose: Next only inlines literal accesses.
+     */
+    process.env.NEXT_PUBLIC_DEPLOY_ENV?.trim().toLowerCase() ||
+    process.env.DEPLOY_ENV?.trim().toLowerCase() ||
     process.env.NEXT_PUBLIC_VERCEL_ENV?.trim().toLowerCase() ||
     /**
      * SERVER-SIDE SAFETY NET, and the reason `isProductionSite()` below can afford to

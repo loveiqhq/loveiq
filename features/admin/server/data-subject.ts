@@ -22,6 +22,7 @@
  *         trim it at 180 days, but that purge is postponed and off)
  *       - report_section_feedback
  *       - email_message_event (exported; erased by its ON DELETE CASCADE from survey_submission)
+ *       - reader_return (the days they came back; exported, erased by its ON DELETE CASCADE)
  *       - unlock_feedback (the answer to "why didn't you unlock?" and the reader's own words)
  *       - personal_report
  *         - personal_report_section
@@ -439,6 +440,11 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
     `/rest/v1/email_message_event?survey_submission_id=${subFilter}&select=*`,
     "eme"
   );
+  // Each day they came back after their first visit, and what brought them.
+  result.exportData!.reader_return = await fetchRows(
+    `/rest/v1/reader_return?survey_submission_id=${subFilter}&select=*`,
+    "rr"
+  );
   // The unlock-feedback email, its answer and the reader's own words on the follow-up.
   result.exportData!.unlock_feedback = await fetchRows(
     // eslint-disable-next-line no-secrets/no-secrets -- REST path, not a secret
@@ -498,6 +504,41 @@ async function deleteResendContact(emailNorm: string, result: DsrResult): Promis
   } catch (err) {
     logger.warn({ err }, "DSR: Resend contact delete threw");
     result.warnings.push(`Resend contact not deleted (request failed): ${manual}`);
+  }
+}
+
+/**
+ * #expert-talks (Survey 2.0's free expert talk, features/survey/server/expertTalkPost.ts): a Yes
+ * on 17004 with a number was posted to a Slack channel this delete can't reach, and privacy policy
+ * §9 promises that post goes too. So the delete names each survey whose post to remove by hand,
+ * read before the answers go: afterwards nothing links the email to the post's #id.
+ */
+async function warnOfExpertTalkPosts(
+  subIds: number[],
+  subFilter: string,
+  result: DsrResult
+): Promise<void> {
+  const ids = (list: number[]) => list.map((id) => `#${id}`).join(", ");
+  try {
+    const res = await supabaseFetch(
+      `/rest/v1/survey_submission_answer?survey_submission_id=${subFilter}` +
+        `&answer_text=not.is.null&answer_text=neq.` +
+        `&select=survey_submission_id,survey_question!inner(frontend_qid)` +
+        `&survey_question.frontend_qid=eq.17004`
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = (await res.json()) as Array<{ survey_submission_id: number }>;
+    const posted = [...new Set(rows.map((r) => r.survey_submission_id))];
+    if (posted.length > 0) {
+      result.warnings.push(
+        `#expert-talks: delete the post for survey submission ${ids(posted)} by hand`
+      );
+    }
+  } catch (err) {
+    logger.warn({ err }, "DSR: expert-talk lookup failed");
+    result.warnings.push(
+      `#expert-talks: couldn't check for a post; search the channel for survey submission ${ids(subIds)}`
+    );
   }
 }
 
@@ -646,6 +687,9 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
         result
       );
     }
+
+    // Before the answers go: they are what tells a survey that asked for an expert talk.
+    await warnOfExpertTalkPosts(subIds, subFilter, result);
 
     // Survey-submission sub-cascade.
     const answerIds = (

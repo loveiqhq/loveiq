@@ -7,13 +7,15 @@ import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
 
 import { Info } from "./field-info";
 import { IndexHover, type Tip } from "./hover";
-import { AllTraffic, Card, Pills, SectionHead } from "./kit";
-import { hasOrderChoice, orderOptions, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
+import { AllTraffic, Card, SectionHead } from "./kit";
+import { OrderTests } from "./OrderTests";
+import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
 import {
   SHEET_BADGE_BG,
   SHEET_NAMES,
   sheetBounce,
   sheetConversion,
+  sheetCountedFrom,
   sheetSpots,
   type SheetSpot,
 } from "./sheets";
@@ -173,7 +175,12 @@ export default function TimeDropSection({
           rows: [
             ...tip.rows,
             ...c.sheets.flatMap((s) =>
-              sheetTipRows(s, seen?.bySheet[s.id], known, data.sheets.from)
+              sheetTipRows(
+                s,
+                seen?.bySheet[s.id],
+                known,
+                data.sheets.from && sheetCountedFrom(s.id, data.range.from)
+              )
             ),
           ],
         };
@@ -185,15 +192,15 @@ export default function TimeDropSection({
       <SectionHead
         id="h-td"
         title="Time and drop-out per question"
-        description={`Every question in ${order === "survey2" ? ORDER_NAMES.survey2 : order === "test" ? "the new order (C13)" : "the old order"}${pinKey.length ? ", with the numbered sheets where they sit between questions" : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
+        description={`Every question in ${ORDER_IN_WORDS[order ?? "survey"]}${pinKey.length ? ", with the numbered sheets where they sit between questions" : ""}. Hover a bar to see the question; click it to open it in Question detail.`}
       />
       {order && q && hasOrderChoice(q) && (
         <div className="flex flex-wrap items-center gap-2">
-          <Pills
+          <OrderTests
             label="Question order for these charts"
+            q={q}
             value={order}
             onChange={onOrder}
-            options={orderOptions(q)}
           />
           <Info k="survey.order" />
         </div>

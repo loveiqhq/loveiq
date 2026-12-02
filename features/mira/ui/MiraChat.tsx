@@ -18,8 +18,7 @@ import { GOAL_STARTER, GoalSuggestion } from "./goals/GoalSuggestion";
 import { ANSWER_CHIP, IntakeAnswers } from "./IntakeAnswers";
 import { ADULTS_ONLY, ConfirmDelete, FOCUS_RING, SIGN_UP_BUTTON } from "./kit";
 import { SupportPanel, type SupportCountry } from "./SupportPanel";
-import { LegalLinks, MiraCloud, Wordmark } from "./MiraShell";
-import { useMiraScreenSettings } from "./MiraScreenSettings";
+import { DISCLAIMER, LegalLinks, MiraCloud, Wordmark } from "./MiraShell";
 import {
   MenuButton,
   MiraMenu,
@@ -167,10 +166,6 @@ function Chat({
   session = false,
   stopped = false,
 }: ChatProps) {
-  // The coach studio's published chips, invitation, buttons and disclaimer (app/mira/layout.tsx).
-  const screen = useMiraScreenSettings();
-  const isInvite = (m: Turn) =>
-    m.role === "assistant" && screen.invitationTexts.includes(m.content);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -1100,7 +1095,7 @@ function Chat({
     !supportOpen &&
     pending === null &&
     last?.role === "assistant" &&
-    !isInvite(last) &&
+    !isInvitation(last) &&
     !last.ask &&
     !last.goal &&
     !endsAsking(last.content) &&
@@ -1396,10 +1391,10 @@ function Chat({
                               />
                             </AfterReveal>
                           ) : null}
-                          {isInvite(m) && i === messages.length - 1 && !sending && !gate ? (
+                          {isInvitation(m) && i === messages.length - 1 && !sending && !gate ? (
                             <AfterReveal afterMs={after(i)}>
                               <div className="flex flex-wrap gap-2">
-                                {screen.intakeReplyButtons.map((label) => (
+                                {miraConfig.intakeReplyButtons.map((label) => (
                                   <button
                                     key={label}
                                     type="button"
@@ -1421,7 +1416,10 @@ function Chat({
                               />
                             </AfterReveal>
                           ) : null}
-                          {m.role === "assistant" && !isInvite(m) && !m.streaming && !m.stopped ? (
+                          {m.role === "assistant" &&
+                          !isInvitation(m) &&
+                          !m.streaming &&
+                          !m.stopped ? (
                             <AfterReveal afterMs={after(i)}>
                               <div
                                 className={`-ml-2 flex flex-wrap items-center text-[12px] text-ap-muted ${m.live && !reveal.has(i) ? "[animation-delay:250ms] motion-safe:animate-mira-reply" : ""}`}
@@ -1887,7 +1885,7 @@ function Chat({
                           // focused prompt slid off the screen). Wider screens: the board's two rows.
                           <div className="order-first -mx-3 overflow-x-auto px-3 [mask-image:linear-gradient(to_right,transparent,#000_14px,#000_calc(100%-24px),transparent)] [scrollbar-width:none] sm:order-none sm:mx-0 sm:max-h-[66px] sm:overflow-hidden sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
                             <div className="flex w-max gap-1.5 pr-1.5 sm:w-auto sm:flex-wrap sm:justify-center sm:pr-0">
-                              {screen.starterChips.map((chip, i) => (
+                              {miraConfig.starterChips.map((chip, i) => (
                                 <button
                                   key={chip}
                                   type="button"
@@ -1982,7 +1980,7 @@ function Chat({
           </div>
 
           <footer className="mx-auto max-w-[760px] px-4 pb-8 pt-4 sm:px-6">
-            <p className="text-[12px] leading-relaxed text-ap-muted">{screen.disclaimer}</p>
+            <p className="text-[12px] leading-relaxed text-ap-muted">{DISCLAIMER}</p>
             <LegalLinks className="mt-4" />
           </footer>
         </div>

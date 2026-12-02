@@ -15,7 +15,7 @@
 
 **Email Service:**
 
-- Resend - Transactional emails (contact form, invite emails, admin magic links)
+- Resend - Transactional emails (contact form, invite emails)
   - SDK/Client: `resend` npm package (exact version in `docs/versions.md` / `package.json`)
   - Auth: API key in `RESEND_API_KEY` env var
   - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@send.loveiq.org>`)
@@ -36,6 +36,7 @@
   - Survey webhook: `SLACK_SURVEY_WEBHOOK_URL` env var
   - Payments webhook: `SLACK_PAYMENTS_WEBHOOK_URL` env var
   - Ops webhook: `SLACK_OPS_WEBHOOK_URL` env var (5xx errors, failed cron runs, Stripe disputes and refunds, daily digest)
+  - Journey bot: `SLACK_BOT_TOKEN` + `SLACK_JOURNEY_CHANNEL_ID` (the live-updating #incoming-surveys message and its "Came back" replies); `SLACK_REACTIVATIONS_CHANNEL_ID` adds #report-reactivations, one post per reader who comes back to their report and reads it for a minute; `SLACK_EXPERT_TALKS_CHANNEL_ID` adds the private #expert-talks, one post per Survey 2.0 run that asks for a free talk with an expert, with the phone number to call
   - Used in: `app/api/contact/route.ts`, `app/api/survey/route.ts`, `app/api/stripe/webhook/route.ts`
 
 **Cookie Consent:**
@@ -72,10 +73,10 @@
 
 **Admin Auth:**
 
-- Supabase Auth - Magic link email authentication for admin panel
+- Supabase Auth - Password authentication for the admin panel: one team account, `ap-team@loveiq.org` (since 2026-11-22)
   - SDK/Client: `@supabase/supabase-js` + `@supabase/ssr`
-  - Flow: Admin enters email → magic link sent → callback at `/admin/auth/callback` → session cookie set
-  - Access control: `admin_users` table in Supabase acts as email allowlist
+  - Flow: Admin enters the team password → `POST /api/admin/login` → `signInWithPassword` → session cookie set
+  - Access control: the admin opens only for the team account (`ap-team@loveiq.org`, the team password), which must be in the `admin_users` table
   - Session management: Server-side via `@supabase/ssr` cookie helpers (`features/admin/server/supabase-server.ts`, `shared/auth/supabase-middleware.ts`)
   - Role support: `features/admin/server/roles.ts` (role-based access control)
   - Audit logging: `features/admin/server/audit.ts`
@@ -91,7 +92,7 @@
 
 **OAuth Integrations:**
 
-- Not applicable (magic links are passwordless, not OAuth)
+- Not applicable (a password sign-in, not OAuth)
 
 ## Monitoring & Observability
 

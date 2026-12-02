@@ -474,9 +474,12 @@ export function tallyAxis(
 }
 
 /**
- * Which arm a submission was in, for the axes whose arms are recorded: landing and survey
- * are stamped on the submission, pricing on its quote. Nothing stamps a paywall arm since
- * the forced paywall was removed on 2026-08-31, so that axis reads nothing.
+ * Which arm a submission was in, for the axes whose arms are recorded: landing is stamped on
+ * the submission, pricing on its quote. Nothing stamps a paywall arm since the forced paywall
+ * was removed on 2026-08-31, nor a survey arm: the survey theme's stamp went with its test
+ * (2026-08-25), and the Survey 2.0 test's halves (registry #14) are the version each run was
+ * asked, which AP-Analytics reads from the runs themselves (ap/survey2-test.ts). Those axes
+ * read nothing.
  *
  * Pricing counts only readers who finished after the current price lists went live
  * (PRICE_TEST_START_AT: list B was lowered on 2026-10-08). A reader is read in the list
@@ -488,9 +491,7 @@ export function armReader(
   axis: ExperimentAxis,
   outcomes: ArmOutcomes
 ): ((id: number, tracker: string | null) => string | null) | null {
-  if (axis === "landing" || axis === "survey")
-    // eslint-disable-next-line security/detect-object-injection -- axis is "landing" or "survey" here.
-    return (_id, tracker) => readStampedArms(tracker)[axis];
+  if (axis === "landing") return (_id, tracker) => readStampedArms(tracker).landing;
   if (axis === "pricing") {
     const launch = Date.parse(PRICE_TEST_START_AT);
     const finishedAt = new Map(
@@ -577,7 +578,7 @@ export const CONCLUDED: ConcludedExperiment[] = [
       // No rates in the prose, by the same rule as the entries below — a
       // finished test must not read as a live one. The numbers are above,
       // in the readout, where they are labelled as final.
-      "Finished on 19 September 2026 and settled on V2, the version with the first survey question in the hero. Everyone saw it until the next test began, which runs V2 against V3, the same page with the intro video in the hero in its place (listed above as a live test). V2 reached checkout more often over the 30 days to 19 September, but that gap is not one this many people can prove: the range the true difference could sit in still runs from V1 being slightly ahead to V2 being well ahead. Separating a gap that size would need roughly six times as many readers per design, which at our traffic is about six more months. V1 was nominally ahead on payments, two against one, and three payments is not a result. It was called on the checkout rate, and on not spending six more months running a design we already believed was worse.",
+      "Finished on 19 September 2026 and settled on V2, the version with the first survey question in the hero. Everyone saw it until the next test began, V2 against V3, the same page with the intro video in the hero in its place (registry #6). V2 reached checkout more often over the 30 days to 19 September, but that gap is not one this many people can prove: the range the true difference could sit in still runs from V1 being slightly ahead to V2 being well ahead. Separating a gap that size would need roughly six times as many readers per design, which at our traffic is about six more months. V1 was nominally ahead on payments, two against one, and three payments is not a result. It was called on the checkout rate, and on not spending six more months running a design we already believed was worse.",
   },
   {
     title: "Report pricing (A vs B)",

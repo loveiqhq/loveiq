@@ -47,7 +47,6 @@ import { checksForMira } from "@features/mira/server/checks";
 import { crisisFor, requestCountry } from "@features/mira/server/crisis";
 import { goalsForPrompt } from "@features/mira/server/goals";
 import { invitationShown } from "@features/mira/server/intake";
-import { getCoachConfig } from "@features/mira/server/coach-config";
 import { journalContext } from "@features/mira/server/journal";
 import {
   cleanFollowUps,
@@ -67,7 +66,7 @@ import {
 import { streamReply, type Finished } from "@features/mira/server/reply-stream";
 import { CRISIS_QUIET_DAYS, hadCrisis, lastChat } from "@features/mira/server/nudges";
 import {
-  stableInstructionsFor,
+  STABLE_INSTRUCTIONS,
   personalInstructions,
   sessionOpeningInstructions,
   weeklySessionInstructions,
@@ -192,6 +191,8 @@ function spokenSession(raw: Record<string, unknown>): string | undefined {
     ? v.session
     : undefined;
 }
+
+const INTAKE_IDS = new Set(miraConfig.intakeQuestions.map((q) => q.id));
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_BODY_CHARS = 200_000;
@@ -386,18 +387,6 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   }
-  // The coach studio's published settings (else the ones in code): her instructions, models,
-  // starter chips, intake invitation, question ids and sources (server/coach-config.ts).
-  const live = await getCoachConfig();
-  const intakeIds = new Set(live.config.questions.map((q) => q.id));
-  const cards = new Map(live.config.sources.map((s) => [s.id, s]));
-  const known = { intakeIds, card: (id: string) => cards.get(id) };
-  const models = live.version
-    ? { main: live.config.model.main, fallback: live.config.model.fallback }
-    : undefined;
-  const invitationTexts = [
-    ...new Set([live.config.identity.intakeInvitation, miraConfig.intakeInvitation]),
-  ];
   const { message, chatId: askedChatId, history, style: bodyStyle, answering, voice } = parsed.data;
 
   const account = await getMiraAccount();
@@ -555,14 +544,10 @@ export async function POST(request: Request) {
   const inviting =
     isFirst &&
     !opening &&
-    !(
-      account &&
-      remember &&
-      (await invitationShown(account.id, invitationTexts).catch(() => false))
-    );
+    !(account && remember && (await invitationShown(account.id).catch(() => false)));
   // Which starter chip opened the chat, as its index (-1: the person's own words), never text.
   // A weekly session's opening line is the app's, neither (null).
-  const chip = isFirst && !opening ? live.config.identity.starterChips.indexOf(message) : null;
+  const chip = isFirst && !opening ? miraConfig.starterChips.indexOf(message) : null;
   turns = cleanHistory([...turns, { role: "user", content: message }]);
 
   let reply: string;
@@ -599,7 +584,6 @@ export async function POST(request: Request) {
       topic: chip === -1,
       voice: Boolean(voice),
       invitation: inviting,
-      scales: live.config.style.scales,
     }),
     ...(weekly === undefined
       ? []
@@ -626,7 +610,7 @@ export async function POST(request: Request) {
           : "Mira is busy for a moment. Please try again.";
       return { status, body: { error } };
     }
-    const out = result.refused ? null : parseReply(result.text, known);
+    const out = result.refused ? null : parseReply(result.text);
     const minor = Boolean(out?.minor);
     if (out?.crisis && !out.text) {
       // A stop rail fired and the reply held nothing else (the token, perhaps a Sources line):
@@ -653,7 +637,7 @@ export async function POST(request: Request) {
     // already asked an intake question: that question's buttons come first.
     const invitation =
       inviting && !crisis && !refused && !support && !minor && !ask && !stopped
-        ? live.config.identity.intakeInvitation
+        ? miraConfig.intakeInvitation
         : null;
 
     // A declined reply, and the question-9 check-in, open the support lines the way a crisis reply
@@ -681,25 +665,8 @@ export async function POST(request: Request) {
     const voiceSession = account ? voice?.session : undefined;
     const exchange = [
       { role: "user" as const, content: message, voiceSession },
-      {
-        role: "assistant" as const,
-        content: reply,
-        sources,
-        ask,
-        goal,
-        voiceSession,
-        ...(live.version ? { configVersion: live.version } : {}),
-      },
-      ...(invitation
-        ? [
-            {
-              role: "assistant" as const,
-              content: invitation,
-              voiceSession,
-              ...(live.version ? { configVersion: live.version } : {}),
-            },
-          ]
-        : []),
+      { role: "assistant" as const, content: reply, sources, ask, goal, voiceSession },
+      ...(invitation ? [{ role: "assistant" as const, content: invitation, voiceSession }] : []),
     ];
     let titled = false; // Mira named the chat just now (AP › Mira › Menu)
     if (minor) {
@@ -751,7 +718,7 @@ export async function POST(request: Request) {
     if (chip === -1 && out?.topic && !crisis) {
       logMiraEvent("chat_topic", who, { topic: out.topic, ...(chatId ? { chat: chatId } : {}) });
     }
-    if (answering && intakeIds.has(answering))
+    if (answering && INTAKE_IDS.has(answering))
       logMiraEvent("intake_answered", who, { q: answering });
     // A reply that was only markers gets the refusal message: it referred nobody.
     if (out?.refer && !refused) logMiraEvent("referred", who);
@@ -800,23 +767,12 @@ export async function POST(request: Request) {
         t.role === "user" && typeof t.content === "string" && MAY_HAVE_BEEN_MINOR.test(t.content)
     );
   if (!parsed.data.stream || mayBeMinor) {
-    const done = await finish(
-      await askModel(stableInstructionsFor(live.config), personal, turns, until, models)
-    );
+    const done = await finish(await askModel(STABLE_INSTRUCTIONS, personal, turns, until));
     return NextResponse.json(done.body, { status: done.status });
   }
   return streamReply({
     signal: request.signal,
-    run: (onText) =>
-      streamModel(
-        stableInstructionsFor(live.config),
-        personal,
-        turns,
-        until,
-        onText,
-        undefined,
-        models
-      ),
+    run: (onText) => streamModel(STABLE_INSTRUCTIONS, personal, turns, until, onText),
     finish,
     // What the person might say next: signed in, typed, and never beside the support lines, an
     // under-18 stop, a question with answer buttons, a goal offer or the invitation.

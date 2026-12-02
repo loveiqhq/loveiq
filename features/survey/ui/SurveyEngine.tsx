@@ -37,7 +37,11 @@ import {
 } from "@features/analytics/client";
 import { funnelVisitorId } from "@features/analytics/funnelVisitor";
 import { assignSurveyVariant, type SurveyVariant } from "@shared/experiments/surveyVariant";
-import { QUESTION_ORDER_WINNER, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
+import {
+  freshQuestionOrderArm,
+  SURVEY_2_ARM,
+  type Survey2Visit,
+} from "@shared/experiments/questionOrderArm";
 import { pruneTopics, withPickedAreas } from "@features/survey/survey2/areas";
 import { SURVEY_2_AREAS_QID, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { type DetailsField } from "@features/survey/survey2/details";
@@ -134,17 +138,19 @@ interface SurveyEngineProps {
    */
   sheets?: readonly SurveySheetId[];
   /**
-   * Survey 2.0's switch for this visit (app/survey/page.tsx): a FRESH run is asked the 2.0
-   * screens. A draft keeps the order it began in (resolveDraftQuestionOrderArm). Off by default.
-   */
-  survey2?: boolean;
-  /**
    * The EUR 1.99 page's price test runs (shared/experiments/gatePriceArm.ts): the half that will
    * choose its price meets neither sheet that tells what EUR 1.99 opens (GATE_TEST_SHEETS), as
    * nothing in either is true of its page (Fatih, 24 Nov 2026); today's page's half meets them
    * in their EUR 1.99 words, as before.
    */
   gatePrice?: boolean;
+  /**
+   * Survey 2.0 for a FRESH run: `forced` (2.0) or `off` (the new order), as SurveyPage's guide and
+   * consent showed it, so the questions always follow the words agreed to; `test` draws the half
+   * here from the session id. A draft keeps the order it began in (resolveDraftQuestionOrderArm).
+   * `off` by default.
+   */
+  survey2?: Survey2Visit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -198,8 +204,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   onStartOver,
   payToStart = false,
   sheets: sheetsOffered = NO_SHEETS,
-  survey2 = false,
   gatePrice = false,
+  survey2 = "off",
 }) => {
   // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): every reader
   // meets every sheet, and the halfway sheet and the report map tell the EUR 1.99 offer in the
@@ -237,9 +243,11 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     getAnswer,
     getLatestAnswers,
     setCurrentIndex,
-    // A buyer who paid before the survey is in no survey test, so stays on today's survey.
+    // While 2.0's switch is on, a fresh run's half of the Survey 2.0 test: 2.0 or the new order,
+    // by its session id. A buyer who paid before the survey is in no survey test, so stays on
+    // today's survey.
   } = useSurveyState({
-    freshArm: survey2 && !payToStart ? SURVEY_2_ARM : QUESTION_ORDER_WINNER,
+    freshArm: freshQuestionOrderArm(payToStart ? "off" : survey2, getSessionId()),
   });
   const {
     submit: submitSurvey,

@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { MVP_ONLY } from "@features/mira/server/config";
 import { useSupportCountry } from "./MiraLook";
-import { LegalLinks, Wordmark } from "./MiraShell";
-import { useMiraScreenSettings } from "./MiraScreenSettings";
+import { DISCLAIMER, LegalLinks, Wordmark } from "./MiraShell";
 import { Icon, MiraSidebar, PAGES, WithMiraNav, type MiraPage } from "./MiraSidebar";
 import { Modal, SupportPanel } from "./SupportPanel";
 import { useReloadWhenRestored } from "./api";
@@ -61,7 +60,6 @@ export function MiraAppFrame(props: FrameProps) {
 }
 
 function Frame({ active, email, name, children }: FrameProps) {
-  const { disclaimer } = useMiraScreenSettings();
   const [support, setSupport] = useState(false);
   const [more, setMore] = useState(false);
   const country = useSupportCountry();
@@ -145,7 +143,7 @@ function Frame({ active, email, name, children }: FrameProps) {
                 </button>
               </span>
             </p>
-            <p className="mt-3">{disclaimer}</p>
+            <p className="mt-3">{DISCLAIMER}</p>
             <LegalLinks className="mt-6" />
           </div>
         </footer>

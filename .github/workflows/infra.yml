@@ -1,0 +1,52 @@
+# AWS infrastructure (infra/): typecheck and assertion tests for the CDK stacks, plus the host
+# scripts' own tests. Nothing here talks to AWS; deploys are a separate, manual step for now
+# (infra/README.md).
+name: Infra
+
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: CDK typecheck and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - name: Host scripts
+        if: hashFiles('infra/host/*.test.mjs') != ''
+        working-directory: infra/host
+        run: node --test
+      - name: Vector config compiles
+        # A VRL compile error makes the log shipper crash-loop on every host (staging, 1 Dec 2026).
+        # Same image as docker-compose.yml, read from it so the two cannot drift.
+        working-directory: infra/host
+        run: |
+          img=$(grep -oE 'timberio/vector:[^ ]+@sha256:[0-9a-f]{64}' docker-compose.yml)
+          docker run --rm -v "$PWD/vector/vector.yaml:/etc/vector/vector.yaml:ro" \
+            -e VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true -e AXIOM_TOKEN=ci -e AXIOM_DATASET=ci -e STAGE=ci \
+            "$img" validate --no-environment /etc/vector/vector.yaml

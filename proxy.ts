@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
+import { ADMIN_TEAM_EMAIL } from "@shared/auth/admin-team";
 import logger from "@shared/observability/logger";
 import {
   LANDING_VARIANT_COOKIE,
@@ -14,12 +15,15 @@ import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
+import { isFeatureEnabled } from "@shared/flags/system-flags";
+import { cronsAllowedHere } from "@shared/http/cron-platform";
 import {
   PAY_TO_START_JOURNEY,
   PAY_TO_START_RETURN_PATH,
   readPrepaidToken,
 } from "@features/pay-to-start/logic/journey";
 import {
+  PAY_TO_START_OFFER_IDS,
   PAY_TO_START_STATUS_PATH,
   getOfferDefinition,
   type PayToStartOfferId,
@@ -217,6 +221,18 @@ export function payToStartOfferOf(path: string, offerParam: string | null): PayT
   if (path === pre || path.startsWith(`${pre}/`)) return "pre";
   return path === PAY_TO_START_STATUS_PATH && offerParam === "pre" ? "pre" : "full";
 }
+
+/**
+ * Pay to start is retired (27 Nov 2026, Marcus's "Pay to start is retired"): while its switch,
+ * `pay_to_start_checkout`, is off, a visitor to either offer's page goes to the free survey, not
+ * to a buy button that sells nothing. Read as the checkout reads it, so a switch that can't be
+ * read is on and the page shows as before. A buyer's ways back stay: the status page and the
+ * email's continue link are other paths, and an offer page with `?continue=` is that link saying
+ * why it could not open the survey.
+ */
+const PAY_TO_START_OFFER_PAGES: readonly string[] = PAY_TO_START_OFFER_IDS.map(
+  (id) => getOfferDefinition(id).landingPath
+);
 
 /**
  * True when this request is the survey page itself, by the same rules
@@ -483,6 +499,18 @@ export async function proxy(request: NextRequest) {
   const trailingSlashRedirect = stripTrailingSlash(request);
   if (trailingSlashRedirect) return trailingSlashRedirect;
 
+  // Scheduled crons run on exactly one hosting platform while Vercel and AWS both serve
+  // (shared/http/cron-platform.ts). 200, not an error, so the scheduler doesn't retry.
+  if (
+    request.nextUrl.pathname.startsWith("/api/cron/") &&
+    !(await cronsAllowedHere(request.nextUrl.pathname))
+  ) {
+    return NextResponse.json(
+      { skipped: true, reason: "cron-platform-inactive" },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   // Staging gate: when STAGING_PASSWORD is set, require a valid session cookie
   const STAGING_PASSWORD = process.env.STAGING_PASSWORD;
   if (STAGING_PASSWORD) {
@@ -490,6 +518,9 @@ export async function proxy(request: NextRequest) {
     const isPublic =
       path === "/login" ||
       path === "/api/health" ||
+      // Commit sha and deploy env only, the same as production serves publicly. The AWS
+      // deploy (deploy.sh, deploy.yml) reads it to prove which build answers.
+      path === "/api/build-info" ||
       path === "/api/stripe/webhook" ||
       // Slack posts events here signed, not cookied, so it can never satisfy the
       // staging gate — same reason the two webhooks above are exempt. Without
@@ -547,6 +578,21 @@ export async function proxy(request: NextRequest) {
 
   const miraLink = moveMiraLinkToken(request);
   if (miraLink) return miraLink;
+  // A retired pay-to-start page (PAY_TO_START_OFFER_PAGES), answered before the visit is counted
+  // too: the survey it sends to is the visit, with the ad's tags it came with. Temporary and never
+  // stored, because the switch can come back.
+  if (
+    PAY_TO_START_OFFER_PAGES.includes(request.nextUrl.pathname) &&
+    !request.nextUrl.searchParams.has("continue") &&
+    !(await isFeatureEnabled("pay_to_start_checkout"))
+  ) {
+    const survey = new URL(request.url);
+    survey.pathname = "/survey";
+    return NextResponse.redirect(survey, {
+      status: 307,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
 
   // Generate a random nonce for CSP
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
@@ -825,7 +871,10 @@ export async function proxy(request: NextRequest) {
         return url;
       };
 
-      if (!user) {
+      // The admin opens only for the team account (Eman, 22 Nov 2026: "only login with password").
+      // A session made anywhere else on the site (a Jarvis code, a teammate's own account) shares
+      // this cookie but is not an admin sign-in.
+      if (!user || user.email?.toLowerCase() !== ADMIN_TEAM_EMAIL) {
         if (isApiAdmin) {
           return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
         }
@@ -840,32 +889,25 @@ export async function proxy(request: NextRequest) {
       const lastActivityRaw = request.cookies.get("__admin_activity")?.value;
       const lastActivity = lastActivityRaw ? parseInt(lastActivityRaw, 10) : NaN;
       const now = Date.now();
-      if (Number.isFinite(lastActivity) && now - lastActivity > ADMIN_IDLE_TIMEOUT_MS) {
-        // Idle — force re-auth. JSON 401 for API callers, redirect for pages.
+      if (!Number.isFinite(lastActivity) || now - lastActivity > ADMIN_IDLE_TIMEOUT_MS) {
+        // Idle — force re-auth. JSON 401 for API callers, redirect for pages. NO stamp is idle
+        // too: every sign-in writes one, and it lives 7 days while the session cookie lasts 400
+        // and refreshes, so a stampless session idled past a week (until 22 Nov 2026 it was let
+        // in). The stale stamp is KEPT for the same reason: deleting it, as this did, made the
+        // next request stampless and a reload walked straight back in. Only a sign-in writes a
+        // fresh one.
         if (isApiAdmin) {
-          const resp = NextResponse.json(
+          return NextResponse.json(
             { error: "Session idle — please re-authenticate." },
             { status: 401 }
           );
-          resp.cookies.delete("__admin_activity");
-          return resp;
         }
-        const redirect = NextResponse.redirect(signIn("idle_timeout"));
-        redirect.cookies.delete("__admin_activity");
-        return redirect;
+        return NextResponse.redirect(signIn("idle_timeout"));
       }
       // Bump activity. SameSite=lax + secure in prod. httpOnly because the
-      // client never reads it and the Edge middleware is the only writer.
-      //
-      // maxAge MUST outlive the Supabase session, NOT merely the 30-min idle
-      // window. If the cookie expired before the session, a long-idle request
-      // would arrive with NO `__admin_activity` cookie → lastActivity = NaN →
-      // the idle check below is SKIPPED → the admin is let straight back in on
-      // a still-valid Supabase session, silently defeating the timeout for the
-      // exact walked-away-laptop case it targets. 7 days comfortably exceeds
-      // any realistic idle-but-still-authenticated window (and Supabase's own
-      // session cookie expiry bounds anything longer), so the absence of the
-      // cookie reliably coincides with an absent session (handled by !user).
+      // client never reads it and the proxy and the sign-in are its only writers.
+      // A missing stamp is refused above, so its 7-day maxAge only bounds how
+      // long a browser keeps it.
       response.cookies.set("__admin_activity", String(now), {
         httpOnly: true,
         sameSite: "lax",

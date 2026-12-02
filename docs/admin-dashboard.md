@@ -16,21 +16,21 @@ For fastest cross-root lookup, start with [docs/admin/AGENT_README.md](admin/AGE
 
 ## Access Model
 
-- Sign-in is by magic link. [`/admin/login`](../app/admin/login/page.tsx) renders [`AdminLoginForm`](../features/admin/ui/AdminLoginForm.tsx) in AP's light design and posts to [`POST /api/admin/login`](admin-api.md#sign-in-gdpr-submissions-and-kill-switch), which sends a link only to an address in `admin_users`.
-- The link opens [`/admin/auth/callback`](../app/admin/auth/callback/route.ts), which sets the session and lands on `/admin/ap`.
+- Sign-in is by one team password (since 22 Nov 2026), as on staging's `/login`. [`/admin/login`](../app/admin/login/page.tsx) renders [`AdminLoginForm`](../features/admin/ui/AdminLoginForm.tsx) in AP's light design and posts to [`POST /api/admin/login`](admin-api.md#sign-in-gdpr-submissions-and-kill-switch), where Supabase Auth checks it as the password of the team account (`ap-team@loveiq.org`, an admin in `admin_users`). Everyone signed in is that account: roles, the audit log and saved filters are its. A sign-in never ends the other sessions.
+- An operator's one-time link (minted with the service key, never emailed) opens [`/admin/auth/callback`](../app/admin/auth/callback/route.ts), which sets the session and lands on `/admin/ap`.
 - `proxy.ts` sends a signed-out visitor to `/admin/login`, and after 30 minutes without activity to `/admin/login?error=idle_timeout`, where the form says why.
 - API routes check the session again through [`verifyAdminSession()`](../features/admin/server/auth.ts) and map the email to its role in `admin_users`. The role hierarchy lives in [`features/admin/server/roles.ts`](../features/admin/server/roles.ts): `viewer`, `editor`, `admin`.
 - "Sign out" in AP's sidebar posts to [`/api/admin/logout`](../app/api/admin/logout/route.ts) with a CSRF token, then returns to `/admin/login`.
 
 ## Shell
 
-| Layer        | Backing file(s)                                                                                                                                | Notes                                                                                                                            |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Admin layout | [`app/admin/layout.tsx`](../app/admin/layout.tsx)                                                                                              | Draws nothing. It identifies the signed-in admin to PostHog from the `admin_posthog_distinct_id` cookie the callback sets.       |
-| AP shell     | [`app/admin/ap/layout.tsx`](../app/admin/ap/layout.tsx), [`features/admin/ui/ap/ApShell.tsx`](../features/admin/ui/ap/ApShell.tsx)             | The light frame around every `/admin/ap` page. It reads who is signed in and how fresh the sources are (`/api/admin/ap/status`). |
-| Sidebar      | [`features/admin/ui/ap/ApSidebar.tsx`](../features/admin/ui/ap/ApSidebar.tsx), [`features/admin/ui/ap/nav.ts`](../features/admin/ui/ap/nav.ts) | The page list (`NAV`), the active link and "Sign out". Links between report pages keep the filters.                              |
-| Filter bar   | [`features/admin/ui/ap/ApFilterBar.tsx`](../features/admin/ui/ap/ApFilterBar.tsx)                                                              | Period and narrowing on the report pages, with saved filters (`/api/admin/ap/saved-filters`).                                    |
-| Error box    | [`features/admin/ui/DashboardErrorBoundary.tsx`](../features/admin/ui/DashboardErrorBoundary.tsx)                                              | Wraps each page, so one failing page shows its own error in AP's colors instead of blanking the app.                             |
+| Layer        | Backing file(s)                                                                                                                                | Notes                                                                                                                                                                                                                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Admin layout | [`app/admin/layout.tsx`](../app/admin/layout.tsx)                                                                                              | Draws nothing. It identifies the signed-in admin to PostHog from the `admin_posthog_distinct_id` cookie the callback sets.                                                                                                                                                                       |
+| AP shell     | [`app/admin/ap/layout.tsx`](../app/admin/ap/layout.tsx), [`features/admin/ui/ap/ApShell.tsx`](../features/admin/ui/ap/ApShell.tsx)             | The light frame around every `/admin/ap` page. It reads who is signed in and how fresh the sources are (`/api/admin/ap/status`). The page starts at the sidebar and takes the whole width, with no maximum (Marcus, 10 and 11 Nov 2026), where the design's boards draw a centred 1160px column. |
+| Sidebar      | [`features/admin/ui/ap/ApSidebar.tsx`](../features/admin/ui/ap/ApSidebar.tsx), [`features/admin/ui/ap/nav.ts`](../features/admin/ui/ap/nav.ts) | The page list (`NAV`), the active link and "Sign out". Links between report pages keep the filters.                                                                                                                                                                                              |
+| Filter bar   | [`features/admin/ui/ap/ApFilterBar.tsx`](../features/admin/ui/ap/ApFilterBar.tsx)                                                              | Period and narrowing on the report pages, with saved filters (`/api/admin/ap/saved-filters`).                                                                                                                                                                                                    |
+| Error box    | [`features/admin/ui/DashboardErrorBoundary.tsx`](../features/admin/ui/DashboardErrorBoundary.tsx)                                              | Wraps each page, so one failing page shows its own error in AP's colors instead of blanking the app.                                                                                                                                                                                             |
 
 ## Pages
 
@@ -44,16 +44,29 @@ For fastest cross-root lookup, start with [docs/admin/AGENT_README.md](admin/AGE
 | Survey                 | `/admin/ap/assessment-a/survey`          | [`ApSurvey.tsx`](../features/admin/ui/ap/ApSurvey.tsx)                 | `GET /api/admin/ap/survey`, `GET /api/admin/ap/survey/answers`                    |
 | Report                 | `/admin/ap/assessment-a/report`          | [`ApReport.tsx`](../features/admin/ui/ap/ApReport.tsx)                 | `GET /api/admin/ap/report`                                                        |
 | Payment                | `/admin/ap/assessment-a/payment`         | [`ApPayment.tsx`](../features/admin/ui/ap/ApPayment.tsx)               | `GET /api/admin/ap/payment`                                                       |
-| Pay to start           | `/admin/ap/assessment-a/pay-to-start`    | [`ApPayToStart.tsx`](../features/admin/ui/ap/ApPayToStart.tsx)         | `GET /api/admin/ap/pay-to-start`                                                  |
+| Funnel and paywall     | `/admin/ap/assessment-a/pay-to-start`    | [`ApPayToStart.tsx`](../features/admin/ui/ap/ApPayToStart.tsx)         | `GET /api/admin/ap/pay-to-start`                                                  |
 | Unlock feedback        | `/admin/ap/assessment-a/unlock-feedback` | [`ApUnlockFeedback.tsx`](../features/admin/ui/ap/ApUnlockFeedback.tsx) | `GET /api/admin/ap/unlock-feedback`                                               |
 | Mira (beta)            | `/admin/ap/mira`                         | [`ApMira.tsx`](../features/admin/ui/ap/ApMira.tsx)                     | `GET /api/admin/ap/mira`                                                          |
 | Emails (Assessment A)  | `/admin/ap/assessment-a/emails`          | [`ApEmails.tsx`](../features/admin/ui/ap/ApEmails.tsx)                 | `GET /api/admin/ap/emails?scope=assessment`                                       |
 | Catalog (data sources) | `/admin/ap/sources`                      | [`ApSources.tsx`](../features/admin/ui/ap/ApSources.tsx)               | `GET`/`PUT /api/admin/ap/catalog`, `GET /api/admin/ap/catalog/rows`               |
 | Raw data explorer      | `/admin/ap/explorer`                     | [`ApExplorer.tsx`](../features/admin/ui/ap/ApExplorer.tsx)             | `GET /api/admin/ap/explorer`, `POST /api/admin/ap/explorer/unlock`, saved filters |
 
-Pay to start sets each funnel's steps out as funnel bands, with the market's reference rate
+Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026 when pay to start
+was paused. The running paywall test (#11) sits on top, with the same readout as Payment's. Under
+it, the free funnel before the paywall (1–22 Oct 2026, whatever the range) and the €1.99 page's
+funnel over the range: each funnel's steps as funnel bands, with the market's reference rate
 beside ours where a source exists (named under the cards), its money with profit per paying
-customer and per survey completion (Traffic's formula), and an info card on every figure.
+customer and per survey completion (Traffic's formula), and an info card on every figure. The
+pay-to-start funnels are still built (`payToStartFor`) for the Dashboard and Landing.
+
+Survey shows Mark's sheets between the questions (his Survey copy board, 17–18 Nov 2026): a
+Sheets section above the demographics, each sheet's row in the question funnel (in survey order),
+and numbered pins on the time and drop-out charts. Their figures come from the sheets' own PostHog
+events (`survey_sheet_shown`, `survey_sheet_closed`), sent by every browser that doesn't block
+PostHog. The opt-in's "Sure you want to miss out?" sheet is the seventh (since 25 Nov 2026), from
+its own events (`survey_optin_sheet_shown`, `survey_optin_sheet_closed`, whose `outcome` `yes` is
+its tap). The page's CSV carries the Sheets table too, one per question order in the range. The
+question funnel sorts by two columns, and Question detail has a question dropdown.
 Landing's pay-to-start table counts "Started survey" from `prepaid_report_access.survey_started_at`,
 recorded from 28 Oct 2026. Traffic shows each search ad as searchers see it, with its
 keywords' spend, cost per survey, payment rate and revenue per survey.
@@ -86,6 +99,23 @@ inside `DashboardErrorBoundary`. The components load their data through
 
 Use [admin-api.md](admin-api.md) for each route's methods and roles.
 
+## How numbers are written
+
+Every rate on every AP page has exactly one decimal (Marcus, 29–30 Oct 2026): tiles, tables,
+charts, their axes and the info texts all go through `fmt("pct")` in
+[`features/admin/server/ap/format.ts`](../features/admin/server/ap/format.ts), which ignores any
+`digits` a caller passes.
+
+- Rounded half up on the figure as written, so 68.35% reads 68.4%.
+- A rate above zero never reads "0.0%" (it reads "<0.1%"), and one short of everyone never reads
+  "100.0%" (it reads ">99.9%").
+- Changes are points with one decimal ("+0.5 pt"); one that rounds to nothing reads "±0.0 pt",
+  in grey.
+- Highlights follow the figure shown (`tenths()`): the Survey page's "over 5%" flag, in its
+  charts and its funnel table, marks a drop-out that reads above 5.0%, so "5.0%" is not flagged.
+- Not rates, so unchanged: counts, euros, times, confidence, threshold labels ("Scroll 25%") and
+  the CSV exports, which keep two decimals for spreadsheets.
+
 ## What the admin no longer does
 
 - **Submissions:** there is no submissions page. One submission can still be read,
@@ -98,7 +128,7 @@ Use [admin-api.md](admin-api.md) for each route's methods and roles.
 - Admin auth utility: [`features/admin/tests/admin-auth-lib.test.ts`](../features/admin/tests/admin-auth-lib.test.ts)
 - Admin login route: [`features/admin/tests/admin-login.test.ts`](../features/admin/tests/admin-login.test.ts)
 - Sign-in form: [`features/admin/tests/AdminLoginForm.test.tsx`](../features/admin/tests/AdminLoginForm.test.tsx)
-- Magic-link callback: [`features/admin/tests/admin-auth-callback.test.ts`](../features/admin/tests/admin-auth-callback.test.ts)
+- Password sign-in: [`features/admin/tests/admin-login.test.ts`](../features/admin/tests/admin-login.test.ts); one-time link callback: [`features/admin/tests/admin-auth-callback.test.ts`](../features/admin/tests/admin-auth-callback.test.ts)
 - AP route guard and explorer routes: [`features/admin/tests/ap-routes.test.ts`](../features/admin/tests/ap-routes.test.ts)
 - Shared admin fetch hook: [`features/admin/tests/admin-hooks/useAdminFetch.test.ts`](../features/admin/tests/admin-hooks/useAdminFetch.test.ts)
 - End-to-end sign-in page and signed-out redirect: [`e2e/admin.spec.ts`](../e2e/admin.spec.ts)

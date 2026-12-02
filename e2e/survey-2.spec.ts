@@ -21,6 +21,10 @@ type Screen = (typeof SCREENS)[number];
 const DETAILS = "Last step to your report to become a more intelligent lover";
 const NAME = "E2E";
 const EMAIL = "e2e-survey2@loveiq.org";
+// A Berlin browser wherever the walk runs: the phone field starts with the browser's own country
+// (its time zone), so the stored number below is Germany's +49 on a laptop in Sarajevo as in CI.
+test.use({ timezoneId: "Europe/Berlin" });
+
 /** The number left with a Yes to the expert question (17004); every write is answered locally. */
 const PHONE = "151 0000000";
 /** The newsletter switch under the email (Mark's board 2b). */
@@ -179,10 +183,10 @@ test.describe("Survey 2.0", () => {
       answered = q.qId;
     }
     // Mark's spots. The Trustpilot sheet opens only where the site's Trustpilot numbers are set.
+    // Sheet 4 (halfway, after 14021) is out of the survey since 25 Nov 2026.
     expect(opened.filter(([, id]) => id !== "trustpilot")).toEqual([
       ["02004", "science"],
       ["03012", "expert"],
-      ["14021", "halfway"],
       ["16005", "desire"],
       ["17002", "reportMap"],
     ]);

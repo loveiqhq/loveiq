@@ -17,7 +17,9 @@ import {
   AXIS_TITLES,
   GATE_REVEAL_LABELS,
   GATE_REVEAL_TITLE,
-  type ExperimentAxis,
+  GIFT_EMAIL_LABELS,
+  GIFT_EMAIL_TITLE,
+  NO_LANDING_PAGE,
 } from "@features/attribution/server/labels";
 import { getPricingBucketsForPlan } from "@features/pricing/logic/reportPricing";
 import {
@@ -225,7 +227,7 @@ export type JourneyStep = (typeof JOURNEY_STEPS)[number];
  * appeared to advance. The route that just wrote `report_session` knows better
  * than the consent gate does.
  */
-function journeyRail(journey: SubmissionJourney, reachedFloor?: JourneyStep): string {
+export function journeyRail(journey: SubmissionJourney, reachedFloor?: JourneyStep): string {
   const floorIdx = reachedFloor ? JOURNEY_STEPS.indexOf(reachedFloor) : -1;
   const steps: Array<[string, boolean]> = [
     ["Survey done", Boolean(journey.timings.completedAt)],
@@ -274,33 +276,74 @@ function payToStartPageLabel(journey: SubmissionJourney): string {
     : "Pay to start (/sexual-archetype)";
 }
 
+/**
+ * One experiment a reader was in, rendered twice: `line` for the posts written as lines (the
+ * survey's message, the reactivation post), its arm's NAME bold; `field` for the purchase's
+ * "Experiments they were in" grid, plain, as that grid has always shown arms.
+ */
+interface ExperimentRow {
+  title: string;
+  line: string;
+  field: string;
+}
+
+/**
+ * Every experiment this reader was in, in one order for every post (sync, 23 Nov 2026:
+ * #payments named only the landing page, and the EUR 1.99 page's half reached no other post).
+ *
+ *  - Landing page: always, so a live arm that failed to stamp stays visible. The pay-to-start
+ *    page a buyer paid on stands in for it; a reader whose first page was another one
+ *    (/survey, a glossary term) saw no landing page, which is no missing record.
+ *  - Report pricing: only when set. Pricing 3.0 ended when the EUR 1.99 gate went on (27 Oct
+ *    2026), so the journey sets it only for a reader who finished the survey before that.
+ *  - The EUR 1.99 page's half (Mark, 17 Nov), for a reader whose report waits behind it,
+ *    off the survey's own stamp: none while the switch was off.
+ *  - The E07 gift email's arm, once the cron has drawn it.
+ */
+function experimentRows(journey: SubmissionJourney): ExperimentRow[] {
+  const armRow = (title: string, short: string, retired?: boolean): ExperimentRow => {
+    const mark = retired ? " _(retired arm)_" : "";
+    return { title, line: `${boldArmName(short)}${mark}`, field: `${short}${mark}` };
+  };
+  const rows: ExperimentRow[] = [];
+
+  const firstPage = journey.traffic.landingPath;
+  if (journey.payToStart) {
+    // Paid on the pay-to-start page: in no landing arm, by design (app/api/survey).
+    const page = payToStartPageLabel(journey);
+    rows.push({ title: AXIS_TITLES.landing, line: `*${page}*`, field: page });
+  } else if (!journey.arms.landing && firstPage && firstPage !== "/") {
+    const where = ` (started on ${codeSpan(firstPage)})`;
+    rows.push({
+      title: AXIS_TITLES.landing,
+      line: `*${NO_LANDING_PAGE}*${where}`,
+      field: `${NO_LANDING_PAGE}${where}`,
+    });
+  } else {
+    const landing = armLabel("landing", journey.arms.landing);
+    rows.push(armRow(AXIS_TITLES.landing, landing.short, landing.retired));
+  }
+
+  if (journey.arms.pricing) {
+    const pricing = armLabel("pricing", journey.arms.pricing);
+    rows.push(armRow(AXIS_TITLES.pricing, pricing.short, pricing.retired));
+  }
+  if (journey.gateCohort && journey.gateRevealArm) {
+    rows.push(armRow(GATE_REVEAL_TITLE, GATE_REVEAL_LABELS[journey.gateRevealArm]));
+  }
+  if (journey.giftArm) {
+    rows.push(armRow(GIFT_EMAIL_TITLE, GIFT_EMAIL_LABELS[journey.giftArm]));
+  }
+  return rows;
+}
+
+/** The experiments as `Title: value` lines, for the survey's message and the reactivation post. */
+export function experimentLines(journey: SubmissionJourney): string[] {
+  return experimentRows(journey).map((row) => `${row.title}: ${row.line}`);
+}
+
 function armFields(journey: SubmissionJourney): SlackBlock {
-  // `landing` is live again for its round 3 (V2's question card vs V3's hero video), so
-  // a buyer's message says which version they came through, and keeps the row when it
-  // was not recorded, like the survey message's line. It left this list when round 2
-  // concluded on 2026-09-19 and must leave again when round 3 does. Pricing 3.0 is
-  // live, but its arm is assigned when the report first quotes a price, after the
-  // survey, so a survey-completed message has none yet. That is not a missing record,
-  // and a permanent "Not recorded" row on every one would be noise, so it shows when set.
-  const axes: ExperimentAxis[] = journey.arms.pricing ? ["landing", "pricing"] : ["landing"];
-  return fields(
-    axes.map((axis) => {
-      // eslint-disable-next-line security/detect-object-injection -- axis is a closed union.
-      const label = armLabel(axis, journey.arms[axis]);
-      // Paid on the pay-to-start page: in no landing arm, by design (app/api/survey).
-      const value =
-        axis === "landing" && journey.payToStart
-          ? payToStartPageLabel(journey)
-          : label.retired
-            ? `${label.short} _(retired arm)_`
-            : label.short;
-      return {
-        // eslint-disable-next-line security/detect-object-injection -- axis is a closed union.
-        label: AXIS_TITLES[axis],
-        value,
-      };
-    })
-  );
+  return fields(experimentRows(journey).map((row) => ({ label: row.title, value: row.field })));
 }
 
 /**
@@ -328,7 +371,7 @@ function armFields(journey: SubmissionJourney): SlackBlock {
  * put a number in a channel people read to judge the funnel that is wrong in the
  * most flattering-to-nobody direction.
  */
-function formatReportDwell(ms: number | null | undefined): string {
+export function formatReportDwell(ms: number | null | undefined): string {
   // Guarded against more than null: a journey assembled by any path that
   // predates this field arrives with `undefined` here, and arithmetic on it is
   // NaN — which used to render as a confident "NaN+ min" rather than failing.
@@ -368,15 +411,18 @@ function freeUnlockText(kind: FreeUnlock): string {
  * the two equal. A survey a pay-to-start payment claimed is "Pay to start · €29.99" or
  * "· €1.99" by the page it was bought on, at the offer's price now. A free survey is "€1.99
  * after the survey" when its submit stamped it into the gate's cohort, else "Pay after the
- * report".
+ * report". The price test's half that chooses its price met no EUR 1.99 page, so its funnel
+ * is "Choose your price after the survey" (Marcus, #bugs-issues 27 Nov 2026: two recordings,
+ * two pages, one label); AP counts both halves in the gate's funnel.
  */
 function funnelName(journey: SubmissionJourney): string {
   if (journey.payToStartOffer) {
     return `Pay to start · ${euros(getPayToStartOffer(journey.payToStartOffer).priceCents)}`;
   }
-  return journey.gateCohort
-    ? `${euros(INITIAL_UNLOCK_PRICE_CENTS)} after the survey`
-    : "Pay after the report";
+  if (!journey.gateCohort) return "Pay after the report";
+  return journey.gateRevealArm === "choose"
+    ? "Choose your price after the survey"
+    : `${euros(INITIAL_UNLOCK_PRICE_CENTS)} after the survey`;
 }
 
 /**
@@ -386,7 +432,7 @@ function funnelName(journey: SubmissionJourney): string {
  * when they buy again (a EUR 1.99 unlock, then the full report). A EUR 0 unlock reads
  * Free and says what it was.
  */
-function funnelLine(journey: SubmissionJourney): string {
+export function funnelLine(journey: SubmissionJourney): string {
   // The tracker's pay-to-start label with no payment yet and no gate stamp: the claim is
   // still settling (an unused token that bought nothing joins the gate's cohort instead).
   // Until a payment claims it, AP counts the survey as pay after the report, and so does
@@ -408,9 +454,10 @@ function funnelLine(journey: SubmissionJourney): string {
 
 /**
  * Our emails by their links' utm_campaign: only these are named. `email_return` is posted by
- * the browser, so a made-up campaign reads as any untagged link does, "email link".
+ * the browser, so a made-up campaign reads as any untagged link does, "email link". The "Came
+ * back" thread replies name emails by it too (return-ping.ts).
  */
-const EMAIL_NAMES = new Map<string, string>([
+export const EMAIL_NAMES = new Map<string, string>([
   [EMAIL_LINKS.reportReady.campaign, "report-ready email"],
   [EMAIL_LINKS.receipt.campaign, "receipt email"],
   [EMAIL_LINKS.payToStart.campaign, "pay-to-start email"],
@@ -466,6 +513,26 @@ function emailReturnsLine(journey: SubmissionJourney): string | null {
 function boldArmName(short: string): string {
   const idx = short.indexOf(" (");
   return idx === -1 ? `*${short}*` : `*${short.slice(0, idx)}*${short.slice(idx)}`;
+}
+
+/**
+ * "*Google Ads* — performance_max (cross-network)": where they came from, the value of the
+ * survey message's "Came from" line and of the reactivation post's "Original acquisition".
+ *
+ * `|| "Not recorded"` because this is the one place a malformed journey can take the whole
+ * message down. `classifyTraffic` assigns a bucket on every branch, so the fallback is
+ * unreachable in production — but the previous layout passed the bucket through untouched
+ * and rendered a literal "undefined", where escaping it throws instead. A notification
+ * builder should never be the thing that throws: the survey route builds this message
+ * inside a fire-and-forget task, and the backfill cron turns any throw into a 500 that
+ * abandons the rest of the run.
+ */
+export function cameFromValue(journey: SubmissionJourney): string {
+  const traffic = trafficParts(journey);
+  return (
+    `*${escapeSlack(traffic.head || "Not recorded")}*` +
+    `${traffic.detail ? ` — ${traffic.detail}` : ""}`
+  );
 }
 
 /**
@@ -535,21 +602,9 @@ function compactSurveyLines(journey: SubmissionJourney, reachedFloor?: JourneySt
       `  |  Report time: ${bold(formatReportDwell(journey.timings.reportDwellMs))}`
   );
 
-  const traffic = trafficParts(journey);
-  /**
-   * `|| "Not recorded"` because this line is the one place a malformed journey
-   * can take the whole message down. `classifyTraffic` assigns a bucket on every
-   * branch, so the fallback is unreachable in production — but the previous
-   * layout passed the bucket through untouched and rendered a literal
-   * "undefined", where escaping it throws instead. A notification builder should
-   * never be the thing that throws: the survey route builds this message inside
-   * a fire-and-forget task, and the backfill cron turns any throw into a 500
-   * that abandons the rest of the run.
-   */
-  lines.push(
-    `Came from: ${bold(escapeSlack(traffic.head || "Not recorded"))}` +
-      `${traffic.detail ? ` — ${traffic.detail}` : ""}`
-  );
+  // The value and its "Not recorded" guard live in cameFromValue, shared with the
+  // reactivation post's "Original acquisition".
+  lines.push(`Came from: ${cameFromValue(journey)}`);
   // The first page this browser opened (a glossary term, say): a path, so a code span,
   // where its `*` and `_` stay literal. Omitted when the survey did not carry it.
   if (journey.traffic.landingPath) {
@@ -558,30 +613,8 @@ function compactSurveyLines(journey: SubmissionJourney, reachedFloor?: JourneySt
 
   if (journey.device) lines.push(`Device: ${bold(escapeSlack(journey.device))}`);
 
-  // Kept even when unrecorded, which is the rule the fields version followed: a
-  // live arm that failed to stamp stays visible rather than quietly missing.
-  const landing = armLabel("landing", journey.arms.landing);
-  lines.push(
-    journey.payToStart
-      ? `Landing page design: ${bold(payToStartPageLabel(journey))}`
-      : `Landing page design: ${boldArmName(landing.short)}${landing.retired ? " _(retired arm)_" : ""}`
-  );
-
-  // Pricing 3.0 is live; its arm is stamped when the report first quotes a price, so a
-  // survey-completed message usually has none yet and shows the line only when set.
-  if (journey.arms.pricing) {
-    const pricing = armLabel("pricing", journey.arms.pricing);
-    lines.push(
-      `${AXIS_TITLES.pricing}: ${boldArmName(pricing.short)}${pricing.retired ? " _(retired arm)_" : ""}`
-    );
-  }
-
-  // Mark's 50/50 of the EUR 1.99 page (17 Nov: "whether the Core Archetype was shown or
-  // not"), for a reader whose report waits behind that page. No line when nothing is
-  // stamped: the switch was off, and a "Not recorded" on every message would be noise.
-  if (journey.gateCohort && journey.gateRevealArm) {
-    lines.push(`${GATE_REVEAL_TITLE}: ${boldArmName(GATE_REVEAL_LABELS[journey.gateRevealArm])}`);
-  }
+  // The experiments they were in, as #payments and the reactivation post list them.
+  lines.push(...experimentLines(journey));
 
   // Omitted when unknown rather than falling back to the pricing band — a band
   // is not an answer to "where are they from".
@@ -687,8 +720,11 @@ export function buildJourneyMessage(
     text = `${tag}:credit_card: Purchase #${journey.submissionId} — ${amount ?? "amount unknown"} — ${escapeSlack(options.planLabel)} — ${name} (${email})`;
     blocks.push(header(`${tag}💳 ${amount ?? "Purchase"} — ${options.planLabel}`));
     const archetypeSuffix = options.archetype ? ` · ${escapeSlack(options.archetype)}` : "";
+    // Verbatim: the reader's name can't become an @here mention or a link (slack-blocks.ts).
     blocks.push(
-      context(`*${name}* (${email}) · submission #${journey.submissionId}${archetypeSuffix}`)
+      context(`*${name}* (${email}) · submission #${journey.submissionId}${archetypeSuffix}`, {
+        verbatim: true,
+      })
     );
     /**
      * The purchase message keeps the fields layout, deliberately.
@@ -752,8 +788,12 @@ export function buildJourneyMessage(
     text = `:memo: Survey submission #${journey.submissionId} — ${describeQuestionCount(options.questionCount)}${surveyTime ? ` in ${surveyTime}` : ""}`;
     const lines = compactSurveyLines(journey, options.reachedFloor);
     // Mark, 13 Nov: "just record the tick for now"; he sends the study by hand, so the
-    // message that announces the submission says who asked for it.
-    if (options.stateOfDesireTicked) lines.push("State of Desire: *ticked* (send the study)");
+    // message that announces the submission says who asked for it. Off the row's consent
+    // stamp too, as every later edit of the message (report opened, paid) carries no options:
+    // the first post alone used to lose it within minutes.
+    if (options.stateOfDesireTicked || journey.stateOfDesireTicked) {
+      lines.push("State of Desire: *ticked* (send the study)");
+    }
     blocks.push(section(lines.join("\n")));
   }
 

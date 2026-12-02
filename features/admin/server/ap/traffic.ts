@@ -25,7 +25,7 @@ import { reportingDay } from "@shared/time/reporting-day";
 import { COUNTRIES, COUNTRY_CODE_MAP } from "@/data/countries";
 
 import type { AdPreview, AdsResult, AdsLine } from "./ads";
-import { addDays, shortDate } from "./days";
+import { addDays, dayRange, shortDate } from "./days";
 import { fmt } from "./format";
 import {
   classifySource,
@@ -39,6 +39,7 @@ import {
   visitSource,
 } from "./facts";
 import {
+  CHATGPT_GAP,
   FUNNELS,
   grainOf,
   rangeLabel,
@@ -88,28 +89,21 @@ import {
   type VisitGroup,
 } from "./posthog";
 import { armLabel } from "@features/attribution/server/labels";
-import { DEFAULT_ASSUMPTIONS, kpi, KPI_KEYS, type Counts, type KpiKey } from "./traffic-math";
+import {
+  DEFAULT_ASSUMPTIONS,
+  kpi,
+  KPI_KEYS,
+  TILE_NEEDS,
+  type Counts,
+  type KpiKey,
+  type Needs,
+} from "./traffic-math";
 
 /** Why the pre-unlock figures are blank over a range starting before it was on sale. */
 const PRE_NOTE = `Pre-unlock figures start ${rangeLabel(PRE_ON_SALE_FROM, PRE_ON_SALE_FROM)}, the first whole day the €1.99 Core Archetype was on sale (pay to start): pick a range from that day on.`;
 
 // ---------------------------------------------------------------------------------------------
 // Payload
-
-type Needs = "visitors" | "spend" | "people" | "starts";
-
-/** What each headline figure is made of: the first of these that is blocked blanks it. */
-export const TILE_NEEDS: Record<KpiKey, Needs[]> = {
-  spend: ["spend"],
-  cpc: ["spend"],
-  visitors: ["visitors"],
-  submitCvr: ["visitors", "people"],
-  contribPerVisitor: ["visitors", "spend", "people"],
-  revPerVisitor: ["visitors", "people"],
-  roas: ["spend", "people"],
-  visitorToPaid: ["visitors", "people"],
-  purchaseCvr: ["people"],
-};
 
 /**
  * A headline figure's line over the range's points, at the default contribution assumptions:
@@ -1312,12 +1306,11 @@ export function buildTraffic(input: {
     const armOk = armStartsComplete(facts.from, today);
     const rows = [...arms].map((arm) => {
       const test = LANDING_TESTS.find((t) => t.arms.includes(arm));
-      const [first, second] = test?.letters ?? ["A", "B"];
       const mine = subs.filter((x) => x.arm === arm);
       return perfRow(
         arm,
         LANDING_ARM_NAMES.get(arm) ?? armLabel("landing", arm).long,
-        test ? `${test.name} · ${test.arms[0] === arm ? first : second}` : "",
+        test ? `${test.name} · ${test.arms[0] === arm ? "Control" : "Variant"}` : "",
         mine,
         {
           visitors: vB ? null : visitTotal(facts, facts.from, facts.to, scope.source, arm),
@@ -1750,8 +1743,19 @@ export function buildTraffic(input: {
     }
   }
 
+  // ChatGPT's own gap reads like a drop in AI visits: say so wherever the range or its
+  // comparison covers one of its days.
+  const pageHead = head(f, today, now, true, facts);
+  const coversGap = (r: { from: string; to: string } | null) =>
+    r !== null && r.from <= CHATGPT_GAP.to && r.to >= CHATGPT_GAP.from;
+  if (coversGap(pageHead.range) || coversGap(pageHead.compare)) {
+    pageHead.notes.push(
+      `ChatGPT's links carried no tag from ${dayRange(CHATGPT_GAP.from, CHATGPT_GAP.to)} ${CHATGPT_GAP.to.slice(0, 4)} (a change on ChatGPT's side, not a release of ours), so any visits it sent counted as Direct / untagged and AI assistants read zero on those days.`
+    );
+  }
+
   return {
-    ...head(f, today, now, true, facts),
+    ...pageHead,
     launched: on,
     attribution,
     tiles,
@@ -1851,14 +1855,17 @@ function buildExperiments(
   const payersOf = (xs: SubFact[]) => xs.filter((x) => x.paidAt).length;
   const revOf = (xs: SubFact[]) => round2(xs.reduce((n, x) => n + x.revenue, 0));
 
-  // The landing tests: visits per arm are counted, starts per visit decide them. Visits carry
-  // no source, device, tier or visitor history: under such a filter the visitor-based figures
-  // and the test are blank, rather than filtered starts over every visit. An ended test reads
-  // its own days, written as the Payment page writes one ("May – Aug 2026 · ended").
+  // The landing tests: visits per arm are counted, and each test is decided as the registry
+  // has it: the pain-point page tests (#10, #12) by finished surveys per visit, as the 19 Nov
+  // 2026 sync set, #6 by survey starts per visit. Visits carry no source, device, tier or
+  // visitor history: under such a filter the visitor-based figures and the test are blank,
+  // rather than filtered counts over every visit. An ended test reads its own days, written as
+  // the Payment page writes one ("May – Aug 2026 · ended").
   const landingTest = (
     test: string,
     armsOf: ReadonlyArray<readonly [arm: string, name: string]>,
     start: string,
+    decidedBy: "finished" | "starts",
     ended?: { lastDay: string; why: string }
   ) => {
     const w = win(start, ended?.lastDay);
@@ -1873,10 +1880,14 @@ function buildExperiments(
       const xs = w ? subsW(w).filter((x) => x.arm === arm) : [];
       return { arm, name, visitors, starts, xs };
     });
+    // Finished surveys need no start record: they're there whenever the visits are.
+    const [ka, kb] = rows.map((r) =>
+      decidedBy === "starts" ? r.starts : w && !vB ? r.xs.length : null
+    );
     const [a, b] = rows;
     const t =
-      a!.starts !== null && b!.starts !== null
-        ? proportionTest(a!.starts, a!.visitors, b!.starts, b!.visitors)
+      ka != null && kb != null
+        ? proportionTest(ka, a!.visitors, kb, b!.visitors)
         : {
             lift: null,
             chance: null,
@@ -1899,22 +1910,30 @@ function buildExperiments(
         paymentCvr: w ? ratio(payersOf(r.xs), r.xs.length) : null,
         revPerSub: w ? ratio(revOf(r.xs), r.xs.length) : null,
         revPerVisitor: w && !vB ? ratio(revOf(r.xs), r.visitors) : null,
-        metric: "Start CVR",
+        metric:
+          decidedBy === "starts"
+            ? "Start CVR"
+            : w && !vB
+              ? `Finished surveys per visit (${r.xs.length} of ${r.visitors})`
+              : "Finished surveys per visit",
         ...(i === 0 ? { lift: null, chance: null, confidence: null, why: null } : t),
         ...(ended ? { ended: true } : {}),
       });
     }
   };
-  // #10 · C: the video page (A) against version C of the pain-point page (sync 24 Nov 2026).
+  // #12: the video page (the control) against version C of the pain-point page (sync 24 Nov
+  // 2026), a new test stacked on #10 with the same control (sync 25 Nov 2026).
   landingTest(
     landingTestName("pain-point-c"),
     [
       ["video", landingVersionName("video")],
       ["pain_point_c", landingVersionName("pain_point_c")],
     ],
-    LANDING_TEST_START_DAY
+    LANDING_TEST_START_DAY,
+    "finished"
   );
-  // #10 · round 4: the video page (A) against Marcus's pain-point page (B), until B was paused.
+  // #10 · round 4: the video page (the control) against Marcus's pain-point page, until B was
+  // paused.
   landingTest(
     landingTestName("pain-point"),
     [
@@ -1922,9 +1941,10 @@ function buildExperiments(
       ["pain_point", landingVersionName("pain_point")],
     ],
     LANDING_PAIN_POINT_START_DAY,
+    "finished",
     {
       lastDay: LANDING_PAIN_POINT_LAST_DAY,
-      why: "Paused on 24 Nov 2026: version C of the pain-point page took its half",
+      why: `Paused on ${shortDate(LANDING_PAIN_POINT_LAST_DAY)} ${LANDING_PAIN_POINT_LAST_DAY.slice(0, 4)}: version C of the pain-point page took its half`,
     }
   );
   // #6 · round 3, the landing hero: ended at the 10 Nov 2026 sync, which kept the video.
@@ -1935,9 +1955,10 @@ function buildExperiments(
       ["white_video", landingVersionName("white_video")],
     ],
     LANDING_HERO_RESTART_DAY,
+    "starts",
     {
       lastDay: LANDING_HERO_LAST_DAY,
-      why: "Ended on 11 Nov 2026: the video page stays, as version A of the pain-point page test",
+      why: "Ended on 11 Nov 2026: the video page stays, as the control of the pain-point page tests",
     }
   );
 

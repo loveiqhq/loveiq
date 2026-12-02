@@ -5,28 +5,31 @@
 **Entry:** Routes inline at `app/api/cron/<job>/route.ts`. Tests in `tests/`.
 
 **`vercel.json` and `brain-daily.yml` are the source of truth for WHICH of them run** — a
-route on disk is not a scheduled job, and the difference has hidden a dead job before. 47
-routes exist: 34 are scheduled in `vercel.json`, 6 run in GitHub Actions, 1 is started on demand
-by Jarvis, and 6 do not run at all (a test in `tests/cron-stall.test.ts` keeps these lists true):
+route on disk is not a scheduled job, and the difference has hidden a dead job before. 50
+routes exist: 33 are scheduled in `vercel.json`, 8 run in GitHub Actions, 1 is started on demand
+by Jarvis, and 8 do not run at all (a test in `tests/cron-stall.test.ts` keeps these lists true):
 
 - _Product & ops_ — invite-reminders, survey-paused, nurture-sequence, unlock-feedback, initial-unlock-gift,
-  email-journeys, payment-fulfillment-sweep, anomaly-watcher, security-storm-detector, conversion-digest,
-  funnel-digest, file-invoices, journey-backfill, ux-review, start-github-jobs, kpi-dropoff,
-  kpi-weekly, mira-nudges, mira-memory, mira-session-reminders
+  email-journeys, payment-fulfillment-sweep, anomaly-watcher, security-storm-detector,
+  file-invoices, journey-backfill, ux-review, start-github-jobs, kpi-dropoff,
+  kpi-weekly, mira-nudges, mira-memory, funding-sync (the Funding Radar's Sheet, Notion and emails),
+  mira-session-reminders
 - _Company brain_ — brain-fast, brain-ingest, brain-drive, brain-meeting-notes, brain-gmail,
   brain-notion, brain-calendar, brain-clarity, brain-crm, brain-evidence, brain-papers,
   brain-reconcile, brain-notion-reach, brain-ga4-backfill (once a year, else by hand with
   `vercel crons run`: GA4's whole history after a change to its day chunks)
 - _Company brain, in GitHub Actions_ (`brain-daily.yml` runs them through
   `scripts/brain-cron.ts`, because they need the `claude` binary) — brain-brief,
-  brain-mine, brain-radar, brain-night-shift, brain-health, brain-slack-media
+  brain-mine, brain-radar, brain-night-shift, brain-health, brain-slack-media, brain-funding
+  (the Funding Radar's nightly scout, `features/funding`), brain-funding-audit (its monthly recall audit)
 - _Started on demand by Jarvis_ (its `export_all_data` tool calls the route) — team-export
 
 **The routes that do not run are not faults**: `purge-old-data` is deliberately off (see
 CLAUDE.md, "Postponed / TODO"), and `chapter-nudge`, `deep-engagement-alert`,
 `product-digest`, `tech-digest` and `table-size-digest` were retired without deleting the
 code. Check `vercel.json` before assuming one of these runs; `cron_run` shows their last
-real execution was July 2026.
+real execution was July 2026. `conversion-digest` (daily) and `funnel-digest` (Mondays) stopped
+on 29 Nov 2026: the team reads those numbers in AP-Analytics, so #prod-alerts keeps only alerts.
 
 **GitHub Actions jobs are started by Vercel's clock, and watched.** GitHub's own schedule
 starts this repo's jobs 4.5 to 5.5 hours late and drops the slots that fall due meanwhile
@@ -51,3 +54,13 @@ watched GitHub job is on the clock, and a test fails if one is left on GitHub's 
 
 - Email templates (invite reminders → `features/invite/emails/`; report-related → `features/report/server/emails/`).
 - Stripe webhook (that's event-driven, not cron — `features/checkout/server/`).
+
+## Which platform runs the crons (AWS move, Nov 2026)
+
+While Vercel and AWS both serve the same database, `proxy.ts` lets a scheduled `/api/cron/*` request
+through only on the platform whose system flag is on: `crons_on_vercel` (default on) or `crons_on_aws`
+(default off). The other platform answers `200 {"skipped": true, "reason": "cron-platform-inactive"}`.
+On-demand jobs (`/api/cron/team-export`) are never gated. Cutover is one SQL update, effective within
+the flags' 30 s cache: `UPDATE system_flags SET enabled = (key = 'crons_on_aws') WHERE key IN
+('crons_on_vercel', 'crons_on_aws')`. To run a cron locally through the server, set
+`SYSTEM_FLAG_crons_on_aws=true`. See `shared/http/cron-platform.ts`.

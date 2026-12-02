@@ -21,6 +21,7 @@ import {
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { fetchSurveyQuestions } from "@features/admin/server/ap/survey";
 import { buildSurveyPage, type Benchmark } from "@features/admin/server/ap/survey-page";
+import { readSurvey2 } from "@features/admin/server/ap/survey2-test";
 import { addDays } from "@features/admin/server/dropoff-weekly";
 import { enabledSurveySheets } from "@features/survey/server/sheetSwitches";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -54,6 +55,7 @@ export async function GET(request: Request) {
       sheetsOn,
       guide,
       prevGuide,
+      survey2,
     ] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
       cmp && !beforeData(cmp) ? fetchFactsFor(cmp.from, cmp.to, filters) : Promise.resolve(null),
@@ -70,7 +72,7 @@ export async function GET(request: Request) {
       cmp && !beforeData(cmp) && filters.from < SURVEY_TRACKING_FROM && cmp.from >= POSTHOG_FROM
         ? fetchSurveyIntroClicks(cmp.from, cmp.to).catch(postHogFailed)
         : Promise.resolve(null),
-      // The sheets between the questions, from their first day (17 Nov 2026).
+      // The sheets between the questions, from the first one's first day (16 Nov 2026).
       filters.to >= SHEETS_FROM
         ? fetchSurveySheets(filters.from, filters.to).catch(postHogFailed)
         : Promise.resolve(null),
@@ -81,6 +83,8 @@ export async function GET(request: Request) {
       // Survey 2.0's short guide (null when unreadable: the page leaves it out).
       fetchGuideFacts(filters.from, filters.to),
       cmp && !beforeData(cmp) ? fetchGuideFacts(cmp.from, cmp.to) : Promise.resolve(null),
+      // The Survey 2.0 test's finishers: their version, opt-in, price-test half and expert answer.
+      readSurvey2(filters.from, filters.to),
     ]);
     // The previous period as the benchmark (the comparison's own facts when it has them).
     const prevRange = previousRange(filters);
@@ -111,6 +115,7 @@ export async function GET(request: Request) {
         sheetsSeen,
         guide,
         prevGuide,
+        survey2,
       }),
       { headers: NO_STORE }
     );

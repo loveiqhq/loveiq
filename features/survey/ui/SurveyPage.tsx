@@ -27,6 +27,7 @@ import {
   completedReportToken,
   copySurveySessionToReportSession,
   forgetCompletedReport,
+  getSessionId,
 } from "./hooks/surveySession";
 import { useIntroCardNav } from "./hooks/useIntroCardNav";
 import { runOrderArm } from "./hooks/useSurveyState";
@@ -35,7 +36,11 @@ import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { pingFunnelEvent } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
-import { QUESTION_ORDER_WINNER, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
+import {
+  freshQuestionOrderArm,
+  SURVEY_2_ARM,
+  type Survey2Visit,
+} from "@shared/experiments/questionOrderArm";
 
 /*
  * The intro's cards record themselves in `funnel_event`, one row per visitor, day and step
@@ -1250,13 +1255,16 @@ const ConsentScreen: FC<{
 /* ------------------------------------------------------------------ */
 /**
  * Whether this visit's run is a Survey 2.0 run, decided as the questions decide their order
- * (runOrderArm): a fresh run while 2.0's switch is on, unless it is a pay-to-start buyer's, and a
- * run already on 2.0 whatever the switch says now. Its guide and consent are then 2.0's, so a
- * reader never agrees to one version's words and then answers the other's questions (the server
- * files the consent by the questions answered, isSurvey2Run).
+ * (runOrderArm): a fresh run in the Survey 2.0 test's variant half while 2.0's switch is on,
+ * unless it is a pay-to-start buyer's (freshQuestionOrderArm, from the same session id the
+ * questions read), and a run already on 2.0 whatever the switch says now. Its guide and consent
+ * are then 2.0's, so a reader never agrees to one version's words and then answers the other's
+ * questions (the server files the consent by the questions answered, isSurvey2Run).
  */
-function isSurvey2Visit(survey2: boolean, journey: SurveyJourney | null): boolean {
-  return runOrderArm(survey2 && !journey ? SURVEY_2_ARM : QUESTION_ORDER_WINNER) === SURVEY_2_ARM;
+function isSurvey2Visit(survey2: Survey2Visit, journey: SurveyJourney | null): boolean {
+  return (
+    runOrderArm(freshQuestionOrderArm(journey ? "off" : survey2, getSessionId())) === SURVEY_2_ARM
+  );
 }
 
 /**
@@ -1344,13 +1352,13 @@ interface SurveyPageProps {
    * staging preview). None by default.
    */
   sheets?: readonly SurveySheetId[];
-  /**
-   * Survey 2.0 (app/survey/page.tsx: its switch, or a staging preview): a fresh run is asked the
-   * 2.0 screens. Off by default.
-   */
-  survey2?: boolean;
   /** The EUR 1.99 page's price test runs (app/survey/page.tsx): see SurveyEngine's `gatePrice`. */
   gatePrice?: boolean;
+  /**
+   * Survey 2.0 for this visit (app/survey/page.tsx): `test` while its switch is on (a fresh run
+   * draws its half of the Survey 2.0 test), `forced` on a staging preview, `off` by default.
+   */
+  survey2?: Survey2Visit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -1358,8 +1366,8 @@ const NO_SHEETS: readonly SurveySheetId[] = [];
 const SurveyPage: FC<SurveyPageProps> = ({
   journey = null,
   sheets = NO_SHEETS,
-  survey2 = false,
   gatePrice = false,
+  survey2 = "off",
 }) => {
   // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (Survey 2.0: 0–2 = the short guide)
   const [step, setStep] = useState(0);
@@ -1494,36 +1502,35 @@ const SurveyPage: FC<SurveyPageProps> = ({
     setStep((s) => Math.max(0, guideCardAt(s) - 1));
   }, []);
 
-  const handleReturn = useCallback(
-    (clearAnswersArg?: boolean, reportTokenArg?: string | null) => {
-      // Guard against a caller wired straight to onClick: React would pass the
-      // MouseEvent here, which is truthy, wiping answers and sending the user to
-      // the token-less /report ("Can't find your report") screen. The same event
-      // arriving as the token sent a reader to /report/[object Object] (2026-10-03).
-      const clearAnswers = clearAnswersArg === true;
-      const reportToken = typeof reportTokenArg === "string" ? reportTokenArg : null;
-      try {
-        if (clearAnswers) {
-          copySurveySessionToReportSession();
-          clearPersistedSurveyState({
-            clearPendingCompletion: true,
-            clearSurveySession: false,
-          });
-        }
-        sessionStorage.removeItem(SURVEY_STEP_KEY);
-      } catch {
-        /* ignore */
+  const handleReturn = useCallback((clearAnswersArg?: boolean, reportTokenArg?: string | null) => {
+    // Guard against a caller wired straight to onClick: React would pass the
+    // MouseEvent here, which is truthy, wiping answers and sending the user to
+    // the token-less /report ("Can't find your report") screen. The same event
+    // arriving as the token sent a reader to /report/[object Object] (2026-10-03).
+    const clearAnswers = clearAnswersArg === true;
+    const reportToken = typeof reportTokenArg === "string" ? reportTokenArg : null;
+    try {
+      if (clearAnswers) {
+        copySurveySessionToReportSession();
+        clearPersistedSurveyState({
+          clearPendingCompletion: true,
+          clearSurveySession: false,
+        });
       }
-      // The finished run's report takes the survey's place. On top of it, Back from the report
-      // found the survey's "You've already finished", whose button led straight back: the EUR
-      // 1.99 page's Back loop (04.11). The survey's older entries stay (iPhone Safari keeps
-      // them); the report's own Back catch answers those (features/report/ui/gate/useGateBack.ts).
-      // The way out keeps its entry, so Back from there returns to the questions.
-      if (clearAnswers) window.location.replace(reportUrlAfterSurvey(reportToken));
-      else window.location.href = journey ? journey.returnPath : "/";
-    },
-    [journey]
-  );
+      sessionStorage.removeItem(SURVEY_STEP_KEY);
+    } catch {
+      /* ignore */
+    }
+    // The finished run's report takes the survey's place. On top of it, Back from the report
+    // found the survey's "You've already finished", whose button led straight back: the EUR
+    // 1.99 page's Back loop (04.11). The survey's older entries stay (iPhone Safari keeps
+    // them); the report's own Back catch answers those (features/report/ui/gate/useGateBack.ts).
+    // The way out keeps its entry, so Back from there returns to the questions. It leads home
+    // for a pay-to-start buyer too: their offer pages send visitors to /survey since pay to
+    // start was retired (27 Nov 2026), where their cookie reopened this survey.
+    if (clearAnswers) window.location.replace(reportUrlAfterSurvey(reportToken));
+    else window.location.href = "/";
+  }, []);
 
   /**
    * "Start Over" on the failed-submission screen: drop this run (its answers, the
@@ -1599,8 +1606,11 @@ const SurveyPage: FC<SurveyPageProps> = ({
         onStartOver={handleStartOver}
         payToStart={journey !== null}
         sheets={sheets}
-        survey2={survey2}
         gatePrice={gatePrice}
+        // The version this visit's guide and consent showed, never a second draw: "Start a new
+        // one" (or I agree, or Forward) after a finished run drops the session id in between, and
+        // the new id's half could give the other version's questions after this one's consent.
+        survey2={guide ? "forced" : "off"}
       />
     );
   }

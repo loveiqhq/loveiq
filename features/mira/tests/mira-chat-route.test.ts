@@ -506,7 +506,7 @@ describe("POST /api/mira/chat", () => {
             new Response(
               JSON.stringify(
                 yes &&
-                  String(path).startsWith("/rest/v1/mira_message?role=eq.assistant&content=in.(")
+                  String(path).startsWith("/rest/v1/mira_message?role=eq.assistant&content=eq.")
                   ? [{ id: 3 }]
                   : []
               )
@@ -523,7 +523,7 @@ describe("POST /api/mira/chat", () => {
       const asked = vi.mocked(supabaseFetch).mock.calls.map(([p]) => String(p));
       expect(asked).toContainEqual(
         expect.stringContaining(
-          `content=in.(${encodeURIComponent(`"${miraConfig.intakeInvitation}"`)})&select=id,mira_chat!inner(user_id)&mira_chat.user_id=eq.u1&limit=1`
+          `content=eq.${encodeURIComponent(miraConfig.intakeInvitation)}&select=id,mira_chat!inner(user_id)&mira_chat.user_id=eq.u1&limit=1`
         )
       );
     });

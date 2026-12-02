@@ -10,11 +10,15 @@ import {
 import { fetchReportReturns, POSTHOG_FROM, postHogFailed } from "@features/admin/server/ap/posthog";
 import {
   buildReportPage,
+  fetchReaderReturns,
   fetchReportExtras,
   fetchReportTour,
+  RETURN_PINGS_FROM,
   TOUR_TRACKING_FROM,
   fetchVotes,
 } from "@features/admin/server/ap/report-page";
+import { readGateSeen } from "@features/admin/server/ap/gate-seen";
+import { FREE_GATE_ON_DAY } from "@features/admin/server/ap/payment";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { addDays } from "@features/admin/server/dropoff-weekly";
 import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
@@ -63,6 +67,8 @@ export async function GET(request: Request) {
       tour,
       previousTour,
       votes,
+      pings,
+      gateSeen,
     ] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
       compared ? fetchFactsFor(compared.from, compared.to, filters) : Promise.resolve(null),
@@ -89,6 +95,24 @@ export async function GET(request: Request) {
         logger.warn({ err }, "AP report: chapter votes unavailable");
         return null;
       }),
+      // "Came back within 7 days": none to read for a range ending before they were recorded.
+      // Without them, that block says it could not be read; the page does not wait on it.
+      filters.to < RETURN_PINGS_FROM
+        ? Promise.resolve([])
+        : fetchReaderReturns(filters.from, filters.to).catch((err: unknown) => {
+            logger.warn({ err }, "AP report: the came-back days unavailable");
+            return null;
+          }),
+      // Who saw the EUR 1.99 page, for the Report view funnel (from the earlier period's first
+      // day, as its change is read too); none to read for a range ending before it went on.
+      filters.to < FREE_GATE_ON_DAY
+        ? Promise.resolve(null)
+        : readGateSeen(
+            compared && compared.from < filters.from ? compared.from : filters.from
+          ).catch((err: unknown) => {
+            logger.warn({ err }, "AP report: the EUR 1.99 page's viewers could not be read");
+            return null;
+          }),
     ]);
     return NextResponse.json(
       buildReportPage({
@@ -102,6 +126,8 @@ export async function GET(request: Request) {
         tour,
         previousTour,
         votes,
+        pings,
+        gateSeen,
         gateOn: await gateRead,
         filters,
         today,

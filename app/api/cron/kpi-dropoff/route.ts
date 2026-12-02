@@ -28,6 +28,7 @@ import {
   SURVEY_TESTS,
   tallyRuns,
 } from "@features/admin/server/dropoff-report";
+import { classicRuns } from "@features/admin/server/ap/survey";
 import {
   applySync,
   DROPOFF_DATA_DATABASE_ID,
@@ -105,7 +106,12 @@ export async function GET(request: Request) {
       fetchDropoffRuns(new Date(firstLaunch), reportingDayStart(today)),
       Promise.all(weeks.map((w) => fetchDropoffRuns(w.since, w.until))),
     ]);
-    const tallies = runsByWeek.map(tallyRuns);
+    // Survey 2.0's runs ask the questions in its own order and words: out of the classic rows.
+    const classicByWeek = runsByWeek.map(classicRuns);
+    const tallies = classicByWeek.map(tallyRuns);
+    const survey2 = runsByWeek
+      .slice(showFrom)
+      .reduce((n, runs, i) => n + runs.length - classicByWeek[showFrom + i]!.length, 0);
     const shownTallies = tallies.slice(showFrom);
     const rows = buildDropoffRows(weeks, tallies, today, showFrom);
 
@@ -131,6 +137,7 @@ export async function GET(request: Request) {
           tests: readSurveyTests(testRuns, today),
           today,
           marker: CHART_MARKER,
+          survey2,
         }),
         token,
       })

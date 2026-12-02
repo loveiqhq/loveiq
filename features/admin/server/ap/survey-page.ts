@@ -31,13 +31,16 @@ import {
 } from "./metrics";
 import { head, type PageHead, type Tile } from "./common";
 import {
+  MISS_OUT_SHEET,
   POSTHOG_FROM,
   SHEETS_FROM,
+  type ApSheetId,
   type PostHogResult,
   type SurveyIntroClicks,
   type SurveySheetsByOrder,
 } from "./posthog";
 import type { SurveyQuestions } from "./survey";
+import { buildSurvey2Test, type Survey2Readout, type Survey2Row } from "./survey2-test";
 import type { SurveySheetId } from "@features/survey/surveySheets";
 
 export type Benchmark = "all" | "same" | "prev";
@@ -114,13 +117,18 @@ export interface SurveyPayload extends PageHead {
   guide: { cards: IntroCard[] } | null;
   questions: SurveyQuestions | null;
   questionsError: string | null;
+  /** The Survey 2.0 test's readout and what it is read beside, once the range reaches its switch-on. */
+  survey2Readout: Survey2Readout | null;
   /**
    * The sheets between the questions (Mark's Survey copy board, 17 Nov 2026): which are
    * switched on now, and what PostHog saw of each in the range.
    */
   sheets: {
-    /** The sheets whose switch is on now, in Mark's order; null when the switches can't be read. */
-    on: SurveySheetId[] | null;
+    /**
+     * The sheets on now, in Mark's order, then the miss-out sheet, which has no switch; null when
+     * the switches can't be read.
+     */
+    on: ApSheetId[] | null;
     /** Null for a range that ends before the first sheet opened (SHEETS_FROM). */
     seen: PostHogResult<SurveySheetsByOrder> | null;
     /** The day the sheets began, when the range starts earlier: its figures are from then. */
@@ -392,6 +400,8 @@ export function buildSurveyPage(input: {
    */
   guide?: IntroFact[] | null;
   prevGuide?: IntroFact[] | null;
+  /** The Survey 2.0 test's finishers and their expert answers (readSurvey2); null parts: unread. */
+  survey2?: { rows: Survey2Row[] | null; expert: Map<number, string> | null } | null;
 }): SurveyPayload {
   const { filters: f, today, now } = input;
   // The intro's rows are the intro's visitors' (and the landing card's): ap_facts counts every
@@ -587,8 +597,19 @@ export function buildSurveyPage(input: {
     guide,
     questions: input.questions,
     questionsError: input.questionsError,
+    survey2Readout: buildSurvey2Test({
+      questions: input.questions,
+      questionsError: input.questionsError,
+      subs: mine,
+      rows: input.survey2?.rows ?? null,
+      expert: input.survey2?.expert ?? null,
+      blocked: demoBlocked,
+      from: f.from,
+      to: f.to,
+      now: now.getTime(),
+    }),
     sheets: {
-      on: input.sheetsOn ?? null,
+      on: input.sheetsOn ? [...input.sheetsOn, MISS_OUT_SHEET] : null,
       seen: f.to < SHEETS_FROM ? null : (input.sheetsSeen ?? null),
       from:
         f.to >= SHEETS_FROM && f.from < SHEETS_FROM ? rangeLabel(SHEETS_FROM, SHEETS_FROM) : null,

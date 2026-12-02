@@ -13,6 +13,8 @@ const {
   mockEnsurePersonalReportForSubmission,
   mockSubmitSurveyOnce,
   mockSupabaseFetch,
+  mockNoteReaderReturn,
+  mockPostExpertTalk,
 } = vi.hoisted(() => ({
   mockAfter: vi.fn(),
   mockLogger: {
@@ -30,6 +32,8 @@ const {
   mockEnsurePersonalReportForSubmission: vi.fn(),
   mockSubmitSurveyOnce: vi.fn(),
   mockSupabaseFetch: vi.fn(),
+  mockNoteReaderReturn: vi.fn(),
+  mockPostExpertTalk: vi.fn(),
 }));
 
 vi.mock("next/server", async () => {
@@ -72,6 +76,17 @@ vi.mock("@features/survey/server/server", () => ({
   isSurveyClosed: () => Promise.resolve(false),
   // No earlier submission under this session: the replay path stays out of the way.
   fetchSubmissionBySessionId: () => Promise.resolve(null),
+}));
+
+// The "Came back" reply a resumed survey sets off: what it is handed (its rules are its own tests').
+vi.mock("@features/attribution/server/return-ping", () => ({
+  noteReaderReturn: (...args: unknown[]) => mockNoteReaderReturn(...args),
+}));
+
+// #expert-talks: what the route hands over (the post itself is expertTalkPost.test.ts's).
+vi.mock("@features/survey/server/expertTalkPost", async (importActual) => ({
+  ...(await importActual<typeof import("@features/survey/server/expertTalkPost")>()),
+  postExpertTalkRequest: (...args: unknown[]) => mockPostExpertTalk(...args),
 }));
 
 vi.mock("@features/report/server/personalReport", () => ({
@@ -253,6 +268,63 @@ describe("POST /api/survey notifications", () => {
     );
   });
 
+  describe("a survey begun on an earlier day: handed to the 'Came back' reply", () => {
+    const BEGUN_EARLIER = {
+      ...SUBMISSION_ROW,
+      start_date_time: "2026-08-22T18:00:00.000Z",
+    };
+
+    afterEach(() => {
+      delete process.env.SLACK_BOT_TOKEN;
+      delete process.env.SLACK_JOURNEY_CHANNEL_ID;
+    });
+
+    it("hands the finished survey to the reply, with the times and the masked address", async () => {
+      process.env.SLACK_BOT_TOKEN = "xoxb-test";
+      process.env.SLACK_JOURNEY_CHANNEL_ID = "C0TEST";
+      mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 123, isExisting: false });
+      routeJourneyAndSlack(BEGUN_EARLIER);
+      // The bot's post answers with the message's id (chat.postMessage), so it is stored.
+      mockFetchWithTimeout.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, ts: "1724500000.000100", channel: "C0TEST" }),
+      });
+
+      expect((await POST(makeRequest())).status).toBe(200);
+      await vi.waitFor(() => expect(mockNoteReaderReturn).toHaveBeenCalledTimes(1));
+      expect(mockNoteReaderReturn).toHaveBeenCalledWith({
+        submissionId: 123,
+        source: "draft",
+        at: new Date("2026-08-24T10:12:00.000Z"),
+        reader: {
+          finishedAt: "2026-08-24T10:12:00.000Z",
+          startedAt: "2026-08-22T18:00:00.000Z",
+          internal: false,
+          emailMasked: "a***@example.com",
+        },
+      });
+    });
+
+    it("without a bot too, after the webhook's message: AP counts the day back all the same", async () => {
+      // Its own id: the webhook drops a repeat of the same text within a minute.
+      mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 124, isExisting: false });
+      routeJourneyAndSlack({ ...BEGUN_EARLIER, id: 124 });
+      expect((await POST(makeRequest())).status).toBe(200);
+      await vi.waitFor(() => expect(mockNoteReaderReturn).toHaveBeenCalledTimes(1));
+      // The webhook's message went first; the reply finds no thread and only keeps the day.
+      expect(
+        mockFetchWithTimeout.mock.calls.some((c) =>
+          String(c[0]).startsWith("https://hooks.slack.test/")
+        )
+      ).toBe(true);
+      expect(mockNoteReaderReturn.mock.calls[0]![0]).toMatchObject({
+        submissionId: 124,
+        source: "draft",
+      });
+    });
+  });
+
   it("still notifies with a plain fallback when the journey cannot be read", async () => {
     // A slow replica must not cost us the notification entirely.
     mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 123, isExisting: false });
@@ -317,5 +389,63 @@ describe("POST /api/survey notifications", () => {
       },
       "Skipping survey Slack notification for existing submission"
     );
+  });
+
+  /**
+   * LoveIQ Sync, 26 Nov 2026: Marcus on Survey 2.0's free expert talk, "Just push it into a
+   * Slack channel. Mark and I then decide." A Yes on 17004 with a number goes to #expert-talks,
+   * after the response; nothing else does.
+   */
+  describe("a free expert talk request (Survey 2.0's 17004)", () => {
+    const YES = "Yes, I'd like a free talk with an expert";
+
+    function expertBody(expert: Record<string, unknown>) {
+      return { ...validBody(), answers: { ...validBody().answers, "15001": "Germany", ...expert } };
+    }
+
+    it("hands a Yes and its number to #expert-talks in a job of its own", async () => {
+      mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 123, isExisting: false });
+      routeJourneyAndSlack(SUBMISSION_ROW);
+      mockPostExpertTalk.mockResolvedValue(true);
+
+      const res = await POST(
+        makeRequest(expertBody({ "17004": YES, "17004_other": "+49 151 2345678" }))
+      );
+      expect(res.status).toBe(200);
+
+      // The three jobs every survey has, plus this one.
+      expect(mockAfter).toHaveBeenCalledTimes(4);
+      await vi.waitFor(() => expect(mockPostExpertTalk).toHaveBeenCalledTimes(1));
+      expect(mockPostExpertTalk).toHaveBeenCalledWith({
+        submissionId: 123,
+        firstName: "Alice",
+        email: "alice@example.com",
+        phone: "+49 151 2345678",
+        country: "Germany",
+      });
+    });
+
+    it("asks nothing of a Maybe later or a No", async () => {
+      mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 125, isExisting: false });
+      routeJourneyAndSlack({ ...SUBMISSION_ROW, id: 125 });
+
+      const res = await POST(makeRequest(expertBody({ "17004": "No, thanks" })));
+      expect(res.status).toBe(200);
+
+      expect(mockAfter).toHaveBeenCalledTimes(3);
+      expect(mockPostExpertTalk).not.toHaveBeenCalled();
+    });
+
+    it("does not post a submission twice when the browser sends it again", async () => {
+      mockSubmitSurveyOnce.mockResolvedValue({ submissionId: 456, isExisting: true });
+
+      const res = await POST(
+        makeRequest(expertBody({ "17004": YES, "17004_other": "+49 151 2345678" }))
+      );
+      expect(res.status).toBe(200);
+
+      expect(mockAfter).toHaveBeenCalledTimes(3);
+      expect(mockPostExpertTalk).not.toHaveBeenCalled();
+    });
   });
 });

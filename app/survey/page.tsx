@@ -3,7 +3,6 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import SurveyPage from "@features/survey/ui/SurveyPage";
 import { readPrepaidToken, type SurveyJourney } from "@features/pay-to-start/logic/journey";
-import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import { findEntitlementByToken } from "@features/pay-to-start/server/entitlement";
 import { recordSurveyPageView } from "@shared/observability/recordVisit";
 import { gatePriceTestForVisit, surveySheetsForVisit } from "@features/survey/server/sheetSwitches";
@@ -58,7 +57,6 @@ async function payToStartJourney(cookieHeader: string | null): Promise<SurveyJou
     return {
       kind: "pay_to_start",
       paid: entitlement.status === "succeeded",
-      returnPath: offerDefinitionOf(entitlement.offer).landingPath,
     };
   } catch {
     return null;
@@ -69,8 +67,8 @@ interface SurveyRouteProps {
   /** Next always passes it; a direct call (features/pay-to-start/tests) may not. */
   searchParams?: Promise<{
     sheets?: string | string[];
-    order?: string | string[];
     price?: string | string[];
+    order?: string | string[];
   }>;
 }
 
@@ -94,16 +92,16 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
   }
 
   const params =
-    searchParams ?? Promise.resolve({ sheets: undefined, order: undefined, price: undefined });
-  const [journey, sheets, survey2, gatePrice] = await Promise.all([
+    searchParams ?? Promise.resolve({ sheets: undefined, price: undefined, order: undefined });
+  const [journey, sheets, gatePrice, survey2] = await Promise.all([
     payToStartJourney(headersList.get("cookie")),
     // The sheets between questions: their switches, or a staging preview (?sheets=all).
     params.then((p) => surveySheetsForVisit(p.sheets)),
+    // The EUR 1.99 page's price test: its switch, or a staging preview (?price=1).
+    params.then((p) => gatePriceTestForVisit(p.price)),
     // Survey 2.0: its switch, or a staging preview (?order=survey2). One answer for the guide and
     // for the order a fresh run is asked, so the two never mix.
     params.then((p) => survey2ForVisit(p.order)),
-    // The EUR 1.99 page's price test: its switch, or a staging preview (?price=1).
-    params.then((p) => gatePriceTestForVisit(p.price)),
   ]);
-  return <SurveyPage journey={journey} sheets={sheets} survey2={survey2} gatePrice={gatePrice} />;
+  return <SurveyPage journey={journey} sheets={sheets} gatePrice={gatePrice} survey2={survey2} />;
 }

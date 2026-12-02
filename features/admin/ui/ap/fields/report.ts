@@ -491,6 +491,14 @@ const SESSIONS: FieldTable = {
   watch:
     "Bots and Google's ad crawler are left out by their user agent. Not every session records its end (a tab closed or put away sends none): about seven in ten did in the last 30 days, far fewer further back, and for everyone only from 18 Sep 2026.",
 };
+const RETURNS_T: FieldTable = {
+  source: "production",
+  table: "reader_return",
+  columns: "survey_submission_id, returned_at, source, via",
+  filters: "None of its own: each day back follows its reader's finished survey.",
+  watch:
+    'Written from 17 Nov 2026, the release of the #incoming-surveys "Came back" replies; counted from 18 Nov 2026, its first whole day. One row per reader per Berlin day back, written as the reply goes out; the team\'s own surveys, our probes and crawlers never get one.',
+};
 const REPORTS: FieldTable = {
   source: "production",
   table: "personal_report",
@@ -724,6 +732,216 @@ const tourField = (
   related: ["report.tour-started", "report.tour-completed", "report.tour-reached"],
 });
 
+// ---- Report view funnel (Marcus's board "Assessment A · Report copy", 24 Nov 2026) ------------
+
+const GATE_SEEN: FieldTable = {
+  source: "production",
+  table: "personal_report",
+  columns: "survey_submission_id, initial_gate_seen_at",
+  filters: "None of its own: it follows its reader's finished survey.",
+  watch:
+    "initial_gate_seen_at is the first time the €1.99 page was shown to the reader (a view of it opens no report session). Only surveys finished after the page went on, 27 Oct 2026, ever met it.",
+};
+const RETURNS: FieldTable = {
+  source: "production",
+  table: "reader_return",
+  columns: "survey_submission_id, returned_at, source, via",
+  filters: "None of its own: it follows its reader's finished survey.",
+  watch:
+    "One row per reader per Berlin day, recorded from 18 Nov 2026 only (a click in one of our emails, or the report link opened on a later day). via names the email: its link's utm_campaign or its Resend stage tag.",
+};
+const VF_FROM = "2026-10-27";
+
+/** Each finished survey from the day the €1.99 page went on, by how its report was first viewed. */
+const VIEW_KINDS = `WITH ${RANGE},
+${FINISHED},
+${READING},
+-- Finished surveys from 27 Oct 2026, the day the €1.99 page went on.
+base AS (
+  SELECT f.id AS sid, (f.created_date_time AT TIME ZONE 'Europe/Berlin')::date AS day
+    FROM finished f WHERE f.created_date_time >= TIMESTAMPTZ '${VF_FROM} 00:00 Europe/Berlin'
+),
+first_view AS (SELECT sid, min(started_at) AS at FROM sessions GROUP BY sid),
+paid AS (
+  SELECT pr.survey_submission_id AS sid
+    FROM payment p JOIN personal_report pr ON pr.id = p.personal_report_id
+   WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
+   GROUP BY 1
+),
+gate AS (SELECT survey_submission_id AS sid FROM personal_report WHERE initial_gate_seen_at IS NOT NULL),
+-- A first view on the survey's own Berlin day by a reader who paid: right after. On a later
+-- day, by a reader who saw the €1.99 page: reactivation. Anything else: never viewed.
+k AS (
+  SELECT b.sid, (p.sid IS NOT NULL) AS paid, (g.sid IS NOT NULL) AS saw_gate,
+         CASE WHEN v.at IS NULL THEN 'never'
+              WHEN (v.at AT TIME ZONE 'Europe/Berlin')::date = b.day
+                   THEN CASE WHEN p.sid IS NOT NULL THEN 'right_after' ELSE 'never' END
+              WHEN g.sid IS NOT NULL THEN 'reactivation'
+              ELSE 'never' END AS kind
+    FROM base b
+    LEFT JOIN first_view v ON v.sid = b.sid
+    LEFT JOIN paid p ON p.sid = b.sid
+    LEFT JOIN gate g ON g.sid = b.sid
+)`;
+
+const VF_TABLES = [SUBS, SESSIONS, GATE_SEEN, PAYMENTS];
+const VF_CAVEAT =
+  "Counted over the range's finished surveys from 27 Oct 2026, the day the €1.99 page went on (a range ending earlier is blank). Each survey counts once, under the first way its report was viewed: a view is a report session, and the €1.99 page itself opens none. A first view on the survey's own Berlin day by a reader who paid is right after the survey; one on a later day by a reader who saw the €1.99 page is reactivation (the E07 gift, a code or their own link). A report opened any other way (the page switched off, or pay to start's free reading) is not a view here. Two decimals, as Marcus asked for this section. Under 'All funnels' pay-to-start readers, who paid before the survey, are right after the survey too. The earlier period is read at the same age.";
+const vfCard = (label: string, what: string, num: string, where: string): FieldDef => ({
+  label,
+  what,
+  good: "up",
+  stat: "Share",
+  per: "per finished survey",
+  formula: { num, den: "Finished surveys (from 27 Oct 2026)", mult: "× 100" },
+  caveat: VF_CAVEAT,
+  tables: VF_TABLES,
+  query: {
+    lang: "SQL",
+    text: `${VIEW_KINDS}
+SELECT count(*) FILTER (WHERE ${where}) AS counted, count(*) AS finished,
+       round(100.0 * count(*) FILTER (WHERE ${where}) / nullif(count(*), 0), 2) AS pct
+  FROM k;`,
+  },
+  related: ["report.vf-saw", "report.vf-after", "report.vf-react", "report.opened"],
+});
+
+const vfStep = (
+  label: string,
+  what: string,
+  num: string,
+  where: string,
+  tables = VF_TABLES
+): FieldDef => ({
+  ...vfCard(label, what, num, where),
+  tables,
+  related: ["report.vf-saw", "report.vf-after", "report.vf-react"],
+});
+
+/** What a reactivation row counts: the first email whose link brought the reader back. */
+const vfEmail = (label: string, email: string, stages: string[]): FieldDef => ({
+  label,
+  what: `Of the readers who viewed their report through reactivation, those the ${email} brought back: the first of the four emails whose link they clicked. The bar splits dark green (then paid) and light green (not paid); hover a segment for its count.`,
+  good: "up",
+  stat: "Share",
+  per: "per finished survey",
+  formula: {
+    num: `Reactivated viewers whose first reactivation-email click was ${stages.map((s) => `'${s}'`).join(" / ")}`,
+    den: "Finished surveys (from 27 Oct 2026)",
+    mult: "× 100",
+  },
+  caveat:
+    "Which email brought a reader back is recorded from 18 Nov 2026 (reader_return): for a range starting earlier the row is blank, never 0. Rows do not add up to Viewed via reactivation: a reader who came back through their own link, or an email outside these four, has no row. Paid: they bought (any plan) after the reactivated view. " +
+    VF_CAVEAT,
+  tables: [...VF_TABLES, RETURNS],
+  query: {
+    lang: "SQL",
+    text: `${VIEW_KINDS},
+-- Each reader's first click of one of the four reactivation emails (the promotional row is the
+-- retired nurture ladder's codes and the switched-off rework: 6h_no_view, 30h_no_unlock,
+-- 54h_no_unlock, 78h_no_unlock, what_199_opens, gift_unopened, back_into_report).
+via AS (
+  SELECT DISTINCT ON (r.survey_submission_id) r.survey_submission_id AS sid, r.via
+    FROM reader_return r
+   WHERE r.via IN (${stages.map((s) => `'${s}'`).join(", ")})
+   ORDER BY r.survey_submission_id, r.returned_at
+)
+SELECT count(*) FILTER (WHERE k.kind = 'reactivation' AND v.sid IS NOT NULL) AS viewers,
+       count(*) FILTER (WHERE k.kind = 'reactivation' AND v.sid IS NOT NULL AND k.paid) AS paid,
+       count(*) AS finished
+  FROM k LEFT JOIN via v ON v.sid = k.sid;`,
+  },
+  related: ["report.vf-step-react", "report.vf-react"],
+});
+
+const REACT_EMAIL_STAGES: Array<[string, string, string[]]> = [
+  ["initial_gift", "E07 gift email", ["initial_gift"]],
+  ["unlock_feedback", "“Why didn’t you unlock?” email", ["unlock_feedback"]],
+  ["h72", "“Still locked after 72 hours” reminder", ["72h_no_unlock"]],
+  [
+    "promo",
+    "promotional emails",
+    [
+      "6h_no_view",
+      "30h_no_unlock",
+      "54h_no_unlock",
+      "78h_no_unlock",
+      "what_199_opens",
+      "gift_unopened",
+      "back_into_report",
+    ],
+  ],
+];
+
+const viewFields: FieldRegistry = {
+  "report.view": vfCard(
+    "Report view rate",
+    "The share of finished surveys whose report was opened after the €1.99 page: paid at the page, or unlocked by the E07 gift email (or another reactivation). It replaces Avg. read time among the top cards.",
+    "Finished surveys whose report was viewed after the paywall",
+    "k.kind <> 'never'"
+  ),
+  "report.vf-saw": vfCard(
+    "Saw the report",
+    "The share of finished surveys whose report was viewed after the €1.99 page, right after the survey or through reactivation: the funnel's answer to how many see the report at all.",
+    "Finished surveys viewed right after the survey, plus those viewed through reactivation",
+    "k.kind <> 'never'"
+  ),
+  "report.vf-after": vfCard(
+    "Right after the survey",
+    "The share of finished surveys whose report was viewed on the day of the survey by a reader who paid at the paywall (the €1.99 page, or Choose your price).",
+    "Finished surveys viewed right after the survey (paid, first view the same Berlin day)",
+    "k.kind = 'right_after'"
+  ),
+  "report.vf-react": vfCard(
+    "Only through reactivation",
+    "The share of finished surveys whose first view came on a later day, after the reader had seen the €1.99 page: the E07 gift, a code, or their own link. Each is counted once.",
+    "Finished surveys whose first view was a reactivation view",
+    "k.kind = 'reactivation'"
+  ),
+  "report.vf-step-submitted": vfStep(
+    "Survey submitted",
+    "Finished surveys in the range from 27 Oct 2026: the funnel's base, always 100%.",
+    "Finished surveys",
+    "true"
+  ),
+  "report.vf-step-wizard": vfStep(
+    "Report wizard",
+    "Finished surveys that reached the pre-report wizard. Everyone who finishes is taken to its first slide (as the Intro wizard table counts), and reaching it records nothing of its own, so this is every finished survey; leaving the page before it cannot be told.",
+    "Finished surveys (each is taken to the wizard)",
+    "true"
+  ),
+  "report.vf-step-paywall": vfStep(
+    "Paywall",
+    "Finished surveys whose report showed the €1.99 page (Choose your price included): initial_gate_seen_at is set on its first view.",
+    "Finished surveys whose report showed the €1.99 page",
+    "k.saw_gate"
+  ),
+  "report.vf-step-after": vfStep(
+    "Viewed right after the survey",
+    "Finished surveys whose report was first viewed on the survey's own day by a reader who paid at the paywall.",
+    "Finished surveys viewed right after the survey",
+    "k.kind = 'right_after'"
+  ),
+  "report.vf-step-react": vfStep(
+    "Viewed via reactivation",
+    "Finished surveys whose first view came on a later day after the reader saw the €1.99 page. The bar is dark green for readers who then paid (any plan) and light green for those who did not.",
+    "Finished surveys viewed through reactivation",
+    "k.kind = 'reactivation'"
+  ),
+  "report.vf-step-never": vfStep(
+    "Never viewed",
+    "Finished surveys with no view after the paywall: not opened, opened only through no recorded way, or not yet.",
+    "Finished surveys neither viewed right after the survey nor through reactivation",
+    "k.kind = 'never'"
+  ),
+  ...Object.fromEntries(
+    REACT_EMAIL_STAGES.map(([key, label, stages]) => [
+      `report.vf-step-react_${key}`,
+      vfEmail(label[0]!.toUpperCase() + label.slice(1), label, stages),
+    ])
+  ),
+};
+
 export const fields: FieldRegistry = {
   "report.tour-started": tourField(
     "Tour started",
@@ -808,6 +1026,7 @@ export const fields: FieldRegistry = {
   ),
 
   "report.opened": opened,
+  ...viewFields,
   "report.read": {
     label: "Avg. read time",
     what: "The average total time a reader spent reading their report, over all their visits. Read it beside the median: a few very long reads pull the average up.",
@@ -1461,6 +1680,42 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
     tables: [SUBS, SESSIONS, REPORTS],
     query: { lang: "SQL", text: RETURN_BANDS },
     related: ["report.return_band", "report.came_back"],
+  },
+  "report.ping_returns": {
+    label: "Came back within 7 days, any way",
+    what: 'Of everyone who finished the survey, the share who came back within 7 days of finishing, by what first brought them back: the "Came back" replies in their #incoming-surveys thread.',
+    good: "up",
+    stat: "Share",
+    per: "per finished survey",
+    formula: {
+      num: "Finished surveys with a day back within 7 days of finishing",
+      den: "Surveys finished from 18 Nov 2026 whose 7 days are over",
+      mult: "× 100",
+    },
+    caveat:
+      "A way back, half an hour or more after the first visit: a report visit on a later Berlin day than the survey and 3 hours or more after it (the €1.99 page too; a sitting that runs past midnight is still the first visit), a click in one of our emails (not one within 10 seconds of its send, nor a crawler's: link scanners), the unlock question answered, or a survey finished on a later day than it was begun and 3 hours or more after it. Crawlers (AdsBot-Google opens report links; headless browsers and plain HTTP clients, as the reading time leaves them out) and our probes are left out. Everyone who finished counts, not only readers who opened the report. Counted from 18 Nov 2026, the first whole day of the replies: earlier finishers are not counted, and a survey still inside its 7 days is counted once they are over. The query gives each way by its stored key (an email's campaign or stage, or report and draft); the page names them.",
+    tables: [SUBS, RETURNS_T],
+    query: {
+      lang: "SQL",
+      text: `WITH ${RANGE},
+${FINISHED},
+counted AS (
+  SELECT id, created_date_time FROM finished
+   WHERE (created_date_time AT TIME ZONE 'Europe/Berlin')::date >= DATE '2026-11-18'
+     AND created_date_time + interval '7 days' <= now()
+),
+first_back AS (
+  SELECT DISTINCT ON (c.id) c.id, r.source, r.via
+    FROM counted c
+    JOIN reader_return r ON r.survey_submission_id = c.id
+                        AND r.returned_at < c.created_date_time + interval '7 days'
+   ORDER BY c.id, r.returned_at
+)
+SELECT coalesce(via, source) AS way, count(*) AS came_back,
+       (SELECT count(*) FROM counted) AS finished
+  FROM first_back GROUP BY 1 ORDER BY 2 DESC;`,
+    },
+    related: ["report.came_back", "report.return_sources"],
   },
   "report.return_sources": {
     label: "What brought readers back",

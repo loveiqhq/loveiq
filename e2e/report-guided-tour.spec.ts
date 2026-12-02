@@ -18,6 +18,14 @@ import { instantScroll } from "./fixtures/instant-scroll";
 const TOKEN = "test-token-tour";
 const REPORT = `/report/${TOKEN}`;
 
+/**
+ * How long a tour stop may take to arrive after Next or Back. The tour moves on animation
+ * frames (the page scrolls, the spotlight travels, then the bubble is placed), and a CI runner
+ * that paints in software delivers them a second apart: one stop took 5 s there, which is
+ * Playwright's whole default wait. The wait is for the stop to be up, not a pause.
+ */
+const STOP_MS = 20_000;
+
 const TITLES = [
   "Easily Navigate Your Report",
   "Read the Full Text",
@@ -68,14 +76,14 @@ const button = (page: Page, name: string) =>
 async function walk(page: Page): Promise<string[]> {
   const seen: string[] = [];
   for (let i = 0; i < 6; i += 1) {
-    await expect(bubble(page)).toBeVisible();
+    await expect(bubble(page)).toBeVisible({ timeout: STOP_MS });
     seen.push((await title(page).textContent()) ?? "");
     if (await button(page, "Finish").isVisible()) {
       await button(page, "Finish").click();
       break;
     }
     await button(page, "Next").click();
-    await expect(title(page)).not.toHaveText(seen.at(-1)!);
+    await expect(title(page)).not.toHaveText(seen.at(-1)!, { timeout: STOP_MS });
   }
   return seen;
 }
@@ -85,6 +93,8 @@ test.describe("guided tour on the first open", () => {
     page,
     baseURL,
   }) => {
+    // Five stops, a reload, a 5 s quiet check and a second tour: 30 s is tight on a slow runner.
+    test.slow();
     await openReport(page, baseURL);
     await expect(bubble(page)).toBeVisible({ timeout: 20_000 });
     await expect(step(page)).toHaveText(/step 1 of 5/i);
@@ -94,8 +104,10 @@ test.describe("guided tour on the first open", () => {
 
     expect(await walk(page)).toEqual(TITLES);
 
-    await expect(page.locator(".rv4-tour")).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
+    await expect(page.locator(".rv4-tour")).toHaveCount(0, { timeout: STOP_MS });
+    await expect
+      .poll(() => page.evaluate(() => Math.round(window.scrollY)), { timeout: STOP_MS })
+      .toBe(0);
     expect(
       await page.evaluate((key) => localStorage.getItem(key), guidedTourKey(1))
     ).not.toBeNull();
@@ -135,10 +147,12 @@ test.describe("guided tour on the first open", () => {
     await openReport(page, baseURL);
     await expect(bubble(page)).toBeVisible({ timeout: 20_000 });
     await button(page, "Next").click();
-    await expect(step(page)).toHaveText(/step 2 of 5/i);
+    await expect(step(page)).toHaveText(/step 2 of 5/i, { timeout: STOP_MS });
     await page.keyboard.press("Escape");
-    await expect(page.locator(".rv4-tour")).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
+    await expect(page.locator(".rv4-tour")).toHaveCount(0, { timeout: STOP_MS });
+    await expect
+      .poll(() => page.evaluate(() => Math.round(window.scrollY)), { timeout: STOP_MS })
+      .toBe(0);
     await page.reload();
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
     await page.waitForTimeout(5_000);

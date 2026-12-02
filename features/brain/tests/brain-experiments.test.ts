@@ -137,7 +137,7 @@ afterEach(() => mockSupabaseFetch.mockClear());
 
 describe("experiments: the registry, read", () => {
   it("times an unregistered landing test's pace from its start, as /admin counts it", async () => {
-    // 70 readers per arm before the current comparison's start (version C's, 25 Nov) and 70
+    // 70 readers per arm before the current comparison's start (version C's, 27 Nov) and 70
     // after, as in round 3's restart case (14 Oct), so the pace reads as it did then.
     const at = (day: string, arm: string, i: number) => ({
       id: i,
@@ -371,6 +371,20 @@ describe("experiments: the registry, read", () => {
     );
     expect(text).toContain("  No axis is recorded for it, so there are no stamped arms to read");
     expect(text).toContain("  Nothing stamps an arm for Paywall style any more");
+  });
+
+  // Registry #14: decided on finishing, and a run that stops before the end has no submission to
+  // carry a stamp, so the purchase readout can't read it (it printed "White survey 0 of 0").
+  it("sends a survey test to AP-Analytics, which reads its halves, rather than the old theme's stamp", async () => {
+    rows = [row({ id: 14, axis: "survey", start_date: "2026-11-28" })];
+    const text = await listExperiments(
+      NOW,
+      vi.fn(async () => outcomes([]))
+    );
+    expect(text).toContain(
+      "  Not readable here: it is decided on finishing, not buying, and a run that stops before the end carries no stamp of the version it was asked. Its readout is on AP-Analytics › Survey, under Survey 2.0 test."
+    );
+    expect(text).not.toContain("White survey");
   });
 
   it("files a draft under planned and a finished test under finished, with its outcome", async () => {

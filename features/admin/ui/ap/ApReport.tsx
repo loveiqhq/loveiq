@@ -4,7 +4,15 @@ import { useState, type ReactNode } from "react";
 
 import { shortDate } from "@features/admin/server/ap/days";
 import { rangeLabel } from "@features/admin/server/ap/filters";
-import { delta, deltaRel, EMPTY, fmt, tenths, type Tone } from "@features/admin/server/ap/format";
+import {
+  delta,
+  deltaRel,
+  EMPTY,
+  fmt,
+  pctDigits,
+  tenths,
+  type Tone,
+} from "@features/admin/server/ap/format";
 import type {
   ChangeBox,
   Parts,
@@ -59,7 +67,7 @@ const userHref = (id: number | string) =>
  * none reads "—", as the design writes it.
  */
 export function wholeSplit(parts: Array<number | null>): string[] {
-  const t = parts.map((p) => (p === null ? 0 : Number((p * 1000).toPrecision(12))));
+  const t = parts.map((p) => (p === null ? 0 : p * 1000));
   const whole = t.map(Math.floor);
   const known = parts.flatMap((p, i) => (p === null ? [] : [i]));
   const left =
@@ -123,7 +131,7 @@ const TONE: Record<Tone, string> = {
  */
 const TILE_INFO: Record<string, { k: string; trend?: true }> = {
   opened: { k: "report.opened", trend: true },
-  read: { k: "report.read", trend: true },
+  view: { k: "report.view", trend: true },
   median: { k: "report.median", trend: true },
   returned: { k: "report.returned", trend: true },
   initiated: { k: "report.initiated", trend: true },
@@ -208,6 +216,7 @@ function ChangeBoxView({ box }: { box: ChangeBox }) {
 }
 
 const SECTIONS = [
+  { id: "view-funnel", label: "Report view funnel" },
   { id: "wizard", label: "Wizard" },
   { id: "tour", label: "Guided tour" },
   { id: "time", label: "Time & returns" },
@@ -368,6 +377,20 @@ export default function ApReport() {
                 exportTables(
                   `ap-report-${data.range.from}-${data.range.to}`,
                   [
+                    {
+                      name: "Report view funnel",
+                      table: {
+                        columns: [
+                          { label: "Finished surveys", unit: "count" },
+                          { label: "Share of finished surveys", unit: "pct" },
+                          { label: "Of them, paid", unit: "count" },
+                        ],
+                        rows: data.viewFunnel.steps.map((s) => ({
+                          label: s.label,
+                          values: [s.count, s.share, s.paid],
+                        })),
+                      },
+                    },
                     {
                       name: "Pre-report wizard",
                       table: {
@@ -558,6 +581,30 @@ export default function ApReport() {
                           },
                         ]
                       : []),
+                    ...(data.returns.pings
+                      ? [
+                          {
+                            name: "Came back within 7 days, any way",
+                            table: {
+                              columns: [
+                                { label: "First way back", unit: "text" as const },
+                                { label: "Finished surveys", unit: "count" as const },
+                              ],
+                              rows: [
+                                ...data.returns.pings.ways.map((w) => ({
+                                  label: w.way,
+                                  values: [w.readers],
+                                })),
+                                { label: "Came back", values: [data.returns.pings.cameBack] },
+                                {
+                                  label: "Finished, 7 days over",
+                                  values: [data.returns.pings.finished],
+                                },
+                              ],
+                            },
+                          },
+                        ]
+                      : []),
                     {
                       name: "Email campaigns",
                       table: {
@@ -635,6 +682,7 @@ export default function ApReport() {
                   ],
                   [
                     ...data.tiles,
+                    ...data.viewFunnel.tiles,
                     ...data.wizard.tiles,
                     ...data.tour.audiences.flatMap((a) =>
                       a.tiles.map((t) => ({ ...t, label: `${t.label} · ${a.label}` }))
@@ -660,6 +708,7 @@ export default function ApReport() {
               <ReportKpiTile key={t.key} tile={t} range={data.range} />
             ))}
           </TileGrid>
+          <ViewFunnelSection data={data} />
           <WizardSection data={data} />
           <TourSection data={data} />
           <section
@@ -675,6 +724,146 @@ export default function ApReport() {
         </Busy>
       )}
     </>
+  );
+}
+
+/** The funnel's colours, as Marcus's board draws them. */
+const VF = {
+  before: "#c0b4e6",
+  after: "#5a42a6",
+  paid: "#1f5c42",
+  unpaid: "#9fd0b6",
+  never: "#d8d4e0",
+  dark: "#161021",
+  green: "#2e7d5b",
+};
+const VF_ACCENT: Record<string, { c: string; vc: string }> = {
+  vf_saw: { c: VF.dark, vc: VF.dark },
+  vf_after: { c: VF.after, vc: "#4000b6" },
+  vf_react: { c: VF.green, vc: VF.paid },
+};
+const VF_LEGEND: Array<[string, string]> = [
+  [VF.before, "Steps before the report"],
+  [VF.after, "Viewed right after the survey (paid at the paywall)"],
+  [VF.paid, "Viewed via reactivation, then paid"],
+  [VF.unpaid, "Viewed via reactivation, not paid"],
+  [VF.never, "Never viewed"],
+];
+
+/**
+ * Report view funnel (Marcus's board, 24 Nov 2026): three colour-coded tiles, then each step as
+ * a share of finished surveys with two decimals, a legend for the colours. No grey subtext;
+ * counts show on hover.
+ */
+function ViewFunnelSection({ data }: { data: ReportPayload }) {
+  const v = data.viewFunnel;
+  return (
+    <Card id="view-funnel" labelledBy="h-vf">
+      <SectionHead id="h-vf" title="Report view funnel" />
+      <TileGrid min={200}>
+        {v.tiles.map((t) => (
+          <KpiTileV2
+            key={t.key}
+            tile={t}
+            pctDigits={2}
+            accent={VF_ACCENT[t.key]}
+            titles={bucketTitles(data.range.from, data.range.to)}
+            info={{
+              k: `report.${t.key.replace("_", "-")}`,
+              worked: t.blocked ? undefined : workedOf(pctDigits(t.value, 2), t.parts),
+            }}
+          />
+        ))}
+      </TileGrid>
+      {v.blocked ? (
+        <p className="m-0 text-sm leading-relaxed text-ap-muted">{v.blocked}</p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-2">
+            {v.steps.map((s) => {
+              const sub = s.level === 1;
+              const w = (n: number | null) =>
+                `${((n ?? 0) / Math.max(1, v.steps[0]!.count ?? 0)) * 100}%`;
+              const split = s.paid !== null && s.kind === "react";
+              const notRecorded = s.count === null;
+              return (
+                <div
+                  key={s.key}
+                  className="grid items-center gap-3"
+                  style={{
+                    gridTemplateColumns: "minmax(180px,1.1fr) minmax(0,3fr) 120px",
+                    paddingLeft: sub ? 24 : 0,
+                  }}
+                >
+                  <span className={sub ? "text-[13px] font-semibold" : "text-sm font-bold"}>
+                    {s.label}
+                    {notRecorded && s.kind === "react" && (
+                      <span className="sr-only"> (not recorded for this range)</span>
+                    )}{" "}
+                    <Info k={`report.vf-step-${s.key}`} label={s.label} />
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="flex overflow-hidden rounded-md bg-ap-ground"
+                    style={{ height: sub ? 12 : 20 }}
+                  >
+                    {split ? (
+                      <>
+                        <span
+                          title={`${fmt("count", s.paid)} paid`}
+                          style={{ width: w(s.paid), background: VF.paid }}
+                        />
+                        <span
+                          title={`${fmt("count", (s.count ?? 0) - (s.paid ?? 0))} not paid`}
+                          style={{
+                            width: w((s.count ?? 0) - (s.paid ?? 0)),
+                            background: VF.unpaid,
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <span
+                        title={`${fmt("count", s.count)} finished ${s.count === 1 ? "survey" : "surveys"}`}
+                        style={{
+                          width: w(s.count),
+                          background:
+                            s.kind === "after"
+                              ? VF.after
+                              : s.kind === "never"
+                                ? VF.never
+                                : VF.before,
+                        }}
+                      />
+                    )}
+                  </span>
+                  <span className="text-right text-sm font-bold tabular-nums">
+                    {notRecorded ? EMPTY : pctDigits(s.share, 2)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-ap-ink">
+            {VF_LEGEND.map(([c, label]) => (
+              <span key={label} className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-3 rounded-[3px]"
+                  style={{ background: c }}
+                />
+                {label}
+              </span>
+            ))}
+          </div>
+          {!v.emailsRecorded && (
+            <p className="m-0 text-xs text-ap-muted">
+              Which email brought a reader back is recorded from {v.emailsFrom}: pick a range from
+              that day on to break the reactivation views down by email.
+            </p>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
 
@@ -746,9 +935,8 @@ function WizardSection({ data }: { data: ReportPayload }) {
                   <span role="cell" className="px-3 py-2.5 text-xs tabular-nums text-ap-muted">
                     {s.n}
                   </span>
-                  <span role="rowheader" className="flex flex-col gap-0.5 px-3 py-2.5">
-                    <span className="text-sm font-bold">{s.name}</span>
-                    <span className="text-xs leading-snug text-ap-muted">{s.purpose}</span>
+                  <span role="rowheader" className="px-3 py-2.5 text-sm font-bold">
+                    {s.name}
                   </span>
                   <span role="cell" className="px-3 py-2.5 text-right text-[13px] tabular-nums">
                     {fmt("mmss", s.medianMs)}
@@ -980,7 +1168,9 @@ function TimeSection({ data }: { data: ReportPayload }) {
               >
                 <span className="text-xs font-bold">
                   {fmt("pct", b.share)}{" "}
-                  <span className="font-medium text-ap-muted">· {fmt("pct", b.bench)}</span>
+                  <span className="whitespace-nowrap font-medium text-ap-muted">
+                    · {fmt("pct", b.bench)}
+                  </span>
                 </span>
                 <span
                   className="w-full max-w-12 rounded-t-md rounded-b-sm bg-ap-purple"
@@ -1319,43 +1509,61 @@ const SOURCE_COLOURS: Record<string, string> = {
   Other: "#d6cff0",
 };
 
-type CampaignKey = "sent" | "opened" | "clicked" | "returned" | "rate" | "purchased";
-type CampaignFilter = "campaign" | "status";
-type CampaignRow = ReportPayload["returns"]["campaigns"][number];
-
-const CAMPAIGN_FILTERS: Record<CampaignFilter, string> = { campaign: "Campaign", status: "Status" };
-
-/** "72h_no_unlock" reads "72h no unlock", as the design names it. */
-const campaignName = (stage: string) => stage.replace(/_/g, " ");
-const campaignValue = (c: CampaignRow, k: CampaignFilter) =>
-  k === "campaign" ? campaignName(c.stage) : c.status;
-
 /**
- * A count with its share of the emails Resend reported delivered under it, and that base
- * ("of 18 delivered"); "—" while it is not counted.
+ * Came back within 7 days, any way: the "Came back" replies on #incoming-surveys (reader_return),
+ * the KPI of the card "Ping #incoming-surveys when a reader comes back".
  */
-function CountAndRate({
-  n,
-  rate,
-  of,
-}: {
-  n: number | null;
-  rate: number | null;
-  of: number | null;
-}) {
+function PingReturns({ p }: { p: ReportPayload["returns"]["pings"] }) {
+  const top = Math.max(1, ...(p?.ways ?? []).map((w) => w.readers));
   return (
-    <span
-      role="cell"
-      className={`flex flex-col items-end px-3 py-2.5 text-[13px] tabular-nums ${n === null ? "text-ap-muted" : ""}`}
-    >
-      {fmt("count", n)}
-      {n !== null && rate !== null && (
-        <span className="text-xs text-ap-muted">
-          {fmt("pct", rate)}
-          {of !== null && ` of ${fmt("count", of)} delivered`}
+    <div className="flex flex-col gap-2.5">
+      <span className="flex flex-col gap-1">
+        <span className="text-[15px] font-bold text-ap-ink">
+          Came back within 7 days, any way{" "}
+          <Info k="report.ping_returns" label="Came back within 7 days, any way" />
         </span>
+        <span className="text-[13px] text-ap-muted">
+          Everyone who finished the survey, by whether a &ldquo;Came back&rdquo; reply reached their
+          #incoming-surveys thread within 7 days, and what brought them back first
+        </span>
+      </span>
+      {p === null ? (
+        <p className="m-0 text-sm text-ap-muted">
+          Could not be read just now. Try again in a minute.
+        </p>
+      ) : p.finished === 0 ? (
+        <p className="m-0 text-sm text-ap-muted">
+          Recorded from {p.from}. No survey in this range finished since has had its 7 days yet
+          {p.waiting ? ` (${fmt("count", p.waiting)} still inside them)` : ""}.
+        </p>
+      ) : (
+        <>
+          <span className="flex items-baseline gap-2 text-sm">
+            <strong className="text-[22px] tabular-nums">{fmt("pct", p.share)}</strong>
+            <span className="text-ap-muted">
+              {fmt("count", p.cameBack)} of {fmt("count", p.finished)} who finished the survey
+            </span>
+          </span>
+          {p.ways.map((w) => (
+            <div
+              key={w.way}
+              className={`grid items-center gap-2.5 py-0.5 text-[13px] ${ROW_HOVER}`}
+              style={{ gridTemplateColumns: "minmax(0,240px) minmax(0,1fr) 56px" }}
+            >
+              <span>{w.way}</span>
+              <Bar pct={w.readers / top} height={12} />
+              <span className="text-right font-bold tabular-nums">{fmt("count", w.readers)}</span>
+            </div>
+          ))}
+          <span className="text-xs leading-normal text-ap-muted">
+            Surveys finished from {p.from} whose 7 days are over
+            {p.waiting ? `; ${fmt("count", p.waiting)} more are counted once theirs are` : ""}. Four
+            ways back count: a report visit on a later day, a click in one of our emails, the unlock
+            question answered, a survey finished on a later day than it was begun.
+          </span>
+        </>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -1364,31 +1572,14 @@ function ReturnsSection({ data }: { data: ReportPayload }) {
   const maxBand = Math.max(0.0001, ...r.days.map((d) => d.share));
   // The ways back against the largest one, as the design draws them.
   const topSource = Math.max(0.0001, ...(r.sources?.ok ? r.sources.value : []).map((s) => s.share));
-  const [sort, setSort] = useState<Sort<CampaignKey>>(null);
-  const head = { sort, onSort: (k: CampaignKey) => setSort((s) => nextSort(s, k)) };
   const sourceTip = useRowTip();
-  const filters = useColumnFilters(r.campaigns, CAMPAIGN_FILTERS, campaignValue);
-  const campaigns = sortRows(
-    filters.matches,
-    sort,
-    (c, k) =>
-      ({
-        sent: c.sent,
-        opened: c.opened,
-        clicked: c.clicked,
-        returned: c.returned,
-        rate: c.returnRate,
-        purchased: c.purchased,
-      })[k]
-  );
-  const gtc = "minmax(220px,2fr) 90px repeat(6, minmax(84px,1fr))";
   return (
     <Card labelledBy="h-returns">
       <h2 id="h-returns" className="m-0 font-serif text-[22px] font-semibold">
         Returns
       </h2>
       {data.narrowed && (
-        <AllTraffic note="What brought readers back, Returned via email and the email campaigns are all traffic: those records carry no funnel, source, device or tier. The rest follows the filters." />
+        <AllTraffic note="What brought readers back and Returned via email are all traffic: those records carry no funnel, source, device or tier. The rest follows the filters." />
       )}
       {data.blocked && <p className="m-0 text-sm leading-relaxed text-ap-muted">{data.blocked}</p>}
       <div
@@ -1499,89 +1690,7 @@ function ReturnsSection({ data }: { data: ReportPayload }) {
             ))
           )}
         </div>
-      </div>
-      <div className="flex flex-col gap-2.5">
-        <span className="flex flex-col gap-1">
-          <span className="text-[15px] font-bold text-ap-ink">
-            Email campaigns that bring readers back
-          </span>
-          <span className="text-[13px] text-ap-muted">
-            Every nurture email that was sent, with the returns and sales it brought
-          </span>
-        </span>
-        {filters.choice}
-        <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-          <div role="table" aria-label="Email campaigns" style={{ minWidth: 1000 }}>
-            <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
-              <Th label="Campaign" filter={filters.funnel("campaign")} />
-              <Th label="Status" filter={filters.funnel("status")} />
-              <Th label="Sent" col="sent" right info="report.campaign_sent" {...head} />
-              <Th label="Opened" col="opened" right info="report.campaign_opened" {...head} />
-              <Th label="Clicked" col="clicked" right info="report.campaign_clicked" {...head} />
-              <Th label="Returned" col="returned" right info="report.campaign_returned" {...head} />
-              <Th label="Return rate" col="rate" right info="report.campaign_rate" {...head} />
-              <Th
-                label="Purchased"
-                col="purchased"
-                right
-                info="report.campaign_purchased"
-                {...head}
-              />
-            </div>
-            {campaigns.length === 0 && (
-              <p className="m-0 border-t border-ap-line px-3 py-3 text-sm text-ap-muted">
-                {r.campaigns.length
-                  ? "No campaign matches the filters."
-                  : "No campaign email was sent in this range."}
-              </p>
-            )}
-            {campaigns.map((c) => (
-              <div
-                key={c.stage}
-                role="row"
-                className="grid items-center border-t border-ap-line"
-                style={{ gridTemplateColumns: gtc }}
-              >
-                <span role="rowheader" className="flex flex-col gap-0.5 px-3 py-2.5">
-                  <span className="text-sm font-bold">{campaignName(c.stage)}</span>
-                  <span className="text-xs text-ap-muted">
-                    {c.what}
-                    {c.estimated && c.sent > 0 ? " · send times estimated" : ""}
-                  </span>
-                </span>
-                <span role="cell" className="px-3 py-2.5">
-                  <span
-                    className={`rounded-full px-2.5 py-[3px] text-xs font-bold ${c.status === "Live" ? "bg-ap-good/10 text-ap-good-ink" : "bg-ap-track text-ap-muted"}`}
-                  >
-                    {c.status}
-                  </span>
-                </span>
-                <span role="cell" className="px-3 py-2.5 text-right text-[13px] tabular-nums">
-                  {fmt("count", c.sent)}
-                </span>
-                <CountAndRate n={c.opened} rate={c.openRate} of={c.deliveredOpens} />
-                <CountAndRate n={c.clicked} rate={c.clickRate} of={c.delivered} />
-                <span
-                  role="cell"
-                  className="px-3 py-2.5 text-right text-[13px] font-bold tabular-nums"
-                >
-                  {fmt("count", c.returned)}
-                </span>
-                <span role="cell" className="px-3 py-2.5 text-right text-[13px] tabular-nums">
-                  {fmt("pct", c.returnRate)}
-                </span>
-                <span role="cell" className="px-3 py-2.5 text-right text-[13px] tabular-nums">
-                  {fmt("count", c.purchased)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <p className="m-0 text-xs leading-relaxed text-ap-muted">
-          {r.emailEvents} Opens are inflated by Apple Mail, which loads images for privacy, so
-          clicks are the surer signal.
-        </p>
-        {r.campaignNote && <p className="m-0 text-xs text-ap-muted">{r.campaignNote}</p>}
+        {!data.blocked && <PingReturns p={r.pings} />}
       </div>
     </Card>
   );

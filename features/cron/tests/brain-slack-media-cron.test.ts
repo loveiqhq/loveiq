@@ -124,9 +124,10 @@ describe("GET /api/cron/brain-slack-media", () => {
     expect(workflow).toContain(
       '[ "$JOB" = "brain-slack-media" ] && need="$need SLACK_BRAIN_BOT_TOKEN"'
     );
-    // The MCP bearer reaches only the two jobs that open that door.
+    // The MCP bearer reaches only the three jobs that open that door (the funding scout's plans
+    // step reads what we are building, with no web).
     expect(workflow).toContain(
-      "LOVEIQ_MCP_TOKEN: ${{ (inputs.job == 'brain-night-shift' || inputs.job == 'brain-health') && secrets.LOVEIQ_MCP_TOKEN || '' }}"
+      "LOVEIQ_MCP_TOKEN: ${{ (inputs.job == 'brain-night-shift' || inputs.job == 'brain-health' || inputs.job == 'brain-funding') && secrets.LOVEIQ_MCP_TOKEN || '' }}"
     );
     // Ten minutes of starting files, a last recording, and the installs: 30 minutes.
     expect(workflow).toContain("inputs.job == 'brain-slack-media' && 30");

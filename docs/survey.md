@@ -244,7 +244,8 @@ email sheet on Next") adds a second ask after a No:
   question's words and the sheet's. A Yes from a reader who never saw the sheet keeps
   `2026-10-14`. PostHog and GA4
   get `survey_optin_sheet_shown`, then `survey_optin_sheet_closed`, whose `outcome` (`yes`,
-  `not_now`, `dismissed`) and `via` go to PostHog only.
+  `not_now`, `dismissed`), `via` and `ms_open` (how long it was open, from 2026-11-25) go to
+  PostHog only.
 - **The copy** lives in [`optInSheet.ts`](../features/survey/optInSheet.ts). A change there is a
   change to consent text: bump `OPT_IN_SHEET_COPY_VERSION` in the same commit.
 - **The fine print's figure** is measured, not the design's 97%. On 2026-11-10, 2,551 addresses
@@ -256,6 +257,10 @@ email sheet on Next") adds a second ask after a No:
   16015 answer split is on AP-Analytics' Survey page; the Yes rows from readers who were shown
   the sheet are those whose `marketing_opt_in_terms_version` contains `+sheet-`, and PostHog's
   `survey_optin_sheet_closed` with `outcome` `yes` counts the Yes given in the sheet itself.
+  Since 2026-11-25 AP-Analytics shows it as the seventh sheet in Survey › Sheets, in the question
+  funnel after the opt-in and as pin 7 on the charts: who saw it, who left with it open, its
+  median time open (its `ms_open`; before 2026-11-25, the time between its two events) and its
+  conversion (that Yes).
 - **Phones and wider.** Mark drew it for phones (390 px). From 640 px it stays a bottom sheet, at
   most 480 px wide.
 
@@ -297,6 +302,12 @@ with a "Keep going" that carries on. The rules are in
   switch; production ignores it. A reader who paid before the survey never sees a sheet with a
   price (Halfway, State of Desire, the map). The Trustpilot sheet needs the site's Trustpilot
   switch and numbers, or it is skipped.
+- **Sheet 4 is out (Mark, 2026-11-25).** The halfway sheet ("Preliminary Results") opens for no
+  reader, in the classic survey and in Survey 2.0, whatever its switch says (`RETIRED_SHEETS`):
+  Mark found it quadruples the drop where it opens, naming the price halfway doesn't lift
+  payments, and the price test's page no longer asks everyone €1.99. The other sheets stay and
+  are read without it. `?sheets=all` leaves it out as production does; `?sheets=all,halfway`
+  still previews it for its redesign. AP › Survey keeps its figures, marked "Taken out on 26 Nov" (Mark asked on 25 Nov; it left production with #789 on 26 Nov at 01:46 Berlin).
 - **Going live (Fatih, 2026-11-14).** Science, Trustpilot and State of Desire go on first: both
   C13 orders meet them alike. The expert's sheet waited for the C13 check-in (2026-11-20): C13's
   control order asks 01005 too early for it, so only one C13 half saw it. Fatih and Mark called
@@ -412,11 +423,22 @@ live before checking in with us", Mark 2026-11-19).
   previews and staging (and the e2e server, `SURVEY_SHEETS_PREVIEW=1`) `?order=survey2` shows it
   without the switch, and `?order=control` or `?order=variant` show the classic survey while it is
   on. Production ignores `?order=`.
-- **Who gets it.** A fresh run while the switch is on. The version is decided once per run and kept
-  in the draft (`orderArm: "survey2"`), as C13's order was: a classic draft keeps its order when the
-  switch goes on, and a 2.0 draft keeps 2.0 when it goes off. A reader who paid before the survey
-  (pay to start) gets the classic survey. The server stamps `question_order_arm = 'survey2'` on a
-  submission that answered one of its own questions, 17001 to 17004 (`isSurvey2Run`).
+- **Who gets it: the Survey 2.0 test.** Mark (sync, 2026-11-25): a new test stacked on the question
+  order test, its control that test's winner (the new order) and its variant Survey 2.0. While the
+  switch is on, half of the fresh runs get 2.0 and half the new order, dealt by the session id
+  (`survey2TestOrder` in
+  [`questionOrderArm.ts`](../shared/experiments/questionOrderArm.ts), its own seed, so the halves
+  don't follow C13's; no session id is the control). A `?order=survey2` preview (staging, the e2e
+  server) gets 2.0 in either half: `survey2ForVisit` answers `off`, `test` or `forced`. The survey
+  page (its guide and consent) and the questions read the same `freshQuestionOrderArm`, so they
+  always agree. The version is decided
+  once per run and kept in the draft (`orderArm: "survey2"` or `"variant"`), as C13's order was: a
+  classic draft keeps its order when the switch goes on, and a 2.0 draft keeps 2.0 when it goes
+  off. A reader who paid before the survey (pay to start) is in no test and gets the classic
+  survey. The server stamps `question_order_arm = 'survey2'` on a submission that answered one of
+  its own questions, 17001 to 17004 (`isSurvey2Run`), and `'variant'` on the control's. AP-Analytics
+  reads the test from the switch-on (`SURVEY_2_TEST_START`, 28 Nov 2026, 17:01:45 UTC): before it,
+  every new-order run was in no test.
 - **The short guide.** In place of the intro and its four slides: three cards under a "Short guide /
   before you start" header (three rules, the perspective of today, privacy) on steps 0 to 2
   ([`features/survey/ui/guide/`](../features/survey/ui/guide/)), then the consent on step 5 in 2.0's
@@ -426,19 +448,30 @@ live before checking in with us", Mark 2026-11-19).
   `consent_view`, `consent_back` and `survey_engine_mount` are recorded as before.
 - **The screens.** 62, in Mark's order (`SURVEY_2_ORDER` in
   [`features/survey/survey2/order.ts`](../features/survey/survey2/order.ts)): his 61 entries with
-  16016 split in two. The landing card's question (01002) is dropped when it was answered there, as in
-  the classic survey. 16009 is not asked. Three closing questions are new: 17001 (how much the reader
+  16016 split in two. A question a landing card answered is dropped, as in the classic survey: 01002,
+  or 10003 on the pain-point page's version C, which is 2.0's first screen, so that run opens on 11003
+  with 61 screens (AP tells it apart by that opening). 16009 is not asked. Three closing questions are new: 17001 (how much the reader
   enjoyed the survey, 1 to 7), 17002 (how much it helped them reflect, 1 to 7) and 17003 (a fair price
   for the full report, seven bands).
 - **The expert question.** 17004, right after the price question (Mark, 24 Nov 2026), offers a free
   talk with one of our experts: Yes, Maybe later or No, the Yes tagged "Free". A Yes opens a phone
-  field under it (a country code, Germany's first, and the number; Marcus's ask), and Next waits for
-  six digits ([`expert.ts`](../features/survey/survey2/expert.ts)). The number travels as the
+  field under it (a country code, any of the 200 countries listed by name, starting with the
+  reader's own from the browser's time zone or language until they pick one, Germany's when neither
+  names a country (Mark, 24 Nov; every country since 28 Nov,
+  [`phoneCodes.ts`](../features/survey/survey2/phoneCodes.ts)); and the number, Marcus's ask), and
+  Next waits for six digits ([`expert.ts`](../features/survey/survey2/expert.ts)). The number travels as the
   question's text box (`17004_other`), filed as the Yes answer's text; the server keeps it only with
-  a Yes. It is personal: AP's submission page shows it to staff, the team copy and AP's explorer mask
-  it, and the field is kept out of session recordings ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md)
-  A27).
-- **Simpler words, same answers.** Ten questions take Mark's wording in 2.0 only
+  a Yes. A submitted Yes with a number is posted once, after the response, to the private Slack
+  channel #expert-talks (`SLACK_EXPERT_TALKS_CHANNEL_ID`, through the journey bot), where Mark and
+  Marcus pick up the calls (LoveIQ Sync, 26 Nov 2026): the name, the whole number and the country,
+  the email masked, a "Team test" mark for an @loveiq.org address, and a button to that survey's
+  answers in AP's explorer, where the caller reads them: the post carries none (data protection
+  officer, 28 Nov 2026; [`expertTalkPost.ts`](../features/survey/server/expertTalkPost.ts)). Each
+  post ends with "How we call", the data protection officer's rules for the call (DPIA R3.9). It is
+  personal: the privacy policy says so (§3.6), the field's help text says how to have the number
+  deleted (`hello@loveiq.org`), the team copy and AP's explorer mask it, and the field is kept out of
+  session recordings ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md) A27).
+- **Simpler words, same answers.** Twelve questions take Mark's wording in 2.0 only
   ([`copy.ts`](../features/survey/survey2/copy.ts)). A reworded option shows its new label but is
   stored, scored and matched under its old value (`optionLabels`), so scoring, boosts and the pricing
   rules are unchanged.
@@ -455,20 +488,31 @@ live before checking in with us", Mark 2026-11-19).
   (00001, 00000, 16015, 15001, 15002), so emails, Slack, pricing and exports read them as before. An
   email the server refuses brings the reader back to this page with the email field open. `00010` is
   never submitted.
-- **Sheets.** The same six, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
-  after 03012, Halfway after 14021, State of Desire after 16005 and the report map after 17002
-  (`survey2Placement` in [`surveySheets.ts`](../features/survey/surveySheets.ts)).
+- **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
+  after 03012, State of Desire after 16005 and the report map after 17002 (`survey2Placement` in
+  [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
+  out of the survey since 2026-11-25 (see the sheets above). The miss-out sheet opens on the details
+  page.
 - **Consent records.** A 2.0 submission is filed under `CONSENT_TERMS_VERSION_SURVEY_2` (2026-11-23)
   and a newsletter Yes under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2` (2026-11-24, the switch)
   ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md) A2 and A6).
 - **AP-Analytics.** A run is Survey 2.0's when its first questions follow 2.0's screens (it opens on
-  10003 and asks the name last, so no classic run fits it). The Survey page gives it its own funnel
-  (a "Survey 2.0" pill beside the classic orders; the page still opens on the classic order), its
-  own time and drop-out charts and its sheets at 2.0's spots, and shows the short guide as a table of
-  its own, read by `ap_guide_facts`; the intro's consent row leaves the guide's visitors out. Jarvis's
-  `intro_completed` counts the guide's last card as the intro's last slide. The weekly drop-off
-  digests and the old daily rollup still count the classic survey: split them before 2.0 becomes
-  everyone's survey.
+  10003 and asks the name last, so no classic run fits it). The Survey page stacks the two tests, as
+  Mark set them out (sync, 2026-11-25): the question order test (Control the old order, Variant the
+  new order; ended 21 Nov) and, once the range has 2.0 runs, the Survey 2.0 test (Control the new
+  order's runs begun from the switch-on, pay to start's buyers out; Variant Survey 2.0), a Control and
+  a Variant pill each ([`OrderTests.tsx`](../features/admin/ui/ap/OrderTests.tsx)). Its readout, the
+  Survey 2.0 test section ([`survey2-test.ts`](../features/admin/server/ap/survey2-test.ts)), counts
+  per half the runs that answered question 1 (Next pressed on it, a later question reached, or
+  finished) and those that finished, each run in the version it was asked, then the opt-in rate,
+  the median time, the expert-talk requests and the pre-unlock per half of the price test (#13).
+  The page still opens on the classic order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
+  short guide as a table of its own, read by `ap_guide_facts`; the intro's consent row leaves the
+  guide's visitors out. Jarvis's
+  `intro_completed` counts the guide's last card as the intro's last slide. The drop-off KPI in
+  Notion (its page and its row in 📊 KPI) leaves 2.0's runs out; the digests' drop-off
+  (`get_dropout_funnel`) and the old daily rollup still count them with the classic survey: split
+  them before 2.0 becomes everyone's survey.
 - **Apply before deploying.** `20261123215058_survey_2_feedback_questions.sql` (the three closing
   questions; on the production database since 23 Nov 2026, because the `survey-db-sync` check reads
   it), `20261124190000_survey_2_expert_question.sql` (the expert question; the same check needs it

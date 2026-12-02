@@ -189,11 +189,7 @@ export function sourceLabel(card: EvidenceCard): string {
 }
 
 /** Strip the markers and the sources line; turn the cited ids into source tags. */
-export function parseReply(
-  raw: string,
-  /** The coach studio's published question ids and sources; the ones in code otherwise. */
-  known: { intakeIds?: ReadonlySet<string>; card?: (id: string) => EvidenceCard | undefined } = {}
-): ParsedReply {
+export function parseReply(raw: string): ParsedReply {
   const [goal] = [...raw.matchAll(GOAL_MARKER)].map((m) => m[1]!.replace(/\s+/g, " ").trim());
   raw = raw.replace(GOAL_MARKER, "");
   let ask: string | null = null;
@@ -208,7 +204,7 @@ export function parseReply(
     else if (kind === "SUPPORT" && !id) support = true;
     else if (kind === "MINOR" && !id) minor = true;
     else if (kind === "REFER" && !id) refer = true;
-    else if (kind === "ASK" && id && (known.intakeIds ?? INTAKE_IDS).has(id)) ask = id;
+    else if (kind === "ASK" && id && INTAKE_IDS.has(id)) ask = id;
     else if (kind === "TOPIC" && id && TOPIC_IDS.has(id)) topic ??= id;
   }
   let text = raw.replace(MARKER, "");
@@ -226,7 +222,7 @@ export function parseReply(
     if (rest !== "") break;
     const ids = [...line.matchAll(/\[([A-Z]\d{1,3})\]/g)].map((m) => m[1]!);
     for (const id of [...new Set(ids)]) {
-      const card = (known.card ?? cardById)(id);
+      const card = cardById(id);
       // An id that is not one of our cards is dropped: a tag must always point at a real source.
       if (card) sources.push({ id, label: sourceLabel(card), link: card.link });
     }

@@ -286,14 +286,11 @@ export async function addMessages(
     voiceSession?: string | null;
     /** The small goal a reply of Mira's offered (round-2 audit CHAT-9); only sent when there is one. */
     goal?: string | null;
-    /** The coach studio's published version that wrote this reply (null: the settings in code). */
-    configVersion?: number | null;
   }>
 ): Promise<number[]> {
   // Every row of one insert has the same keys (PostgREST refuses others), so the goal key goes
   // on all of them when one has an offer, and on none otherwise.
   const offers = messages.some((m) => m.goal);
-  const versioned = messages.some((m) => m.configVersion);
   const res = await supabaseFetch("/rest/v1/mira_message?select=id", {
     method: "POST",
     headers: { Prefer: "return=representation" },
@@ -306,7 +303,6 @@ export async function addMessages(
         ask: m.ask ?? null,
         ...(m.voiceSession ? { voice_session: m.voiceSession } : {}),
         ...(offers ? { goal: m.goal ?? null } : {}),
-        ...(versioned ? { config_version: m.configVersion ?? null } : {}),
       }))
     ),
   });

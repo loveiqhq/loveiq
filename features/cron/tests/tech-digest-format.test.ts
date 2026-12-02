@@ -270,6 +270,14 @@ describe("formatDeployMarker", () => {
     expect(line).toContain("dpl_abc123");
   });
 
+  it("falls back to NEXT_PUBLIC_COMMIT_SHA off Vercel (AWS image build)", () => {
+    delete process.env.VERCEL_GIT_COMMIT_SHA;
+    delete process.env.VERCEL_DEPLOYMENT_ID;
+    vi.stubEnv("NEXT_PUBLIC_COMMIT_SHA", "fedcba9876543");
+    expect(formatDeployMarker()).toContain("`fedcba9`");
+    vi.unstubAllEnvs();
+  });
+
   it("renders the SHA alone when deployment id is unset", () => {
     process.env.VERCEL_GIT_COMMIT_SHA = "abcdef1234567";
     delete process.env.VERCEL_DEPLOYMENT_ID;

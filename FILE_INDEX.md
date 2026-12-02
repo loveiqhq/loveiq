@@ -119,6 +119,7 @@
 | Price setting                          | `features/pay-to-start/server/offer.ts`, `features/pay-to-start/logic/offer.ts`                                                                     |
 | Initial unlock and its €10 credit      | `features/report/logic/initialUnlock.ts`, `features/pricing/logic/reportPricing.ts`, `app/api/report/route.ts`                                      |
 | Kept out of the free funnel's readouts | `supabase/migrations/20261018130000_pay_to_start_out_of_free_funnel_readouts.sql`, `features/admin/server/experiment-readouts.ts`                   |
+| Retired: both pages go to the survey   | `proxy.ts` (`PAY_TO_START_OFFER_PAGES`, while `pay_to_start_checkout` is off)                                                                       |
 | Runbook                                | `docs/runbooks/PAY_TO_START.md`                                                                                                                     |
 
 ## Pre-Unlock (the EUR 1.99 gate)
@@ -158,10 +159,10 @@
 
 ## Email Templates
 
-| Task                   | Files                                              |
-| ---------------------- | -------------------------------------------------- |
-| Admin magic link email | `features/admin/server/emails/admin-magic-link.ts` |
-| Invite email template  | `features/invite/emails/invite.ts`                 |
+| Task                          | Files                                                              |
+| ----------------------------- | ------------------------------------------------------------------ |
+| Admin sign-in (team password) | `app/api/admin/login/route.ts`, `features/admin/server/sign-in.ts` |
+| Invite email template         | `features/invite/emails/invite.ts`                                 |
 
 ## Glossary
 
@@ -215,6 +216,29 @@
 | Business-number chunks          | `features/brain/server/ingest/analytics.ts`, `supabase/migrations/*rollup*`                                              |
 | Ask from the CLI                | `scripts/brain-ask.ts`                                                                                                   |
 | Adversarial question battery    | `scripts/brain-battery.ts`                                                                                               |
+
+## Funding Radar
+
+| Task                                 | Files                                                                                                                   |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| How it works, rules, by-hand jobs    | `features/funding/AGENT_README.md`                                                                                      |
+| Nightly scout (leads, plans, passes) | `app/api/cron/brain-funding/route.ts`, `features/funding/server/scout.ts`, `.../collect.ts`                             |
+| What the scout is told, and parsing  | `features/funding/logic/scout.ts`                                                                                       |
+| Merge findings, same-programme rules | `features/funding/logic/merge.ts`                                                                                       |
+| Hourly Sheet + Notion sync, emails   | `app/api/cron/funding-sync/route.ts`, `features/funding/server/sync.ts`                                                 |
+| Sheet columns and views              | `features/funding/logic/sheet.ts`, `features/funding/server/sheet-api.ts`                                               |
+| Notion Funding Tracker mapping       | `features/funding/logic/notion-map.ts`                                                                                  |
+| Ajna's edits from both surfaces      | `features/funding/logic/human.ts`                                                                                       |
+| Email rules and copy                 | `features/funding/logic/alerts.ts`, `features/funding/logic/emails.ts`                                                  |
+| Setup, seed, link, preview           | `scripts/funding-admin.ts`                                                                                              |
+| Funders' feeds, pages, newsletters   | `features/funding/logic/sources.ts`, `features/funding/server/collect.ts`                                               |
+| Coverage grid, context step, audit   | `features/funding/logic/scout.ts`, `app/api/cron/brain-funding-audit/route.ts`                                          |
+| Calendar feed for Ajna               | `app/api/funding/calendar/route.ts`, `features/funding/logic/calendar.ts`                                               |
+| Pages to check by hand               | `features/funding/logic/manual.ts`, `features/funding/logic/sources.ts` (`classifyBlock`)                               |
+| Funders' replies from the mail       | `features/funding/logic/outcomes.ts`, `features/funding/server/scout.ts` (`runReplies`)                                 |
+| Best value, unlocks, results         | `features/funding/logic/insights.ts`                                                                                    |
+| Relevance review, Ruled out          | `features/funding/logic/review.ts`, `features/funding/logic/types.ts` (`isRuledOut`)                                    |
+| Tables                               | `supabase/migrations/20261128220000_funding_radar.sql`, `supabase/migrations/20261129010000_funding_radar_coverage.sql` |
 
 ## Testing
 

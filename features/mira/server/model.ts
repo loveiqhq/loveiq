@@ -289,15 +289,13 @@ export async function askModel(
   personal: string,
   turns: MiraTurn[],
   /** The latest moment the answer may come (ms); the caller's own time limit, when it has one. */
-  until?: number,
-  /** A coach's models (the coach studio); the defaults and MIRA_LLM_MODEL otherwise. */
-  models?: { main: string; fallback: string }
+  until?: number
 ): Promise<ModelResult> {
   const key = process.env.MIRA_LLM_KEY;
   if (!key) return { ok: false, reason: "unconfigured" };
   const deadline = Math.min(Date.now() + MODEL_BUDGET_MS, until ?? Infinity);
   if (deadline - Date.now() < 5_000) return { ok: false, reason: "error" };
-  const main = models?.main ?? modelName();
+  const main = modelName();
   const first = await callModel(
     key,
     main,
@@ -306,7 +304,7 @@ export async function askModel(
     turns,
     Math.min(MODEL_FIRST_TRY_MS, deadline - Date.now())
   );
-  const fallback = models?.fallback ?? fallbackModelName();
+  const fallback = fallbackModelName();
   if (first.ok || !first.retry || fallback === main) return strip(first);
   logger.warn(
     { model: main, fallback, reason: first.reason },
@@ -328,9 +326,7 @@ export async function streamModel(
   turns: MiraTurn[],
   until: number | undefined,
   onText: (piece: string) => void,
-  signal?: AbortSignal,
-  /** A coach's models (the coach studio); the defaults and MIRA_LLM_MODEL otherwise. */
-  models?: { main: string; fallback: string }
+  signal?: AbortSignal
 ): Promise<ModelResult> {
   const key = process.env.MIRA_LLM_KEY;
   if (!key) return { ok: false, reason: "unconfigured" };
@@ -341,7 +337,7 @@ export async function streamModel(
     wrote = true;
     onText(piece);
   };
-  const main = models?.main ?? modelName();
+  const main = modelName();
   const firstMs = Math.min(MODEL_FIRST_TRY_MS, deadline - Date.now());
   const first = await streamOnce(
     key,
@@ -354,7 +350,7 @@ export async function streamModel(
     write,
     signal
   );
-  const fallback = models?.fallback ?? fallbackModelName();
+  const fallback = fallbackModelName();
   if (first.ok || !first.retry || fallback === main || wrote || signal?.aborted)
     return strip(first);
   logger.warn(

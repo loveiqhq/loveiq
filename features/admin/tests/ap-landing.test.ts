@@ -49,6 +49,7 @@ import {
   type PostHogResult,
 } from "@features/admin/server/ap/posthog";
 import ApLanding from "@features/admin/ui/ap/ApLanding";
+import { fields as LANDING_FIELDS } from "@features/admin/ui/ap/fields/landing";
 import {
   LANDING_HERO_LAST_DAY,
   LANDING_HERO_RESTART_DAY,
@@ -117,7 +118,7 @@ describe("landing test windows", () => {
       from: LANDING_PAIN_POINT_START_DAY,
       to: LANDING_PAIN_POINT_LAST_DAY,
     });
-    expect(testWindow(test("pain-point"), "2026-11-25", "2026-11-30", "2026-12-01")).toBeNull();
+    expect(testWindow(test("pain-point"), "2026-11-27", "2026-11-30", "2026-12-01")).toBeNull();
     // An ended test keeps its own days: clipped to the range, or none outside it.
     expect(testWindow(test("hero"), "2026-10-01", "2026-11-30", "2026-12-01")).toEqual({
       from: LANDING_HERO_RESTART_DAY,
@@ -153,16 +154,16 @@ describe("landing test windows", () => {
       ],
     ]);
     // Sync 24 Nov 2026: C takes B's half from its first whole day, B keeps the days it ran.
+    // Sync 25 Nov 2026: a follow-up test gets its own number, stacked on #10, same control.
     expect(test("pain-point-c")).toMatchObject({
-      code: "#10 · C",
+      code: "#12",
       from: LANDING_TEST_START_DAY,
       to: null,
-      letters: ["A", "C"],
     });
     expect(test("pain-point")).toMatchObject({
       code: "#10",
       from: "2026-11-18",
-      to: "2026-11-24",
+      to: "2026-11-26",
     });
     expect(test("pain-point").winner).toBeUndefined();
     // Registry #6 ran 14 Oct – 11 Nov 2026, and the 10 Nov sync kept the video.
@@ -172,6 +173,20 @@ describe("landing test windows", () => {
       winner: "white_video",
     });
     expect(test("hero-first-run").to).toBe("2026-10-13");
+  });
+
+  it("shows queries that read #12 and #10 by their own versions, as the page does", () => {
+    const sql = Object.values(LANDING_FIELDS).map((f) => f.query.text.replace(/\s+/g, " "));
+    const tests = sql.filter((q) => q.includes("test_runs AS"));
+    const posthog = sql.filter((q) => q.includes("arrayJoin([if((run ="));
+    expect(tests.length).toBeGreaterThan(0);
+    expect(posthog.length).toBeGreaterThan(0);
+    for (const t of [test("pain-point-c"), test("pain-point")]) {
+      for (const q of tests)
+        for (const arm of t.arms) expect(q).toContain(`('${t.code}', '${arm}', DATE '${t.from}'`);
+      for (const q of posthog)
+        expect(q).toContain(`run = '${t.code}' AND arm IN ('${t.arms[0]}', '${t.arms[1]}')`);
+    }
   });
 
   it("reads the hero video from the first whole day PostHog recorded who saw it", () => {
@@ -413,31 +428,31 @@ describe("buildLanding", () => {
       armEngagement: {},
       engagement: null,
     });
-    // B is paused since 24 Nov 2026, so its test reads as ended over the days it ran.
+    // B's test has a last day (paused on 26 Nov 2026), so it reads as ended over the days it ran.
     expect(p.rows.map((r) => [r.testKey, r.label, r.status, r.visits])).toEqual([
-      ["pain-point", "A · Video page (V3)", "Ended", 80],
-      ["pain-point", "B · Pain-point page (V4)", "Ended", 90],
+      ["pain-point", "Control · Video page (V3)", "Ended", 80],
+      ["pain-point", "Variant · Pain-point page (V4)", "Ended", 90],
     ]);
   });
 
-  it("names version C's test as the page does, A the video page and C the pain-point page C", () => {
+  it("names version C's test as the page does, the video page its control and C its variant", () => {
     const p = buildLanding({
       facts: factsFixture({
-        from: "2026-11-25",
+        from: "2026-11-27",
         to: "2026-11-30",
         asOf: "2026-12-01",
         visits: [
-          { day: "2026-11-25", arm: "video", src: null, n: 70 },
-          { day: "2026-11-25", arm: "pain_point_c", src: null, n: 75 },
+          { day: "2026-11-27", arm: "video", src: null, n: 70 },
+          { day: "2026-11-27", arm: "pain_point_c", src: null, n: 75 },
           // A browser still holding B's cookie from before the switch: in no row of C's test.
-          { day: "2026-11-25", arm: "pain_point", src: null, n: 4 },
+          { day: "2026-11-27", arm: "pain_point", src: null, n: 4 },
         ],
         starts: [],
         subs: [],
       }),
       previous: null,
       filters: parseFilters(
-        { period: "custom", from: "2026-11-25", to: "2026-11-30" },
+        { period: "custom", from: "2026-11-27", to: "2026-11-30" },
         "2026-12-01"
       ),
       today: "2026-12-01",
@@ -446,8 +461,8 @@ describe("buildLanding", () => {
       engagement: null,
     });
     expect(p.rows.map((r) => [r.testKey, r.label, r.status, r.visits])).toEqual([
-      ["pain-point-c", "A · Video page (V3)", "Running", 70],
-      ["pain-point-c", "C · Pain-point page C (V4 C)", "Running", 75],
+      ["pain-point-c", "Control · Video page (V3)", "Running", 70],
+      ["pain-point-c", "Variant · Pain-point page C (V4 C)", "Running", 75],
     ]);
   });
 

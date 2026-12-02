@@ -34,7 +34,6 @@ import {
   Loading,
   NotTracked,
   PageHeader,
-  Pills,
   RangeLine,
   SectionHead,
   SortIcon,
@@ -42,16 +41,19 @@ import {
   TileGrid,
   useHashScroll,
 } from "./kit";
-import { SHEET_NAMES, sheetBounce, sheetConversion, sheetSpots, type SheetSpot } from "./sheets";
-import SheetsSection, { clicks, SheetBadge } from "./SurveySheets";
-import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
 import {
-  hasOrderChoice,
-  orderFunnel,
-  orderOptions,
-  ORDER_NAMES,
-  type SurveyOrder,
-} from "./surveyOrders";
+  SHEET_NAMES,
+  sheetBounce,
+  sheetConversion,
+  sheetCountedFrom,
+  sheetSpots,
+  type SheetSpot,
+} from "./sheets";
+import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheets";
+import Survey2Test, { survey2CsvTables } from "./Survey2Test";
+import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
+import { OrderTests } from "./OrderTests";
+import { hasOrderChoice, orderFunnel, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
 
 /** The design's three colours, one per group (at most three). */
@@ -161,6 +163,9 @@ export default function ApSurvey() {
     picked ?? (classic === "test" && questions?.survey2 && !questions.test ? "survey2" : classic);
   // The funnel in the order picked: the test's or Survey 2.0's only while the range has runs in it.
   const rows = orderFunnel(questions, order)?.rows ?? [];
+  // The Sheets section's runs: the funnel's order; without the questions, the order the range
+  // opens on. The CSV's single Sheets table follows it too.
+  const sheetOrder: Order = hasOrderChoice(questions) ? order : questions ? "survey" : order;
   // Everyone a question was put to, in any order: what its skips (every order's) are a share of.
   const shownBoth = new Map<string, number>();
   for (const r of [
@@ -225,8 +230,17 @@ export default function ApSurvey() {
                               },
                             ]
                           : []),
+                        ...(questions.survey2Control
+                          ? [
+                              {
+                                name: `Questions · ${ORDER_NAMES.control2}`,
+                                table: questionTable(questions.survey2Control.rows),
+                              },
+                            ]
+                          : []),
                       ]
                     : [{ name: "Questions", table: questionTable(questions?.rows ?? []) }]),
+                  ...(data.survey2Readout ? survey2CsvTables(data.survey2Readout) : []),
                   {
                     name: "Intro wizard",
                     table: {
@@ -285,6 +299,51 @@ export default function ApSurvey() {
                         },
                       ]
                     : []),
+                  // The Sheets section, in each order the range has runs in, as the funnel splits
+                  // them; nothing when the range ends before the sheets or PostHog failed.
+                  ...(!data.sheets.seen?.ok
+                    ? []
+                    : questions && hasOrderChoice(questions)
+                      ? [
+                          {
+                            name: "Sheets · old order",
+                            table: sheetsCsvTable(data, questions.rows, "survey"),
+                          },
+                          ...(questions.test
+                            ? [
+                                {
+                                  name: "Sheets · new order (C13)",
+                                  table: sheetsCsvTable(data, questions.test.rows, "test"),
+                                },
+                              ]
+                            : []),
+                          ...(questions.survey2
+                            ? [
+                                {
+                                  name: `Sheets · ${ORDER_NAMES.survey2}`,
+                                  table: sheetsCsvTable(data, questions.survey2.rows, "survey2"),
+                                },
+                              ]
+                            : []),
+                          ...(questions.survey2Control
+                            ? [
+                                {
+                                  name: `Sheets · ${ORDER_NAMES.control2}`,
+                                  table: sheetsCsvTable(
+                                    data,
+                                    questions.survey2Control.rows,
+                                    "control2"
+                                  ),
+                                },
+                              ]
+                            : []),
+                        ]
+                      : [
+                          {
+                            name: `Sheets · ${sheetOrder === "test" ? "new order (C13)" : sheetOrder === "survey2" ? ORDER_NAMES.survey2 : "old order"}`,
+                            table: sheetsCsvTable(data, rows, sheetOrder),
+                          },
+                        ]),
                 ],
                 data.tiles
               )
@@ -314,6 +373,9 @@ export default function ApSurvey() {
               />
             ))}
           </TileGrid>
+
+          {/* The running Survey 2.0 test (registry #14), its pills' readout, while it runs. */}
+          {data.survey2Readout && <Survey2Test t={data.survey2Readout} />}
 
           {/* Marcus's Survey copy board (10 Nov 2026): above the funnel, in the order picked. */}
           <TimeDropSection
@@ -351,12 +413,7 @@ export default function ApSurvey() {
           )}
 
           {/* Mark's Sheets section (Survey copy board, 17 Nov 2026): above the demographics. */}
-          <SheetsSection
-            data={data}
-            rows={rows}
-            // The funnel's order; without the questions, the order the range opens on.
-            order={hasOrderChoice(questions) ? order : questions ? "survey" : order}
-          />
+          <SheetsSection data={data} rows={rows} order={sheetOrder} />
 
           <Card id="demographics" labelledBy="h-demo">
             <SectionHead
@@ -1159,7 +1216,7 @@ function FunnelSection({
   // each after the question it follows.
   const asked0 = rows.filter((r) => r.n > 0);
   const sheetsAfter = new Map<string, SheetSpot[]>();
-  // Only for a range that reaches the sheets (they went live on 17 Nov 2026).
+  // Only for a range that reaches the sheets (the first went live on 16 Nov 2026).
   // Not under a source or device filter either: the sheets are read from PostHog, which those
   // filters (on the database's runs) don't narrow, and an all-traffic row between filtered
   // questions would read as theirs.
@@ -1209,12 +1266,7 @@ function FunnelSection({
       {/* No note under it (Marcus, 10 Nov 2026): its info card explains the two orders. */}
       {order && q && hasOrderChoice(q) && (
         <div className="flex flex-wrap items-center gap-2">
-          <Pills
-            label="Question order"
-            value={order}
-            onChange={onOrder}
-            options={orderOptions(q)}
-          />
+          <OrderTests label="Question order" q={q} value={order} onChange={onOrder} />
           <Info k="survey.order" />
         </div>
       )}
@@ -1524,7 +1576,7 @@ function FunnelSection({
                     spot={spot}
                     figures={sheetsSeen?.bySheet[spot.id]}
                     known={sheetsKnown}
-                    from={data.sheets.from}
+                    from={data.sheets.from && sheetCountedFrom(spot.id, data.range.from)}
                   />
                 ))}
               </Fragment>

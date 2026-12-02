@@ -1,0 +1,48 @@
+import { App } from "aws-cdk-lib";
+
+import { AlertsStack } from "./alerts-stack";
+import { BackupStack } from "./backup-stack";
+import { CiStack } from "./ci-stack";
+import type { StageConfig } from "./config";
+import { DataStack } from "./data-stack";
+import { EdgeStack } from "./edge-stack";
+import { HostStack } from "./host-stack";
+import { NetworkStack } from "./network-stack";
+
+/** All stacks of one stage (its own AWS account). Deploy order follows the dependencies. */
+export function buildStage(app: App, cfg: StageConfig) {
+  const prod = cfg.stage === "prod";
+  const common = { env: { account: cfg.account, region: cfg.region }, terminationProtection: prod };
+  const name = (part: string) => `LoveIQ-${cfg.stage}-${part}`;
+
+  const alerts = new AlertsStack(app, name("Alerts"), cfg, common);
+  const network = new NetworkStack(app, name("Network"), cfg, common);
+  const data = new DataStack(app, name("Data"), cfg, network.vpc, alerts.topic, common);
+  const host = new HostStack(
+    app,
+    name("Host"),
+    cfg,
+    network.vpc,
+    data.dbSecurityGroup,
+    alerts.topic,
+    common
+  );
+  const edge = new EdgeStack(app, name("Edge"), cfg, {
+    env: { account: cfg.account, region: "us-east-1" },
+    terminationProtection: prod,
+  });
+  // Order only (no cross-region references): the origin-verify replica and the static
+  // bucket's CloudFront policy must exist first.
+  edge.addStackDependency(host);
+  const ci = new CiStack(app, name("Ci"), cfg, host, common);
+  return { alerts, network, data, host, edge, ci };
+}
+
+/** The backup account: one locked bucket. */
+export function buildBackup(app: App, account: string) {
+  if (!/^\d{12}$/.test(account)) throw new Error("backup: account id must be 12 digits");
+  return new BackupStack(app, "LoveIQ-backup", {
+    env: { account, region: "eu-central-1" },
+    terminationProtection: true,
+  });
+}

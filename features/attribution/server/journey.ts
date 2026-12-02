@@ -24,6 +24,8 @@ import { isStaffEmail } from "@shared/env/staff-email";
 import logger from "@shared/observability/logger";
 import { classifyTraffic, readGateRevealStamp, readStampedArms, type TrafficInfo } from "./traffic";
 import type { GateArmStamp } from "@shared/experiments/gatePriceArm";
+import type { InitialGiftArm } from "@shared/experiments/initialGiftArm";
+import { PRICE_TEST_END_AT } from "@features/checkout/server/reportPurchase";
 import { PAY_TO_START_JOURNEY, isPayToStartTracker } from "@features/pay-to-start/logic/journey";
 import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
@@ -97,6 +99,18 @@ export interface SubmissionJourney {
      * who bounced.
      */
     reportDwellMs: number | null;
+    /**
+     * Time in the report since the moment asked for (`buildSubmissionJourney`'s
+     * `dwellSince`, a reactivation's return): see {@link measureReportDwellSinceMs}.
+     * Absent unless asked for; null means not recorded, as above.
+     */
+    dwellSinceMs?: number | null;
+    /**
+     * When the reader last read before that moment: the newest minute of reading stamped before
+     * it, active (`report_active_1min`) or, before that existed, on screen
+     * (`report_engagement_1min`). Absent unless asked for; null when none was recorded.
+     */
+    lastReadAt?: string | null;
   };
   milestones: {
     reportViewedAt: string | null;
@@ -144,6 +158,12 @@ export interface SubmissionJourney {
    * page. Absent when nothing is stamped. Read from the row, so every edit of the message keeps it.
    */
   gateRevealArm?: GateArmStamp;
+  /**
+   * The E07 gift email's arm (`personal_report.initial_gift_arm`): `gift` was given the Core
+   * Archetype free a day after the EUR 1.99 page stopped them, `holdout` was held out. Absent
+   * until the cron draws it, and for anyone who paid first: they are in neither arm.
+   */
+  giftArm?: InitialGiftArm;
   /** The money taken, one entry per succeeded payment above EUR 0 that is no test, oldest first. */
   paid?: Array<{ amount: number; currency: string }>;
   /** The EUR 0 unlocks on the report, when nothing was paid, each kind once. */
@@ -162,6 +182,11 @@ export interface SubmissionJourney {
    * as "no recording", not as an error.
    */
   recordingSessionId: string | null;
+  /**
+   * They ticked the State of Desire sheet's box ("Email me a 5€ off code"), off the row's
+   * consent stamp, so every rebuild of the message keeps saying so. Absent means no.
+   */
+  stateOfDesireTicked?: boolean;
 }
 
 interface SubmissionRow {
@@ -173,6 +198,8 @@ interface SubmissionRow {
   duration_ms: number | null;
   utm_tracker: string | null;
   posthog_session_id: string | null;
+  /** When the State of Desire box was ticked; absent on rows read before its migration. */
+  state_of_desire_opt_in_at?: string | null;
   app_user: {
     email: string | null;
     first_name: string | null;
@@ -416,6 +443,59 @@ export function measureReportDwellMs(
 }
 
 /**
+ * The report route writes the visit's `report_session` row before its response, and the return
+ * is stamped after it: a session begun this little before the return is the visit that came back.
+ */
+const RETURN_STAMP_SKEW_MS = 60_000;
+
+/** The minutes of reading a reactivation's "Last read" counts (see `timings.lastReadAt`). */
+const READ_MINUTES = new Set(["report_active_1min", "report_engagement_1min"]);
+
+/** The newest minute of reading stamped before `since`, from events in time order; null if none. */
+function lastReadBefore(since: string, events: AnalyticsRow[]): string | null {
+  const before = Date.parse(since);
+  let last: string | null = null;
+  for (const e of events) {
+    if (READ_MINUTES.has(e.event_type) && Date.parse(e.event_time) < before) last = e.event_time;
+  }
+  return last;
+}
+
+/**
+ * Time in the report from a return on: a reactivation's "Report time spent"
+ * (#report-reactivations), not the reader's lifetime total.
+ *
+ * Filtered first, because {@link measureReportDwellMs} drops only the POINTS before its
+ * anchor. Its milestone floor reads every `report_engagement_*` row and any closed session
+ * counts as measured, so a reader who read ten minutes on the day of the survey would
+ * otherwise read "10 min" on the day they came back having read nothing.
+ *
+ * Anchored on the first report activity of the return, not on the return itself: a click in
+ * an email or the unlock-feedback answer can come minutes before the report opens, and that
+ * gap is no reading. The visit's own session counts though it began just before the return
+ * was stamped (RETURN_STAMP_SKEW_MS). Null until the report shows any activity.
+ */
+export function measureReportDwellSinceMs(
+  since: string,
+  events: Array<{ event_type: string; event_time: string | null | undefined }>,
+  sessions: Array<{ started_at: string | null; ended_at: string | null }> = []
+): number | null {
+  const from = Date.parse(since);
+  if (!Number.isFinite(from)) return null;
+  const ms = (time: string | null | undefined) => Date.parse(time ?? "");
+  const firstActivity = Math.min(
+    ...sessions.map((s) => ms(s.started_at)).filter((t) => t >= from - RETURN_STAMP_SKEW_MS),
+    ...events.map((e) => ms(e.event_time)).filter((t) => t >= from)
+  );
+  if (!Number.isFinite(firstActivity)) return null;
+  return measureReportDwellMs(
+    new Date(firstActivity).toISOString(),
+    events.filter((e) => ms(e.event_time) >= firstActivity),
+    sessions.filter((s) => ms(s.ended_at) >= firstActivity)
+  );
+}
+
+/**
  * The page a pay-to-start buyer paid on, from that payment, even after a later upgrade. A
  * row from before the offers (June) names none and reads as the full offer, as
  * `offerDefinitionOf` reads it everywhere else.
@@ -476,9 +556,13 @@ async function fetchJson<T>(path: string, what: string): Promise<T[]> {
 /**
  * Assemble the journey. Never throws and never rejects — every source degrades to
  * absent, because a Slack notification must still go out if one table is slow.
+ *
+ * `dwellSince`: also measure the time in the report from that moment on, into
+ * `timings.dwellSinceMs` (a reactivation's "Report time spent"), off the same rows.
  */
 export async function buildSubmissionJourney(
-  submissionId: number
+  submissionId: number,
+  options: { dwellSince?: string | null } = {}
 ): Promise<SubmissionJourney | null> {
   // Wave 1: everything keyed directly off the submission id, concurrently. The
   // existing admin timeline route does 13 of these sequentially; don't copy that.
@@ -486,7 +570,7 @@ export async function buildSubmissionJourney(
     fetchJson<SubmissionRow>(
       `/rest/v1/survey_submission?id=eq.${submissionId}` +
         `&select=id,session_id,start_date_time,created_date_time,status,duration_ms,utm_tracker,` +
-        `posthog_session_id,` +
+        `posthog_session_id,state_of_desire_opt_in_at,` +
         `app_user!fk_survey_submission_user(email,first_name,user_profile(location_primary))`,
       "survey_submission"
     ),
@@ -563,9 +647,10 @@ export async function buildSubmissionJourney(
       "payment"
     ),
     // The EUR 1.99 gate's cohort stamp, its own query as initialGateState.ts reads it.
-    fetchJson<{ initial_gate_cohort_at: string | null }>(
+    // The E07 gift email's arm rides along: drawn on the same row, a day later.
+    fetchJson<{ initial_gate_cohort_at: string | null; initial_gift_arm?: string | null }>(
       `/rest/v1/personal_report?survey_submission_id=eq.${submissionId}` +
-        `&select=initial_gate_cohort_at&limit=1`,
+        `&select=initial_gate_cohort_at,initial_gift_arm&limit=1`,
       "personal_report"
     ),
     // Its own query, for the metadata the events query above leaves out of its 500 rows.
@@ -587,6 +672,7 @@ export async function buildSubmissionJourney(
 
   const stamped = readStampedArms(sub.utm_tracker);
   const gateRevealArm = readGateRevealStamp(sub.utm_tracker);
+  const giftArm = readGiftArm(reports[0]?.initial_gift_arm);
 
   // Any quote carries the person's pricing arm and their resolved device/country —
   // they are frozen per reader, not per plan. Prefer a purchased quote so the
@@ -665,8 +751,12 @@ export async function buildSubmissionJourney(
       landing: stamped.landing,
       survey: stamped.survey,
       // experiment_group is the arm; base_price_bucket follows it since Pricing 2.0
-      // but is the better fallback for legacy rows than nothing.
-      pricing: anyQuote?.experiment_group ?? anyQuote?.base_price_bucket ?? null,
+      // but is the better fallback for legacy rows than nothing. None for a survey
+      // finished after the test ended: the gate quotes those readers list A3.
+      pricing: pricingArmWhileTested(
+        sub.created_date_time,
+        anyQuote?.experiment_group ?? anyQuote?.base_price_bucket ?? null
+      ),
       paywall: anyQuote?.forced_paywall_arm ?? null,
     },
     traffic: classifyTraffic(sub.utm_tracker),
@@ -693,6 +783,12 @@ export async function buildSubmissionJourney(
       msToPurchase: msBetween(sub.created_date_time, purchasedAt),
       msCheckoutHesitation: msBetween(checkoutStartedAt, purchasedAt),
       reportDwellMs,
+      ...(options.dwellSince
+        ? {
+            dwellSinceMs: measureReportDwellSinceMs(options.dwellSince, events, reportSessions),
+            lastReadAt: lastReadBefore(options.dwellSince, events),
+          }
+        : {}),
     },
     milestones: {
       reportViewedAt,
@@ -729,9 +825,11 @@ export async function buildSubmissionJourney(
     ...ptsOffer,
     gateCohort: stampedAtSubmit(sub.created_date_time, reports[0]?.initial_gate_cohort_at),
     ...(gateRevealArm ? { gateRevealArm } : {}),
+    ...(giftArm ? { giftArm } : {}),
     paid,
     freeUnlocks: paid.length > 0 ? [] : [...new Set(payments.map(freeUnlockOf))],
     emailReturns: backByEmail,
+    ...(sub.state_of_desire_opt_in_at ? { stateOfDesireTicked: true } : {}),
   };
 }
 
@@ -760,9 +858,18 @@ export function journeyFromPurchase(input: {
   currency: string | null;
   plan: string | null;
   purchasedAt?: string;
+  /** When the survey was finished (`survey_submission.created_date_time`), for Pricing 3.0's end. */
+  submittedAt?: string | null;
+  /** The E07 gift email's arm off the report (`personal_report.initial_gift_arm`), when drawn. */
+  giftArm?: string | null;
 }): SubmissionJourney {
   const stamped = readStampedArms(input.utmTracker);
   const purchasedAt = input.purchasedAt ?? new Date().toISOString();
+  // The survey's own stamp, as on #incoming-surveys: it is written only while Mark's 50/50
+  // runs and never for a buyer who paid before the survey, so a stamp means they met a half.
+  const gateRevealArm = readGateRevealStamp(input.utmTracker);
+  const giftArm = readGiftArm(input.giftArm);
+  const traffic = classifyTraffic(input.utmTracker);
 
   return {
     submissionId: input.submissionId,
@@ -776,13 +883,16 @@ export function journeyFromPurchase(input: {
       // No stamp reads "Not recorded", as on the survey message.
       landing: stamped.landing,
       survey: stamped.survey,
-      pricing: input.experimentGroup ?? input.basePriceBucket,
+      pricing: pricingArmWhileTested(
+        input.submittedAt,
+        input.experimentGroup ?? input.basePriceBucket
+      ),
       // The forced-paywall axis was removed on 2026-08-31 and nothing stamps it
       // any more. Historical purchases keep their arm on report_price_quote; the
       // Slack message never rendered this axis (see armFields).
       paywall: null,
     },
-    traffic: classifyTraffic(input.utmTracker),
+    traffic,
     device: input.deviceType,
     // The Stripe webhook carries no country — the session metadata never held
     // one — so this stays null rather than being guessed from the pricing tier.
@@ -817,5 +927,39 @@ export function journeyFromPurchase(input: {
     // offer. The purchase message therefore carries no replay link; the survey
     // message for the same person does.
     recordingSessionId: null,
+    ...(gateRevealArm ? { gateCohort: true, gateRevealArm } : {}),
+    ...(giftArm ? { giftArm } : {}),
+    // A pay-to-start buyer buying again: the page they paid on stands in for the landing
+    // page, as on #incoming-surveys. This builder reads no payment row, so the tracker's
+    // label says pay to start and its first page says which offer.
+    ...(isPayToStartTracker(input.utmTracker)
+      ? {
+          payToStart: true,
+          ...(traffic.landingPath?.startsWith("/sexual-archetype/initial")
+            ? { payToStartOffer: "pre" as const }
+            : {}),
+        }
+      : {}),
   };
+}
+
+/**
+ * The Pricing 3.0 arm, as a reader met it. The test ended when the EUR 1.99 gate went on
+ * (PRICE_TEST_END_AT): every free survey finished since is quoted list A3 by the gate, so
+ * "A3" after the end is today's price list, not an arm. Any other arm after the end is still
+ * what the reader was shown (the pricing falls back to the hashed arm when the gate's stamp is
+ * missing), so it stays. An unknown finish keeps the arm, as before.
+ */
+function pricingArmWhileTested(
+  submittedAt: string | null | undefined,
+  arm: string | null
+): string | null {
+  if (!arm || !submittedAt) return arm;
+  const at = Date.parse(submittedAt);
+  return Number.isFinite(at) && at >= Date.parse(PRICE_TEST_END_AT) && arm === "A3" ? null : arm;
+}
+
+/** E07's two arms only; anything else on the row is no arm. */
+function readGiftArm(value: string | null | undefined): InitialGiftArm | null {
+  return value === "gift" || value === "holdout" ? value : null;
 }

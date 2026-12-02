@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mockSupabaseFetch = vi.fn();
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: (...args: unknown[]) => mockSupabaseFetch(...args),
+  POSTGREST_MAX_ROWS: 1000,
 }));
 // The screen test draws a payload the builder made, without the network or the URL.
 const screenData = vi.hoisted(() => ({ payload: null as unknown }));
@@ -20,15 +21,20 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
 vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
 
-import { parseFilters } from "@features/admin/server/ap/filters";
+import { parseFilters, rangeLabel } from "@features/admin/server/ap/filters";
 import {
   buildReportPage,
+  fetchReaderReturns,
   fetchReportExtras,
   fetchReportTour,
+  pingReturns,
+  RETURN_PINGS_FROM,
   wholeShares,
+  type ReaderReturn,
   type ReportExtras,
   type ReportTour,
 } from "@features/admin/server/ap/report-page";
+import { FIELDS } from "@features/admin/ui/ap/fields";
 import ApReport from "@features/admin/ui/ap/ApReport";
 
 import { factsFixture, sub } from "./ap-fixtures";
@@ -95,11 +101,8 @@ describe("report page", () => {
     expect(foot("invite")).toBe(
       "of report openers invited a friend to the test (0 of 2) · not compared: before 18 Sep"
     );
-    expect(foot("read")).toMatch(
-      /^per reader, all visits, each up to 30 min( · median \d+:\d\d)? · recorded for \d+ of \d+ · not compared: before 18 Sep$/
-    );
     // The tiles say it in grey where the change would stand, and carry no earlier figure.
-    for (const k of ["read", "median", "returned", "initiated", "invite"]) {
+    for (const k of ["median", "returned", "initiated", "invite"]) {
       expect(p.tiles.find((t) => t.key === k)).toMatchObject({
         prev: null,
         note: "No comparison before 18\u00a0Sep",
@@ -122,9 +125,6 @@ describe("report page", () => {
     });
     expect(q.notes.join(" ")).toContain("Before 18 Sep 2026");
     for (const t of [...q.tiles, ...q.wizard.tiles]) expect(t.foot).not.toMatch(/18 Sep|cookies/);
-    expect(q.tiles.find((t) => t.key === "read")!.foot).toMatch(
-      /^per reader, all visits, each up to 30 min( · median \d+:\d\d)? · recorded for \d+ of \d+$/
-    );
   });
 
   it("the wizard's four tiles compare like the others, and fewer leaving reads as better", () => {
@@ -1084,42 +1084,9 @@ describe("report page, on screen", () => {
       expect.stringContaining("Unlocking your report is fully risk free"),
       expect.stringContaining("Report parts & chapters"),
     ]);
-    const campaigns = within(screen.getByRole("table", { name: "Email campaigns" }));
-    expect(campaigns.getByText("25.0%")).toBeInTheDocument();
-    // Opened and Clicked: the count, its share of the delivered emails under it.
-    expect(campaigns.getByText("50.0% of 8 delivered")).toBeInTheDocument();
-    expect(campaigns.getByText("12.5% of 8 delivered")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Clicks are of the emails delivered since 20 Sep 2026, and opens of those delivered since 25 Sep 2026/
-      )
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Opens are inflated by Apple Mail/)).toBeInTheDocument();
-    // The design's names; a retired campaign with nothing in the range reads 0 sent and 0 bought.
-    expect(rowNames("Email campaigns")).toEqual([
-      expect.stringContaining("72h no unlock"),
-      expect.stringContaining("54h no unlock"),
-      expect.stringContaining("30h no unlock"),
-      expect.stringContaining("6h no view"),
-      expect.stringContaining("78h no unlock"),
-    ]);
-    const retired = campaigns.getAllByRole("row")[2]!;
-    expect(
-      within(retired)
-        .getAllByRole("cell")
-        .slice(1)
-        .map((c) => c.textContent)
-    ).toEqual(["0", "—", "—", "—", "—", "0"]);
-    // Both sort, blanks last whichever way: the retired campaigns' "—" stay under the live one.
-    const live = expect.stringContaining("72h no unlock");
-    const byOpened = campaigns.getByRole("button", { name: "Sort by Opened" });
-    fireEvent.click(byOpened);
-    expect(rowNames("Email campaigns")[0]).toEqual(live);
-    fireEvent.click(byOpened);
-    expect(byOpened.parentElement).toHaveAttribute("aria-sort", "ascending");
-    expect(rowNames("Email campaigns")[0]).toEqual(live);
-    fireEvent.click(campaigns.getByRole("button", { name: "Sort by Clicked" }));
-    expect(rowNames("Email campaigns")[0]).toEqual(live);
+    // The email campaigns block is gone from Returns (Marcus's board, 24 Nov 2026).
+    expect(screen.queryByRole("table", { name: "Email campaigns" })).toBeNull();
+    expect(screen.queryByText("Email campaigns that bring readers back")).toBeNull();
   });
 
   it("draws the tiles' changes as percentages, searches the feedback, and the design's highlights", () => {
@@ -1373,37 +1340,6 @@ describe("report page, on screen", () => {
     expect(screen.getByText("Reading per chapter is not recorded yet")).toBeInTheDocument();
   });
 
-  it("shows — for opens and clicks in a range that starts before they were counted", () => {
-    screenData.payload = page({
-      extras: {
-        ...extras,
-        emails: [
-          {
-            stage: "72h_no_unlock",
-            sent: 8,
-            opened: 4,
-            clicked: 1,
-            returned: 2,
-            bought: 1,
-            revenue: 3.49,
-          },
-        ],
-      },
-    });
-    render(createElement(ApReport));
-    const campaigns = within(screen.getByRole("table", { name: "Email campaigns" }));
-    const rows = campaigns.getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(5);
-    for (const row of rows) {
-      // Status and Sent, then Opened and Clicked.
-      const cells = within(row)
-        .getAllByRole("cell")
-        .map((c) => c.textContent);
-      expect(cells.slice(2, 4)).toEqual(["—", "—"]);
-    }
-    expect(screen.getByText(/Opens and clicks are not recorded yet\./)).toBeInTheDocument();
-  });
-
   it("filters the feedback log from its headers' funnels", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
@@ -1430,7 +1366,7 @@ describe("report page, on screen", () => {
     expect(screen.getByText("No votes match the filters.")).toBeInTheDocument();
   });
 
-  it("filters the log by user ID, and the campaigns and chapters by their funnels", () => {
+  it("filters the log by user ID, and the chapters by their funnel", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
     const log = within(document.getElementById("feedback")!);
@@ -1440,16 +1376,6 @@ describe("report page, on screen", () => {
     fireEvent.change(users, { target: { value: `#${sub.user}` } });
     const want = payload.feedback.log.filter((r) => r.user === sub.user).length;
     expect(screen.getByText(`Feedback log · ${want} of ${want}`)).toBeInTheDocument();
-
-    const campaigns = within(screen.getByRole("table", { name: "Email campaigns" }));
-    const before = campaigns.getAllByRole("row").length;
-    fireEvent.click(campaigns.getByRole("button", { name: "Filter Status" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Filter status" }), {
-      target: { value: "Retired" },
-    });
-    const retired = payload.returns.campaigns.filter((c) => c.status === "Retired").length;
-    expect(campaigns.getAllByRole("row")).toHaveLength(1 + retired);
-    expect(before).toBe(1 + payload.returns.campaigns.length);
 
     const chapters = within(screen.getByRole("table", { name: "Chapters" }));
     fireEvent.click(chapters.getByRole("button", { name: "Filter Chapter" }));
@@ -1609,7 +1535,10 @@ describe("report page, on screen", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
     const nav = within(screen.getByRole("navigation", { name: "Report sections" }));
-    expect(nav.getByRole("link", { name: "Wizard" })).toHaveAttribute("aria-current", "true");
+    expect(nav.getByRole("link", { name: "Report view funnel" })).toHaveAttribute(
+      "aria-current",
+      "true"
+    );
     act(() =>
       seen(
         [
@@ -1622,7 +1551,9 @@ describe("report page, on screen", () => {
       )
     );
     expect(nav.getByRole("link", { name: "Chapters" })).toHaveAttribute("aria-current", "true");
-    expect(nav.getByRole("link", { name: "Wizard" })).not.toHaveAttribute("aria-current");
+    expect(nav.getByRole("link", { name: "Report view funnel" })).not.toHaveAttribute(
+      "aria-current"
+    );
   });
 
   it("keeps the section nav and the chapter sort in one row that scrolls, the current pill bold", () => {
@@ -1633,7 +1564,7 @@ describe("report page, on screen", () => {
     expect(nav).not.toHaveClass("flex-wrap");
     expect(nav.parentElement).toHaveClass("overflow-x-auto", "max-w-full");
     // The design's 700 for the section in view, 600 for the rest.
-    expect(within(nav).getByRole("link", { name: "Wizard" })).toHaveClass("font-bold");
+    expect(within(nav).getByRole("link", { name: "Report view funnel" })).toHaveClass("font-bold");
     expect(within(nav).getByRole("link", { name: "Chapters" })).toHaveClass("font-semibold");
     expect(within(nav).getByRole("link", { name: "Chapters" })).not.toHaveClass("font-bold");
     const pills = screen.getByRole("group", { name: "Sort chapters by" });
@@ -1691,6 +1622,27 @@ describe("report page, on screen", () => {
       );
     expect(bar("Email campaign")).toBe(100);
     expect(bar("Bookmark / direct")).toBeCloseTo(33.33);
+  });
+
+  it("colours the chapters by the figure shown, to a tenth", () => {
+    // Show all is green from 18%: 17.6% isn't, 17.96% reads "18.0%" and is. The paywall's
+    // bold green from 5%: 4.6% isn't, 4.96% reads "5.0%" and is.
+    const [a, b] = payload.chapters;
+    screenData.payload = {
+      ...payload,
+      chapterReading: { ...payload.chapterReading, recorded: true },
+      chapters: [
+        { ...a!, showMore: 0.176, paywall: 0.046, paywallSeen: 500, paywallClicked: 23 },
+        { ...b!, showMore: 0.1796, paywall: 0.0496, paywallSeen: 500, paywallClicked: 25 },
+      ],
+    };
+    render(createElement(ApReport));
+    const table = within(screen.getByRole("table", { name: "Chapters" }));
+    const cellOf = (text: string) => table.getByText(text);
+    expect(cellOf("17.6%").className).not.toContain("text-ap-good-ink");
+    expect(cellOf("18.0%").className).toContain("font-bold text-ap-good-ink");
+    expect(cellOf("4.6%").className).not.toContain("text-ap-good-ink");
+    expect(cellOf("5.0%").className).toContain("font-bold text-ap-good-ink");
   });
 
   it("gives the feedback log's comment the room left, and names each chapter alone", () => {
@@ -2084,6 +2036,7 @@ describe("the guided tour", () => {
       render(createElement(ApReport));
       const nav = within(screen.getByRole("navigation", { name: "Report sections" }));
       expect(nav.getAllByRole("link").map((l) => l.textContent)).toEqual([
+        "Report view funnel",
         "Wizard",
         "Guided tour",
         "Time & returns",
@@ -2199,5 +2152,168 @@ describe("maskContacts: a reader's words as the feedback log shows them", () => 
       "5 of 10",
     ])
       expect(maskContacts(kept), kept).toBe(kept);
+  });
+});
+
+describe("Came back within 7 days, any way (the #incoming-surveys 'Came back' replies)", () => {
+  // Finished 18, 19 and 20 Nov; the 20th's week is not over on the 26th.
+  const NOW = new Date("2026-11-26T12:00:00Z");
+  const finished = (id: number, at: string) => sub({ id, day: at.slice(0, 10), at });
+  const SUBS = [
+    finished(1, "2026-11-18T09:00:00Z"),
+    finished(2, "2026-11-18T20:00:00Z"),
+    finished(3, "2026-11-19T08:00:00Z"),
+    finished(4, "2026-11-20T15:00:00Z"),
+    // Before the replies were recorded: left out, whatever it has.
+    finished(5, "2026-11-17T09:00:00Z"),
+  ];
+  const back = (sid: number, at: string, source: string, via: string | null): ReaderReturn => ({
+    sid,
+    at,
+    source,
+    via,
+  });
+  const ROWS = [
+    // 1: the gift email, then its report on a later day: the first way back is what counts.
+    back(1, "2026-11-19T07:00:00Z", "email", "initial_gift"),
+    back(1, "2026-11-21T07:00:00Z", "report", null),
+    // 2: back only after its 7 days: not within them.
+    back(2, "2026-11-26T08:00:00Z", "report", null),
+    // 3: its report link, no email.
+    back(3, "2026-11-20T18:00:00Z", "report", null),
+    // 4: inside its week still, so waiting; 5: before the start.
+    back(4, "2026-11-21T10:00:00Z", "answer", "unlock_feedback"),
+    back(5, "2026-11-18T10:00:00Z", "report", null),
+  ];
+
+  it("counts the surveys whose week is over, by what brought each back first", () => {
+    expect(pingReturns(SUBS, ROWS, NOW)).toEqual({
+      from: "18 Nov 2026",
+      finished: 3,
+      cameBack: 2,
+      share: 2 / 3,
+      waiting: 1,
+      ways: [
+        { way: "Their report link, no email", readers: 1 },
+        { way: "Your Core Archetype, unlocked as a gift", readers: 1 },
+      ],
+    });
+  });
+
+  it("names a way back by AP › Emails, then the message's name, then plainly", () => {
+    const one = (r: ReaderReturn) =>
+      pingReturns([finished(1, "2026-11-18T09:00:00Z")], [r], NOW)!.ways[0]!.way;
+    expect(one(back(1, "2026-11-19T07:00:00Z", "answer", "unlock_feedback"))).toBe(
+      "Why didn’t you unlock?"
+    );
+    // A receipt's link campaign is no stage: the message's name for it.
+    expect(one(back(1, "2026-11-19T07:00:00Z", "report", "receipt"))).toBe("receipt email");
+    expect(one(back(1, "2026-11-19T07:00:00Z", "report", "email"))).toBe("An email link");
+    expect(one(back(1, "2026-11-19T07:00:00Z", "draft", null))).toBe(
+      "A survey begun on an earlier day"
+    );
+  });
+
+  it("is null when the rows could not be read, and none before the start", () => {
+    expect(pingReturns(SUBS, null, NOW)).toBeNull();
+    expect(pingReturns([finished(5, "2026-11-17T09:00:00Z")], [], NOW)).toMatchObject({
+      finished: 0,
+      cameBack: 0,
+      share: null,
+      waiting: 0,
+    });
+  });
+
+  it("reads the rows that can fall within 7 days of the range, page by page, in Berlin days", async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({
+      survey_submission_id: i + 1,
+      returned_at: "2026-11-19T07:00:00Z",
+      source: "report",
+      via: null,
+    }));
+    mockSupabaseFetch
+      .mockResolvedValueOnce({ ok: true, json: async () => full })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [
+          {
+            survey_submission_id: 7,
+            returned_at: "2026-11-20T07:00:00Z",
+            source: "email",
+            via: "initial_gift",
+          },
+        ],
+      });
+    const rows = await fetchReaderReturns("2026-11-18", "2026-11-21");
+    expect(rows).toHaveLength(1001);
+    expect(rows[1000]).toEqual({
+      sid: 7,
+      at: "2026-11-20T07:00:00Z",
+      source: "email",
+      via: "initial_gift",
+    });
+    const [first, second] = mockSupabaseFetch.mock.calls
+      .slice(-2)
+      .map(([p]) => new URL(`https://x${p}`));
+    expect(first!.pathname).toBe("/rest/v1/reader_return");
+    // From the range's first Berlin midnight to the one 8 days after its last.
+    expect(first!.searchParams.getAll("returned_at")).toEqual([
+      "gte.2026-11-17T23:00:00.000Z",
+      "lt.2026-11-28T23:00:00.000Z",
+    ]);
+    expect(second!.searchParams.get("offset")).toBe("1000");
+  });
+
+  it("fails loudly when the table cannot be read, so the route can say so", async () => {
+    mockSupabaseFetch.mockResolvedValueOnce({ ok: false, status: 404, json: async () => [] });
+    await expect(fetchReaderReturns("2026-11-18", "2026-11-21")).rejects.toThrow(
+      "reader_return failed (404)"
+    );
+  });
+
+  it("its info card starts on the same day as the page, in its query and in its words", () => {
+    const card = FIELDS["report.ping_returns"]!;
+    expect(card.query.text).toContain(`DATE '${RETURN_PINGS_FROM}'`);
+    // Moving the release day must move every sentence that names it.
+    const day = rangeLabel(RETURN_PINGS_FROM, RETURN_PINGS_FROM);
+    expect(card.formula.den).toContain(day);
+    expect(card.caveat).toContain(day);
+    expect(card.tables.find((t) => t.table === "reader_return")!.watch).toContain(day);
+  });
+
+  describe("on screen", () => {
+    const screenFilters = parseFilters(
+      { period: "custom", from: "2026-11-18", to: "2026-11-20" },
+      "2026-11-26"
+    );
+    const draw = (pings: ReaderReturn[] | null) => {
+      const f = factsFixture({ from: "2026-11-18", to: "2026-11-20", subs: SUBS.slice(0, 4) });
+      screenData.payload = page({
+        facts: f,
+        benchmark: f,
+        filters: screenFilters,
+        today: "2026-11-26",
+        now: NOW,
+        pings,
+      });
+      render(createElement(ApReport));
+    };
+
+    afterEach(() => cleanup());
+
+    it("draws the share, its count and the ways back", () => {
+      draw(ROWS);
+      expect(screen.getByText("Came back within 7 days, any way")).toBeInTheDocument();
+      // One decimal, as every rate on AP-Analytics (#734).
+      expect(screen.getByText("66.7%")).toBeInTheDocument();
+      expect(screen.getByText("2 of 3 who finished the survey")).toBeInTheDocument();
+      expect(screen.getByText("Your Core Archetype, unlocked as a gift")).toBeInTheDocument();
+      expect(screen.getByText(/1 more are counted once theirs are/)).toBeInTheDocument();
+    });
+
+    it("says when it could not be read", () => {
+      draw(null);
+      expect(screen.getByText(/Could not be read just now/)).toBeInTheDocument();
+    });
   });
 });

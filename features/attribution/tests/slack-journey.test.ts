@@ -790,8 +790,29 @@ describe("funnel, money, first page and returns", () => {
     ],
     [
       "EUR 0 chosen on Choose your price",
-      { gateCohort: true, freeUnlocks: ["chosen"] },
-      "Funnel: *€1.99 after the survey*  |  *Free* (chose €0 on Choose your price)",
+      { gateCohort: true, gateRevealArm: "choose", freeUnlocks: ["chosen"] },
+      "Funnel: *Choose your price after the survey*  |  *Free* (chose €0 on Choose your price)",
+    ],
+    [
+      "the price test's half on today's EUR 1.99 page",
+      { gateCohort: true, gateRevealArm: "fixed" },
+      "Funnel: *€1.99 after the survey*  |  *Free*",
+    ],
+    [
+      "the price test's half that chooses its price",
+      { gateCohort: true, gateRevealArm: "choose" },
+      "Funnel: *Choose your price after the survey*  |  *Free*",
+    ],
+    [
+      "the choosing half, EUR 1.99 if money is tight",
+      { gateCohort: true, gateRevealArm: "choose", paid: [{ amount: 1.99, currency: "EUR" }] },
+      "Funnel: *Choose your price after the survey*  |  *Paid €1.99*",
+    ],
+    [
+      // Mark's 50/50 (ended 26 Nov 2026): both of its pages sold the pre-unlock at EUR 1.99.
+      "the Core Archetype test's new page",
+      { gateCohort: true, gateRevealArm: "reveal" },
+      "Funnel: *€1.99 after the survey*  |  *Free*",
     ],
     [
       "a gift and the feedback grant",
@@ -824,6 +845,21 @@ describe("funnel, money, first page and returns", () => {
   });
 
   /**
+   * Marcus, #bugs-issues 27 Nov 2026: #2942's recording shows the EUR 1.99 page and #2943's
+   * "Choose your price", yet both posts read "Funnel: €1.99 after the survey". The funnel now
+   * names the page the half's line under it names.
+   */
+  it("tells the price test's two pages apart on the funnel line", () => {
+    const fixed = lines({ submissionId: 2942, gateCohort: true, gateRevealArm: "fixed" });
+    const choose = lines({ submissionId: 2943, gateCohort: true, gateRevealArm: "choose" });
+
+    expect(fixed[1]).toBe("Funnel: *€1.99 after the survey*  |  *Free*");
+    expect(fixed).toContain("€1.99 page: *Fixed €1.99* (today's page)");
+    expect(choose[1]).toBe("Funnel: *Choose your price after the survey*  |  *Free*");
+    expect(choose).toContain("€1.99 page: *Choose your price* (new page)");
+  });
+
+  /**
    * AP-Analytics' names, from AP's own builder (Eman, 5 Nov: one set of words). A renamed
    * funnel on the dashboard fails here until Slack says the same, and the other way round.
    */
@@ -851,6 +887,8 @@ describe("funnel, money, first page and returns", () => {
 
     expect(slackName({})).toBe(apName("after"));
     expect(slackName({ gateCohort: true })).toBe(apName("gate"));
+    // Today's page keeps the gate's name; only the half that chooses its price is named apart.
+    expect(slackName({ gateCohort: true, gateRevealArm: "fixed" })).toBe(apName("gate"));
     expect(slackName({ payToStart: true, payToStartOffer: "full" })).toBe(apName("full"));
     expect(slackName({ payToStart: true, payToStartOffer: "pre" })).toBe(apName("pre"));
     // And the window that decides the EUR 1.99 page's funnel is AP's.
@@ -1101,6 +1139,23 @@ describe("journey message safety", () => {
       amountText: "EUR 29.00",
     });
     expect(JSON.stringify(ordinary.blocks)).toContain("Jean_Luc");
+  });
+
+  it("keeps a plain @here or a bare link in a name as text: the name's line is verbatim", () => {
+    // Escaping stops `<!here>`; only `verbatim` stops Slack turning a plain "@here" into a
+    // mention of everyone in the channel, or a bare URL into a link.
+    const message = buildJourneyMessage(journey({ firstName: "@here https://evil.example" }), {
+      kind: "purchase",
+      planLabel: "Full report",
+      archetype: null,
+      amountText: "EUR 29.00",
+    });
+    const withName = message.blocks.filter((b) => JSON.stringify(b).includes("@here"));
+    expect(withName).toHaveLength(1);
+    expect(withName[0]).toMatchObject({
+      type: "context",
+      elements: [{ type: "mrkdwn", verbatim: true }],
+    });
   });
 
   it("puts the masked email in a code span, not through the markup escaper", () => {
@@ -1389,6 +1444,16 @@ describe("the State of Desire tick on the survey's message", () => {
     const message = buildJourneyMessage(journey(), { kind: "survey_completed", questionCount: 58 });
     expect(JSON.stringify(message.blocks)).not.toContain("State of Desire");
   });
+
+  // Every later edit (report opened, reading time, paid) rebuilds the message with no
+  // options, so the line has to come off the row's stamp or it is gone within minutes.
+  it("keeps saying so on every later edit, off the row's stamp", () => {
+    const message = buildJourneyMessage(journey({ stateOfDesireTicked: true }), {
+      kind: "survey_completed",
+      questionCount: 58,
+    });
+    expect(JSON.stringify(message.blocks)).toContain("State of Desire: *ticked*");
+  });
 });
 
 // Mark, 17 Nov: "do we show the 50/50 test split? … whether the Core Archetype was shown or
@@ -1453,5 +1518,77 @@ describe("the EUR 1.99 page's 50/50 on the survey's message", () => {
     expect(half({ payToStart: true, payToStartOffer: "full", gateRevealArm: "reveal" })).toBe(
       undefined
     );
+  });
+});
+
+/**
+ * The experiments a reader was in, on every post (sync, 23 Nov 2026). Before, #payments named
+ * only the landing page, the EUR 1.99 page's half reached no post but #incoming-surveys, a
+ * reader who came straight to /survey read "Not recorded", and E07 showed nowhere.
+ */
+describe("the experiments a reader was in, on every post", () => {
+  const surveyLines = (over: Partial<SubmissionJourney>) =>
+    (
+      (
+        buildJourneyMessage(journey(over), { kind: "survey_completed", questionCount: 58 })
+          .blocks as Array<{ type: string; text?: { text?: string } }>
+      ).find((b) => b.type === "section")?.text?.text ?? ""
+    ).split("\n");
+  const purchaseText = (over: Partial<SubmissionJourney>) =>
+    JSON.stringify(
+      buildJourneyMessage(journey(over), {
+        kind: "purchase",
+        planLabel: "Your Core Archetype",
+        archetype: null,
+        amountText: "EUR 1.99",
+      }).blocks
+    );
+  // #2891: came straight to /survey, no campaign, no landing cookie.
+  const straightToSurvey: Partial<SubmissionJourney> = {
+    arms: { landing: null, survey: null, pricing: null, paywall: null },
+    traffic: {
+      ...journey().traffic,
+      bucket: "Direct",
+      source: null,
+      medium: null,
+      landingPath: "/survey",
+    },
+  };
+
+  it("says a reader who came straight to /survey saw no landing page", () => {
+    expect(surveyLines(straightToSurvey)).toContain(
+      "Landing page design: *No landing page* (started on `/survey`)"
+    );
+  });
+
+  it("still says Not recorded when the first page was the landing page itself", () => {
+    expect(
+      surveyLines({
+        ...straightToSurvey,
+        traffic: { ...straightToSurvey.traffic!, landingPath: "/" },
+      })
+    ).toContain("Landing page design: *Not recorded*");
+  });
+
+  it("names the E07 gift email's arm once it is drawn", () => {
+    expect(surveyLines({ giftArm: "gift" })).toContain(
+      "Gift email (E07): *Gifted* (Core Archetype free on day 1)"
+    );
+    expect(surveyLines({ giftArm: "holdout" })).toContain(
+      "Gift email (E07): *Held out* (no gift email)"
+    );
+    expect(surveyLines({}).some((l) => l.startsWith("Gift email"))).toBe(false);
+  });
+
+  it("lists the EUR 1.99 page's half under the buyer's experiments on #payments", () => {
+    const text = purchaseText({ gateCohort: true, gateRevealArm: "reveal" });
+    expect(text).toContain("Experiments they were in");
+    expect(text).toContain("*€1.99 page*\\nCore Archetype shown (new page)");
+  });
+
+  it("lists the landing page and E07 on #payments the same way", () => {
+    const text = purchaseText({ ...straightToSurvey, giftArm: "holdout" });
+    expect(text).toContain("*Landing page design*\\nNo landing page (started on `/survey`)");
+    expect(text).toContain("*Gift email (E07)*\\nHeld out (no gift email)");
   });
 });

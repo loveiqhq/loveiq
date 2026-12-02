@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addDays, shortDate } from "@features/admin/server/ap/days";
+import { addDays, dayRange, shortDate } from "@features/admin/server/ap/days";
 import { classifySource, deviceClass, parseFacts } from "@features/admin/server/ap/facts";
 import {
   activeNarrowing,
@@ -44,6 +44,12 @@ describe("AP days", () => {
     expect(addDays("2026-10-01", -1)).toBe("2026-09-30");
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
     expect(shortDate("2026-09-21")).toBe("21 Sep");
+  });
+
+  it("writes a run of days as people say it, naming the month once when it is the same", () => {
+    expect(dayRange("2026-11-22", "2026-11-24")).toBe("22 to 24 Nov");
+    expect(dayRange("2026-11-30", "2026-12-02")).toBe("30 Nov to 2 Dec");
+    expect(dayRange("2026-11-24", "2026-11-24")).toBe("24 Nov");
   });
 });
 
@@ -233,6 +239,8 @@ describe("AP number format", () => {
     expect(fmt("pct", 23 / 80)).toBe("28.8%");
     expect(fmt("pct", 0.0015)).toBe("0.2%");
     expect(fmt("pct", 0.1245)).toBe("12.5%");
+    // 201 of 400 is 50.25%: its binary × 1000 is 502.4999…, still 50.3%.
+    expect(fmt("pct", 201 / 400)).toBe("50.3%");
     expect([0.6835, 0.0005, 0.00049, 0.9995, 0].map(tenths)).toEqual([684, 1, 0, 1000, 0]);
     // 0.05% is a tenth; under it, a rate above nothing reads "<0.1%", never "0.0%".
     expect(fmt("pct", 0.0005)).toBe("0.1%");

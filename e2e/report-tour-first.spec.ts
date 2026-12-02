@@ -57,6 +57,14 @@ const tapped = (page: Page, name: string) =>
     name
   );
 
+/**
+ * How long a tour stop may take to arrive after Next or Back. The tour moves on animation
+ * frames (the page scrolls, the spotlight travels, then the bubble is placed), and a CI runner
+ * that paints in software delivers them a second apart: one stop took 5 s there, which is
+ * Playwright's whole default wait. The wait is for the stop to be up, not a pause.
+ */
+const STOP_MS = 20_000;
+
 const bubble = (page: Page) => page.locator(".rv4-tour__bubble[data-state='in']");
 const button = (page: Page, name: string) =>
   bubble(page).getByRole("button", { name, exact: true });
@@ -66,7 +74,7 @@ const stepLabel = (page: Page) => bubble(page).locator(".rv4-tour__step");
 async function walkTour(page: Page): Promise<number> {
   let stops = 0;
   for (;;) {
-    await expect(bubble(page)).toBeVisible();
+    await expect(bubble(page)).toBeVisible({ timeout: STOP_MS });
     stops += 1;
     if (await button(page, "Finish").isVisible()) {
       await button(page, "Finish").click();
@@ -132,13 +140,13 @@ test.describe("Tour first, then the EUR 1.99 gate", () => {
     await expect(bubble(page)).toBeVisible({ timeout: 20_000 });
     await expect(bubble(page).getByRole("button", { name: "Skip Tour" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(bubble(page)).toBeVisible();
+    await expect(bubble(page)).toBeVisible({ timeout: STOP_MS });
     await expect(stepLabel(page)).toHaveText("Step 1 of 4");
 
     await button(page, "Next").click();
-    await expect(stepLabel(page)).toHaveText("Step 2 of 4");
+    await expect(stepLabel(page)).toHaveText("Step 2 of 4", { timeout: STOP_MS });
     await page.goBack();
-    await expect(stepLabel(page)).toHaveText("Step 1 of 4");
+    await expect(stepLabel(page)).toHaveText("Step 1 of 4", { timeout: STOP_MS });
     await expect(page.locator(".iug-page")).toHaveCount(0);
     await expect(page).toHaveURL(/\/report\?preview=1&v4=1&gate=tour$/);
 
