@@ -67,6 +67,7 @@ export function ExampleReviews({ place }: { place: "under" | "foot" }) {
     <Marquee
       label="Example reviews"
       seconds={48}
+      list
       rowClassName="flex shrink-0 snap-x gap-3 py-1 pr-3"
       className={`shrink-0 motion-safe:animate-mira-in [@media(max-height:480px)]:hidden ${place === "under" ? "-mx-5 w-[calc(100%+40px)] px-5 pt-2 sm:hidden" : "mx-auto w-full max-w-[760px] px-6 pb-1 pt-3 max-sm:hidden"}`}
       render={(copy) =>
