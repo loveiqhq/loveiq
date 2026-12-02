@@ -128,16 +128,21 @@ describe("host", () => {
     });
   });
 
-  it("can't mint identity tokens until the Google audience is configured", () => {
-    expect(json(prod.host)).not.toContain("sts:GetWebIdentityToken");
-    // Staging has its Google provider: the grant is pinned to that one audience and RS256.
-    const grant = Object.values(staging.host.findResources("AWS::IAM::Policy"))
-      .flatMap((p) => p.Properties.PolicyDocument.Statement)
-      .find((s: { Action: unknown }) => s.Action === "sts:GetWebIdentityToken");
-    expect(grant.Condition["ForAllValues:StringEquals"]["sts:IdentityTokenAudience"]).toEqual([
-      stageConfig("staging", "222222222222").googleWifAudience,
-    ]);
-    expect(grant.Condition.StringEquals["sts:SigningAlgorithm"]).toBe("RS256");
+  it("pins each stage's identity tokens to its own Google provider", () => {
+    for (const [host, stage] of [
+      [prod.host, "prod"],
+      [staging.host, "staging"],
+    ] as const) {
+      const grant = Object.values(host.findResources("AWS::IAM::Policy"))
+        .flatMap((p) => p.Properties.PolicyDocument.Statement)
+        .find((s: { Action: unknown }) => s.Action === "sts:GetWebIdentityToken");
+      const audience = stageConfig(stage, "222222222222").googleWifAudience;
+      expect(audience).toMatch(new RegExp(`/providers/${stage}$`));
+      expect(grant.Condition["ForAllValues:StringEquals"]["sts:IdentityTokenAudience"]).toEqual([
+        audience,
+      ]);
+      expect(grant.Condition.StringEquals["sts:SigningAlgorithm"]).toBe("RS256");
+    }
   });
 
   it("ships host scripts with infrastructure deploys only, never from CI", () => {

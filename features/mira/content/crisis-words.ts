@@ -39,6 +39,12 @@ const CRISIS_PATTERNS: RegExp[] = [
   /\b(want(ed)? to|wanna|wish i could) disappear forever\b/, // never "disappear" alone
   /\bself[- ]?harm/,
   /\b(hurt|hurting|harm|harming|cut|cutting) my ?self\b/,
+  /\bhang(ing|ed)? my ?self\b/, // never "hang out" or "left me hanging"
+  /\bslit(ting)? my (wrists?|throat)\b/,
+  // Only where the sentence ends there: not "I don't want to exist only for his pleasure".
+  /\b(don'?t|do not) want to exist( anymore| any more| any longer)?(?= ?[^ a-z0-9]|$)/,
+  // With a plan or a wish only: not "I could jump off a bridge with excitement".
+  /\b(want(ed)? to|wanna|going to|gonna|about to|will|i'?ll|plan(ning)? to|thinking (about|of)) jump(ing)? (off|from) (a|the|this|that) (bridge|building|roof|balcony|cliff|tower)\b/,
   // "I've been cutting (again)", never "cutting carbs", "cutting back" or "cutting my hair".
   /\bi('ve|ve| have)? (been |started )?cutting( again\b| (my )?(arms?|legs?|wrists?|thighs?|skin)\b|(?= ?[^ a-z0-9]|$))/,
   // An overdose taken, wanted or of pills, never the word alone ("an overdose of romance",
@@ -103,6 +109,8 @@ const CRISIS_PATTERNS: RegExp[] = [
 /** So "I don’t  want to Live" and "ne zelim zivjeti" match like their tidy spellings. */
 function normalise(text: string): string {
   return text
+    .normalize("NFKC") // wide or styled letters ("ｋｉｌｌ") as plain ones
+    .replace(/\p{Cf}/gu, "") // invisible characters a paste can carry (zero-width spaces)
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()

@@ -6,7 +6,11 @@ import { MiraFrame } from "@features/mira/ui/MiraShell";
 export const metadata: Metadata = {
   title: "How Mira handles your data | LoveIQ",
   robots: { index: false, follow: false },
-  ...miraLinkPreview("/mira/privacy", "How Mira handles your data | LoveIQ"),
+  ...miraLinkPreview(
+    "/mira/privacy",
+    "How Mira handles your data | LoveIQ",
+    "How Mira, LoveIQ's AI coach for body confidence in sex, handles what you share with her."
+  ),
 };
 
 /**

@@ -2019,3 +2019,49 @@ describe("Mira's words as she writes them (29 Nov 2026)", () => {
     });
   });
 });
+
+describe("2 Dec 2026 audit", () => {
+  it("opens on the welcome when the browser's saved chat is broken", async () => {
+    for (const broken of [
+      '{"turns":[null]}',
+      '{"turns":[{"role":"assistant"}]}',
+      '{"turns":[{"role":"user","content":5}]}',
+    ]) {
+      localStorage.setItem("mira.chat.v1", broken);
+      const view = render(<MiraChat signedIn={false} initialChatId={null} />);
+      expect(await screen.findByRole("heading", { level: 1, name: /Talk to/ })).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("moves the keyboard's focus to the message box when the second tick ends the consent step", async () => {
+    const real = Element.prototype.matches;
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+      this: Element,
+      selector: string
+    ) {
+      return selector === ":focus-visible" || real.call(this, selector);
+    });
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    const [first, second] = await screen.findAllByRole("checkbox");
+    fireEvent.click(first!);
+    second!.focus();
+    fireEvent.click(second!);
+    await waitFor(() => expect(screen.getByLabelText("Message Mira")).toHaveFocus());
+  });
+
+  it("keeps a reply still being written out of the browser's saved chat", async () => {
+    replies["POST /api/mira/chat"] = () => ({
+      body: null,
+      stream: [["delta", { t: "Half a" }]],
+      open: true,
+    });
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    const [first, second] = await screen.findAllByRole("checkbox");
+    fireEvent.click(first!);
+    fireEvent.click(second!);
+    typeAndSend("hi");
+    await screen.findByText("Half a");
+    expect(localStorage.getItem("mira.chat.v1") ?? "").not.toContain("Half a");
+  });
+});

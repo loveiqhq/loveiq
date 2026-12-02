@@ -52,6 +52,14 @@ describe("Mira's link previews", () => {
     });
   });
 
+  // Sign-up and privacy say what they are: "no account needed" was wrong on the sign-up page
+  // (2 Dec 2026 audit).
+  const OWN: Record<string, string> = {
+    "/mira/start":
+      "Create a free account to keep your chats with Mira, LoveIQ's AI coach for body confidence in sex.",
+    "/mira/privacy":
+      "How Mira, LoveIQ's AI coach for body confidence in sex, handles what you share with her.",
+  };
   it.each([
     ["/mira", chat],
     ["/mira/start", start],
@@ -68,7 +76,7 @@ describe("Mira's link previews", () => {
       expect(m.openGraph?.images).toEqual([
         { url: "/mira/opengraph-image", width: 1200, height: 630, alt },
       ]);
-      expect(m.description).toBe(DESCRIPTION);
+      expect(m.description).toBe(OWN[path] ?? DESCRIPTION);
       expect(m.robots).toEqual({ index: false, follow: false });
     }
   );
