@@ -28,7 +28,7 @@ import {
   type ChatSummary,
 } from "./MiraSidebar";
 import { Marquee } from "./Marquee";
-import { ExampleReviews } from "./reviews/ExampleReviews";
+import { ReportReviews } from "./reviews/ReportReviews";
 import { ReviewsWelcome } from "./reviews/PublicReviews";
 import { defaultSpeaker, type Speaker } from "./voice/say";
 import { forSpeech, recognitionLang, sentences } from "./voice/speech";
@@ -1683,7 +1683,7 @@ function Chat({
                   ) : null}
                   {/* Phones: the example reviews after the consent step, which comes first (the
                   centring above lets a tall welcome scroll instead of losing its top). */}
-                  {showWelcome && !signedIn ? <ExampleReviews place="under" /> : null}
+                  {showWelcome && !signedIn ? <ReportReviews place="under" /> : null}
                 </div>
 
                 <p aria-live="polite" className="sr-only">
@@ -1970,7 +1970,7 @@ function Chat({
                   <div aria-hidden="true" className="hidden min-h-0 flex-1 sm:block" />
                 ) : null}
                 {showWelcome ? <ReviewsWelcome place="foot" /> : null}
-                {showWelcome && !signedIn ? <ExampleReviews place="foot" /> : null}
+                {showWelcome && !signedIn ? <ReportReviews place="foot" /> : null}
                 <p className="shrink-0 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5 text-center text-[12px] leading-snug text-ap-muted sm:pb-5">
                   Mira is an AI and can be wrong. She is not a therapist ·{" "}
                   <button type="button" onClick={() => setSupportOpen(true)} className="underline">

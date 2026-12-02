@@ -6,7 +6,7 @@ import { FOCUS_RING } from "./kit";
 /**
  * A row that glides sideways on its own (2 Dec 2026, Eman: "make the testimonials move", and the
  * starter prompts above the box on phones), within WCAG 2.2.2: it stops while a pointer rests on it
- * or anything in it has the keyboard's focus, its Pause button stops it until pressed again, and it
+ * or anything in it has the keyboard's focus, its Pause button (unless `pauseButton` is off) stops it until pressed again, and it
  * never moves for anyone who asks for less motion (the row then scrolls by hand, as before). The
  * items are drawn twice so the loop has no seam; the copy is hidden from screen readers and the tab
  * order (`render(true)` leaves its buttons out of it), but a tap on it works like the original.
@@ -20,6 +20,7 @@ export function Marquee({
   fadeClassName = "[mask-image:linear-gradient(to_right,transparent,#000_24px,#000_calc(100%-24px),transparent)]",
   phoneOnly = false,
   list = false,
+  pauseButton = true,
   className = "",
 }: {
   label: string;
@@ -33,6 +34,8 @@ export function Marquee({
   phoneOnly?: boolean;
   /** The items are `<li>`s: both rows are lists, so a screen reader says how many there are. */
   list?: boolean;
+  /** Off: no Pause button; the row still stops on hover and focus (a tap on phones) and for reduced motion. */
+  pauseButton?: boolean;
   className?: string;
 }) {
   const [paused, setPaused] = useState(false);
@@ -61,22 +64,24 @@ export function Marquee({
           </Row>
         </div>
       </section>
-      <button
-        type="button"
-        onClick={() => setPaused((p) => !p)}
-        aria-pressed={paused}
-        aria-label={paused ? `Play: ${label}` : `Pause: ${label}`}
-        title={paused ? "Play" : "Pause"}
-        className={`absolute right-0 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-ap-line bg-white/95 text-ap-body shadow-sm motion-reduce:hidden ${phoneOnly ? "sm:hidden" : ""} ${FOCUS_RING}`}
-      >
-        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-          {paused ? (
-            <path d="M3 1.5v9l7.5-4.5z" />
-          ) : (
-            <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" />
-          )}
-        </svg>
-      </button>
+      {pauseButton ? (
+        <button
+          type="button"
+          onClick={() => setPaused((p) => !p)}
+          aria-pressed={paused}
+          aria-label={paused ? `Play: ${label}` : `Pause: ${label}`}
+          title={paused ? "Play" : "Pause"}
+          className={`absolute right-0 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-ap-line bg-white/95 text-ap-body shadow-sm motion-reduce:hidden ${phoneOnly ? "sm:hidden" : ""} ${FOCUS_RING}`}
+        >
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+            {paused ? (
+              <path d="M3 1.5v9l7.5-4.5z" />
+            ) : (
+              <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" />
+            )}
+          </svg>
+        </button>
+      ) : null}
     </div>
   );
 }
