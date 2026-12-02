@@ -24,7 +24,7 @@ GDPR Art. 35 requires a DPIA when processing involves "systematic monitoring of 
 | Engagement analytics              | analytics_event rows (from 2026-10-16 incl. report chapter reading time and actions, pre-report slides skipped), survey_behavior_event rows (from 2026-10-16 incl. `is_tablet`), scroll depth, time-on-section, click telemetry; funnel_event rows (from 2026-10-16 incl. each survey intro card and its Back and Skip); landing section time (PostHog and GA4) | our own tables: legitimate interest since 2026-09-18 (privacy policy §7.4); funnel_event: every visitor from 2026-10-16 (visitor ID cookie with consent, a page-only id held in memory otherwise), legitimate interest; GA4: cookies and identifiers with consent, cookieless events on every visit from 2026-10-16 (Google Consent Mode), legitimate interest | Supabase (`analytics_event`, `survey_behavior_event`, `funnel_event`) + GA4 + Microsoft Clarity + PostHog |
 | Admin operations                  | admin email, action, IP, target resource                                                                                                                                                                                                                                                                                                                        | legitimate interest (operational forensics)                                                                                                                                                                                                                                                                                                                    | Supabase (`admin_action_log`)                                                                             |
 | GDPR DSAR                         | email, action (export/delete), admin email, IP, rows_affected JSON                                                                                                                                                                                                                                                                                              | legal obligation (Art. 17 / Art. 20)                                                                                                                                                                                                                                                                                                                           | Supabase (`data_subject_request_log`)                                                                     |
-| Mira, the AI coach (beta, §7)     | what people write about their sex life and health, Mira's replies, account data, labels, ratings, feedback, body check answers, nudge records, a random browser id; IP and email in rate-limit counters                                                                                                                                                         | explicit consent (Art. 6(1)(a), 9(2)(a)) for coaching and rated-reply text; contract for the account and its emails; legitimate interest for steps, ratings, nudge opens and abuse prevention                                                                                                                                                                  | Supabase (Zurich), the browser (chats without an account), Anthropic (30 days)                            |
+| Mira, the AI coach (beta, §7)     | what people write about their sex life and health, Mira's replies, account data, labels, ratings, feedback, body check answers, nudge records, a random browser id; IP and email in rate-limit counters; from 2026-11-21 weekly sessions and from 2026-11-22 goals, journal, self-checks, voice sessions, passkeys and devices                                  | explicit consent (Art. 6(1)(a), 9(2)(a)) for coaching and the Art. 9 features; contract for the account and its emails; legitimate interest for steps, ratings, email opens and clicks and abuse prevention                                                                                                                                                    | Supabase (Zurich; from 2026-11-24 also chats without an account), the browser, Anthropic (30 days)        |
 
 ## 2. Categories of data subjects
 
@@ -171,6 +171,7 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
 
 ## 6. Outstanding gaps (re-review when these change)
 
+- **Mira's on-device voice downloads from Hugging Face (2026-11-30)**: for English, when ElevenLabs' voice isn't used, the browser fetches Phonon's model files (about 65 MB) from Hugging Face's servers, which see the IP address and user agent. Named on /mira/privacy; self-hosting the files on our own domain removes the recipient.
 - **Off-Supabase backup — CLOSED 2026-10-29**: a weekly encrypted copy in Vercel Blob (Frankfurt), kept 30 days ([DISASTER_RECOVERY.md](../runbooks/DISASTER_RECOVERY.md) §1).
 - **F-09 pre-consent third-party loads — PARTIALLY CLOSED (2026-08-10).** Session
   recording no longer loads before consent: Hotjar and Contentsquare were removed
@@ -247,59 +248,132 @@ names the use of AI to steer the interaction with the people concerned.
 3. Daily nudge emails, on by default for account holders, written by the model from the last chat.
 4. Seeing whether Mira helps, and improving her: labels from Mira's replies (intake question
    answered, a new chat's topic, a referral, the support panel shown), the body check (Body
-   Appreciation Scale-2) at the start and after 28 days, thumbs, the text of a rated reply only
-   with the optional consent, feedback, the recommend score and a log of steps.
+   Appreciation Scale-2) at the start and after 28 days, thumbs (never the reply's text, since
+   2026-11-21), feedback, the recommend score and a log of steps.
 5. Safety and abuse prevention: the crisis rails, the stop for minors, rate limits and daily caps.
 6. Site analytics, as on every page of loveiq.org (PostHog, Microsoft Clarity, Google Analytics,
    Google Ads and Tag Manager, CookieYes).
+7. Self-checks (from 2026-11-22, §7.16): the anxiety, mood and loneliness questionnaires for
+   self-reflection and, with the person's permission, for Mira's coaching.
+8. Weekly sessions (from 2026-11-21), only for account holders who book one: a weekly 15-minute
+   slot, the calendar invite by email, a reminder email 30 to 60 minutes before each session, and
+   whether a reminded session was opened within 30 minutes of its start.
+9. Keeping chats without an account (from 2026-11-24, Eman: "so we have access to everything",
+   after a signed-out demo's poor answer could not be looked at): under the browser's random id,
+   from the first message sent after the tick that names it, to coach (the chat moves into an
+   account at sign-up) and for the team to read to improve Mira.
 
-**Data subjects**: adults (18+) using Mira without an account (the chat lives in their browser) or
-with a free account; the people they write about (partners, former partners, family); people
+**Data subjects**: adults (18+) using Mira without an account (the chat lives in their browser and,
+from 2026-11-24, in `mira_chat` under the browser id) or with a free account; the people they
+write about (partners, former partners, family); people
 under 18 who use Mira despite the 18+ tick, until they say their age. Team members' own browsers
 are left out of Mira's statistics.
 
 **Personal data**
 
-- Art. 9 (sex life, health): the messages and Mira's replies; for account holders the saved chats
-  (`mira_chat`, `mira_message`); the labels, among them `crisis_shown` with the country
-  (`mira_event`); body check answers and score (`mira_body_check`); the LoveIQ result on opt-in;
-  a rated reply's text with consent.
+- Art. 9 (sex life, health): the messages and Mira's replies; the saved chats (`mira_chat`,
+  `mira_message`): an account holder's while memory is on and, from 2026-11-24, a browser's
+  without an account (`mira_chat.anon_id`, with the consent version it was kept under); the
+  labels, among them `crisis_shown` with the country
+  (`mira_event`); body check answers and score (`mira_body_check`); self-check answers
+  (`mira_check`, scored by the app; §7.16); the LoveIQ result on opt-in.
+- Art. 9, Challenges & goals (from 2026-11-22, §7.13): an account holder's goals in their own
+  words, with an optional number of days a week, and the days they ticked them (`mira_goal`,
+  `mira_goal_log`); exported and erased with the account by the data-request tool (§4).
+- Art. 9, also from 2026-11-22: what "Notify me" and "Find my challenge" say about the person's
+  challenge (§7.12), voice sessions with their key points (§7.15) and the daily journal (§7.17).
 - Account (`mira_user`): email, name, gender, country, coaching style, settings (memory, test
-  result, nudge time, time zone, frequency, kinds, pause or stop with an optional reason), and each
-  consent with its time and wording version.
+  result, nudge time, time zone, frequency, kinds, pause or stop, a stop's optional reason only in
+  the log below; from 2026-11-21 the language Mira replies in, and light or dark and the text
+  size), and the latest sign-in's consent with its time and wording version.
 - Usage: the log of steps (`mira_event`: event names, times and small properties, never words
-  except a rated reply's text with consent and the person's own feedback), nudge records
+  except the person's own feedback and the note they may add when stopping nudges), nudge
+  records
   (`mira_nudge`: kind, fixed subject, day, sent, delivered, first opened, clicked) and sign-in code
   rows (`mira_sign_in_code`: address, time, guesses).
-- Technical: a random browser id (`mira_anon` cookie, one year), the sign-in cookie (`mira-auth`),
-  IP and email addresses as rate-limit keys (Upstash), request logs (Vercel).
-- Analytics: what the site-wide tools record on Mira's pages, which includes the chat as it
-  appears on screen.
+- Ratings and quotes (`mira_review`, from 2026-11-22; §7.14): an account's one rating (1 to 5)
+  and, only with its own consent, one sentence with the first name or initials and age range the
+  person chose, its consent version and time, and its review status. Covered by data requests
+  (export by the account; erased with the account) and purged by an under-18 stop.
+- Technical: a random browser id (`mira_anon` cookie, one year; from 2026-11-24 it also keys the
+  chat kept without an account), the sign-in cookie (`mira-auth`),
+  the display choice (`mira_look` cookie, one year, Mira's pages only: light, dark or system and the
+  text size, with or without an account), an email link's signed token (`mira_link` cookie,
+  httpOnly, one hour, sent only to the link's own page, so the token stays out of page addresses;
+  decision 10 of 2026-11-22), the under-18 mark of a browser (`mira_minor` cookie, httpOnly, one
+  year), IP and email addresses as rate-limit keys (Upstash), request logs (Vercel).
+- Sign-in and security (from 2026-11-22): passkeys (`mira_passkey`: credential id, public key,
+  signature counter, transports, synced or not, a label, made and last used; no biometric data,
+  which never leaves the device); signed-in devices (`mira_session`: the Supabase session id, how
+  the person signed in, a device label from the user agent such as "iPhone · Safari", the
+  approximate city at sign-in from Vercel's geo header, made and last seen; never the IP); a change
+  of email waiting for its code (`mira_email_change`: the new address, a keyed hash of the code,
+  when, guesses used); passkey challenges (`mira_webauthn_challenge`, random, 5 minutes); when
+  Google last confirmed the address (`mira_user.google_connected_at`); a short-lived cookie with a
+  challenge's id (`mira-passkey`, 5 minutes).
+- Weekly session (`mira_session_slot`: weekday, local time, time zone, the invite's update count,
+  reminders paused; `mira_session_reminder`: each reminded start, and when the session was opened
+  within 30 minutes of it). Times only, never words; the session emails carry no chat content.
+- Analytics: what the site-wide tools record on Mira's pages, which includes everything shown
+  there: the chat, goals, the journal, voice captions and sessions with their key points, the
+  finder and the picks, a rating's words, and the self-checks' answers and results (M5).
 
 **Flow**: the browser sends each message with the chat so far (the latest 24 turns) to
 `/api/mira/chat` on Vercel in Frankfurt. A message plainly about suicide or self-harm gets a fixed
 reply and support lines without a model call (`features/mira/server/safety.ts`). Otherwise the
 route sends the fixed instructions (no personal data), the person's context and the turns to
 Anthropic's Messages API. It sets no `inference_geo`, so Anthropic routes the request globally. For
-account holders with memory on, the turns are stored in Supabase in Zurich. Anonymous chats stay in
-the browser's local storage until a sign-up carries them into the account. Nothing logs the prompt
-or the conversation.
+account holders with memory on, the turns are stored in Supabase in Zurich. Without an account
+the browser keeps the chat in its local storage and, from 2026-11-24, each answered exchange (a
+crisis one too) is also stored in Supabase under the browser id, once the browser agreed to the
+tick that names it: the version is checked on every message and stored with the chat, and nothing
+is stored for a browser stopped as under 18 or for a message the sign-up card holds back. A sign-up
+moves that chat into the account in one update, or deletes it when the account keeps no chats.
+Nothing logs the prompt or the conversation.
 
 ### 7.3 Recipients and transfers
 
-| Recipient                                             | Role                              | What it receives                                                                  | Where, and transfer basis                                                                          |
-| ----------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Anthropic Ireland, Limited, with Anthropic, PBC (USA) | Processor (Commercial Terms, DPA) | the messages, the chat so far, the person's context; the nudge prompts            | stored in the USA; requests routed to the USA, Europe, Asia or Australia; SCCs (Modules 2 and 3)   |
-| Supabase Inc.                                         | Processor                         | everything Mira stores, and the sign-in users                                     | Zurich (`eu-central-2`): Swiss adequacy decision; Supabase Inc.'s own access: its DPA (to confirm) |
-| Vercel Inc.                                           | Processor                         | every request (IP, user agent, URL), messages in transit                          | functions in Frankfurt (`fra1`); company in the USA: DPF and SCCs                                  |
-| Resend Inc.                                           | Processor                         | email address, sign-in codes, nudge text; opens and clicks with IP and user agent | USA: SCCs                                                                                          |
-| Upstash Inc.                                          | Processor                         | rate-limit keys: IP address, email address, browser id                            | region to confirm; SCCs in its DPA (to confirm)                                                    |
-| Google Ireland Ltd. (Sign in with Google)             | Independent controller            | the email address it confirms, and that the person signed in to the "Mira" client | USA: DPF                                                                                           |
-| PostHog Inc.                                          | Processor                         | events, autocapture and session recordings of Mira's pages, chat text included    | EU (Frankfurt); PostHog Inc. is in the DPF                                                         |
-| Microsoft Ireland Operations Ltd. (Clarity)           | Independent controller            | recordings and heatmaps of Mira's pages, chat text included, without consent      | USA: DPF                                                                                           |
-| Google Ireland Ltd. (Analytics, Tag Manager)          | Processor                         | page views and events; identifiers only with cookie consent                       | USA: DPF                                                                                           |
-| Google Ireland Ltd. (Ads)                             | Independent controller            | its tag runs on Mira's pages and may set `_gcl_au` before the banner is answered  | USA: DPF                                                                                           |
-| CookieYes Ltd.                                        | Processor                         | the consent record                                                                | UK: adequacy decision                                                                              |
+| Recipient                                             | Role                                           | What it receives                                                                                                                                            | Where, and transfer basis                                                                          |
+| ----------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Anthropic Ireland, Limited, with Anthropic, PBC (USA) | Processor (Commercial Terms, DPA)              | the messages, the chat so far, the person's context; nudge and key-point prompts                                                                            | stored in the USA; requests routed to the USA, Europe, Asia or Australia; SCCs (Modules 2 and 3)   |
+| Supabase Inc.                                         | Processor                                      | everything Mira stores, and the sign-in users                                                                                                               | Zurich (`eu-central-2`): Swiss adequacy decision; Supabase Inc.'s own access: its DPA (to confirm) |
+| Vercel Inc.                                           | Processor                                      | every request (IP, user agent, URL), messages in transit                                                                                                    | functions in Frankfurt (`fra1`); company in the USA: DPF and SCCs                                  |
+| Resend Inc.                                           | Processor                                      | every Mira email (below); opens and clicks with IP and user agent                                                                                           | USA: SCCs                                                                                          |
+| Upstash Inc.                                          | Processor                                      | rate-limit keys: IP address, email address, browser id                                                                                                      | region to confirm; SCCs in its DPA (to confirm)                                                    |
+| Google Ireland Ltd. (Sign in with Google)             | Independent controller                         | the email address it confirms, and that the person signed in to the "Mira" client                                                                           | USA: DPF                                                                                           |
+| PostHog Inc.                                          | Processor                                      | events, autocapture and session recordings of everything on Mira's pages (M5)                                                                               | EU (Frankfurt); PostHog Inc. is in the DPF                                                         |
+| Microsoft Ireland Operations Ltd. (Clarity)           | Independent controller                         | recordings and heatmaps of everything on Mira's pages, without consent (M5)                                                                                 | USA: DPF                                                                                           |
+| Google Ireland Ltd. (Analytics, Tag Manager)          | Processor                                      | page views and events; identifiers only with cookie consent                                                                                                 | USA: DPF                                                                                           |
+| Google Ireland Ltd. (Ads)                             | Independent controller                         | its tag runs on Mira's pages and may set `_gcl_au` before the banner is answered                                                                            | USA: DPF                                                                                           |
+| CookieYes Ltd.                                        | Processor                                      | the consent record                                                                                                                                          | UK: adequacy decision                                                                              |
+| Eleven Labs Inc. (ElevenLabs, from 2026-11-30)        | Processor (its Terms with the DPA, self-serve) | the text of Mira's replies, a sentence at a time, and their language, for signed-in adults who use Talk or Read aloud; never the person's voice or messages | USA: DPF and SCCs (its DPA, 8 Apr 2026); each clip deleted from the account's history once sent    |
+| Hugging Face, Inc.                                    | Hosts the on-device voice's files (Phonon)     | the browser's IP address and user agent when it downloads them (English, when ElevenLabs' voice isn't used)                                                 | USA: a direct download by the browser (§6: self-host to remove it)                                 |
+
+Weekly sessions add no recipient: Resend sends their emails (the address, and the invite with the
+session's day, time and zone). A calendar the person adds the session to (from the invite, the
+download or the Google Calendar link) keeps that entry under its provider's own terms.
+
+**The person's context sent to Anthropic**: the coaching style and, for account holders, name,
+gender, country, reply language, the goals on the go with this week's ticks and the weekly
+session's slot; only with their switches, the LoveIQ result, the journal's last 7 days (the notes
+only with the second switch), each self-check's latest band from the last 90 days and whether
+that mood check's question 9 was above "Not at all". When a weekly session opens, the last
+remembered chat goes too, never one that held a crisis in the last 14 days; when a voice session
+ends, its words go once more, to write its key points.
+
+**Every Mira email goes through Resend**: sign-in codes and change-of-email codes, nudges,
+weekly-session invites, changes and reminders, journal reminders, the note to the old address
+after a change of email and the note to the account when a passkey is added. Open and click
+tracking is on for the whole sending domain (§6), so Resend records each email's delivery, opens
+and clicked links with the IP address and user agent.
+
+**The team's data tool**: Jarvis's live-data tool (`query_product_data`, `app/api/mcp/route.ts`),
+open to staff only, reads the production database with the service role, and its answers go into
+the staff member's Claude conversation (Anthropic). It masks columns by name (email addresses,
+gender, display names and the self-checks' `answers` among them) but does not leave out the
+`mira_*` tables, so chat words (`mira_message.content`), goal words, journal notes and ratings,
+voice key points and names (`mira_user.name`) can currently be read through it. Whether to leave
+`mira_*` out, as the team export does (R3.8), is an open decision for Eman (7.9, point 7).
 
 Google's roles are Google's own list: Analytics and Tag Manager are processor services, Google Ads a
 controller service ([business.safety.google/adsservices](https://business.safety.google/adsservices/)).
@@ -339,18 +413,23 @@ controller service ([business.safety.google/adsservices](https://business.safety
 
 ### 7.4 Necessity and proportionality
 
-- **Lawful basis** per purpose: [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A16 to A19. Coaching rests on
-  explicit consent (Art. 6(1)(a), 9(2)(a)): a required tick before a first message without an
-  account ("I'm 18 or older, and I agree that Mira may process what I share about my sex life and
-  health to coach me, and to count, without my words, how Mira is used and whether she helps. Our
-  analytics tools also see what I type."), or at sign-up a required "Mira may process what I share
+- **Lawful basis** per purpose: [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A16 to A19 and A21 to A26.
+  Coaching rests on explicit consent (Art. 6(1)(a), 9(2)(a)): a required tick before a first
+  message without an account ("I'm 18 or older, and I agree that Mira may process what I share
   about my sex life and health to coach me, and to count, without my words, how Mira is used and
-  whether she helps". The wording's version is stored with each consent.
-- **Purpose limitation**: chats are used for coaching, never for advertising. We do not train
-  models on them, and Anthropic may not.
-- **Data minimisation**: Mira works without an account (10 messages, then a free account; a crisis
-  message is always answered). The profile asks for little. Chats are stored only while memory is
-  on. The test result and a rated reply's text are used only on opt-in, both off by default. The
+  whether she helps. Mira keeps our conversation, to coach me and so her team can read it to
+  improve her. Our analytics tools also see what I type.", version `mira-2026-11-24`, which added
+  its second sentence), or at sign-up a required "Mira may process what I share about my sex life
+  and health to coach me, and to count, without my words, how Mira is used and whether she
+  helps". The wording's version is stored with each consent, and with each chat kept without an
+  account (only the current version's are kept).
+- **Purpose limitation**: chats are used for coaching and, for chats kept without an account,
+  read by the team to improve Mira (2026-11-24), never for advertising. We do not train models on
+  them, and Anthropic may not.
+- **Data minimisation**: Mira works without an account (one message, then a free account; a crisis
+  message is always answered). The profile asks for little. An account's chats are stored only
+  while memory is on, and a chat without an account only after the tick that names keeping it.
+  The test result is used only on opt-in, off by default. A rating keeps the thumbs only. The
   labels and the log of steps hold ids, never words. The model gets the latest 24 turns. Prompts
   and chats are never logged. Nudge subjects are neutral, the inbox preview line is hidden, and a
   nudge's words live only in the chat. Ops alerts carry counts only. Team browsers are left out of
@@ -360,7 +439,18 @@ controller service ([business.safety.google/adsservices](https://business.safety
 - **Transparency**: the consent ticks link to Mira's notice, which has a recipients table; the
   privacy policy covers Mira in §3.5, §5, §6, §7 and §9.
 - **Rights**: chats and the account can be deleted in Settings; data requests (access, copy,
-  deletion) cover all Mira data; the DPO is named in both notices.
+  deletion) cover all Mira data, from 2026-11-22 also passkeys (ids, labels, public keys), devices
+  and a pending change of email (never a code's hash or a challenge); the DPO is named in both
+  notices. From 2026-11-23 a copy leaves out what a browser did before signing in, which on a
+  shared browser can be someone else's (Art. 15(4)); the export's note says so, and the chat
+  carried into the account at sign-in is the account's own and included. From 2026-11-24 the
+  chats kept without an account are left out the same way, unless one came into the account;
+  without an account, "Delete this chat" on the chat page deletes every chat kept from that
+  browser, and the notice says an email request can't be matched to a browser's chat (Art.
+  11(2)). The staff data-subject tool (`features/admin/server/data-subject.ts`) exports the
+  weekly session's `mira_session_slot` and `mira_session_reminder` rows and erases them with the
+  account (by cascade); a weekly session is changed, its reminders paused or the session cancelled
+  in Settings, and every session email has a stop link.
 - **Alternatives**: EU-only processing (Claude on Google Cloud or Amazon Bedrock in the EU) was
   asked for on Sanjin's coach board; Anthropic's own API was chosen on 19 Nov 2026. Revisit before
   Mira leaves the beta.
@@ -378,13 +468,25 @@ details.
   Gmail and Workspace addresses, never for `admin_users`); Mira's own sign-in cookie; neutral
   sender and subject on every email and a hidden neutral preview line; backups encrypted and kept
   30 days; nothing logs the conversation.
+- **Staff access**: AP's Mira pages show counts and ids, and the words of ratings waiting for
+  approval (7.14); Jarvis's live-data tool can currently read the `mira_*` tables, chat words
+  included (7.3, "The team's data tool"), an open decision for Eman (7.9, point 7). From
+  2026-11-24 that includes chats kept without an account, which the team reads to improve Mira
+  under that chat's consent.
 - **Residual**: low to medium.
 
 #### M2 — Minors (HIGH before, MEDIUM after)
 
 - **Measures**: an 18+ tick before the first message and at sign-up; the terms of use require 18+.
-  Anyone who says they are under 18 is stopped for good on that account or browser: nudges off,
-  the account's saved chats deleted, a browser chat cleared.
+  Anyone who says they are under 18 is stopped for good on that account or browser
+  (`server/minor.ts`): a browser chat is cleared, with every chat Mira kept from that browser
+  (2026-11-24), and nothing more is kept from it; the account's nudges go off, its reply language
+  and display choices are cleared, and its saved chats, goals, journal, self-check and body check
+  results (with the account's earlier counts of the mood check's support lines), voice sessions,
+  rating and words, passkeys, weekly session (without any email), "Notify me" requests and the
+  finder's outcome, and a pending change of email are deleted. From then on Settings refuses
+  changes and Mira's feature routes refuse the account (403), except deleting goals, taking back a
+  rating and signing devices out; no reminder job emails it.
 - **Residual**: medium. Age is self-declared; there is no age verification.
 
 #### M3 — Crises: suicide, self-harm, abuse (HIGH before, MEDIUM after)
@@ -392,8 +494,14 @@ details.
 - **Measures**: a plain crisis message gets a fixed reply and support lines without a model call,
   and is never stopped by any limit; the model ends a reply with `[[CRISIS]]` when a stop rail
   fires, which opens the support panel; support lines for nine countries, checked on 2026-11-20
-  (re-check by 2027-02-20); no nudge for 14 days after a crisis.
-- **Residual**: medium. Keyword and model detection can miss a crisis.
+  (re-check by 2027-02-20); no nudge, journal reminder or weekly-session reminder for 14 days
+  after a crisis, and a weekly session never opens with a chat that held a crisis in the last 14
+  days; a mood check whose question 9 was above "Not at all" starts the same 14 days for nudges
+  and journal reminders (7.16, S2). Mira replies in the language the person writes in, or one they choose in Settings (from
+  2026-11-21); the languages offered are only those whose crisis words the fixed check reads, and
+  the fixed crisis reply, the under-18 message and the support lines stay in English.
+- **Residual**: medium. Keyword and model detection can miss a crisis. A message in a language the
+  fixed check doesn't read relies on the model's marker alone, as before.
 
 #### M4 — Wrong or harmful model output (HIGH before, MEDIUM after)
 
@@ -402,20 +510,28 @@ details.
   in the terms, the beta label, a fallback model, and ratings and feedback read by the team.
 - **Residual**: medium.
 
-#### M5 — Analytics see the chat (HIGH, owner's accepted risk)
+#### M5 — Analytics see the chat and every other Mira screen (HIGH, owner's accepted risk)
 
-PostHog and Microsoft Clarity record Mira's pages, including the chat text shown on screen;
-Google's tags and CookieYes load too. Clarity runs without consent site-wide (owner decision
-2026-08-10), and Microsoft is an independent controller in the USA with no per-person deletion.
+PostHog and Microsoft Clarity record Mira's pages unmasked, including everything shown on them:
+the chat, goals, the journal, voice captions and sessions with their key points, the finder and
+the picks, a rating's words, and the self-checks' answers and results. Google's tags and
+CookieYes load too. Clarity runs without consent site-wide (owner decision 2026-08-10), and
+Microsoft is an independent controller in the USA with no per-person deletion.
 
 - **Measures**: disclosure only: the chat consent says "Our analytics tools also see what I type",
-  and both notices say so. PostHog is a processor in the EU.
+  the goals page, the journal's settings and the note before a first self-check say the tools see
+  those screens, and Mira's notice lists what they see. PostHog is a processor in the EU.
 - **Why it stays high**: Art. 9 content reaches an independent controller in the USA. The basis the
   privacy policy states for this measurement, legitimate interest (§7.4), is not an Art. 9(2)
   condition, and the explicit consent's purpose is coaching, so whether the sentence inside it
   covers analytics is doubtful.
 - **What would lower it** (not taken, by owner decision): mask the chat in both tools
   (`data-clarity-mask`, PostHog's `ph-no-capture`), or not load them on `/mira`.
+- **Since 2026-11-22, the self-checks too** (§7.16, S3): PostHog and Clarity also record the
+  answers and results of the anxiety, mood and loneliness checks, health data under Art. 9, on
+  the same basis the privacy policy states (legitimate interest, §7.4), which is not an Art. 9(2)
+  condition. Mira's notice says so. By Eman's decision nothing on Mira's pages is masked, the
+  self-checks and the journal included (7.7, item 1).
 
 #### M6 — Transfers to the USA (MEDIUM)
 
@@ -430,16 +546,21 @@ Google's tags and CookieYes load too. Clarity runs without consent site-wide (ow
 
 - **Measures**: the open image is on for the whole sending domain (owner decision 2026-10-14, §6);
   our record keeps the nudge id and times only; disclosed in the privacy policy §7.3 and Mira's
-  notice; images off stop it.
+  notice; images off stop it. Since 22 Nov 2026 Mira's emails (nudges, session emails, the journal
+  reminder) also load Mira's portrait, and in mail apps that read web fonts the site's own fonts,
+  from loveiq.org: no third party, nothing recorded beyond the server's request log, and images off
+  stop these too.
 - **Residual**: low to medium. Whether the open image needs consent under §25 TDDDG has not been
   reviewed by a lawyer.
 
 #### M8 — Nudges on by default (owner's accepted risk)
 
 - **Measures**: said on the sign-up's "About you" step, in Mira's notice and the terms, and in every
-  nudge ("Daily nudges from Mira come with your free account"); at most one a day; pause and
-  one-click stop in every email and in Settings; none while chatting, for 14 days after a crisis,
-  to suppressed addresses or without remembered chats.
+  nudge ("Daily nudges from Mira come with your free account"); at most one a day; a one-click
+  stop in every email and in Settings, and a pause after signing in from the email's link (from
+  2026-11-23 a link alone only stops); none while chatting, for 14 days after a crisis
+  or a mood check that showed support lines (7.16, S2), to suppressed addresses or without
+  remembered chats.
 - **Residual**: medium. Whether a nudge counts as advertising that needs prior consent (§7 UWG) has
   not been reviewed by a lawyer.
 
@@ -452,21 +573,59 @@ Google's tags and CookieYes load too. Clarity runs without consent site-wide (ow
 - **People named in chats**: no profile is built about them; their mention goes with the chat.
 - **Sign in with Google**: Google learns that the person signed in to Mira; it is optional.
 
+#### M10 — Account takeover through sign-in (MEDIUM before, LOW after; from 2026-11-22)
+
+Passkeys, signed-in devices and a change of email add ways in and out of an account whose chats
+are Art. 9 data.
+
+- **Passkeys** are Mira's own WebAuthn relying party (not Supabase's project-wide passkeys, which
+  any session in the shared project could use to add a way into the admin panel or Jarvis). The
+  relying party and origin are each site's own; a challenge is single use, lives 5 minutes and is
+  bound to the browser (httpOnly cookie) and, for a new passkey, to the account; user verification
+  is required; the signature counter may only move forward. A passkey sign-in makes the same
+  session an emailed code makes, never for `admin_users`.
+- **A device left signed in** (a shared computer, a stolen cookie) can't add a passkey or change
+  the address: both need a sign-in from the last 15 minutes. The person sees every signed-in device
+  with its approximate city and can sign out one or all; Mira honours only sessions its own sign-in
+  recorded, on every request, so signing out takes effect at once and a session minted elsewhere in
+  the shared project is refused.
+- **A change of email** needs an 8-digit code sent to the new address (an hour, 5 guesses, rate
+  limited like sign-in codes, suppression-aware), never reveals whether an address has an account
+  before the code proves it is the person's, and tells the old address. Staff and Jarvis logins
+  can't be changed or moved onto.
+- **Under 18**: the stop also deletes the account's passkeys, and none can be added again.
+- **Residual**: Supabase keeps a signed-out device's refresh token until that device next calls
+  Mira (then Mira ends it); it opens nothing in Mira, and no table grants the `authenticated` role
+  anything. The device city is approximate, from Vercel's geo lookup at sign-in.
+
 ### 7.6 Retention
 
-- Without an account: the chat stays in the browser; a new chat or clearing site data removes it.
+- Without an account: the browser's copy until a new chat or clearing site data. From 2026-11-24
+  Mira's copy too (`mira_chat` with an `anon_id`, kept only under the consent that names it):
+  until "Delete this chat" (every chat kept from that browser), a sign-up (moved into the
+  account, or deleted when it keeps no chats or the sign-in is refused as under 18), an under-18
+  stop, or 12 months after its last message (`app/api/cron/mira-memory`, daily, the same run as
+  account chats; the purge cron stays off).
 - Saved chats: until deleted in Settings, with the account, or 12 months after the person's last
   message (`mira_forget_old_memory`, daily). With "Remember our conversations" off, no new chats
   are saved; earlier ones stay until deleted or the 12-month limit.
-- Account, profile, body checks, nudge records: until the account is deleted.
-- `mira_event`: 12 months. Deleting chats removes rated replies' text; deleting the account removes
-  any words and unlinks the rest.
+- Account, profile, nudge records: until the account is deleted. Body checks: until deleted in
+  Settings with the check results (22 Nov 2026), or with the account.
+- Self-check answers: until deleted in Settings ("Delete my check results"), with the account, or
+  at an under-18 stop. A check not yet finished stays in that browser tab for up to a day.
+- Weekly session: until cancelled (the cancellation email takes it out of the calendar), the
+  account is deleted, or Mira stops the account as under 18; its reminder records go with it.
+- `mira_event`: 12 months; deleting the account removes any words and unlinks the rest.
 - Sign-in codes: deleted when used, otherwise after a day. Sign-ins that never finished sign-up:
   24 hours.
+- Passkeys: until removed in Settings, the account is deleted, or Mira stops the person as under 18. Signed-in devices: until signed out, or 90 days after last seen (then that device signs in
+  again). A change of email waiting for its code: deleted when used, otherwise after a day. Passkey
+  challenges: deleted when checked, otherwise by the next daily run (they expire after 5 minutes).
 - Backups: Supabase's daily backups for 7 days and the weekly copy for 30 days
   ([DISASTER_RECOVERY.md](../runbooks/DISASTER_RECOVERY.md)).
 - Rate-limit counters: expire by themselves, within 30 days at most.
 - Anthropic: 30 days; flagged chats up to 2 years, classification scores up to 7 years.
+- ElevenLabs (from 2026-11-30): each clip, its text and sound, deleted from the account's history once sent (`forget` in `app/api/mira/voice/speak`); its backups keep a deleted clip for up to 30 days, and its debugging and moderation logs may keep data about a generation (zero retention is Enterprise only).
 - Analytics: per tool (PostHog session recordings 30 days; Clarity recordings 30 days, heatmaps and
   marked or sampled recordings up to 9 months).
 
@@ -477,7 +636,9 @@ Recorded as owner decisions, not as risks this assessment found acceptable on it
 1. **Analytics on Mira's pages stay as they are** (M5), including Microsoft Clarity without consent
    (owner decision of 2026-08-10, kept for Mira on 2026-11-20). The chat is not masked in Clarity
    or PostHog either (owner decision of 2026-11-21), so the Berlin Commissioner is consulted before
-   Mira is promoted (7.10, condition 1).
+   Mira is promoted (7.10, condition 1). Nothing else on Mira's pages is masked either, by the
+   same decision: goals, the journal, voice sessions, the finder, ratings and the self-checks'
+   answers and results (7.16, S3) included.
 2. **Nudges on by default** for new accounts (M8).
 3. **Nudge open tracking** (M7).
 4. **Mira stays on Eman's own Anthropic organization** ("Eman's Individual Org") and its keys, not
@@ -514,6 +675,16 @@ take one of the M5 measures.
 5. **§25 TDDDG**: the browser id cookie is needed for the free limit but also links anonymous
    statistics; the nudge open image (M7).
 6. **§7 UWG**: nudges on by default (M8).
+7. **The team's data tool**: Jarvis's live-data tool can read the `mira_*` tables (7.3). For Eman
+   to decide: leave them out, as the team export does, or keep them readable to staff.
+8. **Chats kept without an account** (2026-11-24, staging only until confirmed): the DPO and
+   Sanjin to confirm the tick's new sentence and its version, that the team reading such chats to
+   improve Mira fits the consent and the notice, how a request without an account is answered
+   (Art. 11(2): the notice points to "Delete this chat"), the 12 months counted per chat, and that
+   deleting an account leaves the chats its browsers kept without carrying them unlinked rather than deleting them.
+   Also known: a chat kept from a browser whose cookies were later cleared can't be reached from the chat any more,
+   so only the 12-month limit deletes it; after "New chat", an earlier kept chat goes with the next kept chat's
+   "Delete this chat".
 
 ### 7.10 DPO's opinion (Art. 35(2))
 
@@ -548,6 +719,347 @@ with its reasons, WP243 rev.01, 4.2):
 
 By 2027-02-20 (with the crisis-line re-check), and earlier when Mira's data, recipients, model or
 consent wording change, or before Mira leaves the beta.
+
+### 7.12 Coaches, suggestions and search (from 2026-11-22)
+
+What changed (`features/mira/content/coaches.ts`, `features/mira/ui/coaches`,
+`app/api/mira/coaches`): a coaches page listing Mira and five coaches who are not live yet, "Notify
+me" for each of them, a two-question "Find my challenge", "Picked for you" and "Your coaches" on
+Home, a search on Home, and "Ask Mira about this" after each of the guide's practices.
+
+- **New processing**: a chat's topic label (`chat_topic`, already kept to count topics) is now also
+  used to coach the person: Home suggests guide practices, and sometimes a coach, from it. Only
+  rows written under the account (`user_id`) are read, never a browser id's, because a browser can
+  be shared and another person's topics must not shape the account's picks. Nothing is used while
+  "Remember our conversations" is off, and nothing from before the person's last "Delete all
+  chats". The suggestions show only on the person's Home page.
+- **New labels in `mira_event`**, ids and numbers only: which coach a "Notify me" was for
+  (`notify_me`), which coach the finder suggested (`finder_done`, never the answers), the coaches
+  page and finder opened, picks shown and tapped, which practice a chat was opened from
+  (`guide_ask`), and searches that found nothing (`search_empty`, never the words; the search runs
+  in the browser). A "Notify me" or a finder outcome says which sex-related challenge the person
+  is interested in, so it is Art. 9 data, like the topic labels.
+- **Analytics**: PostHog and Clarity see these screens (M5): the roster, the finder's questions
+  and taps, the picks and Home's search, as they show on the page.
+- **Basis**: the A16 consent, as for Mira's other labels (LAWFUL_BASIS A21).
+- **Measures**: "Notify me" needs an account (there is no one to tell otherwise); the route lets in
+  only the listed ids and numbers, so no words can reach the log; someone stopped as under 18 is
+  refused (403) and their "Notify me" requests and the finder's outcome are deleted
+  (`stopForMinor`), so no one under 18 is told a coach for sex is ready; no new table, so data
+  requests and account deletion cover these rows as all of `mira_event`.
+- **Retention**: 12 months, as `mira_event` (7.6). A "Notify me" request older than that is gone,
+  so nobody is told about a coach a year after asking. The finder's outcome is kept as long; it
+  shows the challenge the person picked.
+- **Risk**: LOW after the measures. Who is told when a coach is ready, how and by whom, is to be
+  decided before the first such email (7.9).
+- **Open**: the system prompt lets Mira name only Jonas and Ana as coming soon; the coaches page
+  names five. Whether Mira may name the other three is Sanjin's call.
+
+### 7.13 Challenges & goals (added 2026-11-22, before release)
+
+A signed-in person can keep a few small goals (at most five on the go) in their own words, with an
+optional number of days a week, tick the days they do one, and see the last 8 weeks. Mira can offer
+a goal in a reply (`[[GOAL:…]]`, shown as "Add as a goal"), and while the person chats she is given
+their goals on the go with this week's ticks, so she can check in at most once a chat. How it works:
+[`features/mira/AGENT_README.md`](../../features/mira/AGENT_README.md), "Challenges & goals".
+
+- **Data (Art. 9)**: each goal's words (often about sex), the days a week, whether it came from
+  Mira's suggestion, put away or done, and one row per day ticked, the day in the person's time
+  zone (`mira_goal`, `mira_goal_log`). Account holders only: an anonymous visitor's "Add as a goal"
+  leads to sign-up and sends nothing.
+- **Purpose and basis**: coaching (purpose 1), under the same explicit consent as the chat (A16;
+  [LAWFUL_BASIS.md](LAWFUL_BASIS.md) A22). Counting goals is purpose 4, by ids and numbers only
+  (`goal_suggested`, `goal_set`, `goal_logged`, `goal_completed`, `goal_archived`, `goal_deleted`,
+  `goals_deleted`); AP's Goals card reads the tables by ids and times, never a goal's words.
+- **Recipients**: Anthropic gets the goals on the go with each message of a signed-in person, as
+  part of the person's context (7.3). PostHog and Clarity see goals as they show on the goals page
+  and on Home (M5, the owner's accepted risk, 7.7 item 1). `mira_*` tables stay out of the team's
+  data export (R3.8), but Jarvis's live-data tool can read the goals' words (7.3).
+- **Minors (M2)**: the under-18 stop deletes the account's goals with its chats, and such an account
+  or browser can no longer see, add, change or tick goals; deleting them always works.
+- **Rights**: one goal or all of them can be deleted on the goals page, with their ticks; deleting
+  the account deletes them (cascade); the data-request tool exports and erases both tables (§4).
+- **Retention**: until deleted on the goals page or with the account.
+- **Risks and measures**: a goal can be as sensitive as a chat message, so it has the chats'
+  protections (service role only, RLS on, every query scoped to the account, a tick tied to its own
+  goal by the database, no words in the log). A coach that nags or shames would do harm: Mira's
+  instructions allow one check-in a chat, celebrate what was done and never call a week missed, and
+  the screens show a quiet week only as an empty bar while the total keeps growing.
+- **Open points**: (1) unlike saved chats, goals have no 12-month limit: forget goals with no
+  activity for 12 months in `mira_forget_old_memory`, or decide that they stay with the account;
+  (2) Jarvis's live-data tool (`query_product_data`, `app/api/mcp/route.ts`) masks columns by name
+  but does not leave out `mira_*` tables, so `mira_goal.text` can be read through it, as the chats
+  can: whether to leave `mira_*` out, as the team export does, is Eman's decision (7.9, point 7).
+
+### 7.14 Ratings and quotes (from 2026-11-22, to be checked by Eman)
+
+**What**: a signed-in person who has talked with Mira (at least 3 messages of their own) may rate
+her from 1 to 5 at any time in Settings › Your rating and, only with a separate tick, give one
+sentence for others, shown with the first name or initials and the optional age range they choose
+(no photos). Mira also asks at a good moment in the chat (a 9 or 10 on the recommend question, or
+the third thumbs-up in one chat; never in a chat with a crisis, after an under-18 stop, a referral
+or the body check, at most once in 30 days per browser), so ratings are not collected only after
+good moments. Every rating counts in the average, high or low. Mira's pages show the average, how
+many people rated and one approved quote a day, whatever its stars, only once 20 different people
+who have talked with Mira and are not the team's or under 18 have rated and a quote is approved
+(`features/mira/reviews.ts`). Code, table and checks: `features/mira/AGENT_README.md`, "Ratings
+and quotes".
+
+**Data**: `mira_review`, one row per account: the stars and where they were given (Settings or the
+ask); with the tick, the words, the name and age range, the consent's wording version and time, the
+review status and which staff address decided; for a quote not shown or taken down, the reason
+(one of four); whether it came from a team browser. Before taking a rating the server counts up to
+3 of the account's own messages (`mira_message` through its chats, or the `message_sent` events
+when "Remember our conversations" is off); it reads no words for it and keeps no count. Events
+`review_prompt_shown`, `review_prompt_not_now`, `review_given` (whether words came with it) and
+`review_withdrawn`, never stars or words.
+
+**Basis**: the stars, counted into an average shown without names, and the message count that
+admits them: (f) legitimate interest (honest ratings for visitors, one real user per rating). The
+words, name and age range, which may reveal the person's sex life or health: (a) explicit consent
+with Art. 9(2)(a), a separate box the person ticks themselves ("I agree that Mira's pages may show
+these words publicly, with the name and age range above. Our team reads them first and may take
+out a detail that could identify someone, marked […]; nothing else is changed. I can take this
+back in Settings at any time."), version `mira-review-2026-11-22` stored with the words
+([LAWFUL_BASIS.md](LAWFUL_BASIS.md) A23).
+
+**Recipients**: anyone who opens Mira's pages, for approved words (publication); staff with AP
+access read the words waiting for approval.
+
+**Risks and measures** (M11 to M14; M10 is the account takeover measure in §7.5)
+
+- **M11, someone identified from published words (MEDIUM before, LOW after)**: one sentence, a
+  first name or initials and an age range only; every quote read by staff before it shows; the only
+  edit allowed is replacing an identifying detail (at most three words, never a negation) with a
+  visible […] (`redacted()` refuses anything else, in AP and on the server), and the writer sees
+  both versions in Settings; rejecting deletes the words; the person can stop showing them or
+  remove the rating in Settings, effective from the next page view (the cached figures are
+  revalidated at once), and deleting the account or a data request does the same.
+- **M12, fake, gated or selectively shown reviews (UWG §5b(3), Annex Nos. 23b, 23c)**: only
+  accounts that have talked with Mira rate (at least 3 messages of their own, checked on the
+  server, 403 otherwise), once each (unique per account), so 20 ratings need 20 verified accounts
+  that each wrote to her; anyone who may rate can do so in Settings at any time, and every rating
+  counts in the average, high or low; staff hold back or take down a quote only for one of four
+  stated reasons (identifying details that can't be removed, harmful or abusive, not about Mira,
+  spam or a duplicate), never because it is critical; the reason is stored and shown to the
+  writer, and approved quotes of any star count take their turn; the team's accounts and browsers
+  and under-18s never count; nothing shows below 20 people or without an approved quote; "How we
+  check reviews", beside every rating and in the ask, says who can rate, when we ask, that every
+  rating counts and the only grounds for removing a quote. No sample figures anywhere.
+- **M13, minors**: an under-18 stop deletes the rating and words, even approved ones; Mira's rating
+  routes refuse such an account (403), except taking back, which is never refused; the public
+  figures leave such accounts out, from the next request even if the delete failed.
+- **M14, pressure to rate**: rating is open in Settings without any ask; the ask comes once at a
+  good moment, "Not now" respected for 30 days, never near a crisis, a referral or the body check,
+  nothing withheld for not rating.
+
+**Retention**: until the person takes it back or deletes the account; words not approved are
+deleted when rejected, and the reason stays with the rating; events as `mira_event` (12 months).
+**Residual risk**: low.
+
+### 7.15 Talking to Mira by voice (2026-11-22)
+
+Built on 2026-11-22 from Eman's brief for Mira's post-MVP features and Mark's boards "Main" (Talk)
+and "Home" (session recordings). How it works: [`features/mira/AGENT_README.md`](../../features/mira/AGENT_README.md),
+"Talking to Mira by voice". Mira's notice says it in its own section.
+
+**What changes**
+
+- Speech becomes text in the person's browser, never on our side: on the device where the browser
+  can (Chrome's on-device recognition), else in the browser maker's own speech service (Apple's
+  for Safari; Google's for Chrome without on-device support). The text goes to `/api/mira/chat`
+  like a typed message, through the same consent, crisis rails, minor stop, limits and sign-up
+  card. No audio reaches us or Anthropic, and none is stored. Talk listens in the language chosen
+  for Mira's replies, else the browser's language.
+- Before the first Talk, an explicit tick: "I agree that my browser's speech service (for example
+  Apple's or Google's) hears what I say to Mira, under that company's terms, possibly outside the
+  EU." The agreement is logged as `voice_notice_agreed` with its wording version
+  (`mira-voice-2026-11-22`).
+- Mira's replies are read aloud only by a voice on the device (`localService`): an online voice
+  would send her words, which reflect what the person said, to another company.
+- With an account and memory on, a voice session is kept as words (`mira_voice_session`, migration
+  20261122030000): its turns stay `mira_message` rows tagged with the session; the row adds the
+  start, end, length, the words per side, the recognition mode and up to three key points that
+  Anthropic's model writes under Mira's rules. Art. 9 data: the key points sum up what the person
+  said about their sex life and body.
+- KPI events `voice_session_ended` (seconds, mode, turns, kept, the session's id, the number of
+  key points) and `voice_points_opened` (the session's id): ids and numbers, never words.
+- The site's Permissions-Policy lets Mira's pages, and only them, use the microphone
+  (`microphone=(self)` on `/mira` and `/mira/*`; `microphone=()` everywhere else).
+
+**Recipients**: a browser maker's speech service, when used, works under the browser's own terms,
+not on our instructions, so it can't be our processor. Anthropic (processor, 7.3) gets the
+session's words a second time, to write the key points.
+
+**Risks and measures**
+
+- **V1, the browser maker hears the voice (MEDIUM)**: on-device first; the explicit tick before
+  the first Talk names the service and says it may be outside the EU, and is logged with its
+  wording version; Talk is not offered where no recognition exists.
+  Residual: what Apple or Google keep of the audio is set by their terms, which we can't change,
+  and Safari offers no way to ask for on-device recognition.
+- **V2, key points are new sensitive data (MEDIUM before, LOW after)**: the same rules as her
+  replies; none when the session holds a fixed stop message (crisis, refusal, under 18) or crisis
+  words, and the model is told to answer NONE for a session where a stop rail fired, so a crisis
+  it marked itself rests on that instruction; kept only with memory on; deleted with the
+  session, the chat, the account, the 12-month forgetting and the under-18 stop
+  (`deleteRecordings` in `stopForMinor`); staff data requests export `mira_voice_session` with the
+  account (`features/admin/server/data-subject.ts`).
+- **V3, captions and sessions on screen (as M5)**: PostHog and Clarity see these screens (M5):
+  the words as they are spoken, like typed text, and the voice sessions' pages with their words
+  and key points: no new kind of exposure, the same owner's accepted risk.
+- **V4, someone nearby, or a misheard word (LOW)**: the caption shows what was heard before it is
+  sent; Mute and End stay on screen; a pause or a tap sends; leaving the tab or opening a panel
+  pauses the microphone; someone stopped as under 18 is refused on every voice route.
+
+**Retention**: as the chat (7.6): the session and its words go with the chat or the account, at the
+latest 12 months after the person's last message. Without an account, from 2026-11-24 a spoken
+turn's words are kept in the chat like typed ones (7.6), without a voice session; of the session
+itself nothing is kept beyond the events (the session's count and the voice tick's record, 12
+months, as `mira_event`).
+
+**Open**: (1) whether a browser maker's speech service must be named per browser in the notice
+(it names Apple's and Google's as examples); (2) Android: whether Chrome reports its own voices as
+on the device; where it does not, Mira answers in writing there.
+
+### 7.16 Self-checks: anxiety, mood and loneliness (from 2026-11-22)
+
+Assessed 2026-11-22 with the feature, before its release; to be checked by the DPO. How it works:
+[`features/mira/AGENT_README.md`](../../features/mira/AGENT_README.md), "Self-checks".
+
+**Intended purpose.** The self-checks let an adult with a Mira account reflect on how they have
+been feeling, follow it over time and, if they choose, let Mira tailor her coaching on body
+confidence to it. They are not intended to diagnose, screen for, prevent, monitor, predict, treat
+or alleviate any disease, and they recommend no treatment. A result is said in plain words ("Your
+answers suggest moderate anxiety over the last two weeks") with "It is not a diagnosis"; from each
+scale's published point for further evaluation, the person is pointed to a doctor or therapist
+and to the support lines.
+
+**What is processed.** The answers to the GAD-7, the PHQ-9 and the Three-Item Loneliness Scale
+with the date (`mira_check`), scored by the app, never by the browser, with a result's support
+flag (the PHQ-9's question 9 above "Not at all", worked out from the stored answers); the switch
+`mira_user.use_checks`, each change logged as `use_checks_set` with its wording version
+(`mira-checks-2026-11-22`); events naming the check and whether it was a retake; a count of the
+support panels the PHQ-9's question 9 opened, without any account or browser link (the
+account's earlier rows of that count are deleted with "Delete my check results" and at an
+under-18 stop); never answers, scores or bands in an event; an unfinished check's answers in the
+browser tab's session storage for up to a day. All of it is health data (Art. 9).
+
+**Lawful basis.** Explicit consent (Art. 6(1)(a), 9(2)(a)). The sign-up tick covers "what I share
+about my sex life and health to coach me"; before a first check, a plain note says what is kept,
+who sees it, that analytics tools see the screen and how to delete it, and starting confirms it
+("By starting, you agree that we keep your answers this way"). Open point 1.
+
+**Measures.** Signed-in accounts only; service-role tables; one result per scale and day, and a
+retake only after 14 days (28 for loneliness); results shown to the person (and seen by the
+analytics tools, S3), a change only as points higher or lower than last time; a result with the
+support flag keeps the support lines at its top on every visit, and Home and Assessments show it
+(for example "Minimal · support for you"); Mira sees each check's latest band from the last 90
+days and, with the flag, that the person reported thoughts of being better off dead or of hurting
+themselves in that check, never answers or scores, and only with `use_checks` (off by default);
+she then checks in gently once a chat, offers the support lines and follows the crisis rail if
+there is risk now; "Delete my check results" in Settings; deleted with the account
+(cascade) and at an under-18 stop, after which the routes answer 403; included in a staff
+data-subject export (`features/admin/server/data-subject.ts`, `mira_check`).
+
+**Risks.**
+
+- **S1, a result read as a diagnosis, or as reassurance (MEDIUM):** plain wording, "not a
+  diagnosis" on every result and on the cards, the professional step from the published points;
+  a change is shown only as how many points higher or lower than last time, never called a real
+  change.
+- **S2, thoughts of suicide or self-harm reported with no clinician to follow up (HIGH before,
+  MEDIUM after):** any answer above "Not at all" on the PHQ-9's question 9 opens the support
+  lines at once, the person's country first, with warm words and a way to Mira, whose crisis
+  rails apply; the result keeps that support at its top. As with the chat, no person follows up.
+  The panel's opening is counted for the weekly safety review, as a count only, never linked to
+  an account or browser. Such a result starts 14 days without Mira's nudges and journal reminders,
+  read from `mira_check`; deleting the results ends that early.
+- **S3, analytics see the answers (HIGH; it extends M5):** PostHog and Microsoft Clarity record the
+  check screens as they record the chat: every answer tapped, and the result with its band and
+  score, which are Art. 9 health data, in session recordings and, for PostHog, in the taps it
+  captures by itself. The basis the privacy policy states for these tools, legitimate interest
+  (§7.4), is not an Art. 9(2) condition. Disclosed in the note before a first check and in Mira's
+  notice. The option that would lower it: mark the check screens `ph-no-capture` (PostHog then drops
+  the taps and blanks the screens in its replays) and `data-clarity-mask="true"` (Clarity masks
+  them), or not load the two tools on `/mira/assessments`. Not taken: reducing analytics is Eman's
+  decision alone, and by his decision nothing on Mira's pages is masked (7.7, item 1).
+- **S4, bands reach Anthropic (as M6):** only with the switch on, the bands and the support flag
+  only.
+
+**Medical device question (EU MDR 2017/745), for the owner to decide.** Software its manufacturer
+intends for the diagnosis, prevention, monitoring, prediction, prognosis, treatment or
+alleviation of disease is a medical device (Art. 2(1)); the MDCG 2019-11 guidance counts software
+that screens for a condition as diagnostic, and its Rule 11 would make such software class IIa or
+higher. The GAD-7 and PHQ-9 were built to screen for and grade anxiety and depressive disorders,
+so offering them with severity bands sits near that line. What keeps the self-checks outside it is
+the intended purpose above, carried by every text: the product, its terms and its marketing must
+never say the checks detect, screen for or monitor a condition. Recommendation: keep that purpose
+in every text, never call the checks screenings or the bands diagnoses, and get a regulatory
+opinion before Mira leaves the beta or before the checks are promoted.
+
+**Licenses, read 2026-11-21.** GAD-7 and PHQ-9: "No permission required to reproduce, translate,
+display or distribute" ([phqscreeners.com](https://www.phqscreeners.com/select-screener) and the
+forms there). The Three-Item Loneliness Scale (Hughes et al. 2004): no license published by its
+authors or the journal; the UCLA lab allows the full UCLA scale for non-profit research without
+permission ([UCLA Loneliness Studies](https://peplau.psych.ucla.edu/loneliness)). The WHO-5 was not
+used: WHO publishes it under CC BY-NC-SA 3.0 IGO (2024), so commercial use needs WHO's permission.
+
+**Open points.**
+
+1. Whether the sign-up consent and the note before a first check are specific enough for health
+   questionnaires, or a tick of their own is wanted.
+2. Permission to use the three-item loneliness scale in a commercial product.
+3. **Settled by Eman's decision**: the owner's acceptance of M5 extends to the self-check answers
+   and results in PostHog and Clarity (Art. 9 data in recordings, on a basis that is not an Art.
+   9(2) condition): nothing on Mira's pages is masked (7.7, item 1), and the notice says the tools
+   see the screens.
+4. The regulatory opinion on the medical device question.
+
+### 7.17 The daily journal (added 2026-11-22)
+
+**What**: account holders can check in once a day: mood, body, closeness and energy, each rated 1
+to 5 or skipped, and an optional one-line note (`mira_journal_entry`, one row per person and local
+day). Health and sex-life data (Art. 9). Purposes: showing it back to the person (patterns, day by
+day), and, only on their explicit choice, Mira's context in a chat; counting use without ratings or
+words (AP › Mira's "Journal" card reads only who checked in on which day and today's settings).
+A check-in that couldn't be saved because the sign-in was lost stays in the browser tab's session
+storage for up to a day, kept for that account only, until the person signs back in (round 4).
+
+**Basis**: the account's explicit consent (LAWFUL_BASIS A26). "Let Mira read my journal" is a
+separate opt-in, off by default (the last 7 days' ratings join the person's context sent to
+Anthropic, §7.3), and "Include my notes" a second one; `mira_user.journal_share_at` records the
+latest choice, each change is logged as `journal_share_set`, and turning one off applies from the
+next message. The reminder email is an opt-in with a one-click stop.
+
+**Risks and measures**:
+
+- **J1 Disclosure (MEDIUM)**: service-role-only table with RLS, every read and write scoped to
+  the signed-in account; AP shows no entries (its Journal card reads days and settings only), but
+  Jarvis's live-data tool can currently read them, ratings and notes included (7.3; Eman's
+  decision, 7.9 point 7); PostHog and Clarity see these screens, as the chat (M5, the owner's
+  accepted risk; nothing on Mira's pages is masked); emails never carry journal content, and the
+  reminder's subject is neutral; its stop link carries a token of its own purpose
+  (`journal-stop`) that opens nothing else.
+- **J2 Model processing (MEDIUM)**: only after the opt-in, only 7 days, notes only after the
+  second opt-in, and nothing is read from the table while it is off. Anthropic's terms as §7.3.
+- **J3 Crisis (MEDIUM before, LOW after)**: a note with crisis words is kept and shows the chat's
+  own support lines and crisis message (no model call), logged as `crisis_shown` with
+  `from: "journal"`, so nudges and reminders wait 14 days.
+- **J4 Minors**: every journal route refuses an account Mira stopped as under 18, and that stop
+  deletes the journal and switches its sharing and reminder off.
+
+**Rights**: entries or the whole journal can be deleted on the journal page or in Settings; data
+requests export `mira_journal_entry` (`features/admin/server/data-subject.ts`) and erase it with
+the account (ON DELETE CASCADE).
+
+**Open points**:
+
+1. Whether the sign-up consent ("to coach me") covers keeping a journal for the person's own view,
+   or a short consent at the first check-in is wanted.
+2. Retention: entries stay until deleted with no automatic limit, unlike the chats' 12 months
+   after the last message (§7.6). To decide.
+3. The DPO's review of this addition (§7.10).
 
 ## 8. Sign-off
 

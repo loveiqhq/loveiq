@@ -1,4 +1,8 @@
 # AI-assistant config filenames
+elevenlabs
+exavit
+wauoo
+gaplessly
 # Brands / products / tools
 # British spelling used in some docs
 # Email auth (SPF/DKIM/DMARC)
@@ -178,10 +182,13 @@ novutalent
 Starnberg
 painpoint
 Barcalow
+Theo
 Tylka
 Alavi
 Arjas
 Brotto
+MDCG
+phqscreeners
 Ghacobak
 Förderdatenbank
 funder

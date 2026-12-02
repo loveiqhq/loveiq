@@ -18,6 +18,8 @@ FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 ENV HUSKY=0 NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
+# npm ci's postinstall copies Mira's on-device voice into public/phonon (scripts/copy-phonon.mjs).
+COPY scripts/copy-phonon.mjs scripts/
 RUN npm ci --no-audit --no-fund
 
 FROM deps AS build

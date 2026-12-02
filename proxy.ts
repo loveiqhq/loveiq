@@ -30,6 +30,7 @@ import {
 } from "@features/pay-to-start/logic/offer";
 import { shortCodeOf, shortLinkTarget } from "@features/short-links/logic/shortLink";
 import { followShortLink } from "@features/short-links/server/shortLinks";
+import { LINK_COOKIE, LINK_COOKIE_MAX_AGE, LINK_PAGES } from "@features/mira/email-link";
 
 // Google Ads remarketing/audience pixels (`/ads/ga-audiences` and
 // `/pagead/1p-user-list/<id>`) are requested from the visitor's LOCAL Google
@@ -426,6 +427,42 @@ async function answerShortLink(request: NextRequest, code: string): Promise<Next
 }
 
 /**
+ * Mira's email links (features/mira/email-link.ts): the signed token in `?t=` moves into an
+ * httpOnly cookie that only its own page receives, and the page opens again without it, before
+ * the page or any analytics tag reads the address. Capped: a token is about 80 characters.
+ */
+function moveMiraLinkToken(request: NextRequest): NextResponse | null {
+  const path = request.nextUrl.pathname;
+  const token = request.nextUrl.searchParams.get("t");
+  if (token === null || !LINK_PAGES.includes(path)) return null;
+  const url = new URL(request.url);
+  url.searchParams.delete("t");
+  const response = NextResponse.redirect(url, {
+    status: 307,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+  response.cookies.set(LINK_COOKIE, token.slice(0, 200), {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: "lax",
+    path,
+    maxAge: LINK_COOKIE_MAX_AGE,
+  });
+  return response;
+}
+
+/**
+ * No page may use the location, camera, payment or microphone, except that Mira's pages may use
+ * the microphone themselves: talking to Mira (features/mira/ui/voice) runs on the browser's own
+ * speech recognition, which the policy would otherwise refuse. All of Mira's pages, because a
+ * move between them inside the app keeps the policy of the page first opened; never a frame.
+ */
+export function permissionsPolicy(path: string): string {
+  const mic = path === "/mira" || path.startsWith("/mira/") ? "(self)" : "()";
+  return `geolocation=(), microphone=${mic}, camera=(), autoplay=(self), payment=()`;
+}
+
+/**
  * Headers only this proxy sets (a genuine new visit or survey, the signed-in admin). A client's
  * own copies are dropped before the app sees a request: the root layout writes visit rows from
  * the visit headers.
@@ -539,6 +576,8 @@ export async function proxy(request: NextRequest) {
     if (shortLink) return shortLink;
   }
 
+  const miraLink = moveMiraLinkToken(request);
+  if (miraLink) return miraLink;
   // A retired pay-to-start page (PAY_TO_START_OFFER_PAGES), answered before the visit is counted
   // too: the survey it sends to is the visit, with the ad's tags it came with. Temporary and never
   // stored, because the switch can come back.
@@ -630,7 +669,7 @@ export async function proxy(request: NextRequest) {
     "default-src 'self'",
     isDev
       ? `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${posthogCspSources}`
-      : `script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://connect.facebook.net https://analytics.tiktok.com https://www.clarity.ms https://*.clarity.ms https://widget.trustpilot.com ${posthogCspSources} ${stripeScriptSources}`,
+      : `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://connect.facebook.net https://analytics.tiktok.com https://www.clarity.ms https://*.clarity.ms https://widget.trustpilot.com ${posthogCspSources} ${stripeScriptSources}`,
     `style-src 'self' 'unsafe-inline' ${googleFontStyleSources}`, // Tailwind requires unsafe-inline for styles
     "worker-src 'self' blob:",
     `font-src 'self' data: ${googleFontSources}`,
@@ -639,7 +678,7 @@ export async function proxy(request: NextRequest) {
     // refused them (measured on production in WebKit, 2026-10-06), so Safari buyers'
     // conversions never reached Google Ads.
     `img-src 'self' data: blob: https://images.unsplash.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com ${GOOGLE_COUNTRY_DOMAINS} https://cdn-cookieyes.com https://flagcdn.com https://www.facebook.com https://*.clarity.ms https://c.bing.com https://*.trustpilot.com https://*.trustpilotcdn.net ${stripeImageSources}`,
-    "media-src 'self'",
+    "media-src 'self' blob:", // Mira's natural voice plays its audio from a blob
     // GA4 does not post only to www.google-analytics.com: it uses region-scoped
     // hosts (region1.google-analytics.com, analytics.google.com) and Google Ads
     // conversions post to stats./ad.doubleclick.net and
@@ -658,7 +697,7 @@ export async function proxy(request: NextRequest) {
     // fetch` inside banner.js. Without the region the banner cannot tell a GDPR visitor
     // from a CCPA one, and this site's traffic is overwhelmingly US. The wildcard matches
     // how `*.clarity.ms` is already handled, and stops the next subdomain repeating it.
-    `connect-src 'self'${isDev ? " ws://localhost:* http://localhost:*" : ""} https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://images.unsplash.com https://www.google.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://*.cookieyes.com https://www.facebook.com https://analytics.tiktok.com https://*.clarity.ms https://c.bing.com https://widget.trustpilot.com ${posthogCspSources} ${supabaseCspSources} ${stripeConnectSources}`,
+    `connect-src 'self'${isDev ? " ws://localhost:* http://localhost:*" : ""} https://huggingface.co https://*.hf.co https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://images.unsplash.com https://www.google.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://*.cookieyes.com https://www.facebook.com https://analytics.tiktok.com https://*.clarity.ms https://c.bing.com https://widget.trustpilot.com ${posthogCspSources} ${supabaseCspSources} ${stripeConnectSources}`,
     `frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://cdn-cookieyes.com https://widget.trustpilot.com ${stripeFrameSources}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",
@@ -905,10 +944,7 @@ export async function proxy(request: NextRequest) {
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  response.headers.set(
-    "Permissions-Policy",
-    "geolocation=(), microphone=(), camera=(), autoplay=(self), payment=()"
-  );
+  response.headers.set("Permissions-Policy", permissionsPolicy(request.nextUrl.pathname));
   // 6 months — long enough to satisfy HSTS best practice and security scanners,
   // short enough to give operational room if a cert/CDN migration is ever needed.
   // Shortening server-side is forward-safe: existing browsers retain their cached

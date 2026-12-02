@@ -1,6 +1,8 @@
 import { Resend } from "resend";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { escapeHtml } from "@shared/emails/shared";
+import { getEmailSiteUrl } from "@shared/emails/site-url";
+import { checkCooldown } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
 
 /**
@@ -44,19 +46,87 @@ function replyTo(): string | null {
   return v && /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(v) ? v : null;
 }
 
-export function signInCodeEmail(code: string) {
-  const subject = `Your sign-in code: ${code}`;
+const FOOTER =
+  "Applied Psychometrics UG (haftungsbeschränkt) · Hasenheide 62, 10967 Berlin · HRB 282986 B, Amtsgericht Charlottenburg · Managing director: Marcus Börner";
+
+/** A newer code voids the one before (Supabase mints a fresh one; a change keeps one code). */
+const ONCE = "It works once, for an hour, and a newer code replaces it.";
+
+/**
+ * A code email: for signing in, or (22 Nov 2026) for confirming a new address in Settings, with
+ * the same neutral sender, layout and footer.
+ */
+export function signInCodeEmail(code: string, purpose: "sign-in" | "new-address" = "sign-in") {
+  const what = purpose === "sign-in" ? "sign-in code" : "confirmation code";
+  const why =
+    purpose === "sign-in"
+      ? "Type it on the page you just came from."
+      : "Type it on the page you just came from to confirm this email address.";
+  const subject = `Your ${what}: ${code}`;
   const text =
-    `Your sign-in code is ${code}.\n\nType it on the page you just came from. It works once, ` +
-    `for an hour.\n\nIf you did not ask for this, you can ignore this email.\n\n` +
-    `Applied Psychometrics UG (haftungsbeschränkt) · Hasenheide 62, 10967 Berlin · HRB 282986 B, Amtsgericht Charlottenburg · Managing director: Marcus Börner`;
+    `Your ${what} is ${code}.\n\n${why} ${ONCE}\n\nIf you did not ask for this, you can ignore ` +
+    `this email.\n\n${FOOTER}`;
   const html = `
   <div style="font-family: Arial, Helvetica, sans-serif; color:#161021; line-height:1.5;">
-    <p style="margin:0 0 16px 0;">Your sign-in code is</p>
+    <p style="margin:0 0 16px 0;">Your ${what} is</p>
     <p style="margin:0 0 20px 0; font-size:32px; font-weight:700; letter-spacing:6px;">${escapeHtml(code)}</p>
-    <p style="margin:0 0 16px 0;">Type it on the page you just came from. It works once, for an hour.</p>
+    <p style="margin:0 0 16px 0;">${why} ${ONCE}</p>
     <p style="margin:0 0 12px 0; font-size:13px; color:#6b6678;">If you did not ask for this, you can ignore this email.</p>
-    <p style="margin:0; font-size:12px; color:#6b6678;">Applied Psychometrics UG (haftungsbeschränkt) · Hasenheide 62, 10967 Berlin · HRB 282986 B, Amtsgericht Charlottenburg · Managing director: Marcus Börner</p>
+    <p style="margin:0; font-size:12px; color:#6b6678;">${FOOTER}</p>
+  </div>`;
+  return { subject, text, html };
+}
+
+/**
+ * The note to the old address after a change of email (22 Nov 2026): neutral like every Mira
+ * email (nothing about chats), with the new address masked, that this address now starts a new
+ * account (round-2 ID-17), and who to write to if it wasn't them.
+ */
+const NEW_ACCOUNT =
+  "From now on, sign in with the new address. This one, by code or with Google, would start a new, empty account.";
+export function emailChangedNotice(maskedNewAddress: string) {
+  const subject = "Your sign-in email was changed";
+  const text =
+    `The email address you sign in with was changed to ${maskedNewAddress}.\n\n` +
+    `${NEW_ACCOUNT}\n\n` +
+    `If you made this change, there is nothing more to do.\n\nIf you didn't, write to ` +
+    `hello@loveiq.org straight away and we'll help you get your account back.\n\n${FOOTER}`;
+  const html = `
+  <div style="font-family: Arial, Helvetica, sans-serif; color:#161021; line-height:1.5;">
+    <p style="margin:0 0 16px 0;">The email address you sign in with was changed to <strong>${escapeHtml(maskedNewAddress)}</strong>.</p>
+    <p style="margin:0 0 16px 0;">${NEW_ACCOUNT}</p>
+    <p style="margin:0 0 16px 0;">If you made this change, there is nothing more to do.</p>
+    <p style="margin:0 0 16px 0;">If you didn't, write to <a href="mailto:hello@loveiq.org" style="color:#161021;">hello@loveiq.org</a> straight away and we'll help you get your account back.</p>
+    <p style="margin:0; font-size:12px; color:#6b6678;">${FOOTER}</p>
+  </div>`;
+  return { subject, text, html };
+}
+
+/**
+ * The note to the account's address when a passkey is added (security review M1, 22 Nov 2026):
+ * someone with the browser for a few minutes could add a passkey that lives on their own phone,
+ * so the owner hears of every new one: which device, roughly where (the city Vercel saw, when it
+ * did), a link to Sign-in & security, and one thing to do if it wasn't them. Neutral like every
+ * Mira email (nothing about chats).
+ */
+export function passkeyAddedNotice(label: string, city: string | null = null) {
+  const subject = "A passkey was added to your account";
+  const added = `was just added for signing in to Mira${city ? `, near ${city}` : ""}.`;
+  const link = `${getEmailSiteUrl()}/mira/settings#security`;
+  const act =
+    "choose “Sign out everywhere” and tick “Also remove my passkeys”: every device is signed " +
+    "out and every passkey removed, this one too. You can add yours again after signing in.";
+  const text =
+    `A passkey (${label}) ${added}\n\n` +
+    `If you added it, there is nothing more to do.\n\nIf you didn't, open Sign-in & security ` +
+    `in Mira's Settings (${link}) and ${act} Write to hello@loveiq.org if you need help.\n\n` +
+    FOOTER;
+  const html = `
+  <div style="font-family: Arial, Helvetica, sans-serif; color:#161021; line-height:1.5;">
+    <p style="margin:0 0 16px 0;">A passkey (<strong>${escapeHtml(label)}</strong>) ${escapeHtml(added)}</p>
+    <p style="margin:0 0 16px 0;">If you added it, there is nothing more to do.</p>
+    <p style="margin:0 0 16px 0;">If you didn't, open <a href="${escapeHtml(link)}" style="color:#161021;">Sign-in &amp; security</a> in Mira's Settings and ${escapeHtml(act)} Write to <a href="mailto:hello@loveiq.org" style="color:#161021;">hello@loveiq.org</a> if you need help.</p>
+    <p style="margin:0; font-size:12px; color:#6b6678;">${FOOTER}</p>
   </div>`;
   return { subject, text, html };
 }
@@ -103,16 +173,27 @@ export async function sendSignInCode(email: string): Promise<boolean> {
   }
   const code = await mintSignInCode(email);
   if (!code) return false;
+  return sendNeutralEmail(email, signInCodeEmail(code));
+}
 
+/**
+ * One email from the neutral sender, through the Resend account all LoveIQ mail uses, giving up
+ * after 8 seconds. False when it didn't go.
+ */
+export async function sendNeutralEmail(
+  to: string,
+  content: { subject: string; html: string; text: string }
+): Promise<boolean> {
+  if (!process.env.RESEND_API_KEY) {
+    logger.error("mira: RESEND_API_KEY is not set, so no email can be sent");
+    return false;
+  }
   resend ??= new Resend(process.env.RESEND_API_KEY);
-  const { subject, html, text } = signInCodeEmail(code);
   const sent = await Promise.race([
     resend.emails.send({
       from: neutralFrom(),
-      to: email,
-      subject,
-      html,
-      text,
+      to,
+      ...content,
       ...(replyTo() ? { replyTo: replyTo()! } : {}),
     }),
     new Promise<{ error: Error }>((resolve) =>
@@ -120,8 +201,26 @@ export async function sendSignInCode(email: string): Promise<boolean> {
     ),
   ]);
   if (sent.error) {
-    logger.error({ err: sent.error }, "mira: the sign-in code email was not sent");
+    logger.error({ err: sent.error }, "mira: an email was not sent");
     return false;
   }
   return true;
+}
+
+/** Codes an inbox gets in 24 hours, sign-in and change of email together. */
+export const CODES_PER_ADDRESS_DAY = 5;
+
+/**
+ * One of the inbox's five codes for the next 24 hours, or null when they're used: shared by the
+ * sign-in code and the change-of-email code, so no one can mail an address more often through
+ * either. One cooldown per code rather than a counter, so a code that never went out is given
+ * back (a counter can't be). ponytail: without Redis (local, staging) cooldowns always pass, so
+ * only the per-IP caps hold.
+ */
+export async function claimDaySlot(inbox: string): Promise<string | null> {
+  for (let i = 1; i <= CODES_PER_ADDRESS_DAY; i++) {
+    const bucket = `mira-code-day-${i}`;
+    if ((await checkCooldown(inbox, bucket, 24 * 60 * 60 * 1000)).allowed) return bucket;
+  }
+  return null;
 }

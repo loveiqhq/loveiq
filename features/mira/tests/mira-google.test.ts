@@ -26,7 +26,12 @@ vi.mock("@features/mira/server/sign-in", () => ({
 vi.mock("@features/mira/server/store", () => ({
   getProfile: vi.fn().mockResolvedValue({ name: "Lea" }),
   logMiraEvent: vi.fn(),
+  updateProfile: vi.fn().mockResolvedValue(undefined),
   upsertProfileAtSignIn: vi.fn().mockResolvedValue({ name: null, remember_chats: true }),
+}));
+// Sign-in & security (22 Nov 2026): the device a sign-in records (mira-account-sign-in.test.ts).
+vi.mock("@features/mira/server/devices", () => ({
+  recordSession: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((to: string) => {
@@ -51,6 +56,13 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import { logMiraEvent, upsertProfileAtSignIn } from "@features/mira/server/store";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 
+// The whole product (config.ts MVP_ONLY off): these tests cover what the MVP hides.
+vi.mock("@features/mira/server/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/config")>()),
+  MVP_ONLY: false,
+  MIRA_HOME: "/mira/home",
+}));
+
 const CLIENT = "123-abc.apps.googleusercontent.com";
 const S = {
   state: "state_aaaaaaaaaaaaaaaa",
@@ -58,7 +70,7 @@ const S = {
   nonce: "nonce_cccccccccccccccc",
 };
 /** The form's choices when nothing optional was ticked and nothing asked to come back to. */
-const NONE = { useAssessment: false, shareRated: false, next: null };
+const NONE = { useAssessment: false, next: null };
 const CHAT = "6f2c4a1e-1111-4222-8333-944455556666";
 const NOW = Date.parse("2026-11-19T23:00:00Z");
 
@@ -127,7 +139,7 @@ describe("the hand-over to Google", () => {
       createHash("sha256").update(S.verifier).digest("base64url")
     );
     expect(unpackStart(packStart(S, NONE))).toEqual({ ...S, ...NONE });
-    const chosen = { useAssessment: true, shareRated: true, next: `/mira?chat=${CHAT}` };
+    const chosen = { useAssessment: true, next: `/mira?chat=${CHAT}` };
     expect(unpackStart(packStart(S, chosen))).toEqual({ ...S, ...chosen });
     expect(unpackStart(`${packStart(S, NONE)}.extra_eeeeeeeeeeeeeee`)).toBeNull();
     expect(unpackStart([S.state, S.verifier, S.nonce].join("."))).toBeNull();
@@ -138,10 +150,32 @@ describe("the hand-over to Google", () => {
 
 describe("where a sign-in returns to (next)", () => {
   it("is one of Mira's own pages, spelt exactly, or nothing", () => {
-    for (const ok of ["/mira", `/mira?chat=${CHAT}`, "/mira/home", "/mira/settings"]) {
+    for (const ok of [
+      "/mira",
+      `/mira?chat=${CHAT}`,
+      "/mira/home",
+      "/mira/settings",
+      // A Settings section (the session emails' #weekly), and one voice session by its id.
+      "/mira/settings#weekly",
+      "/mira/settings#security",
+      `/mira/recordings/${CHAT}`,
+      // A nudge's preferences: beyond a stop they need the sign-in, then back (SEC-R4-2).
+      "/mira/nudges",
+    ]) {
       expect(safeNext(ok)).toBe(ok);
     }
     for (const bad of [
+      "/mira/settings#",
+      "/mira/settings#x",
+      "/mira/settings#Weekly",
+      "/mira/settings#weekly#x",
+      "/mira/settings#weekly?x=//evil.example",
+      "/mira/settings#../../admin",
+      "/mira/home#weekly",
+      "/mira/nudges?t=x",
+      "/mira/recordings/x",
+      `/mira/recordings/${CHAT}/x`,
+      `/mira/recordings/${CHAT}#x`,
       "//evil.example",
       "/\\evil.example",
       "https://evil.example/mira",
@@ -186,6 +220,35 @@ describe("where a sign-in returns to (next)", () => {
     );
     await expect(startPage({ next: "//evil.example" })).rejects.toThrow("redirect:/mira/home");
     vi.mocked(getMiraAccount).mockResolvedValue(null);
+  });
+
+  it("back from Google on a browser Mira stopped as under 18: the page refuses at once", async () => {
+    vi.mocked(getMiraAccount).mockResolvedValue({ id: "u1", email: "lea@example.com" });
+    const startPage = async (q: Record<string, string>) =>
+      (await MiraStartPage({ searchParams: Promise.resolve(q) })) as { props: { minor: boolean } };
+    jar.get.mockImplementation((name: string) =>
+      name === "mira_minor" ? { name, value: "1" } : undefined
+    );
+    expect((await startPage({ google: "done", about: "1" })).props.minor).toBe(true);
+    jar.get.mockReset();
+    vi.mocked(supabaseFetch).mockResolvedValue(new Response("[]", { status: 200 }));
+    expect((await startPage({ google: "done", about: "1" })).props.minor).toBe(false);
+    vi.mocked(getMiraAccount).mockResolvedValue(null);
+  });
+
+  // R4-CORE-1: signed out, a stopped browser got the sign-up form, the 18+ tick and a code.
+  it("signed out on a browser Mira stopped as under 18: the page refuses at once, too", async () => {
+    const startPage = async (q: Record<string, string>) =>
+      (await MiraStartPage({ searchParams: Promise.resolve(q) })) as { props: { minor: boolean } };
+    jar.get.mockImplementation((name: string) =>
+      name === "mira_minor" ? { name, value: "1" } : undefined
+    );
+    expect((await startPage({})).props.minor).toBe(true);
+    expect((await startPage({ next: "/mira/goals" })).props.minor).toBe(true);
+    jar.get.mockReset();
+    expect((await startPage({})).props.minor).toBe(false);
+    // Google's callback refused a stopped browser.
+    expect((await startPage({ google: "minor" })).props.minor).toBe(true);
   });
 });
 
@@ -243,9 +306,11 @@ describe("GET /api/mira/auth/google", () => {
         `https://www.loveiq.org/api/mira/auth/google?adult=1&terms=1&consent=1&assessment=1&share=1&next=${next}`
       )
     );
-    expect(unpackStart(vi.mocked(jar.set).mock.calls[0]![1])).toMatchObject({
+    // The rating box is gone: an older page's `share=1` changes nothing.
+    expect(unpackStart(vi.mocked(jar.set).mock.calls[0]![1])).toEqual({
+      ...S,
+      ...{ state: expect.any(String), verifier: expect.any(String), nonce: expect.any(String) },
       useAssessment: true,
-      shareRated: true,
       next: `/mira?chat=${CHAT}`,
     });
     vi.mocked(jar.set).mockClear();
@@ -306,10 +371,7 @@ describe("GET /api/mira/auth/google/callback", () => {
       "u1",
       "lea.k@gmail.com",
       expect.any(String),
-      {
-        useAssessment: false,
-        shareRated: false,
-      }
+      { useAssessment: false }
     );
     expect(logMiraEvent).toHaveBeenCalledWith(
       "signup_completed",
@@ -323,20 +385,22 @@ describe("GET /api/mira/auth/google/callback", () => {
   });
 
   it("records the optional ticks with the consent and goes on to next, checked again", async () => {
-    const chosen = { useAssessment: true, shareRated: true, next: `/mira?chat=${CHAT}` };
+    const chosen = { useAssessment: true, next: `/mira?chat=${CHAT}` };
     jar.get.mockReturnValue({ value: packStart(S, chosen) });
     const res = await back(`code=abc&state=${S.state}`);
     expect(upsertProfileAtSignIn).toHaveBeenCalledWith(
       "u1",
       "lea.k@gmail.com",
       expect.any(String),
-      {
-        useAssessment: true,
-        shareRated: true,
-      }
+      { useAssessment: true }
     );
     expect(res.headers.get("location")).toBe(
       `https://www.loveiq.org/mira/start?google=done&about=1&next=${encodeURIComponent(chosen.next)}`
+    );
+    // A Settings section comes back from Google too (a session email's "#weekly").
+    jar.get.mockReturnValue({ value: packStart(S, { ...chosen, next: "/mira/settings#weekly" }) });
+    expect((await back(`code=abc&state=${S.state}`)).headers.get("location")).toBe(
+      "https://www.loveiq.org/mira/start?google=done&about=1&next=%2Fmira%2Fsettings%23weekly"
     );
     // A cookie whose next isn't a Mira page (it was edited) goes Home, the usual way.
     jar.get.mockReturnValue({ value: packStart(S, { ...chosen, next: "https://evil.example" }) });
@@ -359,7 +423,10 @@ describe("GET /api/mira/auth/google/callback", () => {
     expect(verifyOtp).not.toHaveBeenCalled();
   });
 
-  it("sends addresses Google doesn't run, and staff, to the emailed code", async () => {
+  // 23 Nov 2026 (Eman): team addresses may use Google too. Mira's session sits in its own cookie,
+  // which the admin panel never reads, and staff could already sign in with the emailed code; for a
+  // Gmail or Workspace address Google is as sure of the inbox as that code is.
+  it("sends addresses Google doesn't run to the emailed code, and signs staff in like anyone", async () => {
     const at = async () => (await back(`code=abc&state=${S.state}`)).headers.get("location");
     vi.mocked(fetchWithTimeout).mockResolvedValueOnce(
       new Response(JSON.stringify({ id_token: idToken({ ...good, email: "lea@yahoo.com" }) }), {
@@ -367,14 +434,14 @@ describe("GET /api/mira/auth/google/callback", () => {
       })
     );
     expect(await at()).toMatch(/google=other$/);
-    vi.mocked(supabaseFetch).mockResolvedValueOnce(
-      new Response(JSON.stringify([{ email: "lea.k@gmail.com" }]), { status: 200 })
-    );
-    expect(await at()).toMatch(/google=other$/);
-    vi.mocked(supabaseFetch).mockResolvedValueOnce(new Response("oops", { status: 500 }));
-    expect(await at()).toMatch(/google=other$/); // unsure counts as staff
     expect(mintSignInCode).not.toHaveBeenCalled();
-    expect(verifyOtp).not.toHaveBeenCalled();
+    vi.mocked(supabaseFetch).mockImplementation(async (path: string) =>
+      String(path).includes("admin_users")
+        ? new Response(JSON.stringify([{ email: "lea.k@gmail.com" }]), { status: 200 })
+        : new Response("[]", { status: 200 })
+    );
+    expect(await at()).toBe("https://www.loveiq.org/mira/start?google=done&about=1");
+    expect(mintSignInCode).toHaveBeenCalledWith("lea.k@gmail.com");
   });
 
   it("signs out again when the profile can't be saved, so the next try starts clean", async () => {

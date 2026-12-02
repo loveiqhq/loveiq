@@ -833,6 +833,7 @@ describe("fetchMira", () => {
       if (path.startsWith("/rest/v1/app_user")) return [{ email: "a+b@example.com" }];
       if (path.startsWith("/rest/v1/mira_nudge")) return [];
       if (path.startsWith("/rest/v1/mira_body_check")) return [];
+      if (path.startsWith("/rest/v1/mira_event?name=in.(voice_")) return [];
       return null;
     });
     const out = await fetchMira();
@@ -859,8 +860,78 @@ describe("fetchMira", () => {
       "keep_card_shown",
       "keep_card_keep",
       "keep_card_not_now",
+      "style_tip_shown",
+      "style_tip_opened",
+      "style_saved",
       "reply_declined",
       "minor_stop",
+      // Coaches & picks (22 Nov 2026, mira-coaches.ts).
+      "notify_me",
+      "coaches_viewed",
+      "finder_started",
+      "finder_done",
+      "picks_shown",
+      "pick_clicked",
+      "guide_ask",
+      "search_empty",
+      // Settings (21 Nov 2026).
+      "theme_changed",
+      "text_size_changed",
+      "reply_language_changed",
+      "goal_suggested",
+      // Ratings and quotes (mira-ratings.ts).
+      "review_prompt_shown",
+      "review_prompt_not_now",
+      "review_given",
+      "review_withdrawn",
+      // Sign-in & security (22 Nov 2026).
+      "passkey_offer_shown",
+      "passkey_offer_accepted",
+      "signed_out_everywhere",
+      "email_changed",
+      // The self-checks (22 Nov 2026).
+      "anxiety_check_started",
+      "anxiety_check_done",
+      "mood_check_started",
+      "mood_check_done",
+      "loneliness_check_started",
+      "loneliness_check_done",
+      "check_support_shown",
+      // Weekly sessions (21 Nov 2026).
+      "session_scheduled",
+      "session_cancelled",
+      "session_reminder_sent",
+      "session_attended",
+      // One chat deleted (22 Nov 2026, DELETE /api/mira/chats/[id]): no id, no words.
+      "chat_deleted",
+      // The sidebar and the phone menu (29 Nov 2026): the place is in the name.
+      "nav_place_home",
+      "nav_place_journal",
+      "nav_place_goals",
+      "nav_place_assessments",
+      "nav_place_recordings",
+      "nav_place_coaches",
+      "nav_place_guide",
+      "nav_place_settings",
+      "nav_chat_opened",
+      "nav_new_chat",
+      "nav_menu_opened",
+      "nav_sidebar_closed",
+      "nav_search_opened",
+      "nav_locked_opened",
+      "nav_signup_opened",
+      "nav_chat_pinned",
+      "chat_renamed",
+      "chat_titled",
+      "reply_stopped",
+      "message_edited",
+      "reply_rewritten_shorter",
+      "reply_rewritten_practical",
+      "reply_copied",
+      "reply_read_aloud",
+      "dictation_started",
+      "followup_shown",
+      "followup_used",
     ]);
     const paths = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
     expect(paths.find((p) => p.startsWith("/rest/v1/mira_nudge"))).toContain(
@@ -888,7 +959,17 @@ describe("fetchMira", () => {
     });
     expect(out.events[150_001]).toMatchObject({ name: "chat_started", detail: "3" });
     expect(mockSupabaseFetch).toHaveBeenCalledTimes(1);
-    expect(mockFetchAllRows.mock.calls.some(([p]) => String(p).includes("mira_event"))).toBe(false);
+    // The counted events, that is: the voice sessions (one row each) are read with their props,
+    // and the Beta feedback list (mira-feedback.ts) with its words.
+    const paged = mockFetchAllRows.mock.calls.map(([p]) => String(p));
+    expect(
+      paged.some(
+        (p) =>
+          p.includes("mira_event") &&
+          !p.includes("name=in.(voice_") &&
+          !p.includes("name=eq.feedback&")
+      )
+    ).toBe(false);
   });
 
   it("counts exactly what it counted from the rows themselves", async () => {
@@ -929,5 +1010,74 @@ describe("GET /api/admin/ap/mira", () => {
     expect(res.headers.get("Cache-Control")).toMatch(/no-store/);
     const body = (await res.json()) as { tiles: Record<string, { value: number }> };
     expect(body.tiles.conversations!.value).toBe(3);
+  });
+});
+
+describe("Sidebar & menu (29 Nov 2026)", () => {
+  it("counts signed-in people once per row: places from the name, chats, new chats, the menu and the rail", () => {
+    const users = ["u1", "u2", "u3"].map((id) =>
+      account(id, `${id}@example.com`, "2026-12-01T10:00:00Z")
+    );
+    const d = data(users, [
+      ev("chat_opened", { user: "u1" }, "2026-12-10T10:00:00Z"),
+      ev("nav_place_home", { user: "u1" }, "2026-12-10T10:01:00Z"),
+      ev("nav_place_home", { user: "u1" }, "2026-12-11T10:01:00Z"),
+      ev("nav_place_journal", { user: "u1" }, "2026-12-10T10:02:00Z"),
+      ev("nav_chat_opened", { user: "u1" }, "2026-12-10T10:03:00Z"),
+      // Opened the chat and the menu, used nothing from it: counted, not as a use.
+      ev("chat_opened", { user: "u2" }, "2026-12-10T11:00:00Z"),
+      ev("nav_menu_opened", { user: "u2" }, "2026-12-10T11:01:00Z"),
+      ev("nav_new_chat", { user: "u3" }, "2026-12-10T12:00:00Z"),
+      ev("nav_sidebar_closed", { user: "u3" }, "2026-12-10T12:01:00Z"),
+      ev("nav_search_opened", { user: "u1" }, "2026-12-10T10:04:00Z"),
+      ev("chat_renamed", { user: "u2" }, "2026-12-10T11:02:00Z"),
+      ev("chat_titled", { user: "u3" }, "2026-12-10T12:02:00Z"),
+      ev("chat_titled", { user: "u3" }, "2026-12-11T12:02:00Z"),
+      // Never counted: a browser that isn't signed in, a place before the range, an unknown place.
+      ev("nav_place_home", { anon: "browser-x" }, "2026-12-10T12:00:00Z"),
+      ev("nav_place_coaches", { user: "u1" }, "2026-11-01T10:00:00Z"),
+      ev("nav_place_admin", { user: "u1" }, "2026-12-10T10:05:00Z"),
+    ]);
+    expect(page(d, "2026-12-08", "2026-12-14").menu).toEqual({
+      people: 3,
+      used: 2,
+      places: {
+        home: 1,
+        journal: 1,
+        goals: 0,
+        assessments: 0,
+        recordings: 0,
+        coaches: 0,
+        guide: 0,
+        settings: 0,
+      },
+      chats: 1,
+      newChats: 1,
+      menu: 1,
+      closed: 1,
+      search: 1,
+      pinned: 0,
+      renamed: 1,
+      titled: 1,
+      guestLocked: 0,
+      guestSignup: 0,
+    });
+  });
+
+  // Signed out, the same sidebar with search and the chats behind an account (1 Dec 2026).
+  it("counts signed-out browsers that tried a locked part, and those that went on to sign up", () => {
+    const users = [account("u1", "u1@example.com", "2026-12-01T10:00:00Z")];
+    const d = data(users, [
+      ev("nav_locked_opened", { anon: "browser-a" }, "2026-12-10T10:00:00Z"),
+      ev("nav_locked_opened", { anon: "browser-a" }, "2026-12-10T10:05:00Z"),
+      ev("nav_signup_opened", { anon: "browser-a" }, "2026-12-10T10:06:00Z"),
+      ev("nav_locked_opened", { anon: "browser-b" }, "2026-12-11T09:00:00Z"),
+      // Not in these rows: a signed-in account, and a browser before the range.
+      ev("nav_signup_opened", { user: "u1" }, "2026-12-10T11:00:00Z"),
+      ev("nav_signup_opened", { anon: "browser-c" }, "2026-11-20T10:00:00Z"),
+    ]);
+    const menu = page(d, "2026-12-08", "2026-12-14").menu;
+    expect(menu.guestLocked).toBe(2);
+    expect(menu.guestSignup).toBe(1);
   });
 });

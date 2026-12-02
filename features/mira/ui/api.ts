@@ -1,11 +1,33 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { captureUtmFromUrl, getStoredUtm } from "@shared/url/utm";
-import { SOURCE_COOKIE, SOURCE_HEADER } from "../server/config";
+import { SOURCE_COOKIE, SOURCE_HEADER, VOICE_NOTICE_VERSION } from "../server/config";
+import { serverEvents } from "../sse";
+import { ADULTS_ONLY } from "./kit";
 
-export type ApiResult<T> = { ok: boolean; status: number; data: T & { error?: string } };
+export type ApiResult<T> = {
+  ok: boolean;
+  status: number;
+  data: T & { error?: string };
+  /**
+   * Refused for good: the under-18 stop (a 403 with `minor: true`, rail 15). Show the kit's
+   * `<AdultsOnly />` ("Mira is only for adults."), never "didn't load" or Try again.
+   */
+  minor?: true;
+  /** The sign-in ran out (any 401): say so with a way back in (signInHref), never Try again. */
+  signedOut?: true;
+};
+
+/** The one refusal after the under-18 stop, whatever words the route used (ui/kit's). */
+export { ADULTS_ONLY };
+/** The one answer to a lost sign-in (another device's "Sign out everywhere", or expiry). */
+export const SIGNED_OUT = "You were signed out. Please sign in again.";
+/** After "Send a new code" (sign-in or a new address): the code before no longer works. */
+export const NEW_CODE = "A new code is on its way. Only the newest code works.";
+/** Told on the window whenever a Mira route answers 401, so a page can say so once. */
+export const SIGNED_OUT_EVENT = "mira:signed-out";
 
 /**
  * Where this browser's visit came from, from the site's campaign tracker (shared/url/utm.ts):
@@ -38,10 +60,14 @@ export function rememberSourceForGoogle(): void {
   document.cookie = `${SOURCE_COOKIE}=${miraSource()}; Path=/api/mira/auth/google; Max-Age=600; SameSite=Lax${secure}`;
 }
 
-/** JSON call to a Mira API route, with the CSRF header every write needs. */
+/**
+ * JSON call to a Mira API route, with the CSRF header every write needs. `keepalive`: the call
+ * outlives the page (a voice session ending as the tab closes). A 401 comes back `signedOut` and a
+ * 403 with `minor: true` comes back `minor`, each with its one wording (see ApiResult).
+ */
 export async function miraApi<T = Record<string, unknown>>(
   url: string,
-  init: { method?: string; body?: unknown } = {}
+  init: { method?: string; body?: unknown; keepalive?: boolean } = {}
 ): Promise<ApiResult<T>> {
   try {
     const res = await fetch(url, {
@@ -53,18 +79,138 @@ export async function miraApi<T = Record<string, unknown>>(
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       credentials: "same-origin",
+      ...(init.keepalive ? { keepalive: true } : {}),
     });
-    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-    return { ok: res.ok, status: res.status, data };
+    return settle<T>(res.status, (await res.json().catch(() => ({}))) as Answer<T>);
   } catch {
-    return {
-      ok: false,
-      status: 0,
-      data: { error: "No connection. Please check your internet and try again." } as T & {
-        error?: string;
-      },
-    };
+    return offline<T>();
   }
+}
+
+type Answer<T> = T & { error?: string; minor?: unknown };
+
+/** A route's answer as the pages read it: a lost sign-in and the under-18 stop in their one wording. */
+function settle<T>(status: number, data: Answer<T>): ApiResult<T> {
+  if (status === 401) {
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    return { ok: false, status: 401, signedOut: true, data: { ...data, error: SIGNED_OUT } };
+  }
+  if (status === 403 && data.minor === true) {
+    return { ok: false, status: 403, minor: true, data: { ...data, error: ADULTS_ONLY } };
+  }
+  return { ok: status >= 200 && status < 300, status, data };
+}
+
+function offline<T>(): ApiResult<T> {
+  return {
+    ok: false,
+    status: 0,
+    data: { error: "No connection. Please check your internet and try again." } as Answer<T>,
+  };
+}
+
+/**
+ * A message to Mira with her reply streamed as she writes it (29 Nov 2026, server/reply-stream.ts):
+ * `onText` gets her reply so far each time it grows. Resolves with the route's answer, as miraApi
+ * does (one sent whole, such as a crisis reply or the sign-up card, too); Stop (`signal`) rejects
+ * with the browser's AbortError.
+ */
+export async function streamChat<T = Record<string, unknown>>(
+  url: string,
+  body: Record<string, unknown>,
+  onText: (shown: string) => void,
+  signal: AbortSignal,
+  /** After her answer: what the person might say next (the route's `followups`). */
+  onFollowUps?: (items: string[]) => void
+): Promise<ApiResult<T>> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-csrf-token": getCsrfToken(),
+        [SOURCE_HEADER]: miraSource(),
+      },
+      body: JSON.stringify({ ...body, stream: true }),
+      credentials: "same-origin",
+      signal,
+    });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return offline<T>();
+  }
+  if (!res.body || !(res.headers.get("content-type") ?? "").includes("text/event-stream")) {
+    return settle<T>(res.status, (await res.json().catch(() => ({}))) as Answer<T>);
+  }
+  const events = serverEvents(res.body);
+  // Answered at `done`; the stream is read on after it, for the suggestions that may follow.
+  return new Promise<ApiResult<T>>((resolve, reject) => {
+    let answered = false;
+    let shown = "";
+    void (async () => {
+      try {
+        for await (const { event, data } of events) {
+          const d = (data ?? {}) as Record<string, unknown>;
+          if (event === "delta" && typeof d.t === "string") onText((shown += d.t));
+          else if (event === "replace" && typeof d.t === "string") onText((shown = d.t));
+          else if (event === "done" && !answered) {
+            answered = true;
+            const { status, ...rest } = d;
+            resolve(settle<T>(typeof status === "number" ? status : 200, rest as Answer<T>));
+          } else if (event === "followups" && Array.isArray(d.items)) {
+            onFollowUps?.(d.items.filter((s): s is string => typeof s === "string"));
+          }
+        }
+        if (!answered) resolve(offline<T>()); // the stream ended before its answer
+      } catch (err) {
+        if (answered) return;
+        if (signal.aborted) reject(err);
+        else resolve(offline<T>());
+      }
+    })();
+  });
+}
+
+/**
+ * After a sign-out from this tab (Settings' Sign out, Devices' "Sign out this device" or "Sign out
+ * everywhere"), nothing of a pending sign-in or change of email (addresses in them) stays for the
+ * next person on the tab, nor a check-in kept through a lost sign-in (round-4 R4-CORE-3).
+ */
+export function forgetPendingSteps(): void {
+  try {
+    sessionStorage.removeItem("mira.signin.code.v1");
+    sessionStorage.removeItem("mira.email.code.v1");
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith("mira.journal.draft.v1:")) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Blocked storage: nothing was kept there.
+  }
+}
+
+/**
+ * The sign-in page, coming back afterwards to this page, with its query and its Settings section
+ * (the sign-in page lets `next` through only where server/session.ts safeNext allows it).
+ */
+export function signInHref(): string {
+  if (typeof window === "undefined") return "/mira/start";
+  const { pathname, search, hash } = window.location;
+  return `/mira/start?next=${encodeURIComponent(pathname + search + hash)}`;
+}
+
+/**
+ * True once a Mira route answered 401 on this page: the page can then show SignedOutNotice
+ * (ui/account/SignedOut.tsx) in place of what can no longer be read or saved.
+ */
+export function useSignedOut(): boolean {
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    const heard = () => setOut(true);
+    window.addEventListener(SIGNED_OUT_EVENT, heard);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, heard);
+  }, []);
+  return out;
 }
 
 export type Turn = { role: "user" | "assistant"; content: string };
@@ -94,12 +240,21 @@ export function useReloadWhenRestored(): void {
   }, []);
 }
 
-/** The anonymous chat lives only in this browser until sign-up carries it into the account. */
+/**
+ * The anonymous chat lives in this browser until sign-up carries it into the account; from 24 Nov
+ * 2026 Mira also keeps a copy of it, under the tick that names that.
+ */
 const LOCAL_CHAT = "mira.chat.v1";
 const LOCAL_CONSENT = "mira.consent.v1";
 const LOCAL_STYLE = "mira.style.v1";
 const LOCAL_NPS = "mira.nps.v1";
 const LOCAL_BODY_CHECK = "mira.bodycheck.v1";
+/** When this browser was shown the "Make Mira yours" tip on the coaching-style button. */
+const LOCAL_STYLE_TIP = "mira.tip.style.v1";
+/** The version of the notice about the browser's speech service this browser's person agreed to. */
+const LOCAL_VOICE_NOTICE = "mira.voice.notice.v1";
+/** The weekly session this browser last opened (its key): each one's opening is sent once. */
+const LOCAL_SESSION = "mira.session.v1";
 /** "Not now" on the body check offer waits this long before it is offered again. */
 const BODY_CHECK_SNOOZE_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -123,15 +278,26 @@ function write(key: string, value: unknown): void {
 
 /**
  * This browser's anonymous chat; `gate` is set once the free messages are used, `keepOff` once
- * "Not now" put the "Keep this chat" card away for this chat.
+ * "Not now" put the "Keep this chat" card away for this chat, `anonChat` once Mira kept it on the
+ * server (24 Nov 2026; the chat route's `anonChat`, which sign-up moves into the account).
  */
-type LocalChat = { turns: LocalTurn[]; freeLeft: number | null; gate?: boolean; keepOff?: boolean };
+type LocalChat = {
+  turns: LocalTurn[];
+  freeLeft: number | null;
+  gate?: boolean;
+  keepOff?: boolean;
+  anonChat?: string;
+};
 
-/** The first-message consent: its wording's version, and the optional rating tick. */
-export type LocalConsent = { version: string; shareRated: boolean };
+/** The first-message consent: its wording's version. */
+export type LocalConsent = { version: string };
 
 export const local = {
-  chat: () => read<LocalChat>(LOCAL_CHAT),
+  /** A chat saved in another shape (an older page, a hand edit) is no chat: never a broken page. */
+  chat: () => {
+    const c = read<LocalChat>(LOCAL_CHAT);
+    return c && typeof c === "object" && Array.isArray(c.turns) ? c : null;
+  },
   saveChat: (v: LocalChat | null) => write(LOCAL_CHAT, v),
   /** A tick from before 21 Nov 2026 was its version alone (a string), so it is asked again. */
   consent: () => {
@@ -156,4 +322,17 @@ export const local = {
     return typeof at === "number" && Date.now() - at < BODY_CHECK_SNOOZE_MS;
   },
   snoozeBodyCheck: () => write(LOCAL_BODY_CHECK, { snoozedAt: Date.now() }),
+  /** The coaching-style tip is shown once per browser. */
+  styleTipSeen: () => read<number>(LOCAL_STYLE_TIP) !== null,
+  saveStyleTipSeen: () => write(LOCAL_STYLE_TIP, Date.now()),
+  /**
+   * Talking to Mira: the notice about the browser's speech service is agreed to once per browser,
+   * and asked again when its wording's version changes (an older agreement, or one from before
+   * versions, doesn't count).
+   */
+  voiceNoticeSeen: () =>
+    read<{ version?: unknown }>(LOCAL_VOICE_NOTICE)?.version === VOICE_NOTICE_VERSION,
+  saveVoiceNoticeSeen: () => write(LOCAL_VOICE_NOTICE, { version: VOICE_NOTICE_VERSION }),
+  sessionOpened: () => read<string>(LOCAL_SESSION),
+  saveSessionOpened: (key: string | null) => write(LOCAL_SESSION, key),
 };
