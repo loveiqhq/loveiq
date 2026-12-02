@@ -98,7 +98,8 @@ the AI, cloud and software credits and perks are Eman's own desk (below).
 
 Eman took over the AI, cloud and software credits and perks ("claude api credits, credits
 promotions free for startups, nvidia and so on"): rows whose category is `cloud_ai_credits` or
-`software_perks` (`isTech` in `logic/types.ts`) live in his own Sheet, "LoveIQ Tech Credits"
+`software_perks`, plus tech companies' own startup programmes such as NVIDIA Inception or Microsoft for
+Startups (`isTech` in `logic/types.ts`; grants stay Ajna's), live in his own Sheet, "LoveIQ Tech Credits"
 (`FUNDING_TECH_SHEET_ID`, owned by ec@), with his emails (`FUNDING_TECH_ALERT_TO`, "Hi Eman",
 subject "Tech credits: ..."). `syncTechDesk` in `server/sync.ts` runs after Ajna's part of the hourly
 sync with the same rules, without Notion: his edits and the rows he types in (category

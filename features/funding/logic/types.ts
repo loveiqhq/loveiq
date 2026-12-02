@@ -26,11 +26,18 @@ export type Category = (typeof CATEGORIES)[number];
 
 /**
  * Eman's section (2 Dec 2026: "claude api credits, credits promotions free for startups, nvidia
- * and so on"): AI, cloud and software credits and perks live in his own Sheet and emails
- * (FUNDING_TECH_SHEET_ID, FUNDING_TECH_ALERT_TO). Everything else stays Ajna's.
+ * and so on"): AI, cloud and software credits and perks, and tech companies' own startup
+ * programmes (NVIDIA Inception, Microsoft for Startups, Google for Startups, store-fee tiers, ad
+ * credits) live in his own Sheet and emails (FUNDING_TECH_SHEET_ID, FUNDING_TECH_ALERT_TO).
+ * Grants stay Ajna's whoever funds them, as does everything else.
  */
 export const TECH_CATEGORIES: ReadonlySet<string> = new Set(["cloud_ai_credits", "software_perks"]);
-export const isTech = (r: { category: string }) => TECH_CATEGORIES.has(r.category);
+const TECH_FUNDER =
+  /\b(nvidia|microsoft|google|amazon|anthropic|openai|meta|apple|ibm|oracle|cloudflare|vercel|supabase|github|stripe|notion|figma|elevenlabs|posthog|salesforce|hubspot|intel|samsung|zoom|mistral|hugging ?face|databricks|snowflake|mongodb|atlassian|twilio|shopify|adobe|tiktok|linkedin)\b/i;
+export const isTech = (r: { category: string; funder?: string | null }) =>
+  TECH_CATEGORIES.has(r.category) ||
+  ((r.category === "accelerator_non_dilutive" || r.category === "other") &&
+    TECH_FUNDER.test(r.funder ?? ""));
 
 export const LEVELS = [
   "eu",

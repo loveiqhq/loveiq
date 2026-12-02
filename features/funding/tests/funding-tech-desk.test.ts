@@ -151,6 +151,18 @@ describe("which rows are Eman's", () => {
     expect(isTech({ category: "other" })).toBe(false);
   });
 
+  it("so are tech companies' own startup programmes, but never a grant", () => {
+    const t = (category: string, funder: string) => isTech({ category, funder });
+    expect(t("accelerator_non_dilutive", "NVIDIA")).toBe(true);
+    expect(t("accelerator_non_dilutive", "Microsoft")).toBe(true);
+    expect(t("other", "Google Play")).toBe(true);
+    expect(t("accelerator_non_dilutive", "Berlin Startup Stipendium")).toBe(false);
+    expect(t("grant", "Anthropic")).toBe(false);
+    // Austria's funding agency is "aws" too; it is not Amazon.
+    expect(t("accelerator_non_dilutive", "Austria Wirtschaftsservice (aws)")).toBe(false);
+    expect(t("other", "Metallbau Berlin")).toBe(false);
+  });
+
   it("a row Eman typed in counts as a person's, like Ajna's", () => {
     expect(addedByPerson({ discovered_via: "eman (sheet)" })).toBe(true);
     expect(addedByPerson({ discovered_via: "ajna (notion)" })).toBe(true);

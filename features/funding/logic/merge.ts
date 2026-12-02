@@ -146,7 +146,7 @@ export function mergeFinding(
     if (
       field === "category" &&
       !untouchedByAjna(existing) &&
-      isTech({ category: String(next) }) !== isTech(existing)
+      isTech({ category: String(next), funder: existing.funder }) !== isTech(existing)
     )
       continue;
     const prev = existing[field] as string | number | null;
