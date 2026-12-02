@@ -7,6 +7,10 @@ import { supabaseFetch } from "@features/admin/server/supabase";
 import type { Answers } from "../logic/items";
 import type { LibidoResult } from "../logic/score";
 
+/** Staging only until launch: the page and the submit route answer 404 unless this is "true". */
+export const libidoBlueprintEnabled = (): boolean =>
+  process.env.LIBIDO_BLUEPRINT_ENABLED === "true";
+
 export const SPEC_VERSION = "v1.1";
 /** Bump when the consent wording on the intro screen changes. */
 export const CONSENT_VERSION = "libido-2026-12-02";

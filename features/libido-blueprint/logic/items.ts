@@ -582,3 +582,38 @@ export function invalidAnswers(a: Answers): string[] {
     (i) => isShown(i, a) && (i.required || a[i.id] !== undefined) && !isValid(i, a[i.id])
   ).map((i) => i.id);
 }
+
+export interface Wording {
+  text: string;
+  /** Answer labels in value order; for a scale, its two ends. */
+  labels: string[] | null;
+}
+
+/** Joins the licensed wording (kept outside the repo) to its items by id. Throws if any is missing. */
+export function withWording(items: readonly Item[], wording: ReadonlyMap<string, Wording>): Item[] {
+  const out = items.map((item): Item => {
+    const w = wording.get(item.id);
+    if (!item.licensed || !w) return item;
+    if (item.scale) {
+      return {
+        ...item,
+        text: w.text,
+        scale: { ...item.scale, minLabel: w.labels?.[0], maxLabel: w.labels?.[1] },
+      };
+    }
+    return {
+      ...item,
+      text: w.text,
+      options: item.options?.map((o, k) => ({ ...o, label: w.labels?.[k] })),
+    };
+  });
+  const missing = out.filter(
+    (i) =>
+      !i.text ||
+      i.options?.some((o) => !o.label) ||
+      (i.scale && (!i.scale.minLabel || !i.scale.maxLabel))
+  );
+  if (missing.length)
+    throw new Error(`Libido Blueprint wording missing for: ${missing.map((i) => i.id).join(", ")}`);
+  return out;
+}

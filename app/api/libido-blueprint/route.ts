@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { ITEM, invalidAnswers, isAdult, pruneHidden } from "@features/libido-blueprint/logic/items";
 import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
-import { saveResponse } from "@features/libido-blueprint/server/store";
+import { libidoBlueprintEnabled, saveResponse } from "@features/libido-blueprint/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -28,7 +28,7 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
-  if (process.env.LIBIDO_BLUEPRINT_ENABLED !== "true") {
+  if (!libidoBlueprintEnabled()) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
   if (!(await verifyCsrfToken(request))) {

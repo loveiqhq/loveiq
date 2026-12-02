@@ -10,6 +10,7 @@ import {
   isShown,
   pruneHidden,
   toggleC6,
+  withWording,
   type Answers,
 } from "@features/libido-blueprint/logic/items";
 import { N4B, dialNorms, lineNorms } from "@features/libido-blueprint/logic/norms";
@@ -156,5 +157,42 @@ describe("rarity table (N4b) against its rounding rule (R4)", () => {
 
   it("each gender and age group has the nine mixes and the four rare corners", () => {
     expect(N4B).toHaveLength(78);
+  });
+});
+
+describe("licensed wording joined by id (withWording)", () => {
+  const sesiiLabels = ["Strongly disagree", "Disagree", "Agree", "Strongly agree"];
+  const wording = new Map(
+    ITEMS.filter((i) => i.licensed).map((i) => [
+      i.id,
+      {
+        text: `text ${i.id}`,
+        labels: i.scale
+          ? ["low", "high"]
+          : i.options!.map((_, k) => sesiiLabels[k] ?? `label ${k}`),
+      },
+    ])
+  );
+
+  it("fills every licensed question, its labels and its scale ends, and leaves our own items alone", () => {
+    const items = withWording(ITEMS, wording);
+    expect(items.find((i) => i.id === "A3.1")).toMatchObject({ text: "text A3.1", reverse: 5 });
+    expect(items.find((i) => i.id === "A3.1")!.options![0]).toEqual({
+      value: 1,
+      label: "Strongly disagree",
+    });
+    expect(items.find((i) => i.id === "C.3")!.scale).toEqual({
+      min: 0,
+      max: 8,
+      minLabel: "low",
+      maxLabel: "high",
+    });
+    expect(items.find((i) => i.id === "INT.G")).toBe(ITEMS.find((i) => i.id === "INT.G"));
+  });
+
+  it("refuses to render with any wording missing", () => {
+    const partial = new Map(wording);
+    partial.delete("B2.2");
+    expect(() => withWording(ITEMS, partial)).toThrow(/B2\.2/);
   });
 });
