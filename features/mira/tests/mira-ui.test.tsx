@@ -1256,6 +1256,16 @@ describe("Welcome", () => {
     );
   });
 
+  // 2 Dec 2026: the gliding row (Marquee.tsx) drew its rows as divs, so the review cards' <li>s sat
+  // outside any list, and a screen reader no longer said how many there are.
+  it("reads the example reviews as one list of four", async () => {
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    const rows = await screen.findAllByRole("region", { name: "Example reviews" });
+    for (const row of rows) {
+      expect(within(within(row).getByRole("list")).getAllByRole("listitem")).toHaveLength(4);
+    }
+  });
+
   it("hands the logo's link no function outside the chat, so server-rendered pages can use it", () => {
     // /mira/privacy and /mira/guide render it on the server: a function prop there is a 500.
     expect((Wordmark({}) as { props: { onClick?: unknown } }).props.onClick).toBeUndefined();
