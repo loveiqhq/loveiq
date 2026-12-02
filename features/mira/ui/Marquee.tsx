@@ -19,6 +19,7 @@ export function Marquee({
   rowClassName,
   fadeClassName = "[mask-image:linear-gradient(to_right,transparent,#000_24px,#000_calc(100%-24px),transparent)]",
   phoneOnly = false,
+  list = false,
   className = "",
 }: {
   label: string;
@@ -30,6 +31,8 @@ export function Marquee({
   /** The edges fading out, on the moving area only. */
   fadeClassName?: string;
   phoneOnly?: boolean;
+  /** The items are `<li>`s: both rows are lists, so a screen reader says how many there are. */
+  list?: boolean;
   className?: string;
 }) {
   const [paused, setPaused] = useState(false);
@@ -37,6 +40,7 @@ export function Marquee({
     ? "max-sm:motion-safe:animate-mira-marquee"
     : "motion-safe:animate-mira-marquee";
   const still = paused ? "[animation-play-state:paused]" : "";
+  const Row = list ? "ul" : "div";
   return (
     <div className={`group/marquee relative ${className}`}>
       <section
@@ -48,13 +52,13 @@ export function Marquee({
           style={{ animationDuration: `${seconds}s` }}
           className={`flex w-max ${phoneOnly ? "sm:w-auto" : ""} ${moves} ${still} group-hover/marquee:[animation-play-state:paused] group-focus-within/marquee:[animation-play-state:paused]`}
         >
-          <div className={rowClassName}>{render(false)}</div>
-          <div
+          <Row className={rowClassName}>{render(false)}</Row>
+          <Row
             aria-hidden="true"
             className={`${rowClassName} motion-reduce:hidden ${phoneOnly ? "sm:hidden" : ""}`}
           >
             {render(true)}
-          </div>
+          </Row>
         </div>
       </section>
       <button
