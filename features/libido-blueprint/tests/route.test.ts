@@ -83,7 +83,7 @@ describe("POST /api/libido-blueprint", () => {
     expect(row.answers).not.toHaveProperty("junk");
     expect(row.answers).not.toHaveProperty("INT.P");
     expect(row.result.acc.percentile).toBe(88);
-    expect(row).toMatchObject({ spec_version: "v1.1", consent_version: "libido-2026-12-02" });
+    expect(row).toMatchObject({ spec_version: "v1.2", consent_version: "libido-2026-12-02" });
   });
 
   it("says so when the save fails", async () => {

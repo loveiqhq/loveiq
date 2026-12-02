@@ -11,7 +11,7 @@ import type { LibidoResult } from "../logic/score";
 export const libidoBlueprintEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_ENABLED === "true";
 
-export const SPEC_VERSION = "v1.1";
+export const SPEC_VERSION = "v1.2";
 /** Bump when the consent wording on the intro screen changes. */
 export const CONSENT_VERSION = "libido-2026-12-02";
 

@@ -1,6 +1,6 @@
 /**
  * The Libido Blueprint survey: every question in order, who sees it, and the rules that decide
- * (Sanjin's "Libido-Blueprint-Survey-Spec-v1.1", 2 Dec 2026, sheets Items, Flow and Logic).
+ * (Sanjin's "Libido-Blueprint-Survey-Spec-v1.2", 2 Dec 2026, sheets Items, Flow and Logic).
  *
  * The SESII-W/M and SDI-2 are licensed and their wording is confidential, and this repo is public.
  * So it holds only their ids, order, answer values and reversals. Their questions, answer labels and
@@ -435,7 +435,7 @@ export const ITEMS: readonly Item[] = [
   {
     id: "R1",
     part: "relationship",
-    text: "How happy are you with your relationship overall?",
+    text: "How happy are you with things between you and your partner overall?",
     type: "single",
     options: [
       { value: 1, label: "Very unhappy" },

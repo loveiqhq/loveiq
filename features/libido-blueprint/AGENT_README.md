@@ -3,7 +3,7 @@
 # features/libido-blueprint
 
 **Purpose:** the Libido Blueprint survey (Desire Blueprint on the board): its questions, show/skip
-rules and scoring, built from Sanjin's "Libido-Blueprint-Survey-Spec-v1.1" (2 Dec 2026). The spec
+rules and scoring, built from Sanjin's "Libido-Blueprint-Survey-Spec-v1.2" (2 Dec 2026). The spec
 is the source of truth: when it changes, change the code and the test to match.
 
 **Entry:**

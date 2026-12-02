@@ -1,6 +1,6 @@
 /**
  * Libido Blueprint: Sanjin's Checks sheet (Mia) reproduced to three decimals, the show/skip rules,
- * and the rarity table against its own rounding rule (spec v1.1, 2 Dec 2026).
+ * and the rarity table against its own rounding rule (spec v1.2, 2 Dec 2026).
  */
 import { describe, expect, it } from "vitest";
 
@@ -18,6 +18,7 @@ import {
   band,
   level,
   mixLevel,
+  rarityLine,
   roundRarity,
   scoreLibidoBlueprint,
 } from "@features/libido-blueprint/logic/score";
@@ -136,13 +137,23 @@ describe("bands, levels and mixes at their edges (S9, S11, R3)", () => {
 });
 
 describe("another gender (L8)", () => {
-  it("dial norms are the mean of women's and men's, desire lines use women's, rarity is left out", () => {
+  it("dial norms are the mean of women's and men's, desire lines use women's, rarity is the mean share", () => {
     expect(dialNorms("other", "18-39").acc).toEqual({
       mean: (2.45 + 2.65) / 2,
       sd: (0.39 + 0.35) / 2,
     });
     expect(lineNorms("other")).toEqual(lineNorms("women"));
-    expect(scoreLibidoBlueprint({ ...MIA, "INT.G": "other" }).rarity).toBeNull();
+    // Mia as another gender: high/high, not a rare corner. Women 18-39 7.3%, men all ages 4.8% (R4 fallback).
+    expect(scoreLibidoBlueprint({ ...MIA, "INT.G": "other" }).rarity).toMatchObject({
+      share: expect.closeTo(6.05),
+      n: 17,
+      allAges: true,
+      text: "This mix is less common: about 1 in 17 people have it.",
+    });
+    // Sanjin's example (2 Dec): women 1 in 30, men 1 in 50 → about 1 in 40 people your age.
+    expect(rarityLine((100 / 30 + 100 / 50) / 2, false, false, "people").text).toBe(
+      "This mix is less common: about 1 in 40 people your age have it."
+    );
   });
 });
 
@@ -153,6 +164,13 @@ describe("rarity table (N4b) against its rounding rule (R4)", () => {
       if (common) expect(Number(common[1])).toBe(Math.round(row.share / 10));
       else expect(row.text).toContain(`1 in ${roundRarity(100 / row.share)} `);
     }
+  });
+
+  it("rarityLine rebuilds every N4b text: rare corners, under 10% less common, 20% or more common", () => {
+    for (const row of N4B)
+      expect(rarityLine(row.share, row.rareCorner, row.allAges, row.gender).text).toBe(
+        row.text.replace("{women_men}", row.gender)
+      );
   });
 
   it("each gender and age group has the nine mixes and the four rare corners", () => {

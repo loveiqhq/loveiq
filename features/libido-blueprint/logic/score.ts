@@ -1,6 +1,6 @@
 /**
  * Scores a finished Libido Blueprint: answers in, the result to store out (Sanjin's
- * "Libido-Blueprint-Survey-Spec-v1.1", sheets Scoring and Main results, rules S1 to S17 and R1 to R11).
+ * "Libido-Blueprint-Survey-Spec-v1.2", sheets Scoring and Main results, rules S1 to S17 and R1 to R11).
  */
 import { ITEM, hasPartner, invalidAnswers, isAdult, type Answers } from "./items";
 import {
@@ -130,9 +130,31 @@ export const level = (z: number): Level => (z <= -0.5 ? "less" : z < 0.5 ? "same
 export const mixLevel = (z: number): MixLevel => (z < -0.5 ? "low" : z <= 0.5 ? "middle" : "high");
 /** S10: percentile = 100 Φ(z), rounded half up. */
 export const percentile = (z: number): number => Math.round(100 * phi(z));
+/** Half up, like ROUND in Sheets (S12, R4). The nudge stops float noise (37.4999…) from rounding a .5 down. */
+const roundHalfUp = (x: number): number => Math.round(x + 1e-9);
 /** R4: N in "1 in N", to the unit under 20, to 5 from 20 to 50, to 10 above 50. */
 export const roundRarity = (n: number): number =>
-  n < 20 ? Math.round(n) : n <= 50 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10;
+  n < 20 ? roundHalfUp(n) : n <= 50 ? roundHalfUp(n / 5) * 5 : roundHalfUp(n / 10) * 10;
+
+/**
+ * R4: the rarity line. Rare corners read "rare"; otherwise under 10% reads "less common" and 20% or more
+ * "common". The 10 and 20 cut-offs are read off N4b: the tests rebuild all 78 of its texts with this.
+ */
+export function rarityLine(share: number, rareCorner: boolean, allAges: boolean, who: string) {
+  const n = roundRarity(100 / share);
+  const whom = allAges ? who : `${who} your age`;
+  const [frame, text] = rareCorner
+    ? (["rare", `This mix is rare: only about 1 in ${n} ${whom} have it.`] as const)
+    : share < 10
+      ? (["less_common", `This mix is less common: about 1 in ${n} ${whom} have it.`] as const)
+      : share < 20
+        ? (["plain", `About 1 in ${n} ${whom} have this mix.`] as const)
+        : ([
+            "common",
+            `This mix is common: about ${roundHalfUp(share / 10)} in 10 ${whom} have it.`,
+          ] as const);
+  return { share, n, allAges, frame, text };
+}
 
 export interface Scored {
   score: number;
@@ -195,7 +217,7 @@ export interface LibidoResult {
   topOnKind: { source: Source; kind: string; score: number };
   topOffKind: { source: Source; kind: string; score: number };
   mix: { on: MixLevel; off: MixLevel; rareCorner: boolean };
-  /** Null for another gender: the rarity table has women and men only. */
+  /** R4. Null only if N4b lacks the mix, which the tests rule out. */
   rarity: {
     share: number;
     n: number;
@@ -304,31 +326,22 @@ export function scoreLibidoBlueprint(answers: Answers): LibidoResult {
     off: mixLevel(brk.z),
     rareCorner: Math.abs(acc.z) > 1 && Math.abs(brk.z) > 1,
   };
-  const row =
-    gender === "other"
-      ? undefined
-      : N4B.find(
-          (r) =>
-            r.gender === gender &&
-            r.age === age &&
-            r.on === mix.on &&
-            r.off === mix.off &&
-            r.rareCorner === mix.rareCorner
-        );
-  const rarity = row
-    ? {
-        share: row.share,
-        n: roundRarity(100 / row.share),
-        allAges: row.allAges,
-        frame: /is rare/.test(row.text)
-          ? ("rare" as const)
-          : /less common/.test(row.text)
-            ? ("less_common" as const)
-            : /is common/.test(row.text)
-              ? ("common" as const)
-              : ("plain" as const),
-        text: row.text.replace("{women_men}", gender),
-      }
+  // Another gender: the mean of the women's and men's shares, and "people" in the line (L8, R4).
+  const rows = N4B.filter(
+    (r) =>
+      (gender === "other" || r.gender === gender) &&
+      r.age === age &&
+      r.on === mix.on &&
+      r.off === mix.off &&
+      r.rareCorner === mix.rareCorner
+  );
+  const rarity = rows.length
+    ? rarityLine(
+        rows.reduce((sum, r) => sum + r.share, 0) / rows.length,
+        mix.rareCorner,
+        rows.some((r) => r.allAges),
+        gender === "other" ? "people" : gender
+      )
     : null;
 
   // R10: how desire starts.
