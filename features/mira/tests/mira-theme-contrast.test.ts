@@ -112,7 +112,33 @@ const FIXED = new Set([
   "#4285f4",
   "#fbbc05",
   "#34a853",
+  // The sign-up button's gradient, deepened so its white words reach 4.5:1 (2 Dec 2026 audit).
+  "#da3501",
+  "#b043d0",
+  "#695ff2",
+  // The review stars' orange, deepened to 3:1 on white (2 Dec 2026 audit).
+  "#e8551f",
 ]);
+
+describe("the sign-up button and the review stars (2 Dec 2026 audit)", () => {
+  const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+
+  it("gives the sign-up button's white words 4.5:1 on every colour of its gradient", () => {
+    const button =
+      read("features/mira/ui/kit/index.tsx").match(/SIGN_UP_BUTTON = `[^`]*/)?.[0] ?? "";
+    const stops = [...button.matchAll(/#[0-9a-f]{6}/gi)].map((m) => m[0]);
+    expect(stops).toHaveLength(3);
+    for (const hex of stops) expect(contrast(hex, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("draws the review stars at 3:1 or more on white", () => {
+    const star = read("features/mira/ui/reviews/ReportReviews.tsx").match(
+      /leading-none text-\[(#[0-9a-f]{6})\]/i
+    )?.[1];
+    expect(star).toBeDefined();
+    expect(contrast(star!, "#ffffff")).toBeGreaterThanOrEqual(3);
+  });
+});
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
