@@ -9,6 +9,8 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@features/mira/server/nudges", () => ({ isValidTimeZone: () => true }));
+// No under-18 mark (PATCH refuses one: features/mira/tests/mira-settings-server.test.ts).
+vi.mock("@features/mira/server/minor", () => ({ isMinor: vi.fn().mockResolvedValue(false) }));
 const signOut = vi.fn().mockResolvedValue({ error: null });
 vi.mock("@features/mira/server/session", () => ({
   getMiraAccount: vi.fn(),
@@ -120,6 +122,49 @@ describe("PATCH /api/mira/me", () => {
       ["nudge_stopped", { reason: null, source: "settings" }],
       ["nudge_resumed", { source: "settings" }],
     ]);
+  });
+
+  it("saves 'Mira may use my check results' with the other 'What Mira may use' switches", async () => {
+    expect((await PATCH(call("PATCH", "", { use_checks: "yes" }))).status).toBe(400);
+    expect((await PATCH(call("PATCH", "", { use_checks: true }))).status).toBe(200);
+    expect(vi.mocked(updateProfile).mock.calls[0]).toEqual(["u1", { use_checks: true }]);
+    expect(logMiraEvent).toHaveBeenCalledWith(
+      "settings_saved",
+      { userId: "u1" },
+      { fields: ["use_checks"] }
+    );
+  });
+
+  it("records each turn of 'Mira may use my check results', on or off, with its wording's version", async () => {
+    await PATCH(call("PATCH", "", { use_checks: true }));
+    await PATCH(call("PATCH", "", { use_checks: false }));
+    await PATCH(call("PATCH", "", { name: "Lea" })); // not the switch: no record
+    vi.mocked(updateProfile).mockRejectedValueOnce(new Error("db down"));
+    expect((await PATCH(call("PATCH", "", { use_checks: true }))).status).toBe(500); // not saved
+    expect(vi.mocked(logMiraEvent).mock.calls.filter(([n]) => n === "use_checks_set")).toEqual([
+      ["use_checks_set", { userId: "u1" }, { on: true, version: "mira-checks-2026-11-22" }],
+      ["use_checks_set", { userId: "u1" }, { on: false, version: "mira-checks-2026-11-22" }],
+    ]);
+  });
+
+  it("puts the coaching scales sent onto the newest saved style: no tab undoes another's (SET-3)", async () => {
+    // Tab A saved Guidance 2; tab B, still showing the old style, now sets Depth 4.
+    vi.mocked(getProfile).mockResolvedValue({ nudges_on: true, style: { guidance: 2 } } as never);
+    await PATCH(call("PATCH", "", { style: { depth: 4 } }));
+    expect(vi.mocked(updateProfile).mock.calls[0]![1]).toEqual({
+      style: { guidance: 2, depth: 4 },
+    });
+    // A point moved back to the middle is sent as 3, balanced, and kept as no entry.
+    vi.mocked(getProfile).mockResolvedValue({
+      nudges_on: false,
+      style: { guidance: 2, depth: 4 },
+    } as never);
+    await PATCH(call("PATCH", "", { style: { guidance: 3 } }));
+    expect(vi.mocked(updateProfile).mock.calls[1]![1]).toEqual({ style: { depth: 4 } });
+    // "Reset to balanced": every scale at 3, so nothing is left.
+    const all = { guidance: 3, challenge: 3, depth: 3, practical: 3, tone: 3 };
+    await PATCH(call("PATCH", "", { style: all }));
+    expect(vi.mocked(updateProfile).mock.calls[2]![1]).toEqual({ style: {} });
   });
 
   it("doesn't read the profile when the switch isn't sent", async () => {

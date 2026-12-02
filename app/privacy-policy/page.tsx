@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
 
@@ -135,6 +136,10 @@ export default function PrivacyPolicyPage() {
                   conversations&quot; is on
                 </li>
                 <li>
+                  Without an account, the chat Mira keeps once you agree to it, with a random id
+                  from your browser
+                </li>
+                <li>
                   Your LoveIQ test result, only if you choose to let Mira use it to tailor your
                   coaching
                 </li>
@@ -163,12 +168,12 @@ export default function PrivacyPolicyPage() {
                 good on that account or in that browser, turns her emails off and deletes the chats
                 saved in that account. In a browser without an account, the chat there is cleared.
                 Everything about Mira, including who receives what, is in{" "}
-                <a
+                <Link
                   href="/mira/privacy"
                   className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
                 >
                   How Mira handles your data
-                </a>
+                </Link>
                 .
               </p>
 
@@ -316,14 +321,14 @@ export default function PrivacyPolicyPage() {
                 include your IP address, your device or which link you clicked. We use it to see
                 which emails are useful and to make them better. Our legal basis is our legitimate
                 interest (Art. 6(1)(f) GDPR). Mira&apos;s daily emails come with a free Mira
-                account, at most one a day; you can pause or stop them with the link in each email
-                or in Mira&apos;s settings. For them we record the same way whether each email was
-                delivered and first opened, linked to your Mira account, to see which kinds of email
-                help. Some email apps load images by themselves, so an email can count as opened
-                without being read. To avoid tracking, turn off image loading in your email app. You
-                can also visit our website directly instead of clicking a link, or unsubscribe with
-                the link in our emails. You may object under Art. 21 GDPR using the contact details
-                in section 1.
+                account, at most one a day; you can stop them with the link in each email or in
+                Mira&apos;s settings, and pause them or get fewer after signing in from that link.
+                For them we record the same way whether each email was delivered and first opened,
+                linked to your Mira account, to see which kinds of email help. Some email apps load
+                images by themselves, so an email can count as opened without being read. To avoid
+                tracking, turn off image loading in your email app. You can also visit our website
+                directly instead of clicking a link, or unsubscribe with the link in our emails. You
+                may object under Art. 21 GDPR using the contact details in section 1.
               </p>
               <p className="mb-4">
                 If you do not unlock your full report, we may email you once to ask why, usually a
@@ -500,11 +505,12 @@ export default function PrivacyPolicyPage() {
                 your request in Slack.
               </p>
               <p className="mb-4">
-                Mira: without an account, your chat stays in your browser. With an account, Mira
-                saves your chats while &quot;Remember our conversations&quot; is on. If you turn it
-                off, she stops saving new chats. Saved chats stay until you delete them or your
-                account, and at most 12 months after the last message you wrote. Body check answers
-                stay until you delete your Mira account.
+                Mira: without an account, your chat stays in your browser and, once you agree to it,
+                Mira keeps it too, until you delete it on the chat page and at most 12 months after
+                its last message. With an account, Mira saves your chats while &quot;Remember our
+                conversations&quot; is on. If you turn it off, she stops saving new chats. Saved
+                chats stay until you delete them or your account, and at most 12 months after the
+                last message you wrote. Body check answers stay until you delete your Mira account.
               </p>
               <p>
                 Mira&apos;s log of labels, ratings, feedback and the text of replies you let us read

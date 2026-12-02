@@ -147,7 +147,23 @@ export type ParsedReply = {
   topic: string | null;
   /** The person said or clearly showed they are under 18 (rail 15). */
   minor: boolean;
+  /**
+   * Show the support lines without a crisis ([[SUPPORT]]): the check-in after a mood check's
+   * question 9 (prompt.ts). Never beside [[CRISIS]] or [[MINOR]]; not counted as crisis_shown
+   * (round-2 audit HAB-11).
+   */
+  support: boolean;
+  /** A small goal Mira offers ([[GOAL:…]]), shown as "Add as a goal"; absent when none. */
+  goal?: string;
 };
+
+/**
+ * Challenges & goals (22 Nov 2026): [[GOAL:the step]] on a reply that offers one, in at most
+ * GOAL_MAX_CHARS. Read on its own, as its text is longer than the other markers may be, and
+ * removed whatever its length; a longer one is dropped rather than cut.
+ */
+const GOAL_MARKER = /\[\[\s*goal\s*:([^[\]\n]*)\]\]/gi;
+export const GOAL_MAX_CHARS = 80;
 
 const INTAKE_IDS = new Set(miraConfig.intakeQuestions.map((q) => q.id));
 const TOPIC_IDS = new Set(miraConfig.topics.map((t) => t.id));
@@ -174,14 +190,18 @@ export function sourceLabel(card: EvidenceCard): string {
 
 /** Strip the markers and the sources line; turn the cited ids into source tags. */
 export function parseReply(raw: string): ParsedReply {
+  const [goal] = [...raw.matchAll(GOAL_MARKER)].map((m) => m[1]!.replace(/\s+/g, " ").trim());
+  raw = raw.replace(GOAL_MARKER, "");
   let ask: string | null = null;
   let topic: string | null = null;
   let refer = false;
   let crisis = false;
   let minor = false;
+  let support = false;
   for (const [, inside] of raw.matchAll(MARKER)) {
     const [kind, id] = markerOf(inside!);
     if (kind === "CRISIS" && !id) crisis = true;
+    else if (kind === "SUPPORT" && !id) support = true;
     else if (kind === "MINOR" && !id) minor = true;
     else if (kind === "REFER" && !id) refer = true;
     else if (kind === "ASK" && id && INTAKE_IDS.has(id)) ask = id;
@@ -215,10 +235,14 @@ export function parseReply(raw: string): ParsedReply {
   if (crisis || minor) {
     ask = null;
     refer = false;
+    support = false;
   }
   if (minor) topic = null;
   return {
+    // The chat shows plain text: markdown bold would show as asterisks (round-2 audit CHAT-10).
     text: text
+      .replace(/\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*/g, "$1")
+      .replace(/__(?=\S)([^_\n]+?)(?<=\S)__/g, "$1")
       .replace(/[ \t]+$/gm, "")
       .replace(/\n{3,}/g, "\n\n")
       .trim(),
@@ -228,5 +252,7 @@ export function parseReply(raw: string): ParsedReply {
     refer,
     topic,
     minor,
+    support,
+    ...(goal && goal.length <= GOAL_MAX_CHARS && !crisis && !minor ? { goal } : {}),
   };
 }

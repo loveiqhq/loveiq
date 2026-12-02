@@ -47,7 +47,13 @@ beforeEach(() => {
   vi.mocked(deleteAccount).mockResolvedValue(undefined);
   vi.mocked(supabaseFetch).mockImplementation(async (path, init) => {
     if (path.startsWith("/rest/v1/rpc/mira_forget_old_memory")) return json(0);
+    // Chats kept without an account (24 Nov 2026).
+    if (path.startsWith("/rest/v1/mira_chat?anon_id=not.is.null&updated_at=lt.")) {
+      return json(null, { "content-range": "*/3" });
+    }
     if (path.startsWith("/rest/v1/mira_sign_in_code?issued_at")) return json([]);
+    // Sign-in & security (22 Nov 2026): the passkey, email-change and device leftovers.
+    if (/^\/rest\/v1\/mira_(webauthn_challenge|email_change|session)\?/.test(path)) return json([]);
     if (path.startsWith("/rest/v1/mira_event?select=id,created_at"))
       return json(events.slice(0, 1));
     if (path.startsWith("/rest/v1/mira_event?id=lt.") && init?.method === "DELETE") {
@@ -68,6 +74,44 @@ beforeEach(() => {
       return json(codes.includes(email) ? [{ email }] : []);
     }
     throw new Error(`unexpected ${init?.method ?? "GET"} ${path}`);
+  });
+});
+
+describe("mira-memory: sign-in leftovers (22 Nov 2026)", () => {
+  it("deletes expired passkey challenges, day-old email changes and devices unseen for 90 days", async () => {
+    const before = Date.now();
+    expect((await run()).status).toBe(200);
+    const cut = (path: string, col: string) =>
+      Date.parse(
+        decodeURIComponent(
+          deletes()
+            .find((p) => p.startsWith(path))!
+            .split(`${col}=lt.`)[1]!
+        )
+      );
+    expect(cut("/rest/v1/mira_webauthn_challenge?", "expires_at")).toBeGreaterThanOrEqual(before);
+    expect(before - cut("/rest/v1/mira_email_change?", "issued_at")).toBeGreaterThanOrEqual(
+      DAY - 1_000
+    );
+    expect(before - cut("/rest/v1/mira_session?", "last_seen_at")).toBeGreaterThanOrEqual(
+      90 * DAY - 1_000
+    );
+    expect(before - cut("/rest/v1/mira_session?", "last_seen_at")).toBeLessThan(91 * DAY);
+  });
+});
+
+// Eman, 24 Nov 2026: a chat kept without an account lasts as long as an account's: until it is
+// deleted, at the latest 12 months after its last message.
+describe("mira-memory: chats kept without an account", () => {
+  it("deletes one 12 months after its last message, and only those", async () => {
+    const body = await (await run()).json();
+    const path = deletes().find((p) => p.startsWith("/rest/v1/mira_chat"));
+    expect(path).toMatch(/^\/rest\/v1\/mira_chat\?anon_id=not\.is\.null&updated_at=lt\.[^&]+$/);
+    const cut = decodeURIComponent(path!.split("updated_at=lt.")[1]!);
+    const yearAgo = new Date();
+    yearAgo.setUTCMonth(yearAgo.getUTCMonth() - 12);
+    expect(Math.abs(Date.parse(cut) - yearAgo.getTime())).toBeLessThan(60_000);
+    expect(body).toMatchObject({ ok: true, anonChatsDeleted: 3 });
   });
 });
 
