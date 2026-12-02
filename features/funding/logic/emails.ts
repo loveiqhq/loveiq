@@ -1,6 +1,7 @@
 /**
- * The two emails Ajna gets: the daily one (new finds, deadlines entering 14, 7 or 3 days) and the
- * 24-hour last call. Pure: the server sends what these return.
+ * The two emails the radar sends, to Ajna and, for AI, cloud and software credits, to Eman: the
+ * daily one (new finds, deadlines entering 14, 7 or 3 days) and the 24-hour last call. Pure: the
+ * server sends what these return.
  */
 import { escapeHtml, EMAIL_FONT, wrapEmailShell } from "@shared/emails/shared";
 
@@ -13,6 +14,14 @@ export interface Links {
   notionUrl: string | null;
   siteUrl: string;
 }
+
+/** Who an email is for, and what its subject starts with. */
+export interface Reader {
+  name: string;
+  title: string;
+}
+export const AJNA: Reader = { name: "Ajna", title: "Funding radar" };
+export const EMAN: Reader = { name: "Eman", title: "Tech credits" };
 
 export interface Composed {
   subject: string;
@@ -145,7 +154,12 @@ const footerText = (links: Links) =>
 
 // ---- The two emails --------------------------------------------------------------------------
 
-export function composeDaily(email: DailyEmail, links: Links, now: Date): Composed {
+export function composeDaily(
+  email: DailyEmail,
+  links: Links,
+  now: Date,
+  reader: Reader = AJNA
+): Composed {
   const newIds = new Set(email.newItems.map((r) => r.id));
   // A new find that already closes within 14 days is shown once, with the new ones.
   const closing = email.closing.filter((c) => !newIds.has(c.row.id)).map((c) => c.row);
@@ -194,7 +208,7 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     "Waiting on a gate for two weeks with nothing changed. Still worth it? Update Your status or the notes.";
 
   const html = [
-    `<p style="${P}">Hi Ajna,</p>`,
+    `<p style="${P}">Hi ${escapeHtml(reader.name)},</p>`,
     `<p style="${P}">Today's radar: ${escapeHtml(lead)}.</p>`,
     f
       ? `<p style="${H}">From the funders</p>${replies.map((x) => itemHtml(x.row, now, [replyLine(x.change)])).join("")}`
@@ -216,7 +230,7 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
   ].join("\n");
 
   const text = [
-    "Hi Ajna,",
+    `Hi ${reader.name},`,
     "",
     `Today's radar: ${lead}.`,
     f
@@ -238,8 +252,8 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
     .join("\n");
 
   return {
-    subject: `Funding radar: ${subject}`,
-    html: shell(`Funding radar: ${subject}`, `Today's radar: ${lead}.`, html, links),
+    subject: `${reader.title}: ${subject}`,
+    html: shell(`${reader.title}: ${subject}`, `Today's radar: ${lead}.`, html, links),
     text,
   };
 }
@@ -247,7 +261,8 @@ export function composeDaily(email: DailyEmail, links: Links, now: Date): Compos
 export function composeLastCall(
   rows: readonly OpportunityRow[],
   links: Links,
-  now: Date
+  now: Date,
+  reader: Reader = AJNA
 ): Composed {
   const subject =
     rows.length === 1
@@ -260,14 +275,14 @@ export function composeLastCall(
   const need = (r: OpportunityRow) => (r.what_we_need ? `What we need: ${r.what_we_need}` : "");
 
   const html = [
-    `<p style="${P}">Hi Ajna,</p>`,
+    `<p style="${P}">Hi ${escapeHtml(reader.name)},</p>`,
     `<p style="${P}">${escapeHtml(lead)}</p>`,
     rows.map((r) => itemHtml(r, now, need(r) ? [short(need(r), 240)] : [])).join(""),
     footerLinksHtml(links),
   ].join("\n");
 
   const text = [
-    "Hi Ajna,",
+    `Hi ${reader.name},`,
     "",
     lead,
     "",

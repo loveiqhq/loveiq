@@ -3,7 +3,14 @@
  * touched, a fact the run did not report is kept (a partial check must not erase what we knew),
  * and every change that matters to her (deadline, status, value, eligibility, link) is logged.
  */
-import type { ChangeEntry, Finding, OpportunityRow } from "./types";
+import {
+  addedByPerson,
+  isTech,
+  untouchedByAjna,
+  type ChangeEntry,
+  type Finding,
+  type OpportunityRow,
+} from "./types";
 
 /** The radar's columns a finding fills. */
 export const FACT_FIELDS = [
@@ -132,8 +139,16 @@ export function mergeFinding(
     // A vaguer name for the same programme ("Transfer BONUS") keeps the more specific one.
     if (field === "name" && nameKey(String(existing.name)).includes(nameKey(String(next))))
       continue;
-    // Ajna's own rows keep the name she gave them (a page of hers can be a whole category).
-    if (field === "name" && existing.discovered_via?.startsWith("ajna")) continue;
+    // Rows a person typed in keep the name they gave them (a page of hers can be a whole category).
+    if (field === "name" && addedByPerson(existing)) continue;
+    // A row a person typed in or works on stays on that person's desk: a re-read never moves it
+    // between Ajna's and Eman's Sheets (an edit made in the old Sheet that hour would be lost).
+    if (
+      field === "category" &&
+      !untouchedByAjna(existing) &&
+      isTech({ category: String(next), funder: existing.funder }) !== isTech(existing)
+    )
+      continue;
     const prev = existing[field] as string | number | null;
     if (same(prev, next)) continue;
     // The same page written differently (case, a trailing slash) is no new link.
