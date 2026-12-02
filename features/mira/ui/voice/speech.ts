@@ -42,6 +42,9 @@ export interface RecognizerClass {
 /** The browser's own recognizer, wherever the page may use it; null where none exists (Firefox). */
 function browserRecognizer(): RecognizerClass | null {
   if (typeof window === "undefined") return null;
+  // Brave offers the recognizer but not Google's service behind it, so it never hears a word
+  // (2 Dec 2026: Talk "doesn't do anything" in Brave): there, typing only.
+  if ((navigator as { brave?: unknown }).brave) return null;
   const w = window as unknown as Record<string, RecognizerClass | undefined>;
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }

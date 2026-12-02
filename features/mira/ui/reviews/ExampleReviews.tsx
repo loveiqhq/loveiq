@@ -1,14 +1,15 @@
 "use client";
 
 import Image from "next/image";
+import { Marquee } from "../Marquee";
 import { usePublicReviews } from "./PublicReviews";
 
 /**
  * Example reviews under Mira's welcome, signed out (Hana's final board, 1 Dec 2026; Eman: "They are
  * invented reviews with faces and five stars its fine do it"). Every card says Example, so none
  * reads as a real person's review. They step aside for the real ones (PublicReviews.tsx) once
- * enough people have rated Mira. A row that scrolls sideways by hand, never on its own (WCAG
- * 2.2.2, as the starter prompts since round-2 A11Y-6).
+ * enough people have rated Mira. The row glides (Marquee.tsx: it pauses on hover, focus or its
+ * Pause button, and stays still for anyone who asks for less motion).
  */
 const EXAMPLES: Array<{ name: string; photo: string; quote: Array<string | [string]> }> = [
   {
@@ -63,15 +64,15 @@ export function ExampleReviews({ place }: { place: "under" | "foot" }) {
   const real = usePublicReviews();
   if (real !== null) return null;
   return (
-    <section
-      aria-label="Example reviews"
-      tabIndex={0}
-      className={`shrink-0 overflow-x-auto outline-none motion-safe:animate-mira-in [mask-image:linear-gradient(to_right,transparent,#000_28px,#000_calc(100%-28px),transparent)] [scrollbar-width:none] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ap-purple [@media(max-height:480px)]:hidden [&::-webkit-scrollbar]:hidden ${place === "under" ? "-mx-5 w-[calc(100%+40px)] px-5 pt-2 sm:hidden" : "mx-auto w-full max-w-[760px] shrink-0 px-6 pb-1 pt-3 max-sm:hidden"}`}
-    >
-      <ul className="flex w-max snap-x gap-3 py-1 pr-6">
-        {EXAMPLES.map((r) => (
+    <Marquee
+      label="Example reviews"
+      seconds={48}
+      rowClassName="flex shrink-0 snap-x gap-3 py-1 pr-3"
+      className={`shrink-0 motion-safe:animate-mira-in [@media(max-height:480px)]:hidden ${place === "under" ? "-mx-5 w-[calc(100%+40px)] px-5 pt-2 sm:hidden" : "mx-auto w-full max-w-[760px] px-6 pb-1 pt-3 max-sm:hidden"}`}
+      render={(copy) =>
+        EXAMPLES.map((r) => (
           <li
-            key={r.name}
+            key={(copy ? "copy-" : "") + r.name}
             className="flex w-[280px] shrink-0 snap-start items-start gap-3 rounded-[18px] border border-ap-line bg-white/90 p-3.5 text-left sm:w-[320px]"
           >
             <div className="flex w-[64px] shrink-0 flex-col items-center gap-1">
@@ -111,8 +112,8 @@ export function ExampleReviews({ place }: { place: "under" | "foot" }) {
               </span>
             </div>
           </li>
-        ))}
-      </ul>
-    </section>
+        ))
+      }
+    />
   );
 }
