@@ -21,6 +21,10 @@
  *   { type: "coaches", name, detail? }  the roster, "Find my challenge", Home's picks and search,
  *       and the guide's "Ask Mira about this" (features/mira/content/coaches.ts): each name with
  *       its own detail, an id or a number, never words (22 Nov 2026)
+ *   { type: "guide", name, detail? }  the body confidence guide (/mira/guide, 2 Dec 2026):
+ *       practices opened, ticked and rated, the Mira preview's answers, resources, stars, shares
+ *       and the specialist lead survey's steps, logged as guide_<name>. Each detail is an id or a
+ *       number (features/guides/server/events.ts), never what was typed
  *   { type: "track", name }        chat opened, gate shown (on "New chat", which the server never
  *       sees), the body check offered and started (its finish is the server's), the retired "Keep
  *       this chat" card's three (no page sends them since decision 2; an older open page still
@@ -34,6 +38,8 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { GUIDE_EVENTS, guideEventName } from "@features/guides/events";
+import { guideEventProps } from "@features/guides/server/events";
 import { COACH_EVENTS, coachEventProps, coachIdFor, COACHES } from "@features/mira/content/coaches";
 import { anonId } from "@features/mira/server/anon";
 import { NAV_EVENTS, NAV_PLACES, NAV_SURFACES, type NavEvent } from "@features/mira/server/config";
@@ -75,6 +81,11 @@ const schema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("coaches"),
     name: z.enum(COACH_EVENTS),
+    detail: z.string().max(24).optional(),
+  }),
+  z.object({
+    type: z.literal("guide"),
+    name: z.enum(GUIDE_EVENTS),
     detail: z.string().max(24).optional(),
   }),
   z.object({ type: z.literal("nps"), score: z.number().int().min(0).max(10).nullable() }),
@@ -204,6 +215,14 @@ export async function POST(request: Request) {
       const props = coachEventProps(body.name, body.detail);
       if (!props) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
       logMiraEvent(body.name, who, props);
+      break;
+    }
+    case "guide": {
+      // As the coaches': nothing is counted for someone stopped as under 18.
+      if (await isMinor(account?.id ?? null)) return MINOR_REFUSED();
+      const props = guideEventProps(body.name, body.detail);
+      if (!props) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+      logMiraEvent(guideEventName(body.name), who, props);
       break;
     }
     case "nps":

@@ -29,6 +29,11 @@
  *                              features/survey/server/survey2Switch.ts)
  *   crons_on_aws               — pause switch for every scheduled cron (read default ON, no row
  *                              needed: shared/http/cron-platform.ts; crons_on_vercel retired 6 Dec 2026)
+ *   guide_paywall              — when ON, the body confidence guide (/mira/guide) is closed to
+ *                              readers who haven't bought it (read default OFF, no row needed:
+ *                              features/guides/server/access.ts)
+ *   guide_specialists          — when ON, production shows the guide's specialist lead form
+ *                              (read default OFF, no row needed; non-prod builds always show it)
  *
  * Add new flags by INSERT into system_flags + listing here so callers get
  * type-checked names.
@@ -78,6 +83,10 @@ export type SystemFlagKey =
   // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
   // screens. Off until Mark and Marcus check in.
   | "survey_2"
+  // The body confidence guide (2 Dec 2026): its paywall, off until the checkout is built, and
+  // its specialist lead form in production, off until leads are cleared.
+  | "guide_paywall"
+  | "guide_specialists"
   // The newsletter's first six emails (Mark's opt-in series, 4 Dec 2026), each on its own, and
   // the earlier opt-ins' weekly batches. All off until Mark approves the trials.
   | "email_nl_1"

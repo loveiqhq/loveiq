@@ -748,10 +748,11 @@ export default function MiraPrivacyPage() {
           answers a message about a crisis, even after your free messages are used up.
         </p>
         <p className="mt-3">
-          Mira&apos;s body confidence guide is a page to read. It asks for nothing and stores
-          nothing beyond the analytics on all our pages. &ldquo;Ask Mira about this&rdquo; opens the
-          chat with a question about that practice, for you to send or change; the chat notes which
-          practice it was.
+          Mira&apos;s body confidence guide is a page to read. It asks for nothing and keeps nothing
+          you type: the Mira on the page is a scripted preview that sends nothing. We count, as
+          steps, which of its parts are used (a practice opened, a step ticked, a rating, a link
+          opened or shared), never your words; like the rest of Mira&apos;s log, the counts are
+          deleted after 12 months.
         </p>
       </article>
     </MiraFrame>

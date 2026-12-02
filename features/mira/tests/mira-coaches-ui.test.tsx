@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = { replace: vi.fn(), refresh: vi.fn(), push: vi.fn() };
@@ -9,8 +8,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@features/mira/server/session", () => ({ getMiraAccount: vi.fn() }));
 
 import MiraPage from "@/app/mira/page";
-import MiraGuidePage from "@/app/mira/guide/page";
-import { GUIDE_PRACTICES, SKIP_IT } from "@features/mira/content/guide";
 import { getMiraAccount } from "@features/mira/server/session";
 import MiraChat from "@features/mira/ui/MiraChat";
 import CoachRoster from "@features/mira/ui/coaches/CoachRoster";
@@ -528,26 +525,9 @@ describe("Home search", () => {
   });
 });
 
-describe("The guide with Mira inside", () => {
-  const dom = (el: ReactElement) =>
-    new DOMParser().parseFromString(renderToString(el), "text/html");
-
-  it("follows every practice with “Ask Mira about this”, which names it, after its last line", () => {
-    const page = dom(<MiraGuidePage />);
-    const asks = [...page.querySelectorAll("a")].filter((a) =>
-      a.textContent?.startsWith("Ask Mira about this")
-    );
-    expect(asks.map((a) => a.getAttribute("href"))).toEqual(
-      GUIDE_PRACTICES.map((p) => `/mira?ask=${p.number}`)
-    );
-    for (const p of GUIDE_PRACTICES) {
-      const section = page.getElementById(`practice-${p.number}`)!;
-      expect(section.textContent?.trim().endsWith(SKIP_IT)).toBe(true);
-      const ask = section.nextElementSibling?.querySelector("a");
-      expect(ask?.textContent).toBe(`Ask Mira about this: practice ${p.number}, ${p.name}`);
-    }
-  });
-
+// The guide (Mark's board "MVP v2") no longer draws "Ask Mira about this" under each practice;
+// `/mira?ask=N` still opens a chat about practice N.
+describe("A chat about one of the guide's practices", () => {
   it("opens the chat with the practice's starter in the composer, sent only by the person", async () => {
     vi.mocked(getMiraAccount).mockResolvedValue(null);
     const chat = (await MiraPage({ searchParams: Promise.resolve({ ask: "4" }) })) as ReactElement<{

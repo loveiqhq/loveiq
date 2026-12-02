@@ -26,6 +26,9 @@ const criticalRoutes = [
   "/sexual-archetype",
   "/sexual-archetype/initial",
   "/sexual-archetype/checkout",
+  // Mira's body confidence guide (2 Dec 2026): public and noindexed. Its menu, share panel
+  // and share sheet open on a click, so features/guides/tests check those by role.
+  "/mira/guide",
 ];
 
 /**
@@ -93,6 +96,21 @@ async function settleAnimations(page: import("@playwright/test").Page) {
  *     scoped, and one engine is all a ratchet needs.
  */
 const KNOWN_GAP = { route: "/survey", id: "color-contrast", fg: "#ffffff", bg: "#fe6839" };
+
+/**
+ * Mira's body confidence guide: the text colours Mark's board "MVP v2" draws below AA (built
+ * 2 Dec 2026). They stay as drawn until Mark rules on them; any other contrast miss still fails.
+ */
+const BOARD_COLOURS = {
+  route: "/mira/guide",
+  pairs: [
+    { fg: "#bf66d9", bg: "#ffffff" }, // the numbered points' numbers, 3.43:1
+    { fg: "#8a8494", bg: "#ffffff" }, // the label beside a practice's thumbs, 3.61:1
+    { fg: "#ffffff", bg: "#866fce" }, // the lead tile's answers (white/10 over purple), 4.05:1
+    { fg: "#2e7d5b", bg: "#f3ecff" }, // the Mira preview's status line, 4.34:1
+    { fg: "#797582", bg: "#ffffff" }, // the research figures at 70% opacity, 4.48:1
+  ],
+};
 
 /**
  * THE BUTTON THE PIN IS ABOUT HAS ITS OWN ENTRANCE: a 700ms inline animation that
@@ -176,6 +194,16 @@ for (const route of criticalRoutes) {
           if (isKnown) knownNodes += 1;
           return !isKnown;
         });
+        return { ...v, nodes };
+      })
+      .map((v) => {
+        if (route !== BOARD_COLOURS.route || v.id !== "color-contrast") return v;
+        const nodes = v.nodes.filter(
+          (n) =>
+            !n.any.some((c) =>
+              BOARD_COLOURS.pairs.some((p) => c.data?.fgColor === p.fg && c.data?.bgColor === p.bg)
+            )
+        );
         return { ...v, nodes };
       })
       .filter((v) => v.nodes.length > 0);
