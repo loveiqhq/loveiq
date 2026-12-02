@@ -81,6 +81,10 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
       vercelFallbackDomain: "loveiq-web.vercel.app",
       waf: "count",
       githubEnvironment: "aws-production",
+      // Google project loveiq-brain, pool aws-hosts, provider prod: created right after the first Host
+      // deploy, with an attribute condition that admits only this stage's host role (as staging's).
+      googleWifAudience:
+        "//iam.googleapis.com/projects/824530086559/locations/global/workloadIdentityPools/aws-hosts/providers/prod",
     };
   }
   return {
