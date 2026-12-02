@@ -1,15 +1,16 @@
 /**
  * Mira's coaches (22 Nov 2026, Mark's boards "Coaches", "Home" and "ReportEmbed"): the roster at
  * /mira/coaches, "Find my challenge", Home's "Picked for you", "Your coaches" and search, and the
- * guide's "Ask Mira about this". Pure data and pure functions, read by the pages, the API routes
- * and AP › Mira alike.
+ * chat opened about one of the guide's practices (`/mira?ask=N`). Pure data and pure functions,
+ * read by the pages, the API routes and AP › Mira alike, and so by the browser: the guide comes in
+ * only as its public outline (features/guides/outline.ts), never its paid copy.
  *
  * Mira is the only live coach. The other five are honest "coming soon" cards: they never answer,
  * and nothing here opens a chat as them (the system prompt's hand-overs say the same of Jonas and
  * Ana). Their names, challenges and mottos are the board's; no photos, papers or reviews are
  * invented for them.
  */
-import { GUIDE, GUIDE_PRACTICES, type GuidePractice } from "./guide";
+import { GUIDE_SECTIONS, PRACTICE_OUTLINE, type PracticeOutline } from "@features/guides/outline";
 
 export type CoachId = "mira" | "jonas" | "elif" | "ana" | "theo" | "lena";
 export type AreaId = "body" | "desire" | "pleasure" | "talk" | "rel";
@@ -178,12 +179,6 @@ function day(iso: string, now: number): string {
 
 type ChatTitle = { id: string; title: string; updated_at: string };
 
-const STAGE_OF = new Map(
-  GUIDE.sections.flatMap((s) =>
-    (s.stages ?? []).flatMap((st) => st.practices.map((p) => [p.number, st.title] as const))
-  )
-);
-
 /**
  * Home's search, in the browser over what the page already has: the coaches, the guide's
  * practices and chapters, and the person's own chat titles. Nothing typed leaves the page.
@@ -198,8 +193,8 @@ export function searchHome(query: string, chats: ChatTitle[], now = Date.now()):
     meta: c.live ? "Coach · Here now" : "Coach · Coming soon",
     href: c.live ? "/mira" : `/mira/coaches#coach-${c.id}`,
   }));
-  const practices = GUIDE_PRACTICES.filter((p) =>
-    found(`practice ${p.number} ${p.name} ${p.bestFor} ${STAGE_OF.get(p.number)}`, ws)
+  const practices = PRACTICE_OUTLINE.filter((p) =>
+    found(`practice ${p.number} ${p.name} ${p.when} ${p.stage}`, ws)
   ).map((p): SearchHit => ({
     id: `practice-${p.number}`,
     kind: "Practice",
@@ -207,15 +202,13 @@ export function searchHome(query: string, chats: ChatTitle[], now = Date.now()):
     meta: `Practice ${p.number} · ${p.time}`,
     href: `/mira/guide#practice-${p.number}`,
   }));
-  const chapters = GUIDE.sections
-    .filter((s) => found([s.title, ...s.parts.map((p) => p.heading ?? "")].join(" "), ws))
-    .map((s): SearchHit => ({
-      id: `guide-${s.id}`,
-      kind: "Guide",
-      title: s.title,
-      meta: "From the guide",
-      href: `/mira/guide#${s.id}`,
-    }));
+  const chapters = GUIDE_SECTIONS.filter((s) => found(s.title, ws)).map((s): SearchHit => ({
+    id: `guide-${s.id}`,
+    kind: "Guide",
+    title: s.title,
+    meta: "From the guide",
+    href: `/mira/guide#${s.id}`,
+  }));
   const mine = chats
     .filter((c) => found(c.title, ws))
     .map((c): SearchHit => ({
@@ -287,13 +280,13 @@ const TOPIC_PICKS: Record<string, { about: string; practices: [number, number]; 
 const because = (topic: string) => `Because you talked about ${TOPIC_PICKS[topic]!.about}`;
 
 export type Pick =
-  | { id: string; kind: "practice"; practice: GuidePractice; reason: string; href: string }
+  | { id: string; kind: "practice"; practice: PracticeOutline; reason: string; href: string }
   | { id: string; kind: "coach"; coach: Coach; reason: string; href: string };
 
 const practicePick = (n: number, reason: string): Pick => ({
   id: `practice-${n}`,
   kind: "practice",
-  practice: GUIDE_PRACTICES.find((p) => p.number === n)!,
+  practice: PRACTICE_OUTLINE.find((p) => p.number === n)!,
   reason,
   href: `/mira/guide#practice-${n}`,
 });
@@ -351,11 +344,11 @@ export function suggestedCoaches(
   return out;
 }
 
-// --- The guide's "Ask Mira about this" ----------------------------------------------------------
+// --- A chat about one of the guide's practices (`/mira?ask=N`) ----------------------------------
 
 /** The message the chat opens with (prefilled, never sent for the person), or null. */
 export function guideStarter(practice: number): string | null {
-  const p = GUIDE_PRACTICES.find((x) => x.number === practice);
+  const p = PRACTICE_OUTLINE.find((x) => x.number === practice);
   return p ? `Can you help me with practice ${p.number} from the guide, “${p.name}”?` : null;
 }
 

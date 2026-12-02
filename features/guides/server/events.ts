@@ -1,0 +1,91 @@
+import {
+  CHAT,
+  LIBRARY,
+  MATCH_QUESTIONS,
+  PAPERS,
+  TOP3,
+} from "@features/guides/content/body-confidence-lists";
+import type { GuideEvent } from "@features/guides/events";
+
+/** The lead survey's variant, as the board tags its events (`data-variant="v2-lead"`). */
+const VARIANT = { variant: "v2-lead" } as const;
+const PRACTICE = /^[1-7]$/;
+/** Each practice's steps: the board's practices have 3 to 5. */
+const STEPS = /^([1-7])-([1-5])$/;
+
+/** How many resources each list holds, for "<list>-<n>". */
+const LISTS: Record<string, number> = {
+  top3: TOP3.length,
+  books: LIBRARY.books.length,
+  listen: LIBRARY.listen.length,
+  watch: LIBRARY.watch.length,
+  people: LIBRARY.people.length,
+  research: PAPERS.length,
+};
+const TABS = new Set(["books", "listen", "watch", "people", "research"]);
+const SHARES = new Set(["whatsapp", "email", "copy", "sheet"]);
+
+/**
+ * An event's props from the one detail the browser may send: ids and numbers only, so no words
+ * reach the log. Null when the detail doesn't fit the event, and the route refuses it.
+ */
+export function guideEventProps(
+  name: GuideEvent,
+  detail?: string
+): Record<string, string | number> | null {
+  const d = detail ?? "";
+  switch (name) {
+    case "practice_opened":
+    case "practice_research_opened":
+      return PRACTICE.test(d) ? { practice: Number(d) } : null;
+    case "practice_step_ticked": {
+      const m = STEPS.exec(d);
+      return m ? { practice: Number(m[1]), step: Number(m[2]) } : null;
+    }
+    case "practice_rated": {
+      const m = /^([1-7])-(up|down)$/.exec(d);
+      return m ? { practice: Number(m[1]), rating: m[2] === "up" ? 1 : -1 } : null;
+    }
+    case "theory_part_opened":
+      return /^[1-4]$/.test(d) ? { part: Number(d) } : null;
+    case "mira_chip":
+    case "mira_message":
+      return Object.hasOwn(CHAT, d) ? { node: d } : null;
+    case "resource_tab":
+      return TABS.has(d) ? { tab: d } : null;
+    case "resource_click": {
+      const m = /^([a-z0-9]+)-([1-9]\d?)$/.exec(d);
+      const size = m && Object.hasOwn(LISTS, m[1]!) ? LISTS[m[1]!]! : 0;
+      return m && Number(m[2]) <= size ? { list: m[1]!, item: Number(m[2]) } : null;
+    }
+    case "rated":
+      return /^[1-5]$/.test(d) ? { stars: Number(d) } : null;
+    case "shared":
+      return SHARES.has(d) ? { via: d } : null;
+    case "specialist_section_view":
+    case "match_submit":
+      return detail === undefined ? { ...VARIANT } : null;
+    case "match_start":
+    case "match_step":
+      return matchProps(name, d);
+  }
+}
+
+/**
+ * The lead survey's steps: an option picked ("<question>=<option id>"), a field used ("city",
+ * "email", "consent"; never its value), "city-continue", "back" and "restart".
+ */
+function matchProps(name: "match_start" | "match_step", d: string) {
+  const pick = /^([a-z]+)=([a-z0-9-]+)$/.exec(d);
+  if (pick) {
+    const q = MATCH_QUESTIONS.find((x) => x.key === pick[1]);
+    return q?.opts.some(([id]) => id === pick[2])
+      ? { question: q.key, value: pick[2]!, ...VARIANT }
+      : null;
+  }
+  if (name === "match_start") return null;
+  if (d === "city" || d === "email" || d === "consent") return { question: d, ...VARIANT };
+  if (d === "city-continue") return { question: "city", step: "continue", ...VARIANT };
+  if (d === "back" || d === "restart") return { step: d, ...VARIANT };
+  return null;
+}

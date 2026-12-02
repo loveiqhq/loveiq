@@ -7,6 +7,7 @@ import { shownTitle } from "./chat-titles";
 import type { NavEvent, NavPlace } from "./config";
 import { isStaffEmail } from "./google";
 import type { CoachEvent } from "@features/mira/content/coaches";
+import type { GuideEventName } from "@features/guides/events";
 import { refreshPublicReviews } from "./reviews";
 import type { CitedSource } from "./safety";
 import type { CoachingStyle } from "./prompt";
@@ -594,6 +595,8 @@ export type MiraEventName =
   | "style_saved"
   // Coaches, Home's picks and search, the guide's "Ask Mira about this" (22 Nov 2026).
   | CoachEvent
+  // The body confidence guide's events (features/guides/events.ts), guide_ and their name.
+  | GuideEventName
   // The sidebar and the phone menu (ui/MiraSidebar.tsx, 29 Nov 2026): a place opened from it (in
   // the name, { surface }), a chat picked there, a new chat, the menu opened, the sidebar closed or
   // opened.

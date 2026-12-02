@@ -1,0 +1,169 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shared/http/csrf", () => ({ verifyCsrfToken: vi.fn().mockResolvedValue(true) }));
+vi.mock("@shared/http/ratelimit", () => ({
+  checkRateLimit: vi.fn(),
+  getClientIp: vi.fn().mockReturnValue("127.0.0.1"),
+}));
+vi.mock("@shared/observability/logger", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("@features/mira/server/session", () => ({ getMiraAccount: vi.fn() }));
+vi.mock("@features/mira/server/anon", () => ({
+  anonId: vi.fn().mockResolvedValue("anon_test_123456789"),
+}));
+vi.mock("@features/mira/server/store", () => ({ logMiraEvent: vi.fn(), rateMessage: vi.fn() }));
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({ get: () => undefined, set: vi.fn() })),
+}));
+vi.mock("@features/mira/server/minor", async (real) => ({
+  ...(await real<typeof import("@features/mira/server/minor")>()),
+  isMinor: vi.fn(),
+}));
+
+import { POST } from "@/app/api/mira/event/route";
+import { GUIDE_EVENTS, type GuideEvent } from "@features/guides/events";
+import { guideEventProps } from "@features/guides/server/events";
+import { isMinor } from "@features/mira/server/minor";
+import { getMiraAccount } from "@features/mira/server/session";
+import { logMiraEvent } from "@features/mira/server/store";
+import { checkRateLimit } from "@shared/http/ratelimit";
+
+/**
+ * The body confidence guide's events (/mira/guide, Mark's board MVP v2): what the page may send
+ * to POST /api/mira/event, and what reaches mira_event. Ids and numbers only: a message typed to
+ * Mira, a city or an email never leaves the page.
+ */
+
+const LEA = { id: "6f2c4a1e-1111-4222-8333-944455556666", email: "lea@example.com" };
+const post = (body: unknown) =>
+  POST(
+    new Request("http://localhost/api/mira/event", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+  );
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getMiraAccount).mockResolvedValue(LEA);
+  vi.mocked(isMinor).mockResolvedValue(false);
+  vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, remaining: 9, resetAt: new Date() });
+});
+
+describe("guideEventProps", () => {
+  it("turns each event's detail into ids and numbers", () => {
+    expect(guideEventProps("practice_opened", "3")).toEqual({ practice: 3 });
+    expect(guideEventProps("practice_step_ticked", "7-4")).toEqual({ practice: 7, step: 4 });
+    expect(guideEventProps("practice_rated", "2-up")).toEqual({ practice: 2, rating: 1 });
+    expect(guideEventProps("practice_rated", "2-down")).toEqual({ practice: 2, rating: -1 });
+    expect(guideEventProps("practice_research_opened", "1")).toEqual({ practice: 1 });
+    expect(guideEventProps("theory_part_opened", "4")).toEqual({ part: 4 });
+    expect(guideEventProps("mira_chip", "dare2")).toEqual({ node: "dare2" });
+    expect(guideEventProps("mira_message", "fallback")).toEqual({ node: "fallback" });
+    expect(guideEventProps("resource_tab", "research")).toEqual({ tab: "research" });
+    expect(guideEventProps("resource_click", "top3-1")).toEqual({ list: "top3", item: 1 });
+    expect(guideEventProps("resource_click", "books-10")).toEqual({ list: "books", item: 10 });
+    expect(guideEventProps("resource_click", "people-8")).toEqual({ list: "people", item: 8 });
+    expect(guideEventProps("rated", "5")).toEqual({ stars: 5 });
+    expect(guideEventProps("shared", "whatsapp")).toEqual({ via: "whatsapp" });
+    expect(guideEventProps("shared", "copy")).toEqual({ via: "copy" });
+  });
+
+  it("keeps the board's lead-survey events, tagged with its variant", () => {
+    const v = { variant: "v2-lead" };
+    expect(guideEventProps("specialist_section_view")).toEqual(v);
+    expect(guideEventProps("match_start", "ready=asap")).toEqual({
+      question: "ready",
+      value: "asap",
+      ...v,
+    });
+    expect(guideEventProps("match_step", "budget=80-150")).toEqual({
+      question: "budget",
+      value: "80-150",
+      ...v,
+    });
+    expect(guideEventProps("match_step", "city")).toEqual({ question: "city", ...v });
+    expect(guideEventProps("match_step", "email")).toEqual({ question: "email", ...v });
+    expect(guideEventProps("match_step", "consent")).toEqual({ question: "consent", ...v });
+    expect(guideEventProps("match_step", "city-continue")).toEqual({
+      question: "city",
+      step: "continue",
+      ...v,
+    });
+    expect(guideEventProps("match_step", "back")).toEqual({ step: "back", ...v });
+    expect(guideEventProps("match_step", "restart")).toEqual({ step: "restart", ...v });
+    expect(guideEventProps("match_submit")).toEqual(v);
+  });
+
+  it("refuses anything else: numbers out of range, unknown ids, words, a detail where none belongs", () => {
+    const refused: Array<[GuideEvent, string | undefined]> = [
+      ["practice_opened", "8"],
+      ["practice_opened", "0"],
+      ["practice_opened", undefined],
+      ["practice_step_ticked", "3"],
+      ["practice_step_ticked", "3-0"],
+      ["practice_step_ticked", "3-6"],
+      ["practice_rated", "3-meh"],
+      ["theory_part_opened", "5"],
+      ["mira_chip", "hello"],
+      ["mira_message", "I feel watched"],
+      ["resource_tab", "web"],
+      ["resource_click", "books-0"],
+      ["resource_click", "books-11"],
+      ["resource_click", "top3-4"],
+      ["rated", "6"],
+      ["shared", "sms"],
+      ["specialist_section_view", "x"],
+      ["match_start", "ready=tomorrow"],
+      ["match_step", "Berlin"],
+      ["match_step", "email=lea@example.com"],
+      ["match_submit", "lea@example.com"],
+    ];
+    for (const [name, detail] of refused)
+      expect(guideEventProps(name, detail), `${name} ${detail}`).toBeNull();
+  });
+});
+
+describe("POST /api/mira/event { type: 'guide' }", () => {
+  it("logs the event as guide_<name> with its props, for the account or the browser", async () => {
+    const res = await post({ type: "guide", name: "practice_step_ticked", detail: "2-3" });
+    expect(res.status).toBe(200);
+    expect(logMiraEvent).toHaveBeenCalledWith(
+      "guide_practice_step_ticked",
+      { userId: LEA.id },
+      { practice: 2, step: 3 }
+    );
+
+    vi.mocked(getMiraAccount).mockResolvedValue(null);
+    await post({ type: "guide", name: "match_submit" });
+    expect(logMiraEvent).toHaveBeenLastCalledWith(
+      "guide_match_submit",
+      { anonId: "anon_test_123456789" },
+      { variant: "v2-lead" }
+    );
+  });
+
+  it("refuses words and unknown events, and logs nothing", async () => {
+    expect(
+      (await post({ type: "guide", name: "mira_message", detail: "I hate my body" })).status
+    ).toBe(400);
+    expect((await post({ type: "guide", name: "unlocked" })).status).toBe(400);
+    expect((await post({ type: "guide", name: "match_step", detail: "x".repeat(40) })).status).toBe(
+      400
+    );
+    expect(logMiraEvent).not.toHaveBeenCalled();
+  });
+
+  it("logs nothing for someone Mira stopped as under 18", async () => {
+    vi.mocked(isMinor).mockResolvedValue(true);
+    expect((await post({ type: "guide", name: "practice_opened", detail: "1" })).status).toBe(403);
+    expect(logMiraEvent).not.toHaveBeenCalled();
+  });
+
+  it("names every event the guide sends", () => {
+    expect(GUIDE_EVENTS).toHaveLength(new Set(GUIDE_EVENTS).size);
+    for (const name of GUIDE_EVENTS) expect(name).toMatch(/^[a-z0-9_]+$/);
+  });
+});

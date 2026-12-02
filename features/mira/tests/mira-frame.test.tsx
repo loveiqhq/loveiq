@@ -47,7 +47,6 @@ import MissingPage from "@/app/mira/[...missing]/page";
 import MiraNotFound, { metadata as notFoundMetadata } from "@/app/mira/not-found";
 import { generateMetadata as checkMetadata } from "@/app/mira/assessments/[check]/page";
 import { generateMetadata as recordingMetadata } from "@/app/mira/recordings/[id]/page";
-import GuideLayout from "@/app/mira/guide/layout";
 import MiraHome from "@features/mira/ui/MiraHome";
 import { MiraAppFrame } from "@features/mira/ui/MiraAppFrame";
 import { PrimaryButton, Wordmark } from "@features/mira/ui/MiraShell";
@@ -360,31 +359,8 @@ describe("the logo (SET-7)", () => {
   });
 });
 
-describe("the guide's frame (UX-3, SET-6)", () => {
-  it("signed in, is the app's frame with Guide marked, so the menu and Home are one tap away", async () => {
-    session.account = { id: "u1", email: "robin@example.com" };
-    render(await GuideLayout({ children: <p>The guide</p> }));
-    const side = screen
-      .getAllByRole("navigation", { name: "Mira" })
-      .find((n) => !n.hasAttribute("data-mira-bar"))!;
-    expect(within(side).getByRole("link", { current: "page" })).toHaveAttribute(
-      "href",
-      "/mira/guide"
-    );
-    expect(screen.getByRole("main")).toHaveTextContent("The guide");
-    for (const logo of screen.getAllByRole("link", { name: /Mira home$/ })) {
-      expect(logo).toHaveAttribute("href", "/mira/home");
-    }
-  });
-
-  it("signed out, is the open pages' frame: the logo and the legal links, no menu", async () => {
-    session.account = null;
-    render(await GuideLayout({ children: <p>The guide</p> }));
-    expect(screen.queryByRole("navigation", { name: "Mira" })).toBeNull();
-    expect(screen.getByRole("main")).toHaveTextContent("The guide");
-    expect(screen.getByRole("navigation", { name: "Legal" })).toBeInTheDocument();
-  });
-});
+// The guide (/mira/guide) draws its own header and foot, as Mark's board "MVP v2" does, so it no
+// longer sits in Mira's frame: features/guides/tests/guide-chrome.test.tsx and guide-page.test.tsx.
 
 describe("Home", () => {
   type Chat = { id: string; title: string; updated_at: string };
