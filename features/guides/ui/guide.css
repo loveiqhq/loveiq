@@ -1,0 +1,374 @@
+/*
+ * The body confidence guide's layout classes, named and valued as Mark's board "MVP v2"
+ * (2 Dec 2026) draws them. Every selector sits in :where(), so it weighs nothing: the Tailwind
+ * classes on an element (the board's inline styles) always win, as the inline styles win on the
+ * board. Where the board overrides an inline style at a width, its rule keeps the !important.
+ * Font sizes are multiplied by Mira's text size (--mira-fs), as her text-[Npx] classes are.
+ */
+
+/*
+ * The page, as the board's root draws it: white, Manrope in the body colour, and the browser's
+ * own line height wherever the board sets none (Tailwind's base would make it 1.5). Anchor jumps
+ * land below the sticky header (Mira's scroll-margin reads --mira-scroll-top).
+ */
+:where(.bcg) {
+  background: #ffffff;
+  color: #3f3a4d;
+  font-family:
+    "Manrope",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  line-height: normal;
+  --mira-scroll-top: 72px;
+}
+/* Mira's Dark theme colours the page itself (:root, body); the guide stays light to its edges.
+   (.bcg three times outweighs Mira's :root:has(.mira-root[data-mira-theme=dark]).) */
+:root:has(.bcg.bcg.bcg) {
+  color-scheme: light;
+}
+:root:has(.bcg) body {
+  background-color: #ffffff;
+}
+/* Links carry their colour themselves (styles.ts LINK): Tailwind's base `a` rule outweighs any
+   :where() rule here. */
+
+/* Grids. */
+:where(.bcg .wrap) {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 32px;
+  box-sizing: border-box;
+}
+:where(.bcg .g2) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+:where(.bcg .g3) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+:where(.bcg .g4) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+:where(.bcg .trow) {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+:where(.bcg .hero) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 56px;
+  align-items: center;
+}
+:where(.bcg .hero > *) {
+  min-width: 0;
+}
+:where(.bcg .top3) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+/* Buttons that lift a little on hover; still for anyone who asks for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(.bcg .lift) {
+    transition:
+      transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.25s;
+  }
+  :where(.bcg .lift:hover) {
+    transform: translateY(-2px);
+  }
+}
+
+/* Strips that swipe sideways show no scrollbar. */
+:where(.bcg :is(.m-swipe, .m-whynav, .m-chips, .m-libtabs, .rmt, .fdex, .m-wtrack, .m-ptrack)) {
+  scrollbar-width: none;
+}
+:where(
+  .bcg :is(.m-swipe, .m-whynav, .m-chips, .m-libtabs, .rmt, .fdex, .m-wtrack, .m-ptrack)
+)::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * The theory parts and the practices: on wider screens one card at a time; on phones a strip of
+ * cards that swipes, its height fitted to the card in view (useSwipeTrack).
+ */
+:where(.bcg :is(.m-wtrack, .m-ptrack)) {
+  position: relative;
+}
+/* !important: the cards carry display utilities (flex), which outweigh a :where() rule. */
+@media (min-width: 641px) {
+  :where(.bcg .m-wtrack > [data-on="false"]) {
+    display: none !important;
+  }
+}
+
+/*
+ * The practices. The roadmap: eight weeks across, each stage's bar spanning its weeks. The card:
+ * on wide screens the next practice peeks in, faded, at the window's right edge (the carousel
+ * reaches past the page's margin to it), with a round arrow over it.
+ */
+:where(.bcg .rmt-s1) {
+  grid-column: 1 / span 3;
+}
+:where(.bcg .rmt-s2) {
+  grid-column: 3 / span 3;
+}
+:where(.bcg .rmt-s3) {
+  grid-column: 4 / span 5;
+}
+:where(.bcg .pcar) {
+  --pm: calc(max(0px, (100vw - 1120px) / 2) + 32px);
+  margin-right: calc(-1 * var(--pm));
+}
+:where(.bcg .pcar > .m-ptrack) {
+  flex: 0 0 calc(100% - var(--pm) - 48px);
+}
+:where(.bcg .pcar-next) {
+  right: calc((var(--pm) + 24px) / 2 - 32px);
+}
+:where(.bcg .pcar-next:hover) {
+  transform: scale(1.05);
+}
+@media (min-width: 641px) {
+  :where(.bcg .m-ptrack > [data-on="false"]) {
+    display: none !important;
+  }
+}
+
+@media (max-width: 900px) {
+  :where(.bcg .rmt) {
+    grid-template-columns: 1fr !important;
+  }
+  :where(.bcg .rmt-wk) {
+    display: none !important;
+  }
+  :where(.bcg .rmt-bar) {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
+  :where(.bcg .pcar) {
+    margin-right: 0;
+  }
+  :where(.bcg .pcar > .m-ptrack) {
+    flex-basis: 100%;
+  }
+  :where(.bcg :is(.pcar-peek, .pcar-next)) {
+    display: none !important;
+  }
+}
+
+/*
+ * The specialists: from 900px down the survey comes first and the examples stack under it; on
+ * phones (below) the examples swipe. The phone rules come after these: the board's phone rule
+ * outweighs `.fdex` here (.fdgrid .fdex), and every rule in this file weighs the same.
+ */
+@media (max-width: 900px) {
+  :where(.bcg .fdgrid) {
+    grid-template-columns: 1fr !important;
+  }
+  :where(.bcg .fdgrid > *) {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
+  :where(.bcg .fdtile) {
+    order: -1;
+    transform: none !important;
+    min-height: 0 !important;
+  }
+  :where(.bcg .fdex) {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 900px) {
+  :where(.bcg .hero) {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  :where(.bcg .g3) {
+    grid-template-columns: 1fr;
+  }
+  :where(.bcg .g4) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :where(.bcg .top3) {
+    grid-template-columns: 1fr;
+  }
+  :where(.bcg .credrow) {
+    grid-template-columns: 1fr !important;
+    gap: 24px !important;
+  }
+  :where(.bcg .cred-div) {
+    width: 100% !important;
+    height: 1px;
+  }
+}
+
+/*
+ * The library's cards: three and a half across, sliding one card a step (LibraryBrowse); from
+ * 720px down a strip that swipes, every card at full strength, without the arrows.
+ */
+@media (max-width: 720px) {
+  :where(.bcg .libc) {
+    overflow-x: auto !important;
+    scroll-snap-type: x mandatory;
+  }
+  :where(.bcg .libc-track) {
+    transform: none !important;
+  }
+  :where(.bcg .libc-track > article) {
+    flex-basis: 82% !important;
+    scroll-snap-align: start;
+    opacity: 1 !important;
+  }
+  :where(.bcg :is(.libc-nav, .libc-big)) {
+    display: none !important;
+  }
+}
+
+@media (max-width: 720px) {
+  :where(.bcg .wrap) {
+    padding: 0 16px;
+  }
+  :where(.bcg .g2),
+  :where(.bcg .trow),
+  :where(.bcg .g4) {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  :where(.bcg .m-herocta) {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+  :where(.bcg .m-herocta > a) {
+    justify-content: center;
+    min-height: 52px;
+    box-sizing: border-box;
+  }
+
+  /* content-box, as on the board (no reset there): the height the strip is given (the card's
+     plus the padding) then gets the padding again, which is the room the board leaves under it. */
+  :where(.bcg :is(.m-wtrack, .m-ptrack)) {
+    box-sizing: content-box;
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    gap: 12px;
+    align-items: flex-start;
+    margin: 0 -16px;
+    padding: 4px 16px 24px;
+    scroll-padding: 0 16px;
+    -webkit-overflow-scrolling: touch;
+  }
+  :where(.bcg .pcar > .m-ptrack) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  :where(.bcg .m-ptrack > article) {
+    flex: 0 0 calc(100% - 28px);
+    scroll-snap-align: center;
+    min-width: 0;
+    padding: 22px 18px !important;
+    border-radius: 22px !important;
+    box-shadow: 0 18px 40px -24px rgba(103, 60, 120, 0.45) !important;
+  }
+  :where(.bcg .m-ptrack > article .sband) {
+    margin: -22px -18px 14px !important;
+    padding: 12px 18px !important;
+    border-radius: 22px 22px 0 0 !important;
+  }
+
+  :where(.bcg .rmt) {
+    display: flex !important;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px !important;
+    margin: 0 -24px;
+    padding: 0 24px 4px;
+    align-items: flex-start;
+  }
+  :where(.bcg .rmt-bar) {
+    flex: 0 0 82%;
+    scroll-snap-align: center;
+  }
+  :where(.bcg .rmt-bar > div:nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  :where(.bcg .m-libtabs) {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+  }
+  :where(.bcg .m-libtabs > button) {
+    flex: none;
+  }
+
+  :where(.bcg .fdgrid) {
+    gap: 14px !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  :where(.bcg .fdgrid > *) {
+    min-width: 0;
+  }
+  :where(.bcg .fdtile) {
+    padding: 22px !important;
+    border-radius: 22px !important;
+    gap: 16px !important;
+  }
+  :where(.bcg .fdgrid .fdex) {
+    display: grid !important;
+    grid-auto-flow: column;
+    grid-auto-columns: 80%;
+    grid-template-columns: none !important;
+    grid-template-rows: auto auto auto;
+    column-gap: 10px !important;
+    row-gap: 0 !important;
+    align-items: stretch !important;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+    scroll-padding: 0 16px;
+  }
+  :where(.bcg .fdgrid .fdex > article) {
+    display: grid !important;
+    grid-row: span 3 !important;
+    grid-template-rows: subgrid !important;
+    row-gap: 12px !important;
+    align-content: start !important;
+    padding: 20px !important;
+    box-sizing: border-box;
+    scroll-snap-align: start;
+  }
+
+  :where(.bcg .m-wslide) {
+    flex: 0 0 calc(100% - 28px);
+    box-sizing: border-box;
+    scroll-snap-align: center;
+    min-width: 0;
+    background: #ffffff;
+    border-radius: 22px;
+    padding: 24px 18px;
+    box-shadow: 0 18px 40px -24px rgba(103, 60, 120, 0.45);
+  }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  :where(.bcg :is(.m-wtrack, .m-ptrack)) {
+    transition: height 0.25s ease;
+  }
+}
