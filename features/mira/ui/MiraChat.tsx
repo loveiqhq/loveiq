@@ -424,8 +424,12 @@ function Chat({
   // the copy Mira keeps of it.
   useEffect(() => {
     if (!ready || signedIn || minor || (messages.length === 0 && !local.chat())) return;
+    // A reply still being written is kept once it is whole, with the message it answers: a reload
+    // mid-reply shows the chat as it was before that message, never a cut-off reply passed off as
+    // whole, and the model never reads one back (2 Dec 2026 audit).
+    const kept = messages.at(-1)?.streaming ? messages.slice(0, -2) : messages;
     local.saveChat({
-      turns: messages.map(({ role, content, sources, rated, ask, crisis, goal }) => ({
+      turns: kept.map(({ role, content, sources, rated, ask, crisis, goal }) => ({
         role,
         content,
         sources,
@@ -735,6 +739,16 @@ function Chat({
   /** Both ticked: recorded, then what waited goes ("" was Talk: the microphone starts). */
   function agree() {
     const text = pending;
+    // The step goes with the box that had the keyboard's focus: the focus moves on to the message
+    // box (2 Dec 2026 audit, WCAG 2.4.3). Never after a tap, which would open a phone's keyboard.
+    const keys = (() => {
+      const at = document.activeElement;
+      try {
+        return !!at?.closest("#mira-consent") && at.matches(":focus-visible");
+      } catch {
+        return false;
+      }
+    })();
     local.saveConsent({ version: CONSENT_VERSION });
     setConsented(true);
     void miraApi("/api/mira/event", { body: { type: "consent", version: CONSENT_VERSION } });
@@ -742,6 +756,7 @@ function Chat({
     setConsentAsked(false);
     if (text === "") voice.start();
     else if (text) void send(text, { agreed: true });
+    else if (keys) inputRef.current?.focus({ preventScroll: true });
   }
 
   /** A message or Talk before the ticks: the step is pointed out and the first box left takes focus. */
@@ -822,6 +837,14 @@ function Chat({
 
   /** Read aloud: one of her replies in her voice (say.ts: the best voice this device has). */
   const reader = useRef<Speaker | null>(null);
+  // Leaving the chat stops her reading aloud (2 Dec 2026 audit).
+  useEffect(() => {
+    const leaving = reader;
+    return () => {
+      leaving.current?.stop();
+      leaving.current?.close();
+    };
+  }, []);
   const [readingAt, setReadingAt] = useState<number | null>(null);
   function stopReading() {
     reader.current?.stop();
@@ -848,11 +871,14 @@ function Chat({
   }
 
   function copy(i: number, text: string) {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(i);
-      note("reply_copied");
-      window.setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500);
-    });
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopied(i);
+        note("reply_copied");
+        window.setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500);
+      })
+      .catch(() => setNotice("Copying didn't work here. You can select her words and copy them."));
   }
 
   /** An answer button: answered out loud in voice mode, as typed when the session can't take it. */
@@ -1204,7 +1230,7 @@ function Chat({
                     className={`${ICON_BUTTON} ${FOCUS_RING} max-[359px]:hidden`}
                   >
                     <BookIcon />
-                    <span className="hidden sm:inline">About body confidence</span>
+                    <span className="hidden md:inline">About body confidence</span>
                   </Link>
                 ) : null}
                 {started || chatId || (!signedIn && !minor) ? (
@@ -1218,11 +1244,11 @@ function Chat({
                       className={`${ICON_BUTTON} ${showTip ? "bg-ap-ground ring-2 ring-ap-mist" : ""}`}
                     >
                       <SlidersIcon />
-                      <span className="hidden sm:inline">Coaching style</span>
+                      <span className="hidden md:inline">Coaching style</span>
                       {tipSeen === false ? (
                         <span
                           aria-hidden="true"
-                          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#bf66d9] ring-2 ring-white sm:right-0.5 sm:top-0.5"
+                          className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#bf66d9] ring-2 ring-white md:right-0.5 md:top-0.5"
                         />
                       ) : null}
                     </button>
@@ -1238,7 +1264,7 @@ function Chat({
                     className={`${ICON_BUTTON} ${signedIn || !minor ? "lg:hidden" : ""}`}
                   >
                     <NewChatIcon />
-                    <span className="hidden sm:inline">New chat</span>
+                    <span className="hidden md:inline">New chat</span>
                   </button>
                 ) : null}
                 {/* Signed in, Home and every other place are in the sidebar (the menu on phones). */}
@@ -1882,9 +1908,9 @@ function Chat({
                             label="Things to ask Mira"
                             seconds={34}
                             phoneOnly
-                            className="order-first -mx-3 px-3 sm:order-none sm:mx-0 sm:px-0"
-                            fadeClassName="[mask-image:linear-gradient(to_right,transparent,#000_14px,#000_calc(100%-24px),transparent)] sm:max-h-[66px] sm:[mask-image:none]"
-                            rowClassName="flex w-max shrink-0 gap-1.5 pr-1.5 sm:w-auto sm:flex-wrap sm:justify-center sm:pr-0"
+                            className="order-first -mx-3 px-3 sm:order-none sm:mx-0 sm:px-0 lg:-mx-12 [@media(max-height:480px)]:hidden"
+                            fadeClassName="[mask-image:linear-gradient(to_right,transparent,#000_14px,#000_calc(100%-24px),transparent)] sm:[mask-image:none]"
+                            rowClassName="flex w-max shrink-0 gap-1.5 pr-1.5 sm:w-auto sm:shrink sm:flex-wrap sm:justify-center sm:pr-0"
                             render={(copy) =>
                               miraConfig.starterChips.map((chip, i) => (
                                 <button
