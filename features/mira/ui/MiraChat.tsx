@@ -27,6 +27,7 @@ import {
   useMiraNav,
   type ChatSummary,
 } from "./MiraSidebar";
+import { Marquee } from "./Marquee";
 import { ExampleReviews } from "./reviews/ExampleReviews";
 import { ReviewsWelcome } from "./reviews/PublicReviews";
 import { defaultSpeaker, type Speaker } from "./voice/say";
@@ -748,7 +749,13 @@ function Chat({
     setConsentAsked(true);
     document
       .querySelector<HTMLInputElement>('#mira-consent input[type="checkbox"]:not(:checked)')
-      ?.focus();
+      ?.focus({ preventScroll: true });
+    // On a phone the step can sit under the box: scroll it, its words included, into view (2 Dec
+    // 2026, Eman: Talk "doesn't do anything" signed out).
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    document
+      .getElementById("mira-consent")
+      ?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }
 
   /**
@@ -1541,19 +1548,6 @@ function Chat({
                           ) : null}
                         </div>
                       ))}
-                      {/* At once, from the tap: Mira is writing, until her first words (the standard
-                      chat cue; 1 Dec 2026, Eman: "let it be immediately"). */}
-                      {sending && !voiceOn && messages.at(-1)?.role === "user" ? (
-                        <div aria-hidden="true" className="flex h-7 items-center gap-1.5 pl-0.5">
-                          {[0, 180, 360].map((d) => (
-                            <span
-                              key={d}
-                              style={{ animationDelay: `${d}ms` }}
-                              className="h-2 w-2 rounded-full bg-ap-muted/60 motion-safe:animate-pulse"
-                            />
-                          ))}
-                        </div>
-                      ) : null}
                       {signedIn && voice.ended && voice.ended.chatId === chatId ? (
                         <VoiceEnded voice={voice} />
                       ) : null}
@@ -1879,25 +1873,32 @@ function Chat({
                         {/* Phones: one row above the composer that scrolls sideways. Wider screens: under
                       it, centred, never more than two rows (Mark, 21 Nov). */}
                         {showChips ? (
-                          // Phones: a still row that scrolls sideways by hand, and a prompt that gets
-                          // the keyboard's focus is scrolled into view. It glided in an endless loop
-                          // until round-2 audit A11Y-6 (WCAG 2.2.2: nothing could stop it, and a
-                          // focused prompt slid off the screen). Wider screens: the board's two rows.
-                          <div className="order-first -mx-3 overflow-x-auto px-3 [mask-image:linear-gradient(to_right,transparent,#000_14px,#000_calc(100%-24px),transparent)] [scrollbar-width:none] sm:order-none sm:mx-0 sm:max-h-[66px] sm:overflow-hidden sm:px-0 sm:[mask-image:none] [&::-webkit-scrollbar]:hidden">
-                            <div className="flex w-max gap-1.5 pr-1.5 sm:w-auto sm:flex-wrap sm:justify-center sm:pr-0">
-                              {miraConfig.starterChips.map((chip, i) => (
+                          // Phones: one row above the box that glides sideways (2 Dec 2026, Eman:
+                          // "the suggested texts above the chat as well"), within WCAG 2.2.2 as
+                          // Marquee.tsx keeps it (round-2 A11Y-6 had stopped an endless glide that
+                          // nothing could pause). Wider screens: the board's two still rows.
+                          <Marquee
+                            label="Things to ask Mira"
+                            seconds={34}
+                            phoneOnly
+                            className="order-first -mx-3 px-3 sm:order-none sm:mx-0 sm:px-0"
+                            fadeClassName="[mask-image:linear-gradient(to_right,transparent,#000_14px,#000_calc(100%-24px),transparent)] sm:max-h-[66px] sm:[mask-image:none]"
+                            rowClassName="flex w-max shrink-0 gap-1.5 pr-1.5 sm:w-auto sm:flex-wrap sm:justify-center sm:pr-0"
+                            render={(copy) =>
+                              miraConfig.starterChips.map((chip, i) => (
                                 <button
-                                  key={chip}
+                                  key={(copy ? "copy-" : "") + chip}
                                   type="button"
+                                  tabIndex={copy ? -1 : undefined}
                                   onClick={() => send(chip)}
                                   style={{ animationDelay: `${440 + Math.min(i, 7) * 45}ms` }}
                                   className={CHIP}
                                 >
                                   {chip}
                                 </button>
-                              ))}
-                            </div>
-                          </div>
+                              ))
+                            }
+                          />
                         ) : null}
                       </div>
                     </>

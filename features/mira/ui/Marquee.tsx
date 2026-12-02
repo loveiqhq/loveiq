@@ -1,0 +1,78 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { FOCUS_RING } from "./kit";
+
+/**
+ * A row that glides sideways on its own (2 Dec 2026, Eman: "make the testimonials move", and the
+ * starter prompts above the box on phones), within WCAG 2.2.2: it stops while a pointer rests on it
+ * or anything in it has the keyboard's focus, its Pause button stops it until pressed again, and it
+ * never moves for anyone who asks for less motion (the row then scrolls by hand, as before). The
+ * items are drawn twice so the loop has no seam; the copy is hidden from screen readers and the tab
+ * order (`render(true)` leaves its buttons out of it), but a tap on it works like the original.
+ * `phoneOnly`: it moves only below the sm breakpoint, and from sm up the row is the original alone.
+ */
+export function Marquee({
+  label,
+  seconds,
+  render,
+  rowClassName,
+  fadeClassName = "[mask-image:linear-gradient(to_right,transparent,#000_24px,#000_calc(100%-24px),transparent)]",
+  phoneOnly = false,
+  className = "",
+}: {
+  label: string;
+  /** One full loop. */
+  seconds: number;
+  render: (copy: boolean) => ReactNode;
+  /** The original row's own layout (gap, wrapping from sm up). */
+  rowClassName: string;
+  /** The edges fading out, on the moving area only. */
+  fadeClassName?: string;
+  phoneOnly?: boolean;
+  className?: string;
+}) {
+  const [paused, setPaused] = useState(false);
+  const moves = phoneOnly
+    ? "max-sm:motion-safe:animate-mira-marquee"
+    : "motion-safe:animate-mira-marquee";
+  const still = paused ? "[animation-play-state:paused]" : "";
+  return (
+    <div className={`group/marquee relative ${className}`}>
+      <section
+        aria-label={label}
+        tabIndex={0}
+        className={`overflow-hidden outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ap-purple motion-reduce:overflow-x-auto motion-reduce:[scrollbar-width:none] ${fadeClassName}`}
+      >
+        <div
+          style={{ animationDuration: `${seconds}s` }}
+          className={`flex w-max ${phoneOnly ? "sm:w-auto" : ""} ${moves} ${still} group-hover/marquee:[animation-play-state:paused] group-focus-within/marquee:[animation-play-state:paused]`}
+        >
+          <div className={rowClassName}>{render(false)}</div>
+          <div
+            aria-hidden="true"
+            className={`${rowClassName} motion-reduce:hidden ${phoneOnly ? "sm:hidden" : ""}`}
+          >
+            {render(true)}
+          </div>
+        </div>
+      </section>
+      <button
+        type="button"
+        onClick={() => setPaused((p) => !p)}
+        aria-pressed={paused}
+        aria-label={paused ? `Play: ${label}` : `Pause: ${label}`}
+        title={paused ? "Play" : "Pause"}
+        className={`absolute right-0 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-ap-line bg-white/95 text-ap-body shadow-sm motion-reduce:hidden ${phoneOnly ? "sm:hidden" : ""} ${FOCUS_RING}`}
+      >
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+          {paused ? (
+            <path d="M3 1.5v9l7.5-4.5z" />
+          ) : (
+            <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" />
+          )}
+        </svg>
+      </button>
+    </div>
+  );
+}
