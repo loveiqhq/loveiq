@@ -45,14 +45,18 @@ function event(lines: string[]): string[] {
   return ["BEGIN:VEVENT", ...lines, "END:VEVENT"];
 }
 
-export function fundingCalendar(rows: readonly OpportunityRow[], now: Date): string {
+export function fundingCalendar(
+  rows: readonly OpportunityRow[],
+  now: Date,
+  name = "Funding deadlines"
+): string {
   const out: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//LoveIQ//Funding Radar//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    "X-WR-CALNAME:Funding deadlines",
+    `X-WR-CALNAME:${name}`,
     "X-WR-TIMEZONE:Europe/Berlin",
   ];
   const dtstamp = stamp(now);

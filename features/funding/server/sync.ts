@@ -1,6 +1,7 @@
 /**
  * The hourly sync (Vercel cron /api/cron/funding-sync): Ajna's edits in the Sheet and in Notion are
- * taken in, both are rewritten from funding_opportunity, and the emails go out.
+ * taken in, both are rewritten from funding_opportunity, and the emails go out. Then Eman's desk:
+ * AI, cloud and software credits and perks (`isTech`) in his own Sheet and emails, without Notion.
  *
  * Order matters. The Sheet is read and rewritten within seconds, before the slower Notion writes,
  * so an edit she makes during a run is not overwritten. What both surfaces were last given
@@ -23,7 +24,14 @@ import logger from "@shared/observability/logger";
 
 import { dailyEmail, lastCalls } from "../logic/alerts";
 import { bestValueValues, unlockValues } from "../logic/insights";
-import { composeDaily, composeLastCall, type Links } from "../logic/emails";
+import {
+  AJNA,
+  composeDaily,
+  composeLastCall,
+  EMAN,
+  type Links,
+  type Reader,
+} from "../logic/emails";
 import { asDay, reconcileHuman } from "../logic/human";
 import {
   changedProps,
@@ -63,6 +71,7 @@ import {
 import {
   HUMAN_KEYS,
   isRuledOut,
+  isTech,
   slugId,
   type HumanFields,
   type OpportunityRow,
@@ -75,6 +84,7 @@ import {
   sheetId,
   sheetToken,
   sheetUrl,
+  techSheetId,
   writeRadar,
   writeTab,
 } from "./sheet-api";
@@ -90,6 +100,7 @@ import {
   saveManual,
   startRun,
   type ManualRow,
+  type SourceRow,
 } from "./store";
 
 const notionUrl = `https://www.notion.so/${NOTION_DATABASE_ID.replace(/-/g, "")}`;
@@ -130,6 +141,10 @@ export async function runSync(opts: {
   const counts: Record<string, unknown> = {};
   const errors: string[] = [];
   const outOfTime = () => Date.now() > opts.deadline;
+  // Eman's rows (`isTech`) leave Ajna's surfaces only while his Sheet exists, so a missing
+  // FUNDING_TECH_SHEET_ID never loses them: everything simply stays hers, as before.
+  const split = Boolean(techSheetId());
+  const eman = (r: OpportunityRow) => split && isTech(r);
   try {
     const rows = await loadRows();
     const taken = new Set(rows.map((r) => r.id));
@@ -230,10 +245,12 @@ export async function runSync(opts: {
     const conflicts: string[] = [];
     for (const r of rows) {
       const page = linked?.pageFor.get(r.id);
+      // A tech row's columns are Eman's, in his Sheet: a page left in her Notion no longer speaks
+      // for it. Her Sheet still does, for the hour the row is leaving it.
       const result = reconcileHuman(
         r,
         sheet ? fromSheet.get(r.id) : undefined,
-        page ? readHumanProps(page) : undefined
+        page && !eman(r) ? readHumanProps(page) : undefined
       );
       conflicts.push(...result.conflicts.map((c) => `${r.id} ${c}`));
       if (!result.edited) continue;
@@ -264,7 +281,7 @@ export async function runSync(opts: {
         let back = 0;
         for (const rid of readBringBack(ruledShown)) {
           const r = rows.find((x) => x.id === rid);
-          if (!r || !isRuledOut(r)) continue;
+          if (!r || eman(r) || !isRuledOut(r)) continue;
           const mark = { human_updated_at: now.toISOString(), human_source: "sheet", active: true };
           await patchRow(r.id, mark);
           Object.assign(r, mark);
@@ -278,10 +295,12 @@ export async function runSync(opts: {
     }
 
     // ---- The Sheet, right away -----------------------------------------------------------------
+    // Hers: everything but the credits and perks, which are Eman's (his desk, below).
+    const ajnaRows = () => rows.filter((r) => !eman(r));
     let sheetWritten = !id;
     if (id && sheet) {
       try {
-        await writeRadar(id, sheet.token, radarValues(rows, now, extras), sheet.values);
+        await writeRadar(id, sheet.token, radarValues(ajnaRows(), now, extras), sheet.values);
         sheetWritten = true;
       } catch (err) {
         errors.push(`sheet write: ${String(err).slice(0, 200)}`);
@@ -292,32 +311,9 @@ export async function runSync(opts: {
     let manualDue = 0;
     if (id && sheet) {
       try {
-        const [sources, watch, keptRows] = await Promise.all([
-          loadSources(),
-          loadWatch(),
-          loadManual(),
-        ]);
-        await ensureTab(id, sheet.token, MANUAL_TAB, [320, 360, 260, 360, 100, 120, 300]);
-        const shown = await readTab(id, sheet.token, MANUAL_TAB);
-        const kept = new Map(
-          keptRows.map((r) => [r.url, { checked_on: r.checked_on, note: r.note }])
-        );
-        const edits: ManualRow[] = [];
-        for (const [url, v] of readManualColumns(shown)) {
-          const prev = kept.get(url);
-          const day = asDay(v.checked_on);
-          // A date she typed that is not one keeps the last good one.
-          const checked_on = day === undefined ? (prev?.checked_on ?? null) : day;
-          if ((prev?.checked_on ?? null) !== checked_on || (prev?.note ?? null) !== v.note) {
-            edits.push({ url, checked_on, note: v.note });
-            kept.set(url, { checked_on, note: v.note });
-          }
-        }
-        await saveManual(edits);
-        const items = manualItems(sources, watch, rows, kept);
-        await writeTab(id, sheet.token, MANUAL_TAB, manualValues(items), shown);
-        manualDue = dueForCheck(items, now).length;
-        counts.manual = { items: items.length, due: manualDue, edits: edits.length };
+        const m = await checkByHand(id, sheet.token, await loadSources(), ajnaRows(), now);
+        manualDue = m.due;
+        counts.manual = m;
       } catch (err) {
         errors.push(`check by hand: ${String(err).slice(0, 150)}`);
       }
@@ -325,10 +321,10 @@ export async function runSync(opts: {
       for (const [tab, values, widths] of [
         [
           BEST_VALUE_TAB,
-          bestValueValues(rows, now),
+          bestValueValues(ajnaRows(), now),
           [360, 150, 110, 110, 80, 110, 140, 120, 320, 220],
         ],
-        [UNLOCKS_TAB, unlockValues(rows, now), [300, 140, 160, 160, 640]],
+        [UNLOCKS_TAB, unlockValues(ajnaRows(), now), [300, 140, 160, 160, 640]],
       ] as const) {
         try {
           await ensureTab(id, sheet.token, tab, [...widths]);
@@ -341,7 +337,7 @@ export async function runSync(opts: {
       // "Bring back" she typed is never wiped unread.
       if (ruledShown) {
         try {
-          const values = ruledOutValues(rows, keptBy(extras));
+          const values = ruledOutValues(ajnaRows(), keptBy(extras));
           await writeTab(id, sheet.token, RULED_OUT_TAB, values, ruledShown);
           counts.ruled_out = values.length - 1;
         } catch (err) {
@@ -378,6 +374,18 @@ export async function runSync(opts: {
           if (outOfTime()) break;
           const page = linked.pageFor.get(r.id);
           try {
+            if (eman(r)) {
+              // Eman's now (2 Dec 2026): no page in her tracker. A page only the radar ever wrote
+              // goes to the trash (30 days); one a person worked on stays as it was, not updated.
+              if (page && (await verdict(page.id, r)) === "radar") {
+                await archiveNotionPage(page.id);
+                await patchRow(r.id, { notion_page_id: null });
+                r.notion_page_id = null;
+                archived++;
+              }
+              notionDone.add(r.id);
+              continue;
+            }
             const v = page && isRuledOut(r) && !kept(r) ? await verdict(page.id, r) : null;
             if (v === "person") {
               const mark = {
@@ -437,6 +445,7 @@ export async function runSync(opts: {
     // ---- What both surfaces now show -----------------------------------------------------------
     if (sheetWritten) {
       for (const r of rows) {
+        if (eman(r)) continue; // Eman's desk publishes these, after his Sheet.
         // Notion on but not written for this row (unreadable, or out of time): keep the old base,
         // or next hour her Notion value would look like an edit and undo the Sheet's.
         if (notionOn && !notionDone.has(r.id)) continue;
@@ -455,90 +464,22 @@ export async function runSync(opts: {
       notionUrl,
       siteUrl: getEmailSiteUrl(),
     };
-    const live = rows.filter((r) => r.active);
-    const due = lastCalls(live, now);
-    if (due.length && alertRecipients().length) {
-      try {
-        await sendFundingEmail(composeLastCall(due, links, now));
-        for (const r of due) {
-          await patchRow(r.id, {
-            deadline_bucket_sent: 1,
-            deadline_alert_for: r.deadline_at,
-            deadline_alert_at: now.toISOString(),
-          });
-        }
-        counts.last_calls = due.map((r) => r.id);
-      } catch (err) {
-        errors.push(`last call email: ${String(err).slice(0, 200)}`);
-      }
-    }
+    await deskEmails({
+      live: rows.filter((r) => r.active && !eman(r)),
+      links,
+      now,
+      to: alertRecipients(),
+      reader: AJNA,
+      dailyKey: "daily_email",
+      manualDue,
+      notice: true,
+      c: counts,
+      counts,
+      errors,
+    });
 
-    const hour = berlinHour(now);
-    const day = berlinDay(now);
-    if (hour >= DAILY_FROM_HOUR && hour < DAILY_UNTIL_HOUR && !(await dailyEmailSent(day))) {
-      const daily = dailyEmail(live, now);
-      // Mondays also remind her of the pages only a person can check.
-      const monday =
-        new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short" }).format(
-          now
-        ) === "Mon";
-      const email =
-        monday && manualDue > 0
-          ? { ...(daily ?? { newItems: [], closing: [] }), manualDue }
-          : daily;
-      if (email) {
-        const closing = email.closing.filter((c) => !email.newItems.some((n) => n.id === c.row.id));
-        const n = (count: number, one: string, many: string) =>
-          `${count} ${count === 1 ? one : many}`;
-        await recordNotice({
-          kind: "funding-radar",
-          headline: `Funding radar: ${email.newItems.length} new, ${n(closing.length, "deadline", "deadlines")} within 14 days${email.manualDue ? `, ${n(email.manualDue, "page", "pages")} to check by hand` : ""}`,
-          detail: [
-            ...closing.map(
-              (c) =>
-                `Closing: ${c.row.name}, ${c.row.deadline_at?.slice(0, 10)} (${c.bucket} days or less)`
-            ),
-            ...(email.replies ?? []).map(
-              (x) =>
-                `Funder reply: ${x.row.name}: ${x.change.field} ${x.change.from ?? ""} → ${x.change.to} (${x.change.via})`
-            ),
-            ...email.newItems
-              .slice(0, 15)
-              .map((r) => `New: ${r.name} (${r.funder ?? "?"}), fit ${r.fit_score ?? "?"}/10`),
-          ].join("\n"),
-          evidence: links.sheetUrl ?? notionUrl,
-        });
-        if (alertRecipients().length) {
-          try {
-            await sendFundingEmail(composeDaily(email, links, now));
-            for (const r of email.newItems)
-              await patchRow(r.id, { alerted_new_at: now.toISOString() });
-            for (const r of email.targets ?? [])
-              await patchRow(r.id, { target_alert_for: r.our_deadline });
-            for (const r of email.nudges ?? [])
-              await patchRow(r.id, { nudged_at: now.toISOString() });
-            for (const id of new Set((email.replies ?? []).map((x) => x.row.id)))
-              await patchRow(id, { status_alerted_at: now.toISOString() });
-            for (const c of email.closing) {
-              await patchRow(c.row.id, {
-                deadline_bucket_sent: c.bucket,
-                deadline_alert_for: c.row.deadline_at,
-                deadline_alert_at: now.toISOString(),
-              });
-            }
-            counts.daily_email = day;
-            counts.daily_items = {
-              new: email.newItems.length,
-              closing: closing.length,
-              targets: email.targets?.length ?? 0,
-              nudges: email.nudges?.length ?? 0,
-            };
-          } catch (err) {
-            errors.push(`daily email: ${String(err).slice(0, 200)}`);
-          }
-        }
-      }
-    }
+    // ---- Eman's desk ---------------------------------------------------------------------------
+    await syncTechDesk({ rows, taken, now, oidcToken: opts.oidcToken, counts, errors });
 
     counts.rows = rows.length;
     return { ok: errors.length === 0, counts, errors };
@@ -551,4 +492,302 @@ export async function runSync(opts: {
       () => {}
     );
   }
+}
+
+/**
+ * One Sheet's "Check by hand" tab: the person's columns (Checked on, Notes) come in, the list goes
+ * out. Ajna's lists the funder sources and her programme pages; Eman's only his programme pages.
+ */
+async function checkByHand(
+  id: string,
+  token: string,
+  sources: SourceRow[],
+  rows: OpportunityRow[],
+  now: Date
+): Promise<{ items: number; due: number; edits: number }> {
+  const [watch, keptRows] = await Promise.all([loadWatch(), loadManual()]);
+  await ensureTab(id, token, MANUAL_TAB, [320, 360, 260, 360, 100, 120, 300]);
+  const shown = await readTab(id, token, MANUAL_TAB);
+  const kept = new Map(keptRows.map((r) => [r.url, { checked_on: r.checked_on, note: r.note }]));
+  const edits: ManualRow[] = [];
+  for (const [url, v] of readManualColumns(shown)) {
+    const prev = kept.get(url);
+    const day = asDay(v.checked_on);
+    // A date the person typed that is not one keeps the last good one.
+    const checked_on = day === undefined ? (prev?.checked_on ?? null) : day;
+    if ((prev?.checked_on ?? null) !== checked_on || (prev?.note ?? null) !== v.note) {
+      edits.push({ url, checked_on, note: v.note });
+      kept.set(url, { checked_on, note: v.note });
+    }
+  }
+  await saveManual(edits);
+  const items = manualItems(sources, watch, rows, kept);
+  await writeTab(id, token, MANUAL_TAB, manualValues(items), shown);
+  return { items: items.length, due: dueForCheck(items, now).length, edits: edits.length };
+}
+
+/** One desk's emails: last calls any hour, the daily email between 08:00 and 20:00 Berlin. */
+async function deskEmails(o: {
+  live: OpportunityRow[];
+  links: Links;
+  now: Date;
+  to: string[];
+  reader: Reader;
+  dailyKey: "daily_email" | "tech_daily_email";
+  manualDue: number;
+  /** Ajna's desk also leaves the day's Jarvis notice. */
+  notice: boolean;
+  /** Where this desk's counts go (Ajna's: the run's own; Eman's: counts.tech). */
+  c: Record<string, unknown>;
+  counts: Record<string, unknown>;
+  errors: string[];
+}): Promise<void> {
+  const { live, links, now, to, reader, c, errors } = o;
+  const tag = reader === AJNA ? "" : "tech ";
+  const due = lastCalls(live, now);
+  if (due.length && to.length) {
+    try {
+      await sendFundingEmail(composeLastCall(due, links, now, reader), to);
+      for (const r of due) {
+        await patchRow(r.id, {
+          deadline_bucket_sent: 1,
+          deadline_alert_for: r.deadline_at,
+          deadline_alert_at: now.toISOString(),
+        });
+      }
+      c.last_calls = due.map((r) => r.id);
+    } catch (err) {
+      errors.push(`${tag}last call email: ${String(err).slice(0, 200)}`);
+    }
+  }
+
+  const hour = berlinHour(now);
+  const day = berlinDay(now);
+  if (hour < DAILY_FROM_HOUR || hour >= DAILY_UNTIL_HOUR) return;
+  if (await dailyEmailSent(day, o.dailyKey)) return;
+  const daily = dailyEmail(live, now);
+  // Mondays also remind of the pages only a person can check.
+  const monday =
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short" }).format(
+      now
+    ) === "Mon";
+  const email =
+    monday && o.manualDue > 0
+      ? { ...(daily ?? { newItems: [], closing: [] }), manualDue: o.manualDue }
+      : daily;
+  if (!email) return;
+  const closing = email.closing.filter((x) => !email.newItems.some((n) => n.id === x.row.id));
+  if (o.notice) {
+    const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+    await recordNotice({
+      kind: "funding-radar",
+      headline: `Funding radar: ${email.newItems.length} new, ${n(closing.length, "deadline", "deadlines")} within 14 days${email.manualDue ? `, ${n(email.manualDue, "page", "pages")} to check by hand` : ""}`,
+      detail: [
+        ...closing.map(
+          (x) =>
+            `Closing: ${x.row.name}, ${x.row.deadline_at?.slice(0, 10)} (${x.bucket} days or less)`
+        ),
+        ...(email.replies ?? []).map(
+          (x) =>
+            `Funder reply: ${x.row.name}: ${x.change.field} ${x.change.from ?? ""} → ${x.change.to} (${x.change.via})`
+        ),
+        ...email.newItems
+          .slice(0, 15)
+          .map((r) => `New: ${r.name} (${r.funder ?? "?"}), fit ${r.fit_score ?? "?"}/10`),
+      ].join("\n"),
+      evidence: links.sheetUrl ?? links.notionUrl ?? undefined,
+    });
+  }
+  if (!to.length) return;
+  try {
+    await sendFundingEmail(composeDaily(email, links, now, reader), to);
+    for (const r of email.newItems) await patchRow(r.id, { alerted_new_at: now.toISOString() });
+    for (const r of email.targets ?? []) await patchRow(r.id, { target_alert_for: r.our_deadline });
+    for (const r of email.nudges ?? []) await patchRow(r.id, { nudged_at: now.toISOString() });
+    for (const id of new Set((email.replies ?? []).map((x) => x.row.id)))
+      await patchRow(id, { status_alerted_at: now.toISOString() });
+    for (const x of email.closing) {
+      await patchRow(x.row.id, {
+        deadline_bucket_sent: x.bucket,
+        deadline_alert_for: x.row.deadline_at,
+        deadline_alert_at: now.toISOString(),
+      });
+    }
+    o.counts[o.dailyKey] = day;
+    c.daily_items = {
+      new: email.newItems.length,
+      closing: closing.length,
+      targets: email.targets?.length ?? 0,
+      nudges: email.nudges?.length ?? 0,
+    };
+  } catch (err) {
+    errors.push(`${tag}daily email: ${String(err).slice(0, 200)}`);
+  }
+}
+
+/**
+ * Eman's desk (2 Dec 2026): AI, cloud and software credits and perks (`isTech`) in his own Sheet
+ * (FUNDING_TECH_SHEET_ID) and emails (FUNDING_TECH_ALERT_TO). The same rules as Ajna's Sheet,
+ * without Notion: his edits and additions come in, the Sheet is rewritten, then the emails.
+ * Unset FUNDING_TECH_SHEET_ID = no desk at all.
+ */
+export async function syncTechDesk(o: {
+  rows: OpportunityRow[];
+  taken: Set<string>;
+  now: Date;
+  oidcToken?: string | null;
+  counts: Record<string, unknown>;
+  errors: string[];
+}): Promise<void> {
+  const { rows, taken, now, counts, errors } = o;
+  const id = techSheetId();
+  if (!id) return;
+  const c: Record<string, unknown> = {};
+  counts.tech = c;
+  let token: string;
+  let values: string[][];
+  try {
+    token = await sheetToken(o.oidcToken);
+    values = await readRadar(id, token);
+  } catch (err) {
+    errors.push(`tech sheet read: ${String(err).slice(0, 200)}`);
+    return;
+  }
+
+  // His additions (a row without an ID) become rows on his desk, checked the next night.
+  const extras = extraColumns(values);
+  let imported = 0;
+  for (const m of readManualRows(values)) {
+    const base = slugId(m.name) || "item";
+    let rid = base.length >= 3 ? base : `${base}-eman`;
+    for (let n = 2; taken.has(rid); n++) rid = `${base}-${n}`;
+    const human = {
+      ...m.human,
+      our_deadline: asDay(m.human.our_deadline) ?? null,
+      applied_on: asDay(m.human.applied_on) ?? null,
+    };
+    const row = {
+      id: rid,
+      name: m.name,
+      category: "cloud_ai_credits",
+      source_url: m.url,
+      discovered_via: "eman (sheet)",
+      ...human,
+      first_seen_at: now.toISOString(),
+      alerted_new_at: now.toISOString(),
+      published_human: human,
+    };
+    try {
+      await insertRow(row);
+      taken.add(rid);
+      rows.push({ ...row, active: true, change_log: [] } as unknown as OpportunityRow);
+      extras.byId.set(rid, m.extra);
+      imported++;
+    } catch (err) {
+      errors.push(`tech sheet import "${m.name}": ${String(err).slice(0, 120)}`);
+    }
+  }
+  c.imported = imported;
+
+  // His edits.
+  const fromSheet = readHumanColumns(values);
+  let edited = 0;
+  for (const r of rows) {
+    if (!isTech(r)) continue;
+    const result = reconcileHuman(r, fromSheet.get(r.id), undefined);
+    if (!result.edited) continue;
+    const mark = { human_updated_at: now.toISOString(), human_source: result.source, active: true };
+    try {
+      await patchRow(r.id, { ...result.human, ...mark });
+      Object.assign(r, result.human, mark);
+      edited++;
+    } catch (err) {
+      errors.push(`tech edit ${r.id}: ${String(err).slice(0, 120)}`);
+    }
+  }
+  c.edited = edited;
+
+  // "Bring back" on his Ruled out tab.
+  let ruledShown: string[][] | null = null;
+  try {
+    await ensureTab(id, token, RULED_OUT_TAB, [360, 240, 560, 360, 160, 240]);
+    ruledShown = await readTab(id, token, RULED_OUT_TAB);
+    for (const rid of readBringBack(ruledShown)) {
+      const r = rows.find((x) => x.id === rid);
+      if (!r || !isTech(r) || !isRuledOut(r)) continue;
+      const mark = { human_updated_at: now.toISOString(), human_source: "sheet", active: true };
+      await patchRow(r.id, mark);
+      Object.assign(r, mark);
+    }
+  } catch (err) {
+    ruledShown = null;
+    errors.push(`tech ruled out read: ${String(err).slice(0, 150)}`);
+  }
+
+  // His Sheet, then the tabs that add it up.
+  const mine = rows.filter(isTech);
+  let written = false;
+  try {
+    await writeRadar(id, token, radarValues(mine, now, extras), values);
+    written = true;
+  } catch (err) {
+    errors.push(`tech sheet write: ${String(err).slice(0, 200)}`);
+  }
+  let manualDue = 0;
+  try {
+    const m = await checkByHand(id, token, [], mine, now);
+    manualDue = m.due;
+    c.manual = m;
+  } catch (err) {
+    errors.push(`tech check by hand: ${String(err).slice(0, 150)}`);
+  }
+  try {
+    const widths = [360, 150, 110, 110, 80, 110, 140, 120, 320, 220];
+    await ensureTab(id, token, BEST_VALUE_TAB, widths);
+    await writeTab(
+      id,
+      token,
+      BEST_VALUE_TAB,
+      bestValueValues(mine, now),
+      await readTab(id, token, BEST_VALUE_TAB)
+    );
+  } catch (err) {
+    errors.push(`tech ${BEST_VALUE_TAB}: ${String(err).slice(0, 150)}`);
+  }
+  if (ruledShown) {
+    try {
+      const shown = ruledOutValues(mine, keptBy(extras));
+      await writeTab(id, token, RULED_OUT_TAB, shown, ruledShown);
+      c.ruled_out = shown.length - 1;
+    } catch (err) {
+      errors.push(`tech ruled out: ${String(err).slice(0, 150)}`);
+    }
+  }
+
+  // What his Sheet now shows is the base his next edit is measured against.
+  if (written) {
+    for (const r of mine) {
+      const human = humanOf(r);
+      if (sameHuman(r.published_human ?? {}, human)) continue;
+      await patchRow(r.id, { published_human: human, published_at: now.toISOString() }).catch(
+        (err) => errors.push(`tech published ${r.id}: ${String(err).slice(0, 120)}`)
+      );
+      r.published_human = human;
+    }
+  }
+  c.rows = mine.length;
+
+  await deskEmails({
+    live: mine.filter((r) => r.active),
+    links: { sheetUrl: sheetUrl(id), notionUrl: null, siteUrl: getEmailSiteUrl() },
+    now,
+    to: alertRecipients(process.env.FUNDING_TECH_ALERT_TO),
+    reader: EMAN,
+    dailyKey: "tech_daily_email",
+    manualDue,
+    notice: false,
+    c,
+    counts,
+    errors,
+  });
 }
