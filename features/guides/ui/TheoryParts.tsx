@@ -73,7 +73,7 @@ export function TheoryParts({
               aria-current={on ? "step" : undefined}
             >
               <span
-                className={`flex-none min-w-[28px] font-serif font-semibold text-[20px] ${on ? "text-[#bf66d9]" : "text-ap-muted"}`}
+                className={`flex-none min-w-[28px] font-serif font-semibold text-[20px] ${on ? "text-[#a056b7]" : "text-ap-muted"}`}
               >
                 {`0${i + 1}`}
               </span>
@@ -130,7 +130,7 @@ export function TheoryParts({
               }}
             >
               {copy.next}
-              {tabs[tab + 1]}
+              <span>{tabs[tab + 1]}</span>
               <svg {...ARROW} width="16" height="16">
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>

@@ -152,6 +152,33 @@ describe("the practices section", () => {
     expect(screen.getAllByRole("button", { name: PRACTICE_COPY.yes })).toHaveLength(7);
   });
 
+  it("hints the previous practice too (Mark, 3 Dec): a faded copy and a round arrow back", () => {
+    page();
+    // The first practice has nothing before it.
+    expect(screen.queryByRole("button", { name: /^Previous practice: / })).toBeNull();
+    expect(document.querySelectorAll("[inert]")).toHaveLength(1);
+
+    fireEvent.click(tile(3));
+    const peeks = [...document.querySelectorAll<HTMLElement>("[inert]")];
+    expect(peeks).toHaveLength(2);
+    peeks.forEach((peek) => expect(peek).toHaveAttribute("aria-hidden", "true"));
+    expect(peeks[0]).toHaveTextContent(PRACTICES[1]!.name);
+    expect(peeks[1]).toHaveTextContent(PRACTICES[3]!.name);
+    // Still one pair of thumbs per practice: the faded copies' are drawn, not buttons anyone reaches.
+    expect(screen.getAllByRole("button", { name: PRACTICE_COPY.yes })).toHaveLength(7);
+
+    // The arrow back comes before the card in the reading order, as it sits left of it.
+    const back = screen.getByRole("button", { name: `Previous practice: ${PRACTICES[1]!.name}` });
+    const forward = screen.getByRole("button", { name: `Next practice: ${PRACTICES[3]!.name}` });
+    expect(back.compareDocumentPosition(card(3)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      card(3).compareDocumentPosition(forward) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    fireEvent.click(back);
+    expect(marked()).toEqual(at(2));
+    screen.getByRole("button", { name: `Previous practice: ${PRACTICES[0]!.name}` });
+  });
+
   it("picks a practice from the roadmap, the dots and every arrow, and marks it everywhere", () => {
     page();
     fireEvent.click(tile(4));
@@ -164,7 +191,10 @@ describe("the practices section", () => {
     expect(marked()).toEqual(at(6));
     fireEvent.click(within(card(6)).getByRole("button", { name: PRACTICE_COPY.prev }));
     expect(marked()).toEqual(at(5));
-    fireEvent.click(within(card(5)).getByRole("button", { name: `Next: ${PRACTICES[5]!.name}` }));
+    const nextOne = within(card(5)).getByRole("button", { name: `Next: ${PRACTICES[5]!.name}` });
+    // The practice's name is its own item, so the button's gap sits after "Next:" as on the board.
+    expect(within(nextOne).getByText(PRACTICES[5]!.name).tagName).toBe("SPAN");
+    fireEvent.click(nextOne);
     expect(marked()).toEqual(at(6));
     fireEvent.click(screen.getByRole("button", { name: `Next practice: ${PRACTICES[6]!.name}` }));
     expect(marked()).toEqual(at(7));

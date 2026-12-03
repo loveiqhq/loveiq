@@ -8,7 +8,7 @@ export function Help({ copy }: { copy: typeof HELP }) {
         <div className="border border-ap-line rounded-[27px] p-[32px] grid grid-cols-[auto_minmax(0,1fr)] gap-[24px] items-start max-[640px]:grid-cols-[minmax(0,1fr)] max-[640px]:p-[24px] max-[640px]:gap-[16px]">
           <span
             aria-hidden="true"
-            className="w-[52px] h-[52px] rounded-[13px] box-border border-[2px] border-transparent bg-[linear-gradient(#fcf9ff,#fcf9ff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box] inline-flex items-center justify-center"
+            className="w-[52px] h-[52px] rounded-[13px] box-border border-[2px] border-transparent [background:linear-gradient(#fcf9ff,#fcf9ff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box] inline-flex items-center justify-center"
           >
             <svg
               width="26"

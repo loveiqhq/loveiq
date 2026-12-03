@@ -15,7 +15,6 @@ import {
   THEORY,
 } from "@features/guides/content/body-confidence";
 import {
-  CHAT,
   CHAT_START,
   CHAT_START_CHIPS,
   LIBRARY,
@@ -55,7 +54,6 @@ export const GUIDE_CONTENT = {
   mira: MIRA_PREVIEW,
   chatStart: CHAT_START,
   chatStartChips: CHAT_START_CHIPS,
-  chat: CHAT,
   practice: PRACTICE_COPY,
   practices: PRACTICES,
   stages: STAGES,
@@ -74,7 +72,7 @@ export const GUIDE_CONTENT = {
   rate: RATE,
   /**
    * Mira's own answer to a message about harming oneself, and her button to the support lines
-   * (features/mira): her preview on this page stops on the same words she does.
+   * (features/mira): her card shows them before its consent step too, sending nothing.
    */
   crisis: { reply: miraConfig.crisisMessage, support: "Need support right now?" },
 };

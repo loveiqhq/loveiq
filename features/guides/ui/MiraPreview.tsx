@@ -1,10 +1,10 @@
 import type { MIRA_PREVIEW } from "@features/guides/content/body-confidence";
-import type { ChatNode } from "@features/guides/content/body-confidence-lists";
 import { MiraChat, type Crisis } from "./MiraChat";
 import { GRAD_TEXT, H2 } from "./styles";
 
 /**
- * "Talk to Mira about your body confidence" (#chat): what Mira is, beside her scripted chat.
+ * "Talk to Mira about your body confidence" (#chat): what Mira is, beside her chat (MiraChat: the
+ * real Mira, under her rules). `signedIn` and `stopped` (under 18) are read by the page, as /mira's.
  * On phones the board stacks it: heading, line, figures, note, then the chat. (Its rules to move
  * the chat up never win against the column's own display, so the board draws it this way.)
  */
@@ -12,14 +12,16 @@ export function MiraPreview({
   copy,
   start,
   startChips,
-  chat,
   crisis,
+  signedIn = false,
+  stopped = false,
 }: {
   copy: typeof MIRA_PREVIEW;
   start: string;
   startChips: string[];
-  chat: Record<string, ChatNode>;
   crisis: Crisis;
+  signedIn?: boolean;
+  stopped?: boolean;
 }) {
   return (
     <section className="bg-white py-[80px] max-[640px]:pt-[48px] max-[640px]:pb-[56px]" id="chat">
@@ -54,8 +56,9 @@ export function MiraPreview({
           }}
           start={start}
           startChips={startChips}
-          chat={chat}
           crisis={crisis}
+          signedIn={signedIn}
+          stopped={stopped}
         />
       </div>
     </section>

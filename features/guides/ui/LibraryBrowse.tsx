@@ -175,7 +175,7 @@ export function LibraryBrowse({
                 on ? "border-ap-ink bg-ap-ink text-white" : "border-ap-line bg-white text-ap-body"
               }`}
             >
-              {t.label} <span className="text-[12px] font-bold opacity-70">{count(t.id)}</span>
+              {t.label} <span className="text-[12px] font-bold opacity-75">{count(t.id)}</span>
             </button>
           );
         })}
