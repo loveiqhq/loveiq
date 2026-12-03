@@ -1,0 +1,18 @@
+{
+  "criterion": "L1",
+  "label": "loop back to an earlier screen",
+  "session_id": "01a23dea-d68a-7bff-9d21-58d1e1ac3f44",
+  "recording": "https://eu.posthog.com/project/244778/replay/01a23dea-d68a-7bff-9d21-58d1e1ac3f44",
+  "viewport": {
+    "min": 1280,
+    "max": 1280,
+    "os": "Mac OS X"
+  },
+  "probes": [
+    {
+      "file": "paywall-exit-log",
+      "output": "Our own events record the paywall still open when the page changed, with no tap before it — Back took the reader out of their report instead of closing the paywall."
+    }
+  ],
+  "reproduced": true
+}
