@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { PREPAID_TOKEN_REGEX } from "@features/pay-to-start/logic/journey";
 import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import {
@@ -35,7 +36,7 @@ const LANDING = "/sexual-archetype";
 // Every way on is the confirmation email's link, so each carries its tags (email-link.ts).
 function redirect(request: Request, path: string): NextResponse {
   const response = NextResponse.redirect(
-    tagEmailLink(new URL(path, request.url).toString(), EMAIL_LINKS.payToStart),
+    tagEmailLink(new URL(path, publicUrl(request)).toString(), EMAIL_LINKS.payToStart),
     303
   );
   response.headers.set("Cache-Control", "no-store");

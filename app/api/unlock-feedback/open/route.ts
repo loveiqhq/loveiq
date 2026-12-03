@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { isUnlockReason } from "@features/unlock-feedback/logic/reasons";
 import {
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
   // Tagged as our other emails' links are (shared/emails/email-link.ts): this is the email's.
   const response = NextResponse.redirect(
     tagEmailLink(
-      new URL(valid ? `/why?r=${reason}` : "/why", request.url).toString(),
+      new URL(valid ? `/why?r=${reason}` : "/why", publicUrl(request)).toString(),
       EMAIL_LINKS.unlockFeedback
     ),
     303

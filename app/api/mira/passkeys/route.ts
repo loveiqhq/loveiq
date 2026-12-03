@@ -28,6 +28,7 @@ import {
 } from "@simplewebauthn/server";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { z } from "zod";
 import { anonId } from "@features/mira/server/anon";
 import { fromTeamBrowser } from "@features/mira/server/attribution";
@@ -174,7 +175,7 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return fail("Please try again.", 400);
   const body = parsed.data;
-  const rp = relyingParty(request.url);
+  const rp = relyingParty(publicUrl(request).href);
   if (!rp) return fail("Passkeys aren't available on this site.", 503);
 
   try {
