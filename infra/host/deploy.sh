@@ -31,8 +31,11 @@ else
   STAGE=${2:?stage required}
   EXPECTED_SHA=${3:-}
 fi
+case $STAGE in prod|staging) ;; *) die "unknown stage" ;; esac # CDK stage names; the prod-only checks below compare against "prod"
+# The stage's own registry (repositoryName in infra/lib/config.ts): prod and staging share one account.
+if [[ $STAGE == staging ]]; then REPO=loveiq-web; else REPO=loveiq-$STAGE-web; fi
 # Account and region come from this instance's identity document (IMDSv2, from the host itself), never
-# from the argument: the only image we run is this account's loveiq-web in this region, by digest.
+# from the argument: the only image we run is this stage's registry in this account and region, by digest.
 imds_token=$(curl -fsS --retry 5 --retry-all-errors -X PUT http://169.254.169.254/latest/api/token \
   -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
 identity=$(curl -fsS --retry 5 --retry-all-errors -H "X-aws-ec2-metadata-token: $imds_token" \
@@ -40,13 +43,15 @@ identity=$(curl -fsS --retry 5 --retry-all-errors -H "X-aws-ec2-metadata-token: 
 ACCOUNT=$(jq -r .accountId <<<"$identity"); REGION=$(jq -r .region <<<"$identity")
 unset imds_token identity
 [[ $ACCOUNT =~ ^[0-9]{12}$ && $REGION =~ ^[a-z0-9-]+$ ]] || die "could not read account/region from IMDS"
-[[ $IMAGE =~ ^${ACCOUNT}\.dkr\.ecr\.${REGION}\.amazonaws\.com/loveiq-web@sha256:[0-9a-f]{64}$ ]] \
-  || die "IMAGE must be ${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/loveiq-web@sha256:<64 hex>"
-case $STAGE in prod|staging) ;; *) die "unknown stage" ;; esac # CDK stage names; the prod-only checks below compare against "prod"
+[[ $IMAGE =~ ^${ACCOUNT}\.dkr\.ecr\.${REGION}\.amazonaws\.com/${REPO}@sha256:[0-9a-f]{64}$ ]] \
+  || die "IMAGE must be ${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/${REPO}@sha256:<64 hex>"
 [[ -z $EXPECTED_SHA || $EXPECTED_SHA =~ ^[0-9a-f]{7,40}$ ]] || die "bad SHA"
 export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
 
 mkdir -p "$STATE" "$RUN/caddy" "$RUN/vector" "$RUN/crontab.d" "$RUN/cron-secrets"
+# The cron container runs as nobody (65534) and must reach its two directories; under umask 077 a fresh host
+# made them root-only and supercronic died with "permission denied" (prod, 3 Dec 2026). Nobody else needs them.
+chown 65534:65534 "$RUN/crontab.d" "$RUN/cron-secrets"; chmod 0500 "$RUN/crontab.d" "$RUN/cron-secrets"
 exec 9>"$ROOT/deploy.lock"
 flock -n 9 || die "another deploy is running"
 
@@ -159,6 +164,7 @@ docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").acce
   || die "image has no /app/vercel.json (add the COPY line to the Dockerfile runner stage)"
 docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
   /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab"
+chown 65534:65534 "$RUN/crontab.d/crontab"; chmod 0400 "$RUN/crontab.d/crontab"
 
 # --- helpers -------------------------------------------------------------------------------------
 probe() { # $1 = service (web_blue|web_green), $2 = path; through the published loopback port, as Caddy sees it

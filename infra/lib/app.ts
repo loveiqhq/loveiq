@@ -9,7 +9,10 @@ import { EdgeStack } from "./edge-stack";
 import { HostStack } from "./host-stack";
 import { NetworkStack } from "./network-stack";
 
-/** All stacks of one stage (its own AWS account). Deploy order follows the dependencies. */
+/**
+ * All stacks of one stage. Names never clash with the other stage's, so both can share an account
+ * (test/stacks.test.ts checks). Deploy order follows the dependencies.
+ */
 export function buildStage(app: App, cfg: StageConfig) {
   const prod = cfg.stage === "prod";
   const common = { env: { account: cfg.account, region: cfg.region }, terminationProtection: prod };

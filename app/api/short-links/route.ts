@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -116,7 +117,7 @@ export async function POST(request: Request) {
   try {
     const { meta, ...fields } = parsed.data;
     const row = await createShortLink(fields, meta ?? {});
-    return NextResponse.json(present(row, new URL(request.url).origin), { status: 201 });
+    return NextResponse.json(present(row, publicUrl(request).origin), { status: 201 });
   } catch (err) {
     logger.error({ err }, "short-links: create failed");
     return NextResponse.json({ error: "Unable to process request." }, { status: 500 });
@@ -127,7 +128,7 @@ export async function GET(request: Request) {
   const stop = await gate(request, READ_LIMIT);
   if (stop) return stop;
 
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   const parsed = listSchema.safeParse(Object.fromEntries(url.searchParams));
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid input" }, { status: 400 });

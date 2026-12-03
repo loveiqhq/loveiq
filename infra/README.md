@@ -8,7 +8,19 @@ Plan and reasoning: Notion "Cloud hosting: stay or move" and the move plan (29 N
 
 ## What it builds
 
-One stage per AWS account (`prod`, `staging`), plus a `backup` account.
+Two stages, `prod` and `staging`, plus a `backup` account. Until AWS raises our account limit,
+prod and staging share one account:
+
+- No two resources share a name (`npm test` checks), and each host, deploy role and secret
+  reaches only its own stage. Prod's image registry is `loveiq-prod-web`, staging's `loveiq-web`.
+- An account has one GitHub sign-in provider. Staging's `Ci` stack made it; prod's uses it
+  (`createsGithubProvider` in `infra/lib/config.ts`). It stays if that stack is deleted, so a
+  stack that later replaces it in this account must not create another.
+- No GitHub role deploys infrastructure: through the CDK bootstrap roles it would reach the
+  whole account, prod included, and a pull request reaches `main` with green checks alone (no
+  approval required). Infra deploys stay manual.
+
+When the limit rises, staging moves to its own account and prod stays where it is.
 
 | Stack                    | Region       | What                                                                                                                                                                                            |
 | ------------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -17,7 +29,7 @@ One stage per AWS account (`prod`, `staging`), plus a `backup` account.
 | `LoveIQ-<stage>-Data`    | eu-central-1 | RDS PostgreSQL 17: private, encrypted, TLS only, point-in-time recovery (14 days prod, 7 staging), alarms.                                                                                      |
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, app secret, origin secret, Route 53 sub-zone for the origin name. |
 | `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                              |
-| `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub roles: `deploy` (deploy.yml) and `infra` (infra-deploy.yml).                                                                                                                     |
+| `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                               |
 | `LoveIQ-backup`          | eu-central-1 | Backup account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                   |
 
 Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Caddy on the host (only
@@ -75,6 +87,9 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
   snapshot if removed. The buckets and the image registry are kept if a stack is deleted.
 - The database is reachable only from the host. The host has no SSH and takes HTTPS only from
   CloudFront. IMDSv2 is required.
+- No secrets in SSM Parameter Store: every host can read it (`AmazonSSMManagedInstanceCore`),
+  and prod and staging share an account for now. Secrets Manager holds them, each readable by
+  its own stage's host only.
 - WAF starts in count mode. After a week with no false positives, set `waf: "block"` for prod
   in `infra/lib/config.ts`.
 - `npm test` asserts all of the above, plus the backup lock and the GitHub role bindings.

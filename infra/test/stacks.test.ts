@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { App } from "aws-cdk-lib";
@@ -6,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
-import { stageConfig } from "../lib/config";
+import { repositoryName, stageConfig } from "../lib/config";
 import { HOST_AMI } from "../lib/host-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
@@ -303,6 +304,92 @@ describe("ci", () => {
       },
     });
     expect(json(prod.ci)).not.toMatch(/StringLike|repo:loveiqhq\/loveiq:\*/);
+  });
+
+  it("gives GitHub no way into the CDK bootstrap roles (they reach the whole account)", () => {
+    for (const t of [prod.ci, staging.ci]) {
+      expect(json(t)).not.toContain("cdk-hnb659fds");
+      t.resourceCountIs("AWS::IAM::Role", 1);
+    }
+  });
+
+  it("makes the account's GitHub provider in staging only, and keeps it if that stack goes", () => {
+    staging.ci.hasResource("AWS::IAM::OIDCProvider", {
+      DeletionPolicy: "Retain",
+      UpdateReplacePolicy: "Retain",
+    });
+    prod.ci.resourceCountIs("AWS::IAM::OIDCProvider", 0);
+    expect(json(prod.ci)).toContain(
+      '"Federated":"arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"'
+    );
+  });
+});
+
+// Prod shares the staging account until AWS raises our account limit (3 Dec 2026).
+describe("prod and staging in one account", () => {
+  const shared = "222222222222";
+  const all: Template[] = [templates("prod", shared), templates("staging", shared)].flatMap((s) =>
+    Object.values(s)
+  );
+  type Resource = { Type: string; Properties?: Record<string, unknown> };
+  // Names that live inside their resource, not in the account: an alarm's metric, the database
+  // inside its instance, a role's inline policy.
+  const inner = new Set(["MetricName", "DBName", "PolicyName"]);
+
+  it("never gives two resources the same name", () => {
+    const names = all.flatMap((t) =>
+      Object.values(t.toJSON().Resources as Record<string, Resource>).flatMap(
+        ({ Type, Properties = {} }) =>
+          Object.entries(Properties)
+            .filter(([k, v]) => typeof v === "string" && (k.endsWith("Name") || k === "Url"))
+            .filter(([k]) => !inner.has(k))
+            .map(([k, v]) => `${Type} ${k} ${v}`)
+      )
+    );
+    expect(names.length).toBeGreaterThan(10);
+    expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
+  });
+
+  it("never claims a domain twice (CloudFront aliases are unique across all of AWS)", () => {
+    const aliases = all.flatMap((t) =>
+      Object.values(t.findResources("AWS::CloudFront::Distribution")).flatMap(
+        (d) => d.Properties.DistributionConfig.Aliases as string[]
+      )
+    );
+    expect(aliases.length).toBeGreaterThan(10);
+    expect(aliases.filter((a, i) => aliases.indexOf(a) !== i)).toEqual([]);
+  });
+
+  it("keeps Parameter Store and CloudWatch writes out (every host could reach them)", () => {
+    for (const t of all) {
+      t.resourceCountIs("AWS::SSM::Parameter", 0);
+      expect(json(t)).not.toContain("CloudWatchAgentServerPolicy");
+    }
+  });
+
+  it("deploy.sh takes images only from the stage's own registry", () => {
+    const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
+    const repoLine = src.split("\n").find((l) => l.includes("REPO=loveiq-"));
+    const start = src.indexOf("[[ $IMAGE =~");
+    const check = src.slice(start, src.indexOf("\n", src.indexOf("|| die", start)));
+    const accepts = (stage: string, repo: string) => {
+      const image = `${shared}.dkr.ecr.eu-central-1.amazonaws.com/${repo}@sha256:${"a".repeat(64)}`;
+      const script = `die() { exit 1; }; ACCOUNT=${shared}; REGION=eu-central-1; IMAGE=${image}; STAGE=${stage}; ${repoLine}
+${check}`;
+      try {
+        execFileSync("bash", ["-c", script]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const prodRepo = repositoryName(stageConfig("prod", shared));
+    const stagingRepo = repositoryName(stageConfig("staging", shared));
+    expect(prodRepo).not.toBe(stagingRepo);
+    expect(accepts("prod", prodRepo)).toBe(true);
+    expect(accepts("staging", stagingRepo)).toBe(true);
+    expect(accepts("prod", stagingRepo)).toBe(false);
+    expect(accepts("staging", prodRepo)).toBe(false);
   });
 });
 

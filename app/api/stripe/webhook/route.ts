@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     // match OURS so a misrouted test event can never fulfill against prod data
     // (or a live event against a sandbox).
     //
-    // Expected mode = the Stripe SECRET KEY's mode (`sk_live_` ⇒ live — the very
+    // Expected mode = the Stripe SECRET KEY's mode (`sk_live_`, or a restricted `rk_live_`, ⇒ live — the very
     // key that created the checkout and verified this event) OR an explicit
     // STRIPE_LIVE_MODE=true opt-in. Critically this is OR, not an override: a
     // live key ALWAYS expects live events, so STRIPE_LIVE_MODE can only ADD
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     // A test/sandbox key (no opt-in) expects test events and refuses live ones.
     const expectedLive =
       process.env.STRIPE_LIVE_MODE === "true" ||
-      (process.env.STRIPE_SECRET_KEY ?? "").startsWith("sk_live_");
+      /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY ?? "");
     if (event.livemode !== expectedLive) {
       logger.error(
         { eventId: event.id, type: event.type, eventLivemode: event.livemode, expectedLive },

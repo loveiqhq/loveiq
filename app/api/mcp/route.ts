@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { isProdCronHost } from "@shared/http/is-prod-cron-host";
 import { googleCredentialShape, readVercelOidcToken } from "@shared/http/google-oauth";
@@ -8471,7 +8472,7 @@ export async function POST(request: Request) {
         status: who.status,
         headers:
           who.status === 401
-            ? { "WWW-Authenticate": signInChallenge(new URL(request.url).origin) }
+            ? { "WWW-Authenticate": signInChallenge(publicUrl(request).origin) }
             : undefined,
       }
     );

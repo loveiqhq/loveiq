@@ -33,3 +33,14 @@ test("a changed Vector config restarts Vector (a running one never re-reads it)"
       src.indexOf('install -m 0644 "$DIR/vector/vector.yaml"')
   );
 });
+
+test("the cron container's user (nobody) can read its crontab and secret, under umask 077", () => {
+  assert.match(src, /^umask 077$/m);
+  assert.match(src, /chown 65534:65534 "\$RUN\/crontab\.d" "\$RUN\/cron-secrets"; chmod 0500/);
+  assert.match(src, /chown 65534:65534 "\$RUN\/crontab\.d\/crontab"; chmod 0400/);
+  // After the crontab is written (write_atomic makes a root-only temp file and renames it).
+  assert.ok(
+    src.indexOf('chown 65534:65534 "$RUN/crontab.d/crontab"') >
+      src.indexOf('write_atomic "$RUN/crontab.d/crontab"')
+  );
+});
