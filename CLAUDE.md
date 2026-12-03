@@ -31,11 +31,11 @@ npm run check:postgrest-columns  # every literal select=/filter/order= names a r
 
 `staging.loveiq.org` and `www.loveiq.org` no longer share a Supabase project.
 
-|                  | production             | staging                                                           |
-| ---------------- | ---------------------- | ----------------------------------------------------------------- |
-| Supabase project | `pveqkhdpypfzxggwjsnk` | `slgljpyszkmdieuvhkto` (separate **Free** org, $0)                |
-| Vercel project   | `loveiq-web`           | `loveiq-staging`                                                  |
-| Real data        | yes                    | **none** — schema-identical, 0 submissions/reports/payments/users |
+|                                | production             | staging                                                           |
+| ------------------------------ | ---------------------- | ----------------------------------------------------------------- |
+| Supabase project               | `pveqkhdpypfzxggwjsnk` | `slgljpyszkmdieuvhkto` (separate **Free** org, $0)                |
+| Vercel project (fallback only) | `loveiq-web`           | `loveiq-staging`                                                  |
+| Real data                      | yes                    | **none** — schema-identical, 0 submissions/reports/payments/users |
 
 Staging still shares production's **Resend and Slack** (accepted, not an
 oversight): a survey submitted there writes to the staging DB but sends a REAL
@@ -386,7 +386,7 @@ The initial unlock (€1.99, a payment whose plan is `initial`; E07's day-1 gift
 
 Sandbox and live mode both run the real fulfillment path. To test in sandbox use Stripe test card `4242 4242 4242 4242` (any future date, any CVC). After a successful test purchase, the webhook fulfills the access plan onto the report.
 
-Required Vercel env vars (test or production):
+Required env vars (test or production; production reads them from AWS Secrets Manager `loveiq/prod/app`):
 
 ```text
 STRIPE_CHECKOUT_ENABLED=true
@@ -492,7 +492,13 @@ The middleware (`proxy.ts`) relaxes CSP in dev mode:
 
 Runs on push/PR to `main`.
 
-**Deployment:** Vercel (configured externally, not in repo)
+**Deployment: production runs on AWS, not Vercel (since 3 Dec 2026, 21:56 CET).** `www.loveiq.org` and `assets.loveiq.org` go CloudFront, then Caddy, then Next.js standalone (Docker) on one EC2 host in eu-central-1. The AWS account is shared with staging for now. The code for it is in `infra/` (see `infra/README.md`).
+
+- **Merging to `main` does NOT deploy production.** Production deploys only from GitHub Actions: run "Deploy (AWS)" (`.github/workflows/deploy.yml`) with stage `production`. It waits for approval on the `aws-production` environment (Eman). Command: `gh workflow run deploy.yml --repo loveiqhq/loveiq --ref main -f stage=production`.
+- **Staging** (`staging.loveiq.org`) is also on AWS. It deploys on every push to the `staging` branch (`deploy-staging-on-push.yml`).
+- **Vercel** still builds `main` and stays as a fallback for 14 days. It serves no traffic. Rollback means pointing DNS back at Vercel. The apex `loveiq.org` and the alias domains (loveiq.de and three others) still answer from Vercel with a 308 to `www` for now.
+- **Crons** run on the AWS host (supercronic, then the jobs container). The `crons_on_aws` and `crons_on_vercel` system flags decide which platform runs them (`shared/http/cron-platform.ts`). `vercel.json` `crons` is still the source of the schedule list.
+- **Production env and secrets** for the running site live in AWS Secrets Manager `loveiq/prod/app`, not in Vercel env.
 
 ---
 
@@ -1095,7 +1101,7 @@ Two consequences worth keeping in view rather than rediscovering:
   logs >90d, invite events >180d, company-brain question log >180d,
   nurture emails' opens and clicks >180d, Stripe/Resend webhook receipts) — never
   submissions, answers, scoring, reports, payments, or users. **To turn on
-  when ready:** (1) set `PURGE_OLD_DATA_ENABLED=true` in the prod Vercel env,
+  when ready:** (1) set `PURGE_OLD_DATA_ENABLED=true` in the prod secret (`loveiq/prod/app`),
   and (2) re-add the `/api/cron/purge-old-data` entry to `vercel.json` crons
   (schedule `30 3 * * *`). Review the retention-window list in the route first.
   **`table-size-digest` is NOT running, despite what this used to say here.** It was

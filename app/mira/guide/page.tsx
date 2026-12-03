@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: GUIDE_META.title,
-  robots: { index: false, follow: false },
+  robots: { index: true, follow: true },
   ...miraLinkPreview("/mira/guide", GUIDE_META.title, GUIDE_META.description),
 };
 

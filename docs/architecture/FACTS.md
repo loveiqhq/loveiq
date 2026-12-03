@@ -121,8 +121,8 @@ is still called Board in Notion and `meta.database` still says so.
 
 ## What we run on, and what we do not: there is no AWS bill
 
-Everything is rented, and it is a short list. **Vercel** hosts the site and runs every
-API route and cron. **Supabase** is the database. **Resend** sends all email — every
+Everything is rented, and it is a short list. **AWS** (one EC2 host in Frankfurt, behind CloudFront) hosts the site and runs every
+API route and cron since 3 Dec 2026. Vercel is only a fallback for 14 days. **Supabase** is the database. **Resend** sends all email — every
 survey confirmation, nurture email, report link and invite. **Stripe** takes the money.
 **Upstash Redis** backs the rate limiter. Google Cloud is used for APIs only — Analytics,
 Search Console, Drive, Gmail and Calendar, through one service account — never for hosting.
