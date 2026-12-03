@@ -159,23 +159,22 @@ describe("what a device row knows", () => {
   });
 
   it("keeps only the approximate city Vercel sends, never more", () => {
+    vi.stubEnv("VERCEL", "1");
     expect(cityFrom(new Headers({ "x-vercel-ip-city": "S%C3%A3o%20Paulo" }))).toBe("São Paulo");
     expect(cityFrom(new Headers({ "x-vercel-ip-city": "%E0%A4%A" }))).toBeNull();
     expect(cityFrom(new Headers({ "x-vercel-ip-city": "<b>Berlin</b>%0A" }))).toBe("bBerlin/b");
     expect(cityFrom(new Headers({ "x-vercel-ip-city": "x".repeat(200) }))!.length).toBe(80);
     expect(cityFrom(new Headers())).toBeNull();
+    vi.unstubAllEnvs();
   });
 
-  it("reads CloudFront's city header (not URL-encoded) on AWS, the platform's own header first", () => {
+  it("reads only the platform's own city header, never the other platform's (spoofable)", () => {
     vi.stubEnv("VERCEL", "");
     expect(cityFrom(new Headers({ "cloudfront-viewer-city": "Sarajevo" }))).toBe("Sarajevo");
-    expect(
-      cityFrom(new Headers({ "cloudfront-viewer-city": "Berlin", "x-vercel-ip-city": "Spoof" }))
-    ).toBe("Berlin");
+    expect(cityFrom(new Headers({ "x-vercel-ip-city": "Spoofville" }))).toBeNull();
     vi.stubEnv("VERCEL", "1");
-    expect(
-      cityFrom(new Headers({ "cloudfront-viewer-city": "Spoof", "x-vercel-ip-city": "Berlin" }))
-    ).toBe("Berlin");
+    expect(cityFrom(new Headers({ "x-vercel-ip-city": "Berlin" }))).toBe("Berlin");
+    expect(cityFrom(new Headers({ "cloudfront-viewer-city": "Spoofville" }))).toBeNull();
     vi.unstubAllEnvs();
   });
 
