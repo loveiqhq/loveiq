@@ -1,6 +1,6 @@
 # features/cron
 
-**Purpose:** Scheduled background jobs. Run by Vercel Cron with bearer-token auth (`CRON_SECRET`).
+**Purpose:** Scheduled background jobs. Run on the AWS host (supercronic) with bearer-token auth (`CRON_SECRET`).
 
 **Entry:** Routes inline at `app/api/cron/<job>/route.ts`. Tests in `tests/`.
 
@@ -55,9 +55,9 @@ watched GitHub job is on the clock, and a test fails if one is left on GitHub's 
 - Email templates (invite reminders → `features/invite/emails/`; report-related → `features/report/server/emails/`).
 - Stripe webhook (that's event-driven, not cron — `features/checkout/server/`).
 
-## Which platform runs the crons (AWS move, Nov 2026)
+## Which platform runs the crons (AWS since 3 Dec 2026)
 
-While Vercel and AWS both serve the same database, `proxy.ts` lets a scheduled `/api/cron/*` request
+Production crons run on AWS. While Vercel stays as a fallback and shares the same database, `proxy.ts` lets a scheduled `/api/cron/*` request
 through only on the platform whose system flag is on: `crons_on_vercel` (default on) or `crons_on_aws`
 (default off). The other platform answers `200 {"skipped": true, "reason": "cron-platform-inactive"}`.
 On-demand jobs (`/api/cron/team-export`) are never gated. Cutover is one SQL update, effective within

@@ -6,7 +6,7 @@
 
 ## Prerequisites
 
-- Node.js `22`, as used in CI and by production on Vercel. See [docs/versions.md](../versions.md) for the pinned toolchain list.
+- Node.js `22`, as used in CI and by production on AWS. See [docs/versions.md](../versions.md) for the pinned toolchain list.
 - npm from the bundled Node.js installation.
 - Optional service credentials only when you need live integrations.
 
@@ -326,7 +326,7 @@ group by path, status order by n desc limit 25;
 ## Container image (AWS hosting)
 
 The app also builds as a container: `next start` in standalone mode, the same runtime CI's E2E
-tests. It's for the move to AWS (Nov 2026); Vercel keeps building as before, because
+tests. Production has run from it on AWS since 3 Dec 2026. Vercel still builds as before (fallback), because
 `NEXT_OUTPUT=standalone` is only set inside the `Dockerfile`.
 
 - `NEXT_PUBLIC_*` values are build arguments (inlined at build time), one image per stage.
