@@ -82,6 +82,7 @@ function call(method: string, body?: unknown, query = "", site = SITE) {
       "Content-Type": "application/json",
       "user-agent": IPHONE,
       "x-vercel-ip-city": "Berlin",
+      "cloudfront-viewer-city": "Berlin",
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   };
