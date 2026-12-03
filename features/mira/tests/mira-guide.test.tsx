@@ -157,9 +157,9 @@ describe("The guide page", () => {
     }
   });
 
-  it("is titled for LoveIQ and kept out of search, like Mira's other pages", () => {
+  it("is titled for LoveIQ and open to search, like Mira's chat (3 Dec 2026)", () => {
     expect(metadata.title).toBe("Body confidence guide | LoveIQ");
-    expect(metadata.robots).toEqual({ index: false, follow: false });
+    expect(metadata.robots).toEqual({ index: true, follow: true });
   });
 });
 
