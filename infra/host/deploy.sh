@@ -49,6 +49,9 @@ unset imds_token identity
 export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
 
 mkdir -p "$STATE" "$RUN/caddy" "$RUN/vector" "$RUN/crontab.d" "$RUN/cron-secrets"
+# The cron container runs as nobody (65534) and must reach its two directories; under umask 077 a fresh host
+# made them root-only and supercronic died with "permission denied" (prod, 3 Dec 2026). Nobody else needs them.
+chown 65534:65534 "$RUN/crontab.d" "$RUN/cron-secrets"; chmod 0500 "$RUN/crontab.d" "$RUN/cron-secrets"
 exec 9>"$ROOT/deploy.lock"
 flock -n 9 || die "another deploy is running"
 
@@ -161,6 +164,7 @@ docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").acce
   || die "image has no /app/vercel.json (add the COPY line to the Dockerfile runner stage)"
 docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
   /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab"
+chown 65534:65534 "$RUN/crontab.d/crontab"; chmod 0400 "$RUN/crontab.d/crontab"
 
 # --- helpers -------------------------------------------------------------------------------------
 probe() { # $1 = service (web_blue|web_green), $2 = path; through the published loopback port, as Caddy sees it
