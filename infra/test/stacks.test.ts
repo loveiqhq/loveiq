@@ -328,7 +328,9 @@ describe("ci", () => {
 // Prod shares the staging account until AWS raises our account limit (3 Dec 2026).
 describe("prod and staging in one account", () => {
   const shared = "222222222222";
-  const all = [templates("prod", shared), templates("staging", shared)].flatMap(Object.values);
+  const all: Template[] = [templates("prod", shared), templates("staging", shared)].flatMap((s) =>
+    Object.values(s)
+  );
   type Resource = { Type: string; Properties?: Record<string, unknown> };
   // Names that live inside their resource, not in the account: an alarm's metric, the database
   // inside its instance, a role's inline policy.
@@ -348,17 +350,46 @@ describe("prod and staging in one account", () => {
     expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
   });
 
+  it("never claims a domain twice (CloudFront aliases are unique across all of AWS)", () => {
+    const aliases = all.flatMap((t) =>
+      Object.values(t.findResources("AWS::CloudFront::Distribution")).flatMap(
+        (d) => d.Properties.DistributionConfig.Aliases as string[]
+      )
+    );
+    expect(aliases.length).toBeGreaterThan(10);
+    expect(aliases.filter((a, i) => aliases.indexOf(a) !== i)).toEqual([]);
+  });
+
+  it("keeps Parameter Store and CloudWatch writes out (every host could reach them)", () => {
+    for (const t of all) {
+      t.resourceCountIs("AWS::SSM::Parameter", 0);
+      expect(json(t)).not.toContain("CloudWatchAgentServerPolicy");
+    }
+  });
+
   it("deploy.sh takes images only from the stage's own registry", () => {
     const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
-    const line = src.split("\n").find((l) => l.includes("REPO=loveiq-"));
-    expect(src).toContain("amazonaws\\.com/${REPO}@sha256:");
-    for (const stage of ["prod", "staging"] as const) {
-      const repo = execFileSync("bash", ["-c", `STAGE=${stage}; ${line}; echo "$REPO"`]);
-      expect(repo.toString().trim()).toBe(repositoryName(stageConfig(stage, shared)));
-    }
-    expect(repositoryName(stageConfig("prod", shared))).not.toBe(
-      repositoryName(stageConfig("staging", shared))
-    );
+    const repoLine = src.split("\n").find((l) => l.includes("REPO=loveiq-"));
+    const start = src.indexOf("[[ $IMAGE =~");
+    const check = src.slice(start, src.indexOf("\n", src.indexOf("|| die", start)));
+    const accepts = (stage: string, repo: string) => {
+      const image = `${shared}.dkr.ecr.eu-central-1.amazonaws.com/${repo}@sha256:${"a".repeat(64)}`;
+      const script = `die() { exit 1; }; ACCOUNT=${shared}; REGION=eu-central-1; IMAGE=${image}; STAGE=${stage}; ${repoLine}
+${check}`;
+      try {
+        execFileSync("bash", ["-c", script]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const prodRepo = repositoryName(stageConfig("prod", shared));
+    const stagingRepo = repositoryName(stageConfig("staging", shared));
+    expect(prodRepo).not.toBe(stagingRepo);
+    expect(accepts("prod", prodRepo)).toBe(true);
+    expect(accepts("staging", stagingRepo)).toBe(true);
+    expect(accepts("prod", stagingRepo)).toBe(false);
+    expect(accepts("staging", prodRepo)).toBe(false);
   });
 });
 

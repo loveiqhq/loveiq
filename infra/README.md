@@ -14,7 +14,8 @@ prod and staging share one account:
 - No two resources share a name (`npm test` checks), and each host, deploy role and secret
   reaches only its own stage. Prod's image registry is `loveiq-prod-web`, staging's `loveiq-web`.
 - An account has one GitHub sign-in provider. Staging's `Ci` stack made it; prod's uses it
-  (`createsGithubProvider` in `infra/lib/config.ts`). It stays if that stack is deleted.
+  (`createsGithubProvider` in `infra/lib/config.ts`). It stays if that stack is deleted, so a
+  stack that later replaces it in this account must not create another.
 - No GitHub role deploys infrastructure: through the CDK bootstrap roles it would reach the
   whole account, prod included, and a pull request reaches `main` with green checks alone (no
   approval required). Infra deploys stay manual.
