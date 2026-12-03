@@ -166,6 +166,19 @@ describe("what a device row knows", () => {
     expect(cityFrom(new Headers())).toBeNull();
   });
 
+  it("reads CloudFront's city header (not URL-encoded) on AWS, the platform's own header first", () => {
+    vi.stubEnv("VERCEL", "");
+    expect(cityFrom(new Headers({ "cloudfront-viewer-city": "Sarajevo" }))).toBe("Sarajevo");
+    expect(
+      cityFrom(new Headers({ "cloudfront-viewer-city": "Berlin", "x-vercel-ip-city": "Spoof" }))
+    ).toBe("Berlin");
+    vi.stubEnv("VERCEL", "1");
+    expect(
+      cityFrom(new Headers({ "cloudfront-viewer-city": "Spoof", "x-vercel-ip-city": "Berlin" }))
+    ).toBe("Berlin");
+    vi.unstubAllEnvs();
+  });
+
   it("reads the session id from the access token, and nothing that isn't one", () => {
     expect(sessionIdOf(token({ session_id: PHONE.toUpperCase() }))).toBe(PHONE);
     expect(sessionIdOf(token({ session_id: "x' or 1=1" }))).toBeNull();
