@@ -234,10 +234,56 @@ describe("edge", () => {
     }
     expect(d.CacheBehaviors.map((b: { PathPattern: string }) => b.PathPattern)).toEqual([
       "/_next/static/*",
+      "/images/*",
+      "/videos/*",
+      "/_next/image*",
       "/relay/static/*",
       "/relay/array/*",
       "/relay/*",
     ]);
+  });
+
+  it("caches only static media and optimized images from the app, never a page or an API", () => {
+    const d = site(prod.edge);
+    const cached = d.CacheBehaviors.filter(
+      (b: { CachePolicyId: unknown }) => b.CachePolicyId !== CACHING_DISABLED
+    );
+    expect(cached.map((b: { PathPattern: string }) => b.PathPattern)).toEqual([
+      "/_next/static/*",
+      "/images/*",
+      "/videos/*",
+      "/_next/image*",
+    ]);
+    expect(d.DefaultCacheBehavior.CachePolicyId).toBe(CACHING_DISABLED);
+    for (const b of cached) {
+      expect(b.PathPattern).not.toMatch(/^\/(report|survey|api|admin|mira|checkout|s\/)/);
+      expect(b.AllowedMethods).toEqual(["GET", "HEAD"]);
+    }
+    // The app's media still gets every viewer header: Caddy refuses a request without
+    // CloudFront-Viewer-Address.
+    for (const p of ["/images/*", "/videos/*", "/_next/image*"]) {
+      const b = cached.find((x: { PathPattern: string }) => x.PathPattern === p);
+      expect(b.OriginRequestPolicyId).toBe(ALL_VIEWER_EXCEPT_HOST);
+    }
+    // Optimized images vary by format: query and Accept are in the key, cookies never.
+    prod.edge.hasResourceProperties("AWS::CloudFront::CachePolicy", {
+      CachePolicyConfig: Match.objectLike({
+        ParametersInCacheKeyAndForwardedToOrigin: Match.objectLike({
+          QueryStringsConfig: { QueryStringBehavior: "all" },
+          HeadersConfig: { HeaderBehavior: "whitelist", Headers: ["Accept"] },
+          CookiesConfig: { CookieBehavior: "none" },
+        }),
+      }),
+    });
+  });
+
+  it("caches no app path that proxy.ts touches (it sets the __Host-csrf cookie)", () => {
+    // A cached response with a Set-Cookie would hand one visitor's CSRF cookie to everyone.
+    const proxy = readFileSync(`${__dirname}/../../proxy.ts`, "utf8");
+    const source = proxy.match(/source:\s*"([^"]+)"/)?.[1] ?? "";
+    for (const skipped of ["_next/static", "_next/image", "images/", "videos/"]) {
+      expect(source).toContain(skipped);
+    }
   });
 
   it("sends PostHog no cookies and no Authorization header", () => {
