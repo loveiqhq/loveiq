@@ -5,6 +5,7 @@
  * GET (someone opening the address) goes to the preferences page instead of changing anything.
  */
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { stopNudges } from "@features/mira/server/nudge-prefs";
 import { readToken } from "@features/mira/server/nudges";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   const t = url.searchParams.get("t") ?? "";
   return NextResponse.redirect(new URL(`/mira/nudges?t=${encodeURIComponent(t)}`, url.origin));
 }

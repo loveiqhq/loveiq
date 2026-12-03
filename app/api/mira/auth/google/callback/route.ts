@@ -15,6 +15,7 @@
  */
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { z } from "zod";
 import { anonId } from "@features/mira/server/anon";
 import { CONSENT_VERSION } from "@features/mira/server/config";
@@ -44,7 +45,7 @@ const query = z.object({
 });
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   const jar = await cookies();
   const start = unpackStart(jar.get(GOOGLE_COOKIE)?.value);
   jar.delete({ name: GOOGLE_COOKIE, path: GOOGLE_COOKIE_PATH }); // one use only
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
   });
   if (!rate.allowed) return back("busy");
   const client = googleClient();
-  const origin = returnOrigin(request.url);
+  const origin = returnOrigin(url.href);
   if (!client || !origin) return back("off");
   const q = query.safeParse(Object.fromEntries(url.searchParams));
   if (!q.success) return back("failed");

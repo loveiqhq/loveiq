@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { z } from "zod";
 import {
   STRIPE_CHECKOUT_DISABLED_MESSAGE,
@@ -151,7 +152,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = publicUrl(request).origin;
 
   try {
     // A token this browser already holds: settle it before anything new is sold.

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
 import { ADMIN_TEAM_EMAIL } from "@shared/auth/admin-team";
@@ -383,14 +384,14 @@ async function getStagingPasswordHash(password: string): Promise<string> {
 export function stripTrailingSlash(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
   if (pathname === "/" || !pathname.endsWith("/")) return null;
-  // A PLAIN `URL` built from `request.url`, not `request.nextUrl.clone()`.
+  // A PLAIN `URL` from publicUrl (the visitor's address, behind AWS too), not `request.nextUrl.clone()`.
   //
   // `nextUrl` is a NextURL, which re-applies Next's own trailing-slash normalisation when
   // `pathname` is assigned — so the slash came straight back and the response redirected
   // /about/ to /about/. Verified on a preview deployment: five hops and still 308, an
   // infinite loop on every page with a trailing slash, and browsers cache a 308.
   // A plain URL stores exactly what it is given.
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   url.pathname = url.pathname.replace(/\/+$/, "");
   return NextResponse.redirect(url, 308);
 }
@@ -415,10 +416,10 @@ async function answerShortLink(request: NextRequest, code: string): Promise<Next
   try {
     const link = await followShortLink(code, count);
     if (!link) return null;
-    target = shortLinkTarget(link, code, request.url, request.nextUrl.searchParams);
+    target = shortLinkTarget(link, code, publicUrl(request).href, request.nextUrl.searchParams);
   } catch (err) {
     logger.warn({ err, code }, "short link: lookup failed, sent to the landing page untagged");
-    target = new URL(`/${request.nextUrl.search}`, request.url);
+    target = new URL(`/${request.nextUrl.search}`, publicUrl(request));
   }
   return NextResponse.redirect(target, {
     status: 307,
@@ -435,7 +436,7 @@ function moveMiraLinkToken(request: NextRequest): NextResponse | null {
   const path = request.nextUrl.pathname;
   const token = request.nextUrl.searchParams.get("t");
   if (token === null || !LINK_PAGES.includes(path)) return null;
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   url.searchParams.delete("t");
   const response = NextResponse.redirect(url, {
     status: 307,
@@ -546,7 +547,7 @@ export async function proxy(request: NextRequest) {
       const session = request.cookies.get("staging_session")?.value;
       const expected = await getStagingPasswordHash(STAGING_PASSWORD);
       if (session !== expected) {
-        const loginUrl = new URL("/login", request.url);
+        const loginUrl = new URL("/login", publicUrl(request));
         const nextPath = `${request.nextUrl.pathname}${request.nextUrl.search}`;
         if (nextPath.startsWith("/") && !nextPath.startsWith("//")) {
           loginUrl.searchParams.set("next", nextPath);
@@ -586,7 +587,7 @@ export async function proxy(request: NextRequest) {
     !request.nextUrl.searchParams.has("continue") &&
     !(await isFeatureEnabled("pay_to_start_checkout"))
   ) {
-    const survey = new URL(request.url);
+    const survey = publicUrl(request);
     survey.pathname = "/survey";
     return NextResponse.redirect(survey, {
       status: 307,
@@ -864,7 +865,7 @@ export async function proxy(request: NextRequest) {
       // opens that view afterwards. Only a same-site /admin/ path (safeAdminNext), never a
       // way off the site; anything else signs in to the dashboard as before.
       const signIn = (error?: string) => {
-        const url = new URL("/admin/login", request.url);
+        const url = new URL("/admin/login", publicUrl(request));
         if (error) url.searchParams.set("error", error);
         const next = safeAdminNext(`${request.nextUrl.pathname}${request.nextUrl.search}`);
         if (next) url.searchParams.set("next", next);
