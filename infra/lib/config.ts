@@ -39,6 +39,12 @@ export interface StageConfig {
   /** GitHub environment the deploy workflow runs in; the deploy roles trust only it. */
   readonly githubEnvironment: string;
   /**
+   * An account has one GitHub sign-in provider. Prod shares the staging account until AWS raises
+   * our account limit (3 Dec 2026), and staging's Ci stack made the provider there, so prod's
+   * stack points at it instead of creating a second one (which AWS refuses).
+   */
+  readonly createsGithubProvider: boolean;
+  /**
    * Audience of Google's workload identity provider for this stage's AWS pool
    * (//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/...).
    * Until set, the host may not mint identity tokens at all.
@@ -81,6 +87,7 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
       vercelFallbackDomain: "loveiq-web.vercel.app",
       waf: "count",
       githubEnvironment: "aws-production",
+      createsGithubProvider: false,
       // Google project loveiq-brain, pool aws-hosts, provider prod: created right after the first Host
       // deploy, with an attribute condition that admits only this stage's host role (as staging's).
       googleWifAudience:
@@ -101,7 +108,7 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
     // admits no Amazon CA, and ACM validation FAILS (1 Dec 2026). main-staging stays as an alias.
     siteDomains: ["staging.loveiq.org", "main-staging.loveiq.org", "api-staging.loveiq.org"],
     redirectDomains: [],
-    // Its own sub-zone in the staging account: no record of staging lives in prod's account.
+    // Its own sub-zone, apart from prod's: each host may write only its own zone's ACME record.
     originDomain: "origin.aws-staging.loveiq.org",
     originZone: "aws-staging.loveiq.org",
     dbIpv6Egress: false,
@@ -109,6 +116,7 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
     // Staging sits behind its password gate; prod's week in count mode finds false positives.
     waf: "off",
     githubEnvironment: "aws-staging",
+    createsGithubProvider: true,
     // Google project loveiq-brain, pool aws-hosts, provider staging: its attribute condition admits
     // only this stage's host role, which may impersonate ga4-reader (1 Dec 2026).
     googleWifAudience:
@@ -119,6 +127,14 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
 /** S3 bucket CloudFront serves `/_next/static` from (named, because the edge stack is in us-east-1). */
 export function staticBucketName(cfg: StageConfig): string {
   return `loveiq-${cfg.stage}-static-${cfg.account}`;
+}
+
+/**
+ * The stage's image registry. Staging keeps its first name: renaming would replace it. Prod gets
+ * its own, because both stages share one account (3 Dec 2026). deploy.sh accepts only this name.
+ */
+export function repositoryName(cfg: StageConfig): string {
+  return cfg.stage === "staging" ? "loveiq-web" : `loveiq-${cfg.stage}-web`;
 }
 
 /** Plain-string secret: CloudFront sends it as X-Origin-Verify, Caddy requires it. */

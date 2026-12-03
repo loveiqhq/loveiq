@@ -1,4 +1,4 @@
-import { Stack, StackProps, Tags } from "aws-cdk-lib";
+import { RemovalPolicy, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -18,15 +18,21 @@ export function githubSubject(context: string, workflowFile: string): string {
   return `repo:${GITHUB_REPO}:${context}:job_workflow_ref:${GITHUB_REPO}/.github/workflows/${workflowFile}@refs/heads/main`;
 }
 
+/**
+ * One per account. Kept when its stack goes: another stage in the account may still sign in with
+ * it (prod uses the one staging's stack made, see `createsGithubProvider`).
+ */
 export function githubProvider(scope: Construct): iam.OidcProviderNative {
-  return new iam.OidcProviderNative(scope, "GitHubOidc", {
+  const provider = new iam.OidcProviderNative(scope, "GitHubOidc", {
     url: `https://${GITHUB_OIDC_HOST}`,
     clientIds: ["sts.amazonaws.com"],
   });
+  provider.applyRemovalPolicy(RemovalPolicy.RETAIN);
+  return provider;
 }
 
 export function githubPrincipal(
-  provider: iam.OidcProviderNative,
+  provider: iam.IOidcProvider,
   subject: string
 ): iam.WebIdentityPrincipal {
   return new iam.WebIdentityPrincipal(provider.oidcProviderArn, {
@@ -60,7 +66,13 @@ export class CiStack extends Stack {
     props?: StackProps
   ) {
     super(scope, id, props);
-    const provider = githubProvider(this);
+    const provider = cfg.createsGithubProvider
+      ? githubProvider(this)
+      : iam.OidcProviderNative.fromOidcProviderArn(
+          this,
+          "GitHubOidc",
+          `arn:aws:iam::${this.account}:oidc-provider/${GITHUB_OIDC_HOST}`
+        );
     const env = `environment:${cfg.githubEnvironment}`;
 
     this.deployRole = new iam.Role(this, "DeployRole", {
@@ -82,6 +94,8 @@ export class CiStack extends Stack {
         ],
       })
     );
+    // These two take no resource or condition in IAM, so a stage's role can also read the other
+    // stage's deploy output (one account for now). deploy.sh prints no secret.
     this.deployRole.addToPolicy(
       new iam.PolicyStatement({
         actions: ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"],

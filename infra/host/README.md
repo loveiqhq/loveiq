@@ -18,7 +18,7 @@ CDK packages `infra/host/` as an S3 asset (a zip only the infra pipeline can wri
 `LoveIQ-Deploy-<stage>` extracts it into a fresh `/opt/loveiq/host` (replaced on every infra change) and runs, as root:
 
 ```bash
-bash /opt/loveiq/host/deploy.sh "<account>.dkr.ecr.<region>.amazonaws.com/loveiq-web@sha256:<digest>" <stage> <commit-sha>
+bash /opt/loveiq/host/deploy.sh "<account>.dkr.ecr.<region>.amazonaws.com/<registry>@sha256:<digest>" <stage> <commit-sha>
 bash /opt/loveiq/host/deploy.sh rollback      # previous image, same blue/green flow
 ```
 
@@ -27,7 +27,8 @@ Zip extraction drops exec bits, so everything is invoked through `bash` or `node
 `/opt/loveiq/run` (Caddy snippets and Caddyfile copy, Vector config, crontab, the cron header file), plus
 `/opt/loveiq/{app,host}.env` (0600). Containers mount those directories, never the replaced one.
 
-The image must be this account's `loveiq-web` in this region, by digest. Account and region are read from the
+The image must come from this stage's registry (`loveiq-prod-web` or, on staging, `loveiq-web`: `repositoryName`
+in `infra/lib/config.ts`) in this account and region, by digest. Account and region are read from the
 instance identity document over IMDSv2 on the host, never from the argument.
 
 **Cron list**: `deploy.sh` runs `gen-crontab.mjs` (mounted from the host dir) inside the image being deployed against

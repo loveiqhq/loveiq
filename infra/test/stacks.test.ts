@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { App } from "aws-cdk-lib";
@@ -6,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
-import { stageConfig } from "../lib/config";
+import { repositoryName, stageConfig } from "../lib/config";
 import { HOST_AMI } from "../lib/host-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
@@ -303,6 +304,54 @@ describe("ci", () => {
       },
     });
     expect(json(prod.ci)).not.toMatch(/StringLike|repo:loveiqhq\/loveiq:\*/);
+  });
+
+  it("makes the account's GitHub provider in staging only, and keeps it if that stack goes", () => {
+    staging.ci.hasResource("AWS::IAM::OIDCProvider", {
+      DeletionPolicy: "Retain",
+      UpdateReplacePolicy: "Retain",
+    });
+    prod.ci.resourceCountIs("AWS::IAM::OIDCProvider", 0);
+    expect(json(prod.ci)).toContain(
+      '"Federated":"arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"'
+    );
+  });
+});
+
+// Prod shares the staging account until AWS raises our account limit (3 Dec 2026).
+describe("prod and staging in one account", () => {
+  const shared = "222222222222";
+  const all = [templates("prod", shared), templates("staging", shared)].flatMap(Object.values);
+  type Resource = { Type: string; Properties?: Record<string, unknown> };
+  // Names that live inside their resource, not in the account: an alarm's metric, the database
+  // inside its instance, a role's inline policy.
+  const inner = new Set(["MetricName", "DBName", "PolicyName"]);
+
+  it("never gives two resources the same name", () => {
+    const names = all.flatMap((t) =>
+      Object.values(t.toJSON().Resources as Record<string, Resource>).flatMap(
+        ({ Type, Properties = {} }) =>
+          Object.entries(Properties)
+            .filter(([k, v]) => typeof v === "string" && (k.endsWith("Name") || k === "Url"))
+            .filter(([k]) => !inner.has(k))
+            .map(([k, v]) => `${Type} ${k} ${v}`)
+      )
+    );
+    expect(names.length).toBeGreaterThan(10);
+    expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
+  });
+
+  it("deploy.sh takes images only from the stage's own registry", () => {
+    const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
+    const line = src.split("\n").find((l) => l.includes("REPO=loveiq-"));
+    expect(src).toContain("amazonaws\\.com/${REPO}@sha256:");
+    for (const stage of ["prod", "staging"] as const) {
+      const repo = execFileSync("bash", ["-c", `STAGE=${stage}; ${line}; echo "$REPO"`]);
+      expect(repo.toString().trim()).toBe(repositoryName(stageConfig(stage, shared)));
+    }
+    expect(repositoryName(stageConfig("prod", shared))).not.toBe(
+      repositoryName(stageConfig("staging", shared))
+    );
   });
 });
 
