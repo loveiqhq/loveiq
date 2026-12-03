@@ -153,12 +153,12 @@
 
 **Staging:**
 
-- Deployed on Vercel (staging branch)
+- Deployed on AWS on every push to the `staging` branch
 - Protected by staging login gate
 
 **Production:**
 
-- Secrets management: Vercel environment variables
+- Secrets management: AWS Secrets Manager `loveiq/prod/app` (Vercel env only feeds the fallback)
 - Security headers: Configured in `proxy.ts`
 
 ## Webhooks & Callbacks
@@ -178,7 +178,7 @@ is idempotent on a replay:
 
 Also inbound, and checked another way:
 
-- `app/api/cron/*` — scheduled jobs, started by Vercel Cron. Each checks `Authorization: Bearer ${CRON_SECRET}`.
+- `app/api/cron/*` — scheduled jobs, started by the cron runner on the AWS host. Each checks `Authorization: Bearer ${CRON_SECRET}`.
 - `app/api/mcp/route.ts` — the company brain's MCP endpoint, which Claude connects to. Access rules are in [`docs/runbooks/COMPANY_BRAIN.md`](../runbooks/COMPANY_BRAIN.md).
 
 **Outgoing:**
