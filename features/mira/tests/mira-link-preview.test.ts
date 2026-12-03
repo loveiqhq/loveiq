@@ -69,7 +69,7 @@ describe("Mira's link previews", () => {
     ["/mira/nudges", nudges],
     ["/mira/privacy", privacy],
   ] as Array<[string, Metadata]>)(
-    "%s names its own address, keeps Mira's image and stays out of search",
+    "%s names its own address, keeps Mira's image, and only the chat is in search",
     (path, m) => {
       expect(m.alternates?.canonical).toBe(`${SITE}${path}`);
       expect(m.openGraph?.url).toBe(`${SITE}${path}`);
@@ -77,7 +77,9 @@ describe("Mira's link previews", () => {
         { url: "/mira/opengraph-image", width: 1200, height: 630, alt },
       ]);
       expect(m.description).toBe(OWN[path] ?? DESCRIPTION);
-      expect(m.robots).toEqual({ index: false, follow: false });
+      expect(m.robots).toEqual(
+        path === "/mira" ? { index: true, follow: true } : { index: false, follow: false }
+      );
     }
   );
 });
@@ -91,7 +93,7 @@ describe("pages with a preview of their own", () => {
     expect(guide.openGraph?.images).toEqual([
       { url: "/mira/opengraph-image", width: 1200, height: 630, alt },
     ]);
-    expect(guide.robots).toEqual({ index: false, follow: false });
+    expect(guide.robots).toEqual({ index: true, follow: true });
   });
 
   it("titles the sign-up and privacy previews after their pages", () => {

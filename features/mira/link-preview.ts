@@ -12,7 +12,8 @@ export const MIRA_IMAGE_ALT = "Mira, your AI coach for body confidence in sex, b
  * the assessment's title and description, and the home page as og:url and canonical. Each page
  * now names itself. A page's openGraph replaces its parents' whole, image included, so each names
  * the image too: app/mira/opengraph-image.tsx, served at /mira/opengraph-image. Twitter takes the
- * image from openGraph. The pages stay noindex (their own `robots`).
+ * image from openGraph. Each page sets its own `robots`: the chat and the guide are indexed (3 Dec
+ * 2026), the rest stay out of search.
  */
 export function miraLinkPreview(
   path: `/mira${string}`,
