@@ -6,7 +6,8 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 const coreRoutes = ["/"];
 
 // /survey and /report are intentionally excluded — disallowed in robots.ts.
-const mainRoutes = ["/about", "/glossary", "/trust-zone"];
+// Mira, the AI coach: its chat and its body confidence guide (indexed since 3 Dec 2026).
+const mainRoutes = ["/about", "/glossary", "/trust-zone", "/mira", "/mira/guide"];
 
 // Legal pages are indexable on purpose: they are original text, people search
 // for them by name, and an accessible privacy policy / terms set is a trust
