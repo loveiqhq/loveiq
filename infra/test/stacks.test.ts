@@ -306,6 +306,13 @@ describe("ci", () => {
     expect(json(prod.ci)).not.toMatch(/StringLike|repo:loveiqhq\/loveiq:\*/);
   });
 
+  it("gives GitHub no way into the CDK bootstrap roles (they reach the whole account)", () => {
+    for (const t of [prod.ci, staging.ci]) {
+      expect(json(t)).not.toContain("cdk-hnb659fds");
+      t.resourceCountIs("AWS::IAM::Role", 1);
+    }
+  });
+
   it("makes the account's GitHub provider in staging only, and keeps it if that stack goes", () => {
     staging.ci.hasResource("AWS::IAM::OIDCProvider", {
       DeletionPolicy: "Retain",

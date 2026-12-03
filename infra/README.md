@@ -15,8 +15,9 @@ prod and staging share one account:
   reaches only its own stage. Prod's image registry is `loveiq-prod-web`, staging's `loveiq-web`.
 - An account has one GitHub sign-in provider. Staging's `Ci` stack made it; prod's uses it
   (`createsGithubProvider` in `infra/lib/config.ts`). It stays if that stack is deleted.
-- The infra roles reach the whole account through the CDK bootstrap roles, so staging's could
-  change prod. Only reviewed workflows on `main` can use them.
+- No GitHub role deploys infrastructure: through the CDK bootstrap roles it would reach the
+  whole account, prod included, and a pull request reaches `main` with green checks alone (no
+  approval required). Infra deploys stay manual.
 
 When the limit rises, staging moves to its own account and prod stays where it is.
 
@@ -27,7 +28,7 @@ When the limit rises, staging moves to its own account and prod stays where it i
 | `LoveIQ-<stage>-Data`    | eu-central-1 | RDS PostgreSQL 17: private, encrypted, TLS only, point-in-time recovery (14 days prod, 7 staging), alarms.                                                                                      |
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, app secret, origin secret, Route 53 sub-zone for the origin name. |
 | `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                              |
-| `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub roles: `deploy` (deploy.yml) and `infra` (infra-deploy.yml).                                                                                                                     |
+| `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                               |
 | `LoveIQ-backup`          | eu-central-1 | Backup account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                   |
 
 Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Caddy on the host (only
