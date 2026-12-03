@@ -74,6 +74,7 @@ const verify = () =>
       headers: {
         "user-agent": MAC,
         "x-vercel-ip-city": "Berlin",
+        "cloudfront-viewer-city": "Berlin",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ action: "verify", email: "lea@gmail.com", code: "12345678" }),
