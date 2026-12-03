@@ -225,7 +225,7 @@ export function SpecialistMatch({
                   className={`flex items-center min-h-[52px] py-[10px] px-[16px] box-border rounded-[16px] border text-[15px] font-semibold text-left ${
                     on
                       ? "border-white bg-white text-ap-ink"
-                      : "border-white/45 bg-white/10 text-white"
+                      : "border-white/45 bg-[rgba(22,16,33,0.06)] text-white"
                   }`}
                 >
                   {label}

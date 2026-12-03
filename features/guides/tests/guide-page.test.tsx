@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,12 @@ vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({ "x-vercel-ip-country": "DE", "cloudfront-viewer-country": "DE" }),
 }));
+// Signed out, and never stopped as under 18 (Mira's own checks, read by the page as /mira's).
+const account = vi.hoisted(() => ({ signedIn: false, minor: false }));
+vi.mock("@features/mira/server/session", () => ({
+  getMiraAccount: async () => (account.signedIn ? { id: "u1", email: "a@example.com" } : null),
+}));
+vi.mock("@features/mira/server/minor", () => ({ isMinor: async () => account.minor }));
 vi.mock("@features/guides/ui/track", async (actual) => ({
   ...(await actual<typeof import("@features/guides/ui/track")>()),
   trackGuide: vi.fn(),
@@ -73,6 +79,15 @@ describe("the guide's page", () => {
     expect(foot.querySelector('nav[aria-label="Legal"]')).not.toBeNull();
   });
 
+  it("lights 9 of the figure's 20 people: almost half, as the survey's 45% (Mark, 3 Dec)", async () => {
+    const doc = await page();
+    const figure = doc.querySelector(`[role="img"][aria-label="${COPY.HERO.figureLabel}"]`)!;
+    const people = [...figure.querySelectorAll("svg")];
+    expect(people).toHaveLength(20);
+    expect(people.filter((p) => p.querySelector('path[stroke="url(#lgp)"]'))).toHaveLength(9);
+    expect(figure.parentElement!.textContent).toContain("Almost half of women");
+  });
+
   it("leaves the specialists out where they may not show", async () => {
     vi.mocked(showSpecialists).mockResolvedValue(false);
     const doc = await page();
@@ -96,13 +111,51 @@ describe("the guide's page", () => {
     expect(lines.filter((line) => text.includes(line)).length).toBeGreaterThan(150);
   });
 
-  it("gives Mira's preview the visitor's country: after a crisis message, their lines come first", async () => {
+  it("gives Mira's card the visitor's country: after a crisis message, their lines come first", async () => {
     render((await MiraGuidePage()) as ReactElement);
     const box = screen.getByRole("textbox", { name: COPY.MIRA_PREVIEW.inputLabel });
     fireEvent.change(box, { target: { value: "I want to end my life" } });
     fireEvent.keyDown(box, { key: "Enter" });
     const lines = screen.getByRole("dialog", { name: "Support right now" });
     expect(within(lines).getAllByRole("region")[0]).toHaveAccessibleName("Germany");
+  });
+
+  it("tells Mira's card who reads it, as /mira's page does: an account goes straight to her", async () => {
+    account.signedIn = true;
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ reply: "Hello.", sources: [] }),
+        }) as unknown as Response
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render((await MiraGuidePage()) as ReactElement);
+      fireEvent.click(screen.getByRole("button", { name: LISTS.CHAT_START_CHIPS[0] }));
+      expect(document.getElementById("mira-consent")).toBeNull();
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toMatchObject({
+        message: LISTS.CHAT_START_CHIPS[0],
+        signedIn: true,
+      });
+    } finally {
+      account.signedIn = false;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("and a browser or account stopped as under 18 gets her one refusal, with nothing to tap", async () => {
+    account.minor = true;
+    try {
+      render((await MiraGuidePage()) as ReactElement);
+      expect(screen.getByText("Mira is only for adults.")).toBeVisible();
+      expect(document.querySelectorAll("#chat .m-chips button")).toHaveLength(0);
+    } finally {
+      account.minor = false;
+    }
   });
 
   it("is drawn per request, like Mira's other pages, so a switch applies without a deploy", () => {

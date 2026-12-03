@@ -32,8 +32,6 @@ export type Practice = {
   basis: { name: string; study: string; src: string };
 };
 
-export type ChatNode = { u: string; b: string; next: string[] };
-
 export type LibraryItem = {
   title: string;
   by: string;
@@ -432,77 +430,20 @@ export const MORE_BELIEFS: string[] = [
   "“My body has changed, so I’m less desirable now.”",
 ];
 
-/** Mira's scripted preview: its first words, first chips and every reply. */
+/**
+ * Mira's card (#chat): her first words, shown and never sent (the route drops a greeting from
+ * what the model reads), and the board's six suggestions, each sent as the person's own words.
+ */
 export const CHAT_START =
   "Hi, I’m Mira. No lectures and no “just love yourself”. Pick what fits, or type in your own words.";
-export const CHAT_START_CHIPS: string[] = ["watch", "lights", "compl", "quick", "dare", "science"];
-export const CHAT: Record<string, ChatNode> = {
-  watch: {
-    u: "I keep watching myself during sex",
-    b: "That has a name: spectatoring. It’s one of the most common patterns there is, and it isn’t vanity. It’s a trained habit of attention, which means it can be retrained.\n\nWant a 30-second trick for the moment, or the practice that trains it over time?",
-    next: ["trick", "train"],
-  },
-  trick: {
-    u: "Give me the 30-second trick",
-    b: "Next time it happens:\n1. Notice: “there it is.”\n2. Pick one sensation: warm skin, your breath, the weight of a hand.\n3. Stay with it for three breaths.\n\nYou’re not fighting the thought. You’re moving the spotlight.",
-    next: ["line", "dare", "science"],
-  },
-  train: {
-    u: "How do I train it over time?",
-    b: "Your gym for this is the body scan: 10 minutes, daily for two weeks. It trains the switch from judging your body to sensing it. You’ll find it as practice 2 below.",
-    next: ["trick", "dare"],
-  },
-  lights: {
-    u: "I only feel okay with the lights off",
-    b: "Totally allowed. Dim light can be a real accelerator, not just a hiding place. The question is whether you choose it, or it chooses you.\n\nTry a “light dial”: one notch brighter than usual, once. Then notice what you feel, not how you look.",
-    next: ["dare", "cond"],
-  },
-  compl: {
-    u: "They say I’m beautiful but I don’t believe it",
-    b: "Very common. A compliment about looks lands on the same part of you that’s busy judging.\n\nTry asking for sensation feedback instead: “Tell me what you like touching.” It’s easier to believe a hand than an adjective.",
-    next: ["line", "science"],
-  },
-  quick: {
-    u: "Give me a 2-minute exercise",
-    b: "Two-minute reset: a hand on your chest or belly. Breathe in for 4, out for 6, five times. On each out-breath, name one thing you feel: warm, heavy, tingly, nothing. “Nothing” counts.\n\nDone. That was attention training.",
-    next: ["dare", "train"],
-  },
-  dare: {
-    u: "Dare me to something small",
-    b: "Today’s dare: in the shower, wash slowly for one minute and notice only temperature and pressure. If a looks-thought shows up, wave at it and go back to the water.\n\nReport back tomorrow?",
-    next: ["dare2", "science"],
-  },
-  dare2: {
-    u: "Another dare",
-    b: "Next dare: write down three things your body did today that have nothing to do with how it looks. Bonus point if one of them felt good.",
-    next: ["quick", "line"],
-  },
-  science: {
-    u: "What does the science say?",
-    b: "Short version: worrying about your body during sex goes with lower desire, arousal and satisfaction, and the link runs through attention. When women focused on bodily sensation, arousal rose in all 9 lab studies reviewed.\n\nThe fix is the spotlight, not the body.",
-    next: ["trick", "watch"],
-  },
-  line: {
-    u: "What could I say to a partner?",
-    b: "Two lines that work:\n“Can we slow down? I want to feel this.”\n“Tell me what you like touching right now.”\n\nBoth pull you, and them, into sensation.",
-    next: ["dare", "quick"],
-  },
-  cond: {
-    u: "Help me set the mood for me",
-    b: "Quick conditions list: what relaxes you (light, warmth, privacy, time) and what hits the brakes (rushing, being stared at, pressure). Add one accelerator, remove one brake. Practice 5 walks you through it.",
-    next: ["line", "dare"],
-  },
-  safety: {
-    u: "",
-    b: "Thank you for telling me. If sex hurts, if closeness feels unsafe because of something in the past, or if body worries weigh on you far beyond sex, you deserve more than a guide. A doctor or licensed sex therapist can help, and the section “When a guide isn’t enough” has a first step.\n\nYou can skip any exercise here, any time.",
-    next: ["quick"],
-  },
-  fallback: {
-    u: "",
-    b: "I hear you. One small thing that helps almost everyone: name one sensation right now, your feet on the floor or the air on your skin.\n\nWant a dare, a 2-minute exercise or the science?",
-    next: ["dare", "quick", "science"],
-  },
-};
+export const CHAT_START_CHIPS: string[] = [
+  "I keep watching myself during sex",
+  "I only feel okay with the lights off",
+  "They say I’m beautiful but I don’t believe it",
+  "Give me a 2-minute exercise",
+  "Dare me to something small",
+  "What does the science say?",
+];
 
 export const LIBRARY: Record<"books" | "listen" | "watch" | "people", LibraryItem[]> = {
   books: [

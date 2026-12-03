@@ -9,9 +9,10 @@
  * __tests__/security/premium-content-bundle.test.ts holds every module under features/guides/content
  * to that.
  *
- * Kept as drawn, on Mark's list to confirm (2 Dec 2026): "100+" and "100M+" (his acceptance
- * criteria want a real count first), "[X days]" in the specialist flow, and the three named
- * specialists. One fix: "25–34 ." lost its stray space.
+ * Mark's answers (3 Dec 2026): "almost half" of women, not "1 in 2" (the figure lights 9 of 20,
+ * 45%); 46% shut down under pressure (State of Desire's share, not its 42 average); matches
+ * within 3 days; "100+", "100M+" and the three named specialists stay as drawn. One fix:
+ * "25–34 ." lost its stray space.
  */
 /**
  * A line with the board's inline styles: plain text, bold in ink, ink without bold, italic, the
@@ -53,8 +54,10 @@ export const HERO = {
   ctaPractice: "Start with a 2-minute practice",
   ctaMira: "Talk to Mira",
   kicker: "You’re not alone",
-  figureLabel: "10 of 20 people highlighted: every second woman",
-  stat: "1 in 2 ",
+  figureLabel: "9 of 20 people highlighted: almost half",
+  /** People lit in the figure's 20: 45%, the survey's share. */
+  figureLit: 9,
+  stat: "Almost half ",
   statTail: "of women",
   text: [
     "who took the LoveIQ test want more body confidence. ",
@@ -244,7 +247,7 @@ export const THEORY = {
       "Pressure to perform",
       "Rushing",
     ],
-    stat: "42%",
+    stat: "46%",
     statText: "of people say pressure during sex makes them shut down.",
     statSource: "LoveIQ, State of Desire 2026",
     simply: "Put simply: the problem is rarely too little desire. It’s too much brake.",
@@ -349,6 +352,7 @@ export const PRACTICE_COPY = {
   yes: "Yes, this was helpful",
   no: "No, this was not helpful",
   prev: "Previous practice",
+  prevNamed: "Previous practice: {name}",
   nextPractice: "Next practice",
   nextNamed: "Next practice: {name}",
   dot: "Practice {n}: {name}",
@@ -395,7 +399,7 @@ export const SPECIALISTS = {
   continue: "Continue",
   emailLabel: "Where should we send your matches?",
   answers: "Your answers: ",
-  emailHelp: "Matches arrive by email within [X days]. Nothing is booked.",
+  emailHelp: "Matches arrive by email within 3 days. Nothing is booked.",
   emailPlaceholder: "you@example.com",
   consent: "Email me about matching. No newsletter.",
   emailError: "Add your email so we can send you your matches.",
@@ -404,7 +408,7 @@ export const SPECIALISTS = {
   doneTitle: "Thanks, you’re on the list.",
   doneText: [
     "We’ll match you with specialists from our list who fit your answers and email ",
-    ", usually within [X days].",
+    ", usually within 3 days.",
   ] as [string, string],
   doneNote: "Nothing has been booked, and no specialist has your details yet.",
   restart: "Start again",

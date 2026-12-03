@@ -7,10 +7,10 @@
  * error reads as its default), so an outage never locks out a reader.
  *
  * guide_specialists: the board's "Find a qualified specialist" lead survey asks for an email and
- * a city, and promises matches "within [X days]". It shows on local, preview and staging builds,
- * and in production only once Eman (data protection) has agreed how leads are kept and Mark has
- * filled in the days. Fatih, 2 Dec 2026: "Build it, keep it off". Until then the form stores and
- * sends nothing.
+ * a city, and promises matches "within 3 days" (Mark, 3 Dec 2026). It shows on local, preview and
+ * staging builds, and in production only once Eman (data protection) has agreed how leads are
+ * kept. Fatih, 2 Dec 2026: "Build it, keep it off". Until then the form stores and sends
+ * nothing.
  */
 import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
 import { isFeatureEnabled } from "@shared/flags/system-flags";

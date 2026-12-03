@@ -3,7 +3,7 @@ import { RichText } from "./RichText";
 
 /** The step number's ring: the brand gradient as a 2px border around a pale disc. */
 const STEP_RING =
-  "flex-none w-[44px] h-[44px] rounded-full box-border border-[2px] border-transparent bg-[linear-gradient(#fcf9ff,#fcf9ff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box] text-[#3a2a55] font-serif font-semibold text-[20px] inline-flex items-center justify-center shadow-[0_0_0_6px_#ffffff]";
+  "flex-none w-[44px] h-[44px] rounded-full box-border border-[2px] border-transparent [background:linear-gradient(#fcf9ff,#fcf9ff)_padding-box,linear-gradient(135deg,#fe6839_0%,#bf66d9_50%,#958ef6_100%)_border-box] text-[#3a2a55] font-serif font-semibold text-[20px] inline-flex items-center justify-center shadow-[0_0_0_6px_#ffffff]";
 
 /** "About this guide": the welcome, and how to use the guide in three steps (#how). */
 export function Intro({ copy }: { copy: typeof INTRO }) {

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { HEADER } from "@features/guides/content/body-confidence";
 import { useShareRate } from "./share-rate";
@@ -64,7 +65,8 @@ export function GuideHeader({
   return (
     <header className="sticky top-0 z-50 border-b border-ap-line bg-[rgba(255,255,255,0.94)] backdrop-blur-[10px]">
       <div className="wrap relative flex flex-wrap items-center justify-between gap-[12px] py-[12px] max-[640px]:flex-nowrap max-[640px]:py-[10px]">
-        <div className="flex items-center gap-[10px]">
+        {/* Mark, 3 Dec: the logo always leads to the main homepage. */}
+        <Link className="flex items-center gap-[10px] min-h-[40px] no-underline" href="/">
           <span
             aria-hidden="true"
             className="w-[22px] h-[22px] rounded-full bg-[radial-gradient(circle,#d05976_0_30%,#a78bfa_31%_100%)]"
@@ -75,7 +77,7 @@ export function GuideHeader({
               IQ
             </span>
           </span>
-        </div>
+        </Link>
         <nav
           aria-label={copy.navLabel}
           className="flex items-center gap-[12px] max-[640px]:gap-[8px]"

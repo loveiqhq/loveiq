@@ -1,5 +1,5 @@
 import {
-  CHAT,
+  CHAT_START_CHIPS,
   LIBRARY,
   MATCH_QUESTIONS,
   PAPERS,
@@ -48,10 +48,15 @@ export function guideEventProps(
     }
     case "theory_part_opened":
       return /^[1-4]$/.test(d) ? { part: Number(d) } : null;
-    case "mira_chip":
-      return Object.hasOwn(CHAT, d) ? { node: d } : null;
+    case "mira_chip": {
+      // A suggestion of the six by its place, or one of Mira's own (her next suggestions, her
+      // invitation's buttons and her questions' answers) by its kind: never its words.
+      if (d === "followup" || d === "intake") return { chip: d };
+      const n = /^[1-9]$/.test(d) ? Number(d) : 0;
+      return n >= 1 && n <= CHAT_START_CHIPS.length ? { chip: n } : null;
+    }
     case "mira_message":
-      // Counted bare: which reply a typed message got would say what the words were about.
+      // Counted bare: nothing about a typed message, which would say what the words were about.
       return detail === undefined ? {} : null;
     case "resource_tab":
       return TABS.has(d) ? { tab: d } : null;
