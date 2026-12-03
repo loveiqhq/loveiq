@@ -62,7 +62,7 @@ const THUMB =
 /**
  * The practices' roadmap and cards, as the board runs them: the roadmap's tiles and the arrows
  * and dots pick a practice; wide screens show its card with the next one peeking in at the
- * right, phones swipe through all seven. Steps tick and the thumbs rate in this tab only (the
+ * right and the one before, fainter, at the left; phones swipe through all seven. Steps tick and the thumbs rate in this tab only (the
  * board keeps them in memory); each tick, rating and research look is counted with its numbers.
  * A link to #practice-N (Mira's replies, her search) opens that practice and brings it into view.
  */
@@ -87,6 +87,7 @@ export function PracticeCarousel({
   const [jump, setJump] = useState<{ to: number } | null>(null);
   const last = practices.length - 1;
   const upNext = practices[index + 1];
+  const before = index > 0 ? practices[index - 1] : undefined;
   const stageOf = (i: number) =>
     Math.max(
       0,
@@ -348,7 +349,7 @@ export function PracticeCarousel({
           {!peek && after && (
             <button className={INK_PILL} type="button" onClick={() => go(i + 1)}>
               {copy.next}
-              {after.name}
+              <span>{after.name}</span>
               {arrow(FORWARD, 18, "#ffffff")}
             </button>
           )}
@@ -414,7 +415,7 @@ export function PracticeCarousel({
             </>
           )}
           <div className="ml-auto flex items-center gap-[4px]">
-            <span className="text-[12px] text-[#8a8494] mr-[4px]">
+            <span className="text-[12px] text-[#787282] mr-[4px]">
               {rating ? copy.thanks : copy.helpful}
             </span>
             <button
@@ -534,6 +535,29 @@ export function PracticeCarousel({
 
       <div className="flex flex-col gap-[20px]">
         <div className="pcar relative flex gap-[24px] items-start">
+          {/* Mark, 3 Dec: the previous practice is hinted too, fainter, at the window's left edge.
+              Before the card in the page, so Tab and a screen reader meet it where it's drawn. */}
+          {before && (
+            <>
+              <div
+                className="pcar-prevpeek absolute top-0 bottom-0 left-0 w-[calc(var(--pm)_-_24px)] overflow-hidden rounded-[0_27px_27px_0] bg-white [-webkit-mask-image:linear-gradient(270deg,rgba(0,0,0,.3)_0%,rgba(0,0,0,.04)_100%)] [mask-image:linear-gradient(270deg,rgba(0,0,0,.3)_0%,rgba(0,0,0,.04)_100%)] pointer-events-none"
+                aria-hidden="true"
+                inert
+              >
+                <div className="absolute top-0 right-0 w-[1008px] box-border p-[36px] flex flex-col gap-[26px]">
+                  {body(index - 1, true)}
+                </div>
+              </div>
+              <button
+                className="pcar-prev absolute top-[50%] -mt-[32px] z-[2] w-[64px] h-[64px] rounded-full border-0 bg-ap-ink inline-flex items-center justify-center shadow-[0_14px_30px_-12px_rgba(22,16,33,0.6)]"
+                type="button"
+                onClick={() => go(index - 1)}
+                aria-label={fill(copy.prevNamed, { name: before.name })}
+              >
+                {arrow(BACK, 26, "#ffffff")}
+              </button>
+            </>
+          )}
           <div className="m-ptrack" id="practice-detail" ref={trackRef} onScroll={onTrackScroll}>
             {practices.map((p, i) => (
               <article

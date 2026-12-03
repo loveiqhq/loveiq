@@ -4,7 +4,7 @@
  * guide pins Mira's light theme (GuideRoot), as the board's tints are drawn for white.
  */
 
-/** The brand gradient, and text painted with it ("more body confidence", "1 in 2"). */
+/** The brand gradient, and text painted with it ("more body confidence", "Almost half"). */
 export const GRAD = "bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_100%)]";
 export const GRAD_TEXT = `${GRAD} bg-clip-text text-transparent`;
 

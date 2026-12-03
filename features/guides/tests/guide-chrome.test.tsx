@@ -45,7 +45,8 @@ describe("the header", () => {
   it("shows the wordmark, the contents menu's button and the way to the practices", () => {
     page();
     const header = screen.getByRole("banner");
-    expect(header).toHaveTextContent("LoveIQ");
+    // Mark, 3 Dec: "Logo should always lead to the main homepage."
+    expect(within(header).getByRole("link", { name: "LoveIQ" })).toHaveAttribute("href", "/");
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
     expect(toggle()).toHaveAttribute("aria-controls", "guide-map");
     expect(within(header).getByRole("link", { name: HEADER.start })).toHaveAttribute(

@@ -72,7 +72,9 @@ describe("the theory's parts", () => {
     expect(marked()).toEqual(at(1));
 
     expect(screen.queryByRole("button", { name: /^Back: / })).toBeNull();
-    screen.getByRole("button", { name: `Next: ${WHY_TABS[1]}` });
+    // The part's name is its own item, so the button's gap sits after "Next:" as on the board.
+    const nextPart = screen.getByRole("button", { name: `Next: ${WHY_TABS[1]}` });
+    expect(within(nextPart).getByText(WHY_TABS[1]!).tagName).toBe("SPAN");
     expect(prev()).toHaveAttribute("aria-disabled", "true");
     expect(next()).toHaveAttribute("aria-disabled", "false");
     expect(screen.queryByRole("link", { name: THEORY.toPractices })).toBeNull();

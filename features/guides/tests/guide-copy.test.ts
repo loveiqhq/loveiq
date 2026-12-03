@@ -54,11 +54,6 @@ describe("the guide's words", () => {
       String.raw`SHIFTS[2].shadow \blove (your|my) (own )?bod(y|ies)\b`,
       // Mira's opening line: "No lectures and no “just love yourself”."
       String.raw`CHAT_START \blove yourself\b`,
-      // "the weight of a hand"; "if body worries weigh on you"
-      String.raw`CHAT.trick.b \bweigh`,
-      // "Your gym for this is the body scan"
-      String.raw`CHAT.train.b \bgym\b`,
-      String.raw`CHAT.safety.b \bweigh`,
       // Two podcasts against diet culture: "Food Psych" and its line.
       String.raw`LIBRARY.listen[3].why \bdiet`,
       String.raw`LIBRARY.listen[4].title \bfood`,
@@ -80,18 +75,17 @@ describe("the guide's figures", () => {
     expect(figures).toEqual([
       // Durations and counts in the prose.
       "HERO.ctaPractice: 2",
-      // LoveIQ survey, question 16001: 45% of 1,249 women (verified); "1 in 2" and "10 of 20"
-      // round it. 2,312 = every respondent.
-      "HERO.figureLabel: 10 20",
-      "HERO.stat: 1 2",
+      // LoveIQ survey, question 16001: 45% of 1,249 women (verified). Mark, 3 Dec: "almost half",
+      // not "1 in 2", so the figure lights 9 of 20 (45%), not 10. 2,312 = every respondent.
+      "HERO.figureLabel: 9 20",
       "HERO.source: 16001 45% 2,312 21 2026",
       // Unverified: "100+ research papers" (Mark's list).
       "CREDIBILITY.points[0][0].b: 100",
       // Unverified: "In our data it peaks for women at 25–34." (Mark's list).
       "FOR_YOU.cards[2].text[2]: 25 34",
-      // Unverified, and likely misread: State of Desire 2026 gives "shutting down under pressure"
-      // as 54 (women) and 42 (men) on a 0–100 scale, not "42% of people" (Mark's list).
-      "THEORY.two.stat: 42%",
+      // State of Desire 2026: 46% of people agree that pressure during sex makes them shut down
+      // (54 and 42 were the average scores out of 100, not shares; Mark, 3 Dec).
+      "THEORY.two.stat: 46%",
       // Seal & Meston (2018): all 9 lab studies reviewed.
       "THEORY.three.stat: 9 9",
       // Unverified: Mira "100+" papers and "100M+" words (Mark's list, Fatih 2 Dec).
@@ -100,6 +94,9 @@ describe("the guide's figures", () => {
       "LIBRARY_COPY.intro[1].b: 3",
       "LIBRARY_COPY.top3: 3",
       "SPECIALISTS.tileSub: 1",
+      // Mark, 3 Dec: matches arrive within 3 days.
+      "SPECIALISTS.emailHelp: 3",
+      "SPECIALISTS.doneText[1]: 3",
       // The practices' research notes quote their papers (Sanjin's spec kept paper statistics out
       // of today's guide; the board's "Research-backed" notes carry them: Mark's list).
       "PRACTICES[0].basis.study: 9",
@@ -117,16 +114,8 @@ describe("the guide's figures", () => {
       "PRACTICES[6].basis.study: 12 74%",
       // "Almost 2 in 3": 63.95% of respondents (State of Desire 2026, verified).
       "SHIFTS[1].text: 2 3",
-      // Mira's scripted answers: times and counts in the exercises.
-      "CHAT.watch.b: 30",
-      "CHAT.trick.u: 30",
-      "CHAT.trick.b: 1 2 3",
-      "CHAT.train.b: 10 2",
-      "CHAT.quick.u: 2",
-      "CHAT.quick.b: 4 6",
-      "CHAT.science.b: 9",
-      "CHAT.cond.b: 5",
-      "CHAT.fallback.b: 2",
+      // Mira's card: the board's suggestion "Give me a 2-minute exercise".
+      "CHAT_START_CHIPS[3]: 2",
       // The library's pointers to practices and lengths.
       "LIBRARY.books[4].why: 4",
       "LIBRARY.books[7].why: 7",

@@ -60,8 +60,12 @@ describe("guideEventProps", () => {
     expect(guideEventProps("practice_rated", "2-down")).toEqual({ practice: 2, rating: -1 });
     expect(guideEventProps("practice_research_opened", "1")).toEqual({ practice: 1 });
     expect(guideEventProps("theory_part_opened", "4")).toEqual({ part: 4 });
-    expect(guideEventProps("mira_chip", "dare2")).toEqual({ node: "dare2" });
-    // A typed message is counted bare: which reply it got would say what the words were about.
+    // Mira's card: a suggestion by its place among the board's six, or one of hers by its kind.
+    expect(guideEventProps("mira_chip", "1")).toEqual({ chip: 1 });
+    expect(guideEventProps("mira_chip", "6")).toEqual({ chip: 6 });
+    expect(guideEventProps("mira_chip", "followup")).toEqual({ chip: "followup" });
+    expect(guideEventProps("mira_chip", "intake")).toEqual({ chip: "intake" });
+    // A typed message is counted bare: anything about it would say what the words were about.
     expect(guideEventProps("mira_message")).toEqual({});
     expect(guideEventProps("resource_tab", "research")).toEqual({ tab: "research" });
     expect(guideEventProps("resource_click", "top3-1")).toEqual({ list: "top3", item: 1 });
@@ -109,6 +113,9 @@ describe("guideEventProps", () => {
       ["practice_rated", "3-meh"],
       ["theory_part_opened", "5"],
       ["mira_chip", "hello"],
+      ["mira_chip", "0"],
+      ["mira_chip", "7"],
+      ["mira_chip", "dare2"],
       ["mira_message", "I feel watched"],
       ["mira_message", "fallback"],
       ["mira_message", "safety"],

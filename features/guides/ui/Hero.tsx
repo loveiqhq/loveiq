@@ -2,7 +2,7 @@ import type { HERO } from "@features/guides/content/body-confidence";
 import { RichText } from "./RichText";
 import { CARD_SHADOW, GRAD, GRAD_TEXT } from "./styles";
 
-/** One person in the "1 in 2" figure: the brand gradient, or the quiet grey of the rest. */
+/** One person in the "almost half" figure: the brand gradient, or the quiet grey of the rest. */
 function Person({ on }: { on: boolean }) {
   const stroke = on ? "url(#lgp)" : "#D8D5DE";
   return (
@@ -27,7 +27,7 @@ function Person({ on }: { on: boolean }) {
 
 const ROW = Array.from({ length: 10 }, (_, i) => i);
 
-/** The board's hero: the promise, two ways in, and the "1 in 2 of women" card. */
+/** The board's hero: the promise, two ways in, and the "almost half of women" card. */
 export function Hero({ copy }: { copy: typeof HERO }) {
   return (
     <section className="bg-white pt-[80px] pb-[64px]">
@@ -89,16 +89,13 @@ export function Hero({ copy }: { copy: typeof HERO }) {
             role="img"
             aria-label={copy.figureLabel}
           >
-            <div className="flex gap-[4px]">
-              {ROW.map((i) => (
-                <Person key={i} on />
-              ))}
-            </div>
-            <div className="flex gap-[4px]">
-              {ROW.map((i) => (
-                <Person key={i} on={false} />
-              ))}
-            </div>
+            {[0, 10].map((first) => (
+              <div key={first} className="flex gap-[4px]">
+                {ROW.map((i) => (
+                  <Person key={i} on={first + i < copy.figureLit} />
+                ))}
+              </div>
+            ))}
           </div>
           <div className="font-serif font-semibold text-[44px] leading-[1.1] tracking-[-0.01em] text-ap-ink">
             <span className={`whitespace-nowrap ${GRAD_TEXT}`}>{copy.stat}</span>

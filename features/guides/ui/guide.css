@@ -113,8 +113,9 @@
 
 /*
  * The practices. The roadmap: eight weeks across, each stage's bar spanning its weeks. The card:
- * on wide screens the next practice peeks in, faded, at the window's right edge (the carousel
- * reaches past the page's margin to it), with a round arrow over it.
+ * on wide screens the next practice peeks in, faded, at the window's right edge, and the one
+ * before, fainter, at the left (the carousel reaches past the page's margins to them), each with
+ * a round arrow over it.
  */
 :where(.bcg .rmt-s1) {
   grid-column: 1 / span 3;
@@ -128,6 +129,15 @@
 :where(.bcg .pcar) {
   --pm: calc(max(0px, (100vw - 1120px) / 2) + 32px);
   margin-right: calc(-1 * var(--pm));
+  /* Mark, 3 Dec: reaching the left edge too, for the previous practice's peek. */
+  margin-left: calc(-1 * var(--pm));
+  padding-left: var(--pm);
+}
+:where(.bcg .pcar-prev) {
+  left: calc((var(--pm) - 24px) / 2 - 32px);
+}
+:where(.bcg .pcar-prev:hover) {
+  transform: scale(1.05);
 }
 :where(.bcg .pcar > .m-ptrack) {
   flex: 0 0 calc(100% - var(--pm) - 48px);
@@ -157,11 +167,13 @@
   }
   :where(.bcg .pcar) {
     margin-right: 0;
+    margin-left: 0;
+    padding-left: 0;
   }
   :where(.bcg .pcar > .m-ptrack) {
     flex-basis: 100%;
   }
-  :where(.bcg :is(.pcar-peek, .pcar-next)) {
+  :where(.bcg :is(.pcar-peek, .pcar-next, .pcar-prevpeek, .pcar-prev)) {
     display: none !important;
   }
 }
