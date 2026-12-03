@@ -273,6 +273,83 @@ describe("buildReactivationMessage: Marcus's layout, real values", () => {
   });
 });
 
+/**
+ * Marcus, #report-reactivations 1 Dec 2026, on #2837's post: "check why this didnt fire in the
+ * payment channel?". #2837 paid EUR 1.99 on 18 Nov, and #payments posted it that day. On 1 Dec
+ * they opened the report through that payment's receipt email and bought nothing, but the post
+ * said "Paid €1.99" with no day, under a green rail: it read as this visit's sale.
+ */
+describe("buildReactivationMessage: each payment, before this visit or on it", () => {
+  const funnel = (paid: SubmissionJourney["paid"], returnedAt: string) =>
+    lines(
+      buildReactivationMessage(journey({ paid, freeUnlocks: [] }), {
+        submissionId: 2837,
+        source: "report",
+        via: "receipt",
+        returnedAt,
+      })
+    ).find((l) => l.startsWith("Funnel:"));
+  const DEC_1 = "2026-12-01T04:45:07.873Z";
+
+  it("gives a payment from before the return its day (#2837)", () => {
+    expect(funnel([{ amount: 1.99, currency: "EUR", at: "2026-11-18T03:13:52.000Z" }], DEC_1)).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* on 18 Nov, before this visit"
+    );
+  });
+
+  it("dates it by Berlin's day: 23:30 UTC on 17 Nov is already 18 Nov there", () => {
+    expect(funnel([{ amount: 1.99, currency: "EUR", at: "2026-11-17T23:30:00.000Z" }], DEC_1)).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* on 18 Nov, before this visit"
+    );
+  });
+
+  it("says a payment after the return was made on this visit (#2962, four minutes after)", () => {
+    expect(
+      funnel(
+        [{ amount: 1.99, currency: "EUR", at: "2026-11-29T23:51:07.000Z" }],
+        "2026-11-29T23:47:52.618Z"
+      )
+    ).toBe("Funnel: *€1.99 after the survey*  |  *Paid €1.99 on this visit*");
+  });
+
+  it("keeps the two apart when they paid before and buy again on this visit", () => {
+    expect(
+      funnel(
+        [
+          { amount: 1.99, currency: "EUR", at: "2026-11-18T03:13:52.000Z" },
+          { amount: 19.99, currency: "EUR", at: "2026-12-01T05:02:00.000Z" },
+        ],
+        DEC_1
+      )
+    ).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* on 18 Nov, before this visit; *€19.99 on this visit*"
+    );
+  });
+
+  it("names each day of the earlier payments once", () => {
+    const earlier = (at2: string) =>
+      funnel(
+        [
+          { amount: 1.99, currency: "EUR", at: "2026-11-18T03:13:52.000Z" },
+          { amount: 19.99, currency: "EUR", at: at2 },
+        ],
+        DEC_1
+      );
+    expect(earlier("2026-11-18T09:00:00.000Z")).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99 + €19.99* on 18 Nov, before this visit"
+    );
+    expect(earlier("2026-11-20T09:00:00.000Z")).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99 + €19.99* on 18 Nov and 20 Nov, before this visit"
+    );
+  });
+
+  it("prints no day it doesn't have", () => {
+    expect(funnel([{ amount: 1.99, currency: "EUR" }], DEC_1)).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* before this visit"
+    );
+  });
+});
+
 describe("formatSince", () => {
   it("reads days and hours from a day up, as Marcus wrote it", () => {
     expect(formatSince(2 * 86_400_000 + 3_600_000 + 34 * 60_000)).toBe("2d 1h");

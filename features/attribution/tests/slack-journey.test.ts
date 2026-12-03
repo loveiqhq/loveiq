@@ -769,6 +769,15 @@ describe("funnel, money, first page and returns", () => {
       "Funnel: *€1.99 after the survey*  |  *Paid €1.99 + €19.99*",
     ],
     [
+      // Only a reactivation post has a visit to place a payment against.
+      "a payment with its time: no visit here, so no day",
+      {
+        gateCohort: true,
+        paid: [{ amount: 1.99, currency: "EUR", at: "2026-11-18T03:13:52.000Z" }],
+      },
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99*",
+    ],
+    [
       "pay to start, the full report",
       { payToStart: true, payToStartOffer: "full", paid: [{ amount: 29.99, currency: "EUR" }] },
       "Funnel: *Pay to start · €29.99*  |  *Paid €29.99*",
