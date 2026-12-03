@@ -7,6 +7,7 @@ import {
   normalizeLandingVariant,
 } from "@shared/experiments/landingVariant";
 import { jsonLdString } from "@shared/seo/json-ld";
+import { organizationId, researcherPersonsJsonLd } from "@shared/seo/structured-data";
 import { faqs } from "@/data/faqs";
 import { ENTRY_PRICE_SCHEMA, SURVEY_FREE_LINE } from "@features/landing/logic/freeClaims";
 
@@ -36,7 +37,7 @@ const softwareApplicationSchema = {
   description:
     "Science-backed sexual psychology assessment that maps your desire patterns, attachment style, and intimacy blueprint across 21 measured dimensions, resolving to one of 14 archetypes.",
   url: siteUrl,
-  publisher: { "@id": `${siteUrl}/#organization` },
+  publisher: { "@id": organizationId(siteUrl) },
   applicationCategory: "HealthApplication",
   operatingSystem: "Web",
   browserRequirements: "Requires JavaScript. Runs in any modern browser.",
@@ -93,7 +94,7 @@ const quizSchema = {
   inLanguage: "en-US",
   isAccessibleForFree: true,
   isPartOf: { "@id": assessmentId },
-  provider: { "@id": `${siteUrl}/#organization` },
+  provider: { "@id": organizationId(siteUrl) },
 };
 
 // Built from the same `faqs` array that WFAQ renders, so the FAQPage markup is
@@ -108,50 +109,9 @@ const faqSchema = {
   })),
 };
 
-// E-E-A-T: the academic board rendered on this page (features/landing/ui/white/WFoundation.tsx)
-// emits no schema. These Person nodes make that expertise machine-readable and tie it to the
-// LoveIQ organization entity via memberOf. Keep names/fields in sync with WFoundation.tsx.
-const academicBoardSchema = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Person",
-      name: "Dr. Dijana Galijašević",
-      description:
-        "Member of the LoveIQ academic board, advising on business ethics and social science.",
-      knowsAbout: ["Business Ethics", "Social Science"],
-      affiliation: [
-        { "@type": "CollegeOrUniversity", name: "Columbia University" },
-        { "@type": "CollegeOrUniversity", name: "HHL Leipzig Graduate School of Management" },
-      ],
-      memberOf: { "@id": `${siteUrl}/#organization` },
-    },
-    {
-      "@type": "Person",
-      name: "Dr. Bruno Steinkraus",
-      description:
-        "Member of the LoveIQ academic board, advising on biochemistry and neuroscience.",
-      knowsAbout: ["Biochemistry", "Neuroscience"],
-      affiliation: [
-        { "@type": "CollegeOrUniversity", name: "Imperial College London" },
-        { "@type": "CollegeOrUniversity", name: "University of Oxford" },
-      ],
-      memberOf: { "@id": `${siteUrl}/#organization` },
-    },
-    {
-      "@type": "Person",
-      name: "Dr. Quentin Ferry",
-      description:
-        "Member of the LoveIQ academic board, advising on machine learning and molecular biology.",
-      knowsAbout: ["Machine Learning", "Molecular Biology"],
-      affiliation: [
-        { "@type": "CollegeOrUniversity", name: "University of Oxford" },
-        { "@type": "CollegeOrUniversity", name: "Massachusetts Institute of Technology" },
-      ],
-      memberOf: { "@id": `${siteUrl}/#organization` },
-    },
-  ],
-};
+// The researchers the landing page quotes (WFoundation.tsx), as it shows them. Who and how
+// live in shared/seo/structured-data.ts; foundation-schema.test.tsx keeps page and markup in step.
+const researchersSchema = researcherPersonsJsonLd();
 
 export default async function Page() {
   // Round 4, 50/50: the video page ("video", the control) or Marcus's pain-point page,
@@ -182,7 +142,7 @@ export default async function Page() {
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLdString(academicBoardSchema) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdString(researchersSchema) }}
       />
       {variant === "pain_point" || variant === "pain_point_c" ? (
         <LandingPagePainPoint variant={variant} />

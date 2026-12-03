@@ -16,6 +16,7 @@ import WebVitals from "@shared/ui/WebVitals";
 import { after } from "next/server";
 import { flaggedVisit, recordUniqueVisit } from "@shared/observability/recordVisit";
 import { jsonLdString } from "@shared/seo/json-ld";
+import { organizationJsonLd, websiteJsonLd } from "@shared/seo/structured-data";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
@@ -30,67 +31,10 @@ const PRELOADED_FONTS = [
   "/fonts/lora-italic-latin.3d536d49.woff2",
 ];
 
-// Stable knowledge-graph id so WebSite/SoftwareApplication (here) and the
-// per-page Person nodes (homepage advisors, /about team) all reconcile to one
-// Organization entity instead of orphan snippets.
-const organizationId = `${siteUrl}/#organization`;
-
-const organizationSchema = {
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  "@id": organizationId,
-  name: "LoveIQ",
-  legalName: "Applied Psychometrics UG (haftungsbeschränkt)",
-  url: siteUrl,
-  logo: {
-    "@type": "ImageObject",
-    url: `${siteUrl}/images/loveiq-mark-512.png`,
-    width: 512,
-    height: 512,
-  },
-  slogan: "Democratizing sexual psychology.",
-  description:
-    "LoveIQ translates complex sexual-psychology research into private, science-backed, actionable insights — mapping desire patterns, attachment style, and intimacy across psychological dimensions.",
-  email: "hello@loveiq.org",
-  knowsAbout: [
-    "Sexual psychology",
-    "Attachment theory",
-    "Relationship intimacy",
-    "Sexual communication",
-    "Psychometric assessment",
-  ],
-  contactPoint: {
-    "@type": "ContactPoint",
-    email: "hello@loveiq.org",
-    contactType: "customer support",
-  },
-  address: {
-    "@type": "PostalAddress",
-    streetAddress: "Hasenheide 62",
-    addressLocality: "Berlin",
-    addressRegion: "Berlin",
-    postalCode: "10967",
-    addressCountry: "DE",
-  },
-};
-
-const websiteSchema = {
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  "@id": `${siteUrl}/#website`,
-  name: "LoveIQ",
-  url: siteUrl,
-  inLanguage: "en-US",
-  publisher: { "@id": organizationId },
-  potentialAction: {
-    "@type": "SearchAction",
-    target: {
-      "@type": "EntryPoint",
-      urlTemplate: `${siteUrl}/glossary?q={search_term_string}`,
-    },
-    "query-input": "required name=search_term_string",
-  },
-};
+// One graph for the whole site: LoveIQ, the company behind it and the website, joined by
+// the fixed @ids in shared/seo/structured-data.ts that the other pages' nodes use too.
+const organizationSchema = organizationJsonLd(siteUrl);
+const websiteSchema = websiteJsonLd(siteUrl);
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

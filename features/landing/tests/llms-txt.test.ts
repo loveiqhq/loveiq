@@ -71,4 +71,16 @@ describe("llms.txt", () => {
     const text = await body();
     expect(text.toLowerCase()).toContain("not medical advice");
   });
+
+  it("names the company behind LoveIQ and links its site, as the footer and the markup do", async () => {
+    const text = await body();
+    expect(text).toContain("Applied Psychometrics UG");
+    expect(text).toContain("(https://appliedpsychometrics.org/)");
+  });
+
+  it("promises only what the About page shows: it lists no publications", async () => {
+    // features/about/ui/AboutPage.tsx renders no PublicationsSection.
+    const text = await body();
+    expect(text.toLowerCase()).not.toContain("publications");
+  });
 });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { FC } from "react";
 import { LoveIQMark, LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
+import { COMPANY_SITE_URL } from "@shared/seo/structured-data";
 
 const FooterSection: FC = () => {
   return (
@@ -80,7 +81,18 @@ const FooterSection: FC = () => {
           <div className="space-y-4">
             <h3 className="text-lg font-semibold text-white">Company</h3>
             <div className="space-y-2 text-sm text-[#9CA3AF]">
-              <p className="font-medium">Applied Psychometrics UG</p>
+              <p className="font-medium">
+                {/* The company behind LoveIQ, also its parentOrganization in app/layout.tsx. No
+                    noreferrer: its site may see that the visit came from here. */}
+                <a
+                  href={COMPANY_SITE_URL}
+                  className="text-[#9CA3AF] transition hover:text-white focus-visible-ring rounded"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  Applied Psychometrics UG
+                </a>
+              </p>
               <p>Hasenheide 62, 10967 Berlin</p>
               <p>hello@loveiq.org</p>
             </div>
