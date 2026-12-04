@@ -45,6 +45,9 @@ async function topInView(strip: Locator) {
 test.describe("The body confidence guide on a phone (Mark's review, 3 Dec)", () => {
   test.beforeEach(async ({ page, isMobile }) => {
     test.skip(!isMobile, "the strips are phones' layout; wider screens show one card at a time");
+    // A cookie banner would sit over the bottom of a phone's screen, where the strips' controls
+    // are; these cases are about the strips, so it is kept out (as in pay-to-start.spec.ts).
+    await page.route("**/cdn-cookieyes.com/**", (route) => route.abort());
     await page.route("**/api/mira/event", (r) =>
       r.fulfill({ status: 200, contentType: "application/json", body: "{}" })
     );
@@ -117,6 +120,32 @@ test.describe("The body confidence guide on a phone (Mark's review, 3 Dec)", () 
     await landsOn(page, strip, 6);
     await expect(dot(7)).toHaveAttribute("aria-current", "step");
     await topInView(strip);
+  });
+
+  test("a #practice-N link, as Mira's replies send, opens on its card at that card's height", async ({
+    page,
+  }) => {
+    // A fresh load: the browser's own jump to the anchor moves the strip before the page wakes.
+    await page.goto("about:blank");
+    await page.goto("/mira/guide#practice-7");
+    await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+    const strip = page.locator("#practice-detail");
+    await landsOn(page, strip, 6);
+    await expect(
+      page.locator(".pcar-nav").getByRole("button", { name: /^Practice 7:/ })
+    ).toHaveAttribute("aria-current", "step");
+    // Card 7 is whole, with the room under it the board leaves under every card (guide.css: the
+    // content-box strip gets its padding twice). A strip that kept the first card's height cut
+    // the card off.
+    const offRoom = () =>
+      strip.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const room = parseFloat(cs.paddingTop) + 2 * parseFloat(cs.paddingBottom);
+        const below =
+          el.getBoundingClientRect().bottom - el.children[6]!.getBoundingClientRect().bottom;
+        return Math.round(Math.abs(below - room));
+      });
+    await expect.poll(offRoom).toBeLessThanOrEqual(1);
   });
 
   test("the standard logo, each stage's weeks, the typical rows as strips, nothing sideways", async ({

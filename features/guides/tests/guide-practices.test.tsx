@@ -479,10 +479,18 @@ describe("a link to #practice-N", () => {
  * gets there. Mark, 3 Dec: "It feels as if the pages can get stuck half way".
  */
 describe("the practices on phones", () => {
-  /** jsdom lays nothing out: a 300px strip, 300px cards one after another. */
-  const onPhone = () => {
+  /** Whether the screen is a phone's (a turn to portrait makes it one). */
+  let narrow = true;
+  beforeEach(() => {
+    narrow = true;
+  });
+  /**
+   * jsdom lays nothing out: a 300px strip, 300px cards one after another, the strip standing at
+   * `from` when the page wakes (the browser may have scrolled it to a #practice-N anchor).
+   */
+  const onPhone = (from = 0) => {
     vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === PHONE,
+      matches: query === PHONE && narrow,
       media: query,
       addEventListener: () => {},
       removeEventListener: () => {},
@@ -502,6 +510,7 @@ describe("the practices on phones", () => {
         offsetHeight: { value: 1700 + k * 20 },
       })
     );
+    strip.scrollLeft = from;
     nextFrame();
     return { strip, scrollTo };
   };
@@ -578,5 +587,40 @@ describe("the practices on phones", () => {
     expect(marked()).toEqual(at(4));
     expect(scrollTo).toHaveBeenCalledWith({ left: 900, behavior: "auto" });
     expect(scrolled).toEqual([["practice-4", { block: "start", behavior: "instant" }]]);
+  });
+
+  it("fit a #practice-N link's card at once when the browser has put the strip there", () => {
+    // The browser's own jump to the anchor moves the strip before the page wakes: nothing is
+    // left to glide, but the card takes its height, and a later rest on it moves nothing.
+    window.history.replaceState(null, "", "/mira/guide#practice-4");
+    const { strip, scrollTo } = onPhone(900);
+    expect(marked()).toEqual(at(4));
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(strip.style.height).toBe("1760px");
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue({ top: -900 } as DOMRect);
+    scrollStrip(strip, 940);
+    scrollStrip(strip, 900);
+    rests(strip);
+    expect(marked()).toEqual(at(4));
+    expect(scrolled).toEqual([["practice-4", { block: "start", behavior: "instant" }]]);
+  });
+
+  it("leave the page where it is when a turn to portrait shows the same practice", () => {
+    narrow = false;
+    const { strip } = onPhone();
+    fireEvent.click(pager.next);
+    fireEvent.click(pager.next);
+    expect(marked()).toEqual(at(3));
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue({ top: -900 } as DOMRect);
+    narrow = true;
+    vi.stubGlobal("innerWidth", 390);
+    fireEvent(window, new Event("resize"));
+    expect(strip.scrollLeft).toBe(600);
+    expect(strip.style.height).toBe("1740px");
+    fireEvent.scroll(strip);
+    nextFrame();
+    rests(strip);
+    expect(marked()).toEqual(at(3));
+    expect(scrolled).toEqual([]);
   });
 });
