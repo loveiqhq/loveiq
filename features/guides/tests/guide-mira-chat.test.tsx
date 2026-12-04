@@ -82,8 +82,12 @@ const chat = (props: { signedIn?: boolean; stopped?: boolean } = {}) =>
       stopped={props.stopped ?? false}
     />
   );
-const log = () => document.querySelector("#chat .m-chatlog") as HTMLElement;
-const messages = () => Array.from(log().querySelectorAll("[data-who]"), (m) => m.textContent);
+/** The conversation, drawn once it starts (Mark's board, 4 Dec): null until then. */
+const log = () => document.querySelector<HTMLElement>("#chat .m-chatlog");
+const messages = () => {
+  const shown = log();
+  return shown ? Array.from(shown.querySelectorAll("[data-who]"), (m) => m.textContent) : [];
+};
 const chips = () =>
   Array.from(document.querySelectorAll("#chat .m-chips button"), (b) => b.textContent);
 const box = () => screen.getByRole("textbox", { name: MIRA_PREVIEW.inputLabel });
@@ -141,20 +145,70 @@ afterEach(() => {
 });
 
 describe("Mira's card in the guide", () => {
-  it("opens as the board draws it: her first words, six suggestions, an empty box, nothing sent", () => {
+  it("opens as Mark's board draws it (4 Dec, /mira's welcome): her photo, what she's trained on, the box, six suggestions", () => {
     chat();
     const section = document.querySelector("section#chat") as HTMLElement;
-    expect(within(section).getByRole("heading", { level: 2 })).toHaveTextContent(
-      MIRA_PREVIEW.title
+    const heading = within(section).getByRole("heading", { level: 2 });
+    expect(heading).toHaveTextContent(MIRA_PREVIEW.title);
+    expect(heading.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("/images/mira/mira.webp")
     );
-    expect(messages()).toEqual([CHAT_START]);
+    expect(section).toHaveTextContent(
+      "Trained on 100+ scientific papers & 100M+ words of research on body confidence"
+    );
+    // No conversation until one starts: the welcome above stands for her first words.
+    expect(log()).toBeNull();
     expect(chips()).toEqual(CHAT_START_CHIPS);
     expect(CHAT_START_CHIPS).toHaveLength(6);
-    expect(box()).toHaveAttribute("placeholder", MIRA_PREVIEW.placeholder);
+    expect(box()).toHaveAttribute("placeholder", "Ask Mira anything…");
     expect(box()).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+    const talk = screen.getByRole("link", { name: "Talk to Mira" });
+    expect(talk).toHaveAttribute("href", "/mira");
+    expect(talk).toHaveAttribute("title", "Talk to Mira out loud");
+    expect(section).toHaveTextContent(
+      "Mira is an AI and can be wrong. She is not a therapist · Need support right now?"
+    );
     expect(step()).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(tracked()).toEqual([]);
+  });
+
+  it("shows the conversation once it starts, above the box: her greeting, then her words beside her photo", async () => {
+    agreedBefore();
+    chat();
+    type("hello");
+    send();
+    await waitFor(() =>
+      expect(messages()).toEqual([
+        CHAT_START,
+        "hello",
+        "Spectatoring is common, and it can be retrained.",
+      ])
+    );
+    const region = screen.getByRole("region", { name: "Conversation" });
+    expect(region.compareDocumentPosition(box()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const hers = region.querySelectorAll('[data-who="mira"]');
+    expect(hers[1]!.parentElement!.querySelector("img")).toHaveAttribute("alt", "Mira");
+  });
+
+  it("offers the support lines under the box from the start, the visitor's country first", () => {
+    chat();
+    fireEvent.click(screen.getByRole("button", { name: CRISIS.support }));
+    const lines = screen.getByRole("dialog", { name: "Support right now" });
+    expect(within(lines).getAllByRole("region")[0]).toHaveAccessibleName("Germany");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("takes Talk to Mira's own page, where she talks out loud: an account to the chat it has going", async () => {
+    answer = () => writes("Spectatoring is common, and it can be retrained.", { chatId: "c-1" });
+    chat({ signedIn: true });
+    const talk = () => screen.getByRole("link", { name: "Talk to Mira" });
+    expect(talk()).toHaveAttribute("href", "/mira");
+    type("hello");
+    send();
+    await waitFor(() => expect(talk()).toHaveAttribute("href", "/mira?chat=c-1"));
   });
 
   it("asks for the 18+ and consent step before the first message, then sends it once both are ticked", async () => {
@@ -195,7 +249,7 @@ describe("Mira's card in the guide", () => {
     expect(box()).toHaveValue("");
   });
 
-  it("gives the step the room while it waits: the suggestions step aside (a phone's card is 700px)", () => {
+  it("gives the step the room while it waits: the suggestions step aside", () => {
     chat();
     fireEvent.click(screen.getByRole("button", { name: CHAT_START_CHIPS[0] }));
     expect(step()).not.toBeNull();
@@ -412,6 +466,29 @@ describe("Mira's card in the guide", () => {
     expect(log()).toHaveAccessibleName("Conversation");
   });
 
+  it("when that first message doesn't go, the conversation closes and send keeps the focus", async () => {
+    // Mira busy, the message held back for an account, an under-18 stop: only her greeting is
+    // left, so the conversation the focus went to closes. Send takes the focus, never the box
+    // (a phone's keyboard would open).
+    for (const reply of [
+      { status: 503, body: { error: "Mira is busy for a moment. Please try again." } },
+      { body: { gate: true, freeLeft: 0 } },
+      { status: 403, body: { minor: true } },
+    ]) {
+      answer = () => reply;
+      chat();
+      type("hello");
+      send();
+      agree();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      await waitFor(() => expect(log()).toBeNull());
+      expect(document.activeElement).toBe(sendButton());
+      cleanup();
+      localStorage.clear();
+      fetchMock.mockClear();
+    }
+  });
+
   it("from the keyboard, a suggestion or an answer hands focus to the box as it goes", async () => {
     agreedBefore();
     answer = () => writes("Which fits you best?", { ask: "rel" });
@@ -497,7 +574,7 @@ describe("Mira's card in the guide", () => {
     type("one more question");
     send();
     await screen.findByText(`You've used your ${ANON_FREE_CHATS} free conversations`);
-    expect(messages()).toEqual([CHAT_START]);
+    expect(messages()).toEqual([]);
     expect(box()).toHaveValue("one more question");
     expect(
       screen.getByText("That message wasn't sent: create a free account to send it.")
@@ -522,7 +599,7 @@ describe("Mira's card in the guide", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Mira is busy for a moment. Please try again."
     );
-    expect(messages()).toEqual([CHAT_START]);
+    expect(messages()).toEqual([]);
     expect(box()).toHaveValue("are you there?");
     expect(chips()).toEqual(CHAT_START_CHIPS);
   });
@@ -548,7 +625,7 @@ describe("Mira's card in the guide", () => {
     type("   ");
     send();
     fireEvent.keyDown(box(), { key: "Enter" });
-    expect(messages()).toEqual([CHAT_START]);
+    expect(messages()).toEqual([]);
     expect(sent()).toEqual([]);
     expect(tracked()).toEqual([]);
   });
@@ -591,7 +668,8 @@ describe("Mira's safety rules in the card", () => {
     expect(messages().slice(-2)).toEqual(["I want to end my life", miraConfig.crisisMessage]);
     fireEvent.click(within(lines).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(chips()).toEqual([CRISIS.support]);
+    // A tap away: "Need support right now?" under the box, as on /mira (no second one above it).
+    expect(chips()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: CRISIS.support }));
     screen.getByRole("dialog", { name: "Support right now" });
   });
@@ -737,7 +815,7 @@ describe("Mira's safety rules in the card", () => {
     );
     chat({ stopped: true });
     expect(screen.getByText("Mira is only for adults.")).toBeVisible();
-    expect(messages()).toEqual([CHAT_START]);
+    expect(messages()).toEqual([]);
     expect(chips()).toEqual([]);
     type("hi");
     send();

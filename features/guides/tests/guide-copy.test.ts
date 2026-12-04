@@ -79,9 +79,9 @@ describe("the guide's figures", () => {
       // Durations and counts in the prose.
       "HERO.ctaPractice: 2",
       // LoveIQ survey, question 16001: 45% of 1,249 women (verified). Mark, 3 Dec: "almost half",
-      // not "1 in 2", so the figure lights 9 of 20 (45%), not 10. 2,312 = every respondent.
+      // not "1 in 2", so the figure lights 9 of 20 (45%), not 10. Mark, 4 Dec: no source line
+      // in the hero; the survey is named in the guide's sources (SOURCES, not a claim).
       "HERO.figureLabel: 9 20",
-      "HERO.source: 16001 45% 2,312 21 2026",
       // Unverified: "100+ research papers" (Mark's list).
       "CREDIBILITY.points[0][0].b: 100",
       // Unverified: "In our data it peaks for women at 25–34." (Mark's list).
@@ -92,8 +92,8 @@ describe("the guide's figures", () => {
       // Seal & Meston (2018): all 9 lab studies reviewed.
       "THEORY.three.stat: 9 9",
       // Unverified: Mira "100+" papers and "100M+" words (Mark's list, Fatih 2 Dec).
-      "MIRA_PREVIEW.stats[0].figure: 100",
-      "MIRA_PREVIEW.stats[1].figure: 100",
+      "MIRA_PREVIEW.trained[1].b: 100",
+      "MIRA_PREVIEW.trained[3].b: 100",
       "LIBRARY_COPY.intro[1].b: 3",
       "LIBRARY_COPY.top3: 3",
       "SPECIALISTS.tileSub: 1",

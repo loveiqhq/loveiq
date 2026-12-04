@@ -88,6 +88,14 @@ describe("the guide's page", () => {
     expect(figure.parentElement!.textContent).toContain("Almost half of women");
   });
 
+  it("names no source in the hero, only in the guide's sources at its foot (Mark, 4 Dec)", async () => {
+    const doc = await page();
+    const figure = doc.querySelector(`[role="img"][aria-label="${COPY.HERO.figureLabel}"]`)!;
+    expect(figure.parentElement!.textContent).not.toMatch(/Source|16001|2,312/);
+    expect(COPY.HERO).not.toHaveProperty("source");
+    expect(doc.body.textContent).toContain(COPY.SOURCES.text);
+  });
+
   it("leaves the specialists out where they may not show", async () => {
     vi.mocked(showSpecialists).mockResolvedValue(false);
     const doc = await page();
