@@ -55,7 +55,7 @@ Survey answers were collected for archetype scoring. A future product decision c
 
 ### R3.3 — Vendor processor risk (MEDIUM)
 
-Stripe, Resend, Supabase and Vercel each process some personal data. Microsoft (Clarity) receives personal data as an INDEPENDENT CONTROLLER, not a processor — see ROPA §"Microsoft Clarity is an independent controller".
+Stripe, Resend and AWS (hosting, database and sign-in since 2026-12-04) each process some personal data, and Supabase and Vercel keep a frozen copy and encrypted backups until their deletion in December 2026. Microsoft (Clarity) receives personal data as an INDEPENDENT CONTROLLER, not a processor — see ROPA §"Microsoft Clarity is an independent controller".
 
 - **Mitigations**: DPAs on file with each processor (out-of-repo legal docs). No DPA exists or is obtainable for Clarity — Microsoft runs it as its own controller and does not sign processor addenda. **As of 2026-08-10 there is no technical safeguard either**: consent-gating and the survey mask were both removed by owner decision, so Art. 9 answers reach an independent controller with neither a contract nor consent behind them. Needs legal sign-off. Resend open and click tracking: on for the whole sending domain by owner decision 2026-10-14 (clicks had stayed on; opens follow the disclosure in privacy policy §7.3), see `docs/runbooks/SECURITY.md` T-13/T-14 and §6 below. Our own per-email record keeps ids and a time only.
 
@@ -102,7 +102,7 @@ pseudonymised special-category data, not anonymous data.
     and there is no link sharing. Every upload first checks the folder and every file it will
     replace are still like that (owned by `ec@`, individual loveiq.org accounts only, no link,
     domain or group sharing) and writes nothing if not.
-  - Refreshes run on the server (Vercel, already a processor of this data) when someone asks
+  - Refreshes run on the server (AWS since 2026-12-04, already a processor of this data) when someone asks
     Jarvis, or from a laptop with the script. The data never passes through a chat or an AI
     model. Anyone who can use Jarvis can start one; that changes how fresh the copy is, not who
     can open it.
@@ -158,16 +158,16 @@ named, reachable person to wanting help with their sex life.
 
 Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the residual-risk audit plan (`C:\claude-home\plans\read-the-file-read-txt-mutable-quilt.md`).
 
-- TLS in transit; Supabase encryption at rest
+- TLS in transit; encryption at rest (AWS RDS and S3)
 - CSP (R-11 report-uri), HSTS preload (R-12), CORP (T-16), COOP, X-Frame-Options DENY
 - CSRF double-submit cookie + rotation on admin login (R-03)
 - Rate-limiting per-IP + per-IP+submission (R-08 IPv6 /64 collapse, R-18 per-submission cap)
-- Admin sign-in: one team password for a single admin account, mixed with a server-only secret before Supabase checks it, rate-limited and audited (since 22 Nov 2026, replacing personal emailed links and their concurrent-session cap, T-15); idle timeout 30 min (R-13)
+- Admin sign-in: one team password for a single admin account, mixed with a server-only secret before Supabase Auth (run by us on AWS since 2026-12-04) checks it, rate-limited and audited (since 22 Nov 2026, replacing personal emailed links and their concurrent-session cap, T-15); idle timeout 30 min (R-13)
 - RLS service_role-only on all PII tables (F-18 integration test)
 - Webhook signature verification + livemode guard (Stripe T-01) + idempotency (Stripe payment_webhook_event UNIQUE; Resend resend_webhook_event UNIQUE; per-email events keyed per email and kind, so a retry adds no row)
 - Optimistic locking on admin PATCH (F-05)
 - Kill switches for survey/nurture (F-12)
-- Backups: Supabase's daily backups (7 days, no PITR) and a weekly encrypted copy outside Supabase (30 days); DR runbook (F-11)
+- Backups: RDS point-in-time restore (prod 14 days) and a weekly encrypted dump, test-restored and kept 30 days; DR runbook (F-11)
 
 ## 6. Outstanding gaps (re-review when these change)
 
@@ -301,7 +301,7 @@ are left out of Mira's statistics.
   text size, with or without an account), an email link's signed token (`mira_link` cookie,
   httpOnly, one hour, sent only to the link's own page, so the token stays out of page addresses;
   decision 10 of 2026-11-22), the under-18 mark of a browser (`mira_minor` cookie, httpOnly, one
-  year), IP and email addresses as rate-limit keys (Upstash), request logs (Vercel).
+  year), IP and email addresses as rate-limit keys (Upstash), request logs (AWS CloudWatch, 30 days).
 - Sign-in and security (from 2026-11-22): passkeys (`mira_passkey`: credential id, public key,
   signature counter, transports, synced or not, a label, made and last used; no biometric data,
   which never leaves the device); signed-in devices (`mira_session`: the Supabase session id, how
