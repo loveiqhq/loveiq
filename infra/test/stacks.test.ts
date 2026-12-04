@@ -39,7 +39,9 @@ describe("network", () => {
       const migrating = stageConfig(stage, "111111111111").dbIpv6Egress;
       t.resourceCountIs("AWS::EC2::EgressOnlyInternetGateway", migrating ? 1 : 0);
       const routes = Object.values(t.findResources("AWS::EC2::Route")).map((r) => r.Properties);
-      expect(routes.filter((r) => r.DestinationCidrBlock === "0.0.0.0/0" && r.NatGatewayId)).toEqual([]);
+      expect(
+        routes.filter((r) => r.DestinationCidrBlock === "0.0.0.0/0" && r.NatGatewayId)
+      ).toEqual([]);
       for (const r of routes.filter((r) => r.EgressOnlyInternetGatewayId)) {
         expect(r.DestinationIpv6CidrBlock).toBe("::/0");
       }
