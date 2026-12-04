@@ -18,7 +18,7 @@ export const CONSENT_COOKIE = "cookieyes-consent";
  * The banner's wording and choices, stored with every answer in the consent log (proof of what the
  * visitor saw). Bump it when the banner's text or its categories change.
  */
-export const CONSENT_VERSION = "2026-12-04";
+export const CONSENT_VERSION = "2026-12-04.2";
 
 export const CONSENT_CATEGORIES = [
   "functional",

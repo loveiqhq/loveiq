@@ -492,8 +492,8 @@ describe("an info icon on every figure", () => {
   it("says for every landing field whether it is a share, an average or a median, and per what", () => {
     const keys = Object.keys(FIELDS).filter((k) => k.startsWith("landing."));
     // 27, the hero video's block and its eight steps (29 Oct 2026), and the cookie banner's
-    // section and its seven figures (4 Dec 2026).
-    expect(keys).toHaveLength(44);
+    // section and its ten figures (4 Dec 2026: seven answers, then who saw it, answered, accepted).
+    expect(keys).toHaveLength(47);
     for (const k of keys) {
       expect(FIELDS[k]!.stat, k).toMatch(/^(Share|Average|Median|Count)$/);
       expect(FIELDS[k]!.per, k).toMatch(/^per /);

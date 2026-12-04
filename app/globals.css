@@ -3817,7 +3817,8 @@ input.autofill-dark:-internal-autofill-previewed {
 /* Cookie banner — never let it trap the page's primary CTA.
    The banner (shared/ui/consent/ConsentBanner.tsx) is position:fixed on the bottom
    edge. CookieYes's was 316px tall on every phone measured, half of a 568-660px
-   screen; ours is much shorter, but the rule below still holds for any height.
+   screen; ours is about as tall (299px on an iPhone 15 Pro), and the rule below
+   holds for any height.
 
    On /survey that made the Continue button UNREACHABLE, not merely covered:
    the intro screen is one viewport tall, so it offered 12-236px of scroll while

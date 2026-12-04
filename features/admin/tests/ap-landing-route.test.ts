@@ -173,9 +173,19 @@ describe("GET /api/admin/ap/landing, the cookie banner", () => {
           ])
         : base(path, init)
     );
+    mockHogql.mockImplementation(async (q: string) =>
+      q.includes("consent_banner_shown") ? answer([["2026-12-04", 10, 6, 4]]) : answer([])
+    );
     const body = await get("2026-12-01", "2026-12-04");
     expect(cookieReads()).toEqual([{ p_from: "2026-12-04", p_to: "2026-12-04" }]);
     expect(body.cookieBanner.stats.map((s) => s.value)).toEqual([4, 0.75, 0.25, 0, 0.75, 0.75, 1]);
+    // Who saw the banner (PostHog), on the live site, the team left out.
+    expect(body.cookieBanner.reach.map((s) => s.value)).toEqual([10, 0.6, 0.4]);
+    const reachQuery = mockHogql.mock.calls
+      .map(([q]) => q as string)
+      .find((q) => q.includes("consent_banner_shown"))!;
+    expect(reachQuery).toContain("properties.$host = 'www.loveiq.org'");
+    expect(reachQuery).toContain(TEAM_VISIT);
   });
 
   it("reads nothing for a range before 4 Dec 2026, and keeps the page when the answers can't be read", async () => {

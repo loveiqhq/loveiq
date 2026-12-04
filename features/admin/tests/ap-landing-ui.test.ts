@@ -150,6 +150,14 @@ describe("the cookie banner section", () => {
     ...over,
   });
   /** Our own banner's first two days, 4 and 5 Dec 2026. */
+  /** PostHog's people who saw the banner on those two days, and of them who answered and accepted. */
+  const SEEN = {
+    ok: true as const,
+    value: [
+      { day: "2026-12-04", shown: 8, answered: 3, accepted: 2 },
+      { day: "2026-12-05", shown: 2, answered: 1, accepted: 0 },
+    ],
+  };
   const december = (cookies: CookieDay[] | null, funnel?: "free") =>
     buildLanding({
       facts: factsFixture({
@@ -169,6 +177,7 @@ describe("the cookie banner section", () => {
       armEngagement: {},
       engagement: null,
       cookies,
+      cookieReach: SEEN,
     });
   const TWO_DAYS = [
     cookieDay("2026-12-04", {
@@ -189,6 +198,9 @@ describe("the cookie banner section", () => {
     // Analytics allowed: 3 of the 4 browsers' first answers.
     expect(within(card()).getByText("75.0%")).toBeTruthy();
     expect(within(card()).getByText("3 of 4 answers")).toBeTruthy();
+    // Of the 10 people PostHog saw the banner come up for, 4 answered it and 2 accepted all.
+    expect(within(card()).getByText("4 of 10 who saw it")).toBeTruthy();
+    expect(within(card()).getByText("2 of 10 who saw it")).toBeTruthy();
     const table = within(card()).getByRole("table");
     expect(
       within(table)
@@ -201,12 +213,12 @@ describe("the cookie banner section", () => {
             .map((c) => c.textContent),
         ])
     ).toEqual([
-      ["4 Dec", "3", "66.7%", "33.3%", "0.0%", "66.7%", "66.7%", "1"],
-      ["5 Dec", "1", "0.0%", "0.0%", "100.0%", "100.0%", "0.0%", "0"],
+      ["4 Dec", "8", "37.5%", "25.0%", "3", "66.7%", "33.3%", "0.0%", "66.7%", "66.7%", "1"],
+      ["5 Dec", "2", "50.0%", "0.0%", "1", "0.0%", "0.0%", "100.0%", "100.0%", "0.0%", "0"],
     ]);
-    // The section's title, its seven figures and the table's seven columns.
+    // The section's title, its ten figures and the table's ten columns.
     const icons = within(card()).getAllByRole("button", { name: /^About / });
-    expect(icons).toHaveLength(1 + 7 + 7);
+    expect(icons).toHaveLength(1 + 10 + 10);
     for (const i of icons) expect(i.getAttribute("title")).not.toBe("Not defined yet.");
   });
 
@@ -218,6 +230,9 @@ describe("the cookie banner section", () => {
     const cookies = tables.find((t) => t.name === "Cookie banner (loveiq.org)")!.table;
     expect(cookies.columns.map((c) => c.label)).toEqual([
       "Day",
+      "Saw the banner",
+      "Answered",
+      "Accepted all",
       "Answers",
       "Accept all",
       "Reject all",

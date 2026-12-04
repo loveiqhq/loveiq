@@ -10,6 +10,7 @@ import {
 import { payToStartFor } from "@features/admin/server/ap/pay-to-start";
 import {
   postHogFailed,
+  fetchCookieBannerReach,
   fetchHeroVideo,
   fetchLandingEngagement,
   fetchLandingTime,
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
     const videoDays = heroVideoWindow(filters.from, filters.to);
     const cookieDays = cookieWindow(filters.from, filters.to);
     const factsRead = fetchFacts(filters.from, filters.to);
-    const [facts, previous, engagement, pageTime, video, pts, cookies, ...perTest] =
+    const [facts, previous, engagement, pageTime, video, pts, cookies, cookieReach, ...perTest] =
       await Promise.all([
         factsRead,
         cmp && !beforeData(cmp) ? fetchFacts(cmp.from, cmp.to) : Promise.resolve(null),
@@ -64,6 +65,10 @@ export async function GET(request: Request) {
         factsRead.then((f) => payToStartFor(filters, f, today, readVercelOidcToken(request))),
         // Our own cookie banner's answers, from its first day (null when they can't be read).
         cookieDays ? fetchCookieConsent(cookieDays.from, cookieDays.to) : Promise.resolve(null),
+        // Who saw the banner, and of them who answered and accepted (PostHog), over the same days.
+        cookieDays
+          ? settle(fetchCookieBannerReach(cookieDays.from, cookieDays.to))
+          : Promise.resolve(null),
         ...windows.map((w) => settle(fetchLandingEngagement(w.from, w.to))),
       ]);
     const armEngagement = Object.fromEntries(windows.map((w, i) => [w.key, perTest[i]!]));
@@ -81,6 +86,7 @@ export async function GET(request: Request) {
         gateOn: await gateRead,
         video,
         cookies,
+        cookieReach,
       }),
       {
         headers: NO_STORE,

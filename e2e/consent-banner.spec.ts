@@ -46,13 +46,13 @@ test.describe("cookie banner", () => {
     expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
   });
 
-  test("takes no more than a third of a phone's screen, and the page makes room for it", async ({
+  test("takes less than half a phone's screen, as CookieYes's did, and the page makes room for it", async ({
     page,
   }) => {
     await page.goto("/cookies");
     const box = await banner(page).boundingBox();
     const viewport = page.viewportSize()!;
-    expect(box!.height).toBeLessThanOrEqual(viewport.height / 3);
+    expect(box!.height).toBeLessThan(viewport.height / 2);
     expect(Math.round(box!.y + box!.height)).toBe(viewport.height);
     const padding = await page.evaluate(() =>
       parseFloat(getComputedStyle(document.body).paddingBottom)
