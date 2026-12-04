@@ -151,7 +151,7 @@ export const FOR_YOU = {
   ] as const,
   typicalTitle: "Typical for this challenge",
   typicalHint: "Open a row to see all",
-  typicalHintPhone: "Tap a row to open it",
+  typicalHintPhone: "Swipe a row to see all",
   showLess: "Show less",
   more: "+{n} more",
   expand: "Expand {title}",

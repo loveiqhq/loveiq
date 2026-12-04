@@ -8,8 +8,8 @@ import { ForYou } from "@features/guides/ui/ForYou";
 
 /**
  * "Is this you?" (#for-you): how low body confidence in sex shows up, and the rows of what's
- * typical for it (Mark's board "MVP v2"): chips that open to all on wider screens, an accordion
- * on phones. Both are in the page; the stylesheet shows one.
+ * typical for it (Mark's board "MVP v2"): chips that open to all on wider screens, a strip of
+ * chips that swipes on phones. Both are in the page; the stylesheet shows one.
  */
 
 const page = () => render(<ForYou copy={FOR_YOU} rows={TYPICAL} />);
@@ -29,13 +29,11 @@ const chipsBeside = (title: string) =>
 const moreIn = (title: string) =>
   within(expander(title).parentElement!).queryByRole("button", { name: /more$|^Show less$/ });
 
-/** A row on phones: the button that opens it, and the strip of chips it opens. */
-const phoneRow = (title: string) =>
-  screen.getByRole("button", { name: (name) => name.startsWith(title) });
-const phoneChips = (title: string) => {
-  const strip = phoneRow(title).nextElementSibling;
-  return strip ? Array.from(strip.querySelectorAll("span"), (s) => s.textContent) : null;
-};
+/** A row on phones: the strip of its chips (named by the row's title), and the row around it. */
+const phoneStrip = (title: string) => screen.getByRole("group", { name: title });
+const phoneChips = (title: string) =>
+  Array.from(phoneStrip(title).querySelectorAll("span"), (s) => s.textContent);
+const phoneRow = (title: string) => phoneStrip(title).parentElement!.parentElement!;
 
 beforeEach(() => {
   // jsdom has no canvas: the rows fit their chips with the board's own fallback measure.
@@ -112,29 +110,25 @@ describe("the typical rows on wider screens", () => {
   });
 });
 
+/**
+ * Mark, 3 Dec: on phones "some of the aspects are listed rather than everything toggled away",
+ * with "the horizontal scroll how it works when I opened the toggle". So every row is drawn as an
+ * opened row was, its chips in the strip that swipes, and nothing opens or closes.
+ */
 describe("the typical rows on phones", () => {
-  it("start with the first row open and the rest closed", () => {
+  it("show every row's chips in a strip that swipes, with nothing to open", () => {
     page();
-    expect(phoneRow(FIRST.title)).toHaveAttribute("aria-expanded", "true");
-    expect(phoneChips(FIRST.title)).toEqual(FIRST.chips);
-    for (const row of TYPICAL.slice(1)) {
-      expect(phoneRow(row.title)).toHaveAttribute("aria-expanded", "false");
-      expect(phoneChips(row.title)).toBeNull();
+    for (const row of TYPICAL) {
+      expect(phoneRow(row.title).textContent!.startsWith(row.title + row.sub)).toBe(true);
+      expect(phoneChips(row.title)).toEqual(row.chips);
+      expect(screen.queryByRole("button", { name: (n) => n.startsWith(row.title) })).toBeNull();
     }
   });
 
-  it("open a row to all its chips and close it again", () => {
+  it("say to swipe a row, as there is nothing to tap open", () => {
     page();
-    const needs = TYPICAL.find((r) => r.kind === "gold")!;
-    fireEvent.click(phoneRow(needs.title));
-    expect(phoneRow(needs.title)).toHaveAttribute("aria-expanded", "true");
-    expect(phoneChips(needs.title)).toEqual(needs.chips);
-    fireEvent.click(phoneRow(needs.title));
-    expect(phoneRow(needs.title)).toHaveAttribute("aria-expanded", "false");
-    expect(phoneChips(needs.title)).toBeNull();
-
-    fireEvent.click(phoneRow(FIRST.title));
-    expect(phoneRow(FIRST.title)).toHaveAttribute("aria-expanded", "false");
-    expect(phoneChips(FIRST.title)).toBeNull();
+    const hint = screen.getByText(FOR_YOU.typicalHintPhone);
+    expect(hint).toBeInTheDocument();
+    expect(FOR_YOU.typicalHintPhone).not.toMatch(/\b(tap|open)\b/i);
   });
 });

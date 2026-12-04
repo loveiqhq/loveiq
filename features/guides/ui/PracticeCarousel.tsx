@@ -74,7 +74,7 @@ export function PracticeCarousel({
 }: {
   copy: Copy;
   practices: Practice[];
-  stages: Array<{ theme: string; items: number[] }>;
+  stages: Array<{ weeks: string; theme: string; items: number[] }>;
   weeks: string[];
 }) {
   const [index, setIndex] = useState(0);
@@ -96,13 +96,23 @@ export function PracticeCarousel({
 
   /**
    * Arrows, the Next buttons and swipes move on and close the research; the roadmap's tiles and
-   * the dots only pick, as the board's do (its pick sets the practice and nothing else).
+   * the dots only pick, as the board's do (its pick sets the practice and nothing else). Every
+   * tap also glides the phones' strip to the card; a swipe moves it already.
    */
-  const go = (i: number) => {
-    setIndex(Math.min(last, Math.max(0, i)));
+  const { ref: trackRef, glide } = useSwipeTrack(index, (i) => {
+    setIndex(i);
     setStudyOpen(false);
+  });
+  const go = (i: number) => {
+    const k = Math.min(last, Math.max(0, i));
+    setIndex(k);
+    setStudyOpen(false);
+    glide(k);
   };
-  const { ref: trackRef, onScroll: onTrackScroll } = useSwipeTrack(index, go);
+  const pick = (k: number) => {
+    setIndex(k);
+    glide(k);
+  };
   useSettledEvent("practice_opened", index, index + 1);
 
   useEffect(() => {
@@ -118,6 +128,7 @@ export function PracticeCarousel({
       const to = Number(m[1]) - 1;
       setIndex(to);
       setStudyOpen(false);
+      glide(to, false);
       setJump({ to });
     };
     const frame = requestAnimationFrame(fromHash);
@@ -126,7 +137,7 @@ export function PracticeCarousel({
       cancelAnimationFrame(frame);
       window.removeEventListener("hashchange", fromHash);
     };
-  }, []);
+  }, [glide]);
 
   // Once the practice shows, its card comes to the top; again when the fonts and the page are in
   // (desktop Safari sometimes skips a fresh load's jump: GuideHashScroll, 21 Nov 2026).
@@ -490,6 +501,13 @@ export function PracticeCarousel({
               className={`rmt-bar rmt-s${wi + 1} bg-white rounded-[20px] p-[10px] flex flex-col gap-[8px] min-w-0 box-border`}
               style={{ gridRow: wi + 2, border: `2px solid ${STAGE_DOT[wi]}73` }}
             >
+              {/* Mark, 3 Dec: the phones' roadmap has no week columns, so each bar says its
+                  weeks, styled as the columns' labels. Wider screens draw the columns instead and
+                  keep this for screen readers, which the columns' labels skip. (not-sr-only
+                  zeroes padding and margin, so they're set under the same width.) */}
+              <span className="sr-only max-[900px]:not-sr-only max-[900px]:px-[4px] max-[900px]:-mb-[4px] text-[12px] font-semibold text-ap-muted">
+                {stage.weeks}
+              </span>
               <div
                 className="py-0 px-[4px] text-[15px] font-bold leading-[1.3]"
                 style={{ color: STAGE_INK[wi] }}
@@ -511,7 +529,7 @@ export function PracticeCarousel({
                         background: STAGE_BG[wi],
                       }}
                       type="button"
-                      onClick={() => setIndex(i)}
+                      onClick={() => pick(i)}
                       aria-pressed={on}
                       aria-controls="practice-detail"
                     >
@@ -558,7 +576,7 @@ export function PracticeCarousel({
               </button>
             </>
           )}
-          <div className="m-ptrack" id="practice-detail" ref={trackRef} onScroll={onTrackScroll}>
+          <div className="m-ptrack" id="practice-detail" ref={trackRef}>
             {practices.map((p, i) => (
               <article
                 key={p.id}
@@ -617,7 +635,7 @@ export function PracticeCarousel({
                   key={p.id}
                   className="w-[24px] h-[24px] p-0 border-0 bg-transparent inline-flex items-center justify-center"
                   type="button"
-                  onClick={() => setIndex(k)}
+                  onClick={() => pick(k)}
                   aria-label={fill(copy.dot, { n: k + 1, name: p.name })}
                   aria-current={on ? "step" : undefined}
                 >

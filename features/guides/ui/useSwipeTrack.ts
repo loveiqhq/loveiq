@@ -1,102 +1,211 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 
 /** Phones, where the board's tracks swipe (guide.css draws them as strips below 641px). */
 export const PHONE = "(max-width: 640px)";
 
-const phone = () => window.matchMedia(PHONE).matches;
+const phone = () => window.matchMedia?.(PHONE).matches === true;
+const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
-/** The card nearest the middle of the strip, as the board's mIdx finds it. */
-function nearest(el: HTMLElement): number {
-  const middle = el.scrollLeft + el.clientWidth / 2;
-  let best = 0;
-  let bestDistance = Infinity;
-  Array.from(el.children).forEach((child, i) => {
-    const c = child as HTMLElement;
-    const distance = Math.abs(c.offsetLeft + c.offsetWidth / 2 - middle);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = i;
-    }
-  });
-  return best;
+/**
+ * How far past the halfway point a swipe must travel before the card on show changes: 60% of
+ * the way each way, so a finger resting near the middle can't flick it to and fro (the report's
+ * dimension deck, V3DimensionDeck's SWITCH_AT).
+ */
+const SWITCH_AT = 0.6;
+/** Where an engine sends no scrollend: this long without a scroll, at a card, is resting. */
+const QUIET_MS = 150;
+/** Within this of a card's place, the strip is there (the report's pager allows the same). */
+const NEAR_PX = 2;
+
+/** Where the strip rests on card i: centred, as the cards snap, within the scroll's ends. */
+function restAt(el: HTMLElement, i: number): number {
+  const card = el.children[i] as HTMLElement | undefined;
+  if (!card) return 0;
+  const left = card.offsetLeft - (el.clientWidth - card.offsetWidth) / 2;
+  return Math.max(0, Math.min(el.scrollWidth - el.clientWidth, left));
+}
+
+/** How far along the cards the strip is: 1.5 is halfway from the second card to the third. */
+function position(el: HTMLElement): number {
+  const x = el.scrollLeft;
+  const count = el.children.length;
+  for (let i = 0; i < count - 1; i++) {
+    const from = restAt(el, i);
+    const to = restAt(el, i + 1);
+    if (x <= to) return to > from ? i + Math.max(0, (x - from) / (to - from)) : i + 1;
+  }
+  return Math.max(0, count - 1);
+}
+
+/** Whether the strip stands at a card's place, rather than between two. */
+function atCard(el: HTMLElement): boolean {
+  const at = Math.round(position(el));
+  return Math.abs(el.scrollLeft - restAt(el, at)) <= NEAR_PX;
 }
 
 /**
- * A strip of cards on phones (the theory parts, the practices), as the board's mGo / mFit / mIdx
- * run it: picking a card elsewhere (a tab, a dot, an arrow) scrolls the strip to it; swiping
- * picks the card that lands in the middle; and the strip is as tall as the card in view, so a
- * short card leaves no gap under it. On wider screens it does nothing: one card shows at a time.
+ * A strip of cards on phones (the theory parts, the practices), run as the report's decks run
+ * theirs (V3DimensionDeck, useSciPager) and the landing page's pain points (usePainTrack): a
+ * native scroll-snap strip that a finger, a trackpad or the keyboard moves, and the card on show
+ * is read from it.
+ *
+ * - A swipe leads. Its place is read once a frame, and the card on show changes 60% of the way
+ *   to the next one (setIndex).
+ * - A tap scrolls the strip itself (`glide`): smoothly, or at once for a reader who asks for less
+ *   motion. Its card is marked at once by the component, and held while the strip glides past the
+ *   others; the strip landing, or the reader taking over (a finger, a wheel, a key), hands the
+ *   lead back to the strip.
+ * - Nothing the page renders scrolls the strip. (It used to: an effect scrolled it to the card in
+ *   state, and a reading that landed between a render and its effect sent the strip back to a
+ *   card it had already left, which stopped glides half way on iPhones. Mark, 3 Dec.)
+ * - Once the strip rests on a card it takes that card's height (the parts differ by up to 900px),
+ *   never while it moves. And if the reader is further down than the new card's top, its top
+ *   comes into view (`anchor`, or the strip itself).
+ *
+ * On wider screens one card shows at a time and none of this runs: `glide` does nothing there.
  */
-export function useSwipeTrack(index: number, setIndex: (index: number) => void) {
+export function useSwipeTrack(
+  index: number,
+  setIndex: (index: number) => void,
+  anchor?: RefObject<HTMLElement | null>
+) {
   const ref = useRef<HTMLDivElement>(null);
-  /** The card the strip shows, so a swipe's own pick doesn't scroll it again. */
+  /** The card the strip shows, as last read or tapped. */
   const shown = useRef(index);
+  /** The card a tap is gliding to, until the strip gets there or the reader takes over. */
+  const held = useRef<number | null>(null);
+  /** The card the strip last rested on, so only a new one brings its top into view. */
+  const rested = useRef(index);
+  const pick = useRef(setIndex);
+  useEffect(() => {
+    pick.current = setIndex;
+  }, [setIndex]);
 
-  const fit = useCallback((i: number) => {
+  const fit = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const card = el.children[i] as HTMLElement | undefined;
+    const card = el.children[shown.current] as HTMLElement | undefined;
     if (!card || !phone()) {
       el.style.height = "";
       return;
     }
     const cs = getComputedStyle(el);
-    el.style.height = `${card.offsetHeight + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)}px`;
+    const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    el.style.height = `${card.offsetHeight + pad}px`;
   }, []);
 
-  const go = useCallback(
-    (i: number, smooth: boolean) => {
-      const el = ref.current;
-      const card = el?.children[i] as HTMLElement | undefined;
-      if (!el || !card) return;
-      if (phone()) {
-        const motion = smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        el.scrollTo({
-          left: card.offsetLeft - (el.clientWidth - card.offsetWidth) / 2,
-          behavior: motion ? "smooth" : "auto",
-        });
+  /** Scrolls the strip to card i, from a tap: the component marks the card itself. */
+  const glide = useCallback((i: number, smooth = true) => {
+    const el = ref.current;
+    if (!el || el.children.length === 0) return;
+    const k = Math.max(0, Math.min(el.children.length - 1, i));
+    shown.current = k;
+    if (!phone()) return;
+    const left = restAt(el, k);
+    if (Math.abs(el.scrollLeft - left) <= NEAR_PX) {
+      held.current = null;
+      return;
+    }
+    held.current = k;
+    const behavior: ScrollBehavior = smooth && !reduced() ? "smooth" : "auto";
+    if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior });
+    else el.scrollLeft = left;
+  }, []);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let frame = 0;
+    // Its own flag, set before the frame is asked for (a frame run at once, as in a test, would
+    // otherwise clear a guard that is then set, and the reading would stop for good).
+    let queued = false;
+    let quiet = 0;
+
+    const read = () => {
+      queued = false;
+      if (!phone() || el.clientWidth === 0) return;
+      if (held.current !== null) {
+        if (Math.abs(el.scrollLeft - restAt(el, held.current)) > NEAR_PX) return;
+        held.current = null;
       }
-      fit(i);
-    },
-    [fit]
-  );
+      const at = position(el);
+      const last = el.children.length - 1;
+      const next =
+        Math.abs(at - shown.current) < SWITCH_AT
+          ? shown.current
+          : Math.max(0, Math.min(last, Math.round(at)));
+      if (next === shown.current) return;
+      shown.current = next;
+      pick.current(next);
+    };
 
-  useEffect(() => {
-    if (shown.current === index) return;
-    shown.current = index;
-    go(index, true);
-  }, [index, go]);
+    const toTop = () => {
+      const a = anchor?.current ?? el;
+      // The guide's anchors land under its sticky header (scroll-margin-top); a few pixels'
+      // grace keeps a card that is already there from being nudged.
+      const line = (parseFloat(getComputedStyle(a).scrollMarginTop) || 0) - 8;
+      if (a.getBoundingClientRect().top >= line) return;
+      a.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+    };
 
-  // Fitted once the cards have their size, again once the fonts are in, and on a new width
-  // (not on a phone's address bar coming and going, which changes only the height).
-  useEffect(() => {
+    const settle = () => {
+      window.clearTimeout(quiet);
+      if (!phone()) {
+        el.style.height = "";
+        return;
+      }
+      held.current = null;
+      read();
+      fit();
+      if (shown.current === rested.current) return;
+      rested.current = shown.current;
+      toTop();
+    };
+
+    const onScroll = () => {
+      window.clearTimeout(quiet);
+      quiet = window.setTimeout(() => {
+        if (atCard(el)) settle();
+      }, QUIET_MS);
+      if (queued) return;
+      queued = true;
+      frame = requestAnimationFrame(read);
+    };
+    const release = () => {
+      held.current = null;
+    };
+
+    // A new width moves every card's place: the strip goes back to its card at once and takes
+    // its height. (A phone's address bar coming and going changes only the height.)
     let width = window.innerWidth;
-    const settle = () => go(shown.current, false);
     const onResize = () => {
       if (window.innerWidth === width) return;
       width = window.innerWidth;
-      settle();
+      held.current = null;
+      if (phone()) el.scrollLeft = restAt(el, shown.current);
+      fit();
     };
-    const t = window.setTimeout(settle, 60);
-    void document.fonts?.ready.then(settle);
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("scrollend", settle);
+    const takeover = ["pointerdown", "wheel", "keydown"] as const;
+    takeover.forEach((type) => el.addEventListener(type, release, { passive: true }));
     window.addEventListener("resize", onResize);
+    // Fitted once the cards are laid out, and again once the fonts are in.
+    const first = requestAnimationFrame(fit);
+    void document.fonts?.ready.then(fit);
     return () => {
-      window.clearTimeout(t);
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("scrollend", settle);
+      takeover.forEach((type) => el.removeEventListener(type, release));
       window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(first);
+      window.clearTimeout(quiet);
     };
-  }, [go]);
+  }, [anchor, fit]);
 
-  const onScroll = useCallback(() => {
-    const el = ref.current;
-    if (!el || !phone()) return;
-    const i = nearest(el);
-    if (i === shown.current) return;
-    shown.current = i;
-    setIndex(i);
-    fit(i);
-  }, [fit, setIndex]);
-
-  return { ref, onScroll };
+  return { ref, glide };
 }

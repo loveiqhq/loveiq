@@ -18,7 +18,7 @@ export function Practices({
 }: {
   copy: typeof PRACTICE_COPY;
   practices: Practice[];
-  stages: Array<{ theme: string; items: number[] }>;
+  stages: Array<{ weeks: string; theme: string; items: number[] }>;
   weeks: string[];
 }) {
   const { title, lead, intro, ...labels } = copy;
