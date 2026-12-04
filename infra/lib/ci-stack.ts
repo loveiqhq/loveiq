@@ -3,6 +3,7 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
+import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 
 import { GITHUB_REPO, StageConfig } from "./config";
@@ -64,6 +65,8 @@ export class CiStack extends Stack {
       staticBucket: s3.IBucket;
       instance: ec2.Instance;
       deployDocumentName: string;
+      /** The stage's RDS endpoint: the backup tunnel below can reach this address only. */
+      dbEndpoint: string;
     },
     props?: StackProps
   ) {
@@ -106,6 +109,50 @@ export class CiStack extends Stack {
         resources: ["*"],
       })
     );
+
+    // The weekly backup (db-backup.yml on main) dumps prod's RDS, which only the app host can reach:
+    // a port forward through SSM to the database endpoint, port 5432, and nowhere else. Prod only.
+    if (cfg.stage === "prod") {
+      const tunnel = new ssm.CfnDocument(this, "DbTunnelDocument", {
+        name: `LoveIQ-DbTunnel-${cfg.stage}`,
+        documentType: "Session",
+        content: {
+          schemaVersion: "1.0",
+          description: "Port forward to this stage's RDS endpoint, port 5432, only (db-backup.yml)",
+          sessionType: "Port",
+          parameters: {
+            localPortNumber: { type: "String", allowedPattern: "^[0-9]{1,5}$", default: "15432" },
+          },
+          properties: {
+            type: "LocalPortForwarding",
+            host: host.dbEndpoint,
+            portNumber: "5432",
+            localPortNumber: "{{ localPortNumber }}",
+          },
+        },
+      });
+      const backupRole = new iam.Role(this, "DbBackupRole", {
+        roleName: `loveiq-${cfg.stage}-db-backup`,
+        assumedBy: githubPrincipal(provider, githubSubject("ref:refs/heads/main", "db-backup.yml")),
+        description: "GitHub db-backup.yml on main: open the database tunnel, nothing else",
+      });
+      backupRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["ssm:StartSession"],
+          resources: [
+            instanceArn,
+            `arn:aws:ssm:${this.region}:${this.account}:document/${tunnel.name}`,
+          ],
+          conditions: { BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" } },
+        })
+      );
+      backupRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["ssm:TerminateSession", "ssm:ResumeSession"],
+          resources: [`arn:aws:ssm:${this.region}:${this.account}:session/\${aws:userid}-*`],
+        })
+      );
+    }
     Tags.of(this).add("stage", cfg.stage);
   }
 }

@@ -11,7 +11,7 @@ const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 
 /**
  * The weekly database backup (.github/workflows/db-backup.yml) is the copy we restore from
- * if Supabase is lost. These pin the promises it makes: a copy leaves the runner only
+ * if the database is lost. These pin the promises it makes: a copy leaves the runner only
  * encrypted, the job holding the plain data runs no install scripts, a copy is kept no longer
  * than the privacy policy keeps a deleted account, and it is named after its run, which is
  * how a vanished copy is noticed. This repository is public, so a private age key pasted into
@@ -63,66 +63,46 @@ describe("the database backup", () => {
     expect(checked).toBeLessThan(days);
   });
 
-  it("leaves foreign keys into auth out of the test restore, and keeps every other one", () => {
-    // mira_user.id refers to auth.users, which the dump does not carry: without this the test
-    // restore fails and no copy is stored. Run the step's own lines against a stand-in pg_restore.
+  it("carries auth and restores every key, the ones into auth too", () => {
+    // mira_user.id refers to auth.users. Since the move off Supabase, auth is in the dump, so that
+    // key restores with the rest. Run the step's own lines against a stand-in pg_restore.
+    expect(yml).toMatch(/pg_dump "\$dsn" [^\n]*--schema=auth /);
     const run = Object.values(jobs)
       .flatMap((j) => j.steps)
       .map((st) => st.run ?? "")
       .find((r) => r.includes("restore.list"))!;
     const lines = run.split("\n");
-    const from = lines.findIndex((l) => l.includes("auth_fks=$("));
+    const from = lines.findIndex((l) => l.includes("pg_restore --list"));
     const to = lines.findIndex((l) => l.includes('> "$RUNNER_TEMP/restore.list"'));
     expect(from).toBeGreaterThan(-1);
     expect(to).toBeGreaterThan(from);
-    const snippet = lines.slice(from, to + 1).join("\n");
 
-    const listFor = (postData: string) => {
-      const dir = mkdtempSync(join(tmpdir(), "restore-list-"));
-      try {
-        writeFileSync(join(dir, "post-data.sql"), postData);
-        writeFileSync(
-          join(dir, "toc.txt"),
-          [
-            "1; 2615 2200 SCHEMA - public pg_database_owner",
-            "10; 1259 100 TABLE public mira_user postgres",
-            "11; 2606 101 FK CONSTRAINT public mira_user mira_user_id_fkey postgres",
-            "12; 2606 102 FK CONSTRAINT public mira_chat mira_chat_user_id_fkey postgres",
-          ].join("\n") + "\n"
-        );
-        writeFileSync(
-          join(dir, "pg_restore"),
-          `#!/bin/bash\nif [ "$1" = "--section=post-data" ]; then cat "${dir}/post-data.sql"; else cat "${dir}/toc.txt"; fi\n`
-        );
-        chmodSync(join(dir, "pg_restore"), 0o755);
-        execFileSync("bash", ["-c", `set -euo pipefail\n${snippet}`], {
-          env: { ...process.env, RUNNER_TEMP: dir, PATH: `${dir}:${process.env.PATH}` },
-        });
-        return readFileSync(join(dir, "restore.list"), "utf8");
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    };
-
-    const withAuthKey = listFor(
-      [
-        "ALTER TABLE ONLY public.mira_user",
-        "    ADD CONSTRAINT mira_user_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;",
-        "ALTER TABLE ONLY public.mira_chat",
-        "    ADD CONSTRAINT mira_chat_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.mira_user(id);",
-      ].join("\n")
-    );
-    expect(withAuthKey).not.toContain("mira_user_id_fkey");
-    expect(withAuthKey).toContain("FK CONSTRAINT public mira_chat mira_chat_user_id_fkey");
-    expect(withAuthKey).toContain("TABLE public mira_user");
-    expect(withAuthKey).not.toContain("SCHEMA - public");
-
-    // A dump without any key into auth restores every key.
-    const without = listFor(
-      "ALTER TABLE ONLY public.x\n    ADD CONSTRAINT x_pkey PRIMARY KEY (id);\n"
-    );
-    expect(without).toContain("mira_user_id_fkey");
-    expect(without).toContain("mira_chat_user_id_fkey");
+    const dir = mkdtempSync(join(tmpdir(), "restore-list-"));
+    try {
+      writeFileSync(
+        join(dir, "toc.txt"),
+        [
+          "1; 2615 2200 SCHEMA - public pg_database_owner",
+          "2; 2615 16388 SCHEMA - auth supabase_admin",
+          "10; 1259 100 TABLE public mira_user postgres",
+          "11; 1259 101 TABLE auth users supabase_auth_admin",
+          "12; 2606 102 FK CONSTRAINT public mira_user mira_user_id_fkey postgres",
+        ].join("\n") + "\n"
+      );
+      writeFileSync(join(dir, "pg_restore"), `#!/bin/bash\ncat "${dir}/toc.txt"\n`);
+      chmodSync(join(dir, "pg_restore"), 0o755);
+      execFileSync("bash", ["-c", `set -euo pipefail\n${lines.slice(from, to + 1).join("\n")}`], {
+        env: { ...process.env, RUNNER_TEMP: dir, PATH: `${dir}:${process.env.PATH}` },
+      });
+      const list = readFileSync(join(dir, "restore.list"), "utf8");
+      // Every database already has a public schema: only its CREATE SCHEMA is skipped.
+      expect(list).not.toContain("SCHEMA - public");
+      expect(list).toContain("SCHEMA - auth");
+      expect(list).toContain("TABLE auth users");
+      expect(list).toContain("FK CONSTRAINT public mira_user mira_user_id_fkey");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("names every copy after its run, which is what the missing-copy check looks for", () => {

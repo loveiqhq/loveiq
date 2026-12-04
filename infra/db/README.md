@@ -47,4 +47,4 @@ Never `TRUNCATE auth.users … CASCADE`: `mira_user.id` references it, so the ca
 
 ## Backups
 
-RDS keeps point-in-time restore (prod 14 days, staging 7). The weekly encrypted `pg_dump` moves from Vercel Blob to S3 with the Supabase exit.
+RDS keeps point-in-time restore (prod 14 days, staging 7). The weekly encrypted `pg_dump` (`.github/workflows/db-backup.yml`, schemas `public`, `supabase_migrations` and `auth`) reaches prod's RDS through an SSM port forward: role `loveiq-prod-db-backup` may start only the `LoveIQ-DbTunnel-prod` session document, which reaches the RDS endpoint on port 5432 and nothing else. Repository variables `AWS_DB_BACKUP_ROLE_ARN` and `AWS_DB_BACKUP_HOST_ID` name the role and the prod host; secret `BACKUP_DATABASE_URL` is `loveiq_backup` at `127.0.0.1:15432`. The copies still go to Vercel Blob until the S3 bucket replaces it, before Vercel is retired.
