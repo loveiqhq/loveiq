@@ -20,7 +20,7 @@ The page also refuses to sell while the survey is closed or `survey_submissions`
 
 ## Change the price
 
-1. Set `PAY_TO_START_PRICE_CENTS` on the Vercel project (cents, 500 to 9900; unset is 2999, EUR
+1. Set `PAY_TO_START_PRICE_CENTS` in AWS Secrets Manager `loveiq/prod/app`, then run "Deploy (AWS)" (cents, 500 to 9900; unset is 2999, EUR
    29.99). A value outside the range is ignored (EUR 29.99 is charged) and alerts #ops
    (`pts_price_setting_invalid`). The setting is the full report's: the initial report's EUR
    1.99 is below its range and fixed in `features/pay-to-start/logic/offer.ts`, a code change.
@@ -39,7 +39,7 @@ test is read per price.
   this journey throws on its sessions, completed or merely expired, and posts "webhook
   processing failed" to #ops on every retry. So the `staging` branch must carry this code,
   and staging's database its migrations, before any test checkout.
-- **Locally**: `vercel env pull` the staging project's environment (never production's), point
+- **Locally**: use staging's values from Secrets Manager `loveiq/staging/app` (never production's), point
   the Slack webhooks and `RESEND_BASE_URL` at a local capture if you want to read what would be
   sent, and pay with `4242 4242 4242 4242`; 3-D Secure with `4000 0025 0000 3155`; a dispute
   with `4000 0000 0000 0259`. Use Chrome: Safari refuses the `Secure` `__Host-` cookies a

@@ -1,36 +1,21 @@
 # Staging database
 
-**Status: live since 2026-09-20.** `staging.loveiq.org` has its own Supabase
-database, separate from production.
+**Status: on AWS since 4 Dec 2026.** `staging.loveiq.org` (and `main-staging.loveiq.org`) run on
+AWS staging with their own RDS PostgreSQL 17 instance, separate from production. Before 20 Sep 2026
+both sites pointed at one Supabase project, so everything staging wrote landed in real
+production data. From 20 Sep to 4 Dec staging had its own Supabase project.
 
-Before that, both sites pointed at one Supabase project, so everything staging
-wrote landed in real production data — real submissions, real price quotes, real
-analytics.
+|                       | production                         | staging                                         |
+| --------------------- | ---------------------------------- | ----------------------------------------------- |
+| Database              | RDS instance of `LoveIQ-prod-Data` | RDS instance of `LoveIQ-staging-Data`           |
+| Point-in-time restore | 14 days                            | 7 days                                          |
+| Hosts                 | `www.loveiq.org`                   | `staging.loveiq.org`, `main-staging.loveiq.org` |
+| Region                | eu-central-1 (Frankfurt)           | eu-central-1 (Frankfurt)                        |
+| Real data             | yes                                | **none**                                        |
 
-|                  | production             | staging                 |
-| ---------------- | ---------------------- | ----------------------- |
-| Supabase project | `pveqkhdpypfzxggwjsnk` | `slgljpyszkmdieuvhkto`  |
-| Supabase org     | the Pro org            | a **separate Free org** |
-| Region           | eu-central-2 (Zurich)  | eu-central-2 (Zurich)   |
-| Vercel project   | `loveiq-web`           | `loveiq-staging`        |
-| Real data        | yes                    | **none**                |
-
-## Why it is free, and what that costs us
-
-Supabase bills **per organization** and plans cannot be mixed inside one:
-
-| Option                         | Cost                                                                              |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| Second project in the Pro org  | ~$10/mo — each project is its own compute instance                                |
-| Preview branch                 | $0.01344/hr — **not** covered by the Spend Cap, **not** offset by compute credits |
-| **Separate Free organization** | **$0** ← what we use                                                              |
-
-The Free plan's 500 MB is ample: production is 438 MB, but 291 MB of that is the
-brain corpus, which staging does not carry.
-
-The one real cost: **free projects pause after 7 days of low activity.** Resuming
-is one click and the data survives (90-day window). Staging is used in bursts, so
-expect this.
+Both Supabase projects (production `pveqkhdpypfzxggwjsnk`, staging `slgljpyszkmdieuvhkto`) are
+frozen since 4 Dec 2026 04:22 CET and get deleted on 18 Dec 2026. The Vercel projects `loveiq-web`
+and `loveiq-staging` are paused. Neither is a fallback. How the database runs: `infra/db/README.md`.
 
 ## What staging has, and what it deliberately does not
 
@@ -60,38 +45,20 @@ probe proves the database link, rather than by submitting a test survey.
 
 ## Getting the credentials
 
-Stored on Vercel as **Config, not Secret**, deliberately, so they can be read
-back:
-
-```bash
-vercel env pull .env.stg --environment=preview --project loveiq-staging --scope loveiq --yes
-```
-
-Use the Vercel **CLI**. `VERCEL_TOKEN` is scoped to `loveiq-web` and returns
-`Project not found` for `loveiq-staging` — which reads like a deleted project and
-is not.
+Staging's app secrets live in AWS Secrets Manager, `loveiq/staging/app` (keys starting `HOST_`
+configure the host; `infra/host/README.md`). The database login `loveiq_admin` has its password in the
+stage's `…DataDbSecret…` secret. There is no public database endpoint: connect with the SSM port
+forward in `infra/db/README.md`, "Connect", through staging's host.
 
 ## Keeping it in step after merging migrations
 
-From a checkout that has them:
+Nothing applies migrations by itself. Apply each new file over the tunnel as `postgres`, with a
+lock timeout, then add its ledger row, exactly as in `infra/db/README.md`, "Migrations". The old
+`scripts/setup-staging-db.mjs` pushes to a Supabase project (`db.<ref>.supabase.co`) and no
+longer applies. A parity check against production over the tunnel is not set up yet.
 
-```bash
-export STAGING_DB_URL='postgresql://postgres:PW@db.slgljpyszkmdieuvhkto.supabase.co:5432/postgres'
-export STAGING_SERVICE_ROLE_KEY=...        # from the env pull above
-node scripts/setup-staging-db.mjs --apply  # pushes, then proves parity vs production
-```
-
-The script exits 2 rather than guessing if `STAGING_DB_URL` resolves to
-production's project ref, if the ref cannot be parsed, or if a credential is
-missing. The database password is not stored in the repo; reset it in the
-Supabase dashboard if nobody has it.
-
-Env changes only reach NEW deployments:
-
-```bash
-vercel ls loveiq-staging --meta githubCommitRef=staging --scope loveiq   # find it
-vercel redeploy <that url> --scope loveiq                                # no --yes flag
-```
+Env changes only reach NEW deployments. Staging deploys on every push to the `staging` branch
+(`deploy-staging-on-push.yml`), or run "Deploy (AWS)" with stage `staging`.
 
 ## Three differences from production that are PRODUCTION's
 

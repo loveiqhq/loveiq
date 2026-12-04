@@ -41,16 +41,16 @@ After startup:
 
 ### Required for specific features
 
-| Variable                         | Purpose                                  | Required for local dev?                                     |
-| -------------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
-| `NEXT_PUBLIC_SITE_URL`           | Canonical URL, metadata, and email links | Recommended                                                 |
-| `SUPABASE_URL`                   | Supabase REST base URL                   | Required for survey, admin data, and health checks          |
-| `SUPABASE_SERVICE_ROLE_KEY`      | Server-side Supabase access              | Required for survey, tracking, and health checks            |
-| `RESEND_API_KEY`                 | Transactional email delivery             | Required for contact email, invite email, and health checks |
-| `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` | Contact form reCAPTCHA client key        | Required for contact form UI                                |
-| `RECAPTCHA_SECRET_KEY`           | Contact form reCAPTCHA verification      | Required for contact form submissions                       |
-| `NEXT_PUBLIC_SUPABASE_URL`       | Browser-safe Supabase auth URL           | Required for admin auth UI                                  |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY`  | Browser-safe Supabase auth key           | Required for admin auth UI                                  |
+| Variable                         | Purpose                                                       | Required for local dev?                                     |
+| -------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
+| `NEXT_PUBLIC_SITE_URL`           | Canonical URL, metadata, and email links                      | Recommended                                                 |
+| `SUPABASE_URL`                   | Supabase-compatible API base URL (on AWS, the host's gateway) | Required for survey, admin data, and health checks          |
+| `SUPABASE_SERVICE_ROLE_KEY`      | Server-side Supabase access                                   | Required for survey, tracking, and health checks            |
+| `RESEND_API_KEY`                 | Transactional email delivery                                  | Required for contact email, invite email, and health checks |
+| `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` | Contact form reCAPTCHA client key                             | Required for contact form UI                                |
+| `RECAPTCHA_SECRET_KEY`           | Contact form reCAPTCHA verification                           | Required for contact form submissions                       |
+| `NEXT_PUBLIC_SUPABASE_URL`       | Browser-safe Supabase auth URL                                | Required for admin auth UI                                  |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY`  | Browser-safe Supabase auth key                                | Required for admin auth UI                                  |
 
 ### Optional
 
@@ -93,7 +93,7 @@ No extra configuration is required when switching between local and production b
 - Google Analytics and GTM only become active when the matching public IDs are configured.
 - The cookie banner is our own (`shared/ui/consent/`), so it works in development with no external script. Clear the `cookieyes-consent` cookie to see it again.
 - The contact form requires both reCAPTCHA keys and `CONTACT_TO_EMAIL`.
-- The health endpoint returns `503` until `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `RESEND_API_KEY` are configured and Supabase is reachable.
+- The health endpoint returns `503` until `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `RESEND_API_KEY` are configured and the database API is reachable.
 
 ## Troubleshooting
 
@@ -121,7 +121,7 @@ The route requires:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `RESEND_API_KEY`
 
-It also checks live Supabase reachability, so invalid credentials or a down Supabase project still return `503`.
+It also checks live Supabase reachability, so invalid credentials or an unreachable database API (on AWS, the host's gateway) still return `503`.
 
 ## Letting the pipeline write a fix
 
@@ -301,18 +301,12 @@ from pg_proc where proname = 'the_function';
 **The alert carries the identifiers you need.** `path`, `method`, `status`,
 `code` and `kind` are appended to the Slack line from an allowlist — objects
 are never expanded, because a payload is where an email or a report token
-hides. If you need more than that, Supabase's own gateway log has the request:
-
-```sql
-select log_attributes['request.path'] as path,
-       toInt32OrZero(log_attributes['response.status_code']) as status,
-       count() as n
-from logs
-where source = 'edge_logs'
-  and log_attributes['request.method'] in ('POST','PATCH','PUT','DELETE')
-  and toInt32OrZero(log_attributes['response.status_code']) >= 400
-group by path, status order by n desc limit 25;
-```
+hides. If you need more than that, the gateway's own log has the request. On AWS
+the gateway is the Caddy container on the app host, and Vector ships every
+container's output to CloudWatch Logs, group `/loveiq/<stage>/app` (30 days,
+one stream per service). Read it with `aws logs tail /loveiq/prod/app --follow`
+or CloudWatch Logs Insights. See [`infra/README.md`](../../infra/README.md).
+The Supabase `edge_logs` SQL that used to live here is gone with Supabase.
 
 ## Related Docs
 
@@ -326,8 +320,8 @@ group by path, status order by n desc limit 25;
 ## Container image (AWS hosting)
 
 The app also builds as a container: `next start` in standalone mode, the same runtime CI's E2E
-tests. Production has run from it on AWS since 3 Dec 2026. Vercel still builds as before (fallback), because
-`NEXT_OUTPUT=standalone` is only set inside the `Dockerfile`.
+tests. Production has run from it on AWS since 3 Dec 2026. Vercel still builds as before, but its projects are
+paused and are not a fallback. `NEXT_OUTPUT=standalone` is only set inside the `Dockerfile`.
 
 - `NEXT_PUBLIC_*` values are build arguments (inlined at build time), one image per stage.
   Server secrets are never build arguments: the host injects them when the container starts.

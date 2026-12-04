@@ -20,8 +20,8 @@
 ## Where it runs
 
 - **Production app:** AWS `eu-central-1` (Frankfurt) since 2026-12-03: CloudFront, then Caddy, then Next.js standalone (Docker) on one EC2 host. See `infra/README.md`.
-- **Vercel fallback:** Vercel (`fra1`, pinned in `vercel.json`) still builds `main` and serves no traffic. It stays for 14 days as a rollback.
-- **Database:** Supabase, region `eu-central-2` (Zurich).
+- **Vercel:** the projects `loveiq-web` and `loveiq-staging` are paused and are not a fallback. Vercel is retired on 17 Dec 2026.
+- **Database:** AWS RDS PostgreSQL 17 per stage, `eu-central-1`, behind PostgREST and GoTrue on the app host (`infra/db/README.md`). Supabase is frozen since 4 Dec 2026 and deleted on 18 Dec.
 - **Why the region matters for speed:** `/api/report` makes about seven database calls one
   after another. Until 2026-09-08 `vercel.json` set no region, so functions ran in Vercel's
   default `iad1` (Washington DC) and every one of those calls crossed the Atlantic. Pinning
@@ -122,7 +122,7 @@ sequenceDiagram
 
 ## How a change goes live
 
-Production and staging are separate deployments on AWS (same account for now) with separate Supabase projects. Vercel is only a fallback. See [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md) for staging.
+Production and staging are separate deployments on AWS (same account for now) with separate RDS instances. Vercel is not a fallback. See [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md) for staging.
 
 ```mermaid
 flowchart LR

@@ -29,28 +29,25 @@ npm run check:postgrest-columns  # every literal select=/filter/order= names a r
 
 ### Staging has its OWN database (since 2026-09-20)
 
-`staging.loveiq.org` and `www.loveiq.org` no longer share a Supabase project.
+`staging.loveiq.org` and `www.loveiq.org` do not share a database. Both run on AWS since 4 Dec 2026, each on its own RDS instance (`infra/db/README.md`). The two Supabase projects below are frozen since 4 Dec 2026 04:22 CET and deleted on 18 Dec.
 
-|                                | production             | staging                                                           |
-| ------------------------------ | ---------------------- | ----------------------------------------------------------------- |
-| Supabase project               | `pveqkhdpypfzxggwjsnk` | `slgljpyszkmdieuvhkto` (separate **Free** org, $0)                |
-| Vercel project (fallback only) | `loveiq-web`           | `loveiq-staging`                                                  |
-| Real data                      | yes                    | **none** — schema-identical, 0 submissions/reports/payments/users |
+|                           | production             | staging                                                           |
+| ------------------------- | ---------------------- | ----------------------------------------------------------------- |
+| Supabase project (frozen) | `pveqkhdpypfzxggwjsnk` | `slgljpyszkmdieuvhkto` (separate **Free** org, $0)                |
+| Vercel project (paused)   | `loveiq-web`           | `loveiq-staging`                                                  |
+| Real data                 | yes                    | **none** — schema-identical, 0 submissions/reports/payments/users |
 
 Staging still shares production's **Resend and Slack** (accepted, not an
 oversight): a survey submitted there writes to the staging DB but sends a REAL
 email and posts to the REAL Slack channel. Stripe IS separate (`sk_test`).
 **Verify staging with `/api/health`, not by submitting a test survey.**
 
-Credentials are stored on Vercel as Config so they can be read back:
-`vercel env pull .env.stg --environment=preview --project loveiq-staging --scope loveiq --yes`
-— use the Vercel **CLI**. The project-scoped Vercel API token in `.env.local` is
-scoped to `loveiq-web` and returns "Project not found" for staging, which reads
-like a deleted project and is not.
+Staging's credentials are in AWS Secrets Manager `loveiq/staging/app`. The old
+`vercel env pull` no longer applies: the Vercel projects are paused.
 
-After merging migrations, bring staging forward with
-`node scripts/setup-staging-db.mjs --apply` (pushes, then proves parity against
-production; exits 2 rather than guessing if pointed at production).
+After merging migrations, apply them to staging over the SSM tunnel as in
+`infra/db/README.md`, "Migrations". `scripts/setup-staging-db.mjs` targets a
+Supabase project and no longer applies.
 
 Full detail: [`docs/runbooks/STAGING_DATABASE.md`](docs/runbooks/STAGING_DATABASE.md).
 
@@ -243,7 +240,7 @@ NEXT_PUBLIC_SITE_URL=https://www.loveiq.org npm run build \
 - **Server-only secrets:** Supabase service key, Resend API key, reCAPTCHA secret, Slack webhooks
 - **Client-safe:** Only `NEXT_PUBLIC_*` vars (site URL, reCAPTCHA site key, Supabase URL + anon key)
 - **No direct DB client:** All Supabase access via REST API in API routes
-- **Backups:** Supabase daily backups (7 days; PITR is off) plus a weekly encrypted copy outside Supabase (`db-backup.yml`, 30 days). Restore steps, tested 2026-10-29: `docs/runbooks/DISASTER_RECOVERY.md` §1
+- **Backups:** RDS point-in-time restore (prod 14 days, staging 7) plus a weekly encrypted copy outside the database (`db-backup.yml`, 30 days). Restore steps: `docs/runbooks/DISASTER_RECOVERY.md` §1 (the weekly-copy restore was drilled on Supabase 2026-10-29, not yet on RDS)
 
 ---
 
@@ -484,7 +481,7 @@ The middleware (`proxy.ts`) relaxes CSP in dev mode:
 - `docs-truth.yml` — Documentation truth validation (links, scripts, env vars)
 - `release.yml` — Release workflow
 - `health-monitor.yml` — Health monitoring
-- `db-backup.yml` — Weekly encrypted copy of the production database (`public` + `supabase_migrations`, plus the pg_cron jobs) outside Supabase, in the private Vercel Blob store `loveiq-db-backups` (fra1), kept 30 days; every copy is test-restored first. If the two AWS backup repo variables are set (named in DISASTER_RECOVERY.md §1), the same files also go to S3 (Object Lock, OIDC, PutObject only; the bucket expires them). Started Sundays 03:41 UTC by Vercel's clock; the decryption key is with Eman only. Restore: `docs/runbooks/DISASTER_RECOVERY.md` §1
+- `db-backup.yml` — Weekly encrypted copy of the production database (`public`, `auth` + `supabase_migrations`, plus the pg_cron jobs), read through an SSM tunnel to RDS, in the private Vercel Blob store `loveiq-db-backups` (fra1), kept 30 days; every copy is test-restored first. If the two AWS backup repo variables are set (named in DISASTER_RECOVERY.md §1), the same files also go to S3 (Object Lock, OIDC, PutObject only; the bucket expires them). Started Sundays 03:41 UTC by `/api/cron/start-github-jobs`; the decryption key is with Eman only. Restore: `docs/runbooks/DISASTER_RECOVERY.md` §1
 - `lighthouse.yml` — Lighthouse CI
 - `load-test.yml` — Load testing
 - `visual-regression.yml` — Visual regression testing (Playwright screenshots)
@@ -497,7 +494,7 @@ Runs on push/PR to `main`.
 
 - **Merging to `main` does NOT deploy production.** Production deploys only from GitHub Actions: run "Deploy (AWS)" (`.github/workflows/deploy.yml`) with stage `production`. It waits for approval on the `aws-production` environment (Eman). Command: `gh workflow run deploy.yml --repo loveiqhq/loveiq --ref main -f stage=production`.
 - **Staging** (`staging.loveiq.org`) is also on AWS. It deploys on every push to the `staging` branch (`deploy-staging-on-push.yml`).
-- **Vercel** still builds `main` and stays as a fallback for 14 days. It serves no traffic. Rollback means pointing DNS back at Vercel. The apex `loveiq.org` and the alias domains (loveiq.de and three others) still answer from Vercel with a 308 to `www` for now.
+- **Vercel** is paused and is **not** a fallback: do not point DNS back at it. Rollback is `deploy.sh rollback` on the host through the `LoveIQ-Deploy-<stage>` SSM document (`docs/runbooks/DISASTER_RECOVERY.md` §2). The apex `loveiq.org` and the alias domains (loveiq.de and three others) still answer from Vercel with a 308 to `www` for now.
 - **Crons** run on the AWS host (supercronic, then the jobs container). The `crons_on_aws` and `crons_on_vercel` system flags decide which platform runs them (`shared/http/cron-platform.ts`). `vercel.json` `crons` is still the source of the schedule list.
 - **Production env and secrets** for the running site live in AWS Secrets Manager `loveiq/prod/app`, not in Vercel env.
 
