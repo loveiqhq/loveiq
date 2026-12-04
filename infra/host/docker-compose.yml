@@ -1,6 +1,6 @@
 # Run by deploy.sh as: docker compose --env-file /opt/loveiq/host.env -f docker-compose.yml ...
 # host.env (0600, written by deploy.sh) supplies IMAGE, IMAGE_BLUE, IMAGE_GREEN, STAGE, ORIGIN_DOMAIN,
-# ORIGIN_VERIFY, AWS_REGION, GOOGLE_WIF_AUDIENCE, AXIOM_TOKEN, AXIOM_DATASET.
+# ORIGIN_VERIFY, AWS_REGION, GOOGLE_WIF_AUDIENCE.
 # RAM plan (4 GiB host, limits not reservations): web 2 x 896M (both only during a deploy) + jobs 1024M
 # + caddy 160M + vector 160M + google-token 96M + cron 48M = ~3.3 GB.
 name: loveiq
@@ -173,11 +173,9 @@ services:
     network_mode: host
     command: ["--config", "/etc/vector/vector.yaml"]
     environment:
-      # Vector 0.62 leaves ${VAR} in its config literal unless this is on (it sent the text
-      # "${AXIOM_TOKEN}" as the token, 1 Dec 2026). The values come only from root-owned host.env.
+      # Vector 0.62 leaves ${VAR} in its config literal unless this is on (a token once went out as
+      # its own placeholder text, 1 Dec 2026). The values come only from root-owned host.env.
       VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: "true"
-      AXIOM_TOKEN: ${AXIOM_TOKEN:?}
-      AXIOM_DATASET: ${AXIOM_DATASET:?}
       STAGE: ${STAGE:?}
     volumes:
       - /opt/loveiq/run/vector:/etc/vector:ro # vector.yaml, copied there by deploy.sh
