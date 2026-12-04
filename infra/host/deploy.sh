@@ -190,8 +190,25 @@ fi
 # Edge Caddy imports this inside its verified, allow-listed route: the public API host goes to the gateway.
 if [[ -n $DB_UPSTREAM && -n $API_HOST ]]; then
   [[ $API_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "bad HOST_API_HOST"
-  printf '@api_host header X-Forwarded-Host %s\nhandle @api_host {\n\treverse_proxy 127.0.0.1:8000 {\n\t\ttransport http {\n\t\t\tdial_timeout 3s\n\t\t\tread_timeout 120s\n\t\t}\n\t}\n}\n' "$API_HOST" \
-    | write_atomic "$ACTIVE_DIR/api-host.caddy"
+  # Only what outside callers need: the data API and the embedder (keys required by the gateway), Auth's OAuth
+  # server and metadata (Claude signs people in to Jarvis), health, and the admin API (service key only). The
+  # app makes every other Auth call (codes, passwords, refreshes) itself, internally, so /verify, /otp, /token,
+  # /signup and the rest are not on the internet at all: no code guessing against Auth from outside.
+  cat <<CADDY | write_atomic "$ACTIVE_DIR/api-host.caddy"
+@api_host header X-Forwarded-Host $API_HOST
+handle @api_host {
+	@api_public path /rest/v1/* /functions/v1/brain-embed /auth/v1/oauth/* /auth/v1/.well-known/* /auth/v1/health /auth/v1/admin/* /.well-known/oauth-authorization-server/auth/v1 /.well-known/openid-configuration/auth/v1
+	handle @api_public {
+		reverse_proxy 127.0.0.1:8000 {
+			transport http {
+				dial_timeout 3s
+				read_timeout 120s
+			}
+		}
+	}
+	respond "Not Found" 404
+}
+CADDY
 else
   echo "# no public API host on this stage" | write_atomic "$ACTIVE_DIR/api-host.caddy"
 fi
