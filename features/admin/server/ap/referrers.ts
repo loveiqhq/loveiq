@@ -14,7 +14,7 @@ export const SEARCH_HOST = String.raw`^(www\.)?google\.(com|[a-z]{2}|co\.[a-z]{2
 
 /**
  * AI assistants, as their own pages link out. DeepSeek, Grok, Meta AI and Mistral's Le Chat from
- * 3 Dec 2026 (GEO phase 1): their visits read as Referral before.
+ * 4 Dec 2026 (GEO phase 1): their visits read as Referral before.
  */
 export const AI_HOST = String.raw`(^|\.)(chatgpt\.com|chat\.openai\.com|perplexity\.ai|gemini\.google\.com|copilot\.microsoft\.com|copilot\.com|claude\.ai|deepseek\.com|grok\.com|meta\.ai|mistral\.ai)$`;
 

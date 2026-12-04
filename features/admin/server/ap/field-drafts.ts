@@ -110,14 +110,14 @@ export const DRAFTS: Record<string, TableDraft> = {
       landing_variant:
         "The landing page test arm shown (recorded from 14 Jun 2026). pay_to_start marks the pay-first page's visits and its prepaid_* steps (from 18 Oct 2026), never a test arm.",
       referrer_host:
-        "The site a visit came from, by its name only (never the page address), on our server's visit rows from 3 Dec 2026. Empty with no referrer, or from our own pages. It tells an untagged visit from an AI assistant, a search engine or a social site apart from Direct.",
-      utm_medium: "The visit link's utm_medium tag (from 3 Dec 2026).",
-      utm_campaign: "The visit link's utm_campaign tag (from 3 Dec 2026).",
+        "The site a visit came from, by its name only (never the page address), on our server's visit rows from 4 Dec 2026. Empty with no referrer, or from our own pages. It tells an untagged visit from an AI assistant, a search engine or a social site apart from Direct.",
+      utm_medium: "The visit link's utm_medium tag (from 4 Dec 2026).",
+      utm_campaign: "The visit link's utm_campaign tag (from 4 Dec 2026).",
     },
   },
   ai_robot_fetch: {
     table:
-      "How often each AI tool's robot fetched each page, per day, from 3 Dec 2026: which pages ChatGPT, Claude, Perplexity and the others read. No person is in it, and a robot is never a visit.",
+      "How often each AI tool's robot fetched each page, per day, from 4 Dec 2026: which pages ChatGPT, Claude, Perplexity and the others read. No person is in it, and a robot is never a visit.",
     fields: {
       day: "The day, in Berlin time.",
       robot:

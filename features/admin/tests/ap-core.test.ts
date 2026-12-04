@@ -562,7 +562,7 @@ describe("AP source classes", () => {
     for (const [ref, source] of Object.entries(byRef)) {
       expect(classifySource(t(null, null, { ref })), ref).toBe(source);
     }
-    // The AI assistants GEO phase 1 added (3 Dec 2026), as their pages link out: AI, not Referral.
+    // The AI assistants GEO phase 1 added (4 Dec 2026), as their pages link out: AI, not Referral.
     for (const ref of [
       "chat.deepseek.com",
       "www.deepseek.com",

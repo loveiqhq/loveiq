@@ -27,7 +27,7 @@ const SEARCH_ENGINE_DISALLOW = ["/api/", "/admin"];
 // our policy toward them is intentional rather than defaulted-to via the `*`
 // wildcard. Each gets the same disallow set as everyone else. The search
 // crawlers and the fetchers a person's question sends (OAI-SearchBot,
-// Claude-SearchBot, Claude-User, Perplexity-User) joined on 3 Dec 2026 (GEO
+// Claude-SearchBot, Claude-User, Perplexity-User) joined on 4 Dec 2026 (GEO
 // phase 1); proxy.ts counts their fetches per page (shared/http/ai-robot.ts).
 const AI_USER_AGENTS = [
   "GPTBot",

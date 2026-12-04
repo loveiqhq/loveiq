@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
 
 describe("bots, by user agent", () => {
-  it("knows Google's inspection and research crawlers, Lighthouse and Claude-User (from 3 Dec 2026)", () => {
+  it("knows Google's inspection and research crawlers, Lighthouse and Claude-User (from 4 Dec 2026)", () => {
     // Each used to get a random landing arm and count as a visit.
     for (const ua of [
       "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Google-InspectionTool/1.0;)",
