@@ -30,7 +30,7 @@ import { isProductionSite } from "@shared/env/is-non-prod-deploy";
  *     no id to attribute the purchase to.
  *
  * Both gates are correct: sending a declined visitor's purchase to Google is
- * exactly what the CookieYes gate exists to prevent. The consequence is simply that
+ * exactly what the cookie banner's gate exists to prevent. The consequence is simply that
  * **GA4 is not a source of revenue truth for this product and cannot be made into
  * one from here** — the `payment` table is. Anything that needs a real number (the
  * digest, /admin, a board slide) must read the database.
@@ -47,8 +47,8 @@ import { isProductionSite } from "@shared/env/is-non-prod-deploy";
  * session id), so GA4 collapses the client + server events into one purchase.
  *
  * Consent: gated on the analytics-consent flag captured at checkout creation, so
- * we never send a declined visitor's purchase to Google (matches the CookieYes
- * gate on the client). No `client_id` (GA never loaded → no `_ga` cookie) also
+ * we never send a declined visitor's purchase to Google (matches the cookie
+ * banner's gate on the client). No `client_id` (GA never loaded → no `_ga` cookie) also
  * skips the send.
  */
 

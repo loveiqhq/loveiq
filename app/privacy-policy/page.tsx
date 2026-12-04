@@ -395,7 +395,11 @@ export default function PrivacyPolicyPage() {
               <h3 className="text-gray-900 font-medium mb-2">7.6 Consent management</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
                 <li>
-                  CookieYes Ltd. (UK) - cookie consent storage and proof-of-consent (Art. 7(1) GDPR)
+                  Our own cookie banner, with no outside provider. Your choice is kept in a cookie
+                  on your device (<code>cookieyes-consent</code>, 12 months) and, as proof of
+                  consent (Art. 7(1) and Art. 6(1)(c) GDPR), in our own database: a random ID, what
+                  you chose, the banner version, the date and time, your country and the first part
+                  of the page address. No IP address.
                 </li>
               </ul>
 

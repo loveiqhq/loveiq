@@ -98,13 +98,6 @@ const RECIPIENTS = [
     basis: "Your explicit consent",
     where: "Anywhere: a web page anyone can open.",
   },
-  {
-    who: "CookieYes",
-    role: "Processor. Stores your cookie choice.",
-    gets: "Your cookie choice, with a random id.",
-    basis: "Our legal duty to prove consent",
-    where: "UK. The EU recognises the UK as safe (adequacy decision).",
-  },
   // Talking to Mira by voice (22 Nov 2026): the browser's own service, never one of ours.
   {
     who: "Your browser's speech service (for example Apple's or Google's)",

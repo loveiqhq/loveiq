@@ -762,7 +762,7 @@ export async function fetchLandingEngagement(
            countIf(clicks = 0 AND ctas = 0 AND other_pages = 0) AS bounced, countIf(ctas > 0) AS cta
     FROM (
       SELECT $session_id AS sid, argMax(properties.landing_variant, timestamp) AS arm,
-             countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z])cky-')) AS clicks,
+             countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z])(cky-|liq-consent)')) AS clicks,
              countIf(event = 'cta_click') AS ctas,
              countIf(event = '$pageview' AND properties.$pathname != '/') AS other_pages,
              countIf(event = 'landing_page_view') AS landings

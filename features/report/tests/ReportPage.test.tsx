@@ -117,7 +117,7 @@ vi.mock("@features/analytics/client", () => ({
   trackTourCompleted: vi.fn(),
   trackTourLeft: vi.fn(),
   trackTourReplayed: vi.fn(),
-  hasCookieYesConsent: () => true,
+  hasConsent: () => true,
 }));
 
 // The real engagement timers, with what they are told to label recorded. Transparent otherwise.

@@ -80,7 +80,7 @@ export async function touchScrollTo(cdp, page, selector, maxSwipes = 25) {
   for (let i = 0; i < maxSwipes; i += 1) {
     const pos = await page.evaluate((s) => {
       const n = [...document.querySelectorAll(s)].find(
-        (el) => !el.closest("[class^='cky-'], [class*=' cky-']")
+        (el) => !el.closest("[data-consent-banner], [data-consent-dialog]")
       );
       if (!n) return null;
       const r = n.getBoundingClientRect();
@@ -144,7 +144,7 @@ export async function realTap(page, selector, { cdp = null, scroll = true } = {}
   if (scroll) await touchScrollTo(cdp, page, selector);
   const probe = await page.evaluate((s) => {
     const n = [...document.querySelectorAll(s)].find(
-      (el) => !el.closest("[class^='cky-'], [class*=' cky-']")
+      (el) => !el.closest("[data-consent-banner], [data-consent-dialog]")
     );
     if (!n) return { exists: false };
     const r = n.getBoundingClientRect();
@@ -161,7 +161,11 @@ export async function realTap(page, selector, { cdp = null, scroll = true } = {}
       cy,
       reaches: !!top && (top === n || n.contains(top) || top.contains(n)),
       topEl: top ? `${top.tagName}.${String(top.className || "").split(" ")[0]}` : null,
-      blockedByConsent: !!(top && top.closest && top.closest("[class^='cky-'], [class*=' cky-']")),
+      blockedByConsent: !!(
+        top &&
+        top.closest &&
+        top.closest("[data-consent-banner], [data-consent-dialog]")
+      ),
       size: { w: Math.round(r.width), h: Math.round(r.height) },
     };
   }, selector);
