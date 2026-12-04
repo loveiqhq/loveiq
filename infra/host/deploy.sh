@@ -264,10 +264,15 @@ if [[ -n $DB_UPSTREAM ]]; then
     if [[ $functions_changed == 1 ]]; then log "functions changed: restarting embed"; dc restart embed >/dev/null; fi
   fi
   # PostHog's warehouse relay, on the stage whose app secret names the database it reaches (prod).
+  # Never stops a deploy: without it only PostHog's warehouse sync waits.
   if grep -q '^POSTHOG_RELAY_DB_HOST=[A-Za-z0-9.-]\+$' "$ROOT/host.env"; then
-    dc up -d --no-build posthog-relay
-    if [[ $relay_changed == 1 ]]; then log "posthog relay config changed: restarting it"; dc restart posthog-relay >/dev/null; fi
+    dc up -d --no-build posthog-relay || log "posthog relay did not start: PostHog's warehouse sync waits"
+    if [[ $relay_changed == 1 ]]; then
+      log "posthog relay config changed: restarting it"
+      dc restart posthog-relay >/dev/null || log "posthog relay did not restart"
+    fi
   else
+    grep -q '^POSTHOG_RELAY_DB_HOST=' "$ROOT/host.env" && log "HOST_POSTHOG_RELAY_DB_HOST is not a host name: relay off"
     dc rm -sf posthog-relay >/dev/null 2>&1 || true
   fi
   dc up -d --no-build gateway
