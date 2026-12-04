@@ -160,4 +160,20 @@ describe("ConsentBanner", () => {
     ]);
     expect(win.dataLayer[1]).toEqual({ event: "cookie_consent_update" });
   });
+  it("an answer given before Google's tags start reaches Google only once they have started", async () => {
+    vi.useFakeTimers();
+    win.dataLayer = [];
+    render(<ConsentBanner offerReviews={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Accept all" }));
+    // Pushed now, it would land before the tags' first hits and change what they record.
+    expect(win.dataLayer).toHaveLength(0);
+    win.google_tag_manager = { "G-QTYY69L46N": {}, "AW-18068690553": {} };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(win.dataLayer).toHaveLength(2);
+    expect(Array.from(win.dataLayer[0] as IArguments)[2]).toMatchObject({
+      analytics_storage: "granted",
+    });
+  });
 });
