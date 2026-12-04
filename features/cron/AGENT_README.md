@@ -5,12 +5,12 @@
 **Entry:** Routes inline at `app/api/cron/<job>/route.ts`. Tests in `tests/`.
 
 **`vercel.json` and `brain-daily.yml` are the source of truth for WHICH of them run** — a
-route on disk is not a scheduled job, and the difference has hidden a dead job before. 50
-routes exist: 33 are scheduled in `vercel.json`, 8 run in GitHub Actions, 1 is started on demand
+route on disk is not a scheduled job, and the difference has hidden a dead job before. 51
+routes exist: 34 are scheduled in `vercel.json`, 8 run in GitHub Actions, 1 is started on demand
 by Jarvis, and 8 do not run at all (a test in `tests/cron-stall.test.ts` keeps these lists true):
 
 - _Product & ops_ — invite-reminders, survey-paused, nurture-sequence, unlock-feedback, initial-unlock-gift,
-  email-journeys, payment-fulfillment-sweep, anomaly-watcher, security-storm-detector,
+  email-journeys, newsletter, payment-fulfillment-sweep, anomaly-watcher, security-storm-detector,
   file-invoices, journey-backfill, ux-review, start-github-jobs, kpi-dropoff,
   kpi-weekly, mira-nudges, mira-memory, funding-sync (the Funding Radar's Sheet, Notion and emails),
   mira-session-reminders

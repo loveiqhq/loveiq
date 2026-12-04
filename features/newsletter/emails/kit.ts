@@ -1,0 +1,697 @@
+/**
+ * The newsletter's building blocks, drawn from Mark's component library (artifact "LoveIQ Weekly
+ * Newsletter – Concept & Issue #1", page "Component Library") as the six emails use them: the
+ * header with its reading time (C02), the section banners (HB4b), the stat cards (BCG4, C30), the
+ * callout (C38), the practice card, the long-read card (C57), the one-question card (BCG3), the
+ * sign-off (C14) and the footer (C15), and the blocks only one email has (C21, C42, C50, C23, C18,
+ * C16, C41 + C42, BCG6).
+ *
+ * Email-safe the way features/email-journeys/emails/kit.ts is: tables and inline styles only, a
+ * solid colour under every gradient (Outlook and Gmail draw neither gradient text nor gradient
+ * borders), a VML twin for every pill button, live text for everything that carries meaning and
+ * images only for icons and covers, each with its alt text.
+ */
+
+import { getEmailImageBaseUrl } from "@shared/emails/site-url";
+import { EMAIL_LOGO_PATH } from "@shared/emails/shared";
+import {
+  C,
+  CARD_TOP,
+  GRADIENT,
+  SANS,
+  SERIF,
+  buttonWidth,
+  e,
+} from "@features/email-journeys/emails/kit";
+import { SENDER_NAME } from "../logic/catalog";
+
+export { e };
+
+const TEXT_GRADIENT = "linear-gradient(105deg,#d05976 20%,#c167cf 55%,#8887f6 85%)";
+const NUMBER_GRADIENT = "linear-gradient(135deg,#fe6839 0%,#bf66d9 43%,#958ef6 100%)";
+const BANNER = {
+  number: {
+    label: "Today’s number",
+    ink: "#bf66d9",
+    text: "linear-gradient(90deg,#fe6839 0%,#bf66d9 43%,#958ef6 100%)",
+    line: "#bf66d9",
+    lineImg: "linear-gradient(90deg,#fe6839 0%,#bf66d9 43%,#958ef6 100%)",
+  },
+  means: {
+    label: "What it means",
+    ink: "#a97ae6",
+    text: "linear-gradient(90deg,#bf66d9 0%,#958ef6 100%)",
+    line: "#a97ae6",
+    lineImg: "linear-gradient(90deg,#bf66d9 0%,#958ef6 100%)",
+  },
+  try: { label: "Try this", ink: "#7a4e12", text: null, line: "#7a4e12", lineImg: null },
+} as const;
+export type BannerKind = keyof typeof BANNER;
+
+/** Images under /images/email/newsletter/, drawn at half their pixel size. */
+export const NL_IMAGES = {
+  inbox: "/images/email/newsletter/icon-inbox.png",
+  check: "/images/email/newsletter/icon-check.png",
+  understand: "/images/email/newsletter/icon-understand.png",
+  talk: "/images/email/newsletter/icon-talk.png",
+  change: "/images/email/newsletter/icon-change.png",
+  podcast: "/images/email/newsletter/icon-podcast.png",
+  shield: "/images/email/newsletter/icon-shield.png",
+  bookComeAsYouAre: "/images/email/newsletter/book-come-as-you-are.jpg",
+  bookMatingInCaptivity: "/images/email/newsletter/book-mating-in-captivity.jpg",
+  bookTellMeWhatYouWant: "/images/email/newsletter/book-tell-me-what-you-want.jpg",
+  stateOfDesire: "/images/email/newsletter/state-of-desire-2026.jpg",
+} as const;
+export type NlImage = keyof typeof NL_IMAGES;
+
+function img(siteUrl: string, key: NlImage, w: number, h: number, alt: string, style = ""): string {
+  const src = `${getEmailImageBaseUrl(siteUrl)}${NL_IMAGES[key]}`;
+  return `<img src="${e(src)}" width="${w}" height="${h}" alt="${e(alt)}" style="display:block; border:0; outline:none; width:${w}px; height:${h}px; ${style}">`;
+}
+
+const space = (px: number) =>
+  `<div style="height:${px}px; line-height:${px}px; font-size:0;">&nbsp;</div>`;
+
+/** A row of the card: content inside the card's 40px side padding (24px on a phone). */
+export function row(inner: string, padding = "0 40px 40px"): string {
+  return `<tr><td class="px" style="padding:${padding};">${inner}</td></tr>`;
+}
+
+/** A footnote mark, as the boards set it: "1)". */
+export function note(n: number): string {
+  return `<sup style="font-size:9px; line-height:0; vertical-align:super; color:${C.faint}; font-weight:600; margin-left:1px;">${n})</sup>`;
+}
+
+function gradientText(
+  text: string,
+  size: number,
+  opts: { serif?: boolean; weight?: number; ink?: string; gradient?: string; spacing?: string } = {}
+): string {
+  return `<span style="font-family:${opts.serif ? SERIF : SANS}; font-size:${size}px; font-weight:${opts.weight ?? 600}; line-height:1; ${opts.spacing ? `letter-spacing:${opts.spacing};` : ""} color:${opts.ink ?? "#bf66d9"}; background:${opts.gradient ?? NUMBER_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">${text}</span>`;
+}
+
+/** The pill button: gradient over solid violet, and its VML twin for Outlook on Windows. */
+export function pill(
+  href: string,
+  label: string,
+  opts: { width?: number; full?: boolean; gradient?: string } = {}
+): string {
+  const url = e(href);
+  const text = `${e(label)}&nbsp;&rarr;`;
+  const width = opts.width ?? buttonWidth(label);
+  const gradient = opts.gradient ?? GRADIENT;
+  const td = opts.full ? 'width="100%"' : "";
+  return `
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" ${opts.full ? 'width="100%"' : ""} style="margin:0 auto;">
+  <tr>
+    <td align="center" ${td} bgcolor="${C.violet}" style="border-radius:9999px; background-color:${C.violet}; background-image:${gradient}; box-shadow:0 10px 26px -12px rgba(191,102,217,0.75);">
+      <!--[if mso]>
+      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:52px; v-text-anchor:middle; width:${opts.full ? 480 : width}px;" arcsize="50%" stroke="f" fillcolor="${C.violet}">
+        <w:anchorlock/>
+        <center style="color:#ffffff; font-family:Arial, sans-serif; font-size:16px; font-weight:bold;">${text}</center>
+      </v:roundrect>
+      <![endif]-->
+      <!--[if !mso]><!-- -->
+      <a class="btn" href="${url}" target="_blank" rel="noopener noreferrer" style="display:${opts.full ? "block" : "inline-block"}; padding:16px 32px; font-family:${SANS}; font-size:${opts.full ? 18 : 16}px; font-weight:700; line-height:20px; color:#ffffff; text-decoration:none; border-radius:9999px;">${text}</a>
+      <!--<![endif]-->
+    </td>
+  </tr>
+</table>`;
+}
+
+/** "Or paste this link into your browser: …", under every main button (Marcus, 5 Nov). */
+export function pasteLine(href: string, margin = "8px auto 0"): string {
+  return `<p style="margin:${margin}; max-width:440px; text-align:center; font-family:${SANS}; font-size:11px; line-height:16px; color:${C.faint}; word-break:break-all;">Or paste this link into your browser: <a href="${e(href)}" style="color:${C.faint}; text-decoration:underline;">${e(href)}</a></p>`;
+}
+
+// ── Open ─────────────────────────────────────────────────────────────────────────────────
+
+/** C02: the headline, then the opening paragraphs. Lines are trusted HTML. */
+export function opening(headlineLines: string[], paragraphsHtml: string[], size = 17): string {
+  const h1 = `<h1 class="nl-h1" style="margin:0; font-family:${SERIF}; font-size:32px; line-height:38px; font-weight:500; letter-spacing:-0.3px; color:${C.ink};">${headlineLines.join("<br>")}</h1>`;
+  const paras = paragraphsHtml
+    .map(
+      (p, i) =>
+        `<p style="margin:${i === 0 ? "20px" : "14px"} 0 0; font-family:${SANS}; font-size:${size}px; line-height:${size >= 17 ? 27 : 26}px; color:${C.body};">${p}</p>`
+    )
+    .join("");
+  return row(h1 + paras, "24px 40px 40px");
+}
+
+// ── Body ─────────────────────────────────────────────────────────────────────────────────
+
+/** HB4b: a section's label and the line that runs to the card's edge. */
+export function banner(kind: BannerKind, padding = "0 40px 22px"): string {
+  const b = BANNER[kind];
+  const label = b.text
+    ? `<span style="font-family:${SANS}; font-size:13px; line-height:18px; font-weight:800; letter-spacing:1.3px; white-space:nowrap; color:${b.ink}; background:${b.text}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">${b.label}</span>`
+    : `<span style="font-family:${SANS}; font-size:13px; line-height:18px; font-weight:800; letter-spacing:1.3px; white-space:nowrap; color:${b.ink};">${b.label}</span>`;
+  const line = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="2" bgcolor="${b.line}" style="height:2px; font-size:0; line-height:0; border-radius:2px; background-color:${b.line};${b.lineImg ? ` background-image:${b.lineImg};` : ""}">&nbsp;</td></tr></table>`;
+  return row(
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="white-space:nowrap; padding-right:14px; vertical-align:middle;">${label}</td><td width="100%" style="vertical-align:middle;">${line}</td></tr></table>`,
+    padding
+  );
+}
+
+/** C03: paragraphs of body copy (16px). Each item is trusted HTML. */
+export function paras(items: string[], padding?: string): string {
+  return row(
+    items
+      .map(
+        (html, i) =>
+          `<p style="margin:${i === items.length - 1 ? "0" : "0 0 14px"}; font-family:${SANS}; font-size:16px; line-height:26px; color:${C.body};">${html}</p>`
+      )
+      .join(""),
+    padding
+  );
+}
+
+/** A heading inside the body (Lora 24px), above a list or a card. */
+function blockTitle(text: string, size = 24, weight = 500): string {
+  return `<h2 style="margin:0 0 14px; font-family:${SERIF}; font-size:${size}px; line-height:${size + 6}px; font-weight:${weight}; letter-spacing:-0.2px; color:${C.ink};">${e(text)}</h2>`;
+}
+
+/** BCG4: one big number and what it means, with optional lines under them. Text is trusted HTML. */
+export function statCard(value: string, textHtml: string, notesHtml: string[] = []): string {
+  const notes = notesHtml.length
+    ? `<tr><td colspan="2" style="padding-top:16px; font-family:${SANS}; font-size:15px; line-height:23px; color:${C.body};">${notesHtml.join("<br>")}</td></tr>`
+    : "";
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line}; border-radius:27px; background-color:#ffffff; box-shadow:0 22px 54px -20px rgba(103,60,120,0.3);">
+  <tr><td class="panel-pad" style="padding:28px 32px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td class="stack-num" style="padding-right:24px; white-space:nowrap; vertical-align:middle;">${gradientText(e(value), 56, { serif: true, spacing: "-0.5px" })}</td>
+        <td class="stack-text" width="100%" style="vertical-align:middle; font-family:${SERIF}; font-size:21px; line-height:30px; color:${C.ink};">${textHtml}</td>
+      </tr>
+      ${notes}
+    </table>
+  </td></tr>
+</table>`);
+}
+
+/** C30: three numbers side by side (stacked on a phone). Text is trusted HTML. */
+export function statTriple(items: Array<{ value: string; textHtml: string }>): string {
+  const cells = items
+    .map(
+      (it, i) => `
+<td class="stack" width="33%" valign="top" style="padding:${i === 0 ? "0 6px 0 0" : i === items.length - 1 ? "0 0 0 6px" : "0 6px"};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line}; border-radius:20px; background-color:#ffffff;">
+    <tr><td style="padding:22px 18px;">
+      ${gradientText(e(it.value), 44, { serif: true })}
+      ${space(12)}
+      <p style="margin:0; font-family:${SANS}; font-size:15px; line-height:23px; color:${C.body};">${it.textHtml}</p>
+    </td></tr>
+  </table>
+</td>`
+    )
+    .join("");
+  return row(
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${cells}</tr></table>`
+  );
+}
+
+/** C38: one line set apart, a gradient rule beside it. */
+export function callout(text: string): string {
+  return row(
+    `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td width="3" bgcolor="#bf66d9" style="width:3px; border-radius:3px; background-color:#bf66d9; background-image:linear-gradient(135deg,#fe6839 0%,#bf66d9 50%,#958ef6 100%); font-size:0; line-height:0;">&nbsp;</td>
+    <td style="padding-left:14px; font-family:${SERIF}; font-size:19px; line-height:27px; font-weight:700; color:${C.ink};">${e(text)}</td>
+  </tr>
+</table>`,
+    "0 40px 32px"
+  );
+}
+
+/** The practice card under "Try this": its time, the practice, and the reply ask. */
+export function practice(minutes: number, leadText: string, bodyText: string): string {
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fdfaf4" style="border:1px solid #f0d39d; border-radius:27px; background-color:#fdfaf4; background-image:linear-gradient(180deg,#fdfaf4 0%,#ffffff 100%);">
+  <tr><td class="panel-pad" style="padding:24px 28px;">
+    <p style="margin:0; font-family:${SANS}; font-size:12px; line-height:12px; color:#7a4e12;"><span style="font-weight:300;">Practice Time: </span><span style="font-weight:700;">~${minutes} MIN.</span></p>
+    ${space(12)}
+    <p style="margin:0; font-family:${SANS}; font-size:16px; line-height:26px; color:${C.body};"><b style="color:${C.ink};">${e(leadText)}</b> ${e(bodyText)}</p>
+    ${space(12)}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding-top:12px; border-top:1px solid #f6e5c6; font-family:${SANS}; font-size:14px; line-height:20px; color:${C.body};">Tried it? Hit reply with one word on how it went.</td></tr></table>
+  </td></tr>
+</table>`);
+}
+
+export interface ChapterLink {
+  href: string;
+  label: string;
+}
+
+function readingTime(minutes: number): string {
+  return `<p style="margin:0; font-family:${SANS}; font-size:12px; line-height:12px; color:#2e7d5b;"><span style="font-weight:300;">Reading Time: ~</span><span style="font-weight:700;">${minutes} MIN.</span></p>`;
+}
+
+/** The chapter's title: "Fantasy vs. Reality – of the Spiritual Lover" (or "– for your archetype"). */
+function chapterTitle(chapter: string, joiner: string, archetype: string | null): string {
+  const who = archetype
+    ? `${e(joiner)} the <span style="color:#c2410c;">${e(archetype)}</span>`
+    : `${e(joiner === "of" ? "for" : joiner)} your archetype`;
+  return `<h2 style="margin:0; font-family:${SERIF}; font-size:20px; line-height:26px; font-weight:400; letter-spacing:-0.24px; color:${C.deepViolet};"><span style="font-weight:700;">${e(chapter)}</span> – ${who}</h2>`;
+}
+
+const FADE = ["#000000", "#7e7e7e", "#b5b5b5", "#e5e5e5"];
+
+/**
+ * C57: a chapter's opening, fading out, and the button that opens it; under the card, the line
+ * for readers who already have the full report, and the paste-this-link line.
+ * teaser: the opening in up to four parts, each lighter than the last (the board's fade, drawn
+ * in colours an email can show).
+ */
+export function longRead(opts: {
+  minutes: number;
+  chapter: string;
+  archetype: string | null;
+  teaser: string[];
+  cta: ChapterLink;
+  priceNote?: string | null;
+  owner: ChapterLink;
+}): string {
+  const teaser = opts.teaser
+    .map((t, i) => `<span style="color:${FADE[Math.min(i, FADE.length - 1)]};">${e(t)}</span>`)
+    .join("<br>");
+  const price = opts.priceNote
+    ? `<p style="margin:12px 0 0; text-align:center; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${e(opts.priceNote)}</p>`
+    : "";
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f8f7fc" style="border:1px solid #e9e5f6; border-radius:27px; background-color:#f8f7fc; background-image:linear-gradient(180deg,#f8f7fc 0%,#ffffff 100%);">
+  <tr><td class="panel-pad" style="padding:18px 22px 22px;">
+    ${readingTime(opts.minutes)}
+    ${space(12)}
+    ${chapterTitle(opts.chapter, "of", opts.archetype)}
+    ${space(12)}
+    <p style="margin:0; font-family:${SANS}; font-size:14px; line-height:22px; color:#000000;">${teaser}</p>
+    ${space(18)}
+    ${pill(opts.cta.href, opts.cta.label)}
+    ${price}
+  </td></tr>
+</table>
+<p style="margin:16px 0 0; text-align:center; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.body};">Already have your full report? <a href="${e(opts.owner.href)}" style="color:${C.linkViolet}; font-weight:700;">${e(opts.owner.label)}&nbsp;&rarr;</a></p>
+${pasteLine(opts.cta.href)}`);
+}
+
+/** C57's list form: the chapters written for the reader's archetype, and one button. */
+export function chapterList(opts: {
+  minutes: number;
+  archetype: string | null;
+  chapters: Array<{ title: string; text: string }>;
+  cta: ChapterLink;
+  owner: ChapterLink;
+}): string {
+  const rows = opts.chapters
+    .map(
+      (c, i) => `<tr><td style="padding:14px 0;${i === 0 ? "" : " border-top:1px solid #e9e5f6;"}">
+  <div style="font-family:${SERIF}; font-size:17px; line-height:23px; font-weight:700; color:${C.ink};">${e(c.title)}</div>
+  <div style="padding-top:4px; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.body};">${e(c.text)}</div>
+</td></tr>`
+    )
+    .join("");
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f8f7fc" style="border:1px solid #e9e5f6; border-radius:27px; background-color:#f8f7fc; background-image:linear-gradient(180deg,#f8f7fc 0%,#ffffff 100%);">
+  <tr><td class="panel-pad" style="padding:18px 22px 22px;">
+    ${readingTime(opts.minutes)}
+    ${space(12)}
+    ${chapterTitle("Four chapters", "written for", opts.archetype)}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>
+    ${space(6)}
+    ${pill(opts.cta.href, opts.cta.label)}
+  </td></tr>
+</table>
+<p style="margin:16px 0 0; text-align:center; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.body};">Already have your full report? <a href="${e(opts.owner.href)}" style="color:${C.linkViolet}; font-weight:700;">${e(opts.owner.label)}&nbsp;&rarr;</a></p>
+${pasteLine(opts.cta.href)}`);
+}
+
+/** BCG3: the one question every email ends on. */
+export function question(opts: {
+  kicker: string;
+  text: string;
+  noteText: string;
+  lead?: string;
+}): string {
+  const lead = opts.lead
+    ? `<p style="margin:0 0 10px; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.muted};">${e(opts.lead)}</p>`
+    : "";
+  return row(
+    `${lead}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#faf7fe" style="border:1px solid #e2dcf3; border-radius:24px; background-color:#faf7fe; background-image:linear-gradient(180deg,#faf7fe 0%,#ffffff 100%); box-shadow:0 30px 60px -40px rgba(60,30,110,0.4);">
+  <tr><td class="panel-pad" style="padding:28px 32px 30px;">
+    <div style="font-family:${SANS}; font-size:11px; line-height:14px; font-weight:700; letter-spacing:1.1px; text-transform:uppercase; color:#c2410c;">${e(opts.kicker)}</div>
+    ${space(12)}
+    <p style="margin:0; font-family:${SERIF}; font-size:24px; line-height:30px; font-weight:500; color:${C.ink};">${e(opts.text)}</p>
+    ${space(12)}
+    <p style="margin:0; font-family:${SANS}; font-size:13.5px; line-height:21px; color:#5f6675;">${e(opts.noteText)}</p>
+  </td></tr>
+</table>`,
+    "0 40px 40px"
+  );
+}
+
+/** C14: the contact line, the sign-off and the P.S. that names next Tuesday's email. */
+export function signOff(ps?: string): string {
+  const psHtml = ps
+    ? `<p style="margin:16px 0 0; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};"><b style="color:${C.ink};">P.S.</b> ${e(ps)}</p>`
+    : "";
+  return row(
+    `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr><td style="padding-top:24px; border-top:1px solid ${C.line};">
+    <p style="margin:0 0 16px; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">Questions or ideas? Reply to this email or write to <a href="mailto:hello@loveiq.org" style="color:${C.linkViolet}; font-weight:600;">hello@loveiq.org</a>.</p>
+    <div style="font-family:${SERIF}; font-style:italic; font-size:17px; line-height:24px; color:${C.body};">With kindness,</div>
+    <div style="font-family:${SERIF}; font-size:17px; line-height:24px; font-weight:600; color:${C.ink};">${e(SENDER_NAME)}, for the LoveIQ team</div>
+    ${psHtml}
+  </td></tr>
+</table>`,
+    "0 40px 44px"
+  );
+}
+
+// ── Blocks of one email ──────────────────────────────────────────────────────────────────
+
+/** C21: "One quick favour: move us to your main inbox" (email 1). */
+export function favour(siteUrl: string): string {
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.lilac}" style="border-radius:27px; background-color:${C.lilac};">
+  <tr><td class="panel-pad" style="padding:28px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td style="vertical-align:middle; padding-right:6px;">${img(siteUrl, "inbox", 12, 12, "")}</td>
+      <td style="vertical-align:middle; font-family:${SANS}; font-size:10px; line-height:13px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:#5b3fb0;">One quick favour</td>
+    </tr></table>
+    ${space(14)}
+    <div style="font-family:${SERIF}; font-size:20px; line-height:26px; font-weight:500; letter-spacing:-0.2px; color:${C.ink};">Move us to your main inbox</div>
+    ${space(14)}
+    <p style="margin:0; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">In Gmail, drag this email to the Primary tab. In Apple Mail or Outlook, add us to your contacts. Then our emails won’t get lost.</p>
+  </td></tr>
+</table>`);
+}
+
+function checkRows(siteUrl: string, items: string[], firstBorder = false): string {
+  return items
+    .map(
+      (
+        html,
+        i
+      ) => `<tr><td style="padding:10px 0;${i > 0 || firstBorder ? " border-top:1px solid #efedf2;" : ""}">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="vertical-align:top; padding-right:9px;">${img(siteUrl, "check", 24, 24, "")}</td>
+    <td style="vertical-align:middle; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.body};">${html}</td>
+  </tr></table>
+</td></tr>`
+    )
+    .join("");
+}
+
+/** C42: a titled list with green ticks (email 1). Items are trusted HTML. */
+export function checklist(siteUrl: string, title: string, items: string[]): string {
+  return row(
+    `${blockTitle(title)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${checkRows(siteUrl, items)}</table>`
+  );
+}
+
+/** C50: what to expect, three items with icons (email 1). */
+export function expectList(
+  siteUrl: string,
+  title: string,
+  items: Array<{ icon: NlImage; title: string; text: string }>
+): string {
+  const rows = items
+    .map(
+      (it, i) => `<tr><td style="padding:${i === 0 ? "0" : "20px"} 0 0;">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="vertical-align:middle; padding-right:8px;">${img(siteUrl, it.icon, 20, 20, "")}</td>
+    <td style="vertical-align:middle; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:800; color:${C.ink};">${e(it.title)}</td>
+  </tr></table>
+  <p style="margin:6px 0 0; padding-left:28px; font-family:${SANS}; font-size:15px; line-height:23px; color:${C.body};">${e(it.text)}</p>
+</td></tr>`
+    )
+    .join("");
+  return row(
+    `${blockTitle(title)}${space(6)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>`
+  );
+}
+
+/** C23 box: "How your emails will look", the three parts every email has (email 1). */
+export function partsBox(): string {
+  const part = (
+    kind: BannerKind,
+    text: string,
+    last: boolean
+  ) => `<tr><td style="padding:0 0 ${last ? 0 : 22}px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td>${banner(
+    kind,
+    "0"
+  )
+    .replace(/^<tr><td class="px" style="padding:0;">/, "")
+    .replace(/<\/td><\/tr>$/, "")}</td></tr></table>
+  <p style="margin:6px 0 0; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.body};">${e(text)}</p>
+</td></tr>`;
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line}; border-radius:27px; background-color:#ffffff; box-shadow:0 22px 54px -20px rgba(103,60,120,0.3);">
+  <tr><td class="panel-pad" style="padding:24px 28px;">
+    <h3 style="margin:0; font-family:${SERIF}; font-size:22px; line-height:28px; font-weight:500; color:${C.ink};">How your emails will look</h3>
+    ${space(8)}
+    <p style="margin:0; font-family:${SANS}; font-size:16px; line-height:26px; color:${C.body};">From next Tuesday, every email follows the same three parts, so you know where to look.</p>
+    ${space(22)}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+      ${part("number", "One finding from our own survey data, with where it comes from.", false)}
+      ${part("means", "The research behind it, in plain words, with its source.", false)}
+      ${part("try", "One small thing to try that week.", true)}
+    </table>
+  </td></tr>
+</table>`);
+}
+
+/** C18: a numbered list in a bordered card (email 6). */
+export function numberedList(
+  title: string,
+  items: Array<{ title: string; textHtml: string }>
+): string {
+  const rows = items
+    .map(
+      (
+        it,
+        i
+      ) => `<tr><td style="padding:16px 0;${i === items.length - 1 ? "" : " border-bottom:1px solid #ebeaec;"}">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td width="36" style="width:32px; height:32px; border:2px solid #bf66d9; border-radius:9999px; background-color:#fcf9ff; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:32px; color:#3a2a55;">${i + 1}</td>
+    <td style="padding-left:16px; vertical-align:top;">
+      <div style="padding-top:5px; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:700; color:${C.ink};">${e(it.title)}</div>
+      <div style="padding-top:3px; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.muted};">${it.textHtml}</div>
+    </td>
+  </tr></table>
+</td></tr>`
+    )
+    .join("");
+  return row(`${blockTitle(title)}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ${C.line}; border-radius:20px; box-shadow:0 2px 5px rgba(20,15,33,0.05);">
+  <tr><td style="padding:4px 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table></td></tr>
+</table>`);
+}
+
+export interface Pick {
+  image?: NlImage;
+  title: string;
+  by: string;
+  text: string;
+  href: string;
+  /** Extra links under the text ("Spotify · Apple Podcasts"). */
+  links?: Array<{ href: string; label: string }>;
+}
+
+/** BCG6: books (cover, title, author, why) or a podcast (its tile), each linked. */
+export function picks(siteUrl: string, title: string, items: Pick[], podcast = false): string {
+  const rows = items
+    .map((p, i) => {
+      const visual = podcast
+        ? `<a href="${e(p.href)}" target="_blank" rel="noopener noreferrer">${img(siteUrl, "podcast", 64, 64, "")}</a>`
+        : `<a href="${e(p.href)}" target="_blank" rel="noopener noreferrer">${img(siteUrl, p.image!, 96, 144, `Cover of ${p.title}`, "border-radius:3px; background-color:#e4ddf3;")}</a>`;
+      const extra = p.links?.length
+        ? `<p style="margin:8px 0 0; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">${p.links
+            .map(
+              (l) =>
+                `<a href="${e(l.href)}" target="_blank" rel="noopener noreferrer" style="color:${C.linkViolet}; font-weight:700;">${e(l.label)}</a>`
+            )
+            .join(" &middot; ")}</p>`
+        : "";
+      return `<tr><td style="padding:${i === 0 ? "0" : "16px"} 0 ${i === items.length - 1 ? "0" : "16px"};${i === items.length - 1 ? "" : " border-bottom:1px solid #ebeaec;"}">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td width="96" align="center" style="width:96px; vertical-align:${podcast ? "middle" : "top"};">${visual}</td>
+    <td style="padding-left:22px; vertical-align:top;">
+      <a href="${e(p.href)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"><span style="font-family:${SERIF}; font-size:22px; line-height:27px; font-weight:500; color:${C.ink};">${e(p.title)}</span></a>
+      <div style="padding-top:2px; font-family:${SANS}; font-size:13px; line-height:20px; font-weight:500; color:${C.muted};">${e(p.by)}</div>
+      <p style="margin:10px 0 0; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${e(p.text)}</p>
+      ${extra}
+    </td>
+  </tr></table>
+</td></tr>`;
+    })
+    .join("");
+  return row(`<h3 style="margin:0 0 16px; font-family:${SERIF}; font-size:20px; line-height:26px; font-weight:600; color:${C.ink};">${e(title)}</h3>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>`);
+}
+
+/** C41 + C42: the Body Confidence Guide's offer card (email 4). */
+export function guideOffer(siteUrl: string, href: string): string {
+  const items = [
+    '<strong style="font-weight:700; color:#161021;">Why low body confidence happens.</strong><br>The leading research on Body Confidence explained in plain words.',
+    '<strong style="font-weight:700; color:#161021;">Practices to try, with the research behind them.</strong><br>Easy to try practices with the research explaining why they work.',
+    '<strong style="font-weight:700; color:#161021;">Works alone or together.</strong><br>Partner steps are always optional.',
+  ];
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f6ff" style="border:1.5px solid #baa2fa; border-radius:20px; background-color:#f5f6ff;">
+  <tr><td class="panel-pad" style="padding:22px 22px 24px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;"><tr>
+      <td bgcolor="#5c5ef2" style="padding:5px 13px; border-radius:9999px; background-color:#5c5ef2; background-image:linear-gradient(180deg,#6668f7,#5c5ef2); font-family:${SANS}; font-size:12px; line-height:14px; font-weight:700; color:#ffffff; text-transform:uppercase; white-space:nowrap;">New guide</td>
+    </tr></table>
+    ${space(14)}
+    <div style="font-family:${SERIF}; font-size:26px; line-height:32px; font-weight:700; color:#5558f0;">The Body Confidence Guide</div>
+    ${space(16)}
+    <p style="margin:0; font-family:${SANS}; font-size:15px; line-height:24px; color:#4b5563;">Learn how to get out of your head and back into what you feel.<br>The leading research distilled with practices that work on your own.</p>
+    ${space(6)}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${checkRows(siteUrl, items, true)}</table>
+    ${space(16)}
+    ${pill(href, "Read the guide", { full: true, gradient: "linear-gradient(90deg,#ff6a3d,#a78bfa)" })}
+    ${space(14)}
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;"><tr>
+      <td style="vertical-align:middle; padding-right:8px;">${img(siteUrl, "shield", 20, 20, "")}</td>
+      <td style="vertical-align:middle; font-family:${SANS}; font-size:14px; line-height:20px; font-weight:700; color:#00892f;">14-day money-back guarantee</td>
+    </tr></table>
+    ${pasteLine(href)}
+  </td></tr>
+</table>`);
+}
+
+/** C16: the State of Desire report card (email 6). */
+export function reportCard(siteUrl: string, href: string): string {
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.lilac}" style="border-radius:27px; background-color:${C.lilac};">
+  <tr><td class="panel-pad" style="padding:24px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td width="96" style="width:96px; vertical-align:middle;"><a href="${e(href)}" target="_blank" rel="noopener noreferrer">${img(siteUrl, "stateOfDesire", 96, 134, "State of Desire 2026 report cover", "border-radius:4px;")}</a></td>
+      <td style="padding-left:20px; vertical-align:middle;">
+        <div style="font-family:${SANS}; font-size:11px; line-height:14px; font-weight:700; letter-spacing:0.9px; text-transform:uppercase; color:${C.linkViolet};">The full study</div>
+        ${space(8)}
+        <div style="font-family:${SERIF}; font-size:24px; line-height:30px; font-weight:500; color:${C.ink};">State of Desire 2026</div>
+        ${space(8)}
+        <p style="margin:0; font-family:${SANS}; font-size:15px; line-height:23px; color:${C.body};">Our full study of 2,369 adults: 12 key findings, all 14 archetypes, what switches each one on, and what holds people back.</p>
+      </td>
+    </tr></table>
+    ${space(22)}
+    ${pill(href, "Get the report")}
+    <p style="margin:12px 0 0; text-align:center; font-family:${SANS}; font-size:13px; line-height:20px; color:${C.muted};">Sent as a PDF to your inbox.</p>
+  </td></tr>
+</table>
+${pasteLine(href, "16px auto 0")}`);
+}
+
+// ── The card ─────────────────────────────────────────────────────────────────────────────
+
+export interface NlShellOptions {
+  siteUrl: string;
+  title: string;
+  previewText: string;
+  readingMinutes: number;
+  rows: string[];
+  /** "1) LoveIQ State of Desire 2026 · …", one per line. */
+  footnotes: string[];
+  tagline: string;
+  prefsUrl: string;
+  unsubscribeUrl: string;
+}
+
+const REASON = "You get this email because you asked for LoveIQ hints and insights in the test.";
+
+function preheader(text: string): string {
+  const pad = "&#8199;&#65279;&#847; ".repeat(60);
+  return `<div style="display:none; max-height:0; max-width:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px; color:${C.page};">${e(text)}${pad}</div>`;
+}
+
+export function nlShell(o: NlShellOptions): string {
+  const logo = `${getEmailImageBaseUrl(o.siteUrl)}${EMAIL_LOGO_PATH}`;
+  const footnotes = o.footnotes.length
+    ? `<div style="padding-bottom:10px; margin-bottom:8px; border-bottom:1px solid ${C.line}; font-size:11px; line-height:16px; color:${C.faint};">${o.footnotes.map((f) => `<div>${e(f)}</div>`).join("")}</div>`
+    : "";
+  return `<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light only">
+<title>${e(o.title)}</title>
+<!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+<style>
+  @media only screen and (max-width: 520px) {
+    .px { padding-left: 24px !important; padding-right: 24px !important; }
+    .stack { display: block !important; width: 100% !important; padding: 0 0 12px 0 !important; box-sizing: border-box; }
+    .stack-num { display: block !important; padding: 0 0 12px 0 !important; }
+    .stack-text { display: block !important; width: 100% !important; }
+    .panel-pad { padding-left: 20px !important; padding-right: 20px !important; }
+    .nl-h1 { font-size: 28px !important; line-height: 34px !important; }
+    .btn { padding: 14px 22px !important; }
+  }
+</style>
+</head>
+<body style="margin:0; padding:0; background-color:${C.page}; -webkit-font-smoothing:antialiased;">
+${preheader(o.previewText)}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.page}" style="background-color:${C.page};">
+  <tr>
+    <td align="center" style="padding:24px 12px 32px;">
+      <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.card}" style="max-width:600px; background-color:${C.card}; border-radius:24px; overflow:hidden; box-shadow:0 22px 54px -20px rgba(103,60,120,0.3);">
+        ${CARD_TOP}
+        <tr><td class="px" style="padding:28px 40px 0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td style="vertical-align:middle; width:38px;"><img src="${e(logo)}" width="28" height="28" alt="LoveIQ" style="display:block; border:0; width:28px; height:28px; border-radius:7px;"></td>
+            <td style="vertical-align:middle; font-family:${SERIF}; font-size:20px; font-weight:700; line-height:20px;"><span style="color:${C.ink};">Love</span><span style="color:#c167cf; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">IQ</span></td>
+            <td align="right" style="vertical-align:middle; white-space:nowrap; font-family:${SANS}; font-size:12px; line-height:12px; color:${C.muted};"><span style="font-weight:300;">Reading Time: </span><span style="font-weight:700;">~${o.readingMinutes} MIN.</span></td>
+          </tr></table>
+        </td></tr>
+        ${o.rows.join("\n")}
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
+        <tr><td align="center" style="padding:24px 40px 0; font-family:${SANS}; font-size:12px; line-height:18px; color:${C.muted}; text-align:center;">
+          ${footnotes}
+          <div style="font-weight:600; color:${C.body};">Applied Psychometrics UG &middot; Berlin</div>
+          <div>${e(o.tagline)}</div>
+          <div>${REASON}</div>
+          <div style="padding-top:6px;"><a href="${e(o.prefsUrl)}" style="color:${C.muted}; text-decoration:underline;">Choose your topics</a> &middot; <a href="${e(o.unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe from these emails</a></div>
+        </td></tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>`;
+}
+
+// ── Plain text ───────────────────────────────────────────────────────────────────────────
+
+export function textFooter(
+  footnotes: string[],
+  tagline: string,
+  prefsUrl: string,
+  unsubscribeUrl: string
+): string[] {
+  return [
+    "Questions or ideas? Reply to this email or write to hello@loveiq.org.",
+    "",
+    "With kindness,",
+    `${SENDER_NAME}, for the LoveIQ team`,
+    "",
+    "-- ",
+    ...footnotes,
+    "Applied Psychometrics UG · Berlin",
+    tagline,
+    REASON,
+    `Choose your topics: ${prefsUrl}`,
+    `Unsubscribe: ${unsubscribeUrl}`,
+  ];
+}

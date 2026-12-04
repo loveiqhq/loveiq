@@ -78,6 +78,15 @@ export type SystemFlagKey =
   // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
   // screens. Off until Mark and Marcus check in.
   | "survey_2"
+  // The newsletter's first six emails (Mark's opt-in series, 4 Dec 2026), each on its own, and
+  // the earlier opt-ins' weekly batches. All off until Mark approves the trials.
+  | "email_nl_1"
+  | "email_nl_2"
+  | "email_nl_3"
+  | "email_nl_4"
+  | "email_nl_5"
+  | "email_nl_6"
+  | "newsletter_backlog"
   | "crons_on_vercel"
   | "crons_on_aws";
 

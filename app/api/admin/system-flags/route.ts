@@ -70,6 +70,14 @@ const ALLOWED_KEYS = new Set([
   "report_gate_choose_price",
   // Survey 2.0 as a 50/50 test of fresh runs: changes what half of all survey takers see.
   "survey_2",
+  // The newsletter's six emails and the earlier opt-ins' batches: each sends email when on.
+  "email_nl_1",
+  "email_nl_2",
+  "email_nl_3",
+  "email_nl_4",
+  "email_nl_5",
+  "email_nl_6",
+  "newsletter_backlog",
 ]);
 
 export async function GET() {
