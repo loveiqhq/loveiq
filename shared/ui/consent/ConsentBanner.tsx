@@ -180,7 +180,7 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
               , or read our{" "}
               <Link
                 href="/cookies"
-                className="liq-consent-link font-semibold text-[#1b1523] underline underline-offset-2"
+                className="liq-consent-link font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
               >
                 Cookie policy
               </Link>
@@ -224,10 +224,19 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
             <button
               type="button"
               aria-label="Close"
-              className="liq-consent-close -mr-2 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-2xl leading-none text-[#3f3a4d] hover:bg-black/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
+              className="liq-consent-close -mr-2 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#3f3a4d] hover:bg-black/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
               onClick={() => dialogRef.current?.close()}
             >
-              ×
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+                className="h-5 w-5"
+              >
+                <path d="m6 6 12 12M18 6 6 18" strokeLinecap="round" />
+              </svg>
             </button>
           </div>
           <p className="m-0 text-sm leading-relaxed text-[#3f3a4d]">
@@ -235,7 +244,7 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
             bottom of the page or in our{" "}
             <Link
               href="/cookies"
-              className="font-semibold text-[#1b1523] underline underline-offset-2"
+              className="font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
             >
               Cookie policy
             </Link>
