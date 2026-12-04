@@ -27,13 +27,6 @@ export interface StageConfig {
   readonly originZone: string;
   /** Keep the database's IPv6 egress open: only during logical replication from Supabase. */
   readonly dbIpv6Egress: boolean;
-  /**
-   * vercel.app name still serving this stage's build. CloudFront falls back to it for
-   * `/_next/static` files S3 lacks (pages opened before the switch). REMOVE within 14 days
-   * of the cutover and always BEFORE the Vercel project is deleted: a released vercel.app
-   * name could be claimed by someone else, who would then serve scripts on our site.
-   */
-  readonly vercelFallbackDomain?: string;
   /** AWS WAF in front of CloudFront: off, counting only (first week), or blocking. */
   readonly waf: "off" | "count" | "block";
   /** GitHub environment the deploy workflow runs in; the deploy roles trust only it. */
@@ -84,7 +77,6 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
       originDomain: "origin.aws.loveiq.org",
       originZone: "aws.loveiq.org",
       dbIpv6Egress: true, // Supabase exit (4 Dec 2026): on while RDS replicates from Supabase; off after cutover
-      vercelFallbackDomain: "loveiq-web.vercel.app",
       waf: "count",
       githubEnvironment: "aws-production",
       createsGithubProvider: false,
@@ -112,7 +104,6 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
     originDomain: "origin.aws-staging.loveiq.org",
     originZone: "aws-staging.loveiq.org",
     dbIpv6Egress: true, // Supabase exit rehearsal (4 Dec 2026); off after cutover
-    vercelFallbackDomain: "loveiq-staging.vercel.app",
     // Staging sits behind its password gate; prod's week in count mode finds false positives.
     waf: "off",
     githubEnvironment: "aws-staging",

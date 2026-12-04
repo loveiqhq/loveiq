@@ -382,14 +382,10 @@ describe("edge", () => {
     });
   });
 
-  it("falls back to Vercel for static files S3 doesn't have yet", () => {
+  it("serves static files from S3 alone (Vercel is retired: no fallback origin)", () => {
     const d = site(prod.edge);
-    expect(d.OriginGroups.Items[0].FailoverCriteria.StatusCodes.Items).toEqual(
-      expect.arrayContaining([403, 404])
-    );
-    expect(d.Origins.map((o: { DomainName: string }) => o.DomainName)).toContain(
-      "loveiq-web.vercel.app"
-    );
+    expect(d.OriginGroups).toBeUndefined();
+    expect(JSON.stringify(d.Origins)).not.toMatch(/vercel\.app/);
   });
 
   it("redirects every alias domain from a second distribution (prod only)", () => {
