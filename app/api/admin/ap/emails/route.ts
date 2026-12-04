@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 
 import { beforeData, comparisonRange, parseFilters } from "@features/admin/server/ap/filters";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
-import { buildEmailsPage, fetchEmails, readWindow } from "@features/admin/server/ap/emails";
+import {
+  buildEmailsPage,
+  fetchEmails,
+  fetchNewsletter,
+  readWindow,
+} from "@features/admin/server/ap/emails";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
 
@@ -23,7 +28,7 @@ export async function GET(request: Request) {
   const read = readWindow(filters);
 
   try {
-    const [data, previous] = await Promise.all([
+    const [data, previous, newsletter] = await Promise.all([
       fetchEmails(read.from, read.to),
       // The period before, for the tiles' change only: without it they are shown uncompared
       // rather than the page failing.
@@ -33,10 +38,19 @@ export async function GET(request: Request) {
             return null;
           })
         : Promise.resolve(null),
+      // The newsletters' readers (By newsletter, overall page only): without them that part
+      // shows as unavailable rather than the page failing.
+      scope === "overall"
+        ? fetchNewsletter(filters.from, filters.to).catch((err: unknown) => {
+            logger.warn({ err }, "AP emails: the newsletters' readers are unavailable");
+            return null;
+          })
+        : Promise.resolve(null),
     ]);
-    return NextResponse.json(buildEmailsPage({ data, previous, filters, scope, today, now }), {
-      headers: NO_STORE,
-    });
+    return NextResponse.json(
+      buildEmailsPage({ data, previous, newsletter, filters, scope, today, now }),
+      { headers: NO_STORE }
+    );
   } catch (err) {
     logger.error({ err }, "AP emails page failed");
     return NextResponse.json({ error: "Unable to load the emails page." }, { status: 500 });

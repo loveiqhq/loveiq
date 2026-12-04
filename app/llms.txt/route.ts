@@ -64,6 +64,7 @@ These paths hold no public content and are disallowed in
 - \`/checkout\` — legacy payment redirect.
 - \`/admin\`, \`/api/\`, \`/login\` — internal, authenticated, or non-content endpoints.
 - \`/why\`: one person's answer to an email we sent them, reachable only from that email.
+- \`/email-preferences\`: one reader's email choices, reachable only from the link in their email.
 
 ## Notes for agents
 

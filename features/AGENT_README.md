@@ -32,6 +32,7 @@
 | `contact/`        | `/contact` form pipeline                                                            |
 | `cron/`           | scheduled jobs (invite reminders, fulfillment sweep, discount email, survey-paused) |
 | `email-journeys/` | the reworked emails (phase 1): one design kit, a switch per email, the hourly job   |
+| `newsletter/`     | the newsletter's six emails, the email preferences page, click counts               |
 | `analytics/`      | client tracking + server event ingest                                               |
 | `ux-signals/`     | Marcus's 22 behaviour signals, measured on real visits and proven on the walks      |
 | `admin/`          | internal operator panel (≥280 files, preserves internal subdomain structure)        |

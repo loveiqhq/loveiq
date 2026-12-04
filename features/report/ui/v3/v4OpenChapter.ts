@@ -33,6 +33,30 @@ export function goToV4Chapter(sectionId: string): void {
 }
 
 /**
+ * Keeps a chapter where a jump put it while the page still grows above it. Right after a deep
+ * link's jump, late layout above the chapter (images, deferred sections) pushes it down for about
+ * half a second, and WebKit has no scroll anchoring to hold it. Stops at the reader's first
+ * scroll, tap or key, or after `ms`.
+ */
+export function holdV4Chapter(sectionId: string, ms = 3000): void {
+  if (typeof ResizeObserver === "undefined") return;
+  const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+  const observer = new ResizeObserver(() =>
+    document
+      .getElementById(sectionId)
+      ?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior })
+  );
+  const stop = () => {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    for (const type of inputs) window.removeEventListener(type, stop);
+  };
+  const timer = window.setTimeout(stop, ms);
+  for (const type of inputs) window.addEventListener(type, stop, { passive: true });
+  observer.observe(document.body);
+}
+
+/**
  * Calls `onOpen` when this section is asked to open. `enabled` lets a component
  * that must call its hooks unconditionally (V3Chapter serves V3 too) listen only
  * under V4. `onOpen` should be stable — a state setter wrapped once.

@@ -18,7 +18,7 @@
 
 import type { Resend } from "resend";
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { claimAndSend, wasSent } from "@features/email-journeys/server/send";
+import { claimAndSend } from "@features/email-journeys/server/send";
 import { CREDIT, GUARANTEE_DAYS } from "@features/email-journeys/emails/facts";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
 import {
@@ -65,7 +65,8 @@ import {
 
 const DAY = 86_400_000;
 const LIST_ID = "LoveIQ Newsletter <newsletter.send.loveiq.org>";
-const SENDING_LIMIT = 500;
+/** Readers read per page; every page is read each run, so none is ever left behind. */
+const PAGE_SIZE = 500;
 
 export const CHAPTERS = {
   fantasy: "typical_sexual_fantasy_amp_practice_tendencies",
@@ -178,12 +179,36 @@ async function enrolledUsers(userIds: number[]): Promise<Set<number>> {
   return new Set(rows.map((r) => r.user_id));
 }
 
-/** Newest opt-in per person, people not yet enrolled. */
+/** Newest opt-in per person: people not yet enrolled whose latest answer is still yes. */
 async function newPeople(rows: OptinRow[]): Promise<OptinRow[]> {
   const byUser = new Map<number, OptinRow>();
   for (const r of rows) if (r.user_id && !byUser.has(r.user_id)) byUser.set(r.user_id, r);
   const done = await enrolledUsers([...byUser.keys()]);
-  return [...byUser.values()].filter((r) => !done.has(r.user_id!));
+  const fresh = [...byUser.values()].filter((r) => !done.has(r.user_id!));
+  const yes = await stillYes(fresh.map((r) => r.user_id!));
+  return fresh.filter((r) => yes.has(r.user_id!));
+}
+
+/**
+ * The people whose latest answer to 16015 is still yes: a retake that said no withdraws the
+ * earlier yes (GDPR Art. 7(3)); a survey that left the question unanswered changes nothing.
+ */
+async function stillYes(userIds: number[]): Promise<Set<number>> {
+  const yes = new Set<number>();
+  // In chunks of 200 people: a short address, and far below a read's 1,000-row cap.
+  for (let i = 0; i < userIds.length; i += 200) {
+    const rows = await getJson<Array<{ user_id: number; marketing_opt_in: boolean }>>(
+      `/rest/v1/survey_submission?user_id=in.(${userIds.slice(i, i + 200).join(",")})` +
+        "&marketing_opt_in=not.is.null&select=user_id,marketing_opt_in&order=id.desc"
+    );
+    const seen = new Set<number>();
+    for (const r of rows) {
+      if (seen.has(r.user_id)) continue;
+      seen.add(r.user_id);
+      if (r.marketing_opt_in) yes.add(r.user_id);
+    }
+  }
+  return yes;
 }
 
 async function enrolNewOptins(ctx: NewsletterContext): Promise<number> {
@@ -316,8 +341,9 @@ function readerLinks(
   const site = getEmailSiteUrl();
   const token = encodeURIComponent(generateUnsubscribeToken(email, secret, stage));
   return {
-    prefsUrl: `${site}/email-preferences?t=${token}&from=topics`,
-    unsubscribeUrl: `${site}/email-preferences?t=${token}`,
+    // Through /api/email-preferences/open, which keeps the token out of the page's address.
+    prefsUrl: `${site}/api/email-preferences/open?t=${token}&from=topics`,
+    unsubscribeUrl: `${site}/api/email-preferences/open?t=${token}`,
     oneClick: buildUnsubscribeUrl(email, site, secret, stage),
   };
 }
@@ -425,6 +451,8 @@ async function sendNext(
   const email = sub.app_user?.email?.trim().toLowerCase();
   if (!email || sub.app_user?.processing_restricted_at) return "skipped";
   if (!(await mayEmail(email))) return "skipped";
+  // A retake that said no since they were enrolled ends the series.
+  if (!(await stillYes([sub.user_id])).has(sub.user_id)) return "skipped";
   const links = readerLinks(email, def.stage);
   if (!links) return "held";
   const built = await buildFor(def, sub, {
@@ -455,8 +483,9 @@ async function sendNext(
     await advance(sub.id, next.step, ctx.nowMs);
     return outcome;
   }
-  if (outcome === "already" && (await wasSent(def.stage, target))) {
-    // Sent by an earlier run that stopped before it recorded the step.
+  if (outcome === "already") {
+    // An earlier run claimed this email: it went, or its send or its step was lost on the way.
+    // Move on either way: a lost email beats a double one.
     await advance(sub.id, next.step, ctx.nowMs);
     return "skipped";
   }
@@ -481,24 +510,39 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
     if (switches.get(BACKLOG_FLAG)) run.enrolled.backlog = await enrolBacklog(ctx);
   }
 
-  const subs = await getJson<SubscriberRow[]>(
-    `/rest/v1/newsletter_subscriber?series_step=lt.6&unsubscribed_at=is.null` +
-      `&select=${SUBSCRIBER_SELECT}&order=id.asc&limit=${SENDING_LIMIT}`
-  );
-  for (const sub of subs) {
-    if (ctx.outOfTime()) {
-      run.stoppedEarly = true;
-      break;
-    }
-    try {
-      const outcome = await sendNext(ctx, sub, switches);
-      if (outcome === "sent") run.sent++;
-      else if (outcome === "failed") run.failed++;
-      else if (outcome === "held") run.held++;
-      else if (outcome === "skipped") run.skipped++;
-    } catch (err) {
-      run.failed++;
-      logger.warn({ err, subscriberId: sub.id }, "newsletter: a reader failed");
+  // Read only the readers whose next email is switched on and who are not paused, welcomes
+  // first, then the rest page by page: readers waiting at a held email (email 4 until the paid
+  // guide is live) never crowd a new reader's welcome out of the read.
+  const open = SERIES.filter((s) => switches.get(s.flag)).map((s) => s.step - 1);
+  const nowIso = iso(ctx.nowMs);
+  const groups = [open.filter((step) => step === 0), open.filter((step) => step > 0)];
+  for (const steps of groups) {
+    if (!steps.length) continue;
+    let lastId = 0;
+    for (;;) {
+      const page = await getJson<SubscriberRow[]>(
+        `/rest/v1/newsletter_subscriber?series_step=in.(${steps.join(",")})&unsubscribed_at=is.null` +
+          `&or=(paused_until.is.null,paused_until.lt.${nowIso})&id=gt.${lastId}` +
+          `&select=${SUBSCRIBER_SELECT}&order=id.asc&limit=${PAGE_SIZE}`
+      );
+      for (const sub of page) {
+        if (ctx.outOfTime()) {
+          run.stoppedEarly = true;
+          return run;
+        }
+        try {
+          const outcome = await sendNext(ctx, sub, switches);
+          if (outcome === "sent") run.sent++;
+          else if (outcome === "failed") run.failed++;
+          else if (outcome === "held") run.held++;
+          else if (outcome === "skipped") run.skipped++;
+        } catch (err) {
+          run.failed++;
+          logger.warn({ err, subscriberId: sub.id }, "newsletter: a reader failed");
+        }
+      }
+      if (page.length < PAGE_SIZE) break;
+      lastId = page[page.length - 1]!.id;
     }
   }
   return run;

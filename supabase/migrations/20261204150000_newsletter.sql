@@ -300,9 +300,15 @@ AS $function$
            ((p_to + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
   ),
   staff AS (SELECT id FROM ap_team_user),
+  -- Left: unsubscribed on the preferences page, or on any suppression list entry (a one-click
+  -- unsubscribe from the mail app, another email's unsubscribe, a bounce or a complaint).
   subs AS (
-    SELECT s.id, s.newsletter, s.source, s.enrolled_at, s.unsubscribed_at, s.paused_until
+    SELECT s.id, s.newsletter, s.source, s.enrolled_at, s.paused_until,
+           coalesce(s.unsubscribed_at,
+                    (SELECT min(es.created_at) FROM email_suppression es
+                      WHERE es.email = lower(btrim(u.email)))) AS left_at
       FROM newsletter_subscriber s
+      JOIN app_user u ON u.id = s.user_id
      WHERE NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)
   )
   SELECT json_build_object(
@@ -312,9 +318,9 @@ AS $function$
                'unsubscribed', x.unsubscribed) ORDER BY x.newsletter), '[]'::json)
         FROM (
           SELECT newsletter,
-                 count(*) FILTER (WHERE unsubscribed_at IS NULL) AS active,
-                 count(*) FILTER (WHERE unsubscribed_at IS NULL AND paused_until > now()) AS paused,
-                 count(*) FILTER (WHERE unsubscribed_at IS NOT NULL) AS unsubscribed
+                 count(*) FILTER (WHERE left_at IS NULL) AS active,
+                 count(*) FILTER (WHERE left_at IS NULL AND paused_until > now()) AS paused,
+                 count(*) FILTER (WHERE left_at IS NOT NULL) AS unsubscribed
             FROM subs
            GROUP BY newsletter
         ) x

@@ -9,10 +9,12 @@
 
 import { Resend } from "resend";
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { addToSuppression } from "@shared/emails/suppression";
+import { addToSuppression, suppressionState } from "@shared/emails/suppression";
 import { sanitizeCampaign, verifyUnsubscribeToken } from "@shared/emails/unsubscribe-token";
 import logger from "@shared/observability/logger";
 import { notifySlack, maskEmail, escapeSlack } from "@shared/observability/slack";
+import { isFeatureEnabled } from "@shared/flags/system-flags";
+import { SERIES, STATE_OF_DESIRE_URL, isNewsletterStage, seriesEmail } from "../logic/catalog";
 import { nextSend, isTimeZone, localTime, type SendHour } from "../logic/schedule";
 import { DEFAULT_TIME_ZONE } from "../logic/time-zone";
 
@@ -36,6 +38,13 @@ export const REASONS = [
 export type Reason = (typeof REASONS)[number]["key"];
 
 export const PAUSE_DAYS = 30;
+
+/**
+ * The cookie that carries a footer link's signed token from GET /api/email-preferences/open to
+ * the page and its POSTs: the token names the reader's address, and the page's address is what
+ * Clarity and GA4 record, so the token never stays in it.
+ */
+export const PREFS_COOKIE = "nl_prefs";
 
 export interface PreferencesState {
   frequency: "all" | "weekly";
@@ -92,11 +101,21 @@ export async function subscriberFor(email: string): Promise<SubscriberRow | null
 const WEEKDAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export function stateOf(sub: SubscriberRow, nowMs = Date.now()): PreferencesState {
+/**
+ * What the page shows. `suppressed`: the address is on the suppression list, which is all a mail
+ * app's one-click unsubscribe leaves. `open`: whether an email's switch is on. An email that is
+ * switched off, or has nowhere to send the reader yet, holds them there, so no date is promised.
+ */
+export function stateOf(
+  sub: SubscriberRow,
+  nowMs: number,
+  facts: { suppressed: boolean; open: (flag: string) => boolean }
+): PreferencesState {
   const tz = isTimeZone(sub.time_zone) ? sub.time_zone : DEFAULT_TIME_ZONE;
   const paused = sub.paused_until && Date.parse(sub.paused_until) > nowMs ? sub.paused_until : null;
+  const unsubscribed = Boolean(sub.unsubscribed_at) || facts.suppressed;
   let nextEmail: string | null = null;
-  if (!sub.unsubscribed_at && sub.topics.includes("sexuality")) {
+  if (!unsubscribed && sub.topics.includes("sexuality")) {
     const next = nextSend(
       {
         enrolledAt: Date.parse(sub.enrolled_at),
@@ -108,7 +127,9 @@ export function stateOf(sub: SubscriberRow, nowMs = Date.now()): PreferencesStat
       },
       nowMs
     );
-    if (next && "at" in next) {
+    const def = next && "at" in next ? seriesEmail(next.step) : null;
+    const held = !def || !facts.open(def.flag) || (def.step === 6 && !STATE_OF_DESIRE_URL);
+    if (next && "at" in next && !held) {
       const t = localTime(Math.max(next.at, nowMs), tz);
       const day =
         next.at - nowMs > 7 * 86_400_000
@@ -121,9 +142,26 @@ export function stateOf(sub: SubscriberRow, nowMs = Date.now()): PreferencesStat
     frequency: sub.frequency,
     topics: sub.topics,
     pausedUntil: paused,
-    unsubscribed: Boolean(sub.unsubscribed_at),
+    unsubscribed,
     nextEmail,
   };
+}
+
+/** The page's state for this reader: their row, the suppression list and the email switches. */
+export async function readState(
+  email: string,
+  sub: SubscriberRow,
+  nowMs = Date.now()
+): Promise<PreferencesState> {
+  const [suppression, on] = await Promise.all([
+    suppressionState(email),
+    Promise.all(SERIES.map((s) => isFeatureEnabled(s.flag, false))),
+  ]);
+  const open = new Set(SERIES.filter((_, i) => on[i]).map((s) => s.flag as string));
+  return stateOf(sub, nowMs, {
+    suppressed: suppression === "suppressed",
+    open: (flag) => open.has(flag),
+  });
 }
 
 async function patch(id: number, body: Record<string, unknown>): Promise<void> {
@@ -147,11 +185,12 @@ async function logEvent(row: Record<string, unknown>): Promise<void> {
 
 export type Choice = { kind: "weekly" } | { kind: "pause" } | { kind: "topics"; topics: Topic[] };
 
+/** Saves the reader's choice and returns their row as it now is. */
 export async function saveChoice(
   sub: SubscriberRow,
   choice: Choice,
   campaign: string
-): Promise<PreferencesState> {
+): Promise<SubscriberRow> {
   const now = Date.now();
   if (choice.kind === "weekly") {
     await patch(sub.id, { frequency: "weekly", paused_until: null });
@@ -161,18 +200,18 @@ export async function saveChoice(
       frequency: "weekly",
       campaign: campaign || null,
     });
-    return stateOf({ ...sub, frequency: "weekly", paused_until: null }, now);
+    return { ...sub, frequency: "weekly", paused_until: null };
   }
   if (choice.kind === "pause") {
     const until = new Date(now + PAUSE_DAYS * 86_400_000).toISOString();
     await patch(sub.id, { paused_until: until });
     await logEvent({ subscriber_id: sub.id, kind: "paused", campaign: campaign || null });
-    return stateOf({ ...sub, paused_until: until }, now);
+    return { ...sub, paused_until: until };
   }
   const topics = [...new Set(choice.topics)];
   await patch(sub.id, { topics, paused_until: null });
   await logEvent({ subscriber_id: sub.id, kind: "saved", topics, campaign: campaign || null });
-  return stateOf({ ...sub, topics, paused_until: null }, now);
+  return { ...sub, topics, paused_until: null };
 }
 
 async function pingSlack(text: string): Promise<void> {
@@ -191,8 +230,15 @@ export async function unsubscribe(
   reason: Reason | null,
   note: string | null
 ): Promise<boolean> {
-  const written = await addToSuppression(email, "unsubscribed", { campaign, channel: "footer" });
-  if (!written) return false;
+  // Already on the list (a mail app's one-click unsubscribe, a bounce): nothing to add, and the
+  // list keeps one row per address, so a second insert would be refused.
+  const listed = (await suppressionState(email)) === "suppressed";
+  if (
+    !listed &&
+    !(await addToSuppression(email, "unsubscribed", { campaign, channel: "footer" }))
+  ) {
+    return false;
+  }
   if (sub) {
     await patch(sub.id, {
       unsubscribed_at: new Date().toISOString(),
@@ -212,27 +258,49 @@ export async function unsubscribe(
   return true;
 }
 
+/** How long after leaving the signed link can still undo it ("Unsubscribed by mistake?"). */
+export const RESUBSCRIBE_WINDOW_MS = 24 * 3_600_000;
+
 /**
- * "Unsubscribed by mistake? Resubscribe": the reader's own click on their signed link, a new
- * yes to the newsletter. Lifts only their own unsubscribe (never a bounce or a spam complaint)
- * and tells Resend they are subscribed again.
+ * "Unsubscribed by mistake? Resubscribe": undoes the reader's own newsletter unsubscribe, made
+ * on this page within RESUBSCRIBE_WINDOW_MS, from a newsletter email's link. The footer link is
+ * a bearer token that a forwarded email hands on, so it may only undo that recent mistake: never
+ * an older unsubscribe, one made from another email, a bounce or a spam complaint (those need a
+ * new yes in the survey, or a word to hello@loveiq.org).
  */
 export async function resubscribe(
   email: string,
   sub: SubscriberRow | null,
-  campaign: string
-): Promise<boolean> {
+  campaign: string,
+  nowMs = Date.now()
+): Promise<"ok" | "not_allowed" | "failed"> {
+  if (!isNewsletterStage(campaign)) return "not_allowed";
+  const rows = await getJson<Array<{ source_campaign: string | null; created_at: string }>>(
+    `/rest/v1/email_suppression?email=eq.${encodeURIComponent(email)}&select=reason,source_campaign,created_at&limit=5`
+  );
+  const row = (
+    rows as Array<{ reason?: string; source_campaign: string | null; created_at: string }>
+  )[0];
+  if (
+    !row ||
+    row.reason !== "unsubscribed" ||
+    !isNewsletterStage(row.source_campaign ?? "") ||
+    !(nowMs - Date.parse(row.created_at) <= RESUBSCRIBE_WINDOW_MS)
+  ) {
+    return "not_allowed";
+  }
   const res = await supabaseFetch(
     `/rest/v1/email_suppression?email=eq.${encodeURIComponent(email)}&reason=eq.unsubscribed`,
     { method: "DELETE", headers: { Prefer: "return=minimal" } }
   );
-  if (!res.ok) return false;
+  if (!res.ok) return "failed";
   const key = process.env.RESEND_API_KEY;
   if (key) {
     try {
       const { error } = await new Resend(key).contacts.update({ email, unsubscribed: false });
-      if (error && error.name !== "not_found")
+      if (error && error.name !== "not_found") {
         logger.warn({ error: error.name }, "newsletter: Resend resubscribe failed");
+      }
     } catch (err) {
       logger.warn({ err }, "newsletter: Resend resubscribe failed");
     }
@@ -242,10 +310,10 @@ export async function resubscribe(
       unsubscribed_at: null,
       unsubscribe_reason: null,
       unsubscribe_note: null,
-      resubscribed_at: new Date().toISOString(),
+      resubscribed_at: new Date(nowMs).toISOString(),
     });
     await logEvent({ subscriber_id: sub.id, kind: "resubscribed", campaign: campaign || null });
   }
   await pingSlack(`:bell: Newsletter resubscribe — ${escapeSlack(maskEmail(email))}`);
-  return true;
+  return "ok";
 }

@@ -6,8 +6,10 @@
  * page that confirms either. Reached from a newsletter email's footer with its signed link.
  */
 
-import { useState, type FC } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FC } from "react";
 import { getCsrfToken } from "@shared/http/csrf-client";
+import { LoveIQMark, LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 
 type Topic = "sexuality" | "anxiety" | "assessments" | "guides" | "product";
 type Reason =
@@ -44,7 +46,8 @@ type Screen = "prefs" | "reason" | "unsubscribed" | "saved";
 type Choice = "weekly" | "pause" | "topics";
 
 interface Props {
-  token: string | null;
+  /** The signed link checked out (its token waits in a cookie, out of the page's address). */
+  linked: boolean;
   initial: PreferencesState | null;
   /** "topics" from the footer's "Choose your topics" link. */
   from: string | null;
@@ -52,28 +55,10 @@ interface Props {
 
 const Header: FC = () => (
   <header className="flex items-center justify-between border-b border-[#e9e6ee] px-5 py-4">
-    <a href="/" className="flex items-center gap-2" aria-label="LoveIQ home">
-      <img
-        src="/images/loveiq-mark-512.png"
-        alt=""
-        width={24}
-        height={24}
-        className="h-6 w-6 rounded-md"
-      />
-      <span className="font-serif text-[20px] font-bold text-[#161021]">
-        Love
-        <span
-          style={{
-            background: "linear-gradient(105deg,#d05976 20%,#c167cf 48%,#8887f6 79%)",
-            WebkitBackgroundClip: "text",
-            backgroundClip: "text",
-            color: "transparent",
-          }}
-        >
-          IQ
-        </span>
-      </span>
-    </a>
+    <Link href="/" className="flex items-center gap-2" aria-label="LoveIQ home">
+      <LoveIQMark width={27} height={24} className="h-6 w-[27px]" />
+      <LoveIQWordmark className="text-[20px]" loveClassName="text-[#161021]" />
+    </Link>
     <span className="text-[12px] font-semibold text-[#6b6678]">Email preferences</span>
   </header>
 );
@@ -210,7 +195,7 @@ function savedCopy(state: PreferencesState, choice: Choice): { title: string; bo
   };
 }
 
-const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
+const EmailPreferences: FC<Props> = ({ linked, initial, from }) => {
   const [screen, setScreen] = useState<Screen>(initial?.unsubscribed ? "unsubscribed" : "prefs");
   const [state, setState] = useState<PreferencesState | null>(initial);
   const [choice, setChoice] = useState<Choice>(from === "topics" ? "topics" : "weekly");
@@ -221,12 +206,21 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const firstScreen = useRef(true);
 
-  if (!token) {
+  // A new screen replaces the button the reader used: move focus to its title, so a screen
+  // reader says where they are now.
+  useEffect(() => {
+    if (firstScreen.current) firstScreen.current = false;
+    else titleRef.current?.focus();
+  }, [screen]);
+
+  if (!linked) {
     return (
       <div className="mx-auto flex min-h-screen max-w-[420px] flex-col bg-white font-sans text-[#161021]">
         <Header />
-        <main className="flex flex-col gap-3 px-5 py-7">
+        <main id="main-content" className="flex flex-col gap-3 px-5 py-7">
           <h1 className="font-serif text-[30px] font-semibold leading-[1.2]">
             This link has expired
           </h1>
@@ -255,7 +249,6 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
     setError(null);
     const r = await post({
       action: "save",
-      token,
       choice: choice === "topics" ? { kind: "topics", topics } : { kind: choice },
     });
     setBusy(false);
@@ -266,11 +259,12 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
   }
 
   async function leave(withReason: boolean) {
+    // "Skip and unsubscribe" sends no reason, so the page must not thank them for one.
+    if (!withReason) setReason(null);
     setBusy(true);
     setError(null);
     const r = await post({
       action: "unsubscribe",
-      token,
       reason: withReason ? reason : null,
       note: withReason && note.trim() ? note.trim().slice(0, 1000) : null,
     });
@@ -283,7 +277,7 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
   async function comeBack() {
     setBusy(true);
     setError(null);
-    const r = await post({ action: "resubscribe", token });
+    const r = await post({ action: "resubscribe" });
     setBusy(false);
     if (!r.ok) return setError(String(r.data.error ?? "Something went wrong. Please try again."));
     if (r.data.state) setState(r.data.state as PreferencesState);
@@ -304,7 +298,9 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
   const shell = (children: React.ReactNode) => (
     <div className="mx-auto flex min-h-screen max-w-[420px] flex-col bg-white font-sans text-[#161021]">
       <Header />
-      <main className="flex flex-1 flex-col gap-5 px-5 pb-6 pt-7">{children}</main>
+      <main id="main-content" className="flex flex-1 flex-col gap-5 px-5 pb-6 pt-7">
+        {children}
+      </main>
     </div>
   );
 
@@ -365,7 +361,11 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
     return shell(
       <>
         <div className="flex flex-col gap-2.5">
-          <h1 className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em]">
+          <h1
+            ref={titleRef}
+            tabIndex={-1}
+            className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em] outline-none"
+          >
             Want less, not nothing?
           </h1>
           <p className="text-[15px] leading-[1.6] text-[#3f3a4d]">
@@ -410,7 +410,11 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
     return shell(
       <>
         <div className="flex flex-col gap-2.5">
-          <h1 className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em]">
+          <h1
+            ref={titleRef}
+            tabIndex={-1}
+            className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em] outline-none"
+          >
             What made you leave?
           </h1>
           <p className="text-[15px] leading-[1.6] text-[#3f3a4d]">
@@ -454,7 +458,7 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
             maxLength={1000}
             rows={3}
             placeholder="Tell us in your own words"
-            className="rounded-xl border border-[#d6d2de] px-3 py-2.5 text-[16px] text-[#161021] placeholder:text-[#8a8597] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#795fc8]"
+            className="rounded-xl border border-[#d6d2de] px-3 py-2.5 text-[16px] text-[#161021] placeholder:text-[#6b6678] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#795fc8]"
           />
         </label>
         {errorBox}
@@ -475,7 +479,11 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
       <>
         <div className="flex flex-col gap-4 pt-2">
           <IconCircle kind="mail" />
-          <h1 className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em]">
+          <h1
+            ref={titleRef}
+            tabIndex={-1}
+            className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em] outline-none"
+          >
             You’re unsubscribed
           </h1>
           <p className="text-[15px] leading-[1.6] text-[#3f3a4d]">
@@ -530,7 +538,11 @@ const EmailPreferences: FC<Props> = ({ token, initial, from }) => {
     <>
       <div className="flex flex-col gap-4 pt-2">
         <IconCircle kind="check" />
-        <h1 className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em]">
+        <h1
+          ref={titleRef}
+          tabIndex={-1}
+          className="font-serif text-[30px] font-semibold leading-[1.2] tracking-[-0.01em] outline-none"
+        >
           {copy.title}
         </h1>
         <p className="text-[15px] leading-[1.6] text-[#3f3a4d]">{copy.body}</p>

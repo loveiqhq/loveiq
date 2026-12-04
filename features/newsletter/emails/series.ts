@@ -10,6 +10,7 @@
  */
 
 import type { KitEmail } from "@features/email-journeys/emails/kit";
+import { greetingName } from "@features/unlock-feedback/logic/audience";
 import {
   callout,
   chapterList,
@@ -55,9 +56,9 @@ export interface Common {
   unsubscribeUrl: string;
 }
 
+/** The greeting's name as the other emails clean it ("alex" → "Alex"; "j", "user_123" → none). */
 function name(firstName: string | null): string | null {
-  const n = firstName?.trim();
-  return n ? n : null;
+  return greetingName(firstName);
 }
 
 function hi(firstName: string | null): string {

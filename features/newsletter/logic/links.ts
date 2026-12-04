@@ -29,8 +29,7 @@ export function newsletterClickKind(link: unknown): LinkKind | null {
     return null;
   }
   if (u.protocol === "mailto:") return "admin";
-  if (u.pathname.startsWith("/email-preferences") || u.pathname.startsWith("/api/unsubscribe")) {
-    return "admin";
-  }
+  const admin = ["/email-preferences", "/api/email-preferences", "/api/unsubscribe"];
+  if (admin.some((p) => u.pathname.startsWith(p))) return "admin";
   return u.searchParams.get("utm_content") === MAIN_LINK ? "main" : "other";
 }
