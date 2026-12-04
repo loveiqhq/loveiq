@@ -802,7 +802,7 @@ export async function proxy(request: NextRequest) {
     // Each is NULL on the row when absent (recordVisit.ts cleans them again where it writes).
     const referrerHost = hostOfReferrer(
       request.headers.get("referer"),
-      new URL(request.url).hostname
+      publicUrl(request).hostname
     );
     if (referrerHost) requestHeaders.set("x-liq-new-visit-ref", referrerHost);
     const utmMedium = sanitizeUtmSource(request.nextUrl.searchParams.get("utm_medium"));

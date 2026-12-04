@@ -17,4 +17,4 @@ export const BOT_UA_REGEX =
  * then on those tools' page loads are no longer visits, so visitors read slightly lower. It is
  * the deploy day: set it to the day the change reaches production.
  */
-export const BOTS_WIDENED_FROM = "3 Dec 2026";
+export const BOTS_WIDENED_FROM = "4 Dec 2026";
