@@ -361,17 +361,23 @@ export const PRACTICES: Practice[] = [
   },
 ];
 
-/** The three stages: their theme and their practices (indexes into PRACTICES). */
-export const STAGES: Array<{ theme: string; items: number[] }> = [
+/**
+ * The three stages: the weeks each spans (the board's own stage data; the roadmap's bars span
+ * the same week columns), their theme and their practices (indexes into PRACTICES).
+ */
+export const STAGES: Array<{ weeks: string; theme: string; items: number[] }> = [
   {
+    weeks: "Weeks 1–3",
     theme: "Get out of your head",
     items: [0, 1],
   },
   {
+    weeks: "Weeks 3–5",
     theme: "Make peace with your body",
     items: [2, 3],
   },
   {
+    weeks: "Weeks 4–8 and beyond",
     theme: "Make intimacy yours",
     items: [4, 5, 6],
   },

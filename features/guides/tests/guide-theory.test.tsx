@@ -27,6 +27,10 @@ const wait = (ms: number) =>
   act(() => {
     vi.advanceTimersByTime(ms);
   });
+const nextFrame = () =>
+  act(() => {
+    vi.advanceTimersToNextFrame();
+  });
 
 const section = () =>
   render(<Theory copy={THEORY} tabs={WHY_TABS} shifts={SHIFTS} moreBeliefs={MORE_BELIEFS} />);
@@ -49,7 +53,9 @@ const marked = () => [
 const at = (n: number) => [[n], [n], [n]];
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+  });
 });
 afterEach(() => {
   cleanup();
@@ -166,8 +172,18 @@ describe("the theory's parts", () => {
       ["theory_part_opened", "1"],
     ]);
   });
+});
 
-  it("on phones, picks the part a swipe leaves in the middle", () => {
+/**
+ * Phones swipe through the parts on a native scroll-snap strip, run as the report's decks run
+ * theirs (V3DimensionDeck, useSciPager): the part on show is read from the strip once a frame,
+ * switching past 60% of the way; a tap scrolls the strip itself, marks its part at once and holds
+ * it while the strip glides past the others; nothing the page renders scrolls the strip back.
+ * Mark, 3 Dec: "The theory piece on mobile isn't properly horizontal scrollable and navigatable".
+ */
+describe("the parts on phones", () => {
+  /** jsdom lays nothing out: a 300px strip, 300px parts one after another, each as tall as given. */
+  const onPhone = (heights = [500, 700, 600, 900]) => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === PHONE,
       media: query,
@@ -176,16 +192,160 @@ describe("the theory's parts", () => {
     }));
     section();
     const strip = slide(1).parentElement as HTMLElement;
-    strip.scrollTo = vi.fn(); // jsdom has none
-    // jsdom lays nothing out: a 300px strip, one 300px part after another.
-    Object.defineProperty(strip, "clientWidth", { value: 300 });
+    const scrollTo = vi.fn();
+    strip.scrollTo = scrollTo; // jsdom has none
+    Object.defineProperties(strip, {
+      clientWidth: { value: 300 },
+      scrollWidth: { value: 1200 },
+    });
     Array.from(strip.children).forEach((c, k) =>
-      Object.defineProperties(c, { offsetLeft: { value: k * 300 }, offsetWidth: { value: 300 } })
+      Object.defineProperties(c, {
+        offsetLeft: { value: k * 300 },
+        offsetWidth: { value: 300 },
+        offsetHeight: { value: heights[k] },
+      })
     );
-    strip.scrollLeft = 300;
+    nextFrame();
+    return { strip, scrollTo };
+  };
+  /** The strip moved to x: by a finger, or by its own glide. */
+  const scrollStrip = (strip: HTMLElement, x: number) => {
+    strip.scrollLeft = x;
     fireEvent.scroll(strip);
+    nextFrame();
+  };
+  const rests = (strip: HTMLElement) => fireEvent(strip, new Event("scrollend"));
+  const root = () => screen.getByRole("navigation", { name: THEORY.navLabel }).parentElement!;
+
+  it("follow a swipe once it is past 60% of the way to the next part, and never scroll it", () => {
+    const { strip, scrollTo } = onPhone();
+    scrollStrip(strip, 150);
+    expect(marked()).toEqual(at(1));
+    scrollStrip(strip, 181);
     expect(marked()).toEqual(at(2));
+    // Back under halfway, but not 60% of the way back: a finger resting near the middle
+    // doesn't flick the part to and fro.
+    scrollStrip(strip, 130);
+    expect(marked()).toEqual(at(2));
+    scrollStrip(strip, 119);
+    expect(marked()).toEqual(at(1));
+    scrollStrip(strip, 300);
+    rests(strip);
+    expect(marked()).toEqual(at(2));
+    expect(scrollTo).not.toHaveBeenCalled();
     wait(400);
     expect(tracked()).toEqual([["theory_part_opened", "2"]]);
+  });
+
+  it("scroll the strip itself on a tap, marking the part at once and holding it on the way", () => {
+    const { strip, scrollTo } = onPhone();
+    fireEvent.click(dot(4));
+    expect(scrollTo).toHaveBeenCalledWith({ left: 900, behavior: "smooth" });
+    expect(marked()).toEqual(at(4));
+    // The glide passes parts 2 and 3: the pager stays on 4.
+    scrollStrip(strip, 300);
+    expect(marked()).toEqual(at(4));
+    scrollStrip(strip, 640);
+    expect(marked()).toEqual(at(4));
+    scrollStrip(strip, 900);
+    rests(strip);
+    expect(marked()).toEqual(at(4));
+    // Landed: the strip leads again.
+    scrollStrip(strip, 600);
+    expect(marked()).toEqual(at(3));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    // The pager's arrows and the pills scroll it the same way.
+    fireEvent.click(prev());
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 300, behavior: "smooth" });
+    expect(marked()).toEqual(at(2));
+    fireEvent.click(tabs()[0]!);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: "smooth" });
+    expect(marked()).toEqual(at(1));
+  });
+
+  it("let the reader take a glide over", () => {
+    const { strip } = onPhone();
+    fireEvent.click(next());
+    expect(marked()).toEqual(at(2));
+    fireEvent.pointerDown(strip);
+    scrollStrip(strip, 30);
+    expect(marked()).toEqual(at(1));
+  });
+
+  it("glide without motion for a reader who asks for less", () => {
+    const { scrollTo } = onPhone();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === PHONE || query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    fireEvent.click(dot(3));
+    expect(scrollTo).toHaveBeenCalledWith({ left: 600, behavior: "auto" });
+  });
+
+  it("fit the strip to its part only once it rests, never under a moving finger", () => {
+    const { strip } = onPhone([500, 700, 600, 900]);
+    expect(strip.style.height).toBe("500px");
+    scrollStrip(strip, 181);
+    expect(marked()).toEqual(at(2));
+    expect(strip.style.height).toBe("500px");
+    scrollStrip(strip, 300);
+    rests(strip);
+    expect(strip.style.height).toBe("700px");
+    // Where the engine sends no scrollend, 150 ms still at a part counts as resting (the frame
+    // the reading waited for is part of it).
+    scrollStrip(strip, 600);
+    wait(100);
+    expect(strip.style.height).toBe("700px");
+    wait(50);
+    expect(strip.style.height).toBe("600px");
+    // Held between two parts (a finger that stopped), it doesn't.
+    scrollStrip(strip, 750);
+    wait(1000);
+    expect(strip.style.height).toBe("600px");
+  });
+
+  it("bring a new part's top into view once it rests, if the reader is further down", () => {
+    const { strip } = onPhone();
+    const into = vi.fn();
+    root().scrollIntoView = into;
+    const top = vi.spyOn(root(), "getBoundingClientRect");
+    top.mockReturnValue({ top: -400 } as DOMRect);
+    // Next, from the pager under the part.
+    fireEvent.click(next());
+    expect(into).not.toHaveBeenCalled();
+    scrollStrip(strip, 300);
+    rests(strip);
+    expect(into).toHaveBeenCalledTimes(1);
+    expect(into).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    // Resting again on the same part moves nothing; nor does a part whose top shows.
+    rests(strip);
+    top.mockReturnValue({ top: 120 } as DOMRect);
+    scrollStrip(strip, 600);
+    rests(strip);
+    expect(into).toHaveBeenCalledTimes(1);
+  });
+
+  it("move the pills along, so the part on show has its pill in view", () => {
+    const { strip } = onPhone();
+    const nav = screen.getByRole("navigation", { name: THEORY.navLabel });
+    const navTo = vi.fn();
+    nav.scrollTo = navTo;
+    nav.style.paddingLeft = "16px";
+    vi.spyOn(nav, "getBoundingClientRect").mockReturnValue({ left: 0, right: 300 } as DOMRect);
+    // Four 120px pills, 10px apart, after the 16px gutter: the third and fourth are cut off.
+    tabs().forEach((pill, k) =>
+      vi
+        .spyOn(pill, "getBoundingClientRect")
+        .mockReturnValue({ left: 16 + k * 130, right: 136 + k * 130 } as DOMRect)
+    );
+    scrollStrip(strip, 300);
+    expect(marked()).toEqual(at(2));
+    expect(navTo).not.toHaveBeenCalled();
+    scrollStrip(strip, 900);
+    expect(marked()).toEqual(at(4));
+    expect(navTo).toHaveBeenCalledWith({ left: 390, behavior: "smooth" });
   });
 });

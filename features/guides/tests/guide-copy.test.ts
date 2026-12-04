@@ -62,9 +62,12 @@ describe("the guide's words", () => {
   });
 });
 
-/** Where a number is no claim: colours, labels with a slot, durations, dates of works, links. */
+/**
+ * Where a number is no claim: colours, labels with a slot, durations (a stage's weeks on the
+ * roadmap, as the week columns), dates of works, links.
+ */
 const NOT_CLAIMS =
-  /\.(ink|bg|cover|url|by|authors|src|meta|time|freq|slide|star|step|next|statSource)$|\.next\[\d+\]$|^(WEEKS|MATCH_QUESTIONS|SOURCES)\b|^PAPERS\[\d+\]\.authors/;
+  /\.(ink|bg|cover|url|by|authors|src|meta|time|freq|weeks|slide|star|step|next|statSource)$|\.next\[\d+\]$|^(WEEKS|MATCH_QUESTIONS|SOURCES)\b|^PAPERS\[\d+\]\.authors/;
 
 describe("the guide's figures", () => {
   it("are the board's, each listed where it stands (the unverified ones are on Mark's list)", () => {

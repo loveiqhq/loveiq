@@ -80,12 +80,11 @@ const CHEVRON = <path d="M6 9l6 6 6-6" />;
 
 /**
  * "Typical for this challenge": on wider screens each row shows the chips that fit (two lines for
- * the first row, one for the rest) and opens to all; on phones each row is a button that opens a
- * swipeable strip of chips, the first open from the start.
+ * the first row, one for the rest) and opens to all; on phones every row shows all its chips in a
+ * strip that swipes.
  */
 export function TypicalRows({ rows, copy }: { rows: TypicalRow[]; copy: Copy }) {
   const [open, setOpen] = useState<Record<number, boolean>>({});
-  const [openPhone, setOpenPhone] = useState<Record<number, boolean>>({ 0: true });
   const m = useMeasure();
 
   return (
@@ -159,60 +158,36 @@ export function TypicalRows({ rows, copy }: { rows: TypicalRow[]; copy: Copy }) 
         })}
       </div>
 
+      {/* Mark, 3 Dec: every row as an opened row was, its chips in a strip that swipes. The space
+          under the strip is the row's own padding (the board's margin collapsed out of the row,
+          leaving a white band above the next row's line). */}
       <div className="hidden max-[640px]:block">
-        {rows.map((row, ri) => {
-          const isOpen = !!openPhone[ri];
-          return (
-            <div
-              key={row.title}
-              className={`${ri ? "border-t border-ap-line" : ""} ${isOpen ? "bg-[#faf8fd]" : "bg-white"}`}
-            >
-              <button
-                className="w-full flex items-center justify-between gap-[12px] min-h-[64px] py-[14px] px-[20px] box-border border-0 bg-transparent text-left text-ap-ink"
-                type="button"
-                onClick={() => setOpenPhone((o) => ({ ...o, [ri]: !o[ri] }))}
-                aria-expanded={isOpen}
-              >
-                <span className="flex flex-col gap-[2px] min-w-0">
-                  <span className="font-bold text-[16px]">{row.title}</span>
-                  <span className="text-[13px] text-ap-muted">{row.sub}</span>
-                </span>
-                <span
-                  className="flex-none w-[32px] h-[32px] box-content rounded-full border border-[#1610211f] bg-white inline-flex items-center justify-center"
-                  aria-hidden="true"
-                >
-                  <svg
-                    className={`motion-safe:[transition:transform_.2s] ${isOpen ? "rotate-180" : ""}`}
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#6b5b95"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    {CHEVRON}
-                  </svg>
-                </span>
-              </button>
-              {isOpen && (
-                <div className="mt-0 mx-[12px] mb-[14px] py-[12px] rounded-[16px] bg-white border border-[#ece6f5]">
-                  <ScrollStrip className="m-swipe flex gap-[8px] overflow-x-auto [scroll-snap-type:x_mandatory] [scroll-padding:0_12px] px-[12px]">
-                    {row.chips.map((c) => (
-                      <span
-                        key={c}
-                        className={`flex-[0_0_72%] box-border py-[10px] px-[14px] rounded-[12px] text-[14px] leading-[1.4] flex items-center [scroll-snap-align:start] ${CHIP[row.kind]}`}
-                      >
-                        {c}
-                      </span>
-                    ))}
-                  </ScrollStrip>
-                </div>
-              )}
+        {rows.map((row, ri) => (
+          <div
+            key={row.title}
+            className={`bg-[#faf8fd] pb-[14px] ${ri ? "border-t border-ap-line" : ""}`}
+          >
+            <div className="flex flex-col gap-[2px] py-[14px] px-[20px] text-ap-ink">
+              <span className="font-bold text-[16px]">{row.title}</span>
+              <span className="text-[13px] text-ap-muted">{row.sub}</span>
             </div>
-          );
-        })}
+            <div className="mx-[12px] py-[12px] rounded-[16px] bg-white border border-[#ece6f5]">
+              <ScrollStrip
+                label={row.title}
+                className="m-swipe flex gap-[8px] overflow-x-auto [scroll-snap-type:x_mandatory] [scroll-padding:0_12px] px-[12px]"
+              >
+                {row.chips.map((c) => (
+                  <span
+                    key={c}
+                    className={`flex-[0_0_72%] box-border py-[10px] px-[14px] rounded-[12px] text-[14px] leading-[1.4] flex items-center [scroll-snap-align:start] ${CHIP[row.kind]}`}
+                  >
+                    {c}
+                  </span>
+                ))}
+              </ScrollStrip>
+            </div>
+          </div>
+        ))}
       </div>
     </>
   );
