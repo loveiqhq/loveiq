@@ -205,10 +205,10 @@ services:
     ports: ["127.0.0.1:8000:8000"]
     environment:
       SUPABASE_ORIGIN: ${SUPABASE_ORIGIN:-https://supabase.invalid}
-      SB_SECRET_KEY: ${SB_SECRET_KEY:-unset}
-      SB_PUBLISHABLE_KEY: ${SB_PUBLISHABLE_KEY:-unset}
-      SERVICE_ROLE_JWT: ${SERVICE_ROLE_JWT:-unset}
-      ANON_JWT: ${ANON_JWT:-unset}
+      SB_SECRET_KEY: ${SB_SECRET_KEY:-} # deploy.sh refuses local mode unless set and well-formed (never a default)
+      SB_PUBLISHABLE_KEY: ${SB_PUBLISHABLE_KEY:-}
+      SERVICE_ROLE_JWT: ${SERVICE_ROLE_JWT:-}
+      ANON_JWT: ${ANON_JWT:-}
       GOMEMLIMIT: 48MiB
     volumes:
       - /opt/loveiq/run/gateway:/etc/caddy/active:ro # Caddyfile.local or .supabase, installed by deploy.sh
@@ -297,6 +297,9 @@ services:
       GOTRUE_RATE_LIMIT_VERIFY: "300"
       GOTRUE_RATE_LIMIT_OTP: "300"
       GOTRUE_RATE_LIMIT_TOKEN_REFRESH: "1500"
+      # Keyed per viewer: edge Caddy overwrites X-Real-IP from CloudFront's viewer address; the gateway marks the
+      # app's own server-side calls "internal" (one bucket, hence the 10x limits above).
+      GOTRUE_RATE_LIMIT_HEADER: X-Real-IP
       GOTRUE_LOG_LEVEL: warn
     read_only: true
     tmpfs: ["/tmp"]

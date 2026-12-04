@@ -52,6 +52,13 @@
 		}
 		request_header @apikey_only Authorization "Bearer {http.request.header.apikey}"
 
+		# Auth rate limits key on X-Real-IP (GOTRUE_RATE_LIMIT_HEADER). Public requests carry the viewer's address,
+		# set by edge Caddy; the app's own calls have none and share one "internal" bucket. X-Forwarded-For is
+		# partly client-controlled through CloudFront, so it is replaced by the same value.
+		@no_real_ip not header X-Real-IP *
+		request_header @no_real_ip X-Real-IP internal
+		request_header X-Forwarded-For {http.request.header.X-Real-IP}
+
 		# Like Supabase's gateway: the data API wants a key (any client that has one sends it). The Auth routes
 		# stay open, since OAuth clients (Claude, for Jarvis) call the token and authorize endpoints without one.
 		@rest_no_key {
