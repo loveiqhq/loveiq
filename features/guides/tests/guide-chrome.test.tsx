@@ -55,6 +55,18 @@ describe("the header", () => {
     );
   });
 
+  // Mark, 3 Dec: "The logo on the top will be our standard logo right?" The site's own mark and
+  // wordmark (shared/ui/branding), as the landing page's bar draws them.
+  it("leads with LoveIQ's standard logo, the mark and the wordmark", () => {
+    page();
+    const home = within(screen.getByRole("banner")).getByRole("link", { name: "LoveIQ" });
+    const mark = home.querySelector("img");
+    expect(mark).not.toBeNull();
+    expect(mark!.getAttribute("src")).toContain("/images/loveiq-mark.svg");
+    expect(mark).toHaveAttribute("alt", "");
+    expect(within(home).getByRole("img", { name: "LoveIQ" })).toBeInTheDocument();
+  });
+
   it("opens the contents in three groups, and closes as a section is picked", () => {
     page();
     fireEvent.click(toggle());

@@ -179,6 +179,19 @@ describe("the practices section", () => {
     screen.getByRole("button", { name: `Previous practice: ${PRACTICES[0]!.name}` });
   });
 
+  // Mark, 3 Dec: "On mobile the roadmap is missing the time labels." Below 900px the eight week
+  // columns give way to one bar per stage, so each bar says its weeks, as the board's own stage
+  // data has them; it leads the bar, so a screen reader hears it before the stage's name.
+  it("gives each stage's bar its weeks, ahead of its theme", () => {
+    page();
+    expect(STAGES.map((s) => s.weeks)).toEqual(["Weeks 1–3", "Weeks 3–5", "Weeks 4–8 and beyond"]);
+    for (const stage of STAGES) {
+      const bar = screen.getByText(stage.theme, { selector: "div" }).parentElement!;
+      expect(bar.firstElementChild).toHaveTextContent(stage.weeks);
+      expect(bar).toHaveTextContent(new RegExp(`^${stage.weeks}${stage.theme}`));
+    }
+  });
+
   it("picks a practice from the roadmap, the dots and every arrow, and marks it everywhere", () => {
     page();
     fireEvent.click(tile(4));
@@ -459,8 +472,15 @@ describe("a link to #practice-N", () => {
   });
 });
 
+/**
+ * Phones swipe through the seven cards on a native scroll-snap strip, run as the theory's parts
+ * are (useSwipeTrack, after the report's decks): a swipe leads, read once a frame and switching
+ * past 60% of the way; every tap scrolls the strip itself and holds its practice until the strip
+ * gets there. Mark, 3 Dec: "It feels as if the pages can get stuck half way".
+ */
 describe("the practices on phones", () => {
-  it("picks the card a swipe leaves in the middle; a dot scrolls the strip to its card", () => {
+  /** jsdom lays nothing out: a 300px strip, 300px cards one after another. */
+  const onPhone = () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === PHONE,
       media: query,
@@ -471,23 +491,92 @@ describe("the practices on phones", () => {
     const strip = document.getElementById("practice-detail") as HTMLElement;
     const scrollTo = vi.fn();
     strip.scrollTo = scrollTo; // jsdom has none
-    // jsdom lays nothing out: a 300px strip, one 300px card after another.
-    Object.defineProperty(strip, "clientWidth", { value: 300 });
+    Object.defineProperties(strip, {
+      clientWidth: { value: 300 },
+      scrollWidth: { value: 2100 },
+    });
     Array.from(strip.children).forEach((c, k) =>
-      Object.defineProperties(c, { offsetLeft: { value: k * 300 }, offsetWidth: { value: 300 } })
+      Object.defineProperties(c, {
+        offsetLeft: { value: k * 300 },
+        offsetWidth: { value: 300 },
+        offsetHeight: { value: 1700 + k * 20 },
+      })
     );
-    wait(100);
-    scrollTo.mockClear();
-
-    strip.scrollLeft = 600;
+    nextFrame();
+    return { strip, scrollTo };
+  };
+  const scrollStrip = (strip: HTMLElement, x: number) => {
+    strip.scrollLeft = x;
     fireEvent.scroll(strip);
+    nextFrame();
+  };
+  const rests = (strip: HTMLElement) => fireEvent(strip, new Event("scrollend"));
+  const nextNamed = (n: number) =>
+    within(card(n)).getByRole("button", { name: `${PRACTICE_COPY.next}${PRACTICES[n]!.name}` });
+
+  it("follow a swipe past 60% of the way, closing the research as the arrows do", () => {
+    const { strip, scrollTo } = onPhone();
+    fireEvent.click(research(1));
+    expect(panels()).toHaveLength(1);
+    scrollStrip(strip, 150);
+    expect(marked()).toEqual(at(1));
+    scrollStrip(strip, 181);
+    expect(marked()).toEqual(at(2));
+    expect(panels()).toHaveLength(0);
+    scrollStrip(strip, 600);
+    rests(strip);
     expect(marked()).toEqual(at(3));
+    expect(strip.style.height).toBe("1740px");
     expect(scrollTo).not.toHaveBeenCalled();
     wait(400);
-    expect(tracked()).toEqual([["practice_opened", "3"]]);
+    expect(tracked().at(-1)).toEqual(["practice_opened", "3"]);
+  });
 
-    fireEvent.click(dot(5));
+  it("scroll the strip itself on every tap, marking the practice at once and holding it", () => {
+    const { strip, scrollTo } = onPhone();
+    fireEvent.click(dot(6));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 1500, behavior: "smooth" });
+    expect(marked()).toEqual(at(6));
+    // The glide passes practices 2 to 5: everything stays on 6.
+    scrollStrip(strip, 600);
+    scrollStrip(strip, 1100);
+    expect(marked()).toEqual(at(6));
+    scrollStrip(strip, 1500);
+    rests(strip);
+    expect(marked()).toEqual(at(6));
+
+    // The pager's arrows, the roadmap's tiles, a card's own arrows and its "Next".
+    fireEvent.click(pager.prev);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 1200, behavior: "smooth" });
     expect(marked()).toEqual(at(5));
-    expect(scrollTo).toHaveBeenCalledWith({ left: 1200, behavior: "smooth" });
+    fireEvent.click(tile(2));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 300, behavior: "smooth" });
+    expect(marked()).toEqual(at(2));
+    fireEvent.click(within(card(2)).getByRole("button", { name: PRACTICE_COPY.nextPractice }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 600, behavior: "smooth" });
+    expect(marked()).toEqual(at(3));
+    fireEvent.click(nextNamed(3));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 900, behavior: "smooth" });
+    expect(marked()).toEqual(at(4));
+    expect(scrollTo).toHaveBeenCalledTimes(5);
+  });
+
+  it("bring the new card's top into view once it rests, if the reader is further down", () => {
+    const { strip } = onPhone();
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue({ top: -900 } as DOMRect);
+    // "Next: …" sits at the foot of a card.
+    fireEvent.click(nextNamed(1));
+    expect(scrolled).toEqual([]);
+    scrollStrip(strip, 300);
+    rests(strip);
+    expect(scrolled).toEqual([["practice-detail", { block: "start", behavior: "smooth" }]]);
+  });
+
+  it("open a #practice-N link at once on the strip, its card at the top", () => {
+    window.history.replaceState(null, "", "/mira/guide#practice-4");
+    const { scrollTo } = onPhone();
+    expect(marked()).toEqual(at(4));
+    expect(scrollTo).toHaveBeenCalledWith({ left: 900, behavior: "auto" });
+    expect(scrolled).toEqual([["practice-4", { block: "start", behavior: "instant" }]]);
   });
 });

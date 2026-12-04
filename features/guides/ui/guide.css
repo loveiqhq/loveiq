@@ -283,6 +283,11 @@
     padding: 4px 16px 24px;
     scroll-padding: 0 16px;
     -webkit-overflow-scrolling: touch;
+    /* As the report's decks (reportV3.css): a swipe past either end stays in the strip, not
+       chaining to the page or iOS's edge-back gesture; both axes, so a thumb that lands on a
+       card can still scroll the page. */
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y pinch-zoom;
   }
   :where(.bcg .pcar > .m-ptrack) {
     flex: 1 1 auto;

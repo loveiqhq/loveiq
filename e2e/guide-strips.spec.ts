@@ -1,0 +1,150 @@
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { instantScroll } from "./fixtures/instant-scroll";
+
+/**
+ * The body confidence guide on a phone, as Mark's review of 3 Dec asked for it: the standard
+ * logo, the theory's parts and the practices as strips that land where they're sent (on iPhones
+ * a tap used to stop half way, or slide back to the card it left), each roadmap stage's weeks,
+ * and the typical rows drawn open as strips that swipe.
+ *
+ * The strips (features/guides/ui/useSwipeTrack.ts) run as the report's decks run theirs: the
+ * strip leads, a tap scrolls it, and nothing the page renders scrolls it back. jsdom has no
+ * layout, so only a browser can tell a glide that lands from one that stops; the unit tests
+ * (features/guides/tests) cover the reading and the holding.
+ *
+ * Phones only: wider screens show one card at a time, with no strip.
+ */
+
+/** How far the strip is from card i's place: centred, as the cards snap, within its ends. */
+const offCard = (strip: Locator, i: number) =>
+  strip.evaluate((el, i) => {
+    const card = el.children[i] as HTMLElement;
+    const max = el.scrollWidth - el.clientWidth;
+    const rest = Math.max(
+      0,
+      Math.min(max, card.offsetLeft - (el.clientWidth - card.offsetWidth) / 2)
+    );
+    return Math.abs(el.scrollLeft - rest);
+  }, i);
+
+/** The strip glides to card i and stays there (the old strip slid back after it landed). */
+async function landsOn(page: Page, strip: Locator, i: number) {
+  await expect.poll(() => offCard(strip, i), { timeout: 5000 }).toBeLessThanOrEqual(2);
+  await page.waitForTimeout(400);
+  expect(await offCard(strip, i)).toBeLessThanOrEqual(2);
+}
+
+/** The new card's top shows, just under the guide's sticky header (72px). */
+async function topInView(strip: Locator) {
+  await expect
+    .poll(() => strip.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+    .toBeGreaterThanOrEqual(0);
+  expect(await strip.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(200);
+}
+
+test.describe("The body confidence guide on a phone (Mark's review, 3 Dec)", () => {
+  test.beforeEach(async ({ page, isMobile }) => {
+    test.skip(!isMobile, "the strips are phones' layout; wider screens show one card at a time");
+    await page.route("**/api/mira/event", (r) =>
+      r.fulfill({ status: 200, contentType: "application/json", body: "{}" })
+    );
+    await instantScroll(page);
+    await page.goto("/mira/guide");
+    await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  });
+
+  test("the theory: Next steps through the four parts, each stays put and opens at its top", async ({
+    page,
+  }) => {
+    const why = page.locator("#why");
+    const strip = why.locator(".m-wtrack");
+    const pills = why.getByRole("navigation", { name: "Why it happens, in four parts" });
+    // Fitted to its first part: the strip's own code has run (a tap before that does nothing).
+    await expect(strip).toHaveAttribute("style", /height/);
+    const next = why.getByRole("button", { name: "Next part" });
+    await next.scrollIntoViewIfNeeded();
+    // Under a part longer than the screen, as a reader who has read it to its end.
+    await expect(pills).not.toBeInViewport();
+    for (const k of [1, 2, 3]) {
+      await next.click();
+      await landsOn(page, strip, k);
+      await expect(
+        why.getByRole("button", { name: new RegExp(`^Part ${k + 1}:`) })
+      ).toHaveAttribute("aria-current", "step");
+      // The page glides back up to the new part's top, its pills.
+      await expect(pills).toBeInViewport();
+    }
+    await expect(next).toHaveAttribute("aria-disabled", "true");
+    // The last part's pill has come into view inside its row (the row is wider than the screen).
+    const pill = pills.getByRole("button").nth(3);
+    await expect
+      .poll(async () => {
+        const [p, row] = [await pill.boundingBox(), await pills.boundingBox()];
+        return !!p && !!row && p.x >= row.x && p.x + p.width <= row.x + row.width + 1;
+      })
+      .toBe(true);
+  });
+
+  test("the theory: a dot glides past the parts between, to its own", async ({ page }) => {
+    const why = page.locator("#why");
+    const strip = why.locator(".m-wtrack");
+    await expect(strip).toHaveAttribute("style", /height/);
+    const dot = (n: number) => why.getByRole("button", { name: new RegExp(`^Part ${n}:`) });
+    await dot(4).click();
+    await landsOn(page, strip, 3);
+    await expect(dot(4)).toHaveAttribute("aria-current", "step");
+    await dot(2).click();
+    await landsOn(page, strip, 1);
+    await expect(dot(2)).toHaveAttribute("aria-current", "step");
+  });
+
+  test("the practices: a dot and the card's own Next land on their practice, top in view", async ({
+    page,
+  }) => {
+    const strip = page.locator("#practice-detail");
+    const nav = page.locator(".pcar-nav");
+    await expect(strip).toHaveAttribute("style", /height/);
+    const dot = (n: number) => nav.getByRole("button", { name: new RegExp(`^Practice ${n}:`) });
+    await nav.scrollIntoViewIfNeeded();
+    await dot(6).click();
+    await landsOn(page, strip, 5);
+    await expect(dot(6)).toHaveAttribute("aria-current", "step");
+    await topInView(strip);
+
+    const onward = page.locator("#practice-6").getByRole("button", { name: /^Next: / });
+    await onward.scrollIntoViewIfNeeded();
+    await onward.click();
+    await landsOn(page, strip, 6);
+    await expect(dot(7)).toHaveAttribute("aria-current", "step");
+    await topInView(strip);
+  });
+
+  test("the standard logo, each stage's weeks, the typical rows as strips, nothing sideways", async ({
+    page,
+  }) => {
+    const home = page.locator('header a[href="/"]').first();
+    await expect(home.locator('img[src*="loveiq-mark"]')).toBeVisible();
+    await expect(home.getByRole("img", { name: "LoveIQ" })).toBeVisible();
+
+    const roadmap = page.locator(".rmt");
+    for (const weeks of ["Weeks 1–3", "Weeks 3–5", "Weeks 4–8 and beyond"]) {
+      await expect(roadmap.getByText(weeks, { exact: true })).toBeVisible();
+    }
+
+    // Every row open, its chips in a strip that swipes; no row to open.
+    const forYou = page.locator("#for-you");
+    const strips = forYou.getByRole("group");
+    await expect(strips.first()).toBeVisible();
+    const count = await strips.count();
+    expect(count).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < count; i++) {
+      await expect(strips.nth(i)).toBeVisible();
+      expect(await strips.nth(i).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    }
+    await expect(forYou.locator("[aria-expanded]:visible")).toHaveCount(0);
+
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+  });
+});

@@ -6,7 +6,7 @@ import { fill } from "./fill";
 import { CARD_SHADOW, ROUND_BTN } from "./styles";
 import { useSettledEvent } from "./track";
 import { useScrollTabStop } from "./useScrollTabStop";
-import { useSwipeTrack } from "./useSwipeTrack";
+import { PHONE, useSwipeTrack } from "./useSwipeTrack";
 
 type Copy = Pick<
   typeof THEORY,
@@ -42,8 +42,15 @@ export function TheoryParts({
 }) {
   const [tab, setTab] = useState(0);
   const last = parts.length - 1;
-  const { ref: trackRef, onScroll: onTrackScroll } = useSwipeTrack(tab, setTab);
+  const root = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const { ref: trackRef, glide } = useSwipeTrack(tab, setTab, root);
   useScrollTabStop(trackRef);
+  /** A tab, Back / Next, a dot or an arrow: the part shows, and on phones the strip glides to it. */
+  const show = (i: number) => {
+    setTab(i);
+    glide(i);
+  };
   const nextButton = useRef<HTMLButtonElement>(null);
   const toPractices = useRef<HTMLAnchorElement>(null);
   /** Where focus goes once the Back or Next it was on has gone with the part. */
@@ -56,10 +63,34 @@ export function TheoryParts({
   }, [tab]);
   useSettledEvent("theory_part_opened", tab, tab + 1);
 
+  // On phones the pills run past the screen's edge: the part on show brings its pill into view,
+  // at the pill's own snap place (after the row's 16px gutter), unless it shows whole already.
+  useEffect(() => {
+    const row = nav.current;
+    const pill = row?.children[tab] as HTMLElement | undefined;
+    if (!row || !pill || !window.matchMedia?.(PHONE).matches) return;
+    const box = row.getBoundingClientRect();
+    if (box.right <= box.left) return;
+    const r = pill.getBoundingClientRect();
+    const gutter = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    if (r.left >= box.left + gutter - 1 && r.right <= box.right - gutter + 1) return;
+    const left = row.scrollLeft + r.left - box.left - gutter;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof row.scrollTo === "function")
+      row.scrollTo({ left, behavior: still ? "auto" : "smooth" });
+    else row.scrollLeft = left;
+  }, [tab]);
+
   return (
-    <div className="mt-[40px] grid grid-cols-[260px_minmax(0,1fr)] gap-[32px] items-start max-[900px]:grid-cols-1">
+    <div
+      ref={root}
+      className="mt-[40px] grid grid-cols-[260px_minmax(0,1fr)] gap-[32px] items-start max-[900px]:grid-cols-1"
+    >
+      {/* scroll-padding-inline: a pill snaps after the row's 16px gutter, not flush against the
+          screen's edge (the report's "lost left gutter", reportV3.css). */}
       <nav
-        className="m-whynav flex flex-col gap-[6px] max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:gap-[8px] max-[640px]:-mx-[16px] max-[640px]:py-[8px] max-[640px]:px-[16px] max-[640px]:bg-ap-lilac max-[640px]:[scroll-snap-type:x_mandatory]"
+        ref={nav}
+        className="m-whynav flex flex-col gap-[6px] max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:gap-[8px] max-[640px]:-mx-[16px] max-[640px]:py-[8px] max-[640px]:px-[16px] max-[640px]:bg-ap-lilac max-[640px]:[scroll-snap-type:x_mandatory] max-[640px]:[scroll-padding-inline:16px]"
         aria-label={copy.navLabel}
       >
         {tabs.map((label, i) => {
@@ -69,7 +100,7 @@ export function TheoryParts({
               key={label}
               className={`flex items-center gap-[14px] text-left min-h-[60px] py-[12px] px-[16px] rounded-[18px] border text-ap-ink max-[640px]:flex-none max-[640px]:min-h-[46px] max-[640px]:py-[8px] max-[640px]:px-[14px] max-[640px]:rounded-full max-[640px]:[scroll-snap-align:start] max-[640px]:whitespace-nowrap ${on ? "bg-white border-white" : "bg-transparent border-[#16102117]"}`}
               type="button"
-              onClick={() => setTab(i)}
+              onClick={() => show(i)}
               aria-current={on ? "step" : undefined}
             >
               <span
@@ -86,7 +117,7 @@ export function TheoryParts({
       <div
         className={`min-w-0 bg-white rounded-[27px] p-[40px] flex flex-col gap-[28px] ${CARD_SHADOW} max-[640px]:bg-transparent max-[640px]:shadow-none max-[640px]:p-0 max-[640px]:rounded-none max-[640px]:gap-[16px]`}
       >
-        <div className="m-wtrack" ref={trackRef} onScroll={onTrackScroll} tabIndex={0}>
+        <div className="m-wtrack" ref={trackRef} tabIndex={0}>
           {parts.map((part, i) => (
             <div
               key={i}
@@ -108,7 +139,7 @@ export function TheoryParts({
               onClick={(e) => {
                 if (tab === 1 && e.currentTarget === document.activeElement)
                   refocus.current = "next";
-                setTab(tab - 1);
+                show(tab - 1);
               }}
             >
               <svg {...ARROW} width="14" height="14">
@@ -126,7 +157,7 @@ export function TheoryParts({
               onClick={(e) => {
                 if (tab + 1 === last && e.currentTarget === document.activeElement)
                   refocus.current = "practices";
-                setTab(tab + 1);
+                show(tab + 1);
               }}
             >
               {copy.next}
@@ -147,7 +178,7 @@ export function TheoryParts({
           <button
             className={`w-[44px] h-[44px] text-ap-ink ${ROUND_BTN} ${tab > 0 ? "" : "opacity-[0.35]"}`}
             type="button"
-            onClick={() => tab > 0 && setTab(tab - 1)}
+            onClick={() => tab > 0 && show(tab - 1)}
             aria-label={copy.prevPart}
             aria-disabled={tab === 0}
           >
@@ -163,7 +194,7 @@ export function TheoryParts({
                   key={label}
                   className="w-[24px] h-[24px] p-0 border-0 bg-transparent inline-flex items-center justify-center"
                   type="button"
-                  onClick={() => setTab(i)}
+                  onClick={() => show(i)}
                   aria-label={fill(copy.part, { n: i + 1, label })}
                   aria-current={on ? "step" : undefined}
                 >
@@ -177,7 +208,7 @@ export function TheoryParts({
           <button
             className={`w-[44px] h-[44px] text-ap-ink ${ROUND_BTN} ${tab < last ? "" : "opacity-[0.35]"}`}
             type="button"
-            onClick={() => tab < last && setTab(tab + 1)}
+            onClick={() => tab < last && show(tab + 1)}
             aria-label={copy.nextPart}
             aria-disabled={tab === last}
           >
