@@ -188,7 +188,7 @@ services:
     mem_limit: 160m
     logging: *logging
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8686/health"]
+      test: ["CMD", "pidof", "vector"] # its API is off (vector.yaml)
       interval: 30s
       timeout: 5s
       retries: 3

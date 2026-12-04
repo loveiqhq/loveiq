@@ -2,8 +2,9 @@
 # ${VAR} is interpolated (docker-compose.yml enables it), so a literal $ anywhere here, VRL included, must be $$.
 data_dir: /var/lib/vector
 api:
-  enabled: true
-  address: 127.0.0.1:8686 # for the container healthcheck only; not published
+  # Off: Vector runs on the host network, where its API (tap streams live events) would answer
+  # every process on the host. The healthcheck checks the process instead.
+  enabled: false
 
 sources:
   containers:

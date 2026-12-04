@@ -173,6 +173,9 @@ describe("host", () => {
     // IMDSv2 with hop limit 1 reaches only host-network containers: Vector needs the host's.
     const compose = readFileSync(`${__dirname}/../host/docker-compose.yml`, "utf8");
     expect(compose).toMatch(/\n {2}vector:\n(?: {4}.*\n|\s*\n)*? {4}network_mode: host/);
+    // On the host network its API (tap streams live events) would answer every host process: off.
+    expect(vector).toMatch(/\napi:\n(?: {2}#.*\n)* {2}enabled: false/);
+    expect(compose).not.toMatch(/8686/);
   });
 
   it("ships host scripts with infrastructure deploys only, never from CI", () => {
