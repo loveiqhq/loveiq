@@ -901,7 +901,8 @@ const SlideScreen: FC<{
         </div>
       </div>
 
-      {/* Sticky continue button — mobile only, fixed bottom-right */}
+      {/* Sticky continue button — mobile only, fixed bottom-right. While the cookie banner is up it
+          sits just above it (--liq-consent-h, the banner's height), or nobody could press it. */}
       <button
         type="button"
         onClick={handleNext}
@@ -909,7 +910,8 @@ const SlideScreen: FC<{
         className="sm:hidden fixed z-10 inline-flex h-[52px] items-center gap-3 rounded-full bg-[#FE6839] px-7 text-[14px] font-bold uppercase leading-[20px] tracking-[1.4px] text-white shadow-[0_10px_30px_-3px_rgba(254,104,57,0.45)] transition hover:-translate-y-[1px] focus-visible-ring"
         style={{
           right: "max(1.5rem, env(safe-area-inset-right, 1.5rem))",
-          bottom: "max(1.75rem, env(safe-area-inset-bottom, 1.75rem))",
+          bottom:
+            "calc(max(1.75rem, env(safe-area-inset-bottom, 1.75rem)) + var(--liq-consent-h, 0px))",
         }}
       >
         Continue
