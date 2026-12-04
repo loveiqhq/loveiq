@@ -4,6 +4,7 @@ import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as route53 from "aws-cdk-lib/aws-route53";
 import * as path from "node:path";
 
@@ -128,18 +129,40 @@ export class HostStack extends Stack {
       sourceSecurityGroupId: this.hostSecurityGroup.securityGroupId,
       description: "PostgREST/GoTrue on the app host",
     });
+    if (cfg.dbIpv6Egress) {
+      // The relay RDS reaches Supabase through while it replicates (see data-stack.ts). Migration only.
+      this.hostSecurityGroup.addIngressRule(
+        ec2.Peer.securityGroupId(dbSecurityGroup.securityGroupId),
+        ec2.Port.tcp(6432),
+        "Replication relay: RDS to Supabase (migration only)"
+      );
+    }
 
     const role = new iam.Role(this, "HostRole", {
       assumedBy: new iam.ServicePrincipal("ec2.amazonaws.com"),
       managedPolicies: [
-        // Not CloudWatchAgentServerPolicy: no CloudWatch agent runs (logs go to Axiom), and its
-        // account-wide log and metric writes would reach the other stage's.
+        // Not CloudWatchAgentServerPolicy: no CloudWatch agent runs (Vector ships the logs, into
+        // AppLogs below), and its account-wide log and metric writes would reach the other stage's.
         iam.ManagedPolicy.fromAwsManagedPolicyName("AmazonSSMManagedInstanceCore"),
       ],
     });
     this.repository.grantPull(role);
     this.appSecret.grantRead(role);
     this.originVerify.grantRead(role);
+    // Container logs (web, jobs, cron, caddy, ...), shipped by Vector with this role
+    // (host/vector/vector.yaml): into this stage's own group only, one stream per service.
+    const appLogs = new logs.LogGroup(this, "AppLogs", {
+      logGroupName: `/loveiq/${cfg.stage}/app`,
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    appLogs.grantWrite(role);
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["logs:DescribeLogStreams"],
+        resources: [appLogs.logGroupArn],
+      })
+    );
     // The google-token sidecar mints an OIDC JWT for Google's workload identity federation:
     // for that one audience and algorithm only, so a stolen role can't sign for anyone else.
     if (cfg.googleWifAudience) {

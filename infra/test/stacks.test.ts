@@ -29,10 +29,22 @@ const staging = templates("staging", "222222222222");
 const json = (t: Template) => JSON.stringify(t.toJSON());
 
 describe("network", () => {
-  it("has no NAT gateway and no database internet route", () => {
-    for (const t of [prod.network, staging.network]) {
+  it("has no NAT gateway, and a database internet route only while it replicates from Supabase", () => {
+    for (const [t, stage] of [
+      [prod.network, "prod"],
+      [staging.network, "staging"],
+    ] as const) {
       t.resourceCountIs("AWS::EC2::NatGateway", 0);
-      t.resourceCountIs("AWS::EC2::EgressOnlyInternetGateway", 0);
+      // dbIpv6Egress (Supabase exit, Dec 2026): outbound-only IPv6, never IPv4, and off after the cutover.
+      const migrating = stageConfig(stage, "111111111111").dbIpv6Egress;
+      t.resourceCountIs("AWS::EC2::EgressOnlyInternetGateway", migrating ? 1 : 0);
+      const routes = Object.values(t.findResources("AWS::EC2::Route")).map((r) => r.Properties);
+      expect(
+        routes.filter((r) => r.DestinationCidrBlock === "0.0.0.0/0" && r.NatGatewayId)
+      ).toEqual([]);
+      for (const r of routes.filter((r) => r.EgressOnlyInternetGatewayId)) {
+        expect(r.DestinationIpv6CidrBlock).toBe("::/0");
+      }
     }
   });
 });
@@ -77,7 +89,19 @@ describe("host", () => {
     const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup")).flatMap(
       (g) => g.Properties.SecurityGroupIngress ?? []
     );
-    expect(inline).toEqual([]);
+    // While RDS replicates from Supabase (dbIpv6Egress), one more: the relay port, from the database only.
+    expect(inline).toEqual(
+      stageConfig("prod", "111111111111").dbIpv6Egress
+        ? [
+            expect.objectContaining({
+              IpProtocol: "tcp",
+              FromPort: 6432,
+              ToPort: 6432,
+              SourceSecurityGroupId: expect.anything(),
+            }),
+          ]
+        : []
+    );
     const rules = Object.values(prod.host.findResources("AWS::EC2::SecurityGroupIngress")).map(
       (r) => r.Properties
     );
@@ -144,6 +168,38 @@ describe("host", () => {
       ]);
       expect(grant.Condition.StringEquals["sts:SigningAlgorithm"]).toBe("RS256");
     }
+  });
+
+  it("writes app logs only into its own stage's CloudWatch group, kept 30 days", () => {
+    for (const [host, stage] of [
+      [prod.host, "prod"],
+      [staging.host, "staging"],
+    ] as const) {
+      host.hasResourceProperties("AWS::Logs::LogGroup", {
+        LogGroupName: `/loveiq/${stage}/app`,
+        RetentionInDays: 30,
+      });
+      const logStatements = Object.values(host.findResources("AWS::IAM::Policy"))
+        .flatMap((p) => p.Properties.PolicyDocument.Statement as { Action: string | string[] }[])
+        .filter((s) => [s.Action].flat().some((a) => a.startsWith("logs:")));
+      expect(logStatements.length).toBeGreaterThan(0);
+      // Every log permission names this stage's own group (AppLogs), never a wildcard.
+      for (const s of logStatements) expect(JSON.stringify(s)).toMatch(/AppLogs/);
+      expect(JSON.stringify(logStatements)).not.toMatch(/"Resource":"\*"/);
+    }
+  });
+
+  it("ships container logs to that group through the host's own role", () => {
+    const vector = readFileSync(`${__dirname}/../host/vector/vector.yaml`, "utf8");
+    expect(vector).toMatch(/type: aws_cloudwatch_logs/);
+    expect(vector).toMatch(/group_name: \/loveiq\/\$\{STAGE\}\/app/);
+    expect(vector).toMatch(/create_missing_group: false/);
+    // IMDSv2 with hop limit 1 reaches only host-network containers: Vector needs the host's.
+    const compose = readFileSync(`${__dirname}/../host/docker-compose.yml`, "utf8");
+    expect(compose).toMatch(/\n {2}vector:\n(?: {4}.*\n|\s*\n)*? {4}network_mode: host/);
+    // On the host network its API (tap streams live events) would answer every host process: off.
+    expect(vector).toMatch(/\napi:\n(?: {2}#.*\n)* {2}enabled: false/);
+    expect(compose).not.toMatch(/8686/);
   });
 
   it("ships host scripts with infrastructure deploys only, never from CI", () => {

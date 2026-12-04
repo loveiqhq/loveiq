@@ -169,6 +169,8 @@ services:
   vector:
     image: timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
     restart: unless-stopped
+    # The instance role, for CloudWatch Logs: IMDSv2 with hop limit 1 reaches only the host network.
+    network_mode: host
     command: ["--config", "/etc/vector/vector.yaml"]
     environment:
       # Vector 0.62 leaves ${VAR} in its config literal unless this is on (it sent the text
@@ -186,16 +188,150 @@ services:
     mem_limit: 160m
     logging: *logging
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8686/health"]
+      test: ["CMD", "pidof", "vector"] # its API is off (vector.yaml)
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
 
+  # --- Supabase exit (Dec 2026): Supabase's API gateway, data API, Auth and edge function, run here against
+  # RDS. Profiles keep them off a host whose app secret has no HOST_DB_UPSTREAM (deploy.sh starts them by
+  # name). Only `gateway` is reachable from outside the compose network, on host loopback for edge Caddy.
+  gateway:
+    profiles: [db]
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    command: ["caddy", "run", "--config", "/etc/caddy/active/Caddyfile", "--adapter", "caddyfile"]
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      SUPABASE_ORIGIN: ${SUPABASE_ORIGIN:-https://supabase.invalid}
+      SB_SECRET_KEY: ${SB_SECRET_KEY:-} # deploy.sh refuses local mode unless set and well-formed (never a default)
+      SB_PUBLISHABLE_KEY: ${SB_PUBLISHABLE_KEY:-}
+      SERVICE_ROLE_JWT: ${SERVICE_ROLE_JWT:-}
+      ANON_JWT: ${ANON_JWT:-}
+      GOMEMLIMIT: 48MiB
+    volumes:
+      - /opt/loveiq/run/gateway:/etc/caddy/active:ro # Caddyfile.local or .supabase, installed by deploy.sh
+    read_only: true
+    tmpfs: ["/tmp", "/data", "/config"]
+    mem_limit: 64m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  postgrest:
+    profiles: [db]
+    image: postgrest/postgrest:v14.18@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf
+    restart: unless-stopped
+    environment:
+      PGRST_DB_URI: ${PGRST_DB_URI:-}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      # Supabase's settings (GET /v1/projects/{ref}/postgrest, 4 Dec 2026). features/admin/server/supabase.ts
+      # pages by max_rows 1000 and reads an 8 s statement timeout (set on the authenticator role in RDS).
+      PGRST_DB_MAX_ROWS: "1000"
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_DB_POOL: "10"
+      PGRST_DB_POOL_ACQUISITION_TIMEOUT: "10"
+      PGRST_DB_POOL_MAX_LIFETIME: "1800"
+      PGRST_DB_POOL_MAX_IDLETIME: "30"
+      PGRST_DB_CHANNEL_ENABLED: "true" # schema reloads via the pgrst_watch event trigger (infra/db/bootstrap.sql)
+      PGRST_ADMIN_SERVER_PORT: "3001"
+      PGRST_ADMIN_SERVER_HOST: localhost # `postgrest --ready` (the healthcheck) refuses an all-interfaces admin host
+      PGRST_LOG_LEVEL: warn
+    read_only: true
+    mem_limit: 128m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "postgrest", "--ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  gotrue:
+    profiles: [db]
+    image: supabase/gotrue:v2.199.0@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
+    restart: unless-stopped
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      PORT: "9999"
+      API_EXTERNAL_URL: ${GOTRUE_API_EXTERNAL_URL:-}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: ${GOTRUE_DB_DATABASE_URL:-}
+      GOTRUE_DB_NAMESPACE: auth
+      DB_NAMESPACE: auth
+      GOTRUE_DB_MAX_POOL_SIZE: "10"
+      # Supabase Auth's settings (GET /v1/projects/{ref}/config/auth, 4 Dec 2026). The app sends every
+      # email itself (Resend), so no SMTP: generate_link hands it the code.
+      GOTRUE_SITE_URL: ${GOTRUE_SITE_URL:-}
+      GOTRUE_URI_ALLOW_LIST: ${GOTRUE_URI_ALLOW_LIST:-}
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-}
+      GOTRUE_JWT_ISSUER: ${GOTRUE_JWT_ISSUER:-}
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_OTP_EXP: "3600"
+      GOTRUE_MAILER_OTP_LENGTH: "8"
+      GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
+      GOTRUE_PASSWORD_MIN_LENGTH: ${GOTRUE_PASSWORD_MIN_LENGTH:-8}
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: "true"
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: "10"
+      GOTRUE_MFA_MAX_ENROLLED_FACTORS: "10"
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: "true"
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: "true"
+      # Jarvis signs people in through Auth's OAuth 2.1 server; the consent page is the app's /jarvis/connect.
+      GOTRUE_OAUTH_SERVER_ENABLED: "true"
+      GOTRUE_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION: "true"
+      GOTRUE_OAUTH_SERVER_AUTHORIZATION_PATH: /jarvis/connect
+      # Every call comes from this host (the app, server-side), so Supabase's per-address limits (verify/otp
+      # 30, refresh 150) would be shared by all users: 10x here; the edge WAF limits each viewer.
+      GOTRUE_RATE_LIMIT_VERIFY: "300"
+      GOTRUE_RATE_LIMIT_OTP: "300"
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: "1500"
+      # Keyed per viewer: edge Caddy overwrites X-Real-IP from CloudFront's viewer address; the gateway marks the
+      # app's own server-side calls "internal" (one bucket, hence the 10x limits above).
+      GOTRUE_RATE_LIMIT_HEADER: X-Real-IP
+      GOTRUE_LOG_LEVEL: warn
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 128m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9999/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  embed:
+    profiles: [db]
+    image: supabase/edge-runtime:v1.80.0@sha256:67d7012508f07b252223480ab6b32586a320b29fa92cf8f814b0a85e247f504e
+    restart: unless-stopped
+    command: ["start", "--main-service", "/home/deno/functions/main", "--port", "9000"]
+    environment:
+      # gte-small (~130 MB) is downloaded from huggingface.co on first use; keep it across restarts.
+      EXT_AI_CACHE_DIR: /models
+      ORT_CACHE_DIR: /models
+    volumes:
+      - /opt/loveiq/run/functions:/home/deno/functions:ro # infra/host/functions, installed by deploy.sh
+      - embed_models:/models
+    mem_limit: 768m
+    logging: *logging
+
 volumes:
   caddy_data:
   caddy_config:
   vector_data:
+  embed_models:
   run_loveiq:
     driver: local
     # Owned by nobody (65534): google-token writes the token as that user; the app mounts it read-only.
