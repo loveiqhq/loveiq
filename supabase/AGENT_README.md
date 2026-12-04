@@ -5,9 +5,9 @@ Supabase project configuration and SQL migration files.
 ## Key Conventions
 
 - Migration files are versioned with timestamps (e.g., `20260307100000_normalized_schema.sql`). Always use a new timestamped file for schema changes -- never modify existing migrations.
-- Migrations are applied via the Supabase dashboard or CLI, not by the application.
+- Migrations are applied by hand over an SSM port forward to RDS (as `postgres`, with a lock timeout, plus a ledger row), not by the application. See `infra/db/README.md`, "Migrations".
 - The application accesses Supabase exclusively through the REST API -- there is no direct database client. Required env vars: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (server-only).
-- **Rollback procedure**: see [`ROLLBACK.md`](./ROLLBACK.md). There are no `*.down.sql` files — rollback is either a branch reset (preferred) or a compensating timestamped migration.
+- **Rollback procedure**: see [`ROLLBACK.md`](./ROLLBACK.md). There are no `*.down.sql` files. Rollback is a compensating timestamped migration (branch reset is gone with Supabase).
 
 ## Migrations
 

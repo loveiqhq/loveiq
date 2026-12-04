@@ -56,7 +56,7 @@
   - Auth: Service role key in `SUPABASE_SERVICE_ROLE_KEY` env var
   - Tables: about 100, created in `supabase/migrations/`. Main groups: survey (`survey_submission`, `survey_submission_answer`, `survey_partial_save`, `survey_behavior_event`), scoring (`scoring_result`), report (`personal_report`, `personal_report_section`, `report_price_quote`, `report_session`), payments (`payment`, `payment_item`, `payment_webhook_event`), email (`email_message_event`, `email_suppression`, `resend_webhook_event`, `invite_event`), analytics (`analytics_event`, `funnel_event`), company brain (`brain_chunk`, `brain_person`, `brain_query`), feature switches (`system_flags`), admin (`admin_users`), plus `waitlist_user` (historical waitlist signups, retired surface)
   - Used in: `app/api/survey/route.ts`, `features/admin/server/supabase.ts`, and every feature that stores data
-  - Staging has its own Supabase project (see [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md))
+  - Staging has its own RDS instance (see [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md))
   - Note: Direct REST API calls, no ORM; also used via `@supabase/supabase-js` + `@supabase/ssr` for admin auth
 
 **File Storage:**
@@ -159,7 +159,7 @@
 
 **Production:**
 
-- Secrets management: AWS Secrets Manager `loveiq/prod/app` (Vercel env only feeds the fallback)
+- Secrets management: AWS Secrets Manager `loveiq/prod/app` (and `loveiq/staging/app`; Vercel is paused)
 - Security headers: Configured in `proxy.ts`
 
 ## Webhooks & Callbacks

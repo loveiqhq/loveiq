@@ -52,7 +52,7 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 - **Data**: personal_report row, signed access token, share-link tokens
 - **Basis**: (b) contract — generating + delivering the report
 - **Retention**: tokens permanent (revocable); optional expiry via `expires_at` column (F-17)
-- **Token revocation**: ops sets `revoked_at` via Supabase dashboard or direct SQL (no admin UI yet; documented limitation)
+- **Token revocation**: ops sets `revoked_at` with direct SQL over the SSM port forward to RDS (`infra/db/README.md`, "Connect") (no admin UI yet; documented limitation)
 
 ### A5 — Transactional email (purchase confirmation, share-link delivery)
 

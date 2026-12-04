@@ -16,10 +16,10 @@
 | Survey submissions        | PII / Business-Critical | Supabase `survey_submission` table             | HIGH       |
 | Historical waitlist data  | PII                     | Supabase `waitlist_user` table (read-only now) | MEDIUM     |
 | Contact form submissions  | PII                     | Resend email + Slack webhook                   | MEDIUM     |
-| Supabase service role key | Secret                  | `.env.local` / Vercel env vars                 | CRITICAL   |
-| Resend API key            | Secret                  | `.env.local` / Vercel env vars                 | HIGH       |
-| reCAPTCHA secret key      | Secret                  | `.env.local` / Vercel env vars                 | MEDIUM     |
-| Slack webhook URLs        | Secret                  | `.env.local` / Vercel env vars                 | MEDIUM     |
+| Supabase service role key | Secret                  | `.env.local` / AWS Secrets Manager             | CRITICAL   |
+| Resend API key            | Secret                  | `.env.local` / AWS Secrets Manager             | HIGH       |
+| reCAPTCHA secret key      | Secret                  | `.env.local` / AWS Secrets Manager             | MEDIUM     |
+| Slack webhook URLs        | Secret                  | `.env.local` / AWS Secrets Manager             | MEDIUM     |
 | Google Analytics ID       | Public                  | `app/layout.tsx`                               | LOW        |
 | Source code               | Intellectual Property   | Git repository                                 | MEDIUM     |
 
@@ -242,7 +242,7 @@ _None currently open — CSP nonce implementation still recommended for defense-
 
 #### Configure Supabase RLS Policies
 
-**Location:** Supabase Dashboard
+**Location:** a migration in `supabase/migrations/`, applied as in `infra/db/README.md` (the Supabase dashboard is gone)
 **Priority:** MEDIUM
 
 #### Add Subresource Integrity (RISK-L3)
