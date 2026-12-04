@@ -221,6 +221,30 @@ services:
       retries: 3
       start_period: 10s
 
+  # PostHog's data warehouse, prod only: deploy.sh starts it when the app secret has HOST_POSTHOG_RELAY_DB_HOST.
+  # On the bridge, not the host network, so it cannot reach the instance role; Docker's port mapping keeps the
+  # caller's address, which HAProxy's source check reads (posthog-relay/haproxy.cfg).
+  posthog-relay:
+    profiles: [db]
+    image: haproxy:3.2.9-alpine@sha256:ae91de18c97229ce0de925a69c6be2df58f4a11e0990052e94db0adbb941c607
+    restart: unless-stopped
+    ports: ["5433:5433"]
+    environment:
+      RDS_HOST: ${POSTHOG_RELAY_DB_HOST:-}
+    volumes:
+      - /opt/loveiq/run/posthog-relay:/usr/local/etc/haproxy:ro # installed by deploy.sh
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5433"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   postgrest:
     profiles: [db]
     image: postgrest/postgrest:v14.18@sha256:c7cd7e265a85b05248abf53f4473fcec7e327c282d0bd0cf60f1551996d09fcf

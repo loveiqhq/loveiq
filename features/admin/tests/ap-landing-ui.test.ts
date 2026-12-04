@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The screen test draws a payload the builder made, without the network or the URL.
-const screenData = vi.hoisted(() => ({ payload: null as unknown }));
+const screenData = vi.hoisted(() => ({ payload: null as unknown, exported: null as unknown }));
 vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
   useAdminFetch: () => ({
     data: screenData.payload,
@@ -15,8 +15,15 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
 }));
 vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
+vi.mock("@features/admin/ui/ap/csv", () => ({
+  exportTables: (_name: string, tables: unknown) => {
+    screenData.exported = tables;
+  },
+}));
 
-import { parseFilters } from "@features/admin/server/ap/filters";
+import type { Table } from "@features/admin/server/ap/common";
+import { COOKIE_CONSENT_FROM, type CookieDay } from "@features/admin/server/ap/cookie-consent";
+import { parseFilters, rangeLabel } from "@features/admin/server/ap/filters";
 import { buildLanding, LANDING_TESTS } from "@features/admin/server/ap/landing";
 import ApLanding from "@features/admin/ui/ap/ApLanding";
 
@@ -125,5 +132,147 @@ describe("the hero video block", () => {
       "PostHog records who saw the video from 13 Oct 2026: pick a range reaching that day."
     );
     expect(block().textContent).not.toContain("could not be read");
+  });
+});
+
+describe("the cookie banner section", () => {
+  const card = () => document.getElementById("cookie-banner")!;
+  const cookieDay = (day: string, over: Partial<CookieDay>): CookieDay => ({
+    day,
+    site: "loveiq.org",
+    first: 0,
+    changes: 0,
+    acceptAll: 0,
+    rejectAll: 0,
+    custom: 0,
+    analytics: 0,
+    advertisement: 0,
+    ...over,
+  });
+  /** Our own banner's first two days, 4 and 5 Dec 2026. */
+  /** PostHog's people who saw the banner on those two days, and of them who answered and accepted. */
+  const SEEN = {
+    ok: true as const,
+    value: [
+      { day: "2026-12-04", shown: 8, answered: 3, accepted: 2 },
+      { day: "2026-12-05", shown: 2, answered: 1, accepted: 0 },
+    ],
+  };
+  const december = (cookies: CookieDay[] | null, funnel?: "free") =>
+    buildLanding({
+      facts: factsFixture({
+        from: "2026-12-04",
+        to: "2026-12-05",
+        visits: [],
+        starts: [],
+        subs: [],
+      }),
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-04", to: "2026-12-05", funnel },
+        "2026-12-06"
+      ),
+      today: "2026-12-06",
+      now: new Date("2026-12-06T10:00:00Z"),
+      armEngagement: {},
+      engagement: null,
+      cookies,
+      cookieReach: SEEN,
+    });
+  const TWO_DAYS = [
+    cookieDay("2026-12-04", {
+      first: 3,
+      changes: 1,
+      acceptAll: 2,
+      rejectAll: 1,
+      analytics: 2,
+      advertisement: 2,
+    }),
+    cookieDay("2026-12-05", { first: 1, custom: 1, analytics: 1 }),
+  ];
+
+  it("shows the answers, each share with its count, a row per day and an info icon on every figure", () => {
+    screenData.payload = december(TWO_DAYS);
+    render(createElement(ApLanding));
+    expect(within(card()).getByRole("heading", { name: "Cookie banner" })).toBeTruthy();
+    // Analytics allowed: 3 of the 4 browsers' first answers.
+    expect(within(card()).getByText("75.0%")).toBeTruthy();
+    expect(within(card()).getByText("3 of 4 answers")).toBeTruthy();
+    // Of the 10 people PostHog saw the banner come up for, 4 answered it and 2 accepted all.
+    expect(within(card()).getByText("4 of 10 who saw it")).toBeTruthy();
+    expect(within(card()).getByText("2 of 10 who saw it")).toBeTruthy();
+    const table = within(card()).getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => [
+          within(r).getByRole("rowheader").textContent,
+          ...within(r)
+            .getAllByRole("cell")
+            .map((c) => c.textContent),
+        ])
+    ).toEqual([
+      ["4 Dec", "8", "37.5%", "25.0%", "3", "66.7%", "33.3%", "0.0%", "66.7%", "66.7%", "1"],
+      ["5 Dec", "2", "50.0%", "0.0%", "1", "0.0%", "0.0%", "100.0%", "100.0%", "0.0%", "0"],
+    ]);
+    // The section's title, its ten figures and the table's ten columns.
+    const icons = within(card()).getAllByRole("button", { name: /^About / });
+    expect(icons).toHaveLength(1 + 10 + 10);
+    for (const i of icons) expect(i.getAttribute("title")).not.toBe("Not defined yet.");
+  });
+
+  it("exports its table as the section shows it", () => {
+    screenData.payload = december(TWO_DAYS);
+    render(createElement(ApLanding));
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    const tables = screenData.exported as Array<{ name: string; table: Table }>;
+    const cookies = tables.find((t) => t.name === "Cookie banner (loveiq.org)")!.table;
+    expect(cookies.columns.map((c) => c.label)).toEqual([
+      "Day",
+      "Saw the banner",
+      "Answered",
+      "Accepted all",
+      "Answers",
+      "Accept all",
+      "Reject all",
+      "Own choice",
+      "Analytics allowed",
+      "Ads allowed",
+      "Later changes",
+    ]);
+    expect(cookies.rows.map((r) => r.label)).toEqual(["4 Dec", "5 Dec"]);
+  });
+
+  it("dates its footnote from the day the code counts from, and says the Funnel filter doesn't reach it", () => {
+    screenData.payload = december(TWO_DAYS, "free");
+    render(createElement(ApLanding));
+    expect(card().textContent).toContain(
+      `Counted from ${rangeLabel(COOKIE_CONSENT_FROM, COOKIE_CONSENT_FROM)}, when our own banner replaced CookieYes`
+    );
+    expect(
+      within(card()).getByText(
+        "All traffic: its records carry no funnel, source, device, tier or visitor history, so the filters do not apply here."
+      )
+    ).toBeTruthy();
+  });
+
+  it("says in red when the answers couldn't be read, and asks for a range reaching 4 Dec 2026 before it", () => {
+    screenData.payload = december(null);
+    render(createElement(ApLanding));
+    expect(
+      within(card()).getByText(
+        "The cookie banner’s answers could not be read just now. Try again in a minute."
+      )
+    ).toHaveClass("text-ap-bad-ink");
+    expect(within(card()).queryByRole("table")).toBeNull();
+    cleanup();
+    screenData.payload = firstRun();
+    render(createElement(ApLanding));
+    expect(card().textContent).toContain(
+      "Our own banner's answers start on 4 Dec 2026: pick a range reaching that day."
+    );
+    expect(card().textContent).not.toContain("could not be read");
+    expect(within(card()).queryByRole("table")).toBeNull();
   });
 });

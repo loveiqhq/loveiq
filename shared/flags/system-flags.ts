@@ -87,6 +87,15 @@ export type SystemFlagKey =
   // its specialist lead form in production, off until leads are cleared.
   | "guide_paywall"
   | "guide_specialists"
+  // The newsletter's first six emails (Mark's opt-in series, 4 Dec 2026), each on its own, and
+  // the earlier opt-ins' weekly batches. All off until Mark approves the trials.
+  | "email_nl_1"
+  | "email_nl_2"
+  | "email_nl_3"
+  | "email_nl_4"
+  | "email_nl_5"
+  | "email_nl_6"
+  | "newsletter_backlog"
   | "crons_on_vercel"
   | "crons_on_aws";
 

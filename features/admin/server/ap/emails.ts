@@ -16,7 +16,10 @@
  * so those emails are counted from EMAIL_TAGS_FROM, per reader, and not before.
  *
  * One read per range (ap_emails); every rule is here, over its payload, so each one is tested.
+ * The overall page also reads the newsletters' readers (ap_newsletter): without them it shows
+ * those parts as unavailable, never the page failing.
  */
+import { isNewsletterStage, NEWSLETTERS } from "@features/newsletter/logic/catalog";
 import { isUnlockReason } from "@features/unlock-feedback/logic/reasons";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -42,8 +45,10 @@ import {
   GOAL_DAYS,
   MIN_DELIVERED,
   OPENS_FROM,
+  OTHER_NEWSLETTERS,
   goalsByStage,
   type EmailDef,
+  type EmailKind,
   type Funnel,
   type GoalKind,
   type Scope,
@@ -61,6 +66,9 @@ export interface Msg {
   deliveredAt: string | null;
   openedAt: string | null;
   clickedAt: string | null;
+  /** Newsletter issues only: the first click on the main call to action, and on any other link. */
+  clickedMainAt: string | null;
+  clickedOtherAt: string | null;
   bouncedAt: string | null;
   complainedAt: string | null;
   src: string | null;
@@ -89,8 +97,12 @@ const num = (v: unknown): number => {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
   return Number.isFinite(n) ? n : 0;
 };
-const list = (o: Record<string, unknown>, k: string): Record<string, unknown>[] => {
-  if (!Array.isArray(o[k])) throw new Error("ap_emails: unexpected shape");
+const list = (
+  o: Record<string, unknown>,
+  k: string,
+  fn = "ap_emails"
+): Record<string, unknown>[] => {
+  if (!Array.isArray(o[k])) throw new Error(`${fn}: unexpected shape`);
   return o[k] as Record<string, unknown>[];
 };
 
@@ -106,6 +118,8 @@ export function parseEmails(raw: unknown): EmailsData {
       deliveredAt: str(m.delivered_at),
       openedAt: str(m.opened_at),
       clickedAt: str(m.clicked_at),
+      clickedMainAt: str(m.clicked_main_at),
+      clickedOtherAt: str(m.clicked_other_at),
       bouncedAt: str(m.bounced_at),
       complainedAt: str(m.complained_at),
       src: str(m.src),
@@ -144,6 +158,50 @@ export async function fetchEmails(from: string, to: string): Promise<EmailsData>
   return parseEmails(await res.json());
 }
 
+/** The newsletters' readers (ap_newsletter), the team left out. */
+export interface NewsletterData {
+  /** Now, whatever the range. */
+  subscribers: Array<{ newsletter: string; active: number; paused: number }>;
+  /** Enrolled in the range, per source (a new opt-in, or an earlier one in a weekly batch). */
+  enrolled: Array<{ newsletter: string; source: string; n: number }>;
+  /** Changes on the email preferences page in the range: saved, paused, unsubscribed, resubscribed. */
+  events: Array<{ newsletter: string; kind: string; reason: string | null; n: number }>;
+}
+
+export function parseNewsletter(raw: unknown): NewsletterData {
+  const o = raw as Record<string, unknown> | null;
+  if (!o || typeof o !== "object") throw new Error("ap_newsletter: unexpected shape");
+  const fn = "ap_newsletter";
+  return {
+    subscribers: list(o, "subscribers", fn).map((x) => ({
+      newsletter: String(x.newsletter),
+      active: num(x.active),
+      paused: num(x.paused),
+    })),
+    enrolled: list(o, "enrolled", fn).map((x) => ({
+      newsletter: String(x.newsletter),
+      source: String(x.source),
+      n: num(x.n),
+    })),
+    events: list(o, "events", fn).map((x) => ({
+      newsletter: String(x.newsletter),
+      kind: String(x.kind),
+      reason: str(x.reason),
+      n: num(x.n),
+    })),
+  };
+}
+
+export async function fetchNewsletter(from: string, to: string): Promise<NewsletterData> {
+  const res = await supabaseFetch("/rest/v1/rpc/ap_newsletter", {
+    method: "POST",
+    body: JSON.stringify({ p_from: from, p_to: to }),
+    timeoutMs: 30_000,
+  });
+  if (!res.ok) throw new Error(`ap_newsletter failed (${res.status})`);
+  return parseNewsletter(await res.json());
+}
+
 /** The window one read covers: the range and the clicks line's last 30 days. */
 export function readWindow(f: Pick<ApFilters, "from" | "to">): { from: string; to: string } {
   const lineFrom = addDays(f.to, -(CLICK_DAYS - 1));
@@ -169,6 +227,12 @@ export interface Stat {
   /** The delivered emails an open could be known for (sent from OPENS_FROM). */
   openBase: number;
   clicked: number;
+  /**
+   * Newsletter issues only (their links say which is which): emails whose main call to action
+   * was clicked, and emails where any other link was; 0 for every other email.
+   */
+  clickedMain: number;
+  clickedOther: number;
   complained: number;
   /** Null for a version: an unsubscribe is kept by campaign, not by version. */
   unsub: number | null;
@@ -185,6 +249,8 @@ const ZERO: Stat = {
   opened: 0,
   openBase: 0,
   clicked: 0,
+  clickedMain: 0,
+  clickedOther: 0,
   complained: 0,
   unsub: 0,
   conv: null,
@@ -199,6 +265,8 @@ export function addStats(a: Stat, b: Stat): Stat {
     opened: a.opened + b.opened,
     openBase: a.openBase + b.openBase,
     clicked: a.clicked + b.clicked,
+    clickedMain: a.clickedMain + b.clickedMain,
+    clickedOther: a.clickedOther + b.clickedOther,
     complained: a.complained + b.complained,
     unsub: a.unsub === null && b.unsub === null ? null : (a.unsub ?? 0) + (b.unsub ?? 0),
     conv: a.conv === null && b.conv === null ? null : (a.conv ?? 0) + (b.conv ?? 0),
@@ -211,6 +279,8 @@ export interface Counted {
   delivered: boolean;
   opened: boolean;
   clicked: boolean;
+  clickedMain: boolean;
+  clickedOther: boolean;
   bounced: boolean;
   complained: boolean;
   goal: boolean;
@@ -223,7 +293,8 @@ export interface Counted {
  * open needs it delivered, and an answer to the unlock question is a tap on a link in it. An
  * email read with its images off records no open, and a lost webhook no delivery, so no step
  * outnumbers the one before it. An answer within 2 s of the delivery, or with no reason we
- * know, is a scanner's: not an answer.
+ * know, is a scanner's: not an answer. A newsletter's click is also kept by its link (the main
+ * call to action, or another): either one is a click, should the click's own row be lost.
  */
 export function countMsg(m: Msg, kind: GoalKind | undefined, cut: number | null = null): Counted {
   const by = (t: string | null) => t !== null && (cut === null || Date.parse(t) <= cut);
@@ -234,14 +305,19 @@ export function countMsg(m: Msg, kind: GoalKind | undefined, cut: number | null 
     goal = isUnlockReason(m.goalReason) && !fast;
   }
   const answered = kind === "answer" && goal;
-  const clicked = by(m.clickedAt) || answered;
+  const firstClick = [m.clickedAt, m.clickedMainAt, m.clickedOtherAt]
+    .filter((t): t is string => by(t))
+    .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const clicked = Boolean(firstClick) || answered;
   const opened = by(m.openedAt) || clicked;
   const delivered = by(m.deliveredAt) || opened;
-  const clickAt = by(m.clickedAt) ? m.clickedAt : answered ? m.goalAt : null;
+  const clickAt = firstClick ?? (answered ? m.goalAt : null);
   return {
     delivered,
     opened,
     clicked,
+    clickedMain: by(m.clickedMainAt),
+    clickedOther: by(m.clickedOtherAt),
     bounced: by(m.bouncedAt),
     complained: by(m.complainedAt),
     goal,
@@ -290,6 +366,8 @@ export function statOf(d: EmailDef, r: Reading, from: string, to: string, versio
       s.opened += c.opened ? 1 : 0;
       s.openBase += c.delivered && day >= OPENS_FROM ? 1 : 0;
       s.clicked += c.clicked ? 1 : 0;
+      s.clickedMain += c.clickedMain ? 1 : 0;
+      s.clickedOther += c.clickedOther ? 1 : 0;
       s.complained += c.complained ? 1 : 0;
       // Only a send whose 7 days are over: a younger one can't have missed its goal yet.
       if (s.conv !== null && Date.parse(m.sentAt) + GOAL_MS <= r.asOf) {
@@ -350,6 +428,17 @@ function versionsOf(d: EmailDef, r: Reading, from: string, to: string): string[]
   return seen.size > 1
     ? [...seen].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
     : [];
+}
+
+/** The Berlin days this email was sent on in [from, to], per reader, first to last. */
+function sentDays(d: EmailDef, r: Reading, from: string, to: string): string[] {
+  const rd = readerDays(d, from, to);
+  if (!rd) return [];
+  return r.data.msgs
+    .filter((m) => d.stages.includes(m.stage) && !isProbe(m))
+    .map((m) => dayOf(m.sentAt))
+    .filter((day) => within(day, rd.from, rd.to))
+    .sort();
 }
 
 /** Clicks per day over the 30 days ending `to`: per reader by the click's day, tallies by theirs. */
@@ -417,6 +506,9 @@ export interface EmailRow {
   name: string;
   /** Version rows sit under their email. */
   version: string | null;
+  kind: EmailKind;
+  /** The newsletter it is an issue of; null for a systemic email. */
+  newsletter: string | null;
   assessment: "A" | null;
   funnel: Funnel | null;
   also: Funnel[];
@@ -433,6 +525,82 @@ export interface EmailRow {
   clickTrend: { text: string; tone: "good" | "bad" | "flat" | "none" };
 }
 
+/** One newsletter issue sent in the range (By newsletter). */
+export interface NewsletterIssue {
+  key: string;
+  name: string;
+  subject: string | null;
+  /** The first and the last Berlin day it was sent in the range (a drip email takes days). */
+  firstSent: string;
+  lastSent: string;
+  stat: Stat;
+}
+
+/** A newsletter's readers, from ap_newsletter. */
+export interface NewsletterReaders {
+  /**
+   * Now, whatever the range: enrolled and not left (unsubscribed, or on the suppression list),
+   * and of them paused; null: none yet.
+   */
+  subscribers: { active: number; paused: number } | null;
+  /** Enrolled in the range. */
+  enrolled: number;
+  /** Unsubscribes on the preferences page in the range, by the reason given, most first. */
+  left: Array<{ reason: string | null; label: string; n: number }>;
+  /** Kept with less instead, in the range: paused for 30 days, or changed what they get. */
+  kept: { paused: number; saved: number };
+}
+
+/** One card of By newsletter: a newsletter, or the topics still to come. */
+export interface NewsletterCard {
+  key: string;
+  name: string;
+  issues: NewsletterIssue[];
+  /** Its issues together; null: none sent in the range. */
+  stat: Stat | null;
+  /** Null: ap_newsletter could not be read. */
+  readers: NewsletterReaders | null;
+}
+
+/** The reasons the preferences page offers a reader who leaves, in its words. */
+const LEFT_REASONS: Record<string, string> = {
+  too_many: "Too many emails",
+  not_relevant: "Not relevant to my topics",
+  not_useful: "Content isn’t useful to me",
+  dont_remember: "I don’t remember signing up",
+  other_channel: "I prefer another channel",
+  something_else: "Something else",
+};
+
+/** The readers of the newsletters `mine` names. */
+function readersOf(nl: NewsletterData, mine: (key: string) => boolean): NewsletterReaders {
+  const subs = nl.subscribers.filter((x) => mine(x.newsletter));
+  const left = new Map<string | null, number>();
+  const kept = { paused: 0, saved: 0 };
+  for (const e of nl.events) {
+    if (!mine(e.newsletter)) continue;
+    if (e.kind === "unsubscribed") left.set(e.reason, (left.get(e.reason) ?? 0) + e.n);
+    else if (e.kind === "paused" || e.kind === "saved") kept[e.kind] += e.n;
+  }
+  return {
+    subscribers: subs.length
+      ? {
+          active: subs.reduce((a, x) => a + x.active, 0),
+          paused: subs.reduce((a, x) => a + x.paused, 0),
+        }
+      : null,
+    enrolled: nl.enrolled.filter((x) => mine(x.newsletter)).reduce((a, x) => a + x.n, 0),
+    left: [...left]
+      .map(([reason, n]) => ({
+        reason,
+        label: reason ? (LEFT_REASONS[reason] ?? reason) : "No reason given",
+        n,
+      }))
+      .sort((a, b) => b.n - a.n),
+    kept,
+  };
+}
+
 export interface EmailsPayload extends PageHead {
   scope: Scope;
   tiles: Tile[];
@@ -444,6 +612,8 @@ export interface EmailsPayload extends PageHead {
     stat: Stat | null;
     emails: number;
   }>;
+  /** Overall only: one card per newsletter, then the topics still to come. */
+  byNewsletter: NewsletterCard[];
   rows: EmailRow[];
   total: {
     stat: Stat;
@@ -473,9 +643,13 @@ function unknownDefs(data: EmailsData): EmailDef[] {
   const out: EmailDef[] = [];
   for (const s of [...new Set(data.msgs.map((m) => m.stage))].sort()) {
     if (stages.has(s)) continue;
+    // A newsletter's stage (nl_<newsletter>_<n>) names its newsletter.
+    const nl = isNewsletterStage(s);
     out.push({
       key: `stage:${s}`,
       name: s.replace(/[_-]+/g, " "),
+      kind: nl ? "newsletter" : "systemic",
+      ...(nl ? { newsletter: s.split("_")[1] } : {}),
       stages: [s],
       readerFrom: "2026-01-01",
       assessment: null,
@@ -491,6 +665,7 @@ function unknownDefs(data: EmailsData): EmailDef[] {
     out.push({
       key: `test:${e}`,
       name: e.replace(/[_-]+/g, " "),
+      kind: "systemic",
       stages: [],
       tally: { experiment: e, from: "2026-01-01" },
       assessment: null,
@@ -563,6 +738,8 @@ export function buildEmailsPage(input: {
   data: EmailsData;
   /** The period before's read, for the tiles' change; null when not compared or unread. */
   previous: EmailsData | null;
+  /** The newsletters' readers (overall page); null or left out: unavailable. */
+  newsletter?: NewsletterData | null;
   filters: ApFilters;
   scope: Scope;
   today: string;
@@ -616,6 +793,8 @@ export function buildEmailsPage(input: {
       key: d.key,
       name: d.name,
       version: null,
+      kind: d.kind,
+      newsletter: d.newsletter ?? null,
       assessment: d.assessment,
       funnel: d.assessment ? d.funnel : null,
       also: d.also ?? [],
@@ -778,6 +957,43 @@ export function buildEmailsPage(input: {
         ]
       : [];
 
+  // By newsletter: each newsletter's issues sent in the range (a drip email is one issue, sent over
+  // days), then the topics still to come, where an issue no newsletter of ours names shows.
+  const ours = new Set<string>(NEWSLETTERS.map((x) => x.key));
+  const byNewsletter: NewsletterCard[] =
+    scope === "overall"
+      ? [
+          ...NEWSLETTERS.map((x) => ({
+            key: x.key as string,
+            name: x.name as string,
+            mine: (k: string) => k === x.key,
+          })),
+          { ...OTHER_NEWSLETTERS, mine: (k: string) => !ours.has(k) },
+        ].map(({ key, name, mine }) => {
+          const sent = counted.filter(
+            (r) => r.kind === "newsletter" && mine(r.newsletter ?? "") && r.stat!.sent > 0
+          );
+          return {
+            key,
+            name,
+            issues: sent.map((r): NewsletterIssue => {
+              const d = defs.find((x) => x.key === r.key)!;
+              const days = sentDays(d, cur, f.from, f.to);
+              return {
+                key: r.key,
+                name: r.name,
+                subject: d.subject ?? null,
+                firstSent: days[0] ?? f.from,
+                lastSent: days.at(-1) ?? f.to,
+                stat: r.stat!,
+              };
+            }),
+            stat: sent.length ? sumOf(sent) : null,
+            readers: input.newsletter ? readersOf(input.newsletter, mine) : null,
+          };
+        })
+      : [];
+
   // Week by week: each Monday-to-Sunday week of the range (cut at its ends), the emails sent in
   // it and their clicks.
   const weeks = buckets(f.from, f.to, "week").map((b) => {
@@ -804,6 +1020,7 @@ export function buildEmailsPage(input: {
     finished,
     mix,
     byAssessment,
+    byNewsletter,
     rows,
     total: {
       stat: totalStat,

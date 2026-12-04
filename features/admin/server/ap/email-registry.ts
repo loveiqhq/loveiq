@@ -3,6 +3,8 @@
  * goal. Pure (no server import), so the page and its info cards read the same list as the
  * builder (features/admin/server/ap/emails.ts).
  */
+import { SERIES, type SeriesStep } from "@features/newsletter/logic/catalog";
+
 /**
  * The first whole Berlin day every email with a reader carries its stage and sub tags (the
  * release of the Emails page): Survey done, the receipts and the pay-to-start report emails are
@@ -21,6 +23,10 @@ export const CLICK_DAYS = 30;
 export type Funnel = "after" | "full" | "pre" | "gate" | "shared";
 export type GoalKind = "open_report" | "buy_full" | "buy_core" | "answer" | "invite" | "share";
 export type Scope = "overall" | "assessment";
+/** Systemic: sent by a reader's journey. Newsletter: an issue of one of our newsletters. */
+export type EmailKind = "systemic" | "newsletter";
+/** By newsletter's last card, for the topics still to come: an issue no newsletter names shows there. */
+export const OTHER_NEWSLETTERS = { key: "other", name: "Other topics that will follow" } as const;
 
 export const FUNNEL_NAMES: Record<Funnel, string> = {
   after: "Pay after the report",
@@ -33,6 +39,11 @@ export const FUNNEL_NAMES: Record<Funnel, string> = {
 export interface EmailDef {
   key: string;
   name: string;
+  kind: EmailKind;
+  /** The newsletter it is an issue of (NEWSLETTERS' key in features/newsletter/logic/catalog.ts). */
+  newsletter?: string;
+  /** A newsletter issue's subject line, shown under its name. */
+  subject?: string;
   /** Its per-reader rows' stage tags. */
   stages: string[];
   /** Counted per reader from this Berlin day on. */
@@ -61,11 +72,48 @@ export interface EmailDef {
 
 const PER_READER = "2026-11-09";
 
+/** The newsletter's issues are counted per reader from its release. */
+const NEWSLETTER_FROM = "2026-12-04";
+
+/** Each issue's subject, as features/newsletter/emails/series.ts sends it, and what it is for. */
+const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">> = {
+  1: {
+    subject: "Welcome to LoveIQ. The science of better sex, in your inbox.",
+    goal: "Reply to its question",
+    goalNote: "A reply reaches our inbox, not a page, so it can’t be counted.",
+  },
+  2: {
+    subject: "What over 2,000 people told us about what turns them on",
+    goal: "Open the report",
+  },
+  3: {
+    subject: "Why desire disappears, even when you love your partner",
+    goal: "Buy the full report",
+  },
+  4: {
+    subject: "The one change 45% of women want in their sex life",
+    goal: "Open the Body Confidence Guide",
+    goalNote:
+      "The guide’s page knows no reader: its main call to action’s clicks stand in (CTR · main CTA).",
+  },
+  5: {
+    subject: "The best books on desire",
+    goal: "Open the report",
+  },
+  6: {
+    subject: "Women and men want mostly the same in sex. Except 3 things.",
+    goal: "Open the State of Desire report",
+    goalNote:
+      "That report’s page knows no reader: its main call to action’s clicks stand in (CTR · main CTA).",
+  },
+};
+
 /** Every email, in the order a reader meets them. */
 export const EMAILS: EmailDef[] = [
   {
     key: "survey_paused",
     name: "Survey paused · come back",
+    kind: "systemic",
     stages: ["survey_paused"],
     tally: { experiment: "survey-paused", from: "2026-09-19" },
     assessment: "A",
@@ -79,6 +127,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "report_ready",
     name: "Survey done · your report is ready",
+    kind: "systemic",
     stages: ["report_ready"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -92,6 +141,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "initial_gift",
     name: "Your Core Archetype, unlocked as a gift",
+    kind: "systemic",
     stages: ["initial_gift"],
     readerFrom: "2026-10-28",
     assessment: "A",
@@ -104,6 +154,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "unlock_feedback",
     name: "Why didn’t you unlock?",
+    kind: "systemic",
     stages: ["unlock_feedback"],
     readerFrom: "2026-10-22",
     assessment: "A",
@@ -116,6 +167,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "h72",
     name: "Still locked after 72 hours",
+    kind: "systemic",
     stages: ["72h_no_unlock"],
     readerFrom: "2026-10-16",
     assessment: "A",
@@ -128,6 +180,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "receipt_initial",
     name: "Purchase · Core Archetype (€1.99)",
+    kind: "systemic",
     stages: ["receipt_initial"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -141,6 +194,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "receipt_full",
     name: "Purchase · full report",
+    kind: "systemic",
     stages: ["receipt_full_report"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -154,6 +208,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "receipt_all",
     name: "Purchase · all reports",
+    kind: "systemic",
     stages: ["receipt_all_reports"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -166,6 +221,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "receipt_core",
     name: "Purchase · Core",
+    kind: "systemic",
     stages: ["receipt_core", "receipt_essentials"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -178,6 +234,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "pts_confirm",
     name: "Payment confirmed · start your survey",
+    kind: "systemic",
     stages: [],
     assessment: "A",
     funnel: "full",
@@ -191,6 +248,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "pts_report_ready",
     name: "Pay to start · your report is ready",
+    kind: "systemic",
     stages: ["pts_report_ready"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -204,6 +262,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "pts_report_unlocked",
     name: "Pay to start · full report unlocked",
+    kind: "systemic",
     stages: ["pts_report_unlocked"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -216,6 +275,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "pts_initial_unlocked",
     name: "Pay to start · Core Archetype unlocked",
+    kind: "systemic",
     stages: ["pts_initial_unlocked"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -228,6 +288,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "report_share",
     name: "Share your report",
+    kind: "systemic",
     stages: [],
     tally: { experiment: "report-share", from: EMAIL_TAGS_FROM },
     assessment: "A",
@@ -240,6 +301,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "invite",
     name: "Invite a friend",
+    kind: "systemic",
     stages: [],
     tally: { experiment: "invite", from: EMAIL_TAGS_FROM },
     assessment: "A",
@@ -252,6 +314,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "invite_reminder_1",
     name: "Invite reminder · day 3",
+    kind: "systemic",
     stages: ["invite_reminder_1"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -264,6 +327,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "invite_reminder_2",
     name: "Invite reminder · day 5",
+    kind: "systemic",
     stages: ["invite_reminder_2"],
     readerFrom: EMAIL_TAGS_FROM,
     assessment: "A",
@@ -278,6 +342,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "what_199_opens",
     name: "What €1.99 opens",
+    kind: "systemic",
     stages: ["what_199_opens"],
     readerFrom: PER_READER,
     assessment: "A",
@@ -291,6 +356,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "gift_unopened",
     name: "Your gift is still unopened",
+    kind: "systemic",
     stages: ["gift_unopened"],
     readerFrom: PER_READER,
     assessment: "A",
@@ -304,6 +370,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "core_unlocked",
     name: "Core Archetype unlocked (new design)",
+    kind: "systemic",
     stages: ["core_unlocked"],
     readerFrom: PER_READER,
     assessment: "A",
@@ -318,6 +385,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "full_unlocked",
     name: "Full report unlocked (new design)",
+    kind: "systemic",
     stages: ["full_unlocked"],
     readerFrom: PER_READER,
     assessment: "A",
@@ -332,6 +400,7 @@ export const EMAILS: EmailDef[] = [
   {
     key: "back_into_report",
     name: "Back into your report",
+    kind: "systemic",
     stages: ["back_into_report"],
     readerFrom: PER_READER,
     assessment: "A",
@@ -342,6 +411,25 @@ export const EMAILS: EmailDef[] = [
     live: false,
     switchedOff: true,
   },
+  // The LoveIQ newsletter's first six issues (features/newsletter), sent to readers who asked for
+  // hints and insights in the survey, whatever their funnel: built and switched off until Mark
+  // approves the test sends; each is listed from its first send.
+  ...SERIES.map((s): EmailDef => ({
+    key: s.stage,
+    name: s.name,
+    kind: "newsletter",
+    newsletter: "loveiq",
+    ...ISSUES[s.step],
+    stages: [s.stage],
+    readerFrom: NEWSLETTER_FROM,
+    assessment: "A",
+    funnel: "after",
+    also: ["full", "pre", "gate"],
+    goalKind: s.goal ?? undefined,
+    unsub: [s.stage],
+    live: false,
+    switchedOff: true,
+  })),
 ];
 
 /** The goal per stage, as ap_emails reads it. */

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
@@ -8,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
 import { repositoryName, stageConfig } from "../lib/config";
-import { HOST_AMI } from "../lib/host-stack";
+import { HOST_AMI, POSTHOG_EU_EGRESS } from "../lib/host-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
@@ -86,9 +87,9 @@ describe("host", () => {
   });
 
   it("takes HTTPS from CloudFront only, never SSH", () => {
-    const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup")).flatMap(
-      (g) => g.Properties.SecurityGroupIngress ?? []
-    );
+    const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup"))
+      .flatMap((g) => g.Properties.SecurityGroupIngress ?? [])
+      .filter((r: { FromPort: number }) => r.FromPort !== 5433); // PostHog's relay, its own test below
     // While RDS replicates from Supabase (dbIpv6Egress), one more: the relay port, from the database only.
     expect(inline).toEqual(
       stageConfig("prod", "111111111111").dbIpv6Egress
@@ -124,6 +125,27 @@ describe("host", () => {
     );
     // (Egress to 0.0.0.0/0 is expected: ECR, Secrets Manager, ACME, CloudWatch Logs.)
     expect(json(prod.host)).not.toMatch(/"FromPort":22\b/);
+  });
+
+  it("opens the PostHog warehouse relay to PostHog's EU addresses only, on prod only", () => {
+    const relay = (t: typeof prod.host) =>
+      Object.values(t.findResources("AWS::EC2::SecurityGroup"))
+        .flatMap((g) => g.Properties.SecurityGroupIngress ?? [])
+        .filter((r: { FromPort: number }) => r.FromPort === 5433);
+    expect(relay(prod.host)).toEqual(
+      POSTHOG_EU_EGRESS.map((ip) =>
+        expect.objectContaining({
+          IpProtocol: "tcp",
+          FromPort: 5433,
+          ToPort: 5433,
+          CidrIp: `${ip}/32`,
+        })
+      )
+    );
+    expect(relay(staging.host)).toEqual([]);
+    // The relay's own source check names the same addresses.
+    const cfg = readFileSync(join(__dirname, "../host/posthog-relay/haproxy.cfg"), "utf8");
+    expect(cfg).toContain(`{ src ${POSTHOG_EU_EGRESS.join(" ")} }`);
   });
 
   it("requires IMDSv2 that containers can't reach, and encrypts its disk", () => {
@@ -360,14 +382,10 @@ describe("edge", () => {
     });
   });
 
-  it("falls back to Vercel for static files S3 doesn't have yet", () => {
+  it("serves static files from S3 alone (Vercel is retired: no fallback origin)", () => {
     const d = site(prod.edge);
-    expect(d.OriginGroups.Items[0].FailoverCriteria.StatusCodes.Items).toEqual(
-      expect.arrayContaining([403, 404])
-    );
-    expect(d.Origins.map((o: { DomainName: string }) => o.DomainName)).toContain(
-      "loveiq-web.vercel.app"
-    );
+    expect(d.OriginGroups).toBeUndefined();
+    expect(JSON.stringify(d.Origins)).not.toMatch(/vercel\.app/);
   });
 
   it("redirects every alias domain from a second distribution (prod only)", () => {
@@ -411,8 +429,13 @@ describe("ci", () => {
   it("gives GitHub no way into the CDK bootstrap roles (they reach the whole account)", () => {
     for (const t of [prod.ci, staging.ci]) {
       expect(json(t)).not.toContain("cdk-hnb659fds");
-      t.resourceCountIs("AWS::IAM::Role", 1);
     }
+    // The deploy role, plus (prod only) the backup workflow's database-tunnel role.
+    staging.ci.resourceCountIs("AWS::IAM::Role", 1);
+    const prodRoles = Object.values(prod.ci.findResources("AWS::IAM::Role")).map(
+      (r) => r.Properties.RoleName
+    );
+    expect(prodRoles.sort()).toEqual(["loveiq-prod-db-backup", "loveiq-prod-deploy"]);
   });
 
   it("makes the account's GitHub provider in staging only, and keeps it if that stack goes", () => {
@@ -523,5 +546,38 @@ describe("backup account", () => {
     expect(json(backup)).toContain(
       "repo:loveiqhq/loveiq:ref:refs/heads/main:job_workflow_ref:loveiqhq/loveiq/.github/workflows/db-backup.yml@refs/heads/main"
     );
+  });
+});
+
+describe("database backup tunnel", () => {
+  it("lets only db-backup.yml on main port-forward to prod's database endpoint, and nothing else", () => {
+    prod.ci.hasResourceProperties("AWS::SSM::Document", {
+      Name: "LoveIQ-DbTunnel-prod",
+      DocumentType: "Session",
+      Content: Match.objectLike({
+        sessionType: "Port",
+        properties: Match.objectLike({ portNumber: "5432", type: "LocalPortForwarding" }),
+      }),
+    });
+    const roles = Object.values(prod.ci.findResources("AWS::IAM::Role")).filter(
+      (r) => r.Properties.RoleName === "loveiq-prod-db-backup"
+    );
+    expect(roles).toHaveLength(1);
+    expect(JSON.stringify(roles[0].Properties.AssumeRolePolicyDocument)).toContain(
+      "job_workflow_ref:loveiqhq/loveiq/.github/workflows/db-backup.yml@refs/heads/main"
+    );
+    const statements = Object.values(prod.ci.findResources("AWS::IAM::Policy"))
+      .filter((p) => JSON.stringify(p.Properties.Roles).includes("DbBackupRole"))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement);
+    expect(
+      statements
+        .map((s) => s.Action)
+        .flat()
+        .sort()
+    ).toEqual(["ssm:ResumeSession", "ssm:StartSession", "ssm:TerminateSession"].sort());
+    const start = statements.find((s) => s.Action === "ssm:StartSession");
+    expect(JSON.stringify(start.Resource)).toContain("document/LoveIQ-DbTunnel-prod");
+    expect(JSON.stringify(start.Resource)).not.toContain("AWS-StartPortForwarding");
+    staging.ci.resourceCountIs("AWS::SSM::Document", 0);
   });
 });

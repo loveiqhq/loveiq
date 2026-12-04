@@ -139,6 +139,13 @@ export const UNSUBSCRIBE_CAMPAIGNS = {
  * as literal keys. An unknown key falls back to the raw slug (see campaignLabel).
  */
 export const CAMPAIGN_LABELS: Record<string, string> = {
+  // The newsletter's six emails (features/newsletter/logic/catalog.ts stages).
+  nl_loveiq_1: "Newsletter email 1 (welcome)",
+  nl_loveiq_2: "Newsletter email 2 (what 2,000+ people told us)",
+  nl_loveiq_3: "Newsletter email 3 (two pedals of desire)",
+  nl_loveiq_4: "Newsletter email 4 (Body Confidence Guide)",
+  nl_loveiq_5: "Newsletter email 5 (reading and listening picks)",
+  nl_loveiq_6: "Newsletter email 6 (State of Desire)",
   [UNSUBSCRIBE_CAMPAIGNS.surveyComplete]: "Survey complete (report ready)",
   [UNSUBSCRIBE_CAMPAIGNS.surveyPaused]: "Survey paused",
   [UNSUBSCRIBE_CAMPAIGNS.invite]: "Partner invite",

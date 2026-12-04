@@ -28,19 +28,21 @@ const RECIPIENTS = [
       "Stored in the USA. It may be processed in the USA, Europe, Asia or Australia. EU standard contractual clauses.",
   },
   {
-    who: "Supabase",
-    role: "Processor. Our database and sign-in.",
-    gets: "Everything Mira saves about you, as listed above.",
-    basis: "As for each kind of data above",
-    where: "Zurich, Switzerland. The EU recognises Switzerland as safe (adequacy decision).",
+    who: "Amazon Web Services (AWS)",
+    role: "Processor. Hosts the site, our database and sign-in; our servers run in Frankfurt.",
+    gets: "Everything Mira saves about you, as listed above. Your IP address, browser details and the pages you open. Your messages pass through.",
+    basis:
+      "Our contract with you; our legitimate interest; for what Mira saves, as for each kind of data above",
+    where:
+      "Frankfurt, Germany. Pages reach you through Amazon CloudFront, from its location nearest to you. AWS is a US company: EU-US Data Privacy Framework and EU standard contractual clauses.",
   },
   {
-    who: "Vercel",
-    role: "Processor. Hosts the site; our servers run in Frankfurt.",
-    gets: "Your IP address, browser details and the pages you open. Your messages pass through.",
-    basis: "Our contract with you; our legitimate interest",
+    who: "Supabase and Vercel",
+    role: "Processors. Our database and hosting until 4 December 2026.",
+    gets: "Supabase keeps a copy of our database from that day, so everything Mira had saved by then. Vercel keeps our encrypted backups. We delete both in December 2026.",
+    basis: "As for each kind of data above",
     where:
-      "Frankfurt, Germany. Vercel is a US company: EU–US Data Privacy Framework and EU standard contractual clauses.",
+      "Supabase: Zurich, Switzerland, which the EU recognises as safe (adequacy decision). Vercel: Frankfurt, Germany. Vercel is a US company: EU-US Data Privacy Framework and EU standard contractual clauses.",
   },
   {
     who: "Resend",
@@ -137,6 +139,8 @@ const COLUMNS = [
  * with consent, the stop for minors, the retention list, the recipients table, Anthropic's
  * deletion and the data protection officer. Change it whenever what Mira stores or shares changes.
  * 21 Nov 2026: the reply language and the look (light or dark, text size) with their cookie.
+ * 4 Dec 2026: AWS hosts the site, the database and sign-in; Supabase and Vercel keep a copy and
+ * backups until December (docs/compliance/ROPA.md, 2026-12-04).
  * 22 Nov 2026: goals (Challenges & goals), in each section below; ratings and quotes
  * (features/mira/reviews.ts), to be checked by Eman; passkeys, signed-in devices and changing
  * the email (Settings › Sign-in & security); the self-checks (to be checked by Eman).

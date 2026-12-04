@@ -17,6 +17,9 @@ import { Construct } from "constructs";
 
 import { StageConfig, originVerifySecretName, repositoryName, staticBucketName } from "./config";
 
+/** PostHog Cloud EU's egress addresses, from posthog.com/docs/cdp/sources/postgres (checked 4 Dec 2026). */
+export const POSTHOG_EU_EGRESS = ["3.75.65.221", "18.197.246.42", "3.120.223.253"];
+
 /**
  * The app host: one EC2 instance running Docker Compose (caddy, web, jobs, cron, vector, and
  * from Phase 8 postgrest + gotrue). Reached only through SSM (no SSH, no key pair). Takes HTTPS
@@ -120,6 +123,16 @@ export class HostStack extends Stack {
       ec2.Port.tcp(443),
       "CloudFront to Caddy"
     );
+    if (cfg.stage === "prod") {
+      // PostHog's data warehouse pulls prod's tables through posthog-relay (infra/host/posthog-relay).
+      for (const ip of POSTHOG_EU_EGRESS) {
+        this.hostSecurityGroup.addIngressRule(
+          ec2.Peer.ipv4(`${ip}/32`),
+          ec2.Port.tcp(5433),
+          "PostHog warehouse (EU) to posthog-relay"
+        );
+      }
+    }
     // RDS accepts the host only.
     new ec2.CfnSecurityGroupIngress(this, "DbFromHost", {
       groupId: dbSecurityGroup.securityGroupId,

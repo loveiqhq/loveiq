@@ -21,10 +21,12 @@ import { exportTables } from "./csv";
 import { Info, type Worked } from "./field-info";
 import { bucketTitles, ROW_HOVER, useRowTip, type TipRow } from "./hover";
 import {
+  AllTraffic,
   Bar,
   BlackButton,
   Busy,
   Card,
+  DataTable,
   Failed,
   FilterIcon,
   ICON_BTN,
@@ -38,6 +40,7 @@ import {
   STANDING,
   STANDING_WORD,
   standingOf,
+  StatBox,
   TileGrid,
   useHashScroll,
 } from "./kit";
@@ -767,6 +770,70 @@ function HeroVideoCard({ data }: { data: LandingPayload }) {
   );
 }
 
+/**
+ * Our own cookie banner, in CookieYes's place since 4 Dec 2026 (cookie-consent.ts): loveiq.org's
+ * first answers and what they allowed, then the later changes, per day, week or month.
+ */
+function CookieBannerCard({ data }: { data: LandingPayload }) {
+  const c = data.cookieBanner;
+  return (
+    <Card id="cookie-banner" labelledBy="h-cookies">
+      <SectionHead
+        id="h-cookies"
+        title="Cookie banner"
+        info="landing.cookie-banner"
+        description="Who sees our own cookie banner on loveiq.org and how many answer and accept, then each browser's first answer and the changes made later in Cookie settings."
+      />
+      {c.days && !c.read && (
+        <p className="m-0 text-sm text-ap-bad-ink">
+          The cookie banner&rsquo;s answers could not be read just now. Try again in a minute.
+        </p>
+      )}
+      {c.days && c.read && (
+        <>
+          <AllTraffic note={data.narrowed} />
+          {/* The banner's reach (PostHog): of the people who saw it, how many answered it and how
+              many chose Accept all, the figure Google Ads and Analytics depend on. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {c.reach.map((s) => (
+              <StatBox key={s.label} stat={s} />
+            ))}
+          </div>
+          {/* How they answered (the three choices add up to the answers), then what they
+              allowed and the later changes: two full rows from a tablet up. */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {c.stats.slice(0, 4).map((s) => (
+              <StatBox key={s.label} stat={s} />
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {c.stats.slice(4).map((s) => (
+              <StatBox key={s.label} stat={s} />
+            ))}
+          </div>
+          <DataTable table={c.table} minWidth={760} />
+          <p className="m-0 text-xs leading-relaxed text-ap-muted">
+            Saw the banner, Answered and Accepted all are PostHog&rsquo;s people, recorded since the
+            afternoon of 4 Dec 2026: the share of those who saw the banner who answered it, and who
+            chose Accept all. Answers: each browser&rsquo;s first answer, counted once by what it
+            chose, so Accept all, Reject all and own choice add up to them; analytics and ads
+            allowed include Accept all. Later changes are made in Cookie settings and counted apart.
+            Counted from 4 Dec 2026, when our own banner replaced CookieYes: CookieYes&rsquo;s
+            answers weren&rsquo;t brought over, and a visitor who answered it isn&rsquo;t asked
+            again. Our probes aren&rsquo;t recorded; the team&rsquo;s own answers can&rsquo;t be
+            told apart, so they&rsquo;re in.
+          </p>
+        </>
+      )}
+      {c.notes.map((n) => (
+        <p key={n} className="m-0 text-sm text-ap-muted">
+          {n}
+        </p>
+      ))}
+    </Card>
+  );
+}
+
 function toCsv(data: LandingPayload): Array<{ name: string; table: Table }> {
   const tests: Table = {
     columns: [
@@ -883,6 +950,9 @@ function toCsv(data: LandingPayload): Array<{ name: string; table: Table }> {
       table: steps,
     });
   }
+  // The cookie banner's answers, as its table shows them.
+  if (data.cookieBanner.table.rows.length)
+    out.push({ name: "Cookie banner (loveiq.org)", table: data.cookieBanner.table });
   return out;
 }
 
@@ -991,6 +1061,7 @@ export default function ApLanding() {
             <EngagementTable data={data} />
           </section>
           <HeroVideoCard data={data} />
+          <CookieBannerCard data={data} />
         </Busy>
       )}
     </>

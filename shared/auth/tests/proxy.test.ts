@@ -49,8 +49,18 @@ const {
   })),
 }));
 
+// The work the proxy leaves for after the response (an AI robot's fetch count).
+const { mockAfter, mockRecordAiRobotFetch } = vi.hoisted(() => ({
+  mockAfter: vi.fn(),
+  mockRecordAiRobotFetch: vi.fn(async () => undefined),
+}));
+vi.mock("@shared/observability/recordAiRobotFetch", () => ({
+  recordAiRobotFetch: mockRecordAiRobotFetch,
+}));
+
 vi.mock("next/server", () => {
   return {
+    after: mockAfter,
     NextResponse: {
       next: vi.fn((opts?: { request?: { headers?: Headers } }) => {
         mockNextOpts.value = opts ?? null;
@@ -1250,6 +1260,63 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-survey")).toBe("pay_to_start");
   });
 
+  it("tags a new visit with the referring site and the campaign's medium and name", async () => {
+    const req = makeVisitRequest({
+      path: "/?utm_source=Google&utm_medium=CPC&utm_campaign=Brand%20Search",
+      dest: "document",
+    });
+    (req as unknown as { headers: Headers }).headers.set("referer", "https://www.google.com/");
+    mockNextOpts.value = null;
+    await proxy(req);
+    const headers = mockNextOpts.value?.request?.headers;
+    expect(headers?.get("x-liq-new-visit-ref")).toBe("www.google.com");
+    expect(headers?.get("x-liq-new-visit-medium")).toBe("cpc");
+    expect(headers?.get("x-liq-new-visit-campaign")).toBe("brand search");
+  });
+
+  it("tags an untagged visit from ChatGPT with its site, and nothing else", async () => {
+    // ChatGPT's links carried no tag from 7 to 14 Oct: the referrer is what's left to tell.
+    const req = makeVisitRequest({ path: "/glossary/desire", dest: "document" });
+    (req as unknown as { headers: Headers }).headers.set("referer", "https://chatgpt.com/");
+    mockNextOpts.value = null;
+    await proxy(req);
+    const headers = mockNextOpts.value?.request?.headers;
+    expect(headers?.get("x-liq-new-visit-ref")).toBe("chatgpt.com");
+    expect(headers?.get("x-liq-new-visit-utm")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-medium")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-campaign")).toBeNull();
+  });
+
+  it("gives a click from our own pages no referrer", async () => {
+    const req = makeVisitRequest({ path: "/survey", dest: "document" });
+    (req as unknown as { headers: Headers }).headers.set(
+      "referer",
+      "https://www.loveiq.org/glossary"
+    );
+    mockNextOpts.value = null;
+    await proxy(req);
+    expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit-ref")).toBeNull();
+  });
+
+  it("never lets a client claim a visit's tags", async () => {
+    // Copied from the inbound headers like the visit's other headers: an echoed one, on a
+    // request that is no new visit, must not reach the root layout's writer.
+    const req = makeVisitRequest({ dest: "document", liqDv: reportingDay() });
+    for (const name of [
+      "x-liq-new-visit-ref",
+      "x-liq-new-visit-medium",
+      "x-liq-new-visit-campaign",
+    ]) {
+      (req as unknown as { headers: Headers }).headers.set(name, "spoofed.example");
+    }
+    mockNextOpts.value = null;
+    await proxy(req);
+    const headers = mockNextOpts.value?.request?.headers;
+    expect(headers?.get("x-liq-new-visit-ref")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-medium")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-campaign")).toBeNull();
+  });
+
   it("does NOT flag/set when liq_dv already equals today (deduped)", async () => {
     // MUST be the Europe/Berlin reporting day, not UTC. proxy.ts dedupes against
     // `reportingDay()` so the cookie matches the funnel_event row; a UTC date here
@@ -1607,5 +1674,84 @@ describe("pay to start, retired", () => {
     expect(switchReads).toBe(1);
     expect(mockRedirect).not.toHaveBeenCalled();
     expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit")).toBe("pay_to_start");
+  });
+});
+
+describe("proxy: an AI robot's fetch is counted per page and day", () => {
+  const GPTBOT =
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot";
+  const CLAUDE_USER =
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)";
+  const CHROME =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+  function robotRequest(path: string, userAgent: string, method = "GET") {
+    const req = makeNextRequest(
+      `http://localhost:3000${path}`,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      userAgent
+    );
+    return { ...(req as object), method } as never;
+  }
+
+  /** Runs what the proxy left for after the response, as Next does. */
+  async function runAfter(): Promise<void> {
+    for (const [task] of mockAfter.mock.calls) await (task as () => Promise<void>)();
+  }
+
+  beforeEach(() => {
+    mockAfter.mockClear();
+    mockRecordAiRobotFetch.mockClear();
+    delete process.env.STAGING_PASSWORD;
+  });
+
+  it("counts the page a robot fetched, after the response", async () => {
+    await proxy(robotRequest("/glossary/attachment-style", GPTBOT));
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    expect(mockRecordAiRobotFetch).not.toHaveBeenCalled();
+    await runAfter();
+    expect(mockRecordAiRobotFetch).toHaveBeenCalledWith("GPTBot", "/glossary/attachment-style");
+  });
+
+  it("counts the files AI tools read first: llms.txt, robots.txt and the sitemap", async () => {
+    for (const path of ["/llms.txt", "/robots.txt", "/sitemap.xml"]) {
+      await proxy(robotRequest(path, GPTBOT));
+    }
+    await runAfter();
+    expect(mockRecordAiRobotFetch.mock.calls.map((c) => (c as unknown[])[1])).toEqual([
+      "/llms.txt",
+      "/robots.txt",
+      "/sitemap.xml",
+    ]);
+  });
+
+  it("counts a report link under /report/* only, never its token", async () => {
+    await proxy(robotRequest("/report/3f9c2a7b1e5d4c8a", CLAUDE_USER));
+    await runAfter();
+    expect(mockRecordAiRobotFetch).toHaveBeenCalledWith("Claude-User", "/report/*");
+  });
+
+  it("counts nothing for a person, a search engine, the API or a HEAD", async () => {
+    await proxy(robotRequest("/glossary/desire", CHROME));
+    await proxy(
+      robotRequest("/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")
+    );
+    await proxy(robotRequest("/api/health", GPTBOT));
+    await proxy(robotRequest("/glossary/desire", GPTBOT, "HEAD"));
+    expect(mockAfter).not.toHaveBeenCalled();
+  });
+
+  it("is never a visit, whatever it fetched", async () => {
+    // A page load a person's would be counted for: only the robot's user agent differs.
+    const req = robotRequest("/", CLAUDE_USER);
+    (req as unknown as { headers: Headers }).headers.set("sec-fetch-dest", "document");
+    mockNextOpts.value = null;
+    await proxy(req);
+    expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit")).toBeFalsy();
+    expect(shouldCountVisit(req)).toBe(false);
   });
 });

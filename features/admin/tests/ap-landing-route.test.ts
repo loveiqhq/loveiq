@@ -135,3 +135,70 @@ describe("GET /api/admin/ap/landing, the hero video", () => {
     expect(body.tiles).toHaveLength(6);
   });
 });
+
+describe("GET /api/admin/ap/landing, the cookie banner", () => {
+  /** The days each read of the banner's answers asked for. */
+  const cookieReads = () =>
+    mockSupabaseFetch.mock.calls
+      .filter(([path]) => path === "/rest/v1/rpc/ap_cookie_consent")
+      .map(([, init]) => JSON.parse((init as { body: string }).body) as unknown);
+
+  it("reads loveiq.org's answers over the range's days from 4 Dec 2026", async () => {
+    const base = mockSupabaseFetch.getMockImplementation()!;
+    mockSupabaseFetch.mockImplementation(async (path: string, init?: unknown) =>
+      path === "/rest/v1/rpc/ap_cookie_consent"
+        ? json([
+            {
+              day: "2026-12-04",
+              site: "loveiq.org",
+              first: 4,
+              changes: 1,
+              acceptAll: 3,
+              rejectAll: 1,
+              custom: 0,
+              analytics: 3,
+              advertisement: 3,
+            },
+            {
+              day: "2026-12-04",
+              site: "novutalent.com",
+              first: 9,
+              changes: 0,
+              acceptAll: 9,
+              rejectAll: 0,
+              custom: 0,
+              analytics: 9,
+              advertisement: 9,
+            },
+          ])
+        : base(path, init)
+    );
+    mockHogql.mockImplementation(async (q: string) =>
+      q.includes("consent_banner_shown") ? answer([["2026-12-04", 10, 6, 4]]) : answer([])
+    );
+    const body = await get("2026-12-01", "2026-12-04");
+    expect(cookieReads()).toEqual([{ p_from: "2026-12-04", p_to: "2026-12-04" }]);
+    expect(body.cookieBanner.stats.map((s) => s.value)).toEqual([4, 0.75, 0.25, 0, 0.75, 0.75, 1]);
+    // Who saw the banner (PostHog), on the live site, the team left out.
+    expect(body.cookieBanner.reach.map((s) => s.value)).toEqual([10, 0.6, 0.4]);
+    const reachQuery = mockHogql.mock.calls
+      .map(([q]) => q as string)
+      .find((q) => q.includes("consent_banner_shown"))!;
+    expect(reachQuery).toContain("properties.$host = 'www.loveiq.org'");
+    expect(reachQuery).toContain(TEAM_VISIT);
+  });
+
+  it("reads nothing for a range before 4 Dec 2026, and keeps the page when the answers can't be read", async () => {
+    const before = await get("2026-11-01", "2026-11-30");
+    expect(cookieReads()).toEqual([]);
+    expect(before.cookieBanner.days).toBeNull();
+    // The function answers 404 here (beforeEach): the section says so, and the page stays.
+    const failed = await get("2026-12-01", "2026-12-04");
+    expect(cookieReads()).toHaveLength(1);
+    expect(failed.cookieBanner).toMatchObject({
+      read: false,
+      days: { from: "2026-12-04", to: "2026-12-04" },
+    });
+    expect(failed.tiles).toHaveLength(6);
+  });
+});

@@ -3,6 +3,7 @@ import { glossaryTerms } from "@/data/glossary-data";
 import GlossaryPage from "@features/glossary/ui/GlossaryPage";
 import { toIndexEntries } from "@features/glossary/logic/index-entries";
 import { jsonLdString } from "@shared/seo/json-ld";
+import { glossaryTermSetJsonLd } from "@shared/seo/structured-data";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 
@@ -38,20 +39,13 @@ export const metadata: Metadata = {
   },
 };
 
-// Each term page's DefinedTerm points back here through this @id.
-const definedTermSetSchema = {
-  "@context": "https://schema.org",
-  "@type": "DefinedTermSet",
-  "@id": `${siteUrl}/glossary#glossary`,
-  name: "LoveIQ Glossary",
-  description:
-    "Your guide to the terminology of self-understanding. Decode the language of intimacy, psychology, and personal growth with LoveIQ's comprehensive glossary.",
-  url: `${siteUrl}/glossary`,
-};
-
 // Built once per server instance. The index gets only name, link, filter group and
 // definition (for search): ~70 KB instead of the ~630 KB of full term data.
 const ENTRIES = toIndexEntries(glossaryTerms);
+
+// The whole glossary as one set, every term by name and link, built once with ENTRIES.
+// Each term page's DefinedTerm points back here through the set's @id.
+const definedTermSetSchema = glossaryTermSetJsonLd(siteUrl, ENTRIES);
 
 type Props = {
   searchParams: Promise<{ q?: string | string[] }>;

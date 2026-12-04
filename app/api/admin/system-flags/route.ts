@@ -74,6 +74,14 @@ const ALLOWED_KEYS = new Set([
   "guide_paywall",
   // The guide's specialist lead form in production: it asks readers for their email.
   "guide_specialists",
+  // The newsletter's six emails and the earlier opt-ins' batches: each sends email when on.
+  "email_nl_1",
+  "email_nl_2",
+  "email_nl_3",
+  "email_nl_4",
+  "email_nl_5",
+  "email_nl_6",
+  "newsletter_backlog",
 ]);
 
 export async function GET() {

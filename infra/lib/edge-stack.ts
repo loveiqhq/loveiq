@@ -17,8 +17,7 @@ const POSTHOG_ASSETS = "eu-assets.i.posthog.com";
 
 /**
  * Everything CloudFront needs, in us-east-1 (ACM certificates and CLOUDFRONT-scope WAF must
- * live there). Pay-as-you-go pricing: the flat-rate plans forbid custom WAF rules and origin
- * failover, both used here.
+ * live there). Pay-as-you-go pricing: the flat-rate plans forbid custom WAF rules, used here.
  *
  * Certificates use DNS validation without a hosted zone: the zones stay at united-domains, so
  * the first deploy waits until the validation CNAMEs (shown in the ACM console) are added there.
@@ -52,16 +51,7 @@ export class EdgeStack extends Stack {
     });
     // The bucket policy (HostStack) admits CloudFront from this account only.
     const s3Static = origins.S3BucketOrigin.withOriginAccessControl(bucket);
-    const staticOrigin = cfg.vercelFallbackDomain
-      ? new origins.OriginGroup({
-          primaryOrigin: s3Static,
-          // Pages opened before the switch ask for chunks of the build Vercel served.
-          fallbackOrigin: new origins.HttpOrigin(cfg.vercelFallbackDomain, {
-            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
-          }),
-          fallbackStatusCodes: [403, 404, 500, 502, 503, 504],
-        })
-      : s3Static;
+    const staticOrigin = s3Static;
 
     const fn = new cloudfront.Function(this, "ViewerRequest", {
       runtime: cloudfront.FunctionRuntime.JS_2_0,

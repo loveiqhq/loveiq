@@ -68,8 +68,13 @@ its own events (`survey_optin_sheet_shown`, `survey_optin_sheet_closed`, whose `
 its tap). The page's CSV carries the Sheets table too, one per question order in the range. The
 question funnel sorts by two columns, and Question detail has a question dropdown.
 Landing's pay-to-start table counts "Started survey" from `prepaid_report_access.survey_started_at`,
-recorded from 28 Oct 2026. Traffic shows each search ad as searchers see it, with its
-keywords' spend, cost per survey, payment rate and revenue per survey.
+recorded from 28 Oct 2026. Landing ends with the Cookie banner section: loveiq.org's answers to our
+own cookie banner from 4 Dec 2026 (`ap_cookie_consent`), each browser's first answer by its choice
+and what it allowed, and the later changes made in Cookie settings. Above them, its reach from
+PostHog (since the afternoon of 4 Dec 2026): the people who saw the banner (`consent_banner_shown`,
+once per page load before an answer) and the shares of them who answered it and who chose Accept
+all (`consent_banner_answer`, its `choice`). Traffic shows each search ad
+as searchers see it, with its keywords' spend, cost per survey, payment rate and revenue per survey.
 
 Emails (Marcus's board, LoveIQ Sync 5 Nov 2026) lists every email we send with its test versions
 under it: sent, delivered, bounced, opened, clicked, unsubscribed and its goal reached within 7

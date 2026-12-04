@@ -70,11 +70,64 @@ create extension if not exists pg_cron;
 
 -- public: Supabase prod's ACL (pg_database_owner keeps ownership, as on RDS by default).
 grant usage on schema public to postgres, anon, authenticated, service_role, claude_readonly, posthog_readonly;
+-- On Supabase postgres owns the database, so it creates in public through pg_database_owner. Here the
+-- master user owns it, so migrations run as postgres (README) need CREATE granted.
+grant create on schema public to postgres;
 
--- PostgREST reloads its schema cache on DDL (https://docs.postgrest.org/en/v14/references/schema_cache.html).
--- In `extensions`, like Supabase's own watch function: PostgREST serves only `public`.
-create or replace function extensions.pgrst_watch() returns event_trigger
-  language plpgsql as $$ begin notify pgrst, 'reload schema'; end; $$;
-revoke all on function extensions.pgrst_watch() from public;
+-- PostgREST reloads its schema cache on a schema change (https://docs.postgrest.org/en/v14/references/schema_cache.html).
+-- Supabase's own two watch functions, in `extensions` as there (PostgREST serves only `public`). They filter by
+-- command: an unfiltered trigger also fires on REFRESH MATERIALIZED VIEW (pg_cron, every 5 minutes) and on temp
+-- tables, and a reload that meets a migration waiting for a lock answers 503 to every request until the lock
+-- clears (4 Dec 2026, 10:25-10:28 CET).
+create or replace function extensions.pgrst_ddl_watch() returns event_trigger
+  language plpgsql as $$
+declare
+  cmd record;
+begin
+  for cmd in select * from pg_event_trigger_ddl_commands()
+  loop
+    if cmd.command_tag in (
+      'CREATE SCHEMA', 'ALTER SCHEMA',
+      'CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO', 'ALTER TABLE',
+      'CREATE FOREIGN TABLE', 'ALTER FOREIGN TABLE',
+      'CREATE VIEW', 'ALTER VIEW',
+      'CREATE MATERIALIZED VIEW', 'ALTER MATERIALIZED VIEW',
+      'CREATE FUNCTION', 'ALTER FUNCTION',
+      'CREATE TRIGGER',
+      'CREATE TYPE', 'ALTER TYPE',
+      'CREATE RULE',
+      'COMMENT'
+    )
+    and cmd.schema_name is distinct from 'pg_temp'
+    then
+      notify pgrst, 'reload schema';
+    end if;
+  end loop;
+end; $$;
+create or replace function extensions.pgrst_drop_watch() returns event_trigger
+  language plpgsql as $$
+declare
+  obj record;
+begin
+  for obj in select * from pg_event_trigger_dropped_objects()
+  loop
+    if obj.object_type in (
+      'schema', 'table', 'foreign table', 'view', 'materialized view',
+      'function', 'trigger', 'type', 'rule'
+    )
+    and obj.is_temporary is false
+    then
+      notify pgrst, 'reload schema';
+    end if;
+  end loop;
+end; $$;
+revoke all on function extensions.pgrst_ddl_watch() from public;
+revoke all on function extensions.pgrst_drop_watch() from public;
+comment on function extensions.pgrst_ddl_watch() is 'Tells PostgREST to reload its schema cache after a schema change, as on Supabase: not on REFRESH MATERIALIZED VIEW or temporary objects.';
+-- The unfiltered trigger this file created before 4 Dec 2026.
 drop event trigger if exists pgrst_watch;
-create event trigger pgrst_watch on ddl_command_end execute procedure extensions.pgrst_watch();
+drop function if exists extensions.pgrst_watch();
+drop event trigger if exists pgrst_ddl_watch;
+drop event trigger if exists pgrst_drop_watch;
+create event trigger pgrst_ddl_watch on ddl_command_end execute procedure extensions.pgrst_ddl_watch();
+create event trigger pgrst_drop_watch on sql_drop execute procedure extensions.pgrst_drop_watch();

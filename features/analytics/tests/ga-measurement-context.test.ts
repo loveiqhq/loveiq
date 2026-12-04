@@ -29,6 +29,20 @@ describe("getGaMeasurementContext", () => {
     expect(ctx.consent).toBe(true);
   });
 
+  it("reads session_id from the GS2 cookie Google sets since 2025 (s<id>$o…$t…)", () => {
+    document.cookie = "_ga=GA1.1.123456789.1600000000; path=/";
+    document.cookie = "_ga_QTYY69L46N=GS2.1.s1600000000$o3$g1$t1600000123$j60$l0$h0; path=/";
+    setConsent(true);
+
+    expect(getGaMeasurementContext().sessionId).toBe("1600000000");
+  });
+
+  it("returns session_id null for a malformed _ga_<id> cookie", () => {
+    document.cookie = "_ga_QTYY69L46N=GS2.1.broken; path=/";
+    setConsent(true);
+    expect(getGaMeasurementContext().sessionId).toBeNull();
+  });
+
   it("returns null ids when the GA cookies are absent", () => {
     setConsent(true);
     const ctx = getGaMeasurementContext();

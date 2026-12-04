@@ -54,21 +54,47 @@ const META_CLICK_ID_KEY = "fbclid";
 const MAX_CLICK_ID = 200;
 const MAX_HOST = 100;
 
+/** Our own sites, and Stripe's checkout, which every payment returns from: never a referrer. */
+const OWN_REFERRER = /(^|\.)(loveiq\.org|stripe\.com)$/;
+
 /**
- * The site the visit came from: the referrer's hostname, never its address (a search page's
- * own address can carry the words searched). None for our own pages, and none for Stripe's
- * checkout, which every payment returns from.
+ * A referring site's host as it is stored: lowercase letters, digits, dots and hyphens, at most
+ * MAX_HOST characters, and none for our own sites. Run again where a host is written: one that
+ * came in a request header can't be trusted to be clean.
  */
-function referrerHost(): string | null {
+export function sanitizeReferrerHost(raw: string | null | undefined): string | undefined {
+  const host = (raw ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]/g, "")
+    .slice(0, MAX_HOST);
+  if (!host || OWN_REFERRER.test(host)) return undefined;
+  return host;
+}
+
+/**
+ * The site a visit came from: the referrer's hostname, never its address (a search page's
+ * own address can carry the words searched). None for no referrer, our own pages, Stripe's
+ * checkout, and the page's own host (`ownHost`, a preview deployment's). The survey's tracker
+ * below and proxy.ts's visit log read a referrer by this one rule.
+ */
+export function hostOfReferrer(
+  referrer: string | null | undefined,
+  ownHost?: string
+): string | null {
+  if (!referrer) return null;
   let host: string;
   try {
-    host = new URL(document.referrer).hostname.toLowerCase();
+    host = new URL(referrer).hostname;
   } catch {
-    return null; // no referrer
+    return null; // not an address
   }
-  host = host.replace(/[^a-z0-9.-]/g, "").slice(0, MAX_HOST);
-  if (!host || host === window.location.hostname) return null;
-  return /(^|\.)(loveiq\.org|stripe\.com)$/.test(host) ? null : host;
+  const clean = sanitizeReferrerHost(host);
+  if (!clean || clean === ownHost?.toLowerCase()) return null;
+  return clean;
+}
+
+function referrerHost(): string | null {
+  return hostOfReferrer(document.referrer, window.location.hostname);
 }
 
 /**

@@ -2,8 +2,8 @@
  * The landing page of AP-Analytics (Marcus's "Landing page & assessment page" artboard, as
  * updated on 16 Oct 2026): six headline figures against the period before, every landing test
  * arm by arm from our own visit log and the people each arm brought, and each version's
- * engagement from PostHog, the presenter video's step by step. For Assessment A the landing
- * page is its assessment page.
+ * engagement from PostHog, the presenter video's step by step, and what visitors answer on our
+ * own cookie banner (cookie-consent.ts). For Assessment A the landing page is its assessment page.
  */
 import { addDays, shortDate } from "./days";
 import {
@@ -36,12 +36,14 @@ import {
   type Scope,
 } from "./metrics";
 import { freePreBlocked, head, type PageHead, type Tile } from "./common";
+import { cookieBanner, type CookieBanner, type CookieDay } from "./cookie-consent";
 import { SURVEY_STARTED_FROM, type PtsPayload } from "./pay-to-start";
 import {
   POSTHOG_FROM,
   type HeroVideo,
   type LandingArmEngagement,
   type LandingTime,
+  type CookieReachDay,
   type PostHogResult,
 } from "./posthog";
 
@@ -282,6 +284,8 @@ export interface LandingPayload extends PageHead {
   payFirst: { rows: PayFirstRow[]; notes: string[] } | null;
   /** The presenter video, step by step: how many of those who saw it tapped play, and on. */
   heroVideo: HeroVideoBlock;
+  /** What loveiq.org's visitors answer on our own cookie banner, from 4 Dec 2026. */
+  cookieBanner: CookieBanner;
 }
 
 /** One pay-to-start page: its Step by step card's figures on the Pay to start page. */
@@ -516,6 +520,10 @@ export function buildLanding(input: {
   gateOn?: boolean | null;
   /** PostHog's hero video over heroVideoWindow's days; null (or left out) when not read. */
   video?: PostHogResult<HeroVideo> | null;
+  /** ap_cookie_consent's days over cookieWindow's; null (or left out) when they couldn't be read. */
+  cookies?: CookieDay[] | null;
+  /** PostHog's people who saw the cookie banner over cookieWindow's days; null when not read. */
+  cookieReach?: PostHogResult<CookieReachDay[]> | null;
 }): LandingPayload {
   const { facts, previous, filters: f, today, now } = input;
   const rows: ArmRow[] = [];
@@ -615,6 +623,7 @@ export function buildLanding(input: {
             }
           : null,
     heroVideo: heroVideoBlock(facts.from, facts.to, input.video ?? null),
+    cookieBanner: cookieBanner(input.cookies, facts.from, facts.to, input.cookieReach),
   };
 }
 

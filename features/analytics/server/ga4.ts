@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
+import { gaSessionId } from "@features/analytics/ga-session-id";
 
 /**
  * Server-side GA4 purchase tracking via the Measurement Protocol.
@@ -150,6 +151,7 @@ export async function sendGa4PurchaseEvent(input: Ga4PurchaseInput): Promise<voi
   // nothing about them, so no visit is joined to it; one who declined is marked denied for ad
   // use, as Google's consent mode marks a declined visitor.
   const clientId = input.clientId ?? oneOffClientId();
+  const sessionId = gaSessionId(input.sessionId);
 
   // Drop empty/undefined extras so the GA4 payload stays clean. Built via
   // fromEntries (not dynamic-key assignment) to avoid an object-injection sink.
@@ -177,7 +179,7 @@ export async function sendGa4PurchaseEvent(input: Ga4PurchaseInput): Promise<voi
           items: [{ item_name: input.itemName, price: input.value, quantity: 1 }],
           // session_id + engagement_time_msec let the event attribute to the
           // buyer's session/source instead of landing as a session-less hit.
-          ...(input.sessionId && input.clientId ? { session_id: input.sessionId } : {}),
+          ...(sessionId && input.clientId ? { session_id: sessionId } : {}),
           engagement_time_msec: 1,
         },
       },

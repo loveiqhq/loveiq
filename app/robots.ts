@@ -12,7 +12,16 @@ const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org").r
 //   /checkout  — transactional flow, no SEO value
 //   /login     — auth/staging gate, no SEO value
 //   /why       — one reader's answer to the unlock-feedback email, reached only from it
-const SHARED_DISALLOW = ["/api/", "/admin", "/report", "/survey", "/checkout", "/login", "/why"];
+const SHARED_DISALLOW = [
+  "/api/",
+  "/admin",
+  "/report",
+  "/survey",
+  "/checkout",
+  "/login",
+  "/why",
+  "/email-preferences",
+];
 
 // Google and Bing may fetch the private pages above, and only so they can read each page's
 // noindex. A page robots.txt blocks is never fetched, so its noindex is never seen, and Google
@@ -25,13 +34,21 @@ const SEARCH_ENGINE_DISALLOW = ["/api/", "/admin"];
 
 // Explicit allowlist for the major AI-training and AI-search crawlers, so
 // our policy toward them is intentional rather than defaulted-to via the `*`
-// wildcard. Each gets the same disallow set as everyone else.
+// wildcard. Each gets the same disallow set as everyone else. The search
+// crawlers and the fetchers a person's question sends (OAI-SearchBot,
+// Claude-SearchBot, Claude-User, Perplexity-User) joined on 4 Dec 2026 (GEO
+// phase 1); proxy.ts counts their fetches per page (shared/http/ai-robot.ts).
 const AI_USER_AGENTS = [
   "GPTBot",
+  "OAI-SearchBot",
   "ChatGPT-User",
   "Google-Extended",
   "PerplexityBot",
+  "Perplexity-User",
   "ClaudeBot",
+  "Claude-SearchBot",
+  "Claude-User",
+  "meta-externalagent",
   "CCBot",
   "Applebot",
 ];

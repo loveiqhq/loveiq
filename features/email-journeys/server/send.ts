@@ -35,6 +35,16 @@ export interface SendSpec {
   nurture?: boolean;
   /** Tags beyond stage and sub (journey, offer…), letters, digits, _ and - only. */
   tags?: Array<{ name: string; value: string }>;
+  /** A person's name before the address ("Marcus at LoveIQ"), in place of RESEND_FROM's. */
+  fromName?: string;
+  /** A list identity of its own (the newsletter's), with no auto-replies, as `nurture` has. */
+  listId?: string;
+}
+
+/** RESEND_FROM's address under another display name. */
+export function fromAs(name: string): string {
+  const address = /<([^>]+)>/.exec(fromAddress())?.[1] ?? fromAddress();
+  return `${name.replace(/[^\p{L}\p{N} .'-]/gu, "")} <${address}>`;
 }
 
 /** `retry`: Resend asked to slow down (429) and sent nothing: the claim is freed for the next run. */
@@ -56,7 +66,7 @@ export async function sendKitEmail(resend: Resend, spec: SendSpec): Promise<Send
   try {
     const { data, error } = await Promise.race([
       resend.emails.send({
-        from: fromAddress(),
+        from: spec.fromName ? fromAs(spec.fromName) : fromAddress(),
         to: spec.to,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: spec.email.subject,
@@ -65,9 +75,11 @@ export async function sendKitEmail(resend: Resend, spec: SendSpec): Promise<Send
         tags,
         headers: {
           "X-LoveIQ-Stage": spec.stage,
-          ...(spec.nurture
-            ? { "List-ID": "LoveIQ Nurture <nurture.send.loveiq.org>", Precedence: "bulk" }
-            : {}),
+          ...(spec.listId
+            ? { "List-ID": spec.listId, Precedence: "bulk" }
+            : spec.nurture
+              ? { "List-ID": "LoveIQ Nurture <nurture.send.loveiq.org>", Precedence: "bulk" }
+              : {}),
           ...(spec.unsubscribeUrl
             ? {
                 "List-Unsubscribe": `<${spec.unsubscribeUrl}>`,

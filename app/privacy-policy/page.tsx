@@ -291,11 +291,18 @@ export default function PrivacyPolicyPage() {
 
               <h3 className="text-gray-900 font-medium mb-2">7.1 Infrastructure and hosting</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
-                <li>Vercel Inc. (USA / EU) - application hosting and edge delivery</li>
                 <li>
-                  Supabase Inc. - managed Postgres database and authentication backend. Our database
-                  is hosted in Zurich, Switzerland, for which the European Commission has issued an
-                  adequacy decision.
+                  Amazon Web Services EMEA SARL (Luxembourg) - hosting of our website, our database
+                  and sign-in, file storage and server logs, in Frankfurt, Germany. Our pages reach
+                  you through Amazon CloudFront, from its location nearest to you. Amazon Web
+                  Services belongs to a US group: EU-US Data Privacy Framework and EU Standard
+                  Contractual Clauses.
+                </li>
+                <li>
+                  Supabase Inc. and Vercel Inc. - our database and hosting until 4 December 2026.
+                  Supabase keeps a copy of our database from that day, in Zurich, Switzerland. The
+                  European Commission has issued an adequacy decision for Switzerland. Vercel keeps
+                  our encrypted backups. We delete both in December 2026.
                 </li>
                 <li>Upstash Inc. (USA / EU) - Redis-compatible key-value store (rate-limiting)</li>
               </ul>

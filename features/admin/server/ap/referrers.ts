@@ -12,8 +12,11 @@
  */
 export const SEARCH_HOST = String.raw`^(www\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$|^com\.google\.android\.googlequicksearchbox$|(^|\.)(bing\.com|duckduckgo\.com|ecosia\.org|qwant\.com|startpage\.com|ya\.ru|yandex\.[a-z.]+)$|(^|\.)search\.yahoo\.(com|co\.jp|[a-z]{2})$|^search\.brave\.com$`;
 
-/** AI assistants, as their own pages link out. */
-export const AI_HOST = String.raw`(^|\.)(chatgpt\.com|chat\.openai\.com|perplexity\.ai|gemini\.google\.com|copilot\.microsoft\.com|copilot\.com|claude\.ai)$`;
+/**
+ * AI assistants, as their own pages link out. DeepSeek, Grok, Meta AI and Mistral's Le Chat from
+ * 4 Dec 2026 (GEO phase 1): their visits read as Referral before.
+ */
+export const AI_HOST = String.raw`(^|\.)(chatgpt\.com|chat\.openai\.com|perplexity\.ai|gemini\.google\.com|copilot\.microsoft\.com|copilot\.com|claude\.ai|deepseek\.com|grok\.com|meta\.ai|mistral\.ai)$`;
 
 /**
  * Email: the Gmail app, webmail (mail., email., webmail. hosts, Outlook, iCloud) and the link
