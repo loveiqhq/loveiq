@@ -29,10 +29,22 @@ const staging = templates("staging", "222222222222");
 const json = (t: Template) => JSON.stringify(t.toJSON());
 
 describe("network", () => {
-  it("has no NAT gateway and no database internet route", () => {
-    for (const t of [prod.network, staging.network]) {
+  it("has no NAT gateway, and a database internet route only while it replicates from Supabase", () => {
+    for (const [t, stage] of [
+      [prod.network, "prod"],
+      [staging.network, "staging"],
+    ] as const) {
       t.resourceCountIs("AWS::EC2::NatGateway", 0);
-      t.resourceCountIs("AWS::EC2::EgressOnlyInternetGateway", 0);
+      // dbIpv6Egress (Supabase exit, Dec 2026): outbound-only IPv6, never IPv4, and off after the cutover.
+      const migrating = stageConfig(stage, "111111111111").dbIpv6Egress;
+      t.resourceCountIs("AWS::EC2::EgressOnlyInternetGateway", migrating ? 1 : 0);
+      const routes = Object.values(t.findResources("AWS::EC2::Route")).map((r) => r.Properties);
+      expect(
+        routes.filter((r) => r.DestinationCidrBlock === "0.0.0.0/0" && r.NatGatewayId)
+      ).toEqual([]);
+      for (const r of routes.filter((r) => r.EgressOnlyInternetGatewayId)) {
+        expect(r.DestinationIpv6CidrBlock).toBe("::/0");
+      }
     }
   });
 });
@@ -77,7 +89,19 @@ describe("host", () => {
     const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup")).flatMap(
       (g) => g.Properties.SecurityGroupIngress ?? []
     );
-    expect(inline).toEqual([]);
+    // While RDS replicates from Supabase (dbIpv6Egress), one more: the relay port, from the database only.
+    expect(inline).toEqual(
+      stageConfig("prod", "111111111111").dbIpv6Egress
+        ? [
+            expect.objectContaining({
+              IpProtocol: "tcp",
+              FromPort: 6432,
+              ToPort: 6432,
+              SourceSecurityGroupId: expect.anything(),
+            }),
+          ]
+        : []
+    );
     const rules = Object.values(prod.host.findResources("AWS::EC2::SecurityGroupIngress")).map(
       (r) => r.Properties
     );

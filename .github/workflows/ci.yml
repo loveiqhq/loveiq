@@ -489,7 +489,7 @@ jobs:
     name: Smoke Test (Production)
     runs-on: ubuntu-latest
     needs: [build]
-    # Only run on pushes to main — not on PRs (no prod deploy happens on PRs)
+    # Only on pushes to main: production answers (deploys are manual, see the step).
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     # Concurrency group ensures only ONE smoke-test runs against prod at a time.
     # Prevents the "two pushes <4min apart, smoke-test races against the wrong
@@ -502,34 +502,25 @@ jobs:
       PROD_URL: ${{ vars.PROD_URL || 'https://www.loveiq.org' }}
       EXPECTED_SHA: ${{ github.sha }}
     steps:
-      - name: Health check with deployment-id verification
+      - name: Production health check
         run: |
-          # Poll /api/health for HTTP 200 AND verify the response was served by a
-          # Vercel deployment that includes THIS commit. We read both the standard
-          # vercel id header and the X-Vercel-Cache to detect stale CDN replies.
-          # Up to ~6 minutes of polling (24 × 15s) — Vercel typically deploys in 90s
-          # but cold-cache + slow regions can stretch to ~5 min.
+          # Production runs on AWS since 3 Dec 2026 and deploys only by hand (Actions -> "Deploy (AWS)",
+          # which smoke-tests the commit it switches to). A push to main therefore does NOT change what
+          # production serves: check that production answers, and report which commit it serves.
           for i in $(seq 1 24); do
-            HEADERS=$(curl -sIm 10 "${PROD_URL}/api/health" || true)
-            STATUS=$(printf '%s' "$HEADERS" | head -1 | awk '{print $2}')
-            DEPLOY_ID=$(printf '%s' "$HEADERS" | grep -i '^x-vercel-id:' | tr -d '\r' | awk '{print $2}')
-            CACHE=$(printf '%s' "$HEADERS" | grep -i '^x-vercel-cache:' | tr -d '\r' | awk '{print $2}')
-            echo "Attempt $i: HTTP=$STATUS deploy=$DEPLOY_ID cache=$CACHE"
-            if [ "$STATUS" = "200" ] && [ -n "$DEPLOY_ID" ] && [ "$CACHE" != "HIT" ]; then
-              # Optional: probe a build-stamp endpoint exposing commit SHA. If the
-              # endpoint exists, fail when SHA mismatches (means we're hitting an
-              # older deployment). Soft-pass when endpoint absent.
-              BUILD_SHA=$(curl -sm 10 "${PROD_URL}/api/build-info" 2>/dev/null | grep -oE '"sha"\s*:\s*"[^"]+"' | head -1 | sed 's/.*"sha"\s*:\s*"\([^"]*\)".*/\1/')
-              if [ -n "$BUILD_SHA" ] && [ "$BUILD_SHA" != "$EXPECTED_SHA" ]; then
-                echo "Deployment SHA $BUILD_SHA != expected $EXPECTED_SHA — waiting"
-              else
-                echo "Production health check passed (deploy=$DEPLOY_ID, sha=${BUILD_SHA:-unknown})"
-                exit 0
+            STATUS=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${PROD_URL}/api/health" || true)
+            BUILD_SHA=$(curl -sm 10 "${PROD_URL}/api/build-info" 2>/dev/null | grep -oE '"sha"\s*:\s*"[^"]+"' | head -1 | sed 's/.*"sha"\s*:\s*"\([^"]*\)".*/\1/')
+            echo "Attempt $i: HTTP=$STATUS serving=${BUILD_SHA:-unknown}"
+            if [ "$STATUS" = "200" ]; then
+              if [ "$BUILD_SHA" != "$EXPECTED_SHA" ]; then
+                echo "::notice::Production serves ${BUILD_SHA:-unknown}, not $EXPECTED_SHA yet: deploy it with Actions -> Deploy (AWS)."
               fi
+              echo "Production health check passed"
+              exit 0
             fi
             if [ "$i" -lt 24 ]; then sleep 15; fi
           done
-          echo "ERROR: /api/health did not return fresh 200 within ~6 minutes"
+          echo "ERROR: /api/health did not return 200 within ~6 minutes"
           exit 1
 
   # Detective layer behind branch protection. Since 2026-09-19 `main` requires a pull

@@ -158,6 +158,62 @@ install -m 0644 "$DIR/caddy/Caddyfile" "$ACTIVE_DIR/Caddyfile"
 vector_changed=0; cmp -s "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml" || vector_changed=1
 install -m 0644 "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml"
 
+# Supabase exit (Dec 2026): the Supabase-compatible gateway, its functions and the public API host route.
+# HOST_DB_UPSTREAM in the app secret picks the gateway's mode: "supabase" passes every request to
+# SUPABASE_ORIGIN, "local" serves from our PostgREST/GoTrue/edge runtime on RDS. Unset: none of it runs.
+DB_UPSTREAM=$(sed -n 's/^DB_UPSTREAM=//p' "$ROOT/host.env" | tail -1)
+API_HOST=$(sed -n 's/^API_HOST=//p' "$ROOT/host.env" | tail -1)
+gateway_changed=0
+if [[ -n $DB_UPSTREAM ]]; then
+  case $DB_UPSTREAM in local|supabase) ;; *) die "HOST_DB_UPSTREAM must be local or supabase" ;; esac
+  if [[ $DB_UPSTREAM == local ]]; then
+    # Fail closed: the gateway matches these exact values to grant the service role, so an empty or malformed one
+    # must stop the deploy, never start a gateway that compares against it. Values are checked, not printed.
+    hv() { sed -n "s/^$1=//p" "$ROOT/host.env" | tail -1; }
+    [[ $(hv SB_SECRET_KEY) =~ ^sb_secret_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_SECRET_KEY missing or malformed"
+    [[ $(hv SB_PUBLISHABLE_KEY) =~ ^sb_publishable_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_PUBLISHABLE_KEY missing or malformed"
+    for k in SERVICE_ROLE_JWT ANON_JWT; do
+      [[ $(hv $k) =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]] || die "HOST_$k missing or not a JWT"
+    done
+    (( $(hv SUPABASE_JWT_SECRET | wc -c) > 32 )) || die "HOST_SUPABASE_JWT_SECRET missing or short"
+    for k in PGRST_DB_URI GOTRUE_DB_DATABASE_URL GOTRUE_JWT_ISSUER GOTRUE_API_EXTERNAL_URL GOTRUE_SITE_URL; do
+      [[ -n $(hv $k) ]] || die "HOST_$k missing (needed in local mode)"
+    done
+  fi
+  mkdir -p "$RUN/gateway" "$RUN/functions"
+  cmp -s "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile" || gateway_changed=1
+  install -m 0644 "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile"
+  # Copied INTO the mounted directory, never replaced: a running container would keep the old one.
+  cp -R "$DIR/functions/." "$RUN/functions/"
+  chmod -R a+rX "$RUN/gateway" "$RUN/functions"
+fi
+# Edge Caddy imports this inside its verified, allow-listed route: the public API host goes to the gateway.
+if [[ -n $DB_UPSTREAM && -n $API_HOST ]]; then
+  [[ $API_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "bad HOST_API_HOST"
+  # Only what outside callers need: the data API and the embedder (keys required by the gateway), Auth's OAuth
+  # server and metadata (Claude signs people in to Jarvis), health, and the admin API (service key only). The
+  # app makes every other Auth call (codes, passwords, refreshes) itself, internally, so /verify, /otp, /token,
+  # /signup and the rest are not on the internet at all: no code guessing against Auth from outside.
+  cat <<CADDY | write_atomic "$ACTIVE_DIR/api-host.caddy"
+@api_host header X-Forwarded-Host $API_HOST
+handle @api_host {
+	@api_public path /rest/v1/* /functions/v1/brain-embed /auth/v1/oauth/* /auth/v1/.well-known/* /auth/v1/health /auth/v1/admin/* /.well-known/oauth-authorization-server/auth/v1 /.well-known/openid-configuration/auth/v1
+	handle @api_public {
+		reverse_proxy 127.0.0.1:8000 {
+			transport http {
+				dial_timeout 3s
+				read_timeout 120s
+			}
+		}
+	}
+	respond "Not Found" 404
+}
+CADDY
+else
+  echo "# no public API host on this stage" | write_atomic "$ACTIVE_DIR/api-host.caddy"
+fi
+chmod 0644 "$ACTIVE_DIR/api-host.caddy"
+
 # crontab: generated with the image's own node, from the vercel.json the image carries at /app/vercel.json
 # (a `COPY --from=build --chown=node:node /app/vercel.json ./vercel.json` line in the runner stage).
 docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").accessSync("/app/vercel.json")' 2>/dev/null \
@@ -197,6 +253,24 @@ in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if un
 # --- 1. supporting services (web_* and jobs are managed below) ----------------------------------
 dc build -q caddy cron
 dc up -d --no-build cron vector google-token caddy
+if [[ -n $DB_UPSTREAM ]]; then
+  # The local services only once their database settings exist (they are needed before the flip too, to test).
+  if grep -q '^PGRST_DB_URI=.' "$ROOT/host.env"; then dc up -d --no-build postgrest gotrue embed; fi
+  dc up -d --no-build gateway
+  if [[ $gateway_changed == 1 ]]; then
+    log "gateway mode: $DB_UPSTREAM"
+    # Graceful (in-flight requests finish on the old config). A container started a moment ago may not
+    # answer on its admin API yet, so retry, then fall back to a restart (which also loads the new file).
+    reloaded=0
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if dc exec -T gateway caddy reload --config /etc/caddy/active/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+        reloaded=1; break
+      fi
+      sleep 1
+    done
+    [[ $reloaded == 1 ]] || dc restart gateway >/dev/null
+  fi
+fi
 if [[ $vector_changed == 1 ]]; then log "vector config changed: restarting vector"; dc restart vector >/dev/null; fi
 
 # --- 2. start the idle color on the new image ----------------------------------------------------

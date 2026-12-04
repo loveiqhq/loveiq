@@ -129,6 +129,14 @@ export class HostStack extends Stack {
       sourceSecurityGroupId: this.hostSecurityGroup.securityGroupId,
       description: "PostgREST/GoTrue on the app host",
     });
+    if (cfg.dbIpv6Egress) {
+      // The relay RDS reaches Supabase through while it replicates (see data-stack.ts). Migration only.
+      this.hostSecurityGroup.addIngressRule(
+        ec2.Peer.securityGroupId(dbSecurityGroup.securityGroupId),
+        ec2.Port.tcp(6432),
+        "Replication relay: RDS to Supabase (migration only)"
+      );
+    }
 
     const role = new iam.Role(this, "HostRole", {
       assumedBy: new iam.ServicePrincipal("ec2.amazonaws.com"),

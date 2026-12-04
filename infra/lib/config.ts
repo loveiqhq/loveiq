@@ -83,7 +83,7 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
       ],
       originDomain: "origin.aws.loveiq.org",
       originZone: "aws.loveiq.org",
-      dbIpv6Egress: false,
+      dbIpv6Egress: true, // Supabase exit (4 Dec 2026): on while RDS replicates from Supabase; off after cutover
       vercelFallbackDomain: "loveiq-web.vercel.app",
       waf: "count",
       githubEnvironment: "aws-production",
@@ -111,7 +111,7 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
     // Its own sub-zone, apart from prod's: each host may write only its own zone's ACME record.
     originDomain: "origin.aws-staging.loveiq.org",
     originZone: "aws-staging.loveiq.org",
-    dbIpv6Egress: false,
+    dbIpv6Egress: true, // Supabase exit rehearsal (4 Dec 2026); off after cutover
     vercelFallbackDomain: "loveiq-staging.vercel.app",
     // Staging sits behind its password gate; prod's week in count mode finds false positives.
     waf: "off",

@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { supabaseAuthUrl, supabaseRestUrl } from "@shared/env/supabase-urls";
+import { supabaseAuthIssuer, supabaseAuthUrl, supabaseRestUrl } from "@shared/env/supabase-urls";
 
 const BASE = "https://proj.supabase.co";
 
@@ -61,5 +61,31 @@ describe("supabaseRestUrl / supabaseAuthUrl", () => {
       .filter((file) => file && !/\/tests\/|\.test\.tsx?$/.test(file))
       .sort();
     expect(readers).toEqual(["features/brain/server/embed.ts", "shared/env/supabase-urls.ts"]);
+  });
+});
+
+describe("supabaseAuthIssuer", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("is Auth's address + /auth/v1 while SUPABASE_AUTH_ISSUER is unset", () => {
+    vi.stubEnv("SUPABASE_URL", `${BASE}/`);
+    expect(supabaseAuthIssuer()).toBe(`${BASE}/auth/v1`);
+    vi.stubEnv("SUPABASE_AUTH_URL", "https://auth.example/");
+    expect(supabaseAuthIssuer()).toBe("https://auth.example/auth/v1");
+  });
+
+  it("takes SUPABASE_AUTH_ISSUER, trimmed, and leaves Auth's address alone", () => {
+    vi.stubEnv("SUPABASE_URL", BASE);
+    vi.stubEnv("SUPABASE_AUTH_URL", "http://gateway:8000");
+    vi.stubEnv("SUPABASE_AUTH_ISSUER", " https://api.example/auth/v1/ ");
+    expect(supabaseAuthIssuer()).toBe("https://api.example/auth/v1");
+    expect(supabaseAuthUrl()).toBe("http://gateway:8000");
+  });
+
+  it("is undefined when nothing is configured", () => {
+    vi.stubEnv("SUPABASE_URL", undefined);
+    expect(supabaseAuthIssuer()).toBeUndefined();
   });
 });
