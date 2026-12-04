@@ -15211,10 +15211,10 @@
 .report-sticky-unlock--mobile {
   left: 0;
   right: 0;
-  /* Step above the CookieYes banner while it is up. That banner is fixed at
-     z-index 9999999 and 316px tall on a phone (38-49% of the viewport), so at
-     bottom:0 this bar is both invisible and untappable until consent is
-     answered — measured on production 2026-09-07. See ConsentBannerOffset. */
+  /* Step above the cookie banner while it is up. The banner is fixed on the
+     bottom edge above everything, so at bottom:0 this bar would be hidden and
+     untappable until consent is answered (measured with CookieYes's banner on
+     production, 2026-09-07). The banner publishes its height (ConsentBanner). */
   bottom: var(--liq-consent-h, 0px);
   flex-direction: row;
   align-items: center;

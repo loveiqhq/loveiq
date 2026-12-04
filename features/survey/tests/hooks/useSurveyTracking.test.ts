@@ -9,7 +9,7 @@ import { makeSurveyQuestion } from "@/__tests__/__fixtures__/survey";
 // still measured. Flip this to `true` and nothing here would notice a
 // reintroduced gate.
 vi.mock("@features/analytics/client", () => ({
-  hasCookieYesConsent: () => false,
+  hasConsent: () => false,
 }));
 
 import { useSurveyTracking } from "@features/survey/ui/hooks/useSurveyTracking";

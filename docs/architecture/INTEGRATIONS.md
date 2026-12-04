@@ -41,9 +41,10 @@
 
 **Cookie Consent:**
 
-- CookieYes - Cookie consent banner
-  - Integration: External script loaded in `app/layout.tsx`
-  - CSP: `cdn-cookieyes.com` allowed in `proxy.ts`
+- Our own cookie banner (replaced CookieYes on 2026-12-04)
+  - Code: `shared/ui/consent/` (banner, footer "Cookie settings" button), `shared/consent/` (cookie parser, what an answer does)
+  - Proof of consent: `POST /api/consent` writes `cookie_consent_log` (no IP, no user agent)
+  - CSP: no cookie banner host is allowed in `proxy.ts`
   - Decides: GA4 and Google Ads follow the banner. Clarity and PostHog run on all visits (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
 
 ## Data Storage
@@ -197,7 +198,6 @@ Also inbound, and checked another way:
 
 - Google Tag Manager, Google Analytics and Google Ads tags (`googletagmanager.com`, `google-analytics.com`, `doubleclick.net`, `googleadservices.com`)
 - reCAPTCHA (`google.com/recaptcha`, `gstatic.com/recaptcha`)
-- CookieYes (`cdn-cookieyes.com`, `cookieyes.com`)
 - Microsoft Clarity and Bing (`clarity.ms`, `c.bing.com`)
 - Meta and TikTok hosts (`connect.facebook.net`, `analytics.tiktok.com`); no tag for them is in this repo
 - Trustpilot (`trustpilot.com`; the widget is off by default)

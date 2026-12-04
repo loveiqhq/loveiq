@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 
@@ -172,9 +173,21 @@ export default function CookiesPage() {
                 <li>Reject non-essential cookies</li>
                 <li>Customize preferences</li>
               </ul>
+              <p className="mb-4">
+                Your choice is kept in a cookie on your device (<code>cookieyes-consent</code>, 12
+                months). You can change it at any time with “Cookie settings” at the bottom of our
+                pages, or here:
+              </p>
+              <p className="mb-4">
+                <CookieSettingsButton className="focus-visible-ring rounded-full bg-[#1b1523] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#3a3147]">
+                  Change your cookie settings
+                </CookieSettingsButton>
+              </p>
               <p>
-                Your choices are stored and can be changed at any time via the “Cookie Settings”
-                link in the footer.
+                As proof of your consent (Art. 7(1) GDPR), we keep a record of each choice in our
+                own database: a random ID (the one in your consent cookie), what you chose, the
+                version of the banner, the date and time, your country and the first part of the
+                page address. We don&apos;t store your IP address.
               </p>
             </section>
 

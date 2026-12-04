@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MIRA_HOME } from "@features/mira/server/config";
 import type { ReactNode } from "react";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 /**
  * The Applied Psychometrics wordmark with a quiet beta mark (Marcus, 17 Nov: "beta above
@@ -124,6 +125,7 @@ function LegalNav() {
           {label}
         </Link>
       ))}
+      <CookieSettingsButton className="inline-flex min-h-[32px] items-center underline" />
     </nav>
   );
 }

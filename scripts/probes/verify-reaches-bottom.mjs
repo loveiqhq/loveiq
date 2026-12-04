@@ -66,7 +66,7 @@ for (const name of CASES) {
       .catch(() => {});
     await page.waitForTimeout(2200);
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 8000 })
       .catch(() => {});

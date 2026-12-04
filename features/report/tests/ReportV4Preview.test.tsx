@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@features/analytics/client", () => ({
   trackPriceShown: vi.fn(),
   trackPaywallDismissed: vi.fn(),
-  hasCookieYesConsent: () => true,
+  hasConsent: () => true,
 }));
 
 import ReportV4PreviewClient from "@/app/report-v4-preview/ReportV4PreviewClient";

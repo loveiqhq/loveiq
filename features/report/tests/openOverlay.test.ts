@@ -31,7 +31,10 @@ describe("findOpenOverlay", () => {
     expect(findOpenOverlay(document)).toBe("cookie_banner");
     document.documentElement.style.setProperty("--liq-consent-h", "0px");
     expect(findOpenOverlay(document)).toBeNull();
-    document.body.innerHTML = '<div class="cky-modal cky-modal-open"></div>';
+    // The settings window (a <dialog>) counts only while open: closed, it stays in the page.
+    document.body.innerHTML = "<dialog data-consent-dialog></dialog>";
+    expect(findOpenOverlay(document)).toBeNull();
+    document.body.innerHTML = "<dialog data-consent-dialog open></dialog>";
     expect(findOpenOverlay(document)).toBe("cookie_banner");
   });
 });

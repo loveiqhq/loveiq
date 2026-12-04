@@ -34,7 +34,7 @@
 /* The frames draw a page, edge to edge: on the phone the dialog takes the screen.
  * The page runs viewport-fit=cover (app/layout.tsx), so the notch and the home
  * indicator are kept clear by their insets, and the cookie banner, when it is up, by
- * the height ConsentBannerOffset publishes (--liq-consent-h). */
+ * the height the cookie banner publishes (--liq-consent-h). */
 @media (max-width: 639px) {
   .report-pricing-modal--white.report-pricing-modal--paygate .report-pricing-modal__viewport {
     --rpg-inset-top: env(safe-area-inset-top, 0px);

@@ -354,7 +354,7 @@ FROM (
            argMax(properties.landing_variant, timestamp) AS arm,
            ${PH_RUN("min(timestamp)")} AS run,
            -- clicks on the page; the cookie banner's own buttons don't count
-           countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z])cky-')) AS clicks,
+           countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z])(cky-|liq-consent)')) AS clicks,
            countIf(event = 'cta_click') AS ctas,
            countIf(event = '$pageview' AND properties.$pathname != '/') AS other_pages,
            countIf(event = 'landing_page_view') AS landings

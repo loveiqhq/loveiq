@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // Consent reader is mocked so we can flip consent per test.
 let consentGranted = false;
 vi.mock("@features/analytics/client", () => ({
-  hasCookieYesConsent: () => consentGranted,
+  hasConsent: () => consentGranted,
 }));
 
 import TrustpilotReviews from "@shared/ui/trustpilot/TrustpilotReviews";

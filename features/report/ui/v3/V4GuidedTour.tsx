@@ -172,7 +172,7 @@ const V4GuidedTour: FC<Props> = ({
    * stops scrolling to the reader (`overflow: hidden`, which a script can still scroll, and
    * which also hides the scrollbar a mouse could drag), the smooth scroll stands down
    * (Lenis, on desktops), and touch and wheel input over the layer is cancelled: a finger
-   * still pans a page whose root is `overflow: hidden` on iOS. The CookieYes banner sits
+   * still pans a page whose root is `overflow: hidden` on iOS. The cookie banner sits
    * above the layer and keeps working.
    */
   useLayoutEffect(() => {

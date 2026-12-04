@@ -13,7 +13,13 @@ test("a config that uses ${VAR} runs with interpolation enabled", () => {
   assert.match(service, /VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: "true"/);
 });
 
-test("ships to the EU edge ingest path, not the legacy one", () => {
-  assert.match(vector, /^\s+region: eu-central-1\.aws\.edge\.axiom\.co$/m);
-  assert.doesNotMatch(vector, /^\s+url: /m);
+// Logs live in CloudWatch since 4 Dec 2026 (Eman): this stage's own group, nothing to Axiom.
+test("ships to this stage's CloudWatch group only", () => {
+  assert.match(vector, /type: aws_cloudwatch_logs/);
+  assert.match(vector, /group_name: \/loveiq\/\$\{STAGE\}\/app/);
+  assert.doesNotMatch(vector, /axiom/i);
+  assert.doesNotMatch(service, /AXIOM/);
+  // The sink's self-check calls DescribeLogGroups, an account-wide read the host role doesn't get:
+  // it fails at every start while events flow. Off; arriving events are the check.
+  assert.match(vector, /healthcheck:\n\s+enabled: false/);
 });

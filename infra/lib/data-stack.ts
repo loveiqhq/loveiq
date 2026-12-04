@@ -35,6 +35,18 @@ export class DataStack extends Stack {
       allowAllOutbound: false,
       allowAllIpv6Outbound: cfg.dbIpv6Egress, // only while replicating from Supabase
     });
+    if (cfg.dbIpv6Egress) {
+      // RDS does not open outbound IPv6 connections through the egress-only gateway (tested 4 Dec 2026:
+      // CREATE SUBSCRIPTION timed out while the host reached the same address), so logical replication
+      // from Supabase's IPv6-only host goes through a TCP relay on the app host (infra/db/README.md).
+      this.dbSecurityGroup.addEgressRule(
+        // CDK's default VPC range (network-stack.ts sets none). A literal, not vpc.vpcCidrBlock: that
+        // cross-stack import made CloudFormation want to replace this security group.
+        ec2.Peer.ipv4("10.0.0.0/16"),
+        ec2.Port.tcp(6432),
+        "Logical replication from Supabase via the host relay (migration only)"
+      );
+    }
 
     const engine = rds.DatabaseInstanceEngine.postgres({
       version: rds.PostgresEngineVersion.VER_17_9,

@@ -3,6 +3,7 @@ import { PTS_FAQ, PTS_FOOTER, type PtsOfferCopy } from "./payToStartContent";
 import { PtsCtaButton, PtsCtaStatus } from "./PtsCheckout";
 import { ShieldIcon, Stars } from "./ptsIcons";
 import { PTS_H2, PTS_REVEAL, PTS_SECTION, ptsRevealItem } from "./ptsStyles";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 /**
  * The questions (1706:1951), the closing call (1706:2019) and the footer (1706:2030).
@@ -143,6 +144,9 @@ export const PtsFooter: FC = () => (
               </a>
             </li>
           ))}
+          <li>
+            <CookieSettingsButton className="focus-visible-ring rounded-sm underline decoration-[#6b6678]/40 underline-offset-2 transition-colors hover:text-[#161021] hover:decoration-[#161021]/60" />
+          </li>
         </ul>
       </nav>
     </div>

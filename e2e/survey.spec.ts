@@ -5,9 +5,7 @@ import { pinSurveySession } from "./surveyArm";
 
 test.describe("Survey — Intro screen", () => {
   test.beforeEach(async ({ page }) => {
-    page.on("pageerror", (err) => {
-      if (err.message.toLowerCase().includes("cookieyes")) return;
-    });
+    page.on("pageerror", (err) => {});
     await page.goto("/survey");
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
   });
@@ -52,9 +50,7 @@ test.describe("Survey — Intro screen", () => {
 
 test.describe("Survey — Slide navigation", () => {
   test.beforeEach(async ({ page }) => {
-    page.on("pageerror", (err) => {
-      if (err.message.toLowerCase().includes("cookieyes")) return;
-    });
+    page.on("pageerror", (err) => {});
     await page.goto("/survey");
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
     // Navigate past intro
@@ -136,9 +132,7 @@ test.describe("Survey — Slide navigation", () => {
 
 test.describe("Survey — Skip Intro", () => {
   test("clicking Skip Intro jumps to consent screen", async ({ page }) => {
-    page.on("pageerror", (err) => {
-      if (err.message.toLowerCase().includes("cookieyes")) return;
-    });
+    page.on("pageerror", (err) => {});
     await page.goto("/survey");
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
     // Navigate past intro to see Skip Intro button
@@ -159,9 +153,7 @@ test.describe("Survey — Skip Intro", () => {
 
 test.describe("Survey — Keyboard navigation", () => {
   test.beforeEach(async ({ page }) => {
-    page.on("pageerror", (err) => {
-      if (err.message.toLowerCase().includes("cookieyes")) return;
-    });
+    page.on("pageerror", (err) => {});
     await page.goto("/survey");
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
     // Navigate past intro
@@ -216,9 +208,7 @@ test.describe("Survey — Keyboard navigation", () => {
 
 test.describe("Survey — Consent screen", () => {
   test.beforeEach(async ({ page }) => {
-    page.on("pageerror", (err) => {
-      if (err.message.toLowerCase().includes("cookieyes")) return;
-    });
+    page.on("pageerror", (err) => {});
     await page.goto("/survey");
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
     // Navigate past intro
@@ -301,9 +291,7 @@ test.describe("Survey — Full happy path", () => {
     // fresh run is asked the new one since the test ended (21 Nov 2026), whatever its id drew;
     // the pin keeps the option shuffle and the EUR 1.99 page's half fixed.
     await pinSurveySession(page, QUESTION_ORDER_WINNER);
-    page.on("pageerror", (err) => {
-      if (err.message.toLowerCase().includes("cookieyes")) return;
-    });
+    page.on("pageerror", (err) => {});
     await page.goto("/survey");
     await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 

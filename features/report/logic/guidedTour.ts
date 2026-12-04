@@ -21,6 +21,8 @@
  * to the page.
  */
 
+import { readConsent } from "@shared/consent/consent";
+
 export type TourStepId = "chapter_menu" | "show_all" | "chapter_toggle" | "try_this" | "unlock";
 export type TourTrigger = "auto" | "replay";
 export type TourPlacement = "below" | "above" | "right";
@@ -110,10 +112,8 @@ export const AUTO_START_SCROLL_LIMIT = 100;
 export const AUTO_START_DELAY_MS = 400;
 /** How long to wait for every stop's control to render (folds measure after mount). */
 export const ANCHOR_WAIT_MS = 3_000;
-/** With no consent decision stored, CookieYes gets this long after load to show its banner. */
+/** With no consent decision stored, the cookie banner gets this long after load to show. */
 export const CONSENT_GRACE_MS = 3_000;
-
-const COOKIEYES_CONSENT_COOKIE = "cookieyes-consent";
 
 /** The stops this reader gets. The unlock stop is only for a reader who has not paid. */
 export function tourSteps({ includeUnlock }: { includeUnlock: boolean }): TourStepId[] {
@@ -369,29 +369,16 @@ export function tourTooLate(scrollY: number): boolean {
 }
 
 /**
- * Whether the reader has answered the cookie banner. CookieYes stores `action:yes` in its
- * cookie once they accept or reject; until then its banner may still be on its way, since
- * it loads after the page (app/layout.tsx, lazyOnload). With no answer stored the tour
- * gives it CONSENT_GRACE_MS from load, and a banner that does show holds the tour back as
- * any open overlay does (`findOpenOverlay`).
+ * Whether the reader has answered the cookie banner (`action:yes` in its cookie, read by
+ * shared/consent/consent.ts). Until then the banner may still be on its way, as it shows
+ * after hydration. With no answer stored the tour gives it CONSENT_GRACE_MS from load, and
+ * a banner that does show holds the tour back as any open overlay does (`findOpenOverlay`).
  */
 export function hasConsentDecision(cookieHeader: string | null | undefined): boolean {
-  if (!cookieHeader) return false;
-  for (const part of cookieHeader.split(";")) {
-    const [rawName, ...rest] = part.split("=");
-    if (rawName?.trim() !== COOKIEYES_CONSENT_COOKIE) continue;
-    let value = rest.join("=");
-    try {
-      value = decodeURIComponent(value);
-    } catch {
-      // Not encoded: read as is.
-    }
-    return value.split(",").some((entry) => entry.trim() === "action:yes");
-  }
-  return false;
+  return readConsent(cookieHeader).decided;
 }
 
-/** Settled: answered, or CookieYes has had its chance to show the banner. */
+/** Settled: answered, or the banner has had its chance to show. */
 export function consentSettled({
   cookieHeader,
   sinceLoadMs,
