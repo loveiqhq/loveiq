@@ -165,9 +165,7 @@ test.describe("the page Stripe returns guide buyers to", () => {
     await stubPaidStatus(page, asked);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await go(page, RETURN);
-    await expect(
-      page.getByText("We couldn’t find a checkout session.", { exact: false })
-    ).toBeVisible();
+    await expect(page.getByText("We couldn’t find your checkout.", { exact: false })).toBeVisible();
     expect(asked).toEqual([]);
     expect(await blockingViolations(page)).toEqual([]);
   });
