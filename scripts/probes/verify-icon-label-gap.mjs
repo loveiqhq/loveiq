@@ -168,8 +168,22 @@ for (const name of DEVICE_LIST) {
         const icons = [...ctl.querySelectorAll("img, svg")].filter(shown);
         // Only leaf text: a wrapper containing the icon would measure against
         // itself and report a nonsense gap.
+        // NOR blurred text. The report deck's locked cards put the padlock ON the blurred rest of
+        // the card on purpose (V3DimensionDeck, Figma 1665:9806 / 1665:9910): no one reads that
+        // text, so an icon over it is the design, not a cramped label. Counting it kept this
+        // probe red on every run from late November.
+        const blurred = (e) => {
+          for (let n = e; n && n !== ctl; n = n.parentElement) {
+            if (/blur\(/.test(getComputedStyle(n).filter)) return true;
+          }
+          return false;
+        };
         const labels = [...ctl.querySelectorAll("span, p")].filter(
-          (e) => shown(e) && (e.textContent || "").trim().length > 1 && !e.querySelector("img, svg")
+          (e) =>
+            shown(e) &&
+            (e.textContent || "").trim().length > 1 &&
+            !e.querySelector("img, svg") &&
+            !blurred(e)
         );
         if (icons.length && labels.length) controls += 1;
         for (const icon of icons) {
