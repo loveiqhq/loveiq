@@ -1,7 +1,12 @@
 /**
  * What the guide's checkout and status routes answer, shared with the pages that call them.
- * Pure types: safe for the browser.
+ * Pure: safe for the browser.
  */
+
+/** POST: start (or resume) this browser's checkout (app/api/stripe/guide/route.ts). */
+export const GUIDE_CHECKOUT_API = "/api/stripe/guide";
+/** GET ?session_id=: has this session paid? (app/api/stripe/guide/status/route.ts) */
+export const GUIDE_STATUS_API = "/api/stripe/guide/status";
 
 export type GuideCheckoutResponse =
   /** Off to Stripe (or, for a payment still settling, to the status page). */

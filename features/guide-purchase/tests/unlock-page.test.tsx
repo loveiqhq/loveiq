@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const analytics = vi.hoisted(() => ({
+  getGaMeasurementContext: vi.fn(() => ({ clientId: "ga.1", sessionId: "s.1", consent: true })),
+}));
+vi.mock("@features/analytics/client", () => analytics);
+const posthog = vi.hoisted(() => ({
+  capture: vi.fn(),
+  get_property: vi.fn(() => "anonymous"),
+  get_distinct_id: vi.fn(() => "ph-anon-1"),
+}));
+vi.mock("posthog-js", () => ({ default: posthog }));
+vi.mock("@shared/http/csrf-client", () => ({ getCsrfToken: () => "csrf-token" }));
+vi.mock("@shared/url/utm", () => ({ getStoredUtm: () => "utm_source=ig" }));
+vi.mock("@shared/observability/logger", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("@features/guide-purchase/server/paywall", () => ({ guidePaywallOn: vi.fn() }));
+vi.mock("@features/guide-purchase/server/purchase", () => ({ hasPaidGuide: vi.fn() }));
+vi.mock("@features/guides/server/access", () => ({ showSpecialists: vi.fn() }));
+const req = vi.hoisted(() => ({ cookie: "" }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(req.cookie ? { cookie: req.cookie } : {}),
+}));
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn((to: string) => {
+    throw new Error(`NEXT_REDIRECT ${to}`);
+  }),
+}));
+
+import GuideUnlockRoute, { dynamic, metadata } from "@/app/mira/guide/unlock/page";
+import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
+import { hasPaidGuide } from "@features/guide-purchase/server/purchase";
+import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
+import { CREDIBILITY } from "@features/guides/content/body-confidence";
+import { PRACTICE_OUTLINE } from "@features/guides/outline";
+import { showSpecialists } from "@features/guides/server/access";
+
+/** The guide's paywall (/mira/guide/unlock): who sees it, what it says, what its buttons do. */
+
+const TOKEN = `gde_${"p".repeat(32)}`;
+
+const view = async (searchParams: Record<string, string> = {}) =>
+  (await GuideUnlockRoute({ searchParams: Promise.resolve(searchParams) })) as ReactElement;
+
+const assign = vi.fn();
+const reload = vi.fn();
+const fetchMock = vi.fn();
+let originalLocation: Location;
+
+function setLocation(href: string) {
+  const url = new URL(href);
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: {
+      href: url.href,
+      origin: url.origin,
+      pathname: url.pathname,
+      search: url.search,
+      hash: url.hash,
+      assign,
+      replace: vi.fn(),
+      reload,
+    },
+  });
+}
+
+const json = (body: unknown, status = 200) =>
+  Promise.resolve(
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+  );
+
+/** Lets the pending fetch and its json() resolve. */
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+  });
+}
+
+const cardButton = () => screen.getByRole("button", { name: /Unlock now/ });
+const stickyButton = () => screen.getByRole("button", { name: /Unlock for €3.99 now/ });
+const notice = () => document.querySelector(".gup-notice");
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  req.cookie = "";
+  vi.mocked(guidePaywallOn).mockResolvedValue(true);
+  vi.mocked(hasPaidGuide).mockResolvedValue(false);
+  vi.mocked(showSpecialists).mockResolvedValue(true);
+  originalLocation = window.location;
+  setLocation("https://www.loveiq.org/mira/guide/unlock");
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
+});
+
+describe("the guide's paywall page", () => {
+  it("sends a reader to the free guide while the guide isn't sold", async () => {
+    vi.mocked(guidePaywallOn).mockResolvedValue(false);
+    await expect(view()).rejects.toThrow("NEXT_REDIRECT /mira/guide");
+  });
+
+  it("sends a buyer straight to their guide", async () => {
+    req.cookie = `__liq_gd=${TOKEN}`;
+    vi.mocked(hasPaidGuide).mockResolvedValue(true);
+    await expect(view()).rejects.toThrow("NEXT_REDIRECT /mira/guide");
+    expect(hasPaidGuide).toHaveBeenCalledWith(TOKEN);
+  });
+
+  it("still shows the paywall when the purchase can't be checked", async () => {
+    req.cookie = `__liq_gd=${TOKEN}`;
+    vi.mocked(hasPaidGuide).mockRejectedValue(new Error("guide_purchase_lookup_failed"));
+    render(await view());
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "more body confidence in sex"
+    );
+  });
+
+  it("prices the guide, lists what's included and promises the 14-day guarantee", async () => {
+    render(await view());
+    expect(screen.getAllByText("€3.99").length).toBeGreaterThan(0);
+    expect(screen.getByText("one time payment")).toBeTruthy();
+    for (const line of [
+      "The science, in plain words",
+      "Seven step-by-step practices",
+      "An eight-week roadmap",
+      "Our top books and talks",
+      "A specialist finder",
+      "Mira, for questions along the way",
+    ]) {
+      expect(screen.getByText(line)).toBeTruthy();
+    }
+    expect(screen.getByText("14-day money-back guarantee.")).toBeTruthy();
+    expect(screen.getByText("14-day money-back")).toBeTruthy();
+    expect(cardButton()).toBeTruthy();
+    expect(stickyButton()).toBeTruthy();
+  });
+
+  it("shows what's inside, Dijana's quote and the way back", async () => {
+    render(await view());
+    for (const p of PRACTICE_OUTLINE) expect(screen.getByText(p.name)).toBeTruthy();
+    expect(screen.getByText(CREDIBILITY.quote, { exact: false })).toBeTruthy();
+    expect(screen.getByText(CREDIBILITY.name)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Back to the guide/ }).getAttribute("href")).toBe(
+      "/mira/guide"
+    );
+    expect(screen.getByText(UNLOCK_COPY.paymentsLabel)).toBeTruthy();
+  });
+
+  it("leaves the specialist finder off the list where the specialists don't show", async () => {
+    vi.mocked(showSpecialists).mockResolvedValue(false);
+    render(await view());
+    expect(screen.queryByText("A specialist finder")).toBeNull();
+    expect(screen.getByText("Mira, for questions along the way")).toBeTruthy();
+  });
+
+  it("says why a reader came back from a link or a cancelled checkout, and nothing else", async () => {
+    const cases: Array<[Record<string, string>, string]> = [
+      [{ open: "invalid" }, UNLOCK_COPY.notices.invalid],
+      [{ open: "refunded" }, UNLOCK_COPY.notices.refunded],
+      [{ open: "unpaid" }, UNLOCK_COPY.notices.unpaid],
+      [{ open: "error" }, UNLOCK_COPY.notices.error],
+      [{ checkout: "cancelled" }, UNLOCK_COPY.notices.cancelled],
+    ];
+    for (const [query, text] of cases) {
+      render(await view(query));
+      expect(notice()?.textContent, JSON.stringify(query)).toBe(text);
+      cleanup();
+    }
+    render(await view({ open: "<b>hi</b>" }));
+    expect(notice()).toBeNull();
+  });
+
+  it("is drawn per request and kept out of search", () => {
+    expect(dynamic).toBe("force-dynamic");
+    expect(metadata.robots).toEqual({ index: false, follow: false });
+  });
+});
+
+describe("the paywall's buttons", () => {
+  it("open Stripe's checkout for the price shown, with this browser's analytics ids", async () => {
+    fetchMock.mockReturnValue(json({ state: "redirect", url: "https://checkout.stripe.com/c/1" }));
+    render(await view());
+    fireEvent.click(cardButton());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/stripe/guide");
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf-token");
+    expect(JSON.parse(String(init.body))).toEqual({
+      guide: "body_confidence",
+      displayedPriceCents: 399,
+      gaClientId: "ga.1",
+      gaSessionId: "s.1",
+      gaConsent: true,
+      posthogDistinctId: "ph-anon-1",
+      utmTracker: "utm_source=ig",
+    });
+    expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/1");
+    expect(posthog.capture).toHaveBeenCalledWith(
+      "checkout_started",
+      expect.objectContaining({ plan: "guide", currency: "EUR" })
+    );
+  });
+
+  it("start one checkout however often they are pressed", async () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    render(await view());
+    fireEvent.click(cardButton());
+    fireEvent.click(cardButton());
+    fireEvent.click(stickyButton());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("open the guide for a browser that already bought it", async () => {
+    fetchMock.mockReturnValue(json({ state: "paid" }));
+    render(await view());
+    fireEvent.click(stickyButton());
+    await flush();
+    expect(assign).toHaveBeenCalledWith("/mira/guide");
+  });
+
+  it("reload the page when the price changed under it, never charging a price not shown", async () => {
+    fetchMock.mockReturnValue(json({ state: "price_changed", priceCents: 499 }, 409));
+    render(await view());
+    fireEvent.click(cardButton());
+    await flush();
+    expect(reload).toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("go to the free guide when it stopped selling", async () => {
+    fetchMock.mockReturnValue(json({ error: "Not available." }, 404));
+    render(await view());
+    fireEvent.click(cardButton());
+    await flush();
+    expect(assign).toHaveBeenCalledWith("/mira/guide");
+  });
+
+  it("say why it didn't go through, beside the button pressed, and can be pressed again", async () => {
+    const cases: Array<[() => Promise<Response>, string]> = [
+      [() => json({ state: "unavailable", message: "Checkout is paused." }), "Checkout is paused."],
+      [() => json({ error: "Please try again later." }, 429), UNLOCK_COPY.checkout.tooMany],
+      [() => json({ error: "Invalid request." }, 403), UNLOCK_COPY.checkout.expired],
+      [() => json({ error: "Unable to process request." }, 500), UNLOCK_COPY.checkout.failed],
+      [() => Promise.reject(new TypeError("Failed to fetch")), UNLOCK_COPY.checkout.unreachable],
+    ];
+    for (const [answer, message] of cases) {
+      fetchMock.mockImplementationOnce(answer);
+      render(await view());
+      fireEvent.click(cardButton());
+      await flush();
+      expect(screen.getByRole("alert").textContent).toBe(message);
+      expect((cardButton() as HTMLButtonElement).disabled).toBe(false);
+      cleanup();
+    }
+  });
+});
