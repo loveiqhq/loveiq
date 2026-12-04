@@ -177,14 +177,14 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
   recording no longer loads before consent: Hotjar and Contentsquare were removed
   and replaced by Microsoft Clarity. **REOPENED 2026-08-10 (owner decision):**
   Clarity was subsequently un-gated — it carries neither `type="text/plain"` nor
-  `data-cookieyes`, so it now records every visitor regardless of consent, and
+  a consent gate, so it now records every visitor regardless of consent, and
   the `data-clarity-mask` on the survey root was removed, so Art. 9 answers are
   captured. One exception since 2026-09-29: the two free-text boxes for `16019` and
   `16020` carry `data-clarity-mask="true"`, so typed text about the respondent's own
   sexuality is not recorded. See ROPA §"Consent — Clarity is NOT consent-gated". **Also open:**
-  GA4 and Google Ads load via
-  `next/script` carrying only a `data-cookieyes` attribute, which does NOT
-  withhold them. Measured on production 2026-08-10 with the banner untouched,
+  GA4 and Google Ads loaded via
+  `next/script` carrying only a `data-cookieyes` attribute, which did NOT
+  withhold them (CookieYes was replaced by our own banner on 2026-12-04; Google's tags still load before an answer on purpose, owner decision 2026-09-05, and the answer arrives as a consent update). Measured on production 2026-08-10 with the banner untouched,
   these hosts were still contacted pre-consent: `www.googletagmanager.com`,
   `www.google-analytics.com`, `pagead2.googlesyndication.com`. Closing this means
   moving those tags to the same `type="text/plain"` treatment.
@@ -252,7 +252,7 @@ names the use of AI to steer the interaction with the people concerned.
    2026-11-21), feedback, the recommend score and a log of steps.
 5. Safety and abuse prevention: the crisis rails, the stop for minors, rate limits and daily caps.
 6. Site analytics, as on every page of loveiq.org (PostHog, Microsoft Clarity, Google Analytics,
-   Google Ads and Tag Manager, CookieYes).
+   Google Ads and Tag Manager, and our own cookie banner).
 7. Self-checks (from 2026-11-22, §7.16): the anxiety, mood and loneliness questionnaires for
    self-reflection and, with the person's permission, for Mira's coaching.
 8. Weekly sessions (from 2026-11-21), only for account holders who book one: a weekly 15-minute
@@ -345,7 +345,6 @@ Nothing logs the prompt or the conversation.
 | Microsoft Ireland Operations Ltd. (Clarity)           | Independent controller                         | recordings and heatmaps of everything on Mira's pages, without consent (M5)                                                                                 | USA: DPF                                                                                           |
 | Google Ireland Ltd. (Analytics, Tag Manager)          | Processor                                      | page views and events; identifiers only with cookie consent                                                                                                 | USA: DPF                                                                                           |
 | Google Ireland Ltd. (Ads)                             | Independent controller                         | its tag runs on Mira's pages and may set `_gcl_au` before the banner is answered                                                                            | USA: DPF                                                                                           |
-| CookieYes Ltd.                                        | Processor                                      | the consent record                                                                                                                                          | UK: adequacy decision                                                                              |
 | Eleven Labs Inc. (ElevenLabs, from 2026-11-30)        | Processor (its Terms with the DPA, self-serve) | the text of Mira's replies, a sentence at a time, and their language, for signed-in adults who use Talk or Read aloud; never the person's voice or messages | USA: DPF and SCCs (its DPA, 8 Apr 2026); each clip deleted from the account's history once sent    |
 | Hugging Face, Inc.                                    | Hosts the on-device voice's files (Phonon)     | the browser's IP address and user agent when it downloads them (English, when ElevenLabs' voice isn't used)                                                 | USA: a direct download by the browser (§6: self-host to remove it)                                 |
 
@@ -515,7 +514,7 @@ details.
 PostHog and Microsoft Clarity record Mira's pages unmasked, including everything shown on them:
 the chat, goals, the journal, voice captions and sessions with their key points, the finder and
 the picks, a rating's words, and the self-checks' answers and results. Google's tags and
-CookieYes load too. Clarity runs without consent site-wide (owner decision 2026-08-10), and
+our own cookie banner load too. Clarity runs without consent site-wide (owner decision 2026-08-10), and
 Microsoft is an independent controller in the USA with no per-person deletion.
 
 - **Measures**: disclosure only: the chat consent says "Our analytics tools also see what I type",

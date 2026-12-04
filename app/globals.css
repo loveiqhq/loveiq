@@ -3814,23 +3814,10 @@ input.autofill-dark:-internal-autofill-previewed {
   padding-bottom: clamp(30px, 3.2vw, 46px);
 }
 
-/* CookieYes consent banner — contrast fix.
-   Their Accept All / Reject All buttons ship white text on #1578F7, which is 4.15:1
-   and fails WCAG AA for normal text (4.5:1). Lighthouse flagged both on 2026-08-28.
-   The colour is set as an INLINE style on the button, so `!important` is the only way
-   to reach it from a stylesheet; only the blue changes, 5% darker at the same hue, to
-   4.53:1. Nothing about their layout or behaviour is touched.
-   The tidier place is CookieYes' own dashboard (Banner > Buttons), which would let
-   this rule go — until then it lives here so the fix is in version control. */
-.cky-btn-accept,
-.cky-btn-reject {
-  background-color: #1472eb !important;
-  border-color: #1472eb !important;
-}
-
-/* CookieYes consent banner — stop it trapping the page's primary CTA.
-   The banner is position:fixed, pinned to the bottom, and 316px tall on every
-   phone measured. On a 568-660px screen that is half the display.
+/* Cookie banner — never let it trap the page's primary CTA.
+   The banner (shared/ui/consent/ConsentBanner.tsx) is position:fixed on the bottom
+   edge. CookieYes's was 316px tall on every phone measured, half of a 568-660px
+   screen; ours is much shorter, but the rule below still holds for any height.
 
    On /survey that made the Continue button UNREACHABLE, not merely covered:
    the intro screen is one viewport tall, so it offered 12-236px of scroll while
@@ -3845,17 +3832,56 @@ input.autofill-dark:-internal-autofill-previewed {
    is to demand attention, and covering content on arrival is normal for a
    consent banner. Only the trap is the defect.
 
-   `--liq-consent-h` is published by shared/ui/ConsentBannerOffset.tsx, which is
-   already mounted globally and already measures this banner for the report's
-   sticky unlock bar. Reused rather than re-derived: it reads the REAL height
-   (292px on an iPhone 17 Pro Max, not the usual 316), it is 0 whenever no
-   banner covers the bottom edge, and it updates on dismiss — so this reverts to
-   nothing for every page view after the first.
+   `--liq-consent-h` is published by the banner itself while it is up (its real
+   height, capped at 60% of the screen), and removed when it is answered, so this
+   reverts to nothing for every page view after the first.
 
    Guarded by scripts/probes/verify-consent-banner-clearance.mjs, which fails
    when this rule is removed. */
 body {
   padding-bottom: var(--liq-consent-h, 0px);
+}
+
+/* The cookie settings' switches: native checkboxes (role="switch") drawn as switches. The
+   off track is #847b91, 3.9:1 on white, so the control stays visible (WCAG 1.4.11). */
+.liq-consent-switch {
+  appearance: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 999px;
+  background: #847b91;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.liq-consent-switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(22, 16, 33, 0.3);
+  transition: transform 150ms ease;
+}
+.liq-consent-switch:checked {
+  background: #1b1523;
+}
+.liq-consent-switch:checked::before {
+  transform: translateX(18px);
+}
+.liq-consent-switch:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .liq-consent-switch,
+  .liq-consent-switch::before {
+    transition: none;
+  }
 }
 
 /* The new landing page (round 4's pain_point, features/landing/ui/painpoint). Its reveals

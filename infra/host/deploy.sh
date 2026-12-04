@@ -31,8 +31,11 @@ else
   STAGE=${2:?stage required}
   EXPECTED_SHA=${3:-}
 fi
+case $STAGE in prod|staging) ;; *) die "unknown stage" ;; esac # CDK stage names; the prod-only checks below compare against "prod"
+# The stage's own registry (repositoryName in infra/lib/config.ts): prod and staging share one account.
+if [[ $STAGE == staging ]]; then REPO=loveiq-web; else REPO=loveiq-$STAGE-web; fi
 # Account and region come from this instance's identity document (IMDSv2, from the host itself), never
-# from the argument: the only image we run is this account's loveiq-web in this region, by digest.
+# from the argument: the only image we run is this stage's registry in this account and region, by digest.
 imds_token=$(curl -fsS --retry 5 --retry-all-errors -X PUT http://169.254.169.254/latest/api/token \
   -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
 identity=$(curl -fsS --retry 5 --retry-all-errors -H "X-aws-ec2-metadata-token: $imds_token" \
@@ -40,13 +43,15 @@ identity=$(curl -fsS --retry 5 --retry-all-errors -H "X-aws-ec2-metadata-token: 
 ACCOUNT=$(jq -r .accountId <<<"$identity"); REGION=$(jq -r .region <<<"$identity")
 unset imds_token identity
 [[ $ACCOUNT =~ ^[0-9]{12}$ && $REGION =~ ^[a-z0-9-]+$ ]] || die "could not read account/region from IMDS"
-[[ $IMAGE =~ ^${ACCOUNT}\.dkr\.ecr\.${REGION}\.amazonaws\.com/loveiq-web@sha256:[0-9a-f]{64}$ ]] \
-  || die "IMAGE must be ${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/loveiq-web@sha256:<64 hex>"
-case $STAGE in prod|staging) ;; *) die "unknown stage" ;; esac # CDK stage names; the prod-only checks below compare against "prod"
+[[ $IMAGE =~ ^${ACCOUNT}\.dkr\.ecr\.${REGION}\.amazonaws\.com/${REPO}@sha256:[0-9a-f]{64}$ ]] \
+  || die "IMAGE must be ${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/${REPO}@sha256:<64 hex>"
 [[ -z $EXPECTED_SHA || $EXPECTED_SHA =~ ^[0-9a-f]{7,40}$ ]] || die "bad SHA"
 export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
 
 mkdir -p "$STATE" "$RUN/caddy" "$RUN/vector" "$RUN/crontab.d" "$RUN/cron-secrets"
+# The cron container runs as nobody (65534) and must reach its two directories; under umask 077 a fresh host
+# made them root-only and supercronic died with "permission denied" (prod, 3 Dec 2026). Nobody else needs them.
+chown 65534:65534 "$RUN/crontab.d" "$RUN/cron-secrets"; chmod 0500 "$RUN/crontab.d" "$RUN/cron-secrets"
 exec 9>"$ROOT/deploy.lock"
 flock -n 9 || die "another deploy is running"
 
@@ -153,12 +158,69 @@ install -m 0644 "$DIR/caddy/Caddyfile" "$ACTIVE_DIR/Caddyfile"
 vector_changed=0; cmp -s "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml" || vector_changed=1
 install -m 0644 "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml"
 
+# Supabase exit (Dec 2026): the Supabase-compatible gateway, its functions and the public API host route.
+# HOST_DB_UPSTREAM in the app secret picks the gateway's mode: "supabase" passes every request to
+# SUPABASE_ORIGIN, "local" serves from our PostgREST/GoTrue/edge runtime on RDS. Unset: none of it runs.
+DB_UPSTREAM=$(sed -n 's/^DB_UPSTREAM=//p' "$ROOT/host.env" | tail -1)
+API_HOST=$(sed -n 's/^API_HOST=//p' "$ROOT/host.env" | tail -1)
+gateway_changed=0
+if [[ -n $DB_UPSTREAM ]]; then
+  case $DB_UPSTREAM in local|supabase) ;; *) die "HOST_DB_UPSTREAM must be local or supabase" ;; esac
+  if [[ $DB_UPSTREAM == local ]]; then
+    # Fail closed: the gateway matches these exact values to grant the service role, so an empty or malformed one
+    # must stop the deploy, never start a gateway that compares against it. Values are checked, not printed.
+    hv() { sed -n "s/^$1=//p" "$ROOT/host.env" | tail -1; }
+    [[ $(hv SB_SECRET_KEY) =~ ^sb_secret_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_SECRET_KEY missing or malformed"
+    [[ $(hv SB_PUBLISHABLE_KEY) =~ ^sb_publishable_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_PUBLISHABLE_KEY missing or malformed"
+    for k in SERVICE_ROLE_JWT ANON_JWT; do
+      [[ $(hv $k) =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]] || die "HOST_$k missing or not a JWT"
+    done
+    (( $(hv SUPABASE_JWT_SECRET | wc -c) > 32 )) || die "HOST_SUPABASE_JWT_SECRET missing or short"
+    for k in PGRST_DB_URI GOTRUE_DB_DATABASE_URL GOTRUE_JWT_ISSUER GOTRUE_API_EXTERNAL_URL GOTRUE_SITE_URL; do
+      [[ -n $(hv $k) ]] || die "HOST_$k missing (needed in local mode)"
+    done
+  fi
+  mkdir -p "$RUN/gateway" "$RUN/functions"
+  cmp -s "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile" || gateway_changed=1
+  install -m 0644 "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile"
+  # Copied INTO the mounted directory, never replaced: a running container would keep the old one.
+  cp -R "$DIR/functions/." "$RUN/functions/"
+  chmod -R a+rX "$RUN/gateway" "$RUN/functions"
+fi
+# Edge Caddy imports this inside its verified, allow-listed route: the public API host goes to the gateway.
+if [[ -n $DB_UPSTREAM && -n $API_HOST ]]; then
+  [[ $API_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "bad HOST_API_HOST"
+  # Only what outside callers need: the data API and the embedder (keys required by the gateway), Auth's OAuth
+  # server and metadata (Claude signs people in to Jarvis), health, and the admin API (service key only). The
+  # app makes every other Auth call (codes, passwords, refreshes) itself, internally, so /verify, /otp, /token,
+  # /signup and the rest are not on the internet at all: no code guessing against Auth from outside.
+  cat <<CADDY | write_atomic "$ACTIVE_DIR/api-host.caddy"
+@api_host header X-Forwarded-Host $API_HOST
+handle @api_host {
+	@api_public path /rest/v1/* /functions/v1/brain-embed /auth/v1/oauth/* /auth/v1/.well-known/* /auth/v1/health /auth/v1/admin/* /.well-known/oauth-authorization-server/auth/v1 /.well-known/openid-configuration/auth/v1
+	handle @api_public {
+		reverse_proxy 127.0.0.1:8000 {
+			transport http {
+				dial_timeout 3s
+				read_timeout 120s
+			}
+		}
+	}
+	respond "Not Found" 404
+}
+CADDY
+else
+  echo "# no public API host on this stage" | write_atomic "$ACTIVE_DIR/api-host.caddy"
+fi
+chmod 0644 "$ACTIVE_DIR/api-host.caddy"
+
 # crontab: generated with the image's own node, from the vercel.json the image carries at /app/vercel.json
 # (a `COPY --from=build --chown=node:node /app/vercel.json ./vercel.json` line in the runner stage).
 docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").accessSync("/app/vercel.json")' 2>/dev/null \
   || die "image has no /app/vercel.json (add the COPY line to the Dockerfile runner stage)"
 docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
   /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab"
+chown 65534:65534 "$RUN/crontab.d/crontab"; chmod 0400 "$RUN/crontab.d/crontab"
 
 # --- helpers -------------------------------------------------------------------------------------
 probe() { # $1 = service (web_blue|web_green), $2 = path; through the published loopback port, as Caddy sees it
@@ -191,6 +253,24 @@ in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if un
 # --- 1. supporting services (web_* and jobs are managed below) ----------------------------------
 dc build -q caddy cron
 dc up -d --no-build cron vector google-token caddy
+if [[ -n $DB_UPSTREAM ]]; then
+  # The local services only once their database settings exist (they are needed before the flip too, to test).
+  if grep -q '^PGRST_DB_URI=.' "$ROOT/host.env"; then dc up -d --no-build postgrest gotrue embed; fi
+  dc up -d --no-build gateway
+  if [[ $gateway_changed == 1 ]]; then
+    log "gateway mode: $DB_UPSTREAM"
+    # Graceful (in-flight requests finish on the old config). A container started a moment ago may not
+    # answer on its admin API yet, so retry, then fall back to a restart (which also loads the new file).
+    reloaded=0
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if dc exec -T gateway caddy reload --config /etc/caddy/active/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+        reloaded=1; break
+      fi
+      sleep 1
+    done
+    [[ $reloaded == 1 ]] || dc restart gateway >/dev/null
+  fi
+fi
 if [[ $vector_changed == 1 ]]; then log "vector config changed: restarting vector"; dc restart vector >/dev/null; fi
 
 # --- 2. start the idle color on the new image ----------------------------------------------------

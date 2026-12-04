@@ -1337,19 +1337,14 @@ describe("proxy — consent-independent daily unique-visit count", () => {
  * region the banner cannot distinguish a GDPR visitor from a CCPA one, and this site's
  * traffic is overwhelmingly US.
  */
-describe("CSP — the consent banner can reach its own region lookup", () => {
-  it("allows CookieYes subdomains to be connected to, not just the bare domain", () => {
+describe("CSP — the cookie banner is our own", () => {
+  it("lets no consent-banner vendor load, connect or frame anything", () => {
+    // CookieYes was replaced by shared/ui/consent/ConsentBanner.tsx on 4 Dec 2026; a host
+    // left in the CSP would be a door nothing uses.
     proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy") ?? "";
-    const connect = csp.split(";").find((d) => d.trim().startsWith("connect-src")) ?? "";
-    expect(connect).toContain("cookieyes.com");
-    // The assertion that matters: a SUBDOMAIN must be permitted.
-    const allowsSubdomain =
-      connect.includes("https://*.cookieyes.com") ||
-      connect.includes("https://directory.cookieyes.com");
-    expect(allowsSubdomain, `connect-src does not permit directory.cookieyes.com: ${connect}`).toBe(
-      true
-    );
+    expect(csp).toContain("connect-src");
+    expect(csp).not.toMatch(/cookieyes/i);
   });
 });
 

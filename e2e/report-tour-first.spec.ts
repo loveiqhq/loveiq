@@ -19,7 +19,6 @@ async function open(page: Page, baseURL: string | undefined) {
     route.fulfill({ status: 200, contentType: "application/json", body: "{}" })
   );
   // A reader who has answered the cookie banner: the tour waits for that answer.
-  await page.route("**/cdn-cookieyes.com/**", (route) => route.abort());
   await page.context().addCookies([
     {
       name: "cookieyes-consent",
@@ -206,7 +205,6 @@ test.describe("Tour first, then the EUR 1.99 gate", () => {
     await page.route("**/api/analytics-event", (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: "{}" })
     );
-    await page.route("**/cdn-cookieyes.com/**", (route) => route.abort());
     await page
       .context()
       .addCookies([{ name: "loveiq_probe", value: "1", url: baseURL ?? "http://localhost:3000" }]);

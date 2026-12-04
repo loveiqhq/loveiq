@@ -19,7 +19,7 @@ const GUIDE_DESCRIPTION =
 
 export const metadata: Metadata = {
   title: GUIDE_TITLE,
-  robots: { index: false, follow: false },
+  robots: { index: true, follow: true },
   ...miraLinkPreview("/mira/guide", GUIDE_TITLE, GUIDE_DESCRIPTION),
 };
 

@@ -87,7 +87,7 @@ const ReportStickyUnlockBar: FC<Props> = ({
   const credit = creditLine(quote);
 
   // Publish the height this bar occupies as `--report-unlock-bar-h`, as
-  // ConsentBannerOffset publishes `--liq-consent-h`, so floating UI of the report's
+  // the cookie banner publishes `--liq-consent-h`, so floating UI of the report's
   // own (V4's "Back to top") can sit clear of it. It is not a constant: safe-area
   // padding on a phone, and a stacked card with vw-clamped type from 641 to 1024px.
   // Only one variant is displayed at a time; the other measures 0.

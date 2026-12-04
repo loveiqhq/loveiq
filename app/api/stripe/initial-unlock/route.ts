@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import type Stripe from "stripe";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
@@ -175,7 +176,7 @@ export async function POST(request: Request) {
       /* no request scope — keep the default */
     }
 
-    const siteUrl = new URL(request.url).origin;
+    const siteUrl = publicUrl(request).origin;
 
     // EUR 0: no checkout. The pre-unlock is written now, and the reader goes straight to their
     // report, opened as after a sale (`?unlocked=initial`).

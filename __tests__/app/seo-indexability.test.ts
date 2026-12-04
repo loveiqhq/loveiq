@@ -38,8 +38,8 @@ const PRIVATE_ROUTES = [
   "sexual-archetype/initial",
   "sexual-archetype/checkout",
   "why",
-  // Mira, the AI coach (beta): noindex on purpose, with link previews of their own.
-  "mira",
+  // Mira, the AI coach: its private pages, with link previews of their own. The chat and the guide
+  // are indexed (MIRA_ROUTES below).
   "mira/start",
   "mira/home",
   "mira/settings",
@@ -60,6 +60,21 @@ describe("legal pages are indexable", () => {
   it("lists every legal page in the sitemap", () => {
     const urls = sitemap().map((e) => new URL(e.url).pathname);
     for (const route of LEGAL_ROUTES) expect(urls).toContain(`/${route}`);
+  });
+});
+
+// Mira's chat and its body confidence guide are indexed (Eman, 3 Dec 2026: "whether /mira should
+// show in Google yes"); its other pages stay private (PRIVATE_ROUTES).
+const MIRA_ROUTES = ["mira", "mira/guide"];
+
+describe("Mira's chat and guide are indexable", () => {
+  it.each(MIRA_ROUTES)("/%s does not set noindex", (route) => {
+    expect(read(route)).not.toMatch(NOINDEX);
+  });
+
+  it("lists them in the sitemap", () => {
+    const urls = sitemap().map((e) => new URL(e.url).pathname);
+    for (const route of MIRA_ROUTES) expect(urls).toContain(`/${route}`);
   });
 });
 

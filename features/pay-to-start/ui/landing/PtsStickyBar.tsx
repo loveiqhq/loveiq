@@ -9,7 +9,7 @@ import { PtsCtaButton, usePtsCheckout } from "./PtsCheckout";
  * desktop layout (Marcus on the frame, 14.10: "Sticky"). Shown from the first paint: on a
  * phone the hero has no button, so this is the only one above the fold.
  *
- * It steps up over the cookie banner (--liq-consent-h, shared/ui/ConsentBannerOffset.tsx)
+ * It steps up over the cookie banner (--liq-consent-h, shared/ui/consent/ConsentBanner.tsx)
  * and clears the home indicator. A failed click says why in a line above the row: the
  * row itself has no room for a sentence on a 360-wide phone.
  */

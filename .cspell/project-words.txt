@@ -35,6 +35,7 @@ Manrope
 Metabase
 Marcus
 PGRST
+PGOPTIONS
 PITR
 Pitchbook
 Playwright

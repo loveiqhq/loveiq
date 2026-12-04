@@ -458,8 +458,9 @@ describe("an info icon on every figure", () => {
     render(createElement(ApLanding));
     const icons = screen.getAllByRole("button", { name: /^About / });
     // Six tiles, the tests table's eight figures, the engagement table's seven, the hero
-    // video's eight steps …and the three section titles.
-    expect(icons).toHaveLength(6 + 8 + 7 + 8 + 3);
+    // video's eight steps …and the four section titles (the cookie banner's since 4 Dec 2026:
+    // its figures start that day, so this October week shows none).
+    expect(icons).toHaveLength(6 + 8 + 7 + 8 + 4);
     for (const i of icons) expect(i.getAttribute("title")).not.toBe("Not defined yet.");
     const tests = screen.getByRole("table", { name: "Landing tests and variants" });
     for (const h of within(tests).getAllByRole("columnheader").slice(2))
@@ -490,8 +491,9 @@ describe("an info icon on every figure", () => {
 
   it("says for every landing field whether it is a share, an average or a median, and per what", () => {
     const keys = Object.keys(FIELDS).filter((k) => k.startsWith("landing."));
-    // 27, and the hero video's block and its eight steps (29 Oct 2026).
-    expect(keys).toHaveLength(36);
+    // 27, the hero video's block and its eight steps (29 Oct 2026), and the cookie banner's
+    // section and its seven figures (4 Dec 2026).
+    expect(keys).toHaveLength(44);
     for (const k of keys) {
       expect(FIELDS[k]!.stat, k).toMatch(/^(Share|Average|Median|Count)$/);
       expect(FIELDS[k]!.per, k).toMatch(/^per /);

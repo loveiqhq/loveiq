@@ -14,6 +14,7 @@
  * (session.ts getMiraAccount), and is always allowed.
  */
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { z } from "zod";
 import {
   endAuthSessions,
@@ -72,7 +73,7 @@ export async function GET(request: Request) {
       sharesLogin(account.email),
       isMinor(account.id),
     ]);
-    const rp = relyingParty(request.url);
+    const rp = relyingParty(publicUrl(request).href);
     return NextResponse.json(
       {
         email: account.email,

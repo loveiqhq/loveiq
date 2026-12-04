@@ -4,6 +4,7 @@ import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as route53 from "aws-cdk-lib/aws-route53";
 import * as path from "node:path";
 
@@ -14,7 +15,7 @@ import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { Construct } from "constructs";
 
-import { StageConfig, originVerifySecretName, staticBucketName } from "./config";
+import { StageConfig, originVerifySecretName, repositoryName, staticBucketName } from "./config";
 
 /**
  * The app host: one EC2 instance running Docker Compose (caddy, web, jobs, cron, vector, and
@@ -51,7 +52,7 @@ export class HostStack extends Stack {
     super(scope, id, props);
 
     this.repository = new ecr.Repository(this, "Repo", {
-      repositoryName: "loveiq-web",
+      repositoryName: repositoryName(cfg),
       imageTagMutability: ecr.TagMutability.IMMUTABLE,
       imageScanOnPush: true,
       lifecycleRules: [
@@ -71,8 +72,8 @@ export class HostStack extends Stack {
       lifecycleRules: [{ noncurrentVersionExpiration: Duration.days(90) }],
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    // CloudFront (OAC) reads the static files, only for distributions in this stage's own
-    // account.
+    // CloudFront (OAC) reads the static files, only for distributions in this account (prod and
+    // staging share one until AWS raises our account limit; the files are public anyway).
     this.staticBucket.addToResourcePolicy(
       new iam.PolicyStatement({
         actions: ["s3:GetObject"],
@@ -128,17 +129,40 @@ export class HostStack extends Stack {
       sourceSecurityGroupId: this.hostSecurityGroup.securityGroupId,
       description: "PostgREST/GoTrue on the app host",
     });
+    if (cfg.dbIpv6Egress) {
+      // The relay RDS reaches Supabase through while it replicates (see data-stack.ts). Migration only.
+      this.hostSecurityGroup.addIngressRule(
+        ec2.Peer.securityGroupId(dbSecurityGroup.securityGroupId),
+        ec2.Port.tcp(6432),
+        "Replication relay: RDS to Supabase (migration only)"
+      );
+    }
 
     const role = new iam.Role(this, "HostRole", {
       assumedBy: new iam.ServicePrincipal("ec2.amazonaws.com"),
       managedPolicies: [
+        // Not CloudWatchAgentServerPolicy: no CloudWatch agent runs (Vector ships the logs, into
+        // AppLogs below), and its account-wide log and metric writes would reach the other stage's.
         iam.ManagedPolicy.fromAwsManagedPolicyName("AmazonSSMManagedInstanceCore"),
-        iam.ManagedPolicy.fromAwsManagedPolicyName("CloudWatchAgentServerPolicy"),
       ],
     });
     this.repository.grantPull(role);
     this.appSecret.grantRead(role);
     this.originVerify.grantRead(role);
+    // Container logs (web, jobs, cron, caddy, ...), shipped by Vector with this role
+    // (host/vector/vector.yaml): into this stage's own group only, one stream per service.
+    const appLogs = new logs.LogGroup(this, "AppLogs", {
+      logGroupName: `/loveiq/${cfg.stage}/app`,
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    appLogs.grantWrite(role);
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["logs:DescribeLogStreams"],
+        resources: [appLogs.logGroupArn],
+      })
+    );
     // The google-token sidecar mints an OIDC JWT for Google's workload identity federation:
     // for that one audience and algorithm only, so a stolen role can't sign for anyone else.
     if (cfg.googleWifAudience) {

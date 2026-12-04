@@ -9,7 +9,7 @@ Independent of the CDK code. Viewer -> CloudFront -> HTTPS `ORIGIN_DOMAIN` -> Ca
 | `caddy/Dockerfile`, `caddy/Caddyfile` | Caddy + Route 53 DNS-01; origin-verify gate, host allow-list, `X-Real-IP`, routing, logs.                                                                     |
 | `cron/Dockerfile`                     | supercronic + curl. Crontab is generated, not committed.                                                                                                      |
 | `gen-crontab.mjs` (+ test)            | `vercel.json` `crons` -> supercronic crontab. Test: `cd infra/host && node --test` (a directory argument no longer works on Node 24).                         |
-| `vector/vector.yaml`                  | Container logs -> Axiom. Drops nothing; redacts Caddy request logs a second time.                                                                             |
+| `vector/vector.yaml`                  | Container logs -> CloudWatch Logs, `/loveiq/<stage>/app`. Drops nothing; redacts Caddy request logs a second time.                                            |
 | `deploy.sh`                           | Blue/green deploy and rollback, run on the host by the SSM deploy document.                                                                                   |
 
 ## Deploy / rollback
@@ -18,7 +18,7 @@ CDK packages `infra/host/` as an S3 asset (a zip only the infra pipeline can wri
 `LoveIQ-Deploy-<stage>` extracts it into a fresh `/opt/loveiq/host` (replaced on every infra change) and runs, as root:
 
 ```bash
-bash /opt/loveiq/host/deploy.sh "<account>.dkr.ecr.<region>.amazonaws.com/loveiq-web@sha256:<digest>" <stage> <commit-sha>
+bash /opt/loveiq/host/deploy.sh "<account>.dkr.ecr.<region>.amazonaws.com/<registry>@sha256:<digest>" <stage> <commit-sha>
 bash /opt/loveiq/host/deploy.sh rollback      # previous image, same blue/green flow
 ```
 
@@ -27,7 +27,8 @@ Zip extraction drops exec bits, so everything is invoked through `bash` or `node
 `/opt/loveiq/run` (Caddy snippets and Caddyfile copy, Vector config, crontab, the cron header file), plus
 `/opt/loveiq/{app,host}.env` (0600). Containers mount those directories, never the replaced one.
 
-The image must be this account's `loveiq-web` in this region, by digest. Account and region are read from the
+The image must come from this stage's registry (`loveiq-prod-web` or, on staging, `loveiq-web`: `repositoryName`
+in `infra/lib/config.ts`) in this account and region, by digest. Account and region are read from the
 instance identity document over IMDSv2 on the host, never from the argument.
 
 **Cron list**: `deploy.sh` runs `gen-crontab.mjs` (mounted from the host dir) inside the image being deployed against
@@ -60,8 +61,7 @@ Every key becomes a line of `app.env`, except keys starting `HOST_`: those confi
 `host.env` without the prefix, and are not passed to the app:
 
 `HOST_ORIGIN_DOMAIN` (e.g. `origin.aws.loveiq.org`), `HOST_SITE_HOSTS` (space-separated viewer hosts, becomes
-the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`,
-`HOST_AXIOM_TOKEN`, `HOST_AXIOM_DATASET`. `CRON_SECRET` must also be present: it is rendered into a 0400 curl
+the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`. `CRON_SECRET` must also be present: it is rendered into a 0400 curl
 header file (`run/cron-secrets/cron-auth`, owned by the cron container's user), the only secret that container sees, so it is never on a command line or in `ps`. `loveiq/<stage>/origin-verify` is a plain string secret (confirmed).
 Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `host.env`).
 
@@ -103,7 +103,7 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
   `X-Forwarded-For` and `CloudFront-Viewer-*` carry viewer IPs), `client_ip`, and the query string. It applies to the
   site access log **and** the global default logger, which carries `http.log.error` entries that embed the request.
   Method, host, path, status, duration and size remain. Vector repeats the redaction on the `caddy` service's parsed
-  JSON and rebuilds `.message` from it. Logs go to Axiom's EU endpoint (`eu-central-1.aws.edge.axiom.co`) because the org is in the EU region. Vector 0.62 only substitutes `${VAR}` in its config with `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true`, which the compose file sets for it; deploy.sh restarts Vector when `vector.yaml` changes. Vector deliberately drops no events: matching a path
+  JSON and rebuilds `.message` from it. Logs go to CloudWatch Logs, group `/loveiq/<stage>/app` (30 days, a stream per service), with the host's instance role: Vector runs on the host network to reach it (IMDS hop limit 1) and its API is off. Vector 0.62 only substitutes `${VAR}` in its config with `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true`, which the compose file sets for it; deploy.sh restarts Vector when `vector.yaml` changes. Vector deliberately drops no events: matching a path
   string inside a message would let anyone hide a request by putting `/api/health` in a URL or user-agent,
   and nothing here emits real health-check noise (Docker/deploy probes run inside the containers and Next does not log requests).
 

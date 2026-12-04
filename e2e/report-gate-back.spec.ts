@@ -52,7 +52,6 @@ async function quietPage(page: Page, baseURL: string | undefined) {
   await page.route("**/api/analytics-event", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: "{}" })
   );
-  await page.route("**/cdn-cookieyes.com/**", (route) => route.abort());
   await page.context().addCookies([
     {
       name: "cookieyes-consent",
