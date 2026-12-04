@@ -163,7 +163,7 @@ install -m 0644 "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml"
 # SUPABASE_ORIGIN, "local" serves from our PostgREST/GoTrue/edge runtime on RDS. Unset: none of it runs.
 DB_UPSTREAM=$(sed -n 's/^DB_UPSTREAM=//p' "$ROOT/host.env" | tail -1)
 API_HOST=$(sed -n 's/^API_HOST=//p' "$ROOT/host.env" | tail -1)
-gateway_changed=0; functions_changed=0
+gateway_changed=0; functions_changed=0; relay_changed=0
 if [[ -n $DB_UPSTREAM ]]; then
   case $DB_UPSTREAM in local|supabase) ;; *) die "HOST_DB_UPSTREAM must be local or supabase" ;; esac
   if [[ $DB_UPSTREAM == local ]]; then
@@ -180,7 +180,9 @@ if [[ -n $DB_UPSTREAM ]]; then
       [[ -n $(hv $k) ]] || die "HOST_$k missing (needed in local mode)"
     done
   fi
-  mkdir -p "$RUN/gateway" "$RUN/functions"
+  mkdir -p "$RUN/gateway" "$RUN/functions" "$RUN/posthog-relay"
+  cmp -s "$DIR/posthog-relay/haproxy.cfg" "$RUN/posthog-relay/haproxy.cfg" || relay_changed=1
+  install -m 0644 "$DIR/posthog-relay/haproxy.cfg" "$RUN/posthog-relay/haproxy.cfg"
   cmp -s "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile" || gateway_changed=1
   install -m 0644 "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile"
   # Copied INTO the mounted directory, never replaced: a running container would keep the old one. The edge
@@ -260,6 +262,13 @@ if [[ -n $DB_UPSTREAM ]]; then
   if grep -q '^PGRST_DB_URI=.' "$ROOT/host.env"; then
     dc up -d --no-build postgrest gotrue embed
     if [[ $functions_changed == 1 ]]; then log "functions changed: restarting embed"; dc restart embed >/dev/null; fi
+  fi
+  # PostHog's warehouse relay, on the stage whose app secret names the database it reaches (prod).
+  if grep -q '^POSTHOG_RELAY_DB_HOST=[A-Za-z0-9.-]\+$' "$ROOT/host.env"; then
+    dc up -d --no-build posthog-relay
+    if [[ $relay_changed == 1 ]]; then log "posthog relay config changed: restarting it"; dc restart posthog-relay >/dev/null; fi
+  else
+    dc rm -sf posthog-relay >/dev/null 2>&1 || true
   fi
   dc up -d --no-build gateway
   if [[ $gateway_changed == 1 ]]; then
