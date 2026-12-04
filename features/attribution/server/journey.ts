@@ -164,8 +164,11 @@ export interface SubmissionJourney {
    * until the cron draws it, and for anyone who paid first: they are in neither arm.
    */
   giftArm?: InitialGiftArm;
-  /** The money taken, one entry per succeeded payment above EUR 0 that is no test, oldest first. */
-  paid?: Array<{ amount: number; currency: string }>;
+  /**
+   * The money taken, one entry per succeeded payment above EUR 0 that is no test, oldest first,
+   * with when it was paid (`payment_date_time`): a reactivation post places each against the visit.
+   */
+  paid?: Array<{ amount: number; currency: string; at?: string | null }>;
   /** The EUR 0 unlocks on the report, when nothing was paid, each kind once. */
   freeUnlocks?: FreeUnlock[];
   /**
@@ -718,6 +721,7 @@ export async function buildSubmissionJourney(
   const paid = payments.filter(tookMoney).map((p) => ({
     amount: toNumber(p.amount) ?? 0,
     currency: (p.currency ?? "EUR").toUpperCase(),
+    at: p.payment_date_time,
   }));
   // A return is a visit more than half an hour after the reader's first one, AP-Analytics'
   // rule for report returns (fetchReportReturns, features/admin/server/ap/posthog.ts). Every

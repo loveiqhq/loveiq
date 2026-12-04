@@ -504,7 +504,8 @@ describe("buildSubmissionJourney", () => {
       expect(await buildSubmissionJourney(1296)).not.toHaveProperty("gateRevealArm");
     });
 
-    it("lists every payment that took money, oldest first, and none that did not", async () => {
+    // With when each was paid: a reactivation post says whether it came before the visit.
+    it("lists every payment that took money, oldest first, with its time, and none that did not", async () => {
       route({
         payments: [
           pay("1.99", { plan: "initial", unlockSource: "report_gate" }),
@@ -515,8 +516,8 @@ describe("buildSubmissionJourney", () => {
       });
       const journey = await buildSubmissionJourney(1296);
       expect(journey?.paid).toEqual([
-        { amount: 1.99, currency: "EUR" },
-        { amount: 19.99, currency: "EUR" },
+        { amount: 1.99, currency: "EUR", at: "2026-11-02T10:00:00.000Z" },
+        { amount: 19.99, currency: "EUR", at: "2026-11-03T10:00:00.000Z" },
       ]);
       // Paid is the answer; the EUR 0 rows are no reason to say Free.
       expect(journey?.freeUnlocks).toEqual([]);

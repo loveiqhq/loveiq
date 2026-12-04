@@ -425,14 +425,61 @@ function funnelName(journey: SubmissionJourney): string {
     : `${euros(INITIAL_UNLOCK_PRICE_CENTS)} after the survey`;
 }
 
+type PaidLedger = NonNullable<SubmissionJourney["paid"]>;
+
+/** "€1.99 + €19.99". */
+const pricesText = (paid: PaidLedger) =>
+  paid.map((p) => priceText(p.amount, p.currency)).join(" + ");
+
+/** "18 Nov": the Berlin day of a time, as the message's other dates. */
+const berlinDay = (at: string) =>
+  new Date(at).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: REPORTING_TIME_ZONE,
+  });
+
+/** "18 Nov", "18 Nov and 20 Nov", "18 Nov, 19 Nov and 20 Nov". */
+const daysText = (days: string[]) =>
+  days.length < 2 ? (days[0] ?? "") : `${days.slice(0, -1).join(", ")} and ${days.at(-1)}`;
+
+/**
+ * Each payment placed against a visit: "*Paid €1.99* on 18 Nov, before this visit", "*Paid
+ * €1.99 on this visit*", or both. A payment with no time counts as before it, with no day.
+ */
+function paidAroundVisit(paid: PaidLedger, visitAt: string): string {
+  const visit = Date.parse(visitAt);
+  const onVisit = paid.filter((p) => Date.parse(p.at ?? "") >= visit);
+  const before = paid.filter((p) => !onVisit.includes(p));
+  const days = [
+    ...new Set(
+      before.flatMap((p) => (p.at && Number.isFinite(Date.parse(p.at)) ? [berlinDay(p.at)] : []))
+    ),
+  ];
+  const parts: string[] = [];
+  if (before.length > 0) {
+    const when = days.length > 0 ? ` on ${daysText(days)},` : "";
+    parts.push(`*Paid ${pricesText(before)}*${when} before this visit`);
+  }
+  if (onVisit.length > 0) {
+    parts.push(`*${before.length > 0 ? "" : "Paid "}${pricesText(onVisit)} on this visit*`);
+  }
+  return parts.join("; ");
+}
+
 /**
  * The funnel and what it took: "Funnel: *€1.99 after the survey*  |  *Paid €1.99*".
  *
  * Free or Paid comes off the payment ledger, every payment that took money, so it moves
  * when they buy again (a EUR 1.99 unlock, then the full report). A EUR 0 unlock reads
  * Free and says what it was.
+ *
+ * `visitAt` is a reactivation's return: each payment then says whether it came before the
+ * visit, with its Berlin day, or on it. Without the day, a EUR 1.99 paid at the survey read as
+ * this visit's sale, one #payments had missed (Marcus, #report-reactivations, 1 Dec 2026).
+ * Without `visitAt`, the line is the reader's whole ledger, as #incoming-surveys shows it.
  */
-export function funnelLine(journey: SubmissionJourney): string {
+export function funnelLine(journey: SubmissionJourney, visitAt?: string): string {
   // The tracker's pay-to-start label with no payment yet and no gate stamp: the claim is
   // still settling (an unused token that bought nothing joins the gate's cohort instead).
   // Until a payment claims it, AP counts the survey as pay after the report, and so does
@@ -443,7 +490,9 @@ export function funnelLine(journey: SubmissionJourney): string {
   const free = (journey.freeUnlocks ?? []).map(freeUnlockText);
   const money =
     paid.length > 0
-      ? `*Paid ${paid.map((p) => priceText(p.amount, p.currency)).join(" + ")}*`
+      ? visitAt
+        ? paidAroundVisit(paid, visitAt)
+        : `*Paid ${pricesText(paid)}*`
       : pending
         ? "*Payment pending*"
         : free.length > 0
@@ -492,13 +541,7 @@ function emailReturnsLine(journey: SubmissionJourney): string | null {
     if (!first.has(name)) first.set(name, r.at);
   }
   if (first.size === 0) return null;
-  const day = (at: string) =>
-    new Date(at).toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      timeZone: REPORTING_TIME_ZONE,
-    });
-  return `Came back by email: ${[...first].map(([name, at]) => `*${name}* ${day(at)}`).join(", ")}`;
+  return `Came back by email: ${[...first].map(([name, at]) => `*${name}* ${berlinDay(at)}`).join(", ")}`;
 }
 
 /**

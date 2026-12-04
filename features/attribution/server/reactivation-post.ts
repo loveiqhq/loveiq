@@ -21,8 +21,10 @@
  * `refreshJourneyDetail` / `refreshJourneyMessage` (journey-message.ts) redraw it, so "Report
  * time spent" fills in as they read and the rail moves on when they reach the paywall, the
  * checkout or pay. The rail is the reader's, as on #incoming-surveys: a step reached before
- * the return is already green. Only the latest post is redrawn: one claimed just before
- * midnight stops moving once the next day's return is posted.
+ * the return is already green. So the funnel line says which payments came before the return,
+ * with their day, and which on it: an old purchase must not read as this visit's sale. Only
+ * the latest post is redrawn: one claimed just before midnight stops moving once the next
+ * day's return is posted.
  *
  * Off unless SLACK_REACTIVATIONS_CHANNEL_ID is set (with the journey bot's SLACK_BOT_TOKEN +
  * SLACK_JOURNEY_CHANNEL_ID, and the bot invited to the channel). Unset, nothing here makes a
@@ -180,7 +182,7 @@ export function buildReactivationMessage(
     lastReadLine(journey.timings.lastReadAt, r.returnedAt),
     `Report time spent: *${formatReportDwell(journey.timings.dwellSinceMs)}*`,
     "",
-    funnelLine(journey),
+    funnelLine(journey, r.returnedAt),
     `Survey time: *${formatDuration(journey.timings.durationMs) ?? "—"}*`,
     `Original acquisition: ${cameFromValue(journey)}`,
     ...experimentLines(journey),
