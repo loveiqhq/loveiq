@@ -19,6 +19,11 @@ Deno.serve(async (req: Request) => {
       servicePath: `/home/deno/functions/${name}`,
       memoryLimitMb: 512, // gte-small plus its tokenizer; Supabase's default of 256 is too tight here
       workerTimeoutMs: 5 * 60 * 1000,
+      // Unset, the runtime's own CPU cap applies: about 2 s, enough for one 2,400-character text on this
+      // host (1.3 s) but not two, so brain-embed's batches of three failed with "worker exceeded its
+      // resource limits" every time (measured 4 Dec 2026; 2 and 3 texts pass with these).
+      cpuTimeSoftLimitMs: 10_000,
+      cpuTimeHardLimitMs: 20_000,
       noModuleCache: false,
       importMapPath: null,
       envVars: [],
