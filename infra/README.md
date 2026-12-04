@@ -32,6 +32,10 @@ When the limit rises, staging moves to its own account and prod stays where it i
 | `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                               |
 | `LoveIQ-backup`          | eu-central-1 | Backup account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                   |
 
+Logs: Vector on each host ships every container's output to CloudWatch Logs, group
+`/loveiq/<stage>/app` (30 days, one stream per service). Read them with
+`aws logs tail /loveiq/prod/app --follow` or CloudWatch Logs Insights.
+
 Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Caddy on the host (only
 CloudFront's address ranges, and only with the `X-Origin-Verify` header) → Next.js. Static
 `/_next/static` files come from S3, falling back to Vercel while both run. `/relay/*` goes

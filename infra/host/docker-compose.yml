@@ -169,6 +169,8 @@ services:
   vector:
     image: timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
     restart: unless-stopped
+    # The instance role, for CloudWatch Logs: IMDSv2 with hop limit 1 reaches only the host network.
+    network_mode: host
     command: ["--config", "/etc/vector/vector.yaml"]
     environment:
       # Vector 0.62 leaves ${VAR} in its config literal unless this is on (it sent the text
@@ -186,7 +188,7 @@ services:
     mem_limit: 160m
     logging: *logging
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8686/health"]
+      test: ["CMD", "pidof", "vector"] # its API is off (vector.yaml)
       interval: 30s
       timeout: 5s
       retries: 3

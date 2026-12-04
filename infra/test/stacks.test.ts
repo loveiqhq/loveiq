@@ -146,6 +146,38 @@ describe("host", () => {
     }
   });
 
+  it("writes app logs only into its own stage's CloudWatch group, kept 30 days", () => {
+    for (const [host, stage] of [
+      [prod.host, "prod"],
+      [staging.host, "staging"],
+    ] as const) {
+      host.hasResourceProperties("AWS::Logs::LogGroup", {
+        LogGroupName: `/loveiq/${stage}/app`,
+        RetentionInDays: 30,
+      });
+      const logStatements = Object.values(host.findResources("AWS::IAM::Policy"))
+        .flatMap((p) => p.Properties.PolicyDocument.Statement as { Action: string | string[] }[])
+        .filter((s) => [s.Action].flat().some((a) => a.startsWith("logs:")));
+      expect(logStatements.length).toBeGreaterThan(0);
+      // Every log permission names this stage's own group (AppLogs), never a wildcard.
+      for (const s of logStatements) expect(JSON.stringify(s)).toMatch(/AppLogs/);
+      expect(JSON.stringify(logStatements)).not.toMatch(/"Resource":"\*"/);
+    }
+  });
+
+  it("ships container logs to that group through the host's own role", () => {
+    const vector = readFileSync(`${__dirname}/../host/vector/vector.yaml`, "utf8");
+    expect(vector).toMatch(/type: aws_cloudwatch_logs/);
+    expect(vector).toMatch(/group_name: \/loveiq\/\$\{STAGE\}\/app/);
+    expect(vector).toMatch(/create_missing_group: false/);
+    // IMDSv2 with hop limit 1 reaches only host-network containers: Vector needs the host's.
+    const compose = readFileSync(`${__dirname}/../host/docker-compose.yml`, "utf8");
+    expect(compose).toMatch(/\n {2}vector:\n(?: {4}.*\n|\s*\n)*? {4}network_mode: host/);
+    // On the host network its API (tap streams live events) would answer every host process: off.
+    expect(vector).toMatch(/\napi:\n(?: {2}#.*\n)* {2}enabled: false/);
+    expect(compose).not.toMatch(/8686/);
+  });
+
   it("ships host scripts with infrastructure deploys only, never from CI", () => {
     const doc = Object.values(prod.host.findResources("AWS::SSM::Document"))[0].Properties;
     const steps = JSON.stringify(doc.Content.mainSteps);
