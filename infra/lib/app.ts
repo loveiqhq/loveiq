@@ -37,7 +37,19 @@ export function buildStage(app: App, cfg: StageConfig) {
   // Order only (no cross-region references): the origin-verify replica and the static
   // bucket's CloudFront policy must exist first.
   edge.addStackDependency(host);
-  const ci = new CiStack(app, name("Ci"), cfg, host, common);
+  const ci = new CiStack(
+    app,
+    name("Ci"),
+    cfg,
+    {
+      repository: host.repository,
+      staticBucket: host.staticBucket,
+      instance: host.instance,
+      deployDocumentName: host.deployDocumentName,
+      dbEndpoint: data.db.dbInstanceEndpointAddress,
+    },
+    common
+  );
   return { alerts, network, data, host, edge, ci };
 }
 

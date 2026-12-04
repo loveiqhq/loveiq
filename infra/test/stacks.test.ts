@@ -411,8 +411,13 @@ describe("ci", () => {
   it("gives GitHub no way into the CDK bootstrap roles (they reach the whole account)", () => {
     for (const t of [prod.ci, staging.ci]) {
       expect(json(t)).not.toContain("cdk-hnb659fds");
-      t.resourceCountIs("AWS::IAM::Role", 1);
     }
+    // The deploy role, plus (prod only) the backup workflow's database-tunnel role.
+    staging.ci.resourceCountIs("AWS::IAM::Role", 1);
+    const prodRoles = Object.values(prod.ci.findResources("AWS::IAM::Role")).map(
+      (r) => r.Properties.RoleName
+    );
+    expect(prodRoles.sort()).toEqual(["loveiq-prod-db-backup", "loveiq-prod-deploy"]);
   });
 
   it("makes the account's GitHub provider in staging only, and keeps it if that stack goes", () => {
@@ -523,5 +528,38 @@ describe("backup account", () => {
     expect(json(backup)).toContain(
       "repo:loveiqhq/loveiq:ref:refs/heads/main:job_workflow_ref:loveiqhq/loveiq/.github/workflows/db-backup.yml@refs/heads/main"
     );
+  });
+});
+
+describe("database backup tunnel", () => {
+  it("lets only db-backup.yml on main port-forward to prod's database endpoint, and nothing else", () => {
+    prod.ci.hasResourceProperties("AWS::SSM::Document", {
+      Name: "LoveIQ-DbTunnel-prod",
+      DocumentType: "Session",
+      Content: Match.objectLike({
+        sessionType: "Port",
+        properties: Match.objectLike({ portNumber: "5432", type: "LocalPortForwarding" }),
+      }),
+    });
+    const roles = Object.values(prod.ci.findResources("AWS::IAM::Role")).filter(
+      (r) => r.Properties.RoleName === "loveiq-prod-db-backup"
+    );
+    expect(roles).toHaveLength(1);
+    expect(JSON.stringify(roles[0].Properties.AssumeRolePolicyDocument)).toContain(
+      "job_workflow_ref:loveiqhq/loveiq/.github/workflows/db-backup.yml@refs/heads/main"
+    );
+    const statements = Object.values(prod.ci.findResources("AWS::IAM::Policy"))
+      .filter((p) => JSON.stringify(p.Properties.Roles).includes("DbBackupRole"))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement);
+    expect(
+      statements
+        .map((s) => s.Action)
+        .flat()
+        .sort()
+    ).toEqual(["ssm:ResumeSession", "ssm:StartSession", "ssm:TerminateSession"].sort());
+    const start = statements.find((s) => s.Action === "ssm:StartSession");
+    expect(JSON.stringify(start.Resource)).toContain("document/LoveIQ-DbTunnel-prod");
+    expect(JSON.stringify(start.Resource)).not.toContain("AWS-StartPortForwarding");
+    staging.ci.resourceCountIs("AWS::SSM::Document", 0);
   });
 });
