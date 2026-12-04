@@ -98,7 +98,7 @@ describe("host", () => {
         }),
       ])
     );
-    // (Egress to 0.0.0.0/0 is expected: ECR, Secrets Manager, ACME, Axiom.)
+    // (Egress to 0.0.0.0/0 is expected: ECR, Secrets Manager, ACME, CloudWatch Logs.)
     expect(json(prod.host)).not.toMatch(/"FromPort":22\b/);
   });
 
