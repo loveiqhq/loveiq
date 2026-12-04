@@ -4,7 +4,7 @@
 
 ## Pattern Overview
 
-**Overall:** A full-stack web product: Next.js 16 App Router on Vercel, a Supabase Postgres database, Stripe payments and scheduled jobs. It began as a marketing site and is no longer one.
+**Overall:** A full-stack web product: Next.js 16 App Router on AWS (EC2 behind CloudFront), a Supabase Postgres database, Stripe payments and scheduled jobs. It began as a marketing site and is no longer one.
 
 **Key Characteristics:**
 
@@ -15,11 +15,12 @@
 - No end-user accounts: a report opens through its private link. Staff sign in to AP-Analytics with one team password (since 2026-11-22), checked by Supabase Auth as the password of the team account in the `admin_users` allowlist
 - Payments are settled by signed Stripe webhooks, never by the browser
 - Feature switches (the `system_flags` table) turn a feature on or off without a release
-- Scheduled jobs (Vercel Cron, see `vercel.json`) send reminders, import company data and post digests
+- Scheduled jobs (run on the AWS host; the schedule list is `vercel.json` `crons`) send reminders, import company data and post digests
 
 ## Where it runs
 
-- **Server functions:** Vercel region `fra1` (Frankfurt), pinned in `vercel.json` (`"regions": ["fra1"]`).
+- **Production app:** AWS `eu-central-1` (Frankfurt) since 2026-12-03: CloudFront, then Caddy, then Next.js standalone (Docker) on one EC2 host. See `infra/README.md`.
+- **Vercel fallback:** Vercel (`fra1`, pinned in `vercel.json`) still builds `main` and serves no traffic. It stays for 14 days as a rollback.
 - **Database:** Supabase, region `eu-central-2` (Zurich).
 - **Why the region matters for speed:** `/api/report` makes about seven database calls one
   after another. Until 2026-09-08 `vercel.json` set no region, so functions ran in Vercel's
@@ -30,15 +31,15 @@
 
 ## The system in one picture
 
-Who talks to whom. The app and the scheduled jobs run on Vercel in Frankfurt and share one Postgres database in Zurich.
+Who talks to whom. The app and the scheduled jobs run on AWS in Frankfurt and share one Postgres database in Zurich.
 
 ```mermaid
 flowchart LR
   visitor(["Visitor's browser"])
   team(["Team: staff and Claude"])
-  subgraph vercel["Vercel, Frankfurt"]
+  subgraph vercel["AWS, Frankfurt"]
     app["Next.js app: pages and API routes"]
-    jobs["Scheduled jobs: Vercel Cron"]
+    jobs["Scheduled jobs: supercronic"]
   end
   db[("Supabase Postgres, Zurich")]
   stripe["Stripe"]
@@ -88,9 +89,10 @@ Most feature folders under `features/` have an `AGENT_README.md` that says what 
 
 ## Measuring
 
-What runs in the visitor's browser, and what the cookie banner (CookieYes) controls:
+What runs in the visitor's browser, and what our own cookie banner (`shared/ui/consent/`) controls:
 
-- **Follows the banner:** Google Analytics 4 and Google Ads (`app/layout.tsx`). They send nothing until the visitor accepts.
+- **Follows the banner's answer:** Google Analytics 4 and Google Ads (`app/layout.tsx`). Their tags load on every visit (owner decision 2026-09-05, "measure everyone"); the answer reaches Google as a consent update, so identifiers and ad cookies wait for an accept. Declining removes `_ga` cookies; `_gcl_au` is left alone.
+- **Our own record of the answer:** `POST /api/consent` (`app/api/consent/route.ts`) writes `cookie_consent_log`: choice, banner version, first URL segment, country; no IP, no user agent. The footer "Cookie settings" button reopens the banner, so an answer can be changed or withdrawn.
 - **Runs on all visits** (disclosed in the privacy policy): Microsoft Clarity for heatmaps and recordings, and PostHog for events, recordings and client errors.
 - **First party, not gated:** report-engagement events (an allowlist, once a report is open) are written to our own `analytics_event` table without waiting for the banner. Since 2026-09-18 that write sets no cookie and sends nothing to a third party (see the comment above `persistAnalyticsEvent` in `features/analytics/client.ts`).
 - **Production only:** the GA4, Google Ads, Tag Manager and Clarity scripts are not emitted on staging or local builds (`isProductionSite()` in `shared/env/is-non-prod-deploy.ts`).
@@ -120,20 +122,20 @@ sequenceDiagram
 
 ## How a change goes live
 
-Production and staging are separate Vercel projects with separate Supabase projects. See [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md) for staging.
+Production and staging are separate deployments on AWS (same account for now) with separate Supabase projects. Vercel is only a fallback. See [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md) for staging.
 
 ```mermaid
 flowchart LR
   pr["Pull request into main"] --> ci["CI checks: lint, test, integration, migration drift, browser tests, build, docs impact"]
-  ci --> main["Merge to main"]
-  main --> prod["Production: www.loveiq.org, Vercel project loveiq-web"]
-  main --> smoke["Smoke test of production after the push"]
-  stg["staging branch"] --> stgenv["Staging: staging.loveiq.org, Vercel project loveiq-staging, Stripe in test mode, password gate"]
+  ci --> main["Merge to main (does not deploy)"]
+  main --> dep["Run Deploy (AWS), stage production, approved in aws-production"]
+  dep --> prod["Production: www.loveiq.org, AWS (CloudFront, Caddy, Docker on EC2)"]
+  stg["Push to staging branch"] --> stgenv["Staging: staging.loveiq.org, AWS, Stripe in test mode, password gate"]
 ```
 
 - Risky features ship switched off and a flag turns them on, so a merge and a launch are separate steps.
-- Scheduled jobs run what is on `main`, so a merge is live at their next run.
-- GitHub's own schedule starts Actions jobs hours late, so an hourly Vercel Cron (`/api/cron/start-github-jobs`) starts the jobs that are due.
+- Scheduled jobs run the code that is deployed, so they pick up a change only after the production deploy.
+- GitHub's own schedule starts Actions jobs hours late, so an hourly scheduled job (`/api/cron/start-github-jobs`) starts the jobs that are due.
 
 ## Where AI is used
 

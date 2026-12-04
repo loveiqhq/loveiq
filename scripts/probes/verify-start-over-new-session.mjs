@@ -229,7 +229,7 @@ for (const name of (process.env.DEVICES ?? "Pixel 7,iPhone 15 Pro").split(",")) 
     await page.goto(`${ORIGIN}/survey`, { waitUntil: "domcontentloaded", timeout: 120_000 });
     // The banner covers 316px of a phone and could sit over the buttons.
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 8_000 })
       .catch(() => {});

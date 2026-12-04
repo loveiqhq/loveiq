@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import type Stripe from "stripe";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import {
@@ -160,7 +161,7 @@ export async function POST(request: Request) {
     }
 
     const stripe = getStripeServerClient();
-    const siteUrl = new URL(request.url).origin;
+    const siteUrl = publicUrl(request).origin;
     const customerEmail = await getStripeCheckoutCustomerEmail({
       reportSessionId: parsed.data.reportSessionId ?? null,
       reportToken: parsed.data.reportToken ?? null,

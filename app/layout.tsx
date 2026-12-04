@@ -6,7 +6,8 @@ import { headers } from "next/headers";
 import { preload } from "react-dom";
 import SmoothScroll from "@shared/ui/SmoothScroll";
 import { NonceProvider } from "@shared/ui/NonceProvider";
-import ConsentBannerOffset from "@shared/ui/ConsentBannerOffset";
+import ConsentBanner from "@shared/ui/consent/ConsentBanner";
+import ConsentedScript from "@shared/ui/consent/ConsentedScript";
 import HydrationMarker from "@shared/ui/HydrationMarker";
 import UtmCapture from "@shared/ui/UtmCapture";
 import { GtmScript, GtmNoScript } from "@shared/ui/GtmScript";
@@ -91,7 +92,7 @@ export const viewport: Viewport = {
 
 // Trustpilot review widget. The bootstrap is loaded only when the master kill
 // switch is on (isTrustpilotEnabled) AND a Business Unit ID is configured, and
-// only after the visitor grants the CookieYes `functional` category (it sets
+// only after the visitor allows the `functional` category in our cookie banner (it sets
 // Trustpilot's third-party cookies). Gated off by default until we have enough
 // reviews, so the script never loads while the on-site widgets are hidden.
 /**
@@ -107,9 +108,9 @@ export const viewport: Viewport = {
  * Build-time, so the tags are not even emitted off production — nothing to block,
  * nothing to strip, no runtime flag that can be flipped by mistake.
  *
- * CookieYes deliberately stays on every environment: the consent cookie it sets is
- * what gates first-party durable analytics (`persistAnalyticsEvent`), so removing
- * it off production would silently stop the funnel tables that staging QA checks.
+ * The cookie banner (ConsentBanner) deliberately stays on every environment: staging QA
+ * answers it like a visitor, and the consent cookie it sets is read by our own event
+ * code (`track()`) there too.
  * PostHog also stays on — it is the tool used to debug staging, and it tags its own
  * events with `deploy_env` instead (see instrumentation-client.ts).
  */
@@ -138,7 +139,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <head>
-        <link rel="preconnect" href="https://cdn-cookieyes.com" />
         {/* The PostHog preconnect that used to sit here is GONE, and its 300 ms is
             still saved — better than before.
             PageSpeed named `eu-assets.i.posthog.com` the best remaining preconnect
@@ -158,12 +158,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="dns-prefetch" href="https://www.google.com" />
         <link rel="dns-prefetch" href="https://www.gstatic.com" />
         <link rel="dns-prefetch" href="https://images.unsplash.com" />
-        <Script
-          id="cookieyes"
-          src="https://cdn-cookieyes.com/client_data/761bc9303937f7b41b200de8ed556d45/script.js"
-          strategy="lazyOnload"
-          nonce={nonce}
-        />
         {productionAnalyticsEnabled && <GtmScript nonce={nonce} />}
         {/* GA4 + Google Ads. Production only — see productionAnalyticsEnabled above.
             `features/analytics/client.ts` gates on the same build-time
@@ -194,12 +188,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             So config is hoisted too. Google's own snippet does exactly this — shim,
             js, config inline; library async — and the ordering is the whole point.
 
-            The GA4 config is deliberately NOT behind `data-cookieyes` even though
-            ga-init was: a config command transmits nothing on its own, and the
-            LIBRARY remains analytics-gated, so no data leaves the browser without
-            consent. `track()` also checks consent before it pushes. The Ads config
-            keeps its own advertisement gate below, because that one must not ride in
-            on analytics consent. */}
+            Neither the library nor the Ads config below waits for the cookie banner.
+            They never did: CookieYes's `data-cookieyes` gate loaded after them, so on
+            production both ran on every visit (measured 4 Dec 2026, when our own banner
+            replaced it). The banner's answer reaches them as a consent update once
+            they run (shared/consent/browser.ts keeps CookieYes's timing exactly), and
+            `track()` checks consent before it pushes events of its own. */}
         {productionAnalyticsEnabled && (
           <Script id="gtag-shim" strategy="afterInteractive" nonce={nonce}>
             {`
@@ -222,14 +216,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               src="https://www.googletagmanager.com/gtag/js?id=G-QTYY69L46N"
               strategy="lazyOnload"
               nonce={nonce}
-              data-cookieyes="cookieyes-analytics"
             />
-            <Script
-              id="google-ads-init"
-              strategy="lazyOnload"
-              nonce={nonce}
-              data-cookieyes="cookieyes-advertisement"
-            >
+            <Script id="google-ads-init" strategy="lazyOnload" nonce={nonce}>
               {`
             window.dataLayer = window.dataLayer || [];
             window.gtag = window.gtag || function(){window.dataLayer.push(arguments);}
@@ -248,12 +236,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </>
         )}
         {trustpilotBusinessUnitId && (
-          <Script
+          <ConsentedScript
+            category="functional"
             id="trustpilot-bootstrap"
             src="https://widget.trustpilot.com/bootstrap/v5/tp.widget.bootstrap.js"
             strategy="lazyOnload"
             nonce={nonce}
-            data-cookieyes="cookieyes-functional"
           />
         )}
         {/* Organization + WebSite are global (describe the whole site). Page-specific
@@ -273,15 +261,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             same sessions.
 
             DELIBERATELY NOT CONSENT-GATED (owner decision, 2026-08-10). This
-            tag carries no type="text/plain" / data-cookieyes, so it executes on
-            every page load for every visitor regardless of the CookieYes
-            banner. That is a reversal of audit finding H1, taken knowingly to
+            tag executes on every page load for every visitor regardless of the
+            cookie banner. That is a reversal of audit finding H1, taken knowingly to
             maximise recorded sessions. Consequences, all documented in
             docs/compliance/{DPIA,ROPA,LAWFUL_BASIS}.md: recording of EU
             visitors happens without consent, and the survey mask was removed in
-            the same change, so Article-9 answers are captured. Re-gating is a
-            one-line change — restore type="text/plain" + data-cookieyes, which
-            is the only mechanism measured to actually withhold a tag here.
+            the same change, so Article-9 answers are captured. Re-gating it means
+            loading clarity-init.js through ConsentedScript (category "analytics").
             Bootstrap lives in public/clarity-init.js — see that file for why it
             is not inline.
 
@@ -303,7 +289,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to main content
         </a>
         <HydrationMarker />
-        <ConsentBannerOffset />
+        <ConsentBanner offerReviews={!!trustpilotBusinessUnitId} />
         <UtmCapture />
         <WebVitals />
         <UxSignals />

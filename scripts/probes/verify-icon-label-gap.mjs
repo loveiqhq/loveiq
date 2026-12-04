@@ -136,7 +136,7 @@ for (const name of DEVICE_LIST) {
     }
     await page.waitForTimeout(6000);
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .click({ timeout: 4000 })
       .catch(() => {});
 

@@ -2,6 +2,7 @@ import type { FC } from "react";
 import Link from "next/link";
 import { FOOTER } from "./painPointContent";
 import { PP_FOCUS, PP_TYPE } from "./ppStyles";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 /**
  * The board's footer: one line for the company and the legal pages, on the grey band. The
@@ -27,6 +28,9 @@ const PFooter: FC = () => (
             {link.label}
           </Link>
         ))}
+        <CookieSettingsButton
+          className={`text-[#6b5b95] underline hover:text-[#4000b6] ${PP_FOCUS}`}
+        />
       </span>
     </div>
   </footer>

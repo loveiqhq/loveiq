@@ -1,9 +1,10 @@
-# Ships every loveiq-* container's logs to Axiom (Axiom EU endpoint: the org is in the EU region). Env: AXIOM_TOKEN, AXIOM_DATASET, STAGE.
+# Ships every loveiq-* container's logs to CloudWatch Logs, group /loveiq/<stage>/app (one stream per service), with the host's instance role. Env: STAGE.
 # ${VAR} is interpolated (docker-compose.yml enables it), so a literal $ anywhere here, VRL included, must be $$.
 data_dir: /var/lib/vector
 api:
-  enabled: true
-  address: 127.0.0.1:8686 # for the container healthcheck only; not published
+  # Off: Vector runs on the host network, where its API (tap streams live events) would answer
+  # every process on the host. The healthcheck checks the process instead.
+  enabled: false
 
 sources:
   containers:
@@ -20,7 +21,7 @@ transforms:
       # A path read cannot fail, so `??` is a compile error (E651): fall back explicitly.
       .service = .label."com.docker.compose.service"
       if .service == null { .service = .container_name }
-      # pino (app) and Caddy log one JSON object per line: lift it so Axiom can query fields.
+      # pino (app) and Caddy log one JSON object per line: lift it so Logs Insights can query fields.
       if starts_with(string(.message) ?? "", "{") {
         parsed, err = parse_json(.message)
         if err == null && is_object(parsed) { .log = parsed }
@@ -38,11 +39,20 @@ transforms:
       }
 
 sinks:
-  axiom:
-    type: axiom
+  # CloudWatch Logs (4 Dec 2026, Eman: logs move to AWS): this stage's own group, one stream per
+  # service, through the host's instance role (Vector runs on the host network: IMDS hop limit 1).
+  cloudwatch:
+    type: aws_cloudwatch_logs
     inputs: [shape]
-    # EU edge: `region` posts to https://<region>/v1/ingest/<dataset>. A `url` without a path appends the
-    # legacy /v1/datasets/<dataset>/ingest, which the edge answers 404 (every event dropped, 1 Dec 2026).
-    region: eu-central-1.aws.edge.axiom.co
-    token: ${AXIOM_TOKEN}
-    dataset: ${AXIOM_DATASET}
+    region: eu-central-1
+    group_name: /loveiq/${STAGE}/app
+    stream_name: "{{ service }}"
+    create_missing_group: false
+    create_missing_stream: true
+    encoding:
+      codec: json
+    # Its self-check calls DescribeLogGroups, an account-wide read the host role doesn't get (one
+    # account holds both stages): it failed at every start while events flowed. Arriving events are
+    # the check.
+    healthcheck:
+      enabled: false

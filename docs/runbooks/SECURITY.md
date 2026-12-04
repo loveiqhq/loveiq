@@ -6,7 +6,7 @@
 
 ## Environment & secrets
 
-- **Server-only secrets** (set only in Vercel env vars, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`.
+- **Server-only secrets** (set only in AWS Secrets Manager `loveiq/prod/app` for production, never in client bundles; Vercel env holds copies for the fallback only): `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`.
 - **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`.
 - **Client-safe** (`NEXT_PUBLIC_*` prefix, exposed in browser bundles by design): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_GTM_ID`.
 - Never expose the Supabase service role key to the client; keep all DB access server-side.
@@ -16,6 +16,8 @@
   `/api/cron/*`), `/api/staging-*`, `/admin` (its own sign-in) and static files.
 
 ## Secrets rotation schedule
+
+> Production runs on AWS since 3 Dec 2026. Where a step below says "Vercel env" or "redeploy", for production change the value in AWS Secrets Manager `loveiq/prod/app` and run "Deploy (AWS)" for stage `production` (it needs `aws-production` approval). Vercel env now only feeds the fallback.
 
 | Secret                                         | Rotation                | How to rotate                                                                                                                                                                                                                                                                                             |
 | ---------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -586,9 +588,9 @@ after it deploys. It reuses the existing `SLACK_COMMITS_WEBHOOK_URL` Actions
 secret (posts to the commits channel); the job no-ops safely if that secret is
 unset.
 
-### Layer 3 — Vercel build gate (preventive, for compile errors)
+### Layer 3 — build gate (preventive, for compile errors)
 
-Vercel will not promote a deployment whose `next build` fails, so a build-breaking
+Production deploys only when someone runs "Deploy (AWS)" and approves it in `aws-production`. The image build fails on a broken `next build`, so a build-breaking
 commit cannot reach production — prod stays on the last good deploy. This does not
 catch logic/test failures that still compile (Layers 1–2 do).
 
@@ -601,9 +603,9 @@ keeps the 2-reviewer norm visible.
 ### Revert-red-main runbook
 
 On a Layer-2 alert: open the linked Actions run, confirm the failure is real
-(not flaky), then `git revert <sha> && git push` (fastest, keeps history) — or in
-Vercel, instantly **promote the previous production deployment** while the fix is
-prepared. Then fix forward.
+(not flaky), then `git revert <sha> && git push` (fastest, keeps history) — or by
+re-running "Deploy (AWS)" for the last good commit while the fix is
+prepared (see `DISASTER_RECOVERY.md` §2). Then fix forward.
 
 ### If the plan is upgraded (Team/Enterprise)
 
@@ -628,8 +630,9 @@ the pipeline otherwise lacks (no SBOM signing / SLSA today).
   to `main` and every pull request from a branch in this repository
   (Dependabot's included; PRs from forks are skipped), as 19 shards summed up by
   the `E2E` check, which branch protection requires with Lint, Test and Build.
-- **Prod deploy gating** (approvals / rollback) lives in Vercel project settings,
-  not this repo — the revert runbook above is the rollback path.
+- **Prod deploy gating** is the `aws-production` GitHub environment approval on
+  "Deploy (AWS)" (`.github/workflows/deploy.yml`). Merging to `main` does not deploy.
+  The revert runbook above is the rollback path.
 
 ## Report tokens in analytics (database closed, analytics ACCEPTED 2026-09-20)
 

@@ -127,14 +127,14 @@
 
 ### 3.4 Third-Party Integrations
 
-| Service          | Security Status         | Concerns                                                              |
-| ---------------- | ----------------------- | --------------------------------------------------------------------- |
-| Supabase         | ✅ Secrets server-only  | RLS policy status unknown                                             |
-| Resend           | ✅ Secrets server-only  | Email templates properly escaped (`features/invite/emails/invite.ts`) |
-| Slack webhooks   | ✅ Secrets server-only  | PII masked in survey, contact, and payment notifications              |
-| reCAPTCHA        | ✅ Properly verified    | No score threshold (v2 checkbox)                                      |
-| Google Analytics | ✅ Public ID acceptable | No PII should be sent                                                 |
-| CookieYes        | ✅ External script      | Consent banner integration                                            |
+| Service          | Security Status         | Concerns                                                                  |
+| ---------------- | ----------------------- | ------------------------------------------------------------------------- |
+| Supabase         | ✅ Secrets server-only  | RLS policy status unknown                                                 |
+| Resend           | ✅ Secrets server-only  | Email templates properly escaped (`features/invite/emails/invite.ts`)     |
+| Slack webhooks   | ✅ Secrets server-only  | PII masked in survey, contact, and payment notifications                  |
+| reCAPTCHA        | ✅ Properly verified    | No score threshold (v2 checkbox)                                          |
+| Google Analytics | ✅ Public ID acceptable | No PII should be sent                                                     |
+| Cookie banner    | ✅ Our own code         | `shared/ui/consent/`; answers logged by `/api/consent` (CSRF, rate limit) |
 
 ### 3.5 Security Headers (`proxy.ts`)
 

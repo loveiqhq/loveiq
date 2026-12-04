@@ -4,7 +4,7 @@
 
 > Owner: Eman + on-call. Source of truth for "the database is broken, what now."
 
-This document covers Supabase database recovery, Vercel deployment rollback, and the
+This document covers Supabase database recovery, production rollback, and the
 quarterly restore drill. For per-migration backout SQL, see [MIGRATION_ROLLBACK.md](./MIGRATION_ROLLBACK.md).
 
 ## Quick reference
@@ -12,7 +12,7 @@ quarterly restore drill. For per-migration backout SQL, see [MIGRATION_ROLLBACK.
 | Scenario                    | First action                                                   | Time-to-recover (target) |
 | --------------------------- | -------------------------------------------------------------- | ------------------------ |
 | Bad migration in prod       | Apply matching `supabase/rollbacks/*.sql`                      | < 15 min                 |
-| Bad code deploy             | `vercel rollback` to previous prod deployment                  | < 5 min                  |
+| Bad code deploy             | Redeploy the last good commit (§2)                             | < 5 min                  |
 | Data corruption (1 table)   | Restore a daily backup to a new project, copy the table back   | < 60 min                 |
 | Catastrophic loss (full DB) | Daily backup to a new project; Supabase gone: weekly copy (§1) | < 4 h                    |
 | Wrong nurture email sent    | `PATCH /api/admin/system-flags` set `nurture_sequence=false`   | < 1 min                  |
@@ -133,18 +133,29 @@ Then §5 from step 4 (Vercel env, redeploy, webhooks). Also:
 - Give `posthog_readonly` and `claude_readonly` logins again if PostHog or Claude needs them.
 - Delete `copy.pgdump` when done: it is every customer's data, unencrypted.
 
-## 2. Vercel deployment rollback
+## 2. Production rollback
 
+Production runs on AWS. Roll back by running "Deploy (AWS)" again for the last good commit (needs `aws-production` approval):
+
+```bash
+gh workflow run deploy.yml --repo loveiqhq/loveiq --ref <good-sha-or-branch> -f stage=production
+```
+
+Vercel stays as a fallback until about 17 Dec 2026. To use it, point DNS back at Vercel. Vercel no longer serves traffic by default.
+
+Old Vercel commands, only for that fallback:
+
+````bash
 ```bash
 # List recent prod deployments
 vercel ls --prod --scope=loveiq
 
 # Rollback (instant — promotes the previous deployment back to prod alias)
 vercel rollback <deployment-url> --scope=loveiq
-```
+````
 
-The rollback is alias-only; no rebuild. Takes < 30 s to propagate via Vercel edge cache.
-DB schema is **not** rolled back by `vercel rollback` — for that, see [MIGRATION_ROLLBACK.md](./MIGRATION_ROLLBACK.md).
+The Vercel rollback is alias-only; no rebuild.
+DB schema is **not** rolled back by any code rollback — for that, see [MIGRATION_ROLLBACK.md](./MIGRATION_ROLLBACK.md).
 
 ## 3. Kill switches (instant feature disable)
 

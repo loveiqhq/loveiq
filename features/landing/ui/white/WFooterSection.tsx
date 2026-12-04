@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { FC } from "react";
 import { LoveIQMark, LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { COMPANY_SITE_URL } from "@shared/seo/structured-data";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 const exploreLinks = [
   { label: "Home", href: "/" },
@@ -98,6 +99,9 @@ const WFooterSection: FC = () => {
                   </Link>
                 </li>
               ))}
+              <li>
+                <CookieSettingsButton className="focus-visible-ring rounded text-left text-gray-500 transition hover:text-gray-900" />
+              </li>
             </ul>
           </div>
         </div>

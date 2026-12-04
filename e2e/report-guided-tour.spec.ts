@@ -44,7 +44,6 @@ async function openReport(
     route.fulfill({ status: 200, contentType: "application/json", body: "{}" })
   );
   // A reader who has answered the cookie banner: the tour waits for that answer.
-  await page.route("**/cdn-cookieyes.com/**", (route) => route.abort());
   await page.context().addCookies([
     {
       name: "cookieyes-consent",

@@ -1,4 +1,4 @@
-import { Stack, StackProps, Tags } from "aws-cdk-lib";
+import { RemovalPolicy, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -18,15 +18,21 @@ export function githubSubject(context: string, workflowFile: string): string {
   return `repo:${GITHUB_REPO}:${context}:job_workflow_ref:${GITHUB_REPO}/.github/workflows/${workflowFile}@refs/heads/main`;
 }
 
+/**
+ * One per account. Kept when its stack goes: another stage in the account may still sign in with
+ * it (prod uses the one staging's stack made, see `createsGithubProvider`).
+ */
 export function githubProvider(scope: Construct): iam.OidcProviderNative {
-  return new iam.OidcProviderNative(scope, "GitHubOidc", {
+  const provider = new iam.OidcProviderNative(scope, "GitHubOidc", {
     url: `https://${GITHUB_OIDC_HOST}`,
     clientIds: ["sts.amazonaws.com"],
   });
+  provider.applyRemovalPolicy(RemovalPolicy.RETAIN);
+  return provider;
 }
 
 export function githubPrincipal(
-  provider: iam.OidcProviderNative,
+  provider: iam.IOidcProvider,
   subject: string
 ): iam.WebIdentityPrincipal {
   return new iam.WebIdentityPrincipal(provider.oidcProviderArn, {
@@ -38,14 +44,16 @@ export function githubPrincipal(
 }
 
 /**
- * Roles GitHub Actions uses for this stage, keyless (OIDC). Only jobs running in the stage's
- * GitHub environment, from the named workflow file on main, can assume them.
- * - deploy (deploy.yml): push the image, upload static files, run deploy.sh on the host via SSM.
- * - infra (infra-deploy.yml): assume the CDK bootstrap roles, nothing else.
+ * The role GitHub Actions deploys this stage with, keyless (OIDC). Only deploy.yml on main, running
+ * in the stage's GitHub environment, can assume it: push the image, upload static files, run
+ * deploy.sh on the host via SSM.
+ *
+ * No GitHub role deploys infrastructure. Through the account's CDK bootstrap roles it would reach
+ * the whole account, prod included while staging shares it, and a pull request reaches main with
+ * green checks alone (no approval required). Infra deploys stay manual (SSO).
  */
 export class CiStack extends Stack {
   readonly deployRole: iam.Role;
-  readonly infraRole: iam.Role;
 
   constructor(
     scope: Construct,
@@ -60,7 +68,13 @@ export class CiStack extends Stack {
     props?: StackProps
   ) {
     super(scope, id, props);
-    const provider = githubProvider(this);
+    const provider = cfg.createsGithubProvider
+      ? githubProvider(this)
+      : iam.OidcProviderNative.fromOidcProviderArn(
+          this,
+          "GitHubOidc",
+          `arn:aws:iam::${this.account}:oidc-provider/${GITHUB_OIDC_HOST}`
+        );
     const env = `environment:${cfg.githubEnvironment}`;
 
     this.deployRole = new iam.Role(this, "DeployRole", {
@@ -82,22 +96,14 @@ export class CiStack extends Stack {
         ],
       })
     );
+    // These two take no resource or condition in IAM, so while prod and staging share an account
+    // either role can read the other stage's deploy output: deploy.sh's log (the workflow prints
+    // it to the public Actions log anyway) and, after a failed health check, the last 40 lines of
+    // the new container's log, written before it served anyone. deploy.sh prints no secret.
     this.deployRole.addToPolicy(
       new iam.PolicyStatement({
         actions: ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"],
         resources: ["*"],
-      })
-    );
-
-    this.infraRole = new iam.Role(this, "InfraRole", {
-      roleName: `loveiq-${cfg.stage}-infra`,
-      assumedBy: githubPrincipal(provider, githubSubject(env, "infra-deploy.yml")),
-      description: "GitHub infra-deploy.yml: cdk deploy through the bootstrap roles only",
-    });
-    this.infraRole.addToPolicy(
-      new iam.PolicyStatement({
-        actions: ["sts:AssumeRole"],
-        resources: [`arn:aws:iam::${this.account}:role/cdk-hnb659fds-*`],
       })
     );
     Tags.of(this).add("stage", cfg.stage);

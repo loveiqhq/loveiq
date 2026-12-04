@@ -320,6 +320,42 @@ describe("with SUPABASE_AUTH_URL set", () => {
   });
 });
 
+/**
+ * Auth reached on an internal address (AWS: http://gateway:8000) that Claude cannot reach:
+ * SUPABASE_AUTH_ISSUER names the public issuer the tokens carry and Claude is sent to.
+ */
+describe("with SUPABASE_AUTH_ISSUER set", () => {
+  const INTERNAL = "http://gateway:8000";
+  const ISSUER = "https://api.example.net/auth/v1";
+  beforeEach(() => {
+    process.env.SUPABASE_AUTH_URL = INTERNAL;
+    process.env.SUPABASE_AUTH_ISSUER = `${ISSUER}/`;
+  });
+  afterEach(() => {
+    delete process.env.SUPABASE_AUTH_URL;
+    delete process.env.SUPABASE_AUTH_ISSUER;
+  });
+
+  it("accepts the public issuer and checks the token on the internal address", async () => {
+    signedIn("mo@loveiq.org", "Mark Oldenburg");
+    expect(await resolveCaller(bearer(oauth({ iss: ISSUER })), NOW)).toMatchObject({ ok: true });
+    expect(mockFetch.mock.calls[0]![0]).toBe(`${INTERNAL}/auth/v1/user`);
+  });
+
+  it("refuses, without asking, a token whose issuer is the internal address", async () => {
+    expect(await resolveCaller(bearer(oauth({ iss: `${INTERNAL}/auth/v1` })), NOW)).toMatchObject({
+      status: 401,
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("points Claude at the public issuer", () => {
+    expect(protectedResourceMetadata("https://www.loveiq.org")).toMatchObject({
+      authorization_servers: [ISSUER],
+    });
+  });
+});
+
 describe("the sign-in documents", () => {
   it("points Claude at Supabase's OAuth server for this origin, asking only for email", () => {
     expect(protectedResourceMetadata("https://www.loveiq.org")).toMatchObject({

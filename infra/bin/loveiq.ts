@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * cdk synth|diff|deploy -c stage=prod|staging|backup -c account=<12-digit id>
- * One stage per AWS account, so the account is always explicit.
+ * The account is always explicit. Prod shares the staging account until AWS raises our account
+ * limit (3 Dec 2026); the backup account comes then too.
  */
 import { App } from "aws-cdk-lib";
 

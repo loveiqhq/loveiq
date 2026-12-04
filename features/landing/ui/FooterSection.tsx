@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { FC } from "react";
 import { LoveIQMark, LoveIQWordmark } from "@shared/ui/branding/LoveIQBrand";
 import { COMPANY_SITE_URL } from "@shared/seo/structured-data";
+import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 
 const FooterSection: FC = () => {
   return (
@@ -121,6 +122,9 @@ const FooterSection: FC = () => {
                 >
                   Cookie Policy
                 </Link>
+              </li>
+              <li>
+                <CookieSettingsButton className="text-left text-[#9CA3AF] transition hover:text-white focus-visible-ring rounded" />
               </li>
               <li>
                 <Link

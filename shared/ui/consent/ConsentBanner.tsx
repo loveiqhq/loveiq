@@ -1,0 +1,311 @@
+"use client";
+
+import Link from "next/link";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  type ConsentCategories,
+  type ConsentChoice,
+  categoriesFor,
+  readConsent,
+} from "@shared/consent/consent";
+import {
+  clearDeclinedCookies,
+  logConsent,
+  newConsentId,
+  pushConsentUpdate,
+  tellClarity,
+  whenTagsReady,
+  writeConsentCookie,
+} from "@shared/consent/browser";
+
+/** Fired on window after every answer, with the new categories as its detail. */
+export const CONSENT_CHANGE_EVENT = "liq:consent-change";
+/** Fire on window to open the cookie settings (shared/ui/consent/CookieSettingsButton.tsx). */
+export const OPEN_SETTINGS_EVENT = "liq:consent-open";
+
+type Toggles = Pick<ConsentCategories, "functional" | "analytics" | "advertisement">;
+
+const CATEGORY_TEXT: { key: keyof Toggles; title: string; text: string }[] = [
+  {
+    key: "analytics",
+    title: "Analytics",
+    text: "Google Analytics shows us how people find and use LoveIQ, so we can make it better.",
+  },
+  {
+    key: "advertisement",
+    title: "Advertising",
+    text: "Google Ads tells us which of our ads bring people to LoveIQ.",
+  },
+  { key: "functional", title: "Reviews", text: "Shows reviews from Trustpilot on the site." },
+];
+
+/**
+ * Our cookie banner and its settings, in place of CookieYes (4 Dec 2026).
+ *
+ * The banner sits on the bottom edge on every page until the visitor answers; "Cookie settings"
+ * (footer, cookie policy) opens the settings at any time to change the answer. What an answer does
+ * lives in shared/consent/browser.ts, which copies CookieYes's measured behaviour exactly.
+ *
+ * Bottom-pinned UI steps aside from it: its height is published as `--liq-consent-h` while it is
+ * up (globals.css, the report's sticky bars, the guided tour's overlay check).
+ */
+/** Re-read on every answer; the server renders no banner (it cannot see the cookie). */
+function onConsentChange(onChange: () => void) {
+  window.addEventListener(CONSENT_CHANGE_EVENT, onChange);
+  return () => window.removeEventListener(CONSENT_CHANGE_EVENT, onChange);
+}
+const isUnanswered = () => !readConsent(document.cookie).decided;
+
+export default function ConsentBanner({ offerReviews }: { offerReviews: boolean }) {
+  const showBanner = useSyncExternalStore(onConsentChange, isUnanswered, () => false);
+  const [toggles, setToggles] = useState<Toggles>({
+    functional: false,
+    analytics: false,
+    advertisement: false,
+  });
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const tagsStarted = useRef(false);
+
+  const openSettings = useCallback(() => {
+    const { decided, categories } = readConsent(document.cookie);
+    setToggles({
+      functional: decided && categories.functional,
+      analytics: decided && categories.analytics,
+      advertisement: decided && categories.advertisement,
+    });
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+      // Focus the window itself, not its first control: a ring on the close button read as
+      // a selection. Tab still moves to the controls in order.
+      dialog.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    let unmounted = false;
+    // Every page load tells Google the stored answer once its tags have started, as CookieYes did.
+    void whenTagsReady().then(() => {
+      if (unmounted) return;
+      tagsStarted.current = true;
+      const { categories } = readConsent(document.cookie);
+      pushConsentUpdate(categories);
+      clearDeclinedCookies(categories);
+    });
+    window.addEventListener(OPEN_SETTINGS_EVENT, openSettings);
+    return () => {
+      unmounted = true;
+      window.removeEventListener(OPEN_SETTINGS_EVENT, openSettings);
+    };
+  }, [openSettings]);
+
+  // The banner's height, for everything pinned to the same edge. Capped at 60% of the screen: past
+  // that, moving a button up would push it off the top instead of into view.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const banner = bannerRef.current;
+    if (!showBanner || !banner) {
+      root.style.removeProperty("--liq-consent-h");
+      return;
+    }
+    const publish = () => {
+      const height = Math.min(
+        Math.ceil(banner.getBoundingClientRect().height),
+        Math.floor(window.innerHeight * 0.6)
+      );
+      root.style.setProperty("--liq-consent-h", `${height}px`);
+    };
+    publish();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+    observer?.observe(banner);
+    window.addEventListener("resize", publish);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", publish);
+      root.style.removeProperty("--liq-consent-h");
+    };
+  }, [showBanner]);
+
+  const answer = useCallback((choice: ConsentChoice, picked?: Partial<Toggles>) => {
+    const categories = categoriesFor(choice, picked);
+    const consentId = readConsent(document.cookie).consentId ?? newConsentId();
+    writeConsentCookie(consentId, categories);
+    // Before Google's tags have started, the page load's own signal sends this answer.
+    if (tagsStarted.current) pushConsentUpdate(categories);
+    tellClarity(categories);
+    clearDeclinedCookies(categories);
+    logConsent({ consentId, choice, categories });
+    // Also hides the banner: it re-reads the stored answer on this event.
+    window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: categories }));
+    dialogRef.current?.close();
+  }, []);
+
+  const offered = CATEGORY_TEXT.filter((c) => c.key !== "functional" || offerReviews);
+  const button =
+    "liq-consent-btn inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7c3aed]";
+  const solid = `${button} bg-[#1b1523] text-white hover:bg-[#3a3147]`;
+  const outline = `${button} border border-[#1b1523]/25 bg-white text-[#1b1523] hover:border-[#1b1523]/60`;
+
+  return (
+    <>
+      {showBanner && (
+        <div
+          ref={bannerRef}
+          data-consent-banner=""
+          role="region"
+          aria-label="Cookie choices"
+          className="liq-consent fixed inset-x-0 bottom-0 z-[9999999] max-h-[60vh] overflow-y-auto border-t border-black/[0.08] bg-white px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-3.5 text-[#1b1523] shadow-[0_-12px_32px_rgba(22,16,33,0.12)] print:hidden sm:px-6"
+        >
+          <div className="mx-auto flex max-w-[1200px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+            <p className="m-0 text-sm leading-relaxed text-[#3f3a4d]">
+              We use cookies to understand how people use LoveIQ and to measure our ads. Choose
+              which ones you allow in{" "}
+              <button
+                type="button"
+                data-consent-action="customize"
+                aria-haspopup="dialog"
+                className="liq-consent-settings inline p-0 font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
+                onClick={openSettings}
+              >
+                Settings
+              </button>
+              , or read our{" "}
+              <Link
+                href="/cookies"
+                className="liq-consent-link font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
+              >
+                Cookie policy
+              </Link>
+              .
+            </p>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-consent-action="reject"
+                className={`${solid} liq-consent-reject flex-1 sm:flex-none`}
+                onClick={() => answer("reject_all")}
+              >
+                Reject all
+              </button>
+              <button
+                type="button"
+                data-consent-action="accept"
+                className={`${solid} liq-consent-accept flex-1 sm:flex-none`}
+                onClick={() => answer("accept_all")}
+              >
+                Accept all
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <dialog
+        ref={dialogRef}
+        data-consent-dialog=""
+        aria-labelledby="liq-consent-title"
+        tabIndex={-1}
+        className="liq-consent m-auto outline-none max-h-[90dvh] w-[min(92vw,480px)] overflow-y-auto rounded-2xl bg-white p-0 text-[#1b1523] shadow-[0_24px_64px_rgba(22,16,33,0.24)] backdrop:bg-[#160f21]/50"
+      >
+        {/* Not a <form>: GA4's enhanced measurement and GTM's form triggers would count the
+            cookie settings as a form on every page. */}
+        <div className="flex flex-col gap-5 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <h2 id="liq-consent-title" className="m-0 font-serif text-2xl leading-tight">
+              Cookie settings
+            </h2>
+            <button
+              type="button"
+              aria-label="Close"
+              className="liq-consent-close -mr-2 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#3f3a4d] hover:bg-black/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
+              onClick={() => dialogRef.current?.close()}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+                className="h-5 w-5"
+              >
+                <path d="m6 6 12 12M18 6 6 18" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+          <p className="m-0 text-sm leading-relaxed text-[#3f3a4d]">
+            Choose what we may use. You can change this at any time under Cookie settings, at the
+            bottom of the page or in our{" "}
+            <Link
+              href="/cookies"
+              className="font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
+            >
+              Cookie policy
+            </Link>
+            .
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-4 p-0">
+            <li className="flex items-start justify-between gap-4">
+              <div>
+                <p className="m-0 text-sm font-semibold">Necessary</p>
+                <p className="m-0 text-sm leading-relaxed text-[#6b6678]">
+                  Keep the site secure and working, and remember this choice.
+                </p>
+              </div>
+              <span className="shrink-0 pt-0.5 text-sm font-semibold text-[#6b6678]">
+                Always on
+              </span>
+            </li>
+            {offered.map(({ key, title, text }) => (
+              <li key={key} className="flex items-start justify-between gap-4">
+                <label htmlFor={`liq-consent-${key}`} className="cursor-pointer">
+                  <span className="block text-sm font-semibold">{title}</span>
+                  <span
+                    id={`liq-consent-${key}-text`}
+                    className="block text-sm leading-relaxed text-[#6b6678]"
+                  >
+                    {text}
+                  </span>
+                </label>
+                <input
+                  id={`liq-consent-${key}`}
+                  name={key}
+                  type="checkbox"
+                  role="switch"
+                  aria-describedby={`liq-consent-${key}-text`}
+                  checked={toggles[key]}
+                  onChange={(event) => setToggles((t) => ({ ...t, [key]: event.target.checked }))}
+                  className="liq-consent-switch mt-0.5 shrink-0"
+                />
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              data-consent-action="accept-all"
+              className={`${outline} liq-consent-accept`}
+              onClick={() => answer("accept_all")}
+            >
+              Accept all
+            </button>
+            <button
+              type="button"
+              data-consent-action="save"
+              className={`${solid} liq-consent-save`}
+              onClick={() => answer("custom", toggles)}
+            >
+              Save choices
+            </button>
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
