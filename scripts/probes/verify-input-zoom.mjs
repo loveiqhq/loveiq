@@ -52,7 +52,7 @@ for (const name of (process.env.DEVICES ?? "iPhone 15 Pro,iPhone SE,Pixel 7").sp
     await page.goto(`${ORIGIN}/survey`, { waitUntil: "domcontentloaded", timeout: 90_000 });
     await page.waitForTimeout(2500);
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 8000 })
       .catch(() => {});

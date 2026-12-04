@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FC } from "react";
-import { hasCookieYesConsent } from "@features/analytics/client";
+import { hasConsent } from "@features/analytics/client";
 import {
   getTrustpilotConfig,
   isTrustpilotLiveConfigured,
@@ -116,9 +116,9 @@ const StaticBlock: FC<{
  *
  *  - A cookieless static block (logo + stars + link) ALWAYS renders, so the spot
  *    is never empty and no cookies are set without consent.
- *  - When a Business Unit ID is configured AND the visitor has granted the
- *    CookieYes `functional` category, Trustpilot's bootstrap (loaded via a
- *    `data-cookieyes="cookieyes-functional"` script in app/layout.tsx) becomes
+ *  - When a Business Unit ID is configured AND the visitor has allowed the
+ *    `functional` category in the cookie banner, Trustpilot's bootstrap (loaded via
+ *    ConsentedScript in app/layout.tsx) becomes
  *    available, and the live interactive TrustBox replaces the static block as
  *    soon as its iframe actually paints.
  */
@@ -152,11 +152,11 @@ const TrustpilotReviews: FC<{
     };
 
     // Ask Trustpilot to (re)hydrate our element. Guarded on consent + bootstrap
-    // presence — window.Trustpilot only exists once CookieYes runs the gated
+    // presence — window.Trustpilot only exists once ConsentedScript loads the
     // bootstrap, i.e. after `functional` consent.
     const tryInit = () => {
       if (cancelled) return;
-      if (!hasCookieYesConsent("functional")) return;
+      if (!hasConsent("functional")) return;
       const el = widgetRef.current;
       if (!el || !window.Trustpilot?.loadFromElement) return;
       window.Trustpilot.loadFromElement(el, true);
@@ -175,7 +175,7 @@ const TrustpilotReviews: FC<{
     }
 
     tryInit();
-    // Poll covers: consent granted after mount (CookieYes runs the gated
+    // Poll covers: consent granted after mount (ConsentedScript loads the
     // bootstrap, window.Trustpilot appears) and the bootstrap arriving late.
     interval = setInterval(tryInit, 1000);
 

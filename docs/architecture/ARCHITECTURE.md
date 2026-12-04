@@ -89,9 +89,10 @@ Most feature folders under `features/` have an `AGENT_README.md` that says what 
 
 ## Measuring
 
-What runs in the visitor's browser, and what the cookie banner (CookieYes) controls:
+What runs in the visitor's browser, and what our own cookie banner (`shared/ui/consent/`) controls:
 
-- **Follows the banner:** Google Analytics 4 and Google Ads (`app/layout.tsx`). They send nothing until the visitor accepts.
+- **Follows the banner's answer:** Google Analytics 4 and Google Ads (`app/layout.tsx`). Their tags load on every visit (owner decision 2026-09-05, "measure everyone"); the answer reaches Google as a consent update, so identifiers and ad cookies wait for an accept. Declining removes `_ga` cookies; `_gcl_au` is left alone.
+- **Our own record of the answer:** `POST /api/consent` (`app/api/consent/route.ts`) writes `cookie_consent_log`: choice, banner version, first URL segment, country; no IP, no user agent. The footer "Cookie settings" button reopens the banner, so an answer can be changed or withdrawn.
 - **Runs on all visits** (disclosed in the privacy policy): Microsoft Clarity for heatmaps and recordings, and PostHog for events, recordings and client errors.
 - **First party, not gated:** report-engagement events (an allowlist, once a report is open) are written to our own `analytics_event` table without waiting for the banner. Since 2026-09-18 that write sets no cookie and sends nothing to a third party (see the comment above `persistAnalyticsEvent` in `features/analytics/client.ts`).
 - **Production only:** the GA4, Google Ads, Tag Manager and Clarity scripts are not emitted on staging or local builds (`isProductionSite()` in `shared/env/is-non-prod-deploy.ts`).

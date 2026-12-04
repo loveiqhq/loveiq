@@ -156,7 +156,6 @@ for (const route of criticalRoutes) {
 
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .exclude("#cookieyes-root") // third-party consent banner
       .exclude(".g-recaptcha") // third-party reCAPTCHA widget
       .exclude(".bg-clip-text") // gradient text — axe cannot evaluate variable-contrast gradients
       .exclude('[style*="clip-path"]') // clip-path inline style creates GPU compositing layer on Safari, causing axe to misreport text colors (false positive)
@@ -261,7 +260,6 @@ test("/report (the EUR 1.99 gate) — no critical accessibility violations", asy
 
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-    .exclude("#cookieyes-root") // third-party consent banner
     .exclude(".bg-clip-text") // gradient text — axe cannot evaluate variable-contrast gradients
     .analyze();
   const blocking = results.violations.filter(
@@ -294,7 +292,6 @@ test("/report?leave=pre (the gate's exit page) — no critical accessibility vio
 
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-    .exclude("#cookieyes-root") // third-party consent banner
     .analyze();
   const blocking = results.violations.filter(
     (v) => v.impact === "critical" || v.impact === "serious"

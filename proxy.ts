@@ -14,6 +14,7 @@ import {
 import { sanitizeUtmSource } from "@shared/url/utm";
 import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
+import { CONSENT_COOKIE, readConsent } from "@shared/consent/consent";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
@@ -288,31 +289,16 @@ export function shouldCountVisit(request: NextRequest): boolean {
 // SameSite=Lax so cross-site nav from ads/social keeps the cookie.
 //
 // T-02: minted ONLY after the user has accepted analytics consent via the
-// CookieYes banner. Pre-consent visits do not set the cookie; the user gets
-// `__liq_vid` starting with their first request AFTER clicking Accept. Mirrors
-// `hasCookieYesConsent("analytics")` from features/analytics/client.ts but
-// runs in the Edge runtime against `request.cookies`.
+// cookie banner. Pre-consent visits do not set the cookie; the user gets
+// `__liq_vid` starting with their first request AFTER clicking Accept. Reads the
+// answer with the same parser as `hasConsent("analytics")` in
+// features/analytics/client.ts (shared/consent/consent.ts).
 const VISITOR_ID_COOKIE = isProduction ? "__Host-liq_vid" : "__liq_vid";
 const VISITOR_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const COOKIEYES_CONSENT_COOKIE = "cookieyes-consent";
-
+// ONLY `analytics:yes` authorises a tracking cookie.
 function hasAnalyticsConsent(request: NextRequest): boolean {
-  const raw = request.cookies.get(COOKIEYES_CONSENT_COOKIE)?.value;
-  if (!raw) return false;
-  // CookieYes encodes as comma-separated key:value pairs, e.g.:
-  //   consentid:abc123,consent:yes,action:yes,necessary:yes,functional:yes,
-  //   analytics:yes,performance:yes,advertisement:no
-  // We treat ONLY `analytics:yes` as authorising a tracking cookie.
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    return false;
-  }
-  return decoded.split(",").some((entry) => {
-    const [key, value] = entry.split(":");
-    return key === "analytics" && value === "yes";
-  });
+  const value = request.cookies.get(CONSENT_COOKIE)?.value;
+  return !!value && readConsent(`${CONSENT_COOKIE}=${value}`).categories.analytics;
 }
 
 function generateCsrfToken(): string {
@@ -670,7 +656,7 @@ export async function proxy(request: NextRequest) {
     "default-src 'self'",
     isDev
       ? `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${posthogCspSources}`
-      : `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://connect.facebook.net https://analytics.tiktok.com https://www.clarity.ms https://*.clarity.ms https://widget.trustpilot.com ${posthogCspSources} ${stripeScriptSources}`,
+      : `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://connect.facebook.net https://analytics.tiktok.com https://www.clarity.ms https://*.clarity.ms https://widget.trustpilot.com ${posthogCspSources} ${stripeScriptSources}`,
     `style-src 'self' 'unsafe-inline' ${googleFontStyleSources}`, // Tailwind requires unsafe-inline for styles
     "worker-src 'self' blob:",
     `font-src 'self' data: ${googleFontSources}`,
@@ -678,7 +664,7 @@ export async function proxy(request: NextRequest) {
     // to ad.doubleclick.net and pagead2.googlesyndication.com as images, and img-src alone
     // refused them (measured on production in WebKit, 2026-10-06), so Safari buyers'
     // conversions never reached Google Ads.
-    `img-src 'self' data: blob: https://images.unsplash.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com ${GOOGLE_COUNTRY_DOMAINS} https://cdn-cookieyes.com https://flagcdn.com https://www.facebook.com https://*.clarity.ms https://c.bing.com https://*.trustpilot.com https://*.trustpilotcdn.net ${stripeImageSources}`,
+    `img-src 'self' data: blob: https://images.unsplash.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com ${GOOGLE_COUNTRY_DOMAINS} https://flagcdn.com https://www.facebook.com https://*.clarity.ms https://c.bing.com https://*.trustpilot.com https://*.trustpilotcdn.net ${stripeImageSources}`,
     "media-src 'self' blob:", // Mira's natural voice plays its audio from a blob
     // GA4 does not post only to www.google-analytics.com: it uses region-scoped
     // hosts (region1.google-analytics.com, analytics.google.com) and Google Ads
@@ -690,16 +676,8 @@ export async function proxy(request: NextRequest) {
     // (www.google.<cc>/ads/ga-audiences, /pagead/1p-user-list) still fail —
     // CSP host-source cannot wildcard a TLD and enumerating ~190 ccTLDs is worse
     // than losing audience pixels. Conversion measurement is unaffected by that.
-    // `*.cookieyes.com` rather than the two subdomains we happened to know about.
-    // The consent banner calls `directory.cookieyes.com/api/v1/ip` to learn the visitor's
-    // region, and CSP host matching is EXACT — `cookieyes.com` does not cover a subdomain
-    // — so that call was refused on every page load. Measured 2026-09-14 on a production
-    // report: "Refused to connect ... directory.cookieyes.com", then `TypeError: Failed to
-    // fetch` inside banner.js. Without the region the banner cannot tell a GDPR visitor
-    // from a CCPA one, and this site's traffic is overwhelmingly US. The wildcard matches
-    // how `*.clarity.ms` is already handled, and stops the next subdomain repeating it.
-    `connect-src 'self'${isDev ? " ws://localhost:* http://localhost:*" : ""} https://huggingface.co https://*.hf.co https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://images.unsplash.com https://www.google.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://*.cookieyes.com https://www.facebook.com https://analytics.tiktok.com https://*.clarity.ms https://c.bing.com https://widget.trustpilot.com ${posthogCspSources} ${supabaseCspSources} ${stripeConnectSources}`,
-    `frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://cdn-cookieyes.com https://widget.trustpilot.com ${stripeFrameSources}`,
+    `connect-src 'self'${isDev ? " ws://localhost:* http://localhost:*" : ""} https://huggingface.co https://*.hf.co https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://images.unsplash.com https://www.google.com/recaptcha/ https://www.facebook.com https://analytics.tiktok.com https://*.clarity.ms https://c.bing.com https://widget.trustpilot.com ${posthogCspSources} ${supabaseCspSources} ${stripeConnectSources}`,
+    `frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://widget.trustpilot.com ${stripeFrameSources}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -1001,10 +979,10 @@ export async function proxy(request: NextRequest) {
   //
   // T-02: skip the mint entirely when no consent. Pre-consent visitors get
   // no `__liq_vid` at all; the cookie appears on their first request after
-  // they accept the CookieYes analytics category. An accepted-then-declined
+  // they accept the analytics category in the cookie banner. An accepted-then-declined
   // user keeps any previously-minted `__liq_vid` until it expires naturally
   // (or they clear cookies) — we don't proactively delete it here because
-  // the CookieYes script handles category-tagged cookie cleanup client-side.
+  // the banner removes Google Analytics' cookies client-side (shared/consent/browser.ts).
   const existingVid = request.cookies.get(VISITOR_ID_COOKIE)?.value;
   const hasValidVid = existingVid && VISITOR_ID_REGEX.test(existingVid);
   if (!hasValidVid && hasAnalyticsConsent(request)) {

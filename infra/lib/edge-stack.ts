@@ -82,6 +82,31 @@ export class EdgeStack extends Stack {
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
       functionAssociations,
     };
+    // Static media from the app (public/images, public/videos): cached at the edge, for as long as the
+    // app's own Cache-Control says (next.config.js: a year, immutable). proxy.ts skips these paths, so
+    // their responses carry no Set-Cookie (a cached __Host-csrf would reach every visitor); a test keeps
+    // that true. Every viewer header still goes to the origin: Caddy refuses a request without
+    // CloudFront-Viewer-Address, and the cache key stays the path alone.
+    const media = {
+      allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+      cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+      originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      functionAssociations,
+    };
+    // Next's image optimizer: the answer depends on the query (url, w, q) and on Accept (avif, webp
+    // or the original), so both are in the key. Its Cache-Control (4 h, must-revalidate) sets the age.
+    const optimizedImages = new cloudfront.CachePolicy(this, "OptimizedImages", {
+      comment: "/_next/image: query and Accept in the key, origin Cache-Control decides how long",
+      queryStringBehavior: cloudfront.CacheQueryStringBehavior.all(),
+      headerBehavior: cloudfront.CacheHeaderBehavior.allowList("Accept"),
+      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+      minTtl: Duration.seconds(0),
+      defaultTtl: Duration.hours(4),
+      maxTtl: Duration.days(365),
+      enableAcceptEncodingGzip: true,
+      enableAcceptEncodingBrotli: true,
+    });
     // PostHog proxy (same three routes as next.config.js rewrites). Not cached here, as today.
     // PostHog gets the query (compression, version) and body, never our cookies or
     // Authorization: they'd hand a third party admin and staging sessions. CloudFront adds
@@ -127,6 +152,9 @@ export class EdgeStack extends Stack {
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
           functionAssociations,
         },
+        "/images/*": { origin: app, ...media },
+        "/videos/*": { origin: app, ...media },
+        "/_next/image*": { origin: app, ...media, cachePolicy: optimizedImages },
         "/relay/static/*": posthog(POSTHOG_ASSETS),
         "/relay/array/*": posthog(POSTHOG_ASSETS),
         "/relay/*": posthog(POSTHOG_API),

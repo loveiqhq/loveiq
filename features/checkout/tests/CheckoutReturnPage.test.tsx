@@ -17,7 +17,7 @@ vi.mock("@features/analytics/client", () => ({
   trackCheckoutReturnViewed: vi.fn(),
   trackCheckoutRetryClicked: vi.fn(),
   trackCheckoutAbandonedReturn: vi.fn(),
-  hasCookieYesConsent: () => true,
+  hasConsent: () => true,
 }));
 
 import {

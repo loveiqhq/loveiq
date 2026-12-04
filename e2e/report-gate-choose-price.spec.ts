@@ -132,15 +132,10 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
   });
 
   test("sits above the cookie banner while the banner is up", async ({ page }) => {
+    // The real banner: a first visit, with no answer stored.
+    await page.context().clearCookies({ name: "cookieyes-consent" });
     await page.goto(URL);
-    // CookieYes' banner as ConsentBannerOffset finds it: on the bottom edge, over everything.
-    await page.evaluate(() => {
-      const banner = document.createElement("div");
-      banner.className = "cky-consent-container";
-      banner.style.cssText =
-        "position:fixed;left:0;right:0;bottom:0;height:316px;z-index:9999999;background:#fff";
-      document.body.appendChild(banner);
-    });
+    await expect(page.locator("[data-consent-banner]")).toBeVisible();
     await page.getByLabel("Your own amount in euros").fill("0");
     await stickyCta(page).click();
     const free = zeroSheet(page).getByRole("button", { name: "Yes, continue for free" });

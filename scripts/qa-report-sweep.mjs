@@ -71,7 +71,7 @@ const IGNORED_CONSOLE = [
   /Content Security Policy/i,
   // This script's own traffic against a 10-req/min limit; handled by retrying.
   /429 \(Too Many Requests\)/i,
-  /googletagmanager|clarity\.ms|cookieyes|trustpilot|hotjar/i,
+  /googletagmanager|clarity\.ms|trustpilot|hotjar/i,
   /Download the React DevTools/i,
   /favicon/i,
 ];

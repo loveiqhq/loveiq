@@ -869,7 +869,7 @@
   position: fixed;
   inset: 0;
   /* Over the report's chrome and its plan picker (report.css: 80), under the checkout hand-off
-   * ("Taking you to secure checkout…" and its errors, 90); CookieYes's banner stays above. */
+   * ("Taking you to secure checkout…" and its errors, 90); the cookie banner stays above. */
   z-index: 85;
   overflow-x: hidden;
   overflow-y: auto;

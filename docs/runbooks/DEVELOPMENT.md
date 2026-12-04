@@ -91,7 +91,7 @@ No extra configuration is required when switching between local and production b
 ## Third-Party Integrations
 
 - Google Analytics and GTM only become active when the matching public IDs are configured.
-- CookieYes can load in development, but banner behavior still depends on its external script.
+- The cookie banner is our own (`shared/ui/consent/`), so it works in development with no external script. Clear the `cookieyes-consent` cookie to see it again.
 - The contact form requires both reCAPTCHA keys and `CONTACT_TO_EMAIL`.
 - The health endpoint returns `503` until `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `RESEND_API_KEY` are configured and Supabase is reachable.
 

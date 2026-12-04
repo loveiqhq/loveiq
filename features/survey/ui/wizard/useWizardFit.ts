@@ -16,7 +16,7 @@ const same = (a: WizardFit, b: WizardFit) =>
 /**
  * The phone's fit (wizardFit) for the frame `frameRef` points at, kept current as the
  * window resizes (a phone's toolbar folding away changes 100dvh), and as the cookie banner
- * comes and goes: ConsentBannerOffset publishes its height on <html> as --liq-consent-h.
+ * comes and goes: ConsentBanner publishes its height on <html> as --liq-consent-h.
  * `safeRef` is an element as tall as env(safe-area-inset-bottom).
  */
 export function useWizardFit(

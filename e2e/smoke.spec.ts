@@ -84,10 +84,8 @@ test.describe("smoke tests", () => {
       expect(head, fingerprint).not.toContain(fingerprint);
     }
 
-    // CookieYes still loads everywhere: its consent cookie is what gates the
-    // FIRST-party durable analytics writes, so dropping it off production would
-    // silently stop the funnel tables rather than just quieten a third party.
-    expect(head).toContain("cdn-cookieyes.com");
+    // No third-party consent banner: ours ships in the app bundle (4 Dec 2026).
+    expect(head).not.toMatch(/cookieyes/i);
   });
 
   test("404 page handles unknown routes", async ({ page }) => {

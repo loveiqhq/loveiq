@@ -125,8 +125,8 @@ Two things nearly made it useless, both found by running it:
   control under that point?
 - **Present in the DOM is not open.** Both dialogs on the report page are
   always in the document — `.report-pricing-modal__dialog` at
-  `visibility: hidden`, and CookieYes leaves its container visible after
-  Accept. A lock is only a fault when nothing is open, so a presence test
+  `visibility: hidden`, and the cookie banner stays in the document after
+  an answer (probe it with `[data-consent-banner]`, `[data-consent-dialog]` and `[data-consent-action]`). A lock is only a fault when nothing is open, so a presence test
   suppressed every check in the run, and `MUTATE=1` passed while painting its
   own scroll lock. Read the modal ROOT, and require a real box.
 
