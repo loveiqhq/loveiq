@@ -167,6 +167,8 @@ describe("data catalog", () => {
     expect(groupOf("survey_partial_save")).toBe("Survey");
     expect(groupOf("admin_users")).toBe("Admin & tools");
     expect(groupOf("funnel_event")).toBe("Traffic");
+    // The AI robots' page fetches (20261130120000) sit with the visits they are not.
+    expect(groupOf("ai_robot_fetch")).toBe("Traffic");
     expect(groupOf("analytics_event")).toBe("Traffic");
     expect(groupOf("unlock_feedback")).toBe("People & email");
     expect(

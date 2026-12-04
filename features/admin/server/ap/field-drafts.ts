@@ -109,6 +109,21 @@ export const DRAFTS: Record<string, TableDraft> = {
         "The visit's utm_source tag: most ad clicks carry none, so it undercounts Google.",
       landing_variant:
         "The landing page test arm shown (recorded from 14 Jun 2026). pay_to_start marks the pay-first page's visits and its prepaid_* steps (from 18 Oct 2026), never a test arm.",
+      referrer_host:
+        "The site a visit came from, by its name only (never the page address), on our server's visit rows from 4 Dec 2026. Empty with no referrer, or from our own pages. It tells an untagged visit from an AI assistant, a search engine or a social site apart from Direct.",
+      utm_medium: "The visit link's utm_medium tag (from 4 Dec 2026).",
+      utm_campaign: "The visit link's utm_campaign tag (from 4 Dec 2026).",
+    },
+  },
+  ai_robot_fetch: {
+    table:
+      "How often each AI tool's robot fetched each page, per day, from 4 Dec 2026: which pages ChatGPT, Claude, Perplexity and the others read. No person is in it, and a robot is never a visit.",
+    fields: {
+      day: "The day, in Berlin time.",
+      robot:
+        "The robot, by the name it gives itself: GPTBot, OAI-SearchBot and ChatGPT-User (OpenAI), ClaudeBot, Claude-SearchBot and Claude-User (Anthropic), PerplexityBot and Perplexity-User, and the others.",
+      path: "The page it fetched. A report link, or another page that names one reader, counts under its prefix only (/report/*); anything odd is (other).",
+      fetches: "How many times that robot fetched that page that day.",
     },
   },
   prepaid_report_access: {
