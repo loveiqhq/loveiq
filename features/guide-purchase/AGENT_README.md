@@ -1,0 +1,67 @@
+# features/guide-purchase
+
+The body confidence guide's purchase (sync 4 Dec 2026, Fatih's option A): the guide at
+`/mira/guide` shows its free half to a reader who hasn't bought it, every locked part leads to
+the paywall, and EUR 3.99 opens the whole guide in that browser, and anywhere else from the link
+we email. Pay to start's pattern (`features/pay-to-start`), for a product that is a page rather
+than a report: its own table, cookie, checkout, status page and email.
+
+## The journey
+
+1. `/mira/guide` (`app/mira/guide/page.tsx`) asks `guideAccess()`
+   (`features/guides/server/access.ts`): "locked" draws the free half (`GuideHalfOpen`), "full"
+   the whole guide. Every locked card links to `/mira/guide/unlock`.
+2. `/mira/guide/unlock` (`ui/GuideUnlockPage.tsx`): the EUR 1.99 report gate's page and classes
+   for the guide. Both buttons (`ui/useGuideCheckout.ts`) post to `POST /api/stripe/guide`.
+3. The checkout route records a pending `guide_purchase` row (`server/purchase.ts`) and sets its
+   bearer token (`gde_` + 32) in an httpOnly cookie (`__Host-liq_gd`, 365 days; `__liq_gd` on
+   `http://localhost`), then sends the browser to Stripe Checkout (`server/checkout.ts`), which
+   closes an unpaid session after an hour. The session's metadata names the row (`purchaseId`)
+   and `journey: guide`, never the token. A second click, or a second tab, reuses the open session.
+4. The payment is confirmed exactly once (`server/confirm.ts`), by whichever comes first: the
+   webhook (`features/checkout/server/fulfillment.ts` routes on `metadata.journey`) or the page
+   Stripe returns to (`/mira/guide/checkout`, `ui/GuideCheckoutStatus.tsx`, which polls
+   `GET /api/stripe/guide/status`). The first confirmation sends our email with the private link
+   (`server/emails/confirmation.ts`, `/mira/guide/open?t=`), the #payments line, and the purchase
+   to GA4 and PostHog (`journey: guide`).
+5. `/mira/guide/open?t=` (`app/mira/guide/open/route.ts`) sets the cookie for a paid row and opens
+   the guide; anything else goes to the paywall with `?open=invalid|refunded|unpaid|error`, which
+   the paywall explains.
+
+## Rules that are easy to break
+
+- **No paid copy in the browser.** The paywall and the free half receive only free words
+  (`GUIDE_FREE_CONTENT`, the outline, `ui/unlockContent.ts`). Client files `import type` from
+  `@features/guides/content` and nothing else (`__tests__/security/premium-content-bundle.test.ts`).
+  Production serves source maps and the repo is public.
+- **The cookie is checked before the database.** A value that fails `GUIDE_TOKEN_REGEX` is
+  "locked" without a lookup. A lookup that fails reads "full" (the guide fails open, as the switch
+  does); the paywall, the other way, shows itself.
+- **Paid means pay to start's rule**: the session is complete and paid, and its PaymentIntent
+  succeeded. A refund or dispute that lands before confirmation never unlocks
+  (`markPurchaseRefundedUnconfirmed`). A full refund or an opened dispute voids the purchase; a won
+  dispute restores it (`fulfillment.ts`: `syncGuideRefund`, `syncGuideDispute`).
+- **The status route hands over the cookie** only within 2 hours of the payment, so a leaked
+  `session_id` stops being a key.
+- **The price is one constant**, `GUIDE_PRICE_CENTS` (`logic/journey.ts`). The page sends the
+  price it showed; the route answers `price_changed` (409) and the page reloads, so a buyer never
+  pays a price they weren't shown.
+- **One payment method set.** Checkout reuses `STRIPE_PAY_TO_START_PMC` when it is set.
+
+## Kill switch and runbook
+
+The `guide_paywall` system flag (`server/paywall.ts`): on for every non-production deploy, and in
+production only while its row is on. Off, the guide is free and whole, `/mira/guide/unlock`
+sends readers to it, and the checkout route answers 404; the email link and the status page keep
+working for buyers. There is no screen for it: `PATCH /api/admin/system-flags`
+(`docs/runbooks/DISASTER_RECOVERY.md` §3). Outside production, `/mira/guide?preview=1` shows the
+whole guide for review.
+
+Refunds, a buyer who can't get in, and every Slack alert: `docs/runbooks/GUIDE_PURCHASE.md`. The
+decision: `docs/adr/0005-guide-purchase.md`.
+
+## Does NOT belong here
+
+- The guide's own pages and words: `features/guides`.
+- Stripe's webhook plumbing (signature, dedupe, the event record): `features/checkout`.
+- The report's purchases: `features/checkout`, `features/report`.
