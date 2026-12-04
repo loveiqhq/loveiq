@@ -3,6 +3,8 @@ import { Webhook } from "svix";
 import { Redis } from "@upstash/redis";
 import { noteReaderReturn } from "@features/attribution/server/return-ping";
 import { addToSuppression } from "@shared/emails/suppression";
+import { isNewsletterStage } from "@features/newsletter/logic/catalog";
+import { newsletterClickKind } from "@features/newsletter/logic/links";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -307,39 +309,50 @@ async function recordMessageEvent(
     return;
   }
   const eventType = payload.type.replace(/^email\./, "");
+  // The newsletter's clicks are also kept by kind: its main call to action or any other link
+  // (AP-Analytics' "CTR · main CTA" and "CTR · other links"). A click on its preferences or
+  // unsubscribe link is someone leaving, not reading: it is no click at all.
+  const linkKind =
+    eventType === "clicked" && isNewsletterStage(stage)
+      ? newsletterClickKind(payload.data?.click?.link)
+      : null;
+  if (linkKind === "admin") return;
   if (!(await sentToReader(url, key, sub, recipient, { stage, eventType }))) return;
   const arm = tags.get("arm");
   // When it happened: the envelope's time. data.created_at is when the EMAIL was created, the
   // same for its delivery, opens and clicks.
   const at = typeof payload.created_at === "string" ? Date.parse(payload.created_at) : NaN;
-  try {
-    const res = await fetchWithTimeout(`${url}/rest/v1/email_message_event`, {
-      method: "POST",
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-        Prefer: "resolution=ignore-duplicates,return=minimal",
-      },
-      body: JSON.stringify({
-        resend_id: resendId,
-        event_type: eventType,
-        stage,
-        survey_submission_id: Number(sub),
-        ...(arm && /^[A-Za-z0-9_-]{1,16}$/.test(arm) ? { variant: arm } : {}),
-        first_at: new Date(Number.isFinite(at) ? at : Date.now()).toISOString(),
-      }),
-      timeoutMs: 3000,
-    });
-    // Status checked for the reason the counter's is: fetchWithTimeout resolves on any HTTP code.
-    if (!res.ok) {
-      logger.warn(
-        { status: res.status, stage, eventType },
-        "email message event non-ok — is the migration applied?"
-      );
+  const kinds = linkKind ? [eventType, `clicked_${linkKind}`] : [eventType];
+  for (const kind of kinds) {
+    try {
+      const res = await fetchWithTimeout(`${url}/rest/v1/email_message_event`, {
+        method: "POST",
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          Prefer: "resolution=ignore-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          resend_id: resendId,
+          event_type: kind,
+          stage,
+          survey_submission_id: Number(sub),
+          ...(arm && /^[A-Za-z0-9_-]{1,16}$/.test(arm) ? { variant: arm } : {}),
+          first_at: new Date(Number.isFinite(at) ? at : Date.now()).toISOString(),
+        }),
+        timeoutMs: 3000,
+      });
+      // Status checked for the reason the counter's is: fetchWithTimeout resolves on any HTTP code.
+      if (!res.ok) {
+        logger.warn(
+          { status: res.status, stage, eventType: kind },
+          "email message event non-ok — is the migration applied?"
+        );
+      }
+    } catch (err) {
+      logger.warn({ err, stage, eventType: kind }, "email message event failed");
     }
-  } catch (err) {
-    logger.warn({ err, stage, eventType }, "email message event failed");
   }
   // A click is the reader coming back: their #incoming-surveys thread hears of it, once a day,
   // after this answers (return-ping.ts). Not the unsubscribe link: that is leaving. The send

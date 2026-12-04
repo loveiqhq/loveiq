@@ -44,6 +44,7 @@ import {
 } from "./activeSectionStore";
 import ReportMobileNav from "./ReportMobileNav";
 import { V3ModeProvider, V4ModeProvider } from "./v3/V3Chapter";
+import { goToV4Chapter, holdV4Chapter } from "./v3/v4OpenChapter";
 import { V4ChapterCardsProvider } from "./v3/V4ChapterCards";
 import { V4ReadingTimesProvider } from "./v3/V4ChapterHead";
 import { V4ChapterLockProvider } from "./v3/V4ChapterLock";
@@ -3182,6 +3183,9 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
    */
   // Read once: the page drops `?anchor=` from the address as soon as it has restored it.
   const [arrivedFromCheckout] = useState(() => searchParams.get("anchor") !== null);
+  // A newsletter email's chapter link (`?chapter=`, features/newsletter): the reader came for
+  // that chapter, so the tour does not start over it, as on a return from checkout.
+  const [arrivedForChapter] = useState(() => searchParams.get("chapter") !== null);
   const tour = useGuidedTour({
     enabled:
       isV4 &&
@@ -3190,7 +3194,7 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       Boolean(data) &&
       (viewArchetype || data?.primaryArchetype) ===
         (data?.contentArchetype ?? data?.primaryArchetype),
-    autoStart: !isProbe && !arrivedFromCheckout,
+    autoStart: !isProbe && !arrivedFromCheckout && !arrivedForChapter,
     blocked: isPricingModalOpen || isShareModalOpen || checkoutHandoff !== null || fullExitOpen,
     submissionId: data?.submissionId ?? null,
   });
@@ -3376,6 +3380,28 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
     const anchor = parseUnlockAnchor(anchorFromUrl);
     if (anchor) restoreUnlockAnchor(anchor);
   }, [anchorFromUrl, status]);
+
+  // From a newsletter email's chapter link: once the V4 report is on screen (not the EUR 1.99
+  // gate, no tour running), open that chapter and jump to it, then drop the parameter so a
+  // reload or a copied link does not jump. A section id the page does not have does nothing.
+  const chapterFromUrl = searchParams.get("chapter");
+  const chapterOpenedRef = useRef(false);
+  useEffect(() => {
+    if (chapterOpenedRef.current || !chapterFromUrl || status !== "success") return;
+    if (!isV4 || data?.initialGate || tour.running) return;
+    chapterOpenedRef.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("chapter");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
+    if (/^[a-z0-9_]{1,100}$/.test(chapterFromUrl)) {
+      goToV4Chapter(chapterFromUrl);
+      holdV4Chapter(chapterFromUrl);
+    }
+  }, [chapterFromUrl, status, isV4, data, tour.running]);
 
   // Back from the EUR 1.99 checkout with `?unlocked=initial`: the reader's first look at the
   // report, so it opens at its top rather than where the browser left off, and the guided

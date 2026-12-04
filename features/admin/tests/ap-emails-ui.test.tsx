@@ -2,7 +2,12 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildEmailsPage, type EmailsData, type Msg } from "@features/admin/server/ap/emails";
+import {
+  buildEmailsPage,
+  type EmailsData,
+  type Msg,
+  type NewsletterData,
+} from "@features/admin/server/ap/emails";
 import { parseFilters } from "@features/admin/server/ap/filters";
 
 const view = vi.hoisted(() => ({
@@ -30,6 +35,7 @@ vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({
 vi.mock("@features/admin/ui/ap/csv", () => ({ exportTables: vi.fn() }));
 
 import ApEmails from "@features/admin/ui/ap/ApEmails";
+import { exportTables } from "@features/admin/ui/ap/csv";
 import { activeKey, NAV } from "@features/admin/ui/ap/nav";
 
 afterEach(cleanup);
@@ -41,6 +47,8 @@ const msg = (stage: string, day: string, over: Partial<Msg> = {}): Msg => ({
   deliveredAt: `${day}T09:00:05Z`,
   openedAt: null,
   clickedAt: null,
+  clickedMainAt: null,
+  clickedOtherAt: null,
   bouncedAt: null,
   complainedAt: null,
   src: "google",
@@ -75,6 +83,40 @@ function payload(scope: "overall" | "assessment") {
   });
 }
 
+/** December, with the newsletter: Email 2 sent to 11 (10 delivered), Email 1 on two days. */
+function nlPayload(newsletter: NewsletterData | null = null, sent = true) {
+  const day = "2026-12-08";
+  const click = `${day}T10:00:00Z`;
+  const two = (over: Partial<Msg> = {}) => msg("nl_loveiq_2", day, over);
+  const data: EmailsData = {
+    msgs: [
+      ...(sent
+        ? [
+            ...Array.from({ length: 4 }, () => two({ clickedAt: click, clickedMainAt: click })),
+            two({ clickedAt: click, clickedOtherAt: click }),
+            ...Array.from({ length: 5 }, () => two()),
+            two({ deliveredAt: null, bouncedAt: `${day}T09:00:05Z` }),
+            msg("nl_loveiq_1", "2026-12-04"),
+            msg("nl_loveiq_1", "2026-12-18"),
+          ]
+        : []),
+      msg("72h_no_unlock", "2026-12-09"),
+    ],
+    tallies: [],
+    unsubs: sent ? [{ campaign: "nl_loveiq_2", day, n: 1 }] : [],
+    finished: [],
+  };
+  return buildEmailsPage({
+    data,
+    previous: null,
+    newsletter,
+    filters: parseFilters({ period: "custom", from: "2026-12-04", to: "2026-12-18" }, "2026-12-20"),
+    scope: "overall",
+    today: "2026-12-20",
+    now: new Date("2026-12-20T09:00:00Z"),
+  });
+}
+
 const tableRows = () =>
   within(screen.getByRole("table", { name: "Every email" }))
     .getAllByRole("row")
@@ -104,7 +146,13 @@ describe("the Emails page", () => {
     expect(view.url).toBe("/api/admin/ap/emails");
     expect(view.query).toEqual({ period: "30d", scope: "overall" });
     expect(screen.getByRole("heading", { level: 1, name: "Emails" })).toBeTruthy();
-    for (const h of ["All emails", "By assessment", "Every email", "Week by week"]) {
+    for (const h of [
+      "All emails",
+      "By assessment",
+      "By newsletter",
+      "Every email",
+      "Week by week",
+    ]) {
       expect(screen.getByRole("heading", { name: h })).toBeTruthy();
     }
     // The bar shows the narrowing filters fixed: every email over all traffic.
@@ -154,6 +202,172 @@ describe("the Emails page", () => {
     render(<ApEmails scope="overall" />);
     expect(screen.getAllByText(/\(best\)/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/\(worst\)/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("By newsletter", () => {
+  const section = () => screen.getByRole("heading", { name: "By newsletter" }).closest("section")!;
+  const rowCells = (table: HTMLElement, name: string) =>
+    within(
+      within(table)
+        .getAllByRole("row")
+        .find((r) => r.textContent?.startsWith(name))!
+    )
+      .getAllByRole("cell")
+      .map((c) => c.textContent);
+
+  it("shows a card per newsletter, LoveIQ picked, and its issues' click-through on the main call to action and other links", () => {
+    view.payload = nlPayload();
+    render(<ApEmails scope="overall" />);
+    const card = section();
+    const loveiq = within(card).getByRole("button", { name: /^LoveIQ/ });
+    const other = within(card).getByRole("button", { name: /^Other topics that will follow/ });
+    expect(loveiq.getAttribute("aria-pressed")).toBe("true");
+    expect(other.getAttribute("aria-pressed")).toBe("false");
+    expect(loveiq.textContent).toContain(
+      "The weekly LoveIQ newsletter: reading, statistics, practical tips and a deep dive."
+    );
+    // Two issues, 13 sent; 5 of the 12 delivered opened and clicked (a click is an open).
+    expect(loveiq.textContent).toMatch(/Issues2Sent13Opened41\.7%Clicked41\.7%/);
+    expect(other.textContent).toContain(
+      "Newsletters on other topics show here from their first issue."
+    );
+    expect(other.textContent).toMatch(/Issues—Sent—Opened—Clicked—/);
+
+    const table = within(card).getByRole("table", { name: "LoveIQ · issues" });
+    expect(rowCells(table, "Email 2 · What 2,000+ people told us")).toEqual([
+      "Email 2 · What 2,000+ people told usWhat over 2,000 people told us about what turns them on",
+      "8 Dec",
+      "11",
+      "90.9%10",
+      "50.0%5",
+      "40.0%4 clicks",
+      "10.0%1 click",
+      "10.0%1",
+    ]);
+    // A drip email: the first and the last day it went out in the range.
+    expect(rowCells(table, "Email 1 · Welcome")[1]).toBe("4 Dec – 18 Dec");
+    const head = (label: string) =>
+      within(table)
+        .getAllByRole("columnheader")
+        .find((h) => h.textContent?.startsWith(label))!;
+    expect(head("Sent on").getAttribute("title")).toBe("The day the issue went out.");
+    expect(head("CTR · main CTA").getAttribute("title")).toBe(
+      "Click-through rate on the issue’s main call to action: clicks on it ÷ delivered, with the number of clicks."
+    );
+    expect(head("CTR · other links").getAttribute("title")).toBe(
+      "Click-through rate on every other link in the issue: clicks on them ÷ delivered, with the number of clicks."
+    );
+    expect(within(card).getByRole("button", { name: "About CTR · main CTA" })).toBeTruthy();
+
+    fireEvent.click(other);
+    expect(other.getAttribute("aria-pressed")).toBe("true");
+    expect(loveiq.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      within(card).getByRole("table", { name: "Other topics that will follow · issues" })
+        .textContent
+    ).toContain("No newsletter on another topic has gone out yet.");
+  });
+
+  it("says when no LoveIQ issue has gone out yet, every card figure a dash", () => {
+    view.payload = nlPayload(null, false);
+    render(<ApEmails scope="overall" />);
+    const card = section();
+    expect(within(card).getByRole("table", { name: "LoveIQ · issues" }).textContent).toContain(
+      "No LoveIQ newsletter issue has gone out yet."
+    );
+    const loveiq = within(card).getByRole("button", { name: /^LoveIQ/ });
+    expect(within(loveiq).getAllByText("—")).toHaveLength(4);
+  });
+
+  it("shows the readers once there are any, and says when they could not be read", () => {
+    view.payload = nlPayload({
+      subscribers: [{ newsletter: "loveiq", active: 812, paused: 14 }],
+      enrolled: [{ newsletter: "loveiq", source: "optin", n: 120 }],
+      events: [
+        { newsletter: "loveiq", kind: "unsubscribed", reason: "too_many", n: 4 },
+        { newsletter: "loveiq", kind: "unsubscribed", reason: null, n: 3 },
+        { newsletter: "loveiq", kind: "paused", reason: null, n: 2 },
+      ],
+    });
+    render(<ApEmails scope="overall" />);
+    const text = section().textContent ?? "";
+    for (const part of [
+      /Subscribers now\W*812\s*14 paused/,
+      /Enrolled in the range\W*120/,
+      /Why readers left\W*Too many emails4 · 57\.1%No reason given3 · 42\.9%/,
+      /Kept with less instead\W*Paused for 30 days2Changed what they get0/,
+    ]) {
+      expect(text).toMatch(part);
+    }
+    for (const k of [
+      "Subscribers now",
+      "Enrolled in the range",
+      "Why readers left",
+      "Kept with less instead",
+    ]) {
+      expect(screen.getByRole("button", { name: `About ${k}` })).toBeTruthy();
+    }
+    cleanup();
+    // Nothing yet: no figure shows.
+    view.payload = nlPayload({ subscribers: [], enrolled: [], events: [] });
+    render(<ApEmails scope="overall" />);
+    expect(section().textContent).not.toMatch(
+      /Subscribers now|Enrolled in the range|Why readers left|Kept with less|could not be loaded/
+    );
+    cleanup();
+    view.payload = nlPayload(null);
+    render(<ApEmails scope="overall" />);
+    expect(section().textContent).toContain(
+      "Subscriber figures could not be loaded just now. The issues above are complete."
+    );
+  });
+});
+
+describe("Every email's type", () => {
+  it("shows the Type pill under the Assessment pill, sorts by both, and exports it", () => {
+    view.payload = nlPayload();
+    render(<ApEmails scope="overall" />);
+    const table = screen.getByRole("table", { name: "Every email" });
+    const sortBy = within(table).getByRole("button", { name: "Sort by Assessment and type" });
+    expect(sortBy.closest('[role="columnheader"]')!.getAttribute("title")).toBe(
+      "Assessment, and the type of email under it: Systemic (sent by a reader’s journey) or Newsletter."
+    );
+    expect(sortBy.textContent).toContain("Assessment & Type");
+    const group = (name: string) =>
+      within(
+        within(table)
+          .getAllByRole("row")
+          .find((r) => r.textContent?.startsWith(name))!
+      ).getAllByRole("cell")[1]!.textContent;
+    expect(group("Email 2 · What 2,000+ people told us")).toBe("Assessment ANewsletter");
+    expect(group("Still locked after 72 hours")).toBe("Assessment ASystemic");
+
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    const [, tables] = vi.mocked(exportTables).mock.calls.at(-1)!;
+    const every = tables.find((x) => x.name === "Every email")!.table;
+    const type = every.columns.findIndex((c) => c.label === "Type");
+    expect(type).toBeGreaterThan(0);
+    const value = (label: string) => every.rows.find((r) => r.label === label)!.values[type - 1];
+    expect(value("Email 2 · What 2,000+ people told us")).toBe("Newsletter");
+    expect(value("Still locked after 72 hours")).toBe("Systemic");
+  });
+
+  it("filters to a newsletter's issues, and says when none has been sent", () => {
+    view.payload = nlPayload();
+    render(<ApEmails scope="overall" />);
+    fireEvent.click(screen.getByRole("button", { name: "Newsletter: LoveIQ" }));
+    const names = tableRows();
+    expect(names).toHaveLength(2);
+    expect(names[0]).toMatch(/^Email 1 · Welcome/);
+    expect(names[1]).toMatch(/^Email 2 · What 2,000\+ people told us/);
+    cleanup();
+    view.payload = nlPayload(null, false);
+    render(<ApEmails scope="overall" />);
+    fireEvent.click(screen.getByRole("button", { name: "Newsletter: LoveIQ" }));
+    expect(screen.getByRole("table", { name: "Every email" }).textContent).toContain(
+      "No LoveIQ newsletter issue is in this table yet. Each issue shows here once it is sent."
+    );
   });
 });
 

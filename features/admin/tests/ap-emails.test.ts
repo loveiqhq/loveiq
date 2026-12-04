@@ -30,13 +30,16 @@ import {
   EMAILS,
   goalsByStage,
   parseEmails,
+  parseNewsletter,
   readWindow,
   statOf,
   type EmailsData,
   type Msg,
+  type NewsletterData,
 } from "@features/admin/server/ap/emails";
 import { EMAIL_STAGES } from "@features/email-journeys/logic/catalog";
 import { parseFilters } from "@features/admin/server/ap/filters";
+import { NEWSLETTERS, SERIES } from "@features/newsletter/logic/catalog";
 
 const TODAY = "2026-11-20";
 const NOW = new Date("2026-11-20T09:00:00Z");
@@ -49,6 +52,8 @@ const msg = (stage: string, sentAt: string, over: Partial<Msg> = {}): Msg => ({
   deliveredAt: null,
   openedAt: null,
   clickedAt: null,
+  clickedMainAt: null,
+  clickedOtherAt: null,
   bouncedAt: null,
   complainedAt: null,
   src: "google",
@@ -90,6 +95,48 @@ describe("the email registry", () => {
     // Share and invite are read from their tallies only once test sends can't reach them.
     expect(def("report_share").tally!.from).toBe(EMAIL_TAGS_FROM);
     expect(def("invite").tally!.from).toBe(EMAIL_TAGS_FROM);
+  });
+
+  it("lists the newsletter's six issues as its catalog names them, switched off, each with its goal", () => {
+    const issues = EMAILS.filter((d) => d.kind === "newsletter");
+    expect(issues.map((d) => d.stages)).toEqual(SERIES.map((s) => [s.stage]));
+    for (const s of SERIES) {
+      const d = EMAILS.find((x) => x.stages.includes(s.stage))!;
+      expect(d, s.stage).toMatchObject({
+        name: s.name,
+        newsletter: "loveiq",
+        assessment: "A",
+        readerFrom: "2026-12-04",
+        unsub: [s.stage],
+        live: false,
+        switchedOff: true,
+      });
+      expect(d.goalKind ?? null, s.stage).toBe(s.goal);
+      expect(d.goalKind || d.goalNote, s.stage).toBeTruthy();
+    }
+    expect(goalsByStage()).toMatchObject({
+      nl_loveiq_2: "open_report",
+      nl_loveiq_3: "buy_full",
+      nl_loveiq_5: "open_report",
+    });
+    expect(goalsByStage().nl_loveiq_1).toBeUndefined();
+  });
+
+  it("types every other email as systemic, and names each newsletter issue's newsletter", () => {
+    const ours = NEWSLETTERS.map((n) => n.key as string);
+    for (const d of EMAILS) {
+      if (d.kind === "systemic") expect(d.newsletter, d.key).toBeUndefined();
+      else expect(ours, d.key).toContain(d.newsletter);
+    }
+    expect(EMAILS.filter((d) => d.kind === "systemic").length).toBe(EMAILS.length - SERIES.length);
+  });
+
+  it("gives each issue the subject line its email is sent with", () => {
+    const series = readFileSync("features/newsletter/emails/series.ts", "utf8");
+    for (const d of EMAILS.filter((x) => x.kind === "newsletter")) {
+      expect(d.subject, d.key).toBeTruthy();
+      expect(series, d.key).toContain(JSON.stringify(d.subject));
+    }
   });
 
   it("names every email the journeys send with a reader, so none shows as an unknown stage", () => {
@@ -151,6 +198,41 @@ describe("counting one email", () => {
     expect(noReason.goal).toBe(false);
   });
 
+  it("keeps a newsletter's clicks on its main call to action and on its other links apart, each one a click", () => {
+    const main = countMsg(
+      msg("nl_loveiq_2", at("2026-12-08"), { clickedMainAt: at("2026-12-08", "10:00") }),
+      "open_report"
+    );
+    // The click's own row lost: its kind still makes it a click, an open and a delivery.
+    expect(main).toMatchObject({
+      delivered: true,
+      opened: true,
+      clicked: true,
+      clickedMain: true,
+      clickedOther: false,
+    });
+    expect(main.clickAt).toBe(at("2026-12-08", "10:00"));
+    const both = countMsg(
+      msg("nl_loveiq_2", at("2026-12-08"), {
+        clickedMainAt: at("2026-12-08", "12:00"),
+        clickedOtherAt: at("2026-12-08", "11:00"),
+      }),
+      undefined
+    );
+    expect(both).toMatchObject({ clicked: true, clickedMain: true, clickedOther: true });
+    expect(both.clickAt).toBe(at("2026-12-08", "11:00")); // the first of them
+    const cut = countMsg(
+      msg("nl_loveiq_2", at("2026-12-08"), {
+        deliveredAt: at("2026-12-08"),
+        clickedAt: at("2026-12-10"),
+        clickedMainAt: at("2026-12-10"),
+      }),
+      undefined,
+      Date.parse(at("2026-12-09"))
+    );
+    expect(cut).toMatchObject({ delivered: true, clicked: false, clickedMain: false });
+  });
+
   it("reads an email as it stood at the cut (the period before at the same age)", () => {
     const m = msg("h", at("2026-11-12"), {
       deliveredAt: at("2026-11-12", "09:01"),
@@ -186,6 +268,41 @@ describe("one email over a range", () => {
     ];
     const s = statOf(def("report_ready"), read(data), "2026-11-01", "2026-11-15");
     expect(s).toMatchObject({ sent: 2, delivered: 1, bounced: 1, conv: 1, convSent: 2 });
+  });
+
+  it("counts a newsletter issue's main call to action and other links once per email, of the delivered", () => {
+    const data = empty();
+    const day = "2026-12-08";
+    const sent = (over: Partial<Msg> = {}) =>
+      msg("nl_loveiq_2", at(day), { deliveredAt: at(day, "09:01"), ...over });
+    data.msgs = [
+      sent({ clickedAt: at(day, "10:00"), clickedMainAt: at(day, "10:00") }),
+      sent({ clickedAt: at(day, "10:00"), clickedOtherAt: at(day, "10:00") }),
+      sent({
+        clickedAt: at(day, "10:00"),
+        clickedMainAt: at(day, "10:05"),
+        clickedOtherAt: at(day, "10:00"),
+      }),
+      sent(),
+      msg("nl_loveiq_2", at(day), { bouncedAt: at(day, "09:01") }),
+      sent({ clickedMainAt: at(day, "10:00"), src: "prod-verification", med: null }), // a probe
+      msg("nl_loveiq_2", at("2026-12-03"), { clickedMainAt: at("2026-12-03") }), // before it is counted
+    ];
+    const s = statOf(def("nl_loveiq_2"), read(data), "2026-12-01", "2026-12-14");
+    expect(s).toMatchObject({
+      sent: 5,
+      delivered: 4,
+      clicked: 3,
+      clickedMain: 2,
+      clickedOther: 2,
+    });
+    // A systemic email has no such links: its counts stay 0.
+    data.msgs = [msg("72h_no_unlock", at(day), { clickedAt: at(day, "10:00") })];
+    expect(statOf(def("h72"), read(data), "2026-12-01", "2026-12-14")).toMatchObject({
+      clicked: 1,
+      clickedMain: 0,
+      clickedOther: 0,
+    });
   });
 
   it("knows no open of an email sent before open tracking, read per reader too", () => {
@@ -491,6 +608,170 @@ describe("the page", () => {
   });
 });
 
+describe("By newsletter", () => {
+  const TODAY_NL = "2026-12-20";
+  const NOW_NL = new Date("2026-12-20T09:00:00Z");
+  const page = (
+    data: EmailsData,
+    newsletter?: NewsletterData | null,
+    scope: "overall" | "assessment" = "overall"
+  ) =>
+    buildEmailsPage({
+      data,
+      previous: null,
+      newsletter,
+      filters: parseFilters({ period: "custom", from: "2026-12-04", to: "2026-12-18" }, TODAY_NL),
+      scope,
+      today: TODAY_NL,
+      now: NOW_NL,
+    });
+  function sends(): EmailsData {
+    const d = empty();
+    const welcome = (day: string, over: Partial<Msg> = {}) =>
+      msg("nl_loveiq_1", at(day), { deliveredAt: at(day, "09:01"), ...over });
+    d.msgs = [
+      // Email 1 goes out on each reader's own day: one issue, sent over the range.
+      welcome("2026-12-04", { openedAt: at("2026-12-04", "12:00") }),
+      welcome("2026-12-11", {
+        clickedAt: at("2026-12-11", "12:00"),
+        clickedOtherAt: at("2026-12-11", "12:00"),
+      }),
+      welcome("2026-12-18"),
+      welcome("2026-12-19"), // after the range
+      welcome("2026-12-10", { src: null, med: "probe" }), // our probe
+      msg("nl_loveiq_2", at("2026-12-08"), {
+        deliveredAt: at("2026-12-08", "09:01"),
+        clickedAt: at("2026-12-08", "10:00"),
+        clickedMainAt: at("2026-12-08", "10:00"),
+      }),
+      msg("nl_anxiety_1", at("2026-12-09"), { deliveredAt: at("2026-12-09", "09:01") }),
+      msg("72h_no_unlock", at("2026-12-09"), { deliveredAt: at("2026-12-09", "09:01") }),
+    ];
+    d.unsubs = [{ campaign: "nl_loveiq_1", day: "2026-12-11", n: 1 }];
+    return d;
+  }
+
+  it("types each row, an unknown newsletter stage by its own name", () => {
+    const rows = page(sends()).rows.filter((r) => r.version === null);
+    const row = (k: string) => rows.find((r) => r.key === k)!;
+    expect(row("nl_loveiq_1")).toMatchObject({
+      kind: "newsletter",
+      newsletter: "loveiq",
+      assessment: "A",
+    });
+    expect(row("stage:nl_anxiety_1")).toMatchObject({
+      kind: "newsletter",
+      newsletter: "anxiety",
+      assessment: null,
+    });
+    expect(row("h72")).toMatchObject({ kind: "systemic", newsletter: null });
+    // Not sent in the range: a switched-off issue isn't listed.
+    expect(rows.some((r) => r.key === "nl_loveiq_3")).toBe(false);
+  });
+
+  it("lists LoveIQ's issues sent in the range, with their first and last day and subject, then the topics to come", () => {
+    const p = page(sends());
+    expect(p.byNewsletter.map((n) => [n.key, n.name])).toEqual([
+      ["loveiq", "LoveIQ"],
+      ["other", "Other topics that will follow"],
+    ]);
+    const [loveiq, other] = p.byNewsletter;
+    expect(loveiq!.issues.map((i) => [i.key, i.firstSent, i.lastSent])).toEqual([
+      ["nl_loveiq_1", "2026-12-04", "2026-12-18"],
+      ["nl_loveiq_2", "2026-12-08", "2026-12-08"],
+    ]);
+    expect(loveiq!.issues[0]).toMatchObject({
+      name: "Email 1 · Welcome",
+      subject: "Welcome to LoveIQ. The science of better sex, in your inbox.",
+    });
+    expect(loveiq!.issues[0]!.stat).toMatchObject({
+      sent: 3,
+      delivered: 3,
+      opened: 2,
+      clicked: 1,
+      clickedMain: 0,
+      clickedOther: 1,
+      unsub: 1,
+    });
+    expect(loveiq!.stat).toMatchObject({
+      sent: 4,
+      delivered: 4,
+      clicked: 2,
+      clickedMain: 1,
+      clickedOther: 1,
+    });
+    // A newsletter no catalog entry names shows with the topics to come, from its first issue.
+    expect(other!.issues.map((i) => i.key)).toEqual(["stage:nl_anxiety_1"]);
+    expect(other!.stat).toMatchObject({ sent: 1 });
+    // ap_newsletter unread: its parts are unavailable, not zero.
+    expect(loveiq!.readers).toBeNull();
+  });
+
+  it("has no card with an issue before a newsletter sends, and none on the assessment page", () => {
+    const quiet = page(empty());
+    expect(quiet.byNewsletter.map((n) => [n.key, n.issues.length, n.stat])).toEqual([
+      ["loveiq", 0, null],
+      ["other", 0, null],
+    ]);
+    expect(page(sends(), null, "assessment").byNewsletter).toEqual([]);
+  });
+
+  it("reads the readers: subscribers now, enrolled, why readers left (most first) and kept with less", () => {
+    const nl: NewsletterData = {
+      subscribers: [{ newsletter: "loveiq", active: 812, paused: 14 }],
+      enrolled: [
+        { newsletter: "loveiq", source: "optin", n: 100 },
+        { newsletter: "loveiq", source: "backlog", n: 20 },
+      ],
+      events: [
+        { newsletter: "loveiq", kind: "unsubscribed", reason: "not_useful", n: 1 },
+        { newsletter: "loveiq", kind: "unsubscribed", reason: "too_many", n: 3 },
+        { newsletter: "loveiq", kind: "unsubscribed", reason: "too_many", n: 1 }, // another issue's
+        { newsletter: "loveiq", kind: "unsubscribed", reason: null, n: 2 },
+        { newsletter: "loveiq", kind: "paused", reason: null, n: 4 },
+        { newsletter: "loveiq", kind: "saved", reason: null, n: 5 },
+        { newsletter: "loveiq", kind: "resubscribed", reason: null, n: 1 },
+      ],
+    };
+    const [loveiq, other] = page(empty(), nl).byNewsletter;
+    expect(loveiq!.readers).toEqual({
+      subscribers: { active: 812, paused: 14 },
+      enrolled: 120,
+      left: [
+        { reason: "too_many", label: "Too many emails", n: 4 },
+        { reason: null, label: "No reason given", n: 2 },
+        { reason: "not_useful", label: "Content isn’t useful to me", n: 1 },
+      ],
+      kept: { paused: 4, saved: 5 },
+    });
+    expect(other!.readers).toEqual({
+      subscribers: null,
+      enrolled: 0,
+      left: [],
+      kept: { paused: 0, saved: 0 },
+    });
+  });
+
+  it("refuses an ap_newsletter payload missing a part", () => {
+    expect(() => parseNewsletter({ subscribers: [], enrolled: [] })).toThrow(
+      /ap_newsletter: unexpected shape/
+    );
+    expect(
+      parseNewsletter({
+        subscribers: [{ newsletter: "loveiq", active: "3", paused: 0, unsubscribed: 1 }],
+        enrolled: [],
+        events: [
+          { newsletter: "loveiq", kind: "unsubscribed", reason: "", campaign: "nl_loveiq_1", n: 2 },
+        ],
+      })
+    ).toEqual({
+      subscribers: [{ newsletter: "loveiq", active: 3, paused: 0 }],
+      enrolled: [],
+      events: [{ newsletter: "loveiq", kind: "unsubscribed", reason: null, n: 2 }],
+    });
+  });
+});
+
 describe("helpers", () => {
   it("reads the clicks line's 30 days with the range", () => {
     expect(readWindow({ from: "2026-11-11", to: "2026-11-17" })).toEqual({
@@ -508,6 +789,16 @@ describe("helpers", () => {
     expect(clickTrend(Array.from({ length: 30 }, (_, i) => i)).tone).toBe("good");
     expect(clickTrend(Array.from({ length: 30 }, (_, i) => 30 - i)).tone).toBe("bad");
     expect(clickTrend(new Array(30).fill(1))).toEqual({ text: "30 clicks · flat", tone: "flat" });
+  });
+
+  it("reads a newsletter email's two click times, and none for an older payload", () => {
+    const row = {
+      stage: "nl_loveiq_2",
+      sent_at: "2026-12-08T09:00:00+00:00",
+      clicked_main_at: "2026-12-08T10:00:00+00:00",
+    };
+    const [m] = parseEmails({ msgs: [row], tallies: [], unsubs: [], finished: [] }).msgs;
+    expect(m).toMatchObject({ clickedMainAt: "2026-12-08T10:00:00+00:00", clickedOtherAt: null });
   });
 
   it("refuses a payload missing a part, never reading it as zero", () => {
@@ -562,6 +853,49 @@ describe("GET /api/admin/ap/emails", () => {
     );
     expect(bodies[0].p_goals).toEqual(goalsByStage());
     expect((await res.json()).scope).toBe("assessment");
+  });
+
+  it("reads the newsletters' readers for the range on the overall page only", async () => {
+    const overall = url.replace("scope=assessment", "scope=overall");
+    const res = await GET(new Request(overall));
+    expect(res.status).toBe(200);
+    const nl = mockSupabaseFetch.mock.calls.filter((c) => c[0] === "/rest/v1/rpc/ap_newsletter");
+    expect(nl).toHaveLength(1);
+    expect(JSON.parse((nl[0]![1] as { body: string }).body)).toEqual({
+      p_from: "2026-11-11",
+      p_to: "2026-11-17",
+    });
+    mockSupabaseFetch.mockClear();
+    await GET(new Request(url));
+    expect(mockSupabaseFetch.mock.calls.some((c) => c[0] === "/rest/v1/rpc/ap_newsletter")).toBe(
+      false
+    );
+  });
+
+  it("shows the page when the newsletters' readers can't be read, those parts unavailable", async () => {
+    const overall = url.replace("scope=assessment", "scope=overall");
+    const ok = {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({ msgs: [], tallies: [], unsubs: [], finished: [] }),
+    };
+    for (const failed of [
+      { ok: false, status: 500, headers: new Headers(), json: async () => ({}) },
+      // An answer of the wrong shape (a function the migration hasn't reached yet).
+      { ok: true, status: 200, headers: new Headers(), json: async () => ({ code: "PGRST202" }) },
+    ]) {
+      mockSupabaseFetch.mockImplementation(async (path: string) =>
+        path === "/rest/v1/rpc/ap_newsletter" ? failed : ok
+      );
+      const res = await GET(new Request(overall));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { byNewsletter: Array<{ key: string; readers: unknown }> };
+      expect(body.byNewsletter.map((n) => [n.key, n.readers])).toEqual([
+        ["loveiq", null],
+        ["other", null],
+      ]);
+    }
   });
 
   it("shows the page uncompared when the period before can't be read, and fails plainly otherwise", async () => {
@@ -621,5 +955,34 @@ describe("the reader's SQL (ap_emails)", () => {
   it("reads a goal only in the 7 days after the send", () => {
     const windows = SQL.match(/< r\.sent_at \+ interval '7 days'/g) ?? [];
     expect(windows.length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("the newsletter's SQL (20261204150000), as the page reads it", () => {
+  const SQL = readFileSync("supabase/migrations/20261204150000_newsletter.sql", "utf8");
+  const reader = SQL.slice(SQL.indexOf("CREATE OR REPLACE FUNCTION public.ap_newsletter"));
+
+  it("gives ap_emails' emails their two click times", () => {
+    expect(SQL).toMatch(
+      /'clicked_main_at', r\.clicked_main_at, 'clicked_other_at', r\.clicked_other_at/
+    );
+  });
+
+  it("returns each part and field of ap_newsletter that the page reads, the team left out", () => {
+    for (const key of [
+      "subscribers",
+      "enrolled",
+      "events",
+      "newsletter",
+      "active",
+      "paused",
+      "source",
+      "kind",
+      "reason",
+      "n",
+    ]) {
+      expect(reader, key).toContain(`'${key}'`);
+    }
+    expect(reader).toMatch(/WHERE NOT EXISTS \(SELECT 1 FROM staff WHERE staff\.id = s\.user_id\)/);
   });
 });

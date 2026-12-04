@@ -12,7 +12,16 @@ const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org").r
 //   /checkout  — transactional flow, no SEO value
 //   /login     — auth/staging gate, no SEO value
 //   /why       — one reader's answer to the unlock-feedback email, reached only from it
-const SHARED_DISALLOW = ["/api/", "/admin", "/report", "/survey", "/checkout", "/login", "/why"];
+const SHARED_DISALLOW = [
+  "/api/",
+  "/admin",
+  "/report",
+  "/survey",
+  "/checkout",
+  "/login",
+  "/why",
+  "/email-preferences",
+];
 
 // Google and Bing may fetch the private pages above, and only so they can read each page's
 // noindex. A page robots.txt blocks is never fetched, so its noindex is never seen, and Google

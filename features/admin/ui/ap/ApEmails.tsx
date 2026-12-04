@@ -1,16 +1,25 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import type { Table } from "@features/admin/server/ap/common";
 import {
   CLICK_DAYS,
   FUNNEL_NAMES,
   MIN_DELIVERED,
+  OTHER_NEWSLETTERS,
+  type EmailKind,
   type Funnel,
   type Scope,
 } from "@features/admin/server/ap/email-registry";
-import type { EmailRow, EmailsPayload, Stat } from "@features/admin/server/ap/emails";
+import type {
+  EmailRow,
+  EmailsPayload,
+  NewsletterCard,
+  NewsletterIssue,
+  Stat,
+} from "@features/admin/server/ap/emails";
+import { NEWSLETTERS } from "@features/newsletter/logic/catalog";
 import { addDays, shortDate } from "@features/admin/server/ap/days";
 import { EMPTY, fmt, quarterTop } from "@features/admin/server/ap/format";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
@@ -24,6 +33,7 @@ import {
   Busy,
   Card,
   Failed,
+  InfoLabel,
   KpiTileV2,
   Loading,
   PageHeader,
@@ -65,6 +75,12 @@ const SHORT: Record<Funnel, string> = {
   shared: "Sharing",
 };
 
+/** The Type pill under the Assessment pill (Every email, overall): grey and yellow, as drawn. */
+const TYPE_PILL: Record<EmailKind, { text: string; cls: string }> = {
+  systemic: { text: "Systemic", cls: "bg-ap-ground text-ap-muted" },
+  newsletter: { text: "Newsletter", cls: "bg-[#fff4d6] text-[#7a5200]" },
+};
+
 const MIX_COLORS = ["#5a42a6", ORANGE, "#2e7d5b", "#c0b4e6", "#9c95a3"];
 
 type SortKey =
@@ -85,6 +101,10 @@ interface Column {
   label: string;
   /** As the narrow header writes it: a soft hyphen where a long word may break. */
   display?: string;
+  /** Its sort button's name, where the label reads badly aloud. */
+  sortLabel?: string;
+  /** The header's tooltip. */
+  title?: string;
   info?: string;
   right?: boolean;
 }
@@ -92,7 +112,15 @@ interface Column {
 function columns(scope: Scope): Column[] {
   return [
     { key: "name", label: "Email" },
-    { key: "group", label: scope === "overall" ? "Assessment" : "Funnel" },
+    scope === "overall"
+      ? {
+          key: "group",
+          label: "Assessment & Type",
+          sortLabel: "Assessment and type",
+          title:
+            "Assessment, and the type of email under it: Systemic (sent by a reader’s journey) or Newsletter.",
+        }
+      : { key: "group", label: "Funnel" },
     { key: "goal", label: "CVR goal", info: "emails.goal" },
     { key: "sent", label: "Sent", info: "emails.sent", right: true },
     {
@@ -133,13 +161,20 @@ const rates = {
   bnc: (s: Stat) => ratio(s.bounced, s.sent),
   open: (s: Stat) => ratio(s.opened, s.openBase),
   unsub: (s: Stat) => (s.unsub === null ? null : ratio(s.unsub, s.delivered)),
+  /** A newsletter issue's click-through rates: clicks on its main call to action, or on its other links, ÷ delivered. */
+  main: (s: Stat) => ratio(s.clickedMain, s.delivered),
+  other: (s: Stat) => ratio(s.clickedOther, s.delivered),
 };
 
 /** A row's figure to sort by; null sorts last. */
 function sortValue(r: EmailRow, k: SortKey, scope: Scope): number | string | null {
   if (k === "name") return r.name;
   if (k === "group")
-    return scope === "overall" ? (r.assessment ?? "~") : r.funnel ? FUNNEL_NAMES[r.funnel] : "~";
+    return scope === "overall"
+      ? `${r.assessment ?? "~"}${r.kind === "newsletter" ? 1 : 0}`
+      : r.funnel
+        ? FUNNEL_NAMES[r.funnel]
+        : "~";
   if (k === "goal") return r.goal;
   if (!r.stat) return null;
   if (k === "sent") return r.stat.sent;
@@ -260,6 +295,15 @@ function ClicksLine({
   );
 }
 
+/** Whether a row is in a tab: an assessment ("A", "none"), a newsletter ("nl:<key>") or a funnel. */
+function inTab(r: EmailRow, tab: string, overall: boolean): boolean {
+  if (tab === "all") return true;
+  if (!overall) return r.funnel === tab || r.also.includes(tab as Funnel);
+  return tab.startsWith("nl:")
+    ? r.kind === "newsletter" && `nl:${r.newsletter}` === tab
+    : (r.assessment ?? "none") === tab;
+}
+
 function EveryEmail({ data }: { data: Data }) {
   const overall = data.scope === "overall";
   const [tab, setTab] = useState<string>("all");
@@ -272,6 +316,7 @@ function EveryEmail({ data }: { data: Data }) {
         { value: "all", label: "All emails" },
         { value: "A", label: "Assessment A" },
         { value: "none", label: "Not tied to an assessment" },
+        ...NEWSLETTERS.map((n) => ({ value: `nl:${n.key}`, label: `Newsletter: ${n.name}` })),
       ]
     : [
         { value: "all", label: "All funnels" },
@@ -281,15 +326,20 @@ function EveryEmail({ data }: { data: Data }) {
         })),
       ];
 
+  // A newsletter's tab with none of its issues sent says so, whatever the search.
+  const newsletterTab = NEWSLETTERS.find((n) => `nl:${n.key}` === tab);
+  const tabEmpty =
+    newsletterTab && !data.rows.some((r) => r.version === null && inTab(r, tab, overall))
+      ? `No ${newsletterTab.name} newsletter issue is in this table yet. Each issue shows here once it is sent.`
+      : null;
+
   const shown = useMemo(() => {
-    const inTab = (r: EmailRow) =>
-      tab === "all" ||
-      (overall
-        ? (r.assessment ?? "none") === tab
-        : r.funnel === tab || r.also.includes(tab as Funnel));
     const needle = q.trim().toLowerCase();
     let main = data.rows.filter(
-      (r) => r.version === null && inTab(r) && (!needle || r.name.toLowerCase().includes(needle))
+      (r) =>
+        r.version === null &&
+        inTab(r, tab, overall) &&
+        (!needle || r.name.toLowerCase().includes(needle))
     );
     if (sort) {
       main = [...main].sort((x, y) => {
@@ -321,6 +371,8 @@ function EveryEmail({ data }: { data: Data }) {
     opened: sum("opened"),
     openBase: sum("openBase"),
     clicked: sum("clicked"),
+    clickedMain: sum("clickedMain"),
+    clickedOther: sum("clickedOther"),
     complained: sum("complained"),
     unsub: sum("unsub"),
     conv: convRows.length ? convRows.reduce((a, r) => a + r.stat!.conv!, 0) : null,
@@ -382,6 +434,7 @@ function EveryEmail({ data }: { data: Data }) {
                 <span
                   key={c.key}
                   role="columnheader"
+                  title={c.title}
                   aria-sort={on ? (sort!.dir === 1 ? "ascending" : "descending") : "none"}
                   className={`flex min-w-0 flex-wrap items-start gap-x-1 gap-y-0.5 px-1 ${c.right ? "justify-end text-right" : ""} text-xs font-bold leading-tight text-ap-ink`}
                 >
@@ -393,7 +446,7 @@ function EveryEmail({ data }: { data: Data }) {
                       )
                     }
                     className={`inline-flex min-w-0 max-w-full cursor-pointer items-start gap-[3px] whitespace-normal border-0 bg-transparent p-0 text-xs font-bold leading-tight text-ap-ink ${c.right ? "text-right" : "text-left"}`}
-                    aria-label={`Sort by ${c.label}`}
+                    aria-label={`Sort by ${c.sortLabel ?? c.label}`}
                   >
                     {c.display ?? c.label}
                     <span className={on ? "text-ap-violet" : "text-ap-quiet"}>
@@ -439,13 +492,20 @@ function EveryEmail({ data }: { data: Data }) {
                     <span className="text-[11px] text-ap-muted">{r.note}</span>
                   )}
                 </span>
-                <span role="cell" className="min-w-0">
+                <span role="cell" className="flex min-w-0 flex-col gap-1">
                   {r.version === null && group && (
                     <span
                       title={group.text}
-                      className={`block truncate rounded-full px-2.5 py-1 text-[11px] font-bold ${group.cls}`}
+                      className={`block truncate rounded-full px-2.5 py-1 text-[11px] font-bold ${overall ? "text-center" : ""} ${group.cls}`}
                     >
                       {group.text}
+                    </span>
+                  )}
+                  {r.version === null && overall && (
+                    <span
+                      className={`block truncate rounded-full px-2.5 py-1 text-center text-[11px] font-bold ${TYPE_PILL[r.kind].cls}`}
+                    >
+                      {TYPE_PILL[r.kind].text}
                     </span>
                   )}
                 </span>
@@ -475,6 +535,13 @@ function EveryEmail({ data }: { data: Data }) {
               </div>
             );
           })}
+          {tabEmpty && (
+            <div role="row" className="border-t border-ap-line px-4 py-5">
+              <span role="cell" className="text-sm text-ap-muted">
+                {tabEmpty}
+              </span>
+            </div>
+          )}
           <div
             role="row"
             className="grid items-center gap-x-1 border-t-2 border-ap-ink/15 bg-ap-ground/60 px-3 py-2.5"
@@ -532,7 +599,7 @@ function EveryEmail({ data }: { data: Data }) {
         7 days of it, of the emails sent; read per reader only. Some email apps load images by
         themselves, so an open can be counted without a read: trust clicks over opens.
         {data.off
-          ? ` ${data.off} more emails from Mark’s rework are built and switched off; each is listed from its first send.`
+          ? ` ${data.off} more emails, from Mark’s rework and the newsletter, are built and switched off; each is listed from its first send.`
           : ""}
       </p>
     </Card>
@@ -691,6 +758,287 @@ function ByAssessment({ data }: { data: Data }) {
   );
 }
 
+/** Each newsletter's line on its card. */
+const NEWSLETTER_ABOUT: Record<string, string> = {
+  loveiq: "The weekly LoveIQ newsletter: reading, statistics, practical tips and a deep dive.",
+};
+
+/** The issues table's columns; each title is its header's tooltip. */
+const ISSUE_COLS: Array<{ label: string; title?: string; info?: string; right?: boolean }> = [
+  { label: "Issue" },
+  { label: "Sent on", title: "The day the issue went out." },
+  {
+    label: "Sent",
+    title: "Emails handed to Resend for this issue.",
+    info: "emails.sent",
+    right: true,
+  },
+  {
+    label: "Delivered",
+    title: "Share of the sent emails that reached the inbox.",
+    info: "emails.delivered",
+    right: true,
+  },
+  {
+    label: "Opened",
+    title: "Share of the delivered emails that were opened.",
+    info: "emails.opened",
+    right: true,
+  },
+  {
+    label: "CTR · main CTA",
+    title:
+      "Click-through rate on the issue’s main call to action: clicks on it ÷ delivered, with the number of clicks.",
+    info: "emails.ctrMain",
+    right: true,
+  },
+  {
+    label: "CTR · other links",
+    title:
+      "Click-through rate on every other link in the issue: clicks on them ÷ delivered, with the number of clicks.",
+    info: "emails.ctrOther",
+    right: true,
+  },
+  {
+    label: "Unsubscribed",
+    title: "Readers who unsubscribed from this issue ÷ delivered.",
+    info: "emails.unsubscribed",
+    right: true,
+  },
+];
+const ISSUE_GRID = "minmax(220px,2fr) minmax(104px,0.9fr) repeat(6, minmax(84px,1fr))";
+
+const clicks = (n: number) => `${count(n)} ${n === 1 ? "click" : "clicks"}`;
+
+/** "4 Dec", or "4 Dec – 18 Dec" for a drip email sent on several days. */
+const sentOn = (i: NewsletterIssue) =>
+  i.firstSent === i.lastSent
+    ? shortDate(i.firstSent)
+    : `${shortDate(i.firstSent)} – ${shortDate(i.lastSent)}`;
+
+function IssueRow({ issue }: { issue: NewsletterIssue }) {
+  const s = issue.stat;
+  return (
+    <div
+      role="row"
+      className="grid items-center gap-x-1 border-t border-ap-line px-3 py-2"
+      style={{ gridTemplateColumns: ISSUE_GRID }}
+    >
+      <span role="cell" className="flex min-w-0 flex-col gap-0.5 px-1">
+        <span className="text-sm font-bold leading-snug text-ap-ink">{issue.name}</span>
+        {issue.subject && (
+          <span className="text-[11px] leading-snug text-ap-muted">{issue.subject}</span>
+        )}
+      </span>
+      <span role="cell" className="px-1 text-[13px] tabular-nums text-ap-body">
+        {sentOn(issue)}
+      </span>
+      <span role="cell">
+        <Cell value={count(s.sent)} sub="" />
+      </span>
+      <span role="cell">
+        <Cell value={pct1(rates.del(s))} sub={count(s.delivered)} />
+      </span>
+      <span role="cell">
+        <Cell value={pct1(rates.open(s))} sub={count(s.opened)} />
+      </span>
+      <span role="cell">
+        <Cell value={pct1(rates.main(s))} sub={clicks(s.clickedMain)} />
+      </span>
+      <span role="cell">
+        <Cell value={pct1(rates.other(s))} sub={clicks(s.clickedOther)} />
+      </span>
+      <span role="cell">
+        <Cell value={pct1(rates.unsub(s))} sub={count(s.unsub)} />
+      </span>
+    </div>
+  );
+}
+
+/** One small figure under the issues, with its info card. */
+function Fact({ label, info, children }: { label: string; info: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[14px] bg-ap-ground p-3.5">
+      <span className="text-xs text-ap-muted">
+        <InfoLabel label={label} info={{ k: info }} />
+      </span>
+      {children}
+    </div>
+  );
+}
+
+const FACT_LIST = "m-0 flex list-none flex-col gap-1 p-0";
+const FACT_ITEM = "flex justify-between gap-3 text-xs text-ap-body";
+const FACT_FIGURE = "whitespace-nowrap font-semibold tabular-nums text-ap-ink";
+
+/** The newsletter's readers: each figure only once there is one. */
+function Readers({ card }: { card: NewsletterCard }) {
+  const r = card.readers;
+  if (!r) {
+    return (
+      <p className={NOTE}>
+        Subscriber figures could not be loaded just now. The issues above are complete.
+      </p>
+    );
+  }
+  const left = r.left.reduce((a, x) => a + x.n, 0);
+  const facts = [
+    r.subscribers && (
+      <Fact key="subs" label="Subscribers now" info="emails.nlSubscribers">
+        <span className="font-serif text-lg font-semibold tabular-nums text-ap-ink">
+          {count(r.subscribers.active)}
+        </span>
+        <span className="text-xs text-ap-muted">{count(r.subscribers.paused)} paused</span>
+      </Fact>
+    ),
+    r.enrolled > 0 && (
+      <Fact key="enrolled" label="Enrolled in the range" info="emails.nlEnrolled">
+        <span className="font-serif text-lg font-semibold tabular-nums text-ap-ink">
+          {count(r.enrolled)}
+        </span>
+      </Fact>
+    ),
+    left > 0 && (
+      <Fact key="left" label="Why readers left" info="emails.nlLeft">
+        <ul className={FACT_LIST}>
+          {r.left.map((x) => (
+            <li key={x.label} className={FACT_ITEM}>
+              <span>{x.label}</span>
+              <span className={FACT_FIGURE}>
+                {count(x.n)} · {pct1(x.n / left)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Fact>
+    ),
+    r.kept.paused + r.kept.saved > 0 && (
+      <Fact key="kept" label="Kept with less instead" info="emails.nlKept">
+        <ul className={FACT_LIST}>
+          <li className={FACT_ITEM}>
+            <span>Paused for 30 days</span>
+            <span className={FACT_FIGURE}>{count(r.kept.paused)}</span>
+          </li>
+          <li className={FACT_ITEM}>
+            <span>Changed what they get</span>
+            <span className={FACT_FIGURE}>{count(r.kept.saved)}</span>
+          </li>
+        </ul>
+      </Fact>
+    ),
+  ].filter(Boolean);
+  if (!facts.length) return null;
+  return (
+    <div
+      className="grid gap-3"
+      style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(220px, 100%), 1fr))" }}
+    >
+      {facts}
+    </div>
+  );
+}
+
+function ByNewsletter({ data }: { data: Data }) {
+  const [pick, setPick] = useState<string>(data.byNewsletter[0]?.key ?? "");
+  const cur = data.byNewsletter.find((n) => n.key === pick) ?? data.byNewsletter[0];
+  return (
+    <Card id="by-newsletter" labelledBy="h-newsletter">
+      <SectionHead
+        id="h-newsletter"
+        title="By newsletter"
+        info="emails.byNewsletter"
+        description="Each newsletter and the issues it has sent. Pick a newsletter to see its issues below."
+      />
+      <div
+        className="grid gap-4"
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(240px, 100%), 1fr))" }}
+      >
+        {data.byNewsletter.map((n) => {
+          const on = n.key === cur?.key;
+          const other = n.key === OTHER_NEWSLETTERS.key;
+          const s = n.stat;
+          return (
+            <button
+              key={n.key}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setPick(n.key)}
+              className={`flex cursor-pointer flex-col gap-3 rounded-[16px] text-left ${
+                on
+                  ? "border-2 border-ap-purple bg-[#faf7ff] p-[15px]"
+                  : `border bg-white p-4 ${other ? "border-dashed border-ap-line opacity-75" : "border-ap-line"}`
+              }`}
+            >
+              <span className="font-serif text-lg font-semibold text-ap-ink">{n.name}</span>
+              <span className={NOTE}>
+                {other
+                  ? "Newsletters on other topics show here from their first issue."
+                  : (NEWSLETTER_ABOUT[n.key] ?? "")}
+              </span>
+              <span className="grid grid-cols-4 gap-2">
+                {[
+                  ["Issues", s ? count(n.issues.length) : EMPTY],
+                  ["Sent", s ? count(s.sent) : EMPTY],
+                  ["Opened", s ? pct1(rates.open(s)) : EMPTY],
+                  ["Clicked", s ? pct1(rates.click(s)) : EMPTY],
+                ].map(([label, v]) => (
+                  <span key={label} className="flex flex-col">
+                    <span className="text-[11px] text-ap-muted">{label}</span>
+                    <span className="font-bold tabular-nums text-ap-ink">{v}</span>
+                  </span>
+                ))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {cur && (
+        <>
+          <SectionHead id="h-issues" level={3} title={`${cur.name} · issues`} />
+          <div className="relative min-w-0 max-w-full overflow-x-auto rounded-[14px] border border-ap-line">
+            <div
+              role="table"
+              aria-label={`${cur.name} · issues`}
+              lang="en"
+              className="min-w-[960px]"
+            >
+              <div
+                role="row"
+                className="grid items-start gap-x-1 bg-ap-ground px-3 py-2.5"
+                style={{ gridTemplateColumns: ISSUE_GRID }}
+              >
+                {ISSUE_COLS.map((c) => (
+                  <span
+                    key={c.label}
+                    role="columnheader"
+                    title={c.title}
+                    className={`flex min-w-0 flex-wrap items-start gap-x-1 gap-y-0.5 px-1 text-xs font-bold leading-tight text-ap-ink ${c.right ? "justify-end text-right" : ""}`}
+                  >
+                    {c.label}
+                    {c.info && <Info k={c.info} label={c.label} />}
+                  </span>
+                ))}
+              </div>
+              {cur.issues.length ? (
+                cur.issues.map((i) => <IssueRow key={i.key} issue={i} />)
+              ) : (
+                <div role="row" className="border-t border-ap-line px-4 py-5">
+                  <span role="cell" className="text-sm text-ap-muted">
+                    {cur.key === OTHER_NEWSLETTERS.key
+                      ? "No newsletter on another topic has gone out yet."
+                      : `No ${cur.name} newsletter issue has gone out yet.`}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+          <Readers card={cur} />
+        </>
+      )}
+    </Card>
+  );
+}
+
 function Weeks({ data }: { data: Data }) {
   const maxSent = Math.max(1, ...data.weeks.map((w) => w.sent));
   const top = Math.max(10, Math.ceil(maxSent / 10) * 10);
@@ -805,6 +1153,7 @@ function toCsv(d: Data): Array<{ name: string; table: Table }> {
           { label: "Email", unit: "text" },
           { label: "Version", unit: "text" },
           { label: d.scope === "overall" ? "Assessment" : "Funnel", unit: "text" },
+          { label: "Type", unit: "text" },
           { label: "CVR goal", unit: "text" },
           { label: "Sent", unit: "count" },
           { label: "Conversions", unit: "count" },
@@ -833,6 +1182,7 @@ function toCsv(d: Data): Array<{ name: string; table: Table }> {
               : r.funnel
                 ? FUNNEL_NAMES[r.funnel]
                 : "",
+            TYPE_PILL[r.kind].text,
             r.goal,
             v(r.stat, (s) => s.sent),
             v(r.stat, (s) => s.conv),
@@ -876,7 +1226,12 @@ export default function ApEmails({ scope }: { scope: Scope }) {
   const overall = scope === "overall";
   const sections = [
     { id: "overview", label: "Overview" },
-    ...(overall ? [{ id: "assessments", label: "By assessment" }] : []),
+    ...(overall
+      ? [
+          { id: "assessments", label: "By assessment" },
+          { id: "by-newsletter", label: "By newsletter" },
+        ]
+      : []),
     { id: "every-email", label: "Every email" },
     { id: "weeks", label: "Week by week" },
   ];
@@ -921,6 +1276,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
           <RangeLine data={data} sources="Production database and Resend" />
           <Overview data={data} />
           {overall && <ByAssessment data={data} />}
+          {overall && <ByNewsletter data={data} />}
           <EveryEmail data={data} />
           <Weeks data={data} />
           <p className={NOTE}>

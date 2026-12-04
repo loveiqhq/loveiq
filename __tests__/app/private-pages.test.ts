@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@features/report/ui/ReportPage", () => ({ default: () => null }));
 vi.mock("@features/survey/ui/SurveyPage", () => ({ default: () => null }));
 vi.mock("@features/unlock-feedback/ui/WhyPage", () => ({ default: () => null }));
+vi.mock("@features/newsletter/ui/EmailPreferences", () => ({ default: () => null }));
 vi.mock("@features/staging/ui/StagingLoginForm", () => ({ default: () => null }));
 vi.mock("@features/checkout/ui/CheckoutReturnPage", () => ({ default: () => null }));
 

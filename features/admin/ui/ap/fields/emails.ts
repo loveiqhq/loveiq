@@ -28,7 +28,8 @@ const REASONS = UNLOCK_REASONS.map(q).join(", ");
 /**
  * The emails the page counts per reader, by the day they were sent: the team and our probes left
  * out, a click implying an open and an open a delivery, and the goal reached within 7 days (an
- * answer to the unlock question only with a reason and not within 2 s of the delivery).
+ * answer to the unlock question only with a reason and not within 2 s of the delivery). A
+ * newsletter issue's click is also kept by its link (clicked_main, clicked_other): either is a click.
  */
 export const PER_READER = `with
   emails(stage, reader_from, goal) as (values
@@ -41,6 +42,8 @@ export const PER_READER = `with
            min(m.first_at) filter (where m.event_type = 'delivered') as delivered_at,
            min(m.first_at) filter (where m.event_type = 'opened') as opened_at,
            min(m.first_at) filter (where m.event_type = 'clicked') as clicked_at,
+           min(m.first_at) filter (where m.event_type = 'clicked_main') as clicked_main_at,
+           min(m.first_at) filter (where m.event_type = 'clicked_other') as clicked_other_at,
            min(m.first_at) filter (where m.event_type = 'bounced') as bounced_at,
            min(m.first_at) filter (where m.event_type = 'complained') as complained_at
       from email_message_event m
@@ -51,7 +54,8 @@ export const PER_READER = `with
   msg as (
     select coalesce(e.resend_id, u.resend_id) as resend_id, coalesce(e.stage, 'unlock_feedback') as stage,
            coalesce(e.sid, u.sid) as sid, coalesce(e.sent_ev_at, u.sent_at, e.first_at) as sent_at,
-           e.delivered_at, e.opened_at, e.clicked_at, e.bounced_at, e.complained_at
+           e.delivered_at, e.opened_at, least(e.clicked_at, e.clicked_main_at, e.clicked_other_at) as clicked_at,
+           e.clicked_main_at, e.clicked_other_at, e.bounced_at, e.complained_at
       from ev e full join uf_log u on u.resend_id = e.resend_id),
   per_reader as (
     select g.*, x.goal, (g.sent_at at time zone 'Europe/Berlin')::date as day, s.user_id
@@ -144,6 +148,31 @@ const T_SUPPR = PROD(
   "Period: by the Berlin day of the unsubscribe",
   "Kept by the campaign the unsubscribe link carried, so it can't be split by version. The team's addresses are left out."
 );
+
+const NEWSLETTER_STAGES = EMAILS.filter((d) => d.kind === "newsletter")
+  .flatMap((d) => d.stages)
+  .map(q)
+  .join(", ");
+const T_NL_MSG = PROD(
+  "email_message_event",
+  "resend_id, stage, survey_submission_id, event_type ('delivered', 'opened', 'clicked', 'clicked_main', 'clicked_other'), first_at",
+  "Period: by the Berlin day each issue was sent; its later events count too. The team's readers and our probes are left out.",
+  "For a newsletter issue the Resend webhook also keeps the first click by its link: clicked_main on the main call to action (its utm_content is main), clicked_other on any other link. A click on the preferences or unsubscribe link counts as no click: that reader is leaving."
+);
+const NL_SUBSCRIBER = (filters: string) =>
+  PROD(
+    "newsletter_subscriber",
+    "id, user_id, newsletter, source, enrolled_at, unsubscribed_at, paused_until",
+    filters,
+    "One row per reader enrolled: a yes to hints and insights in the survey. No address is kept here."
+  );
+const T_NL_EVENT = PROD(
+  "newsletter_preference_event",
+  "subscriber_id, kind ('saved', 'paused', 'unsubscribed', 'resubscribed'), reason, created_at",
+  "Period: by the Berlin day of the change",
+  "Every change a reader makes on the email preferences page, kept as it happens. No free text, no address."
+);
+const NL_TEAM = "The team's own accounts are left out (ap_team_user).";
 
 const CAVEAT_SOURCES =
   "Survey done, the receipts, the pay-to-start report emails, share and invite are counted from 11 Nov 2026: before, Resend's counts of them also held staging's test emails (staging sends through the same account). Emails no registry entry names (a future newsletter) show on the overall page only.";
@@ -384,5 +413,184 @@ select date_trunc('week', d)::date as week, sum(sent) as sent, sum(clicked) as c
  group by 1 order by 1;`,
     },
     related: ["emails.sent", "emails.clicked"],
+  },
+  "emails.byNewsletter": {
+    label: "By newsletter",
+    what: "Each newsletter's issues sent in the range and how they did together: how many issues went out, how many emails, and the share opened and clicked.",
+    stat: "Count and share",
+    per: "per newsletter",
+    formula: {
+      num: "Issues sent; emails sent; opened ÷ delivered; clicked ÷ delivered",
+      mult: "× 100 for the shares",
+    },
+    caveat:
+      "An issue is one newsletter email. Sent to each reader on their own day, it is still one issue, over several days. Each issue is counted per reader from 4 Dec 2026; the team's readers and our probes are left out. A newsletter on another topic shows under “Other topics that will follow” from its first issue.",
+    tables: [T_NL_MSG],
+    query: {
+      lang: "SQL",
+      text: `${PER_READER}
+select stage, min(day) as first_sent, max(day) as last_sent, count(*) as sent,
+       count(*) filter (where delivered) as delivered,
+       count(*) filter (where opened) as opened,
+       count(*) filter (where clicked) as clicked
+  from counted
+ where stage in (${NEWSLETTER_STAGES})
+ group by stage
+ order by stage;`,
+    },
+    related: ["emails.ctrMain", "emails.ctrOther", "emails.nlSubscribers"],
+  },
+  "emails.ctrMain": {
+    label: "CTR · main CTA",
+    what: "Click-through rate on the issue's main call to action: clicks on it ÷ delivered, with the number of clicks. It says whether an issue moved readers to do the one thing it asks.",
+    good: "up",
+    stat: "Share",
+    per: "per email delivered",
+    formula: {
+      num: "Emails whose main call to action was clicked",
+      den: "Delivered",
+      mult: "× 100",
+    },
+    caveat:
+      "Newsletter issues only: their links say which one is the main call to action. Counted once per email, however often it was clicked. A click on the preferences or unsubscribe link is someone leaving, so it counts as no click. Link scanners in company inboxes can click too.",
+    tables: [T_NL_MSG],
+    query: {
+      lang: "SQL",
+      text: `${PER_READER}
+select stage, count(*) filter (where clicked_main_at is not null) as main_cta_clicks,
+       count(*) filter (where delivered) as delivered
+  from counted
+ where stage in (${NEWSLETTER_STAGES})
+ group by stage
+ order by stage;`,
+    },
+    related: ["emails.ctrOther", "emails.clicked"],
+  },
+  "emails.ctrOther": {
+    label: "CTR · other links",
+    what: "Click-through rate on every other link in the issue: clicks on them ÷ delivered, with the number of clicks. It shows how much readers use the rest of the issue.",
+    good: "up",
+    stat: "Share",
+    per: "per email delivered",
+    formula: { num: "Emails where any other link was clicked", den: "Delivered", mult: "× 100" },
+    caveat:
+      "Newsletter issues only. Counted once per email, however many other links were clicked. A reader who clicks the main call to action and another link counts in both, so the two rates can add up to more than Clicked. The preferences and unsubscribe links are not counted.",
+    tables: [T_NL_MSG],
+    query: {
+      lang: "SQL",
+      text: `${PER_READER}
+select stage, count(*) filter (where clicked_other_at is not null) as other_link_clicks,
+       count(*) filter (where delivered) as delivered
+  from counted
+ where stage in (${NEWSLETTER_STAGES})
+ group by stage
+ order by stage;`,
+    },
+    related: ["emails.ctrMain", "emails.clicked"],
+  },
+  "emails.nlSubscribers": {
+    label: "Subscribers now",
+    what: "Readers who get the newsletter today: enrolled, and not unsubscribed or on our suppression list. Readers on a 30-day pause are among them and get no email until it ends.",
+    stat: "Count",
+    per: "per reader",
+    formula: { num: "Enrolled readers who have not left, now" },
+    caveat: `Read as it stands now, whatever the range. A reader has left once they unsubscribe on the preferences page or their address is on our suppression list (an unsubscribe from any email, a bounce or a spam complaint). ${NL_TEAM}`,
+    tables: [
+      NL_SUBSCRIBER("None: read as it stands now"),
+      PROD(
+        "email_suppression",
+        "email, created_at",
+        "None: read as it stands now",
+        "Any entry for the reader's address means they left: an unsubscribe, a bounce or a complaint."
+      ),
+    ],
+    query: {
+      lang: "SQL",
+      text: `with staff as (select id from ap_team_user),
+  subs as (
+    select s.newsletter, s.paused_until,
+           coalesce(s.unsubscribed_at, (select min(es.created_at) from email_suppression es
+                                         where es.email = lower(btrim(u.email)))) as left_at
+      from newsletter_subscriber s
+      join app_user u on u.id = s.user_id
+     where not exists (select 1 from staff where staff.id = s.user_id))
+select newsletter,
+       count(*) filter (where left_at is null) as subscribers,
+       count(*) filter (where left_at is null and paused_until > now()) as paused
+  from subs
+ group by newsletter
+ order by newsletter;`,
+    },
+    related: ["emails.nlEnrolled", "emails.nlKept"],
+  },
+  "emails.nlEnrolled": {
+    label: "Enrolled in the range",
+    what: "Readers who joined the newsletter in the range: new readers who said yes to hints and insights in the survey, and earlier ones added in weekly batches.",
+    stat: "Count",
+    per: "per reader",
+    formula: { num: "Readers enrolled in the range" },
+    caveat: `By the Berlin day each reader was enrolled. ${NL_TEAM}`,
+    tables: [NL_SUBSCRIBER("Period: by the Berlin day each reader was enrolled")],
+    query: {
+      lang: "SQL",
+      text: `with staff as (select id from ap_team_user)
+select s.newsletter, s.source, count(*) as enrolled
+  from newsletter_subscriber s
+ where not exists (select 1 from staff where staff.id = s.user_id)
+   and (s.enrolled_at at time zone 'Europe/Berlin')::date between :from::date and :to::date
+ group by 1, 2
+ order by 1, 2;`,
+    },
+    related: ["emails.nlSubscribers"],
+  },
+  "emails.nlLeft": {
+    label: "Why readers left",
+    what: "The reasons readers gave on the email preferences page when they unsubscribed in the range, each with its share of everyone who left there.",
+    stat: "Count and share",
+    per: "per unsubscribe",
+    formula: {
+      num: "Unsubscribes with this reason",
+      den: "Unsubscribes on the preferences page",
+      mult: "× 100",
+    },
+    caveat: `Only unsubscribes made on the preferences page are here, with the reason picked or none. The mail app's own unsubscribe button skips that page and gives no reason; the issues' Unsubscribed column counts every unsubscribe. A reader who undid it within a day still counts. ${NL_TEAM}`,
+    tables: [T_NL_EVENT, NL_SUBSCRIBER("Joined for the newsletter and to leave the team out")],
+    query: {
+      lang: "SQL",
+      text: `with staff as (select id from ap_team_user)
+select s.newsletter, coalesce(e.reason, 'no reason given') as reason, count(*) as unsubscribes,
+       round(100.0 * count(*) / sum(count(*)) over (partition by s.newsletter), 1) as share_pct
+  from newsletter_preference_event e
+  join newsletter_subscriber s on s.id = e.subscriber_id
+ where e.kind = 'unsubscribed'
+   and not exists (select 1 from staff where staff.id = s.user_id)
+   and (e.created_at at time zone 'Europe/Berlin')::date between :from::date and :to::date
+ group by 1, 2
+ order by 1, 3 desc;`,
+    },
+    related: ["emails.unsubscribed", "emails.nlKept"],
+  },
+  "emails.nlKept": {
+    label: "Kept with less instead",
+    what: "Readers who chose less instead of leaving, in the range: a 30-day pause, or fewer emails or other topics saved on the email preferences page.",
+    good: "up",
+    stat: "Count",
+    per: "per change",
+    formula: { num: "Pauses + changes saved on the preferences page" },
+    caveat: `Each change counts once, so a reader who paused and later changed their topics counts twice. ${NL_TEAM}`,
+    tables: [T_NL_EVENT, NL_SUBSCRIBER("Joined for the newsletter and to leave the team out")],
+    query: {
+      lang: "SQL",
+      text: `with staff as (select id from ap_team_user)
+select s.newsletter, e.kind, count(*) as changes
+  from newsletter_preference_event e
+  join newsletter_subscriber s on s.id = e.subscriber_id
+ where e.kind in ('paused', 'saved')
+   and not exists (select 1 from staff where staff.id = s.user_id)
+   and (e.created_at at time zone 'Europe/Berlin')::date between :from::date and :to::date
+ group by 1, 2
+ order by 1, 2;`,
+    },
+    related: ["emails.nlLeft", "emails.nlSubscribers"],
   },
 };

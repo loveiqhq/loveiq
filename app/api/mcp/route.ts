@@ -3420,6 +3420,8 @@ const PRIVATE_EXACT = [
  */
 const PRIVATE_IN_TABLE: Record<string, readonly string[]> = {
   unlock_feedback: ["note"],
+  // A reader's own words when they left the newsletter.
+  newsletter_subscriber: ["unsubscribe_note"],
 };
 
 const PRIVATE_COLUMN = new RegExp(

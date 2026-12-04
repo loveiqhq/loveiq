@@ -131,6 +131,8 @@ const PERSONAL_IN: Record<string, string[]> = {
   // An unlock-feedback answer's own words and chips, masked like the admin's view of them, and
   // the hash of the link that opens the reader's /why page.
   unlock_feedback: ["note", "chips", "link_hash"],
+  // A reader's own words when they left the newsletter ("Anything else?").
+  newsletter_subscriber: ["unsubscribe_note"],
   // Seedlane's own notes on a short link, keyed as it likes: they can name the person a DM
   // went to, and their keys are not ours to list.
   short_link: ["meta"],

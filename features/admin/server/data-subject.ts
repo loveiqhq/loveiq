@@ -24,6 +24,8 @@
  *       - email_message_event (exported; erased by its ON DELETE CASCADE from survey_submission)
  *       - reader_return (the days they came back; exported, erased by its ON DELETE CASCADE)
  *       - unlock_feedback (the answer to "why didn't you unlock?" and the reader's own words)
+ *       - newsletter_subscriber (the newsletter: progress, choices, why they left in their own
+ *         words) + newsletter_preference_event (each change on the email preferences page)
  *       - personal_report
  *         - personal_report_section
  *         - report_access_token
@@ -451,6 +453,19 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
     `/rest/v1/unlock_feedback?survey_submission_id=${subFilter}&select=*`,
     "uf"
   );
+  // The newsletter: their enrolment, where they are in the series, their choices and, if they
+  // left, why in their own words; and every change they made on the email preferences page.
+  const newsletterRows = await fetchRows<{ id: number }>(
+    `/rest/v1/newsletter_subscriber?survey_submission_id=${subFilter}&select=*`,
+    "nls"
+  );
+  result.exportData!.newsletter_subscriber = newsletterRows;
+  result.exportData!.newsletter_preference_event = newsletterRows.length
+    ? await fetchRows(
+        `/rest/v1/newsletter_preference_event?subscriber_id=in.(${newsletterRows.map((r) => r.id).join(",")})&select=*`,
+        "nle"
+      )
+    : [];
   // report_access_token is keyed by survey_submission_id (NOT personal_report_id
   // — that column does not exist on this table), so it is fetched here with the
   // submission filter, independent of whether a personal_report row exists yet.
@@ -744,6 +759,27 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
       // eslint-disable-next-line no-secrets/no-secrets -- REST path, not a secret
       `/rest/v1/unlock_feedback?survey_submission_id=${subFilter}`,
       "uf",
+      result
+    );
+    // The newsletter row holds the reader's own words when they left. Its cascade from
+    // survey_submission would clear it (and its log through subscriber_id); deleted and counted
+    // here for the same reason as unlock_feedback above.
+    const newsletterIds = (
+      await fetchRows<{ id: number }>(
+        `/rest/v1/newsletter_subscriber?survey_submission_id=${subFilter}&select=id`,
+        "nls"
+      )
+    ).map((r) => r.id);
+    if (newsletterIds.length) {
+      result.rowsAffected.newsletter_preference_event = await deleteWhere(
+        `/rest/v1/newsletter_preference_event?subscriber_id=in.(${newsletterIds.join(",")})`,
+        "nle",
+        result
+      );
+    }
+    result.rowsAffected.newsletter_subscriber = await deleteWhere(
+      `/rest/v1/newsletter_subscriber?survey_submission_id=${subFilter}`,
+      "nls",
       result
     );
     // report_access_token is keyed by survey_submission_id and its FK to
