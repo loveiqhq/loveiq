@@ -1,4 +1,5 @@
 import { SURVEY_FREE_LINE } from "@features/landing/logic/freeClaims";
+import { COMPANY_SITE_URL } from "@shared/seo/structured-data";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 
@@ -31,10 +32,13 @@ const BODY = `# LoveIQ
 ${SURVEY_FREE_LINE} The full report is a paid product, so report pages are
 private and unlisted — see "Not for crawling" below.
 
+LoveIQ is made by Applied Psychometrics UG (haftungsbeschränkt) in Berlin:
+[appliedpsychometrics.org](${COMPANY_SITE_URL}).
+
 ## Core pages
 
 - [Home](${siteUrl}/): what LoveIQ is, the archetypes, and how the assessment works.
-- [About](${siteUrl}/about): the team, the research behind the method, and publications.
+- [About](${siteUrl}/about): the team and the research behind the method.
 - [Glossary](${siteUrl}/glossary): plain-language definitions of the relationship and
   intimacy terms used throughout the reports. The most useful section to read or cite.
 - [Trust Center](${siteUrl}/trust-zone): how data is handled, stored, and protected.

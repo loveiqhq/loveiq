@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import GlossaryTermPage from "@features/glossary/ui/GlossaryTermPage";
 import { getTermBySlug, getAllSlugs, resolveRelatedTerms } from "@/data/glossary-data";
 import { jsonLdString } from "@shared/seo/json-ld";
+import { glossaryTermId, glossaryTermSetId } from "@shared/seo/structured-data";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 
@@ -75,13 +76,13 @@ export default async function Page({ params }: PageProps) {
   const definedTermSchema = {
     "@context": "https://schema.org",
     "@type": "DefinedTerm",
-    "@id": `${siteUrl}/glossary/${slug}#term`,
+    "@id": glossaryTermId(siteUrl, slug),
     name: term.term,
     description: term.definition,
     url: `${siteUrl}/glossary/${slug}`,
     inDefinedTermSet: {
       "@type": "DefinedTermSet",
-      "@id": `${siteUrl}/glossary#glossary`,
+      "@id": glossaryTermSetId(siteUrl),
       name: "LoveIQ Glossary",
       url: `${siteUrl}/glossary`,
     },

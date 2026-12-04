@@ -54,6 +54,7 @@ SEO RULES:
 - Update app/sitemap.ts with the new route.
 - Open Graph images should reference existing assets in public/.
 - Schema.org structured data (JSON-LD) goes in layout.tsx or the page's metadata export.
+- Build its nodes with shared/seo/structured-data.ts and point at that file's fixed @ids (LoveIQ, the company behind it, the glossary); never write an @id by hand. Mark up only what the page shows.
 - app/robots.ts: update if new paths need to be disallowed.
 
 OUTPUT FORMAT:
