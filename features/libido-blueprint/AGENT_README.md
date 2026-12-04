@@ -13,11 +13,14 @@ is the source of truth: when it changes, change the code and the test to match.
 - `logic/score.ts` — `scoreLibidoBlueprint`: answers in, the result to store out (S1 to S17, R1 to R11).
 - `server/store.ts` — the two tables: `libido_blueprint_text` (the licensed wording) and
   `libido_blueprint_response` (one finished survey: answers, result, spec and consent versions).
+- `ui/LibidoBlueprintSurvey.tsx` — the screens. The questions wear the main survey's design, built from
+  its own parts in `features/survey/ui` (card, answer buttons, ring scale, progress, Previous / Next,
+  Auto-advance), as the team agreed on 4 Dec 2026. `ui/Results.tsx` is a first results view.
 - `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the server.
 - `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
   Sanjin's sheet, so the wording never enters the repo.
 - `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the
-  rarity table against its rounding rule.
+  rarity table against its rounding rule; `survey-ui.test.tsx` walks the screens.
 
 **Rules:**
 

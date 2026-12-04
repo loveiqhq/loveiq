@@ -102,6 +102,42 @@ describe("ScaleQuestion", () => {
     expect(phone).toEqual(["34px", "29px", "24px", "21px", "24px", "29px", "34px"]);
   });
 
+  // The Libido Blueprint's 0 to 8 scale: nine points on the same curve, the ends largest.
+  it("runs from min to max on the same ring curve", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<ScaleQuestion question={QUESTION} value={0} onChange={onChange} min={0} max={8} />);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(
+      [0, 1, 2, 3, 4, 5, 6, 7, 8].map((v) => `${v} of 8`)
+    );
+    expect(buttons.map((b) => b.style.getPropertyValue("--ring"))).toEqual([
+      "46px",
+      "40px",
+      "35px",
+      "30px",
+      "27px",
+      "30px",
+      "35px",
+      "40px",
+      "46px",
+    ]);
+    expect(buttons.map((b) => b.style.getPropertyValue("--ring-sm"))).toEqual([
+      "34px",
+      "30px",
+      "27px",
+      "23px",
+      "21px",
+      "23px",
+      "27px",
+      "30px",
+      "34px",
+    ]);
+    expect(screen.getByRole("button", { name: "0 of 8" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "8 of 8" }));
+    expect(onChange).toHaveBeenCalledWith(8);
+  });
+
   it("marks only the picked point as pressed", () => {
     render(<ScaleQuestion question={QUESTION} value={5} onChange={vi.fn()} />);
     for (let v = 1; v <= 7; v++) {
