@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readConsent } from "@shared/consent/consent";
 import ConsentBanner, { CONSENT_CHANGE_EVENT, OPEN_SETTINGS_EVENT } from "../ConsentBanner";
@@ -153,7 +154,8 @@ describe("ConsentBanner", () => {
   });
 
   it("tells PostHog once per page load that it came up, and not once answered", () => {
-    const { rerender } = render(<ConsentBanner offerReviews={false} />);
+    // StrictMode runs every effect twice on mount, as a remount would: still one event.
+    const { rerender } = render(<ConsentBanner offerReviews={false} />, { wrapper: StrictMode });
     rerender(<ConsentBanner offerReviews={true} />);
     expect(analytics.shown).toHaveBeenCalledTimes(1);
     cleanup();

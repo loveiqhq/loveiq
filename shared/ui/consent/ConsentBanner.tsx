@@ -103,9 +103,6 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
       const { categories } = readConsent(document.cookie);
       pushConsentUpdate(categories);
       clearDeclinedCookies(categories);
-      // Clarity forgets an answer between pages (in the EU and UK it then runs without cookies),
-      // so a visitor who allowed analytics is told so on every page, not only when answering.
-      if (categories.analytics) tellClarity(categories);
     });
     window.addEventListener(OPEN_SETTINGS_EVENT, openSettings);
     return () => {
@@ -113,6 +110,20 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
       window.removeEventListener(OPEN_SETTINGS_EVENT, openSettings);
     };
   }, [openSettings]);
+
+  // Clarity forgets an answer between pages (in the EU and UK it then runs without cookies), so a
+  // visitor who allowed analytics is told so on every page, once the page has loaded: Clarity's
+  // stub (public/clarity-init.js, a deferred script) is there by then and queues the call. Not
+  // after Google's tags: up to 6 s later, Clarity would already have started without its cookies.
+  useEffect(() => {
+    const tell = () => {
+      const { categories } = readConsent(document.cookie);
+      if (categories.analytics) tellClarity(categories);
+    };
+    if (document.readyState === "complete") tell();
+    else window.addEventListener("load", tell, { once: true });
+    return () => window.removeEventListener("load", tell);
+  }, []);
 
   // Once per page load while unanswered, for the banner's reach in AP-Analytics (of the people
   // who saw it, how many answered and how many accepted).
