@@ -25,6 +25,7 @@ import {
   EMAIL_QUESTION_ARM_KEY,
   type EmailQuestionArm,
 } from "@shared/experiments/emailQuestionArm";
+import { gaSessionId } from "@features/analytics/ga-session-id";
 
 type GTag = {
   (command: "event", eventName: string, params?: Record<string, unknown>): void;
@@ -399,7 +400,7 @@ export const hasConsent = (category: ConsentCategory) =>
  * server then skips the send, keeping server-side tracking consent-compliant.
  *
  *   `_ga`                = "GA1.1.<clientId-hi>.<clientId-lo>"  → client_id = last two segments
- *   `_ga_<measurement>`  = "GS1.1.<sessionId>.<...>"           → session_id = 3rd segment
+ *   `_ga_<measurement>`  = "GS1.1.<sessionId>.<...>" or, since 2025, "GS2.1.s<sessionId>$o…" → `gaSessionId`
  */
 export const getGaMeasurementContext = (): {
   clientId: string | null;
@@ -413,9 +414,7 @@ export const getGaMeasurementContext = (): {
   const clientId =
     gaParts.length >= 4 ? `${gaParts[gaParts.length - 2]}.${gaParts[gaParts.length - 1]}` : null;
 
-  const gaSession = getCookieValue(GA4_SESSION_COOKIE);
-  const sessionParts = gaSession ? gaSession.split(".") : [];
-  const sessionId = sessionParts.length >= 3 ? (sessionParts[2] ?? null) : null;
+  const sessionId = gaSessionId(getCookieValue(GA4_SESSION_COOKIE));
 
   return { clientId, sessionId, consent };
 };
