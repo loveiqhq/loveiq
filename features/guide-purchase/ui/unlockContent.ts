@@ -1,0 +1,119 @@
+import { GUIDE_GUARANTEE_DAYS, guideEuros } from "@features/guide-purchase/logic/journey";
+
+/**
+ * Every word on the guide's paywall (/mira/guide/unlock). The page is the EUR 1.99 report
+ * gate's (features/report/ui/gate), so its parts say what the gate's say, for the guide. The
+ * six "What's included" lines and the guarantee line are Mark's landing board's (PGF-Landing,
+ * 4 Dec 2026); the rest is proposed wording, Fatih's to change. Sales copy, none of the guide's
+ * own words: safe for the browser.
+ */
+export const UNLOCK_COPY = {
+  back: "Back to the guide",
+  badge: "Body confidence guide",
+  /** The guide's own title, its second line in the brand gradient. */
+  headline: { lead: "Your guide to", emph: "more body confidence in sex" },
+  card: {
+    badge: "One-off · Yours to keep",
+    title: "The full guide",
+    description: "Opens here straight away, and on any device from the link we email you.",
+    priceSuffix: "one time payment",
+    cta: "Unlock now",
+    guarantee: `${GUIDE_GUARANTEE_DAYS}-day money-back guarantee.`,
+    /** `specialists`: shown only where the guide shows its specialist finder. */
+    features: [
+      { text: "The science, in plain words" },
+      { text: "Seven step-by-step practices" },
+      { text: "An eight-week roadmap" },
+      { text: "Our top books and talks" },
+      { text: "A specialist finder", specialists: true },
+      { text: "Mira, for questions along the way" },
+    ] as ReadonlyArray<{ text: string; specialists?: true }>,
+  },
+  paymentsLabel: "Guaranteed Safe & Secure Checkout",
+  inside: {
+    title: { lead: "What’s ", emph: "inside" },
+    practices: "The 7 practices",
+  },
+  why: {
+    title: { lead: "Why get the ", emph: "full guide", tail: "?" },
+    cards: [
+      {
+        green: "Money-back guarantee.",
+        emph: "Zero risk.",
+        body: `If the guide isn’t right for you, reply to your confirmation email within ${GUIDE_GUARANTEE_DAYS} days and we’ll refund you in full.`,
+      },
+      {
+        lead: "Built on ",
+        emph: "the research",
+        body: "The guide draws on peer-reviewed studies and leading books on body image and sex, and names every source.",
+      },
+      {
+        lead: "Small steps, ",
+        emph: "from 2 minutes a day",
+        body: "Seven short practices, alone or with a partner, in an order that builds week by week.",
+      },
+      {
+        lead: "Mira, ",
+        emph: "for your questions",
+        body: "Mira, your private body-confidence companion, is there for any question along the way.",
+      },
+    ] as ReadonlyArray<{ green?: string; lead?: string; emph: string; body: string }>,
+  },
+  /** The sticky bar is the gate's own (GateStickyBar), its guarantee lines too; only its button reads here. */
+  sticky: {
+    cta: (priceCents: number) => `Unlock for ${guideEuros(priceCents)} now`,
+  },
+  checkout: {
+    starting: "Opening secure checkout…",
+    failed: "We couldn’t prepare secure checkout right now. Please try again.",
+    unreachable: "We couldn’t reach Stripe right now. Please try again.",
+    tooMany: "Too many attempts in a row. Please wait a minute and try again.",
+    expired: "This page has expired. Please reload it and try again.",
+  },
+  /** Why the reader is here: the email's link didn't open the guide, or checkout was left. */
+  notices: {
+    invalid:
+      "That link didn’t open the guide. Use the whole link from your confirmation email, or get the guide below.",
+    refunded: "This purchase was refunded, so the guide is locked again.",
+    unpaid:
+      "Your payment hasn’t gone through yet. Once it has, the link in your email opens the guide.",
+    error: "We couldn’t open the guide just now. Please try your link again in a moment.",
+    cancelled: "Checkout was cancelled, so nothing was charged.",
+  },
+} as const;
+
+export type UnlockNotice = keyof typeof UNLOCK_COPY.notices;
+
+/** The notice a `?open=` (from /mira/guide/open) or `?checkout=cancelled` asks for, or null. */
+export function unlockNoticeOf(query: {
+  open?: string | string[];
+  checkout?: string | string[];
+}): UnlockNotice | null {
+  if (query.checkout === "cancelled") return "cancelled";
+  const open = query.open;
+  return open === "invalid" || open === "refunded" || open === "unpaid" || open === "error"
+    ? open
+    : null;
+}
+
+/**
+ * Every word on the page Stripe sends a buyer back to (/mira/guide/checkout), as pay to start's
+ * return page says them, for the guide.
+ */
+export const STATUS_COPY = {
+  title: "Checkout status",
+  back: "Back to the guide",
+  verifying: "Verifying your payment…",
+  received: "Payment received. Your guide opens as soon as it’s confirmed…",
+  completeLead: "Payment complete.",
+  completeRest: " Your guide is open. Taking you there now…",
+  open: "Open my guide",
+  tryAgain: "Try again",
+  missing: "We couldn’t find a checkout session. Go back and try again; nothing was charged.",
+  failed: "The payment didn’t go through, so nothing was charged.",
+  refunded: "This payment was refunded, so it no longer opens the guide.",
+  unknown:
+    "We couldn’t find this checkout. If you paid, the link in your confirmation email opens the guide.",
+  slow: "Your payment is still being confirmed. We’ll email you the moment it is; you can close this page.",
+  error: "We couldn’t verify the payment. Please reload this page in a moment.",
+} as const;
