@@ -180,6 +180,11 @@ describe("the guide's checkout status page", () => {
       render(<GuideCheckoutStatus />);
       await flush();
       expect(copy()).toBe(STATUS_COPY.missing);
+      // A buyer who paid can land here without the session (a new tab, a lost link): the page
+      // can't know whether they paid, so it points to the email's link and never says nothing
+      // was charged.
+      expect(copy()).toContain("confirmation email");
+      expect(copy()).not.toContain("nothing was charged");
       cleanup();
     }
     expect(fetchMock).not.toHaveBeenCalled();
