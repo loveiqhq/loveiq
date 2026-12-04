@@ -18,6 +18,7 @@ vi.mock("@features/guide-purchase/server/emails/confirmation", () => ({
 }));
 vi.mock("@features/guide-purchase/server/purchase", () => ({
   findPurchaseById: vi.fn(),
+  findRecentPaidGuideDuplicate: vi.fn(),
   markPurchaseExpired: vi.fn(),
   markPurchasePaid: vi.fn(),
   markPurchaseRefundedUnconfirmed: vi.fn(),
@@ -30,6 +31,7 @@ import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
 import { sendGuideConfirmationEmail } from "@features/guide-purchase/server/emails/confirmation";
 import {
   findPurchaseById,
+  findRecentPaidGuideDuplicate,
   markPurchaseExpired,
   markPurchasePaid,
   markPurchaseRefundedUnconfirmed,
@@ -135,6 +137,7 @@ beforeEach(() => {
   );
   vi.mocked(setPurchaseSession).mockResolvedValue(true);
   vi.mocked(sendGuideConfirmationEmail).mockResolvedValue(true);
+  vi.mocked(findRecentPaidGuideDuplicate).mockResolvedValue(null);
   delete process.env.ADMIN_TEST_EMAIL_REGEX;
   __resetStaffEmailRegexForTests();
 });
@@ -204,6 +207,35 @@ describe("confirmGuideSession", () => {
     );
     expect(failed?.[0].channel).toBe("ops");
     expect(failed?.[0].text).toContain("#7");
+  });
+
+  it("tells #ops when the same address paid for the guide twice within 48 hours", async () => {
+    vi.mocked(findRecentPaidGuideDuplicate).mockResolvedValue(row({ id: 5, status: "paid" }));
+    await confirm(checkoutSession());
+    const asked = vi.mocked(findRecentPaidGuideDuplicate).mock.calls[0]?.[0];
+    expect(asked).toMatchObject({
+      customerEmail: "buyer@example.com",
+      guide: "body_confidence",
+      excludeId: 7,
+    });
+    expect(Math.abs(Date.now() - 48 * 60 * 60 * 1000 - asked!.since.getTime())).toBeLessThan(5_000);
+    const alert = mockNotifySlack.mock.calls.find(
+      ([input]) => input.kind === "guide_double_payment"
+    );
+    expect(alert?.[0].channel).toBe("ops");
+    expect(alert?.[0].text).toContain("#5");
+    expect(alert?.[0].text).toContain("#7");
+    expect(alert?.[0].text).not.toContain("buyer@example.com");
+  });
+
+  it("says nothing of a first purchase, and looks for no twin without an email", async () => {
+    await confirm(checkoutSession());
+    expect(findRecentPaidGuideDuplicate).toHaveBeenCalledTimes(1);
+    const twice = ([input]: Array<{ kind?: string }>) => input.kind === "guide_double_payment";
+    expect(mockNotifySlack.mock.calls.some(twice)).toBe(false);
+    vi.mocked(findRecentPaidGuideDuplicate).mockClear();
+    await confirm(checkoutSession({ customer_details: { email: null } }));
+    expect(findRecentPaidGuideDuplicate).not.toHaveBeenCalled();
   });
 
   it("runs nothing twice: a row another path already flipped reports paid", async () => {

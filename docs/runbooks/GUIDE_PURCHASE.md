@@ -63,6 +63,9 @@ within 14 days of paying.
 - `guide_paid_without_purchase`: a paid session matches no row. Refund it in Stripe, or add the
   row by hand with the session's ids and `status = 'paid'`, then send the link.
 - `guide_second_paid_session`: one purchase was paid twice. Refund the second payment.
+- `guide_double_payment`: one email address bought the guide twice within 48 hours (two tabs, or
+  the paywall on a second device). Both links open the guide. Refund one if they ask; the second
+  may be a gift for someone else.
 - `guide_async_payment_failed`: a delayed payment method failed; the guide stays locked. Nothing
   to do unless the buyer writes.
 - `guide_refund`, `stripe_dispute_opened`, `stripe_dispute_resolved`: what changed, and whether

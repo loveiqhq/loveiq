@@ -18,12 +18,16 @@ import { escapeSlack, maskEmail, notifySlack } from "@shared/observability/slack
 import { sendGuideConfirmationEmail } from "./emails/confirmation";
 import {
   findPurchaseById,
+  findRecentPaidGuideDuplicate,
   markPurchaseExpired,
   markPurchasePaid,
   markPurchaseRefundedUnconfirmed,
   setPurchaseSession,
   type GuidePurchase,
 } from "./purchase";
+
+/** How far back a second payment from the same address counts as paying twice (pay to start's). */
+const DUPLICATE_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 /**
  * Settles a guide's Checkout session against its purchase: the one place that decides whether a
@@ -354,6 +358,25 @@ export async function runGuideFirstPaymentEffects({
         username: "ops_alerts",
       })
     );
+  }
+
+  if (email) {
+    await step("duplicate", async () => {
+      const duplicate = await findRecentPaidGuideDuplicate({
+        customerEmail: email,
+        guide: purchase.guide,
+        excludeId: purchase.id,
+        since: new Date(Date.now() - DUPLICATE_WINDOW_MS),
+      });
+      if (!duplicate) return;
+      await notifySlack({
+        channel: "ops",
+        kind: "guide_double_payment",
+        text: `${internalTag}:warning: Body confidence guide: ${escapeSlack(maskEmail(email))} paid twice within 48 hours (purchases #${duplicate.id} and #${purchase.id}). Each opens the guide through its own link; refund one if they ask (docs/runbooks/GUIDE_PURCHASE.md).`,
+        username: "ops_alerts",
+        context: { purchaseId: purchase.id },
+      });
+    });
   }
 }
 
