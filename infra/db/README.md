@@ -27,14 +27,16 @@ Objects stay owned by `postgres`, as on Supabase: run DDL after `SET ROLE postgr
 
 ## Migrations
 
-Apply a migration file over the tunnel, as `postgres`, then record it in the ledger the drift check reads:
+Apply a migration file over the tunnel, as `postgres`, with a lock timeout, then record it in the ledger the drift check reads:
 
 ```bash
-psql "…" -v ON_ERROR_STOP=1 -c 'set role postgres' -f supabase/migrations/<version>_<name>.sql
+psql "…" -v ON_ERROR_STOP=1 -c "set lock_timeout = '5s'" -c 'set role postgres' -f supabase/migrations/<version>_<name>.sql
 psql "…" -c "insert into supabase_migrations.schema_migrations (version, name) values ('<version>', '<name>')"
 ```
 
-PostgREST reloads its schema by itself (`pgrst_watch` event trigger from `bootstrap.sql`).
+Always set the lock timeout. A DDL statement waiting for a table's lock makes every later query on that table wait behind it, and the weekly backup's `pg_dump` (Sundays 03:41 UTC, about 15 minutes) holds a share lock on every table while it runs. With the timeout, a busy table makes the migration fail in 5 seconds instead of stalling the site: run it again.
+
+PostgREST reloads its schema by itself after a schema change (`pgrst_ddl_watch` and `pgrst_drop_watch`, Supabase's event triggers, from `bootstrap.sql`).
 
 ## A new instance (rebuild or a new stage)
 
