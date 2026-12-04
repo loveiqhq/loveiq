@@ -64,7 +64,8 @@ function atCard(el: HTMLElement): boolean {
  *   never while it moves. And if the reader is further down than the new card's top, its top
  *   comes into view (`anchor`, or the strip itself).
  *
- * On wider screens one card shows at a time and none of this runs: `glide` does nothing there.
+ * On wider screens one card shows at a time and none of this runs: `glide` only notes the card,
+ * so a turn to portrait finds it at rest.
  */
 export function useSwipeTrack(
   index: number,
@@ -97,22 +98,29 @@ export function useSwipeTrack(
   }, []);
 
   /** Scrolls the strip to card i, from a tap: the component marks the card itself. */
-  const glide = useCallback((i: number, smooth = true) => {
-    const el = ref.current;
-    if (!el || el.children.length === 0) return;
-    const k = Math.max(0, Math.min(el.children.length - 1, i));
-    shown.current = k;
-    if (!phone()) return;
-    const left = restAt(el, k);
-    if (Math.abs(el.scrollLeft - left) <= NEAR_PX) {
-      held.current = null;
-      return;
-    }
-    held.current = k;
-    const behavior: ScrollBehavior = smooth && !reduced() ? "smooth" : "auto";
-    if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior });
-    else el.scrollLeft = left;
-  }, []);
+  const glide = useCallback(
+    (i: number, smooth = true) => {
+      const el = ref.current;
+      if (!el || el.children.length === 0) return;
+      const k = Math.max(0, Math.min(el.children.length - 1, i));
+      shown.current = k;
+      const left = phone() ? restAt(el, k) : null;
+      if (left === null || Math.abs(el.scrollLeft - left) <= NEAR_PX) {
+        // Nothing to glide: a wider screen shows the card at once, and the browser's own jump to
+        // a #practice-N anchor may have put the strip there already. The card is at rest, so it
+        // takes its height now, and a later rest on it (or a turn to portrait) moves nothing.
+        held.current = null;
+        rested.current = k;
+        fit();
+        return;
+      }
+      held.current = k;
+      const behavior: ScrollBehavior = smooth && !reduced() ? "smooth" : "auto";
+      if (typeof el.scrollTo === "function") el.scrollTo({ left, behavior });
+      else el.scrollLeft = left;
+    },
+    [fit]
+  );
 
   useEffect(() => {
     const el = ref.current;
