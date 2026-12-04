@@ -4,19 +4,19 @@
 
 **Purpose:** LoveIQ's paid guides. Today one: the body confidence guide at `/mira/guide`, built 2 Dec 2026 from Mark's board "MVP v2 · Body confidence guide (comments actioned)" (Claude Design canvas `LWRXbzr1fyaNCoHEPwkgBB`: `MVP-v2.dc.html` at 1280px, `MVP-v2-mobile*.dc.html` at 390px, the lead survey steps and the two "Acceptance criteria" boards).
 
-**Entry:** `app/mira/guide/page.tsx` → `server/access.ts` `canReadGuide()` → `ui/GuideLocked.tsx`, or `ui/GuidePage.tsx` with `server/content.ts` `GUIDE_CONTENT`.
+**Entry:** `app/mira/guide/page.tsx` → `server/access.ts` `guideAccess()` → `ui/GuidePage.tsx` with `server/content.ts` `GUIDE_CONTENT` (the whole guide), or `ui/GuideHalfOpen.tsx` with `GUIDE_FREE_CONTENT` (its free half, for a reader who hasn't bought it while it sells).
 
 **Cells:**
 
-- `content/`: the guide's copy, word for word from the board (`body-confidence.ts` prose, `body-confidence-lists.ts` lists). Paid copy: **no browser code may import it, directly or through another module** (`__tests__/security/premium-content-bundle.test.ts`, `__tests__/security/guide-content-graph.test.ts`). It reaches the page only as props from the server page, so a locked reader's HTML holds none of it (`tests/guide-page.test.tsx`). No comment or CSS may quote it either: production serves source maps and the repo is public.
+- `content/`: the guide's copy, word for word from the board (`body-confidence.ts` prose, `body-confidence-lists.ts` lists). Paid copy: **no browser code may import it, directly or through another module** (`__tests__/security/premium-content-bundle.test.ts`, `__tests__/security/guide-content-graph.test.ts`). It reaches the page only as props from the server page; the free half gets only `GUIDE_FREE_CONTENT`, so its HTML holds none of the locked sections' words (`tests/guide-page.test.tsx`). `LOCKED` is what the locked cards say instead. No comment or CSS may quote the paid copy either: production serves source maps and the repo is public.
 - `outline.ts`: what may be shown outside the guide (each practice's number, name, time, moment and stage; the menu's sections). Mira's search, picks, check pages and links use it; `tests/guide-outline.test.ts` keeps it equal to the copy.
 - `server/`: `access.ts` (switches), `content.ts` (the copy as one prop bag), `events.ts` (each event's detail checked).
 - `events.ts`: the KPI events, sent by `ui/track.ts` to `/api/mira/event` and logged in `mira_event` as `guide_<name>`. A detail is an id or a number, never words; a message typed in Mira's card is counted bare (`mira_message`), and a chip by its place among the board's six or by its kind (`mira_chip`: `1`..`6`, `followup`, `intake`).
 - `ui/`: one component per board section; client components only where the board is interactive. Tailwind classes carry the board's exact values (`ap-*` tokens where a color equals one); `ui/guide.css` holds the rest under `.bcg`, every rule inside `:where()` so utilities win. The board has no CSS reset: sized boxes with padding or a border are content-box there, so they are here. A strip that swipes sideways is a tab stop while it scrolls (`ScrollStrip`, `useScrollTabStop`), so a keyboard reaches what a finger does.
 
-**Switches** (`system_flags`, no seed rows, so both read off):
+**Switches** (`system_flags`, no seed rows, so both read off in production):
 
-- `guide_paywall`: on locks the guide (the €3.99 checkout is the next piece). Fails open.
+- `guide_paywall`: sells the guide for €3.99 (option A, Fatih 4 Dec 2026). Always on in local, preview and staging builds (`features/guide-purchase/server/paywall.ts`). A reader who hasn't bought it gets the free half: the hero, the credibility quote, the intro, "Is this you?", the help and the sources, and each other section as a locked card at its own anchor (`#why` with `#chat`, `#practices` with the outline's `#practice-1` … `#practice-7`, `#library`, `#experts`), each linking to the paywall (`/mira/guide/unlock`). A paid purchase's cookie opens the whole guide (`features/guide-purchase`). `?preview=1` shows the whole guide outside production, for review. Fails open: a failed switch read, or a failed lookup of a well-formed cookie, opens the guide.
 - `guide_specialists`: shows "Find a qualified specialist" in production; local, preview and staging builds always show it. Off until Eman agrees how leads are kept (Mark set the promise to 3 days on 3 Dec). The form stores and sends nothing.
 
 **Mira depends on it:** `features/mira/content/guide.ts` makes Mira's practices (her prompt's steps) from this copy, server-side only. Her replies link to `#practice-1` … `#practice-7`; `ui/PracticeCarousel.tsx` opens the practice a hash names.
@@ -27,4 +27,4 @@
 
 **Belongs:** guide pages, their copy, switches and events.
 
-**Does NOT belong:** Mira's chat or coaches (`features/mira`), payments (`features/checkout`).
+**Does NOT belong:** Mira's chat or coaches (`features/mira`), payments (`features/checkout`; the guide's own purchase, checkout and paywall page are `features/guide-purchase`).

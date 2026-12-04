@@ -5,13 +5,18 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@features/guides/server/access", () => ({
-  canReadGuide: vi.fn(),
+  guideAccess: vi.fn(),
   showSpecialists: vi.fn(),
 }));
-// A visitor in Germany, as the hosting platform tells the page.
+// A visitor in Germany, as the hosting platform tells the page, and the cookies they send.
+const req = vi.hoisted(() => ({ cookie: "" }));
 vi.mock("next/headers", () => ({
   headers: async () =>
-    new Headers({ "x-vercel-ip-country": "DE", "cloudfront-viewer-country": "DE" }),
+    new Headers({
+      "x-vercel-ip-country": "DE",
+      "cloudfront-viewer-country": "DE",
+      ...(req.cookie ? { cookie: req.cookie } : {}),
+    }),
 }));
 // Signed out, and never stopped as under 18 (Mira's own checks, read by the page as /mira's).
 const account = vi.hoisted(() => ({ signedIn: false, minor: false }));
@@ -28,28 +33,72 @@ import MiraGuidePage, { dynamic, metadata } from "@/app/mira/guide/page";
 import * as COPY from "@features/guides/content/body-confidence";
 import * as LISTS from "@features/guides/content/body-confidence-lists";
 import { NAV_SECTIONS } from "@features/guides/content/body-confidence-lists";
-import { canReadGuide, showSpecialists } from "@features/guides/server/access";
+import { GUIDE_SECTIONS, PRACTICE_OUTLINE } from "@features/guides/outline";
+import { guideAccess, showSpecialists } from "@features/guides/server/access";
+import { GUIDE_FREE_CONTENT } from "@features/guides/server/content";
 
 /** The guide's page (/mira/guide): who sees what, and the anchors Mira links to. */
 
-const page = async () =>
-  new DOMParser().parseFromString(
-    renderToString((await MiraGuidePage()) as ReactElement),
-    "text/html"
-  );
+const view = async (searchParams: Record<string, string> = {}) =>
+  (await MiraGuidePage({ searchParams: Promise.resolve(searchParams) })) as ReactElement;
 
-/** Every sentence-long string of the guide's paid copy (its title and link preview are public). */
-function paidLines(): string[] {
+const page = async (searchParams: Record<string, string> = {}) =>
+  new DOMParser().parseFromString(renderToString(await view(searchParams)), "text/html");
+
+const TOKEN = `gde_${"t".repeat(32)}`;
+
+/** What the outline may show anywhere (features/guides/outline.ts): practice names, stages… */
+const OUTLINE = new Set<string>([
+  ...PRACTICE_OUTLINE.flatMap((p) => [p.name, p.time, p.when, p.stage]),
+  ...GUIDE_SECTIONS.map((s) => s.title),
+  ...NAV_SECTIONS.map(([, label]) => label),
+]);
+
+/** Every string in a piece of content, however deep. */
+function strings(v: unknown, out: string[] = []): string[] {
+  if (typeof v === "string") out.push(v);
+  else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
+  else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out));
+  return out;
+}
+
+/** The free half's own words: the sources footer names the same papers the theory cites. */
+const FREE = strings(GUIDE_FREE_CONTENT).join("\n");
+
+/**
+ * Every string of the sections the free half locks (the theory, Mira's card, the practices and
+ * their roadmap, the library, the specialists), long enough to be the guide's own words, less
+ * what the free half says itself.
+ */
+function lockedLines(): string[] {
   const out: string[] = [];
   const walk = (v: unknown) => {
-    if (typeof v === "string") {
-      if (v.length >= 30 && !v.startsWith("/") && !v.startsWith("http")) out.push(v);
-    } else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    for (const s of strings(v)) {
+      if (s.length < 20 || s.startsWith("/") || s.startsWith("http")) continue;
+      if (!OUTLINE.has(s) && !FREE.includes(s)) out.push(s);
+    }
   };
-  const { GUIDE_META: _meta, LOCKED: _locked, ...paid } = COPY;
-  walk(paid);
-  walk(LISTS);
+  [
+    COPY.THEORY,
+    COPY.MIRA_PREVIEW,
+    COPY.PRACTICE_COPY,
+    COPY.LIBRARY_COPY,
+    COPY.SPECIALISTS,
+    LISTS.PRACTICES,
+    LISTS.STAGES,
+    LISTS.WEEKS,
+    LISTS.WHY_TABS,
+    LISTS.SHIFTS,
+    LISTS.MORE_BELIEFS,
+    LISTS.CHAT_START,
+    LISTS.CHAT_START_CHIPS,
+    LISTS.LIBRARY,
+    LISTS.LIBRARY_TABS,
+    LISTS.TOP3,
+    LISTS.PAPERS,
+    LISTS.SPECIALIST_EXAMPLES,
+    LISTS.MATCH_QUESTIONS,
+  ].forEach(walk);
   return out;
 }
 
@@ -61,7 +110,8 @@ const said = (doc: Document) =>
   ].join("\n");
 
 beforeEach(() => {
-  vi.mocked(canReadGuide).mockResolvedValue(true);
+  vi.clearAllMocks();
+  vi.mocked(guideAccess).mockResolvedValue("full");
   vi.mocked(showSpecialists).mockResolvedValue(true);
 });
 afterEach(cleanup);
@@ -103,24 +153,8 @@ describe("the guide's page", () => {
     expect(doc.body.textContent).not.toContain(COPY.SPECIALISTS.intro);
   });
 
-  it("holds none of the guide once the paywall's switch is on, only its one line", async () => {
-    vi.mocked(canReadGuide).mockResolvedValue(false);
-    const doc = await page();
-    expect(doc.body.textContent).toContain(COPY.LOCKED.text);
-    const text = said(doc);
-    expect(paidLines().filter((line) => text.includes(line))).toEqual([]);
-    expect(showSpecialists).not.toHaveBeenCalled();
-  });
-
-  it("would catch it: the open page says hundreds of those lines", async () => {
-    const text = said(await page());
-    const lines = paidLines();
-    expect(lines.length).toBeGreaterThan(200);
-    expect(lines.filter((line) => text.includes(line)).length).toBeGreaterThan(150);
-  });
-
   it("gives Mira's card the visitor's country: after a crisis message, their lines come first", async () => {
-    render((await MiraGuidePage()) as ReactElement);
+    render(await view());
     const box = screen.getByRole("textbox", { name: COPY.MIRA_PREVIEW.inputLabel });
     fireEvent.change(box, { target: { value: "I want to end my life" } });
     fireEvent.keyDown(box, { key: "Enter" });
@@ -141,7 +175,7 @@ describe("the guide's page", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render((await MiraGuidePage()) as ReactElement);
+      render(await view());
       fireEvent.click(screen.getByRole("button", { name: LISTS.CHAT_START_CHIPS[0] }));
       expect(document.getElementById("mira-consent")).toBeNull();
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -158,12 +192,26 @@ describe("the guide's page", () => {
   it("and a browser or account stopped as under 18 gets her one refusal, with nothing to tap", async () => {
     account.minor = true;
     try {
-      render((await MiraGuidePage()) as ReactElement);
+      render(await view());
       expect(screen.getByText("Mira is only for adults.")).toBeVisible();
       expect(document.querySelectorAll("#chat .m-chips button")).toHaveLength(0);
     } finally {
       account.minor = false;
     }
+  });
+
+  it("asks for the reader's purchase cookie, and for the review view only with ?preview=1", async () => {
+    req.cookie = `theme=dark; __liq_gd=${TOKEN}`;
+    try {
+      await page({ preview: "1" });
+      expect(guideAccess).toHaveBeenLastCalledWith({ token: TOKEN, preview: true });
+      await page({ preview: "yes" });
+      expect(guideAccess).toHaveBeenLastCalledWith({ token: TOKEN, preview: false });
+    } finally {
+      req.cookie = "";
+    }
+    await page();
+    expect(guideAccess).toHaveBeenLastCalledWith({ token: null, preview: false });
   });
 
   it("is drawn per request, like Mira's other pages, so a switch applies without a deploy", () => {
@@ -173,5 +221,51 @@ describe("the guide's page", () => {
   it("is titled for LoveIQ and kept out of search, like Mira's other pages", () => {
     expect(metadata.title).toBe("Body confidence guide | LoveIQ");
     expect(metadata.robots).toEqual({ index: false, follow: false });
+  });
+});
+
+describe("the guide's free half (guide_paywall on, not bought)", () => {
+  beforeEach(() => vi.mocked(guideAccess).mockResolvedValue("locked"));
+
+  it("shows the hero, Is this you? and the help, and a lock wherever the menu and Mira point", async () => {
+    const doc = await page();
+    expect(doc.querySelector("h1")?.textContent).toBe("Your guide to more body confidence in sex");
+    expect(doc.getElementById("for-you")?.textContent).toContain(COPY.FOR_YOU.title);
+    expect(doc.body.textContent).toContain(COPY.HELP.title);
+    expect(doc.querySelector("footer")?.textContent).toContain(COPY.SOURCES.note);
+    for (const [id] of NAV_SECTIONS) expect(doc.getElementById(id), id).not.toBeNull();
+    expect(doc.getElementById("chat"), "Mira's card").not.toBeNull();
+    for (const p of PRACTICE_OUTLINE) {
+      expect(doc.getElementById(`practice-${p.number}`)?.textContent, p.name).toContain(p.name);
+    }
+  });
+
+  it("sends every lock to the paywall, at the price on sale", async () => {
+    const doc = await page();
+    const links = [...doc.querySelectorAll('a[href="/mira/guide/unlock"]')];
+    expect(links).toHaveLength(4);
+    for (const a of links) expect(a.textContent).toContain("Unlock the full guide · €3.99");
+  });
+
+  it("holds none of the locked sections' words: theory, practice steps, library, Mira's first words", async () => {
+    const text = said(await page());
+    expect(lockedLines().filter((line) => text.includes(line))).toEqual([]);
+  });
+
+  it("would catch it: the whole guide says over a hundred of those lines", async () => {
+    vi.mocked(guideAccess).mockResolvedValue("full");
+    const text = said(await page());
+    expect(lockedLines().filter((line) => text.includes(line)).length).toBeGreaterThan(100);
+  });
+
+  it("asks no rating of a guide not yet read", async () => {
+    expect(said(await page())).not.toContain(COPY.RATE.label);
+  });
+
+  it("leaves the specialists' lock out where they may not show", async () => {
+    vi.mocked(showSpecialists).mockResolvedValue(false);
+    const doc = await page();
+    expect(doc.getElementById("experts")).toBeNull();
+    expect(doc.querySelectorAll('a[href="/mira/guide/unlock"]')).toHaveLength(3);
   });
 });

@@ -6,6 +6,7 @@ import {
   HERO,
   INTRO,
   LIBRARY_COPY,
+  LOCKED,
   MIRA_PREVIEW,
   PRACTICE_COPY,
   RATE,
@@ -78,3 +79,25 @@ export const GUIDE_CONTENT = {
 };
 
 export type GuideContent = typeof GUIDE_CONTENT;
+
+/**
+ * All the guide's free half may draw (features/guides/ui/GuideHalfOpen.tsx): the hero, the
+ * credibility quote, the intro, "Is this you?", the help, the sources and the share sheet, and
+ * what the locked sections say instead of their words. Nothing else of the guide goes in, so a
+ * reader who hasn't bought it is never sent the rest, even as a prop.
+ */
+export const GUIDE_FREE_CONTENT = {
+  header: HEADER,
+  navSections: NAV_SECTIONS,
+  hero: HERO,
+  credibility: CREDIBILITY,
+  intro: INTRO,
+  forYou: FOR_YOU,
+  typical: TYPICAL,
+  help: HELP,
+  sources: SOURCES,
+  share: SHARE,
+  locked: LOCKED,
+};
+
+export type GuideFreeContent = typeof GUIDE_FREE_CONTENT;
