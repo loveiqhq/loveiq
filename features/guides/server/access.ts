@@ -1,10 +1,12 @@
 /**
- * Who may read the body confidence guide (/mira/guide), and where its specialist lead form shows.
+ * Who reads the whole body confidence guide (/mira/guide), and where its specialist lead form
+ * shows.
  *
- * guide_paywall: the guide goes behind a €3.99 paywall (sync 2 Dec 2026). Until the checkout is
- * built the switch stays off, and as it has no row in system_flags it reads off: the guide is
- * open to everyone, as it has been since 1 Dec. Like every switch it fails open (a database
- * error reads as its default), so an outage never locks out a reader.
+ * guide_paywall: the guide sells for €3.99 (sync 2 Dec 2026; option A, Fatih 4 Dec: the hero
+ * and "Is this you?" stay free, the rest shows locked). It is on in local, preview and staging
+ * builds, and in production only once its row says so (features/guide-purchase/server/paywall.ts);
+ * until then the guide stays open to everyone, as it has been since 1 Dec. A reader who bought it
+ * holds the purchase's token in a cookie, which opens the whole guide.
  *
  * guide_specialists: the board's "Find a qualified specialist" lead survey asks for an email and
  * a city, and promises matches "within 3 days" (Mark, 3 Dec 2026). It shows on local, preview and
@@ -12,11 +14,43 @@
  * kept. Fatih, 2 Dec 2026: "Build it, keep it off". Until then the form stores and sends
  * nothing.
  */
+import { GUIDE_TOKEN_REGEX } from "@features/guide-purchase/logic/journey";
+import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
+import { hasPaidGuide } from "@features/guide-purchase/server/purchase";
 import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
+import logger from "@shared/observability/logger";
 
-export async function canReadGuide(): Promise<boolean> {
-  return !(await isFeatureEnabled("guide_paywall", false));
+export type GuideAccess = "full" | "locked";
+
+/**
+ * "full" draws the whole guide; "locked" its free half, with the rest behind the paywall.
+ *
+ * - The paywall off: the whole guide, for everyone.
+ * - `preview` (?preview=1) outside production: the whole guide, so it can still be reviewed
+ *   where the paywall is always on. Production ignores it.
+ * - Otherwise the reader's purchase token (`token`, from their cookie) must be a paid purchase.
+ *   Anything that isn't shaped like a token is never looked up, so a made-up cookie opens
+ *   nothing. A lookup that fails reads as paid, as the switch fails open: an outage never locks
+ *   out a buyer, and a token has to be well formed to get that far.
+ */
+export async function guideAccess({
+  token,
+  preview,
+}: {
+  token: string | null;
+  preview: boolean;
+}): Promise<GuideAccess> {
+  if (!(await guidePaywallOn())) return "full";
+  if (preview && isNonProdDeploy()) return "full";
+  if (!token || !GUIDE_TOKEN_REGEX.test(token)) return "locked";
+  try {
+    return (await hasPaidGuide(token)) ? "full" : "locked";
+  } catch {
+    // Not logged with the error: a timeout's message carries the URL, and with it the token.
+    logger.warn("guide purchase: access lookup failed, the guide opens (fails open)");
+    return "full";
+  }
 }
 
 export async function showSpecialists(): Promise<boolean> {

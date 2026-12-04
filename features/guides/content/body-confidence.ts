@@ -458,10 +458,18 @@ export const RATE = {
 };
 
 /**
- * While the paywall switch is on and the reader hasn't bought the guide (the checkout is the
- * next piece): one line, and none of the guide's words.
+ * The guide's free half, for a reader who hasn't bought it (option A, Fatih 4 Dec 2026): what
+ * each locked section holds, told without its words, and the way to the paywall. The page adds
+ * the price on sale to `unlock`. Proposed wording, Fatih's to change.
  */
 export const LOCKED = {
-  title: "Your guide to more body confidence in sex",
-  text: "This guide is part of LoveIQ’s paid guides. Buying it opens here soon.",
+  badge: "In the full guide",
+  unlock: "Unlock the full guide",
+  why: "Where the outside view of your body comes from, why it switches on during sex, and the beliefs that keep it going. Mira is there for your questions along the way.",
+  practices:
+    "Seven short practices in three stages, step by step, alone or with a partner. Each one says when it helps most.",
+  library:
+    "Our top books, podcasts and talks, the people worth following, and the research behind this guide.",
+  experts:
+    "Answer a few questions and we’ll help you find a qualified specialist, wherever you are.",
 };

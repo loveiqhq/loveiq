@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { GUIDE_META, LOCKED } from "@features/guides/content/body-confidence";
-import { canReadGuide, showSpecialists } from "@features/guides/server/access";
-import { GUIDE_CONTENT } from "@features/guides/server/content";
-import { GuideLocked } from "@features/guides/ui/GuideLocked";
+import { readGuideToken } from "@features/guide-purchase/logic/journey";
+import { GUIDE_META } from "@features/guides/content/body-confidence";
+import { guideAccess, showSpecialists } from "@features/guides/server/access";
+import { GUIDE_CONTENT, GUIDE_FREE_CONTENT } from "@features/guides/server/content";
+import { GuideHalfOpen } from "@features/guides/ui/GuideHalfOpen";
 import { GuidePage } from "@features/guides/ui/GuidePage";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { headerCountry } from "@features/mira/server/crisis";
 import { isMinor } from "@features/mira/server/minor";
 import { getMiraAccount } from "@features/mira/server/session";
 
-// Drawn per request, like every Mira page: the guide's two switches apply as they change.
+// Drawn per request, like every Mira page: the guide's switches, and the reader's purchase.
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
@@ -21,18 +22,31 @@ export const metadata: Metadata = {
 
 /**
  * The body confidence guide (features/guides). Mira links to its practices by number
- * (#practice-1 to 7). With the paywall's switch on, the page holds none of the guide. Its Mira
- * card is the real Mira: like /mira's page, this one reads whether the visitor is signed in and
- * whether this browser or account was stopped as under 18 (unsure is not stopped: the chat route
- * still stops every message). The visitor's country orders the support lines she shows.
+ * (#practice-1 to 7). While it sells (features/guides/server/access.ts), a reader who hasn't
+ * bought it gets its free half, which holds none of the rest; `?preview=1` shows the whole guide
+ * outside production, for review. The whole guide's Mira card is the real Mira: like /mira's
+ * page, this one reads whether the visitor is signed in and whether this browser or account was
+ * stopped as under 18 (unsure is not stopped: the chat route still stops every message). The
+ * visitor's country orders the support lines she shows.
  */
-export default async function MiraGuidePage() {
-  if (!(await canReadGuide())) return <GuideLocked copy={LOCKED} />;
-  const [specialists, request, account] = await Promise.all([
-    showSpecialists(),
+export default async function MiraGuidePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ preview?: string | string[] }>;
+}) {
+  const [request, query, specialists] = await Promise.all([
     headers(),
-    getMiraAccount(),
+    searchParams,
+    showSpecialists(),
   ]);
+  const access = await guideAccess({
+    token: readGuideToken(request.get("cookie")),
+    preview: query.preview === "1",
+  });
+  if (access === "locked") {
+    return <GuideHalfOpen content={GUIDE_FREE_CONTENT} specialists={specialists} />;
+  }
+  const account = await getMiraAccount();
   const stopped = await isMinor(account?.id ?? null).catch(() => false);
   return (
     <GuidePage
