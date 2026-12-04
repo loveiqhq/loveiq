@@ -1,11 +1,11 @@
 name: Database Backup
 
-# A weekly copy of the production database, kept OUTSIDE Supabase: if the Supabase account is
-# locked or lost, or bad data goes unnoticed past Supabase's own 7 days of backups, this is what
-# we restore from. It holds the `public` schema (every table, row, function and policy that is
-# ours) and `supabase_migrations` (which migrations are applied); beside it, the live pg_cron
-# jobs as the statements that recreate them. Staff sign-in accounts (`auth`) are left out: no
-# customer row points at them, and staff sign in again after a restore.
+# A weekly copy of the production database, kept apart from it: if the AWS database is lost, or
+# bad data goes unnoticed past its 14 days of point-in-time restore, this is what we restore from.
+# It holds the `public` schema (every table, row, function and policy that is ours), `auth`
+# (every sign-in account: staff, Jarvis and Mira's users, whom mira_user points at) and
+# `supabase_migrations` (which migrations are applied); beside it, the live pg_cron jobs as the
+# statements that recreate them.
 #
 # Each dump is test-restored into an empty Postgres, encrypted with age, and stored in the
 # private Vercel Blob store `loveiq-db-backups` (Frankfurt), which no Vercel project is
