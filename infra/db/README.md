@@ -1,0 +1,50 @@
+# Database on AWS (RDS), replacing Supabase
+
+Since the Supabase exit (December 2026) each stage's data lives in its own RDS PostgreSQL 17 instance (`infra/lib/data-stack.ts`), private to the app host. What Supabase ran around the database now runs on the host (`infra/host/docker-compose.yml`, profile `db`):
+
+| Service     | Image                      | Replaces                     |
+| ----------- | -------------------------- | ---------------------------- |
+| `gateway`   | Caddy 2.11.9               | Supabase's API gateway       |
+| `postgrest` | PostgREST v14.18           | `/rest/v1`                   |
+| `gotrue`    | Supabase Auth v2.199.0     | `/auth/v1` (incl. OAuth 2.1) |
+| `embed`     | Supabase edge runtime 1.80 | `/functions/v1/brain-embed`  |
+
+The app calls `http://gateway:8000` (`SUPABASE_URL`, `SUPABASE_REST_URL`, `SUPABASE_AUTH_URL` and the build-time `NEXT_PUBLIC_SUPABASE_URL`), so its code is unchanged. The public host (`api.loveiq.org`, `api-staging.loveiq.org`) serves only what outside callers need: the data API and the embedder (keys required), Auth's OAuth server and metadata for Jarvis, health and the admin API. `SUPABASE_AUTH_ISSUER` is the public issuer Jarvis checks.
+
+`HOST_DB_UPSTREAM` in the app secret picks the gateway's mode: `supabase` passes every request to `HOST_SUPABASE_ORIGIN`, `local` serves from the services above. `deploy.sh` refuses `local` unless every key the gateway matches on is present and well-formed.
+
+## Connect
+
+There is no public endpoint. Port-forward through the stage's host with SSM, then use `psql` as `loveiq_admin` (password in the stage's `…DataDbSecret…` secret):
+
+```bash
+aws ssm start-session --target <host instance id> --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters '{"host":["<rds endpoint>"],"portNumber":["5432"],"localPortNumber":["15432"]}'
+psql "host=127.0.0.1 port=15432 user=loveiq_admin dbname=postgres sslmode=require"
+```
+
+Objects stay owned by `postgres`, as on Supabase: run DDL after `SET ROLE postgres;` so the default privileges (grants to `anon`, `authenticated`, `service_role`, `posthog_readonly`) apply to new tables.
+
+## Migrations
+
+Apply a migration file over the tunnel, as `postgres`, then record it in the ledger the drift check reads:
+
+```bash
+psql "…" -v ON_ERROR_STOP=1 -c 'set role postgres' -f supabase/migrations/<version>_<name>.sql
+psql "…" -c "insert into supabase_migrations.schema_migrations (version, name) values ('<version>', '<name>')"
+```
+
+PostgREST reloads its schema by itself (`pgrst_watch` event trigger from `bootstrap.sql`).
+
+## A new instance (rebuild or a new stage)
+
+1. `bootstrap.sql` as `loveiq_admin` (roles, extensions, the reload trigger).
+2. Restore the schema (`pg_restore` of `public`, `auth`, `supabase_migrations`) from a dump. One error, `schema "public" already exists`, is expected.
+3. Load `auth` data before GoTrue ever starts (`PGOPTIONS="-c session_replication_role=replica"`). GoTrue on an auth schema whose `schema_migrations` is empty re-runs old migrations and damages it (it dropped `auth.identities`' primary key in the rehearsal).
+4. Data, then the pg_cron jobs (three, as on Supabase).
+
+Never `TRUNCATE auth.users … CASCADE`: `mira_user.id` references it, so the cascade empties every `mira_*` table.
+
+## Backups
+
+RDS keeps point-in-time restore (prod 14 days, staging 7). The weekly encrypted `pg_dump` moves from Vercel Blob to S3 with the Supabase exit.
