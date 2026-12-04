@@ -47,6 +47,10 @@ PostgREST reloads its schema by itself after a schema change (`pgrst_ddl_watch` 
 
 Never `TRUNCATE auth.users … CASCADE`: `mira_user.id` references it, so the cascade empties every `mira_*` table.
 
+## PostHog's data warehouse (prod)
+
+PostHog Cloud (EU) syncs prod's tables as `posthog_readonly` (read-only, its own password in Secrets Manager `loveiq/prod/posthog-warehouse`) through `posthog-relay` on the app host: port 5433 of the host's public address, open only to PostHog's three EU egress addresses (security group and the relay's own check, `POSTHOG_EU_EGRESS` in `infra/lib/host-stack.ts`). The relay passes the Postgres connection through untouched, so TLS runs from PostHog to RDS (`rds.force_ssl = 1`). It runs where the app secret has `HOST_POSTHOG_RELAY_DB_HOST` (the RDS endpoint). If PostHog's documented addresses change, change both places and PostHog's source settings.
+
 ## Backups
 
 RDS keeps point-in-time restore (prod 14 days, staging 7). The weekly encrypted `pg_dump` (`.github/workflows/db-backup.yml`, schemas `public`, `supabase_migrations` and `auth`) reaches prod's RDS through an SSM port forward: role `loveiq-prod-db-backup` may start only the `LoveIQ-DbTunnel-prod` session document, which reaches the RDS endpoint on port 5432 and nothing else. Repository variables `AWS_DB_BACKUP_ROLE_ARN` and `AWS_DB_BACKUP_HOST_ID` name the role and the prod host; secret `BACKUP_DATABASE_URL` is `loveiq_backup` at `127.0.0.1:15432`. The copies still go to Vercel Blob until the S3 bucket replaces it, before Vercel is retired.

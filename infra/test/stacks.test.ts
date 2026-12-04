@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
@@ -8,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
 import { repositoryName, stageConfig } from "../lib/config";
-import { HOST_AMI } from "../lib/host-stack";
+import { HOST_AMI, POSTHOG_EU_EGRESS } from "../lib/host-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
@@ -86,9 +87,9 @@ describe("host", () => {
   });
 
   it("takes HTTPS from CloudFront only, never SSH", () => {
-    const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup")).flatMap(
-      (g) => g.Properties.SecurityGroupIngress ?? []
-    );
+    const inline = Object.values(prod.host.findResources("AWS::EC2::SecurityGroup"))
+      .flatMap((g) => g.Properties.SecurityGroupIngress ?? [])
+      .filter((r: { FromPort: number }) => r.FromPort !== 5433); // PostHog's relay, its own test below
     // While RDS replicates from Supabase (dbIpv6Egress), one more: the relay port, from the database only.
     expect(inline).toEqual(
       stageConfig("prod", "111111111111").dbIpv6Egress
@@ -124,6 +125,27 @@ describe("host", () => {
     );
     // (Egress to 0.0.0.0/0 is expected: ECR, Secrets Manager, ACME, CloudWatch Logs.)
     expect(json(prod.host)).not.toMatch(/"FromPort":22\b/);
+  });
+
+  it("opens the PostHog warehouse relay to PostHog's EU addresses only, on prod only", () => {
+    const relay = (t: typeof prod.host) =>
+      Object.values(t.findResources("AWS::EC2::SecurityGroup"))
+        .flatMap((g) => g.Properties.SecurityGroupIngress ?? [])
+        .filter((r: { FromPort: number }) => r.FromPort === 5433);
+    expect(relay(prod.host)).toEqual(
+      POSTHOG_EU_EGRESS.map((ip) =>
+        expect.objectContaining({
+          IpProtocol: "tcp",
+          FromPort: 5433,
+          ToPort: 5433,
+          CidrIp: `${ip}/32`,
+        })
+      )
+    );
+    expect(relay(staging.host)).toEqual([]);
+    // The relay's own source check names the same addresses.
+    const cfg = readFileSync(join(__dirname, "../host/posthog-relay/haproxy.cfg"), "utf8");
+    expect(cfg).toContain(`{ src ${POSTHOG_EU_EGRESS.join(" ")} }`);
   });
 
   it("requires IMDSv2 that containers can't reach, and encrypts its disk", () => {
