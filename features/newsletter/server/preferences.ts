@@ -7,16 +7,18 @@
  * writes the suppression list as every unsubscribe does, so no LoveIQ email reaches them again.
  */
 
+import { createHash } from "node:crypto";
 import { Resend } from "resend";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { addToSuppression, suppressionState } from "@shared/emails/suppression";
 import { sanitizeCampaign, verifyUnsubscribeToken } from "@shared/emails/unsubscribe-token";
 import logger from "@shared/observability/logger";
 import { notifySlack, maskEmail, escapeSlack } from "@shared/observability/slack";
-import { isFeatureEnabled } from "@shared/flags/system-flags";
+import { areFeaturesEnabled } from "@shared/flags/system-flags";
 import { SERIES, STATE_OF_DESIRE_URL, isNewsletterStage, seriesEmail } from "../logic/catalog";
 import { nextSend, isTimeZone, localTime, type SendHour } from "../logic/schedule";
 import { DEFAULT_TIME_ZONE } from "../logic/time-zone";
+import { stillYes } from "./consent";
 
 export const TOPICS = [
   { key: "sexuality", label: "Sexuality" },
@@ -57,6 +59,7 @@ export interface PreferencesState {
 
 interface SubscriberRow {
   id: number;
+  user_id: number;
   enrolled_at: string;
   send_hour: SendHour;
   time_zone: string;
@@ -69,7 +72,16 @@ interface SubscriberRow {
 }
 
 const SELECT =
-  "id,enrolled_at,send_hour,time_zone,series_step,series_sent_at,frequency,topics,paused_until,unsubscribed_at";
+  "id,user_id,enrolled_at,send_hour,time_zone,series_step,series_sent_at,frequency,topics,paused_until,unsubscribed_at";
+
+/**
+ * Which link a page was opened with: a short hash of its token, sent back with every change. The
+ * cookie holds the last link opened in this browser, so a page left open from another reader's
+ * link must not change that reader's choices (409 in the route).
+ */
+export function linkIdOf(token: string): string {
+  return createHash("sha256").update(token).digest("base64url").slice(0, 16);
+}
 
 /** The signed link's address and email, or null for a link that is not ours or has expired. */
 export function readToken(token: string): { email: string; campaign: string } | null {
@@ -109,13 +121,14 @@ const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 export function stateOf(
   sub: SubscriberRow,
   nowMs: number,
-  facts: { suppressed: boolean; open: (flag: string) => boolean }
+  facts: { suppressed: boolean; withdrawn: boolean; open: (flag: string) => boolean }
 ): PreferencesState {
   const tz = isTimeZone(sub.time_zone) ? sub.time_zone : DEFAULT_TIME_ZONE;
   const paused = sub.paused_until && Date.parse(sub.paused_until) > nowMs ? sub.paused_until : null;
   const unsubscribed = Boolean(sub.unsubscribed_at) || facts.suppressed;
   let nextEmail: string | null = null;
-  if (!unsubscribed && sub.topics.includes("sexuality")) {
+  // `withdrawn`: a retake said no to 16015 since, so the series stopped (run.ts).
+  if (!unsubscribed && !facts.withdrawn && sub.topics.includes("sexuality")) {
     const next = nextSend(
       {
         enrolledAt: Date.parse(sub.enrolled_at),
@@ -153,13 +166,18 @@ export async function readState(
   sub: SubscriberRow,
   nowMs = Date.now()
 ): Promise<PreferencesState> {
-  const [suppression, on] = await Promise.all([
+  const [suppression, on, yes] = await Promise.all([
     suppressionState(email),
-    Promise.all(SERIES.map((s) => isFeatureEnabled(s.flag, false))),
+    areFeaturesEnabled(
+      SERIES.map((s) => s.flag),
+      false
+    ),
+    stillYes([sub.user_id]),
   ]);
   const open = new Set(SERIES.filter((_, i) => on[i]).map((s) => s.flag as string));
   return stateOf(sub, nowMs, {
     suppressed: suppression === "suppressed",
+    withdrawn: !yes.has(sub.user_id),
     open: (flag) => open.has(flag),
   });
 }
@@ -262,9 +280,10 @@ export async function unsubscribe(
 export const RESUBSCRIBE_WINDOW_MS = 24 * 3_600_000;
 
 /**
- * "Unsubscribed by mistake? Resubscribe": undoes the reader's own newsletter unsubscribe, made
- * on this page within RESUBSCRIBE_WINDOW_MS, from a newsletter email's link. The footer link is
- * a bearer token that a forwarded email hands on, so it may only undo that recent mistake: never
+ * "Unsubscribed by mistake? Resubscribe": undoes the reader's own newsletter unsubscribe from a
+ * newsletter email (on this page, or the mail app's one-click) within RESUBSCRIBE_WINDOW_MS. The
+ * footer link is a bearer token that a forwarded email hands on, so it may only undo that recent
+ * mistake: never
  * an older unsubscribe, one made from another email, a bounce or a spam complaint (those need a
  * new yes in the survey, or a word to hello@loveiq.org).
  */

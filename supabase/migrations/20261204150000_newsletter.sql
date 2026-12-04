@@ -300,13 +300,20 @@ AS $function$
            ((p_to + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
   ),
   staff AS (SELECT id FROM ap_team_user),
-  -- Left: unsubscribed on the preferences page, or on any suppression list entry (a one-click
-  -- unsubscribe from the mail app, another email's unsubscribe, a bounce or a complaint).
+  -- Left: unsubscribed on the preferences page, on any suppression list entry (a one-click
+  -- unsubscribe from the mail app, another email's unsubscribe, a bounce or a complaint), or a
+  -- retake whose latest answer to 16015 is no (the series stops for them: run.ts, consent.ts).
   subs AS (
     SELECT s.id, s.newsletter, s.source, s.enrolled_at, s.paused_until,
            coalesce(s.unsubscribed_at,
                     (SELECT min(es.created_at) FROM email_suppression es
-                      WHERE es.email = lower(btrim(u.email)))) AS left_at
+                      WHERE es.email = lower(btrim(u.email))),
+                    (SELECT CASE WHEN NOT ss.marketing_opt_in
+                                 THEN coalesce(ss.created_date_time, s.enrolled_at) END
+                       FROM survey_submission ss
+                      WHERE ss.user_id = s.user_id AND ss.marketing_opt_in IS NOT NULL
+                      ORDER BY ss.id DESC
+                      LIMIT 1)) AS left_at
       FROM newsletter_subscriber s
       JOIN app_user u ON u.id = s.user_id
      WHERE NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)

@@ -28,7 +28,7 @@ vi.mock("@shared/emails/suppression", () => ({
   suppressionState: h.suppressionState,
 }));
 vi.mock("@shared/flags/system-flags", () => ({
-  isFeatureEnabled: async (key: string) => h.switches.has(key),
+  areFeaturesEnabled: async (keys: string[]) => keys.map((key) => h.switches.has(key)),
 }));
 vi.mock("@shared/observability/slack", () => ({
   notifySlack: h.notifySlack,
@@ -47,7 +47,7 @@ import { generateUnsubscribeToken } from "@shared/emails/unsubscribe-token";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import { SERIES } from "../logic/catalog";
-import { readState } from "../server/preferences";
+import { linkIdOf, readState } from "../server/preferences";
 
 type Row = Record<string, unknown>;
 
@@ -79,6 +79,8 @@ const SUB: Row = {
 };
 
 let users: Array<{ id: number; email: string }>;
+/** Answers to 16015 by submission: the newest decides (consent.ts). */
+let answers: Array<{ id: number; user_id: number; marketing_opt_in: boolean | null }>;
 let subs: Row[];
 let suppression: Row[];
 let failDelete: boolean;
@@ -99,6 +101,14 @@ async function fakeFetch(path: string, opts: { method?: string; body?: string } 
   }
   if (method === "GET" && table === "newsletter_subscriber")
     return json(subs.filter((s) => is(s, "user_id")));
+  if (method === "GET" && table === "survey_submission") {
+    const ids = (url.searchParams.get("user_id") ?? "").replace(/^in\.\(|\)$/g, "").split(",");
+    return json(
+      answers
+        .filter((a) => ids.includes(String(a.user_id)) && a.marketing_opt_in !== null)
+        .sort((a, b) => b.id - a.id)
+    );
+  }
   if (method === "GET" && table === "email_suppression") {
     return json(suppression.filter((r) => is(r, "email")));
   }
@@ -123,7 +133,9 @@ const tokenFor = (campaign = "nl_loveiq_3", email = EMAIL) =>
 
 /** The page's POST: `token` rides in the cookie GET /api/email-preferences/open set, not the body. */
 function post(input: unknown) {
-  const { token, ...body } = (typeof input === "object" && input ? input : {}) as Row;
+  const { token, ...fields } = (typeof input === "object" && input ? input : {}) as Row;
+  // The page sends back the id of the link it was opened with.
+  const body = typeof token === "string" ? { link: linkIdOf(token), ...fields } : fields;
   return POST(
     new NextRequest("https://www.loveiq.org/api/email-preferences", {
       method: "POST",
@@ -144,6 +156,7 @@ beforeEach(() => {
   process.env.UNSUBSCRIBE_SECRET = SECRET;
   delete process.env.RESEND_API_KEY;
   users = [{ id: 501, email: EMAIL }];
+  answers = [{ id: 1001, user_id: 501, marketing_opt_in: true }];
   subs = [{ ...SUB }];
   suppression = [];
   failDelete = false;
@@ -348,6 +361,27 @@ describe("POST /api/email-preferences: saving a choice", () => {
 });
 
 describe("POST /api/email-preferences: the link", () => {
+  const LINK = linkIdOf(tokenFor());
+
+  it("changes nothing from a page whose link another reader's has since replaced in this browser", async () => {
+    // The page was opened with this reader's link; the browser's cookie now holds bob's.
+    users.push({ id: 502, email: "bob@example.com" });
+    const res = await POST(
+      new NextRequest("https://www.loveiq.org/api/email-preferences", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-csrf-token": "csrf",
+          cookie: `nl_prefs=${tokenFor("nl_loveiq_3", "bob@example.com")}`,
+        },
+        body: JSON.stringify({ action: "unsubscribe", link: LINK, reason: "too_many" }),
+      })
+    );
+    expect(res.status).toBe(409);
+    expect(calls).toEqual([]);
+    expect(h.addToSuppression).not.toHaveBeenCalled();
+  });
+
   it("reads the link only from the cookie the open route set: never from the body, never a short one", async () => {
     const raw = (body: Row, cookie?: string) =>
       POST(
@@ -362,9 +396,9 @@ describe("POST /api/email-preferences: the link", () => {
         })
       );
     for (const res of [
-      await raw({ action: "save", token: tokenFor(), choice: { kind: "weekly" } }),
-      await raw({ action: "save", choice: { kind: "weekly" } }, "nl_prefs=abc"),
-      await raw({ action: "save", choice: { kind: "weekly" } }),
+      await raw({ action: "save", link: LINK, token: tokenFor(), choice: { kind: "weekly" } }),
+      await raw({ action: "save", link: LINK, choice: { kind: "weekly" } }, "nl_prefs=abc"),
+      await raw({ action: "save", link: LINK, choice: { kind: "weekly" } }),
     ]) {
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: EXPIRED });
@@ -381,6 +415,19 @@ describe("readState: what the page shows", () => {
     // Email 6 waits for the State of Desire report's page, whatever its switch says.
     const atFive = { ...SUB, series_step: 5, series_sent_at: "2026-12-01T09:00:00.000Z" };
     expect((await readState(EMAIL, atFive as never)).nextEmail).toBeNull();
+  });
+
+  it("promises no date to a reader whose latest survey said no to hints and insights", async () => {
+    answers.push({ id: 3001, user_id: 501, marketing_opt_in: false });
+    expect(await readState(EMAIL, SUB as never)).toMatchObject({
+      unsubscribed: false,
+      nextEmail: null,
+    });
+    // A survey that left the question unanswered changes nothing; a new yes brings the date back.
+    answers.push({ id: 4001, user_id: 501, marketing_opt_in: null });
+    expect((await readState(EMAIL, SUB as never)).nextEmail).toBeNull();
+    answers.push({ id: 5001, user_id: 501, marketing_opt_in: true });
+    expect((await readState(EMAIL, SUB as never)).nextEmail).toBe("Tuesday, 10:00 your time");
   });
 
   it("shows an address on the suppression list as unsubscribed: a mail app's one-click leaves only that", async () => {

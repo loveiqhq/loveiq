@@ -46,8 +46,11 @@ type Screen = "prefs" | "reason" | "unsubscribed" | "saved";
 type Choice = "weekly" | "pause" | "topics";
 
 interface Props {
-  /** The signed link checked out (its token waits in a cookie, out of the page's address). */
-  linked: boolean;
+  /**
+   * The id of the signed link this page was opened with (its token waits in a cookie, out of the
+   * page's address), sent back with every change; null for a link that is not ours or expired.
+   */
+  linkId: string | null;
   initial: PreferencesState | null;
   /** "topics" from the footer's "Choose your topics" link. */
   from: string | null;
@@ -195,7 +198,7 @@ function savedCopy(state: PreferencesState, choice: Choice): { title: string; bo
   };
 }
 
-const EmailPreferences: FC<Props> = ({ linked, initial, from }) => {
+const EmailPreferences: FC<Props> = ({ linkId, initial, from }) => {
   const [screen, setScreen] = useState<Screen>(initial?.unsubscribed ? "unsubscribed" : "prefs");
   const [state, setState] = useState<PreferencesState | null>(initial);
   const [choice, setChoice] = useState<Choice>(from === "topics" ? "topics" : "weekly");
@@ -216,7 +219,7 @@ const EmailPreferences: FC<Props> = ({ linked, initial, from }) => {
     else titleRef.current?.focus();
   }, [screen]);
 
-  if (!linked) {
+  if (!linkId) {
     return (
       <div className="mx-auto flex min-h-screen max-w-[420px] flex-col bg-white font-sans text-[#161021]">
         <Header />
@@ -249,6 +252,7 @@ const EmailPreferences: FC<Props> = ({ linked, initial, from }) => {
     setError(null);
     const r = await post({
       action: "save",
+      link: linkId,
       choice: choice === "topics" ? { kind: "topics", topics } : { kind: choice },
     });
     setBusy(false);
@@ -265,6 +269,7 @@ const EmailPreferences: FC<Props> = ({ linked, initial, from }) => {
     setError(null);
     const r = await post({
       action: "unsubscribe",
+      link: linkId,
       reason: withReason ? reason : null,
       note: withReason && note.trim() ? note.trim().slice(0, 1000) : null,
     });
@@ -277,7 +282,7 @@ const EmailPreferences: FC<Props> = ({ linked, initial, from }) => {
   async function comeBack() {
     setBusy(true);
     setError(null);
-    const r = await post({ action: "resubscribe" });
+    const r = await post({ action: "resubscribe", link: linkId });
     setBusy(false);
     if (!r.ok) return setError(String(r.data.error ?? "Something went wrong. Please try again."));
     if (r.data.state) setState(r.data.state as PreferencesState);

@@ -55,7 +55,7 @@ const withPerson = (row: Row): Row =>
     : row;
 
 function select(table: string, params: URLSearchParams): Row[] {
-  const reserved = new Set(["select", "order", "limit", "on_conflict", "or"]);
+  const reserved = new Set(["select", "order", "limit", "offset", "on_conflict", "or"]);
   const filters = [...params].filter(([k]) => !reserved.has(k));
   let rows = (db[table] ?? [])
     .map(withPerson)
@@ -65,7 +65,8 @@ function select(table: string, params: URLSearchParams): Row[] {
     const [col, dir] = order.split(".") as [string, string];
     rows = [...rows].sort((a, b) => compare(a[col], String(b[col])) * (dir === "desc" ? -1 : 1));
   }
-  return rows.slice(0, Number(params.get("limit") ?? "1000"));
+  const offset = Number(params.get("offset") ?? "0");
+  return rows.slice(offset, offset + Number(params.get("limit") ?? "1000"));
 }
 
 /** What a newly inserted row holds before the job sets anything (the migration's defaults). */

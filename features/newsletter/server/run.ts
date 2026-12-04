@@ -19,6 +19,7 @@
 import type { Resend } from "resend";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { claimAndSend } from "@features/email-journeys/server/send";
+import { stillYes } from "./consent";
 import { CREDIT, GUARANTEE_DAYS } from "@features/email-journeys/emails/facts";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
 import {
@@ -187,28 +188,6 @@ async function newPeople(rows: OptinRow[]): Promise<OptinRow[]> {
   const fresh = [...byUser.values()].filter((r) => !done.has(r.user_id!));
   const yes = await stillYes(fresh.map((r) => r.user_id!));
   return fresh.filter((r) => yes.has(r.user_id!));
-}
-
-/**
- * The people whose latest answer to 16015 is still yes: a retake that said no withdraws the
- * earlier yes (GDPR Art. 7(3)); a survey that left the question unanswered changes nothing.
- */
-async function stillYes(userIds: number[]): Promise<Set<number>> {
-  const yes = new Set<number>();
-  // In chunks of 200 people: a short address, and far below a read's 1,000-row cap.
-  for (let i = 0; i < userIds.length; i += 200) {
-    const rows = await getJson<Array<{ user_id: number; marketing_opt_in: boolean }>>(
-      `/rest/v1/survey_submission?user_id=in.(${userIds.slice(i, i + 200).join(",")})` +
-        "&marketing_opt_in=not.is.null&select=user_id,marketing_opt_in&order=id.desc"
-    );
-    const seen = new Set<number>();
-    for (const r of rows) {
-      if (seen.has(r.user_id)) continue;
-      seen.add(r.user_id);
-      if (r.marketing_opt_in) yes.add(r.user_id);
-    }
-  }
-  return yes;
 }
 
 async function enrolNewOptins(ctx: NewsletterContext): Promise<number> {

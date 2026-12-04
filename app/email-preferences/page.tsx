@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import EmailPreferences from "@features/newsletter/ui/EmailPreferences";
 import {
   PREFS_COOKIE,
+  linkIdOf,
   readState,
   readToken,
   subscriberFor,
@@ -21,11 +23,18 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 interface Props {
-  searchParams: Promise<{ from?: string | string[] }>;
+  searchParams: Promise<{ t?: string | string[]; from?: string | string[] }>;
 }
 
 export default async function Page({ searchParams }: Props) {
-  const { from } = await searchParams;
+  const { t, from } = await searchParams;
+  // A link with the token in this page's address (an old or hand-made one): on through the open
+  // route before anything renders, so no analytics ever sees it.
+  if (typeof t === "string") {
+    redirect(
+      `/api/email-preferences/open?t=${encodeURIComponent(t)}${from === "topics" ? "&from=topics" : ""}`
+    );
+  }
   const token = (await cookies()).get(PREFS_COOKIE)?.value;
   const link = token ? readToken(token) : null;
   let initial = null;
@@ -39,7 +48,7 @@ export default async function Page({ searchParams }: Props) {
   }
   return (
     <EmailPreferences
-      linked={Boolean(link)}
+      linkId={link && token ? linkIdOf(token) : null}
       initial={initial}
       from={typeof from === "string" ? from : null}
     />

@@ -2,7 +2,9 @@
  * POST /api/email-preferences: the email preferences page's three actions (Mark's opt-out flow):
  * save a choice ("One email a week", "Pause for 30 days", "Change my topics"), unsubscribe from
  * everything (with an optional reason and note), and resubscribe. The signed link's token names
- * the reader; the page sends it with the CSRF header like every form on the site.
+ * the reader: it comes from the nl_prefs cookie GET /api/email-preferences/open set, never from
+ * the body. Every change also carries the link id the page was opened with (linkIdOf), so a page
+ * left open from another reader's link changes nothing (409). CSRF header like every form.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -13,6 +15,7 @@ import logger from "@shared/observability/logger";
 import {
   PREFS_COOKIE,
   REASONS,
+  linkIdOf,
   TOPICS,
   readState,
   readToken,
@@ -28,6 +31,7 @@ const reasonKeys = REASONS.map((r) => r.key) as [string, ...string[]];
 const schema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("save"),
+    link: z.string().min(8).max(64),
     choice: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("weekly") }),
       z.object({ kind: z.literal("pause") }),
@@ -39,10 +43,11 @@ const schema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("unsubscribe"),
+    link: z.string().min(8).max(64),
     reason: z.enum(reasonKeys).nullable().optional(),
     note: z.string().max(1000).nullable().optional(),
   }),
-  z.object({ action: z.literal("resubscribe") }),
+  z.object({ action: z.literal("resubscribe"), link: z.string().min(8).max(64) }),
 ]);
 
 export async function POST(request: NextRequest) {
@@ -68,6 +73,15 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "This link has expired. Use the one in your latest email." },
       { status: 400 }
+    );
+  }
+  if (linkIdOf(token ?? "") !== parsed.data.link) {
+    return NextResponse.json(
+      {
+        error:
+          "You opened another email's link in this browser since. To change this one, open its link again.",
+      },
+      { status: 409 }
     );
   }
 
