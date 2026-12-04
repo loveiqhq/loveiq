@@ -24,6 +24,7 @@ import {
   whenTagsReady,
   writeConsentCookie,
 } from "@shared/consent/browser";
+import { trackConsentAnswer, trackConsentBannerShown } from "@features/analytics/client";
 
 /** Fired on window after every answer, with the new categories as its detail. */
 export const CONSENT_CHANGE_EVENT = "liq:consent-change";
@@ -49,7 +50,10 @@ const CATEGORY_TEXT: { key: keyof Toggles; title: string; text: string }[] = [
 /**
  * Our cookie banner and its settings, in place of CookieYes (4 Dec 2026).
  *
- * The banner sits on the bottom edge on every page until the visitor answers; "Cookie settings"
+ * The banner sits on the bottom edge on every page until the visitor answers, as noticeable as
+ * CookieYes's was (a dark panel, Accept all first). The slim white bar it first shipped with on
+ * 4 Dec 2026 drew fewer answers: on its first morning 26% of PostHog's visitors answered it and
+ * 13% accepted, against 38% and 24% for CookieYes over the 14 days before. "Cookie settings"
  * (footer, cookie policy) opens the settings at any time to change the answer. What an answer does
  * lives in shared/consent/browser.ts, which copies CookieYes's measured behaviour exactly.
  *
@@ -107,6 +111,29 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
     };
   }, [openSettings]);
 
+  // Clarity forgets an answer between pages (in the EU and UK it then runs without cookies), so a
+  // visitor who allowed analytics is told so on every page, once the page has loaded: Clarity's
+  // stub (public/clarity-init.js, a deferred script) is there by then and queues the call. Not
+  // after Google's tags: up to 6 s later, Clarity would already have started without its cookies.
+  useEffect(() => {
+    const tell = () => {
+      const { categories } = readConsent(document.cookie);
+      if (categories.analytics) tellClarity(categories);
+    };
+    if (document.readyState === "complete") tell();
+    else window.addEventListener("load", tell, { once: true });
+    return () => window.removeEventListener("load", tell);
+  }, []);
+
+  // Once per page load while unanswered, for the banner's reach in AP-Analytics (of the people
+  // who saw it, how many answered and how many accepted).
+  const shownSent = useRef(false);
+  useEffect(() => {
+    if (!showBanner || shownSent.current) return;
+    shownSent.current = true;
+    trackConsentBannerShown();
+  }, [showBanner]);
+
   // The banner's height, for everything pinned to the same edge. Capped at 60% of the screen: past
   // that, moving a button up would push it off the top instead of into view.
   useLayoutEffect(() => {
@@ -143,6 +170,7 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
     tellClarity(categories);
     clearDeclinedCookies(categories);
     logConsent({ consentId, choice, categories });
+    trackConsentAnswer(choice);
     // Also hides the banner: it re-reads the stored answer on this event.
     window.dispatchEvent(new CustomEvent(CONSENT_CHANGE_EVENT, { detail: categories }));
     dialogRef.current?.close();
@@ -153,6 +181,9 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
     "liq-consent-btn inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7c3aed]";
   const solid = `${button} bg-[#1b1523] text-white hover:bg-[#3a3147]`;
   const outline = `${button} border border-[#1b1523]/25 bg-white text-[#1b1523] hover:border-[#1b1523]/60`;
+  // The banner's own two answers: light on its dark panel, alike in every way.
+  const onDark =
+    "liq-consent-btn inline-flex min-h-12 w-full items-center justify-center rounded-full bg-white px-6 text-[15px] font-semibold text-[#1b1523] transition-colors hover:bg-[#ebe7f2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c4b5fd] sm:w-auto sm:min-w-[168px]";
 
   return (
     <>
@@ -162,46 +193,51 @@ export default function ConsentBanner({ offerReviews }: { offerReviews: boolean 
           data-consent-banner=""
           role="region"
           aria-label="Cookie choices"
-          className="liq-consent fixed inset-x-0 bottom-0 z-[9999999] max-h-[60vh] overflow-y-auto border-t border-black/[0.08] bg-white px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-3.5 text-[#1b1523] shadow-[0_-12px_32px_rgba(22,16,33,0.12)] print:hidden sm:px-6"
+          className="liq-consent fixed inset-x-0 bottom-0 z-[9999999] max-h-[60vh] overflow-y-auto bg-[#1b1523] px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-5 text-white shadow-[0_-12px_32px_rgba(22,16,33,0.16)] print:hidden sm:px-8 sm:pb-[max(24px,env(safe-area-inset-bottom))] sm:pt-6"
         >
-          <div className="mx-auto flex max-w-[1200px] flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-            <p className="m-0 text-sm leading-relaxed text-[#3f3a4d]">
-              We use cookies to understand how people use LoveIQ and to measure our ads. Choose
-              which ones you allow in{" "}
-              <button
-                type="button"
-                data-consent-action="customize"
-                aria-haspopup="dialog"
-                className="liq-consent-settings inline p-0 font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
-                onClick={openSettings}
-              >
-                Settings
-              </button>
-              , or read our{" "}
-              <Link
-                href="/cookies"
-                className="liq-consent-link font-semibold text-[#1b1523] underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7c3aed]"
-              >
-                Cookie policy
-              </Link>
-              .
-            </p>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-consent-action="reject"
-                className={`${solid} liq-consent-reject flex-1 sm:flex-none`}
-                onClick={() => answer("reject_all")}
-              >
-                Reject all
-              </button>
+          <div className="mx-auto flex max-w-[1200px] flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
+            <div className="flex flex-col gap-2">
+              <p className="m-0 font-serif text-[22px] leading-tight">Can we use cookies?</p>
+              <p className="m-0 text-[15px] leading-relaxed text-white/80">
+                We use cookies to understand how people use LoveIQ and to measure our ads. Choose
+                which ones you allow in{" "}
+                <button
+                  type="button"
+                  data-consent-action="customize"
+                  aria-haspopup="dialog"
+                  className="liq-consent-settings inline p-0 font-semibold text-white underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#c4b5fd]"
+                  onClick={openSettings}
+                >
+                  Settings
+                </button>
+                , or read our{" "}
+                <Link
+                  href="/cookies"
+                  className="liq-consent-link font-semibold text-white underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#c4b5fd]"
+                >
+                  Cookie policy
+                </Link>
+                .
+              </p>
+            </div>
+            {/* Accept all first, as CookieYes had it, and Reject all right after it in exactly the
+                same style: rejecting stays as easy as accepting. */}
+            <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row">
               <button
                 type="button"
                 data-consent-action="accept"
-                className={`${solid} liq-consent-accept flex-1 sm:flex-none`}
+                className={`${onDark} liq-consent-accept`}
                 onClick={() => answer("accept_all")}
               >
                 Accept all
+              </button>
+              <button
+                type="button"
+                data-consent-action="reject"
+                className={`${onDark} liq-consent-reject`}
+                onClick={() => answer("reject_all")}
+              >
+                Reject all
               </button>
             </div>
           </div>

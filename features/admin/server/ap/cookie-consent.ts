@@ -10,6 +10,7 @@ import type { MiniStat, Table } from "./common";
 import { buckets, grainOf, rangeLabel } from "./filters";
 import { fmt } from "./format";
 import { ratio } from "./metrics";
+import type { CookieReachDay, PostHogResult } from "./posthog";
 
 /** The log's first day: CookieYes kept the answers before it, and they weren't brought over. */
 export const COOKIE_CONSENT_FROM = "2026-12-04";
@@ -100,6 +101,11 @@ export interface CookieBanner {
   read: boolean;
   /** The answers, each choice's and category's share of them, and the later changes. */
   stats: MiniStat[];
+  /**
+   * The banner's reach, from PostHog: the people who saw it, and the shares of them who answered
+   * it and who chose Accept all. Blank when PostHog can't be read.
+   */
+  reach: MiniStat[];
   /** The same per day, week or month (grainOf), as the Payment page's table over time. */
   table: Table;
   /** What the range can't show. */
@@ -151,25 +157,55 @@ function total(days: CookieDay[]): Counts {
 const valueOf = (f: (typeof FIGURES)[number], c: Counts) =>
   f.share ? ratio(f.of(c), c.first) : f.of(c);
 
+type Reach = Omit<CookieReachDay, "day">;
+
+/** The banner's reach in its order: PostHog's people who saw it, then shares of them. */
+const REACH: Array<{ label: string; info: string; of: (r: Reach) => number; share?: true }> = [
+  { label: "Saw the banner", info: "landing.cookie-shown", of: (r) => r.shown },
+  { label: "Answered", info: "landing.cookie-answered", of: (r) => r.answered, share: true },
+  { label: "Accepted all", info: "landing.cookie-accepted", of: (r) => r.accepted, share: true },
+];
+
+function reachTotal(days: CookieReachDay[]): Reach {
+  return days.reduce(
+    (t, d) => ({
+      shown: t.shown + d.shown,
+      answered: t.answered + d.answered,
+      accepted: t.accepted + d.accepted,
+    }),
+    { shown: 0, answered: 0, accepted: 0 }
+  );
+}
+
+const reachValue = (f: (typeof REACH)[number], r: Reach) =>
+  f.share ? ratio(f.of(r), r.shown) : f.of(r);
+
 /**
  * The section over a range: loveiq.org's answers from COOKIE_CONSENT_FROM on. A browser's first
  * answer counts once, by what it chose, so the shares are of browsers, not of clicks; its later
- * changes count apart. `read` null or left out: the answers couldn't be read.
+ * changes count apart. `read` null or left out: the answers couldn't be read. `reach`: PostHog's
+ * people who saw the banner over the same days (fetchCookieBannerReach); null or left out, or a
+ * failed read, leaves its figures blank.
  */
 export function cookieBanner(
   read: CookieDay[] | null | undefined,
   from: string,
-  to: string
+  to: string,
+  reach?: PostHogResult<CookieReachDay[]> | null
 ): CookieBanner {
   const days = cookieWindow(from, to);
   const ours =
     read && days
       ? read.filter((d) => d.site === SITE && d.day >= days.from && d.day <= days.to)
       : null;
+  const seen =
+    reach?.ok && days ? reach.value.filter((d) => d.day >= days.from && d.day <= days.to) : null;
   const t = total(ours ?? []);
+  const r = reachTotal(seen ?? []);
   const grain = days ? grainOf(days.from, days.to) : "day";
   const ofAnswers = (n: number) =>
     `${fmt("count", n)} of ${fmt("count", t.first)} answer${t.first === 1 ? "" : "s"}`;
+  const ofSeen = (n: number) => `${fmt("count", n)} of ${fmt("count", r.shown)} who saw it`;
   return {
     days,
     read: Boolean(read),
@@ -180,10 +216,17 @@ export function cookieBanner(
       info: f.info,
       ...(ours ? { note: f.share ? ofAnswers(f.of(t)) : f.note } : {}),
     })),
+    reach: REACH.map((f): MiniStat => ({
+      label: f.label,
+      unit: f.share ? "pct" : "count",
+      value: seen ? reachValue(f, r) : null,
+      info: f.info,
+      ...(seen ? { note: f.share ? ofSeen(f.of(r)) : "people, in PostHog" } : {}),
+    })),
     table: {
       columns: [
         { label: grain === "day" ? "Day" : grain === "week" ? "Week" : "Month", unit: "text" },
-        ...FIGURES.map((f) => ({
+        ...[...REACH, ...FIGURES].map((f) => ({
           label: f.label,
           unit: f.share ? ("pct" as const) : ("count" as const),
           info: f.info,
@@ -193,12 +236,21 @@ export function cookieBanner(
         ours && days
           ? buckets(days.from, days.to, grain).map((b) => {
               const c = total(ours.filter((d) => d.day >= b.from && d.day <= b.to));
-              return { label: b.label, values: FIGURES.map((f) => valueOf(f, c)) };
+              const s = seen && reachTotal(seen.filter((d) => d.day >= b.from && d.day <= b.to));
+              return {
+                label: b.label,
+                values: [
+                  ...REACH.map((f) => (s ? reachValue(f, s) : null)),
+                  ...FIGURES.map((f) => valueOf(f, c)),
+                ],
+              };
             })
           : [],
     },
     notes: days
-      ? []
+      ? reach && !reach.ok
+        ? [`Saw the banner, Answered and Accepted all come from PostHog: ${reach.error}`]
+        : []
       : [
           `Our own banner's answers start on ${rangeLabel(COOKIE_CONSENT_FROM, COOKIE_CONSENT_FROM)}: pick a range reaching that day.`,
         ],

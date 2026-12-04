@@ -2090,6 +2090,9 @@ export const TOOLS = [
       "got) and cta_seen 'sticky_bar'. Round 4's new page adds cta_click locations " +
       "'pain_points' and 'words' and section_seen sections trust_band, how_it_works, " +
       "pain_points, promise, words and stats. " +
+      "Added 2026-12-04: consent_banner_shown (the cookie banner came up, once per page load " +
+      "before an answer) and consent_banner_answer (properties.choice 'accept_all', " +
+      "'reject_all' or 'custom'): of the people who saw the banner, who answered and accepted. " +
       "It reads PostHog's events, persons and sessions only: our own database's tables " +
       "(survey answers, reports, payments) are query_product_data's, which masks what is " +
       "private, and a query that reaches them here is refused. " +

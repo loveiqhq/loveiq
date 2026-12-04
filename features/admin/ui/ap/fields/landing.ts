@@ -355,7 +355,7 @@ FROM (
            argMax(properties.landing_variant, timestamp) AS arm,
            ${PH_RUN("min(timestamp)")} AS run,
            -- clicks on the page; the cookie banner's own buttons don't count
-           countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z])(cky-|liq-consent)')) AS clicks,
+           countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z-])(cky-|liq-consent)')) AS clicks,
            countIf(event = 'cta_click') AS ctas,
            countIf(event = '$pageview' AND properties.$pathname != '/') AS other_pages,
            countIf(event = 'landing_page_view') AS landings
@@ -663,6 +663,47 @@ const COOKIE_SOURCE: Pick<FieldDef, "tables" | "query"> = {
 };
 
 const COOKIE_PER = "per browser, its first answer";
+
+/** The banner's reach: PostHog's people who saw it, and of them who answered and accepted all. */
+const T_PH_COOKIE: FieldTable = {
+  source: "posthog",
+  table: "events",
+  columns:
+    "event (consent_banner_shown, consent_banner_answer), properties.choice, timestamp, person_id, properties.$host",
+  filters:
+    "Period, by timestamp (Berlin days), on loveiq.org. Nothing else: the banner's events carry no source, device, tier or funnel, so those filters don't reach them.",
+  watch:
+    "PostHog records only part of the visits (nearly every Google Ads one, fewer of the rest: blockers, bots it drops). A person counts once in the range, on the day they first saw the banner.",
+};
+
+const Q_PH_COOKIE = `-- The cookie banner's reach on loveiq.org: the people who saw it, and of them who answered it
+-- and who chose Accept all, by the Berlin day they first saw it.
+SELECT toDate(toTimeZone(first_shown, 'Europe/Berlin')) AS day,
+       count() AS shown, countIf(answered) AS answered, countIf(accepted) AS accepted
+FROM (
+  SELECT person_id,
+         minIf(timestamp, event = 'consent_banner_shown') AS first_shown,
+         countIf(event = 'consent_banner_shown') > 0 AS saw,
+         countIf(event = 'consent_banner_answer') > 0 AS answered,
+         countIf(event = 'consent_banner_answer' AND properties.choice = 'accept_all') > 0 AS accepted
+  FROM events
+  WHERE event IN ('consent_banner_shown', 'consent_banner_answer')
+    AND properties.$host = 'www.loveiq.org' AND timestamp >= {from} AND timestamp < {to}
+  GROUP BY person_id
+)
+WHERE saw
+GROUP BY day
+ORDER BY day`;
+
+const COOKIE_REACH_SOURCE: Pick<FieldDef, "tables" | "query"> = {
+  tables: [T_PH_COOKIE],
+  query: { lang: "HogQL", text: Q_PH_COOKIE },
+};
+
+const COOKIE_REACH_PER = "per person PostHog recorded";
+
+const COOKIE_REACH_RULES =
+  "Recorded since the afternoon of 4 Dec 2026, when the banner began telling PostHog it came up and how it was answered, so that day is only part of one. The team's own people are left out. A visitor who answered CookieYes before isn't asked again, so isn't counted here.";
 
 /** One of the section's shares of the first answers. */
 function cookieShare(label: string, what: string, num: string, related: string[]): FieldDef {
@@ -1100,7 +1141,54 @@ export const fields: FieldRegistry = {
     },
     caveat: `Per day for a range up to two weeks, per week up to about four months, per month beyond, as AP's charts. ${COOKIE_RULES}`,
     ...COOKIE_SOURCE,
-    related: ["landing.cookie-answers", "landing.cookie-accept-all", "landing.cookie-changes"],
+    related: [
+      "landing.cookie-shown",
+      "landing.cookie-answered",
+      "landing.cookie-accepted",
+      "landing.cookie-answers",
+      "landing.cookie-accept-all",
+      "landing.cookie-changes",
+    ],
+  },
+  "landing.cookie-shown": {
+    label: "Saw the banner",
+    what: "People who saw the cookie banner in the range: it came up on a page they opened before they had answered it. It is the base of Answered and Accepted all.",
+    stat: "Count",
+    per: COOKIE_REACH_PER,
+    formula: { num: "People with consent_banner_shown in the range" },
+    caveat: COOKIE_REACH_RULES,
+    ...COOKIE_REACH_SOURCE,
+    related: ["landing.cookie-answered", "landing.cookie-accepted"],
+  },
+  "landing.cookie-answered": {
+    label: "Answered",
+    what: "The share of the people who saw the cookie banner who answered it, with Accept all, Reject all or their own choice. The rest kept browsing without answering: Google then counts them without cookies, and an ad conversion of theirs is never sent.",
+    good: "up",
+    stat: "Share",
+    per: COOKIE_REACH_PER,
+    formula: {
+      num: "People who saw the banner and answered it (consent_banner_answer)",
+      den: "People who saw the banner",
+      mult: "× 100",
+    },
+    caveat: COOKIE_REACH_RULES,
+    ...COOKIE_REACH_SOURCE,
+    related: ["landing.cookie-shown", "landing.cookie-accepted"],
+  },
+  "landing.cookie-accepted": {
+    label: "Accepted all",
+    what: "The share of the people who saw the cookie banner who chose Accept all. Only they reach Google Ads as a conversion and Google Analytics with cookies, so this is the banner's figure to watch.",
+    good: "up",
+    stat: "Share",
+    per: COOKIE_REACH_PER,
+    formula: {
+      num: "People who saw the banner and chose Accept all",
+      den: "People who saw the banner",
+      mult: "× 100",
+    },
+    caveat: COOKIE_REACH_RULES,
+    ...COOKIE_REACH_SOURCE,
+    related: ["landing.cookie-shown", "landing.cookie-answered", "landing.cookie-accept-all"],
   },
   "landing.cookie-answers": {
     label: "Answers",

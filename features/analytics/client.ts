@@ -1839,6 +1839,18 @@ export type CtaSeen =
 export const trackCtaSeen = (params: { cta: CtaSeen }) => track("cta_seen", params);
 
 /**
+ * The cookie banner came up (shared/ui/consent/ConsentBanner.tsx): once per page load while the
+ * visitor hasn't answered. With consent_banner_answer it gives the banner's reach in
+ * AP-Analytics (Landing page, Cookie banner): of the people who saw it, how many answered it and
+ * how many chose Accept all, both halves counted in PostHog.
+ */
+export const trackConsentBannerShown = () => track("consent_banner_shown");
+
+/** An answer to the cookie banner or its settings, as the consent log stores it (`choice`). */
+export const trackConsentAnswer = (choice: "accept_all" | "reject_all" | "custom") =>
+  track("consent_banner_answer", { choice });
+
+/**
  * A tap on question 1's scale on a landing card (hero or closing), including a change of
  * mind. Without it a visitor who answers on the card and leaves is invisible: the answer is
  * only saved to the browser until the survey starts. `value` is the point picked (1-7), sent

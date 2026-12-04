@@ -43,6 +43,7 @@ import {
   type HeroVideo,
   type LandingArmEngagement,
   type LandingTime,
+  type CookieReachDay,
   type PostHogResult,
 } from "./posthog";
 
@@ -521,6 +522,8 @@ export function buildLanding(input: {
   video?: PostHogResult<HeroVideo> | null;
   /** ap_cookie_consent's days over cookieWindow's; null (or left out) when they couldn't be read. */
   cookies?: CookieDay[] | null;
+  /** PostHog's people who saw the cookie banner over cookieWindow's days; null when not read. */
+  cookieReach?: PostHogResult<CookieReachDay[]> | null;
 }): LandingPayload {
   const { facts, previous, filters: f, today, now } = input;
   const rows: ArmRow[] = [];
@@ -620,7 +623,7 @@ export function buildLanding(input: {
             }
           : null,
     heroVideo: heroVideoBlock(facts.from, facts.to, input.video ?? null),
-    cookieBanner: cookieBanner(input.cookies, facts.from, facts.to),
+    cookieBanner: cookieBanner(input.cookies, facts.from, facts.to, input.cookieReach),
   };
 }
 

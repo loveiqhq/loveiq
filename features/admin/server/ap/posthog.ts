@@ -762,7 +762,7 @@ export async function fetchLandingEngagement(
            countIf(clicks = 0 AND ctas = 0 AND other_pages = 0) AS bounced, countIf(ctas > 0) AS cta
     FROM (
       SELECT $session_id AS sid, argMax(properties.landing_variant, timestamp) AS arm,
-             countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z])(cky-|liq-consent)')) AS clicks,
+             countIf(event = '$autocapture' AND NOT match(elements_chain, '(^|[^a-zA-Z-])(cky-|liq-consent)')) AS clicks,
              countIf(event = 'cta_click') AS ctas,
              countIf(event = '$pageview' AND properties.$pathname != '/') AS other_pages,
              countIf(event = 'landing_page_view') AS landings
@@ -894,6 +894,57 @@ export interface HeroVideo {
  * so the block reads the video page alone, as it did in round 3 (every hero video event from
  * 13 Oct to 14 Nov 2026 carries white_video: checked in PostHog on 14 Nov).
  */
+/** One Berlin day of the cookie banner's reach: the people who first saw it that day, and of them
+ * who answered it in the range and who chose Accept all. */
+export interface CookieReachDay {
+  day: string;
+  shown: number;
+  answered: number;
+  accepted: number;
+}
+
+/**
+ * The cookie banner's reach (shared/ui/consent/ConsentBanner.tsx), recorded since 4 Dec 2026:
+ * PostHog's people who saw it in the range (consent_banner_shown), by the Berlin day they first
+ * did, and of them who answered it in the range (consent_banner_answer) and who chose Accept all.
+ * Both halves of each share are PostHog's.
+ */
+export async function fetchCookieBannerReach(
+  from: string,
+  to: string
+): Promise<PostHogResult<CookieReachDay[]>> {
+  const { since, until } = windowOf({ from, to });
+  const q = `
+    SELECT toString(toDate(toTimeZone(first_shown, 'Europe/Berlin'))) AS day,
+           count() AS shown, countIf(answered) AS answered, countIf(accepted) AS accepted
+    FROM (
+      SELECT person_id,
+             minIf(timestamp, event = 'consent_banner_shown') AS first_shown,
+             countIf(event = 'consent_banner_shown') > 0 AS saw,
+             countIf(event = 'consent_banner_answer') > 0 AS answered,
+             countIf(event = 'consent_banner_answer' AND properties.choice = 'accept_all') > 0 AS accepted
+      FROM events
+      WHERE event IN ('consent_banner_shown', 'consent_banner_answer')
+        AND properties.$host = '${HOST}' AND timestamp >= ${at(since)} AND timestamp < ${at(until)}${await notStaff()}
+      GROUP BY person_id
+    )
+    WHERE saw
+    GROUP BY day
+    ORDER BY day
+    LIMIT 1000`;
+  const r = await rows(q, 1000);
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.map(([day, shown, answered, accepted]) => ({
+      day: String(day),
+      shown: Number(shown) || 0,
+      answered: Number(answered) || 0,
+      accepted: Number(accepted) || 0,
+    })),
+  };
+}
+
 const VIDEO_PAGE_ARMS = ["white_video", "video"] as const;
 
 export async function fetchHeroVideo(from: string, to: string): Promise<PostHogResult<HeroVideo>> {

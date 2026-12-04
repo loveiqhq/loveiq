@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readConsent } from "@shared/consent/consent";
 import ConsentBanner, { CONSENT_CHANGE_EVENT, OPEN_SETTINGS_EVENT } from "../ConsentBanner";
+
+const analytics = vi.hoisted(() => ({ shown: vi.fn(), answer: vi.fn() }));
+vi.mock("@features/analytics/client", () => ({
+  trackConsentBannerShown: analytics.shown,
+  trackConsentAnswer: analytics.answer,
+}));
 
 type Win = Window & { dataLayer?: unknown[]; clarity?: unknown; google_tag_manager?: unknown };
 const win = window as Win;
@@ -32,6 +39,8 @@ beforeEach(() => {
   delete win.clarity;
   delete win.google_tag_manager;
   document.documentElement.style.removeProperty("--liq-consent-h");
+  analytics.shown.mockClear();
+  analytics.answer.mockClear();
   fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -59,10 +68,13 @@ describe("ConsentBanner", () => {
     expect(consentH()).toBe("");
   });
 
-  it("offers Reject all and Accept all side by side, as equals", () => {
+  it("asks plainly, Accept all first and Reject all right after it, as equals", () => {
     render(<ConsentBanner offerReviews={false} />);
+    expect(screen.getByText("Can we use cookies?")).toBeTruthy();
     const reject = screen.getByRole("button", { name: "Reject all" });
     const accept = screen.getByRole("button", { name: "Accept all" });
+    // Accept all first, as CookieYes had it: the slim bar with Reject all first drew fewer answers.
+    expect(accept.compareDocumentPosition(reject) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The same look for both: German regulators require rejecting to be as easy as accepting.
     expect(reject.className.replace("liq-consent-reject", "")).toBe(
       accept.className.replace("liq-consent-accept", "")
@@ -139,6 +151,56 @@ describe("ConsentBanner", () => {
       false
     );
     expect(screen.getByRole("switch", { name: /Reviews/ })).toBeTruthy();
+  });
+
+  it("tells PostHog once per page load that it came up, and not once answered", () => {
+    // StrictMode runs every effect twice on mount, as a remount would: still one event.
+    const { rerender } = render(<ConsentBanner offerReviews={false} />, { wrapper: StrictMode });
+    rerender(<ConsentBanner offerReviews={true} />);
+    expect(analytics.shown).toHaveBeenCalledTimes(1);
+    cleanup();
+    analytics.shown.mockClear();
+    document.cookie =
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:no,action:yes,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no; path=/";
+    render(<ConsentBanner offerReviews={false} />);
+    expect(analytics.shown).not.toHaveBeenCalled();
+  });
+
+  it("sends every answer to PostHog with its choice, from the banner and from the settings", () => {
+    render(<ConsentBanner offerReviews={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reject all" }));
+    expect(analytics.answer).toHaveBeenLastCalledWith("reject_all");
+    act(() => {
+      window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save choices" }));
+    expect(analytics.answer).toHaveBeenLastCalledWith("custom");
+    act(() => {
+      window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
+    });
+    fireEvent.click(document.querySelector('[data-consent-action="accept-all"]')!);
+    expect(analytics.answer).toHaveBeenLastCalledWith("accept_all");
+    expect(analytics.answer).toHaveBeenCalledTimes(3);
+  });
+
+  it("tells Clarity a stored analytics answer on every later page load, and nothing for a declined one", async () => {
+    const clarity = vi.fn();
+    win.clarity = clarity;
+    document.cookie =
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:yes,action:yes,necessary:yes,functional:yes,analytics:yes,performance:yes,advertisement:yes,other:yes; path=/";
+    render(<ConsentBanner offerReviews={false} />);
+    await act(async () => {});
+    expect(clarity).toHaveBeenCalledWith("consentv2", {
+      ad_Storage: "granted",
+      analytics_Storage: "granted",
+    });
+    cleanup();
+    clarity.mockClear();
+    document.cookie =
+      "cookieyes-consent=consentid:abcdefghijklmnopqrst,consent:no,action:yes,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no; path=/";
+    render(<ConsentBanner offerReviews={false} />);
+    await act(async () => {});
+    expect(clarity).not.toHaveBeenCalled();
   });
 
   it("on a page load tells Google the stored answer, once its tags have started", async () => {

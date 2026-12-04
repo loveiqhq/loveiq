@@ -7,7 +7,9 @@
  *   - Google gets `consent update` (never a default) and then the `cookie_consent_update` event,
  *     on every page load and on every answer. On a page load it lands after Google's tags have
  *     started, as CookieYes's did (it loaded late), so the tags' first hits read as before.
- *   - Clarity hears an answer when it is given, not on a page load.
+ *   - Clarity hears an answer when it is given, and an "analytics allowed" answer again on every
+ *     later page load (ConsentBanner): Clarity doesn't keep it between pages, and in the EU and UK
+ *     it then runs without cookies. CookieYes never told it on a page load here.
  *   - Google Analytics' _ga cookies are removed while analytics is declined, on every page load
  *     and at the answer. _gcl_au stays: it was never on CookieYes's list.
  */

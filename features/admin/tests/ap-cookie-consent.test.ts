@@ -179,6 +179,9 @@ describe("the Cookie banner section", () => {
     expect(c.days).toEqual({ from: "2026-12-04", to: "2026-12-06" });
     expect(c.table.columns.map((x) => x.label)).toEqual([
       "Day",
+      "Saw the banner",
+      "Answered",
+      "Accepted all",
       "Answers",
       "Accept all",
       "Reject all",
@@ -188,9 +191,9 @@ describe("the Cookie banner section", () => {
       "Later changes",
     ]);
     expect(c.table.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["4 Dec", 0, null, null, null, null, null, 0],
-      ["5 Dec", 4, 0.25, 0.75, 0, 0.25, 0.25, 1],
-      ["6 Dec", 0, null, null, null, null, null, 0],
+      ["4 Dec", null, null, null, 0, null, null, null, null, null, 0],
+      ["5 Dec", null, null, null, 4, 0.25, 0.75, 0, 0.25, 0.25, 1],
+      ["6 Dec", null, null, null, 0, null, null, null, null, null, 0],
     ]);
   });
 
@@ -205,12 +208,54 @@ describe("the Cookie banner section", () => {
       "2026-12-31"
     );
     expect(c.table.columns[0]!.label).toBe("Week");
-    expect(c.table.rows.map((r) => [r.label, r.values[0], r.values[1], r.values[2]])).toEqual([
+    expect(c.table.rows.map((r) => [r.label, r.values[3], r.values[4], r.values[5]])).toEqual([
       ["30 Nov", 2, 1, 0],
       ["7 Dec", 4, 0, 0.75],
       ["14 Dec", 0, null, null],
       ["21 Dec", 0, null, null],
       ["28 Dec", 0, null, null],
+    ]);
+  });
+
+  it("of the people who saw the banner (PostHog), the shares who answered it and accepted all, per day too", () => {
+    const c = cookieBanner(
+      [day("2026-12-04", { first: 5, acceptAll: 4, rejectAll: 1 })],
+      "2026-12-04",
+      "2026-12-05",
+      {
+        ok: true,
+        value: [
+          { day: "2026-12-04", shown: 10, answered: 6, accepted: 4 },
+          { day: "2026-12-05", shown: 10, answered: 2, accepted: 1 },
+        ],
+      }
+    );
+    expect(c.reach.map((s) => [s.label, s.value, s.note])).toEqual([
+      ["Saw the banner", 20, "people, in PostHog"],
+      ["Answered", 0.4, "8 of 20 who saw it"],
+      ["Accepted all", 0.25, "5 of 20 who saw it"],
+    ]);
+    expect(c.table.rows.map((r) => [r.label, ...r.values.slice(0, 3)])).toEqual([
+      ["4 Dec", 10, 0.6, 0.4],
+      ["5 Dec", 10, 0.2, 0.1],
+    ]);
+    expect(c.notes).toEqual([]);
+  });
+
+  it("leaves the reach blank and says why when PostHog can't be read, the answers still shown", () => {
+    const c = cookieBanner(
+      [day("2026-12-04", { first: 2, acceptAll: 2 })],
+      "2026-12-04",
+      "2026-12-04",
+      {
+        ok: false,
+        error: "PostHog could not be read just now. Try again in a minute.",
+      }
+    );
+    expect(c.reach.every((s) => s.value === null && s.note === undefined)).toBe(true);
+    expect(c.stats[0]!.value).toBe(2);
+    expect(c.notes).toEqual([
+      "Saw the banner, Answered and Accepted all come from PostHog: PostHog could not be read just now. Try again in a minute.",
     ]);
   });
 
