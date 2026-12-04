@@ -189,7 +189,7 @@ if [[ -n $DB_UPSTREAM ]]; then
   # runtime reads its main service (functions/main) once at start, so a change there restarts embed below.
   diff -rq "$DIR/functions" "$RUN/functions" >/dev/null 2>&1 || functions_changed=1
   cp -R "$DIR/functions/." "$RUN/functions/"
-  chmod -R a+rX "$RUN/gateway" "$RUN/functions"
+  chmod -R a+rX "$RUN/gateway" "$RUN/functions" "$RUN/posthog-relay"
 fi
 # Edge Caddy imports this inside its verified, allow-listed route: the public API host goes to the gateway.
 if [[ -n $DB_UPSTREAM && -n $API_HOST ]]; then
