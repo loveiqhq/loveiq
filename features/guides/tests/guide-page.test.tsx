@@ -244,7 +244,8 @@ describe("the guide's free half (guide_paywall on, not bought)", () => {
     const doc = await page();
     const links = [...doc.querySelectorAll('a[href="/mira/guide/unlock"]')];
     expect(links).toHaveLength(4);
-    for (const a of links) expect(a.textContent).toContain("Unlock the full guide · €3.99");
+    // "Unlock" is the paywall's own button word (house voice); the guide's links say "Get".
+    for (const a of links) expect(a.textContent).toContain("Get the full guide · €3.99");
   });
 
   it("holds none of the locked sections' words: theory, practice steps, library, Mira's first words", async () => {

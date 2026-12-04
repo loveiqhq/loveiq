@@ -26,7 +26,7 @@ export function LockedCard({
   title: string;
   text: string;
   badge: string;
-  /** The link's words, with the price: "Unlock the full guide · €3.99". */
+  /** The link's words, with the price: "Get the full guide · €3.99". */
   unlock: string;
   children?: ReactNode;
 }) {
