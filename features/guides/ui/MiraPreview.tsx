@@ -1,12 +1,16 @@
+import Image from "next/image";
 import type { MIRA_PREVIEW } from "@features/guides/content/body-confidence";
 import { MiraChat, type Crisis } from "./MiraChat";
-import { GRAD_TEXT, H2 } from "./styles";
+import { RichText } from "./RichText";
+import { GRAD_TEXT } from "./styles";
 
 /**
- * "Talk to Mira about your body confidence" (#chat): what Mira is, beside her chat (MiraChat: the
- * real Mira, under her rules). `signedIn` and `stopped` (under 18) are read by the page, as /mira's.
- * On phones the board stacks it: heading, line, figures, note, then the chat. (Its rules to move
- * the chat up never win against the column's own display, so the board draws it this way.)
+ * "Talk to Mira about your body confidence" (#chat), as Mark's board draws it since 4 Dec: Mira
+ * "as we now show Mira", /mira's welcome as built (features/mira/ui/MiraChat.tsx). Her photo before
+ * her name, what she's trained on, then her chat (MiraChat: the real Mira, under her rules) in one
+ * centred column over the brand's soft glow. Phones take /mira's own phone sizes (the title 30px,
+ * the photo 34px), as the board's phone parts still draw the earlier card.
+ * `signedIn` and `stopped` (under 18) are read by the page, as /mira's.
  */
 export function MiraPreview({
   copy,
@@ -23,43 +27,69 @@ export function MiraPreview({
   signedIn?: boolean;
   stopped?: boolean;
 }) {
+  // The title reads as one line; Mira's photo sits before her name.
+  const at = copy.title.indexOf(copy.name);
   return (
-    <section className="bg-white py-[80px] max-[640px]:pt-[48px] max-[640px]:pb-[56px]" id="chat">
-      <div className="wrap flex flex-wrap gap-[48px] items-start max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:gap-[16px]">
-        <div className="flex-[1_1_300px] flex flex-col gap-[14px]">
-          <h2 className={H2}>{copy.title}</h2>
-          <p className="m-0 text-[16px] leading-[1.65] text-ap-body">{copy.lead}</p>
-          <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-[12px] max-[640px]:gap-[8px]">
-            {copy.stats.map((s) => (
-              <div
-                key={s.figure}
-                className="bg-ap-lilac rounded-[20px] p-[18px] max-[640px]:p-[14px] max-[640px]:rounded-[16px]"
+    <section
+      className="relative overflow-hidden bg-white pt-[96px] pb-[72px] max-[640px]:pt-[56px] max-[640px]:pb-[48px]"
+      id="chat"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-[46%] w-[980px] h-[560px] -ml-[490px] -mt-[280px] rounded-full blur-[72px] [background:radial-gradient(closest-side_at_28%_58%,rgba(254,104,57,0.14),rgba(254,104,57,0)_100%),radial-gradient(closest-side_at_52%_42%,rgba(191,102,217,0.16),rgba(191,102,217,0)_100%),radial-gradient(closest-side_at_74%_60%,rgba(149,142,246,0.18),rgba(149,142,246,0)_100%)]"
+      />
+      <div className="wrap relative flex flex-col items-center">
+        <div className="w-full max-w-[760px] flex flex-col gap-[22px]">
+          <div className="flex flex-col items-center gap-[14px] pb-[6px] text-center">
+            <h2 className="m-0 font-serif font-medium text-[40px] leading-[48px] tracking-[-0.01em] text-ap-ink text-balance max-[720px]:text-[30px] max-[720px]:leading-[1.2]">
+              {copy.title.slice(0, at)}
+              <Image
+                src="/images/mira/mira.webp"
+                alt=""
+                width={46}
+                height={46}
+                unoptimized
+                className="inline-block w-[46px] h-[46px] rounded-full object-cover object-[50%_30%] align-[-10px] max-[720px]:w-[34px] max-[720px]:h-[34px] max-[720px]:align-[-7px]"
+              />{" "}
+              <span className={`font-semibold ${GRAD_TEXT}`}>{copy.name}</span>
+              {copy.title.slice(at + copy.name.length)}
+            </h2>
+            <p className="m-0 text-[14px] leading-[20px] text-ap-muted text-balance max-[640px]:text-[13px]">
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#bf66d9"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="inline-block mr-[6px] align-[-2px]"
               >
-                <div
-                  className={`font-serif font-semibold text-[36px] leading-[1] ${GRAD_TEXT} max-[640px]:text-[28px]`}
-                >
-                  {s.figure}
-                </div>
-                <div className="text-[14px] leading-[1.5] text-ap-body mt-[8px]">{s.text}</div>
-              </div>
-            ))}
+                <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+              </svg>
+              <RichText parts={copy.trained} b="font-semibold text-ap-body" />
+            </p>
           </div>
-          <div className="text-[13px] text-ap-muted">{copy.note}</div>
+          <MiraChat
+            copy={{
+              name: copy.name,
+              inputLabel: copy.inputLabel,
+              placeholder: copy.placeholder,
+              send: copy.send,
+              talk: copy.talk,
+              talkLabel: copy.talkLabel,
+              talkTitle: copy.talkTitle,
+              foot: copy.foot,
+            }}
+            start={start}
+            startChips={startChips}
+            crisis={crisis}
+            signedIn={signedIn}
+            stopped={stopped}
+          />
         </div>
-        <MiraChat
-          copy={{
-            name: copy.name,
-            role: copy.role,
-            inputLabel: copy.inputLabel,
-            placeholder: copy.placeholder,
-            send: copy.send,
-          }}
-          start={start}
-          startChips={startChips}
-          crisis={crisis}
-          signedIn={signedIn}
-          stopped={stopped}
-        />
       </div>
     </section>
   );

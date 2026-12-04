@@ -104,7 +104,6 @@ export function Hero({ copy }: { copy: typeof HERO }) {
           <p className="m-0 font-serif text-[21px] leading-[1.45] text-ap-ink text-balance">
             <RichText parts={copy.text} />
           </p>
-          <div className="text-[12px] text-ap-muted">{copy.source}</div>
         </div>
       </div>
     </section>
