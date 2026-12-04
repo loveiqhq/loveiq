@@ -75,7 +75,11 @@ test.describe("cookie banner", () => {
       analytics: false,
       path: "/cookies",
     });
-    expect(posts[0]!.csrf).toBeTruthy();
+    // The header carries the CSRF cookie. WebKit drops that Secure cookie on http://localhost (CI),
+    // so compare with the cookie as the browser holds it rather than requiring a value.
+    const csrfCookie =
+      (await page.context().cookies()).find((c) => /csrf$/.test(c.name))?.value ?? "";
+    expect(posts[0]!.csrf ?? "").toBe(csrfCookie);
     await page.goto("/about");
     await expect(page.locator("main").first()).toBeVisible();
     await expect(banner(page)).toHaveCount(0);
