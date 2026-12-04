@@ -64,8 +64,6 @@ export const HERO = {
     "br",
     "It’s the most-wanted change of all.",
   ] as Rich,
-  source:
-    "Source: LoveIQ live survey, question 16001 (45% of women), 2,312 respondents, to 21 Oct 2026.",
 };
 
 export const CREDIBILITY = {
@@ -151,7 +149,7 @@ export const FOR_YOU = {
   ] as const,
   typicalTitle: "Typical for this challenge",
   typicalHint: "Open a row to see all",
-  typicalHintPhone: "Swipe a row to see all",
+  typicalHintPhone: "Tap a row to open it",
   showLess: "Show less",
   more: "+{n} more",
   expand: "Expand {title}",
@@ -306,19 +304,28 @@ export const THEORY = {
   },
 };
 
+/**
+ * Mark, 4 Dec: the Mira block "as we now show Mira", /mira's welcome as built (MiraChat.tsx): her
+ * photo before her name in the title, what she's trained on, the box with Talk and send, the
+ * suggestions under it, and the line /mira closes with.
+ */
 export const MIRA_PREVIEW = {
   title: "Talk to Mira about your body confidence",
-  lead: "Mira is trained specifically on body confidence in sex, so her answers draw on the research, not on generic advice.",
-  stats: [
-    { figure: "100+", text: "scientific papers on body image and sexuality" },
-    { figure: "100M+", text: "words of research and practice on body confidence" },
-  ],
-  note: "Mira is a guide, not a therapist. Private by default.",
+  trained: [
+    "Trained on ",
+    { b: "100+ scientific papers" },
+    " & ",
+    { b: "100M+ words" },
+    " of research on body confidence",
+  ] as Rich,
   name: "Mira",
-  role: "Body-confidence companion",
   inputLabel: "Message Mira",
-  placeholder: "Type how it feels, in your own words…",
-  send: "Send",
+  placeholder: "Ask Mira anything…",
+  send: "Send message",
+  talk: "Talk",
+  talkLabel: "Talk to Mira",
+  talkTitle: "Talk to Mira out loud",
+  foot: "Mira is an AI and can be wrong. She is not a therapist ·",
 };
 
 export const PRACTICE_COPY = {

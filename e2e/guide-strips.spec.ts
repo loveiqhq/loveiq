@@ -5,7 +5,8 @@ import { instantScroll } from "./fixtures/instant-scroll";
  * The body confidence guide on a phone, as Mark's review of 3 Dec asked for it: the standard
  * logo, the theory's parts and the practices as strips that land where they're sent (on iPhones
  * a tap used to stop half way, or slide back to the card it left), each roadmap stage's weeks,
- * and the typical rows drawn open as strips that swipe.
+ * and the typical rows as toggles, the first open, an open row's chips in a strip that swipes
+ * (Mark, 4 Dec: back to the toggles, after every row open on 3 Dec).
  *
  * The strips (features/guides/ui/useSwipeTrack.ts) run as the report's decks run theirs: the
  * strip leads, a tap scrolls it, and nothing the page renders scrolls it back. jsdom has no
@@ -148,7 +149,7 @@ test.describe("The body confidence guide on a phone (Mark's review, 3 Dec)", () 
     await expect.poll(offRoom).toBeLessThanOrEqual(1);
   });
 
-  test("the standard logo, each stage's weeks, the typical rows as strips, nothing sideways", async ({
+  test("the standard logo, each stage's weeks, the typical rows as toggles, nothing sideways", async ({
     page,
   }) => {
     const home = page.locator('header a[href="/"]').first();
@@ -160,17 +161,19 @@ test.describe("The body confidence guide on a phone (Mark's review, 3 Dec)", () 
       await expect(roadmap.getByText(weeks, { exact: true })).toBeVisible();
     }
 
-    // Every row open, its chips in a strip that swipes; no row to open.
+    // The rows as toggles, the first open; an open row's chips in a strip that swipes.
     const forYou = page.locator("#for-you");
+    const rows = forYou.locator("button[aria-expanded]:visible");
+    expect(await rows.count()).toBeGreaterThanOrEqual(3);
+    await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
+    await expect(rows.nth(1)).toHaveAttribute("aria-expanded", "false");
     const strips = forYou.getByRole("group");
-    await expect(strips.first()).toBeVisible();
-    const count = await strips.count();
-    expect(count).toBeGreaterThanOrEqual(3);
-    for (let i = 0; i < count; i++) {
-      await expect(strips.nth(i)).toBeVisible();
-      expect(await strips.nth(i).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-    }
-    await expect(forYou.locator("[aria-expanded]:visible")).toHaveCount(0);
+    await expect(strips).toHaveCount(1);
+    expect(await strips.first().evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toHaveAttribute("aria-expanded", "true");
+    await expect(strips).toHaveCount(2);
+    expect(await strips.nth(1).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
