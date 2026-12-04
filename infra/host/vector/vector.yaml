@@ -46,3 +46,16 @@ sinks:
     region: eu-central-1.aws.edge.axiom.co
     token: ${AXIOM_TOKEN}
     dataset: ${AXIOM_DATASET}
+  # CloudWatch Logs (4 Dec 2026, Eman: logs move to AWS): this stage's own group, one stream per
+  # service, through the host's instance role (Vector runs on the host network: IMDS hop limit 1).
+  # Axiom stays beside it until CloudWatch is verified, then goes.
+  cloudwatch:
+    type: aws_cloudwatch_logs
+    inputs: [shape]
+    region: eu-central-1
+    group_name: /loveiq/${STAGE}/app
+    stream_name: "{{ service }}"
+    create_missing_group: false
+    create_missing_stream: true
+    encoding:
+      codec: json
