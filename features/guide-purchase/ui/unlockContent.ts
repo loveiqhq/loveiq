@@ -109,7 +109,9 @@ export const STATUS_COPY = {
   completeRest: " Your guide is open. Taking you there now…",
   open: "Open my guide",
   tryAgain: "Try again",
-  missing: "We couldn’t find a checkout session. Go back and try again; nothing was charged.",
+  /** No session to ask about: the page can't know whether this reader paid. */
+  missing:
+    "We couldn’t find your checkout. If you paid, the link in your confirmation email opens the guide.",
   failed: "The payment didn’t go through, so nothing was charged.",
   refunded: "This payment was refunded, so it no longer opens the guide.",
   unknown:
