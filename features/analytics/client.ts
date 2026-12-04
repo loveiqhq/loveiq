@@ -13,6 +13,7 @@ import type {
   TourTrigger,
 } from "@features/report/logic/guidedTour";
 import { getCsrfToken } from "@shared/http/csrf-client";
+import { readConsent } from "@shared/consent/consent";
 import { __resetFunnelVisitorForTests, funnelVisitorId } from "./funnelVisitor";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import {
@@ -36,7 +37,6 @@ type ConsentCategory = "analytics" | "advertisement" | "functional";
 const GOOGLE_ADS_TAG_ID = "AW-18068690553";
 const GOOGLE_ADS_PURCHASE_LABEL = ["guQ3CPHxh5cc", "EPms6adD"].join("");
 const GOOGLE_ADS_PURCHASE_SEND_TO = `${GOOGLE_ADS_TAG_ID}/${GOOGLE_ADS_PURCHASE_LABEL}`;
-const COOKIEYES_CONSENT_COOKIE = "cookieyes-consent";
 
 // GA4 web stream measurement ID (mirrors app/layout.tsx). The GA4 session cookie
 // is `_ga_<id-without-G->`, so `G-QTYY69L46N` → `_ga_QTYY69L46N`.
@@ -386,15 +386,9 @@ export const gtagQueueSettled = (maxMs: number): Promise<void> =>
     check();
   });
 
-export const hasCookieYesConsent = (category: ConsentCategory) => {
-  const consentValue = getCookieValue(COOKIEYES_CONSENT_COOKIE);
-  if (!consentValue) return false;
-
-  return consentValue.split(",").some((entry) => {
-    const [key, value] = entry.split(":");
-    return key === category && value === "yes";
-  });
-};
+/** The visitor allows this cookie category: the cookie banner's answer (shared/consent/consent.ts). */
+export const hasConsent = (category: ConsentCategory) =>
+  typeof document !== "undefined" && readConsent(document.cookie).categories[category];
 
 /**
  * Reads the GA4 `client_id` + `session_id` from the first-party GA cookies, plus
@@ -412,7 +406,7 @@ export const getGaMeasurementContext = (): {
   sessionId: string | null;
   consent: boolean;
 } => {
-  const consent = hasCookieYesConsent("analytics");
+  const consent = hasConsent("analytics");
 
   const ga = getCookieValue("_ga");
   const gaParts = ga ? ga.split(".") : [];
@@ -539,7 +533,7 @@ export const track = (
   gtagSend("event", name, params);
   // The tag manager's own tags (any ad pixel in the container) only with consent: they set
   // their own cookies and have no cookieless mode, so the event is pushed for them only then.
-  if (!hasCookieYesConsent("analytics")) return;
+  if (!hasConsent("analytics")) return;
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ event: name, ...params });
 };
@@ -1182,7 +1176,7 @@ export const trackReportPurchase = (params: ReportPurchaseParams) => {
   // A buyer who declined cookies: the purchase goes to Google's own tag, a cookieless ping
   // under the banner's denied signal (as track() does), and the ad conversion below. GA4
   // dedupes on transaction_id, so the server-side copy can never make it two.
-  if (!hasCookieYesConsent("analytics")) {
+  if (!hasConsent("analytics")) {
     gtagSend("event", "purchase", {
       transaction_id: params.transaction_id,
       value: params.value,

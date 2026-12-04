@@ -318,17 +318,20 @@ describe("the replay never operates what it did not mean to tap", () => {
     expect(guard).toBeLessThan(body.indexOf("page.touchscreen.tap("));
   });
 
-  it("recognises the consent banner by CookieYes's own class names, not a substring", async () => {
-    // `[class*='cky']` matches "sti-cky": the report's sticky unlock bar and its
-    // main wrapper counted as the banner, and 1 of a reader's 41 taps resolved.
+  it("recognises the consent banner by its own data attributes, not a class substring", async () => {
+    // `[class*='cky']` once matched "sti-cky": the report's sticky unlock bar and its
+    // main wrapper counted as CookieYes's banner, and 1 of a reader's 41 taps resolved.
+    // Our own banner (4 Dec 2026) marks itself with data attributes instead.
     for (const src of [TOUCH, PROBE, MATRIX]) expect(src).not.toContain("[class*='cky']");
-    const selector = /closest\("(\[class\^='cky-'\], \[class\*=' cky-'\])"\)/.exec(TOUCH)?.[1];
-    expect(selector, "the exact CookieYes selector is not in touch.mjs").toBeTruthy();
+    const selector = /closest\("(\[data-consent-banner\], \[data-consent-dialog\])"\)/.exec(
+      TOUCH
+    )?.[1];
+    expect(selector, "the banner selector is not in touch.mjs").toBeTruthy();
 
     const { JSDOM } = await import("jsdom");
     const { document } = new JSDOM(
       `<main class="report-page report-page--sticky"><div class="report-sticky-unlock"><p id="ours">ours</p></div></main>` +
-        `<div class="cky-consent-container"><p class="cky-title" id="banner">banner</p></div>`
+        `<div data-consent-banner><p id="banner">banner</p></div>`
     ).window;
     const first = [...document.querySelectorAll("p")].find((el) => !el.closest(selector!));
     expect(first?.id).toBe("ours");
