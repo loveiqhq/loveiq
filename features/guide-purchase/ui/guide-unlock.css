@@ -14,6 +14,12 @@
   background-color: #ffffff;
 }
 
+/* The guide's title is longer than the gate's: balanced, its gradient line never leaves one word
+   alone on a phone ("more body confidence in / sex"). */
+.gup .iug-hero__emph {
+  text-wrap: balance;
+}
+
 /* Why the reader is here: their email's link didn't open the guide, or they left checkout. */
 .gup-notice {
   margin: 20px 20px 0;
