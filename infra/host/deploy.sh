@@ -158,6 +158,31 @@ install -m 0644 "$DIR/caddy/Caddyfile" "$ACTIVE_DIR/Caddyfile"
 vector_changed=0; cmp -s "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml" || vector_changed=1
 install -m 0644 "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml"
 
+# Supabase exit (Dec 2026): the Supabase-compatible gateway, its functions and the public API host route.
+# HOST_DB_UPSTREAM in the app secret picks the gateway's mode: "supabase" passes every request to
+# SUPABASE_ORIGIN, "local" serves from our PostgREST/GoTrue/edge runtime on RDS. Unset: none of it runs.
+DB_UPSTREAM=$(sed -n 's/^DB_UPSTREAM=//p' "$ROOT/host.env" | tail -1)
+API_HOST=$(sed -n 's/^API_HOST=//p' "$ROOT/host.env" | tail -1)
+gateway_changed=0
+if [[ -n $DB_UPSTREAM ]]; then
+  case $DB_UPSTREAM in local|supabase) ;; *) die "HOST_DB_UPSTREAM must be local or supabase" ;; esac
+  mkdir -p "$RUN/gateway" "$RUN/functions"
+  cmp -s "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile" || gateway_changed=1
+  install -m 0644 "$DIR/gateway/Caddyfile.$DB_UPSTREAM" "$RUN/gateway/Caddyfile"
+  # Copied INTO the mounted directory, never replaced: a running container would keep the old one.
+  cp -R "$DIR/functions/." "$RUN/functions/"
+  chmod -R a+rX "$RUN/gateway" "$RUN/functions"
+fi
+# Edge Caddy imports this inside its verified, allow-listed route: the public API host goes to the gateway.
+if [[ -n $DB_UPSTREAM && -n $API_HOST ]]; then
+  [[ $API_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "bad HOST_API_HOST"
+  printf '@api_host header X-Forwarded-Host %s\nhandle @api_host {\n\treverse_proxy 127.0.0.1:8000 {\n\t\ttransport http {\n\t\t\tdial_timeout 3s\n\t\t\tread_timeout 120s\n\t\t}\n\t}\n}\n' "$API_HOST" \
+    | write_atomic "$ACTIVE_DIR/api-host.caddy"
+else
+  echo "# no public API host on this stage" | write_atomic "$ACTIVE_DIR/api-host.caddy"
+fi
+chmod 0644 "$ACTIVE_DIR/api-host.caddy"
+
 # crontab: generated with the image's own node, from the vercel.json the image carries at /app/vercel.json
 # (a `COPY --from=build --chown=node:node /app/vercel.json ./vercel.json` line in the runner stage).
 docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").accessSync("/app/vercel.json")' 2>/dev/null \
@@ -197,6 +222,24 @@ in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if un
 # --- 1. supporting services (web_* and jobs are managed below) ----------------------------------
 dc build -q caddy cron
 dc up -d --no-build cron vector google-token caddy
+if [[ -n $DB_UPSTREAM ]]; then
+  # The local services only once their database settings exist (they are needed before the flip too, to test).
+  if grep -q '^PGRST_DB_URI=.' "$ROOT/host.env"; then dc up -d --no-build postgrest gotrue embed; fi
+  dc up -d --no-build gateway
+  if [[ $gateway_changed == 1 ]]; then
+    log "gateway mode: $DB_UPSTREAM"
+    # Graceful (in-flight requests finish on the old config). A container started a moment ago may not
+    # answer on its admin API yet, so retry, then fall back to a restart (which also loads the new file).
+    reloaded=0
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if dc exec -T gateway caddy reload --config /etc/caddy/active/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+        reloaded=1; break
+      fi
+      sleep 1
+    done
+    [[ $reloaded == 1 ]] || dc restart gateway >/dev/null
+  fi
+fi
 if [[ $vector_changed == 1 ]]; then log "vector config changed: restarting vector"; dc restart vector >/dev/null; fi
 
 # --- 2. start the idle color on the new image ----------------------------------------------------

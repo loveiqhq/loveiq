@@ -1,0 +1,112 @@
+# Supabase-compatible API gateway, LOCAL mode (Supabase exit, Dec 2026): what Supabase's own gateway did, in
+# front of our PostgREST, GoTrue (Supabase Auth) and edge runtime on this host, with the data in RDS.
+# Listens on :8000. The app calls http://gateway:8000 over the compose network; edge Caddy forwards the public
+# API host (api.loveiq.org / api-staging.loveiq.org) to 127.0.0.1:8000.
+# Env (host.env via compose): SB_SECRET_KEY, SB_PUBLISHABLE_KEY, SERVICE_ROLE_JWT, ANON_JWT.
+# deploy.sh installs this file or Caddyfile.supabase as the active one (HOST_DB_UPSTREAM=local|supabase).
+
+# Same log filter as the edge Caddy: no headers (they carry keys and tokens), no client IP, no query string.
+(redact) {
+	request>headers delete
+	resp_headers delete
+	request>client_ip delete
+	request>uri regexp [?].* ""
+}
+
+{
+	# Admin API on the container's own loopback only: deploy.sh reloads through it (docker exec).
+	admin localhost:2019
+	auto_https off
+	log {
+		output stdout
+		format filter {
+			wrap json
+			import redact
+		}
+	}
+}
+
+:8000 {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			import redact
+		}
+	}
+
+	route {
+		# Supabase API keys -> the JWTs PostgREST and GoTrue verify, as Supabase's gateway does. A user's
+		# own token in Authorization passes untouched; a key alone (no Authorization) becomes the bearer.
+		@apikey_secret header apikey {$SB_SECRET_KEY}
+		request_header @apikey_secret apikey {$SERVICE_ROLE_JWT}
+		@apikey_publishable header apikey {$SB_PUBLISHABLE_KEY}
+		request_header @apikey_publishable apikey {$ANON_JWT}
+		@bearer_secret header Authorization "Bearer {$SB_SECRET_KEY}"
+		request_header @bearer_secret Authorization "Bearer {$SERVICE_ROLE_JWT}"
+		@bearer_publishable header Authorization "Bearer {$SB_PUBLISHABLE_KEY}"
+		request_header @bearer_publishable Authorization "Bearer {$ANON_JWT}"
+		@apikey_only {
+			not header Authorization *
+			header apikey *
+		}
+		request_header @apikey_only Authorization "Bearer {http.request.header.apikey}"
+
+		# Like Supabase's gateway: the data API wants a key (any client that has one sends it). The Auth routes
+		# stay open, since OAuth clients (Claude, for Jarvis) call the token and authorize endpoints without one.
+		@rest_no_key {
+			path /rest/v1/*
+			not header apikey *
+		}
+		respond @rest_no_key `{"message":"No API key found in request","hint":"No 'apikey' request header or url param was found."}` 401
+
+		# Supabase loads pg-safeupdate for the API, so an UPDATE or DELETE needs a WHERE. RDS cannot load it:
+		# refuse a PATCH/DELETE on a table that carries no filter at all, with safeupdate's error code.
+		@unfiltered {
+			method PATCH DELETE
+			path /rest/v1/*
+			not path /rest/v1/rpc/*
+			expression `{http.request.uri.query} == ""`
+		}
+		respond @unfiltered `{"code":"21000","details":null,"hint":null,"message":"UPDATE or DELETE requires a WHERE clause"}` 400
+
+		handle_path /rest/v1/* {
+			reverse_proxy postgrest:3000 {
+				# Hold, not fail, while PostgREST restarts (deploys).
+				lb_try_duration 20s
+				lb_try_interval 250ms
+			}
+		}
+		handle_path /auth/v1/* {
+			reverse_proxy gotrue:9999 {
+				lb_try_duration 20s
+				lb_try_interval 250ms
+			}
+		}
+		# Authorization-server metadata for the issuer <host>/auth/v1 (RFC 8414 path insertion): Claude reads
+		# it to sign people in to Jarvis.
+		handle /.well-known/oauth-authorization-server/auth/v1 {
+			rewrite * /.well-known/oauth-authorization-server
+			reverse_proxy gotrue:9999
+		}
+		handle /.well-known/openid-configuration/auth/v1 {
+			rewrite * /.well-known/openid-configuration
+			reverse_proxy gotrue:9999
+		}
+		# The brain's embedder, for the service key only (Supabase verified the JWT for this function).
+		@embed_service {
+			path /functions/v1/brain-embed
+			header Authorization "Bearer {$SERVICE_ROLE_JWT}"
+		}
+		handle @embed_service {
+			rewrite * /brain-embed
+			reverse_proxy embed:9000 {
+				transport http {
+					read_timeout 120s
+				}
+			}
+		}
+		respond /functions/v1/* `{"error":"unauthorized"}` 401
+		respond `{"error":"not found"}` 404
+	}
+}
