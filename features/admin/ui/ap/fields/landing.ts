@@ -2,8 +2,9 @@
  * The Landing page's fields (Assessment A): its six headline tiles, the tests table's columns
  * and the engagement table's. Each query was run read-only for 21 Sep – 20 Oct 2026 and gave the
  * page's own figures at "Last 30 days" (checked 21 Oct 2026); the hero video block's for 14 – 28
- * Oct 2026 (checked 29 Oct 2026). SQL reads the production database, HogQL PostHog; `:from` and
- * `:to` are the first and last Berlin day.
+ * Oct 2026 (checked 29 Oct 2026); the cookie banner's on its migration in a scratch database with
+ * test answers, where it gave the section's own figures (4 Dec 2026). SQL reads the production
+ * database, HogQL PostHog; `:from` and `:to` are the first and last Berlin day.
  */
 import { addDays } from "@features/admin/server/ap/days";
 import {
@@ -612,6 +613,70 @@ function scroll(pct: 25 | 50 | 75 | 100, how: string, at: string): FieldDef {
   };
 }
 
+/**
+ * The Cookie banner section: our own banner's answers on loveiq.org (4 Dec 2026, in CookieYes's
+ * place), from cookie_consent_log as ap_cookie_consent reads it.
+ */
+const T_COOKIES: FieldTable = {
+  source: "production",
+  table: "cookie_consent_log",
+  columns:
+    "id, site, consent_id, choice (accept_all, reject_all, custom), analytics, advertisement, created_at",
+  filters:
+    "Period, by created_at (Berlin day), and the site (loveiq.org). Nothing else: an answer carries no source, device, tier, visitor or funnel, so those filters don't reach it.",
+  watch:
+    "One row per answer: a browser's first, then each change made later in Cookie settings, told apart by the id in the browser's consent cookie (consent_id). No IP address and no user agent. Written by /api/consent, which skips our probes.",
+};
+
+const COOKIE_RULES =
+  "Counted from 4 Dec 2026, when our own banner replaced CookieYes. CookieYes's answers weren't brought over, and a visitor who answered it keeps that answer and isn't asked again: they count only if they change it in Cookie settings, and that change is then their first answer. Our probes aren't recorded; the team's own answers can't be told apart, so they're in. loveiq.org only: novutalent.com's banner writes to the same table.";
+
+const Q_COOKIES = `-- The cookie banner on loveiq.org: first answers, their choices and what they allowed, and the
+-- later changes (Cookie settings). A browser's first answer is its first row (consent_id), so
+-- its changes count apart and the shares are of browsers, not of clicks.
+WITH ranked AS (
+  SELECT choice, analytics, advertisement,
+         (created_at AT TIME ZONE 'Europe/Berlin')::date AS day,
+         row_number() OVER (PARTITION BY consent_id ORDER BY id) = 1 AS first
+    FROM cookie_consent_log
+   WHERE site = 'loveiq.org'
+)
+SELECT count(*) FILTER (WHERE first) AS answers,
+       round(100.0 * count(*) FILTER (WHERE first AND choice = 'accept_all')
+             / nullif(count(*) FILTER (WHERE first), 0), 1) AS accept_all_pct,
+       round(100.0 * count(*) FILTER (WHERE first AND choice = 'reject_all')
+             / nullif(count(*) FILTER (WHERE first), 0), 1) AS reject_all_pct,
+       round(100.0 * count(*) FILTER (WHERE first AND choice = 'custom')
+             / nullif(count(*) FILTER (WHERE first), 0), 1) AS own_choice_pct,
+       round(100.0 * count(*) FILTER (WHERE first AND analytics)
+             / nullif(count(*) FILTER (WHERE first), 0), 1) AS analytics_allowed_pct,
+       round(100.0 * count(*) FILTER (WHERE first AND advertisement)
+             / nullif(count(*) FILTER (WHERE first), 0), 1) AS ads_allowed_pct,
+       count(*) FILTER (WHERE NOT first) AS later_changes
+  FROM ranked
+ WHERE day BETWEEN :from AND :to;`;
+
+const COOKIE_SOURCE: Pick<FieldDef, "tables" | "query"> = {
+  tables: [T_COOKIES],
+  query: { lang: "SQL", text: Q_COOKIES },
+};
+
+const COOKIE_PER = "per browser, its first answer";
+
+/** One of the section's shares of the first answers. */
+function cookieShare(label: string, what: string, num: string, related: string[]): FieldDef {
+  return {
+    label,
+    what,
+    stat: "Share",
+    per: COOKIE_PER,
+    formula: { num, den: "First answers", mult: "× 100" },
+    caveat: COOKIE_RULES,
+    ...COOKIE_SOURCE,
+    related,
+  };
+}
+
 export const fields: FieldRegistry = {
   "landing.start-cvr": {
     label: "Survey start CVR",
@@ -1020,5 +1085,69 @@ export const fields: FieldRegistry = {
     caveat: `Its reason says why: the browser's own error name, media-error-N (the file or its codec), paused-before-playing, timeout, or abandoned, the visitor leaving while it was still starting. abandoned is new, recorded only since the release that added Tapped play, so before then a visitor who left mid-start isn't counted here. The muted loop the page used to have sent its own errors (video 'preview'): no tap started it, so they are left out. ${VIDEO_WATCH}`,
     ...VIDEO_SOURCE,
     related: ["landing.video-started", "landing.video-tapped"],
+  },
+  "landing.cookie-banner": {
+    label: "Cookie banner",
+    what: "What visitors answer on our own cookie banner: how many answered, how many chose Accept all, Reject all or their own choice, what they allowed, and how often they changed it later.",
+    stat: "Share",
+    per: COOKIE_PER,
+    formula: {
+      num: "First answers with that choice, or with that category allowed",
+      den: "First answers",
+      mult: "× 100",
+    },
+    caveat: `Per day for a range up to two weeks, per week up to about four months, per month beyond, as AP's charts. ${COOKIE_RULES}`,
+    ...COOKIE_SOURCE,
+    related: ["landing.cookie-answers", "landing.cookie-accept-all", "landing.cookie-changes"],
+  },
+  "landing.cookie-answers": {
+    label: "Answers",
+    what: "Browsers that answered the cookie banner for the first time in the range. Every share in the section is a share of them.",
+    stat: "Count",
+    per: COOKIE_PER,
+    formula: { num: "First answers in the range: each browser's first row in cookie_consent_log" },
+    caveat: `A browser counts once, on the day of its first answer; a change after it is under Later changes. A browser isn't a person: someone on a phone and a laptop answers twice, and someone who clears their cookies is asked again. ${COOKIE_RULES}`,
+    ...COOKIE_SOURCE,
+    related: ["landing.cookie-accept-all", "landing.cookie-changes"],
+  },
+  "landing.cookie-accept-all": cookieShare(
+    "Accept all",
+    "The share of first answers that chose Accept all: every category on, analytics and ads included.",
+    "First answers that chose Accept all",
+    ["landing.cookie-reject-all", "landing.cookie-custom"]
+  ),
+  "landing.cookie-reject-all": cookieShare(
+    "Reject all",
+    "The share of first answers that chose Reject all: only the cookies the site needs to work.",
+    "First answers that chose Reject all",
+    ["landing.cookie-accept-all", "landing.cookie-custom"]
+  ),
+  "landing.cookie-custom": cookieShare(
+    "Own choice",
+    "The share of first answers that picked their own categories in the banner's settings and saved them.",
+    "First answers that saved their own choice",
+    ["landing.cookie-accept-all", "landing.cookie-analytics", "landing.cookie-ads"]
+  ),
+  "landing.cookie-analytics": cookieShare(
+    "Analytics allowed",
+    "The share of first answers that allowed analytics cookies, by Accept all or by their own choice.",
+    "First answers with analytics allowed",
+    ["landing.cookie-ads", "landing.cookie-accept-all"]
+  ),
+  "landing.cookie-ads": cookieShare(
+    "Ads allowed",
+    "The share of first answers that allowed advertising cookies, by Accept all or by their own choice.",
+    "First answers with advertising allowed",
+    ["landing.cookie-analytics", "landing.cookie-accept-all"]
+  ),
+  "landing.cookie-changes": {
+    label: "Later changes",
+    what: "Answers changed after the first one, in Cookie settings (in every footer and on the cookie policy). It shows how often people come back to their choice.",
+    stat: "Count",
+    per: "per change",
+    formula: { num: "Answers in the range that weren't their browser's first" },
+    caveat: `Every change counts, so one browser can count more than once, and a change in the range by a browser that first answered before it counts too. ${COOKIE_RULES}`,
+    ...COOKIE_SOURCE,
+    related: ["landing.cookie-answers"],
   },
 };
