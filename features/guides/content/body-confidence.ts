@@ -464,7 +464,7 @@ export const RATE = {
  */
 export const LOCKED = {
   badge: "In the full guide",
-  unlock: "Unlock the full guide",
+  unlock: "Get the full guide",
   why: "Where the outside view of your body comes from, why it switches on during sex, and the beliefs that keep it going. Mira is there for your questions along the way.",
   practices:
     "Seven short practices in three stages, step by step, alone or with a partner. Each one says when it helps most.",
