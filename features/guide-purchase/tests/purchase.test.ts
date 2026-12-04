@@ -27,6 +27,7 @@ import {
   findPurchaseById,
   findPurchaseByPaymentIntent,
   findPurchaseByToken,
+  findRecentPaidGuideDuplicate,
   generateGuideToken,
   guideCookieOptions,
   hasPaidGuide,
@@ -209,6 +210,23 @@ describe("lookups", () => {
     expect(calls[1].url).toContain("guide_purchase?id=eq.7&select=");
     expect((await findPurchaseByPaymentIntent("pi_1"))?.id).toBe(7);
     expect(calls[2].url).toContain("guide_purchase?stripe_payment_intent_id=eq.pi_1&select=");
+  });
+
+  it("finds another paid purchase of the same guide from the same address since a time", async () => {
+    routeFetch(() => respond([row({ id: 5, status: "paid" })]));
+    const since = new Date("2026-12-02T18:00:00.000Z");
+    const found = await findRecentPaidGuideDuplicate({
+      customerEmail: "buyer+1@example.com",
+      guide: "body_confidence",
+      excludeId: 7,
+      since,
+    });
+    expect(found?.id).toBe(5);
+    // Encoded, or PostgREST reads the + as a space and never matches the address.
+    expect(calls[0].url).toContain("guide_purchase?customer_email=eq.buyer%2B1%40example.com&");
+    expect(calls[0].url).toContain("&guide=eq.body_confidence&id=neq.7&status=eq.paid&");
+    expect(calls[0].url).toContain(`&paid_at=gt.${encodeURIComponent(since.toISOString())}&`);
+    expect(calls[0].url).toContain("&limit=1");
   });
 
   it("refuses an id that is not a positive integer without a request", async () => {

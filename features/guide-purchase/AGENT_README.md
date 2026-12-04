@@ -23,7 +23,8 @@ than a report: its own table, cookie, checkout, status page and email.
    Stripe returns to (`/mira/guide/checkout`, `ui/GuideCheckoutStatus.tsx`, which polls
    `GET /api/stripe/guide/status`). The first confirmation sends our email with the private link
    (`server/emails/confirmation.ts`, `/mira/guide/open?t=`), the #payments line, and the purchase
-   to GA4 and PostHog (`journey: guide`).
+   to GA4 and PostHog (`journey: guide`). If the same address paid for the guide in the 48 hours
+   before, #ops hears of it (`guide_double_payment`), as pay to start's double payments do.
 5. `/mira/guide/open?t=` (`app/mira/guide/open/route.ts`) sets the cookie for a paid row and opens
    the guide; anything else goes to the paywall with `?open=invalid|refunded|unpaid|error`, which
    the paywall explains.

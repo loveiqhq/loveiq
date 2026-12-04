@@ -223,6 +223,28 @@ export async function findPurchaseByPaymentIntent(
 }
 
 /**
+ * Another paid purchase of the same guide from the same address since `since`: a buyer who paid
+ * twice (two tabs, or the paywall on a second device). Reported, not blocked, as pay to start's
+ * `findRecentPaidDuplicate`: each purchase opens the guide through its own link.
+ */
+export async function findRecentPaidGuideDuplicate({
+  customerEmail,
+  guide,
+  excludeId,
+  since,
+}: {
+  customerEmail: string;
+  guide: string;
+  excludeId: number;
+  since: Date;
+}): Promise<GuidePurchase | null> {
+  return findOne(
+    `/rest/v1/guide_purchase?customer_email=eq.${encodeURIComponent(customerEmail)}&guide=eq.${encodeURIComponent(guide)}&id=neq.${excludeId}&status=eq.paid` +
+      `&paid_at=gt.${encodeURIComponent(since.toISOString())}&select=${SELECT}&limit=1`
+  );
+}
+
+/**
  * Whether this token opens the guide: its row is paid. A malformed token is false without a
  * request; a failed lookup throws, so the page decides what an outage means.
  */
