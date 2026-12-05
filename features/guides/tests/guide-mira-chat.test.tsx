@@ -378,40 +378,50 @@ describe("Mira's card in the guide", () => {
     });
   });
 
-  it("carries on with this browser's chat after a reload, keeping /mira's own marks on it", async () => {
+  /** A chat this browser already has with Mira, from /mira or an earlier visit here. */
+  const EARLIER = {
+    turns: [
+      { role: "user", content: "earlier question" },
+      { role: "assistant", content: "Earlier answer.", rated: 1 },
+    ],
+    freeLeft: 4,
+    anonChat: ANON,
+  };
+
+  it("opens on the open box with nothing above it, even where this browser has a chat (Mark, 5 Dec)", () => {
     agreedBefore();
-    localStorage.setItem(
-      "mira.chat.v1",
-      JSON.stringify({
-        turns: [
-          { role: "user", content: "earlier question" },
-          { role: "assistant", content: "Earlier answer.", rated: 1 },
-        ],
-        freeLeft: 4,
-        anonChat: ANON,
-      })
-    );
+    localStorage.setItem("mira.chat.v1", JSON.stringify(EARLIER));
     chat();
-    expect(messages()).toEqual([CHAT_START, "earlier question", "Earlier answer."]);
-    expect(chips()).toEqual([]);
-    answer = () => writes("Next answer.", { anonChat: ANON, freeLeft: 4 });
+    expect(log()).toBeNull();
+    expect(screen.queryByText("earlier question")).toBeNull();
+    expect(screen.queryByText("Earlier answer.")).toBeNull();
+    expect(box()).toHaveValue("");
+    expect(chips()).toEqual(CHAT_START_CHIPS);
+    // /mira keeps that chat as it was: nothing is written until a message goes from here.
+    expect(keptHere()).toEqual(EARLIER);
+  });
+
+  it("starts a new chat with the first message from here, in this browser's chat's place, as /mira's New chat", async () => {
+    agreedBefore();
+    localStorage.setItem("mira.chat.v1", JSON.stringify(EARLIER));
+    chat();
+    const NEW = "a11ce000-0000-4000-8000-000000000003";
+    answer = () => writes("Next answer.", { anonChat: NEW, freeLeft: 3 });
     type("next");
     send();
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]).toMatchObject({
-      anonChat: ANON,
-      history: [
-        { role: "user", content: "earlier question" },
-        { role: "assistant", content: "Earlier answer." },
-      ],
-    });
+    expect(sent()[0]).toMatchObject({ message: "next", history: [] });
+    expect(sent()[0]).not.toHaveProperty("anonChat");
     await waitFor(() => expect(messages().at(-1)).toBe("Next answer."));
-    expect(keptHere()!.turns).toEqual([
-      { role: "user", content: "earlier question" },
-      { role: "assistant", content: "Earlier answer.", rated: 1 },
-      { role: "user", content: "next" },
-      { role: "assistant", content: "Next answer." },
-    ]);
+    expect(messages()).toEqual([CHAT_START, "next", "Next answer."]);
+    expect(keptHere()).toEqual({
+      turns: [
+        { role: "user", content: "next" },
+        { role: "assistant", content: "Next answer." },
+      ],
+      freeLeft: 3,
+      anonChat: NEW,
+    });
   });
 
   it("shows the sign-up card at once for this browser's chat that /mira held for sign-up", () => {
@@ -419,6 +429,15 @@ describe("Mira's card in the guide", () => {
     localStorage.setItem("mira.chat.v1", JSON.stringify({ turns: [], freeLeft: 0, gate: true }));
     chat();
     expect(signUpCard()).toBeVisible();
+    expect(chips()).toEqual([]);
+  });
+
+  it("shows the sign-up card at once where no free conversation is left, as /mira's New chat does", () => {
+    agreedBefore();
+    localStorage.setItem("mira.chat.v1", JSON.stringify({ ...EARLIER, freeLeft: 0 }));
+    chat();
+    expect(signUpCard()).toBeVisible();
+    expect(log()).toBeNull();
     expect(chips()).toEqual([]);
   });
 

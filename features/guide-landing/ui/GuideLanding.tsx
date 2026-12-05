@@ -1,19 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Fragment } from "react";
 import { GUIDE_GUARANTEE_DAYS, guideEuros } from "@features/guide-purchase/logic/journey";
 import { ScrollStrip } from "@features/guides/ui/ScrollStrip";
 import { LoveIQMark } from "@shared/ui/branding/LoveIQBrand";
-import CookieSettingsButton from "@shared/ui/consent/CookieSettingsButton";
 import {
   BOOKS,
   FACES,
-  FOOTER,
   INCLUDED,
   INSIDE,
   NAV_LINKS,
   SCIENCE_STEPS,
-  STAGE_CARDS,
   STATS,
   STATS_SOURCE,
   VOICES,
@@ -23,6 +19,7 @@ import {
 import { Deck, DeckProvider, MeetMiraButton } from "./HeroDeck";
 import { LandingFaq } from "./LandingFaq";
 import { OfferButton } from "./OfferButton";
+import { PracticeStages } from "./PracticeStages";
 import "./guide-landing.css";
 
 export interface GuideLandingProps {
@@ -31,16 +28,14 @@ export interface GuideLandingProps {
   specialists: boolean;
 }
 
-/** The practices' stage colours on the board: kicker, lock and timing. */
-const STAGE_INK = ["#c2410c", "#6b5b95", "#4d4fb3"] as const;
-
 const MIRA_PHOTO = "/images/mira/mira.webp";
 
 /**
  * The body confidence guide's landing page (/guides/body-confidence): Mark's boards
  * PGF-Landing-v6x1-improved-statsD (1440) and PGF-Landing-mobile (390), one page for both, the
  * phone's changes in guide-landing.css. Every button but the offer card's leads to the offer; the
- * offer card's starts the guide's checkout. The page holds none of the guide's paid words.
+ * offer card's starts the guide's checkout. The page holds none of the guide's paid words. Its
+ * footer is the site's (WFooterSection, under it in the route).
  */
 export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
   const price = guideEuros(priceCents);
@@ -304,51 +299,7 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
           </div>
         </section>
 
-        <section id="practices" aria-labelledby="lp-practices" className="glp-practices">
-          <div className="glp-w">
-            <div className="glp-practices__head">
-              <h2 id="lp-practices" className="glp-h2">
-                Seven practices. Three stages.{" "}
-                <span className="glp-grad-90">From 2 minutes a day.</span>
-              </h2>
-            </div>
-            <div className="glp-practices__grid">
-              {STAGE_CARDS.map((stage, i) => (
-                <div key={stage.kicker} className={`glp-pcard glp-pcard--${i + 1}`}>
-                  <div className="glp-pcard__kicker-row">
-                    <span className="glp-pcard__kicker">{stage.kicker}</span>
-                  </div>
-                  <p className="glp-pcard__name">{stage.title}</p>
-                  <p className="glp-pcard__desc">{stage.body}</p>
-                  <div className="glp-pcard__foot">
-                    <svg
-                      aria-hidden="true"
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke={STAGE_INK[i]}
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="4" y="11" width="16" height="10" rx="2" />
-                      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                    </svg>
-                    <span>{stage.count}</span>
-                    <span className="glp-pcard__when">{stage.when}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="glp-practices__note">
-              Every practice works on your own. Partner steps are always optional.{" "}
-              <a href="#offer" className="glp-link">
-                See what’s in the guide
-              </a>
-            </p>
-          </div>
-        </section>
+        <PracticeStages />
 
         <section aria-labelledby="lp-voices" className="glp-voices">
           <div className="glp-w">
@@ -559,50 +510,6 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
           </div>
         </section>
       </main>
-
-      <footer aria-labelledby="lp-footer" className="glp-footer">
-        <div className="glp-w glp-footer__inner">
-          <div className="glp-footer__grid">
-            <div className="glp-footer__brand">
-              <div className="glp-footer__logo">
-                <LoveIQMark className="glp-logo__mark" />
-                <h2 id="lp-footer" className="glp-footer__word">
-                  Love<span className="glp-iq">IQ</span>
-                </h2>
-              </div>
-              <p className="glp-footer__blurb">{FOOTER.blurb}</p>
-            </div>
-            <div className="glp-footer__col">
-              <h3 className="glp-footer__h">Explore</h3>
-              {FOOTER.explore.map((link) => (
-                <Link key={link.href} href={link.href} className="glp-footer__link">
-                  {link.label}
-                </Link>
-              ))}
-            </div>
-            <div className="glp-footer__col glp-footer__col--company">
-              <h3 className="glp-footer__h">Company</h3>
-              {FOOTER.company.map((line) => (
-                <span key={line}>{line}</span>
-              ))}
-            </div>
-            <div className="glp-footer__col">
-              <h3 className="glp-footer__h">Legal</h3>
-              {FOOTER.legal.map((link) => (
-                <Fragment key={link.href}>
-                  <Link href={link.href} className="glp-footer__link">
-                    {link.label}
-                  </Link>
-                  {link.href === "/cookies" ? (
-                    <CookieSettingsButton className="glp-footer__cookie" />
-                  ) : null}
-                </Fragment>
-              ))}
-            </div>
-          </div>
-          <p className="glp-footer__note">{FOOTER.note}</p>
-        </div>
-      </footer>
     </div>
   );
 }

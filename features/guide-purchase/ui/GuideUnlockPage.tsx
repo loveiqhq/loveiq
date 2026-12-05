@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import type { ReactNode } from "react";
 import { GateStickyBar } from "@features/report/ui/gate/GateStickyBar";
 import { PaymentLogos } from "@features/report/ui/PaymentLogos";
 import {
@@ -9,8 +10,6 @@ import {
   GUIDE_PATH,
   guideEuros,
 } from "@features/guide-purchase/logic/journey";
-import { PRACTICE_OUTLINE } from "@features/guides/outline";
-import { STAGE_BG, STAGE_DOT, STAGE_INK } from "@features/guides/ui/styles";
 import { UNLOCK_COPY, type UnlockNotice } from "./unlockContent";
 import { useGuideCheckout } from "./useGuideCheckout";
 import "@features/report/ui/paygate.css";
@@ -33,21 +32,29 @@ export interface GuideUnlockPageProps {
   specialists: boolean;
   /** Why the reader is here, when a link or a checkout sent them (unlockNoticeOf). */
   notice: UnlockNotice | null;
+  /**
+   * The landing page's "Seven practices. Three stages." section (features/guide-landing
+   * PracticeStages), drawn on the server and handed in, so its words stay out of this page's code.
+   */
+  practices: ReactNode;
   quote: GuideUnlockQuote;
 }
 
-/** The practices' three stages, in the guide's order. */
-const STAGES = [...new Set(PRACTICE_OUTLINE.map((p) => p.stage))];
-
 /**
  * The guide's paywall (/mira/guide/unlock): the EUR 1.99 report gate's page (InitialUnlockGate),
- * in its frame and classes, for the guide. Its hero, its price card, the payment logos, what's
- * inside (the seven practices, by stage, from the outline anyone may see), why get it, who stands
- * behind it, and the gate's own sticky bar. Both buttons start the one checkout
- * (useGuideCheckout). It holds no paid copy: the practices' names and moments are the outline's.
+ * in its frame and classes, for the guide. Its hero, its price card, the payment logos, the
+ * landing page's practices section (Mark, 5 Dec 2026, in place of the gate's chapter map), why
+ * get it, who stands behind it, and the gate's own sticky bar. Both buttons start the one
+ * checkout (useGuideCheckout). It holds no paid copy.
  * Nothing flies in (the gate's ScrollAnimator stays the report's): the page reads at once.
  */
-export function GuideUnlockPage({ priceCents, specialists, notice, quote }: GuideUnlockPageProps) {
+export function GuideUnlockPage({
+  priceCents,
+  specialists,
+  notice,
+  practices,
+  quote,
+}: GuideUnlockPageProps) {
   const { start, state } = useGuideCheckout({ guide: BODY_CONFIDENCE_GUIDE, priceCents });
   const busy = state.status === "redirecting";
   const cardError = state.status === "error" && state.place === "card" ? state.message : null;
@@ -85,7 +92,8 @@ export function GuideUnlockPage({ priceCents, specialists, notice, quote }: Guid
 
         {notice ? <p className="gup-notice">{UNLOCK_COPY.notices[notice]}</p> : null}
 
-        <section className="iug-pricing" aria-label={UNLOCK_COPY.card.title}>
+        {/* "offer": where the practices' "See what’s in the guide" leads, as on the landing page. */}
+        <section id="offer" className="iug-pricing" aria-label={UNLOCK_COPY.card.title}>
           <article className="rpg-card rpg-card--hero iug-card">
             <span className="rpg-card__badge iug-card__badge">{UNLOCK_COPY.card.badge}</span>
 
@@ -167,46 +175,7 @@ export function GuideUnlockPage({ priceCents, specialists, notice, quote }: Guid
         <div className="iug-divider" aria-hidden="true" />
 
         <div className="iug-sections">
-          <section className="gup-inside" aria-labelledby="gup-inside-title">
-            <h2 id="gup-inside-title" className="rpg__section-title iug-section-title">
-              {UNLOCK_COPY.inside.title.lead}
-              <em className="rpg-gradient">{UNLOCK_COPY.inside.title.emph}</em>
-            </h2>
-            <p className="gup-inside__label">{UNLOCK_COPY.inside.practices}</p>
-            <div className="gup-stages">
-              {STAGES.map((stage, s) => {
-                const practices = PRACTICE_OUTLINE.filter((p) => p.stage === stage);
-                return (
-                  <div key={stage} className="gup-stage">
-                    <h3 className="gup-stage__name" style={{ color: STAGE_INK[s] }}>
-                      <span
-                        className="gup-stage__dot"
-                        aria-hidden="true"
-                        style={{ background: STAGE_DOT[s] }}
-                      />
-                      {stage}
-                    </h3>
-                    <ol className="gup-stage__list" start={practices[0]?.number}>
-                      {practices.map((p) => (
-                        <li key={p.id} className="gup-practice" style={{ background: STAGE_BG[s] }}>
-                          <span
-                            className="gup-practice__number"
-                            aria-hidden="true"
-                            style={{ color: STAGE_INK[s] }}
-                          >
-                            {p.number}
-                          </span>
-                          <span className="gup-practice__name">{p.name}</span>
-                          <span className="gup-practice__time">{p.time}</span>
-                          <span className="gup-practice__when">{p.when}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          {practices}
 
           <section className="iug-why" aria-labelledby="gup-why-title">
             <h2 id="gup-why-title" className="rpg__section-title iug-why__title">

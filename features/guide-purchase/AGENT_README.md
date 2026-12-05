@@ -14,7 +14,9 @@ than a report: its own table, cookie, checkout, status page and email.
    (`features/guides/server/access.ts`): "locked" draws the free half (`GuideHalfOpen`), "full"
    the whole guide. Every locked card links to `/mira/guide/unlock`.
 2. `/mira/guide/unlock` (`ui/GuideUnlockPage.tsx`): the EUR 1.99 report gate's page and classes
-   for the guide. Both buttons (`ui/useGuideCheckout.ts`) post to `POST /api/stripe/guide`.
+   for the guide. Its middle is the landing page's practices section (`PracticeStages`, Mark,
+   5 Dec 2026), which the route renders on the server and passes in as `practices`. Both buttons
+   (`ui/useGuideCheckout.ts`) post to `POST /api/stripe/guide`.
 3. The checkout route records a pending `guide_purchase` row (`server/purchase.ts`) and sets its
    bearer token (`gde_` + 32) in an httpOnly cookie (`__Host-liq_gd`, 365 days; `__liq_gd` on
    `http://localhost`), then sends the browser to Stripe Checkout (`server/checkout.ts`), which

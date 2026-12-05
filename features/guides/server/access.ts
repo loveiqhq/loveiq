@@ -12,7 +12,9 @@
  * a city, and promises matches "within 3 days" (Mark, 3 Dec 2026). It shows on local, preview and
  * staging builds, and in production only once Eman (data protection) has agreed how leads are
  * kept. Fatih, 2 Dec 2026: "Build it, keep it off". Until then the form stores and sends
- * nothing.
+ * nothing. Mark, 5 Dec 2026: the guide shows the finder, "to see if users have an intent"; its
+ * steps are counted as the guide's events (specialist_section_view, match_*), never with what was
+ * typed.
  */
 import { GUIDE_TOKEN_REGEX } from "@features/guide-purchase/logic/journey";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
