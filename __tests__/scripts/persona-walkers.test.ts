@@ -43,7 +43,6 @@ import {
   findQuestion,
   shownLabels,
   redact,
-  MAIN_ON_STAGING,
   PROOF_PAGE_SCRIPT,
   safePath,
   stoppedAtOf,
@@ -191,11 +190,11 @@ describe("a walk", () => {
     expect(walkableOrigin("http://staging.loveiq.org", false)).toBe(false);
     expect(walkableOrigin("http://localhost:3000", false)).toBe(false);
     expect(walkableOrigin("http://localhost:3000", true)).toBe(true);
-    // Production's code on staging's database: the staging project's build of main.
-    expect(walkableOrigin(MAIN_ON_STAGING, false)).toBe(true);
+    // Vercel's build of main on staging's settings, retired 3 Dec 2026. A walk hands its host
+    // the staging password's hash, so never a host we no longer run.
+    expect(walkableOrigin("https://loveiq-staging-git-main-loveiq.vercel.app", false)).toBe(false);
     // The PRODUCTION project's build of main has production's settings: never.
     expect(walkableOrigin("https://loveiq-web-git-main-loveiq.vercel.app", false)).toBe(false);
-    expect(walkableOrigin("http://loveiq-staging-git-main-loveiq.vercel.app", false)).toBe(false);
   });
 
   it("gets through the pre-report slides by every name their button has", () => {

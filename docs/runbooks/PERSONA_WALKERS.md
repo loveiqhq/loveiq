@@ -105,7 +105,7 @@ Mark asked for this on 2026-09-05: "a systematic way to thoroughly test" the pro
     by its title in code, not by the model.
 - **Time limits.** Each walk has 20 minutes and records why it stopped. A survey that keeps
   asking stops after the survey's length plus ten.
-- **Buying a second report.** One more walk a night, on production's code (the `proof` job),
+- **Buying a second report.** One more walk a night, in the `proof` job,
   buys another archetype's report from "Other Archetypes" before its own
   (`walk.ts --sequence other-first`). Three faults in exactly that reached production on
   2026-10-06 (#524), because every walk bought once. It checks the list's "Unlock" and
@@ -168,6 +168,11 @@ npx tsx scripts/walkers/walk.ts --persona "Spark Seeker" --device "Desktop Chrom
   questions main does not have. A walk answers the extra questions with their first option
   and lists them in `walk.json`. Some fixes reach main before staging. The judge marks
   those "Already fixed on main", because the fix must survive the staging merge.
+- **The proof job walks staging too.** Its proof walks (`--proof`, `features/ux-signals`)
+  and the purchase-sequence walk used Vercel's build of main on staging's database until
+  Vercel was retired on 3 Dec 2026. Nothing on AWS serves that: `main-staging.loveiq.org`
+  is another name for staging. The `staging` branch carries main, merged in as main moves,
+  so they test main's code plus work not yet released.
 - **Scrolling on a phone is by script.** WebKit has no touch swipe, so a phone walk scrolls
   with `scrollBy`. That works even where a finger cannot. The walk therefore checks the
   page for `overflow: hidden` and reports a lock a person would hit.
