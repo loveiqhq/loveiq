@@ -136,7 +136,7 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { runJourneys } from "../server/journeys";
+import { finishedElsewhere, runJourneys } from "../server/journeys";
 
 const resend = {
   emails: {
@@ -498,6 +498,55 @@ describe("the email journeys over eight days", () => {
     });
     await runDays(4);
     expect(sentTo("paused@example.com")).toEqual([]);
+  });
+
+  it("R2 counts a finish in another browser before the draft's last answer (a tab left open saved again)", async () => {
+    switches.add("r2");
+    db.survey_submission!.push({
+      id: 3002,
+      session_id: "99999999-9999-4999-8999-999999999999",
+      created_date_time: iso(T0 - 2 * H),
+      app_user: { email: "paused@example.com" },
+    });
+    await runDays(4);
+    expect(sentTo("paused@example.com")).toEqual([]);
+  });
+
+  it("R2 still reminds a retake: a survey finished more than a day before the draft is not this one", async () => {
+    switches.add("r2");
+    db.survey_submission!.push({
+      id: 3003,
+      session_id: "99999999-9999-4999-8999-999999999999",
+      created_date_time: iso(T0 - 25 * H),
+      app_user: { email: "paused@example.com" },
+    });
+    await runDays(4);
+    expect(sentTo("paused@example.com").map(stageOf)).toEqual(["survey_paused_2"]);
+  });
+
+  it("R2 sends nothing when the finished-elsewhere lookup fails", async () => {
+    switches.add("r2");
+    const realFetch = fakeFetchImpl.current;
+    fakeFetchImpl.current = async (path, opts) =>
+      path.includes("app_user.email=eq.")
+        ? new Response("unavailable", { status: 503 })
+        : realFetch(path, opts);
+    try {
+      await runDays(4);
+    } finally {
+      fakeFetchImpl.current = realFetch;
+    }
+    expect(sentTo("paused@example.com")).toEqual([]);
+  });
+
+  it("finishedElsewhere reads the address trimmed and lower-cased, its plus sign kept", async () => {
+    db.survey_submission!.push({
+      id: 3004,
+      created_date_time: iso(T0),
+      app_user: { email: "pat+walk@example.com" },
+    });
+    await expect(finishedElsewhere(" Pat+Walk@Example.com ", iso(T0))).resolves.toBe(true);
+    await expect(finishedElsewhere("pat@example.com", iso(T0))).resolves.toBe(false);
   });
 
   it("emails nobody whose data is frozen (GDPR Art. 18), on the draft and pay-to-start paths", async () => {

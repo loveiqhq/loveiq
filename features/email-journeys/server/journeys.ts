@@ -186,11 +186,17 @@ async function isRestricted(email: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Whether this address finished a survey after a moment (in another browser, say). */
-async function finishedSince(email: string, sinceIso: string): Promise<boolean> {
+/**
+ * Whether this address finished a survey from a day before a draft's last answer on: in another
+ * browser, say, where no submission carries the draft's session. A day before, as a tab left open
+ * can save again after that finish; not ever, as a retake months later still gets its reminders.
+ * R1 (app/api/cron/survey-paused) and R2 both ask it. Throws when unreadable: callers skip.
+ */
+export async function finishedElsewhere(email: string, savedAt: string): Promise<boolean> {
   const rows = await getJson<unknown[]>(
-    `/rest/v1/survey_submission?created_date_time=gt.${encodeURIComponent(sinceIso)}` +
-      `&select=id,app_user!fk_survey_submission_user!inner(email)&app_user.email=eq.${encodeURIComponent(email)}&limit=1`
+    `/rest/v1/survey_submission?created_date_time=gte.${iso(Date.parse(savedAt) - 24 * HOUR)}` +
+      `&select=id,app_user!fk_survey_submission_user!inner(email)` +
+      `&app_user.email=eq.${encodeURIComponent(email.trim().toLowerCase())}&limit=1`
   );
   return rows.length > 0;
 }
@@ -380,7 +386,7 @@ export async function runSurveyStillSaved(ctx: JourneyContext): Promise<StageCou
       !email ||
       !(await wasSent(EMAIL_STAGES.r1, target)) ||
       (await isSubmitted(row.session_id)) ||
-      (await finishedSince(email, row.saved_at)) ||
+      (await finishedElsewhere(email, row.saved_at)) ||
       (await isPurchaseDraft(row.session_id)) ||
       (await hasUnusedPurchase(email)) ||
       (await isRestricted(email)) ||
