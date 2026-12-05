@@ -34,8 +34,8 @@ export function buildStage(app: App, cfg: StageConfig) {
     env: { account: cfg.account, region: "us-east-1" },
     terminationProtection: prod,
   });
-  // Order only (no cross-region references): the origin-verify replica and the static
-  // bucket's CloudFront policy must exist first.
+  // Order only (no cross-region references): the static bucket's CloudFront policy must exist
+  // first. The origin-verify parameter it resolves is made by hand, before the first deploy.
   edge.addStackDependency(host);
   const ci = new CiStack(
     app,

@@ -1,4 +1,4 @@
-import { Duration, RemovalPolicy, Stack, StackProps, Tags } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, SecretValue, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
@@ -6,7 +6,7 @@ import * as rds from "aws-cdk-lib/aws-rds";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { Construct } from "constructs";
 
-import type { StageConfig } from "./config";
+import { type StageConfig, dbParameterPath } from "./config";
 
 /**
  * RDS PostgreSQL 17, single-AZ, private, encrypted, PITR. Replaces Supabase's database.
@@ -78,7 +78,13 @@ export class DataStack extends Stack {
       maxAllocatedStorage: cfg.dbMaxAllocatedStorageGb,
       storageType: rds.StorageType.GP3,
       storageEncrypted: true,
-      credentials: rds.Credentials.fromGeneratedSecret("loveiq_admin"),
+      // The master password is a SecureString in Parameter Store (config.ts). CloudFormation
+      // resolves it at deploy; the template holds only the reference. A new value reaches RDS only
+      // when this property changes, e.g. with a version suffix (`ssmSecure(name, "2")`).
+      credentials: rds.Credentials.fromPassword(
+        "loveiq_admin",
+        SecretValue.ssmSecure(`${dbParameterPath(cfg)}/master-password`)
+      ),
       databaseName: "postgres",
       backupRetention: Duration.days(cfg.dbBackupRetentionDays),
       preferredBackupWindow: "02:00-02:30",
@@ -90,7 +96,6 @@ export class DataStack extends Stack {
       copyTagsToSnapshot: true,
       monitoringInterval: Duration.seconds(0), // enhanced monitoring costs extra; Performance Insights covers it
     });
-
     const memoryMiB =
       { "t4g.micro": 1024, "t4g.small": 2048, "t4g.medium": 4096 }[cfg.dbInstanceClass] ?? 2048;
     const alarm = (

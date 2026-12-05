@@ -798,8 +798,8 @@ calling it fails the suite.
 **One shared token for the whole team, so it is the whole corpus.** There is no
 per-person scoping, by policy: revenue, ad spend and every internal document sit
 behind this one string. Requests are rate-limited to 120/minute per IP to bound how
-fast a leaked token could drain it. Rotate by changing the value in both Vercel
-projects — no code change, and the next deployment picks it up.
+fast a leaked token could drain it. Rotate by changing the value in both stages' app secrets
+(`/loveiq/prod/app/` and `/loveiq/staging/app/` in AWS SSM Parameter Store), no code change, and the next "Deploy (AWS)" picks it up.
 
 **Unset token means 503, not open.** Verified against a live deployment:
 `{"error":"Not configured."}` with no token configured, `401` for a missing, wrong

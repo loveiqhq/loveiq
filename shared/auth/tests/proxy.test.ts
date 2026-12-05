@@ -655,6 +655,17 @@ describe("proxy middleware", () => {
     );
   });
 
+  it("allows /api/ses/webhook through the staging gate: SNS signs it, it carries no cookie", async () => {
+    process.env.STAGING_PASSWORD = "test-staging-pw";
+
+    await proxy(makeNextRequest("http://localhost:3000/api/ses/webhook"));
+
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "api_request", path: "/api/ses/webhook" })
+    );
+  });
+
   it("redirects staging-gated requests to login with the original path preserved", async () => {
     process.env.STAGING_PASSWORD = "test-staging-pw";
 

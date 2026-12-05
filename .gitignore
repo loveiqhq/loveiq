@@ -108,3 +108,5 @@ supabase/config.toml
 
 # AWS CDK synth output (infra/)
 infra/cdk.out
+# CDK's lookup cache: holds the AWS account id, which stays out of this public repo.
+infra/cdk.context.json

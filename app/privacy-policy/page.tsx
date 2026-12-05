@@ -316,19 +316,26 @@ export default function PrivacyPolicyPage() {
 
               <h3 className="text-gray-900 font-medium mb-2">7.3 Email delivery</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
-                <li>Resend Inc. (USA) - transactional and marketing email delivery</li>
+                <li>
+                  Amazon Web Services EMEA SARL (Luxembourg) - sends our emails with Amazon Simple
+                  Email Service (SES), in Frankfurt, Germany. The same safeguards as in 7.1 apply.
+                </li>
+                <li>
+                  Resend Inc. (USA) - sent our emails before Amazon SES. It keeps its records of
+                  them and a contact list until December 2026, when we close our account.
+                </li>
               </ul>
               <p className="mb-4">
-                Our emails contain a small tracking image, and their links pass through Resend
-                before they reach our website. When you open one of our emails with images on, or
-                click one of its links, Resend records it. It also records your IP address and
-                details of your device and email app. For the emails about your report, we keep our
-                own record of each email too. It says whether the email was delivered, opened and
-                clicked, and when, and it is linked to your survey submission. Our record does not
-                include your IP address, your device or which link you clicked. We use it to see
-                which emails are useful and to make them better. Our legal basis is our legitimate
-                interest (Art. 6(1)(f) GDPR). Mira&apos;s daily emails come with a free Mira
-                account, at most one a day; you can stop them with the link in each email or in
+                Our emails contain a small tracking image, and their links pass through an Amazon
+                tracking address before they reach our website. When you open one of our emails with
+                images on, or click one of its links, Amazon SES records it. It also records your IP
+                address and details of your device and email app. For the emails about your report,
+                we keep our own record of each email too. It says whether the email was delivered,
+                opened and clicked, and when, and it is linked to your survey submission. Our record
+                does not include your IP address, your device or which link you clicked. We use it
+                to see which emails are useful and to make them better. Our legal basis is our
+                legitimate interest (Art. 6(1)(f) GDPR). Mira&apos;s daily emails come with a free
+                Mira account, at most one a day; you can stop them with the link in each email or in
                 Mira&apos;s settings, and pause them or get fewer after signing in from that link.
                 For them we record the same way whether each email was delivered and first opened,
                 linked to your Mira account, to see which kinds of email help. Some email apps load

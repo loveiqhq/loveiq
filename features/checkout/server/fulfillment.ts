@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { isStaffEmail } from "@shared/env/staff-email";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -59,11 +59,11 @@ import {
   voidPurchaseByPaymentIntent,
 } from "@features/guide-purchase/server/purchase";
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -1747,11 +1747,9 @@ async function syncCheckoutSessionPayment({
         discount_amount: promotionSummary?.discountAmount ?? undefined,
       };
 
-      // Server-side GA4 purchase — fires for 100% of paid checkouts, unlike the
-      // client event (GTM → GA4) which only catches consented buyers who return
-      // to /checkout/return. Same transaction_id (= session id) as the client,
-      // so GA4 dedupes to one purchase. Consent-gated via the flag captured at
-      // checkout creation. Best-effort: never throws, so it can't break fulfillment.
+      // Server-side GA4 purchase, for every paid checkout. A consented buyer's browser sends
+      // the same transaction_id (= session id) and GA4 keeps one; a declining buyer's sends
+      // none (client.ts), so this is their only copy. Best-effort: never throws.
       await sendGa4PurchaseEvent({
         clientId: getMetadataString(settledSession.metadata?.gaClientId),
         sessionId: getMetadataString(settledSession.metadata?.gaSessionId),

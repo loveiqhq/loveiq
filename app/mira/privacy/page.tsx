@@ -45,9 +45,17 @@ const RECIPIENTS = [
       "Supabase: Zurich, Switzerland, which the EU recognises as safe (adequacy decision). Vercel: Frankfurt, Germany. Vercel is a US company: EU-US Data Privacy Framework and EU standard contractual clauses.",
   },
   {
-    who: "Resend",
+    who: "Amazon SES (Amazon Web Services EMEA SARL, Luxembourg)",
     role: "Processor. Sends our emails.",
     gets: "Your email address and the emails we send you: sign-in and confirmation codes, nudges, weekly-session invites and reminders, journal reminders, and the note when your address changes or a passkey is added. For each email, whether it reached you, was opened and which link was clicked, with your IP address and email app.",
+    basis: "Our contract with you; for opens and clicks, our legitimate interest",
+    where:
+      "Frankfurt, Germany. Amazon Web Services belongs to a US group: EU-US Data Privacy Framework and EU standard contractual clauses.",
+  },
+  {
+    who: "Resend",
+    role: "Processor. Sent our emails until December 2026.",
+    gets: "Its records of the emails it sent you, opens and clicks included, until we close our account in December 2026.",
     basis: "Our contract with you; for opens and clicks, our legitimate interest",
     where: "USA. EU standard contractual clauses.",
   },
@@ -153,6 +161,8 @@ const COLUMNS = [
  * DPO to check).
  * 30 Nov 2026 (Eman): Mira's voice. Signed in, ElevenLabs reads her replies aloud, each clip
  * deleted from its history once sent; the voice on the device downloads its files from Hugging Face.
+ * 5 Dec 2026: Amazon SES sends every email, from Frankfurt; Resend keeps its records until
+ * December (docs/compliance/ROPA.md, 2026-12-05).
  */
 export default function MiraPrivacyPage() {
   return (
@@ -465,9 +475,9 @@ export default function MiraPrivacyPage() {
         </table>
 
         <p className="mt-3">
-          Weekly sessions add no one to this list: Resend sends their emails. If you add a session
-          to your calendar, your calendar provider (for example Google or Apple) keeps that entry
-          under its own privacy policy.
+          Weekly sessions add no one to this list: Amazon SES sends their emails. If you add a
+          session to your calendar, your calendar provider (for example Google or Apple) keeps that
+          entry under its own privacy policy.
         </p>
         <p className="mt-3">
           Our team can currently also read much of what Mira stores, including your chats (with or
@@ -620,9 +630,9 @@ export default function MiraPrivacyPage() {
           </li>
           <li>
             A daily reminder email comes only if you turn on &ldquo;Remind me daily&rdquo;: one a
-            day at most, at the time you choose, never with anything from your journal. Resend sends
-            it, as it sends our other emails, and a link in every reminder stops it without signing
-            in.
+            day at most, at the time you choose, never with anything from your journal. Amazon SES
+            sends it, as it sends our other emails, and a link in every reminder stops it without
+            signing in.
           </li>
           <li>
             Your journal stays until you delete an entry or all of it, on the journal page or in

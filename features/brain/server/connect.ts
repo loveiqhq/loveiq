@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { createSupabaseServer } from "@features/admin/server/supabase-server";
 import { isClaudeRedirect, memberByEmail } from "@features/brain/server/sign-in";
@@ -151,7 +151,7 @@ export async function decide(
   return { ok: true, url: sent.redirect_url, app: state.app, member: member.name };
 }
 
-let resend: Resend | null = null;
+let resend: Mailer | null = null;
 
 /**
  * Mint a sign-in code for a member and email it. Returns false only when something broke;
@@ -186,7 +186,7 @@ export async function sendSignInCode(email: string): Promise<boolean> {
     return false;
   }
 
-  resend ??= new Resend(process.env.RESEND_API_KEY);
+  resend ??= getMailer();
   const { subject, html, text } = signInCodeEmail(member.name, link.email_otp!);
   const sent = await Promise.race([
     resend.emails.send({

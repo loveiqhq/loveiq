@@ -11,7 +11,7 @@
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
  */
 
-import { Resend } from "resend";
+import { getMailer } from "@shared/emails/mailer";
 import { CARD_TOP, type KitEmail } from "@features/email-journeys/emails/kit";
 import {
   giftEmail,
@@ -353,7 +353,7 @@ async function main(): Promise<void> {
     );
   const picked = only.length ? TRIALS.filter((t) => only.includes(t.key)) : TRIALS;
   const send = process.argv.includes("--send");
-  const resend = send ? new Resend(process.env.RESEND_API_KEY) : null;
+  const resend = send ? getMailer() : null;
   if (send && !process.env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not set");
 
   for (const [i, trial] of picked.entries()) {

@@ -6,8 +6,8 @@
 
 ## Environment & secrets
 
-- **Server-only secrets** (set only in AWS Secrets Manager `loveiq/prod/app` for production, never in client bundles; Vercel env holds copies for the fallback only): `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`.
-- **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`.
+- **Server-only secrets** (set only in AWS SSM Parameter Store `/loveiq/prod/app/` for production, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`, `SES_ACCESS_KEY_ID` + `SES_SECRET_ACCESS_KEY` (Amazon SES, read only with `EMAIL_PROVIDER=ses`).
+- **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`, `EMAIL_PROVIDER`, `SES_REGION`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN`.
 - **Client-safe** (`NEXT_PUBLIC_*` prefix, exposed in browser bundles by design): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_GTM_ID`.
 - Never expose the Supabase service role key to the client; keep all DB access server-side.
 - **Staging password gate** (`proxy.ts`, on when `STAGING_PASSWORD` is set): every path redirects to
@@ -17,31 +17,32 @@
 
 ## Secrets rotation schedule
 
-> Production runs on AWS since 3 Dec 2026. Where a step below says "Vercel env" or "redeploy", for production change the value in AWS Secrets Manager `loveiq/prod/app` and run "Deploy (AWS)" for stage `production` (it needs `aws-production` approval). Vercel env now only feeds the fallback.
+> Production runs on AWS since 3 Dec 2026. Where a step below says "Vercel env" or "redeploy", change the value in AWS SSM Parameter Store `/loveiq/<stage>/app/<KEY>` (`prod` or `staging`; how: `infra/host/README.md`, "App environment") and run "Deploy (AWS)" for that stage (production needs `aws-production` approval). The Vercel projects are paused and hold nothing live. Supabase is frozen since 4 Dec 2026 and deleted on 18 Dec.
 
-| Secret                                         | Rotation                | How to rotate                                                                                                                                                                                                                                                                                             |
-| ---------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SUPABASE_SERVICE_ROLE_KEY`                    | Quarterly / on incident | Supabase Dashboard → Settings → API → Regenerate                                                                                                                                                                                                                                                          |
-| `RESEND_API_KEY`                               | Quarterly / on incident | Resend Dashboard → API Keys → Create new → Delete old                                                                                                                                                                                                                                                     |
-| `RECAPTCHA_SECRET_KEY`                         | Annually / on incident  | Google reCAPTCHA Admin → Settings → Regenerate                                                                                                                                                                                                                                                            |
-| `SLACK_*_WEBHOOK_URL`                          | On incident only        | Slack App → Incoming Webhooks → Add new → Remove old                                                                                                                                                                                                                                                      |
-| `STAGING_PASSWORD`                             | On incident only        | Update in Vercel env vars → Redeploy                                                                                                                                                                                                                                                                      |
-| `STRIPE_WEBHOOK_SECRET`                        | Annually / on incident  | See §Webhook secret rotation below                                                                                                                                                                                                                                                                        |
-| `RESEND_WEBHOOK_SECRET`                        | Annually / on incident  | See §Webhook secret rotation below                                                                                                                                                                                                                                                                        |
-| `UNSUBSCRIBE_SECRET`                           | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. Existing unsubscribe links in already-sent emails break — accept that or schedule rotation to coincide with low-email-volume window.                                                                                                    |
-| `SHARE_VERIFY_SECRET`                          | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. All existing share-recipient cookies invalidate immediately; users re-prompt at next access.                                                                                                                                            |
-| `CRON_SECRET`                                  | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. The vercel.json cron entries automatically pick up the new value on next fire.                                                                                                                                                          |
-| `SHORT_LINK_API_KEY`                           | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env (Production) → redeploy → send it to Seedlane privately, never in the shared channel. Also rotate when Seedlane's work ends. Existing short links keep redirecting.                                                                                 |
-| `GITHUB_DISPATCH_TOKEN`                        | Annually / on incident  | Regenerate at github.com → Developer settings → Fine-grained tokens (owner `loveiqhq`, only `loveiqhq/loveiq`, only "Actions: read and write") → Vercel env (Production) → redeploy. Expired: `start-github-jobs` errors hourly in #prod-alerts.                                                          |
-| `STRATEGY_DIGEST_SIGNING_SECRET`               | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. Slack-cached PNG images signed with the old secret keep working until Slack's image-proxy TTL expires (~24h, then broken-image icon until the next Monday's digest re-signs everything).                                                |
-| `BACKUP_DATABASE_URL` (GitHub secret)          | Annually / on incident  | In psql as postgres: `\password loveiq_backup` (sends only a hash) with a new `openssl rand -hex 24` (hex only: the backup workflow splits the URL on `:` and `@`) → `gh secret set BACKUP_DATABASE_URL`. Also after an in-place restore of a Supabase daily backup, which drops custom roles' passwords. |
-| `BACKUP_BLOB_READ_WRITE_TOKEN` (GitHub secret) | On incident             | Vercel → Storage → `loveiq-db-backups` → rotate the token → `gh secret set BACKUP_BLOB_READ_WRITE_TOKEN`, and update the Keychain item "LoveIQ DB backup Blob token".                                                                                                                                     |
-| Backup age key (Eman's Keychain)               | On loss or exposure     | `age-keygen` → the new public key into `AGE_RECIPIENT` in `.github/workflows/db-backup.yml`; keep the old private key until the last copy made with it is 30 days old.                                                                                                                                    |
+| Secret                                         | Rotation                | How to rotate                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SUPABASE_SERVICE_ROLE_KEY`                    | Quarterly / on incident | The Supabase dashboard no longer applies. The key is a JWT signed with the JWT secret; the keys and the secret are in the host's `HOST_` keys under `/loveiq/<stage>/app/` (Parameter Store) (`HOST_SERVICE_ROLE_JWT`, `HOST_ANON_JWT`, `HOST_SUPABASE_JWT_SECRET`; `infra/host/deploy.sh` checks them). **Gap:** no rotation procedure is written in the repo yet |
+| `RESEND_API_KEY`                               | Quarterly / on incident | Resend Dashboard → API Keys → Create new → Delete old                                                                                                                                                                                                                                                                                                              |
+| `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY`  | Quarterly / on incident | IAM → the stage's SES user (`loveiq-ses-sender` or `loveiq-ses-sender-staging`) → Create access key (IAM keeps two at once) → set both `SES_*` keys in SSM Parameter Store `/loveiq/<stage>/app/` → Deploy (AWS) → watch a send → deactivate, then delete the old key                                                                                              |
+| `RECAPTCHA_SECRET_KEY`                         | Annually / on incident  | Google reCAPTCHA Admin → Settings → Regenerate                                                                                                                                                                                                                                                                                                                     |
+| `SLACK_*_WEBHOOK_URL`                          | On incident only        | Slack App → Incoming Webhooks → Add new → Remove old                                                                                                                                                                                                                                                                                                               |
+| `STAGING_PASSWORD`                             | On incident only        | Update in Vercel env vars → Redeploy                                                                                                                                                                                                                                                                                                                               |
+| `STRIPE_WEBHOOK_SECRET`                        | Annually / on incident  | See §Webhook secret rotation below                                                                                                                                                                                                                                                                                                                                 |
+| `RESEND_WEBHOOK_SECRET`                        | Annually / on incident  | See §Webhook secret rotation below                                                                                                                                                                                                                                                                                                                                 |
+| `UNSUBSCRIBE_SECRET`                           | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. Existing unsubscribe links in already-sent emails break — accept that or schedule rotation to coincide with low-email-volume window.                                                                                                                                                             |
+| `SHARE_VERIFY_SECRET`                          | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. All existing share-recipient cookies invalidate immediately; users re-prompt at next access.                                                                                                                                                                                                     |
+| `CRON_SECRET`                                  | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. The vercel.json cron entries automatically pick up the new value on next fire.                                                                                                                                                                                                                   |
+| `SHORT_LINK_API_KEY`                           | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env (Production) → redeploy → send it to Seedlane privately, never in the shared channel. Also rotate when Seedlane's work ends. Existing short links keep redirecting.                                                                                                                                          |
+| `GITHUB_DISPATCH_TOKEN`                        | Annually / on incident  | Regenerate at github.com → Developer settings → Fine-grained tokens (owner `loveiqhq`, only `loveiqhq/loveiq`, only "Actions: read and write") → Vercel env (Production) → redeploy. Expired: `start-github-jobs` errors hourly in #prod-alerts.                                                                                                                   |
+| `STRATEGY_DIGEST_SIGNING_SECRET`               | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. Slack-cached PNG images signed with the old secret keep working until Slack's image-proxy TTL expires (~24h, then broken-image icon until the next Monday's digest re-signs everything).                                                                                                         |
+| `BACKUP_DATABASE_URL` (GitHub secret)          | Annually / on incident  | In psql as postgres: `\password loveiq_backup` (sends only a hash) with a new `openssl rand -hex 24` (hex only: the backup workflow splits the URL on `:` and `@`) → `gh secret set BACKUP_DATABASE_URL`. Also after a restore into a new RDS instance, where `bootstrap.sql` creates the role without a password (`docs/runbooks/DISASTER_RECOVERY.md` §1).       |
+| `BACKUP_BLOB_READ_WRITE_TOKEN` (GitHub secret) | On incident             | Vercel → Storage → `loveiq-db-backups` (only until Vercel is retired on 17 Dec 2026; the S3 copy replaces it) → rotate the token → `gh secret set BACKUP_BLOB_READ_WRITE_TOKEN`, and update the Keychain item "LoveIQ DB backup Blob token".                                                                                                                       |
+| Backup age key (Eman's Keychain)               | On loss or exposure     | `age-keygen` → the new public key into `AGE_RECIPIENT` in `.github/workflows/db-backup.yml`; keep the old private key until the last copy made with it is 30 days old.                                                                                                                                                                                             |
 
 ## Webhook secret rotation (R-25)
 
 Stripe and Resend webhook secrets cannot be swapped atomically — for a brief
-window after the new key lands in Vercel env but BEFORE the dashboard is
+window after the new key lands in Parameter Store and is deployed but BEFORE the dashboard is
 updated (or vice versa), incoming webhooks will fail signature verification.
 For Stripe specifically, failed webhooks retry with exponential backoff for
 3 days, so the swap is recoverable but messy. Plan a 30-second window.
@@ -49,14 +50,14 @@ For Stripe specifically, failed webhooks retry with exponential backoff for
 ### Stripe `STRIPE_WEBHOOK_SECRET`
 
 1. **Add a second signing secret in Stripe dashboard.** Stripe → Developers → Webhooks → your endpoint → Signing secret → "Roll secret". Stripe accepts BOTH the old and new secret for 24 hours during the rollover window.
-2. **Update Vercel env var** `STRIPE_WEBHOOK_SECRET` to the new value. Trigger redeploy.
-3. **Verify** by triggering a test event from the Stripe dashboard (`Send test webhook` → `checkout.session.completed`). Confirm the event is processed (look in Vercel logs for `"Stripe webhook processed"`).
+2. **Update `STRIPE_WEBHOOK_SECRET`** in Parameter Store `/loveiq/<stage>/app/` to the new value. Trigger "Deploy (AWS)".
+3. **Verify** by triggering a test event from the Stripe dashboard (`Send test webhook` → `checkout.session.completed`). Confirm the event is processed (look in CloudWatch Logs `/loveiq/<stage>/app` for `"Stripe webhook processed"`).
 4. **Disable the old secret** in the Stripe dashboard once the redeploy is stable (≥10 min). Stripe stops accepting it; in-flight retries with the old secret start failing — fine because step 3 confirmed the new secret works.
 
 ### Resend `RESEND_WEBHOOK_SECRET`
 
 1. **Generate a new signing secret in Resend dashboard.** Resend → Webhooks → your endpoint → Reveal → "Generate new". Unlike Stripe, Resend does NOT support overlapping secrets — the swap is atomic and any in-flight webhook fails signature verification during the seconds-long window.
-2. **Update Vercel env var** `RESEND_WEBHOOK_SECRET` AT THE SAME TIME you click "Generate new" in the Resend dashboard. Trigger redeploy.
+2. **Update `RESEND_WEBHOOK_SECRET`** in Parameter Store `/loveiq/<stage>/app/` AT THE SAME TIME you click "Generate new" in the Resend dashboard. Trigger "Deploy (AWS)".
 3. **Verify** by waiting for the next email-engagement webhook (or sending a test email and tracking the open). Confirm Slack ops doesn't fire the `resend_webhook_signature_fail` alert.
 4. **Bound the failure window**: if step 2 takes >30s, Resend will retry the failed webhooks up to ~24h, so the bounce/complaint/click data isn't lost — it lands slightly late.
 
@@ -146,8 +147,8 @@ The path, as taken on 2026-10-14:
 **Rotation checklist:**
 
 1. Generate new key in the service dashboard
-2. Update Vercel environment variable
-3. Trigger redeploy
+2. Update the value in Parameter Store `/loveiq/<stage>/app/`
+3. Trigger "Deploy (AWS)" for that stage
 4. Verify functionality (test form submissions)
 5. Revoke/delete the old key
 6. Log the rotation date
@@ -155,6 +156,39 @@ The path, as taken on 2026-10-14:
 **Rotation reminders:** Set calendar reminders for:
 
 - January 1, April 1, July 1, October 1 (quarterly review)
+
+## Amazon SES switch (`EMAIL_PROVIDER`)
+
+Every send goes through `shared/emails/mailer.ts`: Resend while `EMAIL_PROVIDER` is unset, Amazon
+SES (account 674033097305, `eu-central-1`, configuration set `loveiq`) when it is `ses`. Resend's
+contacts and audience calls stay on Resend, and the send paths still check `RESEND_API_KEY`: keep
+it set. Switch only once SES production access is granted and the `loveiq.org` identity (DKIM)
+and MAIL FROM `bounce.loveiq.org` verify.
+
+1. **Set the env** in SSM Parameter Store, one SecureString per key under `/loveiq/<stage>/app/`
+   (how: `infra/host/README.md`, "App environment"): `SES_ACCESS_KEY_ID` and
+   `SES_SECRET_ACCESS_KEY` (the stage's send-only IAM user: `loveiq-ses-sender` for prod,
+   `loveiq-ses-sender-staging` for staging), `SES_SNS_TOPIC_ARN`
+   (`arn:aws:sns:eu-central-1:674033097305:loveiq-ses-events`, staging `…:loveiq-ses-events-staging`)
+   and, on staging only, `SES_CONFIGURATION_SET=loveiq-staging` (prod uses the default `loveiq`).
+   Leave `EMAIL_PROVIDER` unset, and deploy ("Deploy (AWS)"): sends stay on Resend.
+
+2. **Subscribe the webhook**: an HTTPS subscription on that topic to
+   `https://www.loveiq.org/api/ses/webhook` (staging: `https://staging.loveiq.org/api/ses/webhook`), with raw message delivery off (the webhook checks
+   SNS's signed envelope). It confirms itself: the subscription reads "Confirmed" and the log has
+   `SES webhook: SNS subscription confirmed`. The topic's delivery policy already retries for an
+   hour, and only SES in our account may publish to it (both set 5 Dec 2026).
+3. **Switch**: set `EMAIL_PROVIDER=ses` and deploy. `/api/health` now needs the SES keys, and the
+   admin health page shows "Amazon SES (Email)".
+4. **Watch the first sends**: `email_message_event` rows keyed by SES message ids
+   (`resend_id`, about 60 characters), deliveries and opens arriving, AP-Analytics' Emails page
+   still counting, and no `ses_webhook` alert in the ops channel (a refused message from one of our
+   own topics, or a removed subscription). A refused send logs `SES <error>: …`; a broken
+   account or setup (paused, unverified, bad keys) leaves due emails to retry, not failed.
+
+**Rollback**: unset `EMAIL_PROVIDER` and deploy. Sends go back to Resend at once; events of
+emails SES already sent keep arriving and are handled. Keep the Resend webhook until Resend is
+retired.
 
 ## DNS email-authentication records (P-11)
 
@@ -238,22 +272,22 @@ allowlist would add brittleness (Stripe updates the IP set without prior
 notice) for marginal defense-in-depth.
 
 **Operator note.** If this is ever revisited (e.g. an audit specifically
-requests IP allowlisting), do it at the Vercel WAF / edge layer, not in
-the route handler — the route runs after the Lambda spins up, so adding
+requests IP allowlisting), do it at the CloudFront WAF (`infra/README.md`), not in
+the route handler. The route runs after the request reached the host, so adding
 an IP check there preserves zero of the cost-avoidance the allowlist
 would otherwise provide.
 
 ## Monitoring & alerts
 
-- Watch Vercel logs for spikes or 429/500s on `/api/survey` and `/api/contact`.
-- Monitor Supabase logs for insert anomalies and rate spikes; enable row-level auditing if available.
+- Watch the CloudWatch Logs group `/loveiq/<stage>/app` for spikes or 429/500s on `/api/survey` and `/api/contact`.
+- Monitor the gateway and PostgREST streams of the same log group for insert anomalies and rate spikes; row-level auditing is not set up yet.
 - Monitor Resend dashboard for bounce/complaint rates; alert on send failures.
 - Add Google Search Console/GA alerts for traffic anomalies.
 
 ## Backups & exports
 
-- Supabase keeps daily backups for 7 days (no PITR), and `.github/workflows/db-backup.yml` keeps a weekly
-  copy outside Supabase, encrypted with age, in the private Vercel Blob store `loveiq-db-backups` for 30 days.
+- RDS keeps point-in-time restore for 14 days on prod and 7 on staging, and `.github/workflows/db-backup.yml` keeps a weekly
+  copy outside the database, encrypted with age, in the private Vercel Blob store `loveiq-db-backups` for 30 days.
   When the repository variables `AWS_BACKUP_ROLE_ARN` and `AWS_BACKUP_BUCKET` are set, the same copy also goes to an S3 bucket with Object Lock
   in the AWS backup account (OIDC role, PutObject only; the bucket's lifecycle expires it).
   Where they are, who holds the key, and how to restore: `docs/runbooks/DISASTER_RECOVERY.md` §1.
@@ -323,19 +357,19 @@ Eman's decision (22 Nov 2026): the admin signs in with one password for the whol
 - **Where it lives.** The row "AP-Analytics admin (loveiq.org/admin)" in Notion's Company Accounts
   Directory (Operations & Admin), where the team keeps its log-ins; the brain indexes that
   database, `pass` column included. Supabase holds only the mixed value (bcrypt), the same in
-  production and staging. The secret is in Vercel (loveiq-web: production, preview, development;
-  loveiq-staging: production, preview) and in Eman's Keychain (`loveiq-admin-team-password-secret`).
+  production and staging. The secret is in AWS SSM Parameter Store (`/loveiq/prod/app/` and
+  `/loveiq/staging/app/`) and in Eman's Keychain (`loveiq-admin-team-password-secret`).
 - **Keep `ap-team@loveiq.org` an address nobody receives mail at.** Supabase emails a sign-in or
   recovery link to an account's address to anyone who asks with the public key, so a mailbox,
   group or catch-all for it would be a way in without the password.
 - **Change it** (a leaver, or a leak): pick a new random password of 29+ characters (a password
   generator's, never a memorable one), compute the value Supabase must hold,
   `node -e 'console.log(require("crypto").createHmac("sha256", process.env.ADMIN_TEAM_PASSWORD_SECRET).update(process.argv[1]).digest("base64url"))' '<new password>'`
-  with the secret in the environment, set it on `ap-team@loveiq.org` in both projects
+  with the secret in the environment, set it on `ap-team@loveiq.org` on both stages
   (`PUT /auth/v1/admin/users/<id>` with the service key, `{"password": "<that value>"}`), end its
   open sessions (`DELETE FROM auth.sessions WHERE user_id = '<id>'`), then update the Notion row.
   A leaver's own account opens nothing in the admin already. Changing the secret itself needs the
-  same `PUT` with the new mix, and a redeploy.
+  same `PUT` with the new mix, and a "Deploy (AWS)".
 - **Jarvis shares the session cookie.** `/jarvis/connect` reads the same Supabase session, so a
   browser signed in to the admin says "`ap-team@loveiq.org` cannot use Jarvis" there; its "Sign
   out" (this browser only) and the person's own code fix it, after which the admin asks for the
@@ -769,7 +803,7 @@ the URL, which masking does not cover.
 
 ## Incident response
 
-- On suspected compromise: rotate Supabase/Resend keys, invalidate sessions if added later, redeploy, and review logs. Notify affected users if data exposure is confirmed.
+- On suspected compromise: rotate the database and Resend keys (Parameter Store, then "Deploy (AWS)"), invalidate sessions if added later, and review CloudWatch Logs. Notify affected users if data exposure is confirmed.
 - Review GitHub Security tab for any active alerts
 - Check TruffleHog and CodeQL findings for indicators of compromise
 - Generate fresh SBOM to audit all dependencies

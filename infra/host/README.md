@@ -37,7 +37,7 @@ instance identity document over IMDSv2 on the host, never from the argument.
 Without it `deploy.sh` stops with a message saying so.
 
 `deploy.sh`: installs the Compose plugin if missing (pinned v2.39.4, checksum-verified, retried), ECR login,
-pull, renders `/opt/loveiq/app.env` (0600) from secret `loveiq/<stage>/app`, starts the idle color,
+pull, renders `/opt/loveiq/app.env` (0600) from the parameters under `/loveiq/<stage>/app/`, starts the idle color,
 waits until `/api/health` answers JSON (200 or 503) and `/api/build-info` `sha` equals the commit, rewrites
 `run/caddy/upstreams.caddy` (new color first) and `caddy reload`s, waits until Caddy reports 0 in-flight
 requests to the old color, then `docker compose stop -t 120` on it. `state/previous` keeps the last release.
@@ -55,14 +55,28 @@ color fails after the shift, Caddy's `lb_try_duration` retries the old one (dial
 Caddy has passive health checks only: `/api/health` returns 503 when Supabase blips, and an active check on it
 would 503 the whole site; `/api/build-info` is behind the staging gate.
 
-## Secret layout (`loveiq/<stage>/app`, one JSON object)
+## App environment (`/loveiq/<stage>/app/<KEY>`, Parameter Store)
+
+One SecureString per key, in eu-central-1. `deploy.sh` reads every parameter under the path, so a new or
+changed key reaches the app at the next "Deploy (AWS)". Set one without the value touching a command line:
+
+```bash
+printf %s "$VALUE" | aws ssm put-parameter --name /loveiq/<stage>/app/KEY \
+  --type SecureString --overwrite --value file:///dev/stdin
+```
+
+Parameter Store can't hold an empty value: a key that should be empty is deleted (`aws ssm delete-parameter`).
+Each host reads its own app path and origin value and no other parameter: an explicit deny in its role covers
+everything else (`AmazonSSMManagedInstanceCore` alone would allow any).
 
 Every key becomes a line of `app.env`, except keys starting `HOST_`: those configure the host, land in
 `host.env` without the prefix, and are not passed to the app:
 
 `HOST_ORIGIN_DOMAIN` (e.g. `origin.aws.loveiq.org`), `HOST_SITE_HOSTS` (space-separated viewer hosts, becomes
 the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`. `CRON_SECRET` must also be present: it is rendered into a 0400 curl
-header file (`run/cron-secrets/cron-auth`, owned by the cron container's user), the only secret that container sees, so it is never on a command line or in `ps`. `loveiq/<stage>/origin-verify` is a plain string secret (confirmed).
+header file (`run/cron-secrets/cron-auth`, owned by the cron container's user), the only secret that container sees, so it is never on a command line or in `ps`. `/loveiq/<stage>/origin-verify` is a String parameter in us-east-1: CloudFront resolves it for the header at an Edge deploy, `deploy.sh` reads it for Caddy. Changing it: until both have run, Caddy answers CloudFront 403, so do it in a quiet hour.
+Put the new value, deploy the Edge stack with the reference changed (CloudFormation re-resolves only a changed
+property, e.g. `{{resolve:ssm:/loveiq/<stage>/origin-verify:2}}`), then run "Deploy (AWS)" at once.
 Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `host.env`).
 
 ## TODO
@@ -74,7 +88,9 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
 
 - **IMDSv2 required, hop limit 1** (host-network containers, i.e. Caddy and the aws-cli sidecar, still work; bridge
   containers cannot). The google-token signing algorithm is fixed to `RS256`.
-- Instance role: ECR pull; `secretsmanager:GetSecretValue` on both secrets; `sts:GetWebIdentityToken`; Route 53
+- Instance role: ECR pull; `ssm:GetParametersByPath`/`GetParameter(s)` on its own `/loveiq/<stage>/app` and
+  origin value, and an explicit deny on every other parameter, the other stage's and its own `/loveiq/<stage>/db` included
+  (`AmazonSSMManagedInstanceCore` alone would allow any); `sts:GetWebIdentityToken`; Route 53
   `ListHostedZonesByName`, `ListResourceRecordSets`, `ChangeResourceRecordSets`, `GetChange` on the origin sub-zone.
   AWS describes outbound identity federation as an account-level setting: check it is enabled for the account.
 - Security group: 443 from the CloudFront origin-facing prefix list only. Nothing else (no :80, no UDP).

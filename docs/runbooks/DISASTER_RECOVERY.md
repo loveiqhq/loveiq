@@ -1,10 +1,10 @@
 # Disaster Recovery — LoveIQ Web
 
-<!-- cspell:ignore pooler pgdump bypassrls sqzxwvwbsdgyxrlvvtye awfmcvpezgimfvaylcpp -->
+<!-- cspell:ignore pooler pgdump bypassrls sqzxwvwbsdgyxrlvvtye awfmcvpezgimfvaylcpp GOTRUE -->
 
 > Owner: Eman + on-call. Source of truth for "the database is broken, what now."
 
-This document covers Supabase database recovery, production rollback, and the
+This document covers database recovery (AWS RDS since 4 Dec 2026), production rollback, and the
 quarterly restore drill. For per-migration backout SQL, see [MIGRATION_ROLLBACK.md](./MIGRATION_ROLLBACK.md).
 
 ## Quick reference
@@ -12,9 +12,9 @@ quarterly restore drill. For per-migration backout SQL, see [MIGRATION_ROLLBACK.
 | Scenario                    | First action                                                   | Time-to-recover (target) |
 | --------------------------- | -------------------------------------------------------------- | ------------------------ |
 | Bad migration in prod       | Apply matching `supabase/rollbacks/*.sql`                      | < 15 min                 |
-| Bad code deploy             | Redeploy the last good commit (§2)                             | < 5 min                  |
-| Data corruption (1 table)   | Restore a daily backup to a new project, copy the table back   | < 60 min                 |
-| Catastrophic loss (full DB) | Daily backup to a new project; Supabase gone: weekly copy (§1) | < 4 h                    |
+| Bad code deploy             | Roll back to the previous release (§2)                         | < 5 min                  |
+| Data corruption (1 table)   | Point-in-time restore to a new instance, copy the table back   | < 60 min                 |
+| Catastrophic loss (full DB) | Point-in-time restore; RDS gone: weekly copy (§1)              | < 4 h                    |
 | Wrong nurture email sent    | `PATCH /api/admin/system-flags` set `nurture_sequence=false`   | < 1 min                  |
 | Survey contamination        | `PATCH /api/admin/system-flags` set `survey_submissions=false` | < 1 min                  |
 
@@ -22,43 +22,42 @@ quarterly restore drill. For per-migration backout SQL, see [MIGRATION_ROLLBACK.
 
 There are two, and they fail in different ways.
 
-### Supabase's daily backups (inside Supabase)
+### RDS point-in-time restore (inside AWS)
 
-Production (`pveqkhdpypfzxggwjsnk`, eu-central-2) is on Pro **without** the Point-in-Time
-Recovery add-on (checked 2026-10-29: `pitr_enabled: false`). Supabase keeps one physical
-backup a day for 7 days, so up to a day of writes can be lost.
+Each stage's database is an RDS PostgreSQL 17 instance (`infra/lib/data-stack.ts`). RDS keeps
+point-in-time restore for 14 days on prod and 7 on staging. A point-in-time restore always makes
+a **new instance**; the running one is not touched. The app's services (PostgREST, GoTrue) reach
+the database by an endpoint kept in the stage's app secret (see "Use the new instance" below), so
+using the new instance means changing that endpoint there.
 
-- Dashboard → Database → Backups. A daily backup restores either **in place** (the project
-  is unreachable meanwhile, and everything written after the backup is gone) or **to a new
-  project**. A new project also gets the pg_cron jobs, which start running at once.
-- They do not hold Storage files. LoveIQ stores none (0 buckets, 2026-10-29).
-- They do not keep custom roles' passwords. After an in-place restore, reset
-  `loveiq_backup`'s password (below), or the weekly copy fails.
-- They live in the Supabase account, so they are lost with it.
+- Prod has deletion protection and leaves a snapshot if the instance is removed (`infra/README.md`).
+- They live in the same AWS account as the instance, so they are lost with it. The weekly copy
+  below is the one kept apart.
+- A point-in-time restore carries the old instance's roles, schemas and data. Only a new
+  instance built from a dump needs `infra/db/bootstrap.sql` first (below).
 
-### The weekly copy outside Supabase
+### The weekly copy outside the database
 
 `.github/workflows/db-backup.yml`, since 2026-10-29.
 
 - **What:** `pg_dump --format=custom` of the `public` schema (every table, row, function,
-  view and policy) and `supabase_migrations` (which migrations are applied). Beside each copy,
+  view and policy), `supabase_migrations` (which migrations are applied) and `auth` (sign-in accounts). Beside each copy,
   a small `.cron.sql` file holds the live pg_cron jobs as `cron.schedule(...)` statements:
   the restored migration history would otherwise stop the migrations from recreating them.
-- **Not in it:** sign-in accounts (`auth`): staff (the team account `ap-team@loveiq.org` and its password) and, since 20 Nov 2026,
-  Mira's users (email code or Google). Staff sign in again after a restore; the allowlist
-  `admin_users` is in `public`. Mira is different: `mira_user.id` IS the sign-in id
-  (`mira_user_id_fkey` → `auth.users`), so a restore leaves that key out (step 4), and a Mira
-  user who signs in again gets a new id. Their profile, chats and body checks stay under the
-  old id until re-linked by email (`mira_user.email`); no tool does that yet.
-- **When:** Sundays at 03:41 UTC, started by Vercel's clock. Every dump is first restored into
+- **Sign-in accounts:** `auth` is in the copy since the move to RDS: staff (the team account
+  `ap-team@loveiq.org`, signed in with the team password through GoTrue), Jarvis and Mira's users.
+  `mira_user.id` IS the sign-in id (`mira_user_id_fkey` → `auth.users`), so load `auth` before
+  GoTrue starts and never truncate `auth.users` (see the restore below).
+- **When:** Sundays at 03:41 UTC, started by `/api/cron/start-github-jobs`. Every dump is first restored into
   an empty Postgres 17 with pgvector, and the run fails if a table or its rows are missing.
 - **Where:** the Vercel Blob store `loveiq-db-backups` (`store_su8rg2sP8Aia8d5P`): private,
-  Frankfurt (fra1), connected to no Vercel project. Each copy is
+  Frankfurt (fra1), connected to no Vercel project. Vercel is retired on 17 Dec 2026, so the
+  copies must move to S3 before then (below). Each copy is
   `db/<UTC time>_run-<GitHub run id>.pgdump.age`, about 126 MB.
 - **Locked:** encrypted with [age](https://age-encryption.org) to the public key in the
   workflow. **The private key is only in Eman's macOS Keychain ("LoveIQ DB backup key (age)")
   and his password manager. Without it no copy can be opened.**
-- **Second copy in AWS S3 (optional):** when the GitHub repository **variables**
+- **Second copy in AWS S3 (planned before 17 Dec 2026):** when the GitHub repository **variables**
   `AWS_BACKUP_ROLE_ARN` (IAM role the workflow assumes through GitHub OIDC, PutObject only) and
   `AWS_BACKUP_BUCKET` (bucket in the AWS backup account, eu-central-1, Object Lock) are set, each
   run also uploads the same `.pgdump.age` and `.cron.sql` to `s3://<bucket>/db/` with a SHA-256
@@ -72,16 +71,26 @@ backup a day for 7 days, so up to a day of writes can be lost.
   the ops channel (the stall watchdog). Each run checks that the copy of every successful run
   in the last 28 days is still stored, because the token that stores a copy can also delete one.
 - **Access:** the login `loveiq_backup` (read-only through `pg_read_all_data`, `BYPASSRLS` so
-  pg_dump sees every row) through the session port of the pooler. GitHub secrets
-  `BACKUP_DATABASE_URL` and `BACKUP_BLOB_READ_WRITE_TOKEN` (plus the two AWS variables above, which hold no secret); the store token is also in the
+  pg_dump sees every row) reaches RDS through an SSM port forward: role `loveiq-prod-db-backup`
+  may start only the session document `LoveIQ-DbTunnel-prod`, which reaches the RDS endpoint on
+  port 5432 and nothing else. GitHub variables `AWS_DB_BACKUP_ROLE_ARN` and `AWS_DB_BACKUP_HOST_ID`
+  name the role and the prod host. GitHub secrets: `BACKUP_DATABASE_URL` (`loveiq_backup` at
+  `127.0.0.1:15432`) and `BACKUP_BLOB_READ_WRITE_TOKEN`; the store token is also in the
   Keychain ("LoveIQ DB backup Blob token"). Rotation: `docs/runbooks/SECURITY.md`.
 
-### Restore the weekly copy
+### Restore after losing the database
 
-Done end to end on 2026-10-29 (drill log, §6): about 10 minutes from a laptop. You need
-[age](https://github.com/FiloSottile/age/releases) and the PostgreSQL 17 client tools
-(Postgres.app has them), and a new Supabase project in eu-central-2 as `$TARGET` (the
-session URL of its pooler, port 5432, with the password in `PGPASSWORD`).
+**1. Point-in-time restore first.** If the data was good at some moment inside the window (prod
+14 days, staging 7), restore RDS to that moment. It makes a new instance (above). Take the
+instance's endpoint, then follow "Use the new instance" below.
+
+**2. Otherwise, the weekly copy into a new RDS instance.** Only if point-in-time restore cannot
+help: the instance and its snapshot are gone, or the bad data is older than the window. The drill
+of 29 Oct 2026 (§6) proved a restore against Supabase. On RDS the steps below follow
+`infra/db/README.md`, "A new instance", and have not been drilled yet.
+
+You need [age](https://github.com/FiloSottile/age/releases), the PostgreSQL 17 client tools
+(Postgres.app has them) and AWS access to the stage's host (for the SSM port forward).
 
 ```bash
 # 1. Pick a copy, then download it. Use curl: `vercel blob get` once saved a truncated file
@@ -97,64 +106,62 @@ done
 # 2. Decrypt with the private key, straight from the Keychain (no key file on disk).
 security find-generic-password -s 'LoveIQ DB backup key (age)' -w \
   | age -d -i - -o copy.pgdump copy.pgdump.age
-
-# 3. Prepare the new project: the extensions prod has in public, and the two read-only
-#    roles some tables are granted to (without them, ~100 grants fail).
-psql "$TARGET" -c 'create extension if not exists vector with schema public' \
-  -c 'create extension if not exists pg_trgm with schema public' \
-  -c 'create role posthog_readonly nologin' -c 'create role claude_readonly nologin'
-
-# 4. Restore everything but CREATE SCHEMA public, which every database already has, and the
-#    foreign keys into auth (Mira's sign-in ids, whose accounts are not in the copy).
-#    Expect exactly 3 errors, "permission denied to change default privileges": harmless.
-fks=$(pg_restore --section=post-data -f - copy.pgdump \
-  | grep -oE 'ADD CONSTRAINT [A-Za-z0-9_]+ FOREIGN KEY .* REFERENCES auth\.' | awk '{print $3}' | paste -sd'|' -)
-pg_restore --list copy.pgdump | grep -v -E '^[0-9]+; [0-9]+ [0-9]+ SCHEMA - public ' \
-  | grep -v -E " FK CONSTRAINT public [^ ]+ (${fks:-none}) " > restore.list
-pg_restore --no-owner --use-list=restore.list -d "$TARGET" copy.pgdump
-
-# 5. The pg_cron jobs, then let the data API see the tables.
-psql "$TARGET" -c 'create extension if not exists pg_cron' -f copy.cron.sql
-psql "$TARGET" -c "notify pgrst, 'reload schema'"
 ```
+
+Then:
+
+1. Create the new RDS instance with the CDK Data stack (`infra/README.md`; read `cdk diff` first,
+   a replaced database shows as `[-]` plus `[+]`). Reach it with the SSM port forward in
+   `infra/db/README.md`, "Connect".
+2. Run `infra/db/bootstrap.sql` as `loveiq_admin` (roles, extensions, the schema-reload trigger).
+   It sets no login passwords. Setting them from Parameter Store is not written down in the repo:
+   not set up yet as a runbook step.
+3. Restore the schema from `copy.pgdump` (`public`, `auth`, `supabase_migrations`) with
+   `pg_restore`. One error, `schema "public" already exists`, is expected.
+4. Load the `auth` data **before GoTrue ever starts**, with
+   `PGOPTIONS="-c session_replication_role=replica"`. GoTrue on an auth schema whose
+   `schema_migrations` is empty re-runs old migrations and damages it. Then load the other data.
+5. Recreate the pg_cron jobs from `copy.cron.sql` (three jobs, as before).
+
+Never `TRUNCATE auth.users … CASCADE`: `mira_user.id` references it, so the cascade empties every
+`mira_*` table. The exact `pg_restore` options for RDS are not written down yet: not set up yet.
+
+**3. Use the new instance.** The stage's app parameters (`/loveiq/<stage>/app/`, AWS SSM Parameter Store) hold the
+database addresses in keys starting `HOST_`, which configure the host: `HOST_PGRST_DB_URI`
+(PostgREST), `HOST_GOTRUE_DB_DATABASE_URL` (GoTrue) and, on prod, `HOST_POSTHOG_RELAY_DB_HOST`.
+Point them at the new endpoint, then run "Deploy (AWS)" so the host renders them again
+(`infra/host/README.md`). Check the stage's `/api/health`. Also:
+
+- The backup tunnel document `LoveIQ-DbTunnel-prod` reaches the endpoint the CDK stack knows. A
+  new instance made outside CDK is not reached by it: check `infra/lib/ci-stack.ts` before the next
+  Sunday.
+- `bootstrap.sql` creates the role `loveiq_backup`. Set its password and update the GitHub secret
+  `BACKUP_DATABASE_URL`, or next Sunday's backup fails (rotation: `docs/runbooks/SECURITY.md`).
+- Re-apply deletion requests that came in after the copy was taken (hello@ inbox): the restored
+  `data_subject_request_log` only knows the earlier ones.
+- `bootstrap.sql` also creates `posthog_readonly` and `claude_readonly`; their passwords need
+  setting again if PostHog or Claude needs them.
+- Delete `copy.pgdump` when done: it is every customer's data, unencrypted.
 
 **Not on Eman's Mac** (the Keychain is only there): take the private key from his password
 manager into a file and decrypt with `age -d -i key.txt -o copy.pgdump copy.pgdump.age`, then
-delete `key.txt`. Take the store token from Vercel (Storage → `loveiq-db-backups`; the
-dashboard's Browser tab also lists and downloads the copies).
-
-Then §5 from step 4 (Vercel env, redeploy, webhooks). Also:
-
-- Create `loveiq_backup` on the new project (`create role loveiq_backup login bypassrls`,
-  `grant pg_read_all_data to loveiq_backup`, then `\password loveiq_backup` in psql, which sends
-  only a hash) and update `BACKUP_DATABASE_URL`, or next Sunday's backup fails.
-- Re-apply deletion requests that came in after the copy was taken (hello@ inbox): the restored
-  `data_subject_request_log` only knows the earlier ones.
-- Give `posthog_readonly` and `claude_readonly` logins again if PostHog or Claude needs them.
-- Delete `copy.pgdump` when done: it is every customer's data, unencrypted.
+delete `key.txt`. Take the store token from Vercel (Storage → `loveiq-db-backups`) while Vercel
+still exists. After 17 Dec 2026 the copies come from S3 (`aws s3 cp s3://<bucket>/db/<name> .`).
 
 ## 2. Production rollback
 
-Production runs on AWS. Roll back by running "Deploy (AWS)" again for the last good commit (needs `aws-production` approval):
+Production runs on AWS. Vercel's projects `loveiq-web` and `loveiq-staging` are paused and are
+**not** a fallback: do not point DNS back at them.
 
-```bash
-gh workflow run deploy.yml --repo loveiqhq/loveiq --ref <good-sha-or-branch> -f stage=production
-```
+The host keeps the previous release (`/opt/loveiq/state/previous`). Roll back to it by running
+`deploy.sh rollback` on the host through the stage's SSM deploy document `LoveIQ-Deploy-<stage>`
+(parameter `Action=rollback`; `infra/host/README.md`, "Deploy / rollback"). The same blue/green
+switch as a deploy runs, with no rebuild. There is no GitHub button for it: not set up yet.
 
-Vercel stays as a fallback until about 17 Dec 2026. To use it, point DNS back at Vercel. Vercel no longer serves traffic by default.
+To go further back than the previous release, revert the bad change on `main` and run "Deploy (AWS)"
+(Actions → Deploy (AWS) → stage `production`; it needs `aws-production` approval). Production
+always builds the commit of `main` that the workflow runs from, so it cannot be pointed at an old commit.
 
-Old Vercel commands, only for that fallback:
-
-````bash
-```bash
-# List recent prod deployments
-vercel ls --prod --scope=loveiq
-
-# Rollback (instant — promotes the previous deployment back to prod alias)
-vercel rollback <deployment-url> --scope=loveiq
-````
-
-The Vercel rollback is alias-only; no rebuild.
 DB schema is **not** rolled back by any code rollback — for that, see [MIGRATION_ROLLBACK.md](./MIGRATION_ROLLBACK.md).
 
 ## 3. Kill switches (instant feature disable)
@@ -176,38 +183,39 @@ curl -X PATCH https://loveiq.org/api/admin/system-flags \
 | `report_paywall_enforced` | `/api/report` serves every owner report as `all_reports` (fully unlocked) — emergency comp-everyone switch (e.g. Stripe outage). Share-link viewers keep their gift view. Fail-secure: stays enforced if the flag row is absent or Supabase is unreachable. |
 | `pay_to_start_checkout`   | Pay to start retired: `/api/stripe/pay-to-start` sells nothing and `proxy.ts` sends both offer pages to `/survey` (307, query kept); buyers keep the status page, continue link and `?continue=` pages. An open Stripe checkout is honoured. Fails open.    |
 
-Propagation: up to 30 s across all Vercel instances (in-process cache TTL).
+Propagation: up to 30 s across all app instances (in-process cache TTL).
 
 ## 4. Data corruption — single table
 
-1. Get the known-good rows from before the corruption: restore the last daily backup taken
-   before it **to a new project** (§1; never in place, which throws away everything since), or,
-   if it is older than 7 days, decrypt a weekly copy (§1) and restore just that table into a
-   scratch database: `pg_restore --data-only --table=<table> -d <scratch> copy.pgdump`.
+1. Get the known-good rows from before the corruption: use point-in-time restore to a moment
+   before it, as a **new RDS instance** (§1; the running one is untouched), or, if it is older
+   than the window (prod 14 days, staging 7), decrypt a weekly copy (§1) and restore just that
+   table into a scratch database: `pg_restore --data-only --table=<table> -d <scratch> copy.pgdump`.
 2. From the live DB, take a temporary dump of the affected table:
    `pg_dump --table=<table> --data-only > affected.sql`
 3. From the restored copy, dump the known-good rows:
    `pg_dump --table=<table> --data-only > recovered.sql`
 4. Diff, decide which rows to replace, apply via psql.
-5. Delete the new project or scratch database, and any decrypted copy.
+5. Delete the restored instance or scratch database, and any decrypted copy.
 
 ## 5. Catastrophic loss — full DB
 
-If the live Supabase project is destroyed or unreachable for an extended outage:
+If the RDS instance is destroyed or unreachable for an extended outage:
 
 1. **Communicate**: post incident to ops Slack.
 2. **Flip kill switches**: set `survey_submissions=false` (via admin) **only** if a
    read-replica is responsive. If write path is dead, skip — site already 5xxing.
-3. **Restore the newest daily backup to a new project** (Supabase UI; new project = new ref).
-   If the Supabase account itself is gone or locked, restore **the weekly copy** (§1) into a
-   new Supabase project instead, or into any Postgres 17 with pgvector.
-4. **Update Vercel env vars** to point at the new project's URL + service role key.
-5. **Redeploy** so the new vars take effect.
-6. **Reconfigure Stripe webhook URL** if the project URL changed.
+3. **Restore with point-in-time restore** (new instance), or, if that is gone, **the weekly copy**
+   (§1) into a new RDS instance, following `infra/db/README.md`, "A new instance".
+4. **Point the stage at the new instance**: change the `HOST_` database keys in Parameter Store
+   `/loveiq/<stage>/app/` (§1, "Use the new instance").
+5. **Redeploy** ("Deploy (AWS)") so the host picks them up.
+6. **Reconfigure Stripe webhook URL** only if the site's address changed (it does not for a
+   database restore).
 7. **Reconfigure Resend webhook URL** likewise.
 
-Target RTO: 4 hours. Target RPO: 24 hours from a daily backup (PITR is not enabled), up to
-7 days from the weekly copy alone.
+Target RTO: 4 hours. Target RPO: the last restorable moment of point-in-time restore (14 days
+back on prod), up to 7 days from the weekly copy alone.
 
 ## 6. Quarterly restore drill
 
@@ -217,14 +225,17 @@ Goal: prove the restore path works under low-stakes conditions before a real inc
 
 Drill steps (alternate between the two kinds of backup in §1):
 
-1. Restore the newest weekly copy (§1, "Restore the weekly copy") or a daily backup into a new,
-   temporary Supabase project in eu-central-2.
+1. Restore the newest weekly copy (§1, "Restore after losing the database") or a point-in-time
+   restore into a new, temporary RDS instance, reached over the SSM port forward.
 2. Compare it with live: the count of tables, functions, policies, indexes and constraints,
    and every table's rows. Live may only be ahead by rows written since the backup.
-3. Through the data API with the new project's keys: the service-role key sees the same counts
-   as the database; the anon key sees no rows.
+3. The data API check of the Supabase days (service-role key sees the counts, anon key sees no
+   rows) needs a gateway in front of the temporary instance. Not set up yet: compare in SQL.
 4. Record the outcome in the drill log below (date, what was restored, timings, anomalies).
-5. Delete the temporary project and every decrypted file.
+5. Delete the temporary instance and every decrypted file.
+
+The log below begins before the move to AWS. Entries up to 2026-10-29 restored into Supabase
+projects. No drill has run on RDS yet.
 
 ### Drill log
 
@@ -252,8 +263,7 @@ F-19 from the audit lives here as a documented operational requirement.)
 
 ## 8. Escalation contacts
 
-- Supabase support: dashboard → Support (Pro plan = 1 business day SLA)
-- Vercel support: dashboard → Help (Pro plan = email, response within 24 h)
+- AWS support: AWS console → Support (the plan is not recorded in this repo)
 - Stripe support: dashboard → Get help (24/7 chat for live-mode issues)
 - Resend support: status.resend.com + <support@resend.com>
 
@@ -264,7 +274,7 @@ These tables grow forever **by design**:
 | Table                      | Why retained                                                                                     | Notes                                                              |
 | -------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | `data_subject_request_log` | GDPR Art. 17(3)(b) — compliance retention. Survives DSR-delete of the same email.                | F‑01. Anon read-blocked via RLS.                                   |
-| `admin_action_log`         | Forensic trail of every admin action. Required when investigating a destructive op months later. | R‑19. Manual purge only if Supabase storage cost becomes material. |
+| `admin_action_log`         | Forensic trail of every admin action. Required when investigating a destructive op months later. | R‑19. Manual purge only if database storage cost becomes material. |
 | `cron_run`                 | Operational forensics — answers "when did this cron last succeed?" for incident triage.          | Cleanup script can be added if rows exceed ~10M.                   |
 
 These tables are explicitly EXCLUDED from the `/api/cron/purge-old-data` cron (F‑02).
@@ -274,7 +284,7 @@ fast 30/180/365-day tiers in F‑02.
 
 ## 10. The company brain — what comes back, and the 14 rows that do not
 
-The brain is 28,087 rows in `brain_chunk` in the same database, so both backups in §1 cover it
+The brain is 28,087 rows in `brain_chunk` in the same database, so both kinds of backup in §1 cover it
 and sections 4 and 5 apply unchanged. What a restore does not tell you is which of it would
 have come back on its own, and under pressure that is the only part worth deciding.
 
@@ -308,7 +318,7 @@ returned zero rows, which reads exactly like "there is nothing to back up".
 
 **Nothing deletes them in normal operation** — checked 2026-09-22: `decision` is the one
 source with no ingest module, and therefore no sweep. The exposure is a bad restore or
-corruption older than the backups in §1 reach (7 days of daily backups, 30 days of weekly
+corruption older than the backups in §1 reach (14 days of point-in-time restore on prod, 30 days of weekly
 copies), not a runaway cron.
 
 ## 11. Known gaps (TODO)
@@ -316,7 +326,5 @@ copies), not a runaway cron.
 - **One person holds the key to the weekly copies**: the age private key is only with Eman
   (Keychain and password manager). If both are lost, the copies cannot be opened. A second
   key, held by someone else, would be a second `-r` recipient in `db-backup.yml`.
-- **Up to a day of writes can be lost**: PITR is off. The add-on would bring that down to
-  minutes; it is a cost decision.
 - **No incident comms template**: status-page integration would help during long
   outages. Currently incident updates are ad-hoc on Slack.

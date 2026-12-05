@@ -2,8 +2,12 @@ import { NextResponse } from "next/server";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
+import { emailProvider } from "@shared/emails/mailer";
 
 const REQUIRED_ENV_VARS = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY"];
+// EMAIL_PROVIDER=ses sends every email through Amazon SES, so its keys are as required as
+// RESEND_API_KEY (which stays: the marketing list's contacts live on Resend either way).
+const SES_ENV_VARS = ["SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"];
 
 // Liveness probe. Externally reachable (uptime monitors, load balancers) so the
 // response body MUST NOT reveal which env vars are missing, which third-party
@@ -28,14 +32,21 @@ async function pingSupabase(): Promise<boolean> {
   // so a transient blip must not surface as a hard 503.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const res = await fetchWithTimeout(`${supabaseRestUrl()}/rest/v1/`, {
-        headers: {
-          apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
-        },
-        cache: "no-store",
-        timeoutMs: 4000,
-      });
+      // One id from a table that always has rows: proves PostgREST and the database answer. Not the
+      // API root: with the service key that is the whole OpenAPI description (855 KB), a catalog
+      // query and ~1 MB of PostgREST memory on every health check (PostgREST was killed at its
+      // memory cap nine times on 4-5 Dec 2026).
+      const res = await fetchWithTimeout(
+        `${supabaseRestUrl()}/rest/v1/survey_submission?select=id&limit=1`,
+        {
+          headers: {
+            apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
+          },
+          cache: "no-store",
+          timeoutMs: 4000,
+        }
+      );
       if (res.ok) return true;
     } catch {
       // fall through and retry
@@ -99,7 +110,9 @@ async function pingStripe(): Promise<boolean | null> {
 }
 
 export async function GET() {
-  const missingEnv = REQUIRED_ENV_VARS.filter((envName) => !process.env[envName]);
+  const required =
+    emailProvider() === "ses" ? [...REQUIRED_ENV_VARS, ...SES_ENV_VARS] : REQUIRED_ENV_VARS;
+  const missingEnv = required.filter((envName) => !process.env[envName]);
 
   const [supabaseOk, resendOk, kvOk, stripeOk] = await Promise.all([
     pingSupabase(),

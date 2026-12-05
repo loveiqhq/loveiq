@@ -79,6 +79,20 @@ REVOKE ALL ON public.newsletter_preference_event FROM anon, authenticated;
 REVOKE ALL ON SEQUENCE public.newsletter_subscriber_id_seq FROM anon, authenticated;
 REVOKE ALL ON SEQUENCE public.newsletter_preference_event_id_seq FROM anon, authenticated;
 
+-- Production's default privileges give posthog_readonly SELECT on every new table. These hold a
+-- reader's own words (unsubscribe_note) and their email choices: AP-Analytics reads them with the
+-- service key, PostHog does not. The role exists on production only, hence the guard.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'posthog_readonly') THEN
+    REVOKE ALL ON public.newsletter_subscriber, public.newsletter_preference_event
+      FROM posthog_readonly;
+    REVOKE ALL ON SEQUENCE public.newsletter_subscriber_id_seq,
+      public.newsletter_preference_event_id_seq FROM posthog_readonly;
+  END IF;
+END
+$$;
+
 -- The switches: each email on its own, and the earlier opt-ins' weekly batches. All off until
 -- Mark has approved the trials (Eman, 4 Dec 2026).
 INSERT INTO public.system_flags (key, enabled, description) VALUES

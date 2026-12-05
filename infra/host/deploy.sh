@@ -95,13 +95,26 @@ fi
 [[ -n $EXPECTED_SHA || $STAGE != prod ]] || die "prod deploys need the expected commit sha"
 
 # --- secrets -> files (never echoed) -------------------------------------------------------------
-write_atomic() { local dst=$1 tmp; tmp=$(mktemp "$dst.XXXXXX"); cat > "$tmp"; mv "$tmp" "$dst"; }
+# write_atomic DST [OWNER MODE]: the owner and mode go on the temp file BEFORE it replaces DST, so a reader
+# never sees DST root-only (supercronic watches its crontab and logged "fatal: permission denied" at every
+# deploy while the chown came after the move, 5 Dec 2026).
+write_atomic() {
+  local dst=$1 tmp; tmp=$(mktemp "$dst.XXXXXX"); cat > "$tmp"
+  if [[ -n ${2:-} ]]; then chown "$2" "$tmp"; chmod "$3" "$tmp"; fi
+  mv "$tmp" "$dst"
+}
 
-APP_JSON=$(aws secretsmanager get-secret-value --secret-id "loveiq/$STAGE/app" \
-  --query SecretString --output text)
-ORIGIN_VERIFY=$(aws secretsmanager get-secret-value --secret-id "loveiq/$STAGE/origin-verify" \
-  --query SecretString --output text)
-[[ -n $ORIGIN_VERIFY && $ORIGIN_VERIFY != None ]] || die "origin-verify secret is empty"
+# The app's environment: one SecureString per key under /loveiq/<stage>/app in Parameter Store,
+# put back together as the JSON object the rest of this script reads. Parameter Store can't hold
+# an empty value, so a key that should be empty is simply absent (it reads as unset).
+APP_JSON=$(aws ssm get-parameters-by-path --path "/loveiq/$STAGE/app" --with-decryption \
+  --query 'Parameters[].[Name, Value]' --output json \
+  | jq -c --arg p "/loveiq/$STAGE/app/" 'map({key: (.[0] | ltrimstr($p)), value: .[1]}) | from_entries')
+[[ $(jq length <<<"$APP_JSON") -gt 0 ]] || die "no parameters under /loveiq/$STAGE/app"
+# A String parameter beside CloudFront (us-east-1), which resolves the same one for its header.
+ORIGIN_VERIFY=$(aws ssm get-parameter --region us-east-1 --name "/loveiq/$STAGE/origin-verify" \
+  --query Parameter.Value --output text)
+[[ -n $ORIGIN_VERIFY && $ORIGIN_VERIFY != None ]] || die "origin-verify parameter is empty"
 
 # Keys starting HOST_ configure this host (not the app): they go to host.env without the prefix.
 # env_file `raw` format: KEY=value, value taken literally; a newline in a value would corrupt it.
@@ -113,8 +126,7 @@ jq -r 'to_entries[] | select(.key | startswith("HOST_") | not)
 # curl reads the bearer from this header file (`-H @file`): never on a command line / in `ps`.
 # Owned by the cron container's user (nobody), unreadable to everyone else.
 jq -r '"Authorization: Bearer \(.CRON_SECRET // error("CRON_SECRET missing"))"' <<<"$APP_JSON" \
-  | write_atomic "$RUN/cron-secrets/cron-auth"
-chown 65534:65534 "$RUN/cron-secrets/cron-auth"; chmod 0400 "$RUN/cron-secrets/cron-auth"
+  | write_atomic "$RUN/cron-secrets/cron-auth" 65534:65534 0400
 HOST_KV=$(jq -r 'to_entries[] | select(.key | startswith("HOST_")) | select(.key != "HOST_SITE_HOSTS") | "\(.key[5:])=\(.value | tostring)"' <<<"$APP_JSON")
 SITE_HOSTS=$(jq -r '.HOST_SITE_HOSTS // empty' <<<"$APP_JSON")
 [[ -n $SITE_HOSTS ]] || die "HOST_SITE_HOSTS missing from the app secret"
@@ -223,8 +235,7 @@ chmod 0644 "$ACTIVE_DIR/api-host.caddy"
 docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").accessSync("/app/vercel.json")' 2>/dev/null \
   || die "image has no /app/vercel.json (add the COPY line to the Dockerfile runner stage)"
 docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
-  /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab"
-chown 65534:65534 "$RUN/crontab.d/crontab"; chmod 0400 "$RUN/crontab.d/crontab"
+  /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab" 65534:65534 0400
 
 # --- helpers -------------------------------------------------------------------------------------
 probe() { # $1 = service (web_blue|web_green), $2 = path; through the published loopback port, as Caddy sees it

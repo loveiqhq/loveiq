@@ -13,9 +13,11 @@ The app calls `http://gateway:8000` (`SUPABASE_URL`, `SUPABASE_REST_URL`, `SUPAB
 
 `HOST_DB_UPSTREAM` in the app secret picks the gateway's mode: `supabase` passes every request to `HOST_SUPABASE_ORIGIN`, `local` serves from the services above. `deploy.sh` refuses `local` unless every key the gateway matches on is present and well-formed.
 
+`HOST_PGRST_DB_POOL` sets PostgREST's pool size (default 10; staging 3). A full pool stays full, so on a small instance keep it small: 10 idle connections took staging's 1 GiB database under its memory alarm (5 Dec 2026).
+
 ## Connect
 
-There is no public endpoint. Port-forward through the stage's host with SSM, then use `psql` as `loveiq_admin` (password in the stage's `…DataDbSecret…` secret):
+There is no public endpoint. Port-forward through the stage's host with SSM, then use `psql` as `loveiq_admin` (password in Parameter Store, `/loveiq/<stage>/db/master-password`):
 
 ```bash
 aws ssm start-session --target <host instance id> --document-name AWS-StartPortForwardingSessionToRemoteHost \
@@ -49,7 +51,7 @@ Never `TRUNCATE auth.users … CASCADE`: `mira_user.id` references it, so the ca
 
 ## PostHog's data warehouse (prod)
 
-PostHog Cloud (EU) syncs prod's tables as `posthog_readonly` (read-only, its own password in Secrets Manager `loveiq/prod/posthog-warehouse`) through `posthog-relay` on the app host: port 5433 of the host's public address, open only to PostHog's three EU egress addresses (security group and the relay's own check, `POSTHOG_EU_EGRESS` in `infra/lib/host-stack.ts`). The relay passes the Postgres connection through untouched, so TLS runs from PostHog to RDS (`rds.force_ssl = 1`). It runs where the app secret has `HOST_POSTHOG_RELAY_DB_HOST` (the RDS endpoint). If PostHog's documented addresses change, change both places and PostHog's source settings.
+PostHog Cloud (EU) syncs prod's tables as `posthog_readonly` (read-only, its own password in Parameter Store `/loveiq/prod/db/posthog-warehouse`) through `posthog-relay` on the app host: port 5433 of the host's public address, open only to PostHog's three EU egress addresses (security group and the relay's own check, `POSTHOG_EU_EGRESS` in `infra/lib/host-stack.ts`). The relay passes the Postgres connection through untouched, so TLS runs from PostHog to RDS (`rds.force_ssl = 1`). It runs where the app secret has `HOST_POSTHOG_RELAY_DB_HOST` (the RDS endpoint). If PostHog's documented addresses change, change both places and PostHog's source settings.
 
 ## Backups
 

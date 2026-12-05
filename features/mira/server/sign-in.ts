@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { escapeHtml } from "@shared/emails/shared";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -32,7 +32,7 @@ export function addressKey(email: string): string {
   return `${local}@${gmail ? "gmail.com" : domain}`;
 }
 
-let resend: Resend | null = null;
+let resend: Mailer | null = null;
 
 function neutralFrom(): string {
   const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
@@ -188,7 +188,7 @@ export async function sendNeutralEmail(
     logger.error("mira: RESEND_API_KEY is not set, so no email can be sent");
     return false;
   }
-  resend ??= new Resend(process.env.RESEND_API_KEY);
+  resend ??= getMailer();
   const sent = await Promise.race([
     resend.emails.send({
       from: neutralFrom(),

@@ -72,6 +72,7 @@
     "brain:redact": "tsx --env-file-if-exists=.env.local scripts/brain-redact-backfill.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1185.0",
     "@simplewebauthn/browser": "14.0.0",
     "@simplewebauthn/server": "14.1.0",
     "@supabase/ssr": "^0.12.7",

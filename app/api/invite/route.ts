@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { inviteEmail } from "@features/invite/emails/invite";
 import { inviteBEmail } from "@features/invite/emails/invite-b";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -23,10 +23,10 @@ const schema = z.object({
   personalMessage: z.string().max(1500).optional(),
 });
 
-let _resend: Resend | null = null;
-function getResend(): Resend {
+let _resend: Mailer | null = null;
+function getResend(): Mailer {
   if (!_resend) {
-    _resend = new Resend(process.env.RESEND_API_KEY);
+    _resend = getMailer();
   }
   return _resend;
 }
