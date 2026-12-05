@@ -10,7 +10,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { testLinkEmail } from "@features/survey/server/emails/test-link";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -29,9 +29,9 @@ const schema = z.object({
 
 const RECIPIENT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
-let _resend: Resend | null = null;
-function getResend(): Resend {
-  if (!_resend) _resend = new Resend(process.env.RESEND_API_KEY);
+let _resend: Mailer | null = null;
+function getResend(): Mailer {
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 

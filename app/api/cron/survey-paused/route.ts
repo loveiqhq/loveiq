@@ -15,7 +15,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { checkCooldown } from "@shared/http/ratelimit";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { getBreaker } from "@shared/http/circuit-breaker";
@@ -61,11 +61,11 @@ const CANDIDATE_LIMIT = 100;
 // the Lambda mid-cron.
 let terminated = false;
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 

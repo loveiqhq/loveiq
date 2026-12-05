@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { getMailer } from "@shared/emails/mailer";
 
 import { suppressionState, type SuppressionState } from "@shared/emails/suppression";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
@@ -134,7 +134,7 @@ export async function sendEmail(input: {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error("RESEND_API_KEY is unset, so nothing can be sent");
 
-  const res = await new Resend(apiKey).emails.send({
+  const res = await getMailer().emails.send({
     from: draft.from,
     to: draft.to,
     ...(draft.replyTo ? { replyTo: draft.replyTo } : {}),

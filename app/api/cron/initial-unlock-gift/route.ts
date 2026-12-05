@@ -26,7 +26,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { initialUnlockGiftEmail } from "@features/report/server/emails/initial-unlock-gift";
 import { giftEmail } from "@features/email-journeys/emails/free-funnel";
 import { isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
@@ -84,11 +84,11 @@ function safeCompare(a: string, b: string): boolean {
   return timingSafeEqual(aBuf, bBuf);
 }
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -229,7 +229,7 @@ interface Summary {
 }
 
 interface RunContext {
-  resend: Resend;
+  resend: Mailer;
   siteUrl: string;
   unsubSecret: string | undefined;
   summary: Summary;

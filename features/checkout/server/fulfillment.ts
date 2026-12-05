@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { isStaffEmail } from "@shared/env/staff-email";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -52,11 +52,11 @@ import {
   type Entitlement,
 } from "@features/pay-to-start/server/entitlement";
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 

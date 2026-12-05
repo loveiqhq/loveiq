@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -43,11 +43,11 @@ const POST_RATE_LIMIT = { bucket: "report-share-post", limit: 5, windowMs: 60_00
 const REPORT_RATE_LIMIT = { bucket: "report-share-report", limit: 6, windowMs: 86_400_000 };
 const GET_RATE_LIMIT = { bucket: "report-share-get", limit: 30, windowMs: 60_000 };
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 

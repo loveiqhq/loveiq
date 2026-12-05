@@ -1,5 +1,5 @@
 import { Redis } from "@upstash/redis";
-import { Resend } from "resend";
+import { getMailer } from "@shared/emails/mailer";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -56,7 +56,7 @@ async function emailOwner(subject: string, text: string): Promise<void> {
     return;
   }
   const sent = await Promise.race([
-    new Resend(apiKey).emails.send({
+    getMailer().emails.send({
       from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
       to: process.env.MIRA_ALERT_EMAIL?.trim() || "ec@loveiq.org",
       subject,

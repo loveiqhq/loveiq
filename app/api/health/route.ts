@@ -2,8 +2,12 @@ import { NextResponse } from "next/server";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
+import { emailProvider } from "@shared/emails/mailer";
 
 const REQUIRED_ENV_VARS = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY"];
+// EMAIL_PROVIDER=ses sends every email through Amazon SES, so its keys are as required as
+// RESEND_API_KEY (which stays: the marketing list's contacts live on Resend either way).
+const SES_ENV_VARS = ["SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"];
 
 // Liveness probe. Externally reachable (uptime monitors, load balancers) so the
 // response body MUST NOT reveal which env vars are missing, which third-party
@@ -99,7 +103,9 @@ async function pingStripe(): Promise<boolean | null> {
 }
 
 export async function GET() {
-  const missingEnv = REQUIRED_ENV_VARS.filter((envName) => !process.env[envName]);
+  const required =
+    emailProvider() === "ses" ? [...REQUIRED_ENV_VARS, ...SES_ENV_VARS] : REQUIRED_ENV_VARS;
+  const missingEnv = required.filter((envName) => !process.env[envName]);
 
   const [supabaseOk, resendOk, kvOk, stripeOk] = await Promise.all([
     pingSupabase(),

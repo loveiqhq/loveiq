@@ -17,7 +17,7 @@
  *   R2 (pay to start)         48 h to 72 h after it, R1 sent
  */
 
-import type { Resend } from "resend";
+import type { Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
 import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
@@ -67,7 +67,7 @@ export interface JourneyRun {
 }
 
 export interface JourneyContext {
-  resend: Resend;
+  resend: Mailer;
   nowMs: number;
   /** The route's walk budget; checked before each candidate. */
   outOfTime: () => boolean;
