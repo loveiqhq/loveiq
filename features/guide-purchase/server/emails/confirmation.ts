@@ -152,6 +152,7 @@ export async function sendGuideConfirmationEmail({
         html: tpl.html,
         text: tpl.text,
         tags: [
+          { name: "template", value: "guide_confirmation" },
           { name: "journey", value: GUIDE_JOURNEY },
           { name: "email", value: "guide_confirmation" },
         ],
