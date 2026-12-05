@@ -31,11 +31,14 @@ import {
   goalsByStage,
   parseEmails,
   parseNewsletter,
+  parseTemplates,
   readWindow,
   statOf,
   type EmailsData,
+  type EmailsPayload,
   type Msg,
   type NewsletterData,
+  type TemplateGroup,
 } from "@features/admin/server/ap/emails";
 import { EMAIL_STAGES } from "@features/email-journeys/logic/catalog";
 import { parseFilters } from "@features/admin/server/ap/filters";
@@ -898,6 +901,45 @@ describe("GET /api/admin/ap/emails", () => {
     }
   });
 
+  it("reads every email by template for the range on the overall page only, and shows the page without it when it can't", async () => {
+    const overall = url.replace("scope=assessment", "scope=overall");
+    const ok = (body: unknown) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => body,
+    });
+    const page = { msgs: [], tallies: [], unsubs: [], finished: [] };
+    const invite = { ...group("invite", 4), delivered: true };
+    mockSupabaseFetch.mockImplementation(async (path: string) =>
+      ok(path === "/rest/v1/rpc/ap_email_templates" ? [invite] : page)
+    );
+    let res = await GET(new Request(overall));
+    const reads = mockSupabaseFetch.mock.calls.filter(
+      (c) => c[0] === "/rest/v1/rpc/ap_email_templates"
+    );
+    expect(reads.map((c) => JSON.parse((c[1] as { body: string }).body))).toEqual([
+      { p_from: "2026-11-11", p_to: "2026-11-17" },
+    ]);
+    expect(((await res.json()) as EmailsPayload).templates!.rows).toEqual([
+      { label: "invite", values: [4, 4, 1, 0, 0, 0, 0, 0, 0] },
+    ]);
+    mockSupabaseFetch.mockClear();
+    await GET(new Request(url));
+    expect(
+      mockSupabaseFetch.mock.calls.some((c) => c[0] === "/rest/v1/rpc/ap_email_templates")
+    ).toBe(false);
+    // Before the migration: the function isn't there yet.
+    mockSupabaseFetch.mockImplementation(async (path: string) =>
+      path === "/rest/v1/rpc/ap_email_templates"
+        ? { ok: false, status: 404, headers: new Headers(), json: async () => ({}) }
+        : ok(page)
+    );
+    res = await GET(new Request(overall));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as EmailsPayload).templates).toBeNull();
+  });
+
   it("shows the page uncompared when the period before can't be read, and fails plainly otherwise", async () => {
     mockSupabaseFetch.mockImplementation(async (_p: string, init: { body: string }) => {
       const { p_from } = JSON.parse(init.body) as { p_from: string };
@@ -984,5 +1026,118 @@ describe("the newsletter's SQL (20261204150000), as the page reads it", () => {
       expect(reader, key).toContain(`'${key}'`);
     }
     expect(reader).toMatch(/WHERE NOT EXISTS \(SELECT 1 FROM staff WHERE staff\.id = s\.user_id\)/);
+  });
+});
+
+function group(template: string, n: number, over: Partial<TemplateGroup> = {}): TemplateGroup {
+  return {
+    template,
+    delivered: false,
+    opened: false,
+    clicked: false,
+    bounced: false,
+    complained: false,
+    n,
+    ...over,
+  };
+}
+
+describe("All emails by template", () => {
+  const page = (templates: TemplateGroup[] | null, scope: "overall" | "assessment" = "overall") =>
+    buildEmailsPage({
+      data: empty(),
+      previous: null,
+      templates,
+      filters: range("2026-11-11", "2026-11-17"),
+      scope,
+      today: TODAY,
+      now: NOW,
+    });
+
+  it("counts each template's emails, a click as an open and an open as a delivery, most sent first", () => {
+    const table = page([
+      group("report_ready", 6, { delivered: true, opened: true }),
+      // A click whose delivery and open never arrived: delivered and opened all the same.
+      group("report_ready", 1, { clicked: true }),
+      group("report_ready", 2, { delivered: true }),
+      group("report_ready", 1, { bounced: true }),
+      group("mira_sign_in", 12, { delivered: true }),
+      group("mira_sign_in", 1, { delivered: true, complained: true }),
+    ]).templates!;
+    expect(table.columns.map((c) => c.label)).toEqual([
+      "Template",
+      "Sent",
+      "Delivered",
+      "Delivery rate",
+      "Opened",
+      "Open rate",
+      "Clicked",
+      "Click rate",
+      "Bounced",
+      "Spam complaints",
+    ]);
+    expect(table.rows.map((r) => [r.label, ...r.values])).toEqual([
+      ["mira_sign_in", 13, 13, 1, 0, 0, 0, 0, 0, 1],
+      ["report_ready", 10, 9, 0.9, 7, 7 / 9, 1, 1 / 9, 1, 0],
+    ]);
+  });
+
+  it("has no table on Assessment A's page, nor when the read failed", () => {
+    expect(page([group("invite", 3)], "assessment").templates).toBeNull();
+    expect(page(null).templates).toBeNull();
+  });
+
+  it("refuses an ap_email_templates payload that is no list, never reading it as zero", () => {
+    expect(() => parseTemplates({ code: "PGRST202" })).toThrow(/unexpected shape/);
+    expect(
+      parseTemplates([{ template: "invite", delivered: true, opened: "yes", n: "3" }])
+    ).toEqual([group("invite", 3, { delivered: true })]);
+  });
+});
+
+describe("the template read's SQL (20261205171500)", () => {
+  const SQL = readFileSync(
+    "supabase/migrations/20261205171500_email_template_tracking.sql",
+    "utf8"
+  );
+  const DOWN = readFileSync(
+    "supabase/rollbacks/20261205171500_email_template_tracking_down.sql",
+    "utf8"
+  );
+  const fn = SQL.slice(SQL.indexOf("CREATE OR REPLACE FUNCTION public.ap_email_templates"));
+
+  it("adds the two columns only where absent, under a lock timeout, and the rollback takes them away", () => {
+    expect(SQL).toMatch(/SET LOCAL lock_timeout = '5s';/);
+    expect(SQL).toMatch(
+      /ADD COLUMN IF NOT EXISTS message_id text,\s+ADD COLUMN IF NOT EXISTS template text;/
+    );
+    expect(DOWN).toMatch(/DROP FUNCTION IF EXISTS public\.ap_email_templates\(date, date\);/);
+    expect(DOWN).toMatch(/DROP COLUMN IF EXISTS message_id,\s+DROP COLUMN IF EXISTS template;/);
+  });
+
+  it("runs as its caller on a fixed path, for the service role only", () => {
+    expect(fn).not.toMatch(/SECURITY DEFINER/);
+    expect(fn).toMatch(/STABLE\s+SET search_path TO 'public', 'pg_temp'/);
+    expect(SQL).toMatch(
+      /REVOKE ALL ON FUNCTION public\.ap_email_templates\(date, date\) FROM PUBLIC, anon, authenticated;/
+    );
+    expect(SQL).toMatch(
+      /GRANT EXECUTE ON FUNCTION public\.ap_email_templates\(date, date\) TO service_role;/
+    );
+  });
+
+  it("takes an email by its send in the range, and returns each field the page reads", () => {
+    expect(fn).toMatch(/w\.event_type = 'email\.sent'/);
+    for (const key of [
+      "template",
+      "delivered",
+      "opened",
+      "clicked",
+      "bounced",
+      "complained",
+      "n",
+    ]) {
+      expect(fn, key).toContain(`'${key}'`);
+    }
   });
 });

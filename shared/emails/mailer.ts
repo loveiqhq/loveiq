@@ -19,10 +19,24 @@ type SendResult =
       headers: null;
     };
 
-/** All a caller uses of a mailer. The idempotencyKey option is Resend's: SES ignores it. */
+/**
+ * A send's tags, its template first: which email it is (snake_case, as `mira_sign_in`, or the
+ * email's stage). SES echoes the tags on every event of the email, so the webhook counts each
+ * template's deliveries, opens, clicks, bounces and complaints (resend_webhook_event.template).
+ * Letters, digits, _ and - only, as SES takes a tag.
+ */
+type Tags = [{ name: "template"; value: string }, ...Array<{ name: string; value: string }>];
+
+/**
+ * All a caller uses of a mailer: a send that names its template. The idempotencyKey option is
+ * Resend's: SES ignores it.
+ */
 export interface Mailer {
   emails: {
-    send: (payload: Payload, options?: { idempotencyKey?: string }) => Promise<SendResult>;
+    send: (
+      payload: Payload & { tags: Tags },
+      options?: { idempotencyKey?: string }
+    ) => Promise<SendResult>;
   };
 }
 

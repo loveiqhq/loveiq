@@ -355,6 +355,7 @@ export async function runJournalReminders(
             subject: email.subject,
             html: email.html,
             text: email.text,
+            tags: [{ name: "template", value: "mira_journal_reminder" }],
             headers: {
               "List-Unsubscribe": `<${stopUrl}>`,
               "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

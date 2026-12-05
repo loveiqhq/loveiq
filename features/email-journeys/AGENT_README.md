@@ -44,7 +44,8 @@ approved: off, today's email goes out (or none, for a new one).
   for a 100% code (€0), never a price they did not pay.
 - **The I3 gift test (80/20) is untouched**: the holdout never gets I4, and I2 goes to both arms.
 - Each email's links carry `utm_campaign` = its stage (or its existing tag for a redesign), so
-  #incoming-surveys names it under "Came back by email"; `stage` + `sub` tags keep its send,
+  #incoming-surveys names it under "Came back by email"; its `template` tag (the stage) counts it
+  on AP-Analytics' All emails by template; `stage` + `sub` tags keep its send,
   delivery, opens, clicks, bounce and complaint in `email_message_event` (with its A/B `arm` as
   `variant`), only when it went to that submission's own reader and never for a test address
   (`@resend.dev`, `@simulator.amazonses.com`): production's webhook also got staging's emails

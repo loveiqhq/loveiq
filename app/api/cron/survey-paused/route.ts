@@ -9,7 +9,8 @@
  *     — skip anything older to avoid spamming stale abandons
  *     — skip anything newer to give users time to return on their own
  *   - Must have email captured (answers["00000"])
- *   - Must have no matching survey_submission by session_id
+ *   - Must have no matching survey_submission by session_id, nor one by the same address from
+ *     a day before the draft's last answer on (finished in another browser; unreadable: skip)
  *   - Deduped per session AND per email address via checkCooldown (30-day cooldown)
  */
 
@@ -34,7 +35,7 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { surveyPausedEmail as surveyPausedV2Email } from "@features/email-journeys/emails/survey-reminders";
 import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
-import { isPurchaseDraft } from "@features/email-journeys/server/journeys";
+import { finishedElsewhere, isPurchaseDraft } from "@features/email-journeys/server/journeys";
 import { claimSend, settleClaim } from "@features/email-journeys/server/send";
 import { countAnsweredQuestions } from "@features/survey/server/utils";
 
@@ -199,7 +200,18 @@ export async function GET(request: Request) {
         continue;
       }
 
-      if (await isSubmitted(row.session_id)) {
+      // Finished in another browser: no submission carries this draft's session, the address
+      // does. A lookup that fails sends nothing.
+      if (
+        (await isSubmitted(row.session_id)) ||
+        (await finishedElsewhere(email, row.saved_at).catch((err: unknown) => {
+          logger.warn(
+            { err, sessionId: row.session_id },
+            "survey-paused: finished-elsewhere lookup failed; R1 not sent"
+          );
+          return true;
+        }))
+      ) {
         summary.skippedSubmitted++;
         continue;
       }
@@ -275,13 +287,13 @@ export async function GET(request: Request) {
             html: tpl.html,
             text: tpl.text,
             // Echoed back on every Resend webhook: `exp` and `arm` count the A/B test per day;
-            // `stage` names the email (no `sub`: no survey yet, so no events kept per reader).
-            tags: experiment
-              ? [
-                  ...emailExperimentTags(experiment, variant),
-                  { name: "stage", value: EMAIL_STAGES.r1 },
-                ]
-              : [{ name: "stage", value: EMAIL_STAGES.r1 }],
+            // `template` and `stage` name the email (no `sub`: no survey yet, so no events kept per
+            // reader).
+            tags: [
+              { name: "template", value: EMAIL_STAGES.r1 },
+              ...(experiment ? emailExperimentTags(experiment, variant) : []),
+              { name: "stage", value: EMAIL_STAGES.r1 },
+            ],
             headers: {
               "X-LoveIQ-Variant": variant,
               // P-06: dedicated list identity for per-list reputation in

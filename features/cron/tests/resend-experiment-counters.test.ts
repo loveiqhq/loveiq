@@ -886,3 +886,34 @@ describe("resend webhook: Mira nudge delivery and opens", () => {
     expect((await POST(request())).status).toBe(200);
   });
 });
+
+describe("resend webhook: the claim names its email", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
+    process.env.SUPABASE_URL = "https://test.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+    mockFetch.mockResolvedValue({ ok: true, status: 201, headers: new Headers() });
+    mockAddToSuppression.mockResolvedValue(true);
+  });
+
+  it("keeps Resend's email id and the send's template tag, and nothing of the reader", async () => {
+    mockVerify.mockReturnValue({
+      type: "email.clicked",
+      data: {
+        email_id: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c",
+        to: ["reader@example.com"],
+        tags: { template: "invite", exp: "invite", arm: "b" },
+        click: { link: "https://www.loveiq.org/report/rpt_SECRET", userAgent: "Mozilla/5.0" },
+      },
+    });
+    expect((await POST(request())).status).toBe(200);
+    const claim = mockFetch.mock.calls.find((c) => String(c[0]).includes("resend_webhook_event"));
+    expect(JSON.parse((claim![1] as { body: string }).body)).toEqual({
+      svix_id: expect.stringMatching(/^msg_/),
+      event_type: "email.clicked",
+      message_id: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c",
+      template: "invite",
+    });
+  });
+});

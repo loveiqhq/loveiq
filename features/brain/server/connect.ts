@@ -195,6 +195,7 @@ export async function sendSignInCode(email: string): Promise<boolean> {
       subject,
       html,
       text,
+      tags: [{ name: "template", value: "jarvis_connect" }],
     }),
     new Promise<{ error: Error }>((resolve) =>
       setTimeout(() => resolve({ error: new Error("Email send timeout") }), 8_000)

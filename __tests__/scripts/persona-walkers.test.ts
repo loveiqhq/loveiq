@@ -45,7 +45,9 @@ import {
   redact,
   MAIN_ON_STAGING,
   PROOF_PAGE_SCRIPT,
+  safePath,
   stoppedAtOf,
+  TEST_CHECKOUT,
   walkableOrigin,
   WIZARD_FORWARD,
   WIZARD_LAST,
@@ -166,6 +168,19 @@ describe("a walk", () => {
     expect(redact("paid on cs_live_xyz")).toBe("paid on cs_<session>");
     // A question mark in plain words stays.
     expect(redact('stuck on "What is your name?"')).toBe('stuck on "What is your name?"');
+  });
+
+  it("knows Stripe's test checkout at both addresses and keeps its session out of walk.json", () => {
+    // /g/pay/ since December 2026; the old /c/pay/-only check refused a test session there.
+    expect(TEST_CHECKOUT.test("https://checkout.stripe.com/c/pay/cs_test_a1B2#fid")).toBe(true);
+    expect(TEST_CHECKOUT.test("https://checkout.stripe.com/g/pay/cs_test_a1B2")).toBe(true);
+    expect(TEST_CHECKOUT.test("https://checkout.stripe.com/g/pay/cs_live_a1B2")).toBe(false);
+    expect(safePath("https://checkout.stripe.com/g/pay/cs_test_a1B2#fid")).toBe("/g/pay/<session>");
+    expect(safePath("https://checkout.stripe.com/c/pay/cs_test_a1B2")).toBe("/c/pay/<session>");
+    expect(safePath("https://staging.loveiq.org/report/rpt_Zz9?anchor=x")).toBe("/report/<token>");
+    expect(safePath("https://staging.loveiq.org/checkout/return?session_id=cs_test_a1")).toBe(
+      "/checkout/return"
+    );
   });
 
   it("runs on staging, or on this machine when asked, and never on loveiq.org", () => {

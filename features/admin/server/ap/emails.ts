@@ -16,15 +16,16 @@
  * so those emails are counted from EMAIL_TAGS_FROM, per reader, and not before.
  *
  * One read per range (ap_emails); every rule is here, over its payload, so each one is tested.
- * The overall page also reads the newsletters' readers (ap_newsletter): without them it shows
- * those parts as unavailable, never the page failing.
+ * The overall page also reads the newsletters' readers (ap_newsletter) and every email by its
+ * template (ap_email_templates: every send, the team's own included, by its send day): without
+ * them it shows those parts as unavailable, never the page failing.
  */
 import { isNewsletterStage, NEWSLETTERS } from "@features/newsletter/logic/catalog";
 import { isUnlockReason } from "@features/unlock-feedback/logic/reasons";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { reportingDay } from "@shared/time/reporting-day";
 
-import { head, type PageHead, type Tile } from "./common";
+import { head, type PageHead, type Table, type Tile } from "./common";
 import { addDays } from "./days";
 import { classifySource } from "./facts";
 import {
@@ -200,6 +201,44 @@ export async function fetchNewsletter(from: string, to: string): Promise<Newslet
   });
   if (!res.ok) throw new Error(`ap_newsletter failed (${res.status})`);
   return parseNewsletter(await res.json());
+}
+
+/**
+ * Emails sent in the range under one template that the same things happened to since
+ * (ap_email_templates): every email we send, by the template tag its send names
+ * (shared/emails/mailer.ts), the team's own included; a test address's are left out.
+ */
+export interface TemplateGroup {
+  template: string;
+  delivered: boolean;
+  opened: boolean;
+  clicked: boolean;
+  bounced: boolean;
+  complained: boolean;
+  n: number;
+}
+
+export function parseTemplates(raw: unknown): TemplateGroup[] {
+  if (!Array.isArray(raw)) throw new Error("ap_email_templates: unexpected shape");
+  return (raw as Record<string, unknown>[]).map((g) => ({
+    template: String(g.template),
+    delivered: g.delivered === true,
+    opened: g.opened === true,
+    clicked: g.clicked === true,
+    bounced: g.bounced === true,
+    complained: g.complained === true,
+    n: num(g.n),
+  }));
+}
+
+export async function fetchTemplates(from: string, to: string): Promise<TemplateGroup[]> {
+  const res = await supabaseFetch("/rest/v1/rpc/ap_email_templates", {
+    method: "POST",
+    body: JSON.stringify({ p_from: from, p_to: to }),
+    timeoutMs: 30_000,
+  });
+  if (!res.ok) throw new Error(`ap_email_templates failed (${res.status})`);
+  return parseTemplates(await res.json());
 }
 
 /** The window one read covers: the range and the clicks line's last 30 days. */
@@ -603,6 +642,8 @@ function readersOf(nl: NewsletterData, mine: (key: string) => boolean): Newslett
 
 export interface EmailsPayload extends PageHead {
   scope: Scope;
+  /** Overall only: every email by its template; null on Assessment A's page or when unread. */
+  templates: Table | null;
   tiles: Tile[];
   finished: number;
   mix: Array<{ label: string; n: number }>;
@@ -734,12 +775,80 @@ const PLAIN = (): EmailRow["standing"] => ({
   unsub: "plain",
 });
 
+/**
+ * All emails by template: one row per template, most sent first. As on Every email, a click
+ * implies an open and an open a delivery; opens and clicks are of the delivered.
+ */
+function templatesTable(groups: TemplateGroup[]): Table {
+  const by = new Map<
+    string,
+    {
+      sent: number;
+      delivered: number;
+      opened: number;
+      clicked: number;
+      bounced: number;
+      complained: number;
+    }
+  >();
+  for (const g of groups) {
+    const c = by.get(g.template) ?? {
+      sent: 0,
+      delivered: 0,
+      opened: 0,
+      clicked: 0,
+      bounced: 0,
+      complained: 0,
+    };
+    const opened = g.opened || g.clicked;
+    c.sent += g.n;
+    if (g.delivered || opened) c.delivered += g.n;
+    if (opened) c.opened += g.n;
+    if (g.clicked) c.clicked += g.n;
+    if (g.bounced) c.bounced += g.n;
+    if (g.complained) c.complained += g.n;
+    by.set(g.template, c);
+  }
+  return {
+    columns: [
+      { label: "Template", unit: "text" },
+      { label: "Sent", unit: "count" },
+      { label: "Delivered", unit: "count" },
+      { label: "Delivery rate", unit: "pct" },
+      { label: "Opened", unit: "count" },
+      { label: "Open rate", unit: "pct" },
+      { label: "Clicked", unit: "count" },
+      { label: "Click rate", unit: "pct" },
+      { label: "Bounced", unit: "count" },
+      { label: "Spam complaints", unit: "count" },
+    ],
+    rows: [...by]
+      .sort(([a, x], [b, y]) => y.sent - x.sent || a.localeCompare(b))
+      .map(([template, c]) => ({
+        label: template,
+        values: [
+          c.sent,
+          c.delivered,
+          ratio(c.delivered, c.sent),
+          c.opened,
+          ratio(c.opened, c.delivered),
+          c.clicked,
+          ratio(c.clicked, c.delivered),
+          c.bounced,
+          c.complained,
+        ],
+      })),
+  };
+}
+
 export function buildEmailsPage(input: {
   data: EmailsData;
   /** The period before's read, for the tiles' change; null when not compared or unread. */
   previous: EmailsData | null;
   /** The newsletters' readers (overall page); null or left out: unavailable. */
   newsletter?: NewsletterData | null;
+  /** Every email by its template (overall page); null or left out: unavailable. */
+  templates?: TemplateGroup[] | null;
   filters: ApFilters;
   scope: Scope;
   today: string;
@@ -1016,6 +1125,7 @@ export function buildEmailsPage(input: {
     ...pageHead,
     notes,
     scope,
+    templates: scope === "overall" && input.templates ? templatesTable(input.templates) : null,
     tiles,
     finished,
     mix,

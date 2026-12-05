@@ -151,6 +151,7 @@ describe("the confirmation email", () => {
       const payload = mockSend.mock.calls[0]?.[0] as Record<string, unknown>;
       expect(payload.to).toBe("buyer@example.com");
       expect(payload.tags).toEqual([
+        { name: "template", value: "pts_confirmation" },
         { name: "journey", value: "pay_to_start" },
         { name: "offer", value: "full" },
         { name: "email", value: "pts_confirmation" },
@@ -189,6 +190,7 @@ describe("the confirmation email", () => {
           );
           expect(payload.html).toContain("Or paste this link into your browser");
           expect(payload.tags).toEqual([
+            { name: "template", value: "pts_payment_received" },
             { name: "stage", value: "pts_payment_received" },
             { name: "journey", value: "pay_to_start" },
             { name: "offer", value: offer },

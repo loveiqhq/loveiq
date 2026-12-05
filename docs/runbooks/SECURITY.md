@@ -90,7 +90,10 @@ Transactional emails carry the image and wrapped links too, because tracking
 is per domain; since AP-Analytics' Emails page (November 2026) every email
 with a reader (report ready, receipts, invite reminders) is kept per reader
 the same way, and only when it went to that submission's own reader (the
-webhook also receives staging's test sends). The problems below are
+webhook also receives staging's test sends). Since December 2026 every
+event's replay-guard row (`resend_webhook_event`) also names its email, the
+provider's message id and its `template` tag, never the address, so
+AP-Analytics can count every email by template. The problems below are
 what the decision accepts; the turn-off steps further down still work.
 
 Resend enables open-tracking pixels and click-link wrapping by DEFAULT on
