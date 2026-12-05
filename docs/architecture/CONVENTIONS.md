@@ -115,7 +115,7 @@ try {
 **Where:**
 
 - API route handlers for debugging
-- External service calls (Slack, Resend, Supabase)
+- External service calls (Slack, Amazon SES, Supabase)
 
 ## Comments
 

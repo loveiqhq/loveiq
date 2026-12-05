@@ -124,8 +124,8 @@ but `https://staging.loveiq.org` (and localhost when `WALK_ALLOW_LOCAL=1`). On s
 - Stripe is in test mode, and the walk pays with 4242 4242 4242 4242;
 - the survey, payment and ops alerts go to #brain (set in the loveiq-staging Vercel
   project's Preview environment, 2026-09-29);
-- every email goes to `delivered+walk<timestamp>@resend.dev`, Resend's test inbox, which
-  accepts mail and throws it away;
+- every email goes to `success+walk<timestamp>@simulator.amazonses.com`, Amazon SES's mailbox
+  simulator, which accepts mail and throws it away;
 - the browser blocks every analytics host, so no walk's page views reach GA4, PostHog or
   Clarity. Staging's Stripe webhook can still send a server-side purchase event to PostHog,
   tagged `deploy_env=staging`, which the browser cannot block;

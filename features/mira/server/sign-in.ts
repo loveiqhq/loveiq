@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { escapeHtml } from "@shared/emails/shared";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -8,7 +8,7 @@ import logger from "@shared/observability/logger";
 /**
  * Sign-in by emailed code, the way Jarvis already does it (features/brain/server/connect.ts):
  * make sure a confirmed auth user exists, have Supabase mint a magic-link token (its numeric
- * `email_otp`), and send that code with Resend. The code is checked with verifyOtp in the
+ * `email_otp`), and send that code with Amazon SES. The code is checked with verifyOtp in the
  * auth route. No password, no Supabase email template, no Supabase mail rate limit.
  *
  * Sender and subject are neutral on purpose (board 05: "nothing about your chats shows in your
@@ -35,7 +35,7 @@ export function addressKey(email: string): string {
 let resend: Mailer | null = null;
 
 function neutralFrom(): string {
-  const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const configured = fromAddress();
   const address = /<([^>]+)>/.exec(configured)?.[1] ?? configured;
   return `LoveIQ <${address}>`;
 }
@@ -167,8 +167,8 @@ export async function mintSignInCode(email: string): Promise<string | null> {
 
 /** Mint and email a code. False only when something broke; the caller answers the same either way. */
 export async function sendSignInCode(email: string): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) {
-    logger.error("mira: RESEND_API_KEY is not set, so no sign-in code can be sent");
+  if (!sesKeysSet()) {
+    logger.error("mira: the SES keys are not set, so no sign-in code can be sent");
     return false;
   }
   const code = await mintSignInCode(email);
@@ -177,8 +177,8 @@ export async function sendSignInCode(email: string): Promise<boolean> {
 }
 
 /**
- * One email from the neutral sender, through the Resend account all LoveIQ mail uses, giving up
- * after 8 seconds. False when it didn't go.
+ * One email from the neutral sender, through Amazon SES like all LoveIQ mail, giving up after 8
+ * seconds. False when it didn't go.
  */
 export async function sendNeutralEmail(
   to: string,
@@ -186,8 +186,8 @@ export async function sendNeutralEmail(
   /** Which email it is, the send's template tag (shared/emails/mailer.ts). */
   template: string
 ): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) {
-    logger.error("mira: RESEND_API_KEY is not set, so no email can be sent");
+  if (!sesKeysSet()) {
+    logger.error("mira: the SES keys are not set, so no email can be sent");
     return false;
   }
   resend ??= getMailer();
@@ -200,7 +200,7 @@ export async function sendNeutralEmail(
       tags: [{ name: "template", value: template }],
     }),
     new Promise<{ error: Error }>((resolve) =>
-      setTimeout(() => resolve({ error: new Error("Resend timeout") }), 8_000)
+      setTimeout(() => resolve({ error: new Error("Email send timeout") }), 8_000)
     ),
   ]);
   if (sent.error) {

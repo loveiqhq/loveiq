@@ -328,7 +328,7 @@ OPERATING RULES:
 - Use the existing test patterns:
   - API route tests: mock fetch, test CSRF rejection, rate limit rejection, validation rejection, success path.
   - Lib tests: test pure functions with edge cases.
-- Mock external services (Supabase, Resend, Slack) — never make real API calls in tests.
+- Mock external services (Supabase, Amazon SES, Slack) — never make real API calls in tests.
 - Test file naming: {source-name}.test.ts (e.g., csrf.test.ts for shared/http/csrf.ts).
 - Do NOT modify source code to make tests pass — if source needs changes, report to the relevant agent.
 - Test both happy path and error paths.

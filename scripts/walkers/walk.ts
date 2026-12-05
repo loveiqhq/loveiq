@@ -8,8 +8,8 @@
  * - staging has its own database, never production's;
  * - Stripe is in test mode, and the walk pays with the 4242 test card;
  * - staging's Slack alerts go to #brain, not the team's channels;
- * - every email goes to Resend's test inbox (delivered+<walk>@resend.dev), which accepts
- *   and discards it;
+ * - every email goes to Amazon SES's mailbox simulator (success+<walk>@simulator.amazonses.com),
+ *   which accepts and discards it;
  * - analytics hosts are blocked in the browser, so no walk reaches GA4, PostHog or Clarity.
  *
  *   npx tsx scripts/walkers/walk.ts --persona "Spark Seeker" --device "Pixel 7"
@@ -525,7 +525,7 @@ async function main(argv: string[]): Promise<number> {
     .slice(0, 14);
   // Short on purpose: the part before the @ may be at most 64 characters, and a persona and
   // device slug can be 40 on their own. Walks run one at a time, so the second is unique.
-  const email = `delivered+walk${stamp}@resend.dev`;
+  const email = `success+walk${stamp}@simulator.amazonses.com`;
   const firstName = "Walker";
 
   const walk: Walk = {

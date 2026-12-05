@@ -1,9 +1,9 @@
 /**
- * The radar's emails, through Resend. Internal mail to colleagues: no unsubscribe, no suppression
+ * The radar's emails, through Amazon SES. Internal mail to colleagues: no unsubscribe, no suppression
  * list. FUNDING_ALERT_TO (Ajna) and FUNDING_TECH_ALERT_TO (Eman's credits) unset means no email
  * for that desk at all (the switch to turn them on).
  */
-import { getMailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 
 import type { Composed } from "../logic/emails";
 
@@ -29,11 +29,10 @@ export async function sendFundingEmail(
   to: string[] = alertRecipients()
 ): Promise<string | null> {
   if (!to.length) return null;
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) throw new Error("RESEND_API_KEY is unset");
+  if (!sesKeysSet()) throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is unset");
   const replyTo = process.env.FUNDING_REPLY_TO?.trim();
   const res = await getMailer().emails.send({
-    from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+    from: fromAddress(),
     to,
     ...(replyTo && EMAIL.test(replyTo) ? { replyTo } : {}),
     subject: email.subject,

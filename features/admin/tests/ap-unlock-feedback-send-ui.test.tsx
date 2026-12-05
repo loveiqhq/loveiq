@@ -182,7 +182,7 @@ describe("the admin's tranche", () => {
     expect(sendButton()).toBeDisabled();
   });
 
-  it("stops when sends keep failing, and says to check Resend", async () => {
+  it("stops when sends keep failing, and says to check Amazon SES", async () => {
     fetchMock
       .mockImplementationOnce(() => reply(tranche({ eligible: 250 })))
       .mockImplementationOnce(() =>
@@ -204,7 +204,7 @@ describe("the admin's tranche", () => {
 
     expect(
       await screen.findByText(
-        "Stopped: 3 sends failed (application_error: Internal server error). Check Resend, then send again: it carries on where it stopped."
+        "Stopped: 3 sends failed (application_error: Internal server error). Check Amazon SES, then send again: it carries on where it stopped."
       )
     ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);

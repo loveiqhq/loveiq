@@ -41,16 +41,16 @@ After startup:
 
 ### Required for specific features
 
-| Variable                         | Purpose                                                       | Required for local dev?                                     |
-| -------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| `NEXT_PUBLIC_SITE_URL`           | Canonical URL, metadata, and email links                      | Recommended                                                 |
-| `SUPABASE_URL`                   | Supabase-compatible API base URL (on AWS, the host's gateway) | Required for survey, admin data, and health checks          |
-| `SUPABASE_SERVICE_ROLE_KEY`      | Server-side Supabase access                                   | Required for survey, tracking, and health checks            |
-| `RESEND_API_KEY`                 | Transactional email delivery                                  | Required for contact email, invite email, and health checks |
-| `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` | Contact form reCAPTCHA client key                             | Required for contact form UI                                |
-| `RECAPTCHA_SECRET_KEY`           | Contact form reCAPTCHA verification                           | Required for contact form submissions                       |
-| `NEXT_PUBLIC_SUPABASE_URL`       | Browser-safe Supabase auth URL                                | Required for admin auth UI                                  |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY`  | Browser-safe Supabase auth key                                | Required for admin auth UI                                  |
+| Variable                                     | Purpose                                                       | Required for local dev?                            |
+| -------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
+| `NEXT_PUBLIC_SITE_URL`                       | Canonical URL, metadata, and email links                      | Recommended                                        |
+| `SUPABASE_URL`                               | Supabase-compatible API base URL (on AWS, the host's gateway) | Required for survey, admin data, and health checks |
+| `SUPABASE_SERVICE_ROLE_KEY`                  | Server-side Supabase access                                   | Required for survey, tracking, and health checks   |
+| `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY` | Email delivery (Amazon SES)                                   | Required to send any email, and for health checks  |
+| `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`             | Contact form reCAPTCHA client key                             | Required for contact form UI                       |
+| `RECAPTCHA_SECRET_KEY`                       | Contact form reCAPTCHA verification                           | Required for contact form submissions              |
+| `NEXT_PUBLIC_SUPABASE_URL`                   | Browser-safe Supabase auth URL                                | Required for admin auth UI                         |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY`              | Browser-safe Supabase auth key                                | Required for admin auth UI                         |
 
 ### Optional
 
@@ -93,7 +93,7 @@ No extra configuration is required when switching between local and production b
 - Google Analytics and GTM only become active when the matching public IDs are configured.
 - The cookie banner is our own (`shared/ui/consent/`), so it works in development with no external script. Clear the `cookieyes-consent` cookie to see it again.
 - The contact form requires both reCAPTCHA keys and `CONTACT_TO_EMAIL`.
-- The health endpoint returns `503` until `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `RESEND_API_KEY` are configured and the database API is reachable.
+- The health endpoint returns `503` until `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY` are configured and the database API is reachable.
 
 ## Troubleshooting
 
@@ -119,7 +119,8 @@ The route requires:
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `RESEND_API_KEY`
+- `SES_ACCESS_KEY_ID`
+- `SES_SECRET_ACCESS_KEY`
 
 It also checks live Supabase reachability, so invalid credentials or an unreachable database API (on AWS, the host's gateway) still return `503`.
 

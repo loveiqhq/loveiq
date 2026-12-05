@@ -24,10 +24,9 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
 }));
 
 const mockEmailSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockEmailSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockEmailSend } }),
 }));
 
 // --- Dynamic import to ensure env vars are set before module-level reads ---
@@ -39,7 +38,6 @@ beforeAll(async () => {
   // recaptchaSecret and contactToEmail at module top level.
   process.env.RECAPTCHA_SECRET_KEY = "test-recaptcha-secret";
   process.env.CONTACT_TO_EMAIL = "team@loveiq.org";
-  process.env.RESEND_API_KEY = "re_test_key";
 
   const mod = await import("@/app/api/contact/route");
   POST = mod.POST;
@@ -97,6 +95,8 @@ describe("POST /api/contact", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockGetClientIp.mockReturnValue("1.2.3.4");
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
   });
 
   it("returns 403 when CSRF token is invalid", async () => {
@@ -225,6 +225,37 @@ describe("POST /api/contact", () => {
 
     const json = await res.json();
     expect(json.error).toBe("Unable to send message. Please try later.");
+  });
+
+  it("returns 500, not success, when the mailer answers an error instead of throwing", async () => {
+    allowCsrf();
+    allowRateLimit();
+    allowCaptcha();
+    mockEmailSend.mockResolvedValue({
+      data: null,
+      error: {
+        name: "validation_error",
+        message: "Email address is not verified",
+        statusCode: 400,
+      },
+    });
+
+    const res = await POST(makeRequest());
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBe("Unable to send message. Please try later.");
+    expect(mockEmailSend).toHaveBeenCalledTimes(2); // the one retry
+  });
+
+  it("returns 503 without the SES keys, and sends nothing", async () => {
+    allowCsrf();
+    allowRateLimit();
+    delete process.env.SES_SECRET_ACCESS_KEY;
+
+    const res = await POST(makeRequest());
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("Service unavailable.");
+    expect(mockEmailSend).not.toHaveBeenCalled();
+    expect(mockFetchWithTimeout).not.toHaveBeenCalled(); // no captcha check spent on it
   });
 
   it("rejects email with header injection characters", async () => {

@@ -22,10 +22,9 @@ vi.mock("@shared/emails/unsubscribe-token", async (importOriginal) => ({
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockResendSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockResendSend } }),
 }));
 vi.mock("@shared/observability/slack", () => ({
   notifySlack: (...args: unknown[]) => mockNotifySlack(...args),
@@ -180,7 +179,8 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
     process.env = {
       ...ORIGINAL_ENV,
       CRON_SECRET: "test-cron-secret",
-      RESEND_API_KEY: "re_test_key",
+      SES_ACCESS_KEY_ID: "test",
+      SES_SECRET_ACCESS_KEY: "test",
       SUPABASE_URL: "https://test.supabase.co",
       SUPABASE_SERVICE_ROLE_KEY: "service-key",
       NEXT_PUBLIC_SITE_URL: "https://test.loveiq.org",

@@ -341,10 +341,16 @@ jobs:
         run: |
           echo "Checking build output for leaked secrets..."
 
-          # Check .next build output for potential secrets (actual values, not just variable names)
-          # Look for patterns like: SUPABASE_SERVICE_ROLE_KEY=actual-secret-value
-          if grep -rE "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|RECAPTCHA_SECRET_KEY)\s*[:=]\s*['\"]?[a-zA-Z0-9_-]{20,}" .next/ 2>/dev/null | grep -v "process.env" | grep -v "undefined"; then
-            echo "⚠️  WARNING: Actual secrets found in build output!"
+          # Check .next build output for secret values, not just variable names: NAME=value,
+          # NAME: "value" and "NAME":"value" (AWS secret keys hold / and +, so the value may too),
+          # and any bare AWS access key id. -o judges each match on its own, so a minified line is
+          # not skipped for holding "undefined" or "process.env" somewhere; a reference
+          # (NAME:process.env.NAME) never matches, as the value class has no dot. Only file names
+          # are printed, never a value: this log is public.
+          LEAKED=$(grep -rEo -e "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|SES_ACCESS_KEY_ID|SES_SECRET_ACCESS_KEY|RECAPTCHA_SECRET_KEY)['\"]?\s*[:=]\s*['\"]?[a-zA-Z0-9_/+-]{20,}" -e "A(KIA|SIA)[0-9A-Z]{16}" .next/ 2>/dev/null | cut -d: -f1 | sort -u || true)
+          if [ -n "$LEAKED" ]; then
+            echo "⚠️  WARNING: Actual secrets found in build output (values not printed):"
+            echo "$LEAKED"
             exit 1
           fi
 

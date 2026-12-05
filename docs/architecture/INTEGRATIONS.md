@@ -15,16 +15,16 @@
 
 **Email Service:**
 
-- Resend - Transactional emails (contact form, invite emails)
-  - SDK/Client: `resend` npm package (exact version in `docs/versions.md` / `package.json`)
-  - Auth: API key in `RESEND_API_KEY` env var
-  - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@send.loveiq.org>`)
-  - Reply-to: `RESEND_REPLY_TO` env var (default: `hello@loveiq.org`)
-- Amazon SES - the same emails once `EMAIL_PROVIDER=ses` (off by default; Resend keeps the contacts)
+- Amazon SES - every email, since 5 Dec 2026
   - SDK/Client: `@aws-sdk/client-sesv2`, behind `shared/emails/mailer.ts`
   - Auth: `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY` (a send-only IAM user)
   - Configuration set `SES_CONFIGURATION_SET` (default `loveiq`), region `SES_REGION`
+  - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@loveiq.org>`), reply-to:
+    `RESEND_REPLY_TO` (default: `hello@loveiq.org`); the names are from Resend's time
   - Used in: `app/api/contact/route.ts`, `app/api/invite/route.ts`, `app/api/admin/login/route.ts`
+- Resend - retired 5 Dec 2026: it sends nothing. Until the account closes (Dec 2026), the
+  delete-my-data path still deletes a person's contact there (`RESEND_API_KEY`) and
+  `/api/resend/webhook` takes the events of the emails it sent before
 
 **Spam Protection:**
 
@@ -146,7 +146,7 @@
 
 - Required env vars:
   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
-  - `RESEND_API_KEY`
+  - `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`
   - `RECAPTCHA_SECRET_KEY`
   - `NEXT_PUBLIC_SITE_URL`
 - Optional env vars:
@@ -175,11 +175,11 @@ is idempotent on a replay:
 
 - `app/api/stripe/webhook/route.ts` — payment lifecycle, refunds and disputes. Signed
   with `STRIPE_WEBHOOK_SECRET`; a disputed payment re-locks the report.
-- `app/api/resend/webhook/route.ts` — email delivery, bounces, complaints and sends Resend
-  refused (`email.suppressed`); the last three suppress the address. Svix signature,
-  `RESEND_WEBHOOK_SECRET`.
-- `app/api/ses/webhook/route.ts` — the same email events from Amazon SES, through SNS. SNS
+- `app/api/ses/webhook/route.ts` — email delivery, opens, clicks, bounces and complaints from
+  Amazon SES, through SNS; a bounce, a complaint or a refused send suppresses the address. SNS
   message signature, and only `SES_SNS_TOPIC_ARN`'s messages.
+- `app/api/resend/webhook/route.ts` — the same events for the emails Resend sent before 5 Dec
+  2026, until the Resend account closes. Svix signature, `RESEND_WEBHOOK_SECRET`.
 - `app/api/slack/events/route.ts` — inbound Slack events for the company brain. Slack
   signing secret plus a workspace check, so another workspace's events are refused.
 
@@ -194,7 +194,7 @@ Also inbound, and checked another way:
 - Slack notifications for contact submissions (`app/api/contact/route.ts`)
 - Slack notifications for Stripe payments (`app/api/stripe/webhook/route.ts`)
 - Stripe API: Checkout sessions and promotion codes (`features/checkout/server/`)
-- Resend API: sends from the app and from the scheduled jobs
+- Amazon SES API: sends from the app and from the scheduled jobs
 - GA4 Measurement Protocol: server-side `purchase` (`features/analytics/server/ga4.ts`)
 - GitHub API: the hourly workflow dispatch (`app/api/cron/start-github-jobs/route.ts`)
 

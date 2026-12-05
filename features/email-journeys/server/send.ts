@@ -3,7 +3,7 @@
  * preferred to a double one), the Resend call with its tags and headers, and the record after.
  */
 
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
@@ -13,14 +13,9 @@ const RESEND_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 let _resend: Mailer | null = null;
 export function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
-}
-
-export function fromAddress(): string {
-  return process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
 }
 
 export interface SendSpec {
@@ -89,7 +84,7 @@ export async function sendKitEmail(resend: Mailer, spec: SendSpec): Promise<Send
         },
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS);
       }),
     ]);
     if (!error) {

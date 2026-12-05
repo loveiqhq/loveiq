@@ -232,7 +232,7 @@ const placeOf = (t: { name: string; group: string }) =>
  * checked against the code and each table's newest row on 21 Oct 2026.
  */
 const STRIPE = "live · Stripe webhooks";
-const RESEND = "live · Resend webhooks";
+const EMAIL = "live · Email webhooks";
 const BY_HAND = "by hand";
 /** Nothing writes it now: a retired feature, or one built and never used. */
 const UNUSED = "not in use";
@@ -240,9 +240,9 @@ const FEEDS: Record<string, string> = {
   payment: STRIPE,
   payment_item: STRIPE,
   payment_webhook_event: STRIPE,
-  email_message_event: RESEND,
-  email_experiment_event: RESEND,
-  resend_webhook_event: RESEND,
+  email_message_event: EMAIL,
+  email_experiment_event: EMAIL,
+  resend_webhook_event: EMAIL,
   admin_submission_facts: "rebuilt every 5 minutes",
   ux_finding: "scheduled jobs",
   ux_walk_record: "scheduled jobs",

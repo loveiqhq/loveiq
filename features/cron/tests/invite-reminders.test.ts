@@ -26,10 +26,9 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockResendSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockResendSend } }),
 }));
 
 vi.mock("@features/email-journeys/logic/catalog", async (importOriginal) => ({
@@ -58,7 +57,8 @@ describe("GET /api/cron/invite-reminders", () => {
     process.env = {
       ...ORIGINAL_ENV,
       CRON_SECRET: "test-cron-secret",
-      RESEND_API_KEY: "re_test_key",
+      SES_ACCESS_KEY_ID: "test",
+      SES_SECRET_ACCESS_KEY: "test",
       SUPABASE_URL: "https://test.supabase.co",
       SUPABASE_SERVICE_ROLE_KEY: "service-key",
       NEXT_PUBLIC_SITE_URL: "https://test.loveiq.org",
@@ -85,8 +85,8 @@ describe("GET /api/cron/invite-reminders", () => {
     expect(res.status).toBe(401);
   });
 
-  it("returns 503 when RESEND_API_KEY is unset", async () => {
-    delete process.env.RESEND_API_KEY;
+  it("returns 503 when an SES key is unset", async () => {
+    delete process.env.SES_SECRET_ACCESS_KEY;
     const res = await GET(makeRequest("test-cron-secret"));
     expect(res.status).toBe(503);
   });

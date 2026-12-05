@@ -1896,7 +1896,7 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
       "Read any table, view or analysis function in LoveIQ's database, live and with full " +
-      "history. This is how you answer questions the indexed corpus cannot: Resend " +
+      "history. This is how you answer questions the indexed corpus cannot: email " +
       "deliverability (email_suppression, and `resend_webhook_event` for per-message " +
       "sent/delivered/bounced/complained events — live since 2026-09-14, so it holds NO " +
       "history before that date), Stripe payments and " +
@@ -1988,9 +1988,9 @@ export const TOOLS = [
     title: "Read an outside service",
     annotations: { readOnlyHint: true, openWorldHint: true },
     description:
-      "Read any GET endpoint of the outside services LoveIQ runs on. All nine: Stripe " +
-      "(charges, disputes, refunds, payouts, balance, customers), Resend (domains, " +
-      "audiences), Slack (channel list and message history), GitHub (issues, pull " +
+      "Read any GET endpoint of the outside services LoveIQ runs on. All eight: Stripe " +
+      "(charges, disputes, refunds, payouts, balance, customers), Slack (channel list and " +
+      "message history), GitHub (issues, pull " +
       "requests, releases, CI runs), Vercel (deployments, builds, runtime errors), Figma " +
       "(design files and comments), Trustpilot (customer reviews), Clarity (rage clicks, " +
       "dead clicks, JS errors), PostHog (product analytics). Read-only, and the API keys " +
@@ -2007,7 +2007,6 @@ export const TOOLS = [
           type: "string",
           enum: [
             "stripe",
-            "resend",
             "slack",
             "github",
             "vercel",
@@ -2022,7 +2021,7 @@ export const TOOLS = [
           type: "string",
           description:
             "Path within that service's API, e.g. '/charges' or '/disputes' for stripe, " +
-            "'/domains' for resend, '/conversations.list' for slack, " +
+            "'/conversations.list' for slack, " +
             "'/repos/loveiqhq/loveiq/issues' for github.",
         },
         params: {
@@ -2439,7 +2438,7 @@ export const TOOLS = [
       "counted: people (default: how many finished the survey, paid, and what they paid), " +
       "traits (the user graph: each group's average on the scoring engine's 21 traits, 0 to " +
       "100), emails (the report reminders recorded for a group, and how many unsubscribed, " +
-      "from which of our emails, bounced, complained, invited or shared; Resend's own totals " +
+      "from which of our emails, bounced, complained, invited or shared; totals of every email " +
       "exist from 14 Sep 2026), answers (how a group answered one survey question, by its " +
       "id, e.g. 03011), or reading (how long readers spent on their report, median and " +
       "average, measured since 18 Sep 2026; use since/until or group by month for a date " +
@@ -2868,19 +2867,6 @@ export const EXTERNAL_SERVICES: Record<
     envKeys: ["STRIPE_SECRET_KEY"],
     auth: { kind: "bearer" },
     note: "Charges, disputes, refunds, payouts, balance, customers, invoices, promotion codes. Use for what Stripe knows and our database does not — dispute detail, payout timing, coupon redemption counts.",
-  },
-  resend: {
-    base: "https://api.resend.com",
-    envKeys: ["RESEND_API_KEY"],
-    auth: { kind: "bearer" },
-    note:
-      "Domains and their DNS/verification state, audiences and contacts, and a single " +
-      "email by id. Per-message delivery events land in `resend_webhook_event` via " +
-      "/api/resend/webhook, which started recording on 2026-09-14 — before that the " +
-      "endpoint was registered on the apex domain, which redirects to www, and Svix " +
-      "drops its signature headers across a redirect, so every event was rejected. The " +
-      "table therefore holds NOTHING before 2026-09-14: a zero bounce count for any " +
-      "earlier period is 'not recorded', never 'none happened'.",
   },
   slack: {
     base: "https://slack.com/api",
@@ -8272,7 +8258,7 @@ export const MCP_INSTRUCTIONS =
   "returns them, so a question about LoveIQ's traffic is answered with LoveIQ's. Their visits " +
   "count only people who accepted the site's cookie banner.\n\n" +
   "LIVE STATE, queried straight from the production database with full history and no " +
-  "lag: payments and refunds, Resend email delivery and bounces, call invitations, " +
+  "lag: payments and refunds, email delivery and bounces, call invitations, " +
   "survey submissions and answers, reports, shares, invites, the waitlist, marketing " +
   "spend, the admin tables, and CURRENT PRICING (report_price_quote — prices are " +
   "computed per visitor, so 'what do we charge' is a live question, not a written " +
@@ -8344,7 +8330,7 @@ export const MCP_INSTRUCTIONS =
   "drafting, and check_copy runs the house rules on the draft (em dashes, machine-written " +
   "phrases, absolute claims, reading level, lines that fit every archetype) before it goes to " +
   "Mark, and audits the shipped copy the same way.\n\n" +
-  "OUTSIDE SERVICES, read live: query_external_service reaches Stripe, Resend, " +
+  "OUTSIDE SERVICES, read live: query_external_service reaches Stripe, " +
   "Slack, GitHub, Vercel, Figma, Trustpilot, Clarity and PostHog. list_sources " +
   "prints which are reachable on this deployment and exactly what each exposes, " +
   "including ids and required parameters you cannot guess. And get_business_numbers " +

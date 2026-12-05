@@ -1,41 +1,57 @@
 /**
- * The one mailer every LoveIQ email goes out through. EMAIL_PROVIDER picks it: unset (or anything
- * but "ses") is Resend, exactly as before; "ses" is Amazon SES. The SES side takes Resend's send
- * payload and answers in Resend's result shape ({ data: { id }, error: { name, message,
- * statusCode } }), so no caller changes. Resend's contacts and audience calls (the marketing
- * list) are not sends: they stay on Resend, so RESEND_API_KEY stays set either way.
+ * The one mailer every LoveIQ email goes out through: Amazon SES, since 5 Dec 2026 (Resend before).
+ * It takes the payload Resend's SDK took and answers in its result shape ({ data: { id }, error:
+ * { name, message, statusCode } }), both declared here, so no caller changed with the move and
+ * nothing here needs the resend package.
  */
 import type { SESv2Client } from "@aws-sdk/client-sesv2";
-import { Resend } from "resend";
 
-type Send = Resend["emails"]["send"];
-type SendResult = Awaited<ReturnType<Send>>;
-type ErrorName = NonNullable<SendResult["error"]>["name"];
+/** The error names the callers already handle (Resend's); sesFailure says which SES failure is which. */
+type ErrorName =
+  "missing_api_key" | "validation_error" | "rate_limit_exceeded" | "application_error";
+
+/** What a send answers, in Resend's shape. */
+type SendResult =
+  | { data: { id: string }; error: null; headers: null }
+  | {
+      data: null;
+      error: { name: ErrorName; message: string; statusCode: number | null };
+      headers: null;
+    };
 
 /**
  * A send's tags, its template first: which email it is (snake_case, as `mira_sign_in`, or the
- * email's stage). Both services echo the tags on every event of the email, so the webhook counts
- * each template's deliveries, opens, clicks, bounces and complaints (resend_webhook_event.template).
- * Letters, digits, _ and - only, as SES and Resend take a tag.
+ * email's stage). SES echoes the tags on every event of the email, so the webhook counts each
+ * template's deliveries, opens, clicks, bounces and complaints (resend_webhook_event.template).
+ * Letters, digits, _ and - only, as SES takes a tag.
  */
 type Tags = [{ name: "template"; value: string }, ...Array<{ name: string; value: string }>];
 
-/** All a caller uses of a Resend client: a send that names its template. */
+/**
+ * All a caller uses of a mailer: a send that names its template. The idempotencyKey option is
+ * Resend's: SES ignores it.
+ */
 export interface Mailer {
   emails: {
     send: (
-      payload: Parameters<Send>[0] & { tags: Tags },
-      options?: Parameters<Send>[1]
-    ) => ReturnType<Send>;
+      payload: Payload & { tags: Tags },
+      options?: { idempotencyKey?: string }
+    ) => Promise<SendResult>;
   };
 }
 
-export const emailProvider = (): "resend" | "ses" =>
-  process.env.EMAIL_PROVIDER?.trim().toLowerCase() === "ses" ? "ses" : "resend";
+/** Whether this deployment can send email at all: both SES keys set. Every send path asks first. */
+export const sesKeysSet = (): boolean =>
+  Boolean(process.env.SES_ACCESS_KEY_ID && process.env.SES_SECRET_ACCESS_KEY);
 
-/** A Resend client while EMAIL_PROVIDER is unset (as before), the SES mailer when it is "ses". */
+/**
+ * Every email's sender: RESEND_FROM (the name is from Resend's time; both stages set it), else
+ * LoveIQ <hello@loveiq.org>. Amazon SES sends only from @loveiq.org addresses.
+ */
+export const fromAddress = (): string => process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>";
+
 export function getMailer(): Mailer {
-  return emailProvider() === "ses" ? sesMailer() : new Resend(process.env.RESEND_API_KEY);
+  return sesMailer();
 }
 
 const failed = (name: ErrorName, message: string, statusCode: number | null): SendResult => ({
@@ -107,7 +123,7 @@ function sesFailure(err: unknown): SendResult {
   return failed("application_error", message, status >= 500 ? status : 500);
 }
 
-/** The fields of Resend's payload the SES side reads. */
+/** An email, as Resend's payload had it: the fields the SES side reads. */
 interface Payload {
   from?: string;
   to: string | string[];

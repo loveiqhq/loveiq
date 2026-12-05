@@ -2,10 +2,9 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const send = vi.fn();
-vi.mock("resend", () => ({
-  Resend: vi.fn().mockImplementation(function () {
-    return { emails: { send } };
-  }),
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send } }),
 }));
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: vi.fn(),
@@ -47,7 +46,8 @@ import {
 import { addMessages } from "@features/mira/server/store";
 
 process.env.UNSUBSCRIBE_SECRET = "test-secret-for-mira-nudges-0123456789";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 process.env.NEXT_PUBLIC_SITE_URL = "https://staging.loveiq.org";
 
 const USER_ID = "11111111-2222-4333-8444-555555555555";

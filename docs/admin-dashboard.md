@@ -79,10 +79,10 @@ as searchers see it, with its keywords' spend, cost per survey, payment rate and
 Emails (Marcus's board, LoveIQ Sync 5 Nov 2026) lists every email we send with its test versions
 under it: sent, delivered, bounced, opened, clicked, unsubscribed and its goal reached within 7
 days. The registry in `features/admin/server/ap/email-registry.ts` says how each email is counted:
-per reader (`email_message_event`, kept by the Resend webhook from the stage and sub tags) or from
-Resend's daily tallies (`email_experiment_event`). Survey done, the receipts and the pay-to-start
+per reader (`email_message_event`, kept by the email webhooks from the stage and sub tags) or from
+the daily email tallies (`email_experiment_event`). Survey done, the receipts and the pay-to-start
 report emails count from `EMAIL_TAGS_FROM` (11 Nov 2026): before, their tallies also held staging's
-test emails, which reach production's webhook through the same Resend account. "Promotional
+test emails, which reached production's webhook through the same Resend account. "Promotional
 emails" is in the sidebar as "soon" until the first campaign; a send under its own stage shows on
 Emails, under "Not tied to an assessment", from its first send. The overall page's All emails by
 template counts every send by the `template` tag each one names (`resend_webhook_event`, read by
@@ -94,7 +94,7 @@ design's definitions. A conversation is a person's messages split wherever more 
 pass between two, each part with 3 or more messages, counted when its 3rd is sent. The sign-up
 rate is of the people who chatted signed out, converted by an account created after that chat.
 Daily time spent adds the gaps of 5 minutes or less between an account's messages, per day.
-Nudge opens and unsubscribes are per delivered nudge (the Resend webhook fills
+Nudge opens and unsubscribes are per delivered nudge (the email webhooks fill
 `mira_nudge.delivered_at` and `opened_at`; Apple Mail's privacy opens are included), and an
 unsubscribe or pause counts against the person's last nudge before it. What nothing records yet
 (body image, three of profile depth's five areas, topics, referrals) says "Not measured yet"

@@ -8,7 +8,7 @@
 
 ## Project Overview
 **Type:** Next.js 16 App Router marketing website
-**Stack:** TypeScript, React, Tailwind CSS, Supabase, Resend
+**Stack:** TypeScript, React, Tailwind CSS, Supabase, Amazon SES
 **Purpose:** Pre-launch marketing with assessment funnel and contact form
 **Auth:** None (no user authentication)
 

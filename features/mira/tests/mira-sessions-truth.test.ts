@@ -98,10 +98,9 @@ async function fakeFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 const send = vi.hoisted(() => vi.fn());
-vi.mock("resend", () => ({
-  Resend: vi.fn().mockImplementation(function () {
-    return { emails: { send } };
-  }),
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send } }),
 }));
 const candidates = vi.hoisted(() => ({ rows: [] as unknown[] }));
 vi.mock("@features/admin/server/supabase", () => ({
@@ -140,7 +139,8 @@ import { isEmailSuppressed, isUndeliverable } from "@shared/emails/suppression";
 import { checkRateLimit } from "@shared/http/ratelimit";
 
 process.env.UNSUBSCRIBE_SECRET = "test-secret-for-mira-sessions-0123456789";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 process.env.NEXT_PUBLIC_SITE_URL = "https://www.loveiq.org";
 
 const LEA = { id: "11111111-2222-4333-8444-555555555555", email: "lea@example.com" };

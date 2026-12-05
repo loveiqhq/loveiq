@@ -1,5 +1,5 @@
 import { Redis } from "@upstash/redis";
-import { getMailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -50,21 +50,20 @@ export async function alertTeam({ key, subject, text }: Alert): Promise<void> {
 
 /** The same system sender as the admin and Jarvis sign-in emails. Plain text, no tracking. */
 async function emailOwner(subject: string, text: string): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    logger.error({ subject }, "mira: RESEND_API_KEY is not set, so an alert was not emailed");
+  if (!sesKeysSet()) {
+    logger.error({ subject }, "mira: the SES keys are not set, so an alert was not emailed");
     return;
   }
   const sent = await Promise.race([
     getMailer().emails.send({
-      from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+      from: fromAddress(),
       to: process.env.MIRA_ALERT_EMAIL?.trim() || "ec@loveiq.org",
       subject,
       text,
       tags: [{ name: "template", value: "mira_alert" }],
     }),
     new Promise<{ error: Error }>((resolve) =>
-      setTimeout(() => resolve({ error: new Error("Resend timeout") }), 8_000)
+      setTimeout(() => resolve({ error: new Error("Email send timeout") }), 8_000)
     ),
   ]);
   if (sent.error) logger.error({ err: sent.error, subject }, "mira: an alert email was not sent");

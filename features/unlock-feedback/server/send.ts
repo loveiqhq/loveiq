@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import {
   getReportPlanByPersonalReportId,
@@ -39,15 +39,14 @@ export type SendBatch = "hourly" | "test" | `tranche:${string}`;
 
 let _resend: Mailer | null = null;
 export function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
 
 /** RESEND_FROM's address under Marcus's name: the design's sender is a person. */
 export function fromMarcus(): string {
-  const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const configured = fromAddress();
   const address = /<([^<>]+)>/.exec(configured)?.[1] ?? configured;
   return `Marcus from LoveIQ <${address.trim()}>`;
 }
@@ -360,7 +359,7 @@ async function send(
         ],
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS);
       }),
     ]);
     if (!error) {

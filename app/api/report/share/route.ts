@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -45,8 +45,7 @@ const GET_RATE_LIMIT = { bucket: "report-share-get", limit: 30, windowMs: 60_000
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -223,7 +222,7 @@ export async function POST(request: Request) {
                 });
         const { error } = await Promise.race([
           resend.emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+            from: fromAddress(),
             to: recipientEmail,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
@@ -243,7 +242,7 @@ export async function POST(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {
@@ -256,7 +255,7 @@ export async function POST(request: Request) {
       }
     });
   } else {
-    logger.warn({ shareId: row.id }, "RESEND_API_KEY missing — skipping share email");
+    logger.warn({ shareId: row.id }, "SES keys missing — skipping share email");
   }
 
   return NextResponse.json({

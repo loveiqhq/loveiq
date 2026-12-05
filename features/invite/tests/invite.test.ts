@@ -17,10 +17,9 @@ vi.mock("@shared/http/after-response", () => ({
   scheduleAfterResponse: vi.fn(),
 }));
 
-vi.mock("resend", () => ({
-  Resend: vi.fn().mockImplementation(() => ({
-    emails: { send: vi.fn().mockResolvedValue({ error: null }) },
-  })),
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: vi.fn().mockResolvedValue({ error: null }) } }),
 }));
 
 vi.mock("@features/invite/emails/invite", () => ({
@@ -84,7 +83,8 @@ describe("POST /api/invite", () => {
     });
     mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
     mockVerifyCsrfToken.mockResolvedValue(true);
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-test-key";
   });
@@ -128,8 +128,8 @@ describe("POST /api/invite", () => {
     expect(res.status).toBe(400);
   });
 
-  it("returns 503 when RESEND_API_KEY is missing", async () => {
-    delete process.env.RESEND_API_KEY;
+  it("returns 503 when an SES key is missing", async () => {
+    delete process.env.SES_SECRET_ACCESS_KEY;
     const res = await POST(makeRequest(validBody));
     expect(res.status).toBe(503);
   });

@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-import { emailProvider } from "@shared/emails/mailer";
 
-const REQUIRED_ENV_VARS = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY"];
-// EMAIL_PROVIDER=ses sends every email through Amazon SES, so its keys are as required as
-// RESEND_API_KEY (which stays: the marketing list's contacts live on Resend either way).
-const SES_ENV_VARS = ["SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"];
+// Amazon SES sends every email: its keys are the email check, as required as the database's.
+const REQUIRED_ENV_VARS = [
+  "SUPABASE_URL",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "SES_ACCESS_KEY_ID",
+  "SES_SECRET_ACCESS_KEY",
+];
 
 // Liveness probe. Externally reachable (uptime monitors, load balancers) so the
 // response body MUST NOT reveal which env vars are missing, which third-party
@@ -17,11 +19,11 @@ const SES_ENV_VARS = ["SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"];
 // CRITICALITY — what makes this probe return 503 ("the site is down"):
 //   • a required env var is missing (real misconfiguration), or
 //   • Supabase is unreachable (the datastore the whole app depends on).
-// Resend, Stripe and Upstash/KV are NOT liveness-critical: email is sent
+// Email, Stripe and Upstash/KV are NOT liveness-critical: email is sent
 // after-response (non-blocking), checkout is togglable, and the rate limiter
 // falls back to an in-memory store. A blip in any of them leaves the site fully
-// usable, so their state is PINGED FOR OBSERVABILITY (logged) but does NOT flip
-// the probe to 503. This prevents a non-critical provider hiccup from paging
+// usable, so none of them flips the probe to 503 (Stripe and KV are PINGED FOR
+// OBSERVABILITY and logged; SES is not called). This prevents a non-critical provider hiccup from paging
 // on-call with a bogus "service is down" alert (see the 2026-07-01 Resend blip
 // that fired a false UptimeRobot outage while every real dependency was up).
 
@@ -53,21 +55,6 @@ async function pingSupabase(): Promise<boolean> {
     }
   }
   return false;
-}
-
-async function pingResend(): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) return false;
-  try {
-    // GET /api-keys is the lightest authenticated endpoint Resend exposes.
-    const res = await fetchWithTimeout("https://api.resend.com/api-keys", {
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
-      cache: "no-store",
-      timeoutMs: 3000,
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 // KV is OPTIONAL — when unset we fall back to an in-memory rate-limit store.
@@ -110,16 +97,9 @@ async function pingStripe(): Promise<boolean | null> {
 }
 
 export async function GET() {
-  const required =
-    emailProvider() === "ses" ? [...REQUIRED_ENV_VARS, ...SES_ENV_VARS] : REQUIRED_ENV_VARS;
-  const missingEnv = required.filter((envName) => !process.env[envName]);
+  const missingEnv = REQUIRED_ENV_VARS.filter((envName) => !process.env[envName]);
 
-  const [supabaseOk, resendOk, kvOk, stripeOk] = await Promise.all([
-    pingSupabase(),
-    pingResend(),
-    pingKv(),
-    pingStripe(),
-  ]);
+  const [supabaseOk, kvOk, stripeOk] = await Promise.all([pingSupabase(), pingKv(), pingStripe()]);
 
   // Liveness = required env present + the core datastore reachable. Nothing
   // else can flip the site to "down".
@@ -128,19 +108,19 @@ export async function GET() {
   // Non-critical dependencies that are configured but currently unreachable.
   // The site still serves users; we surface this at `warn` for observability
   // (Vercel logs) without failing the probe or paging on-call.
-  const degraded = resendOk === false || kvOk === false || stripeOk === false;
+  const degraded = kvOk === false || stripeOk === false;
 
   if (!healthy) {
     // Real outage: missing config or the core datastore is down. Diagnostic
     // detail goes to the server log so operators can debug without leaking
     // config to anonymous callers.
     logger.warn(
-      { missingEnvCount: missingEnv.length, missingEnv, supabaseOk, resendOk, kvOk, stripeOk },
+      { missingEnvCount: missingEnv.length, missingEnv, supabaseOk, kvOk, stripeOk },
       "Health check failed (core dependency down)"
     );
   } else if (degraded) {
     logger.warn(
-      { resendOk, kvOk, stripeOk },
+      { kvOk, stripeOk },
       "Health check degraded — a non-critical dependency is unreachable (site still up)"
     );
   }

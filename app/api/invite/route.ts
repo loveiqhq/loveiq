@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { inviteEmail } from "@features/invite/emails/invite";
 import { inviteBEmail } from "@features/invite/emails/invite-b";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -106,12 +106,11 @@ export async function POST(request: Request) {
       ? inviteBEmail({ referrerName, ctaUrl, siteUrl, personalMessage, unsubscribeUrl })
       : inviteEmail({ referrerName, ctaUrl, siteUrl, variant, personalMessage, unsubscribeUrl });
 
-  // 6. Send email via Resend + track in DB (after response)
-  const resendKey = process.env.RESEND_API_KEY;
+  // 6. Send email + track in DB (after response)
   const supabaseUrl = supabaseRestUrl();
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!resendKey) {
+  if (!sesKeysSet()) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 
@@ -129,7 +128,7 @@ export async function POST(request: Request) {
       try {
         const { error } = await Promise.race([
           getResend().emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: normalizedRecipient,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
@@ -149,7 +148,7 @@ export async function POST(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {

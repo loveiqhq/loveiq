@@ -44,32 +44,23 @@ vi.mock("@features/report/server/personalReport", () => ({
   ensurePersonalReportForSubmission: vi.fn().mockResolvedValue({ id: 10 }),
 }));
 
-// Resend SDK — mock with a class so `new Resend(key)` works correctly
-// (vi.fn(() => instance) does not always honour the return-an-object rule
-// when invoked via `new`).
-const { mockResendContactsCreate, mockResendEmailsSend } = vi.hoisted(() => ({
-  mockResendContactsCreate: vi.fn(),
+// Every email the route sends goes through the mailer: captured here.
+const { mockResendEmailsSend } = vi.hoisted(() => ({
   mockResendEmailsSend: vi.fn(),
 }));
-vi.mock("resend", () => ({
-  Resend: class MockResend {
-    contacts = { create: mockResendContactsCreate };
-    emails = { send: mockResendEmailsSend };
-    constructor(_key: string) {
-      // no-op
-    }
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockResendEmailsSend } }),
 }));
 
 // Set env vars before importing the handler
 process.env.SUPABASE_URL = "https://test.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
-process.env.RESEND_API_KEY = "re_test_key";
-process.env.RESEND_AUDIENCE_ID = "aud_test_id";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 
 import { POST } from "@/app/api/survey/route";
 import { ensurePersonalReportForSubmission } from "@features/report/server/personalReport";
-import logger from "@shared/observability/logger";
 import {
   __resetSurveyStatusCacheForTests,
   __setSubmitLandPollMsForTests,
@@ -134,15 +125,14 @@ describe("POST /api/survey", () => {
     vi.resetAllMocks();
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
-    process.env.RESEND_API_KEY = "re_test_key";
-    process.env.RESEND_AUDIENCE_ID = "aud_test_id";
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
     mockGetClientIp.mockReturnValue("1.2.3.4");
     mockFetchWithTimeout.mockResolvedValue({
       ok: true,
       json: async () => [],
     });
-    // Re-arm Resend mocks after resetAllMocks() clears them.
-    mockResendContactsCreate.mockResolvedValue({ data: { id: "c1" } });
+    // Re-arm the mailer mock after resetAllMocks() clears it.
     mockResendEmailsSend.mockResolvedValue({ data: { id: "e1" } });
     // Pre-populate the F-04 in-process cache with closed:false so tests that
     // do not care about the gate skip the Supabase status fetch. Tests that
@@ -630,7 +620,7 @@ describe("POST /api/survey", () => {
   // Q16015 marketing opt-in
   // ────────────────────────────────────────────────────────────────────────
 
-  it("Q16015 = Yes → sends marketingOptIn:true to RPC and pushes to Resend Audience", async () => {
+  it("Q16015 = Yes → sends marketingOptIn:true to RPC", async () => {
     allowCsrf();
     allowRateLimit();
     allowCooldown();
@@ -653,21 +643,9 @@ describe("POST /api/survey", () => {
     expect(rpcCall, "expected RPC call to submit_survey").toBeDefined();
     const rpcBody = JSON.parse((rpcCall![1] as { body: string }).body);
     expect(rpcBody.p_marketing_opt_in).toBe(true);
-
-    // scheduleAfterResponse falls back to `void run()` outside Next runtime —
-    // the callback is fire-and-forget so we drain microtasks before asserting.
-    await vi.waitFor(() => expect(mockResendContactsCreate).toHaveBeenCalledTimes(1));
-    expect(mockResendContactsCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        email: "alice@example.com",
-        firstName: "Alice",
-        audienceId: "aud_test_id",
-        unsubscribed: false,
-      })
-    );
   });
 
-  it("Q16015 = No → sends marketingOptIn:false to RPC and skips Resend Audience push", async () => {
+  it("Q16015 = No → sends marketingOptIn:false to RPC", async () => {
     allowCsrf();
     allowRateLimit();
     allowCooldown();
@@ -688,13 +666,9 @@ describe("POST /api/survey", () => {
     );
     const rpcBody = JSON.parse((rpcCall![1] as { body: string }).body);
     expect(rpcBody.p_marketing_opt_in).toBe(false);
-
-    // Drain any post-response microtasks so we'd catch a spurious push.
-    await new Promise((r) => setTimeout(r, 10));
-    expect(mockResendContactsCreate).not.toHaveBeenCalled();
   });
 
-  it("Q16015 absent → sends marketingOptIn:null and skips Resend Audience push", async () => {
+  it("Q16015 absent → sends marketingOptIn:null", async () => {
     allowCsrf();
     allowRateLimit();
     allowCooldown();
@@ -707,9 +681,6 @@ describe("POST /api/survey", () => {
     );
     const rpcBody = JSON.parse((rpcCall![1] as { body: string }).body);
     expect(rpcBody.p_marketing_opt_in).toBeNull();
-
-    await new Promise((r) => setTimeout(r, 10));
-    expect(mockResendContactsCreate).not.toHaveBeenCalled();
   });
 
   /**
@@ -1168,70 +1139,6 @@ describe("POST /api/survey", () => {
       expect(out.contact_question_arm).toBeUndefined();
     });
   });
-
-  const optInYes = () =>
-    makeRequest({
-      ...validBody(),
-      answers: { ...validBody().answers, "16015": "Yes, I want to keep learning about myself." },
-    });
-
-  it("Q16015 = Yes from an address on the do-not-send list → no Resend push", async () => {
-    // Creating a contact re-subscribes one Resend has as unsubscribed, so an
-    // address that unsubscribed, bounced or complained is never pushed back.
-    allowCsrf();
-    allowRateLimit();
-    allowCooldown();
-    mockSupabaseRpcOk();
-    mockFetchWithTimeout.mockImplementation(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url.includes("/rest/v1/email_suppression") ? [{ email: "alice@example.com" }] : [],
-    }));
-
-    await POST(optInYes());
-
-    await new Promise((r) => setTimeout(r, 20));
-    expect(mockResendContactsCreate).not.toHaveBeenCalled();
-  });
-
-  it("Q16015 = Yes when the do-not-send lookup fails → no Resend push", async () => {
-    // "Could not tell" must stop a marketing subscription: a missed push is
-    // recoverable, re-subscribing someone who unsubscribed is not.
-    allowCsrf();
-    allowRateLimit();
-    allowCooldown();
-    mockSupabaseRpcOk();
-    mockFetchWithTimeout.mockImplementation(async (url: string) =>
-      url.includes("/rest/v1/email_suppression")
-        ? { ok: false, status: 503, json: async () => ({}) }
-        : { ok: true, json: async () => [] }
-    );
-
-    await POST(optInYes());
-
-    await new Promise((r) => setTimeout(r, 20));
-    expect(mockResendContactsCreate).not.toHaveBeenCalled();
-  });
-
-  it("logs a failed Resend push, which the SDK returns instead of throwing", async () => {
-    allowCsrf();
-    allowRateLimit();
-    allowCooldown();
-    mockSupabaseRpcOk();
-    mockResendContactsCreate.mockResolvedValue({
-      data: null,
-      error: { name: "validation_error", message: "Invalid audience", statusCode: 422 },
-    });
-
-    await POST(optInYes());
-
-    await vi.waitFor(() =>
-      expect(vi.mocked(logger.warn)).toHaveBeenCalledWith(
-        expect.objectContaining({ error: expect.objectContaining({ name: "validation_error" }) }),
-        "marketing-opt-in: Resend contact create failed"
-      )
-    );
-  });
 });
 
 describe("POST /api/survey — a finished survey is never stranded", () => {
@@ -1261,7 +1168,6 @@ describe("POST /api/survey — a finished survey is never stranded", () => {
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
     mockGetClientIp.mockReturnValue("1.2.3.4");
-    mockResendContactsCreate.mockResolvedValue({ data: { id: "c1" } });
     mockResendEmailsSend.mockResolvedValue({ data: { id: "e1" } });
     __resetSurveyStatusCacheForTests(false);
     mockIsFeatureEnabled.mockResolvedValue(true);

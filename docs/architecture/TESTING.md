@@ -57,7 +57,7 @@ __tests__/                     # Cross-cutting suites
 - `vi.stubGlobal('fetch', ...)` for HTTP calls
 - `vi.stubGlobal('window', ...)` for browser globals (analytics)
 - Environment variables mocked via `vi.stubEnv()` or direct assignment
-- External services (Supabase, Resend, Slack) mocked at the fetch level
+- External services (Supabase, Slack) mocked at the fetch level; email at `getMailer` (`@shared/emails/mailer`)
 
 ## Coverage
 

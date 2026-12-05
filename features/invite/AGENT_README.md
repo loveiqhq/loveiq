@@ -16,7 +16,7 @@
 **Does NOT belong:**
 
 - Survey UI (use `features/survey/ui/` — InviteModal was previously misplaced there).
-- Generic email-sending infrastructure (Resend client wrapper lives elsewhere if reused).
+- Generic email-sending infrastructure (the mailer is `shared/emails/mailer.ts`).
 
 **Related:**
 
