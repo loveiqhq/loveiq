@@ -35,99 +35,6 @@
   text-align: center;
 }
 
-/* What's inside: the seven practices by stage, in the guide's stage colours (styles.ts). */
-.gup-inside {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-.gup-inside__label {
-  margin: 0;
-  color: #6b6678;
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 16px;
-  text-transform: uppercase;
-}
-.gup-stages {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  width: 100%;
-}
-.gup-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.gup-stage__name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 16px;
-  text-transform: uppercase;
-}
-.gup-stage__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-}
-.gup-stage__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.gup-practice {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
-  row-gap: 4px;
-  padding: 12px 14px;
-  border-radius: 16px;
-}
-.gup-practice__number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  background: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-}
-.gup-practice__name {
-  color: #17121f;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 20px;
-}
-.gup-practice__time {
-  color: #5f5a6e;
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-.gup-practice__when {
-  grid-column: 2 / 4;
-  color: #4a4657;
-  font-size: 13px;
-  line-height: 18px;
-}
-
 /* Who stands behind it, where the gate has its reviews. */
 .gup-trust {
   display: flex;
@@ -196,7 +103,6 @@
 
 @media (forced-colors: active) {
   .gup-notice,
-  .gup-practice,
   .gup-quote {
     border: 1px solid CanvasText;
   }

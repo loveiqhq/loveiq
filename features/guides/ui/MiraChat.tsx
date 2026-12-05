@@ -162,10 +162,12 @@ function fromKeyboard(el: Element): boolean {
  *   under her answer that brought the support lines.
  * - Under 18: her reply stays, this browser forgets its chat and its tick, and nothing more is
  *   offered; a browser or account already stopped (`stopped`) starts that way.
- * - Without an account the chat is this browser's chat with Mira, kept as /mira keeps it (its
- *   copy here, mira.chat.v1, and hers, the route's `anonChat`): /mira's page shows it with its
- *   "Delete this chat", sign-up carries it into the account, and a reload carries on with it, as
- *   the privacy notice says. An account's chats are kept in the account, as on /mira.
+ * - It opens as a new chat, the box open and nothing above it (Mark, 5 Dec 2026), as /mira's New
+ *   chat begins one. Without an account, its first message makes it this browser's chat with
+ *   Mira, in place of the one before, kept as /mira keeps it (its copy here, mira.chat.v1, and
+ *   hers, the route's `anonChat`): /mira's page shows it with its "Delete this chat", and sign-up
+ *   carries it into the account, as the privacy notice says. An account's chats are kept in the
+ *   account, as on /mira.
  *
  * Counted as the guide's own events, never with words: a typed message bare (mira_message), a
  * chip by its place among the board's six or by its kind (mira_chip).
@@ -216,11 +218,9 @@ export function MiraChat({
   const box = useRef<HTMLInputElement>(null);
   /** The box with Talk and send: it stays in view as the conversation opens above it. */
   const bar = useRef<HTMLDivElement>(null);
-  /** A message was just sent from here (not a kept chat loading): the box is kept in view. */
-  const keepBar = useRef(false);
   const inputId = useId();
   const nextId = useRef(1);
-  /** The person's message was just added: the log goes to its end once it is drawn. */
+  /** The person's message was just added: the log goes to its end, and the box stays in view. */
   const toEnd = useRef(false);
   /** The reply on its way, stopped if the page goes. */
   const stopper = useRef<AbortController | null>(null);
@@ -239,37 +239,19 @@ export function MiraChat({
 
   useEffect(() => () => stopper.current?.abort(), []);
 
-  // Without an account, the chat this browser keeps for Mira (on /mira or here) carries on in the
-  // card, read after mount as the server can't read the browser; never for an under-18 stop.
+  // The card opens as a new chat, the box open and nothing above it (Mark, 5 Dec 2026: "There
+  // shouldnt be a conversation history shown already"), as /mira's New chat begins one: the chat
+  // this browser has with Mira stays where /mira keeps it until a message goes from here, and that
+  // message starts the new chat in its place. Without a free conversation left (or held for the
+  // sign-up card), a new chat needs the free account: its card shows at once, as after New chat.
+  // Read after mount, as the server can't read the browser; never for an under-18 stop.
   useEffect(() => {
     if (loaded.current || signedIn || stopped) return;
     loaded.current = true;
     const saved = local.chat();
-    if (!saved) return;
-    kept.current = saved;
-    const shown: Message[] = saved.turns.map((t, i) => ({
-      id: i + 1,
-      who: t.role === "user" ? "you" : "mira",
-      text: t.content,
-      ...(t.sources?.length ? { sources: t.sources } : {}),
-      ...(t.ask ? { ask: t.ask } : {}),
-      ...(t.role === "assistant" && (t.crisis || t.content === crisis.reply)
-        ? { crisis: true as const }
-        : {}),
-      ...(t.role === "assistant" && screen.invitationTexts.includes(t.content)
-        ? { invite: true as const }
-        : {}),
-    }));
-    nextId.current = shown.length + 1;
-    /* eslint-disable react-hooks/set-state-in-effect */
-    if (saved.gate) setGate(true);
-    if (saved.anonChat) setAnonChat(saved.anonChat);
-    if (shown.length) {
-      toEnd.current = true;
-      setMessages((all) => [...all.slice(0, 1), ...shown]);
-    }
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [signedIn, stopped, crisis.reply, screen.invitationTexts]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved?.gate || saved?.freeLeft === 0) setGate(true);
+  }, [signedIn, stopped]);
 
   // The step goes with its second tick, and the focus in it with it: from the keyboard focus moves
   // on to the box, else to the conversation, so no phone keyboard opens (as /mira does).
@@ -294,11 +276,10 @@ export function MiraChat({
     toEnd.current = false;
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
-    // The conversation opens above the box and pushes it down: after a message from here, the
-    // box is brought back into view if it went below the screen (never for a kept chat loading).
+    // The conversation opens above the box and pushes it down: after a message, the box is
+    // brought back into view if it went below the screen.
     const b = bar.current;
-    if (!keepBar.current || !b || typeof b.scrollIntoView !== "function") return;
-    keepBar.current = false;
+    if (!b || typeof b.scrollIntoView !== "function") return;
     if (b.getBoundingClientRect().bottom <= window.innerHeight) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     b.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
@@ -326,7 +307,6 @@ export function MiraChat({
     const id = nextId.current;
     nextId.current += 2;
     toEnd.current = true;
-    keepBar.current = true;
     setMessages((all) => [
       ...all,
       { id, who: "you", text: message, shownOnly: true },
@@ -370,7 +350,6 @@ export function MiraChat({
     nextId.current += 3; // the person's message, her reply, and the invitation that may follow it
     const replyId = id + 1;
     toEnd.current = true;
-    keepBar.current = true;
     setMessages([
       ...before,
       { id, who: "you", text: message },
