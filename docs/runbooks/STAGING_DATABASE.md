@@ -35,8 +35,8 @@ It carries **no** submissions, reports, payments, users, sessions or events, and
 should not: copying real survey answers into a second environment doubles the
 GDPR footprint of intimate data for no benefit.
 
-**It still shares production's Resend and Slack credentials.** Accepted, not an
-oversight. A survey submitted on staging writes to the staging database but sends
+**It still sends real email (Amazon SES, in production's AWS account) and shares
+production's Slack credentials.** Accepted, not an oversight. A survey submitted on staging writes to the staging database but sends
 a REAL email and posts to the REAL Slack channel. Stripe IS separate — staging is
 on `sk_test` / `pk_test`.
 

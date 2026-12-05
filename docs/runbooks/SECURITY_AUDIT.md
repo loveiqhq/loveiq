@@ -15,9 +15,9 @@
 | ------------------------- | ----------------------- | ---------------------------------------------- | ---------- |
 | Survey submissions        | PII / Business-Critical | Supabase `survey_submission` table             | HIGH       |
 | Historical waitlist data  | PII                     | Supabase `waitlist_user` table (read-only now) | MEDIUM     |
-| Contact form submissions  | PII                     | Resend email + Slack webhook                   | MEDIUM     |
+| Contact form submissions  | PII                     | Amazon SES email + Slack webhook               | MEDIUM     |
 | Supabase service role key | Secret                  | `.env.local` / SSM Parameter Store             | CRITICAL   |
-| Resend API key            | Secret                  | `.env.local` / SSM Parameter Store             | HIGH       |
+| SES access keys           | Secret                  | `.env.local` / SSM Parameter Store             | HIGH       |
 | reCAPTCHA secret key      | Secret                  | `.env.local` / SSM Parameter Store             | MEDIUM     |
 | Slack webhook URLs        | Secret                  | `.env.local` / SSM Parameter Store             | MEDIUM     |
 | Google Analytics ID       | Public                  | `app/layout.tsx`                               | LOW        |
@@ -53,7 +53,7 @@
 | Data                         | Current Status | Risk if Exposed       |
 | ---------------------------- | -------------- | --------------------- |
 | `SUPABASE_SERVICE_ROLE_KEY`  | ✅ Server-only | Full DB access        |
-| `RESEND_API_KEY`             | ✅ Server-only | Email abuse           |
+| `SES_SECRET_ACCESS_KEY`      | ✅ Server-only | Email abuse           |
 | `RECAPTCHA_SECRET_KEY`       | ✅ Server-only | CAPTCHA bypass        |
 | `SLACK_CONTACT_WEBHOOK_URL`  | ✅ Server-only | Notification spoofing |
 | `SLACK_SURVEY_WEBHOOK_URL`   | ✅ Server-only | Notification spoofing |
@@ -130,7 +130,7 @@
 | Service          | Security Status         | Concerns                                                                  |
 | ---------------- | ----------------------- | ------------------------------------------------------------------------- |
 | Supabase         | ✅ Secrets server-only  | RLS policy status unknown                                                 |
-| Resend           | ✅ Secrets server-only  | Email templates properly escaped (`features/invite/emails/invite.ts`)     |
+| Amazon SES       | ✅ Secrets server-only  | Email templates properly escaped (`features/invite/emails/invite.ts`)     |
 | Slack webhooks   | ✅ Secrets server-only  | PII masked in survey, contact, and payment notifications                  |
 | reCAPTCHA        | ✅ Properly verified    | No score threshold (v2 checkbox)                                          |
 | Google Analytics | ✅ Public ID acceptable | No PII should be sent                                                     |

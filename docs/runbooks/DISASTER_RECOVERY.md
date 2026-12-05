@@ -212,7 +212,8 @@ If the RDS instance is destroyed or unreachable for an extended outage:
 5. **Redeploy** ("Deploy (AWS)") so the host picks them up.
 6. **Reconfigure Stripe webhook URL** only if the site's address changed (it does not for a
    database restore).
-7. **Reconfigure Resend webhook URL** likewise.
+7. **Reconfigure the SES events subscription** (the `loveiq-ses-events` topic's HTTPS subscription
+   to `/api/ses/webhook`) likewise.
 
 Target RTO: 4 hours. Target RPO: the last restorable moment of point-in-time restore (14 days
 back on prod), up to 7 days from the weekly copy alone.
@@ -265,7 +266,7 @@ F-19 from the audit lives here as a documented operational requirement.)
 
 - AWS support: AWS console → Support (the plan is not recorded in this repo)
 - Stripe support: dashboard → Get help (24/7 chat for live-mode issues)
-- Resend support: status.resend.com + <support@resend.com>
+- Email (Amazon SES): the AWS Health Dashboard, then AWS support as above
 
 ## 9. Retention policy — audit trails
 

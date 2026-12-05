@@ -12,7 +12,7 @@ Marketing site and survey platform for LoveIQ, a relationship intelligence produ
 - React + TypeScript
 - Tailwind CSS + CSS custom properties
 - Supabase for data, auth, and rate-limit persistence
-- Resend for transactional email
+- Amazon SES for email (Resend until 5 Dec 2026)
 - Vitest + Playwright for test coverage
 
 Exact pinned versions live in [docs/versions.md](docs/versions.md).

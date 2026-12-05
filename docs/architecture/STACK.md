@@ -52,7 +52,7 @@
 
 **Critical:**
 
-- Resend — transactional email (`app/api/contact/route.ts`, `app/api/invite/route.ts`, feature `*/emails/`)
+- Amazon SES (`@aws-sdk/client-sesv2`) — every email, through `shared/emails/mailer.ts` (Resend until 5 Dec 2026)
 - Zod — schema validation (`app/api/**/route.ts`)
 - @supabase/supabase-js + @supabase/ssr — Supabase client + server-side auth helpers (`features/admin/server/`, `shared/auth/`)
 - Lenis — smooth scroll library (`shared/ui/SmoothScroll.tsx`)
