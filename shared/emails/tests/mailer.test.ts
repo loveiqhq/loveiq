@@ -34,9 +34,13 @@ vi.mock("@aws-sdk/client-sesv2", async (importOriginal) => ({
 }));
 
 import {
+  AccountSuspendedException,
+  BadRequestException,
+  ConflictException,
   LimitExceededException,
   MailFromDomainNotVerifiedException,
   MessageRejected,
+  NotFoundException,
   SendingPausedException,
   TooManyRequestsException,
   type SendEmailCommandInput,
@@ -201,12 +205,12 @@ describe("getMailer with EMAIL_PROVIDER=ses", () => {
     expect(mockSesSend).not.toHaveBeenCalled();
   });
 
-  it("answers missing_api_key without its keys, and builds no client", async () => {
+  it("answers missing_api_key without its keys, as a 429 (nothing went, try later), and builds no client", async () => {
     delete process.env.SES_SECRET_ACCESS_KEY;
     const result = await getMailer().emails.send(payload);
     expect(result).toMatchObject({
       data: null,
-      error: { name: "missing_api_key", statusCode: 401 },
+      error: { name: "missing_api_key", statusCode: 429 },
     });
     expect(mockSesCtor).not.toHaveBeenCalled();
   });
@@ -231,16 +235,80 @@ describe("getMailer with EMAIL_PROVIDER=ses", () => {
       "validation_error",
     ],
     [
-      "an unverified MAIL FROM domain",
-      new MailFromDomainNotVerifiedException({ message: "no", ...meta(400) }),
+      "BadRequestException",
+      new BadRequestException({ message: "bad", ...meta(400) }),
       400,
       "validation_error",
+    ],
+    // The account or its setup, not this email: nothing went, and a later try can succeed.
+    [
+      "an unverified MAIL FROM domain",
+      new MailFromDomainNotVerifiedException({ message: "no", ...meta(400) }),
+      429,
+      "application_error",
     ],
     [
       "a paused account",
       new SendingPausedException({ message: "paused", ...meta(400) }),
-      400,
-      "validation_error",
+      429,
+      "application_error",
+    ],
+    [
+      "a suspended account",
+      new AccountSuspendedException({ message: "suspended", ...meta(400) }),
+      429,
+      "application_error",
+    ],
+    [
+      "a missing configuration set",
+      new NotFoundException({ message: "no config set", ...meta(404) }),
+      429,
+      "application_error",
+    ],
+    [
+      "denied access",
+      Object.assign(new Error("AccessDeniedException"), {
+        name: "AccessDeniedException",
+        ...meta(403),
+      }),
+      429,
+      "application_error",
+    ],
+    [
+      "unknown keys",
+      Object.assign(new Error("UnrecognizedClientException"), {
+        name: "UnrecognizedClientException",
+        ...meta(403),
+      }),
+      429,
+      "application_error",
+    ],
+    [
+      "a wrong secret",
+      Object.assign(new Error("SignatureDoesNotMatch"), {
+        name: "SignatureDoesNotMatch",
+        ...meta(403),
+      }),
+      429,
+      "application_error",
+    ],
+    [
+      "any other 403",
+      Object.assign(new Error("SomethingNew"), { name: "SomethingNew", ...meta(403) }),
+      429,
+      "application_error",
+    ],
+    [
+      "no keys found by the SDK",
+      Object.assign(new Error("CredentialsProviderError"), { name: "CredentialsProviderError" }),
+      429,
+      "application_error",
+    ],
+    [
+      "any other client error",
+      new ConflictException({ message: "conflict", ...meta(409) }),
+      500,
+      "application_error",
     ],
     [
       "a 503",
@@ -266,7 +334,7 @@ describe("getMailer with EMAIL_PROVIDER=ses", () => {
     expect(result.error!.message).toMatch(/^SES /);
   });
 
-  it("lets claimAndSend free the claim on SES throttling, and keep it on anything else", async () => {
+  it("lets claimAndSend free the claim on SES throttling or a broken setup, and keep it on a refusal", async () => {
     const spec = {
       to: "reader@example.com",
       stage: "report_ready",
@@ -274,6 +342,10 @@ describe("getMailer with EMAIL_PROVIDER=ses", () => {
     } as Parameters<typeof sendKitEmail>[1];
     mockSesSend.mockRejectedValueOnce(
       new TooManyRequestsException({ message: "slow down", ...meta(429) })
+    );
+    expect(await sendKitEmail(getMailer(), spec)).toMatchObject({ sent: false, retry: true });
+    mockSesSend.mockRejectedValueOnce(
+      new SendingPausedException({ message: "paused", ...meta(400) })
     );
     expect(await sendKitEmail(getMailer(), spec)).toMatchObject({ sent: false, retry: true });
     mockSesSend.mockRejectedValueOnce(new MessageRejected({ message: "rejected", ...meta(400) }));

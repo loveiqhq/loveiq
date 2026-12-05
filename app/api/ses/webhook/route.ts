@@ -29,7 +29,7 @@ type SesPeek = { eventType?: unknown; bounce?: { bounceType?: unknown } } | null
 async function alertOps(text: string) {
   await notifySlack({
     channel: "ops",
-    kind: "ses_webhook_rejected",
+    kind: "ses_webhook",
     text: `:no_entry_sign: SES webhook: ${text}`,
     username: "ops_alerts",
   });
@@ -58,7 +58,14 @@ export async function POST(request: Request) {
   // event without a word: ops hears of it.
   if (message.TopicArn !== topicArn) {
     logger.warn({ topicArn: message.TopicArn }, "SES webhook: a message from another topic");
-    await alertOps("a message from another SNS topic was refused. Check SES_SNS_TOPIC_ARN.");
+    // Anyone can post another account's ARN: only one of our own account's topics (a topic set up
+    // wrong) is worth ops' time.
+    const account = topicArn.split(":")[4];
+    if (account && message.TopicArn.split(":")[4] === account) {
+      await alertOps(
+        "a message from another of our SNS topics was refused. Check SES_SNS_TOPIC_ARN."
+      );
+    }
     return NextResponse.json({ error: "Invalid request." }, { status: 403 });
   }
   let verified: boolean;
@@ -92,6 +99,9 @@ export async function POST(request: Request) {
   }
   if (message.Type === "UnsubscribeConfirmation") {
     logger.warn({ topicArn }, "SES webhook: SNS subscription removed, no more SES events arrive");
+    await alertOps(
+      "the SNS subscription was removed: bounces and complaints no longer arrive. Re-subscribe /api/ses/webhook."
+    );
     return NextResponse.json({ ok: true });
   }
 

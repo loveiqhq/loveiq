@@ -45,10 +45,36 @@ const THROTTLED = new Set([
 ]);
 
 /**
- * An SES failure in Resend's terms, for the callers' existing handling: a 429 sent nothing and a
- * later try is fine (claimAndSend frees its claim); a refusal (MessageRejected, an unverified
- * sender, a paused or suspended account, a bad request) is a 4xx and would be refused again;
- * anything else (a 5xx, a timeout, no answer) may have sent it and is a 5xx.
+ * SES or IAM refusing the account or its setup, not this email: a paused or suspended account, an
+ * unverified MAIL FROM domain, a missing configuration set, denied access, bad or expired keys.
+ * Nothing went, and every email would fail alike until it is fixed.
+ */
+const SETUP = new Set([
+  "AccountSuspendedException",
+  "SendingPausedException",
+  // eslint-disable-next-line no-secrets/no-secrets -- SES error name, not a secret
+  "MailFromDomainNotVerifiedException",
+  "NotFoundException",
+  "AccessDeniedException",
+  "UnrecognizedClientException",
+  "InvalidClientTokenId",
+  // eslint-disable-next-line no-secrets/no-secrets -- AWS error name, not a secret
+  "InvalidSignatureException",
+  "SignatureDoesNotMatch",
+  "ExpiredToken",
+  "ExpiredTokenException",
+  "CredentialsProviderError",
+]);
+
+/** SES refusing this email itself: it would be refused again. */
+const REFUSED = new Set(["MessageRejected", "BadRequestException"]);
+
+/**
+ * An SES failure in Resend's terms, for the callers' existing handling. A 429 sent nothing and a
+ * later try is fine (claimAndSend frees its claim): throttling, the quota, and a broken account or
+ * setup, so an SES outage never settles every due email as failed for good. A refusal of this
+ * email (MessageRejected, a bad request) is a 4xx and would be refused again. Anything else (a
+ * 5xx, a timeout, no answer) may have sent it and is a 5xx.
  */
 function sesFailure(err: unknown): SendResult {
   const e = (err ?? {}) as {
@@ -61,9 +87,10 @@ function sesFailure(err: unknown): SendResult {
   const message = `SES ${name}: ${typeof e.message === "string" ? e.message : String(err)}`;
   const status = typeof e.$metadata?.httpStatusCode === "number" ? e.$metadata.httpStatusCode : 0;
   if (THROTTLED.has(name) || status === 429) return failed("rate_limit_exceeded", message, 429);
-  const client = status >= 400 && status < 500;
-  if (client || e.$fault === "client")
-    return failed("validation_error", message, client ? status : 400);
+  if (SETUP.has(name) || status === 403) return failed("application_error", message, 429);
+  if (REFUSED.has(name)) {
+    return failed("validation_error", message, status >= 400 && status < 500 ? status : 400);
+  }
   return failed("application_error", message, status >= 500 ? status : 500);
 }
 
@@ -100,10 +127,11 @@ function sesMailer(): Mailer {
         const accessKeyId = process.env.SES_ACCESS_KEY_ID;
         const secretAccessKey = process.env.SES_SECRET_ACCESS_KEY;
         if (!accessKeyId || !secretAccessKey) {
+          // A setup failure like any other: nothing went, and a later try may find the keys.
           return failed(
             "missing_api_key",
             "SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is not set",
-            401
+            429
           );
         }
         // Never sent as something else: no React rendering, templates or scheduling on this side.

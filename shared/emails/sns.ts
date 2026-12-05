@@ -89,7 +89,7 @@ async function signingCert(url: string): Promise<X509Certificate> {
  */
 export async function verifySnsSignature(m: SnsMessage): Promise<boolean> {
   const certUrl = snsUrl(m.SigningCertURL, m.TopicArn);
-  if (!certUrl || !CERT_PATH.test(certUrl.pathname) || certUrl.search) return false;
+  if (!certUrl || !CERT_PATH.test(certUrl.pathname) || certUrl.search || certUrl.hash) return false;
   let signed = "";
   for (const field of SIGNED[m.Type]) {
     const value = m[field];
@@ -97,7 +97,9 @@ export async function verifySnsSignature(m: SnsMessage): Promise<boolean> {
     if (typeof value !== "string") return false;
     signed += `${field}\n${value}\n`;
   }
-  const cert = await signingCert(m.SigningCertURL);
+  // Fetched and kept under the normalised address: spellings of one address (case, :443) are one
+  // entry, so nobody can grow the cache by varying how they write it.
+  const cert = await signingCert(certUrl.origin + certUrl.pathname);
   return createVerify(m.SignatureVersion === "1" ? "RSA-SHA1" : "RSA-SHA256")
     .update(signed, "utf8")
     .verify(cert.publicKey, m.Signature, "base64");
@@ -118,6 +120,14 @@ const SES_TYPES = new Map([
 
 type Recipients = Array<{ emailAddress?: unknown }>;
 
+/** "Not sent: the address is on a suppression list", as a bounce's or a complaint's subtype. */
+const SUPPRESSED = new Set([
+  "Suppressed",
+  "OnAccountSuppressionList",
+  "OnTenantSuppressionList",
+  "EmailValidationSuppressed",
+]);
+
 /** The parts of an SES event (SES's event publishing format) that are read. */
 interface SesEvent {
   eventType?: string;
@@ -128,7 +138,11 @@ interface SesEvent {
     timestamp?: unknown;
     bouncedRecipients?: Recipients;
   };
-  complaint?: { timestamp?: unknown; complainedRecipients?: Recipients };
+  complaint?: {
+    timestamp?: unknown;
+    complaintSubType?: unknown;
+    complainedRecipients?: Recipients;
+  };
   delivery?: { timestamp?: unknown };
   open?: { timestamp?: unknown };
   click?: { timestamp?: unknown; link?: unknown; userAgent?: unknown };
@@ -139,24 +153,29 @@ interface SesEvent {
  * An SES event (an SNS notification's Message) as the shared handler takes it, or null when there
  * is nothing to do with it. A permanent bounce is the hard bounce that suppresses the address, and
  * SES refusing an address already on a suppression list is Resend's email.suppressed (suppressed,
- * no ops alert). A soft bounce (Transient, Undetermined) suppresses and counts nothing.
+ * no ops alert). A soft bounce (Transient, Undetermined) suppresses and counts nothing. "Not sent,
+ * the address is on a suppression list" is email.suppressed, as a bounce or as a complaint.
  */
 export function normaliseSesEvent(raw: unknown): EmailEvent | null {
   const e = (raw ?? {}) as SesEvent;
   const mail = e.mail;
   let type = SES_TYPES.get(String(e.eventType));
   if (!type || !mail) return null;
-  if (e.bounce) {
-    if (e.bounce.bounceType !== "Permanent") return null;
-    const sub = e.bounce.bounceSubType;
-    if (sub === "OnAccountSuppressionList" || sub === "Suppressed") type = "email.suppressed";
+  if (SUPPRESSED.has(String(e.bounce?.bounceSubType ?? e.complaint?.complaintSubType))) {
+    type = "email.suppressed";
+  } else if (e.bounce && e.bounce.bounceType !== "Permanent") {
+    return null;
   }
-  // The address the event is about: the bounced, complaining or delayed one, else the first sent to.
-  const to =
-    e.bounce?.bouncedRecipients?.[0]?.emailAddress ??
-    e.complaint?.complainedRecipients?.[0]?.emailAddress ??
-    e.deliveryDelay?.delayedRecipients?.[0]?.emailAddress ??
-    mail.destination?.[0];
+  // The address the event is about, if we sent to it: a bounce's Final-Recipient can be a forward
+  // target we never mailed. Otherwise the first address sent to.
+  const named = (e.bounce?.bouncedRecipients ??
+    e.complaint?.complainedRecipients ??
+    e.deliveryDelay?.delayedRecipients)?.[0]?.emailAddress;
+  const same = (a: unknown) =>
+    typeof a === "string" &&
+    typeof named === "string" &&
+    a.trim().toLowerCase() === named.trim().toLowerCase();
+  const to = mail.destination?.find(same) ?? mail.destination?.[0];
   const tags = Object.entries((mail.tags ?? {}) as Record<string, unknown>).flatMap(([name, v]) =>
     Array.isArray(v) && typeof v[0] === "string" ? [{ name, value: v[0] }] : []
   );

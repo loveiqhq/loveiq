@@ -173,14 +173,15 @@ and MAIL FROM `bounce.loveiq.org` verify.
 2. **Subscribe the webhook**: an HTTPS subscription on that topic to
    `https://www.loveiq.org/api/ses/webhook`, with raw message delivery off (the webhook checks
    SNS's signed envelope). It confirms itself: the subscription reads "Confirmed" and the log has
-   `SES webhook: SNS subscription confirmed`. Give it a delivery policy that retries for longer
-   than the default (3 tries), so a short database outage doesn't lose a bounce.
+   `SES webhook: SNS subscription confirmed`. The topic's delivery policy already retries for an
+   hour, and only SES in our account may publish to it (both set 5 Dec 2026).
 3. **Switch**: set `EMAIL_PROVIDER=ses` and deploy. `/api/health` now needs the SES keys, and the
    admin health page shows "Amazon SES (Email)".
 4. **Watch the first sends**: `email_message_event` rows keyed by SES message ids
    (`resend_id`, about 60 characters), deliveries and opens arriving, AP-Analytics' Emails page
-   still counting, and no `ses_webhook_rejected` alert in the ops channel. A refused send logs
-   `SES <error>: …`.
+   still counting, and no `ses_webhook` alert in the ops channel (a refused message from one of our
+   own topics, or a removed subscription). A refused send logs `SES <error>: …`; a broken
+   account or setup (paused, unverified, bad keys) leaves due emails to retry, not failed.
 
 **Rollback**: unset `EMAIL_PROVIDER` and deploy. Sends go back to Resend at once; events of
 emails SES already sent keep arriving and are handled. Keep the Resend webhook until Resend is

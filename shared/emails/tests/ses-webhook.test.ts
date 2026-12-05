@@ -214,11 +214,33 @@ describe("ses webhook: only signed messages from our topic", () => {
     ["a path that only ends in its name", `https://sns.eu-central-1.amazonaws.com/uploads/${cert}`],
     ["another file name", "https://sns.eu-central-1.amazonaws.com/evil.pem"],
     ["a query string", `${CERT_URL}?x=1`],
+    ["a fragment", `${CERT_URL}#x`],
     ["no .pem", "https://sns.eu-central-1.amazonaws.com/SimpleNotificationService-6aad65c2.txt"],
   ])("refuses a signing certificate on %s without fetching it", async (_label, certUrl) => {
     const res = await post(notification(sesEvent("Delivery"), { SigningCertURL: certUrl }));
     expect(res.status).toBe(401);
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses another account's topic too, without alerting ops: anyone can post its ARN", async () => {
+    const other = "arn:aws:sns:eu-central-1:111122223333:loveiq-ses-events";
+    const res = await post(notification(sesEvent("Delivery"), { TopicArn: other }));
+    expect(res.status).toBe(403);
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockSlack).not.toHaveBeenCalled();
+  });
+
+  it("keeps one certificate per address, however it is written (case, :443)", async () => {
+    const path = "/SimpleNotificationService-c0ffee0123456789.pem";
+    const spelled = `https://SNS.EU-CENTRAL-1.AMAZONAWS.COM:443${path}`;
+    expect(
+      (await post(notification(sesEvent("Delivery"), { SigningCertURL: spelled }))).status
+    ).toBe(200);
+    const plain = `https://sns.eu-central-1.amazonaws.com${path}`;
+    expect((await post(notification(sesEvent("Delivery"), { SigningCertURL: plain }))).status).toBe(
+      200
+    );
+    expect(calls(".pem").map((c) => c[0])).toEqual([plain]);
   });
 
   it("refuses another topic's message before fetching anything", async () => {
@@ -326,6 +348,7 @@ describe("ses webhook: each SES event, handled as Resend's", () => {
         bouncedRecipients: [{ emailAddress: "Gone@Example.com" }],
       },
     });
+    bounce.mail.destination = ["Gone@Example.com"];
     expect((await post(notification(bounce))).status).toBe(200);
     expect(mockAddToSuppression).toHaveBeenCalledWith("gone@example.com", "hard_bounce", {
       ifAbsent: true,
@@ -341,6 +364,7 @@ describe("ses webhook: each SES event, handled as Resend's", () => {
         bouncedRecipients: [{ emailAddress: "old@example.com" }],
       },
     });
+    bounce.mail.destination = ["old@example.com"];
     await post(notification(bounce));
     expect(mockAddToSuppression).toHaveBeenCalledWith("old@example.com", "hard_bounce", {
       ifAbsent: true,
@@ -368,9 +392,24 @@ describe("ses webhook: each SES event, handled as Resend's", () => {
         complainedRecipients: [{ emailAddress: "angry@example.com" }],
       },
     });
+    complaint.mail.destination = ["angry@example.com"];
     await post(notification(complaint));
     expect(mockAddToSuppression).toHaveBeenCalledWith("angry@example.com", "complaint");
     expect(mockSlack).toHaveBeenCalledWith(expect.objectContaining({ kind: "email_complaint" }));
+  });
+
+  it("treats a 'complaint' for an address already on the suppression list as a send SES refused", async () => {
+    const complaint = sesEvent("Complaint", {
+      complaint: {
+        complaintSubType: "OnAccountSuppressionList",
+        complainedRecipients: [{ emailAddress: "reader@example.com" }],
+      },
+    });
+    await post(notification(complaint));
+    expect(mockAddToSuppression).toHaveBeenCalledWith("reader@example.com", "hard_bounce", {
+      ifAbsent: true,
+    });
+    expect(mockSlack).not.toHaveBeenCalled();
   });
 
   it("counts survey paused's A/B tallies, the emails AP-Analytics can name no reader for", async () => {
@@ -446,7 +485,7 @@ describe("ses webhook: what SES's events don't share with Resend's", () => {
     );
   });
 
-  it("only notes an unsubscribed topic", async () => {
+  it("tells ops when the topic's subscription is removed", async () => {
     const res = await post(
       sign({
         Type: "UnsubscribeConfirmation",
@@ -464,6 +503,12 @@ describe("ses webhook: what SES's events don't share with Resend's", () => {
     expect(logger.warn).toHaveBeenCalledWith(
       expect.anything(),
       expect.stringContaining("subscription removed")
+    );
+    expect(mockSlack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: "ops",
+        text: expect.stringContaining("the SNS subscription was removed"),
+      })
     );
   });
 
@@ -512,11 +557,37 @@ describe("normaliseSesEvent: SES's event types under Resend's names", () => {
     });
   });
 
-  it("names the bounced, complaining or delayed address, not the first one sent to", () => {
+  it("names the bounced, complaining or delayed address when it is one we sent to", () => {
     const delayed = sesEvent("DeliveryDelay", {
       deliveryDelay: { delayedRecipients: [{ emailAddress: "slow@example.com" }] },
     });
-    expect(normaliseSesEvent(delayed)?.data.to).toEqual(["slow@example.com"]);
+    delayed.mail.destination = ["first@example.com", "Slow@Example.com"];
+    expect(normaliseSesEvent(delayed)?.data.to).toEqual(["Slow@Example.com"]);
+  });
+
+  it("names the address sent to when a bounce names one we never mailed (a forward target)", () => {
+    const bounce = sesEvent("Bounce", {
+      bounce: {
+        bounceType: "Permanent",
+        bouncedRecipients: [{ emailAddress: "fwd@elsewhere.example" }],
+      },
+    });
+    expect(normaliseSesEvent(bounce)?.data.to).toEqual(["Reader@Example.com"]);
+  });
+
+  it.each([
+    ["a bounce", "Suppressed"],
+    ["a bounce", "OnAccountSuppressionList"],
+    ["a bounce", "OnTenantSuppressionList"],
+    ["a bounce", "EmailValidationSuppressed"],
+    ["a complaint", "OnAccountSuppressionList"],
+    ["a complaint", "OnTenantSuppressionList"],
+  ])("reads %s with subtype %s as email.suppressed", (kind, subType) => {
+    const raw =
+      kind === "a bounce"
+        ? sesEvent("Bounce", { bounce: { bounceType: "Permanent", bounceSubType: subType } })
+        : sesEvent("Complaint", { complaint: { complaintSubType: subType } });
+    expect(normaliseSesEvent(raw)?.type).toBe("email.suppressed");
   });
 
   it("takes the event's own time, else the send's", () => {
