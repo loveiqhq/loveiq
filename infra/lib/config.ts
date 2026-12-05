@@ -128,11 +128,6 @@ export function repositoryName(cfg: StageConfig): string {
   return cfg.stage === "staging" ? "loveiq-web" : `loveiq-${cfg.stage}-web`;
 }
 
-/** Plain-string secret: CloudFront sends it as X-Origin-Verify, Caddy requires it. */
-export function originVerifySecretName(cfg: StageConfig): string {
-  return `loveiq/${cfg.stage}/origin-verify`;
-}
-
 /**
  * Secrets live in SSM Parameter Store (since 5 Dec 2026), created by hand or script, never by
  * CloudFormation, so no value is ever in a template:
