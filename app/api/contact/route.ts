@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { fromAddress, getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { scheduleAfterResponse } from "@shared/http/after-response";
@@ -185,6 +185,11 @@ export async function POST(request: Request) {
 
   const { firstName, lastName, phone, email, message, captcha } = parsed.data;
 
+  // No email can go without the SES keys: say so before spending a captcha check on it.
+  if (!sesKeysSet()) {
+    return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
+  }
+
   // End of gate (CSRF + rate limit + parse). Captcha begins next.
   const tGate = performance.now();
 
@@ -225,8 +230,10 @@ export async function POST(request: Request) {
 
   const from = fromAddress();
 
-  const sendEmail = () =>
-    Promise.race([
+  // The mailer answers a refused or failed send with { error } instead of throwing: count that as a
+  // failure too, so the retry and the 500 below see it rather than reporting the message as sent.
+  const sendEmail = async () => {
+    const { error } = await Promise.race([
       getResend().emails.send({
         from,
         to: contactToEmail!,
@@ -244,6 +251,8 @@ export async function POST(request: Request) {
         setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
+    if (error) throw new Error(`${error.name}: ${error.message}`);
+  };
 
   const resendStart = Date.now();
   try {
