@@ -245,10 +245,19 @@ describe("host", () => {
     expect(JSON.stringify(doc.Content.mainSteps)).toContain("@{{ ImageDigest }}");
   });
 
-  it("keeps the retired Secrets Manager secrets on a deploy, never deletes them", () => {
+  it("keeps no secret in Secrets Manager: the database password comes from Parameter Store", () => {
     for (const t of [prod.host, staging.host, prod.data, staging.data]) {
-      const secrets = Object.values(t.findResources("AWS::SecretsManager::Secret"));
-      for (const s of secrets) expect(s.DeletionPolicy).toBe("Retain");
+      t.resourceCountIs("AWS::SecretsManager::Secret", 0);
+      t.resourceCountIs("AWS::SecretsManager::SecretTargetAttachment", 0);
+    }
+    for (const [t, stage] of [
+      [prod.data, "prod"],
+      [staging.data, "staging"],
+    ] as const) {
+      t.hasResourceProperties("AWS::RDS::DBInstance", {
+        MasterUsername: "loveiq_admin",
+        MasterUserPassword: `{{resolve:ssm-secure:/loveiq/${stage}/db/master-password}}`,
+      });
     }
   });
 
