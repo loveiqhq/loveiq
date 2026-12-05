@@ -18,7 +18,6 @@ import { Construct } from "constructs";
 import {
   StageConfig,
   appParameterPath,
-  dbParameterPath,
   originVerifyParameterName,
   originVerifySecretName,
   repositoryName,
@@ -190,13 +189,11 @@ export class HostStack extends Stack {
       })
     );
     // AmazonSSMManagedInstanceCore lets every instance read ANY parameter by name, and both stages
-    // share this account. An explicit deny beats that allow: no host reads the other stage's
-    // parameters, nor its own database logins (it never needed them).
-    const other = cfg.stage === "prod" ? "staging" : "prod";
-    const denied = [`/loveiq/${other}`, dbParameterPath(cfg)];
+    // share this account. An explicit deny beats that allow: the host reads its own two things above
+    // and no other parameter at all (the other stage's, its own database logins, anything added later).
     role.addToPolicy(
       new iam.PolicyStatement({
-        sid: "NoOtherStageNoDatabaseLogins",
+        sid: "OnlyItsOwnParameters",
         effect: iam.Effect.DENY,
         actions: [
           "ssm:GetParameter",
@@ -204,7 +201,11 @@ export class HostStack extends Stack {
           "ssm:GetParametersByPath",
           "ssm:GetParameterHistory",
         ],
-        resources: denied.flatMap((p) => [param("*", p), param("*", `${p}/*`)]),
+        notResources: [
+          param(this.region, appParameterPath(cfg)),
+          param(this.region, `${appParameterPath(cfg)}/*`),
+          param("us-east-1", originVerifyParameterName(cfg)),
+        ],
       })
     );
     // Container logs (web, jobs, cron, caddy, ...), shipped by Vector with this role

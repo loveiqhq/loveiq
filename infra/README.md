@@ -94,7 +94,8 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
   CloudFront. IMDSv2 is required.
 - Secrets are in SSM Parameter Store (since 5 Dec 2026). `AmazonSSMManagedInstanceCore` lets every
   instance read any parameter by name, and prod and staging share an account, so each host's role
-  has an explicit deny on the other stage's parameters and on its own `/loveiq/<stage>/db` logins.
+  denies every parameter except its own app path and origin value (the other stage's and its own
+  `/loveiq/<stage>/db` logins included).
   No template holds a value: parameters are made by hand or script, never by CloudFormation.
 - WAF starts in count mode. After a week with no false positives, set `waf: "block"` for prod
   in `infra/lib/config.ts`.
