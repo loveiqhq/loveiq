@@ -84,7 +84,10 @@ Resend's daily tallies (`email_experiment_event`). Survey done, the receipts and
 report emails count from `EMAIL_TAGS_FROM` (11 Nov 2026): before, their tallies also held staging's
 test emails, which reach production's webhook through the same Resend account. "Promotional
 emails" is in the sidebar as "soon" until the first campaign; a send under its own stage shows on
-Emails, under "Not tied to an assessment", from its first send.
+Emails, under "Not tied to an assessment", from its first send. The overall page's All emails by
+template counts every send by the `template` tag each one names (`resend_webhook_event`, read by
+`ap_email_templates`): sent, delivered, opened, clicked, bounced and spam complaints, by the day
+each email was sent, the team's own emails included and test addresses left out.
 
 Mira (beta) lays out Marcus's four "MVP success" boards from Mira's own tables, with the
 design's definitions. A conversation is a person's messages split wherever more than 30 minutes

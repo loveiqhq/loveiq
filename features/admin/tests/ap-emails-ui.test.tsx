@@ -7,6 +7,7 @@ import {
   type EmailsData,
   type Msg,
   type NewsletterData,
+  type TemplateGroup,
 } from "@features/admin/server/ap/emails";
 import { parseFilters } from "@features/admin/server/ap/filters";
 
@@ -58,7 +59,7 @@ const msg = (stage: string, day: string, over: Partial<Msg> = {}): Msg => ({
   ...over,
 });
 
-function payload(scope: "overall" | "assessment") {
+function payload(scope: "overall" | "assessment", templates: TemplateGroup[] | null = null) {
   const data: EmailsData = {
     msgs: [
       ...Array.from({ length: 24 }, (_, i) =>
@@ -77,6 +78,7 @@ function payload(scope: "overall" | "assessment") {
     data,
     previous: null,
     filters: parseFilters({ period: "custom", from: "2026-11-11", to: "2026-11-17" }, "2026-11-20"),
+    templates,
     scope,
     today: "2026-11-20",
     now: new Date("2026-11-20T09:00:00Z"),
@@ -151,6 +153,7 @@ describe("the Emails page", () => {
       "By assessment",
       "By newsletter",
       "Every email",
+      "All emails by template",
       "Week by week",
     ]) {
       expect(screen.getByRole("heading", { name: h })).toBeTruthy();
@@ -160,6 +163,39 @@ describe("the Emails page", () => {
       scope: "overall",
       fixed: ["funnel", "source", "device", "tier", "visitor"],
     });
+  });
+
+  it("lists every email by its template on the overall page, or says it couldn't be read", () => {
+    const signIn: TemplateGroup = {
+      template: "mira_sign_in",
+      delivered: true,
+      opened: false,
+      clicked: true,
+      bounced: false,
+      complained: false,
+      n: 4,
+    };
+    view.payload = payload("overall", [signIn]);
+    render(<ApEmails scope="overall" />);
+    const card = screen
+      .getByRole("heading", { name: "All emails by template" })
+      .closest("section")!;
+    const row = within(card)
+      .getByRole("rowheader", { name: "mira_sign_in" })
+      .closest('[role="row"]') as HTMLElement;
+    expect(
+      within(row)
+        .getAllByRole("cell")
+        .map((c) => c.textContent)
+    ).toEqual(["4", "4", "100.0%", "4", "100.0%", "4", "100.0%", "0", "0"]);
+    cleanup();
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    expect(screen.getByText(/counts by template couldn’t be loaded just now/)).toBeTruthy();
+    cleanup();
+    view.payload = payload("assessment", [signIn]);
+    render(<ApEmails scope="assessment" />);
+    expect(screen.queryByRole("heading", { name: "All emails by template" })).toBeNull();
   });
 
   it("lists each email with its versions under it, and a goal it can't read as not tracked", () => {
