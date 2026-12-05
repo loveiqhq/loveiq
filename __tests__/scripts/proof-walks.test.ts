@@ -323,7 +323,7 @@ describe("storing the proof walks", () => {
       walk("done--desktop-chrome", {
         "walk.json": {
           startedAt: "2026-10-01T02:41:00Z",
-          origin: "https://loveiq-staging-git-main-loveiq.vercel.app",
+          origin: "https://staging.loveiq.org",
           planted: ["tapped a report heading four times in under a second"],
           plantFailures: ["closing the paywall with backdrop left it open"],
         },

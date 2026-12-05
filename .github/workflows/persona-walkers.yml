@@ -30,7 +30,7 @@ on:
         type: boolean
         default: true
       proof:
-        description: "Also run the UX checker's proof walks and the purchase-sequence walk (production's code, staging's database)"
+        description: "Also run the UX checker's proof walks and the purchase-sequence walk"
         type: boolean
         default: true
 
@@ -189,10 +189,12 @@ jobs:
           jq -n --arg text "$text" '{text: $text}' |
             curl -sS --fail -X POST -H 'Content-type: application/json' --data @- "$SLACK_BRAIN_WEBHOOK_URL"
 
-  # The UX checker's proof (features/ux-signals): four walks a night of production's code on
-  # staging's database (walk.ts MAIN_ON_STAGING), each planting behaviours on purpose and so
-  # knowing the truth of what it did. check-signals.ts stores each walk's events and truth,
-  # and Jarvis's ux_signals shows a signal only once its measure is right on 80% of them.
+  # The UX checker's proof (features/ux-signals): four walks a night on staging, each planting
+  # behaviours on purpose and so knowing the truth of what it did. check-signals.ts stores
+  # each walk's events and truth, and Jarvis's ux_signals shows a signal only once its measure
+  # is right on 80% of them. Until Vercel was retired (3 Dec 2026) they walked Vercel's build
+  # of main on staging's database. Nothing on AWS serves that, and the staging branch carries
+  # main (merged in as main moves), so they walk staging.loveiq.org like the walks above.
   # Not judged and nothing posted; its own runner, alongside the walks above. The log says
   # counts only: this repository and its logs are public. After them, on the same code, the
   # purchase-sequence walk (below), which does post when it fails.
@@ -219,7 +221,6 @@ jobs:
         env:
           STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD }}
           WALK_OUT: ${{ runner.temp }}/proof
-          WALK_ORIGIN: https://loveiq-staging-git-main-loveiq.vercel.app
         run: |
           set -uo pipefail
           mkdir -p "$WALK_OUT"
@@ -254,8 +255,8 @@ jobs:
 
       # What broke on production on 2026-10-06 (#524), which no walk caught because each
       # bought once: another archetype's report bought from "Other Archetypes" first, then the
-      # walk's own (walk.ts --sequence other-first). On production's code, like the proof
-      # walks: the staging branch does not carry that fix. Its own folder: check-signals.ts
+      # walk's own (walk.ts --sequence other-first). On staging, like the proof walks: the
+      # staging branch carries main, and with it that fix. Its own folder: check-signals.ts
       # would count a walk with no truth as a proof walk that stopped. A phone and a desktop
       # on alternate nights, the next persona every second night. A failed check stops the
       # walk and fails the job.
@@ -265,7 +266,6 @@ jobs:
         env:
           STAGING_PASSWORD: ${{ secrets.STAGING_PASSWORD }}
           WALK_OUT: ${{ runner.temp }}/sequence
-          WALK_ORIGIN: https://loveiq-staging-git-main-loveiq.vercel.app
         run: |
           set -uo pipefail
           day=$(( $(date -u +%s) / 86400 ))
@@ -287,7 +287,7 @@ jobs:
           if [ -z "${SLACK_BRAIN_WEBHOOK_URL:-}" ]; then exit 0; fi
           why=$(jq -rs 'map(.stoppedAt // empty) | first // "no reason recorded"' "$WALK_OUT"/*/walk.json 2>/dev/null) ||
             why="its record could not be read"
-          lead=":walking: Buying another archetype's report first, then your own, failed on production's code (staging's database)"
+          lead=":walking: Buying another archetype's report first, then your own, failed on staging"
           run="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           # Escaped for Slack: the reason can quote words from a page.
           jq -n --arg lead "$lead" --arg why "$why" --arg run "$run" \
