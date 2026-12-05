@@ -370,7 +370,10 @@ async function main(): Promise<void> {
         subject: email.subject,
         html: email.html,
         text: email.text,
-        tags: [{ name: "stage", value: "trial" }],
+        tags: [
+          { name: "template", value: "trial" },
+          { name: "stage", value: "trial" },
+        ],
       });
       console.log(
         error

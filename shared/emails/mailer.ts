@@ -12,9 +12,22 @@ type Send = Resend["emails"]["send"];
 type SendResult = Awaited<ReturnType<Send>>;
 type ErrorName = NonNullable<SendResult["error"]>["name"];
 
-/** All a caller uses of a Resend client. */
+/**
+ * A send's tags, its template first: which email it is (snake_case, as `mira_sign_in`, or the
+ * email's stage). Both services echo the tags on every event of the email, so the webhook counts
+ * each template's deliveries, opens, clicks, bounces and complaints (resend_webhook_event.template).
+ * Letters, digits, _ and - only, as SES and Resend take a tag.
+ */
+type Tags = [{ name: "template"; value: string }, ...Array<{ name: string; value: string }>];
+
+/** All a caller uses of a Resend client: a send that names its template. */
 export interface Mailer {
-  emails: { send: Send };
+  emails: {
+    send: (
+      payload: Parameters<Send>[0] & { tags: Tags },
+      options?: Parameters<Send>[1]
+    ) => ReturnType<Send>;
+  };
 }
 
 export const emailProvider = (): "resend" | "ses" =>

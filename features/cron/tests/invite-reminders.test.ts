@@ -386,6 +386,7 @@ describe("GET /api/cron/invite-reminders", () => {
         );
         expect(payload.html).toContain(`utm_campaign=invite_reminder_${expected}`);
         expect(payload.tags).toEqual([
+          { name: "template", value: `invite_reminder_${expected}` },
           { name: "stage", value: `invite_reminder_${expected}` },
           { name: "sub", value: "555" },
         ]);
@@ -415,6 +416,7 @@ describe("GET /api/cron/invite-reminders", () => {
     expect(body.reminder1Sent).toBe(1);
     const payload = mockResendSend.mock.calls[0]![0] as { html: string; tags?: unknown };
     expect(payload.tags).toEqual([
+      { name: "template", value: "invite_reminder_1" },
       { name: "stage", value: "invite_reminder_1" },
       { name: "sub", value: "555" },
     ]);

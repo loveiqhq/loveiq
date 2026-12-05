@@ -343,6 +343,7 @@ export async function GET(request: Request) {
             html: tpl.html,
             text: tpl.text,
             tags: [
+              { name: "template", value: reminder === 1 ? EMAIL_STAGES.c3 : EMAIL_STAGES.c4 },
               { name: "stage", value: reminder === 1 ? EMAIL_STAGES.c3 : EMAIL_STAGES.c4 },
               ...(submissionId ? [{ name: "sub", value: String(submissionId) }] : []),
             ],

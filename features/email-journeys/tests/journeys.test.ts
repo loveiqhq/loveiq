@@ -403,11 +403,13 @@ describe("the email journeys over eight days", () => {
     await runDays(2);
     const i2 = sentTo("gated@example.com")[0]!;
     expect(i2.tags).toEqual([
+      { name: "template", value: "what_199_opens" },
       { name: "stage", value: "what_199_opens" },
       { name: "sub", value: "1001" },
     ]);
     const s3 = sentTo("never@example.com")[0]!;
     expect(s3.tags).toEqual([
+      { name: "template", value: "pts_survey_waiting" },
       { name: "stage", value: "pts_survey_waiting" },
       { name: "offer", value: "pre" },
     ]);

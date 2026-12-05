@@ -61,6 +61,7 @@ async function emailOwner(subject: string, text: string): Promise<void> {
       to: process.env.MIRA_ALERT_EMAIL?.trim() || "ec@loveiq.org",
       subject,
       text,
+      tags: [{ name: "template", value: "mira_alert" }],
     }),
     new Promise<{ error: Error }>((resolve) =>
       setTimeout(() => resolve({ error: new Error("Resend timeout") }), 8_000)

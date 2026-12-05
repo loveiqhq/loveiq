@@ -39,6 +39,7 @@ export async function sendFundingEmail(
     subject: email.subject,
     html: email.html,
     text: email.text,
+    tags: [{ name: "template", value: "funding_radar" }],
   });
   if (res.error) throw new Error(res.error.message ?? "resend_error");
   return res.data?.id ?? null;

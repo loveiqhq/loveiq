@@ -350,6 +350,7 @@ async function send(
         // opens and clicks per reader (email_message_event), `exp` and `arm` count the subject
         // test per arm (email_experiment_event). Ids only, never the address.
         tags: [
+          { name: "template", value: STAGE },
           { name: "stage", value: STAGE },
           { name: "sub", value: String(row.survey_submission_id) },
           // Not for an admin's test: the subject test's daily counts are readers only.

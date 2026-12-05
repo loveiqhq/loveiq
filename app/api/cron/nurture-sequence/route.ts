@@ -508,6 +508,7 @@ async function sendOne(input: SendInput): Promise<{ ok: true } | { ok: false; re
         // the webhook can keep each email's delivery, opens and clicks per campaign
         // (email_message_event). Ids only, never the address; both pass Resend's [A-Za-z0-9_-].
         tags: [
+          { name: "template", value: input.stage },
           { name: "stage", value: input.stage },
           { name: "sub", value: String(input.submissionId) },
         ],

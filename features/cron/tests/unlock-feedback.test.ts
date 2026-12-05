@@ -304,6 +304,7 @@ describe("GET /api/cron/unlock-feedback: claim, send, record", () => {
     );
     expect(sent.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     expect(sent.tags).toEqual([
+      { name: "template", value: "unlock_feedback" },
       { name: "stage", value: "unlock_feedback" },
       { name: "sub", value: "201" },
       { name: "exp", value: "unlock_feedback_subject" },

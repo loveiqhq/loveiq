@@ -173,7 +173,7 @@ export async function sendSignInCode(email: string): Promise<boolean> {
   }
   const code = await mintSignInCode(email);
   if (!code) return false;
-  return sendNeutralEmail(email, signInCodeEmail(code));
+  return sendNeutralEmail(email, signInCodeEmail(code), "mira_sign_in");
 }
 
 /**
@@ -182,7 +182,9 @@ export async function sendSignInCode(email: string): Promise<boolean> {
  */
 export async function sendNeutralEmail(
   to: string,
-  content: { subject: string; html: string; text: string }
+  content: { subject: string; html: string; text: string },
+  /** Which email it is, the send's template tag (shared/emails/mailer.ts). */
+  template: string
 ): Promise<boolean> {
   if (!process.env.RESEND_API_KEY) {
     logger.error("mira: RESEND_API_KEY is not set, so no email can be sent");
@@ -195,6 +197,7 @@ export async function sendNeutralEmail(
       to,
       ...content,
       ...(replyTo() ? { replyTo: replyTo()! } : {}),
+      tags: [{ name: "template", value: template }],
     }),
     new Promise<{ error: Error }>((resolve) =>
       setTimeout(() => resolve({ error: new Error("Resend timeout") }), 8_000)

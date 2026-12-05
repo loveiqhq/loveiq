@@ -72,7 +72,7 @@ export async function sendKitEmail(resend: Mailer, spec: SendSpec): Promise<Send
         subject: spec.email.subject,
         html: spec.email.html,
         text: spec.email.text,
-        tags,
+        tags: [{ name: "template", value: spec.stage }, ...tags],
         headers: {
           "X-LoveIQ-Stage": spec.stage,
           ...(spec.listId

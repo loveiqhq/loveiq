@@ -238,6 +238,7 @@ describe("GET /api/cron/nurture-sequence", () => {
     expect(sent.html).toContain("from=email");
     // The webhook keeps this email's opens and clicks by these two tags: ids, no address.
     expect(sent.tags).toEqual([
+      { name: "template", value: "72h_no_unlock" },
       { name: "stage", value: "72h_no_unlock" },
       { name: "sub", value: "7" },
     ]);

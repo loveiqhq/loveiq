@@ -255,7 +255,7 @@ function message(
   slot: StoredSlot,
   now: Date,
   ics?: { method: "REQUEST" | "CANCEL"; sequence: number }
-) {
+): Parameters<Mailer["emails"]["send"]>[0] {
   const links = sessionLinks(userId);
   const email = sessionEmail(kind, { slot, links, googleUrl: slotView(slot, now).googleUrl, now });
   return {
@@ -264,6 +264,7 @@ function message(
     subject: email.subject,
     html: email.html,
     text: email.text,
+    tags: [{ name: "template", value: `mira_session_${kind.replace(/-/g, "_")}` }],
     // A cancellation is the last email to that address, with nothing left to stop, and after a
     // change of email the address being left must get no token (round-4 security SEC-R4-2).
     ...(isCancellation(kind)

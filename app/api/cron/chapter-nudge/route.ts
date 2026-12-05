@@ -322,6 +322,7 @@ async function sendOne(input: SendInput): Promise<"sent" | "failed"> {
         subject: input.subject,
         html: input.html,
         text: input.text,
+        tags: [{ name: "template", value: STAGE }],
         headers: {
           "X-LoveIQ-Stage": STAGE,
           "List-ID": "LoveIQ Nurture <nurture.send.loveiq.org>",

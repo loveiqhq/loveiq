@@ -230,7 +230,10 @@ export async function POST(request: Request) {
             html: tpl.html,
             text: tpl.text,
             // Echoed back on every Resend webhook, which is how the A/B result is read.
-            tags: emailExperimentTags(experiment, variant),
+            tags: [
+              { name: "template", value: "report_shared" },
+              ...emailExperimentTags(experiment, variant),
+            ],
             headers: {
               "X-LoveIQ-Variant": variant,
               ...(unsubscribeUrl && {

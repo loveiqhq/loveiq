@@ -1606,14 +1606,24 @@ describe("checkout fulfillment", () => {
           if (redesigned) {
             expect(sent.subject).toMatch(/your full report is open\. Here’s where to start$/);
             expect(sent.html).toContain("share=1");
-            expect(sent.tags[0]).toEqual({ name: "stage", value: "full_unlocked" });
-            expect(sent.tags[1]?.name).toBe("sub");
+            expect(sent.tags.slice(0, 2)).toEqual([
+              { name: "template", value: "full_unlocked" },
+              { name: "stage", value: "full_unlocked" },
+            ]);
+            expect(sent.tags[2]?.name).toBe("sub");
           } else {
             // Bought from another archetype's tile: today's email (it names that archetype).
             expect(sent.subject).not.toMatch(/Here’s where to start/);
             expect(sent.html).not.toContain("share=1");
-            expect(sent.tags.map((t) => t.name)).toEqual(["exp", "arm", "stage", "sub"]);
-            expect(sent.tags.slice(2)).toEqual([
+            expect(sent.tags.map((t) => t.name)).toEqual([
+              "template",
+              "exp",
+              "arm",
+              "stage",
+              "sub",
+            ]);
+            expect(sent.tags[0]).toEqual({ name: "template", value: "receipt_full_report" });
+            expect(sent.tags.slice(3)).toEqual([
               { name: "stage", value: "receipt_full_report" },
               { name: "sub", value: "70" },
             ]);

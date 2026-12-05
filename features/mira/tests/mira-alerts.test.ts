@@ -75,6 +75,7 @@ describe("alertTeam", () => {
         to: "ec@loveiq.org",
         subject: "Mira: test",
         text: expect.stringMatching(/^Something <happened>\.\n\nSent by /),
+        tags: [{ name: "template", value: "mira_alert" }],
       },
     ]);
     expect(fake.slack).toHaveBeenCalledWith(

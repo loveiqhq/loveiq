@@ -306,6 +306,7 @@ describe("the admin's test", () => {
     expect(sent.text).toContain("Hi Ana,");
     // Delivery is kept per reader; the subject test's daily counts leave tests out.
     expect(sent.tags).toEqual([
+      { name: "template", value: "unlock_feedback" },
       { name: "stage", value: "unlock_feedback" },
       { name: "sub", value: "2318" },
     ]);

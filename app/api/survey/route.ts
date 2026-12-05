@@ -1072,18 +1072,21 @@ export async function POST(request: Request) {
             // `stage` and `sub` keep this email's own events per reader (email_message_event).
             tags: redesign
               ? [
+                  { name: "template", value: redesign },
                   { name: "stage", value: redesign },
                   { name: "sub", value: String(submissionId) },
                   ...(claim ? [{ name: "journey", value: PAY_TO_START_JOURNEY }] : []),
                 ]
               : experiment
                 ? [
+                    { name: "template", value: EMAIL_STAGES.i1 },
                     ...emailExperimentTags(experiment, variant),
                     // The same stage as the redesign (I1), so it stays one email across the switch.
                     { name: "stage", value: EMAIL_STAGES.i1 },
                     { name: "sub", value: String(submissionId) },
                   ]
                 : [
+                    { name: "template", value: ptsEmail },
                     { name: "journey", value: PAY_TO_START_JOURNEY },
                     { name: "email", value: ptsEmail },
                     { name: "stage", value: ptsEmail },

@@ -165,8 +165,9 @@ describe("a survey submitted without the cookie", () => {
     const payload = mockEmailsSend.mock.calls[0]?.[0] as {
       tags: Array<{ name: string; value: string }>;
     };
-    expect(payload.tags.map((t) => t.name)).toEqual(["exp", "arm", "stage", "sub"]);
-    expect(payload.tags.slice(2)).toEqual([
+    expect(payload.tags.map((t) => t.name)).toEqual(["template", "exp", "arm", "stage", "sub"]);
+    expect(payload.tags[0]).toEqual({ name: "template", value: "report_ready" });
+    expect(payload.tags.slice(3)).toEqual([
       { name: "stage", value: "report_ready" },
       { name: "sub", value: "123" },
     ]);
@@ -186,6 +187,7 @@ describe("a survey submitted without the cookie", () => {
       expect(payload.subject).toBe("Alice, your Core Archetype is ready");
       expect(payload.html).toContain("Or paste this link into your browser");
       expect(payload.tags).toEqual([
+        { name: "template", value: "report_ready" },
         { name: "stage", value: "report_ready" },
         { name: "sub", value: "123" },
       ]);
@@ -217,6 +219,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
         };
         expect(payload.subject).toBe(subject);
         expect(payload.tags).toEqual([
+          { name: "template", value: stage },
           { name: "stage", value: stage },
           { name: "sub", value: "123" },
           { name: "journey", value: "pay_to_start" },
@@ -347,6 +350,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
     };
     expect(payload.subject).toBe("Your full report is ready, Alice");
     expect(payload.tags).toEqual([
+      { name: "template", value: "pts_report_unlocked" },
       { name: "journey", value: "pay_to_start" },
       { name: "email", value: "pts_report_unlocked" },
       { name: "stage", value: "pts_report_unlocked" },
@@ -374,6 +378,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
     expect(payload.html).toContain("You&rsquo;ve unlocked your Core Archetype.");
     expect(payload.html).not.toMatch(/full report is (ready|unlocked)/i);
     expect(payload.tags).toEqual([
+      { name: "template", value: "pts_initial_unlocked" },
       { name: "journey", value: "pay_to_start" },
       { name: "email", value: "pts_initial_unlocked" },
       { name: "stage", value: "pts_initial_unlocked" },
@@ -417,6 +422,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
     };
     expect(payload.subject).toBe("Your LoveIQ report is ready");
     expect(payload.tags).toEqual([
+      { name: "template", value: "pts_report_ready" },
       { name: "journey", value: "pay_to_start" },
       { name: "email", value: "pts_report_ready" },
       { name: "stage", value: "pts_report_ready" },

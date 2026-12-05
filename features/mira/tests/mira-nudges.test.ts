@@ -333,7 +333,10 @@ describe("runNudges", () => {
     expect(mail.headers["List-Unsubscribe"]).toContain("/api/mira/nudges/unsubscribe?t=");
     expect(mail.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     // The row id rides along, so the Resend webhook can record delivery and the first open.
-    expect(mail.tags).toEqual([{ name: "mira_nudge", value: expect.stringMatching(/^aaaaaaaa-/) }]);
+    expect(mail.tags).toEqual([
+      { name: "template", value: "mira_nudge" },
+      { name: "mira_nudge", value: expect.stringMatching(/^aaaaaaaa-/) },
+    ]);
     // Email links never point at staging (getEmailSiteUrl), only at the live site.
     expect(mail.html).toMatch(/https:\/\/www\.loveiq\.org\/api\/mira\/nudge\?t=/);
     // Marked sent first, then the chat copy's id.

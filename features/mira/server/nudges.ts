@@ -488,7 +488,10 @@ export async function runNudges(
             "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
           },
           // The Resend webhook writes delivery and first open onto this row (opened_at).
-          tags: [{ name: "mira_nudge", value: id }],
+          tags: [
+            { name: "template", value: "mira_nudge" },
+            { name: "mira_nudge", value: id },
+          ],
         },
         { idempotencyKey: `mira-nudge-${id}` }
       ); // a retried call can't send it twice

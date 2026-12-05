@@ -434,6 +434,7 @@ describe("runNewsletter: sending", () => {
     });
     // The welcome is no arm of the timing test: it goes at once.
     expect(s.tags).toEqual([
+      { name: "template", value: "nl_loveiq_1" },
       { name: "stage", value: "nl_loveiq_1" },
       { name: "sub", value: "1001" },
     ]);
@@ -487,6 +488,7 @@ describe("runNewsletter: sending", () => {
       [
         "reader1@example.com",
         [
+          { name: "template", value: "nl_loveiq_2" },
           { name: "stage", value: "nl_loveiq_2" },
           { name: "sub", value: "1001" },
           { name: "arm", value: "am" },
@@ -495,6 +497,7 @@ describe("runNewsletter: sending", () => {
       [
         "reader2@example.com",
         [
+          { name: "template", value: "nl_loveiq_2" },
           { name: "stage", value: "nl_loveiq_2" },
           { name: "sub", value: "1002" },
           { name: "arm", value: "pm" },
