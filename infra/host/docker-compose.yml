@@ -270,7 +270,9 @@ services:
       PGRST_ADMIN_SERVER_HOST: localhost # `postgrest --ready` (the healthcheck) refuses an all-interfaces admin host
       PGRST_LOG_LEVEL: warn
     read_only: true
-    mem_limit: 128m
+    # 128m was too tight: the kernel killed PostgREST nine times on 4-5 Dec 2026 (journalctl -k), when
+    # bursts like five parallel 2.6 MB brain_chunk pages landed on top of its usual ~75-100 MB.
+    mem_limit: 384m
     logging: *logging
     healthcheck:
       test: ["CMD", "postgrest", "--ready"]

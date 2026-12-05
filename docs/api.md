@@ -555,35 +555,16 @@ Any of the fields may be `null` outside Vercel (local dev, CI host without commi
 
 ## GET /api/health
 
-Returns a lightweight health payload for core dependencies.
-
-**Healthy response:**
-
-```json
-{
-  "ok": true,
-  "checks": {
-    "supabase": "ok",
-    "resend": "configured",
-    "env": "ok"
-  }
-}
-```
-
-**Degraded response example:**
-
-```json
-{
-  "ok": false,
-  "checks": {
-    "supabase": "error",
-    "resend": "unconfigured",
-    "env": "missing: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY"
-  }
-}
-```
+Liveness probe for uptime monitors, the deploy's health wait and the containers' healthchecks. The
+body is only `{ "ok": true }` or `{ "ok": false }`, so it reveals nothing about the deployment;
+details go to the server logs.
 
 **Status behavior:**
 
-- Returns `200` only when all required env vars are present and Supabase is reachable.
-- Returns `503` for missing required env vars or Supabase connectivity failures.
+- `200 { "ok": true }`: the required env vars are present (with `EMAIL_PROVIDER=ses`, the SES keys
+  too) and the database answers. The check reads one id through PostgREST
+  (`survey_submission?select=id&limit=1`, retried once), not the API root: with the service key that
+  is the whole OpenAPI description, about 855 KB and a catalog query per call.
+- `503 { "ok": false }`: a required env var is missing, or the database read fails twice.
+- Resend, Stripe and the rate limiter's KV are pinged and logged, but never turn it `503`: the site
+  stays usable without them.
