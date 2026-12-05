@@ -3252,9 +3252,17 @@ describe("ReportPage", () => {
       shared.unmount();
 
       tourV4("&anchor=c-typical_beliefs");
-      render(<ReportPage token={TOUR_TOKEN} />);
+      const back = render(<ReportPage token={TOUR_TOKEN} />);
       settle();
       notStarted("back from checkout");
+      back.unmount();
+
+      // Back from the EUR 1.99 gate's checkout in a browser with no record of the tour (walk A,
+      // 05.12: paid in a fresh browser): the tour came before the gate (30.10), not after it.
+      tourV4("&unlocked=initial", { initialUnlock: true, initialUnlockSource: "paid" });
+      render(<ReportPage token={TOUR_TOKEN} />);
+      settle();
+      notStarted("back from the EUR 1.99 checkout");
       expect(analytics.trackTourStarted).not.toHaveBeenCalled();
     });
 
