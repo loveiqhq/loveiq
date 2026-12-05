@@ -5,7 +5,7 @@
 --
 -- It mirrors the Supabase roles our schemas, grants, PostgREST and GoTrue rely on (read from both Supabase
 -- projects on 4 Dec 2026), so pg_restore keeps every owner and grant exactly. Login passwords are NOT set
--- here: infra/db/README.md sets them from Secrets Manager. Idempotent: safe to run again.
+-- here: infra/db/README.md sets them from Parameter Store. Idempotent: safe to run again.
 
 \set ON_ERROR_STOP on
 

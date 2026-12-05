@@ -123,7 +123,7 @@ describe("host", () => {
         }),
       ])
     );
-    // (Egress to 0.0.0.0/0 is expected: ECR, Secrets Manager, ACME, CloudWatch Logs.)
+    // (Egress to 0.0.0.0/0 is expected: ECR, Parameter Store, ACME, CloudWatch.)
     expect(json(prod.host)).not.toMatch(/"FromPort":22\b/);
   });
 
@@ -243,6 +243,47 @@ describe("host", () => {
     expect(doc.Content.parameters.ImageDigest.allowedPattern).toBe("^sha256:[0-9a-f]{64}$");
     expect(doc.Content.parameters.Commit.allowedPattern).toBe("^[0-9a-f]{40}$");
     expect(JSON.stringify(doc.Content.mainSteps)).toContain("@{{ ImageDigest }}");
+  });
+
+  it("watches disk, memory and containers, and alarms when the watch itself stops", () => {
+    for (const [t, stage] of [
+      [prod.host, "prod"],
+      [staging.host, "staging"],
+    ] as const) {
+      const alarms = Object.values(t.findResources("AWS::CloudWatch::Alarm")).map(
+        (a) => a.Properties
+      );
+      const own = alarms.filter((a) => a.Namespace === `LoveIQ/${stage}`);
+      expect(own.map((a) => a.MetricName).sort()).toEqual(
+        [
+          "ContainerMemoryMaxPercent",
+          "ContainerRestarts",
+          "DiskUsedPercent",
+          "DiskUsedPercent",
+          "MemoryAvailableMB",
+          "OomKills",
+          "UnhealthyContainers",
+        ].sort()
+      );
+      for (const a of own) expect(a.AlarmActions).toHaveLength(1);
+      const stopped = own.find((a) => a.Statistic === "SampleCount");
+      expect(stopped.TreatMissingData).toBe("breaching");
+      expect(
+        alarms.some((a) => a.Namespace === "AWS/EC2" && a.MetricName === "CPUUtilization")
+      ).toBe(true);
+      // The host writes metrics into its own stage's namespace and nowhere else.
+      const put = Object.values(t.findResources("AWS::IAM::Policy"))
+        .flatMap((p) => p.Properties.PolicyDocument.Statement)
+        .find((s: { Action: string }) => s.Action === "cloudwatch:PutMetricData");
+      expect(put.Condition).toEqual({
+        StringEquals: { "cloudwatch:namespace": `LoveIQ/${stage}` },
+      });
+    }
+    for (const t of [prod.data, staging.data])
+      t.hasResourceProperties("AWS::CloudWatch::Alarm", {
+        MetricName: "CPUUtilization",
+        Threshold: 80,
+      });
   });
 
   it("keeps no secret in Secrets Manager: the database password comes from Parameter Store", () => {
