@@ -134,7 +134,7 @@ describe("the calendar invite (.ics, RFC 5545 and iTIP)", () => {
     uid: "0f1e2d3c-4b5a-4968-8776-655443322110",
     sequence: 2,
     slot: { weekday: 2, time: "19:00", timeZone: "Europe/Berlin" },
-    organizer: "hello@send.loveiq.org",
+    organizer: "hello@loveiq.org",
     attendee: "lea@example.com",
     summary: "15 minutes with Mira",
     description:
@@ -166,7 +166,7 @@ describe("the calendar invite (.ics, RFC 5545 and iTIP)", () => {
       "STATUS:CONFIRMED",
       "SUMMARY:15 minutes with Mira",
       "URL:https://www.loveiq.org/mira/session",
-      "ORGANIZER;CN=Mira:mailto:hello@send.loveiq.org",
+      "ORGANIZER;CN=Mira:mailto:hello@loveiq.org",
       "ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:lea@example.com",
       "END:VEVENT",
     ]) {
@@ -226,7 +226,7 @@ describe("the calendar invite (.ics, RFC 5545 and iTIP)", () => {
     const l = lines(sessionIcs({ ...input, attendee: undefined, method: "PUBLISH" }));
     expect(l).toContain("METHOD:PUBLISH");
     expect(l.some((x) => x.startsWith("ATTENDEE"))).toBe(false);
-    expect(l).toContain("ORGANIZER;CN=Mira:mailto:hello@send.loveiq.org");
+    expect(l).toContain("ORGANIZER;CN=Mira:mailto:hello@loveiq.org");
   });
 
   /** The zone's definition the TZID points at, as its blocks' lines (RFC 5545 §3.6.5). */

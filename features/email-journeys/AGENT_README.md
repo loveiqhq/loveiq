@@ -27,15 +27,15 @@ approved: off, today's email goes out (or none, for a new one).
 - `emails/chapters.ts`: the chapter map, from the report's own (`wizardDrawer`), never the canvas's.
 - `emails/facts.ts`: every price and count an email states, from the code that makes it true.
 - `emails/*.ts`: the emails, one function each, returning `{ subject, html, text }`.
-- `logic/catalog.ts`: the switches and each email's Resend `stage` tag.
-- `server/send.ts`: claim in `email_journey_send` before the send, the Resend call, the record after.
+- `logic/catalog.ts`: the switches and each email's `stage` tag.
+- `server/send.ts`: claim in `email_journey_send` before the send, the send (Amazon SES), the record after.
 - `server/journeys.ts`: the new emails' windows and stop rules, run by the hourly job.
 - `scripts/email-trials.ts`: trial sends of every email to team addresses (`--send`, else a dry run).
 
 ## Rules
 
 - **Claim before the send.** A row per email and target (`sub:`, `session:`, `prepaid:`), unique.
-  Only a Resend rate limit (429) frees it for the next run; any other refusal, a timeout or a 5xx
+  Only a rate limit (429) frees it for the next run; any other refusal, a timeout or a 5xx
   marks it `failed`, never retried (a lost email beats a double one, or a bad address every hour).
 - **Every email stops when the reader converts**: a payment (any, a staff test one too), a started or
   finished survey, an opened report. Windows close: nobody gets an email days late.
@@ -47,11 +47,12 @@ approved: off, today's email goes out (or none, for a new one).
   #incoming-surveys names it under "Came back by email"; `stage` + `sub` tags keep its send,
   delivery, opens, clicks, bounce and complaint in `email_message_event` (with its A/B `arm` as
   `variant`), only when it went to that submission's own reader and never for a test address
-  (`@resend.dev`): production's webhook also gets staging's emails, whose submission ids are real
-  readers' on production. Pay to start's five (S3-S5, its R1/R2) have no
+  (`@resend.dev`, `@simulator.amazonses.com`): production's webhook also got staging's emails
+  while both sent through one Resend account, and staging's submission ids are real readers' on
+  production. Pay to start's five (S3-S5, its R1/R2) have no
   submission yet, so no `sub`: their sends are in `email_journey_send` (`prepaid:` target,
   `resend_id`), their effect in `prepaid_report_access` (`survey_started_at`,
-  `consumed_submission_id`); their opens and clicks only in Resend.
+  `consumed_submission_id`); their opens and clicks are not kept per email.
 
 ## Before a switch goes on
 

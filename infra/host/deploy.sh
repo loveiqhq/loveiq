@@ -151,6 +151,19 @@ OTHER=${ACTIVE:-green}   # the color that is not being started
 } | write_atomic "$ROOT/host.env"
 unset ORIGIN_VERIFY HOST_KV
 
+# --- host watch: disk, memory and containers to CloudWatch every 5 min (watch.sh; alarms in
+# infra/lib/host-stack.ts). A failure here never stops a deploy: the "watch stopped" alarm says so.
+install_watch() {
+  printf '%s\n' '[Unit]' 'Description=LoveIQ host watch: disk, memory and containers to CloudWatch' \
+    '[Service]' 'Type=oneshot' 'ExecStart=/usr/bin/bash /opt/loveiq/host/watch.sh' \
+    | write_atomic /etc/systemd/system/loveiq-watch.service root:root 0644
+  printf '%s\n' '[Unit]' 'Description=Run loveiq-watch every 5 minutes' '[Timer]' 'OnBootSec=2min' \
+    'OnUnitActiveSec=5min' 'AccuracySec=30s' '[Install]' 'WantedBy=timers.target' \
+    | write_atomic /etc/systemd/system/loveiq-watch.timer root:root 0644
+  systemctl daemon-reload && systemctl enable --now loveiq-watch.timer >/dev/null 2>&1
+}
+install_watch || log "host watch did not install: its alarm will say the watch stopped"
+
 dc() { docker compose --env-file "$ROOT/host.env" -f "$DIR/docker-compose.yml" "$@"; }
 
 # --- caddy snippets ------------------------------------------------------------------------------

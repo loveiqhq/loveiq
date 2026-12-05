@@ -8,7 +8,7 @@ name: Persona walks on staging
 # and to Jarvis (scripts/walkers/judge.ts).
 #
 # STAGING ONLY. A walk submits, pays and emails. On staging all three are harmless: its own
-# database, Stripe in test mode, its alerts in #brain, email to Resend's test inbox.
+# database, Stripe in test mode, its alerts in #brain, email to Amazon SES's mailbox simulator.
 # walk.ts refuses any other host.
 #
 # NOTHING IS UPLOADED. This repository is public, and so are its artifacts and logs; the

@@ -1,4 +1,4 @@
-import { getMailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 
 import { suppressionState, type SuppressionState } from "@shared/emails/suppression";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
@@ -54,12 +54,6 @@ export interface EmailSendResult {
   id: string | null;
 }
 
-function fromAddress(): string {
-  // Never caller-supplied. A `from` an agent can set is a `from` that can impersonate a
-  // colleague, and Resend will happily send anything on a verified domain.
-  return process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
-}
-
 export async function prepareEmail(input: {
   to: string[];
   subject: string;
@@ -100,6 +94,8 @@ export async function prepareEmail(input: {
     to,
     subject,
     body: input.body.trim(),
+    // Never caller-supplied. A `from` an agent can set is a `from` that can impersonate a
+    // colleague, and SES will happily send anything on a verified domain.
     from: fromAddress(),
     replyTo: input.replyTo?.trim(),
     suppression,
@@ -131,8 +127,9 @@ export async function sendEmail(input: {
     );
   }
 
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) throw new Error("RESEND_API_KEY is unset, so nothing can be sent");
+  if (!sesKeysSet()) {
+    throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is unset, so nothing can be sent");
+  }
 
   const res = await getMailer().emails.send({
     from: draft.from,

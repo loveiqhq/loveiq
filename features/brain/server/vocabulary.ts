@@ -139,7 +139,7 @@ const HOUSE_TERMS: Array<[RegExp, string]> = [
  * DELIBERATELY NOT MAPPED, though both were measured missing.
  *
  * "what is the test card number" wants Stripe's 4242 card, and "what do we use to
- * send email" wants Resend — and in both cases the only word that would bridge the
+ * send email" wants Amazon SES — and in both cases the only word that would bridge the
  * gap is the VENDOR'S NAME. Every term above maps a person's word to the corpus's
  * word for the same thing; these would instead paste the ANSWER into the question,
  * and would silently keep doing so after we changed provider. A wrong answer that

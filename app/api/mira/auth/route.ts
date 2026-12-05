@@ -69,7 +69,7 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 /**
- * Code emails go through the Resend account that sends all LoveIQ mail, with no bot check: one
+ * Code emails go through Amazon SES, which sends all LoveIQ mail, with no bot check: one
  * per inbox per 10 minutes and five a day, ten an hour per network, sixty an hour in all.
  */
 const CODE_WAIT = "mira-code-wait";
@@ -130,7 +130,7 @@ const codeSent = () => NextResponse.json({ success: true });
 
 /**
  * The answer to a code request that sends nothing: a sent code's, after about as long as a send
- * takes (Supabase twice, then Resend), so neither the answer nor its timing tells them apart.
+ * takes (Supabase twice, then Amazon SES), so neither the answer nor its timing tells them apart.
  * ponytail: a rough random delay; a fixed floor under every send if timing ever matters more.
  */
 async function sentNothing(): Promise<NextResponse> {

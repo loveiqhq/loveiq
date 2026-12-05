@@ -134,13 +134,13 @@ const T_TALLY = PROD(
   "email_experiment_event",
   "day, experiment, arm, event_type, n",
   "Period: by the day each event happened.",
-  "Resend's daily counts per test version, for the emails no reader can be named for (survey paused, share, invite). The team's own tests are in them, and every click counts, so one reader clicking twice counts twice."
+  "Daily email counts per test version, for the emails no reader can be named for (survey paused, share, invite). The team's own tests are in them, and every click counts, so one reader clicking twice counts twice."
 );
 const T_UF = PROD(
   "unlock_feedback",
   "resend_id, sent_at, survey_submission_id, reason, answered_at",
   "Period: by its send day",
-  "The unlock question's own send log: its sends Resend refused left no event, and are counted from here."
+  "The unlock question's own send log: its refused sends left no event, and are counted from here."
 );
 const T_SUPPR = PROD(
   "email_suppression",
@@ -157,7 +157,7 @@ const T_NL_MSG = PROD(
   "email_message_event",
   "resend_id, stage, survey_submission_id, event_type ('delivered', 'opened', 'clicked', 'clicked_main', 'clicked_other'), first_at",
   "Period: by the Berlin day each issue was sent; its later events count too. The team's readers and our probes are left out.",
-  "For a newsletter issue the Resend webhook also keeps the first click by its link: clicked_main on the main call to action (its utm_content is main), clicked_other on any other link. A click on the preferences or unsubscribe link counts as no click: that reader is leaving."
+  "For a newsletter issue the email webhook also keeps the first click by its link: clicked_main on the main call to action (its utm_content is main), clicked_other on any other link. A click on the preferences or unsubscribe link counts as no click: that reader is leaving."
 );
 const NL_SUBSCRIBER = (filters: string) =>
   PROD(
@@ -175,12 +175,12 @@ const T_NL_EVENT = PROD(
 const NL_TEAM = "The team's own accounts are left out (ap_team_user).";
 
 const CAVEAT_SOURCES =
-  "Survey done, the receipts, the pay-to-start report emails, share and invite are counted from 11 Nov 2026: before, Resend's counts of them also held staging's test emails (staging sends through the same account). Emails no registry entry names (a future newsletter) show on the overall page only.";
+  "Survey done, the receipts, the pay-to-start report emails, share and invite are counted from 11 Nov 2026: before, the daily email counts of them also held staging's test emails (staging sent through the same account). Emails no registry entry names (a future newsletter) show on the overall page only.";
 
 export const fields: FieldRegistry = {
   "emails.sent": {
     label: "Sent",
-    what: "Every email we handed to Resend in the range, one per email. It says how much email goes out, not how well it lands; under each email, its share of the range's finished surveys.",
+    what: "Every email we sent in the range, one per email. It says how much email goes out, not how well it lands; under each email, its share of the range's finished surveys.",
     stat: "Count",
     per: "per email sent",
     formula: { num: "Emails sent in the range" },
@@ -221,7 +221,7 @@ select (select count(*) filter (where delivered) from counted)
     per: "per email sent",
     formula: { num: "Bounced", den: "Sent", mult: "× 100" },
     caveat:
-      "A bounced address goes on our suppression list and is never mailed again. Sends Resend refused itself (an address on its own list) are sent, not bounced.",
+      "A bounced address goes on our suppression list and is never mailed again. Sends the email service refused itself (an address on its own list) are sent, not bounced.",
     tables: [T_MSG, T_TALLY],
     query: {
       lang: "SQL",
@@ -260,7 +260,7 @@ select (select count(*) filter (where opened) from counted)
     per: "per email delivered",
     formula: { num: "Clicked", den: "Delivered", mult: "× 100" },
     caveat:
-      "Counted once per email, however many links were clicked; an answer to the unlock question is a click on it. Survey paused, share and invite count each click (Resend's daily counts). Link scanners in company inboxes can click too.",
+      "Counted once per email, however many links were clicked; an answer to the unlock question is a click on it. Survey paused, share and invite count each click (the daily email counts). Link scanners in company inboxes can click too.",
     tables: [T_MSG, T_TALLY],
     query: {
       lang: "SQL",
@@ -374,7 +374,7 @@ select count(*) filter (where goal_at is not null) as conversions,
     per: "per day",
     formula: { num: "Clicks per day", den: "", mult: "trend: least squares, per week" },
     caveat:
-      "By the day of the click, whichever day the email went out. Survey paused, share and invite count every click (Resend's daily counts).",
+      "By the day of the click, whichever day the email went out. Survey paused, share and invite count every click (the daily email counts).",
     tables: [T_MSG, T_TALLY],
     query: {
       lang: "SQL",

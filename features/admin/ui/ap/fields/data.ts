@@ -124,7 +124,7 @@ FROM survey_submission;
 
   "data.fresh": {
     label: "Fresh",
-    what: "How the table is fed (live as people use the site, by Stripe's or Resend's messages, by hand, copied every 15 minutes, read live from Google…) and its newest row: the latest time in its main date field. An old newest row on a live table means nothing new happened there.",
+    what: "How the table is fed (live as people use the site, by Stripe's or the email service's messages, by hand, copied every 15 minutes, read live from Google…) and its newest row: the latest time in its main date field. An old newest row on a live table means nothing new happened there.",
     stat: "Latest time",
     per: "per table",
     formula: { num: "How the table is fed · the newest value of its main date field" },

@@ -769,7 +769,7 @@ const ISSUE_COLS: Array<{ label: string; title?: string; info?: string; right?: 
   { label: "Sent on", title: "The day the issue went out." },
   {
     label: "Sent",
-    title: "Emails handed to Resend for this issue.",
+    title: "Emails sent for this issue.",
     info: "emails.sent",
     right: true,
   },
@@ -1273,7 +1273,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
       {error && <Failed message={error} onRetry={refetch} />}
       {data && (
         <Busy busy={loading}>
-          <RangeLine data={data} sources="Production database and Resend" />
+          <RangeLine data={data} sources="Production database and Email" />
           <Overview data={data} />
           {overall && <ByAssessment data={data} />}
           {overall && <ByNewsletter data={data} />}
@@ -1281,7 +1281,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
           <Weeks data={data} />
           <p className={NOTE}>
             Staff, test entries and our own probes left out, as on every AP page, wherever an email
-            is counted per reader. Survey paused, share and invite are counted from Resend’s daily
+            is counted per reader. Survey paused, share and invite are counted from the daily email
             counts, where they can’t be.
           </p>
         </Busy>

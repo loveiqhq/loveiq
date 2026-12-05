@@ -25,10 +25,9 @@ vi.mock("@shared/observability/slack", () => ({
   maskEmail: (s: string) => s,
 }));
 const mockEmailSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockEmailSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockEmailSend } }),
 }));
 const mockGa4 = vi.fn();
 vi.mock("@features/analytics/server/ga4", () => ({
@@ -106,7 +105,8 @@ beforeEach(() => {
   process.env.SUPABASE_URL = "https://test.supabase.co";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-test-key";
   // Set, so a purchase email WOULD reach the mocked Resend if anything tried to send one.
-  process.env.RESEND_API_KEY = "re_test";
+  process.env.SES_ACCESS_KEY_ID = "test";
+  process.env.SES_SECRET_ACCESS_KEY = "test";
   state.db = createFakeDb();
   state.db.seedReader();
 });

@@ -24,7 +24,7 @@
 
 import { timingSafeEqual, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -130,8 +130,7 @@ function safeCompare(a: string, b: string): boolean {
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -486,7 +485,7 @@ async function sendOne(input: SendInput): Promise<{ ok: true } | { ok: false; re
   try {
     const { error } = await Promise.race([
       input.resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+        from: fromAddress(),
         to: input.email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: tpl.subject,
@@ -513,15 +512,15 @@ async function sendOne(input: SendInput): Promise<{ ok: true } | { ok: false; re
         ],
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS)
+        setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
     if (error) {
-      const reason = `${(error as { name?: string }).name ?? "ResendError"}: ${
+      const reason = `${(error as { name?: string }).name ?? "EmailError"}: ${
         (error as { message?: string }).message ?? "unknown"
       }`.slice(0, 200);
       // slack:false — a single recoverable send failure is expected operational
-      // noise (full mailbox, transient Resend hiccup) already counted in
+      // noise (full mailbox, transient SES hiccup) already counted in
       // summary.failed and surfaced (with this reason) by the run-level
       // aggregate. Per-email `api_5xx` mirrors would spam ops. Full error in logs.
       logger.error(

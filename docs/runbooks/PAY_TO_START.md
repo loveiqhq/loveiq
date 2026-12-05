@@ -40,8 +40,8 @@ test is read per price.
   processing failed" to #ops on every retry. So the `staging` branch must carry this code,
   and staging's database its migrations, before any test checkout.
 - **Locally**: use staging's values from Parameter Store `/loveiq/staging/app/` (never production's), point
-  the Slack webhooks and `RESEND_BASE_URL` at a local capture if you want to read what would be
-  sent, and pay with `4242 4242 4242 4242`; 3-D Secure with `4000 0025 0000 3155`; a dispute
+  the Slack webhooks at a local capture and leave the SES keys unset (each send path then skips
+  its email), and pay with `4242 4242 4242 4242`; 3-D Secure with `4000 0025 0000 3155`; a dispute
   with `4000 0000 0000 0259`. Use Chrome: Safari refuses the `Secure` `__Host-` cookies a
   local production build sets over http.
 - **Use an `@loveiq.org` email** at Stripe: staging sends real email and Slack, and a team

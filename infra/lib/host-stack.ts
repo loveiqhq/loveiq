@@ -339,6 +339,106 @@ export class HostStack extends Stack {
         "Host CPU above baseline long enough to be billed: size up or find the cause",
     }).addAlarmAction(new cwActions.SnsAction(alerts));
 
+    // What CloudWatch can't see from outside the machine: infra/host/watch.sh reports it every 5 minutes
+    // (systemd timer from deploy.sh) into this stage's own namespace, and nothing else.
+    const ns = `LoveIQ/${cfg.stage}`;
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["cloudwatch:PutMetricData"],
+        resources: ["*"], // PutMetricData has no resource ARN; the namespace condition scopes it
+        conditions: { StringEquals: { "cloudwatch:namespace": ns } },
+      })
+    );
+    const hostMemoryMiB = { "t4g.small": 2048, "t4g.medium": 4096 }[cfg.hostInstanceType] ?? 2048;
+    const watch = (
+      id: string,
+      metricName: string,
+      statistic: string,
+      threshold: number,
+      op: cloudwatch.ComparisonOperator,
+      evaluationPeriods: number,
+      what: string,
+      missing = cloudwatch.TreatMissingData.NOT_BREACHING
+    ) =>
+      new cloudwatch.Alarm(this, id, {
+        metric: new cloudwatch.Metric({
+          namespace: ns,
+          metricName,
+          statistic,
+          period: Duration.minutes(5),
+        }),
+        threshold,
+        comparisonOperator: op,
+        evaluationPeriods,
+        treatMissingData: missing,
+        alarmDescription: `loveiq ${cfg.stage} host: ${what}`,
+      }).addAlarmAction(new cwActions.SnsAction(alerts));
+    const gt = cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD;
+    const lt = cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD;
+    watch("DiskFilling", "DiskUsedPercent", "Maximum", 80, gt, 2, "disk over 80% full");
+    watch(
+      "LowMemory",
+      "MemoryAvailableMB",
+      "Minimum",
+      Math.round(hostMemoryMiB * 0.1),
+      lt,
+      3,
+      "under 10% of memory available for 15 min"
+    );
+    watch(
+      "ContainerNearMemoryCap",
+      "ContainerMemoryMaxPercent",
+      "Maximum",
+      90,
+      gt,
+      3,
+      "a container above 90% of its memory cap for 15 min (next: killed)"
+    );
+    watch("ContainerKilled", "OomKills", "Sum", 0, gt, 1, "a container was killed for memory");
+    watch(
+      "ContainerRestarted",
+      "ContainerRestarts",
+      "Sum",
+      0,
+      gt,
+      1,
+      "a container crashed and restarted"
+    );
+    watch(
+      "ContainerUnhealthy",
+      "UnhealthyContainers",
+      "Maximum",
+      0,
+      gt,
+      2,
+      "a container has been unhealthy for 10 min"
+    );
+    // No report for 15 min: the host, its timer or its CloudWatch access is down.
+    watch(
+      "WatchStopped",
+      "DiskUsedPercent",
+      "SampleCount",
+      1,
+      lt,
+      3,
+      "the watch stopped reporting for 15 min",
+      cloudwatch.TreatMissingData.BREACHING
+    );
+    new cloudwatch.Alarm(this, "CpuHigh", {
+      metric: new cloudwatch.Metric({
+        namespace: "AWS/EC2",
+        metricName: "CPUUtilization",
+        dimensionsMap: { InstanceId: this.instance.instanceId },
+        statistic: "Average",
+        period: Duration.minutes(5),
+      }),
+      threshold: 85,
+      comparisonOperator: gt,
+      evaluationPeriods: 3,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription: `loveiq ${cfg.stage} host: CPU above 85% for 15 min`,
+    }).addAlarmAction(new cwActions.SnsAction(alerts));
+
     // infra/host as a zip in the CDK assets bucket. Only infrastructure deploys write it, so CI
     // (which can only pass a commit and an image digest) can never change what runs as root.
     const hostFiles = new s3assets.Asset(this, "HostFiles", {

@@ -22,15 +22,15 @@ prod and staging share one account:
 
 When the limit rises, staging moves to its own account and prod stays where it is.
 
-| Stack                    | Region       | What                                                                                                                                                                                            |
-| ------------------------ | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LoveIQ-<stage>-Alerts`  | eu-central-1 | Alarm topic.                                                                                                                                                                                    |
-| `LoveIQ-<stage>-Network` | eu-central-1 | Dual-stack VPC, 2 zones, no NAT gateway. Database subnets have no internet route.                                                                                                               |
-| `LoveIQ-<stage>-Data`    | eu-central-1 | RDS PostgreSQL 17: private, encrypted, TLS only, point-in-time recovery (14 days prod, 7 staging), alarms.                                                                                      |
-| `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, app secret, origin secret, Route 53 sub-zone for the origin name. |
-| `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                              |
-| `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                               |
-| `LoveIQ-backup`          | eu-central-1 | Backup account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                   |
+| Stack                    | Region       | What                                                                                                                                                                                                                         |
+| ------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LoveIQ-<stage>-Alerts`  | eu-central-1 | Alarm topic.                                                                                                                                                                                                                 |
+| `LoveIQ-<stage>-Network` | eu-central-1 | Dual-stack VPC, 2 zones, no NAT gateway. Database subnets have no internet route.                                                                                                                                            |
+| `LoveIQ-<stage>-Data`    | eu-central-1 | RDS PostgreSQL 17: private, encrypted, TLS only, point-in-time recovery (14 days prod, 7 staging), alarms.                                                                                                                   |
+| `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, host role (its own parameters only), host watch alarms, Route 53 sub-zone for the origin name. |
+| `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                                                           |
+| `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                                                            |
+| `LoveIQ-backup`          | eu-central-1 | Backup account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                                                |
 
 Logs: Vector on each host ships every container's output to CloudWatch Logs, group
 `/loveiq/<stage>/app` (30 days, one stream per service). Read them with
@@ -83,6 +83,23 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
 8. **Secrets:** before the first deploy, put each app value in Parameter Store as a SecureString
    `/loveiq/<stage>/app/<KEY>` (eu-central-1; `infra/host/README.md`, "App environment"), and a
    random 48-character String `/loveiq/<stage>/origin-verify` in us-east-1 (CloudFront's header).
+
+## Alarms (email to the stage's alerts topic)
+
+| Alarm                                                                                                      | Means                                               | First look                                                            |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------- |
+| Host `DiskFilling`                                                                                         | root disk over 80%                                  | `docker system df`; `docker builder prune`                            |
+| Host `LowMemory`                                                                                           | under 10% of the host's memory free for 15 min      | `docker stats`                                                        |
+| Host `ContainerNearMemoryCap`                                                                              | a container above 90% of its `mem_limit` for 15 min | `journalctl -u loveiq-watch` names it; raise its cap or find the leak |
+| Host `ContainerKilled`                                                                                     | the kernel killed a container for memory            | `journalctl -k \| grep "Killed process"`                              |
+| Host `ContainerRestarted`                                                                                  | a container crashed and Docker restarted it         | `docker logs` of that container                                       |
+| Host `ContainerUnhealthy`                                                                                  | a healthcheck failing for 10 min                    | `docker ps`                                                           |
+| Host `WatchStopped`                                                                                        | no report from `infra/host/watch.sh` for 15 min     | the host itself, then `systemctl status loveiq-watch.timer`           |
+| Host / Data `CpuHigh`                                                                                      | CPU above 85% (host) or 80% (database) for 15 min   | what is busy, then size up within the family                          |
+| Data `LowMemory`, `LowStorage`, `ManyConnections`, `CpuCreditsCharged`; Host status checks; Edge `Edge5xx` | as named                                            |                                                                       |
+
+The host metrics come from `infra/host/watch.sh` (systemd timer `loveiq-watch`, every 5 minutes,
+installed by `deploy.sh`) in namespace `LoveIQ/<stage>`, which only that stage's host may write.
 
 ## Safety
 

@@ -43,7 +43,7 @@ flowchart LR
   end
   db[("Supabase Postgres, Zurich")]
   stripe["Stripe"]
-  resend["Resend"]
+  ses["Amazon SES"]
   redis["Upstash Redis: rate limits"]
   slack["Slack"]
   tags["GA4, Google Ads, PostHog, Clarity"]
@@ -53,12 +53,12 @@ flowchart LR
   app <-->|"answers, scores, reports, payments"| db
   app -->|"checkout session"| stripe
   stripe -->|"signed webhook"| app
-  app -->|"receipts, reminders, invites"| resend
-  resend -->|"delivery webhook"| app
+  app -->|"receipts, reminders, invites"| ses
+  ses -->|"delivery webhook"| app
   app -->|"request limits"| redis
   app -->|"alerts and digests"| slack
   jobs --> db
-  jobs --> resend
+  jobs --> ses
   jobs -->|"start workflows"| actions
   actions -->|"company brain jobs"| db
   team -->|"AP-Analytics at /admin/ap"| app
@@ -74,7 +74,7 @@ flowchart LR
 | Scoring engine     | Turns the answers into a match score for each of the 14 archetypes. Fixed rules, no AI                                       | `features/scoring/`                                                                                 |
 | Report engine      | Builds each report from written text. Opens or locks chapters by what was paid                                               | `features/report/`, `app/api/report/`                                                               |
 | Checkout engine    | Starts a Stripe payment and opens the report when Stripe confirms. A full refund or a dispute locks it again                 | `features/checkout/`, `features/pricing/`, `features/pay-to-start/`, `app/api/stripe/`              |
-| Email engine       | Receipts, reminders, partner invites, unlock feedback. Stops mailing bounced or complaining addresses and honors unsubscribe | `shared/emails/`, `features/invite/`, `features/unlock-feedback/`, `app/api/resend/webhook/`        |
+| Email engine       | Receipts, reminders, partner invites, unlock feedback. Stops mailing bounced or complaining addresses and honors unsubscribe | `shared/emails/`, `features/invite/`, `features/unlock-feedback/`, `app/api/ses/webhook/`           |
 | Database           | Answers, scores, reports, payments, emails, events and the company memory                                                    | `supabase/migrations/`                                                                              |
 | Feature switches   | Turn a feature on or off without a release                                                                                   | `shared/flags/`, `app/api/admin/system-flags/`                                                      |
 | Safety layer       | CSRF, rate limits, bot checks, strict browser rules (CSP), signed webhooks                                                   | `proxy.ts`, `shared/http/`                                                                          |
@@ -194,7 +194,7 @@ git grep -h -o -i -E 'create table( if not exists)? +(public\.)?"?[a-z_]+"?' -- 
 - Purpose: Server-side form processing and utilities
 - Contains: Route handlers for POST/GET requests
 - Location: `app/api/` directory
-- Depends on: External services (Supabase, Resend, Slack), lib utilities
+- Depends on: External services (Supabase, Amazon SES, Slack), lib utilities
 - Used by: Client-side form submissions
 
 **Library Layer:**
@@ -234,7 +234,7 @@ git grep -h -o -i -E 'create table( if not exists)? +(public\.)?"?[a-z_]+"?' -- 
 5. Rate limiting check (Redis-backed)
 6. Server validates with Zod schema
 7. Server-side reCAPTCHA verification
-8. Send email via Resend to team
+8. Send email via Amazon SES to team
 9. Notify Slack webhook
 10. Return success response
 

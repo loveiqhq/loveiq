@@ -36,7 +36,7 @@ async function alertOps(text: string) {
 }
 
 /**
- * Amazon SES's email events (EMAIL_PROVIDER=ses), through the SNS topic the `loveiq`
+ * Amazon SES's email events, through the SNS topic the `loveiq`
  * configuration set publishes them to: only SES_SNS_TOPIC_ARN's messages, and only signed by SNS.
  * Then everything Resend's webhook does (shared/emails/events.ts). Server to server and signed:
  * no CSRF token, and no rate limit, since SNS retries a failed delivery only a few times.

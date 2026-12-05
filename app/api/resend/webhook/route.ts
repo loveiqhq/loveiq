@@ -6,6 +6,10 @@ import { notifySlack } from "@shared/observability/slack";
 
 export const runtime = "nodejs";
 
+// ponytail: remove when the Resend account is closed (Dec 2026), with RESEND_WEBHOOK_SECRET. Amazon
+// SES sends every email since 5 Dec 2026, but the opens, clicks, bounces and complaints of the
+// emails Resend sent before still arrive here until then.
+
 export async function POST(request: Request) {
   const secret = process.env.RESEND_WEBHOOK_SECRET;
   if (!secret) {

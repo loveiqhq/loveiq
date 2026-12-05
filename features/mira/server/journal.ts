@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { addDays } from "@features/admin/server/ap/days";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -283,7 +283,7 @@ export async function runJournalReminders(
     skipped.set(why, (skipped.get(why) ?? 0) + 1);
     summary.skipped = Object.fromEntries(skipped);
   };
-  if (!process.env.RESEND_API_KEY) return (skip("no-email-setup"), summary);
+  if (!sesKeysSet()) return (skip("no-email-setup"), summary);
   const mail = (resend ??= getMailer());
   const users = await fetchAllRows<ReminderUser>(
     "/rest/v1/mira_user?journal_reminder_time=not.is.null&minor_at=is.null&select=id,email,time_zone,journal_reminder_time,journal_reminded_on&order=created_at.asc,id.asc"

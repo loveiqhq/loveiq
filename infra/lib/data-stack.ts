@@ -137,6 +137,13 @@ export class DataStack extends Stack {
       "under 10% of memory free"
     );
     alarm(
+      "CpuHigh",
+      this.db.metricCPUUtilization({ period: Duration.minutes(5) }),
+      80,
+      gt,
+      "CPU above 80% for 15 min"
+    );
+    alarm(
       "ManyConnections",
       this.db.metricDatabaseConnections({ period: Duration.minutes(5) }),
       100,

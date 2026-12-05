@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { isStaffEmail } from "@shared/env/staff-email";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -61,8 +61,7 @@ import {
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -309,7 +308,7 @@ async function sendPurchaseEmail({
 
   const resend = getResend();
   if (!resend) {
-    logger.warn({ plan, submissionId }, "RESEND_API_KEY missing — skipping purchase email");
+    logger.warn({ plan, submissionId }, "SES keys missing — skipping purchase email");
     return;
   }
 
@@ -468,7 +467,7 @@ async function sendPurchaseEmail({
   try {
     const { error } = await Promise.race([
       resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+        from: fromAddress(),
         to: recipient.email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: tpl.subject,
@@ -495,7 +494,7 @@ async function sendPurchaseEmail({
         },
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+        setTimeout(() => reject(new Error("Email send timeout")), 8_000)
       ),
     ]);
     if (error) {
@@ -652,7 +651,7 @@ async function mintAndEmailPartnerCode({
   });
   try {
     const { error } = await resend.emails.send({
-      from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+      from: fromAddress(),
       to: email,
       replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
       subject: tpl.subject,

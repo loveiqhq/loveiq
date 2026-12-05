@@ -20,7 +20,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { checkCooldown } from "@shared/http/ratelimit";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { recordCronRun, startCronTimer } from "@shared/observability/slack-alert-dedup";
@@ -66,8 +66,7 @@ const SUPABASE_TIMEOUT_MS = 8_000;
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -336,7 +335,7 @@ export async function GET(request: Request) {
       try {
         const { error } = await Promise.race([
           resend.emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: email,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
@@ -359,7 +358,7 @@ export async function GET(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {
