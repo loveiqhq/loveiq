@@ -132,3 +132,25 @@ export function repositoryName(cfg: StageConfig): string {
 export function originVerifySecretName(cfg: StageConfig): string {
   return `loveiq/${cfg.stage}/origin-verify`;
 }
+
+/**
+ * Secrets live in SSM Parameter Store (since 5 Dec 2026), created by hand or script, never by
+ * CloudFormation, so no value is ever in a template:
+ * - `/loveiq/<stage>/app/<KEY>`: SecureString, eu-central-1, one per key of the app environment.
+ *   deploy.sh reads the whole path.
+ * - `/loveiq/<stage>/origin-verify`: String, us-east-1. CloudFront resolves it at deploy (a header
+ *   can't take a SecureString); deploy.sh reads it for Caddy.
+ * - `/loveiq/<stage>/db/...`: SecureString, eu-central-1, the database's own logins. The host is
+ *   denied these (host-stack.ts).
+ */
+export function appParameterPath(cfg: StageConfig): string {
+  return `/loveiq/${cfg.stage}/app`;
+}
+
+export function originVerifyParameterName(cfg: StageConfig): string {
+  return `/loveiq/${cfg.stage}/origin-verify`;
+}
+
+export function dbParameterPath(cfg: StageConfig): string {
+  return `/loveiq/${cfg.stage}/db`;
+}

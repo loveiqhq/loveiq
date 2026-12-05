@@ -1,4 +1,4 @@
-import { CfnOutput, Duration, SecretValue, Stack, StackProps, Tags } from "aws-cdk-lib";
+import { CfnOutput, Duration, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
@@ -9,7 +9,7 @@ import * as sns from "aws-cdk-lib/aws-sns";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
 
-import { StageConfig, originVerifySecretName, staticBucketName } from "./config";
+import { StageConfig, originVerifyParameterName, staticBucketName } from "./config";
 import { viewerRequestSource } from "./edge-function";
 
 const POSTHOG_API = "eu.i.posthog.com";
@@ -32,9 +32,9 @@ export class EdgeStack extends Stack {
     const waf = cfg.waf === "off" ? undefined : webAcl(this, cfg);
 
     // Caddy refuses requests without this header, so the host can't be reached around
-    // CloudFront. The secret lives in eu-central-1 with a replica here (HostStack); the
-    // template holds only a dynamic reference, never the value.
-    const originVerify = SecretValue.secretsManager(originVerifySecretName(cfg)).unsafeUnwrap();
+    // CloudFront. The value is a String parameter in this region (a CloudFront header can't take a
+    // SecureString); the template holds only a dynamic reference, never the value.
+    const originVerify = `{{resolve:ssm:${originVerifyParameterName(cfg)}}}`;
     const app = new origins.HttpOrigin(cfg.originDomain, {
       protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
       originSslProtocols: [cloudfront.OriginSslPolicy.TLS_V1_2],

@@ -97,11 +97,17 @@ fi
 # --- secrets -> files (never echoed) -------------------------------------------------------------
 write_atomic() { local dst=$1 tmp; tmp=$(mktemp "$dst.XXXXXX"); cat > "$tmp"; mv "$tmp" "$dst"; }
 
-APP_JSON=$(aws secretsmanager get-secret-value --secret-id "loveiq/$STAGE/app" \
-  --query SecretString --output text)
-ORIGIN_VERIFY=$(aws secretsmanager get-secret-value --secret-id "loveiq/$STAGE/origin-verify" \
-  --query SecretString --output text)
-[[ -n $ORIGIN_VERIFY && $ORIGIN_VERIFY != None ]] || die "origin-verify secret is empty"
+# The app's environment: one SecureString per key under /loveiq/<stage>/app in Parameter Store,
+# put back together as the JSON object the rest of this script reads. Parameter Store can't hold
+# an empty value, so a key that should be empty is simply absent (it reads as unset).
+APP_JSON=$(aws ssm get-parameters-by-path --path "/loveiq/$STAGE/app" --with-decryption \
+  --query 'Parameters[].[Name, Value]' --output json \
+  | jq -c --arg p "/loveiq/$STAGE/app/" 'map({key: (.[0] | ltrimstr($p)), value: .[1]}) | from_entries')
+[[ $(jq length <<<"$APP_JSON") -gt 0 ]] || die "no parameters under /loveiq/$STAGE/app"
+# A String parameter beside CloudFront (us-east-1), which resolves the same one for its header.
+ORIGIN_VERIFY=$(aws ssm get-parameter --region us-east-1 --name "/loveiq/$STAGE/origin-verify" \
+  --query Parameter.Value --output text)
+[[ -n $ORIGIN_VERIFY && $ORIGIN_VERIFY != None ]] || die "origin-verify parameter is empty"
 
 # Keys starting HOST_ configure this host (not the app): they go to host.env without the prefix.
 # env_file `raw` format: KEY=value, value taken literally; a newline in a value would corrupt it.

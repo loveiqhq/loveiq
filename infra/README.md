@@ -80,8 +80,9 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
    `loveiq-<stage>-alerts` (eu-central-1) and `loveiq-<stage>-edge-alerts` (us-east-1).
 7. **Google sign-in from AWS:** the host's token sidecar calls STS `GetWebIdentityToken`.
    Check that outbound identity federation is enabled for the account before relying on it.
-8. **Secrets:** fill `loveiq/<stage>/app` with the loading script, which never prints a value.
-   The origin secret generates itself.
+8. **Secrets:** before the first deploy, put each app value in Parameter Store as a SecureString
+   `/loveiq/<stage>/app/<KEY>` (eu-central-1; `infra/host/README.md`, "App environment"), and a
+   random 48-character String `/loveiq/<stage>/origin-verify` in us-east-1 (CloudFront's header).
 
 ## Safety
 
@@ -91,9 +92,10 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
   snapshot if removed. The buckets and the image registry are kept if a stack is deleted.
 - The database is reachable only from the host. The host has no SSH and takes HTTPS only from
   CloudFront. IMDSv2 is required.
-- No secrets in SSM Parameter Store: every host can read it (`AmazonSSMManagedInstanceCore`),
-  and prod and staging share an account for now. Secrets Manager holds them, each readable by
-  its own stage's host only.
+- Secrets are in SSM Parameter Store (since 5 Dec 2026). `AmazonSSMManagedInstanceCore` lets every
+  instance read any parameter by name, and prod and staging share an account, so each host's role
+  has an explicit deny on the other stage's parameters and on its own `/loveiq/<stage>/db` logins.
+  No template holds a value: parameters are made by hand or script, never by CloudFormation.
 - WAF starts in count mode. After a week with no false positives, set `waf: "block"` for prod
   in `infra/lib/config.ts`.
 - `npm test` asserts all of the above, plus the backup lock and the GitHub role bindings.
