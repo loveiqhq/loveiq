@@ -343,7 +343,8 @@ jobs:
 
           # Check .next build output for potential secrets (actual values, not just variable names)
           # Look for patterns like: SUPABASE_SERVICE_ROLE_KEY=actual-secret-value
-          if grep -rE "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|RECAPTCHA_SECRET_KEY)\s*[:=]\s*['\"]?[a-zA-Z0-9_-]{20,}" .next/ 2>/dev/null | grep -v "process.env" | grep -v "undefined"; then
+          # (AWS secret keys hold / and +, so the value may too.)
+          if grep -rE "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|SES_ACCESS_KEY_ID|SES_SECRET_ACCESS_KEY|RECAPTCHA_SECRET_KEY)\s*[:=]\s*['\"]?[a-zA-Z0-9_/+-]{20,}" .next/ 2>/dev/null | grep -v "process.env" | grep -v "undefined"; then
             echo "⚠️  WARNING: Actual secrets found in build output!"
             exit 1
           fi
