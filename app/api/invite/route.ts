@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { inviteEmail } from "@features/invite/emails/invite";
 import { inviteBEmail } from "@features/invite/emails/invite-b";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -128,7 +128,7 @@ export async function POST(request: Request) {
       try {
         const { error } = await Promise.race([
           getResend().emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: normalizedRecipient,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,

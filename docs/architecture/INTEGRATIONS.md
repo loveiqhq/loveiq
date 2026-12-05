@@ -19,7 +19,7 @@
   - SDK/Client: `@aws-sdk/client-sesv2`, behind `shared/emails/mailer.ts`
   - Auth: `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY` (a send-only IAM user)
   - Configuration set `SES_CONFIGURATION_SET` (default `loveiq`), region `SES_REGION`
-  - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@send.loveiq.org>`), reply-to:
+  - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@loveiq.org>`), reply-to:
     `RESEND_REPLY_TO` (default: `hello@loveiq.org`); the names are from Resend's time
   - Used in: `app/api/contact/route.ts`, `app/api/invite/route.ts`, `app/api/admin/login/route.ts`
 - Resend - retired 5 Dec 2026: it sends nothing. Until the account closes (Dec 2026), the

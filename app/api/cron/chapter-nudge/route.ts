@@ -24,7 +24,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -315,7 +315,7 @@ async function sendOne(input: SendInput): Promise<"sent" | "failed"> {
   try {
     const { error } = await Promise.race([
       input.resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+        from: fromAddress(),
         to: input.email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: input.subject,

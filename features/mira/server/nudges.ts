@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { isEmailSuppressed } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -263,7 +263,7 @@ export function parseNudge(
 
 /** "Mira <address>": the neutral sender of every Mira email (the weekly session's too). */
 export function from(senderName: string = nudgeConfig.senderName): string {
-  const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const configured = fromAddress();
   const address = /<([^>]+)>/.exec(configured)?.[1] ?? configured;
   return `${senderName} <${address}>`;
 }

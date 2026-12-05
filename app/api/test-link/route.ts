@@ -10,7 +10,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { testLinkEmail } from "@features/survey/server/emails/test-link";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -89,7 +89,7 @@ export async function POST(request: Request) {
     try {
       const { error } = await Promise.race([
         getResend().emails.send({
-          from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+          from: fromAddress(),
           to: recipient,
           replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
           subject: tpl.subject,

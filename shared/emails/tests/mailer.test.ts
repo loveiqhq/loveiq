@@ -33,7 +33,7 @@ import {
   TooManyRequestsException,
   type SendEmailCommandInput,
 } from "@aws-sdk/client-sesv2";
-import { getMailer, sesKeysSet } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { sendKitEmail } from "@features/email-journeys/server/send";
 
 const payload = {
@@ -78,6 +78,16 @@ describe("sesKeysSet: whether a send path may send at all", () => {
     process.env.SES_ACCESS_KEY_ID = "AKIATEST";
     process.env.SES_SECRET_ACCESS_KEY = "";
     expect(sesKeysSet()).toBe(false);
+  });
+});
+
+describe("fromAddress: every email's sender", () => {
+  it("is RESEND_FROM, else LoveIQ <hello@loveiq.org>: SES sends only from @loveiq.org", () => {
+    delete process.env.RESEND_FROM;
+    expect(fromAddress()).toBe("LoveIQ <hello@loveiq.org>");
+    process.env.RESEND_FROM = "Mira <hello@loveiq.org>";
+    expect(fromAddress()).toBe("Mira <hello@loveiq.org>");
+    delete process.env.RESEND_FROM;
   });
 });
 

@@ -1,4 +1,4 @@
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import {
   getReportPlanByPersonalReportId,
@@ -46,7 +46,7 @@ export function getResend(): Mailer | null {
 
 /** RESEND_FROM's address under Marcus's name: the design's sender is a person. */
 export function fromMarcus(): string {
-  const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const configured = fromAddress();
   const address = /<([^<>]+)>/.exec(configured)?.[1] ?? configured;
   return `Marcus from LoveIQ <${address.trim()}>`;
 }

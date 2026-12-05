@@ -20,7 +20,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { checkCooldown } from "@shared/http/ratelimit";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { recordCronRun, startCronTimer } from "@shared/observability/slack-alert-dedup";
@@ -335,7 +335,7 @@ export async function GET(request: Request) {
       try {
         const { error } = await Promise.race([
           resend.emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: email,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,

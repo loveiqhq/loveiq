@@ -71,7 +71,7 @@ describe("alertTeam", () => {
     await alertTeam({ key: "k1", subject: "Mira: test", text: "Something <happened>." });
     expect(emails()).toEqual([
       {
-        from: "LoveIQ <hello@send.loveiq.org>",
+        from: "LoveIQ <hello@loveiq.org>",
         to: "ec@loveiq.org",
         subject: "Mira: test",
         text: expect.stringMatching(/^Something <happened>\.\n\nSent by /),

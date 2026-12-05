@@ -3,7 +3,7 @@
  * list. FUNDING_ALERT_TO (Ajna) and FUNDING_TECH_ALERT_TO (Eman's credits) unset means no email
  * for that desk at all (the switch to turn them on).
  */
-import { getMailer, sesKeysSet } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 
 import type { Composed } from "../logic/emails";
 
@@ -32,7 +32,7 @@ export async function sendFundingEmail(
   if (!sesKeysSet()) throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is unset");
   const replyTo = process.env.FUNDING_REPLY_TO?.trim();
   const res = await getMailer().emails.send({
-    from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+    from: fromAddress(),
     to,
     ...(replyTo && EMAIL.test(replyTo) ? { replyTo } : {}),
     subject: email.subject,

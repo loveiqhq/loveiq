@@ -148,12 +148,12 @@ describe("what it refuses before anything is composed", () => {
     await expect(prepareEmail({ ...ok, body: "  " })).rejects.toThrow(/no message/);
   });
 
-  /** Resend will send anything on a verified domain, so a caller-settable `from` is a
+  /** SES will send anything on a verified domain, so a caller-settable `from` is a
    *  caller-settable impersonation of a colleague. */
   it("uses the company address and offers no way to change it", async () => {
-    expect((await prepareEmail(ok)).from).toContain("@send.loveiq.org");
-    process.env.RESEND_FROM = "LoveIQ <hi@send.loveiq.org>";
-    expect((await prepareEmail(ok)).from).toBe("LoveIQ <hi@send.loveiq.org>");
+    expect((await prepareEmail(ok)).from).toBe("LoveIQ <hello@loveiq.org>");
+    process.env.RESEND_FROM = "LoveIQ <hi@loveiq.org>";
+    expect((await prepareEmail(ok)).from).toBe("LoveIQ <hi@loveiq.org>");
   });
 });
 

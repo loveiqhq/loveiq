@@ -1,4 +1,4 @@
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { escapeHtml } from "@shared/emails/shared";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -35,7 +35,7 @@ export function addressKey(email: string): string {
 let resend: Mailer | null = null;
 
 function neutralFrom(): string {
-  const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const configured = fromAddress();
   const address = /<([^>]+)>/.exec(configured)?.[1] ?? configured;
   return `LoveIQ <${address}>`;
 }

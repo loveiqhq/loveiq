@@ -1,4 +1,4 @@
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import {
   EMAIL_FONT,
   escapeHtml,
@@ -263,7 +263,7 @@ export async function sendPayToStartConfirmationEmail({
   try {
     const { error } = await Promise.race([
       resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+        from: fromAddress(),
         to: email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: tpl.subject,

@@ -4283,7 +4283,7 @@ describe("/api/mcp", () => {
         to: ["someone@example.com"],
         subject: "Monthly numbers",
         body: "Here they are.",
-        from: "LoveIQ <hello@send.loveiq.org>",
+        from: "LoveIQ <hello@loveiq.org>",
         suppression: [{ email: "someone@example.com", state: "clear" }],
         ...over,
       },

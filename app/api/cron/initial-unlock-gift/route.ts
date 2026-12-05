@@ -26,7 +26,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { initialUnlockGiftEmail } from "@features/report/server/emails/initial-unlock-gift";
 import { giftEmail } from "@features/email-journeys/emails/free-funnel";
 import { isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
@@ -363,7 +363,7 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
   try {
     const { error } = await Promise.race([
       ctx.resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+        from: fromAddress(),
         to: email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: tpl.subject,

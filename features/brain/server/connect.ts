@@ -1,4 +1,4 @@
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { createSupabaseServer } from "@features/admin/server/supabase-server";
 import { isClaudeRedirect, memberByEmail } from "@features/brain/server/sign-in";
@@ -190,7 +190,7 @@ export async function sendSignInCode(email: string): Promise<boolean> {
   const { subject, html, text } = signInCodeEmail(member.name, link.email_otp!);
   const sent = await Promise.race([
     resend.emails.send({
-      from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+      from: fromAddress(),
       to: member.email,
       subject,
       html,

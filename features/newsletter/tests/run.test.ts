@@ -427,7 +427,7 @@ describe("runNewsletter: sending", () => {
     expect(sent).toHaveLength(1);
     const s = sent[0]!;
     expect(s).toMatchObject({
-      from: "Marcus at LoveIQ <hello@send.loveiq.org>",
+      from: "Marcus at LoveIQ <hello@loveiq.org>",
       to: "reader1@example.com",
       replyTo: "hello@loveiq.org",
       subject: "Welcome to LoveIQ. The science of better sex, in your inbox.",

@@ -11,7 +11,7 @@
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
  */
 
-import { getMailer, sesKeysSet } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { CARD_TOP, type KitEmail } from "@features/email-journeys/emails/kit";
 import {
   giftEmail,
@@ -365,7 +365,7 @@ async function main(): Promise<void> {
         continue;
       }
       const { data, error } = await resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+        from: fromAddress(),
         to: address,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: email.subject,

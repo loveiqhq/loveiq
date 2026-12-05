@@ -198,7 +198,7 @@ describe("the reminder email", () => {
   it("carries nothing of the journal: a neutral subject, today's check-in and a one-click stop", async () => {
     await runJournalReminders(NOW);
     const [email] = send.mock.calls[0]!;
-    expect(email.from).toBe("Mira <hello@send.loveiq.org>");
+    expect(email.from).toBe("Mira <hello@loveiq.org>");
     expect(email.subject).toBe("Your check-in for today");
     const stopUrl = email.headers["List-Unsubscribe"].slice(1, -1) as string;
     expect(stopUrl).toMatch(/^https:\/\/www\.loveiq\.org\/api\/mira\/journal\/unsubscribe\?t=/);

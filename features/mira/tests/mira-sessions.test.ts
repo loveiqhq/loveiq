@@ -257,7 +257,7 @@ describe("booking a weekly session (PUT)", () => {
     });
     const { mail, opts, attachment, ics } = lastEmail();
     expect(mail.to).toBe("lea@example.com");
-    expect(mail.from).toBe("Mira <hello@send.loveiq.org>");
+    expect(mail.from).toBe("Mira <hello@loveiq.org>");
     // Neutral: nothing about bodies, sex or what was said, in the subject or anywhere else.
     expect(mail.subject).toBe("Your weekly session is booked");
     const visible =

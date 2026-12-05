@@ -3,7 +3,7 @@
  * preferred to a double one), the Resend call with its tags and headers, and the record after.
  */
 
-import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
@@ -16,10 +16,6 @@ export function getResend(): Mailer | null {
   if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
-}
-
-export function fromAddress(): string {
-  return process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
 }
 
 export interface SendSpec {

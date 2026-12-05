@@ -215,7 +215,7 @@ beforeEach(() => {
     ...ORIGINAL_ENV,
     SES_ACCESS_KEY_ID: "test",
     SES_SECRET_ACCESS_KEY: "test",
-    RESEND_FROM: "LoveIQ <hello@send.loveiq.org>",
+    RESEND_FROM: "LoveIQ <hello@loveiq.org>",
     SUPABASE_URL: "https://test.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "service-key",
     UNSUBSCRIBE_SECRET: "unsubscribe-secret",

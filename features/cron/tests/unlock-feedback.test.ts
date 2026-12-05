@@ -179,7 +179,7 @@ beforeEach(() => {
     CRON_SECRET: "test-cron-secret",
     SES_ACCESS_KEY_ID: "test",
     SES_SECRET_ACCESS_KEY: "test",
-    RESEND_FROM: "LoveIQ <hello@send.loveiq.org>",
+    RESEND_FROM: "LoveIQ <hello@loveiq.org>",
     SUPABASE_URL: "https://test.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "service-key",
     UNSUBSCRIBE_SECRET: "unsubscribe-secret",
@@ -293,7 +293,7 @@ describe("GET /api/cron/unlock-feedback: claim, send, record", () => {
     expect(["A", "B", "C", "D"]).toContain(arm);
 
     const sent = mockSend.mock.calls[0]![0];
-    expect(sent.from).toBe("Marcus from LoveIQ <hello@send.loveiq.org>");
+    expect(sent.from).toBe("Marcus from LoveIQ <hello@loveiq.org>");
     expect(sent.to).toBe("reader1@example.com");
     expect(sent.replyTo).toBe("hello@loveiq.org");
     expect(sent.subject).toBe(subjectFor(arm, "The Spiritual Lover"));

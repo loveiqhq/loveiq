@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { scheduleAfterResponse } from "@shared/http/after-response";
@@ -223,7 +223,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid input." }, { status: 400 });
   }
 
-  const from = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const from = fromAddress();
 
   const sendEmail = () =>
     Promise.race([

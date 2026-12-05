@@ -20,6 +20,12 @@ export interface Mailer {
 export const sesKeysSet = (): boolean =>
   Boolean(process.env.SES_ACCESS_KEY_ID && process.env.SES_SECRET_ACCESS_KEY);
 
+/**
+ * Every email's sender: RESEND_FROM (the name is from Resend's time; both stages set it), else
+ * LoveIQ <hello@loveiq.org>. Amazon SES sends only from @loveiq.org addresses.
+ */
+export const fromAddress = (): string => process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>";
+
 export function getMailer(): Mailer {
   return sesMailer();
 }

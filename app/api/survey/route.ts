@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
-import { getMailer, sesKeysSet } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { z } from "zod";
 import {
   isSurvey2Run,
@@ -1007,7 +1007,7 @@ export async function POST(request: Request) {
       try {
         const { error } = await Promise.race([
           getMailer().emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: normalizedEmail,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,

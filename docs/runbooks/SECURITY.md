@@ -219,9 +219,9 @@ what an operator compares `dig` output with during an incident.
   `v=spf1 include:amazonses.com ~all` (Resend's return path).
 - `resend._domainkey.loveiq.org`: TXT, Resend's DKIM key.
 
-Before deleting `send.loveiq.org`, check that `RESEND_FROM` in Parameter Store is not an
-`@send.loveiq.org` address. The code's default sender is still `hello@send.loveiq.org`, which
-would then be a domain with no records.
+Nothing sends from `send.loveiq.org` any more: both stages set `RESEND_FROM` to
+`LoveIQ <hello@loveiq.org>`, and the code falls back to the same address (`fromAddress()` in
+`shared/emails/mailer.ts`). Amazon SES sends only from `@loveiq.org`.
 
 To check from a shell:
 
