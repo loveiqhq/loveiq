@@ -1734,11 +1734,9 @@ async function syncCheckoutSessionPayment({
         discount_amount: promotionSummary?.discountAmount ?? undefined,
       };
 
-      // Server-side GA4 purchase — fires for 100% of paid checkouts, unlike the
-      // client event (GTM → GA4) which only catches consented buyers who return
-      // to /checkout/return. Same transaction_id (= session id) as the client,
-      // so GA4 dedupes to one purchase. Consent-gated via the flag captured at
-      // checkout creation. Best-effort: never throws, so it can't break fulfillment.
+      // Server-side GA4 purchase, for every paid checkout. A consented buyer's browser sends
+      // the same transaction_id (= session id) and GA4 keeps one; a declining buyer's sends
+      // none (client.ts), so this is their only copy. Best-effort: never throws.
       await sendGa4PurchaseEvent({
         clientId: getMetadataString(settledSession.metadata?.gaClientId),
         sessionId: getMetadataString(settledSession.metadata?.gaSessionId),

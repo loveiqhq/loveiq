@@ -1172,17 +1172,11 @@ export const trackReportPurchase = (params: ReportPurchaseParams) => {
   if (params.isTest) return;
   if (!(params.value > 0)) return;
 
-  // A buyer who declined cookies: the purchase goes to Google's own tag, a cookieless ping
-  // under the banner's denied signal (as track() does), and the ad conversion below. GA4
-  // dedupes on transaction_id, so the server-side copy can never make it two.
+  // A buyer who declined cookies: only the ad conversion, a cookieless ping Google Ads models.
+  // GA4 gets this purchase from the server (sendGa4PurchaseEvent). GA4 keeps one purchase per
+  // transaction_id, and when the browser sent a cookieless copy too, GA4 kept that one, which
+  // no report shows: 7 of 12 such sales from 15 Oct to 4 Dec never appeared.
   if (!hasConsent("analytics")) {
-    gtagSend("event", "purchase", {
-      transaction_id: params.transaction_id,
-      value: params.value,
-      currency: params.currency,
-      items: [{ item_name: params.item_name || "LoveIQ Report", price: params.value, quantity: 1 }],
-      ...(params.journey ? { journey: params.journey } : {}),
-    });
     trackGoogleAdsPurchaseConversion(params);
     return;
   }
