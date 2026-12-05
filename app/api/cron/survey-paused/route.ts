@@ -275,13 +275,13 @@ export async function GET(request: Request) {
             html: tpl.html,
             text: tpl.text,
             // Echoed back on every Resend webhook: `exp` and `arm` count the A/B test per day;
-            // `stage` names the email (no `sub`: no survey yet, so no events kept per reader).
-            tags: experiment
-              ? [
-                  ...emailExperimentTags(experiment, variant),
-                  { name: "stage", value: EMAIL_STAGES.r1 },
-                ]
-              : [{ name: "stage", value: EMAIL_STAGES.r1 }],
+            // `template` and `stage` name the email (no `sub`: no survey yet, so no events kept per
+            // reader).
+            tags: [
+              { name: "template", value: EMAIL_STAGES.r1 },
+              ...(experiment ? emailExperimentTags(experiment, variant) : []),
+              { name: "stage", value: EMAIL_STAGES.r1 },
+            ],
             headers: {
               "X-LoveIQ-Variant": variant,
               // P-06: dedicated list identity for per-list reputation in

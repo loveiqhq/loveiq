@@ -95,6 +95,7 @@ export async function POST(request: Request) {
           subject: tpl.subject,
           html: tpl.html,
           text: tpl.text,
+          tags: [{ name: "template", value: "test_link" }],
           headers: {
             ...(unsubscribeUrl && {
               "List-Unsubscribe": `<${unsubscribeUrl}>`,

@@ -275,6 +275,7 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
       expect(sent.html).toContain("Or paste this link into your browser");
       expect(sent.text).toContain(`utm_campaign=initial_gift`);
       expect(sent.tags).toEqual([
+        { name: "template", value: "initial_gift" },
         { name: "stage", value: "initial_gift" },
         { name: "sub", value: String(GIFT_ID + 1000) },
       ]);
@@ -316,6 +317,7 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
       `/report/${TOKEN}?from=email&utm_source=email&utm_medium=nurture&utm_campaign=initial_gift`
     );
     expect(sent.tags).toEqual([
+      { name: "template", value: "initial_gift" },
       { name: "stage", value: "initial_gift" },
       { name: "sub", value: String(GIFT_ID + 1000) },
     ]);

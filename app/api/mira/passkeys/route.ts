@@ -270,7 +270,13 @@ export async function POST(request: Request) {
     const label = passkey.label;
     const city = cityFrom(request.headers);
     scheduleAfterResponse("mira-passkey-added-notice", async () => {
-      if (!(await sendNeutralEmail(account.email, passkeyAddedNotice(label, city)))) {
+      if (
+        !(await sendNeutralEmail(
+          account.email,
+          passkeyAddedNotice(label, city),
+          "mira_passkey_added"
+        ))
+      ) {
         logger.warn("mira: the new-passkey notice was not sent");
       }
     });

@@ -32,6 +32,7 @@ import {
   BlackButton,
   Busy,
   Card,
+  DataTable,
   Failed,
   InfoLabel,
   KpiTileV2,
@@ -601,6 +602,30 @@ function EveryEmail({ data }: { data: Data }) {
         {data.off
           ? ` ${data.off} more emails, from Mark’s rework and the newsletter, are built and switched off; each is listed from its first send.`
           : ""}
+      </p>
+    </Card>
+  );
+}
+
+function ByTemplate({ data }: { data: Data }) {
+  return (
+    <Card id="by-template" labelledBy="h-template">
+      <SectionHead
+        id="h-template"
+        title="All emails by template"
+        description="Every email we send, one row per template. An email counts on the day it was sent, with its delivery, opens and clicks whenever they came."
+      />
+      {data.templates ? (
+        <DataTable table={data.templates} minWidth={960} />
+      ) : (
+        <p className={NOTE}>
+          The counts by template couldn’t be loaded just now. The rest of the page is complete.
+        </p>
+      )}
+      <p className={NOTE}>
+        Delivery rate is delivered ÷ sent. Open and click rates are of the delivered, and a click
+        counts as an open. Unlike Every email, this counts every send, the team’s own included; only
+        test addresses are left out. Emails sent before each send named its template aren’t in it.
       </p>
     </Card>
   );
@@ -1200,6 +1225,7 @@ function toCsv(d: Data): Array<{ name: string; table: Table }> {
         })),
       },
     },
+    ...(d.templates ? [{ name: "All emails by template", table: d.templates }] : []),
     {
       name: "Week by week",
       table: {
@@ -1233,6 +1259,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
         ]
       : []),
     { id: "every-email", label: "Every email" },
+    ...(overall ? [{ id: "by-template", label: "By template" }] : []),
     { id: "weeks", label: "Week by week" },
   ];
   return (
@@ -1278,6 +1305,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
           {overall && <ByAssessment data={data} />}
           {overall && <ByNewsletter data={data} />}
           <EveryEmail data={data} />
+          {overall && <ByTemplate data={data} />}
           <Weeks data={data} />
           <p className={NOTE}>
             Staff, test entries and our own probes left out, as on every AP page, wherever an email

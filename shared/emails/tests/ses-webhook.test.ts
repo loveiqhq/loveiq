@@ -318,6 +318,52 @@ describe("ses webhook: the subscription", () => {
 });
 
 describe("ses webhook: each SES event, handled as Resend's", () => {
+  it.each([
+    ["the send's template tag", { template: "mira_sign_in" }, "mira_sign_in"],
+    ["its stage, for an email sent before every send named its template", {}, "nl_loveiq_2"],
+    ["none for a value no tag can hold (an address)", { template: "reader@example.com" }, null],
+  ])(
+    "claims each event with SES's message id and, as its template, %s",
+    async (_label, tags, template) => {
+      await post(notification(sesEvent("Delivery", {}, tags)));
+      // Exactly these four: never the address, the link or the user agent.
+      expect(bodies("/rest/v1/resend_webhook_event")).toEqual([
+        {
+          svix_id: expect.stringMatching(/^sns-/),
+          event_type: "email.delivered",
+          message_id: SES_ID,
+          template,
+        },
+      ]);
+    }
+  );
+
+  it("claims again without the two columns while the table lacks them (code before its migration)", async () => {
+    const claims: Array<Record<string, unknown>> = [];
+    mockFetch.mockImplementation(async (url: string, init?: { body?: string }) => {
+      if (url.endsWith(".pem")) return { ok: true, status: 200, text: async () => certificate };
+      if (!url.includes("resend_webhook_event")) return { ok: true, status: 201 };
+      const row = JSON.parse(init!.body!) as Record<string, unknown>;
+      claims.push(row);
+      return "template" in row
+        ? {
+            ok: false,
+            status: 400,
+            text: async () =>
+              '{"code":"PGRST204","message":"Could not find the \'message_id\' column of \'resend_webhook_event\' in the schema cache"}',
+          }
+        : { ok: true, status: 201 };
+    });
+    const paused = sesEvent("Delivery", {}, { exp: "survey-paused", arm: "b" });
+    expect((await post(notification(paused))).status).toBe(200);
+    expect(claims).toEqual([
+      expect.objectContaining({ message_id: SES_ID, template: "nl_loveiq_2" }),
+      { svix_id: expect.stringMatching(/^sns-/), event_type: "email.delivered" },
+    ]);
+    // The replay guard still committed, so the A/B tally still counts.
+    expect(calls("/rest/v1/rpc/bump_email_experiment_event")).toHaveLength(1);
+  });
+
   it("keeps a newsletter click as clicked and clicked_main, keyed by SES's message id", async () => {
     const click = sesEvent("Click", {
       click: {
@@ -471,6 +517,10 @@ describe("ses webhook: what SES's events don't share with Resend's", () => {
     expect(calls("/rest/v1/email_message_event")).toEqual([]);
     expect(calls("/rest/v1/rpc/bump_email_experiment_event")).toEqual([]);
     expect(calls("/rest/v1/survey_submission?")).toEqual([]);
+    // Its claim still guards against a replay, under no template.
+    expect(bodies("/rest/v1/resend_webhook_event")).toEqual([
+      expect.objectContaining({ message_id: SES_ID, template: null }),
+    ]);
   });
 
   it("names SES, not Resend, in the ops alert for a delayed delivery", async () => {
@@ -554,6 +604,15 @@ describe("normaliseSesEvent: SES's event types under Resend's names", () => {
           { name: "sub", value: "42" },
         ]),
       },
+    });
+  });
+
+  it("passes the send's template tag on, as every other tag", () => {
+    expect(
+      normaliseSesEvent(sesEvent("Send", {}, { template: "chapter_nudge" }))?.data.tags
+    ).toContainEqual({
+      name: "template",
+      value: "chapter_nudge",
     });
   });
 

@@ -332,6 +332,7 @@ describe("a paid EUR 1.99 Core Archetype", () => {
     );
     // No `exp` or `arm`: E06 is under no test. Its stage and reader keep its own events.
     expect(sent.tags).toEqual([
+      { name: "template", value: "receipt_initial" },
       { name: "stage", value: "receipt_initial" },
       { name: "sub", value: "70" },
     ]);
@@ -355,8 +356,11 @@ describe("a paid EUR 1.99 Core Archetype", () => {
         `/report/${TOKEN}?from=email&amp;utm_source=email&amp;utm_medium=purchase&amp;utm_campaign=receipt`
       );
       expect(sent.html).toContain("Why unlock your");
-      expect(sent.tags[0]).toEqual({ name: "stage", value: "core_unlocked" });
-      expect(sent.tags[1]?.name).toBe("sub");
+      expect(sent.tags.slice(0, 2)).toEqual([
+        { name: "template", value: "core_unlocked" },
+        { name: "stage", value: "core_unlocked" },
+      ]);
+      expect(sent.tags[2]?.name).toBe("sub");
       expect(sent.headers["List-Unsubscribe"]).toContain("src=initial_unlocked");
     } finally {
       mockSwitchOn.mockImplementation(async () => false);
