@@ -158,6 +158,34 @@ describe("DSAR report_section_feedback handling (F-01)", () => {
     expect(result.rowsAffected.unlock_feedback).toBe(1);
   });
 
+  /**
+   * invite_event's columns on production (checked 5 Dec 2026). Export and erasure used to filter
+   * on a sender_email column the table never had: export silently left a person's invites out and
+   * erasure left them in place.
+   */
+  const INVITE_EVENT_COLUMNS = new Set([
+    "id",
+    "created_at",
+    "invite_method",
+    "referrer_email",
+    "recipient_email",
+    "client_ip",
+  ]);
+
+  it("exports and erases a person's invites by invite_event's real columns", async () => {
+    await exportDataSubject("a@x.com");
+    await deleteDataSubject("a@x.com");
+    const calls = mockSupabaseFetch.mock.calls
+      .map(([p, init]) => [p as string, (init as { method?: string } | undefined)?.method])
+      .filter(([p]) => p.startsWith("/rest/v1/invite_event?"));
+    expect(calls.map(([, method]) => method ?? "GET").sort()).toEqual(["DELETE", "GET"]);
+    for (const [p] of calls) {
+      const columns = [...p!.matchAll(/(\w+)\.eq\./g)].map((m) => m[1]!);
+      expect(columns.sort()).toEqual(["recipient_email", "referrer_email"]);
+      for (const c of columns) expect(INVITE_EVENT_COLUMNS.has(c), c).toBe(true);
+    }
+  });
+
   it("issues an explicit DELETE for report_section_feedback and counts it", async () => {
     const result = await deleteDataSubject("a@x.com");
     const deletedFeedback = mockSupabaseFetch.mock.calls.some(
@@ -346,6 +374,13 @@ describe("DSAR delete also erases the Resend contact (Art. 17)", () => {
     });
     const result = await deleteDataSubject("a@x.com");
     expect(result.warnings.join(" ")).not.toMatch(/Resend/);
+  });
+
+  it("says so when the key is missing, instead of skipping the contact in silence", async () => {
+    delete process.env.RESEND_API_KEY;
+    const result = await deleteDataSubject("a@x.com");
+    expect(mockContactsRemove).not.toHaveBeenCalled();
+    expect(result.warnings.join(" ")).toMatch(/Resend contact not deleted: key missing/);
   });
 
   it("tells the admin to delete by hand when Resend fails", async () => {
