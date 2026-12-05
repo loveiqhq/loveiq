@@ -25,6 +25,9 @@ export const GUIDE_UNLOCK_PATH = "/mira/guide/unlock";
 export const GUIDE_CHECKOUT_PATH = "/mira/guide/checkout";
 export const GUIDE_OPEN_PATH = "/mira/guide/open";
 
+/** The guide's landing page (Mark's board, 5 Dec 2026): its buttons lead to the checkout. */
+export const GUIDE_LANDING_PATH = "/guides/body-confidence";
+
 /** `gde_` + 32 base62 characters, about 190 bits: unguessable and database-backed. */
 export const GUIDE_TOKEN_REGEX = /^gde_[a-zA-Z0-9]{32}$/;
 

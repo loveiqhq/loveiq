@@ -8,6 +8,8 @@ than a report: its own table, cookie, checkout, status page and email.
 
 ## The journey
 
+0. The landing page `/guides/body-confidence` (`features/guide-landing`) sells the guide: its
+   offer card's button is this checkout (`useGuideCheckout`, the same route and price check).
 1. `/mira/guide` (`app/mira/guide/page.tsx`) asks `guideAccess()`
    (`features/guides/server/access.ts`): "locked" draws the free half (`GuideHalfOpen`), "full"
    the whole guide. Every locked card links to `/mira/guide/unlock`.
@@ -53,7 +55,7 @@ than a report: its own table, cookie, checkout, status page and email.
 
 The `guide_paywall` system flag (`server/paywall.ts`): on for every non-production deploy, and in
 production only while its row is on. Off, the guide is free and whole, `/mira/guide/unlock`
-sends readers to it, and the checkout route answers 404; the email link and the status page keep
+and the landing page `/guides/body-confidence` send readers to it, and the checkout route answers 404; the email link and the status page keep
 working for buyers. There is no screen for it: `PATCH /api/admin/system-flags`
 (`docs/runbooks/DISASTER_RECOVERY.md` §3). Outside production, `/mira/guide?preview=1` shows the
 whole guide for review.
