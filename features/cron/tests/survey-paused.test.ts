@@ -4,11 +4,13 @@ const mockFetchWithTimeout = vi.fn();
 const mockCheckCooldown = vi.fn();
 const mockIsEmailSuppressed = vi.fn();
 const mockResendSend = vi.fn();
-// The email journeys (features/email-journeys): R1's switch, its record and the buyer's draft.
+// The email journeys (features/email-journeys): R1's switch, its record, the buyer's draft and a
+// finish in another browser.
 const mockSwitchOn = vi.fn(async (_key: string) => false);
 const mockClaimSend = vi.fn(async (_spec: unknown): Promise<number | null> => 1);
 const mockSettleClaim = vi.fn(async (_id: number, _result: unknown) => undefined);
 const mockIsPurchaseDraft = vi.fn(async (_sessionId: string) => false);
+const mockFinishedElsewhere = vi.fn(async (_email: string, _savedAt: string) => false);
 
 vi.mock("@shared/http/fetch-with-timeout", () => ({
   fetchWithTimeout: (...args: Parameters<typeof mockFetchWithTimeout>) =>
@@ -46,6 +48,7 @@ vi.mock("@features/email-journeys/server/send", () => ({
 }));
 vi.mock("@features/email-journeys/server/journeys", () => ({
   isPurchaseDraft: (sessionId: string) => mockIsPurchaseDraft(sessionId),
+  finishedElsewhere: (email: string, savedAt: string) => mockFinishedElsewhere(email, savedAt),
 }));
 
 // Bypass the prod-cron-host gate in unit tests.
@@ -54,6 +57,7 @@ vi.mock("@shared/http/is-prod-cron-host", () => ({
 }));
 
 import { GET } from "@/app/api/cron/survey-paused/route";
+import logger from "@shared/observability/logger";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -69,6 +73,7 @@ describe("GET /api/cron/survey-paused", () => {
     // clearAllMocks keeps implementations: reset the switches and the draft link each test.
     mockSwitchOn.mockImplementation(async () => false);
     mockIsPurchaseDraft.mockImplementation(async () => false);
+    mockFinishedElsewhere.mockReset().mockImplementation(async () => false);
     process.env = {
       ...ORIGINAL_ENV,
       CRON_SECRET: "test-cron-secret",
@@ -182,6 +187,39 @@ describe("GET /api/cron/survey-paused", () => {
     expect(body.sent).toBe(0);
     expect(mockResendSend).not.toHaveBeenCalled();
     expect(mockCheckCooldown).not.toHaveBeenCalled(); // cooldown is checked AFTER isSubmitted
+  });
+
+  it("skips a draft whose address finished the survey in another browser", async () => {
+    // 5 Dec 2026, prod: R1 reached a reader two hours after they finished in a second browser.
+    // No submission carries the first browser's session, so the address has to decide.
+    mockSupabaseSequence();
+    mockIsEmailSuppressed.mockResolvedValue(false);
+    mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mockResendSend.mockResolvedValue({ data: { id: "re_x" }, error: null });
+    mockFinishedElsewhere.mockResolvedValueOnce(true);
+    const body = await (await GET(makeRequest("test-cron-secret"))).json();
+    expect(body.skippedSubmitted).toBe(1);
+    expect(body.sent).toBe(0);
+    expect(mockResendSend).not.toHaveBeenCalled();
+    expect(mockFinishedElsewhere).toHaveBeenCalledWith("user@example.com", candidateRow.saved_at);
+  });
+
+  it("sends nothing when the finished-elsewhere lookup fails, and logs a warning", async () => {
+    mockSupabaseSequence();
+    mockIsEmailSuppressed.mockResolvedValue(false);
+    mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mockResendSend.mockResolvedValue({ data: { id: "re_y" }, error: null });
+    mockFinishedElsewhere.mockRejectedValueOnce(new Error("journeys_query_failed:500"));
+    const res = await GET(makeRequest("test-cron-secret"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.skippedSubmitted).toBe(1);
+    expect(body.sent).toBe(0);
+    expect(mockResendSend).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "sess-abc" }),
+      expect.stringContaining("finished-elsewhere lookup failed")
+    );
   });
 
   it("never sends a buyer who paid before the survey the free survey's link", async () => {
