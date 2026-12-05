@@ -151,7 +151,13 @@ export async function POST(request: Request) {
         await giveBack(); // no code went out: the inbox may have one again at once
         throw err;
       }
-      if (!(await sendNeutralEmail(body.email, signInCodeEmail(code, "new-address")))) {
+      if (
+        !(await sendNeutralEmail(
+          body.email,
+          signInCodeEmail(code, "new-address"),
+          "mira_new_address_code"
+        ))
+      ) {
         await dropPendingChange(account.id).catch(() => undefined);
         await giveBack();
         return fail("We couldn't send the code. Please try again.", 500);
@@ -187,7 +193,13 @@ export async function POST(request: Request) {
     await consumeCode(account.email).catch(() => undefined); // a sign-in code for the old one
     const oldEmail = account.email;
     scheduleAfterResponse("mira-email-changed-notice", async () => {
-      if (!(await sendNeutralEmail(oldEmail, emailChangedNotice(maskEmail(newEmail))))) {
+      if (
+        !(await sendNeutralEmail(
+          oldEmail,
+          emailChangedNotice(maskEmail(newEmail)),
+          "mira_email_changed"
+        ))
+      ) {
         logger.error("mira: the old address was not told about an email change");
       }
     });

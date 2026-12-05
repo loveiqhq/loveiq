@@ -378,6 +378,7 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
         },
         // Ids only, never the address: the webhook keeps this email's events by them.
         tags: [
+          { name: "template", value: STAGE },
           { name: "stage", value: STAGE },
           { name: "sub", value: String(candidate.survey_submission_id) },
         ],

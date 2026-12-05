@@ -270,6 +270,14 @@ export async function sendPayToStartConfirmationEmail({
         html: tpl.html,
         text: tpl.text,
         tags: [
+          {
+            name: "template",
+            value: redesign
+              ? EMAIL_STAGES.s2
+              : variant === "report"
+                ? "pts_confirmation_report"
+                : "pts_confirmation",
+          },
           ...(redesign ? [{ name: "stage", value: EMAIL_STAGES.s2 }] : []),
           { name: "journey", value: PAY_TO_START_JOURNEY },
           { name: "offer", value: offer },

@@ -238,6 +238,7 @@ export async function POST(request: Request) {
         from,
         to: contactToEmail!,
         replyTo: sanitizedReplyTo,
+        tags: [{ name: "template", value: "contact_team" }],
         subject: `New contact request from ${sanitizedFirstName} ${sanitizedLastName}`,
         text: [
           `Name: ${sanitizedFirstName} ${sanitizedLastName}`,

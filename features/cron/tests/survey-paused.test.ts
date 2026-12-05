@@ -413,7 +413,10 @@ describe("GET /api/cron/survey-paused", () => {
     );
     expect(payload.html).toContain("2 of 62 questions");
     expect(payload.html).toContain("Or paste this link into your browser");
-    expect(payload.tags).toEqual([{ name: "stage", value: "survey_paused" }]);
+    expect(payload.tags).toEqual([
+      { name: "template", value: "survey_paused" },
+      { name: "stage", value: "survey_paused" },
+    ]);
   });
 
   it("keeps today's email's A/B tags and names it by its stage, with no reader (no survey yet)", async () => {
@@ -425,9 +428,10 @@ describe("GET /api/cron/survey-paused", () => {
     const payload = mockResendSend.mock.calls[0]?.[0] as {
       tags: Array<{ name: string; value: string }>;
     };
-    expect(payload.tags.map((t) => t.name)).toEqual(["exp", "arm", "stage"]);
-    expect(payload.tags[0]).toEqual({ name: "exp", value: "survey-paused" });
-    expect(payload.tags[2]).toEqual({ name: "stage", value: "survey_paused" });
+    expect(payload.tags.map((t) => t.name)).toEqual(["template", "exp", "arm", "stage"]);
+    expect(payload.tags[0]).toEqual({ name: "template", value: "survey_paused" });
+    expect(payload.tags[1]).toEqual({ name: "exp", value: "survey-paused" });
+    expect(payload.tags[3]).toEqual({ name: "stage", value: "survey_paused" });
   });
 
   it("sends today's R1 when the draft's purchase link can't be read (as before the link existed)", async () => {

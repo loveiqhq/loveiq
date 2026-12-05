@@ -137,6 +137,7 @@ export async function sendEmail(input: {
     ...(draft.replyTo ? { replyTo: draft.replyTo } : {}),
     subject: draft.subject,
     text: draft.body,
+    tags: [{ name: "template", value: "jarvis_email" }],
   });
   if (res.error) throw new Error(res.error.message ?? "resend_error");
 

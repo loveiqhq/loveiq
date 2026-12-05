@@ -33,13 +33,14 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
  */
 async function claimResendEvent(
   svixId: string,
-  eventType: string
+  eventType: string,
+  email: { message_id: string | null; template: string | null }
 ): Promise<{ process: boolean; certain: boolean }> {
   const url = supabaseRestUrl();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return { process: true, certain: false };
-  try {
-    const res = await fetchWithTimeout(`${url}/rest/v1/resend_webhook_event`, {
+  const claim = (row: Record<string, unknown>) =>
+    fetchWithTimeout(`${url}/rest/v1/resend_webhook_event`, {
       method: "POST",
       headers: {
         apikey: key,
@@ -47,9 +48,15 @@ async function claimResendEvent(
         "Content-Type": "application/json",
         Prefer: "return=minimal",
       },
-      body: JSON.stringify({ svix_id: svixId, event_type: eventType }),
+      body: JSON.stringify(row),
       timeoutMs: 3000,
     });
+  try {
+    const row = { svix_id: svixId, event_type: eventType };
+    let res = await claim({ ...row, ...email });
+    // This code can reach production before its migration: PostgREST then refuses the two new
+    // columns (PGRST204), and the claim, the replay guard, is written again without them.
+    if (res.status === 400 && (await res.text()).includes("PGRST204")) res = await claim(row);
     if (res.status === 409) return { process: false, certain: true }; // already handled
     if (!res.ok) {
       logger.warn({ status: res.status, svixId }, "Email webhook claim non-ok — failing open");
@@ -210,6 +217,11 @@ async function recordExperimentEvent(
   }
 }
 
+/** A provider's id for one email (SES's mail.messageId, Resend's email_id). */
+const MESSAGE_ID = /^[A-Za-z0-9_-]{1,100}$/;
+/** A tag value as SES and Resend take one: letters, digits, _ and -, at most 256. */
+const TAG_VALUE = /^[A-Za-z0-9_-]{1,256}$/;
+
 /** The events kept for each email (email_message_event). */
 const PER_EMAIL_EVENTS = new Set([
   "email.sent",
@@ -313,7 +325,7 @@ async function recordMessageEvent(
     !/^[A-Za-z0-9_-]{1,64}$/.test(stage) ||
     !/^[1-9][0-9]{0,14}$/.test(sub) ||
     typeof resendId !== "string" ||
-    !/^[A-Za-z0-9_-]{1,100}$/.test(resendId)
+    !MESSAGE_ID.test(resendId)
   ) {
     return;
   }
@@ -466,7 +478,15 @@ export async function handleEmailEvent(
    */
   let claimCertain = false;
   if (eventId) {
-    const claim = await claimResendEvent(eventId, payload.type);
+    const tags = readTags(payload.data?.tags);
+    const id = payload.data?.email_id;
+    const template = tags.get("template") ?? tags.get("stage") ?? tags.get("campaign");
+    // Which email it is, for AP-Analytics' "All emails by template": ids only, and no template
+    // for a test address, which no count takes (isTestRecipient).
+    const claim = await claimResendEvent(eventId, payload.type, {
+      message_id: typeof id === "string" && MESSAGE_ID.test(id) ? id : null,
+      template: template && TAG_VALUE.test(template) && !isTestRecipient(email) ? template : null,
+    });
     claimCertain = claim.certain;
     if (!claim.process) {
       logger.info({ eventId, type: payload.type }, `${source} webhook replay — already processed`);

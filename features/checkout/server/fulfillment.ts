@@ -470,10 +470,12 @@ async function sendPurchaseEmail({
         // `stage` and `sub` keep this email's own events per reader (email_message_event).
         tags: redesign
           ? [
+              { name: "template", value: redesign },
               { name: "stage", value: redesign },
               { name: "sub", value: String(submissionId) },
             ]
           : [
+              { name: "template", value: `receipt_${plan}` },
               ...(purchaseExperiment ? emailExperimentTags(purchaseExperiment, variant) : []),
               { name: "stage", value: `receipt_${plan}` },
               { name: "sub", value: String(submissionId) },
@@ -650,6 +652,7 @@ async function mintAndEmailPartnerCode({
       subject: tpl.subject,
       html: tpl.html,
       text: tpl.text,
+      tags: [{ name: "template", value: "partner_code" }],
       headers: {
         "X-LoveIQ-Stage": "partner",
         ...(unsubscribeUrl && {
