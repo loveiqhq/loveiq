@@ -525,6 +525,86 @@ describe("edge", () => {
   });
 });
 
+describe("alerts", () => {
+  const alarms = (t: Template) =>
+    Object.values(t.findResources("AWS::CloudWatch::Alarm")).map((a) => a.Properties);
+
+  it("still lets this account's alarms publish once the topic has a policy", () => {
+    for (const t of [prod.alerts, staging.alerts])
+      t.hasResourceProperties("AWS::SNS::TopicPolicy", {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Action: "sns:Publish",
+              Principal: { Service: "cloudwatch.amazonaws.com" },
+            }),
+          ]),
+        },
+      });
+  });
+
+  it("alarms on SES bounce and complaint rates before AWS pauses sending (prod owns the account)", () => {
+    const ses = alarms(prod.alerts).filter((a) => a.Namespace === "AWS/SES");
+    expect(ses.map((a) => [a.MetricName, a.Threshold, a.TreatMissingData]).sort()).toEqual([
+      ["Reputation.BounceRate", 0.04, "notBreaching"],
+      ["Reputation.ComplaintRate", 0.0008, "notBreaching"],
+    ]);
+    expect(ses.every((a) => a.ComparisonOperator === "GreaterThanOrEqualToThreshold")).toBe(true);
+    expect(alarms(staging.alerts)).toEqual([]);
+  });
+
+  it("sends GuardDuty findings of medium severity and up to the alerts topic, on prod only", () => {
+    prod.alerts.hasResourceProperties("AWS::Events::Rule", {
+      EventPattern: {
+        source: ["aws.guardduty"],
+        "detail-type": ["GuardDuty Finding"],
+        detail: { severity: [{ numeric: [">=", 4] }] },
+      },
+      Targets: [
+        Match.objectLike({
+          Arn: Match.anyValue(),
+          RoleArn: Match.anyValue(),
+          InputTransformer: Match.anyValue(),
+        }),
+      ],
+    });
+    // Its own role, not a topic grant to EventBridge at large (any account's rules could post).
+    expect(JSON.stringify(prod.alerts.findResources("AWS::SNS::TopicPolicy"))).not.toContain(
+      "events.amazonaws.com"
+    );
+    staging.alerts.resourceCountIs("AWS::Events::Rule", 0);
+  });
+});
+
+describe("uptime from outside", () => {
+  it("checks www's health endpoint over HTTPS from three regions, on prod only", () => {
+    prod.edge.hasResourceProperties("AWS::Route53::HealthCheck", {
+      HealthCheckConfig: {
+        Type: "HTTPS",
+        FullyQualifiedDomainName: "www.loveiq.org",
+        ResourcePath: "/api/health",
+        EnableSNI: true,
+        Regions: Match.arrayWith(["eu-west-1"]),
+      },
+    });
+    const regions = Object.values(prod.edge.findResources("AWS::Route53::HealthCheck"))[0]
+      .Properties.HealthCheckConfig.Regions;
+    expect(regions).toHaveLength(3);
+    staging.edge.resourceCountIs("AWS::Route53::HealthCheck", 0);
+  });
+
+  it("alarms when the check fails for 3 minutes, and when it goes silent", () => {
+    prod.edge.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      Namespace: "AWS/Route53",
+      MetricName: "HealthCheckStatus",
+      ComparisonOperator: "LessThanThreshold",
+      Threshold: 1,
+      EvaluationPeriods: 3,
+      TreatMissingData: "breaching",
+    });
+  });
+});
+
 describe("ci", () => {
   it("binds each role to one workflow file on main in the stage's environment", () => {
     prod.ci.hasResourceProperties("AWS::IAM::Role", {
