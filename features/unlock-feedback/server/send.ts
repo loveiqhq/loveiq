@@ -358,7 +358,7 @@ async function send(
         ],
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS);
       }),
     ]);
     if (!error) {

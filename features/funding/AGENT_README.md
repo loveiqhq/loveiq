@@ -127,7 +127,7 @@ closed); the rest stay in the Sheet, greyed at the bottom.
 
 ## Emails (Eman, 28 Nov 2026)
 
-To `FUNDING_ALERT_TO` (unset = none), through Resend, `logic/emails.ts`:
+To `FUNDING_ALERT_TO` (unset = none), through Amazon SES, `logic/emails.ts`:
 
 - daily, between 08:00 and 20:00 Berlin, only on days with something to say: what is new (fit 3
   or more) and deadlines entering 14, 7 or 3 days;

@@ -286,7 +286,7 @@ export async function sendPayToStartConfirmationEmail({
           : undefined,
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+        setTimeout(() => reject(new Error("Email send timeout")), 8_000)
       ),
     ]);
     if (error) {

@@ -52,12 +52,12 @@ async function claimResendEvent(
     });
     if (res.status === 409) return { process: false, certain: true }; // already handled
     if (!res.ok) {
-      logger.warn({ status: res.status, svixId }, "Resend webhook claim non-ok — failing open");
+      logger.warn({ status: res.status, svixId }, "Email webhook claim non-ok — failing open");
       return { process: true, certain: false };
     }
     return { process: true, certain: true };
   } catch (err) {
-    logger.warn({ err, svixId }, "Resend webhook claim threw — failing open");
+    logger.warn({ err, svixId }, "Email webhook claim threw — failing open");
     return { process: true, certain: false };
   }
 }

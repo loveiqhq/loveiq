@@ -197,7 +197,7 @@ export async function sendSignInCode(email: string): Promise<boolean> {
       text,
     }),
     new Promise<{ error: Error }>((resolve) =>
-      setTimeout(() => resolve({ error: new Error("Resend timeout") }), 8_000)
+      setTimeout(() => resolve({ error: new Error("Email send timeout") }), 8_000)
     ),
   ]);
   if (sent.error) {

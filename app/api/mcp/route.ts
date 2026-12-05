@@ -1896,7 +1896,7 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
       "Read any table, view or analysis function in LoveIQ's database, live and with full " +
-      "history. This is how you answer questions the indexed corpus cannot: Resend " +
+      "history. This is how you answer questions the indexed corpus cannot: email " +
       "deliverability (email_suppression, and `resend_webhook_event` for per-message " +
       "sent/delivered/bounced/complained events — live since 2026-09-14, so it holds NO " +
       "history before that date), Stripe payments and " +
@@ -2438,7 +2438,7 @@ export const TOOLS = [
       "counted: people (default: how many finished the survey, paid, and what they paid), " +
       "traits (the user graph: each group's average on the scoring engine's 21 traits, 0 to " +
       "100), emails (the report reminders recorded for a group, and how many unsubscribed, " +
-      "from which of our emails, bounced, complained, invited or shared; Resend's own totals " +
+      "from which of our emails, bounced, complained, invited or shared; totals of every email " +
       "exist from 14 Sep 2026), answers (how a group answered one survey question, by its " +
       "id, e.g. 03011), or reading (how long readers spent on their report, median and " +
       "average, measured since 18 Sep 2026; use since/until or group by month for a date " +
@@ -8258,7 +8258,7 @@ export const MCP_INSTRUCTIONS =
   "returns them, so a question about LoveIQ's traffic is answered with LoveIQ's. Their visits " +
   "count only people who accepted the site's cookie banner.\n\n" +
   "LIVE STATE, queried straight from the production database with full history and no " +
-  "lag: payments and refunds, Resend email delivery and bounces, call invitations, " +
+  "lag: payments and refunds, email delivery and bounces, call invitations, " +
   "survey submissions and answers, reports, shares, invites, the waitlist, marketing " +
   "spend, the admin tables, and CURRENT PRICING (report_price_quote — prices are " +
   "computed per visitor, so 'what do we charge' is a live question, not a written " +

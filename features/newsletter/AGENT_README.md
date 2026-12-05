@@ -14,7 +14,7 @@ with every switch off, a run enrols nobody and sends nothing.
 | 5    | Reading and listening picks | `nl_loveiq_5` | `email_nl_5` | The Tuesday after                            | open the report     |
 | 6    | State of Desire             | `nl_loveiq_6` | `email_nl_6` | The Tuesday after                            | none                |
 
-The stage is the email's Resend `stage` tag, its `email_journey_send` key, its links'
+The stage is the email's `stage` tag, its `email_journey_send` key, its links'
 `utm_campaign` and its unsubscribe campaign.
 
 ## Pieces
@@ -46,7 +46,7 @@ The stage is the email's Resend `stage` tag, its `email_journey_send` key, its l
   reader yet (no live report link, or email 6 before `STATE_OF_DESIRE_URL` names a page), holds the
   reader at it. A welcome that missed its 3 days is given up, never sent late.
 - **Claim before the send** (`email_journey_send`, as the email journeys do): a lost email beats a
-  double one. A send Resend refuses for good (a bad address) moves the reader on; a rate limit (429)
+  double one. A send refused for good (a bad address) moves the reader on; a rate limit (429)
   is tried again on the next run.
 - **Nothing goes to** a reader who unsubscribed or paused, an address on the suppression list (a
   one-click unsubscribe, a bounce, a complaint), a frozen account, or a reader who dropped the
@@ -60,7 +60,7 @@ The stage is the email's Resend `stage` tag, its `email_journey_send` key, its l
   zone. Each send carries its arm as the `arm` tag (`am` or `pm`), kept as the email's
   `variant`.
 - **Every link is tagged** `utm_source=email`, `utm_medium=newsletter`, `utm_campaign=<stage>`
-  and `utm_content=<link>`. The Resend webhook keeps a newsletter click as `clicked` plus
+  and `utm_content=<link>`. The email webhooks keep a newsletter click as `clicked` plus
   `clicked_main` or `clicked_other`. A click on the preferences page, the unsubscribe link or
   the email address is someone leaving, not reading: it keeps nothing and sends no return ping.
 - **The preferences page** opens only from a newsletter email's signed footer link.
@@ -82,7 +82,7 @@ The stage is the email's Resend `stage` tag, its `email_journey_send` key, its l
 
 983 people said yes before the newsletter existed (4 Dec 2026). With `newsletter_backlog` on, each
 run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `BACKLOG_PER_WEEK`
-(200) in any 7 days. Their welcomes go out over about five weeks, well inside Resend's limits.
+(200) in any 7 days. Their welcomes go out over about five weeks, well inside Amazon SES's limits.
 
 ## Before a switch goes on
 

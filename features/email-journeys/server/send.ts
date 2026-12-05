@@ -84,7 +84,7 @@ export async function sendKitEmail(resend: Mailer, spec: SendSpec): Promise<Send
         },
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS);
       }),
     ]);
     if (!error) {

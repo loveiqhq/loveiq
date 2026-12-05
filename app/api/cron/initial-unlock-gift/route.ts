@@ -383,7 +383,7 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
         ],
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS)
+        setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
     if (error) throw new Error(String((error as { message?: string }).message ?? "send failed"));

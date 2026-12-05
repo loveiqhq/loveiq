@@ -512,15 +512,15 @@ async function sendOne(input: SendInput): Promise<{ ok: true } | { ok: false; re
         ],
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS)
+        setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
     if (error) {
-      const reason = `${(error as { name?: string }).name ?? "ResendError"}: ${
+      const reason = `${(error as { name?: string }).name ?? "EmailError"}: ${
         (error as { message?: string }).message ?? "unknown"
       }`.slice(0, 200);
       // slack:false — a single recoverable send failure is expected operational
-      // noise (full mailbox, transient Resend hiccup) already counted in
+      // noise (full mailbox, transient SES hiccup) already counted in
       // summary.failed and surfaced (with this reason) by the run-level
       // aggregate. Per-email `api_5xx` mirrors would spam ops. Full error in logs.
       logger.error(

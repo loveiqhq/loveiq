@@ -332,7 +332,7 @@ async function sendOne(input: SendInput): Promise<"sent" | "failed"> {
         },
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS)
+        setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
     if (error) {
@@ -649,7 +649,7 @@ export async function GET(request: Request) {
       await pingOps(
         "chapter_nudge_failures",
         dayKey,
-        `:rotating_light: chapter-nudge: ${summary.failed} chapter email(s) failed to send this run (sent ${summary.sent} of ${summary.candidates} candidates). Check Resend status + the cron logs.`
+        `:rotating_light: chapter-nudge: ${summary.failed} chapter email(s) failed to send this run (sent ${summary.sent} of ${summary.candidates} candidates). Check Amazon SES status + the cron logs.`
       );
     }
 
