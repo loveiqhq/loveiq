@@ -1,19 +1,29 @@
 /**
  * The one mailer every LoveIQ email goes out through: Amazon SES, since 5 Dec 2026 (Resend before).
- * It takes Resend's send payload and answers in Resend's result shape ({ data: { id }, error:
- * { name, message, statusCode } }), so no caller changed with the move; Resend's types are all it
- * still uses of that package.
+ * It takes the payload Resend's SDK took and answers in its result shape ({ data: { id }, error:
+ * { name, message, statusCode } }), both declared here, so no caller changed with the move and
+ * nothing here needs the resend package.
  */
 import type { SESv2Client } from "@aws-sdk/client-sesv2";
-import type { Resend } from "resend";
 
-type Send = Resend["emails"]["send"];
-type SendResult = Awaited<ReturnType<Send>>;
-type ErrorName = NonNullable<SendResult["error"]>["name"];
+/** The error names the callers already handle (Resend's); sesFailure says which SES failure is which. */
+type ErrorName =
+  "missing_api_key" | "validation_error" | "rate_limit_exceeded" | "application_error";
 
-/** All a caller uses of a Resend client. */
+/** What a send answers, in Resend's shape. */
+type SendResult =
+  | { data: { id: string }; error: null; headers: null }
+  | {
+      data: null;
+      error: { name: ErrorName; message: string; statusCode: number | null };
+      headers: null;
+    };
+
+/** All a caller uses of a mailer. The idempotencyKey option is Resend's: SES ignores it. */
 export interface Mailer {
-  emails: { send: Send };
+  emails: {
+    send: (payload: Payload, options?: { idempotencyKey?: string }) => Promise<SendResult>;
+  };
 }
 
 /** Whether this deployment can send email at all: both SES keys set. Every send path asks first. */
@@ -99,7 +109,7 @@ function sesFailure(err: unknown): SendResult {
   return failed("application_error", message, status >= 500 ? status : 500);
 }
 
-/** The fields of Resend's payload the SES side reads. */
+/** An email, as Resend's payload had it: the fields the SES side reads. */
 interface Payload {
   from?: string;
   to: string | string[];
