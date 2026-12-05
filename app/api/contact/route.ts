@@ -273,7 +273,7 @@ export async function POST(request: Request) {
     }
   }
 
-  logger.info({ duration_ms: Date.now() - resendStart }, "contact: resend email");
+  logger.info({ duration_ms: Date.now() - resendStart }, "contact: send email");
   logger.info({ duration_ms: Date.now() - routeStart }, "contact: total route duration");
 
   // End of user-blocking work. Slack notification runs post-response.
