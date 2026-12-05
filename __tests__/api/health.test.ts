@@ -16,9 +16,15 @@ import { GET } from "../../app/api/health/route";
 // `fetch` call inside `fetchWithTimeout`, so the wrapper is exercised end-to-
 // end.
 
-const okSupabase = http.get("https://test.supabase.co/rest/v1/", () =>
-  HttpResponse.json({}, { status: 200 })
-);
+// The database check reads one id: the API's root (its whole OpenAPI description, 855 KB with the
+// service key) cost PostgREST a catalog query and ~1 MB of memory on every health check.
+const ONE_ROW = "https://test.supabase.co/rest/v1/survey_submission";
+const okSupabase = http.get(ONE_ROW, ({ request }) => {
+  const q = new URL(request.url).searchParams;
+  return q.get("select") === "id" && q.get("limit") === "1"
+    ? HttpResponse.json([{ id: 1 }], { status: 200 })
+    : HttpResponse.json({ message: "unexpected query" }, { status: 400 });
+});
 
 describe("GET /api/health", () => {
   beforeEach(() => {
@@ -43,11 +49,7 @@ describe("GET /api/health", () => {
   });
 
   it("returns 503 when Supabase returns non-ok status", async () => {
-    server.use(
-      http.get("https://test.supabase.co/rest/v1/", () =>
-        HttpResponse.json({ error: "boom" }, { status: 503 })
-      )
-    );
+    server.use(http.get(ONE_ROW, () => HttpResponse.json({ error: "boom" }, { status: 503 })));
 
     const res = await GET();
     expect(res.status).toBe(503);
@@ -55,7 +57,7 @@ describe("GET /api/health", () => {
   });
 
   it("returns 503 when Supabase ping throws", async () => {
-    server.use(http.get("https://test.supabase.co/rest/v1/", () => HttpResponse.error()));
+    server.use(http.get(ONE_ROW, () => HttpResponse.error()));
 
     const res = await GET();
     expect(res.status).toBe(503);

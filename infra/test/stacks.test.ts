@@ -123,7 +123,7 @@ describe("host", () => {
         }),
       ])
     );
-    // (Egress to 0.0.0.0/0 is expected: ECR, Secrets Manager, ACME, CloudWatch Logs.)
+    // (Egress to 0.0.0.0/0 is expected: ECR, Parameter Store, ACME, CloudWatch.)
     expect(json(prod.host)).not.toMatch(/"FromPort":22\b/);
   });
 
@@ -245,10 +245,60 @@ describe("host", () => {
     expect(JSON.stringify(doc.Content.mainSteps)).toContain("@{{ ImageDigest }}");
   });
 
-  it("keeps the retired Secrets Manager secrets on a deploy, never deletes them", () => {
+  it("watches disk, memory and containers, and alarms when the watch itself stops", () => {
+    for (const [t, stage] of [
+      [prod.host, "prod"],
+      [staging.host, "staging"],
+    ] as const) {
+      const alarms = Object.values(t.findResources("AWS::CloudWatch::Alarm")).map(
+        (a) => a.Properties
+      );
+      const own = alarms.filter((a) => a.Namespace === `LoveIQ/${stage}`);
+      expect(own.map((a) => a.MetricName).sort()).toEqual(
+        [
+          "ContainerMemoryMaxPercent",
+          "ContainerRestarts",
+          "DiskUsedPercent",
+          "DiskUsedPercent",
+          "MemoryAvailableMB",
+          "OomKills",
+          "UnhealthyContainers",
+        ].sort()
+      );
+      for (const a of own) expect(a.AlarmActions).toHaveLength(1);
+      const stopped = own.find((a) => a.Statistic === "SampleCount");
+      expect(stopped.TreatMissingData).toBe("breaching");
+      expect(
+        alarms.some((a) => a.Namespace === "AWS/EC2" && a.MetricName === "CPUUtilization")
+      ).toBe(true);
+      // The host writes metrics into its own stage's namespace and nowhere else.
+      const put = Object.values(t.findResources("AWS::IAM::Policy"))
+        .flatMap((p) => p.Properties.PolicyDocument.Statement)
+        .find((s: { Action: string }) => s.Action === "cloudwatch:PutMetricData");
+      expect(put.Condition).toEqual({
+        StringEquals: { "cloudwatch:namespace": `LoveIQ/${stage}` },
+      });
+    }
+    for (const t of [prod.data, staging.data])
+      t.hasResourceProperties("AWS::CloudWatch::Alarm", {
+        MetricName: "CPUUtilization",
+        Threshold: 80,
+      });
+  });
+
+  it("keeps no secret in Secrets Manager: the database password comes from Parameter Store", () => {
     for (const t of [prod.host, staging.host, prod.data, staging.data]) {
-      const secrets = Object.values(t.findResources("AWS::SecretsManager::Secret"));
-      for (const s of secrets) expect(s.DeletionPolicy).toBe("Retain");
+      t.resourceCountIs("AWS::SecretsManager::Secret", 0);
+      t.resourceCountIs("AWS::SecretsManager::SecretTargetAttachment", 0);
+    }
+    for (const [t, stage] of [
+      [prod.data, "prod"],
+      [staging.data, "staging"],
+    ] as const) {
+      t.hasResourceProperties("AWS::RDS::DBInstance", {
+        MasterUsername: "loveiq_admin",
+        MasterUserPassword: `{{resolve:ssm-secure:/loveiq/${stage}/db/master-password}}`,
+      });
     }
   });
 
@@ -562,6 +612,39 @@ describe("prod and staging in one account", () => {
       t.resourceCountIs("AWS::SSM::Parameter", 0);
       expect(json(t)).not.toContain("CloudWatchAgentServerPolicy");
     }
+  });
+
+  it("deploy.sh sets a file's owner and mode before it replaces the old one", () => {
+    // supercronic watches its crontab: a file moved in root-only for an instant logged "fatal:
+    // permission denied" at every deploy (5 Dec 2026), and a cron job reading cron-auth then fails.
+    const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
+    const start = src.indexOf("write_atomic() {");
+    const fn = src.slice(start, src.indexOf("\n}\n", start) + 2);
+    const dir = execFileSync("mktemp", ["-d"]).toString().trim();
+    const out = execFileSync("bash", [
+      "-c",
+      `set -euo pipefail
+chown() { echo "chown $*"; }; chmod() { echo "chmod $*"; command chmod "$@"; }
+mv() { echo "mv $*"; command mv "$@"; }
+${fn}
+printf x | write_atomic ${dir}/crontab 65534:65534 0400
+stat -f %Lp ${dir}/crontab 2>/dev/null || stat -c %a ${dir}/crontab`,
+    ])
+      .toString()
+      .trim()
+      .split("\n");
+    const at = (p: string) => out.findIndex((l) => l.startsWith(p));
+    expect(at("chown 65534:65534 " + dir + "/crontab.")).toBeGreaterThanOrEqual(0);
+    expect(at("chmod 0400 " + dir + "/crontab.")).toBeGreaterThanOrEqual(0);
+    expect(at("chown")).toBeLessThan(at("mv"));
+    expect(at("chmod")).toBeLessThan(at("mv"));
+    expect(out.at(-1)).toBe("400");
+    // Both cron files go through it with the owner and mode, never a chown after the move.
+    expect(src).toMatch(/write_atomic "\$RUN\/crontab\.d\/crontab" 65534:65534 0400/);
+    expect(src).toMatch(/write_atomic "\$RUN\/cron-secrets\/cron-auth" 65534:65534 0400/);
+    expect(src).not.toMatch(
+      /^chown 65534:65534 "\$RUN\/(crontab\.d\/crontab|cron-secrets\/cron-auth)"/m
+    );
   });
 
   it("deploy.sh takes images only from the stage's own registry", () => {

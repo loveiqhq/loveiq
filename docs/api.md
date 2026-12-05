@@ -555,11 +555,17 @@ Any of the fields may be `null` outside Vercel (local dev, CI host without commi
 
 ## GET /api/health
 
-Liveness only. The body is `{ "ok": true }` or `{ "ok": false }` and never says what is missing:
-the detail goes to the server log.
+Liveness probe for uptime monitors, the deploy's health wait and the containers' healthchecks. The
+body is only `{ "ok": true }` or `{ "ok": false }`, so it reveals nothing about the deployment;
+details go to the server logs.
 
 **Status behavior:**
 
-- Returns `200` only when all required env vars (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
-  `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`) are present and Supabase is reachable.
-- Returns `503` for missing required env vars or Supabase connectivity failures.
+- `200 { "ok": true }`: the required env vars (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+  `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`) are present and the database answers. The check
+  reads one id through PostgREST (`survey_submission?select=id&limit=1`, retried once), not the API
+  root: with the service key that is the whole OpenAPI description, about 855 KB and a catalog
+  query per call.
+- `503 { "ok": false }`: a required env var is missing, or the database read fails twice.
+- Stripe and the rate limiter's KV are pinged and logged, but never turn it `503`: the site stays
+  usable without them. Amazon SES is not called; its keys are the email check.

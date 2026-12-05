@@ -34,14 +34,21 @@ async function pingSupabase(): Promise<boolean> {
   // so a transient blip must not surface as a hard 503.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const res = await fetchWithTimeout(`${supabaseRestUrl()}/rest/v1/`, {
-        headers: {
-          apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
-        },
-        cache: "no-store",
-        timeoutMs: 4000,
-      });
+      // One id from a table that always has rows: proves PostgREST and the database answer. Not the
+      // API root: with the service key that is the whole OpenAPI description (855 KB), a catalog
+      // query and ~1 MB of PostgREST memory on every health check (PostgREST was killed at its
+      // memory cap nine times on 4-5 Dec 2026).
+      const res = await fetchWithTimeout(
+        `${supabaseRestUrl()}/rest/v1/survey_submission?select=id&limit=1`,
+        {
+          headers: {
+            apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
+          },
+          cache: "no-store",
+          timeoutMs: 4000,
+        }
+      );
       if (res.ok) return true;
     } catch {
       // fall through and retry

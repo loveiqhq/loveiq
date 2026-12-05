@@ -95,7 +95,14 @@ fi
 [[ -n $EXPECTED_SHA || $STAGE != prod ]] || die "prod deploys need the expected commit sha"
 
 # --- secrets -> files (never echoed) -------------------------------------------------------------
-write_atomic() { local dst=$1 tmp; tmp=$(mktemp "$dst.XXXXXX"); cat > "$tmp"; mv "$tmp" "$dst"; }
+# write_atomic DST [OWNER MODE]: the owner and mode go on the temp file BEFORE it replaces DST, so a reader
+# never sees DST root-only (supercronic watches its crontab and logged "fatal: permission denied" at every
+# deploy while the chown came after the move, 5 Dec 2026).
+write_atomic() {
+  local dst=$1 tmp; tmp=$(mktemp "$dst.XXXXXX"); cat > "$tmp"
+  if [[ -n ${2:-} ]]; then chown "$2" "$tmp"; chmod "$3" "$tmp"; fi
+  mv "$tmp" "$dst"
+}
 
 # The app's environment: one SecureString per key under /loveiq/<stage>/app in Parameter Store,
 # put back together as the JSON object the rest of this script reads. Parameter Store can't hold
@@ -119,8 +126,7 @@ jq -r 'to_entries[] | select(.key | startswith("HOST_") | not)
 # curl reads the bearer from this header file (`-H @file`): never on a command line / in `ps`.
 # Owned by the cron container's user (nobody), unreadable to everyone else.
 jq -r '"Authorization: Bearer \(.CRON_SECRET // error("CRON_SECRET missing"))"' <<<"$APP_JSON" \
-  | write_atomic "$RUN/cron-secrets/cron-auth"
-chown 65534:65534 "$RUN/cron-secrets/cron-auth"; chmod 0400 "$RUN/cron-secrets/cron-auth"
+  | write_atomic "$RUN/cron-secrets/cron-auth" 65534:65534 0400
 HOST_KV=$(jq -r 'to_entries[] | select(.key | startswith("HOST_")) | select(.key != "HOST_SITE_HOSTS") | "\(.key[5:])=\(.value | tostring)"' <<<"$APP_JSON")
 SITE_HOSTS=$(jq -r '.HOST_SITE_HOSTS // empty' <<<"$APP_JSON")
 [[ -n $SITE_HOSTS ]] || die "HOST_SITE_HOSTS missing from the app secret"
@@ -144,6 +150,19 @@ OTHER=${ACTIVE:-green}   # the color that is not being started
   printf '%s\n' "$HOST_KV"
 } | write_atomic "$ROOT/host.env"
 unset ORIGIN_VERIFY HOST_KV
+
+# --- host watch: disk, memory and containers to CloudWatch every 5 min (watch.sh; alarms in
+# infra/lib/host-stack.ts). A failure here never stops a deploy: the "watch stopped" alarm says so.
+install_watch() {
+  printf '%s\n' '[Unit]' 'Description=LoveIQ host watch: disk, memory and containers to CloudWatch' \
+    '[Service]' 'Type=oneshot' 'ExecStart=/usr/bin/bash /opt/loveiq/host/watch.sh' \
+    | write_atomic /etc/systemd/system/loveiq-watch.service root:root 0644
+  printf '%s\n' '[Unit]' 'Description=Run loveiq-watch every 5 minutes' '[Timer]' 'OnBootSec=2min' \
+    'OnUnitActiveSec=5min' 'AccuracySec=30s' '[Install]' 'WantedBy=timers.target' \
+    | write_atomic /etc/systemd/system/loveiq-watch.timer root:root 0644
+  systemctl daemon-reload && systemctl enable --now loveiq-watch.timer >/dev/null 2>&1
+}
+install_watch || log "host watch did not install: its alarm will say the watch stopped"
 
 dc() { docker compose --env-file "$ROOT/host.env" -f "$DIR/docker-compose.yml" "$@"; }
 
@@ -229,8 +248,7 @@ chmod 0644 "$ACTIVE_DIR/api-host.caddy"
 docker run --rm --network none --entrypoint node "$IMAGE" -e 'require("fs").accessSync("/app/vercel.json")' 2>/dev/null \
   || die "image has no /app/vercel.json (add the COPY line to the Dockerfile runner stage)"
 docker run --rm --network none --entrypoint node -v "$DIR:/host:ro" "$IMAGE" \
-  /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab"
-chown 65534:65534 "$RUN/crontab.d/crontab"; chmod 0400 "$RUN/crontab.d/crontab"
+  /host/gen-crontab.mjs /app/vercel.json | write_atomic "$RUN/crontab.d/crontab" 65534:65534 0400
 
 # --- helpers -------------------------------------------------------------------------------------
 probe() { # $1 = service (web_blue|web_green), $2 = path; through the published loopback port, as Caddy sees it
