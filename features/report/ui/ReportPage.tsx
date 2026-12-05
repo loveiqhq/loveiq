@@ -3179,10 +3179,15 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
    * The guided tour (features/report/logic/guidedTour.ts), on each V4 report's first open
    * on this browser and from the chapter menu. Its owner's or a preview's, never a shared
    * view's; never a probe's (the persona walks carry the cookie); never on a return from
-   * checkout, which restores the reader's place instead.
+   * checkout: the plans' (`?anchor=`) restores the reader's place, and the EUR 1.99 gate's
+   * (`?unlocked=initial`) comes after the tour, which ran before the gate (tour first, 30.10).
+   * Left to the browser's record, a buyer back in a browser that never ran it got all five
+   * stops right after paying (walks A and B on production, 05.12).
    */
-  // Read once: the page drops `?anchor=` from the address as soon as it has restored it.
-  const [arrivedFromCheckout] = useState(() => searchParams.get("anchor") !== null);
+  // Read once: the page drops both from the address as soon as it has used them.
+  const [arrivedFromCheckout] = useState(
+    () => searchParams.get("anchor") !== null || searchParams.get("unlocked") === "initial"
+  );
   // A newsletter email's chapter link (`?chapter=`, features/newsletter): the reader came for
   // that chapter, so the tour does not start over it, as on a return from checkout.
   const [arrivedForChapter] = useState(() => searchParams.get("chapter") !== null);
@@ -3404,8 +3409,8 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
   }, [chapterFromUrl, status, isV4, data, tour.running]);
 
   // Back from the EUR 1.99 checkout with `?unlocked=initial`: the reader's first look at the
-  // report, so it opens at its top rather than where the browser left off, and the guided
-  // tour may start (it skips only `?anchor` returns). The parameter goes once it is read.
+  // report, so it opens at its top rather than where the browser left off, with no guided tour
+  // (it came before the gate; `arrivedFromCheckout`). The parameter goes once it is read.
   const unlockedFromUrl = searchParams.get("unlocked");
   const unlockedHandledRef = useRef(false);
   useEffect(() => {

@@ -102,8 +102,8 @@ const CheckoutReturnPage: FC<Props> = ({
     ? `${baseReportHref}?${reportQueryString}`
     : baseReportHref;
   const backHref = reportHrefWithArchetype;
-  // Once the EUR 1.99 is in, the report opens at its top and starts its tour: it is the
-  // reader's first look at it (ReportPage reads `unlocked` and drops it).
+  // Once the EUR 1.99 is in, the report opens at its top, without the tour the reader had
+  // before the gate (ReportPage reads `unlocked` and drops it).
   const unlockedHref = isInitialUnlock ? `${baseReportHref}?unlocked=initial` : backHref;
 
   useEffect(() => {
