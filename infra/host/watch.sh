@@ -30,14 +30,15 @@ read -r top_pct top_name < <(docker stats --no-stream --format '{{.MemPerc}} {{.
 oom=$(journalctl -k -q --no-pager --since "@$last" --until "@$now" 2>/dev/null | grep -c 'Killed process' || true)
 # Restarts: each running container's RestartCount against the last run. A recreated container
 # (a deploy) has a new id, so it starts a new count instead of reading as restarts.
-cur=$(docker ps -q | xargs -r docker inspect -f '{{.Id}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.Name}}')
+# (No .State.Health in the template: docker errors on it for a container without a healthcheck.)
+cur=$(docker ps -q | xargs -r docker inspect -f '{{.Id}} {{.RestartCount}} {{.Name}}')
 restarts=0
 while read -r id count _; do
   [[ -n $id ]] || continue
   prev=$(awk -v id="$id" '$1 == id {print $2}' "$STATE/restarts" 2>/dev/null || true)
   if [[ -n $prev ]] && ((count > prev)); then restarts=$((restarts + count - prev)); fi
 done <<<"$cur"
-unhealthy=$(awk '$3 == "unhealthy"' <<<"$cur" | grep -c . || true)
+unhealthy=$(docker ps -q --filter health=unhealthy | grep -c . || true)
 
 aws cloudwatch put-metric-data --region "$REGION" --namespace "LoveIQ/$STAGE" --metric-data \
   "MetricName=DiskUsedPercent,Value=$disk,Unit=Percent" \
