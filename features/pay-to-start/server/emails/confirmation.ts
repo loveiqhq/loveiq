@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import {
   EMAIL_FONT,
   escapeHtml,
@@ -203,8 +203,7 @@ export function buildContinueUrl(origin: string, token: string): string {
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -235,7 +234,7 @@ export async function sendPayToStartConfirmationEmail({
 }): Promise<boolean> {
   const resend = getResend();
   if (!resend) {
-    logger.warn({ entitlementId }, "pay-to-start: RESEND_API_KEY missing, confirmation not sent");
+    logger.warn({ entitlementId }, "pay-to-start: SES keys missing, confirmation not sent");
     return false;
   }
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { inviteEmail } from "@features/invite/emails/invite";
 import { inviteBEmail } from "@features/invite/emails/invite-b";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -106,12 +106,11 @@ export async function POST(request: Request) {
       ? inviteBEmail({ referrerName, ctaUrl, siteUrl, personalMessage, unsubscribeUrl })
       : inviteEmail({ referrerName, ctaUrl, siteUrl, variant, personalMessage, unsubscribeUrl });
 
-  // 6. Send email via Resend + track in DB (after response)
-  const resendKey = process.env.RESEND_API_KEY;
+  // 6. Send email + track in DB (after response)
   const supabaseUrl = supabaseRestUrl();
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!resendKey) {
+  if (!sesKeysSet()) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 

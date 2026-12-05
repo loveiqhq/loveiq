@@ -332,8 +332,7 @@ describe("DSAR delete also erases the Resend contact (Art. 17)", () => {
     }));
   });
 
-  it("deletes the contact by email, with or without a marketing list configured", async () => {
-    delete process.env.RESEND_AUDIENCE_ID;
+  it("deletes the contact by email", async () => {
     mockContactsRemove.mockResolvedValue({ data: { deleted: true }, error: null });
     const result = await deleteDataSubject("a@x.com");
     expect(mockContactsRemove).toHaveBeenCalledWith({ email: "a@x.com" });

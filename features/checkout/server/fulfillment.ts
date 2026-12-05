@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { isStaffEmail } from "@shared/env/staff-email";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -54,8 +54,7 @@ import {
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -302,7 +301,7 @@ async function sendPurchaseEmail({
 
   const resend = getResend();
   if (!resend) {
-    logger.warn({ plan, submissionId }, "RESEND_API_KEY missing — skipping purchase email");
+    logger.warn({ plan, submissionId }, "SES keys missing — skipping purchase email");
     return;
   }
 

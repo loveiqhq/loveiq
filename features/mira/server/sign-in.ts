@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { escapeHtml } from "@shared/emails/shared";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -167,8 +167,8 @@ export async function mintSignInCode(email: string): Promise<string | null> {
 
 /** Mint and email a code. False only when something broke; the caller answers the same either way. */
 export async function sendSignInCode(email: string): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) {
-    logger.error("mira: RESEND_API_KEY is not set, so no sign-in code can be sent");
+  if (!sesKeysSet()) {
+    logger.error("mira: the SES keys are not set, so no sign-in code can be sent");
     return false;
   }
   const code = await mintSignInCode(email);
@@ -184,8 +184,8 @@ export async function sendNeutralEmail(
   to: string,
   content: { subject: string; html: string; text: string }
 ): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY) {
-    logger.error("mira: RESEND_API_KEY is not set, so no email can be sent");
+  if (!sesKeysSet()) {
+    logger.error("mira: the SES keys are not set, so no email can be sent");
     return false;
   }
   resend ??= getMailer();

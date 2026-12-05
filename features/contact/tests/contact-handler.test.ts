@@ -24,10 +24,9 @@ vi.mock("@shared/http/fetch-with-timeout", () => ({
 }));
 
 const mockEmailSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockEmailSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockEmailSend } }),
 }));
 
 // --- Dynamic import to ensure env vars are set before module-level reads ---
@@ -39,7 +38,6 @@ beforeAll(async () => {
   // recaptchaSecret and contactToEmail at module top level.
   process.env.RECAPTCHA_SECRET_KEY = "test-recaptcha-secret";
   process.env.CONTACT_TO_EMAIL = "team@loveiq.org";
-  process.env.RESEND_API_KEY = "re_test_key";
 
   const mod = await import("@/app/api/contact/route");
   POST = mod.POST;

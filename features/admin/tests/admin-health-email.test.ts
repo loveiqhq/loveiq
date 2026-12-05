@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The admin health page's email row (features/admin/server/health.ts) names the provider that
- * sends: Resend while EMAIL_PROVIDER is unset, as before; Amazon SES, with its keys and its events
- * topic, when it is "ses".
+ * The admin health page's email row (features/admin/server/health.ts): Amazon SES, with its keys
+ * and its events topic. Resend sends nothing since 5 Dec 2026 and is not shown.
  */
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -19,21 +18,15 @@ const emailRow = async () =>
   (await buildHealthStatusSnapshot()).services.find((s) => s.name.endsWith("(Email)"));
 
 beforeEach(() => {
-  delete process.env.EMAIL_PROVIDER;
-  process.env.RESEND_API_KEY = "re_test";
   process.env.SES_ACCESS_KEY_ID = "AKIATEST";
   process.env.SES_SECRET_ACCESS_KEY = "test-secret";
   process.env.SES_SNS_TOPIC_ARN = "arn:aws:sns:eu-central-1:000000000000:loveiq-ses-events";
 });
 
 describe("admin health: the email provider", () => {
-  it("shows Resend while EMAIL_PROVIDER is unset", async () => {
-    expect(await emailRow()).toMatchObject({ name: "Resend (Email)", status: "healthy" });
-  });
-
-  it("shows Amazon SES with EMAIL_PROVIDER=ses, degraded without its events topic", async () => {
-    process.env.EMAIL_PROVIDER = "ses";
+  it("shows Amazon SES, degraded without its events topic, and no Resend", async () => {
     expect(await emailRow()).toMatchObject({ name: "Amazon SES (Email)", status: "healthy" });
+    expect(JSON.stringify(await buildHealthStatusSnapshot())).not.toMatch(/Resend/);
     delete process.env.SES_SNS_TOPIC_ARN;
     expect(await emailRow()).toMatchObject({ name: "Amazon SES (Email)", status: "degraded" });
   });

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { isEmailSuppressed } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -395,7 +395,7 @@ export async function runNudges(
     summary.skipped = Object.fromEntries(skipped);
   };
   if (!isModelConfigured()) return (skip("no-model"), summary);
-  if (!secret() || !process.env.RESEND_API_KEY) return (skip("no-email-setup"), summary);
+  if (!secret() || !sesKeysSet()) return (skip("no-email-setup"), summary);
   // The coach studio's published nudge settings (else the ones in code).
   const settings = (await getCoachConfig()).config.nudges;
   if (!settings.enabled) return (skip("switched-off"), summary);

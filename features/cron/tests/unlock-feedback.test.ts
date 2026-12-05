@@ -27,10 +27,9 @@ vi.mock("@shared/http/ratelimit", async (importOriginal) => ({
   checkCooldown: (...args: unknown[]) => mockCooldown(...args),
   releaseCooldown: (...args: unknown[]) => mockRelease(...args),
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockSend } }),
 }));
 
 import { GET } from "@/app/api/cron/unlock-feedback/route";
@@ -178,7 +177,8 @@ beforeEach(() => {
   process.env = {
     ...ORIGINAL_ENV,
     CRON_SECRET: "test-cron-secret",
-    RESEND_API_KEY: "re_test_key",
+    SES_ACCESS_KEY_ID: "test",
+    SES_SECRET_ACCESS_KEY: "test",
     RESEND_FROM: "LoveIQ <hello@send.loveiq.org>",
     SUPABASE_URL: "https://test.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "service-key",

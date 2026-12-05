@@ -23,10 +23,9 @@ vi.mock("@upstash/redis", () => ({
     };
   },
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: fake.send };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: fake.send } }),
 }));
 vi.mock("@shared/observability/slack", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/observability/slack")>()),
@@ -59,12 +58,13 @@ describe("alertTeam", () => {
     fake.down = false;
     fake.send.mockResolvedValue({ data: { id: "e1" }, error: null });
     fake.slack.mockResolvedValue(undefined);
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
     delete process.env.MIRA_ALERT_EMAIL;
     delete process.env.RESEND_FROM;
   });
   afterEach(() => {
-    delete process.env.RESEND_API_KEY;
+    delete process.env.SES_SECRET_ACCESS_KEY;
   });
 
   it("emails the owner in plain text from the system sender and posts to ops", async () => {
@@ -164,7 +164,8 @@ describe("the month's AI spend", () => {
     fake.store.clear();
     fake.down = false;
     fake.send.mockResolvedValue({ data: { id: "e1" }, error: null });
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
     delete process.env.MIRA_MONTHLY_BUDGET_USD;
   });
 

@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import {
   getReportPlanByPersonalReportId,
@@ -39,8 +39,7 @@ export type SendBatch = "hourly" | "test" | `tranche:${string}`;
 
 let _resend: Mailer | null = null;
 export function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }

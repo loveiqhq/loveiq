@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -45,8 +45,7 @@ const GET_RATE_LIMIT = { bucket: "report-share-get", limit: 30, windowMs: 60_000
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -253,7 +252,7 @@ export async function POST(request: Request) {
       }
     });
   } else {
-    logger.warn({ shareId: row.id }, "RESEND_API_KEY missing — skipping share email");
+    logger.warn({ shareId: row.id }, "SES keys missing — skipping share email");
   }
 
   return NextResponse.json({

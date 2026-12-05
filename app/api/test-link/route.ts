@@ -10,7 +10,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { testLinkEmail } from "@features/survey/server/emails/test-link";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true });
   }
 
-  if (!process.env.RESEND_API_KEY) {
+  if (!sesKeysSet()) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 

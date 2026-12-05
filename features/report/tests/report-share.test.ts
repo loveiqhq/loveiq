@@ -26,10 +26,9 @@ vi.mock("@shared/http/after-response", () => ({
 }));
 
 const mockResendSend = vi.fn().mockResolvedValue({ error: null });
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockResendSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockResendSend } }),
 }));
 
 const mockIsEmailSuppressed = vi.fn().mockResolvedValue(false);
@@ -76,7 +75,8 @@ vi.mock("@features/report/server/initialUnlockGate", () => ({
 
 process.env.SUPABASE_URL = "https://test.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
-process.env.RESEND_API_KEY = "re_test_key";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 process.env.NEXT_PUBLIC_SITE_URL = "https://loveiq.org";
 
 import { POST, GET } from "@/app/api/report/share/route";

@@ -1,12 +1,11 @@
 /**
- * The one mailer every LoveIQ email goes out through. EMAIL_PROVIDER picks it: unset (or anything
- * but "ses") is Resend, exactly as before; "ses" is Amazon SES. The SES side takes Resend's send
- * payload and answers in Resend's result shape ({ data: { id }, error: { name, message,
- * statusCode } }), so no caller changes. Resend's contacts and audience calls (the marketing
- * list) are not sends: they stay on Resend, so RESEND_API_KEY stays set either way.
+ * The one mailer every LoveIQ email goes out through: Amazon SES, since 5 Dec 2026 (Resend before).
+ * It takes Resend's send payload and answers in Resend's result shape ({ data: { id }, error:
+ * { name, message, statusCode } }), so no caller changed with the move; Resend's types are all it
+ * still uses of that package.
  */
 import type { SESv2Client } from "@aws-sdk/client-sesv2";
-import { Resend } from "resend";
+import type { Resend } from "resend";
 
 type Send = Resend["emails"]["send"];
 type SendResult = Awaited<ReturnType<Send>>;
@@ -17,12 +16,12 @@ export interface Mailer {
   emails: { send: Send };
 }
 
-export const emailProvider = (): "resend" | "ses" =>
-  process.env.EMAIL_PROVIDER?.trim().toLowerCase() === "ses" ? "ses" : "resend";
+/** Whether this deployment can send email at all: both SES keys set. Every send path asks first. */
+export const sesKeysSet = (): boolean =>
+  Boolean(process.env.SES_ACCESS_KEY_ID && process.env.SES_SECRET_ACCESS_KEY);
 
-/** A Resend client while EMAIL_PROVIDER is unset (as before), the SES mailer when it is "ses". */
 export function getMailer(): Mailer {
-  return emailProvider() === "ses" ? sesMailer() : new Resend(process.env.RESEND_API_KEY);
+  return sesMailer();
 }
 
 const failed = (name: ErrorName, message: string, statusCode: number | null): SendResult => ({

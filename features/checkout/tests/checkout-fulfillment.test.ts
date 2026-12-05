@@ -34,10 +34,9 @@ vi.mock("@features/email-journeys/logic/catalog", async (importOriginal) => ({
   isEmailSwitchOn: (key: string) => mockSwitchOn(key),
 }));
 const mockResendSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => mockResendSend(...args) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...args: unknown[]) => mockResendSend(...args) } }),
 }));
 
 // Spread the real module rather than listing exports: the purchase notification
@@ -1192,7 +1191,8 @@ describe("checkout fulfillment", () => {
 
     it("sends the receipt when the E07 arm cannot be read, and leaves only that row out", async () => {
       process.env.SLACK_PAYMENTS_WEBHOOK_URL = SLACK_URL;
-      process.env.RESEND_API_KEY = "re_test_not_real";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
       mockResendSend.mockResolvedValue({ data: { id: "email_test_gift" }, error: null });
       const slackCalls = setupHappyPathMocks({
         primary: "Relational Nurturer",
@@ -1540,7 +1540,8 @@ describe("checkout fulfillment", () => {
     });
 
     it("sends the buyer's confirmation email once when the same purchase is processed twice", async () => {
-      process.env.RESEND_API_KEY = "re_test_not_real";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
       mockResendSend.mockResolvedValue({ data: { id: "email_test_1" }, error: null });
       const processSession = (eventId: string) =>
         processStripeWebhookEvent({
@@ -1567,7 +1568,7 @@ describe("checkout fulfillment", () => {
       await processSession("evt_email_after_fallback");
       expect(mockResendSend).toHaveBeenCalledTimes(1);
 
-      delete process.env.RESEND_API_KEY;
+      delete process.env.SES_SECRET_ACCESS_KEY;
     });
 
     it.each([
@@ -1577,7 +1578,8 @@ describe("checkout fulfillment", () => {
       "with C1's switch on, a full report bought for %s gets %s",
       async (_case, primary, redesigned) => {
         mockSwitchOn.mockImplementation(async (key: string) => key === "c1");
-        process.env.RESEND_API_KEY = "re_test_not_real";
+        process.env.SES_ACCESS_KEY_ID = "test";
+        process.env.SES_SECRET_ACCESS_KEY = "test";
         mockResendSend.mockResolvedValue({ data: { id: "email_test_c1" }, error: null });
         try {
           setupHappyPathMocks({ primary });
@@ -1620,13 +1622,14 @@ describe("checkout fulfillment", () => {
           }
         } finally {
           mockSwitchOn.mockImplementation(async () => false);
-          delete process.env.RESEND_API_KEY;
+          delete process.env.SES_SECRET_ACCESS_KEY;
         }
       }
     );
 
     it("records a €0 checkout once when the return page and the webhook both process it", async () => {
-      process.env.RESEND_API_KEY = "re_test_not_real";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
       mockResendSend.mockResolvedValue({ data: { id: "email_test_1" }, error: null });
       // A 100%-off code or a fully credited All 14: no PaymentIntent, no charge.
       const stripe = buildStripe("full_report", "Spark Seeker", null, undefined, {
@@ -1665,7 +1668,7 @@ describe("checkout fulfillment", () => {
       expect(paymentInserts()).toBe(1);
       expect(mockResendSend).toHaveBeenCalledTimes(1);
 
-      delete process.env.RESEND_API_KEY;
+      delete process.env.SES_SECRET_ACCESS_KEY;
     });
   });
 });

@@ -30,7 +30,6 @@ vi.mock("@features/attribution/server/journey-message", () => ({
 }));
 vi.mock("@features/analytics/server/ga4", () => ({ sendGa4PurchaseEvent: vi.fn() }));
 vi.mock("@features/analytics/server/posthog", () => ({ sendPosthogPurchaseEvent: vi.fn() }));
-vi.mock("resend", () => ({ Resend: class {} }));
 vi.mock("@features/pay-to-start/server/confirm", () => ({
   confirmPayToStartSession: vi.fn(),
 }));

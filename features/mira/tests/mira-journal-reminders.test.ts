@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const send = vi.hoisted(() => vi.fn());
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send } }),
 }));
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: vi.fn(),
@@ -41,7 +40,8 @@ import { recordCronRun } from "@shared/observability/slack-alert-dedup";
 import { GET as nudgeCron } from "@/app/api/cron/mira-nudges/route";
 
 process.env.UNSUBSCRIBE_SECRET = "test-secret-for-mira-journal-0123456789";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 process.env.CRON_SECRET = "cron-secret";
 process.env.NEXT_PUBLIC_SITE_URL = "https://www.loveiq.org";
 

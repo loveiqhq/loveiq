@@ -498,9 +498,11 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
 
 /**
  * The Resend marketing list holds the email and first name too, so erasure has
- * to delete the contact there. Unsubscribing (R-05) only flags it. Tried
- * whether or not a list is configured: a contact outlives a config change.
- * not_found means they were never a contact.
+ * to delete the contact there. Tried whether or not a list is configured: a
+ * contact outlives a config change. not_found means they were never a contact.
+ *
+ * ponytail: remove when the Resend account is closed (Dec 2026), with the resend dependency and
+ * RESEND_API_KEY: nothing adds contacts since 5 Dec 2026, but the list keeps the old ones until then.
  */
 async function deleteResendContact(emailNorm: string, result: DsrResult): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;

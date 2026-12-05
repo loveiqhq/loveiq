@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { isUndeliverable } from "@shared/emails/suppression";
@@ -309,7 +309,7 @@ export async function sendSessionEmail(
   kind: "booked" | "moved" | Cancellation,
   input: { userId: string; email: string; slot: StoredSlot; now?: Date }
 ): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY || !makeToken("session-stop", input.userId)) return false;
+  if (!sesKeysSet() || !makeToken("session-stop", input.userId)) return false;
   if (!(await mayEmail(input.userId))) return false;
   if (await isUndeliverable(input.email)) return false;
   const now = input.now ?? new Date();
@@ -391,10 +391,7 @@ export async function runSessionReminders(
     skipped.set(why, (skipped.get(why) ?? 0) + 1);
     summary.skipped = Object.fromEntries(skipped);
   };
-  if (
-    !process.env.RESEND_API_KEY ||
-    !makeToken("session-stop", "00000000-0000-4000-8000-000000000000")
-  )
+  if (!sesKeysSet() || !makeToken("session-stop", "00000000-0000-4000-8000-000000000000"))
     return (skip("no-email-setup"), summary);
 
   const rows = await fetchAllRows<Candidate>(

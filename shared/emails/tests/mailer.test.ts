@@ -1,25 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * shared/emails/mailer.ts: Resend while EMAIL_PROVIDER is unset, exactly as before; Amazon SES when
- * it is "ses", taking Resend's payload and answering in Resend's result shape, with SES's errors in
- * the terms the callers already handle (429: nothing sent, try later).
+ * shared/emails/mailer.ts: Amazon SES, taking Resend's payload and answering in Resend's result
+ * shape, with SES's errors in the terms the callers already handle (429: nothing sent, try later).
  */
 
-const { mockResendCtor, mockResendSend, mockSesSend, mockSesCtor } = vi.hoisted(() => ({
-  mockResendCtor: vi.fn(),
-  mockResendSend: vi.fn(),
+const { mockSesSend, mockSesCtor } = vi.hoisted(() => ({
   mockSesSend: vi.fn(),
   mockSesCtor: vi.fn(),
-}));
-
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockResendSend };
-    constructor(key?: string) {
-      mockResendCtor(key);
-    }
-  },
 }));
 
 // The real SendEmailCommand and exception classes; only the client's network call is faked.
@@ -45,7 +33,7 @@ import {
   TooManyRequestsException,
   type SendEmailCommandInput,
 } from "@aws-sdk/client-sesv2";
-import { emailProvider, getMailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { sendKitEmail } from "@features/email-journeys/server/send";
 
 const payload = {
@@ -75,41 +63,28 @@ const meta = (httpStatusCode: number) => ({ $metadata: { httpStatusCode } });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  delete process.env.EMAIL_PROVIDER;
   delete process.env.SES_REGION;
   delete process.env.SES_CONFIGURATION_SET;
-  process.env.RESEND_API_KEY = "re_test";
   process.env.SES_ACCESS_KEY_ID = "AKIATEST";
   process.env.SES_SECRET_ACCESS_KEY = "test-secret";
   mockSesSend.mockResolvedValue({ MessageId: "0107019a-ses-id-000000" });
 });
 
-describe("getMailer with EMAIL_PROVIDER unset: Resend, untouched", () => {
-  it.each([undefined, "", "resend", "anything-else"])("EMAIL_PROVIDER=%s is Resend", (v) => {
-    if (v !== undefined) process.env.EMAIL_PROVIDER = v;
-    expect(emailProvider()).toBe("resend");
-  });
-
-  it("hands the payload and options to Resend as they are, and its answer back as it is", async () => {
-    const answer = { data: { id: "re_1" }, error: null, headers: null };
-    mockResendSend.mockResolvedValue(answer);
-    const options = { idempotencyKey: "mira-nudge-1" };
-    expect(await getMailer().emails.send(payload, options)).toBe(answer);
-    expect(mockResendCtor).toHaveBeenCalledWith("re_test");
-    expect(mockResendSend).toHaveBeenCalledWith(payload, options);
-    expect(mockSesSend).not.toHaveBeenCalled();
+describe("sesKeysSet: whether a send path may send at all", () => {
+  it("is true only with both SES keys set", () => {
+    expect(sesKeysSet()).toBe(true);
+    delete process.env.SES_ACCESS_KEY_ID;
+    expect(sesKeysSet()).toBe(false);
+    process.env.SES_ACCESS_KEY_ID = "AKIATEST";
+    process.env.SES_SECRET_ACCESS_KEY = "";
+    expect(sesKeysSet()).toBe(false);
   });
 });
 
-describe("getMailer with EMAIL_PROVIDER=ses", () => {
-  beforeEach(() => {
-    process.env.EMAIL_PROVIDER = "ses";
-  });
-
+describe("getMailer: Amazon SES", () => {
   it("sends through SES with the same fields, and answers with SES's message id", async () => {
     const result = await getMailer().emails.send(payload);
     expect(result).toEqual({ data: { id: "0107019a-ses-id-000000" }, error: null, headers: null });
-    expect(mockResendCtor).not.toHaveBeenCalled();
     expect(mockSesCtor).toHaveBeenCalledWith(
       expect.objectContaining({
         region: "eu-central-1",

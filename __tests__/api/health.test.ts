@@ -19,25 +19,20 @@ import { GET } from "../../app/api/health/route";
 const okSupabase = http.get("https://test.supabase.co/rest/v1/", () =>
   HttpResponse.json({}, { status: 200 })
 );
-const okResend = http.get("https://api.resend.com/api-keys", () =>
-  HttpResponse.json({ data: [] }, { status: 200 })
-);
 
 describe("GET /api/health", () => {
   beforeEach(() => {
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "AKIATEST";
+    process.env.SES_SECRET_ACCESS_KEY = "test-secret";
     delete process.env.KV_REST_API_URL;
     delete process.env.KV_REST_API_TOKEN;
     delete process.env.STRIPE_SECRET_KEY;
-    delete process.env.EMAIL_PROVIDER;
-    delete process.env.SES_ACCESS_KEY_ID;
-    delete process.env.SES_SECRET_ACCESS_KEY;
   });
 
   it("returns 200 with only { ok: true } when all checks pass", async () => {
-    server.use(okSupabase, okResend);
+    server.use(okSupabase);
 
     const res = await GET();
     expect(res.status).toBe(200);
@@ -51,8 +46,7 @@ describe("GET /api/health", () => {
     server.use(
       http.get("https://test.supabase.co/rest/v1/", () =>
         HttpResponse.json({ error: "boom" }, { status: 503 })
-      ),
-      okResend
+      )
     );
 
     const res = await GET();
@@ -61,39 +55,22 @@ describe("GET /api/health", () => {
   });
 
   it("returns 503 when Supabase ping throws", async () => {
-    server.use(
-      http.get("https://test.supabase.co/rest/v1/", () => HttpResponse.error()),
-      okResend
-    );
+    server.use(http.get("https://test.supabase.co/rest/v1/", () => HttpResponse.error()));
 
     const res = await GET();
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ ok: false });
   });
 
-  // Resend/Stripe/KV are NOT liveness-critical — a transient blip in any of them
-  // leaves the site fully usable (email is after-response, checkout is togglable,
-  // the rate limiter falls back to in-memory). They must NOT flip the probe to
-  // 503 (that caused a false "site down" page on 2026-07-01 during a Resend blip).
-  it("returns 200 (degraded, not down) when Resend is unreachable", async () => {
-    server.use(
-      okSupabase,
-      http.get("https://api.resend.com/api-keys", () =>
-        HttpResponse.json({ error: "unauthorized" }, { status: 401 })
-      )
-    );
-
-    const res = await GET();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-  });
-
+  // Stripe/KV are NOT liveness-critical — a transient blip in either leaves the
+  // site fully usable (checkout is togglable, the rate limiter falls back to
+  // in-memory). They must NOT flip the probe to 503 (an email provider's blip
+  // caused a false "site down" page on 2026-07-01).
   it("returns 200 (degraded, not down) when KV is configured but unreachable", async () => {
     process.env.KV_REST_API_URL = "https://kv.test.upstash.io";
     process.env.KV_REST_API_TOKEN = "kv_test";
     server.use(
       okSupabase,
-      okResend,
       http.get("https://kv.test.upstash.io/ping", () => HttpResponse.error())
     );
 
@@ -106,7 +83,6 @@ describe("GET /api/health", () => {
     process.env.STRIPE_SECRET_KEY = "sk_test_x";
     server.use(
       okSupabase,
-      okResend,
       http.get("https://api.stripe.com/v1/balance", () => HttpResponse.error())
     );
 
@@ -116,7 +92,7 @@ describe("GET /api/health", () => {
   });
 
   it("returns 200 when KV is unconfigured (in-memory fallback active)", async () => {
-    server.use(okSupabase, okResend);
+    server.use(okSupabase);
 
     const res = await GET();
     expect(res.status).toBe(200);
@@ -124,7 +100,7 @@ describe("GET /api/health", () => {
   });
 
   it("does NOT leak which env var is missing in the public response", async () => {
-    delete process.env.RESEND_API_KEY;
+    delete process.env.SES_SECRET_ACCESS_KEY;
     server.use(okSupabase);
 
     const res = await GET();
@@ -133,17 +109,19 @@ describe("GET /api/health", () => {
     const json = await res.json();
     expect(json).toEqual({ ok: false });
     // Response must contain no env var names, no service-status fields.
-    expect(JSON.stringify(json)).not.toMatch(/RESEND|SUPABASE|env|resend|supabase|kv/i);
+    expect(JSON.stringify(json)).not.toMatch(/SES_|SUPABASE|env|supabase|kv/i);
   });
 
-  // EMAIL_PROVIDER=ses sends every email through Amazon SES: its keys are then as required as
-  // Resend's, which stays for the marketing list's contacts.
-  it("returns 503 with EMAIL_PROVIDER=ses and no SES keys, 200 once they are set", async () => {
-    process.env.EMAIL_PROVIDER = "ses";
-    server.use(okSupabase, okResend);
+  // Amazon SES sends every email: both its keys are as required as the database's.
+  it("returns 503 without both SES keys, 200 once they are set", async () => {
+    server.use(okSupabase);
+    delete process.env.SES_ACCESS_KEY_ID;
     expect((await GET()).status).toBe(503);
 
     process.env.SES_ACCESS_KEY_ID = "AKIATEST";
+    delete process.env.SES_SECRET_ACCESS_KEY;
+    expect((await GET()).status).toBe(503);
+
     process.env.SES_SECRET_ACCESS_KEY = "test-secret";
     expect((await GET()).status).toBe(200);
   });

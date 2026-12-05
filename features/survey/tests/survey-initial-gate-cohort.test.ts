@@ -48,16 +48,17 @@ vi.mock("@shared/http/after-response", () => ({
   },
   flushAfterResponse: async () => {},
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    contacts = { create: vi.fn() };
-    emails = { send: vi.fn().mockResolvedValue({ data: { id: "e1" }, error: null }) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({
+    emails: { send: vi.fn().mockResolvedValue({ data: { id: "e1" }, error: null }) },
+  }),
 }));
 
 process.env.SUPABASE_URL = "https://db.example";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 
 import { POST } from "@/app/api/survey/route";
 import { __resetSurveyStatusCacheForTests } from "@features/survey/server/server";

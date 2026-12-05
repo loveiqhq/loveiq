@@ -50,16 +50,15 @@ vi.mock("@features/pay-to-start/server/claim", async (importOriginal) => {
   };
 });
 const { mockEmailsSend } = vi.hoisted(() => ({ mockEmailsSend: vi.fn() }));
-vi.mock("resend", () => ({
-  Resend: class {
-    contacts = { create: vi.fn() };
-    emails = { send: mockEmailsSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockEmailsSend } }),
 }));
 
 process.env.SUPABASE_URL = "https://db.example";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 
 import { POST } from "@/app/api/survey/route";
 import {

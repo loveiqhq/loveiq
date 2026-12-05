@@ -26,10 +26,9 @@ vi.mock("@shared/http/ratelimit", () => ({
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockSend } }),
 }));
 
 import { POST } from "@/app/api/admin/ap/unlock-feedback/send/route";
@@ -214,7 +213,8 @@ beforeEach(() => {
   mockRelease.mockResolvedValue(undefined);
   process.env = {
     ...ORIGINAL_ENV,
-    RESEND_API_KEY: "re_test_key",
+    SES_ACCESS_KEY_ID: "test",
+    SES_SECRET_ACCESS_KEY: "test",
     RESEND_FROM: "LoveIQ <hello@send.loveiq.org>",
     SUPABASE_URL: "https://test.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "service-key",
@@ -269,8 +269,11 @@ describe("POST /api/admin/ap/unlock-feedback/send: who may", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("503 when this deployment cannot send: no Resend key or no unsubscribe secret", async () => {
+  it("503 when this deployment cannot send: no SES keys or no unsubscribe secret", async () => {
     delete process.env.UNSUBSCRIBE_SECRET;
+    expect((await send({ mode: "test", arm: "A" })).status).toBe(503);
+    process.env.UNSUBSCRIBE_SECRET = "unsubscribe-secret";
+    delete process.env.SES_SECRET_ACCESS_KEY;
     expect((await send({ mode: "test", arm: "A" })).status).toBe(503);
     expect(mockSend).not.toHaveBeenCalled();
   });

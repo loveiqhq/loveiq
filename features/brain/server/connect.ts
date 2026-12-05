@@ -1,4 +1,4 @@
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { createSupabaseServer } from "@features/admin/server/supabase-server";
 import { isClaudeRedirect, memberByEmail } from "@features/brain/server/sign-in";
@@ -161,8 +161,8 @@ let resend: Mailer | null = null;
 export async function sendSignInCode(email: string): Promise<boolean> {
   const member = await memberByEmail(email);
   if (!member) return true;
-  if (!process.env.RESEND_API_KEY) {
-    logger.error("jarvis: RESEND_API_KEY is not set, so no sign-in code can be sent");
+  if (!sesKeysSet()) {
+    logger.error("jarvis: the SES keys are not set, so no sign-in code can be sent");
     return false;
   }
 
