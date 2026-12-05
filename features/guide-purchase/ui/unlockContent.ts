@@ -4,8 +4,8 @@ import { GUIDE_GUARANTEE_DAYS, guideEuros } from "@features/guide-purchase/logic
  * Every word on the guide's paywall (/mira/guide/unlock). The page is the EUR 1.99 report
  * gate's (features/report/ui/gate), so its parts say what the gate's say, for the guide. The
  * six "What's included" lines and the guarantee line are Mark's landing board's (PGF-Landing,
- * 4 Dec 2026); the rest is proposed wording, Fatih's to change. Sales copy, none of the guide's
- * own words: safe for the browser.
+ * 4 Dec 2026), the card's badge and Mira's line his review's (5 Dec); the rest is proposed
+ * wording, Fatih's to change. Sales copy, none of the guide's own words: safe for the browser.
  */
 export const UNLOCK_COPY = {
   back: "Back to the guide",
@@ -13,7 +13,7 @@ export const UNLOCK_COPY = {
   /** The guide's own title, its second line in the brand gradient. */
   headline: { lead: "Your guide to", emph: "more body confidence in sex" },
   card: {
-    badge: "One-off · Yours to keep",
+    badge: "Your personalised Guide",
     title: "The full guide",
     description: "Opens here straight away, and on any device from the link we email you.",
     priceSuffix: "one time payment",
@@ -26,14 +26,10 @@ export const UNLOCK_COPY = {
       { text: "An eight-week roadmap" },
       { text: "Our top books and talks" },
       { text: "A specialist finder", specialists: true },
-      { text: "Mira, for questions along the way" },
+      { text: "Mira, your body confidence trained AI companion" },
     ] as ReadonlyArray<{ text: string; specialists?: true }>,
   },
   paymentsLabel: "Guaranteed Safe & Secure Checkout",
-  inside: {
-    title: { lead: "What’s ", emph: "inside" },
-    practices: "The 7 practices",
-  },
   why: {
     title: { lead: "Why get the ", emph: "full guide", tail: "?" },
     cards: [

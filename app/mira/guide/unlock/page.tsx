@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { PracticeStages } from "@features/guide-landing/ui/PracticeStages";
 import {
   GUIDE_PATH,
   GUIDE_PRICE_CENTS,
@@ -63,6 +64,7 @@ export default async function GuideUnlockRoute({
       priceCents={GUIDE_PRICE_CENTS}
       specialists={specialists}
       notice={unlockNoticeOf(query)}
+      practices={<PracticeStages column />}
       quote={{
         label: CREDIBILITY.label,
         quote: CREDIBILITY.quote,

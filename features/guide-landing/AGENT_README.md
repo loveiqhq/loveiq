@@ -12,8 +12,16 @@ locks: the offer card's button starts that checkout, and every other button scro
   deck, its tabs and "Meet Mira first"), `LandingFaq.tsx`, `OfferButton.tsx` (the guide's
   `useGuideCheckout`). The quotes row is the guide's `ScrollStrip`, a tab stop only while it
   scrolls sideways (phones).
+- `ui/PracticeStages.tsx` (with `ui/practice-stages.css`) is the "Seven practices. Three stages."
+  section. The paywall shows it too (Mark, 5 Dec 2026), as the phone version at every width
+  (`column`), so the section sets its own type and boxes instead of leaning on `.glp`.
+- The footer is the landing pages' own, `WFooterSection` (Mark, 5 Dec 2026: "lets go with what we
+  currently have on the landing pages"). The route renders it under the page, outside `.glp`,
+  whose resets would change it.
 - `content.ts` holds the boards' words, character for character (’ “ ” – and no-break spaces as
-  drawn). The price and the guarantee come from `features/guide-purchase/logic/journey.ts`.
+  drawn), except two that Mark's review changed (5 Dec 2026): the refund answer ("One reply to
+  your receipt email is all it takes.") and Mira's line in the offer, worded as on the paywall.
+  The price and the guarantee come from `features/guide-purchase/logic/journey.ts`.
 - `ui/guide-landing.css` holds the boards' inline styles as `.glp-*` classes. The phone board is
   the desktop board plus an override sheet, so the page is one DOM and the sheet is the
   `(max-width: 1023px)` block at the end.
@@ -38,15 +46,18 @@ locks: the offer card's button starts that checkout, and every other button scro
   own: same route, same price check, same Stripe page.
 - **The header is sticky**: `scroll-padding-top` on the root (65px, 57px on phones) lands every
   `#section` link below it. Lenis reads it too.
-- **Not in the drawing**: the footer is the site's (the board's source marks it "same as
-  loveiq.org"), so its Legal column adds Cookie Policy, Cookie settings (#892) and Terms of Use,
-  in `features/landing/ui/FooterSection.tsx`'s order. The specialist finder line shows only while
-  the guide shows its specialists.
+- **Darker than the board, on purpose**: the gradient buttons (hero, offer, last call and Mira's
+  send) and the Mira box's "Type how it feels…" are a little darker, so their text reaches 4.5:1
+  (Mark, 5 Dec 2026). The words in the brand gradient keep the board's colors.
+  `tests/landing-contrast.test.ts` holds both.
+- **Not in the drawing**: the footer (above). The specialist finder line shows only while the
+  guide shows its specialists.
 
 ## Checking it against the boards
 
 `tests/landing-page.test.tsx` covers who sees the page, its words, the deck, the questions and the
 checkout. For pixels, render the boards (`.dc.html` with the canvas's `support.js`, served on
 127.0.0.1) and the page at 1440 and 390, then compare every text run's box and type and diff the
-shots: at both widths the only differences should be the footer's three added rows and photo
+shots: at both widths the only differences should be the footer (the site's), the darker buttons
+and placeholder, the offer's Mira line (two lines, so the card is 20px taller) and photo
 resampling.

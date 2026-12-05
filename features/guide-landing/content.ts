@@ -162,7 +162,7 @@ export const INCLUDED = [
   { text: "An eight-week roadmap" },
   { text: "Our top books and talks" },
   { text: "A specialist finder", specialists: true },
-  { text: "Mira, for questions along the way" },
+  { text: "Mira, your body confidence trained AI companion" },
 ] as const;
 
 /** The questions, in the board's order; every one starts open. */
@@ -190,7 +190,7 @@ export function faqItems(price: string, guaranteeDays: number) {
     },
     {
       q: "What if it isn’t for me?",
-      a: `You have a ${guaranteeDays}-day money-back guarantee, no questions asked. One link in your receipt is all it takes.`,
+      a: `You have a ${guaranteeDays}-day money-back guarantee, no questions asked. One reply to your receipt email is all it takes.`,
     },
     {
       q: "Is it private?",
@@ -202,31 +202,3 @@ export function faqItems(price: string, guaranteeDays: number) {
     },
   ];
 }
-
-export const FOOTER = {
-  blurb:
-    "Democratizing sexual psychology. We translate complex research into actionable insights for everyday life.",
-  explore: [
-    { label: "Home", href: "/" },
-    { label: "About us", href: "/about" },
-    { label: "Glossary", href: "/glossary" },
-    { label: "Trust Center", href: "/trust-zone" },
-    { label: "Test", href: "/survey" },
-  ],
-  company: ["Applied Psychometrics UG", "Hasenheide 62, 10967 Berlin", "hello@loveiq.org"],
-  /**
-   * The board marks its footer "same as loveiq.org", so the Legal column is the site's
-   * (features/landing/ui/FooterSection.tsx), in its order: the drawing leaves out Cookie Policy
-   * and Terms of Use. The cookie settings button goes under Cookie Policy, as on the site.
-   */
-  legal: [
-    { label: "Privacy Policy", href: "/privacy-policy" },
-    { label: "Cookie Policy", href: "/cookies" },
-    { label: "Imprint", href: "/imprint" },
-    { label: "Terms & Conditions", href: "/terms-and-conditions" },
-    { label: "Terms of Use", href: "/terms-of-use" },
-    { label: "Digital Content Terms", href: "/digital-content-terms" },
-    { label: "Medical & Psychological Disclaimer", href: "/medical-disclaimer" },
-  ],
-  note: "This guide is educational and does not replace medical or psychological care. © 2026 Applied Psychometrics UG.",
-} as const;

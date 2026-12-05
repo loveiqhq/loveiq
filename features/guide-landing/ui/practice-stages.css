@@ -1,0 +1,172 @@
+/* "Seven practices. Three stages. From 2 minutes a day." (PracticeStages.tsx): the landing
+   board's section, PGF-Landing-v6x1-improved-statsD at 1440 and PGF-Landing-mobile at 390,
+   every value the board's own. The guide's paywall shows it too, in its phone column at every
+   width (.glp-practices--column).
+
+   On the landing page .glp sets the type and the boxes. The section sets the same values on
+   itself, so it reads the same on a page without .glp: the board's sans, line height "normal"
+   and content-box boxes. */
+
+.glp-practices {
+  background: #ffffff;
+  padding: 92px 0;
+  color: #161021;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  line-height: normal;
+}
+.glp-practices *,
+.glp-practices *::before,
+.glp-practices *::after {
+  box-sizing: content-box;
+}
+.glp-practices__head {
+  margin: 0 auto;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+/* The landing page's section heading (.glp-h2). */
+.glp-practices__title {
+  margin: 0;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 46px;
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  color: #161021;
+}
+/* The landing page's 90° brand gradient on words (.glp-grad-90). */
+.glp-practices__grad {
+  background-image: linear-gradient(90deg, #fe6839, #bf66d9, #958ef6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.glp-practices__grid {
+  margin-top: 44px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.glp-pcard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 20px 22px;
+  border-radius: 16px;
+  border: 1px solid #e9e6ee;
+  background: #ffffff;
+}
+.glp-pcard__kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.glp-pcard__kicker {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.1px;
+  color: #c2410c;
+}
+.glp-pcard__name {
+  margin: 0;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 26px;
+}
+.glp-pcard__desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 21px;
+  color: #5f6675;
+}
+.glp-pcard__foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff1ea;
+  font-size: 14px;
+  font-weight: 700;
+  color: #161021;
+}
+.glp-pcard__foot svg {
+  flex: none;
+}
+.glp-pcard__when {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: #c2410c;
+}
+.glp-pcard--2 .glp-pcard__kicker,
+.glp-pcard--2 .glp-pcard__when {
+  color: #6b5b95;
+}
+.glp-pcard--2 .glp-pcard__foot {
+  background: #f3ecff;
+}
+.glp-pcard--3 .glp-pcard__kicker,
+.glp-pcard--3 .glp-pcard__when {
+  color: #4d4fb3;
+}
+.glp-pcard--3 .glp-pcard__foot {
+  background: #eef0fe;
+}
+.glp-practices__note {
+  margin: 28px 0 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: #5f6675;
+}
+/* The landing page's link (.glp-link) and its focus ring. */
+.glp-practices__link {
+  font-weight: 700;
+  color: #c2410c;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.glp-practices__link:focus-visible {
+  outline: 2px solid #5558c8;
+  outline-offset: 2px;
+}
+
+/* Phones: PGF-Landing-mobile's override sheet. */
+@media (max-width: 1023px) {
+  .glp-practices {
+    padding-top: 56px;
+    padding-bottom: 56px;
+  }
+  .glp-practices__title {
+    font-size: 30px;
+    line-height: 1.22;
+  }
+  .glp-practices__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 28px;
+  }
+}
+
+/* The paywall's column: the phone version at every width. Its gutter and the room around the
+   section are the paywall's own. */
+.glp-practices--column {
+  padding: 0;
+}
+.glp-practices--column .glp-practices__title {
+  font-size: 30px;
+  line-height: 1.22;
+}
+.glp-practices--column .glp-practices__grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 28px;
+}
