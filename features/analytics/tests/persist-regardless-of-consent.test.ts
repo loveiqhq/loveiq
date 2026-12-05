@@ -179,15 +179,15 @@ describe("first-party events are written whatever the banner says", () => {
     expect(conversionCalls()).toHaveLength(1);
   });
 
-  it("sends a declining buyer's purchase to Google's tag and Ads, never to the tag manager", () => {
+  /**
+   * GA4 keeps one purchase per transaction_id. When a declining buyer's browser sent its
+   * cookieless copy, GA4 kept that one, which no report shows, and dropped the server's:
+   * 7 of 12 such sales from 15 Oct to 4 Dec never appeared. The server sends every sale.
+   */
+  it("leaves a declining buyer's GA4 purchase to the server and sends the browser's to Ads only", () => {
     declineConsent();
     client.trackReportPurchase({ value: 29, currency: "EUR", transaction_id: "cs_test_2" });
-    const purchase = gtag.mock.calls.find((c) => c[0] === "event" && c[1] === "purchase");
-    expect(purchase?.[2]).toMatchObject({
-      transaction_id: "cs_test_2",
-      value: 29,
-      currency: "EUR",
-    });
+    expect(gtag.mock.calls.some((c) => c[0] === "event" && c[1] === "purchase")).toBe(false);
     expect(conversionCalls()).toHaveLength(1);
     expect(dataLayer()).toHaveLength(0);
     // A comp is still never sent, consent or not.

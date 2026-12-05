@@ -5,52 +5,17 @@ import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { gaSessionId } from "@features/analytics/ga-session-id";
 
 /**
- * Server-side GA4 purchase tracking via the Measurement Protocol.
+ * Server-side GA4 purchase tracking via the Measurement Protocol, sent from the Stripe webhook
+ * for every paid purchase (owner decision, 15 Oct 2026: measure everyone).
  *
- * Why this exists: the client-side `purchase` event (features/analytics/client.ts →
- * GTM → GA4) only fires for the consented subset of buyers who actually land back
- * on /checkout/return with a "paid & complete" status — it's lost to ad blockers,
- * closed tabs, and async payments. The Stripe webhook, by contrast, fulfills 100%
- * of payments server-side, so sending the purchase from there recovers the buyers
- * who paid and never came back.
+ * A buyer who accepted analytics goes under their own `_ga` client id and session; their
+ * browser's purchase carries the same `transaction_id` (the Stripe checkout session id), and
+ * GA4 keeps one of the two. A buyer who declined goes under a one-off client id, marked DENIED
+ * for ad use, and this is the only copy: their browser sends GA4 no purchase (client.ts). When
+ * it did, GA4 kept the browser's cookieless copy, which no report shows, so 7 of 12 such sales
+ * from 15 Oct to 4 Dec never appeared (5 Dec 2026).
  *
- * IT DOES NOT MAKE GA4 MATCH REALITY, and an earlier version of this comment
- * claimed it did. Measured 2026-08-27 over 12 months: 24 purchases in GA4 against 51
- * REAL sales in the database — under half. (The payment table holds 81 succeeded
- * rows, but 30 of them are EUR 0 free unlocks — 22 in May alone — which contribute no
- * revenue and mostly never pass through a browser purchase, so 81 is the wrong
- * denominator. An earlier version of this comment used it and understated the ratio
- * as 30%.) The cause is the two gates below, which this function INHERITS from the
- * client rather than bypassing:
- *
- *   - `consentGranted` — of 68 paying submissions, only 35 ever wrote a single
- *     `analytics_event` row, and that table is itself consent-gated. So roughly
- *     half of all buyers decline analytics, and for them there is nothing to send.
- *   - `clientId` — it comes from the buyer's `_ga` cookie. A buyer who declined
- *     analytics has no `_ga` cookie, so even if consent were ignored there would be
- *     no id to attribute the purchase to.
- *
- * Both gates are correct: sending a declined visitor's purchase to Google is
- * exactly what the cookie banner's gate exists to prevent. The consequence is simply that
- * **GA4 is not a source of revenue truth for this product and cannot be made into
- * one from here** — the `payment` table is. Anything that needs a real number (the
- * digest, /admin, a board slide) must read the database.
- *
- * The number that matters for advertising: GA4 sees roughly HALF of real sales by
- * count and a QUARTER of revenue (EUR 269 of EUR 1,099.29). Revenue is the sounder of
- * the two — it is unaffected by how free unlocks are counted, because they contribute
- * nothing to either side. A consistent undercount still ranks campaigns correctly, so
- * conversion-based bidding is not broken, but any target-ROAS figure fed from GA4 will
- * be wrong by roughly 4x. Closing that properly means Google Consent Mode v2 with
- * modelling, not more server-side sends.
- *
- * Dedup: we send the SAME `transaction_id` the client uses (the Stripe checkout
- * session id), so GA4 collapses the client + server events into one purchase.
- *
- * Consent: gated on the analytics-consent flag captured at checkout creation, so
- * we never send a declined visitor's purchase to Google (matches the cookie
- * banner's gate on the client). No `client_id` (GA never loaded → no `_ga` cookie) also
- * skips the send.
+ * The `payment` table stays the revenue truth; GA4 is for attribution.
  */
 
 // Mirrors the web-stream ID in app/layout.tsx; override per-env if ever needed.
