@@ -4,6 +4,7 @@ import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as route53 from "aws-cdk-lib/aws-route53";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
@@ -210,6 +211,41 @@ export class EdgeStack extends Stack {
         alarmDescription: `loveiq ${cfg.stage}: over 5% of requests got a 5xx at CloudFront`,
       })
       .addAlarmAction(new cwActions.SnsAction(topic));
+
+    // Seen from outside our machines: Route 53 calls /api/health (app and database) from three
+    // regions every 30 s. Catches what the other alarms miss: a full outage at night with no
+    // traffic, and DNS, certificate, WAF or CloudFront mistakes. Staging sits behind its gate.
+    if (cfg.stage === "prod") {
+      const health = new route53.CfnHealthCheck(this, "SiteHealth", {
+        healthCheckConfig: {
+          type: "HTTPS",
+          fullyQualifiedDomainName: canonical,
+          resourcePath: "/api/health",
+          port: 443,
+          enableSni: true,
+          requestInterval: 30,
+          failureThreshold: 3,
+          regions: ["eu-west-1", "us-east-1", "ap-southeast-1"],
+        },
+        healthCheckTags: [{ key: "Name", value: `loveiq-${cfg.stage}-site` }],
+      });
+      new cloudwatch.Metric({
+        namespace: "AWS/Route53",
+        metricName: "HealthCheckStatus",
+        statistic: "Minimum",
+        period: Duration.minutes(1),
+        dimensionsMap: { HealthCheckId: health.attrHealthCheckId },
+      })
+        .createAlarm(this, "SiteDown", {
+          threshold: 1,
+          comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+          evaluationPeriods: 3,
+          datapointsToAlarm: 3,
+          treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+          alarmDescription: `loveiq ${cfg.stage}: https://${canonical}/api/health failing from outside for 3 min`,
+        })
+        .addAlarmAction(new cwActions.SnsAction(topic));
+    }
 
     new CfnOutput(this, "SiteDomainName", { value: this.site.distributionDomainName });
     new CfnOutput(this, "SiteDistributionId", { value: this.site.distributionId });
