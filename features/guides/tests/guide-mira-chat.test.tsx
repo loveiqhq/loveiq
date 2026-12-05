@@ -11,6 +11,7 @@ import { MiraPreview } from "@features/guides/ui/MiraPreview";
 import { trackGuide } from "@features/guides/ui/track";
 import miraConfig from "@features/mira/content/mira-config.json";
 import { ANON_FREE_CHATS, CONSENT_VERSION, MAX_MESSAGE_CHARS } from "@features/mira/server/config";
+import { contrast, gradientColours } from "@shared/testing/contrast";
 
 /**
  * "Talk to Mira" (#chat), Mark's board "MVP v2" with the real Mira in it (Mark, 3 Dec: "Mira
@@ -145,6 +146,15 @@ afterEach(() => {
 });
 
 describe("Mira's card in the guide", () => {
+  it("draws the send button white on colours that read at 4.5:1, as the landing page's (5 Dec)", () => {
+    chat();
+    expect(sendButton().className).toContain("text-white");
+    const colours = gradientColours(sendButton().className);
+    expect(colours).toHaveLength(3);
+    for (const colour of colours)
+      expect(contrast("#ffffff", colour), colour).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("opens as Mark's board draws it (4 Dec, /mira's welcome): her photo, what she's trained on, the box, six suggestions", () => {
     chat();
     const section = document.querySelector("section#chat") as HTMLElement;

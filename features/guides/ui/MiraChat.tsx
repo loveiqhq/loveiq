@@ -33,7 +33,7 @@ import { IntakeAnswers } from "@features/mira/ui/IntakeAnswers";
 import { ADULTS_ONLY, FOCUS_RING, SIGN_UP_BUTTON } from "@features/mira/ui/kit";
 import { useMiraScreenSettings } from "@features/mira/ui/MiraScreenSettings";
 import { SupportPanel, type SupportCountry } from "@features/mira/ui/SupportPanel";
-import { GRAD } from "./styles";
+import { GRAD_BUTTON } from "./styles";
 import { trackGuide } from "./track";
 
 type Copy = Pick<
@@ -689,7 +689,7 @@ export function MiraChat({
           </Link>
           <button
             ref={sendButton}
-            className={`flex-none w-[48px] h-[48px] inline-flex items-center justify-center rounded-full border-0 ${GRAD} text-white shadow-[0_8px_18px_-10px_rgba(191,102,217,0.8)] disabled:opacity-60 max-[640px]:w-[44px] max-[640px]:h-[44px]`}
+            className={`flex-none w-[48px] h-[48px] inline-flex items-center justify-center rounded-full border-0 ${GRAD_BUTTON} text-white shadow-[0_8px_18px_-10px_rgba(191,102,217,0.8)] disabled:opacity-60 max-[640px]:w-[44px] max-[640px]:h-[44px]`}
             type="button"
             aria-label={copy.send}
             disabled={sending}

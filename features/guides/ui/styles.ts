@@ -9,6 +9,14 @@ export const GRAD = "bg-[linear-gradient(135deg,#fe6839_0%,#bf66d9_43%,#958ef6_1
 export const GRAD_TEXT = `${GRAD} bg-clip-text text-transparent`;
 
 /**
+ * The gradient of a button with white words or a white icon, a little darker than the board's, so
+ * white reads at 4.5:1 on each colour, as on the landing page's buttons (Mark, 5 Dec 2026): the
+ * board's #fe6839, #bf66d9 and #958ef6 give 2.9, 3.4 and 2.8. Each keeps its hue and goes only as
+ * dark as it must (OKLCH lightness). Words in the gradient (GRAD_TEXT) keep the board's colours.
+ */
+export const GRAD_BUTTON = "bg-[linear-gradient(135deg,#d54203_0%,#a950c2_43%,#7268cd_100%)]";
+
+/**
  * A section heading (Lora 44px, 30px from 720px down as the board’s .h2), and its gradient
  * second line.
  */
