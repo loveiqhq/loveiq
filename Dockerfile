@@ -10,7 +10,7 @@
 #
 # NEXT_PUBLIC_* values are inlined into the bundle at build time, so each stage (production,
 # staging, mainline) gets its own image. Server secrets are NOT build args: the host injects
-# them at container start from Secrets Manager. No .env file is ever copied in (.dockerignore).
+# them at container start from SSM Parameter Store (infra/host/deploy.sh). No .env file is ever copied in (.dockerignore).
 
 ARG NODE_IMAGE=node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 

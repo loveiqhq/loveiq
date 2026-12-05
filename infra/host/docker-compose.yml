@@ -53,7 +53,7 @@ services:
     network_mode: host # Route 53 via the instance role; listens on the host :443, admin API on 127.0.0.1:2019
     environment:
       ORIGIN_DOMAIN: ${ORIGIN_DOMAIN:?set HOST_ORIGIN_DOMAIN in the app secret}
-      ORIGIN_VERIFY: ${ORIGIN_VERIFY:?origin-verify secret is empty} # `:?` also rejects empty
+      ORIGIN_VERIFY: ${ORIGIN_VERIFY:?origin-verify value is empty} # `:?` also rejects empty
       AWS_REGION: ${AWS_REGION:?}
       GOMEMLIMIT: 128MiB
     volumes:
@@ -212,7 +212,8 @@ services:
       - /opt/loveiq/run/gateway:/etc/caddy/active:ro # Caddyfile.local or .supabase, installed by deploy.sh
     read_only: true
     tmpfs: ["/tmp", "/data", "/config"]
-    mem_limit: 64m
+    # 64m left ~20 MB of headroom (44 MB in use on prod, 5 Dec 2026); a full gateway takes the whole data API down.
+    mem_limit: 128m
     logging: *logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
@@ -351,7 +352,8 @@ services:
     volumes:
       - /opt/loveiq/run/functions:/home/deno/functions:ro # infra/host/functions, installed by deploy.sh
       - embed_models:/models
-    mem_limit: 768m
+    # 768m: killed once at the cap (4 Dec 2026), ~530 MB in normal use; the host has GBs free.
+    mem_limit: 1g
     logging: *logging
 
 volumes:
