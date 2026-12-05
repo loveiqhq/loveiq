@@ -37,10 +37,9 @@ test("a changed Vector config restarts Vector (a running one never re-reads it)"
 test("the cron container's user (nobody) can read its crontab and secret, under umask 077", () => {
   assert.match(src, /^umask 077$/m);
   assert.match(src, /chown 65534:65534 "\$RUN\/crontab\.d" "\$RUN\/cron-secrets"; chmod 0500/);
-  assert.match(src, /chown 65534:65534 "\$RUN\/crontab\.d\/crontab"; chmod 0400/);
-  // After the crontab is written (write_atomic makes a root-only temp file and renames it).
-  assert.ok(
-    src.indexOf('chown 65534:65534 "$RUN/crontab.d/crontab"') >
-      src.indexOf('write_atomic "$RUN/crontab.d/crontab"')
-  );
+  // Owner and mode are set on write_atomic's temp file before the rename, so supercronic (which
+  // watches its crontab) never sees it root-only (it logged "fatal: permission denied", 5 Dec 2026).
+  assert.match(src, /write_atomic "\$RUN\/crontab\.d\/crontab" 65534:65534 0400/);
+  assert.match(src, /write_atomic "\$RUN\/cron-secrets\/cron-auth" 65534:65534 0400/);
+  assert.match(src, /chown "\$2" "\$tmp"; chmod "\$3" "\$tmp"; fi\n\s*mv "\$tmp" "\$dst"/);
 });
