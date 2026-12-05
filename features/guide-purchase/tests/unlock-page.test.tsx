@@ -152,6 +152,12 @@ describe("the guide's paywall page", () => {
     expect(text).not.toContain("Mira, for questions along the way");
   });
 
+  it("draws both Unlock buttons inside .gup, where their darker colours apply (5 Dec)", async () => {
+    render(await view());
+    expect(cardButton().closest(".gup")).not.toBeNull();
+    expect(stickyButton().closest(".gup")).not.toBeNull();
+  });
+
   it("shows the landing page's practices where 'What's inside' was (Mark, 5 Dec)", async () => {
     render(await view());
     const section = screen

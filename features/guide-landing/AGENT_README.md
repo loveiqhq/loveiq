@@ -20,7 +20,8 @@ locks: the offer card's button starts that checkout, and every other button scro
   whose resets would change it.
 - `content.ts` holds the boards' words, character for character (’ “ ” – and no-break spaces as
   drawn), except two that Mark's review changed (5 Dec 2026): the refund answer ("One reply to
-  your receipt email is all it takes.") and Mira's line in the offer, worded as on the paywall.
+  your confirmation email is all it takes.", our email, the one that asks for a reply) and
+  Mira's line in the offer, worded as on the paywall.
   The price and the guarantee come from `features/guide-purchase/logic/journey.ts`.
 - `ui/guide-landing.css` holds the boards' inline styles as `.glp-*` classes. The phone board is
   the desktop board plus an override sheet, so the page is one DOM and the sheet is the
