@@ -208,3 +208,59 @@ jobs:
           if [ "$HTTP_CODE" != "200" ]; then
             exit 1
           fi
+
+      - name: Post release notes
+        # #release-notes (Marcus, sync 30 Nov 2026): one short line for each change that went
+        # live, the first sentence of its commit's "For Marcus:" line. A big release gets a
+        # summary written by hand. Skipped until the channel's webhook secret is set.
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASE_NOTES_WEBHOOK_URL }}
+          PAYLOAD: ${{ toJson(github.event) }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+            echo "SLACK_RELEASE_NOTES_WEBHOOK_URL not set; skipping."
+            exit 0
+          fi
+
+          BODY=$(python3 <<'PY'
+          import json, os, re
+
+          event = json.loads(os.environ["PAYLOAD"])
+          marcus_re = re.compile(r"(?i)^\s*for\s+marcus:\s*(.*)$")
+          notes = []
+          for c in event.get("commits") or []:
+              lines = (c.get("message") or "").splitlines()
+              for i, line in enumerate(lines):
+                  m = marcus_re.match(line)
+                  if not m:
+                      continue
+                  text = " ".join(s.strip() for s in [m.group(1)] + lines[i + 1 :] if s.strip())
+                  first = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].replace("*", "").strip()
+                  if first and first not in notes:
+                      notes.append(first)
+                  break
+          if notes:
+              shown = notes[:10]
+              text = "*Live now:*\n" + "\n".join(f"• {n}" for n in shown)
+              if len(notes) > len(shown):
+                  text += f"\n…and {len(notes) - len(shown)} more."
+              print(json.dumps({"text": text[:3000]}))
+          PY
+          )
+
+          if [ -z "$BODY" ]; then
+            echo "No For Marcus lines in this push."
+            exit 0
+          fi
+
+          HTTP_CODE=$(curl --silent --show-error --output /tmp/slack-release-notes.txt --write-out '%{http_code}' \
+            -X POST \
+            -H "Content-Type: application/json" \
+            --data "$BODY" \
+            "$SLACK_WEBHOOK_URL")
+          echo "slack responded ${HTTP_CODE}: $(cat /tmp/slack-release-notes.txt)"
+          if [ "$HTTP_CODE" != "200" ]; then
+            exit 1
+          fi
