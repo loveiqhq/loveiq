@@ -165,13 +165,16 @@ contacts and audience calls stay on Resend, and the send paths still check `RESE
 it set. Switch only once SES production access is granted and the `loveiq.org` identity (DKIM)
 and MAIL FROM `bounce.loveiq.org` verify.
 
-1. **Set the env** in Secrets Manager `loveiq/<stage>/app`: `SES_ACCESS_KEY_ID`,
-   `SES_SECRET_ACCESS_KEY` (the send-only IAM user) and `SES_SNS_TOPIC_ARN`
-   (`arn:aws:sns:eu-central-1:674033097305:loveiq-ses-events`); `SES_REGION` and
-   `SES_CONFIGURATION_SET` only to change their defaults. Leave `EMAIL_PROVIDER` unset, and
-   deploy ("Deploy (AWS)"): sends stay on Resend.
+1. **Set the env** in SSM Parameter Store, one SecureString per key under `/loveiq/<stage>/app/`
+   (how: `infra/host/README.md`, "App environment"): `SES_ACCESS_KEY_ID` and
+   `SES_SECRET_ACCESS_KEY` (the stage's send-only IAM user: `loveiq-ses-sender` for prod,
+   `loveiq-ses-sender-staging` for staging), `SES_SNS_TOPIC_ARN`
+   (`arn:aws:sns:eu-central-1:674033097305:loveiq-ses-events`, staging `…:loveiq-ses-events-staging`)
+   and, on staging only, `SES_CONFIGURATION_SET=loveiq-staging` (prod uses the default `loveiq`).
+   Leave `EMAIL_PROVIDER` unset, and deploy ("Deploy (AWS)"): sends stay on Resend.
+
 2. **Subscribe the webhook**: an HTTPS subscription on that topic to
-   `https://www.loveiq.org/api/ses/webhook`, with raw message delivery off (the webhook checks
+   `https://www.loveiq.org/api/ses/webhook` (staging: `https://staging.loveiq.org/api/ses/webhook`), with raw message delivery off (the webhook checks
    SNS's signed envelope). It confirms itself: the subscription reads "Confirmed" and the log has
    `SES webhook: SNS subscription confirmed`. The topic's delivery policy already retries for an
    hour, and only SES in our account may publish to it (both set 5 Dec 2026).
