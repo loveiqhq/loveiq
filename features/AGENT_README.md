@@ -30,6 +30,8 @@
 | `invite/`         | partner invite UI + send/track + reminders                                          |
 | `mira/`           | Mira, the AI coach for body confidence (beta): chat, sign-up, home, settings        |
 | `guides/`         | paid guides: `/mira/guide` (body confidence); copy server-side only                 |
+| `guide-purchase/` | the guide's €3.99 paywall, checkout and purchase (`/mira/guide/unlock`)             |
+| `guide-landing/`  | the guide's landing page `/guides/body-confidence` (Mark's boards)                  |
 | `contact/`        | `/contact` form pipeline                                                            |
 | `cron/`           | scheduled jobs (invite reminders, fulfillment sweep, discount email, survey-paused) |
 | `email-journeys/` | the reworked emails (phase 1): one design kit, a switch per email, the hourly job   |
