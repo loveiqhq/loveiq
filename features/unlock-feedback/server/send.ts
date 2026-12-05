@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import {
   getReportPlanByPersonalReportId,
@@ -37,11 +37,11 @@ const RESEND_ID = /^[A-Za-z0-9_-]{1,100}$/;
 /** What a send is recorded under (unlock_feedback.send_batch): the cron, a test or a tranche. */
 export type SendBatch = "hourly" | "test" | `tranche:${string}`;
 
-let _resend: Resend | null = null;
-export function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+export function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -301,7 +301,7 @@ type SendResult =
   { sent: true; resendId: string | null } | { sent: false; refused: boolean; reason: string };
 
 export interface SendContext {
-  resend: Resend;
+  resend: Mailer;
   siteUrl: string;
   unsubSecret: string;
 }

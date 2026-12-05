@@ -16,7 +16,7 @@
  * lost email beats a double one. A claim refused for good (a bad address) moves the reader on.
  */
 
-import type { Resend } from "resend";
+import type { Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { claimAndSend } from "@features/email-journeys/server/send";
 import { stillYes } from "./consent";
@@ -76,7 +76,7 @@ export const CHAPTERS = {
 } as const;
 
 export interface NewsletterContext {
-  resend: Resend;
+  resend: Mailer;
   nowMs: number;
   outOfTime: () => boolean;
 }

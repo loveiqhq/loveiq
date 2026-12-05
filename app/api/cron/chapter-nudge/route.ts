@@ -24,7 +24,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -96,11 +96,11 @@ function safeCompare(a: string, b: string): boolean {
   return timingSafeEqual(aBuf, bBuf);
 }
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -309,7 +309,7 @@ interface SendInput {
   html: string;
   text: string;
   unsubscribeUrl: string | undefined;
-  resend: Resend;
+  resend: Mailer;
 }
 
 async function sendOne(input: SendInput): Promise<"sent" | "failed"> {
@@ -378,7 +378,7 @@ function newSummary(): Summary {
 }
 
 interface RouteContext {
-  resend: Resend;
+  resend: Mailer;
   siteUrl: string;
   unsubSecret: string | undefined;
 }

@@ -31,6 +31,9 @@ describe("GET /api/health", () => {
     delete process.env.KV_REST_API_URL;
     delete process.env.KV_REST_API_TOKEN;
     delete process.env.STRIPE_SECRET_KEY;
+    delete process.env.EMAIL_PROVIDER;
+    delete process.env.SES_ACCESS_KEY_ID;
+    delete process.env.SES_SECRET_ACCESS_KEY;
   });
 
   it("returns 200 with only { ok: true } when all checks pass", async () => {
@@ -131,6 +134,18 @@ describe("GET /api/health", () => {
     expect(json).toEqual({ ok: false });
     // Response must contain no env var names, no service-status fields.
     expect(JSON.stringify(json)).not.toMatch(/RESEND|SUPABASE|env|resend|supabase|kv/i);
+  });
+
+  // EMAIL_PROVIDER=ses sends every email through Amazon SES: its keys are then as required as
+  // Resend's, which stays for the marketing list's contacts.
+  it("returns 503 with EMAIL_PROVIDER=ses and no SES keys, 200 once they are set", async () => {
+    process.env.EMAIL_PROVIDER = "ses";
+    server.use(okSupabase, okResend);
+    expect((await GET()).status).toBe(503);
+
+    process.env.SES_ACCESS_KEY_ID = "AKIATEST";
+    process.env.SES_SECRET_ACCESS_KEY = "test-secret";
+    expect((await GET()).status).toBe(200);
   });
 
   it("returns 503 when SUPABASE_URL is absent", async () => {

@@ -6,8 +6,8 @@
 
 ## Environment & secrets
 
-- **Server-only secrets** (set only in AWS SSM Parameter Store `/loveiq/prod/app/` for production, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`.
-- **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`.
+- **Server-only secrets** (set only in AWS SSM Parameter Store `/loveiq/prod/app/` for production, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`, `SES_ACCESS_KEY_ID` + `SES_SECRET_ACCESS_KEY` (Amazon SES, read only with `EMAIL_PROVIDER=ses`).
+- **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`, `EMAIL_PROVIDER`, `SES_REGION`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN`.
 - **Client-safe** (`NEXT_PUBLIC_*` prefix, exposed in browser bundles by design): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_GTM_ID`.
 - Never expose the Supabase service role key to the client; keep all DB access server-side.
 - **Staging password gate** (`proxy.ts`, on when `STAGING_PASSWORD` is set): every path redirects to
@@ -23,6 +23,7 @@
 | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `SUPABASE_SERVICE_ROLE_KEY`                    | Quarterly / on incident | The Supabase dashboard no longer applies. The key is a JWT signed with the JWT secret; the keys and the secret are in the host's `HOST_` keys under `/loveiq/<stage>/app/` (Parameter Store) (`HOST_SERVICE_ROLE_JWT`, `HOST_ANON_JWT`, `HOST_SUPABASE_JWT_SECRET`; `infra/host/deploy.sh` checks them). **Gap:** no rotation procedure is written in the repo yet |
 | `RESEND_API_KEY`                               | Quarterly / on incident | Resend Dashboard → API Keys → Create new → Delete old                                                                                                                                                                                                                                                                                                              |
+| `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY`  | Quarterly / on incident | IAM → the stage's SES user (`loveiq-ses-sender` or `loveiq-ses-sender-staging`) → Create access key (IAM keeps two at once) → set both `SES_*` keys in SSM Parameter Store `/loveiq/<stage>/app/` → Deploy (AWS) → watch a send → deactivate, then delete the old key                                                                                              |
 | `RECAPTCHA_SECRET_KEY`                         | Annually / on incident  | Google reCAPTCHA Admin → Settings → Regenerate                                                                                                                                                                                                                                                                                                                     |
 | `SLACK_*_WEBHOOK_URL`                          | On incident only        | Slack App → Incoming Webhooks → Add new → Remove old                                                                                                                                                                                                                                                                                                               |
 | `STAGING_PASSWORD`                             | On incident only        | Update in Vercel env vars → Redeploy                                                                                                                                                                                                                                                                                                                               |
@@ -155,6 +156,39 @@ The path, as taken on 2026-10-14:
 **Rotation reminders:** Set calendar reminders for:
 
 - January 1, April 1, July 1, October 1 (quarterly review)
+
+## Amazon SES switch (`EMAIL_PROVIDER`)
+
+Every send goes through `shared/emails/mailer.ts`: Resend while `EMAIL_PROVIDER` is unset, Amazon
+SES (account 674033097305, `eu-central-1`, configuration set `loveiq`) when it is `ses`. Resend's
+contacts and audience calls stay on Resend, and the send paths still check `RESEND_API_KEY`: keep
+it set. Switch only once SES production access is granted and the `loveiq.org` identity (DKIM)
+and MAIL FROM `bounce.loveiq.org` verify.
+
+1. **Set the env** in SSM Parameter Store, one SecureString per key under `/loveiq/<stage>/app/`
+   (how: `infra/host/README.md`, "App environment"): `SES_ACCESS_KEY_ID` and
+   `SES_SECRET_ACCESS_KEY` (the stage's send-only IAM user: `loveiq-ses-sender` for prod,
+   `loveiq-ses-sender-staging` for staging), `SES_SNS_TOPIC_ARN`
+   (`arn:aws:sns:eu-central-1:674033097305:loveiq-ses-events`, staging `…:loveiq-ses-events-staging`)
+   and, on staging only, `SES_CONFIGURATION_SET=loveiq-staging` (prod uses the default `loveiq`).
+   Leave `EMAIL_PROVIDER` unset, and deploy ("Deploy (AWS)"): sends stay on Resend.
+
+2. **Subscribe the webhook**: an HTTPS subscription on that topic to
+   `https://www.loveiq.org/api/ses/webhook` (staging: `https://staging.loveiq.org/api/ses/webhook`), with raw message delivery off (the webhook checks
+   SNS's signed envelope). It confirms itself: the subscription reads "Confirmed" and the log has
+   `SES webhook: SNS subscription confirmed`. The topic's delivery policy already retries for an
+   hour, and only SES in our account may publish to it (both set 5 Dec 2026).
+3. **Switch**: set `EMAIL_PROVIDER=ses` and deploy. `/api/health` now needs the SES keys, and the
+   admin health page shows "Amazon SES (Email)".
+4. **Watch the first sends**: `email_message_event` rows keyed by SES message ids
+   (`resend_id`, about 60 characters), deliveries and opens arriving, AP-Analytics' Emails page
+   still counting, and no `ses_webhook` alert in the ops channel (a refused message from one of our
+   own topics, or a removed subscription). A refused send logs `SES <error>: …`; a broken
+   account or setup (paused, unverified, bad keys) leaves due emails to retry, not failed.
+
+**Rollback**: unset `EMAIL_PROVIDER` and deploy. Sends go back to Resend at once; events of
+emails SES already sent keep arriving and are handled. Keep the Resend webhook until Resend is
+retired.
 
 ## DNS email-authentication records (P-11)
 

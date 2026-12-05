@@ -529,6 +529,8 @@ export async function proxy(request: NextRequest) {
       // deploy (deploy.sh, deploy.yml) reads it to prove which build answers.
       path === "/api/build-info" ||
       path === "/api/stripe/webhook" ||
+      // SNS posts Amazon SES's email events here, signed (shared/emails/sns.ts), never cookied.
+      path === "/api/ses/webhook" ||
       // Slack posts events here signed, not cookied, so it can never satisfy the
       // staging gate — same reason the two webhooks above are exempt. Without
       // this the staging deployment answers Slack with a redirect to /login and

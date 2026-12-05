@@ -3,7 +3,7 @@
  * preferred to a double one), the Resend call with its tags and headers, and the record after.
  */
 
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
@@ -11,11 +11,11 @@ import type { KitEmail } from "@features/email-journeys/emails/kit";
 const RESEND_TIMEOUT_MS = 8_000;
 const RESEND_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
-let _resend: Resend | null = null;
-export function getResend(): Resend | null {
+let _resend: Mailer | null = null;
+export function getResend(): Mailer | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -56,7 +56,7 @@ export type SendResult =
  * refusal (a bad address) would be refused again, and a 5xx, a timeout or no answer may have
  * sent it: those claims are kept as failed, never retried.
  */
-export async function sendKitEmail(resend: Resend, spec: SendSpec): Promise<SendResult> {
+export async function sendKitEmail(resend: Mailer, spec: SendSpec): Promise<SendResult> {
   const tags = [
     { name: "stage", value: spec.stage },
     ...(spec.submissionId ? [{ name: "sub", value: String(spec.submissionId) }] : []),
@@ -185,7 +185,7 @@ export type ClaimAndSendOutcome = "sent" | "already" | "retry" | "failed";
 
 /** Claim, send, settle: exactly once per email and target. */
 export async function claimAndSend(
-  resend: Resend,
+  resend: Mailer,
   claim: ClaimSpec,
   spec: SendSpec
 ): Promise<ClaimAndSendOutcome> {

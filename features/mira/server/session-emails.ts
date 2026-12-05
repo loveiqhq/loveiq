@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { isUndeliverable } from "@shared/emails/suppression";
@@ -214,8 +214,8 @@ export function sessionEmail(
   return { subject: copy.subject, html, text };
 }
 
-let resend: Resend | null = null;
-const mailer = () => (resend ??= new Resend(process.env.RESEND_API_KEY));
+let resend: Mailer | null = null;
+const mailer = () => (resend ??= getMailer());
 /** The sender's address alone: the invite's organizer. */
 const organizer = () => /<([^>]+)>/.exec(from())?.[1] ?? from();
 

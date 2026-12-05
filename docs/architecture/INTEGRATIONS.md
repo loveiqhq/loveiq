@@ -20,6 +20,10 @@
   - Auth: API key in `RESEND_API_KEY` env var
   - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@send.loveiq.org>`)
   - Reply-to: `RESEND_REPLY_TO` env var (default: `hello@loveiq.org`)
+- Amazon SES - the same emails once `EMAIL_PROVIDER=ses` (off by default; Resend keeps the contacts)
+  - SDK/Client: `@aws-sdk/client-sesv2`, behind `shared/emails/mailer.ts`
+  - Auth: `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY` (a send-only IAM user)
+  - Configuration set `SES_CONFIGURATION_SET` (default `loveiq`), region `SES_REGION`
   - Used in: `app/api/contact/route.ts`, `app/api/invite/route.ts`, `app/api/admin/login/route.ts`
 
 **Spam Protection:**
@@ -174,6 +178,8 @@ is idempotent on a replay:
 - `app/api/resend/webhook/route.ts` — email delivery, bounces, complaints and sends Resend
   refused (`email.suppressed`); the last three suppress the address. Svix signature,
   `RESEND_WEBHOOK_SECRET`.
+- `app/api/ses/webhook/route.ts` — the same email events from Amazon SES, through SNS. SNS
+  message signature, and only `SES_SNS_TOPIC_ARN`'s messages.
 - `app/api/slack/events/route.ts` — inbound Slack events for the company brain. Slack
   signing secret plus a workspace check, so another workspace's events are refused.
 

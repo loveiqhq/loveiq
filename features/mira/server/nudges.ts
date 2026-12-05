@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { isEmailSuppressed } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -375,7 +375,7 @@ export type NudgeRunSummary = {
   stoppedEarly: boolean;
 };
 
-let resend: Resend | null = null;
+let resend: Mailer | null = null;
 
 export async function runNudges(
   now = new Date(),
@@ -400,7 +400,7 @@ export async function runNudges(
   const settings = (await getCoachConfig()).config.nudges;
   if (!settings.enabled) return (skip("switched-off"), summary);
   const off = new Set(settings.types.filter((t) => !t.on).map((t) => t.id));
-  const mail = (resend ??= new Resend(process.env.RESEND_API_KEY));
+  const mail = (resend ??= getMailer());
 
   const started = Date.now();
   // The cron passes its own budget; this default matches it (app/api/cron/mira-nudges).

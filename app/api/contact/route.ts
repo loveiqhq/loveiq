@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { getMailer, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { scheduleAfterResponse } from "@shared/http/after-response";
@@ -12,10 +12,10 @@ import logger from "@shared/observability/logger";
 const RESEND_TIMEOUT_MS = 5_000;
 
 // Lazy initialization to avoid build-time errors when env vars are not set
-let _resend: Resend | null = null;
-function getResend(): Resend {
+let _resend: Mailer | null = null;
+function getResend(): Mailer {
   if (!_resend) {
-    _resend = new Resend(process.env.RESEND_API_KEY);
+    _resend = getMailer();
   }
   return _resend;
 }

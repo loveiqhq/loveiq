@@ -3,7 +3,7 @@
  * list. FUNDING_ALERT_TO (Ajna) and FUNDING_TECH_ALERT_TO (Eman's credits) unset means no email
  * for that desk at all (the switch to turn them on).
  */
-import { Resend } from "resend";
+import { getMailer } from "@shared/emails/mailer";
 
 import type { Composed } from "../logic/emails";
 
@@ -32,7 +32,7 @@ export async function sendFundingEmail(
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error("RESEND_API_KEY is unset");
   const replyTo = process.env.FUNDING_REPLY_TO?.trim();
-  const res = await new Resend(apiKey).emails.send({
+  const res = await getMailer().emails.send({
     from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
     to,
     ...(replyTo && EMAIL.test(replyTo) ? { replyTo } : {}),

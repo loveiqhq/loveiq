@@ -370,6 +370,7 @@ jobs:
           #  - staging-* routes (dev-only endpoints that return 404 in production)
           #  - stripe/webhook (verified via Stripe signature header instead of CSRF)
           #  - resend/webhook (verified via Svix signature header instead of CSRF)
+          #  - ses/webhook (SNS posts Amazon SES events signed; verified via the SNS message signature instead of CSRF)
           #  - calendly/webhook (verified via Calendly signature header instead of CSRF)
           #  - unsubscribe (RFC 8058 one-click; auth via HMAC-signed token in URL — email clients cannot send CSRF cookies)
           #  - csp-report (browsers POST CSP violation reports automatically with no token/cookie; rate-limited + body-bounded instead)
@@ -380,6 +381,7 @@ jobs:
               -not -path "*/staging-*" \
               -not -path "*/stripe/webhook/*" \
               -not -path "*/resend/webhook/*" \
+              -not -path "*/ses/webhook/*" \
               -not -path "*/calendly/webhook/*" \
               -not -path "*/unsubscribe/*" \
               -not -path "*/csp-report/*" \
@@ -403,12 +405,14 @@ jobs:
           #  - staging-* routes (dev-only endpoints that return 404 in production)
           #  - stripe/webhook (Stripe retries delivery; rate-limiting it would drop legitimate events)
           #  - resend/webhook (Resend retries delivery; rate-limiting drops legitimate events)
+          #  - ses/webhook (SNS retries a failed delivery only a few times; rate-limiting drops legitimate events)
           #  - calendly/webhook (Calendly retries delivery; rate-limiting drops legitimate events)
           #  - unsubscribe (RFC 8058 one-click; HMAC-signed token gates access — brute-force infeasible)
           for file in $(find app/api -name 'route.ts' \
               -not -path "*/staging-*" \
               -not -path "*/stripe/webhook/*" \
               -not -path "*/resend/webhook/*" \
+              -not -path "*/ses/webhook/*" \
               -not -path "*/calendly/webhook/*" \
               -not -path "*/unsubscribe/*" \
               2>/dev/null); do
