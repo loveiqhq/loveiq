@@ -51,12 +51,6 @@ import {
 import { PLANS, type Plan } from "./rotation";
 
 export const STAGING = "https://staging.loveiq.org";
-/**
- * Production's code on staging's database: the staging project's build of `main`, with its
- * Preview settings (staging's Supabase, Stripe test keys, staging's site address), checked
- * 2026-10-01. The proof walks run here, so what they prove is what production runs.
- */
-export const MAIN_ON_STAGING = "https://loveiq-staging-git-main-loveiq.vercel.app";
 /** Blocked in the browser: a walk is not a visitor and must never reach analytics. */
 export const ANALYTICS =
   /googletagmanager|google-analytics|googleadservices|doubleclick|posthog|clarity\.ms|facebook|hotjar/;
@@ -204,7 +198,6 @@ export function shownLabels(q: SurveyQuestion, stored: string): string[] {
 export function walkableOrigin(origin: string, allowLocal: boolean): boolean {
   const { hostname, protocol } = new URL(origin);
   if (hostname === "staging.loveiq.org" && protocol === "https:") return true;
-  if (origin === MAIN_ON_STAGING) return true;
   return allowLocal && (hostname === "localhost" || hostname === "127.0.0.1");
 }
 
