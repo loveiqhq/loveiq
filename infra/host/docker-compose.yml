@@ -258,7 +258,10 @@ services:
       # pages by max_rows 1000 and reads an 8 s statement timeout (set on the authenticator role in RDS).
       PGRST_DB_MAX_ROWS: "1000"
       PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
-      PGRST_DB_POOL: "10"
+      # A pool that a burst has filled never shrinks: PostgREST replaces its oldest idle connection on each
+      # request, so a light steady load (the health checks) keeps it full. Staging's 1 GiB database sets
+      # HOST_PGRST_DB_POOL=3 in its app secret; prod keeps 10 (5 Dec 2026).
+      PGRST_DB_POOL: ${PGRST_DB_POOL:-10}
       PGRST_DB_POOL_ACQUISITION_TIMEOUT: "10"
       PGRST_DB_POOL_MAX_LIFETIME: "1800"
       PGRST_DB_POOL_MAX_IDLETIME: "30"

@@ -13,6 +13,8 @@ The app calls `http://gateway:8000` (`SUPABASE_URL`, `SUPABASE_REST_URL`, `SUPAB
 
 `HOST_DB_UPSTREAM` in the app secret picks the gateway's mode: `supabase` passes every request to `HOST_SUPABASE_ORIGIN`, `local` serves from the services above. `deploy.sh` refuses `local` unless every key the gateway matches on is present and well-formed.
 
+`HOST_PGRST_DB_POOL` sets PostgREST's pool size (default 10; staging 3). A full pool stays full, so on a small instance keep it small: 10 idle connections took staging's 1 GiB database under its memory alarm (5 Dec 2026).
+
 ## Connect
 
 There is no public endpoint. Port-forward through the stage's host with SSM, then use `psql` as `loveiq_admin` (password in the stage's `…DataDbSecret…` secret):
