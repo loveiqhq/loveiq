@@ -255,7 +255,7 @@ export default function ApUnlockFeedback() {
       {error && <Failed message={error} onRetry={refetch} />}
       {data && (
         <Busy busy={loading}>
-          <RangeLine data={data} sources="Production database and Resend" />
+          <RangeLine data={data} sources="Production database and Email" />
           <TileGrid min={170}>
             {data.tiles.map((t) => (
               <KpiTileV2
@@ -349,7 +349,7 @@ function Funnel({ data }: { data: Data }) {
       </div>
       <p className={NOTE}>
         Opens are inflated by Apple Mail privacy protection: read them as a ceiling, not a rate.
-        Source: email_message_event (Resend) for send to click; unlock_feedback for answers; report
+        Source: email_message_event (Email) for send to click; unlock_feedback for answers; report
         events for &ldquo;Opened report&rdquo;.
       </p>
       <p className={NOTE}>
@@ -397,10 +397,10 @@ function Quality({ data }: { data: Data }) {
         ))}
       </div>
       <p className={NOTE}>
-        Raw reason clicks: the first click Resend saw in each email, or an answer where it saw none.
-        The answers we count are those clicks less the scanner and bot clicks. Repeat taps and
-        reloads: every time /why recorded the answer again after the first, so they are not clicks
-        of their own.
+        Raw reason clicks: the first click recorded in each email, or an answer where none was. The
+        answers we count are those clicks less the scanner and bot clicks. Repeat taps and reloads:
+        every time /why recorded the answer again after the first, so they are not clicks of their
+        own.
       </p>
     </Card>
   );

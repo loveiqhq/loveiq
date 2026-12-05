@@ -187,7 +187,7 @@ export default function UnlockFeedbackSend() {
         setProgress(`Sent ${r.batchSent} of ${size}.${extra}`);
         if (r.halted) {
           setFailure(
-            `${r.failed} sends failed${r.problems.length ? ` (${r.problems[0]})` : ""}. Check Resend, then send again: it carries on where it stopped.`
+            `${r.failed} sends failed${r.problems.length ? ` (${r.problems[0]})` : ""}. Check Amazon SES, then send again: it carries on where it stopped.`
           );
           break;
         }

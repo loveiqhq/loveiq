@@ -395,7 +395,7 @@ sends AS (
    WHERE x.sent_at >= b.since_ts AND x.sent_at < b.until_ts
      AND NOT EXISTS (SELECT 1 FROM survey_submission s JOIN staff ON staff.id = s.user_id WHERE s.id = x.sid)
 ),
--- Resend's events for each email, by the stage and survey it was sent for (opens and clicks
+-- The email events for each email, by the stage and survey it was sent for (opens and clicks
 -- only of emails reported delivered).
 events AS (
   SELECT se.stage, se.sid, m.event_type, m.first_at,
@@ -748,7 +748,7 @@ const RETURNS: FieldTable = {
   columns: "survey_submission_id, returned_at, source, via",
   filters: "None of its own: it follows its reader's finished survey.",
   watch:
-    "One row per reader per Berlin day, recorded from 18 Nov 2026 only (a click in one of our emails, or the report link opened on a later day). via names the email: its link's utm_campaign or its Resend stage tag.",
+    "One row per reader per Berlin day, recorded from 18 Nov 2026 only (a click in one of our emails, or the report link opened on a later day). via names the email: its link's utm_campaign or its stage tag.",
 };
 const VF_FROM = "2026-10-27";
 
@@ -1750,7 +1750,7 @@ SELECT coalesce(via, source) AS way, count(*) AS came_back,
   },
   "report.campaign_opened": {
     label: "Opened",
-    what: "Of the readers sent it, those whose email was opened, with their share of the emails Resend reported delivered.",
+    what: "Of the readers sent it, those whose email was opened, with their share of the emails reported delivered.",
     stat: "Count, and a Share",
     per: "per email delivered",
     formula: {
@@ -1759,14 +1759,14 @@ SELECT coalesce(via, source) AS way, count(*) AS came_back,
       mult: "× 100",
     },
     caveat:
-      "Resend's events are kept from 16 Oct 2026 (opens once open tracking was on): a range ending before reads —. Apple Mail loads images for privacy, which counts as an open, so opens run high; clicks are the surer signal.",
+      "Email events are kept from 16 Oct 2026 (opens once open tracking was on): a range ending before reads —. Apple Mail loads images for privacy, which counts as an open, so opens run high; clicks are the surer signal.",
     tables: [NURTURE_T, RESEND_T],
     query: { lang: "SQL", text: CAMPAIGNS },
     related: ["report.campaign_clicked", "report.campaign_sent"],
   },
   "report.campaign_clicked": {
     label: "Clicked",
-    what: "Of the readers sent it, those who clicked a link in the email, with their share of the emails Resend reported delivered.",
+    what: "Of the readers sent it, those who clicked a link in the email, with their share of the emails reported delivered.",
     good: "up",
     stat: "Count, and a Share",
     per: "per email delivered",
@@ -1775,7 +1775,7 @@ SELECT coalesce(via, source) AS way, count(*) AS came_back,
       den: "Emails reported delivered",
       mult: "× 100",
     },
-    caveat: "Resend's events are kept from 16 Oct 2026: a range ending before reads —.",
+    caveat: "Email events are kept from 16 Oct 2026: a range ending before reads —.",
     tables: [NURTURE_T, RESEND_T],
     query: { lang: "SQL", text: CAMPAIGNS },
     related: ["report.campaign_opened", "report.campaign_returned"],

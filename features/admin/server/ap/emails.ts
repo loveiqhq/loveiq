@@ -1003,7 +1003,7 @@ export function buildEmailsPage(input: {
 
   if (f.from < EMAIL_TAGS_FROM) {
     notes.push(
-      `Survey done, the receipts, the pay-to-start report emails, share and invite are counted from ${rangeLabel(EMAIL_TAGS_FROM, EMAIL_TAGS_FROM)}: before, Resend's counts of them also held staging's test emails.`
+      `Survey done, the receipts, the pay-to-start report emails, share and invite are counted from ${rangeLabel(EMAIL_TAGS_FROM, EMAIL_TAGS_FROM)}: before, the daily email counts of them also held staging's test emails.`
     );
   }
   if (f.from < OPENS_FROM) {
