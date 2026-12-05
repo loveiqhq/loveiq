@@ -90,6 +90,12 @@ export class DataStack extends Stack {
       copyTagsToSnapshot: true,
       monitoringInterval: Duration.seconds(0), // enhanced monitoring costs extra; Performance Insights covers it
     });
+    // The master login moves to Parameter Store (config.ts, dbParameterPath). Kept, not deleted,
+    // until the move is verified; the follow-up reads the password from there.
+    // `this.db.secret` is the attachment; the generated secret itself is the instance's child "Secret".
+    (this.db.node.findChild("Secret") as rds.DatabaseSecret).applyRemovalPolicy(
+      RemovalPolicy.RETAIN
+    );
 
     const memoryMiB =
       { "t4g.micro": 1024, "t4g.small": 2048, "t4g.medium": 4096 }[cfg.dbInstanceClass] ?? 2048;

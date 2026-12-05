@@ -45,9 +45,9 @@ probe proves the database link, rather than by submitting a test survey.
 
 ## Getting the credentials
 
-Staging's app secrets live in AWS Secrets Manager, `loveiq/staging/app` (keys starting `HOST_`
-configure the host; `infra/host/README.md`). The database login `loveiq_admin` has its password in the
-stage's `…DataDbSecret…` secret. There is no public database endpoint: connect with the SSM port
+Staging's app secrets live in AWS SSM Parameter Store, one SecureString per key under
+`/loveiq/staging/app/` (keys starting `HOST_` configure the host; `infra/host/README.md`). The database
+login `loveiq_admin` has its password in `/loveiq/staging/db/master-password`. There is no public database endpoint: connect with the SSM port
 forward in `infra/db/README.md`, "Connect", through staging's host.
 
 ## Keeping it in step after merging migrations

@@ -245,12 +245,82 @@ describe("host", () => {
     expect(JSON.stringify(doc.Content.mainSteps)).toContain("@{{ ImageDigest }}");
   });
 
-  it("generates the origin secret and replicates it to the edge region", () => {
-    prod.host.hasResourceProperties("AWS::SecretsManager::Secret", {
-      Name: "loveiq/prod/origin-verify",
-      GenerateSecretString: Match.objectLike({ ExcludePunctuation: true }),
-      ReplicaRegions: [{ Region: "us-east-1" }],
+  it("keeps the retired Secrets Manager secrets on a deploy, never deletes them", () => {
+    for (const t of [prod.host, staging.host, prod.data, staging.data]) {
+      const secrets = Object.values(t.findResources("AWS::SecretsManager::Secret"));
+      for (const s of secrets) expect(s.DeletionPolicy).toBe("Retain");
+    }
+  });
+
+  it("reads its own stage's app parameters and origin value, and nothing of the other stage", () => {
+    for (const [t, stage, other, account] of [
+      [prod.host, "prod", "staging", "111111111111"],
+      [staging.host, "staging", "prod", "222222222222"],
+    ] as const) {
+      const statements = Object.values(t.findResources("AWS::IAM::Policy")).flatMap(
+        (p) => p.Properties.PolicyDocument.Statement
+      );
+      const allow = statements.find(
+        (s: { Effect: string; Action: string[] }) =>
+          s.Effect === "Allow" && [s.Action].flat().includes("ssm:GetParametersByPath")
+      );
+      expect(JSON.stringify(allow.Resource)).toContain(`:parameter/loveiq/${stage}/app`);
+      expect(JSON.stringify(allow.Resource)).toContain(
+        `arn:aws:ssm:us-east-1:${account}:parameter/loveiq/${stage}/origin-verify`
+      );
+      expect(JSON.stringify(allow.Resource)).not.toContain(`/loveiq/${other}`);
+      const deny = statements.find((s: { Sid?: string }) => s.Sid === "OnlyItsOwnParameters");
+      expect(deny.Effect).toBe("Deny");
+      expect([deny.Action].flat()).toEqual(
+        expect.arrayContaining([
+          "ssm:GetParameter",
+          "ssm:GetParameters",
+          "ssm:GetParametersByPath",
+          "ssm:GetParameterHistory",
+        ])
+      );
+      // Deny everything but exactly the three ARNs the allow names: no other stage, no db logins.
+      expect(deny.Resource).toBeUndefined();
+      expect(deny.NotResource).toEqual(allow.Resource);
+      expect(JSON.stringify(deny.NotResource)).not.toContain(`/loveiq/${other}`);
+      expect(JSON.stringify(deny.NotResource)).not.toContain(`/loveiq/${stage}/db`);
+      // Why the deny is needed: this managed policy allows ssm:GetParameter(s) on every parameter.
+      expect(json(t)).toContain("AmazonSSMManagedInstanceCore");
+    }
+  });
+
+  it("deploy.sh rebuilds the app environment from the stage's parameters, and stops on none", () => {
+    const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
+    const start = src.indexOf("APP_JSON=$(aws ssm");
+    const block = src.slice(start, src.indexOf("\n", src.indexOf("|| die", start)));
+    // The stub answers only the exact call deploy.sh must make, as the real CLI would print it.
+    const call = (stage: string) =>
+      `ssm get-parameters-by-path --path /loveiq/${stage}/app --with-decryption ` +
+      "--query Parameters[].[Name, Value] --output json";
+    const run = (stage: string, reply: string) =>
+      execFileSync("bash", [
+        "-c",
+        `set -euo pipefail; die() { echo "DIE $*"; exit 3; }; STAGE=${stage}
+aws() { [[ "$*" == "${call(stage)}" ]] || { echo "unexpected: aws $*"; exit 9; }; printf '%s' '${reply}'; }
+${block}
+printf '%s' "$APP_JSON"`,
+      ]).toString();
+    const reply = JSON.stringify([
+      ["/loveiq/prod/app/CRON_SECRET", 'a b=c "q" ü'],
+      ["/loveiq/prod/app/HOST_SITE_HOSTS", "www.loveiq.org loveiq.org"],
+    ]);
+    expect(JSON.parse(run("prod", reply))).toEqual({
+      CRON_SECRET: 'a b=c "q" ü',
+      HOST_SITE_HOSTS: "www.loveiq.org loveiq.org",
     });
+    // No parameters: it stops before writing anything, with its own message.
+    let refused = "";
+    try {
+      run("prod", "[]");
+    } catch (e) {
+      refused = String((e as { stdout?: Buffer }).stdout);
+    }
+    expect(refused).toContain("DIE no parameters under /loveiq/prod/app");
   });
 
   it("lets only this account's CloudFront read static files", () => {
@@ -290,7 +360,7 @@ describe("edge", () => {
     expect(origin.OriginCustomHeaders).toEqual([
       {
         HeaderName: "X-Origin-Verify",
-        HeaderValue: "{{resolve:secretsmanager:loveiq/prod/origin-verify:SecretString:::}}",
+        HeaderValue: "{{resolve:ssm:/loveiq/prod/origin-verify}}",
       },
     ]);
   });
@@ -485,7 +555,9 @@ describe("prod and staging in one account", () => {
     expect(aliases.filter((a, i) => aliases.indexOf(a) !== i)).toEqual([]);
   });
 
-  it("keeps Parameter Store and CloudWatch writes out (every host could reach them)", () => {
+  it("never puts a secret value in a template, and keeps CloudWatch agent writes out", () => {
+    // Parameters are made by hand or script: a template would carry the value. Each host's deny of
+    // the other stage's parameters is asserted in "host" above.
     for (const t of all) {
       t.resourceCountIs("AWS::SSM::Parameter", 0);
       expect(json(t)).not.toContain("CloudWatchAgentServerPolicy");

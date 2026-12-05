@@ -114,7 +114,7 @@ Then:
    a replaced database shows as `[-]` plus `[+]`). Reach it with the SSM port forward in
    `infra/db/README.md`, "Connect".
 2. Run `infra/db/bootstrap.sql` as `loveiq_admin` (roles, extensions, the schema-reload trigger).
-   It sets no login passwords. Setting them from Secrets Manager is not written down in the repo:
+   It sets no login passwords. Setting them from Parameter Store is not written down in the repo:
    not set up yet as a runbook step.
 3. Restore the schema from `copy.pgdump` (`public`, `auth`, `supabase_migrations`) with
    `pg_restore`. One error, `schema "public" already exists`, is expected.
@@ -126,7 +126,7 @@ Then:
 Never `TRUNCATE auth.users … CASCADE`: `mira_user.id` references it, so the cascade empties every
 `mira_*` table. The exact `pg_restore` options for RDS are not written down yet: not set up yet.
 
-**3. Use the new instance.** The app secret `loveiq/<stage>/app` (AWS Secrets Manager) holds the
+**3. Use the new instance.** The stage's app parameters (`/loveiq/<stage>/app/`, AWS SSM Parameter Store) hold the
 database addresses in keys starting `HOST_`, which configure the host: `HOST_PGRST_DB_URI`
 (PostgREST), `HOST_GOTRUE_DB_DATABASE_URL` (GoTrue) and, on prod, `HOST_POSTHOG_RELAY_DB_HOST`.
 Point them at the new endpoint, then run "Deploy (AWS)" so the host renders them again
@@ -207,8 +207,8 @@ If the RDS instance is destroyed or unreachable for an extended outage:
    read-replica is responsive. If write path is dead, skip — site already 5xxing.
 3. **Restore with point-in-time restore** (new instance), or, if that is gone, **the weekly copy**
    (§1) into a new RDS instance, following `infra/db/README.md`, "A new instance".
-4. **Point the stage at the new instance**: change the `HOST_` database keys in Secrets Manager
-   `loveiq/<stage>/app` (§1, "Use the new instance").
+4. **Point the stage at the new instance**: change the `HOST_` database keys in Parameter Store
+   `/loveiq/<stage>/app/` (§1, "Use the new instance").
 5. **Redeploy** ("Deploy (AWS)") so the host picks them up.
 6. **Reconfigure Stripe webhook URL** only if the site's address changed (it does not for a
    database restore).

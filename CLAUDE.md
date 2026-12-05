@@ -42,7 +42,7 @@ oversight): a survey submitted there writes to the staging DB but sends a REAL
 email and posts to the REAL Slack channel. Stripe IS separate (`sk_test`).
 **Verify staging with `/api/health`, not by submitting a test survey.**
 
-Staging's credentials are in AWS Secrets Manager `loveiq/staging/app`. The old
+Staging's credentials are in AWS SSM Parameter Store, one SecureString per key under `/loveiq/staging/app/`. The old
 `vercel env pull` no longer applies: the Vercel projects are paused.
 
 After merging migrations, apply them to staging over the SSM tunnel as in
@@ -385,7 +385,7 @@ The initial unlock (€1.99, a payment whose plan is `initial`; E07's day-1 gift
 
 Sandbox and live mode both run the real fulfillment path. To test in sandbox use Stripe test card `4242 4242 4242 4242` (any future date, any CVC). After a successful test purchase, the webhook fulfills the access plan onto the report.
 
-Required env vars (test or production; production reads them from AWS Secrets Manager `loveiq/prod/app`):
+Required env vars (test or production; production reads them from AWS SSM Parameter Store, `/loveiq/prod/app/<KEY>`):
 
 ```text
 STRIPE_CHECKOUT_ENABLED=true
@@ -497,7 +497,7 @@ Runs on push/PR to `main`.
 - **Staging** (`staging.loveiq.org`) is also on AWS. It deploys on every push to the `staging` branch (`deploy-staging-on-push.yml`).
 - **Vercel** is paused and is **not** a fallback: do not point DNS back at it. Rollback is `deploy.sh rollback` on the host through the `LoveIQ-Deploy-<stage>` SSM document (`docs/runbooks/DISASTER_RECOVERY.md` §2). The apex `loveiq.org` and the alias domains (loveiq.de and three others) still answer from Vercel with a 308 to `www` for now.
 - **Crons** run on the AWS host (supercronic, then the jobs container). The `crons_on_aws` and `crons_on_vercel` system flags decide which platform runs them (`shared/http/cron-platform.ts`). `vercel.json` `crons` is still the source of the schedule list.
-- **Production env and secrets** for the running site live in AWS Secrets Manager `loveiq/prod/app`, not in Vercel env.
+- **Production env and secrets** for the running site live in AWS SSM Parameter Store, one SecureString per key under `/loveiq/prod/app/` (how to set one: `infra/host/README.md`, "App environment"), not in Vercel env.
 
 ---
 
@@ -1100,7 +1100,7 @@ Two consequences worth keeping in view rather than rediscovering:
   logs >90d, invite events >180d, company-brain question log >180d,
   nurture emails' opens and clicks >180d, Stripe/Resend webhook receipts) — never
   submissions, answers, scoring, reports, payments, or users. **To turn on
-  when ready:** (1) set `PURGE_OLD_DATA_ENABLED=true` in the prod secret (`loveiq/prod/app`),
+  when ready:** (1) set `PURGE_OLD_DATA_ENABLED=true` in prod's parameters (`/loveiq/prod/app/`),
   and (2) re-add the `/api/cron/purge-old-data` entry to `vercel.json` crons
   (schedule `30 3 * * *`). Review the retention-window list in the route first.
   **`table-size-digest` is NOT running, despite what this used to say here.** It was

@@ -15,7 +15,14 @@ import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { Construct } from "constructs";
 
-import { StageConfig, originVerifySecretName, repositoryName, staticBucketName } from "./config";
+import {
+  StageConfig,
+  appParameterPath,
+  originVerifyParameterName,
+  originVerifySecretName,
+  repositoryName,
+  staticBucketName,
+} from "./config";
 
 /** PostHog Cloud EU's egress addresses, from posthog.com/docs/cdp/sources/postgres (checked 4 Dec 2026). */
 export const POSTHOG_EU_EGRESS = ["3.75.65.221", "18.197.246.42", "3.120.223.253"];
@@ -102,6 +109,10 @@ export class HostStack extends Stack {
       generateSecretString: { passwordLength: 48, excludePunctuation: true },
       replicaRegions: [{ region: "us-east-1" }],
     });
+    // Retired 5 Dec 2026: the values moved to Parameter Store (config.ts). Kept, not deleted, until
+    // the move is verified on both stages; the follow-up removes them from the stack.
+    this.appSecret.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    this.originVerify.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     this.originZone = new route53.PublicHostedZone(this, "OriginZone", {
       zoneName: cfg.originZone,
@@ -162,6 +173,41 @@ export class HostStack extends Stack {
     this.repository.grantPull(role);
     this.appSecret.grantRead(role);
     this.originVerify.grantRead(role);
+    // deploy.sh reads the app's environment (every parameter under the stage's app path) and the
+    // origin header value (us-east-1, beside CloudFront). The AWS-managed aws/ssm key decrypts
+    // SecureStrings for any caller SSM lets through, so no KMS permission is needed.
+    const param = (region: string, name: string) =>
+      `arn:aws:ssm:${region}:${this.account}:parameter${name}`;
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParametersByPath", "ssm:GetParameters", "ssm:GetParameter"],
+        resources: [
+          param(this.region, appParameterPath(cfg)),
+          param(this.region, `${appParameterPath(cfg)}/*`),
+          param("us-east-1", originVerifyParameterName(cfg)),
+        ],
+      })
+    );
+    // AmazonSSMManagedInstanceCore lets every instance read ANY parameter by name, and both stages
+    // share this account. An explicit deny beats that allow: the host reads its own two things above
+    // and no other parameter at all (the other stage's, its own database logins, anything added later).
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "OnlyItsOwnParameters",
+        effect: iam.Effect.DENY,
+        actions: [
+          "ssm:GetParameter",
+          "ssm:GetParameters",
+          "ssm:GetParametersByPath",
+          "ssm:GetParameterHistory",
+        ],
+        notResources: [
+          param(this.region, appParameterPath(cfg)),
+          param(this.region, `${appParameterPath(cfg)}/*`),
+          param("us-east-1", originVerifyParameterName(cfg)),
+        ],
+      })
+    );
     // Container logs (web, jobs, cron, caddy, ...), shipped by Vector with this role
     // (host/vector/vector.yaml): into this stage's own group only, one stream per service.
     const appLogs = new logs.LogGroup(this, "AppLogs", {

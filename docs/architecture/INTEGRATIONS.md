@@ -159,7 +159,7 @@
 
 **Production:**
 
-- Secrets management: AWS Secrets Manager `loveiq/prod/app` (and `loveiq/staging/app`; Vercel is paused)
+- Secrets management: AWS SSM Parameter Store, one SecureString per key under `/loveiq/prod/app/` (and `/loveiq/staging/app/`; Vercel is paused)
 - Security headers: Configured in `proxy.ts`
 
 ## Webhooks & Callbacks
