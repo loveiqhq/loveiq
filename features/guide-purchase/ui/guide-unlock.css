@@ -14,6 +14,23 @@
   background-color: #ffffff;
 }
 
+/* The two Unlock buttons are a little darker than the gate draws them, as the landing page's
+   buttons are (Mark, 5 Dec 2026), so their white words read at 4.5:1 on each colour: the gate's
+   #fe6839 and #a78bfa (the card's), #fb683e, #e88c8c and #ac88ed (the sticky bar's) give 2.9,
+   2.7, 2.9, 2.5 and 2.8. Each keeps its hue and goes only as dark as it must (OKLCH lightness).
+   On hover they lift without the gate's 5% brightening, which would take them back under 4.5:1.
+   The report's own paywall keeps its colours. tests/unlock-contrast.test.ts holds both. */
+.gup .rpg-card__cta--filled {
+  background: linear-gradient(90deg, #d54203 0%, #8163ce 100%);
+}
+.gup .iug-sticky__cta {
+  background: linear-gradient(168.89deg, #d44313 14.64%, #b35c5e 51.41%, #8763c4 85.36%);
+}
+.gup .rpg-card__cta--filled:hover:not(:disabled),
+.gup .iug-sticky__cta:hover:not(:disabled) {
+  filter: none;
+}
+
 /* The guide's title is longer than the gate's: balanced, its gradient line never leaves one word
    alone on a phone ("more body confidence in / sex"). */
 .gup .iug-hero__emph {

@@ -190,7 +190,7 @@ export function faqItems(price: string, guaranteeDays: number) {
     },
     {
       q: "What if it isn’t for me?",
-      a: `You have a ${guaranteeDays}-day money-back guarantee, no questions asked. One reply to your receipt email is all it takes.`,
+      a: `You have a ${guaranteeDays}-day money-back guarantee, no questions asked. One reply to your confirmation email is all it takes.`,
     },
     {
       q: "Is it private?",

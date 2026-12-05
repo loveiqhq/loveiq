@@ -1,6 +1,6 @@
 import type { HERO } from "@features/guides/content/body-confidence";
 import { RichText } from "./RichText";
-import { CARD_SHADOW, GRAD, GRAD_TEXT } from "./styles";
+import { CARD_SHADOW, GRAD_BUTTON, GRAD_TEXT } from "./styles";
 
 /** One person in the "almost half" figure: the brand gradient, or the quiet grey of the rest. */
 function Person({ on }: { on: boolean }) {
@@ -39,7 +39,7 @@ export function Hero({ copy }: { copy: typeof HERO }) {
           <p className="m-0 text-[19px] leading-[1.6] text-ap-body max-w-[560px]">{copy.lead}</p>
           <div className="m-herocta flex flex-wrap items-center gap-[12px] mt-[8px]">
             <a
-              className={`lift inline-flex items-center gap-[10px] py-[16px] px-[28px] rounded-full ${GRAD} text-white font-bold text-[16px] no-underline shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)]`}
+              className={`lift inline-flex items-center gap-[10px] py-[16px] px-[28px] rounded-full ${GRAD_BUTTON} text-white font-bold text-[16px] no-underline shadow-[0_10px_26px_-12px_rgba(191,102,217,0.75)]`}
               href="#practices"
             >
               {copy.ctaPractice}

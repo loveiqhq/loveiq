@@ -211,14 +211,14 @@ describe("what the landing page says", () => {
     expect(document.body.textContent).not.toContain("Mira, for questions along the way");
   });
 
-  it("says a refund takes one reply to the receipt email, as the receipt asks (Mark, 5 Dec)", async () => {
+  it("says a refund takes one reply to the confirmation email, the one that asks for it (Mark, 5 Dec)", async () => {
     render(await view());
     expect(
       screen.getByText(
-        "You have a 14-day money-back guarantee, no questions asked. One reply to your receipt email is all it takes."
+        "You have a 14-day money-back guarantee, no questions asked. One reply to your confirmation email is all it takes."
       )
     ).toBeTruthy();
-    expect(document.body.textContent).not.toContain("One link in your receipt");
+    expect(document.body.textContent).not.toContain("receipt");
   });
 
   it("ends with the footer the landing pages have, outside the page's own styles (Mark, 5 Dec)", async () => {

@@ -36,6 +36,7 @@ import { NAV_SECTIONS } from "@features/guides/content/body-confidence-lists";
 import { GUIDE_SECTIONS, PRACTICE_OUTLINE } from "@features/guides/outline";
 import { guideAccess, showSpecialists } from "@features/guides/server/access";
 import { GUIDE_FREE_CONTENT } from "@features/guides/server/content";
+import { contrast, gradientColours } from "@shared/testing/contrast";
 
 /** The guide's page (/mira/guide): who sees what, and the anchors Mira links to. */
 
@@ -144,6 +145,18 @@ describe("the guide's page", () => {
     expect(figure.parentElement!.textContent).not.toMatch(/Source|16001|2,312/);
     expect(COPY.HERO).not.toHaveProperty("source");
     expect(doc.body.textContent).toContain(COPY.SOURCES.text);
+  });
+
+  it("words the hero's practice button in white on colours that read at 4.5:1, as the landing page's (5 Dec)", async () => {
+    const doc = await page();
+    const button = [...doc.querySelectorAll("a")].find(
+      (a) => a.textContent === COPY.HERO.ctaPractice
+    )!;
+    expect(button.className).toContain("text-white");
+    const colours = gradientColours(button.className);
+    expect(colours).toHaveLength(3);
+    for (const colour of colours)
+      expect(contrast("#ffffff", colour), colour).toBeGreaterThanOrEqual(4.5);
   });
 
   it("leaves the specialists out where they may not show", async () => {

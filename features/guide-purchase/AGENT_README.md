@@ -52,6 +52,10 @@ than a report: its own table, cookie, checkout, status page and email.
   price it showed; the route answers `price_changed` (409) and the page reloads, so a buyer never
   pays a price they weren't shown.
 - **One payment method set.** Checkout reuses `STRIPE_PAY_TO_START_PMC` when it is set.
+- **Darker than the gate, on purpose.** The two Unlock buttons are a little darker than the report
+  gate draws them, so white reads at 4.5:1, as on the landing page (Mark, 5 Dec 2026), and their
+  hover leaves out the gate's brightening. `ui/guide-unlock.css` changes them under `.gup` only:
+  the report's own paywall keeps its colors (`tests/unlock-contrast.test.ts`).
 
 ## Kill switch and runbook
 
