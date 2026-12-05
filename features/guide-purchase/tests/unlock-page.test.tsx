@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -133,7 +133,7 @@ describe("the guide's paywall page", () => {
       "An eight-week roadmap",
       "Our top books and talks",
       "A specialist finder",
-      "Mira, for questions along the way",
+      "Mira, your body confidence trained AI companion",
     ]) {
       expect(screen.getByText(line)).toBeTruthy();
     }
@@ -143,9 +143,50 @@ describe("the guide's paywall page", () => {
     expect(stickyButton()).toBeTruthy();
   });
 
-  it("shows what's inside, Dijana's quote and the way back", async () => {
+  it("badges the card as the reader's own guide and names Mira's training (Mark, 5 Dec)", async () => {
     render(await view());
-    for (const p of PRACTICE_OUTLINE) expect(screen.getByText(p.name)).toBeTruthy();
+    expect(screen.getByText("Your personalised Guide")).toBeTruthy();
+    const text = document.body.textContent ?? "";
+    expect(text).not.toContain("One-off");
+    expect(text).not.toContain("Yours to keep");
+    expect(text).not.toContain("Mira, for questions along the way");
+  });
+
+  it("draws both Unlock buttons inside .gup, where their darker colours apply (5 Dec)", async () => {
+    render(await view());
+    expect(cardButton().closest(".gup")).not.toBeNull();
+    expect(stickyButton().closest(".gup")).not.toBeNull();
+  });
+
+  it("shows the landing page's practices where 'What's inside' was (Mark, 5 Dec)", async () => {
+    render(await view());
+    const section = screen
+      .getByRole("heading", {
+        level: 2,
+        name: "Seven practices. Three stages. From 2 minutes a day.",
+      })
+      .closest("section")!;
+    for (const stage of [
+      "STAGE 1 · WEEKS 1–3",
+      "Get out of your head",
+      "STAGE 2 · WEEKS 3–5",
+      "Make peace with your body",
+      "STAGE 3 · WEEKS 4–8",
+      "Make intimacy yours",
+    ]) {
+      expect(within(section).getByText(stage)).toBeTruthy();
+    }
+    // Its link leads to this page's own offer: the card with the price and what's included.
+    const link = within(section).getByRole("link", { name: "See what’s in the guide" });
+    const offer = document.getElementById(link.getAttribute("href")!.slice(1));
+    expect(offer?.contains(cardButton())).toBe(true);
+    expect(screen.queryByRole("heading", { name: "What’s inside" })).toBeNull();
+    expect(screen.queryByText("The 7 practices")).toBeNull();
+    for (const p of PRACTICE_OUTLINE) expect(screen.queryByText(p.name)).toBeNull();
+  });
+
+  it("shows Dijana's quote and the way back", async () => {
+    render(await view());
     expect(screen.getByText(CREDIBILITY.quote, { exact: false })).toBeTruthy();
     expect(screen.getByText(CREDIBILITY.name)).toBeTruthy();
     expect(screen.getByRole("link", { name: /Back to the guide/ }).getAttribute("href")).toBe(
@@ -158,7 +199,7 @@ describe("the guide's paywall page", () => {
     vi.mocked(showSpecialists).mockResolvedValue(false);
     render(await view());
     expect(screen.queryByText("A specialist finder")).toBeNull();
-    expect(screen.getByText("Mira, for questions along the way")).toBeTruthy();
+    expect(screen.getByText("Mira, your body confidence trained AI companion")).toBeTruthy();
   });
 
   it("says why a reader came back from a link or a cancelled checkout, and nothing else", async () => {

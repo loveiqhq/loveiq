@@ -9,6 +9,7 @@ import {
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
 import { GUIDE_META } from "@features/guides/content/body-confidence";
 import { showSpecialists } from "@features/guides/server/access";
+import WFooterSection from "@features/landing/ui/white/WFooterSection";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 const url = `${siteUrl}${GUIDE_LANDING_PATH}`;
@@ -52,5 +53,12 @@ export const metadata: Metadata = {
 export default async function GuideLandingRoute() {
   if (!(await guidePaywallOn())) redirect(GUIDE_PATH);
   const specialists = await showSpecialists();
-  return <GuideLanding priceCents={GUIDE_PRICE_CENTS} specialists={specialists} />;
+  return (
+    <>
+      <GuideLanding priceCents={GUIDE_PRICE_CENTS} specialists={specialists} />
+      {/* The landing pages' own footer (Mark, 5 Dec 2026: "lets go with what we currently have on
+          the landing pages"), outside the page's .glp, whose resets would change it. */}
+      <WFooterSection />
+    </>
+  );
 }

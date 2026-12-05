@@ -14,6 +14,23 @@
   background-color: #ffffff;
 }
 
+/* The two Unlock buttons are a little darker than the gate draws them, as the landing page's
+   buttons are (Mark, 5 Dec 2026), so their white words read at 4.5:1 on each colour: the gate's
+   #fe6839 and #a78bfa (the card's), #fb683e, #e88c8c and #ac88ed (the sticky bar's) give 2.9,
+   2.7, 2.9, 2.5 and 2.8. Each keeps its hue and goes only as dark as it must (OKLCH lightness).
+   On hover they lift without the gate's 5% brightening, which would take them back under 4.5:1.
+   The report's own paywall keeps its colours. tests/unlock-contrast.test.ts holds both. */
+.gup .rpg-card__cta--filled {
+  background: linear-gradient(90deg, #d54203 0%, #8163ce 100%);
+}
+.gup .iug-sticky__cta {
+  background: linear-gradient(168.89deg, #d44313 14.64%, #b35c5e 51.41%, #8763c4 85.36%);
+}
+.gup .rpg-card__cta--filled:hover:not(:disabled),
+.gup .iug-sticky__cta:hover:not(:disabled) {
+  filter: none;
+}
+
 /* The guide's title is longer than the gate's: balanced, its gradient line never leaves one word
    alone on a phone ("more body confidence in / sex"). */
 .gup .iug-hero__emph {
@@ -33,99 +50,6 @@
   font-weight: 500;
   line-height: 20px;
   text-align: center;
-}
-
-/* What's inside: the seven practices by stage, in the guide's stage colours (styles.ts). */
-.gup-inside {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-.gup-inside__label {
-  margin: 0;
-  color: #6b6678;
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 16px;
-  text-transform: uppercase;
-}
-.gup-stages {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  width: 100%;
-}
-.gup-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.gup-stage__name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-family: var(--font-sans), system-ui, sans-serif;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 16px;
-  text-transform: uppercase;
-}
-.gup-stage__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-}
-.gup-stage__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.gup-practice {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
-  row-gap: 4px;
-  padding: 12px 14px;
-  border-radius: 16px;
-}
-.gup-practice__number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  background: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-}
-.gup-practice__name {
-  color: #17121f;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 20px;
-}
-.gup-practice__time {
-  color: #5f5a6e;
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-.gup-practice__when {
-  grid-column: 2 / 4;
-  color: #4a4657;
-  font-size: 13px;
-  line-height: 18px;
 }
 
 /* Who stands behind it, where the gate has its reviews. */
@@ -196,7 +120,6 @@
 
 @media (forced-colors: active) {
   .gup-notice,
-  .gup-practice,
   .gup-quote {
     border: 1px solid CanvasText;
   }

@@ -26,6 +26,7 @@ vi.mock("next/navigation", () => ({
 
 import { redirect } from "next/navigation";
 import GuideLandingRoute, { dynamic, metadata } from "@/app/guides/body-confidence/page";
+import WFooterSection from "@features/landing/ui/white/WFooterSection";
 import { OPEN_SETTINGS_EVENT } from "@shared/ui/consent/ConsentBanner";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
 import { showSpecialists } from "@features/guides/server/access";
@@ -200,44 +201,33 @@ describe("what the landing page says", () => {
     vi.mocked(showSpecialists).mockResolvedValue(false);
     render(await view());
     expect(screen.queryByText("A specialist finder")).toBeNull();
-    expect(screen.getByText("Mira, for questions along the way")).toBeTruthy();
+    expect(screen.getByText("Mira, your body confidence trained AI companion")).toBeTruthy();
   });
 
-  it("links its footer to the site's pages and opens the cookie settings", async () => {
+  it("names Mira in the offer as the paywall does (Mark, 5 Dec)", async () => {
+    render(await view());
+    const offer = document.getElementById("offer")!;
+    expect(within(offer).getByText("Mira, your body confidence trained AI companion")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Mira, for questions along the way");
+  });
+
+  it("says a refund takes one reply to the confirmation email, the one that asks for it (Mark, 5 Dec)", async () => {
+    render(await view());
+    expect(
+      screen.getByText(
+        "You have a 14-day money-back guarantee, no questions asked. One reply to your confirmation email is all it takes."
+      )
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain("receipt");
+  });
+
+  it("ends with the footer the landing pages have, outside the page's own styles (Mark, 5 Dec)", async () => {
     render(await view());
     const footer = screen.getByRole("contentinfo");
-    const hrefs = Object.fromEntries(
-      within(footer)
-        .getAllByRole("link")
-        .map((a) => [a.textContent, a.getAttribute("href")])
-    );
-    expect(hrefs).toEqual({
-      Home: "/",
-      "About us": "/about",
-      Glossary: "/glossary",
-      "Trust Center": "/trust-zone",
-      Test: "/survey",
-      "Privacy Policy": "/privacy-policy",
-      "Cookie Policy": "/cookies",
-      Imprint: "/imprint",
-      "Terms & Conditions": "/terms-and-conditions",
-      "Terms of Use": "/terms-of-use",
-      "Digital Content Terms": "/digital-content-terms",
-      "Medical & Psychological Disclaimer": "/medical-disclaimer",
-    });
-    // The board marks its footer "same as loveiq.org": the site's Legal column, in its order, with
-    // the cookie settings under the cookie policy.
-    const legal = within(footer).getByRole("heading", { name: "Legal" }).parentElement;
-    expect([...(legal?.querySelectorAll("a, button") ?? [])].map((el) => el.textContent)).toEqual([
-      "Privacy Policy",
-      "Cookie Policy",
-      "Cookie settings",
-      "Imprint",
-      "Terms & Conditions",
-      "Terms of Use",
-      "Digital Content Terms",
-      "Medical & Psychological Disclaimer",
-    ]);
+    expect(footer.closest(".glp")).toBeNull();
+    // The landing pages' footer drawn by the same renderer, off the page, so the two read alike.
+    const theirs = render(<WFooterSection />, { container: document.createElement("div") });
+    expect(footer.outerHTML).toBe(theirs.container.innerHTML);
     const opened = vi.fn();
     window.addEventListener(OPEN_SETTINGS_EVENT, opened);
     fireEvent.click(within(footer).getByRole("button", { name: "Cookie settings" }));
