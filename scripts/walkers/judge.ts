@@ -244,7 +244,7 @@ export function findPrompt(
     ...SIGNALS.map(([name, what]) => `- ${name}: ${what}`),
     "",
     "RULES",
-    "- The walker is a script. Its own pace, the name \"Walker\", the resend.dev address, the 4242 card and Stripe's test-mode banner are not findings. Neither is anything staging has and loveiq.org never will (the password gate, Vercel's preview toolbar).",
+    "- The walker is a script. Its own pace, the name \"Walker\", the simulator.amazonses.com address, the 4242 card and Stripe's test-mode banner are not findings. Neither is anything staging has and loveiq.org never will (the password gate, Vercel's preview toolbar).",
     "- Every finding names a walk, the step numbers, and quotes what is on screen. No evidence, no finding.",
     "- Never guess a cause. If you name one, you found it in the code and give file:line; otherwise say the cause was not checked.",
     '- Before calling something a bug, look at main. main: "same" when production has it too, "fixed" when main already fixed it (still report it: the fix must survive the merge of staging), "not-checked" otherwise.',

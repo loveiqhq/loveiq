@@ -310,14 +310,16 @@ describe("a walk", () => {
     expect(anonymous?.qId).toBe("00000");
     // Labelled with the arm's own words, so the walker finds the one field by them.
     expect(anonymous?.question).toBe("What’s your email? Feel free to use an anonymous one.");
-    expect(answerFor(anonymous!, {}, "walk@resend.dev", "Walker")).toBe("walk@resend.dev");
+    expect(answerFor(anonymous!, {}, "success@simulator.amazonses.com", "Walker")).toBe(
+      "success@simulator.amazonses.com"
+    );
     // Today's question is still found as itself.
     expect(findQuestion(["What is your email?"])?.question).toBe("What is your email?");
   });
 
   it("gives the persona's answer, and its own name, email and country", () => {
     const persona = personasFile.personas[0]!;
-    const email = "delivered+walker-test@resend.dev";
+    const email = "success+walker-test@simulator.amazonses.com";
     for (const q of surveyQuestions) {
       const a = answerFor(q, persona.answers, email, "Walker");
       if (q.answerType === "open") {
@@ -364,7 +366,12 @@ describe("a walk through Survey 2.0", () => {
 
   it("answers 2.0's areas screen with the areas of the persona's 16016 topics", () => {
     const topics = (answers["16016"] ?? []) as string[];
-    const picked = answerFor(screen("16016a"), answers, "w@resend.dev", "Walker") as string[];
+    const picked = answerFor(
+      screen("16016a"),
+      answers,
+      "success@simulator.amazonses.com",
+      "Walker"
+    ) as string[];
     const groups = OPTION_GROUPS.get("16016")!;
     expect(picked.length).toBeGreaterThan(0);
     expect(picked.length).toBeLessThanOrEqual(2);
@@ -375,9 +382,11 @@ describe("a walk through Survey 2.0", () => {
   });
 
   it("fills the details screen with its own name, email and place, and the persona's newsletter answer", () => {
-    expect(answerFor(screen("00010"), answers, "w@resend.dev", "Walker")).toEqual({
+    expect(
+      answerFor(screen("00010"), answers, "success@simulator.amazonses.com", "Walker")
+    ).toEqual({
       name: "Walker",
-      email: "w@resend.dev",
+      email: "success@simulator.amazonses.com",
       optIn: answers["16015"],
       country: "Germany",
       postal: "10967",
