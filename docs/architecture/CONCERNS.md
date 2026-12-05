@@ -135,12 +135,12 @@
 - Symptoms at limit: 429 errors, insert failures
 - Scaling path: Upgrade Supabase plan
 
-**Resend tier:**
+**Amazon SES quota:**
 
-- Current capacity: Depends on plan (free tier: 100 emails/day)
-- Limit: Daily email quota
-- Symptoms at limit: Email sending failures
-- Scaling path: Upgrade Resend plan
+- Current capacity: the account's daily sending quota and maximum send rate (SES console, account dashboard)
+- Limit: Daily email quota and sends per second
+- Symptoms at limit: sends refused as throttled; the senders retry them on their next run
+- Scaling path: request a higher quota in the SES console
 
 ## Dependencies at Risk
 

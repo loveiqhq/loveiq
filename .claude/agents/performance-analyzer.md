@@ -72,7 +72,7 @@ This is a static marketing site deployed on Vercel. Performance directly impacts
 ### API Route Performance
 
 - Rate limit checks hit Supabase REST API — verify timeout handling (`shared/http/fetch-with-timeout.ts`)
-- Email sending (Resend) should not block response — consider fire-and-forget for non-critical notifications
+- Email sending (Amazon SES) should not block response — consider fire-and-forget for non-critical notifications
 - Slack webhook calls should not block form submission response
 
 ## Output Format

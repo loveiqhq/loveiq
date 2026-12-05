@@ -47,7 +47,7 @@ report for free and asks an optional follow-up. The admin's "Unlock feedback" pa
 - **The unlock is a succeeded 0 payment** with `metadata.plan = "full_report"`,
   `metadata.source = "unlock_feedback"` and the archetype: counted as a free unlock, never as a
   sale. No purchase email, GA4, Ads or Slack payment message fires for it.
-- **Never two emails:** the row is claimed before the send. A Resend 4xx deletes the claim (the
+- **Never two emails:** the row is claimed before the send. A refused send (4xx) deletes the claim (the
   next run retries with a new link); a timeout or 5xx keeps it (a missed email beats a second).
   One email per person: a retake (a new submission) is not emailed again.
 - **The 72h discount email skips anyone with a row** (Eman, 18 Oct), sent or claimed.
@@ -60,7 +60,7 @@ report for free and asks an optional follow-up. The admin's "Unlock feedback" pa
 - **One sender at a time:** the cron, a test and each tranche call that sends hold one Redis
   lock (75 s), so two of them never email one person for two of their reports. Each stops
   after three failed sends (`MAX_FAILED_SENDS`): a send without a clear answer keeps its
-  claim, so carrying on through a Resend outage would use up every reader in reach. The
+  claim, so carrying on through an email outage would use up every reader in reach. The
   hourly send's flag fails closed: if it cannot be read, nothing is sent.
 - **The greeting** is `greetingName` (`logic/audience.ts`): the first word of the first name,
   ALL CAPS or all lower case in Title Case, and "Hi there," for initials, digits, an @ or an

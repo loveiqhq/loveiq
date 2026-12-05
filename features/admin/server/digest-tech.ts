@@ -178,8 +178,8 @@ export async function fetchWebhookIntake(
     .sort((a, b) => b.count - a.count)
     .slice(0, 5);
 
-  // Resend engagement counters live in Upstash KV (one key per kind per UTC
-  // day, written by the Resend webhook). Use the day-stamp from sinceIso.
+  // Email engagement counters live in Upstash KV (one key per kind per UTC
+  // day, written by the email webhooks). Use the day-stamp from sinceIso.
   let resendOpened = 0;
   let resendClicked = 0;
   const url = process.env.KV_REST_API_URL;
@@ -197,7 +197,7 @@ export async function fetchWebhookIntake(
       resendOpened = toNum(openedRaw);
       resendClicked = toNum(clickedRaw);
     } catch (err) {
-      logger.warn({ err }, "tech-digest: Resend KV fetch failed");
+      logger.warn({ err }, "tech-digest: email KV fetch failed");
     }
   }
 

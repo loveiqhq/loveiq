@@ -39,7 +39,7 @@ function healthyMetrics(): TechMetrics {
       overall: "healthy",
       lines: [
         { name: "Supabase", status: "healthy", latencyMs: 118, detail: "ok" },
-        { name: "Resend", status: "healthy", latencyMs: null, detail: "configured" },
+        { name: "Amazon SES (Email)", status: "healthy", latencyMs: null, detail: "configured" },
       ],
     },
     stuck: { count: 0, sampleIds: [] },
@@ -70,7 +70,7 @@ function alarmingMetrics(): TechMetrics {
       overall: "degraded",
       lines: [
         { name: "Supabase", status: "degraded", latencyMs: 1800, detail: "slow" },
-        { name: "Resend", status: "down", latencyMs: null, detail: "unreachable" },
+        { name: "Amazon SES (Email)", status: "down", latencyMs: null, detail: "unreachable" },
       ],
     },
     stuck: { count: 5, sampleIds: [101, 102, 103] },
@@ -148,7 +148,7 @@ describe("formatHealth", () => {
     expect(lines.some((l) => l.includes(":large_yellow_circle:") && l.includes("Supabase"))).toBe(
       true
     );
-    expect(lines.some((l) => l.includes(":red_circle:") && l.includes("Resend"))).toBe(true);
+    expect(lines.some((l) => l.includes(":red_circle:") && l.includes("Amazon SES"))).toBe(true);
   });
 });
 
@@ -176,7 +176,7 @@ describe("formatWebhooks", () => {
     expect(formatWebhooks(emptyMetrics)).toEqual([]);
   });
 
-  it("returns [] when truly empty (no Stripe, no Resend)", () => {
+  it("returns [] when truly empty (no Stripe, no email)", () => {
     const m: TechMetrics = {
       ...emptyMetrics,
       webhooks: {
@@ -191,11 +191,11 @@ describe("formatWebhooks", () => {
     expect(formatWebhooks(m)).toEqual([]);
   });
 
-  it("renders Stripe + Resend lines when activity present", () => {
+  it("renders Stripe + Email lines when activity present", () => {
     const lines = formatWebhooks(healthyMetrics());
     expect(lines[0]).toBe("*Webhook intake*");
     expect(lines.some((l) => l.includes("Stripe") && l.includes("47"))).toBe(true);
-    expect(lines.some((l) => l.includes("Resend") && l.includes("142"))).toBe(true);
+    expect(lines.some((l) => l.includes("Email") && l.includes("142"))).toBe(true);
   });
 });
 

@@ -242,7 +242,11 @@ PASS_COUNT=$((PASS_COUNT+1))
 
 step "security.yml › build output secret leak scan (.next/)"
 if [ -d ".next" ]; then
-  if grep -rE "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|RECAPTCHA_SECRET_KEY)\s*[:=]\s*['\"]?[a-zA-Z0-9_-]{20,}" .next/ 2>/dev/null | grep -v "process.env" | grep -v "undefined"; then
+  # Same scan as security.yml: values in NAME=value / "NAME":"value" form and bare AWS key ids,
+  # judged match by match (-o), printing file names only.
+  LEAKED=$(grep -rEo -e "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|SES_ACCESS_KEY_ID|SES_SECRET_ACCESS_KEY|RECAPTCHA_SECRET_KEY)['\"]?\s*[:=]\s*['\"]?[a-zA-Z0-9_/+-]{20,}" -e "A(KIA|SIA)[0-9A-Z]{16}" .next/ 2>/dev/null | cut -d: -f1 | sort -u || true)
+  if [ -n "$LEAKED" ]; then
+    echo "$LEAKED"
     echo "❌ Actual secrets found in .next/"
     FAIL_COUNT=$((FAIL_COUNT+1))
     FAIL_STEPS+=("security.yml › build output secret leak")

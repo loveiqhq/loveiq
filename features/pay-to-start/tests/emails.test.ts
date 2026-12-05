@@ -5,10 +5,9 @@ vi.mock("@shared/observability/logger", () => ({
 }));
 
 const mockSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => mockSend(...args) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...args: unknown[]) => mockSend(...args) } }),
 }));
 
 // S2's switch (features/email-journeys): off unless a test turns it on.
@@ -131,10 +130,11 @@ describe("the confirmation email", () => {
   describe("sending", () => {
     beforeEach(() => {
       mockSend.mockReset();
-      process.env.RESEND_API_KEY = "re_test";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
     });
     afterEach(() => {
-      delete process.env.RESEND_API_KEY;
+      delete process.env.SES_SECRET_ACCESS_KEY;
     });
 
     it("sends to the buyer, tagged as this journey", async () => {

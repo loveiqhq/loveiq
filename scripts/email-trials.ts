@@ -6,12 +6,12 @@
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org,mo@loveiq.org             # dry run
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --only i2,c1 --send      # sends
  *
- * Needs RESEND_API_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
+ * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
  * address outside @loveiq.org. Links are sample links: they show the real shape and open no
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
  */
 
-import { getMailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { CARD_TOP, type KitEmail } from "@features/email-journeys/emails/kit";
 import {
   giftEmail,
@@ -354,7 +354,8 @@ async function main(): Promise<void> {
   const picked = only.length ? TRIALS.filter((t) => only.includes(t.key)) : TRIALS;
   const send = process.argv.includes("--send");
   const resend = send ? getMailer() : null;
-  if (send && !process.env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not set");
+  if (send && !sesKeysSet())
+    throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is not set");
 
   for (const [i, trial] of picked.entries()) {
     const email = withTrialNotice(trial, trial.build(), i + 1, picked.length);
@@ -364,7 +365,7 @@ async function main(): Promise<void> {
         continue;
       }
       const { data, error } = await resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+        from: fromAddress(),
         to: address,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: email.subject,

@@ -8,7 +8,6 @@
  */
 
 import { createHash } from "node:crypto";
-import { Resend } from "resend";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { addToSuppression, suppressionState } from "@shared/emails/suppression";
 import { sanitizeCampaign, verifyUnsubscribeToken } from "@shared/emails/unsubscribe-token";
@@ -313,17 +312,6 @@ export async function resubscribe(
     { method: "DELETE", headers: { Prefer: "return=minimal" } }
   );
   if (!res.ok) return "failed";
-  const key = process.env.RESEND_API_KEY;
-  if (key) {
-    try {
-      const { error } = await new Resend(key).contacts.update({ email, unsubscribed: false });
-      if (error && error.name !== "not_found") {
-        logger.warn({ error: error.name }, "newsletter: Resend resubscribe failed");
-      }
-    } catch (err) {
-      logger.warn({ err }, "newsletter: Resend resubscribe failed");
-    }
-  }
   if (sub) {
     await patch(sub.id, {
       unsubscribed_at: null,

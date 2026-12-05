@@ -27,10 +27,9 @@ vi.mock("@shared/http/ratelimit", async (importOriginal) => ({
   checkCooldown: (...args: unknown[]) => mockCooldown(...args),
   releaseCooldown: (...args: unknown[]) => mockRelease(...args),
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockSend } }),
 }));
 
 import { GET } from "@/app/api/cron/unlock-feedback/route";
@@ -178,8 +177,9 @@ beforeEach(() => {
   process.env = {
     ...ORIGINAL_ENV,
     CRON_SECRET: "test-cron-secret",
-    RESEND_API_KEY: "re_test_key",
-    RESEND_FROM: "LoveIQ <hello@send.loveiq.org>",
+    SES_ACCESS_KEY_ID: "test",
+    SES_SECRET_ACCESS_KEY: "test",
+    RESEND_FROM: "LoveIQ <hello@loveiq.org>",
     SUPABASE_URL: "https://test.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "service-key",
     UNSUBSCRIBE_SECRET: "unsubscribe-secret",
@@ -293,7 +293,7 @@ describe("GET /api/cron/unlock-feedback: claim, send, record", () => {
     expect(["A", "B", "C", "D"]).toContain(arm);
 
     const sent = mockSend.mock.calls[0]![0];
-    expect(sent.from).toBe("Marcus from LoveIQ <hello@send.loveiq.org>");
+    expect(sent.from).toBe("Marcus from LoveIQ <hello@loveiq.org>");
     expect(sent.to).toBe("reader1@example.com");
     expect(sent.replyTo).toBe("hello@loveiq.org");
     expect(sent.subject).toBe(subjectFor(arm, "The Spiritual Lover"));

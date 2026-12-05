@@ -24,7 +24,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { getMailer, type Mailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -98,8 +98,7 @@ function safeCompare(a: string, b: string): boolean {
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
+  if (!sesKeysSet()) return null;
   if (!_resend) _resend = getMailer();
   return _resend;
 }
@@ -316,7 +315,7 @@ async function sendOne(input: SendInput): Promise<"sent" | "failed"> {
   try {
     const { error } = await Promise.race([
       input.resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+        from: fromAddress(),
         to: input.email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: input.subject,
@@ -333,7 +332,7 @@ async function sendOne(input: SendInput): Promise<"sent" | "failed"> {
         },
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS)
+        setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
     if (error) {
@@ -650,7 +649,7 @@ export async function GET(request: Request) {
       await pingOps(
         "chapter_nudge_failures",
         dayKey,
-        `:rotating_light: chapter-nudge: ${summary.failed} chapter email(s) failed to send this run (sent ${summary.sent} of ${summary.candidates} candidates). Check Resend status + the cron logs.`
+        `:rotating_light: chapter-nudge: ${summary.failed} chapter email(s) failed to send this run (sent ${summary.sent} of ${summary.candidates} candidates). Check Amazon SES status + the cron logs.`
       );
     }
 

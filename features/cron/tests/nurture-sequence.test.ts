@@ -44,10 +44,9 @@ vi.mock("@features/checkout/server/promoCodes", () => ({
   getCouponIdForStage: (...args: unknown[]) => mockGetCouponIdForStage(...args),
 }));
 
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockResendSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockResendSend } }),
 }));
 
 // Bypass the prod-cron-host gate in unit tests.
@@ -99,7 +98,8 @@ describe("GET /api/cron/nurture-sequence", () => {
     process.env = {
       ...ORIGINAL_ENV,
       CRON_SECRET: "test-cron-secret",
-      RESEND_API_KEY: "re_test_key",
+      SES_ACCESS_KEY_ID: "test",
+      SES_SECRET_ACCESS_KEY: "test",
       SUPABASE_URL: "https://test.supabase.co",
       SUPABASE_SERVICE_ROLE_KEY: "service-key",
       STRIPE_COUPON_50: "nurture_50",

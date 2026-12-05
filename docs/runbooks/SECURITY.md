@@ -6,8 +6,8 @@
 
 ## Environment & secrets
 
-- **Server-only secrets** (set only in AWS SSM Parameter Store `/loveiq/prod/app/` for production, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`, `SES_ACCESS_KEY_ID` + `SES_SECRET_ACCESS_KEY` (Amazon SES, read only with `EMAIL_PROVIDER=ses`).
-- **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`, `EMAIL_PROVIDER`, `SES_REGION`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN`.
+- **Server-only secrets** (set only in AWS SSM Parameter Store `/loveiq/prod/app/` for production, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `SES_ACCESS_KEY_ID` + `SES_SECRET_ACCESS_KEY` (Amazon SES, every email), `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`, and `RESEND_API_KEY` (retired: only the delete-my-data path's Resend contact delete reads it, until the Resend account closes).
+- **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`, `SES_REGION`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN`.
 - **Client-safe** (`NEXT_PUBLIC_*` prefix, exposed in browser bundles by design): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_GTM_ID`.
 - Never expose the Supabase service role key to the client; keep all DB access server-side.
 - **Staging password gate** (`proxy.ts`, on when `STAGING_PASSWORD` is set): every path redirects to
@@ -22,13 +22,13 @@
 | Secret                                         | Rotation                | How to rotate                                                                                                                                                                                                                                                                                                                                                      |
 | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `SUPABASE_SERVICE_ROLE_KEY`                    | Quarterly / on incident | The Supabase dashboard no longer applies. The key is a JWT signed with the JWT secret; the keys and the secret are in the host's `HOST_` keys under `/loveiq/<stage>/app/` (Parameter Store) (`HOST_SERVICE_ROLE_JWT`, `HOST_ANON_JWT`, `HOST_SUPABASE_JWT_SECRET`; `infra/host/deploy.sh` checks them). **Gap:** no rotation procedure is written in the repo yet |
-| `RESEND_API_KEY`                               | Quarterly / on incident | Resend Dashboard → API Keys → Create new → Delete old                                                                                                                                                                                                                                                                                                              |
+| `RESEND_API_KEY`                               | Retired                 | Resend sends nothing since 5 Dec 2026: no rotation. Delete it (Parameter Store and Resend) when the Resend account closes                                                                                                                                                                                                                                          |
 | `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY`  | Quarterly / on incident | IAM → the stage's SES user (`loveiq-ses-sender` or `loveiq-ses-sender-staging`) → Create access key (IAM keeps two at once) → set both `SES_*` keys in SSM Parameter Store `/loveiq/<stage>/app/` → Deploy (AWS) → watch a send → deactivate, then delete the old key                                                                                              |
 | `RECAPTCHA_SECRET_KEY`                         | Annually / on incident  | Google reCAPTCHA Admin → Settings → Regenerate                                                                                                                                                                                                                                                                                                                     |
 | `SLACK_*_WEBHOOK_URL`                          | On incident only        | Slack App → Incoming Webhooks → Add new → Remove old                                                                                                                                                                                                                                                                                                               |
 | `STAGING_PASSWORD`                             | On incident only        | Update in Vercel env vars → Redeploy                                                                                                                                                                                                                                                                                                                               |
 | `STRIPE_WEBHOOK_SECRET`                        | Annually / on incident  | See §Webhook secret rotation below                                                                                                                                                                                                                                                                                                                                 |
-| `RESEND_WEBHOOK_SECRET`                        | Annually / on incident  | See §Webhook secret rotation below                                                                                                                                                                                                                                                                                                                                 |
+| `RESEND_WEBHOOK_SECRET`                        | Retired                 | Kept only for old emails' events: no rotation. Delete it when the Resend account closes                                                                                                                                                                                                                                                                            |
 | `UNSUBSCRIBE_SECRET`                           | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. Existing unsubscribe links in already-sent emails break — accept that or schedule rotation to coincide with low-email-volume window.                                                                                                                                                             |
 | `SHARE_VERIFY_SECRET`                          | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. All existing share-recipient cookies invalidate immediately; users re-prompt at next access.                                                                                                                                                                                                     |
 | `CRON_SECRET`                                  | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. The vercel.json cron entries automatically pick up the new value on next fire.                                                                                                                                                                                                                   |
@@ -54,7 +54,10 @@ For Stripe specifically, failed webhooks retry with exponential backoff for
 3. **Verify** by triggering a test event from the Stripe dashboard (`Send test webhook` → `checkout.session.completed`). Confirm the event is processed (look in CloudWatch Logs `/loveiq/<stage>/app` for `"Stripe webhook processed"`).
 4. **Disable the old secret** in the Stripe dashboard once the redeploy is stable (≥10 min). Stripe stops accepting it; in-flight retries with the old secret start failing — fine because step 3 confirmed the new secret works.
 
-### Resend `RESEND_WEBHOOK_SECRET`
+### Resend `RESEND_WEBHOOK_SECRET` (retired)
+
+Retired 5 Dec 2026: kept only until the Resend account closes, for the events of the emails Resend
+sent before. Don't rotate it; delete it then. The steps below are kept for reference.
 
 1. **Generate a new signing secret in Resend dashboard.** Resend → Webhooks → your endpoint → Reveal → "Generate new". Unlike Stripe, Resend does NOT support overlapping secrets — the swap is atomic and any in-flight webhook fails signature verification during the seconds-long window.
 2. **Update `RESEND_WEBHOOK_SECRET`** in Parameter Store `/loveiq/<stage>/app/` AT THE SAME TIME you click "Generate new" in the Resend dashboard. Trigger "Deploy (AWS)".
@@ -70,6 +73,9 @@ firing >5 minutes after step 2, rollback: revert the env var and re-enable
 the old dashboard secret.
 
 ## Resend domain tracking (T-13 / T-14)
+
+> Retired with Resend on 5 Dec 2026. Amazon SES tracks opens and clicks through its configuration
+> set `loveiq` (see "Amazon SES" below); the decision and disclosure below still apply.
 
 **Decision, 14 Oct 2026 (owner): keep click tracking and turn open tracking
 on, for the whole sending domain, with the disclosure.** Click tracking had
@@ -157,106 +163,86 @@ The path, as taken on 2026-10-14:
 
 - January 1, April 1, July 1, October 1 (quarterly review)
 
-## Amazon SES switch (`EMAIL_PROVIDER`)
+## Amazon SES (every email since 5 Dec 2026)
 
-Every send goes through `shared/emails/mailer.ts`: Resend while `EMAIL_PROVIDER` is unset, Amazon
-SES (account 674033097305, `eu-central-1`, configuration set `loveiq`) when it is `ses`. Resend's
-contacts and audience calls stay on Resend, and the send paths still check `RESEND_API_KEY`: keep
-it set. Switch only once SES production access is granted and the `loveiq.org` identity (DKIM)
-and MAIL FROM `bounce.loveiq.org` verify.
+Every send goes through `shared/emails/mailer.ts` to Amazon SES (account 674033097305,
+`eu-central-1`, configuration set `loveiq`; staging `loveiq-staging`). There is no provider
+switch any more.
 
-1. **Set the env** in SSM Parameter Store, one SecureString per key under `/loveiq/<stage>/app/`
-   (how: `infra/host/README.md`, "App environment"): `SES_ACCESS_KEY_ID` and
-   `SES_SECRET_ACCESS_KEY` (the stage's send-only IAM user: `loveiq-ses-sender` for prod,
-   `loveiq-ses-sender-staging` for staging), `SES_SNS_TOPIC_ARN`
-   (`arn:aws:sns:eu-central-1:674033097305:loveiq-ses-events`, staging `…:loveiq-ses-events-staging`)
-   and, on staging only, `SES_CONFIGURATION_SET=loveiq-staging` (prod uses the default `loveiq`).
-   Leave `EMAIL_PROVIDER` unset, and deploy ("Deploy (AWS)"): sends stay on Resend.
+**Rollback** to Resend: `EMAIL_PROVIDER` no longer exists, so it means reverting the pull request
+that removed it (chore/retire-resend), with `RESEND_API_KEY` still set and the Resend account still
+open. Once the account closes (Dec 2026) there is nothing to roll back to.
 
-2. **Subscribe the webhook**: an HTTPS subscription on that topic to
-   `https://www.loveiq.org/api/ses/webhook` (staging: `https://staging.loveiq.org/api/ses/webhook`), with raw message delivery off (the webhook checks
-   SNS's signed envelope). It confirms itself: the subscription reads "Confirmed" and the log has
-   `SES webhook: SNS subscription confirmed`. The topic's delivery policy already retries for an
-   hour, and only SES in our account may publish to it (both set 5 Dec 2026).
-3. **Switch**: set `EMAIL_PROVIDER=ses` and deploy. `/api/health` now needs the SES keys, and the
-   admin health page shows "Amazon SES (Email)".
-4. **Watch the first sends**: `email_message_event` rows keyed by SES message ids
-   (`resend_id`, about 60 characters), deliveries and opens arriving, AP-Analytics' Emails page
-   still counting, and no `ses_webhook` alert in the ops channel (a refused message from one of our
-   own topics, or a removed subscription). A refused send logs `SES <error>: …`; a broken
-   account or setup (paused, unverified, bad keys) leaves due emails to retry, not failed.
+- **Keys**, one SecureString per key under `/loveiq/<stage>/app/` in SSM Parameter Store (how:
+  `infra/host/README.md`, "App environment"): `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY`
+  (the stage's send-only IAM user: `loveiq-ses-sender` for prod, `loveiq-ses-sender-staging` for
+  staging), `SES_SNS_TOPIC_ARN` (`arn:aws:sns:eu-central-1:674033097305:loveiq-ses-events`,
+  staging `…:loveiq-ses-events-staging`) and, on staging only,
+  `SES_CONFIGURATION_SET=loveiq-staging`. Without both keys no email is sent (each send path skips
+  it) and `/api/health` answers 503.
+- **Events**: the configuration set publishes every send, delivery, open, click, bounce and
+  complaint to that topic. An HTTPS subscription hands them to
+  `https://www.loveiq.org/api/ses/webhook` (staging: `https://staging.loveiq.org/api/ses/webhook`),
+  with raw message delivery off (the webhook checks SNS's signed envelope). A new subscription
+  confirms itself (the log reads `SES webhook: SNS subscription confirmed`). The topic's delivery
+  policy retries for an hour, and only SES in our account may publish to it.
+- **Watch**: `email_message_event` rows keyed by SES message ids (`resend_id`, about 60
+  characters), AP-Analytics' Emails page counting, and no `ses_webhook` alert in the ops channel
+  (a refused message from one of our own topics, or a removed subscription). A refused send logs
+  `SES <error>: …`; a broken account or setup (paused, unverified, bad keys) leaves due emails to
+  retry, not failed.
 
-**Rollback**: unset `EMAIL_PROVIDER` and deploy. Sends go back to Resend at once; events of
-emails SES already sent keep arriving and are handled. Keep the Resend webhook until Resend is
-retired.
+### Resend, retired 5 Dec 2026
+
+Resend sends nothing. Two things stay until the Resend account closes (Dec 2026), each marked
+`ponytail:` in the code: the delete-my-data path deletes the person's Resend contact
+(`features/admin/server/data-subject.ts`, `RESEND_API_KEY`), and `/api/resend/webhook`
+(`RESEND_WEBHOOK_SECRET`) takes the events of the emails Resend sent before. When the account
+closes, remove both, their two keys in Parameter Store, the `resend` package, the `@resend.dev`
+test check in `shared/emails/events.ts`, and Resend's DNS records below.
 
 ## DNS email-authentication records (P-11)
 
-Resend deliverability rests on three DNS records published on the sending
-domain (`send.loveiq.org`). All three live in the DNS zone, not in code —
-this section documents the canonical expected values so an operator can
-diff against `dig` output during an incident.
+Measured with `dig` on 5 Dec 2026. The records live in the DNS zone, not in code: this section is
+what an operator compares `dig` output with during an incident.
 
-### SPF (TXT record at apex of sending domain)
+**Live, Amazon SES:**
 
-```text
-v=spf1 include:_spf.resend.com -all
-```
+- DKIM: the three Easy DKIM CNAMEs of the `loveiq.org` identity,
+  `<token>._domainkey.loveiq.org` to `<token>.dkim.amazonses.com` (the tokens are in the SES
+  console, Identities, `loveiq.org`).
+- MAIL FROM `bounce.loveiq.org`: MX `10 feedback-smtp.eu-central-1.amazonses.com` and TXT
+  `v=spf1 include:amazonses.com ~all`.
+- DMARC at `_dmarc.loveiq.org`: `v=DMARC1; p=quarantine; rua=mailto:dmarc@loveiq.org`. Alignment
+  is relaxed (the default), so the `loveiq.org` signature and the `bounce.loveiq.org` MAIL FROM
+  both align with a sender on `loveiq.org` or one of its subdomains.
 
-- `-all` (hard-fail) is intentional: Gmail and Outlook treat soft-fail
-  `~all` as nearly a pass these days, so a third party that ever spoofs
-  the apex domain still wins. We control all senders via Resend.
-- If a future provider is added (e.g. a separate transactional service),
-  EXPAND the include list before flipping providers — do NOT mix `-all`
-  with a missing include or every legitimate send hard-fails.
+**Resend's, to delete once the Resend account closes:**
 
-### DKIM (2 CNAME records, selectors provided by Resend)
+- `send.loveiq.org`: MX `10 feedback-smtp.eu-west-1.amazonses.com` and TXT
+  `v=spf1 include:amazonses.com ~all` (Resend's return path).
+- `resend._domainkey.loveiq.org`: TXT, Resend's DKIM key.
 
-Resend issues two selectors per verified domain (`resend._domainkey` and
-`resend2._domainkey`). Both CNAMEs MUST resolve and BOTH MUST be signed
-on every outgoing message. Re-verify any time a new sending sub-domain is
-added.
+Nothing sends from `send.loveiq.org` any more: both stages set `RESEND_FROM` to
+`LoveIQ <hello@loveiq.org>`, and the code falls back to the same address (`fromAddress()` in
+`shared/emails/mailer.ts`). Amazon SES sends only from `@loveiq.org`.
 
 To check from a shell:
 
 ```text
-dig TXT resend._domainkey.send.loveiq.org +short
-dig TXT resend2._domainkey.send.loveiq.org +short
+dig +short MX bounce.loveiq.org
+dig +short TXT bounce.loveiq.org
+dig +short TXT _dmarc.loveiq.org
+dig +short MX send.loveiq.org
+dig +short TXT resend._domainkey.loveiq.org
 ```
-
-Both should return CNAME chains terminating at a Resend-hosted record.
-
-### DMARC (TXT record at `_dmarc.<sending-domain>`)
-
-Current policy:
-
-```text
-v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@loveiq.org; pct=100; aspf=s; adkim=s
-```
-
-- `p=quarantine` (not `p=reject`) gives us a recovery window if a Resend
-  outage briefly breaks DKIM — quarantine sends fail to the spam folder
-  instead of being rejected outright. Move to `p=reject` once we have
-  90 days of clean reports.
-- `aspf=s` and `adkim=s` are strict alignment — the From: header domain
-  must match the SPF Return-Path and DKIM-Signature `d=` exactly. Resend
-  satisfies this by default.
-
-### DKIM rotation cadence
-
-- **Annual.** Resend rotates the underlying keys on a 12-month cycle; the
-  selector CNAMEs do not change, so DNS does not need re-editing on the
-  app side. Operator action is to confirm the two selectors still resolve
-  during the annual security review.
 
 ### Monitoring
 
-- `rua=mailto:dmarc-reports@loveiq.org` collects aggregate DMARC reports.
-  Inspect quarterly: a spike in "fail" sources means either a spoofing
-  attempt OR a new legitimate sender we forgot to add to SPF.
-- Resend dashboard → Deliverability → Authentication status. Should be
-  "Verified" for both DKIM selectors. A "Pending" or "Failed" line is the
-  early warning before bulk inbox rejections.
+- `rua=mailto:dmarc@loveiq.org` collects aggregate DMARC reports. Inspect them quarterly: a spike
+  in "fail" sources means either a spoofing attempt or a sender we forgot.
+- SES console, Identities, `loveiq.org`: DKIM and the custom MAIL FROM domain should read
+  "Successful". A "Pending" or "Failed" line is the early warning before bulk inbox rejections.
 
 ## Stripe webhook IP allowlist (P-12)
 
@@ -281,7 +267,7 @@ would otherwise provide.
 
 - Watch the CloudWatch Logs group `/loveiq/<stage>/app` for spikes or 429/500s on `/api/survey` and `/api/contact`.
 - Monitor the gateway and PostgREST streams of the same log group for insert anomalies and rate spikes; row-level auditing is not set up yet.
-- Monitor Resend dashboard for bounce/complaint rates; alert on send failures.
+- Monitor the SES console's reputation metrics (bounce and complaint rates); alert on send failures.
 - Add Google Search Console/GA alerts for traffic anomalies.
 
 ## Backups & exports
@@ -803,7 +789,7 @@ the URL, which masking does not cover.
 
 ## Incident response
 
-- On suspected compromise: rotate the database and Resend keys (Parameter Store, then "Deploy (AWS)"), invalidate sessions if added later, and review CloudWatch Logs. Notify affected users if data exposure is confirmed.
+- On suspected compromise: rotate the database and SES keys (Parameter Store, then "Deploy (AWS)"), invalidate sessions if added later, and review CloudWatch Logs. Notify affected users if data exposure is confirmed.
 - Review GitHub Security tab for any active alerts
 - Check TruffleHog and CodeQL findings for indicators of compromise
 - Generate fresh SBOM to audit all dependencies

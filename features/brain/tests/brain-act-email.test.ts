@@ -13,10 +13,9 @@ vi.mock("@shared/emails/suppression", () => ({
   suppressionState: (...a: unknown[]) => mockSuppression(...(a as [])),
 }));
 const mockSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...a: unknown[]) => mockSend(...(a as [])) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...a: unknown[]) => mockSend(...(a as [])) } }),
 }));
 
 import {
@@ -32,7 +31,8 @@ beforeEach(() => {
   mockSuppression.mockReset().mockResolvedValue("clear");
   mockSend.mockReset().mockResolvedValue({ data: { id: "resend-1" }, error: null });
   mockNotify.mockReset().mockResolvedValue(undefined);
-  process.env.RESEND_API_KEY = "re_test";
+  process.env.SES_ACCESS_KEY_ID = "test";
+  process.env.SES_SECRET_ACCESS_KEY = "test";
   delete process.env.RESEND_FROM;
 });
 
@@ -148,12 +148,12 @@ describe("what it refuses before anything is composed", () => {
     await expect(prepareEmail({ ...ok, body: "  " })).rejects.toThrow(/no message/);
   });
 
-  /** Resend will send anything on a verified domain, so a caller-settable `from` is a
+  /** SES will send anything on a verified domain, so a caller-settable `from` is a
    *  caller-settable impersonation of a colleague. */
   it("uses the company address and offers no way to change it", async () => {
-    expect((await prepareEmail(ok)).from).toContain("@send.loveiq.org");
-    process.env.RESEND_FROM = "LoveIQ <hi@send.loveiq.org>";
-    expect((await prepareEmail(ok)).from).toBe("LoveIQ <hi@send.loveiq.org>");
+    expect((await prepareEmail(ok)).from).toBe("LoveIQ <hello@loveiq.org>");
+    process.env.RESEND_FROM = "LoveIQ <hi@loveiq.org>";
+    expect((await prepareEmail(ok)).from).toBe("LoveIQ <hi@loveiq.org>");
   });
 });
 
@@ -197,8 +197,10 @@ describe("sending", () => {
   });
 
   it("refuses when there is no key rather than failing silently", async () => {
-    delete process.env.RESEND_API_KEY;
-    await expect(sendEmail({ ...ok, send: true })).rejects.toThrow(/RESEND_API_KEY/);
+    delete process.env.SES_SECRET_ACCESS_KEY;
+    await expect(sendEmail({ ...ok, send: true })).rejects.toThrow(
+      /SES_SECRET_ACCESS_KEY is unset/
+    );
   });
 
   /** Act-freely's compensating control is that a write cannot be quiet, and that matters

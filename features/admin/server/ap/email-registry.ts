@@ -243,7 +243,8 @@ export const EMAILS: EmailDef[] = [
     goalNote: "It goes out before the survey, so there is no reader to follow yet.",
     unsub: [],
     live: true,
-    untracked: "It goes out before the survey: no reader to count it by, so only Resend has it.",
+    untracked:
+      "It goes out before the survey: no reader to count it by, so only the email service has it.",
   },
   {
     key: "pts_report_ready",

@@ -1,7 +1,6 @@
 import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
-import { getMailer } from "@shared/emails/mailer";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { z } from "zod";
 import {
   isSurvey2Run,
@@ -44,7 +43,7 @@ import {
 } from "@features/email-journeys/emails/purchase";
 import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
-import { isEmailSuppressed, suppressionState } from "@shared/emails/suppression";
+import { isEmailSuppressed } from "@shared/emails/suppression";
 import { emailExperimentTags, pickEmailVariant } from "@shared/emails/ab-variant";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { ensurePersonalReportForSubmission } from "@features/report/server/personalReport";
@@ -103,14 +102,6 @@ function wizardGateArm(
 ): GateRevealArm | null {
   if (priceArm) return priceArm === "fixed" ? "control" : null;
   return revealArm;
-}
-
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
-  return _resend;
 }
 
 // eslint-disable-next-line no-secrets/no-secrets
@@ -769,51 +760,6 @@ export async function POST(request: Request) {
     });
     const tSubmit = performance.now();
 
-    // Marketing opt-in → push to the Resend Audience so the cohort exists for
-    // future campaigns. Fire-and-forget — the 200 response must not block on
-    // this. "No" answers do nothing here (option a): nurture emails about the
-    // user's own report stay enabled; standard unsubscribe link still applies.
-    if (marketingOptIn === true && !isExisting) {
-      const audienceId = process.env.RESEND_AUDIENCE_ID;
-      const resendClient = getResend();
-      if (audienceId && resendClient) {
-        scheduleAfterResponse("resend-audience-subscribe", async () => {
-          try {
-            // Creating a contact re-subscribes one Resend has as unsubscribed,
-            // so only an address confirmed NOT on our do-not-send list is added.
-            // A failed lookup skips: a missed push is safer than a re-subscribe.
-            if ((await suppressionState(normalizedEmail)) !== "clear") return;
-            const { error } = await resendClient.contacts.create({
-              email: normalizedEmail,
-              firstName: normalizedFirstName,
-              audienceId,
-              unsubscribed: false,
-            });
-            // The SDK returns API errors instead of throwing, so this is the only
-            // trace of a failed push. A repeat sign-up is not an error: Resend
-            // returns the existing contact.
-            if (error) {
-              logger.warn(
-                { error, submissionId },
-                "marketing-opt-in: Resend contact create failed"
-              );
-            }
-          } catch (err) {
-            // Network failure or timeout; never escalates to the user.
-            logger.warn(
-              { err, submissionId },
-              "marketing-opt-in: Resend contact create non-fatal failure"
-            );
-          }
-        });
-      } else if (!audienceId) {
-        logger.warn(
-          { submissionId },
-          "marketing-opt-in: RESEND_AUDIENCE_ID is not set; skipping audience push"
-        );
-      }
-    }
-
     // Bot signal: a real human cannot complete the assessment in under
     // 15 seconds. Fire a quiet ops ping for visibility — we don't block
     // the submission (false positives possible with the survey's resume
@@ -944,9 +890,8 @@ export async function POST(request: Request) {
     scheduleAfterResponse("survey-complete-email", async () => {
       if (isExisting) return;
 
-      const resend = getResend();
-      if (!resend) {
-        logger.warn({ submissionId }, "RESEND_API_KEY missing — skipping survey completion email");
+      if (!sesKeysSet()) {
+        logger.warn({ submissionId }, "SES keys missing — skipping survey completion email");
         return;
       }
 
@@ -1062,7 +1007,7 @@ export async function POST(request: Request) {
       try {
         const { error } = await Promise.race([
           getMailer().emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: normalizedEmail,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
@@ -1098,7 +1043,7 @@ export async function POST(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {

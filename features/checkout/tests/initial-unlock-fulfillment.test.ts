@@ -27,10 +27,9 @@ vi.mock("@features/report/server/personalReport", () => ({
 vi.mock("@features/analytics/server/ga4", () => ({ sendGa4PurchaseEvent: vi.fn() }));
 vi.mock("@features/analytics/server/posthog", () => ({ sendPosthogPurchaseEvent: vi.fn() }));
 const mockResendSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => mockResendSend(...args) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...args: unknown[]) => mockResendSend(...args) } }),
 }));
 // U1's switch (features/email-journeys): off unless a test turns it on.
 const mockSwitchOn = vi.fn(async (_key: string) => false);
@@ -188,7 +187,8 @@ beforeEach(() => {
   process.env.SUPABASE_URL = "https://test.supabase.co";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
   process.env.SLACK_PAYMENTS_WEBHOOK_URL = SLACK_URL;
-  process.env.RESEND_API_KEY = "re_test";
+  process.env.SES_ACCESS_KEY_ID = "test";
+  process.env.SES_SECRET_ACCESS_KEY = "test";
   process.env.UNSUBSCRIBE_SECRET = "test-unsubscribe-secret";
   vi.mocked(resolveSubmissionAccessContext).mockResolvedValue({
     submissionId: 70,

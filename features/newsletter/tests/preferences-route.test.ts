@@ -12,7 +12,6 @@ const h = vi.hoisted(() => ({
   suppressionState: vi.fn(),
   switches: new Set<string>(),
   notifySlack: vi.fn(),
-  contactsUpdate: vi.fn(),
 }));
 vi.mock("@shared/http/csrf", () => ({ verifyCsrfToken: vi.fn() }));
 vi.mock("@shared/http/ratelimit", () => ({
@@ -34,11 +33,6 @@ vi.mock("@shared/observability/slack", () => ({
   notifySlack: h.notifySlack,
   maskEmail: (e: string) => `masked(${e.length})`,
   escapeSlack: (s: string) => s,
-}));
-vi.mock("resend", () => ({
-  Resend: class {
-    contacts = { update: h.contactsUpdate };
-  },
 }));
 
 import { NextRequest } from "next/server";
@@ -154,7 +148,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   process.env.UNSUBSCRIBE_SECRET = SECRET;
-  delete process.env.RESEND_API_KEY;
   users = [{ id: 501, email: EMAIL }];
   answers = [{ id: 1001, user_id: 501, marketing_opt_in: true }];
   subs = [{ ...SUB }];
@@ -167,7 +160,6 @@ beforeEach(() => {
     suppression.some((r) => r.email === email) ? "suppressed" : "clear"
   );
   h.switches = new Set(SERIES.map((s) => s.flag));
-  h.contactsUpdate.mockResolvedValue({ data: {}, error: null });
   vi.mocked(verifyCsrfToken).mockResolvedValue(true);
   vi.mocked(checkRateLimit).mockResolvedValue({
     allowed: true,
@@ -543,8 +535,7 @@ describe("POST /api/email-preferences: resubscribing", () => {
     ];
   });
 
-  it("undoes a newsletter unsubscribe from the last day: deletes only that row, tells Resend, reopens the reader's row", async () => {
-    process.env.RESEND_API_KEY = "re_test";
+  it("undoes a newsletter unsubscribe from the last day: deletes only that row, reopens the reader's row", async () => {
     suppression = [left()];
     const res = await post({ action: "resubscribe", token: tokenFor() });
     expect(res.status).toBe(200);
@@ -581,7 +572,6 @@ describe("POST /api/email-preferences: resubscribing", () => {
       },
     ]);
     expect(suppression).toEqual([]);
-    expect(h.contactsUpdate).toHaveBeenCalledWith({ email: EMAIL, unsubscribed: false });
   });
 
   it("undoes one exactly a day old, and not one a moment older", async () => {

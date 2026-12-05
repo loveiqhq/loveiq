@@ -428,12 +428,12 @@ and while it is dead GA4 and Search Console simply stop advancing, with an ops
 alert but no data loss. A service account has no user session and never re-authenticates.
 
 The external gateway reads credentials that already exist for other reasons:
-`STRIPE_SECRET_KEY`, `RESEND_API_KEY`, `POSTHOG_API_KEY`, and `SLACK_BRAIN_BOT_TOKEN`
+`STRIPE_SECRET_KEY`, `POSTHOG_API_KEY`, and `SLACK_BRAIN_BOT_TOKEN`
 (falling back to `SLACK_BOT_TOKEN`). `GITHUB_TOKEN` is optional — the repository is
 public, so GitHub reads work without it and a token only raises the rate limit.
 
 Verified live against production on 2026-08-28: Stripe returns the balance,
-charges and disputes; Resend returns the verified `loveiq.org` domain; GitHub
+charges and disputes; GitHub
 returns the repo and open pull requests; PostHog returns project 244778 with its
 insights. Slack lists channels and reads history — see below.
 
@@ -502,7 +502,7 @@ Claude finds it on its own: a 401 from `/api/mcp` points at
 `https://pveqkhdpypfzxggwjsnk.supabase.co/auth/v1`, and Claude registers itself there
 (dynamic registration). Supabase then sends the person to our authorization path,
 `/jarvis/connect`. The code is minted by Supabase (`generate_link`) and sent by us
-through Resend, as the admin login does, so nothing relies on Supabase's own mailer.
+through Amazon SES, as the admin login does, so nothing relies on Supabase's own mailer.
 `features/brain/server/sign-in.ts` checks each call's token with Supabase
 (`/auth/v1/user`) and trusts the answer for a minute. The auth settings are
 `oauth_server_enabled`, `oauth_server_allow_dynamic_registration`,
@@ -681,8 +681,8 @@ later `date:` is the current decision.
 | Tool                      | For                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list_product_tables`     | Every table, view and analysis function in our database, with its columns                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `query_product_data`      | Read any of them: payments, refunds, Resend delivery, call invitations, submissions, answers, reports, shares, invites, waitlist, marketing spend, admin tables. Prefer an `rpc/get_*` function when one fits — they encode the business logic already                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `query_external_service`  | Read-only GET against nine outside services — Stripe, Resend, Slack, GitHub, PostHog, Vercel, Figma, Trustpilot, Clarity — for what they know and we do not store: dispute detail, payout timing, a Slack thread, an open pull request, a runtime error, a design file                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `query_product_data`      | Read any of them: payments, refunds, email delivery, call invitations, submissions, answers, reports, shares, invites, waitlist, marketing spend, admin tables. Prefer an `rpc/get_*` function when one fits — they encode the business logic already                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `query_external_service`  | Read-only GET against eight outside services — Stripe, Slack, GitHub, PostHog, Vercel, Figma, Trustpilot, Clarity — for what they know and we do not store: dispute detail, payout timing, a Slack thread, an open pull request, a runtime error, a design file                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `query_product_analytics` | What visitors did on the site, counted from PostHog with one read-only HogQL query: page views, video plays, taps, landing arms, whether the hero media was seen. The bottom of any rate of something done on a page comes from here too, never from the server's daily visit count (`get_business_numbers`, `funnel_event`). A query with no LIMIT gets 1,000 rows; a bigger LIMIT is refused                                                                                                                                                                                                                                                                            |
 | `design_changes`          | What changed in a Figma design since a date, in one call: frames, components and text layers added, removed, renamed or rewritten, grouped by page and frame with links, and who saved each version (with its label and description), not who made each change. Takes the Figma link, so any file. A page or frame is read whole, text included; a whole file only its top three levels, where a layer shown as added or removed may instead have moved up from or down below them, and the line says so. A comparison is kept for a day when the shared cache is reachable, so asking again reads only the version list. Five comparisons a minute for everyone together |
 
@@ -1023,8 +1023,8 @@ and how fresh it is, AND which outside services have a credential on this
 deployment right now. The live half is computed from `process.env` at request
 time, so it cannot drift.
 
-Reachable with credentials that already exist for other reasons: Stripe, Resend,
-PostHog, Slack (subject to scopes, below). GitHub needs no credential at all
+Reachable with credentials that already exist for other reasons: Stripe,
+PostHog, Slack (subject to scopes, below). Resend was one until it was retired on 5 Dec 2026. GitHub needs no credential at all
 because the repository is public. Registered and waiting on one env var each:
 `VERCEL_TOKEN`, `FIGMA_TOKEN`, `TRUSTPILOT_API_KEY`, `CLARITY_API_TOKEN` — Trustpilot takes its key as a query parameter rather than a
 header, and Figma uses its own header, which is why the gateway supports four auth

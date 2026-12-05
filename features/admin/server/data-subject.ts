@@ -9,7 +9,7 @@
  *
  * Tables walked:
  *   - waitlist_user            (by email)
- *   - invite_event             (by sender or recipient email)
+ *   - invite_event             (by referrer or recipient email)
  *   - email_suppression        (by email)
  *   - booking_event            (by invitee email + by submission id) [Audit H2]
  *   - app_user                 (by email; the identity root)
@@ -351,7 +351,7 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
   result.rowsAffected.email_suppression = suppression.length;
 
   const invites = await fetchRows<unknown>(
-    `/rest/v1/invite_event?or=(sender_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})&select=*`,
+    `/rest/v1/invite_event?or=(referrer_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})&select=*`,
     "inv"
   );
   result.exportData!.invite_event = invites;
@@ -498,14 +498,20 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
 
 /**
  * The Resend marketing list holds the email and first name too, so erasure has
- * to delete the contact there. Unsubscribing (R-05) only flags it. Tried
- * whether or not a list is configured: a contact outlives a config change.
- * not_found means they were never a contact.
+ * to delete the contact there. Tried whether or not a list is configured: a
+ * contact outlives a config change. not_found means they were never a contact.
+ *
+ * ponytail: remove when the Resend account is closed (Dec 2026), with the resend dependency and
+ * RESEND_API_KEY: nothing adds contacts since 5 Dec 2026, but the list keeps the old ones until then.
  */
 async function deleteResendContact(emailNorm: string, result: DsrResult): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) return;
   const manual = "delete the contact by hand in the Resend dashboard";
+  if (!apiKey) {
+    // Said, not skipped: the list still holds contacts, so erasure is not done until someone acts.
+    result.warnings.push(`Resend contact not deleted: key missing, so ${manual}`);
+    return;
+  }
   try {
     // The SDK returns API errors instead of throwing.
     const { error } = await new Resend(apiKey).contacts.remove({ email: emailNorm });
@@ -567,7 +573,7 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
   // app_user existed AND no payment block fired — leaving orphan waitlist
   // rows for paying customers requesting deletion.
   result.rowsAffected.invite_event = await deleteWhere(
-    `/rest/v1/invite_event?or=(sender_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})`,
+    `/rest/v1/invite_event?or=(referrer_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})`,
     "inv",
     result
   );
