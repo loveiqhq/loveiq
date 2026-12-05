@@ -564,6 +564,39 @@ describe("prod and staging in one account", () => {
     }
   });
 
+  it("deploy.sh sets a file's owner and mode before it replaces the old one", () => {
+    // supercronic watches its crontab: a file moved in root-only for an instant logged "fatal:
+    // permission denied" at every deploy (5 Dec 2026), and a cron job reading cron-auth then fails.
+    const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
+    const start = src.indexOf("write_atomic() {");
+    const fn = src.slice(start, src.indexOf("\n}\n", start) + 2);
+    const dir = execFileSync("mktemp", ["-d"]).toString().trim();
+    const out = execFileSync("bash", [
+      "-c",
+      `set -euo pipefail
+chown() { echo "chown $*"; }; chmod() { echo "chmod $*"; command chmod "$@"; }
+mv() { echo "mv $*"; command mv "$@"; }
+${fn}
+printf x | write_atomic ${dir}/crontab 65534:65534 0400
+stat -f %Lp ${dir}/crontab 2>/dev/null || stat -c %a ${dir}/crontab`,
+    ])
+      .toString()
+      .trim()
+      .split("\n");
+    const at = (p: string) => out.findIndex((l) => l.startsWith(p));
+    expect(at("chown 65534:65534 " + dir + "/crontab.")).toBeGreaterThanOrEqual(0);
+    expect(at("chmod 0400 " + dir + "/crontab.")).toBeGreaterThanOrEqual(0);
+    expect(at("chown")).toBeLessThan(at("mv"));
+    expect(at("chmod")).toBeLessThan(at("mv"));
+    expect(out.at(-1)).toBe("400");
+    // Both cron files go through it with the owner and mode, never a chown after the move.
+    expect(src).toMatch(/write_atomic "\$RUN\/crontab\.d\/crontab" 65534:65534 0400/);
+    expect(src).toMatch(/write_atomic "\$RUN\/cron-secrets\/cron-auth" 65534:65534 0400/);
+    expect(src).not.toMatch(
+      /^chown 65534:65534 "\$RUN\/(crontab\.d\/crontab|cron-secrets\/cron-auth)"/m
+    );
+  });
+
   it("deploy.sh takes images only from the stage's own registry", () => {
     const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
     const repoLine = src.split("\n").find((l) => l.includes("REPO=loveiq-"));
