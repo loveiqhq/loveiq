@@ -20,8 +20,9 @@ function stubs(dir, restartCount) {
     "docker",
     `case "$1" in
   stats) printf '69.24%% loveiq-embed-1\\n12.00%% loveiq-cron-1\\n' ;;
-  ps) printf 'aaa\\nbbb\\n' ;;
-  inspect) printf 'aaa ${restartCount} healthy /loveiq-cron-1\\nbbb 0 unhealthy /loveiq-gateway-1\\n' ;;
+  ps) if [[ "$*" == *health=unhealthy* ]]; then printf 'bbb\\n'; else printf 'aaa\\nbbb\\n'; fi ;;
+  inspect) [[ "$*" != *State.Health* ]] || { echo "map has no entry for key Health" >&2; exit 1; }
+    printf 'aaa ${restartCount} /loveiq-cron-1\\nbbb 0 /loveiq-gateway-1\\n' ;;
 esac`
   );
   put("journalctl", "echo 'Dec 05 kernel: Killed process 123 (postgrest) total-vm:1kB'");
