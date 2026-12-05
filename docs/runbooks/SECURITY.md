@@ -167,7 +167,11 @@ The path, as taken on 2026-10-14:
 
 Every send goes through `shared/emails/mailer.ts` to Amazon SES (account 674033097305,
 `eu-central-1`, configuration set `loveiq`; staging `loveiq-staging`). There is no provider
-switch any more: going back to Resend means reverting the change that removed it.
+switch any more.
+
+**Rollback** to Resend: `EMAIL_PROVIDER` no longer exists, so it means reverting the pull request
+that removed it (chore/retire-resend), with `RESEND_API_KEY` still set and the Resend account still
+open. Once the account closes (Dec 2026) there is nothing to roll back to.
 
 - **Keys**, one SecureString per key under `/loveiq/<stage>/app/` in SSM Parameter Store (how:
   `infra/host/README.md`, "App environment"): `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY`

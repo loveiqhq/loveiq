@@ -1,5 +1,5 @@
 /**
- * The radar's emails, through Resend. Internal mail to colleagues: no unsubscribe, no suppression
+ * The radar's emails, through Amazon SES. Internal mail to colleagues: no unsubscribe, no suppression
  * list. FUNDING_ALERT_TO (Ajna) and FUNDING_TECH_ALERT_TO (Eman's credits) unset means no email
  * for that desk at all (the switch to turn them on).
  */

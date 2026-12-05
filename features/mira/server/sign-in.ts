@@ -8,7 +8,7 @@ import logger from "@shared/observability/logger";
 /**
  * Sign-in by emailed code, the way Jarvis already does it (features/brain/server/connect.ts):
  * make sure a confirmed auth user exists, have Supabase mint a magic-link token (its numeric
- * `email_otp`), and send that code with Resend. The code is checked with verifyOtp in the
+ * `email_otp`), and send that code with Amazon SES. The code is checked with verifyOtp in the
  * auth route. No password, no Supabase email template, no Supabase mail rate limit.
  *
  * Sender and subject are neutral on purpose (board 05: "nothing about your chats shows in your
@@ -177,8 +177,8 @@ export async function sendSignInCode(email: string): Promise<boolean> {
 }
 
 /**
- * One email from the neutral sender, through the Resend account all LoveIQ mail uses, giving up
- * after 8 seconds. False when it didn't go.
+ * One email from the neutral sender, through Amazon SES like all LoveIQ mail, giving up after 8
+ * seconds. False when it didn't go.
  */
 export async function sendNeutralEmail(
   to: string,
