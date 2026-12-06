@@ -45,18 +45,11 @@ vi.mock("@features/attribution/server/journey-message", () => ({
 
 import { GET } from "@/app/api/cron/initial-unlock-gift/route";
 import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
-import { assignInitialGiftArm } from "@shared/experiments/initialGiftArm";
 
 const ORIGINAL_ENV = { ...process.env };
 const TOKEN = "rpt_AbCdEfGhIjKlMnOpQrSt";
 
-const GIFT_ID = firstReportOn("gift");
-const HOLDOUT_ID = firstReportOn("holdout");
-
-function firstReportOn(arm: "gift" | "holdout"): number {
-  for (let id = 100; id < 1_000; id++) if (assignInitialGiftArm(id) === arm) return id;
-  throw new Error(`no report on ${arm}`);
-}
+const GIFT_ID = 101;
 
 function makeRequest(token?: string): Request {
   return new Request("https://example.test/api/cron/initial-unlock-gift", {
@@ -289,7 +282,7 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
 
     const res = await GET(makeRequest("test-cron-secret"));
     const body = await res.json();
-    expect(body.summary).toEqual(expect.objectContaining({ gifted: 1, heldOut: 0, failed: 0 }));
+    expect(body.summary).toEqual(expect.objectContaining({ gifted: 1, failed: 0 }));
 
     expect(calls.armWrites).toHaveLength(1);
     expect(calls.armWrites[0]!.url).toContain(`id=eq.${GIFT_ID}&initial_gift_arm=is.null`);
@@ -378,16 +371,17 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
     expect(mockNotifySlack).not.toHaveBeenCalled();
   });
 
-  it("holds a report on the holdout arm out: its arm, and nothing else", async () => {
-    const calls = routeFetches({ candidates: [candidate(HOLDOUT_ID)] });
+  // The 20% holdout ended on 7 Dec 2026 (registry #9): every report gets the gift, these
+  // four included, which the old draw (salt initial_gift_2026_10) held out.
+  it.each([2, 3, 19, 20])("gifts report %i, as every report now", async (id) => {
+    const calls = routeFetches({ candidates: [candidate(id)] });
 
     const res = await GET(makeRequest("test-cron-secret"));
     const body = await res.json();
-    expect(body.summary).toEqual(expect.objectContaining({ gifted: 0, heldOut: 1 }));
-    expect(calls.armWrites.map((w) => w.body)).toEqual([{ initial_gift_arm: "holdout" }]);
-    expect(calls.grants).toHaveLength(0);
-    expect(mockResendSend).not.toHaveBeenCalled();
-    expect(mockRefreshJourneyDetail).not.toHaveBeenCalled();
+    expect(body.summary).toEqual(expect.objectContaining({ gifted: 1 }));
+    expect(body.summary).not.toHaveProperty("heldOut");
+    expect(calls.armWrites.map((w) => w.body)).toEqual([{ initial_gift_arm: "gift" }]);
+    expect(calls.grants).toHaveLength(1);
   });
 
   it.each([

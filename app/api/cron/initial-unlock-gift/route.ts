@@ -3,11 +3,11 @@
  * not the board's day 4: Marcus, LoveIQ Sync 27 Oct 2026 ("one day post-survey").
  *
  * Hourly. A reader the EUR 1.99 gate stopped (`personal_report.initial_gate_seen_at`, its
- * first view) who has paid nothing a day on gets one of two arms
- * (shared/experiments/initialGiftArm.ts), written to `personal_report.initial_gift_arm`:
- *   - gift (80%): the initial unlock as a EUR 0 payment (features/report/server/
- *     initialUnlockGift.ts) and E07, "We unlocked your Core Archetype for you";
- *   - holdout (20%): nothing, the arm only, so the gift can be read against them.
+ * first view) who has paid nothing a day on gets the gift, written to
+ * `personal_report.initial_gift_arm` = `gift`: the initial unlock as a EUR 0 payment
+ * (features/report/server/initialUnlockGift.ts) and E07, "We unlocked your Core Archetype for
+ * you". Until 7 Dec 2026, 2 in 10 were held out (`holdout`: nothing, the arm only) to read the
+ * gift against (registry #9); the test ended with the gift for everyone, and those rows stay.
  *
  * Safe to rerun. The arm is written with `initial_gift_arm=is.null`, so a report is
  * treated by one run alone; the send is claimed with `initial_gift_sent_at=is.null` BEFORE
@@ -40,7 +40,6 @@ import {
 } from "@features/report/server/initialGateState";
 import { grantGiftedInitialUnlock } from "@features/report/server/initialUnlockGift";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
-import { assignInitialGiftArm } from "@shared/experiments/initialGiftArm";
 import { suppressionState } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -214,7 +213,6 @@ async function patchReport(
 interface Summary {
   candidates: number;
   gifted: number;
-  heldOut: number;
   skippedPaid: number;
   /** The person already has an arm on another report (a retake). */
   skippedEarlierReport: number;
@@ -283,13 +281,10 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
     return;
   }
 
-  const arm = assignInitialGiftArm(candidate.id);
-  if (!(await patchReport(candidate.id, "initial_gift_arm=is.null", { initial_gift_arm: arm }))) {
+  if (
+    !(await patchReport(candidate.id, "initial_gift_arm=is.null", { initial_gift_arm: "gift" }))
+  ) {
     summary.skippedTaken++;
-    return;
-  }
-  if (arm === "holdout") {
-    summary.heldOut++;
     return;
   }
 
@@ -429,7 +424,6 @@ export async function GET(request: Request) {
   const summary: Summary = {
     candidates: 0,
     gifted: 0,
-    heldOut: 0,
     skippedPaid: 0,
     skippedEarlierReport: 0,
     skippedSuppressed: 0,
