@@ -116,7 +116,7 @@ export default function InitialUnlockGate({
 
   // Seen once per page. While Mark's 50/50 runs (shared/experiments/gateRevealArm.ts), the
   // reader's half is counted here too, in both halves, so its readout compares readers who
-  // reached the gate (the pay pop-up's pattern, popupArm.ts).
+  // reached the gate.
   const viewedRef = useRef(false);
   const revealArm = isGateRevealArm(gate.revealArm) ? gate.revealArm : null;
   useEffect(() => {
