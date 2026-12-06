@@ -158,7 +158,9 @@ export class CiStack extends Stack {
         new iam.PolicyStatement({
           actions: ["ssmmessages:OpenDataChannel"],
           resources: [`arn:aws:ssm:${this.region}:${this.account}:session/*`],
-          conditions: { StringEquals: { "ssm:resourceTag/aws:ssmmessages:session-id": `\${aws:userid}` } },
+          conditions: {
+            StringEquals: { "ssm:resourceTag/aws:ssmmessages:session-id": `\${aws:userid}` },
+          },
         })
       );
     }

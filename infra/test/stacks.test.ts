@@ -812,7 +812,12 @@ describe("database backup tunnel", () => {
         .flat()
         .sort()
     ).toEqual(
-      ["ssm:ResumeSession", "ssm:StartSession", "ssm:TerminateSession", "ssmmessages:OpenDataChannel"].sort()
+      [
+        "ssm:ResumeSession",
+        "ssm:StartSession",
+        "ssm:TerminateSession",
+        "ssmmessages:OpenDataChannel",
+      ].sort()
     );
     const open = statements.find((s) => s.Action === "ssmmessages:OpenDataChannel");
     expect(open.Condition).toEqual({
