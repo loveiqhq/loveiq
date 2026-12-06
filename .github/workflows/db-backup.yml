@@ -7,13 +7,14 @@ name: Database Backup
 # `supabase_migrations` (which migrations are applied); beside it, the live pg_cron jobs as the
 # statements that recreate them.
 #
-# Each dump is test-restored into an empty Postgres, encrypted with age, and stored in the
-# private Vercel Blob store `loveiq-db-backups` (Frankfurt), which no Vercel project is
-# connected to. The key below can only lock a copy; the key that opens one is with Eman, not in
-# GitHub. Copies are deleted after 30 days, because the privacy policy (section 9) keeps a
-# deleted account's data for at most 30 days. When the repository variables AWS_BACKUP_ROLE_ARN
-# and AWS_BACKUP_BUCKET are set, the same files are also put into an S3 bucket in the AWS backup
-# account (Object Lock; its lifecycle rules do the expiry). Restore: docs/runbooks/DISASTER_RECOVERY.md §1.
+# Each dump is test-restored into an empty Postgres, encrypted with age, and stored in the S3
+# bucket named by the repository variable AWS_BACKUP_BUCKET (loveiq-db-backups-445224746181, in
+# the AWS management account, apart from the account that runs the app; infra/lib/backup-stack.ts).
+# The key below can only lock a copy; the key that opens one is with Eman, not in GitHub. Object
+# Lock keeps every copy for 28 days, so no one, root included, can delete one sooner, and the
+# bucket's lifecycle rules delete it after 30 days, because the privacy policy (section 9) keeps a
+# deleted account's data for at most 30 days. The role this workflow signs in with can only add
+# copies. Restore: docs/runbooks/DISASTER_RECOVERY.md §1.
 #
 # Started Sundays at 03:41 UTC by /api/cron/start-github-jobs (features/cron/server/github-jobs.ts).
 # There is no `schedule:` here, because GitHub starts this repository's scheduled jobs hours late.
@@ -27,8 +28,6 @@ concurrency:
 
 permissions:
   contents: read
-  # Read by the missing-copy check: the earlier runs of this workflow.
-  actions: read
 
 env:
   # age public key. It encrypts only; its private half is in Eman's Keychain as
@@ -40,15 +39,14 @@ jobs:
     name: Dump, test-restore, encrypt, store
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Job-level permissions replace the workflow's, so the two above are repeated.
-    # id-token is for the AWS sign-in in "Store the copy in S3" (OIDC); no other job gets it.
+    # Job-level permissions replace the workflow's, so contents is repeated. id-token is for the
+    # AWS sign-ins (the database tunnel and the S3 copy, both OIDC); no other job gets it.
     permissions:
       contents: read
-      actions: read
       id-token: write
     # This job holds the whole database in plain text for a few minutes, so the only code it
-    # runs is pg_dump, age and the Blob client, pinned by scripts/db-backup/package-lock.json
-    # and installed without install scripts. The app's `npm ci` runs in the job below.
+    # runs is pg_dump, age, the session plugin and the runner's own aws CLI, each pinned by
+    # digest, and no npm package. The app's `npm ci` runs in the job below.
     outputs:
       start_ms: ${{ steps.start.outputs.ms }}
     services:
@@ -69,11 +67,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "22"
-
-      - name: Install pg_dump 17, age and the Blob client
+      - name: Install pg_dump 17 and age
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -88,7 +82,6 @@ jobs:
             | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
-          npm ci --prefix scripts/db-backup --ignore-scripts --no-audit --no-fund
 
       # Since 4 Dec 2026 the database is AWS RDS, which only the app host can reach. SSM forwards a
       # local port to it through that host, with a document that reaches the RDS endpoint, port
@@ -195,50 +188,27 @@ jobs:
             exit 1
           fi
 
-      - name: Encrypt and store
+      # S3 with Object Lock: a stored copy can't be deleted or overwritten for 28 days, and the
+      # bucket's lifecycle rules delete it after 30, so nothing is pruned or re-checked here.
+      # The role can only add objects under db/. A failed upload fails the run.
+      - name: Encrypt and store the copy in S3
         id: store
         env:
-          BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
+          ROLE_ARN: ${{ vars.AWS_BACKUP_ROLE_ARN }}
+          BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
+          AWS_REGION: eu-central-1
         run: |
           set -euo pipefail
-          if [ -z "${BLOB_READ_WRITE_TOKEN:-}" ]; then
-            echo "::error::BACKUP_BLOB_READ_WRITE_TOKEN is not set, so the copy cannot be stored."
+          if [ -z "${ROLE_ARN:-}" ] || [ -z "${BUCKET:-}" ]; then
+            echo "::error::AWS_BACKUP_ROLE_ARN or AWS_BACKUP_BUCKET is not set, so the copy cannot be stored."
             exit 1
           fi
           plain_sha=$(sha256sum "$RUNNER_TEMP/db.pgdump" | cut -d' ' -f1)
           age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/db.pgdump.age" "$RUNNER_TEMP/db.pgdump"
           rm "$RUNNER_TEMP/db.pgdump"
           name="db/$(date -u +%Y-%m-%dT%H%MZ)_run-${GITHUB_RUN_ID}.pgdump.age"
-          node scripts/db-backup/blob.mjs upload "$RUNNER_TEMP/db.pgdump.age" "$name"
-          node scripts/db-backup/blob.mjs upload "$RUNNER_TEMP/cron.sql" "${name%.pgdump.age}.cron.sql"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "SHA-256 of the dump before encryption: $plain_sha"
-          {
-            echo "### Database backup stored"
-            echo "- Copy: \`$name\` in the Vercel Blob store \`loveiq-db-backups\`"
-            echo "- Encrypted size: $(stat -c %s "$RUNNER_TEMP/db.pgdump.age") bytes"
-            echo "- SHA-256 of the dump before encryption: \`$plain_sha\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # Second copy, in the AWS backup account (S3 with Object Lock; its lifecycle rules expire
-      # copies, so nothing is pruned here and the role can only PutObject). Skipped until the
-      # repository variables AWS_BACKUP_ROLE_ARN and AWS_BACKUP_BUCKET are set. Once set, a
-      # failed upload fails the run.
-      - name: Store the copy in S3
-        if: vars.AWS_BACKUP_ROLE_ARN != ''
-        env:
-          ROLE_ARN: ${{ vars.AWS_BACKUP_ROLE_ARN }}
-          BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
-          NAME: ${{ steps.store.outputs.name }}
-          AWS_REGION: eu-central-1
-        run: |
-          set -euo pipefail
-          if [ -z "$BUCKET" ] || [ -z "$NAME" ]; then
-            echo "::error::AWS_BACKUP_BUCKET or the copy name is empty, so the S3 copy cannot be stored."
-            exit 1
-          fi
           # Signs in with GitHub's OIDC token and the runner's own aws CLI, not a third-party
-          # action: this job holds the database in plain text, so it runs no outside code.
+          # action: this job held the database in plain text, so it runs no outside code.
           oidc=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
           creds=$(aws sts assume-role-with-web-identity --role-arn "$ROLE_ARN" \
@@ -251,36 +221,20 @@ jobs:
           echo "::add-mask::$AWS_SESSION_TOKEN"
           export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
           # Object Lock buckets refuse an upload with no integrity header, hence the checksum.
-          aws s3 cp "$RUNNER_TEMP/db.pgdump.age" "s3://$BUCKET/$NAME" --checksum-algorithm SHA256 --only-show-errors
-          aws s3 cp "$RUNNER_TEMP/cron.sql" "s3://$BUCKET/${NAME%.pgdump.age}.cron.sql" --checksum-algorithm SHA256 --only-show-errors
-          echo "- Second copy: \`$NAME\` in the S3 bucket \`$BUCKET\`" >> "$GITHUB_STEP_SUMMARY"
+          aws s3 cp "$RUNNER_TEMP/db.pgdump.age" "s3://$BUCKET/$name" --checksum-algorithm SHA256 --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/cron.sql" "s3://$BUCKET/${name%.pgdump.age}.cron.sql" --checksum-algorithm SHA256 --only-show-errors
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "SHA-256 of the dump before encryption: $plain_sha"
+          {
+            echo "### Database backup stored"
+            echo "- Copy: \`$name\` in the S3 bucket \`$BUCKET\`"
+            echo "- Encrypted size: $(stat -c %s "$RUNNER_TEMP/db.pgdump.age") bytes"
+            echo "- SHA-256 of the dump before encryption: \`$plain_sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Delete the plain dump, whatever happened
         if: always()
         run: rm -f "$RUNNER_TEMP/db.pgdump" "$RUNNER_TEMP/restore.err" "$RUNNER_TEMP/restore.list" "$RUNNER_TEMP/cron.sql"
-
-      - name: Delete copies older than 30 days
-        # The privacy policy keeps a deleted account's data for at most 30 days, copies included.
-        # Only after a new copy is stored, so a broken backup never deletes the last good one.
-        env:
-          BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
-        run: node scripts/db-backup/blob.mjs prune 30
-
-      - name: Check every copy from the last 28 days is still stored
-        # The token that stores a copy can also delete one, so a copy that vanishes must be
-        # noticed. Every successful run stored one; this run's own copy is checked too. 28, not
-        # 30, so a copy the step above is about to delete is never counted as missing.
-        env:
-          BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          since=$(date -u -d '28 days ago' +%Y-%m-%dT%H:%M:%SZ)
-          ids=$(gh run list -R "$GITHUB_REPOSITORY" --workflow db-backup.yml --status success \
-            --limit 100 --json databaseId,createdAt \
-            -q ".[] | select(.createdAt > \"$since\") | .databaseId")
-          # shellcheck disable=SC2086 # one argument per run id
-          node scripts/db-backup/blob.mjs check "$GITHUB_RUN_ID" $ids
 
       - name: Tell the brain channel the backup failed
         # cancelled() too: a run that hits timeout-minutes ends as CANCELLED. Only the runs of
@@ -295,7 +249,7 @@ jobs:
             exit 0
           fi
           curl -sS --fail -X POST -H 'Content-type: application/json' \
-            --data "{\"text\":\":rotating_light: The weekly database backup FAILED. Until it runs clean, the newest copy outside Supabase is more than a week old. ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
+            --data "{\"text\":\":rotating_light: The weekly database backup FAILED. Until it runs clean, the newest copy outside the database is more than a week old. ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
             "$SLACK_BRAIN_WEBHOOK_URL"
 
   record:

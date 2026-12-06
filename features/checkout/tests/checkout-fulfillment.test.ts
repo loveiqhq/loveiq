@@ -896,6 +896,72 @@ describe("checkout fulfillment", () => {
     expect(stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
   });
 
+  describe("a checkout whose report is gone", () => {
+    // Regression (5 Dec 2026, staging): the nightly walk's test checkouts expired a day after it
+    // opened them, when their reports were gone. Each expiry threw
+    // stripe_checkout_missing_submission_context -> 500, and Stripe retried for days, posting
+    // "Stripe webhook fulfillment failed" every time.
+    const webhookRecords = () => {
+      const bodies: string[] = [];
+      mockFetchWithTimeout.mockImplementation(
+        async (url: string, options?: { body?: string; method?: string }) => {
+          if (url.includes("/rest/v1/payment_webhook_event?stripe_event_id=eq.")) {
+            return createJsonResponse([]);
+          }
+          if (options?.method === "POST" && url.endsWith("/rest/v1/payment_webhook_event")) {
+            bodies.push(options.body ?? "");
+            return createJsonResponse([{ id: 202 }]);
+          }
+          throw new Error(`Unexpected fetch call: ${options?.method ?? "GET"} ${url}`);
+        }
+      );
+      return bodies;
+    };
+    const stripe = () => ({
+      charges: { retrieve: vi.fn() },
+      checkout: { sessions: { retrieve: vi.fn() } },
+      paymentIntents: { retrieve: vi.fn() },
+    });
+    const event = (type: string) =>
+      ({
+        id: `evt_test_report_gone_${type}`,
+        type,
+        data: {
+          object: {
+            id: "cs_test_report_gone",
+            metadata: { plan: "initial", reportToken: "rpt_ABCDEFGHIJKLMNOPQRST" },
+          },
+        },
+      }) as never;
+
+    it("acks an expired one (nothing was charged) instead of failing", async () => {
+      const bodies = webhookRecords();
+      vi.mocked(resolveSubmissionAccessContext).mockResolvedValueOnce(null);
+
+      await expect(
+        processStripeWebhookEvent({
+          event: event("checkout.session.expired"),
+          stripe: stripe() as never,
+        })
+      ).resolves.toBeUndefined();
+
+      expect(resolveSubmissionAccessContext).toHaveBeenCalled();
+      expect(bodies.some((b) => b.includes('"processed":true'))).toBe(true);
+    });
+
+    it("still fails a completed one, so a paid checkout we can't fulfill surfaces", async () => {
+      webhookRecords();
+      vi.mocked(resolveSubmissionAccessContext).mockResolvedValueOnce(null);
+
+      await expect(
+        processStripeWebhookEvent({
+          event: event("checkout.session.completed"),
+          stripe: stripe() as never,
+        })
+      ).rejects.toThrow("stripe_checkout_missing_submission_context");
+    });
+  });
+
   describe("Slack purchase notification", () => {
     const SLACK_URL = "https://hooks.slack.com/services/TEST/PAYMENTS/secret";
 

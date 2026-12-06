@@ -1,8 +1,8 @@
 # Run by deploy.sh as: docker compose --env-file /opt/loveiq/host.env -f docker-compose.yml ...
 # host.env (0600, written by deploy.sh) supplies IMAGE, IMAGE_BLUE, IMAGE_GREEN, STAGE, ORIGIN_DOMAIN,
-# ORIGIN_VERIFY, AWS_REGION, GOOGLE_WIF_AUDIENCE.
+# ORIGIN_VERIFY, AWS_REGION, GOOGLE_WIF_AUDIENCE, SRH_TOKEN.
 # RAM plan (4 GiB host, limits not reservations): web 2 x 896M (both only during a deploy) + jobs 1024M
-# + caddy 160M + vector 160M + google-token 96M + cron 48M = ~3.3 GB.
+# + caddy 160M + vector 160M + google-token 96M + cron 48M + redis 96M + srh 256M = ~3.7 GB.
 name: loveiq
 
 x-logging: &logging
@@ -117,6 +117,71 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # The app's small shared state (rate limits, the cooldowns that stop duplicate emails, Mira's
+  # spend counters, sign-in nonces), replacing Upstash on 6 Dec 2026. The app keeps speaking
+  # Upstash's REST API (@upstash/redis) to srh below, so no app code changed. Only srh can reach
+  # Redis: it sits on the internal network `kv` alone. AOF every second, so a restart or deploy
+  # keeps the cooldowns; noeviction, so a full Redis fails writes instead of dropping cooldowns.
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    user: redis
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "everysec",
+        "--save",
+        "",
+        "--maxmemory",
+        "48mb",
+        "--maxmemory-policy",
+        "noeviction",
+        "--protected-mode",
+        "no",
+      ]
+    volumes:
+      - redis_data:/data
+    networks: [kv]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # serverless-redis-http: Upstash's REST API in front of the Redis above (Upstash's own advice for
+  # running @upstash/redis without Upstash). The app reaches it at http://srh:8079 with the token
+  # in KV_REST_API_URL / KV_REST_API_TOKEN; the same token is HOST_SRH_TOKEN in the app parameters.
+  srh:
+    image: hiett/serverless-redis-http:0.0.10@sha256:65128347949bca511e448fd7238780d624573d74c22b79155a7563db19e9b678
+    restart: unless-stopped
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: ${SRH_TOKEN:?}
+      SRH_CONNECTION_STRING: redis://redis:6379
+      SRH_PORT: "8079"
+      SRH_MAX_CONNECTIONS: "8"
+      RELEASE_DISTRIBUTION: none # a lone node: no epmd, no cookie
+      RELEASE_TMP: /tmp
+    networks: [default, kv]
+    depends_on:
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging: *logging
 
   google-token:
     # Mints the OIDC token Google workload identity federation exchanges for Google API access.
@@ -356,11 +421,17 @@ services:
     mem_limit: 1g
     logging: *logging
 
+networks:
+  # Redis's only network: srh joins it and the default network; nothing else can reach Redis.
+  kv:
+    internal: true
+
 volumes:
   caddy_data:
   caddy_config:
   vector_data:
   embed_models:
+  redis_data:
   run_loveiq:
     driver: local
     # Owned by nobody (65534): google-token writes the token as that user; the app mounts it read-only.

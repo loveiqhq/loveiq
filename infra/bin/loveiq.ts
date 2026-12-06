@@ -2,7 +2,7 @@
 /**
  * cdk synth|diff|deploy -c stage=prod|staging|backup -c account=<12-digit id>
  * The account is always explicit. Prod shares the staging account until AWS raises our account
- * limit (3 Dec 2026); the backup account comes then too.
+ * limit (3 Dec 2026); until then `backup` deploys to the management account (445224746181).
  */
 import { App } from "aws-cdk-lib";
 
