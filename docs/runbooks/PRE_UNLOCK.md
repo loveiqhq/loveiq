@@ -51,7 +51,7 @@ with it. Everything ships switched off.
    reach day 1: `{"key":"initial_unlock_gift_email","enabled":true}`. Switch it on within two
    days of a reader's first sight of the gate, or that reader ages out of E07's one-day window
    with no arm, in neither group (the window is one to two days after it). The cron runs
-   hourly at :47, on production only; each run logs its summary (`gifted`, `heldOut`,
+   hourly at :47, on production only; each run logs its summary (`gifted`,
    `skipped…`, `failed`), and #ops hears about a stalled cron after three hours. One draw per
    person: a retake's report is left out once the person has an arm.
 
@@ -280,7 +280,9 @@ gift keeps the Core Archetype and the EUR 10 credit open, so the reader loses no
   - The survey now opens the report in its own place (`location.replace`), as does "Open my
     report" on "already finished", so what's left of the loop is finite.
   - Previews: `/report?preview=1&v4=1&gate=tour` and `&gate=1`, then Back.
-- E07's holdout: compare full-report purchases after day 1 between `initial_gift_arm` = `gift`
-  and `holdout`, staff left out. The gift's EUR 0 rows are never revenue. Since E07 moved to
+- E07's holdout (ended 7 Dec 2026, registry #9: the gift for everyone; 215 gifted against 50 held
+  out, 0 full-report buys and 0 EUR 1.99 buys after day 1 on either side): compare full-report
+  purchases after day 1 between `initial_gift_arm` = `gift` and `holdout`, staff left out. Reports
+  treated since carry `gift` only. The gift's EUR 0 rows are never revenue. Since E07 moved to
   day 1 (Marcus, 27.10), a gifted reader can't buy the EUR 1.99 after their first day: read
   the gate's EUR 1.99 conversion over that first day, not three.

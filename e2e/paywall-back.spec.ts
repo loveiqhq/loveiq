@@ -231,11 +231,9 @@ test.describe("Back closes the paywall", () => {
     isMobile,
   }) => {
     // Report 3.0 opens it by itself only on a phone (Mark, desktop review 01.10), at
-    // Challenges in Partnership, and only in the pop-up test's "popup" arm. This build is
-    // production to the code, so `?popup=on` is ignored; submission 2 hashes to "popup"
-    // (shared/experiments/popupArm.ts), where the fixture's 1 hashes to "no_popup".
+    // Challenges in Partnership.
     test.skip(!isMobile, "Report 3.0 has no scroll pop-up from 700px wide.");
-    await openReport(page, { overrides: { submissionId: 2 } });
+    await openReport(page);
     // Programmatic scroll: no tap, no key, no user activation — the case
     // Chrome's back button would skip a history entry for.
     // Wait for the chapter itself: scrolling before the report has rendered it
