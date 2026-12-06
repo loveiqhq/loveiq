@@ -293,18 +293,23 @@ export default function PrivacyPolicyPage() {
               <ul className="list-disc list-inside mb-4 space-y-1">
                 <li>
                   Amazon Web Services EMEA SARL (Luxembourg) - hosting of our website, our database
-                  and sign-in, file storage and server logs, in Frankfurt, Germany. Our pages reach
-                  you through Amazon CloudFront, from its location nearest to you. Amazon Web
-                  Services belongs to a US group: EU-US Data Privacy Framework and EU Standard
-                  Contractual Clauses.
+                  and sign-in, file storage and server logs, in Frankfurt, Germany. It also hosts
+                  our short-lived counters there, for example against abuse and duplicate emails.
+                  Our pages reach you through Amazon CloudFront, from its location nearest to you.
+                  Amazon Web Services belongs to a US group: EU-US Data Privacy Framework and EU
+                  Standard Contractual Clauses.
                 </li>
                 <li>
-                  Supabase Inc. and Vercel Inc. - our database and hosting until 4 December 2026.
-                  Supabase keeps a copy of our database from that day, in Zurich, Switzerland. The
-                  European Commission has issued an adequacy decision for Switzerland. Vercel keeps
-                  our encrypted backups. We delete both in December 2026.
+                  Supabase Inc. and Vercel Inc. - our database and hosting until 4 December 2026. On
+                  6 December 2026 we deleted our database at Supabase and our website at Vercel,
+                  with the encrypted backups Vercel stored. We keep a final encrypted copy of that
+                  database in our own backup storage at Amazon Web Services in Frankfurt. Like our
+                  other backups, it is deleted within 30 days (section 9).
                 </li>
-                <li>Upstash Inc. (USA / EU) - Redis-compatible key-value store (rate-limiting)</li>
+                <li>
+                  Upstash Inc. (USA / EU) - kept our short-lived counters until 6 December 2026. We
+                  deleted our databases there that day.
+                </li>
               </ul>
 
               <h3 className="text-gray-900 font-medium mb-2">7.2 Payments</h3>
@@ -498,9 +503,8 @@ export default function PrivacyPolicyPage() {
               </p>
               <ul className="list-disc list-inside space-y-1">
                 <li>
-                  Adequacy decisions of the European Commission, for example for Switzerland (where
-                  our database is), the United Kingdom, and US companies certified under the EU-US
-                  Data Privacy Framework
+                  Adequacy decisions of the European Commission, for example for the United Kingdom
+                  and US companies certified under the EU-US Data Privacy Framework
                 </li>
                 <li>EU Standard Contractual Clauses</li>
                 <li>Additional technical and organizational safeguards</li>
