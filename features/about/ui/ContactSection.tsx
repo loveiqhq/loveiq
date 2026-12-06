@@ -279,17 +279,33 @@ const ContactSection: FC = () => {
                     aria-hidden="true"
                   />
                   <div className="absolute inset-[2px] rounded-full bg-white" aria-hidden="true" />
+                  {/* The check takes the ring's gradient: in white it vanished into the white disc
+                      above (Eman, 5 Dec 2026). It draws itself once the circle has landed, with the
+                      survey's checkmark-draw, and it rests drawn, so it still shows wherever the
+                      animation does not run. */}
                   <svg
-                    className="relative h-7 w-7 text-white"
+                    className="relative h-7 w-7"
                     viewBox="0 0 24 24"
                     fill="none"
-                    stroke="currentColor"
+                    stroke="url(#contact-sent-check)"
                     strokeWidth="2.5"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     aria-hidden="true"
                   >
-                    <path d="M5 13l4 4L19 7" />
+                    <defs>
+                      <linearGradient id="contact-sent-check" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0" stopColor="#FE6839" />
+                        <stop offset="1" stopColor="#9c7dff" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M5 13l4 4L19 7"
+                      style={{
+                        strokeDasharray: 24,
+                        animation: "checkmark-draw 600ms cubic-bezier(0.16, 1, 0.3, 1) 700ms both",
+                      }}
+                    />
                   </svg>
                 </div>
                 <h3 className="font-serif text-2xl text-[#161021]">Message Sent!</h3>
