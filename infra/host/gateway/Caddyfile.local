@@ -3,7 +3,7 @@
 # Listens on :8000. The app calls http://gateway:8000 over the compose network; edge Caddy forwards the public
 # API host (api.loveiq.org / api-staging.loveiq.org) to 127.0.0.1:8000.
 # Env (host.env via compose): SB_SECRET_KEY, SB_PUBLISHABLE_KEY, SERVICE_ROLE_JWT, ANON_JWT.
-# deploy.sh installs this file or Caddyfile.supabase as the active one (HOST_DB_UPSTREAM=local|supabase).
+# deploy.sh installs this file as the active one (HOST_DB_UPSTREAM=local).
 
 # Same log filter as the edge Caddy: no headers (they carry keys and tokens), no client IP, no query string.
 (redact) {

@@ -60,3 +60,18 @@ test("Redis runs with the supporting services, reachable only through srh", () =
   assert.match(block("srh"), /SRH_TOKEN: \$\{SRH_TOKEN:\?\}\n/);
   assert.match(compose, /\nnetworks:\n(?: {2}#.*\n)* {2}kv:\n {4}internal: true\n/);
 });
+
+// The Supabase projects were deleted on 6 Dec 2026, so the gateway's pass-through mode can only fail.
+test("the database gateway runs only in local mode", () => {
+  const modeCheck = src
+    .split("\n")
+    .find((l) => l.trim().startsWith("[[ $DB_UPSTREAM == local ]] ||"));
+  assert.ok(modeCheck, "gateway mode check missing");
+  const run = (mode) =>
+    spawnSync("bash", ["-c", `die() { exit 1; }; DB_UPSTREAM=${mode}; ${modeCheck}`]).status;
+  assert.equal(run("local"), 0);
+  for (const bad of ["supabase", "local-x", "''"]) assert.equal(run(bad), 1, bad);
+  const compose = readFileSync(new URL("./docker-compose.yml", import.meta.url), "utf8");
+  assert.doesNotMatch(compose + src, /SUPABASE_ORIGIN/);
+  assert.throws(() => readFileSync(new URL("./gateway/Caddyfile.supabase", import.meta.url)));
+});

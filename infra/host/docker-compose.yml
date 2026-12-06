@@ -267,7 +267,6 @@ services:
     command: ["caddy", "run", "--config", "/etc/caddy/active/Caddyfile", "--adapter", "caddyfile"]
     ports: ["127.0.0.1:8000:8000"]
     environment:
-      SUPABASE_ORIGIN: ${SUPABASE_ORIGIN:-https://supabase.invalid}
       SB_SECRET_KEY: ${SB_SECRET_KEY:-} # deploy.sh refuses local mode unless set and well-formed (never a default)
       SB_PUBLISHABLE_KEY: ${SB_PUBLISHABLE_KEY:-}
       SERVICE_ROLE_JWT: ${SERVICE_ROLE_JWT:-}
