@@ -50,33 +50,31 @@ using the new instance means changing that endpoint there.
   GoTrue starts and never truncate `auth.users` (see the restore below).
 - **When:** Sundays at 03:41 UTC, started by `/api/cron/start-github-jobs`. Every dump is first restored into
   an empty Postgres 17 with pgvector, and the run fails if a table or its rows are missing.
-- **Where:** the Vercel Blob store `loveiq-db-backups` (`store_su8rg2sP8Aia8d5P`): private,
-  Frankfurt (fra1), connected to no Vercel project. Vercel is retired on 17 Dec 2026, so the
-  copies must move to S3 before then (below). Each copy is
-  `db/<UTC time>_run-<GitHub run id>.pgdump.age`, about 126 MB.
+- **Where:** the S3 bucket `loveiq-db-backups-445224746181` (eu-central-1) in the AWS management
+  account, apart from the account that runs the app (`infra/lib/backup-stack.ts`, stack
+  `LoveIQ-backup`). Each copy is `db/<UTC time>_run-<GitHub run id>.pgdump.age`, about 126 MB,
+  beside its `.cron.sql`. Until 6 Dec 2026 the copies were in a Vercel Blob store, deleted with Vercel.
 - **Locked:** encrypted with [age](https://age-encryption.org) to the public key in the
   workflow. **The private key is only in Eman's macOS Keychain ("LoveIQ DB backup key (age)")
   and his password manager. Without it no copy can be opened.**
-- **Second copy in AWS S3 (planned before 17 Dec 2026):** when the GitHub repository **variables**
-  `AWS_BACKUP_ROLE_ARN` (IAM role the workflow assumes through GitHub OIDC, PutObject only) and
-  `AWS_BACKUP_BUCKET` (bucket in the AWS backup account, eu-central-1, Object Lock) are set, each
-  run also uploads the same `.pgdump.age` and `.cron.sql` to `s3://<bucket>/db/` with a SHA-256
-  checksum. Unset, the step is skipped. Once set, a failed upload fails the run. Nothing is pruned
-  by the workflow: the bucket's lifecycle rule expires copies (30 days, same reason as below).
-  Fetch one with `aws s3 cp s3://<bucket>/db/<name> .` instead of step 1's curl; the key is the same.
-- **Kept 30 days** (four or five copies), because the privacy policy (§9) keeps a deleted
-  account's data for at most 30 days. So a copy is at most a week old, and the oldest is a
+- **Can't be deleted early:** Object Lock in COMPLIANCE mode keeps every copy for 28 days; no one,
+  root included, can delete or overwrite it sooner. The workflow signs in through GitHub OIDC as
+  `loveiq-db-backup-writer` (repository **variables** `AWS_BACKUP_ROLE_ARN` and `AWS_BACKUP_BUCKET`),
+  which may only add objects under `db/`. Each upload carries a SHA-256 checksum; a failed upload
+  or a missing variable fails the run.
+- **Kept 30 days** (four or five copies): the bucket's lifecycle deletes a copy after 29 days, plus
+  a day as a noncurrent version, because the privacy policy (§9) keeps a deleted account's data for
+  at most 30 days. So a copy is at most a week old, and the oldest is a
   month old.
 - **Watched:** a failed run posts to the brain channel. A week and a day without a run alerts
-  the ops channel (the stall watchdog). Each run checks that the copy of every successful run
-  in the last 28 days is still stored, because the token that stores a copy can also delete one.
+  the ops channel (the stall watchdog). Object Lock means a stored copy can't vanish, so a run
+  doesn't re-check the older ones.
 - **Access:** the login `loveiq_backup` (read-only through `pg_read_all_data`, `BYPASSRLS` so
   pg_dump sees every row) reaches RDS through an SSM port forward: role `loveiq-prod-db-backup`
   may start only the session document `LoveIQ-DbTunnel-prod`, which reaches the RDS endpoint on
   port 5432 and nothing else. GitHub variables `AWS_DB_BACKUP_ROLE_ARN` and `AWS_DB_BACKUP_HOST_ID`
-  name the role and the prod host. GitHub secrets: `BACKUP_DATABASE_URL` (`loveiq_backup` at
-  `127.0.0.1:15432`) and `BACKUP_BLOB_READ_WRITE_TOKEN`; the store token is also in the
-  Keychain ("LoveIQ DB backup Blob token"). Rotation: `docs/runbooks/SECURITY.md`.
+  name the role and the prod host. GitHub secret: `BACKUP_DATABASE_URL` (`loveiq_backup` at
+  `127.0.0.1:15432`). Rotation: `docs/runbooks/SECURITY.md`.
 
 ### Restore after losing the database
 
@@ -93,14 +91,12 @@ You need [age](https://github.com/FiloSottile/age/releases), the PostgreSQL 17 c
 (Postgres.app has them) and AWS access to the stage's host (for the SSM port forward).
 
 ```bash
-# 1. Pick a copy, then download it. Use curl: `vercel blob get` once saved a truncated file
-#    and still printed "Success!". age refuses a damaged file, so a bad download cannot slip by.
-export BLOB_READ_WRITE_TOKEN="$(security find-generic-password -s 'LoveIQ DB backup Blob token' -w)"
-vercel blob list --prefix db/
+# 1. Pick a copy, then download it, signed in to the management account (profile loveiq-mgmt).
+#    age refuses a damaged file, so a bad download cannot slip by.
+aws s3 ls s3://loveiq-db-backups-445224746181/db/ --profile loveiq-mgmt
 COPY=db/<UTC time>_run-<id>
 for f in pgdump.age cron.sql; do
-  curl -fsS -H "Authorization: Bearer $BLOB_READ_WRITE_TOKEN" -o "copy.$f" \
-    "https://su8rg2sp8aia8d5p.private.blob.vercel-storage.com/$COPY.$f"
+  aws s3 cp "s3://loveiq-db-backups-445224746181/$COPY.$f" "copy.$f" --profile loveiq-mgmt
 done
 
 # 2. Decrypt with the private key, straight from the Keychain (no key file on disk).
@@ -145,8 +141,7 @@ Point them at the new endpoint, then run "Deploy (AWS)" so the host renders them
 
 **Not on Eman's Mac** (the Keychain is only there): take the private key from his password
 manager into a file and decrypt with `age -d -i key.txt -o copy.pgdump copy.pgdump.age`, then
-delete `key.txt`. Take the store token from Vercel (Storage → `loveiq-db-backups`) while Vercel
-still exists. After 17 Dec 2026 the copies come from S3 (`aws s3 cp s3://<bucket>/db/<name> .`).
+delete `key.txt`. Download the copy with any admin sign-in to the management account (step 1).
 
 ## 2. Production rollback
 

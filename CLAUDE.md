@@ -486,7 +486,7 @@ The middleware (`proxy.ts`) relaxes CSP in dev mode:
 - `docs-truth.yml` — Documentation truth validation (links, scripts, env vars)
 - `release.yml` — Release workflow
 - `health-monitor.yml` — Health monitoring
-- `db-backup.yml` — Weekly encrypted copy of the production database (`public`, `auth` + `supabase_migrations`, plus the pg_cron jobs), read through an SSM tunnel to RDS, in the private Vercel Blob store `loveiq-db-backups` (fra1), kept 30 days; every copy is test-restored first. If the two AWS backup repo variables are set (named in DISASTER_RECOVERY.md §1), the same files also go to S3 (Object Lock, OIDC, PutObject only; the bucket expires them). Started Sundays 03:41 UTC by `/api/cron/start-github-jobs`; the decryption key is with Eman only. Restore: `docs/runbooks/DISASTER_RECOVERY.md` §1
+- `db-backup.yml` — Weekly encrypted copy of the production database (`public`, `auth` + `supabase_migrations`, plus the pg_cron jobs), read through an SSM tunnel to RDS, in the S3 bucket `loveiq-db-backups-445224746181` (management account, Object Lock 28 days, deleted after 30; OIDC role that can only add copies), kept 30 days; every copy is test-restored first. Started Sundays 03:41 UTC by `/api/cron/start-github-jobs`; the decryption key is with Eman only. Restore: `docs/runbooks/DISASTER_RECOVERY.md` §1
 - `lighthouse.yml` — Lighthouse CI
 - `load-test.yml` — Load testing
 - `visual-regression.yml` — Visual regression testing (Playwright screenshots)
