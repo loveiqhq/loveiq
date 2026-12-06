@@ -59,8 +59,9 @@ watched GitHub job is on the clock, and a test fails if one is left on GitHub's 
 
 Crons run on the AWS host (supercronic, from the schedule list in `vercel.json`). Vercel was deleted on
 6 Dec 2026, so only the AWS side of the gate matters: `proxy.ts` lets a scheduled `/api/cron/*` request
-through on AWS only while the `crons_on_aws` system flag is on (default off); otherwise it answers
+through unless the `crons_on_aws` system flag is off (a pause switch, default on, so an unreadable flag
+never skips a run); while it is off it answers
 `200 {"skipped": true, "reason": "cron-platform-inactive"}`. `crons_on_vercel` no longer has any effect.
 On-demand jobs (`/api/cron/team-export`) are never gated. A flag change takes effect within
-the flags' 30 s cache. To run a cron locally through the server, set
-`SYSTEM_FLAG_crons_on_aws=true`. See `shared/http/cron-platform.ts`.
+the flags' 30 s cache. Locally they run through the server by default. See
+`shared/http/cron-platform.ts`.
