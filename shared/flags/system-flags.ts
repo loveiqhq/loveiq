@@ -27,8 +27,8 @@
  *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts)
  *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
  *                              features/survey/server/survey2Switch.ts)
- *   crons_on_vercel / crons_on_aws — which hosting platform runs scheduled crons during the AWS
- *                              move (read defaults ON / OFF, no rows needed: shared/http/cron-platform.ts)
+ *   crons_on_aws               — pause switch for every scheduled cron (read default ON, no row
+ *                              needed: shared/http/cron-platform.ts; crons_on_vercel retired 6 Dec 2026)
  *   guide_paywall              — when ON, production sells the body confidence guide
  *                              (/mira/guide, €3.99): readers who haven't bought it get its
  *                              free half (read default OFF, no row needed; non-prod builds
@@ -97,7 +97,6 @@ export type SystemFlagKey =
   | "email_nl_5"
   | "email_nl_6"
   | "newsletter_backlog"
-  | "crons_on_vercel"
   | "crons_on_aws";
 
 const CACHE_TTL_MS = 30_000;

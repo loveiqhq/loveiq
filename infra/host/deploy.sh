@@ -186,27 +186,25 @@ vector_changed=0; cmp -s "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml" || 
 install -m 0644 "$DIR/vector/vector.yaml" "$RUN/vector/vector.yaml"
 
 # Supabase exit (Dec 2026): the Supabase-compatible gateway, its functions and the public API host route.
-# HOST_DB_UPSTREAM in the app secret picks the gateway's mode: "supabase" passes every request to
-# SUPABASE_ORIGIN, "local" serves from our PostgREST/GoTrue/edge runtime on RDS. Unset: none of it runs.
+# HOST_DB_UPSTREAM=local in the app secret serves them from our PostgREST/GoTrue/edge runtime on RDS. The
+# "supabase" pass-through mode went with the Supabase projects (deleted 6 Dec 2026). Unset: none of it runs.
 DB_UPSTREAM=$(sed -n 's/^DB_UPSTREAM=//p' "$ROOT/host.env" | tail -1)
 API_HOST=$(sed -n 's/^API_HOST=//p' "$ROOT/host.env" | tail -1)
 gateway_changed=0; functions_changed=0; relay_changed=0
 if [[ -n $DB_UPSTREAM ]]; then
-  case $DB_UPSTREAM in local|supabase) ;; *) die "HOST_DB_UPSTREAM must be local or supabase" ;; esac
-  if [[ $DB_UPSTREAM == local ]]; then
-    # Fail closed: the gateway matches these exact values to grant the service role, so an empty or malformed one
-    # must stop the deploy, never start a gateway that compares against it. Values are checked, not printed.
-    hv() { sed -n "s/^$1=//p" "$ROOT/host.env" | tail -1; }
-    [[ $(hv SB_SECRET_KEY) =~ ^sb_secret_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_SECRET_KEY missing or malformed"
-    [[ $(hv SB_PUBLISHABLE_KEY) =~ ^sb_publishable_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_PUBLISHABLE_KEY missing or malformed"
-    for k in SERVICE_ROLE_JWT ANON_JWT; do
-      [[ $(hv $k) =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]] || die "HOST_$k missing or not a JWT"
-    done
-    (( $(hv SUPABASE_JWT_SECRET | wc -c) > 32 )) || die "HOST_SUPABASE_JWT_SECRET missing or short"
-    for k in PGRST_DB_URI GOTRUE_DB_DATABASE_URL GOTRUE_JWT_ISSUER GOTRUE_API_EXTERNAL_URL GOTRUE_SITE_URL; do
-      [[ -n $(hv $k) ]] || die "HOST_$k missing (needed in local mode)"
-    done
-  fi
+  [[ $DB_UPSTREAM == local ]] || die "HOST_DB_UPSTREAM must be local"
+  # Fail closed: the gateway matches these exact values to grant the service role, so an empty or malformed one
+  # must stop the deploy, never start a gateway that compares against it. Values are checked, not printed.
+  hv() { sed -n "s/^$1=//p" "$ROOT/host.env" | tail -1; }
+  [[ $(hv SB_SECRET_KEY) =~ ^sb_secret_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_SECRET_KEY missing or malformed"
+  [[ $(hv SB_PUBLISHABLE_KEY) =~ ^sb_publishable_[A-Za-z0-9_-]{20,}$ ]] || die "HOST_SB_PUBLISHABLE_KEY missing or malformed"
+  for k in SERVICE_ROLE_JWT ANON_JWT; do
+    [[ $(hv $k) =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]] || die "HOST_$k missing or not a JWT"
+  done
+  (( $(hv SUPABASE_JWT_SECRET | wc -c) > 32 )) || die "HOST_SUPABASE_JWT_SECRET missing or short"
+  for k in PGRST_DB_URI GOTRUE_DB_DATABASE_URL GOTRUE_JWT_ISSUER GOTRUE_API_EXTERNAL_URL GOTRUE_SITE_URL; do
+    [[ -n $(hv $k) ]] || die "HOST_$k missing"
+  done
   mkdir -p "$RUN/gateway" "$RUN/functions" "$RUN/posthog-relay"
   cmp -s "$DIR/posthog-relay/haproxy.cfg" "$RUN/posthog-relay/haproxy.cfg" || relay_changed=1
   install -m 0644 "$DIR/posthog-relay/haproxy.cfg" "$RUN/posthog-relay/haproxy.cfg"

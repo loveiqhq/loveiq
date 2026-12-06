@@ -62,8 +62,9 @@ using the new instance means changing that endpoint there.
   `loveiq-db-backup-writer` (repository **variables** `AWS_BACKUP_ROLE_ARN` and `AWS_BACKUP_BUCKET`),
   which may only add objects under `db/`. Each upload carries a SHA-256 checksum; a failed upload
   or a missing variable fails the run.
-- **Kept 30 days** (four or five copies): the bucket's lifecycle deletes a copy after 29 days, plus
-  a day as a noncurrent version, because the privacy policy (§9) keeps a deleted account's data for
+- **Kept up to 30 days** (four or five copies): the bucket's lifecycle hides a copy after 26 days
+  and deletes it a day later. S3 rounds each step up to midnight UTC, so a copy is gone by day 29
+  (its lock ends on day 28), because the privacy policy (§9) keeps a deleted account's data for
   at most 30 days. So a copy is at most a week old, and the oldest is a
   month old.
 - **Watched:** a failed run posts to the brain channel. A week and a day without a run alerts
@@ -145,8 +146,8 @@ delete `key.txt`. Download the copy with any admin sign-in to the management acc
 
 ## 2. Production rollback
 
-Production runs on AWS. Vercel's projects `loveiq-web` and `loveiq-staging` are paused and are
-**not** a fallback: do not point DNS back at them.
+Production runs on AWS. Vercel's projects `loveiq-web` and `loveiq-staging` were deleted on 6 Dec 2026 and are
+**not** a fallback.
 
 The host keeps the previous release (`/opt/loveiq/state/previous`). Roll back to it by running
 `deploy.sh rollback` on the host through the stage's SSM deploy document `LoveIQ-Deploy-<stage>`
@@ -171,12 +172,12 @@ curl -X PATCH https://loveiq.org/api/admin/system-flags \
   -d '{"key":"survey_submissions","enabled":false}'
 ```
 
-| Flag                      | Effect when disabled                                                                                                                                                                                                                                        |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `survey_submissions`      | `/api/survey` and `/api/survey-partial` return 503                                                                                                                                                                                                          |
-| `nurture_sequence`        | `/api/cron/nurture-sequence` exits early                                                                                                                                                                                                                    |
-| `report_paywall_enforced` | `/api/report` serves every owner report as `all_reports` (fully unlocked) — emergency comp-everyone switch (e.g. Stripe outage). Share-link viewers keep their gift view. Fail-secure: stays enforced if the flag row is absent or Supabase is unreachable. |
-| `pay_to_start_checkout`   | Pay to start retired: `/api/stripe/pay-to-start` sells nothing and `proxy.ts` sends both offer pages to `/survey` (307, query kept); buyers keep the status page, continue link and `?continue=` pages. An open Stripe checkout is honoured. Fails open.    |
+| Flag                      | Effect when disabled                                                                                                                                                                                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `survey_submissions`      | `/api/survey` and `/api/survey-partial` return 503                                                                                                                                                                                                              |
+| `nurture_sequence`        | `/api/cron/nurture-sequence` exits early                                                                                                                                                                                                                        |
+| `report_paywall_enforced` | `/api/report` serves every owner report as `all_reports` (fully unlocked) — emergency comp-everyone switch (e.g. Stripe outage). Share-link viewers keep their gift view. Fail-secure: stays enforced if the flag row is absent or the database is unreachable. |
+| `pay_to_start_checkout`   | Pay to start retired: `/api/stripe/pay-to-start` sells nothing and `proxy.ts` sends both offer pages to `/survey` (307, query kept); buyers keep the status page, continue link and `?continue=` pages. An open Stripe checkout is honoured. Fails open.        |
 
 Propagation: up to 30 s across all app instances (in-process cache TTL).
 

@@ -53,14 +53,15 @@ describe("the database backup", () => {
     expect(read("app/privacy-policy/page.tsx")).toContain(
       "Up to 30 days after deletion of your account"
     );
-    // S3 does the keeping: Object Lock for BACKUP_LOCK_DAYS, then the lifecycle deletes the copy
-    // after BACKUP_EXPIRY_DAYS plus one day as a noncurrent version. The workflow prunes nothing.
+    // S3 does the keeping; the workflow prunes nothing. Object Lock holds a copy for
+    // BACKUP_LOCK_DAYS. The lifecycle rounds each step up to the next midnight UTC: the expiry adds
+    // a delete marker up to a day late, the copy then waits a day as a noncurrent version (up to a
+    // day late again), and S3 removes it from a queue (allow a day). A locked copy waits for its lock.
     const stack = read("infra/lib/backup-stack.ts");
     const lock = Number(/BACKUP_LOCK_DAYS = (\d+)/.exec(stack)?.[1]);
     const expiry = Number(/BACKUP_EXPIRY_DAYS = (\d+)/.exec(stack)?.[1]);
     expect(lock).toBeGreaterThan(0);
-    expect(lock).toBeLessThan(expiry);
-    expect(expiry + 1).toBeLessThanOrEqual(30);
+    expect(Math.max(lock, expiry + 3) + 1).toBeLessThanOrEqual(30);
     expect(yml).not.toMatch(/blob\.mjs|BLOB_READ_WRITE_TOKEN|vercel/i);
   });
 

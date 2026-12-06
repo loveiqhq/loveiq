@@ -19,7 +19,7 @@ const REQUIRED_ENV_VARS = [
 // CRITICALITY — what makes this probe return 503 ("the site is down"):
 //   • a required env var is missing (real misconfiguration), or
 //   • Supabase is unreachable (the datastore the whole app depends on).
-// Email, Stripe and Upstash/KV are NOT liveness-critical: email is sent
+// Email, Stripe and the KV store are NOT liveness-critical: email is sent
 // after-response (non-blocking), checkout is togglable, and the rate limiter
 // falls back to an in-memory store. A blip in any of them leaves the site fully
 // usable, so none of them flips the probe to 503 (Stripe and KV are PINGED FOR

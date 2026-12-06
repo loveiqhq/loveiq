@@ -16,8 +16,8 @@ by Jarvis, and 8 do not run at all (a test in `tests/cron-stall.test.ts` keeps t
   mira-session-reminders
 - _Company brain_ — brain-fast, brain-ingest, brain-drive, brain-meeting-notes, brain-gmail,
   brain-notion, brain-calendar, brain-clarity, brain-crm, brain-evidence, brain-papers,
-  brain-reconcile, brain-notion-reach, brain-ga4-backfill (once a year, else by hand with
-  `vercel crons run`: GA4's whole history after a change to its day chunks)
+  brain-reconcile, brain-notion-reach, brain-ga4-backfill (once a year, else by hand with the
+  cron bearer token: GA4's whole history after a change to its day chunks)
 - _Company brain, in GitHub Actions_ (`brain-daily.yml` runs them through
   `scripts/brain-cron.ts`, because they need the `claude` binary) — brain-brief,
   brain-mine, brain-radar, brain-night-shift, brain-health, brain-slack-media, brain-funding
@@ -31,7 +31,7 @@ code. Check `vercel.json` before assuming one of these runs; `cron_run` shows th
 real execution was July 2026. `conversion-digest` (daily) and `funnel-digest` (Mondays) stopped
 on 29 Nov 2026: the team reads those numbers in AP-Analytics, so #prod-alerts keeps only alerts.
 
-**GitHub Actions jobs are started by Vercel's clock, and watched.** GitHub's own schedule
+**GitHub Actions jobs are started by the AWS host's cron, and watched.** GitHub's own schedule
 starts this repo's jobs 4.5 to 5.5 hours late and drops the slots that fall due meanwhile
 (since its 2026-08-26 incident; an hourly cron still ran four times a day), so
 `/api/cron/start-github-jobs` starts the UX verifier and the brain's embedding catch-up every
@@ -57,10 +57,11 @@ watched GitHub job is on the clock, and a test fails if one is left on GitHub's 
 
 ## Which platform runs the crons (AWS since 3 Dec 2026)
 
-Production crons run on AWS. While Vercel stays as a fallback and shares the same database, `proxy.ts` lets a scheduled `/api/cron/*` request
-through only on the platform whose system flag is on: `crons_on_vercel` (default on) or `crons_on_aws`
-(default off). The other platform answers `200 {"skipped": true, "reason": "cron-platform-inactive"}`.
-On-demand jobs (`/api/cron/team-export`) are never gated. Cutover is one SQL update, effective within
-the flags' 30 s cache: `UPDATE system_flags SET enabled = (key = 'crons_on_aws') WHERE key IN
-('crons_on_vercel', 'crons_on_aws')`. To run a cron locally through the server, set
-`SYSTEM_FLAG_crons_on_aws=true`. See `shared/http/cron-platform.ts`.
+Crons run on the AWS host (supercronic, from the schedule list in `vercel.json`). Vercel was deleted on
+6 Dec 2026, so only the AWS side of the gate matters: `proxy.ts` lets a scheduled `/api/cron/*` request
+through unless the `crons_on_aws` system flag is off (a pause switch, default on, so an unreadable flag
+never skips a run); while it is off it answers
+`200 {"skipped": true, "reason": "cron-platform-inactive"}`. `crons_on_vercel` no longer has any effect.
+On-demand jobs (`/api/cron/team-export`) are never gated. A flag change takes effect within
+the flags' 30 s cache. Locally they run through the server by default. See
+`shared/http/cron-platform.ts`.
