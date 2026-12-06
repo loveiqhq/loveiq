@@ -52,7 +52,7 @@
 **Order (observed):**
 
 1. React/Next.js imports (`next/script`, `next/font/google`)
-2. External packages (`resend`, `zod`)
+2. External packages (`stripe`, `zod`)
 3. Internal modules (`@shared/http/csrf`, `@shared/http/ratelimit`)
 4. Relative imports (`./WHero`)
 5. Type imports (`type { Metadata }`)

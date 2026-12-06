@@ -105,6 +105,6 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
   quotas, sending, holding).
 - `preferences-route.test.ts`: `POST /api/email-preferences` and what the page shows.
 - `open-route.test.ts`: `GET /api/email-preferences/open`.
-- `webhook-clicks.test.ts`: the Resend webhook's newsletter clicks.
+- `webhook-clicks.test.ts`: the email events' newsletter clicks (`shared/emails/events.ts`).
 
 The job runs on the production host only: staging's cron answers `skipped`.

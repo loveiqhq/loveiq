@@ -1,27 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The Resend webhook's newsletter clicks (app/api/resend/webhook/route.ts, recordMessageEvent):
+ * The email events' newsletter clicks (shared/emails/events.ts, recordMessageEvent):
  * a click on a newsletter email is kept once as "clicked" and once by the kind of link,
  * "clicked_main" or "clicked_other" (AP-Analytics' two CTRs). A click on its preferences or
  * unsubscribe link is someone leaving: nothing is kept and no "came back" ping goes. Every other
  * email keeps its one "clicked" row, as before.
  */
 
-const { mockFetch, mockVerify, mockAddToSuppression, mockNoteReaderReturn } = vi.hoisted(() => ({
+const { mockFetch, mockAddToSuppression, mockNoteReaderReturn } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
-  mockVerify: vi.fn(),
   mockAddToSuppression: vi.fn(),
   mockNoteReaderReturn: vi.fn(),
 }));
 
-vi.mock("svix", () => ({
-  Webhook: class {
-    verify(...args: unknown[]) {
-      return mockVerify(...args);
-    }
-  },
-}));
 vi.mock("@upstash/redis", () => ({ Redis: class {} }));
 vi.mock("@shared/http/fetch-with-timeout", () => ({
   fetchWithTimeout: (...args: unknown[]) => mockFetch(...args),
@@ -41,7 +33,7 @@ vi.mock("@features/attribution/server/return-ping", () => ({
   noteReaderReturn: (...args: unknown[]) => mockNoteReaderReturn(...args),
 }));
 
-import { POST } from "@/app/api/resend/webhook/route";
+import { handleEmailEvent, type EmailEvent } from "@shared/emails/events";
 import { flushAfterResponse } from "@shared/http/after-response";
 
 const EMAIL_ID = "4ef9a417-02e9-4d39-ad75-9611e0fcc33c";
@@ -49,18 +41,6 @@ const SITE = "https://www.loveiq.org";
 const MAIN = `${SITE}/report/rpt_SECRET?from=email&utm_source=email&utm_medium=newsletter&utm_campaign=nl_loveiq_2&utm_content=main`;
 const BOOK =
   "https://www.amazon.com/dp/1982165316?utm_source=email&utm_medium=newsletter&utm_campaign=nl_loveiq_3&utm_content=book_come_as_you_are";
-
-function request() {
-  return new Request(`${SITE}/api/resend/webhook`, {
-    method: "POST",
-    headers: {
-      "svix-id": `msg_${Math.random().toString(36).slice(2)}`,
-      "svix-timestamp": "1",
-      "svix-signature": "v1,x",
-    },
-    body: "{}",
-  });
-}
 
 /** A click on an email of the given stage, sent to its submission's own reader. */
 const click = (link: unknown, stage = "nl_loveiq_2", type = "email.clicked") => ({
@@ -87,16 +67,18 @@ const kept = () =>
 const lookedUp = () =>
   mockFetch.mock.calls.some((c) => String(c[0]).includes("/rest/v1/survey_submission?"));
 
+/** One delivery of the event, handed over as /api/ses/webhook does once it verifies. */
 async function deliver(payload: unknown) {
-  mockVerify.mockReturnValue(payload);
-  const res = await POST(request());
+  const res = await handleEmailEvent(
+    payload as EmailEvent,
+    `msg_${Math.random().toString(36).slice(2)}`
+  );
   await flushAfterResponse();
   return res;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
   process.env.SUPABASE_URL = "https://test.supabase.co";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
   mockAddToSuppression.mockResolvedValue(true);
@@ -122,7 +104,7 @@ const row = (eventType: string) => ({
   first_at: "2026-12-08T09:30:00.000Z",
 });
 
-describe("resend webhook: a newsletter email's clicks", () => {
+describe("email events: a newsletter email's clicks", () => {
   it("keeps a click on the main call to action as clicked and clicked_main, and hears the reader come back", async () => {
     expect((await deliver(click(MAIN))).status).toBe(200);
     expect(kept()).toEqual([row("clicked"), row("clicked_main")]);
@@ -169,7 +151,7 @@ describe("resend webhook: a newsletter email's clicks", () => {
   });
 });
 
-describe("resend webhook: every other email's clicks, unchanged", () => {
+describe("email events: every other email's clicks, unchanged", () => {
   it("keeps one clicked row, even for a link tagged as a main call to action", async () => {
     await deliver(click(MAIN, "72h_no_unlock"));
     expect(kept()).toEqual([{ ...row("clicked"), stage: "72h_no_unlock" }]);

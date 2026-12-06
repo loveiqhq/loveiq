@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The Resend webhook recording which A/B arm an email was sent with.
+ * The email events (shared/emails/events.ts, which /api/ses/webhook hands every verified event to)
+ * recording which A/B arm an email was sent with.
  *
  * This is the whole mechanism that makes the five email experiments readable.
  * Before 2026-09-19 `pickEmailVariant` picked a template and that was the end of
@@ -18,6 +19,7 @@ const {
   mockNoteReaderReturn,
 } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
+  // The event a delivery hands over once its signature verifies.
   mockVerify: vi.fn(),
   mockNotifySlack: vi.fn(),
   mockAddToSuppression: vi.fn(),
@@ -25,13 +27,6 @@ const {
   mockNoteReaderReturn: vi.fn(),
 }));
 
-vi.mock("svix", () => ({
-  Webhook: class {
-    verify(...args: unknown[]) {
-      return mockVerify(...args);
-    }
-  },
-}));
 vi.mock("@upstash/redis", () => ({ Redis: class {} }));
 vi.mock("@shared/http/fetch-with-timeout", () => ({
   fetchWithTimeout: (...args: unknown[]) => mockFetch(...args),
@@ -52,20 +47,13 @@ vi.mock("@features/attribution/server/return-ping", () => ({
   noteReaderReturn: (...args: unknown[]) => mockNoteReaderReturn(...args),
 }));
 
-import { POST } from "@/app/api/resend/webhook/route";
+import { handleEmailEvent, type EmailEvent } from "@shared/emails/events";
 import { flushAfterResponse } from "@shared/http/after-response";
 
-function request() {
-  return new Request("https://www.loveiq.org/api/resend/webhook", {
-    method: "POST",
-    headers: {
-      "svix-id": `msg_${Math.random().toString(36).slice(2)}`,
-      "svix-timestamp": "1",
-      "svix-signature": "v1,x",
-    },
-    body: "{}",
-  });
-}
+/** A delivery's own id, the replay guard's key (SES's: the SNS MessageId). */
+const request = () => `msg_${Math.random().toString(36).slice(2)}`;
+/** One delivery of mockVerify's event, handed over as /api/ses/webhook does once it verifies. */
+const POST = (eventId: string | null) => handleEmailEvent(mockVerify() as EmailEvent, eventId);
 
 /** The RPC call the webhook makes to bump a counter, if it made one. */
 function counterCall(): Record<string, unknown> | null {
@@ -76,10 +64,9 @@ function counterCall(): Record<string, unknown> | null {
   return JSON.parse((call[1] as { body: string }).body) as Record<string, unknown>;
 }
 
-describe("resend webhook: per-arm experiment counters", () => {
+describe("email events: per-arm experiment counters", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
     // The idempotency claim and the counter both go through fetchWithTimeout.
@@ -290,12 +277,7 @@ describe("resend webhook: per-arm experiment counters", () => {
       type: "email.clicked",
       data: { to: ["a@example.com"], tags: { exp: "invite", arm: "a" } },
     });
-    const noId = new Request("https://www.loveiq.org/api/resend/webhook", {
-      method: "POST",
-      headers: { "svix-timestamp": "1", "svix-signature": "v1,x" },
-      body: "{}",
-    });
-    const res = await POST(noId);
+    const res = await POST(null);
     expect(res.status).toBe(200);
     expect(counterCall()).toBeNull();
   });
@@ -361,7 +343,7 @@ describe("resend webhook: per-arm experiment counters", () => {
   });
 });
 
-describe("resend webhook: a send Resend suppressed", () => {
+describe("email events: a send Resend suppressed", () => {
   /**
    * Resend refuses to send to an address on its account suppression list and
    * reports it as email.suppressed. The event was ignored, so the address never
@@ -369,7 +351,6 @@ describe("resend webhook: a send Resend suppressed", () => {
    */
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
     mockFetch.mockResolvedValue({ ok: true, status: 201, headers: new Headers() });
@@ -391,7 +372,7 @@ describe("resend webhook: a send Resend suppressed", () => {
   });
 });
 
-describe("resend webhook: a suppression write that fails", () => {
+describe("email events: a suppression write that fails", () => {
   /**
    * The write used to come after the replay guard, and its failure was swallowed: the
    * event was claimed and answered 200, so Resend never retried, and a complaint lost
@@ -399,7 +380,6 @@ describe("resend webhook: a suppression write that fails", () => {
    */
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
     mockFetch.mockResolvedValue({ ok: true, status: 201, headers: new Headers() });
@@ -423,10 +403,9 @@ describe("resend webhook: a suppression write that fails", () => {
 
   it("processes the redelivery in full, once", async () => {
     mockAddToSuppression.mockResolvedValueOnce(false).mockResolvedValue(true);
-    const req = request();
-    const retry = new Request(req.url, { method: "POST", headers: req.headers, body: "{}" });
-    expect((await POST(req)).status).toBe(503);
-    expect((await POST(retry)).status).toBe(200);
+    const id = request();
+    expect((await POST(id)).status).toBe(503);
+    expect((await POST(id)).status).toBe(200);
     expect(mockAddToSuppression).toHaveBeenCalledTimes(2);
     expect(mockAddToSuppression).toHaveBeenLastCalledWith("a@example.com", "complaint");
     expect(claimed()).toBe(1);
@@ -442,14 +421,13 @@ describe("resend webhook: a suppression write that fails", () => {
   });
 });
 
-describe("resend webhook: which reason a suppression keeps", () => {
+describe("email events: which reason a suppression keeps", () => {
   /**
    * The upsert merges, so a bounce after a complaint used to relabel the address
    * "hard_bounce" and the complaint, the reason that matters, was lost.
    */
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
     mockFetch.mockResolvedValue({ ok: true, status: 201, headers: new Headers() });
@@ -471,7 +449,7 @@ describe("resend webhook: which reason a suppression keeps", () => {
   });
 });
 
-describe("resend webhook: each nurture email's own events", () => {
+describe("email events: each nurture email's own events", () => {
   /**
    * The nurture send tags every email with its stage and the reader's submission, and the
    * webhook keeps the email's delivery, opens and clicks by them (email_message_event): the
@@ -514,7 +492,6 @@ describe("resend webhook: each nurture email's own events", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
     route();
@@ -822,14 +799,13 @@ describe("resend webhook: each nurture email's own events", () => {
   });
 });
 
-describe("resend webhook: Mira nudge delivery and opens", () => {
+describe("email events: Mira nudge delivery and opens", () => {
   const NUDGE = "3f2b6c1e-8d4a-4b7e-9a10-2c5d6e7f8a9b";
   const nudgeCall = () =>
     mockFetch.mock.calls.find((c) => String(c[0]).includes("/rest/v1/mira_nudge?"));
 
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
     mockFetch.mockResolvedValue({ ok: true, status: 201, headers: new Headers() });
@@ -887,10 +863,9 @@ describe("resend webhook: Mira nudge delivery and opens", () => {
   });
 });
 
-describe("resend webhook: the claim names its email", () => {
+describe("email events: the claim names its email", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.RESEND_WEBHOOK_SECRET = "whsec_test";
     process.env.SUPABASE_URL = "https://test.supabase.co";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
     mockFetch.mockResolvedValue({ ok: true, status: 201, headers: new Headers() });

@@ -19,7 +19,6 @@ loveiq-web/
 │   │   ├── staging-login/route.ts    # Staging auth
 │   │   ├── stripe/webhook/route.ts   # Stripe webhook fulfillment
 │   │   ├── ses/webhook/route.ts      # Amazon SES (email) events, through SNS
-│   │   ├── resend/webhook/route.ts   # Resend (email) webhook, until the account closes
 │   │   ├── cron/                      # Scheduled jobs (Bearer CRON_SECRET)
 │   │   └── admin/                     # Admin panel API routes
 │   ├── admin/                  # Admin panel pages (Supabase Auth protected)
