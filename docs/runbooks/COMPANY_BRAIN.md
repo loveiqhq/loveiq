@@ -848,7 +848,7 @@ build.
 1. <https://api.slack.com/apps> → Create New App → From an app manifest → paste
    `docs/runbooks/slack-brain-manifest.yaml`.
 2. Copy the **Signing Secret** (Basic Information) and the **Bot User OAuth
-   Token** (Install App). Set both on Vercel and **redeploy**.
+   Token** (Install App). Set both in the app's secrets in AWS Parameter Store (`infra/host/README.md`, "App environment") and **redeploy**.
 3. Event Subscriptions → Enable Events → Request URL
    `https://www.loveiq.org/api/slack/events`. It should read "Verified"
    immediately; if not, the secret is not live in the running deployment.
@@ -1190,7 +1190,7 @@ each one into words.
   against live Slack on 2026-10-11 described the three newest in 27 seconds; the 15-second
   recording became four frames.
 - **Needs** the repository secret `SLACK_BRAIN_BOT_TOKEN`, the brain app's bot token that
-  Vercel already holds (`gh secret set SLACK_BRAIN_BOT_TOKEN -R loveiqhq/loveiq`). The run
+  the app already holds (`gh secret set SLACK_BRAIN_BOT_TOKEN -R loveiqhq/loveiq`). The run
   fails with "Missing repository secrets" until it is set. The app's scopes, read from
   `auth.test` on 2026-10-11, include `files:read`.
 - **To describe a file again**, delete its row (`source=slack`, `source_id=file:<id>`), and
@@ -1198,8 +1198,9 @@ each one into words.
 
 ### Google auth on production is keyless
 
-Production stores no Google credential at all. Vercel signs an OIDC token for every
-deployment into `VERCEL_OIDC_TOKEN`; Google trades that for a token of its own
+Production stores no Google credential at all. Since 3 Dec 2026 the AWS host's
+`google-token` container asks AWS STS for a signed web-identity token (Vercel's
+`VERCEL_OIDC_TOKEN` did this before); Google trades that for a token of its own
 through a Workload Identity Pool, and that token impersonates `ga4-reader`, which is
 what actually holds GA4 Viewer, Search Console Full and any shared Drive folders.
 
@@ -1212,23 +1213,23 @@ re-consent, which is the only arrangement that can actually stay in sync.
 
 What exists, all on project `loveiq-brain`:
 
-| Piece               | Value                                                                       |
-| ------------------- | --------------------------------------------------------------------------- |
-| Pool                | `vercel` (global)                                                           |
-| Provider            | `vercel-oidc`, issuer `https://oidc.vercel.com/loveiq`                      |
-| Allowed audience    | `https://vercel.com/loveiq`                                                 |
-| Attribute condition | subject must start `owner:loveiq:project:loveiq-web:environment:production` |
-| Binding             | `ga4-reader` grants `roles/iam.workloadIdentityUser` to that one subject    |
+| Piece               | Value                                                                      |
+| ------------------- | -------------------------------------------------------------------------- |
+| Pool                | `aws-hosts` (global)                                                       |
+| Provider            | one per stage (`prod`, `staging`)                                          |
+| Allowed audience    | the provider's path, set as `HOST_GOOGLE_WIF_AUDIENCE` in the app secret   |
+| Attribute condition | admits only that stage's host role (`infra/lib/config.ts`)                 |
+| Binding             | `ga4-reader` grants `roles/iam.workloadIdentityUser` to the federated host |
 
-The condition is the security boundary: a PREVIEW deployment, a different project or
-another team gets a token STS will refuse, so this cannot be borrowed by anything
+The condition is the security boundary: a different host, stage or
+account gets a token STS will refuse, so this cannot be borrowed by anything
 else in the account.
 
-Two env vars on production only — `GOOGLE_WORKLOAD_IDENTITY_AUDIENCE` and
+Two env vars on the AWS hosts — `GOOGLE_WORKLOAD_IDENTITY_AUDIENCE` and
 `GOOGLE_IMPERSONATE_SERVICE_ACCOUNT`. Neither is a secret: one is a resource path,
 one an email.
 
-**Proved with a real token, not just unit tests.** `vercel env pull
+**Proved with a real token, not just unit tests (on Vercel, before 3 Dec 2026).** `vercel env pull
 --environment=development` yields a genuine Vercel OIDC token, and its claims match
 the provider exactly (`iss https://oidc.vercel.com/loveiq`, `aud
 https://vercel.com/loveiq`, `sub owner:loveiq:project:loveiq-web:environment:development`).
@@ -1254,7 +1255,7 @@ a stale pool config degrades to the previous path rather than to no access.
 need a language model, and since 2026-09-24 the model is the Claude Team plan we already
 pay for rather than an API key. Only the `claude` binary may use a subscription:
 `claude setup-token` mints a one-year `CLAUDE_CODE_OAUTH_TOKEN`, and Anthropic's terms
-allow it only in the unmodified binary, never in our own API calls. Vercel has no
+allow it only in the unmodified binary, never in our own API calls. The app host has no
 `claude` binary, so `.github/workflows/brain-daily.yml` runs both jobs:
 `scripts/brain-cron.ts` calls the same route handlers in-process with
 `BRAIN_LLM_CLI=claude`. The day claim, the `cron_run` row, the Slack post and the stall
@@ -1271,7 +1272,7 @@ watch behave exactly as they did on Vercel.
   after the seat (repository variable `CLAUDE_TOKEN_OWNER_SLACK_ID`, Eman). The limit resets
   on its own; run the job again from Actions once it has. On 2026-09-19 `generate-fix`
   stopped on "You've hit your session limit" for exactly this reason.
-- **Vercel's clock starts them.** GitHub's own schedule starts this repo's workflows 4.5 to
+- **The AWS host's cron starts them.** GitHub's own schedule starts this repo's workflows 4.5 to
   5.5 hours late and drops some (measured 2026-09-25: health-monitor due 08:00 ran ~13:20;
   the Night Shift due 00:30 ran 05:08), and on 2026-09-28 the miner ran 8.5 hours late.
   Since 2026-09-28 `/api/cron/start-github-jobs` starts every job in `brain-daily.yml`
@@ -1294,8 +1295,7 @@ watch behave exactly as they did on Vercel.
   `SLACK_BRAIN_BOT_TOKEN`. The run fails when any is missing:
   without the brain webhook the brief would be marked delivered into nothing. Any failure
   posts one line to the brain channel with a link to the run.
-  `SLACK_OPS_WEBHOOK_URL` is deliberately absent: it is marked sensitive in Vercel and cannot
-  be read back out, so the logger's own mirror to Slack stays off here and nothing is
+  `SLACK_OPS_WEBHOOK_URL` is deliberately absent: it is an app secret in AWS Parameter Store, not a repository secret, so the logger's own mirror to Slack stays off here and nothing is
   reported twice.
 - **Previewing a brief.** Run the workflow by hand with `dry_run` ticked, or locally
   `BRAIN_LLM_CLI=claude npx tsx --env-file=.env.local scripts/brain-cron.ts brain-brief --dry-run "?day=YYYY-MM-DD"`.
@@ -1348,7 +1348,7 @@ The stall watcher expects all three every eight days. Run it by hand with
 
 ### Calls into the Notion CRM
 
-Every two hours `brain-crm` (Vercel) files each recorded call with someone on the Notion
+Every two hours `brain-crm` (the AWS host's cron) files each recorded call with someone on the Notion
 board "Therapists & Coaches" as a row in "Feedback Sessions" (plan item A17), and writes a
 notice for each one. It is `file_call_notes` with `dry_run: false` over the last fourteen
 days, so a skipped run is caught up by the next.
@@ -1411,7 +1411,7 @@ What the brain notices on its own reaches people in Claude, not only in a Slack 
   runs only for someone with `LOVEIQ_MCP_TOKEN` in their environment or `.env.local`, and
   prints nothing on any error or after five seconds.
 
-### The job that runs on a laptop, not on Vercel
+### The job that runs on a laptop, not on the app host
 
 WhatsApp is driven by a launchd agent on Eman's machine, `org.loveiq.whatsapp-sync`,
 every five minutes, from a SEPARATE checkout at `~/.loveiq-brain`. It does not appear in
@@ -1452,7 +1452,7 @@ member of the group whose nightly encrypted backup is read. It needs hardware, s
 not chosen.
 
 The embedding backfill ran the same way (`org.loveiq.reembed`, every fifteen minutes)
-until 2026-09-26. It is now the `brain-embed.yml` GitHub job, which Vercel's clock
+until 2026-09-26. It is now the `brain-embed.yml` GitHub job, which the AWS host's cron
 starts every hour (see "Keeping up" under Embeddings), and the launchd agent is retired.
 
 **That checkout silently went 365 commits behind**, which is how it was found on
@@ -1482,7 +1482,7 @@ uses) and `gcloud auth application-default login` (what client libraries and the
 GA4 MCP use).
 
 Production never sees this, which is why its crons keep working while a laptop's
-stop: prod holds no Google credential at all and federates a Vercel OIDC token
+stop: prod holds no Google credential at all and federates the host's web-identity token
 instead. There is no user session to expire.
 
 To clear it now — both, because they are separate credentials:
@@ -1907,7 +1907,7 @@ reading it.
 ### Gmail: what production needs that a laptop does not
 
 Reaching colleagues' mail needs domain-wide delegation, and delegation needs TWO
-environment variables that are easy to have locally and forget in Vercel:
+environment variables that are easy to have locally and forget in the app's secrets:
 
 ```text
 GOOGLE_WORKSPACE_ADMIN=ec@loveiq.org
@@ -1920,8 +1920,8 @@ Gmail answers `400 "Precondition check failed"` to every listing. The cause is t
 steps away from the symptom, which is why it went unnoticed from 29 to 30 August
 while the corpus sat frozen at 9,061 chunks.
 
-**This is exactly the shape to expect again.** The base Google credential — Vercel's
-OIDC token federated to the service account — is a DIFFERENT credential from the
+**This is exactly the shape to expect again.** The base Google credential — the host's
+web-identity token federated to the service account — is a DIFFERENT credential from the
 one a laptop uses, and it can reach less. Drive has the same split: run locally with
 a person's credential it sees 512 documents; run in production as the service
 account it sees 24, and only the mass-delete guard stops each run from sweeping the
@@ -1988,7 +1988,7 @@ at 08:52 in Berlin, read "06:52". The title and each message line show Berlin ti
 `meta.at` holds the moment the conversation opened, and it is filed (`period_end`) under that
 moment's Berlin day.
 
-**It runs every five minutes on Eman's Mac**, not on Vercel — there is no server that can see a
+**It runs every five minutes on Eman's Mac**, not on the app host — there is no server that can see a
 WhatsApp Desktop database. `list_sources` says so rather than showing an empty slot
 where a cron should be.
 
@@ -2058,9 +2058,9 @@ representative sample to build its lists and degrades as the corpus outgrows wha
 it was trained on; HNSW has no training step, so it stays correct as sources are
 added.
 
-The vectors are computed by the `brain-embed` Supabase edge function. That is the
+The vectors are computed by the `brain-embed` edge function, run by the `embed` container (Supabase's edge runtime) on the app host. That is the
 whole reason this costs nothing and leaks nothing: the model runs inside our own
-Supabase project, so no chunk is ever sent to an embedding API and there is no
+infrastructure, so no chunk is ever sent to an embedding API and there is no
 per-token bill.
 
 **Postgres cannot run the model**, so `brain_search` does not embed anything. The
@@ -2323,8 +2323,8 @@ boundary was drawn by the people in them rather than by the company.
 ### Known limitations, deliberately accepted
 
 - ~~**No embeddings.**~~ Fixed 2026-08-30. Every chunk carries a 384-dim
-  `gte-small` vector (`halfvec`, HNSW, cosine), computed by a Supabase edge
-  function so the corpus never leaves our own infrastructure and there is no
+  `gte-small` vector (`halfvec`, HNSW, cosine), computed by the `brain-embed` edge
+  function on the app host so the corpus never leaves our own infrastructure and there is no
   per-token bill. `brain_search` takes the query vector as an optional fourth
   argument; a null vector degrades it to exactly the previous lexical behaviour,
   so an embedding outage costs recall rather than search. New chunks are embedded

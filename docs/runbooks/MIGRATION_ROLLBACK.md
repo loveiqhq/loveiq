@@ -142,12 +142,12 @@ Before running any forward migration on prod, confirm:
 ## Tested-against-prod-snapshot drill
 
 Before merging a high-risk migration (data rewrite or FK change), run it against a
-recent prod snapshot in a Supabase branch:
+recent prod snapshot in a throwaway RDS instance:
 
-1. Restore PITR to a branch as of "yesterday".
+1. Restore production point-in-time to a new instance as of "yesterday" (`infra/db/README.md`, "A new instance").
 2. Apply the forward migration. Capture row counts before and after.
 3. Apply the rollback. Confirm row counts return to step-1 values.
-4. Drop the branch. Attach the row-count diff to the PR description.
+4. Delete the instance. Attach the row-count diff to the PR description.
 
 This is the loop the V9 migration **should have** run before being marked
 "ready for staging." Future migrations of similar risk class must run it.

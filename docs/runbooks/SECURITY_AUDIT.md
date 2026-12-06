@@ -169,14 +169,14 @@ _None currently open — CSP nonce implementation still recommended for defense-
 #### RISK-H1: In-Memory Rate Limiting — IMPLEMENTED ✅
 
 - **Status:** RESOLVED (2026-01)
-- **Fix:** Supabase-backed persistent rate limiting in `shared/http/ratelimit.ts`
+- **Fix:** Supabase-backed persistent rate limiting in `shared/http/ratelimit.ts` (since moved to Redis on the AWS hosts)
 - **Verification:** Rate limits persist across server restarts/redeploys
 
 #### RISK-H2: X-Forwarded-For Header Spoofing — MITIGATED ✅
 
 - **Status:** RESOLVED (2026-03)
 - **Location:** `shared/http/ratelimit.ts`
-- **Fix:** `getClientIp()` trusts only `x-real-ip`, which Vercel sets to the actual client IP and strips any client-provided value. `X-Forwarded-For` is intentionally ignored (attacker-controlled).
+- **Fix:** `getClientIp()` trusts only `x-real-ip`, which Caddy on the AWS host sets to the actual client IP, replacing any client-provided value (on Vercel, the platform did). `X-Forwarded-For` is intentionally ignored (attacker-controlled).
 - **Verification:** Unit tests in `shared/http/tests/ratelimit.test.ts` confirm header trust behavior.
 
 #### RISK-H3: npm Dependency Vulnerability — RESOLVED ✅

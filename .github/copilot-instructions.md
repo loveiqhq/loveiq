@@ -18,7 +18,7 @@ Before suggesting code, understand:
 ## 🎯 Project Context
 
 **Type:** Next.js 16 App Router marketing site
-**Stack:** TypeScript, React, Tailwind CSS, Supabase, Amazon SES
+**Stack:** TypeScript, React, Tailwind CSS, PostgreSQL on AWS (RDS), Amazon SES
 **Purpose:** Pre-launch marketing with assessment funnel + contact form
 **Auth:** No end-user auth; admin panel uses Supabase Auth (one team password since 2026-11-22)
 

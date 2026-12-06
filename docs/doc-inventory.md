@@ -56,7 +56,7 @@ This inventory tracks the canonical project documentation set. It excludes tool-
 | `docs/runbooks/DEVELOPMENT.md`        | Local setup and troubleshooting | `package.json`, `.env.example`, `.github/workflows/ci.yml`, `proxy.ts`, `app/api/**`                            | `CODEOWNERS` |
 | `docs/runbooks/SECURITY.md`           | Security policy and operations  | `.env.example`, `proxy.ts`, `shared/http/csrf.ts`, `shared/http/ratelimit.ts`, `.github/workflows/security.yml` | `CODEOWNERS` |
 | `docs/runbooks/SECURITY_AUDIT.md`     | Security audit snapshot         | Security posture at audit time                                                                                  | `CODEOWNERS` |
-| `docs/runbooks/DISASTER_RECOVERY.md`  | Disaster recovery runbook       | Supabase backups, deploy/rollback procedures                                                                    | `CODEOWNERS` |
+| `docs/runbooks/DISASTER_RECOVERY.md`  | Disaster recovery runbook       | Database backups, deploy/rollback procedures                                                                    | `CODEOWNERS` |
 | `docs/runbooks/MIGRATION_ROLLBACK.md` | Migration rollback runbook      | `supabase/migrations/`, `supabase/ROLLBACK.md`                                                                  | `CODEOWNERS` |
 
 ## docs/compliance/

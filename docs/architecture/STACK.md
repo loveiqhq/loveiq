@@ -61,7 +61,7 @@
 
 **Observability:**
 
-- @vercel/otel — OpenTelemetry for Vercel
+- @vercel/otel — OpenTelemetry setup (the package outlived Vercel hosting)
 - pino — structured logging (`shared/observability/logger.ts`)
 - web-vitals — Core Web Vitals reporting (`shared/ui/WebVitals.tsx`)
 
@@ -102,7 +102,7 @@
 
 **Production:**
 
-- Vercel-ready (Next.js optimized)
+- Next.js standalone Docker image on AWS
 - Strict CSP headers configured in `proxy.ts`
 - HSTS, X-Frame-Options, and other security headers enabled
 

@@ -3,7 +3,7 @@
 ## Project Overview
 
 **Type:** Next.js 16 App Router marketing website
-**Stack:** TypeScript + React + Tailwind CSS + Supabase + Amazon SES
+**Stack:** TypeScript + React + Tailwind CSS + PostgreSQL on AWS (RDS) + Amazon SES
 **Purpose:** Pre-launch marketing with assessment funnel + contact form
 **Authentication:** None
 
