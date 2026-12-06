@@ -69,6 +69,15 @@ describe("database", () => {
     });
   });
 
+  it("warns of low memory under 10% free, 5% on a 1 GiB instance (staging flapped at 10%)", () => {
+    const threshold = (t: typeof prod.data) =>
+      Object.values(t.findResources("AWS::CloudWatch::Alarm"))
+        .map((a) => a.Properties)
+        .find((p) => p.MetricName === "FreeableMemory").Threshold;
+    expect(threshold(prod.data)).toBeCloseTo(2048 * 0.1 * 1024 ** 2);
+    expect(threshold(staging.data)).toBeCloseTo(1024 * 0.05 * 1024 ** 2);
+  });
+
   it("opens no port to any address range", () => {
     expect(json(prod.data)).not.toMatch(/"CidrIp(v6)?":"(0\.0\.0\.0\/0|::\/0)"[^}]*"FromPort"/);
     prod.host.hasResourceProperties("AWS::EC2::SecurityGroupIngress", {
