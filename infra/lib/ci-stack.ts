@@ -152,6 +152,15 @@ export class CiStack extends Stack {
           resources: [`arn:aws:ssm:${this.region}:${this.account}:session/\${aws:userid}-*`],
         })
       );
+      // From 28 May 2027 Session Manager checks the data channel against IAM too (AWS Health notice, 5 Dec 2026):
+      // without this the tunnel stops opening and the nightly backup fails. Only sessions this role started (AWS's sample).
+      backupRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ["ssmmessages:OpenDataChannel"],
+          resources: [`arn:aws:ssm:${this.region}:${this.account}:session/*`],
+          conditions: { StringEquals: { "ssm:resourceTag/aws:ssmmessages:session-id": `\${aws:userid}` } },
+        })
+      );
     }
     Tags.of(this).add("stage", cfg.stage);
   }
