@@ -1249,7 +1249,7 @@ export async function fetchGlossary(
              extract(argMinIf(properties.$pathname, timestamp, event = '$pageview'), ${slug}) AS slug,
              countIf(event = 'survey_started') AS started
       FROM events
-      WHERE event IN ('$pageview', 'survey_started') AND $session_id != '' AND ${range}
+      WHERE event IN ('$pageview', 'survey_started') AND notEmpty($session_id) AND ${range}
       GROUP BY sid
       HAVING slug != ''
     )
