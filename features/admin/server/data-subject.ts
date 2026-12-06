@@ -65,7 +65,6 @@
  */
 
 import { createHash } from "crypto";
-import { Resend } from "resend";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { deleteAccount } from "@features/mira/server/store";
 import logger from "@shared/observability/logger";
@@ -497,38 +496,6 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
 }
 
 /**
- * The Resend marketing list holds the email and first name too, so erasure has
- * to delete the contact there. Tried whether or not a list is configured: a
- * contact outlives a config change. not_found means they were never a contact.
- *
- * ponytail: remove when the Resend account is closed (Dec 2026), with the resend dependency and
- * RESEND_API_KEY: nothing adds contacts since 5 Dec 2026, but the list keeps the old ones until then.
- */
-async function deleteResendContact(emailNorm: string, result: DsrResult): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const manual = "delete the contact by hand in the Resend dashboard";
-  if (!apiKey) {
-    // Said, not skipped: the list still holds contacts, so erasure is not done until someone acts.
-    result.warnings.push(`Resend contact not deleted: key missing, so ${manual}`);
-    return;
-  }
-  try {
-    // The SDK returns API errors instead of throwing.
-    const { error } = await new Resend(apiKey).contacts.remove({ email: emailNorm });
-    if (error && error.name !== "not_found") {
-      logger.warn(
-        { name: error.name, statusCode: error.statusCode },
-        "DSR: Resend contact delete failed"
-      );
-      result.warnings.push(`Resend contact not deleted (${error.message}): ${manual}`);
-    }
-  } catch (err) {
-    logger.warn({ err }, "DSR: Resend contact delete threw");
-    result.warnings.push(`Resend contact not deleted (request failed): ${manual}`);
-  }
-}
-
-/**
  * #expert-talks (Survey 2.0's free expert talk, features/survey/server/expertTalkPost.ts): a Yes
  * on 17004 with a number was posted to a Slack channel this delete can't reach, and privacy policy
  * §9 promises that post goes too. So the delete names each survey whose post to remove by hand,
@@ -587,7 +554,6 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
     "wl",
     result
   );
-  await deleteResendContact(emailNorm, result);
   // booking_event stores the Calendly invitee email (plain column) + name/email
   // inside the `raw` jsonb. Its survey_submission_id/personal_report_id FKs are
   // ON DELETE SET NULL, so the cascade below would orphan — not erase — this PII.

@@ -321,8 +321,8 @@ export default function PrivacyPolicyPage() {
                   Email Service (SES), in Frankfurt, Germany. The same safeguards as in 7.1 apply.
                 </li>
                 <li>
-                  Resend Inc. (USA) - sent our emails before Amazon SES. It keeps its records of
-                  them and a contact list until December 2026, when we close our account.
+                  Resend Inc. (USA) - sent our emails until 5 December 2026. We closed that account
+                  on 6 December 2026.
                 </li>
               </ul>
               <p className="mb-4">

@@ -112,8 +112,8 @@ export async function addToSuppression(
       logger.error({ status: res.status, email, reason }, "Suppression insert refused");
     }
   } catch (err) {
-    // warn-not-error: the caller sees `false` and retries (the Resend webhook
-    // answers 503, so Svix redelivers), so a transient failure is recoverable. Sustained outage
+    // warn-not-error: the caller sees `false` and retries (the SES webhook
+    // answers 503, so SNS redelivers), so a transient failure is recoverable. Sustained outage
     // surfaces via the daily tech-digest service-health section. Avoids
     // amplifying every bounce-processing blip into an api_5xx Slack page.
     logger.warn({ err, email, reason }, "Failed to add email to suppression list");

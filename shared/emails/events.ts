@@ -2,8 +2,8 @@
  * What an email event does, whichever provider sent it: the suppression a bounce or complaint
  * calls for, the replay guard, the A/B counters, each email's own events (email_message_event),
  * the newsletter's clicks by link, a Mira nudge's delivery and first open, the reader-came-back
- * ping and the ops alerts. /api/resend/webhook hands over Resend's events as they come;
- * /api/ses/webhook maps Amazon SES's into the same shape first (shared/emails/sns.ts).
+ * ping and the ops alerts. /api/ses/webhook hands over Amazon SES's events, mapped first into
+ * the shape Resend's webhook used (shared/emails/sns.ts).
  */
 import { NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";

@@ -58,7 +58,6 @@
 - Lenis — smooth scroll library (`shared/ui/SmoothScroll.tsx`)
 - Stripe — checkout + webhooks (`features/checkout/server/`, `app/api/stripe/webhook/route.ts`)
 - @upstash/redis — rate-limiter backing store (`shared/http/ratelimit.ts`)
-- svix — webhook signature verification (Resend webhook)
 
 **Observability:**
 
