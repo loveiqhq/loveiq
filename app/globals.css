@@ -1234,7 +1234,8 @@ input.autofill-dark:-internal-autofill-previewed {
   }
 }
 
-/* Survey confirmation animations */
+/* Survey confirmation animations. checkmark-draw also draws the contact form's sent check
+   (features/about/ui/ContactSection.tsx): it suits any path shorter than its 24. */
 @keyframes checkmark-draw {
   from {
     stroke-dashoffset: 24;
