@@ -10,6 +10,7 @@ import { buildBackup, buildStage } from "../lib/app";
 import { BACKUP_EXPIRY_DAYS, BACKUP_LOCK_DAYS } from "../lib/backup-stack";
 import { repositoryName, stageConfig } from "../lib/config";
 import { HOST_AMI, POSTHOG_EU_EGRESS } from "../lib/host-stack";
+import { COMPANY_SITES, siteRequestSource, type StaticSite } from "../lib/sites-stack";
 
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
@@ -814,5 +815,124 @@ describe("database backup tunnel", () => {
     expect(JSON.stringify(start.Resource)).toContain("document/LoveIQ-DbTunnel-prod");
     expect(JSON.stringify(start.Resource)).not.toContain("AWS-StartPortForwarding");
     staging.ci.resourceCountIs("AWS::SSM::Document", 0);
+  });
+});
+
+describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
+  // Each case was measured on the live Vercel sites before the move (scratch probe, 6 Dec 2026).
+  type Out = { uri?: string; status?: number; location?: string };
+  const run = (
+    site: StaticSite,
+    uri: string,
+    host = site.domain,
+    qs: Record<string, string> = {}
+  ): Out => {
+    const handler = new Function(`${siteRequestSource(site)}; return handler;`)() as (
+      e: unknown
+    ) => {
+      uri?: string;
+      statusCode?: number;
+      headers?: Record<string, { value: string }>;
+    };
+    const querystring = Object.fromEntries(Object.entries(qs).map(([k, v]) => [k, { value: v }]));
+    const r = handler({ request: { uri, querystring, headers: { host: { value: host } } } });
+    return r.statusCode
+      ? { status: r.statusCode, location: r.headers?.location?.value }
+      : { uri: r.uri };
+  };
+  const ap = COMPANY_SITES.find((s) => s.domain === "appliedpsychometrics.org")!;
+  const novu = COMPANY_SITES.find((s) => s.domain === "novutalent.com")!;
+
+  it("serves clean URLs and 308s the .html, /index and trailing-slash forms, as Vercel did", () => {
+    expect(run(ap, "/")).toEqual({ uri: "/index.html" });
+    expect(run(ap, "/privacy")).toEqual({ uri: "/privacy.html" });
+    expect(run(ap, "/404")).toEqual({ uri: "/404.html" });
+    expect(run(ap, "/does-not-exist")).toEqual({ uri: "/does-not-exist.html" });
+    expect(run(ap, "/robots.txt")).toEqual({ uri: "/robots.txt" });
+    expect(run(ap, "/fonts/inter.woff2")).toEqual({ uri: "/fonts/inter.woff2" });
+    expect(run(ap, "/index.html")).toEqual({ status: 308, location: "/" });
+    expect(run(ap, "/index")).toEqual({ status: 308, location: "/" });
+    expect(run(ap, "/privacy.html")).toEqual({ status: 308, location: "/privacy" });
+    expect(run(ap, "/privacy/")).toEqual({ status: 308, location: "/privacy" });
+    expect(run(ap, "/404.html")).toEqual({ status: 308, location: "/404" });
+    expect(run(novu, "/imprint.html")).toEqual({ status: 308, location: "/imprint" });
+  });
+
+  it("keeps each site's vercel.json redirects, status and query string included", () => {
+    expect(run(ap, "/impressum", ap.domain, { x: "1" })).toEqual({
+      status: 308,
+      location: "/imprint?x=1",
+    });
+    expect(run(ap, "/legal")).toEqual({ status: 308, location: "/imprint" });
+    expect(run(ap, "/datenschutz")).toEqual({ status: 308, location: "/privacy" });
+    expect(run(ap, "/privacy-policy")).toEqual({ status: 308, location: "/privacy" });
+    expect(run(novu, "/imprint")).toEqual({
+      status: 307,
+      location: "https://appliedpsychometrics.org/imprint",
+    });
+    expect(run(novu, "/impressum", novu.domain, { x: "1" })).toEqual({
+      status: 307,
+      location: "https://appliedpsychometrics.org/imprint?x=1",
+    });
+    expect(run(novu, "/datenschutz")).toEqual({ status: 307, location: "/privacy" });
+    expect(run(novu, "/legal")).toEqual({ uri: "/legal.html" }); // no such redirect there: 404
+  });
+
+  it("308s www to the apex with path and query", () => {
+    expect(run(ap, "/privacy", "www.appliedpsychometrics.org", { q: "1" })).toEqual({
+      status: 308,
+      location: "https://appliedpsychometrics.org/privacy?q=1",
+    });
+    expect(run(novu, "/", "www.novutalent.com")).toEqual({
+      status: 308,
+      location: "https://novutalent.com/",
+    });
+  });
+
+  const sites = prod.sites!;
+  it("gives each site its apex and www on one certificate, behind CloudFront with its headers", () => {
+    for (const s of COMPANY_SITES) {
+      sites.hasResourceProperties("AWS::CertificateManager::Certificate", {
+        DomainName: s.domain,
+        SubjectAlternativeNames: [`www.${s.domain}`],
+        ValidationMethod: "DNS",
+      });
+      sites.hasResourceProperties("AWS::CloudFront::Distribution", {
+        DistributionConfig: Match.objectLike({ Aliases: [s.domain, `www.${s.domain}`] }),
+      });
+      sites.hasResourceProperties("AWS::CloudFront::ResponseHeadersPolicy", {
+        ResponseHeadersPolicyConfig: Match.objectLike({
+          SecurityHeadersConfig: Match.objectLike({
+            ContentSecurityPolicy: { ContentSecurityPolicy: s.csp, Override: true },
+            StrictTransportSecurity: Match.objectLike({ AccessControlMaxAgeSec: 63072000 }),
+          }),
+        }),
+      });
+    }
+    expect(staging.sites).toBeUndefined();
+  });
+
+  it("lets only each repository's main branch deploy, to its own bucket and distribution", () => {
+    for (const s of COMPANY_SITES) {
+      sites.hasResourceProperties("AWS::IAM::Role", {
+        RoleName: `loveiq-site-deploy-${s.domain.replace(/\./g, "-")}`,
+        AssumeRolePolicyDocument: Match.objectLike({
+          Statement: [
+            Match.objectLike({
+              Condition: {
+                StringEquals: {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": s.githubSubject,
+                },
+              },
+            }),
+          ],
+        }),
+      });
+      expect(s.githubSubject).toMatch(
+        /^repo:loveiqhq@250740810\/[a-z-]+@\d+:ref:refs\/heads\/main$/
+      );
+    }
+    sites.resourceCountIs("AWS::IAM::OIDCProvider", 0); // the account's one, made by staging's Ci
   });
 });
