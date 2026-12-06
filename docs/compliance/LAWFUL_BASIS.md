@@ -58,7 +58,7 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 
 - **Data**: recipient email, first_name, signed unsubscribe token, content
 - **Basis**: (b) contract — the email IS what the user paid for / requested
-- **Retention**: Amazon SES's processor-side log per the AWS DPA (Resend's for the emails it sent until 2026-12-05; we closed that account on 2026-12-06), opens and clicks included: Amazon SES's tracking is on for every email, as Resend's was, so these emails carry the open image and wrapped links too (owner decision 2026-10-14, see A6). On our side only daily totals of opens and clicks (Upstash, 8 days); no per-message copy. Suppression rows kept (intentional retention for compliance).
+- **Retention**: Amazon SES's processor-side log per the AWS DPA (Resend's for the emails it sent until 2026-12-05; we closed that account on 2026-12-06), opens and clicks included: Amazon SES's tracking is on for every email, as Resend's was, so these emails carry the open image and wrapped links too (owner decision 2026-10-14, see A6). On our side only daily totals of opens and clicks (8 days, in our own Redis on AWS since 2026-12-06; Upstash before); no per-message copy. Suppression rows kept (intentional retention for compliance).
 
 ### A6 — Marketing email (nurture sequence)
 
@@ -81,7 +81,7 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 - **Data**: an opaque entitlement token (httpOnly cookie, 30 days), the email Stripe collects at checkout, the price shown and paid, the Stripe session and payment intent, the visit's attribution (`utm_tracker`), and when it was paid and claimed (`prepaid_report_access`)
 - **Basis**: (b) contract: the buyer pays for a survey and a report delivered after it, and the row is how the paid survey is identified and the confirmation email (with the link back to the survey) is sent
 - **Retention**: with the payment, for accounting; DSAR erasure strips `customer_email` and `utm_tracker`, export returns the rows without the token
-- **Subprocessors**: Stripe, Amazon SES (the confirmation email), Supabase
+- **Subprocessors**: Stripe, Amazon SES (the confirmation email), AWS
 
 ### A8 — Engagement analytics
 

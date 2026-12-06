@@ -29,7 +29,7 @@ const RECIPIENTS = [
   },
   {
     who: "Amazon Web Services (AWS)",
-    role: "Processor. Hosts the site, our database and sign-in; our servers run in Frankfurt.",
+    role: "Processor. Hosts the site, our database, sign-in and the counters against abuse; our servers run in Frankfurt.",
     gets: "Everything Mira saves about you, as listed above. Your IP address, browser details and the pages you open. Your messages pass through.",
     basis:
       "Our contract with you; our legitimate interest; for what Mira saves, as for each kind of data above",
@@ -38,8 +38,8 @@ const RECIPIENTS = [
   },
   {
     who: "Supabase and Vercel",
-    role: "Processors. Our database and hosting until 4 December 2026.",
-    gets: "Supabase keeps a copy of our database from that day, so everything Mira had saved by then. Vercel keeps our encrypted backups. We delete both in December 2026.",
+    role: "Processors. Our database and hosting until 4 December 2026. On 6 December 2026 we deleted our database at Supabase and our website at Vercel, with the encrypted backups Vercel stored.",
+    gets: "What Mira had saved about you by 4 December 2026. We keep a final encrypted copy of that database in our own backup storage at AWS in Frankfurt. Like our other backups, it is deleted within 30 days.",
     basis: "As for each kind of data above",
     where:
       "Supabase: Zurich, Switzerland, which the EU recognises as safe (adequacy decision). Vercel: Frankfurt, Germany. Vercel is a US company: EU-US Data Privacy Framework and EU standard contractual clauses.",
@@ -61,7 +61,7 @@ const RECIPIENTS = [
   },
   {
     who: "Upstash",
-    role: "Processor. Short-lived counters that stop abuse.",
+    role: "Processor. Until 6 December 2026, it kept the short-lived counters that stop abuse. We deleted our databases there that day.",
     gets: "Your IP address, email address or browser id.",
     basis: "Our legitimate interest",
     where: "USA / EU. EU standard contractual clauses.",
@@ -163,6 +163,8 @@ const COLUMNS = [
  * deleted from its history once sent; the voice on the device downloads its files from Hugging Face.
  * 5 Dec 2026: Amazon SES sends every email, from Frankfurt (docs/compliance/ROPA.md, 2026-12-05).
  * 6 Dec 2026: the Resend account is closed (docs/compliance/ROPA.md, 2026-12-06).
+ * 6 Dec 2026: our Supabase and Vercel projects, Vercel's backups and the Upstash databases are
+ * deleted; the counters against abuse run on AWS (docs/compliance/ROPA.md, 2026-12-06).
  */
 export default function MiraPrivacyPage() {
   return (
