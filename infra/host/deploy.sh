@@ -130,6 +130,8 @@ jq -r '"Authorization: Bearer \(.CRON_SECRET // error("CRON_SECRET missing"))"' 
 HOST_KV=$(jq -r 'to_entries[] | select(.key | startswith("HOST_")) | select(.key != "HOST_SITE_HOSTS") | "\(.key[5:])=\(.value | tostring)"' <<<"$APP_JSON")
 SITE_HOSTS=$(jq -r '.HOST_SITE_HOSTS // empty' <<<"$APP_JSON")
 [[ -n $SITE_HOSTS ]] || die "HOST_SITE_HOSTS missing from the app secret"
+# docker-compose.yml needs SRH_TOKEN (srh, the app's Redis bridge) for every command, rollback too.
+grep -q '^SRH_TOKEN=.' <<<"$HOST_KV" || die "HOST_SRH_TOKEN missing from the app parameters"
 unset APP_JSON
 
 # --- state: which color serves now ---------------------------------------------------------------
@@ -280,7 +282,7 @@ in_flight() { # requests Caddy is currently proxying to $1 (blue|green); 0 if un
 
 # --- 1. supporting services (web_* and jobs are managed below) ----------------------------------
 dc build -q caddy cron
-dc up -d --no-build cron vector google-token caddy
+dc up -d --no-build cron vector google-token caddy redis srh
 if [[ -n $DB_UPSTREAM ]]; then
   # The local services only once their database settings exist (they are needed before the flip too, to test).
   if grep -q '^PGRST_DB_URI=.' "$ROOT/host.env"; then

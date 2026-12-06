@@ -3,14 +3,14 @@
 Everything the single EC2 host (t4g.medium, Amazon Linux 2023 arm64, SSM only) needs to run the app.
 Independent of the CDK code. Viewer -> CloudFront -> HTTPS `ORIGIN_DOMAIN` -> Caddy :443 -> Next :3000.
 
-| File                                  | What it does                                                                                                                                                  |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker-compose.yml`                  | `caddy`, `web_blue`/`web_green`, `jobs`, `cron`, `vector`, `google-token`. Caddy and google-token use the host network; web/jobs publish on `127.0.0.1` only. |
-| `caddy/Dockerfile`, `caddy/Caddyfile` | Caddy + Route 53 DNS-01; origin-verify gate, host allow-list, `X-Real-IP`, routing, logs.                                                                     |
-| `cron/Dockerfile`                     | supercronic + curl. Crontab is generated, not committed.                                                                                                      |
-| `gen-crontab.mjs` (+ test)            | `vercel.json` `crons` -> supercronic crontab. Test: `cd infra/host && node --test` (a directory argument no longer works on Node 24).                         |
-| `vector/vector.yaml`                  | Container logs -> CloudWatch Logs, `/loveiq/<stage>/app`. Drops nothing; redacts Caddy request logs a second time.                                            |
-| `deploy.sh`                           | Blue/green deploy and rollback, run on the host by the SSM deploy document.                                                                                   |
+| File                                  | What it does                                                                                                                                                                                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-compose.yml`                  | `caddy`, `web_blue`/`web_green`, `jobs`, `cron`, `vector`, `google-token`, `redis` + `srh` (the app's KV, Upstash's REST API on `http://srh:8079`; Redis sits on the internal network `kv` alone). Caddy and google-token use the host network; web/jobs publish on `127.0.0.1` only. |
+| `caddy/Dockerfile`, `caddy/Caddyfile` | Caddy + Route 53 DNS-01; origin-verify gate, host allow-list, `X-Real-IP`, routing, logs.                                                                                                                                                                                             |
+| `cron/Dockerfile`                     | supercronic + curl. Crontab is generated, not committed.                                                                                                                                                                                                                              |
+| `gen-crontab.mjs` (+ test)            | `vercel.json` `crons` -> supercronic crontab. Test: `cd infra/host && node --test` (a directory argument no longer works on Node 24).                                                                                                                                                 |
+| `vector/vector.yaml`                  | Container logs -> CloudWatch Logs, `/loveiq/<stage>/app`. Drops nothing; redacts Caddy request logs a second time.                                                                                                                                                                    |
+| `deploy.sh`                           | Blue/green deploy and rollback, run on the host by the SSM deploy document.                                                                                                                                                                                                           |
 
 ## Deploy / rollback
 
@@ -73,7 +73,8 @@ Every key becomes a line of `app.env`, except keys starting `HOST_`: those confi
 `host.env` without the prefix, and are not passed to the app:
 
 `HOST_ORIGIN_DOMAIN` (e.g. `origin.aws.loveiq.org`), `HOST_SITE_HOSTS` (space-separated viewer hosts, becomes
-the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`. `CRON_SECRET` must also be present: it is rendered into a 0400 curl
+the Caddy allow-list), `HOST_GOOGLE_WIF_AUDIENCE`, `HOST_SRH_TOKEN` (required: srh's token, hex, the same value
+as the app's `KV_REST_API_TOKEN`; `KV_REST_API_URL` is `http://srh:8079`; without it `deploy.sh` stops). `CRON_SECRET` must also be present: it is rendered into a 0400 curl
 header file (`run/cron-secrets/cron-auth`, owned by the cron container's user), the only secret that container sees, so it is never on a command line or in `ps`. `/loveiq/<stage>/origin-verify` is a String parameter in us-east-1: CloudFront resolves it for the header at an Edge deploy, `deploy.sh` reads it for Caddy. Changing it: until both have run, Caddy answers CloudFront 403, so do it in a quiet hour.
 Put the new value, deploy the Edge stack with the reference changed (CloudFormation re-resolves only a changed
 property, e.g. `{{resolve:ssm:/loveiq/<stage>/origin-verify:2}}`), then run "Deploy (AWS)" at once.
@@ -136,7 +137,8 @@ Values must be single-line; avoid `$` in `HOST_*` values (compose interpolates `
   can then never swap the serving color's image.
 - Crons call `jobs` directly (`http://jobs:3000`), not through Caddy; `/api/cron/*` via Caddy also goes to `jobs`.
   curl `-m` is Vercel's `maxDuration` + 30 s (330 s when unlisted); it only bounds the wait, the work is not killed.
-- Memory: web 896M x 2 (both only while deploying), jobs 1024M, caddy 160M, vector 160M, google-token 96M, cron 48M.
+- Memory: web 896M x 2 (both only while deploying), jobs 1024M, caddy 160M, vector 160M, google-token 96M, cron 48M,
+  redis 96M (`maxmemory 48mb`, noeviction, AOF every second), srh 256M.
 
 ## What Next does on SIGTERM (read from `next@16.4.6`, `dist/server/lib/start-server.js`, `next-server.js`)
 

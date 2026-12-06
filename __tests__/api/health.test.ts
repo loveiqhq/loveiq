@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../__fixtures__/msw-server";
 
+import logger from "@shared/observability/logger";
 import { GET } from "../../app/api/health/route";
 
 // `/api/health` is publicly reachable (uptime monitors, load balancers).
@@ -73,12 +74,36 @@ describe("GET /api/health", () => {
     process.env.KV_REST_API_TOKEN = "kv_test";
     server.use(
       okSupabase,
-      http.get("https://kv.test.upstash.io/ping", () => HttpResponse.error())
+      http.post("https://kv.test.upstash.io/", () => HttpResponse.error())
     );
 
     const res = await GET();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+  });
+
+  // KV is our own Redis behind serverless-redis-http (6 Dec 2026), which answers Upstash's
+  // body-style API only: a command as a JSON array POSTed to the root, never `GET /ping`.
+  it("pings KV with a body-style PING that the host's Redis bridge answers", async () => {
+    process.env.KV_REST_API_URL = "http://srh:8079";
+    process.env.KV_REST_API_TOKEN = "kv_test";
+    let pinged = false;
+    server.use(
+      okSupabase,
+      http.post("http://srh:8079/", async ({ request }) => {
+        pinged =
+          request.headers.get("authorization") === "Bearer kv_test" &&
+          JSON.stringify(await request.json()) === '["PING"]';
+        return HttpResponse.json({ result: "PONG" });
+      })
+    );
+    const warn = vi.spyOn(logger, "warn");
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(pinged).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("returns 200 (degraded, not down) when Stripe is configured but unreachable", async () => {
