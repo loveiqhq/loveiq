@@ -11,7 +11,7 @@
 - The product is an assessment funnel: landing page, free survey, scoring, a report that opens by payment, then reminders, partner invites and sharing
 - Server-side rendering for pages, client components for interactivity
 - Route handlers under `app/api/` for everything that writes. Public form routes check CSRF (double-submit cookie), rate limit and validate with Zod; webhooks check a signature; scheduled-job routes check a bearer secret
-- Rate limits live in Upstash Redis (Vercel KV), with an in-memory fallback when no store is configured (local development, and the staging project, which has none on purpose)
+- Rate limits and other short-lived counters live in Redis on each AWS host (prod and staging each have their own), reached through srh, Upstash's REST API, so the code keeps the `@upstash/redis` client; an in-memory fallback covers local development (Upstash itself until 6 Dec 2026)
 - No end-user accounts: a report opens through its private link. Staff sign in to AP-Analytics with one team password (since 2026-11-22), checked by Supabase Auth as the password of the team account in the `admin_users` allowlist
 - Payments are settled by signed Stripe webhooks, never by the browser
 - Feature switches (the `system_flags` table) turn a feature on or off without a release
@@ -44,7 +44,7 @@ flowchart LR
   db[("Supabase Postgres, Zurich")]
   stripe["Stripe"]
   ses["Amazon SES"]
-  redis["Upstash Redis: rate limits"]
+  redis["Redis on the host (srh): rate limits"]
   slack["Slack"]
   tags["GA4, Google Ads, PostHog, Clarity"]
   actions["GitHub Actions"]
@@ -353,7 +353,7 @@ Not exhaustive. Every public route is listed in [`docs/api.md`](../api.md) and e
 **Security:**
 
 - CSRF protection via double-submit cookie (`shared/http/csrf.ts`, `proxy.ts`)
-- Rate limiting (IP-based, Upstash Redis via `shared/http/ratelimit.ts`, in-memory fallback when no store is configured)
+- Rate limiting (IP-based, Redis on the host via srh and `shared/http/ratelimit.ts`, in-memory fallback when no store is configured)
 - Honeypot fields for bot detection
 - reCAPTCHA for contact form
 - Strict CSP headers in `proxy.ts`

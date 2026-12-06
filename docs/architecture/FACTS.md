@@ -124,7 +124,7 @@ is still called Board in Notion and `meta.database` still says so.
 Everything is rented, and it is a short list. **AWS** (one EC2 host in Frankfurt, behind CloudFront) hosts the site and runs every
 API route and cron since 3 Dec 2026. Vercel is paused and not a fallback. The database is **AWS RDS** (Supabase, frozen since 4 Dec 2026, is deleted on 18 Dec). **Amazon SES** sends all email (since 5 Dec 2026; Resend before) — every
 survey confirmation, nurture email, report link and invite. **Stripe** takes the money.
-**Upstash Redis** backs the rate limiter. Google Cloud is used for APIs only — Analytics,
+**Redis on the AWS hosts** (through srh) backs the rate limiter. Google Cloud is used for APIs only — Analytics,
 Search Console, Drive, Gmail and Calendar, through one service account — never for hosting.
 
 **There is no AWS account and no AWS bill.** No EC2, no S3, no Lambda, no RDS. Nor is
