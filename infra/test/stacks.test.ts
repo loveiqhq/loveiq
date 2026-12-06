@@ -878,6 +878,13 @@ describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
     expect(run(novu, "/legal")).toEqual({ uri: "/legal.html" }); // no such redirect there: 404
   });
 
+  it("never redirects to another site: leading slashes and backslashes collapse to one", () => {
+    expect(run(ap, "//evil.com/")).toEqual({ status: 308, location: "/evil.com" });
+    expect(run(ap, "/\\evil.com/")).toEqual({ status: 308, location: "/evil.com" });
+    expect(run(ap, "///evil.com/x.html")).toEqual({ status: 308, location: "/evil.com/x" });
+    expect(run(novu, "//evil.com/index")).toEqual({ uri: "/evil.com/index.html" });
+  });
+
   it("308s www to the apex with path and query", () => {
     expect(run(ap, "/privacy", "www.appliedpsychometrics.org", { q: "1" })).toEqual({
       status: 308,
@@ -930,9 +937,14 @@ describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
         }),
       });
       expect(s.githubSubject).toMatch(
-        /^repo:loveiqhq@250740810\/[a-z-]+@\d+:ref:refs\/heads\/main$/
+        /^repo:loveiqhq@250740810\/([a-z-]+)@\d+:ref:refs\/heads\/main:job_workflow_ref:loveiqhq\/\1\/\.github\/workflows\/deploy\.yml@refs\/heads\/main$/
       );
     }
     sites.resourceCountIs("AWS::IAM::OIDCProvider", 0); // the account's one, made by staging's Ci
+    sites.resourcePropertiesCountIs(
+      "AWS::S3::Bucket",
+      { VersioningConfiguration: { Status: "Enabled" } },
+      COMPANY_SITES.length
+    );
   });
 });

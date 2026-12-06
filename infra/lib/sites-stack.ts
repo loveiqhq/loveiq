@@ -17,12 +17,20 @@ export interface StaticSite {
   readonly id: string;
   /** The canonical name (the apex); www 308s to it, path and query kept. */
   readonly domain: string;
-  /** GitHub's OIDC `sub` for pushes to main (immutable form: owner and repository ids). */
+  /**
+   * GitHub's OIDC `sub` for the repository's deploy.yml on main. Both repositories put the
+   * workflow file in the subject (OIDC template repo, context, job_workflow_ref; immutable repo
+   * ids), so no other workflow, even on main, can deploy. Measured from a real token, 6 Dec 2026.
+   */
   readonly githubSubject: string;
   /** vercel.json's Content-Security-Policy, byte for byte. */
   readonly csp: string;
   /** vercel.json's redirects: exact path -> target; permanent is 308, otherwise 307. */
   readonly redirects: Readonly<Record<string, { readonly to: string; readonly status: 307 | 308 }>>;
+}
+
+function deploySubject(repo: string, repoId: number): string {
+  return `repo:loveiqhq@250740810/${repo}@${repoId}:ref:refs/heads/main:job_workflow_ref:loveiqhq/${repo}/.github/workflows/deploy.yml@refs/heads/main`;
 }
 
 const PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), browsing-topics=()";
@@ -32,8 +40,7 @@ export const COMPANY_SITES: readonly StaticSite[] = [
   {
     id: "AppliedPsychometrics",
     domain: "appliedpsychometrics.org",
-    githubSubject:
-      "repo:loveiqhq@250740810/appliedpsychometrics-website@1396336448:ref:refs/heads/main",
+    githubSubject: deploySubject("appliedpsychometrics-website", 1396336448),
     csp: "default-src 'none'; script-src 'sha256-dHewNfEodVhp5pDBNopFqpdgXvOpF3bSzMCwB+Gt1dc=' 'self' https://cdn-cookieyes.com https://www.googletagmanager.com https://*.posthog.com https://*.clarity.ms; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; img-src 'self' data: blob: https://cdn-cookieyes.com https://*.google-analytics.com https://www.googletagmanager.com; connect-src 'self' https://cdn-cookieyes.com https://*.cookieyes.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://*.posthog.com https://*.clarity.ms; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     redirects: {
       "/impressum": { to: "/imprint", status: 308 },
@@ -45,7 +52,7 @@ export const COMPANY_SITES: readonly StaticSite[] = [
   {
     id: "NovuTalent",
     domain: "novutalent.com",
-    githubSubject: "repo:loveiqhq@250740810/novutalent-website@1452812479:ref:refs/heads/main",
+    githubSubject: deploySubject("novutalent-website", 1452812479),
     csp: "default-src 'none'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; connect-src https://www.loveiq.org https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     redirects: {
       "/imprint": { to: "https://appliedpsychometrics.org/imprint", status: 307 },
@@ -86,7 +93,9 @@ function go(status, location) {
 function handler(event) {
   var r = event.request;
   var host = r.headers.host ? r.headers.host.value.toLowerCase() : "";
-  var uri = r.uri;
+  // One leading slash, always: "//evil.com/" or "/\\evil.com/" would otherwise become a redirect to
+  // "//evil.com", which a browser reads as another site.
+  var uri = "/" + r.uri.replace(/^[\\/\\\\]+/, "");
   var q = query(r.querystring);
   if (host !== CANONICAL) return go(308, "https://" + CANONICAL + uri + q);
   if (uri === "/index" || uri === "/index.html") return go(308, "/" + q);
@@ -135,6 +144,9 @@ export class SitesStack extends Stack {
         encryption: s3.BucketEncryption.S3_MANAGED,
         enforceSSL: true,
         removalPolicy: RemovalPolicy.RETAIN,
+        // A bad upload or delete can be rolled back; old versions go after 30 days.
+        versioned: true,
+        lifecycleRules: [{ noncurrentVersionExpiration: Duration.days(30) }],
       });
 
       const request = new cloudfront.Function(this, `${site.id}Request`, {
