@@ -22,9 +22,7 @@
   - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@loveiq.org>`), reply-to:
     `RESEND_REPLY_TO` (default: `hello@loveiq.org`); the names are from Resend's time
   - Used in: `app/api/contact/route.ts`, `app/api/invite/route.ts`, `app/api/admin/login/route.ts`
-- Resend - retired 5 Dec 2026: it sends nothing. Until the account closes (Dec 2026), the
-  delete-my-data path still deletes a person's contact there (`RESEND_API_KEY`) and
-  `/api/resend/webhook` takes the events of the emails it sent before
+- Resend - sent our emails until 5 Dec 2026; the account was closed on 6 Dec 2026
 
 **Spam Protection:**
 
@@ -178,8 +176,6 @@ is idempotent on a replay:
 - `app/api/ses/webhook/route.ts` — email delivery, opens, clicks, bounces and complaints from
   Amazon SES, through SNS; a bounce, a complaint or a refused send suppresses the address. SNS
   message signature, and only `SES_SNS_TOPIC_ARN`'s messages.
-- `app/api/resend/webhook/route.ts` — the same events for the emails Resend sent before 5 Dec
-  2026, until the Resend account closes. Svix signature, `RESEND_WEBHOOK_SECRET`.
 - `app/api/slack/events/route.ts` — inbound Slack events for the company brain. Slack
   signing secret plus a workspace check, so another workspace's events are refused.
 

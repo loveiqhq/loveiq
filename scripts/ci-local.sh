@@ -264,7 +264,6 @@ step "security.yml › CSRF on mutating routes"
 for file in $(find app/api -name 'route.ts' \
     -not -path "*/staging-*" \
     -not -path "*/stripe/webhook/*" \
-    -not -path "*/resend/webhook/*" \
     -not -path "*/unsubscribe/*" \
     2>/dev/null); do
   if [ -f "$file" ] && grep -q "export.*POST\|export.*PUT\|export.*DELETE\|export.*PATCH" "$file"; then
@@ -284,7 +283,6 @@ step "security.yml › Rate limiting on POST routes"
 for file in $(find app/api -name 'route.ts' \
     -not -path "*/staging-*" \
     -not -path "*/stripe/webhook/*" \
-    -not -path "*/resend/webhook/*" \
     -not -path "*/unsubscribe/*" \
     2>/dev/null); do
   if [ -f "$file" ] && grep -q "export.*POST" "$file"; then
@@ -304,7 +302,6 @@ step "security.yml › Zod validation on POST/PUT routes"
 for file in $(find app/api -name 'route.ts' \
     -not -path "*/staging-*" \
     -not -path "*/stripe/webhook/*" \
-    -not -path "*/resend/webhook/*" \
     -not -path "*/unsubscribe/*" \
     -not -path "*/admin/logout/*" \
     2>/dev/null); do
