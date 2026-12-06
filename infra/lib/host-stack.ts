@@ -462,9 +462,13 @@ export class HostStack extends Stack {
       updateMethod: "NewVersion",
       content: {
         schemaVersion: "2.2",
-        description: `Deploy a commit of loveiq-web to the ${cfg.stage} host, or roll back`,
+        description: `Deploy a commit of loveiq-web to the ${cfg.stage} host, roll back, restart or free disk`,
         parameters: {
-          Action: { type: "String", allowedValues: ["deploy", "rollback"], default: "deploy" },
+          Action: {
+            type: "String",
+            allowedValues: ["deploy", "rollback", "restart", "prune"],
+            default: "deploy",
+          },
           Commit: { type: "String", allowedPattern: "^[0-9a-f]{40}$", default: "0".repeat(40) },
           ImageDigest: {
             type: "String",
@@ -481,11 +485,17 @@ export class HostStack extends Stack {
               runCommand: [
                 "set -euo pipefail",
                 'if [ "{{ Action }}" = rollback ]; then exec bash /opt/loveiq/host/deploy.sh rollback; fi',
+                // Disk over 80%: unused images over a week old (a stopped color keeps its image, so rollback still
+                // works), old build cache, the journal. Used by Jarvis's auto-fix and by hand.
+                'if [ "{{ Action }}" = prune ]; then df -h / | tail -1; docker image prune -af --filter until=168h >/dev/null; docker builder prune -f --filter until=168h >/dev/null; journalctl --vacuum-size=200M >/dev/null 2>&1 || true; df -h / | tail -1; exit 0; fi',
                 "tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT",
                 `aws s3 cp "${hostFiles.s3ObjectUrl}" "$tmp/host.zip" --only-show-errors`,
                 'python3 -m zipfile -e "$tmp/host.zip" "$tmp/host"',
                 "rm -rf /opt/loveiq/host.prev; if [ -d /opt/loveiq/host ]; then mv /opt/loveiq/host /opt/loveiq/host.prev; fi",
                 'mv "$tmp/host" /opt/loveiq/host',
+                // Restart: any container Docker marks unhealthy, then the running release again through the
+                // blue/green flow (fresh web containers, no downtime, the rollback target kept).
+                'if [ "{{ Action }}" = restart ]; then docker ps -q --filter health=unhealthy | xargs -r docker restart >/dev/null; bash /opt/loveiq/host/deploy.sh restart; exit; fi',
                 // Zip drops exec bits; everything runs through bash or node explicitly.
                 `bash /opt/loveiq/host/deploy.sh "${this.repository.repositoryUri}@{{ ImageDigest }}" ${cfg.stage} {{ Commit }}`,
               ],

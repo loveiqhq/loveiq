@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { App } from "aws-cdk-lib";
@@ -726,6 +727,49 @@ stat -f %Lp ${dir}/crontab 2>/dev/null || stat -c %a ${dir}/crontab`,
     expect(src).not.toMatch(
       /^chown 65534:65534 "\$RUN\/(crontab\.d\/crontab|cron-secrets\/cron-auth)"/m
     );
+  });
+
+  it("the deploy command also restarts the running release and frees disk (Jarvis's auto-fix)", () => {
+    const doc = Object.values(prod.host.findResources("AWS::SSM::Document")).find(
+      (d) => d.Properties.Name === "LoveIQ-Deploy-prod"
+    )!;
+    expect(doc.Properties.Content.parameters.Action.allowedValues).toEqual([
+      "deploy",
+      "rollback",
+      "restart",
+      "prune",
+    ]);
+    const run = JSON.stringify(doc.Properties.Content.mainSteps[0].inputs.runCommand);
+    expect(run).toContain("deploy.sh restart");
+    expect(run).toContain("docker ps -q --filter health=unhealthy | xargs -r docker restart");
+    expect(run).toContain("docker image prune -af --filter until=168h");
+  });
+
+  it("deploy.sh restart redeploys the running release and keeps the rollback target", () => {
+    const src = readFileSync(`${__dirname}/../host/deploy.sh`, "utf8");
+    const inputs = src.slice(
+      src.indexOf('if [[ "${1:-}" == rollback ]]'),
+      src.indexOf("case $STAGE in")
+    );
+    const record = src.split("\n").find((l) => l.includes('write_atomic "$STATE/previous"'));
+    const dir = mkdtempSync(join(tmpdir(), "deploy-"));
+    writeFileSync(join(dir, "current"), "img@sha256:aa prod abc1234\n");
+    writeFileSync(join(dir, "previous"), "img@sha256:bb prod def5678\n");
+    const run = (action: string) =>
+      execFileSync("bash", [
+        "-c",
+        `set -euo pipefail; STATE=${dir}; log() { :; }; die() { exit 1; }; write_atomic() { cat > "$1"; }
+set -- ${action}
+${inputs}
+echo "$IMAGE|$STAGE|$EXPECTED_SHA|\${RESTART:-}"
+${record}`,
+      ])
+        .toString()
+        .trim();
+    expect(run("restart")).toBe("img@sha256:aa|prod|abc1234|1");
+    expect(readFileSync(join(dir, "previous"), "utf8")).toBe("img@sha256:bb prod def5678\n");
+    expect(run("rollback")).toBe("img@sha256:bb|prod|def5678|");
+    expect(readFileSync(join(dir, "previous"), "utf8")).toBe("img@sha256:aa prod abc1234\n");
   });
 
   it("deploy.sh takes images only from the stage's own registry", () => {
