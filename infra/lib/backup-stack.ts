@@ -7,7 +7,9 @@ import { githubPrincipal, githubProvider, githubSubject } from "./ci-stack";
 
 /** Privacy policy §9: a deleted account's data is kept for at most 30 days, backups included. */
 export const BACKUP_LOCK_DAYS = 28;
-export const BACKUP_EXPIRY_DAYS = 29; // + 1 day as a noncurrent version = 30 days in all
+// S3 rounds each lifecycle step up to midnight UTC: a delete marker by day 27, then a day as a
+// noncurrent version, so a copy is gone by day 29 (its lock ends on day 28), plus S3's queue.
+export const BACKUP_EXPIRY_DAYS = 26;
 
 /**
  * The backup account: one S3 bucket for the weekly age-encrypted database dumps.

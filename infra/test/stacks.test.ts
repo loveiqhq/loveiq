@@ -757,8 +757,9 @@ describe("backup account", () => {
   const backup = Template.fromStack(buildBackup(newApp(), "333333333333"));
 
   it("locks copies and deletes them within the privacy policy's 30 days", () => {
-    expect(BACKUP_LOCK_DAYS).toBeLessThan(BACKUP_EXPIRY_DAYS);
-    expect(BACKUP_EXPIRY_DAYS + 1).toBeLessThanOrEqual(30);
+    // Each lifecycle step rounds up to midnight UTC (delete marker, then a noncurrent day), S3
+    // removes from a queue (a day), and a locked copy waits for its lock.
+    expect(Math.max(BACKUP_LOCK_DAYS, BACKUP_EXPIRY_DAYS + 3) + 1).toBeLessThanOrEqual(30);
     backup.hasResourceProperties("AWS::S3::Bucket", {
       ObjectLockEnabled: true,
       ObjectLockConfiguration: {

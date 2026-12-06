@@ -62,8 +62,9 @@ using the new instance means changing that endpoint there.
   `loveiq-db-backup-writer` (repository **variables** `AWS_BACKUP_ROLE_ARN` and `AWS_BACKUP_BUCKET`),
   which may only add objects under `db/`. Each upload carries a SHA-256 checksum; a failed upload
   or a missing variable fails the run.
-- **Kept 30 days** (four or five copies): the bucket's lifecycle deletes a copy after 29 days, plus
-  a day as a noncurrent version, because the privacy policy (§9) keeps a deleted account's data for
+- **Kept up to 30 days** (four or five copies): the bucket's lifecycle hides a copy after 26 days
+  and deletes it a day later. S3 rounds each step up to midnight UTC, so a copy is gone by day 29
+  (its lock ends on day 28), because the privacy policy (§9) keeps a deleted account's data for
   at most 30 days. So a copy is at most a week old, and the oldest is a
   month old.
 - **Watched:** a failed run posts to the brain channel. A week and a day without a run alerts
