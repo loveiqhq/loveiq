@@ -811,7 +811,18 @@ describe("database backup tunnel", () => {
         .map((s) => s.Action)
         .flat()
         .sort()
-    ).toEqual(["ssm:ResumeSession", "ssm:StartSession", "ssm:TerminateSession"].sort());
+    ).toEqual(
+      [
+        "ssm:ResumeSession",
+        "ssm:StartSession",
+        "ssm:TerminateSession",
+        "ssmmessages:OpenDataChannel",
+      ].sort()
+    );
+    const open = statements.find((s) => s.Action === "ssmmessages:OpenDataChannel");
+    expect(open.Condition).toEqual({
+      StringEquals: { "ssm:resourceTag/aws:ssmmessages:session-id": `\${aws:userid}` },
+    });
     const start = statements.find((s) => s.Action === "ssm:StartSession");
     expect(JSON.stringify(start.Resource)).toContain("document/LoveIQ-DbTunnel-prod");
     expect(JSON.stringify(start.Resource)).not.toContain("AWS-StartPortForwarding");
