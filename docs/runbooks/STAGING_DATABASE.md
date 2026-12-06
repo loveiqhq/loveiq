@@ -13,9 +13,9 @@ production data. From 20 Sep to 4 Dec staging had its own Supabase project.
 | Region                | eu-central-1 (Frankfurt)           | eu-central-1 (Frankfurt)                        |
 | Real data             | yes                                | **none**                                        |
 
-Both Supabase projects (production `pveqkhdpypfzxggwjsnk`, staging `slgljpyszkmdieuvhkto`) are
-frozen since 4 Dec 2026 04:22 CET and get deleted on 18 Dec 2026. The Vercel projects `loveiq-web`
-and `loveiq-staging` are paused. Neither is a fallback. How the database runs: `infra/db/README.md`.
+Both Supabase projects (production `pveqkhdpypfzxggwjsnk`, staging `slgljpyszkmdieuvhkto`) were
+frozen on 4 Dec 2026 and deleted on 6 Dec 2026. The Vercel projects `loveiq-web`
+and `loveiq-staging` were deleted on 6 Dec 2026 too. Neither is a fallback. How the database runs: `infra/db/README.md`.
 
 ## What staging has, and what it deliberately does not
 

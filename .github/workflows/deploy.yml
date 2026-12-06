@@ -8,7 +8,7 @@
 # Two jobs: `build` (no AWS access at all; it may build code from the staging branch) hands an image tarball
 # to `deploy` (the only job that can assume the deploy role). Order matters: static files reach S3 BEFORE the host switches, so new pages find their chunks.
 # Each environment needs these variables (non-secret; values from the CDK outputs, and the
-# same public NEXT_PUBLIC_* values the Vercel project has): AWS_DEPLOY_ROLE_ARN,
+# public NEXT_PUBLIC_* values): AWS_DEPLOY_ROLE_ARN,
 # ECR_REPOSITORY_URI, STATIC_BUCKET, HOST_INSTANCE_ID, and every NEXT_PUBLIC_* below.
 name: Deploy (AWS)
 

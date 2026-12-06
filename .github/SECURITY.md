@@ -43,8 +43,8 @@ Out of scope (please do **not** test these):
 - Denial-of-service / volumetric load testing against production.
 - Social engineering, phishing, or physical attacks against staff.
 - Automated scanner output without a demonstrated, reproducible impact.
-- Findings in third-party services we depend on (Vercel, Supabase, Stripe,
-  Resend) — report those to the respective vendor.
+- Findings in third-party services we depend on (AWS, Stripe, Amazon SES,
+  Slack) — report those to the respective vendor.
 
 ## Safe harbor
 

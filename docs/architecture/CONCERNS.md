@@ -125,15 +125,15 @@
 
 ## Scaling Limits
 
-**Supabase tier:**
+**Database (RDS PostgreSQL):**
 
-- Current capacity: depends on plan. The free tier is 500MB, but THIS project is
-  not on it — measured 2026-09-06, the Postgres volume is 8.35 GB with 6.85 GB
-  free. Do not plan against the free-tier number; see the storage note in
-  `docs/runbooks/COMPANY_BRAIN.md` for how to re-measure it.
-- Limit: API rate limits, database size
-- Symptoms at limit: 429 errors, insert failures
-- Scaling path: Upgrade Supabase plan
+- Current capacity: production runs on a `t4g.small` instance with 20 GB of storage that
+  grows by itself up to 100 GB; staging on a `t4g.micro`, 20 GB up to 50 GB
+  (`infra/lib/config.ts`). On Supabase the volume measured 8.35 GB on 2026-09-06; see the
+  storage note in `docs/runbooks/COMPANY_BRAIN.md`.
+- Limit: instance memory and CPU, connections, database size
+- Symptoms at limit: slow queries, 503 from PostgREST, insert failures
+- Scaling path: raise `dbInstanceClass` or `dbMaxAllocatedStorageGb` in `infra/lib/config.ts` and deploy the stack
 
 **Amazon SES quota:**
 

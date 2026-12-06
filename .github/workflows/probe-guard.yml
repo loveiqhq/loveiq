@@ -9,7 +9,7 @@ name: Probe guard — check production directly
 # This runs the probes that are safe to point at production unattended: they
 # read pages, measure geometry, and write nothing.
 
-# NO `schedule:`. Vercel's clock starts this (features/cron/server/github-jobs.ts):
+# NO `schedule:`. The AWS host's cron starts this (features/cron/server/github-jobs.ts):
 # the daily probes at 05:41 UTC, deliberately not frequent since they drive real
 # browsers against the live site, and the much heavier weekly check at 04:41 UTC
 # on Mondays, every auto-PR probe with its own defect injected across its full

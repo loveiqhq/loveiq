@@ -17,7 +17,7 @@ the team is told.
   `compareScanners`).
 - `server/digest-audit.ts` — re-asks each claim of the last digest that was
   delivered, over its own 24 hours, from a source the digest did not use.
-  Started daily at 08:41 UTC, and 10:41 as a fallback, by Vercel's clock
+  Started daily at 08:41 UTC, and 10:41 as a fallback, by the AWS host's cron
   (`/api/cron/start-github-jobs`) through `.github/workflows/ux-digest-audit.yml`
   and `scripts/audit-ux-digest.mjs`.
 

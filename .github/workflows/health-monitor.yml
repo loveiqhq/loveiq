@@ -1,6 +1,6 @@
 name: Health Monitor
 
-# Daily at 08:41 UTC too, to catch non-deploy outages: started by Vercel's clock
+# Daily at 08:41 UTC too, to catch non-deploy outages: started by the AWS host's cron
 # (features/cron/server/github-jobs.ts), not a `schedule:`, which GitHub starts
 # hours late for this repo.
 on:
@@ -27,7 +27,7 @@ jobs:
       TARGET_URL: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' && 'https://staging.loveiq.org' || 'https://www.loveiq.org' }}
     steps:
-      - name: Wait for Vercel deployment
+      - name: Wait for the deploy to go live
         # Only wait after a push — scheduled/manual runs check current prod state
         if: github.event_name == 'push'
         run: sleep 90
@@ -35,7 +35,7 @@ jobs:
       - name: Check /api/health
         id: health
         # Staging runs on AWS behind its own password gate, which lets /api/health through,
-        # so no Vercel bypass token (it would only end up in our access logs).
+        # so no bypass token (it would only end up in our access logs).
         run: |
           HEALTH_URL="$TARGET_URL/api/health"
           CURL_ARGS=(-s -L -w "\n%{http_code}")

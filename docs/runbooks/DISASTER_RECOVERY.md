@@ -146,8 +146,8 @@ delete `key.txt`. Download the copy with any admin sign-in to the management acc
 
 ## 2. Production rollback
 
-Production runs on AWS. Vercel's projects `loveiq-web` and `loveiq-staging` are paused and are
-**not** a fallback: do not point DNS back at them.
+Production runs on AWS. Vercel's projects `loveiq-web` and `loveiq-staging` were deleted on 6 Dec 2026 and are
+**not** a fallback.
 
 The host keeps the previous release (`/opt/loveiq/state/previous`). Roll back to it by running
 `deploy.sh rollback` on the host through the stage's SSM deploy document `LoveIQ-Deploy-<stage>`
@@ -172,12 +172,12 @@ curl -X PATCH https://loveiq.org/api/admin/system-flags \
   -d '{"key":"survey_submissions","enabled":false}'
 ```
 
-| Flag                      | Effect when disabled                                                                                                                                                                                                                                        |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `survey_submissions`      | `/api/survey` and `/api/survey-partial` return 503                                                                                                                                                                                                          |
-| `nurture_sequence`        | `/api/cron/nurture-sequence` exits early                                                                                                                                                                                                                    |
-| `report_paywall_enforced` | `/api/report` serves every owner report as `all_reports` (fully unlocked) — emergency comp-everyone switch (e.g. Stripe outage). Share-link viewers keep their gift view. Fail-secure: stays enforced if the flag row is absent or Supabase is unreachable. |
-| `pay_to_start_checkout`   | Pay to start retired: `/api/stripe/pay-to-start` sells nothing and `proxy.ts` sends both offer pages to `/survey` (307, query kept); buyers keep the status page, continue link and `?continue=` pages. An open Stripe checkout is honoured. Fails open.    |
+| Flag                      | Effect when disabled                                                                                                                                                                                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `survey_submissions`      | `/api/survey` and `/api/survey-partial` return 503                                                                                                                                                                                                              |
+| `nurture_sequence`        | `/api/cron/nurture-sequence` exits early                                                                                                                                                                                                                        |
+| `report_paywall_enforced` | `/api/report` serves every owner report as `all_reports` (fully unlocked) — emergency comp-everyone switch (e.g. Stripe outage). Share-link viewers keep their gift view. Fail-secure: stays enforced if the flag row is absent or the database is unreachable. |
+| `pay_to_start_checkout`   | Pay to start retired: `/api/stripe/pay-to-start` sells nothing and `proxy.ts` sends both offer pages to `/survey` (307, query kept); buyers keep the status page, continue link and `?continue=` pages. An open Stripe checkout is honoured. Fails open.        |
 
 Propagation: up to 30 s across all app instances (in-process cache TTL).
 

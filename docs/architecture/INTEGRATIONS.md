@@ -53,8 +53,8 @@
 
 **Databases:**
 
-- Supabase PostgreSQL
-  - Connection: REST API via `SUPABASE_URL` env var
+- PostgreSQL 17 on AWS RDS (one instance per stage), behind PostgREST and GoTrue
+  - Connection: REST API via `SUPABASE_URL` env var (on AWS, the host's gateway)
   - Auth: Service role key in `SUPABASE_SERVICE_ROLE_KEY` env var
   - Tables: about 100, created in `supabase/migrations/`. Main groups: survey (`survey_submission`, `survey_submission_answer`, `survey_partial_save`, `survey_behavior_event`), scoring (`scoring_result`), report (`personal_report`, `personal_report_section`, `report_price_quote`, `report_session`), payments (`payment`, `payment_item`, `payment_webhook_event`), email (`email_message_event`, `email_suppression`, `resend_webhook_event`, `invite_event`), analytics (`analytics_event`, `funnel_event`), company brain (`brain_chunk`, `brain_person`, `brain_query`), feature switches (`system_flags`), admin (`admin_users`), plus `waitlist_user` (historical waitlist signups, retired surface)
   - Used in: `app/api/survey/route.ts`, `features/admin/server/supabase.ts`, and every feature that stores data
@@ -132,7 +132,7 @@
 
 **CI Pipeline:**
 
-- GitHub Actions - 22 workflows in `.github/workflows/`. GitHub's own schedule starts jobs hours late, so an hourly Vercel Cron (`/api/cron/start-github-jobs`) starts the ones that are due:
+- GitHub Actions - 22 workflows in `.github/workflows/`. GitHub's own schedule starts jobs hours late, so an hourly cron on the AWS host (`/api/cron/start-github-jobs`) starts the ones that are due:
   - Checks: `ci.yml` (lint, test, integration, migration drift, browser tests, build, docs impact; a smoke test runs after a push to main), `security.yml`, `codeql.yml`, `docs-truth.yml`, `lighthouse.yml`, `load-test.yml`, `visual-regression.yml`, `health-monitor.yml`, `probe-guard.yml`, `cloud-setup-smoke.yml`
   - Company brain: `brain-ingest.yml`, `brain-embed.yml`, `brain-daily.yml`
   - UX review and fix proofs: `persona-walkers.yml`, `ux-review-verify.yml`, `ux-digest-audit.yml`, `generate-fix.yml`, `prove-fix.yml`, `sync-vision-scanners.yml`
@@ -161,7 +161,7 @@
 
 **Production:**
 
-- Secrets management: AWS SSM Parameter Store, one SecureString per key under `/loveiq/prod/app/` (and `/loveiq/staging/app/`; Vercel is paused)
+- Secrets management: AWS SSM Parameter Store, one SecureString per key under `/loveiq/prod/app/` (and `/loveiq/staging/app/`)
 - Security headers: Configured in `proxy.ts`
 
 ## Webhooks & Callbacks

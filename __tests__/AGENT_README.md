@@ -14,17 +14,17 @@ tests are **colocated** with their source instead of living here.
 
 ## What lives in `__tests__/`
 
-| Path                                | Covers                                                    |
-| ----------------------------------- | --------------------------------------------------------- |
-| `api/health.test.ts`                | `app/api/health/route.ts`                                 |
-| `app/*.test.ts`                     | `app/globals.css` report theme + typography invariants    |
-| `contracts/*.ts`                    | Supabase schema/RPC contracts (`supabase/migrations/**`)  |
-| `data/*.test.ts`                    | Generated `data/report-*.ts` content integrity            |
-| `integration/*.integration.test.ts` | Payment-webhook idempotency, RLS boundary (live Supabase) |
-| `scripts/*.test.ts`                 | `scripts/convert-report-content.js`                       |
-| `security/*.test.ts`                | Premium-content bundle leakage guard                      |
-| `__fixtures__/`                     | Shared test fixtures (MSW server, survey fixtures)        |
-| `setup.ts`                          | Global Vitest setup                                       |
+| Path                                | Covers                                                         |
+| ----------------------------------- | -------------------------------------------------------------- |
+| `api/health.test.ts`                | `app/api/health/route.ts`                                      |
+| `app/*.test.ts`                     | `app/globals.css` report theme + typography invariants         |
+| `contracts/*.ts`                    | Supabase schema/RPC contracts (`supabase/migrations/**`)       |
+| `data/*.test.ts`                    | Generated `data/report-*.ts` content integrity                 |
+| `integration/*.integration.test.ts` | Payment-webhook idempotency, RLS boundary (live test database) |
+| `scripts/*.test.ts`                 | `scripts/convert-report-content.js`                            |
+| `security/*.test.ts`                | Premium-content bundle leakage guard                           |
+| `__fixtures__/`                     | Shared test fixtures (MSW server, survey fixtures)             |
+| `setup.ts`                          | Global Vitest setup                                            |
 
 ## Colocated test examples (live next to source, not here)
 
