@@ -272,19 +272,19 @@
 
 ## CI/CD & Infrastructure
 
-| Task                                      | Files                                                           |
-| ----------------------------------------- | --------------------------------------------------------------- |
-| CI pipeline (build + lint + test)         | `.github/workflows/ci.yml`                                      |
-| Security scanning                         | `.github/workflows/security.yml`                                |
-| CodeQL analysis                           | `.github/workflows/codeql.yml`                                  |
-| Health monitoring                         | `.github/workflows/health-monitor.yml`                          |
-| Lighthouse CI                             | `.github/workflows/lighthouse.yml`                              |
-| Load testing                              | `.github/workflows/load-test.yml`                               |
-| Release workflow                          | `.github/workflows/release.yml`                                 |
-| Documentation truth validation            | `.github/workflows/docs-truth.yml`                              |
-| Commit Slack notifications                | `.github/workflows/slack-commits.yml`                           |
-| Visual regression testing                 | `.github/workflows/visual-regression.yml`                       |
-| Weekly database backup (outside Supabase) | `.github/workflows/db-backup.yml`, `scripts/db-backup/blob.mjs` |
+| Task                                     | Files                                                          |
+| ---------------------------------------- | -------------------------------------------------------------- |
+| CI pipeline (build + lint + test)        | `.github/workflows/ci.yml`                                     |
+| Security scanning                        | `.github/workflows/security.yml`                               |
+| CodeQL analysis                          | `.github/workflows/codeql.yml`                                 |
+| Health monitoring                        | `.github/workflows/health-monitor.yml`                         |
+| Lighthouse CI                            | `.github/workflows/lighthouse.yml`                             |
+| Load testing                             | `.github/workflows/load-test.yml`                              |
+| Release workflow                         | `.github/workflows/release.yml`                                |
+| Documentation truth validation           | `.github/workflows/docs-truth.yml`                             |
+| Commit Slack notifications               | `.github/workflows/slack-commits.yml`                          |
+| Visual regression testing                | `.github/workflows/visual-regression.yml`                      |
+| Weekly database backup (S3, Object Lock) | `.github/workflows/db-backup.yml`, `infra/lib/backup-stack.ts` |
 
 ## Miscellaneous
 

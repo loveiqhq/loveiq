@@ -8,8 +8,8 @@ Plan and reasoning: Notion "Cloud hosting: stay or move" and the move plan (29 N
 
 ## What it builds
 
-Two stages, `prod` and `staging`, plus a `backup` account. Until AWS raises our account limit,
-prod and staging share one account:
+Two stages, `prod` and `staging`, plus `backup`. Until AWS raises our account limit, prod and
+staging share one account, and `backup` is deployed to the management account (445224746181):
 
 - No two resources share a name (`npm test` checks), and each host, deploy role and secret
   reaches only its own stage. Prod's image registry is `loveiq-prod-web`, staging's `loveiq-web`.
@@ -30,7 +30,7 @@ When the limit rises, staging moves to its own account and prod stays where it i
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, host role (its own parameters only), host watch alarms, Route 53 sub-zone for the origin name. |
 | `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                                                           |
 | `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                                                            |
-| `LoveIQ-backup`          | eu-central-1 | Backup account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                                                |
+| `LoveIQ-backup`          | eu-central-1 | Management account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                                            |
 
 Logs: Vector on each host ships every container's output to CloudWatch Logs, group
 `/loveiq/<stage>/app` (30 days, one stream per service). Read them with
@@ -57,8 +57,8 @@ Always `diff` first and read it: a replaced database or host shows as `[-]` plus
 ## One-time steps outside CDK
 
 1. **Bootstrap** each stage account in both regions:
-   `npx cdk bootstrap aws://<id>/eu-central-1 aws://<id>/us-east-1`. The backup account
-   needs `eu-central-1` only.
+   `npx cdk bootstrap aws://<id>/eu-central-1 aws://<id>/us-east-1`. The backup stack's account
+   (the management account, bootstrapped 6 Dec 2026) needs `eu-central-1` only.
 2. **CloudFront quota:** raise "Response timeout per origin" to 120 seconds (Service Quotas,
    us-east-1) before the first Edge deploy. Mira chat can take 75 seconds.
 3. **Certificates:** the first Edge deploy waits until ACM validates. Add the CNAME records ACM
@@ -125,4 +125,4 @@ installed by `deploy.sh`) in namespace `LoveIQ/<stage>`, which only that stage's
 
 About $85 for prod: host $28, Elastic IP $3.65, disk $2.40, database about $30 with storage
 and backups, CloudFront and WAF about $11, Route 53, secrets and alarms a few dollars.
-Staging about $30, the backup account under $1.
+Staging about $30, the backup bucket under $1.

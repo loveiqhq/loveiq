@@ -1345,6 +1345,23 @@ async function syncCheckoutSessionPayment({
     reportToken: session.metadata?.reportToken || null,
   });
 
+  // An expired or failed checkout charged nothing. If its report is gone by then (test data
+  // cleaned up, a deleted submission, a reset staging database), there is nothing to record:
+  // ack it, rather than a 500 that Stripe retries for days. A paid one still throws below.
+  if ((!context?.submissionId || !context.userId) && eventStatus !== "succeeded") {
+    logger.info(
+      { eventId: event.id, eventStatus, sessionId: session.id, type: event.type },
+      "Skipping non-success checkout event whose report is gone"
+    );
+    await upsertWebhookEventRecord({
+      event,
+      processed: true,
+      processingError: null,
+      stripePaymentIntentId: null,
+    });
+    return;
+  }
+
   if (!context?.submissionId) {
     throw new Error("stripe_checkout_missing_submission_context");
   }
