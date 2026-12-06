@@ -64,13 +64,18 @@ async function pingKv(): Promise<boolean | null> {
   const token = process.env.KV_REST_API_TOKEN;
   if (!url || !token) return null;
   try {
-    // Upstash REST API: /ping returns "PONG" 200 when reachable.
-    const res = await fetchWithTimeout(`${url}/ping`, {
-      headers: { Authorization: `Bearer ${token}` },
+    // The body form of Upstash's REST API (a command as a JSON array, POSTed to the root): the
+    // host's Redis bridge (serverless-redis-http) answers only this form, not `GET /ping`.
+    const res = await fetchWithTimeout(`${url.replace(/\/+$/, "")}/`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(["PING"]),
       cache: "no-store",
       timeoutMs: 2000,
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
+    return body?.result === "PONG";
   } catch {
     return false;
   }

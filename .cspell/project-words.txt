@@ -195,3 +195,5 @@ windsurfrules
 XLOOKUP
 xoxb
 Čičkušić
+maxmemory
+noeviction

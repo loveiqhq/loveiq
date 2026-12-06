@@ -43,3 +43,20 @@ test("the cron container's user (nobody) can read its crontab and secret, under 
   assert.match(src, /write_atomic "\$RUN\/cron-secrets\/cron-auth" 65534:65534 0400/);
   assert.match(src, /chown "\$2" "\$tmp"; chmod "\$3" "\$tmp"; fi\n\s*mv "\$tmp" "\$dst"/);
 });
+
+// Upstash's replacement (6 Dec 2026): Redis behind serverless-redis-http (srh), started with the
+// supporting services. Only srh can reach Redis, and compose needs SRH_TOKEN for every command.
+test("Redis runs with the supporting services, reachable only through srh", () => {
+  assert.match(src, /\ndc up -d --no-build cron vector google-token caddy redis srh\n/);
+  assert.match(src, /grep -q '\^SRH_TOKEN=\.' <<<"\$HOST_KV" \|\| die /);
+  const compose = readFileSync(new URL("./docker-compose.yml", import.meta.url), "utf8");
+  const block = (name) =>
+    compose.split(/\n {2}(?=[a-z][a-z0-9_-]*:\n)/).find((b) => b.startsWith(`${name}:\n`)) ?? "";
+  assert.match(block("redis"), /image: redis:[^@\s]+@sha256:[0-9a-f]{64}\n/);
+  assert.match(block("redis"), /networks: \[kv\]\n/);
+  assert.doesNotMatch(block("redis"), /ports:/);
+  assert.match(block("srh"), /image: hiett\/serverless-redis-http:[^@\s]+@sha256:[0-9a-f]{64}\n/);
+  assert.match(block("srh"), /networks: \[default, kv\]\n/);
+  assert.match(block("srh"), /SRH_TOKEN: \$\{SRH_TOKEN:\?\}\n/);
+  assert.match(compose, /\nnetworks:\n(?: {2}#.*\n)* {2}kv:\n {4}internal: true\n/);
+});
