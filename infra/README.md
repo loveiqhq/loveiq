@@ -30,6 +30,7 @@ When the limit rises, staging moves to its own account and prod stays where it i
 | `LoveIQ-<stage>-Host`    | eu-central-1 | The EC2 host (Docker Compose, see `infra/host/`), Elastic IP, recover and reboot alarms, image registry, static-files bucket, host role (its own parameters only), host watch alarms, Route 53 sub-zone for the origin name. |
 | `LoveIQ-<stage>-Edge`    | us-east-1    | CloudFront, WAF, the viewer-request function, certificates, and (prod) the alias-domain redirects.                                                                                                                           |
 | `LoveIQ-<stage>-Ci`      | eu-central-1 | Keyless GitHub role `deploy` (deploy.yml). No GitHub role deploys infrastructure.                                                                                                                                            |
+| `LoveIQ-prod-Sites`      | us-east-1    | Prod account only: appliedpsychometrics.org and novutalent.com (S3, CloudFront, vercel.json's headers and redirects, a GitHub deploy role per site repository).                                                              |
 | `LoveIQ-backup`          | eu-central-1 | Management account: the weekly database dumps, locked for 28 days, gone after 30.                                                                                                                                            |
 
 Logs: Vector on each host ships every container's output to CloudWatch Logs, group
