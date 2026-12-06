@@ -10,7 +10,7 @@ name: Survey DB Sync
 # pushes that touch the survey definition, daily, and on demand. Daily because drift can
 # also arrive from the database side — a migration applied by hand, or copy edited
 # directly in the admin — which no push would catch. The daily start at 07:41 UTC comes
-# from Vercel's clock (features/cron/server/github-jobs.ts), not a `schedule:`, which
+# from the AWS host's cron (features/cron/server/github-jobs.ts), not a `schedule:`, which
 # GitHub starts hours late for this repo.
 
 on:

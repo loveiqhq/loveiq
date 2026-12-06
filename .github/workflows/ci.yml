@@ -526,8 +526,8 @@ jobs:
   # Detective layer behind branch protection. Since 2026-09-19 `main` requires a pull
   # request with green Lint, Test and Build (and E2E since 2026-11-28) — but admins bypass it by design
   # (enforce_admins: false, see docs/runbooks/SECURITY.md), and several jobs below are
-  # not required checks, so a red commit CAN still land on main and auto-deploy via
-  # Vercel. This job pings Slack the instant the gate jobs fail on main so it can be
+  # not required checks, so a red commit CAN still land on main and go out with the next
+  # production deploy. This job pings Slack the instant the gate jobs fail on main so it can be
   # reverted fast. (An earlier version of this comment said protection was a paid
   # feature on this plan; it is free on a public repository.)
   # Reuses SLACK_COMMITS_WEBHOOK_URL (already configured for slack-commits.yml) so

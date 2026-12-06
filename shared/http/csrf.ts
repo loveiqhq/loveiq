@@ -69,7 +69,7 @@ export async function verifyCsrfToken(request: Request): Promise<boolean> {
 }
 
 // Structured warn log on every CSRF failure. Increments a per-IP counter
-// in Upstash KV that the security-storm-detector cron scans on a 15-min
+// in the KV store (Redis on the host) that the security-storm-detector cron scans on a 15-min
 // cadence. Warn-level so the pino → Slack hook (which fires on .error)
 // doesn't ping for every legitimate CSRF cookie expiry; the cron is the
 // signal that batches and alerts on storms.

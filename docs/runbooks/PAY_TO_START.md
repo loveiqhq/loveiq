@@ -24,7 +24,7 @@ The page also refuses to sell while the survey is closed or `survey_submissions`
    29.99). A value outside the range is ignored (EUR 29.99 is charged) and alerts #ops
    (`pts_price_setting_invalid`). The setting is the full report's: the initial report's EUR
    1.99 is below its range and fixed in `features/pay-to-start/logic/offer.ts`, a code change.
-2. Redeploy: Vercel applies an environment change to new deployments only.
+2. Redeploy: an environment change reaches new deployments only (set it in Parameter Store, then run "Deploy (AWS)"; see `docs/runbooks/SECURITY.md`).
 3. The ad's copy must say the same price (the search ad names it).
 
 Every price on the page, Stripe's line item and the confirmation email follow the setting. A

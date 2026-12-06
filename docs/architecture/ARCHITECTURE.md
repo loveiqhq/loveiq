@@ -4,14 +4,14 @@
 
 ## Pattern Overview
 
-**Overall:** A full-stack web product: Next.js 16 App Router on AWS (EC2 behind CloudFront), a Supabase Postgres database, Stripe payments and scheduled jobs. It began as a marketing site and is no longer one.
+**Overall:** A full-stack web product: Next.js 16 App Router on AWS (EC2 behind CloudFront), a PostgreSQL 17 database on AWS RDS, Stripe payments and scheduled jobs. It began as a marketing site and is no longer one.
 
 **Key Characteristics:**
 
 - The product is an assessment funnel: landing page, free survey, scoring, a report that opens by payment, then reminders, partner invites and sharing
 - Server-side rendering for pages, client components for interactivity
 - Route handlers under `app/api/` for everything that writes. Public form routes check CSRF (double-submit cookie), rate limit and validate with Zod; webhooks check a signature; scheduled-job routes check a bearer secret
-- Rate limits live in Upstash Redis (Vercel KV), with an in-memory fallback when no store is configured (local development, and the staging project, which has none on purpose)
+- Rate limits and other short-lived counters live in Redis on each AWS host (prod and staging each have their own), reached through srh, Upstash's REST API, so the code keeps the `@upstash/redis` client; an in-memory fallback covers local development (Upstash itself until 6 Dec 2026)
 - No end-user accounts: a report opens through its private link. Staff sign in to AP-Analytics with one team password (since 2026-11-22), checked by Supabase Auth as the password of the team account in the `admin_users` allowlist
 - Payments are settled by signed Stripe webhooks, never by the browser
 - Feature switches (the `system_flags` table) turn a feature on or off without a release
@@ -20,31 +20,30 @@
 ## Where it runs
 
 - **Production app:** AWS `eu-central-1` (Frankfurt) since 2026-12-03: CloudFront, then Caddy, then Next.js standalone (Docker) on one EC2 host. See `infra/README.md`.
-- **Vercel:** the projects `loveiq-web` and `loveiq-staging` are paused and are not a fallback. Vercel is retired on 17 Dec 2026.
-- **Database:** AWS RDS PostgreSQL 17 per stage, `eu-central-1`, behind PostgREST and GoTrue on the app host (`infra/db/README.md`). Supabase is frozen since 4 Dec 2026 and deleted on 18 Dec.
+- **Vercel:** the projects `loveiq-web` and `loveiq-staging` were deleted on 6 Dec 2026 (with their Blob and KV stores and env secrets) and are not a fallback.
+- **Database:** AWS RDS PostgreSQL 17 per stage, `eu-central-1`, behind PostgREST and GoTrue on the app host (`infra/db/README.md`). The two Supabase projects were frozen on 4 Dec 2026 and deleted on 6 Dec 2026.
 - **Why the region matters for speed:** `/api/report` makes about seven database calls one
-  after another. Until 2026-09-08 `vercel.json` set no region, so functions ran in Vercel's
-  default `iad1` (Washington DC) and every one of those calls crossed the Atlantic. Pinning
-  `fra1` cut the report's time to first byte from about 2.9 s to about 0.9 s.
-- **How to check:** the `x-vercel-id` response header names the edge region, then the
-  function region: `fra1::fra1::…` is right, `fra1::iad1::…` means the pin was lost.
+  after another, so the app and its database must sit in the same region (both are in
+  `eu-central-1`). On Vercel, until 2026-09-08 `vercel.json` set no region, so functions ran in
+  `iad1` (Washington DC) and every one of those calls crossed the Atlantic. Pinning `fra1`
+  cut the report's time to first byte from about 2.9 s to about 0.9 s.
 
 ## The system in one picture
 
-Who talks to whom. The app and the scheduled jobs run on AWS in Frankfurt and share one Postgres database in Zurich.
+Who talks to whom. The app and the scheduled jobs run on AWS in Frankfurt and use one PostgreSQL database per stage (RDS, also in Frankfurt).
 
 ```mermaid
 flowchart LR
   visitor(["Visitor's browser"])
   team(["Team: staff and Claude"])
-  subgraph vercel["AWS, Frankfurt"]
+  subgraph aws["AWS, Frankfurt"]
     app["Next.js app: pages and API routes"]
     jobs["Scheduled jobs: supercronic"]
   end
-  db[("Supabase Postgres, Zurich")]
+  db[("PostgreSQL on RDS, Frankfurt")]
   stripe["Stripe"]
   ses["Amazon SES"]
-  redis["Upstash Redis: rate limits"]
+  redis["Redis on the host (srh): rate limits"]
   slack["Slack"]
   tags["GA4, Google Ads, PostHog, Clarity"]
   actions["GitHub Actions"]
@@ -140,7 +139,7 @@ flowchart LR
 ## Where AI is used
 
 - **In the product: nowhere.** The survey, scoring, report text and checkout call no language model. Scores come from fixed rules in `features/scoring/`, and report chapters are written text.
-- **Company brain.** `features/brain/` is the only app code that calls a language model. `features/brain/server/llm.ts` calls an HTTP API (`BRAIN_LLM_BASE_URL` picks the provider: Google's Gemini API by default, or Anthropic's) or, when `BRAIN_LLM_CLI=claude`, the `claude` command line. `features/brain/server/night-shift.ts` and `features/brain/server/ingest/slack-media.ts` run `claude -p` themselves. The meaning index (embeddings) is computed inside Supabase with `gte-small`: no API key and no third party.
+- **Company brain.** `features/brain/` is the only app code that calls a language model. `features/brain/server/llm.ts` calls an HTTP API (`BRAIN_LLM_BASE_URL` picks the provider: Google's Gemini API by default, or Anthropic's) or, when `BRAIN_LLM_CLI=claude`, the `claude` command line. `features/brain/server/night-shift.ts` and `features/brain/server/ingest/slack-media.ts` run `claude -p` themselves. The meaning index (embeddings) is computed on the app host by the `embed` container (Supabase's edge runtime) with `gte-small`: no API key and no third party.
 - **Claude Code in GitHub Actions.** `generate-fix.yml`, `persona-walkers.yml` (its judge step) and `brain-daily.yml` run Claude Code on the team subscription. A proposed fix arrives as a pull request marked as written by Claude Code, for a person to read and merge.
 - **Claude as the front door.** People ask in claude.ai or Claude Code, which reach the brain over MCP at `/api/mcp`.
 
@@ -259,7 +258,7 @@ git grep -h -o -i -E 'create table( if not exists)? +(public\.)?"?[a-z_]+"?' -- 
 - Stateless - No persistent client state
 - Form state managed locally in components
 - No global state management (Redux, Context)
-- Server state: Database (Supabase) for survey submissions, reports, payments and historical waitlist_user data; rate limits live in Redis
+- Server state: Database (PostgreSQL on RDS) for survey submissions, reports, payments and historical waitlist_user data; rate limits live in Redis
 
 ## Key Abstractions
 
@@ -353,7 +352,7 @@ Not exhaustive. Every public route is listed in [`docs/api.md`](../api.md) and e
 **Security:**
 
 - CSRF protection via double-submit cookie (`shared/http/csrf.ts`, `proxy.ts`)
-- Rate limiting (IP-based, Upstash Redis via `shared/http/ratelimit.ts`, in-memory fallback when no store is configured)
+- Rate limiting (IP-based, Redis on the host via srh and `shared/http/ratelimit.ts`, in-memory fallback when no store is configured)
 - Honeypot fields for bot detection
 - reCAPTCHA for contact form
 - Strict CSP headers in `proxy.ts`

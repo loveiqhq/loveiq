@@ -11,7 +11,7 @@ Since the Supabase exit (December 2026) each stage's data lives in its own RDS P
 
 The app calls `http://gateway:8000` (`SUPABASE_URL`, `SUPABASE_REST_URL`, `SUPABASE_AUTH_URL` and the build-time `NEXT_PUBLIC_SUPABASE_URL`), so its code is unchanged. The public host (`api.loveiq.org`, `api-staging.loveiq.org`) serves only what outside callers need: the data API and the embedder (keys required), Auth's OAuth server and metadata for Jarvis, health and the admin API. `SUPABASE_AUTH_ISSUER` is the public issuer Jarvis checks.
 
-`HOST_DB_UPSTREAM` in the app secret picks the gateway's mode: `supabase` passes every request to `HOST_SUPABASE_ORIGIN`, `local` serves from the services above. `deploy.sh` refuses `local` unless every key the gateway matches on is present and well-formed.
+`HOST_DB_UPSTREAM=local` in the app secret runs the gateway in front of the services above (its `supabase` pass-through mode went with the Supabase projects, deleted 6 Dec 2026). `deploy.sh` refuses any other value, and refuses `local` unless every key the gateway matches on is present and well-formed.
 
 `HOST_PGRST_DB_POOL` sets PostgREST's pool size (default 10; staging 3). A full pool stays full, so on a small instance keep it small: 10 idle connections took staging's 1 GiB database under its memory alarm (5 Dec 2026).
 

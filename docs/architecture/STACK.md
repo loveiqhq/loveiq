@@ -57,11 +57,11 @@
 - @supabase/supabase-js + @supabase/ssr — Supabase client + server-side auth helpers (`features/admin/server/`, `shared/auth/`)
 - Lenis — smooth scroll library (`shared/ui/SmoothScroll.tsx`)
 - Stripe — checkout + webhooks (`features/checkout/server/`, `app/api/stripe/webhook/route.ts`)
-- @upstash/redis — rate-limiter backing store (`shared/http/ratelimit.ts`)
+- @upstash/redis — client for the KV store, Redis on the host through srh's Upstash-compatible REST API (`shared/http/ratelimit.ts`)
 
 **Observability:**
 
-- @vercel/otel — OpenTelemetry for Vercel
+- @vercel/otel — OpenTelemetry setup (the package outlived Vercel hosting)
 - pino — structured logging (`shared/observability/logger.ts`)
 - web-vitals — Core Web Vitals reporting (`shared/ui/WebVitals.tsx`)
 
@@ -102,7 +102,7 @@
 
 **Production:**
 
-- Vercel-ready (Next.js optimized)
+- Next.js standalone Docker image on AWS
 - Strict CSP headers configured in `proxy.ts`
 - HSTS, X-Frame-Options, and other security headers enabled
 

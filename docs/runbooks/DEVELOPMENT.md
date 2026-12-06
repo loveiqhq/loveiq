@@ -321,8 +321,8 @@ The Supabase `edge_logs` SQL that used to live here is gone with Supabase.
 ## Container image (AWS hosting)
 
 The app also builds as a container: `next start` in standalone mode, the same runtime CI's E2E
-tests. Production has run from it on AWS since 3 Dec 2026. Vercel still builds as before, but its projects are
-paused and are not a fallback. `NEXT_OUTPUT=standalone` is only set inside the `Dockerfile`.
+tests. Production has run from it on AWS since 3 Dec 2026. The Vercel projects were deleted on 6 Dec 2026 and are
+not a fallback. `NEXT_OUTPUT=standalone` is only set inside the `Dockerfile`.
 
 - `NEXT_PUBLIC_*` values are build arguments (inlined at build time), one image per stage.
   Server secrets are never build arguments: the host injects them when the container starts.

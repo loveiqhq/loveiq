@@ -9,7 +9,7 @@ the AI, cloud and software credits and perks are Eman's own desk (below).
 ## How it runs
 
 1. **Nightly scout**, 03:41 UTC in GitHub Actions (`brain-daily.yml` job `brain-funding`, started
-   by Vercel's clock in `features/cron/server/github-jobs.ts`; route
+   by the AWS host's cron in `features/cron/server/github-jobs.ts`; route
    `app/api/cron/brain-funding/route.ts`; `server/scout.ts`). On Sonnet, never Opus.
    - **Leads without a model** (`server/collect.ts`): the EU Funding & Tenders portal's open and
      forthcoming calls (cascade "open calls" too), Germany's Förderdatenbank (often behind a
@@ -63,7 +63,7 @@ the AI, cloud and software credits and perks are Eman's own desk (below).
    searched from scratch WITHOUT the radar's list, then compared with it. Misses become rows
    (announced to Ajna as new) and their funders' pages become sources. The miss rate is the
    number that says how much the radar misses.
-3. **Hourly sync**, `:17` on Vercel (`app/api/cron/funding-sync/route.ts`, `server/sync.ts`):
+3. **Hourly sync**, `:17` on the AWS host (`app/api/cron/funding-sync/route.ts`, `server/sync.ts`):
    reads Ajna's columns from the Sheet and Notion (`logic/human.ts`: an edit is a value that
    differs from what was last published; both edited differently, the Sheet wins and it is
    logged), imports what she added by hand (a Sheet row without an ID, a Notion page the radar

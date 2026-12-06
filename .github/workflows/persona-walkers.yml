@@ -15,7 +15,7 @@ name: Persona walks on staging
 # screenshots include the unlocked paid report. The walks and the judge share one job so
 # the screenshots never leave the runner, and the log carries counts, not findings.
 #
-# NO `schedule:`. Vercel's clock starts it at 02:41 UTC (features/cron/server/github-jobs.ts):
+# NO `schedule:`. The AWS host's cron starts it at 02:41 UTC (features/cron/server/github-jobs.ts):
 # GitHub's own schedule starts this repository's jobs hours late.
 
 on:
