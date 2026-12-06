@@ -11,11 +11,6 @@ vi.mock("@features/mira/server/store", () => ({ deleteAccount: vi.fn() }));
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    contacts = { remove: vi.fn().mockResolvedValue({ data: null, error: null }) };
-  },
-}));
 
 import { deleteDataSubject, exportDataSubject } from "@features/admin/server/data-subject";
 import { deleteAccount } from "@features/mira/server/store";

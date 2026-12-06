@@ -6,7 +6,7 @@
 
 ## Environment & secrets
 
-- **Server-only secrets** (set only in AWS SSM Parameter Store `/loveiq/prod/app/` for production, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `SES_ACCESS_KEY_ID` + `SES_SECRET_ACCESS_KEY` (Amazon SES, every email), `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD`, `GA4_API_SECRET`, and `RESEND_API_KEY` (retired: only the delete-my-data path's Resend contact delete reads it, until the Resend account closes).
+- **Server-only secrets** (set only in AWS SSM Parameter Store `/loveiq/prod/app/` for production, never in client bundles): `SUPABASE_SERVICE_ROLE_KEY`, `SES_ACCESS_KEY_ID` + `SES_SECRET_ACCESS_KEY` (Amazon SES, every email), `RECAPTCHA_SECRET_KEY`, `SLACK_CONTACT_WEBHOOK_URL`, `SLACK_SURVEY_WEBHOOK_URL`, `SLACK_PAYMENTS_WEBHOOK_URL`, `STAGING_PASSWORD` and `GA4_API_SECRET`.
 - **Server config** (not secret but server-only): `SUPABASE_URL`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CONTACT_TO_EMAIL`, `SES_REGION`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN`.
 - **Client-safe** (`NEXT_PUBLIC_*` prefix, exposed in browser bundles by design): `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_GTM_ID`.
 - Never expose the Supabase service role key to the client; keep all DB access server-side.
@@ -22,13 +22,11 @@
 | Secret                                        | Rotation                | How to rotate                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `SUPABASE_SERVICE_ROLE_KEY`                   | Quarterly / on incident | The Supabase dashboard no longer applies. The key is a JWT signed with the JWT secret; the keys and the secret are in the host's `HOST_` keys under `/loveiq/<stage>/app/` (Parameter Store) (`HOST_SERVICE_ROLE_JWT`, `HOST_ANON_JWT`, `HOST_SUPABASE_JWT_SECRET`; `infra/host/deploy.sh` checks them). **Gap:** no rotation procedure is written in the repo yet |
-| `RESEND_API_KEY`                              | Retired                 | Resend sends nothing since 5 Dec 2026: no rotation. Delete it (Parameter Store and Resend) when the Resend account closes                                                                                                                                                                                                                                          |
 | `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY` | Quarterly / on incident | IAM → the stage's SES user (`loveiq-ses-sender` or `loveiq-ses-sender-staging`) → Create access key (IAM keeps two at once) → set both `SES_*` keys in SSM Parameter Store `/loveiq/<stage>/app/` → Deploy (AWS) → watch a send → deactivate, then delete the old key                                                                                              |
 | `RECAPTCHA_SECRET_KEY`                        | Annually / on incident  | Google reCAPTCHA Admin → Settings → Regenerate                                                                                                                                                                                                                                                                                                                     |
 | `SLACK_*_WEBHOOK_URL`                         | On incident only        | Slack App → Incoming Webhooks → Add new → Remove old                                                                                                                                                                                                                                                                                                               |
 | `STAGING_PASSWORD`                            | On incident only        | Update in Vercel env vars → Redeploy                                                                                                                                                                                                                                                                                                                               |
 | `STRIPE_WEBHOOK_SECRET`                       | Annually / on incident  | See §Webhook secret rotation below                                                                                                                                                                                                                                                                                                                                 |
-| `RESEND_WEBHOOK_SECRET`                       | Retired                 | Kept only for old emails' events: no rotation. Delete it when the Resend account closes                                                                                                                                                                                                                                                                            |
 | `UNSUBSCRIBE_SECRET`                          | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. Existing unsubscribe links in already-sent emails break — accept that or schedule rotation to coincide with low-email-volume window.                                                                                                                                                             |
 | `SHARE_VERIFY_SECRET`                         | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. All existing share-recipient cookies invalidate immediately; users re-prompt at next access.                                                                                                                                                                                                     |
 | `CRON_SECRET`                                 | Annually / on incident  | `crypto.randomBytes(32).toString('hex')` → Vercel env → redeploy. The vercel.json cron entries automatically pick up the new value on next fire.                                                                                                                                                                                                                   |
@@ -40,7 +38,7 @@
 
 ## Webhook secret rotation (R-25)
 
-Stripe and Resend webhook secrets cannot be swapped atomically — for a brief
+Stripe webhook secrets cannot be swapped atomically — for a brief
 window after the new key lands in Parameter Store and is deployed but BEFORE the dashboard is
 updated (or vice versa), incoming webhooks will fail signature verification.
 For Stripe specifically, failed webhooks retry with exponential backoff for
@@ -53,22 +51,12 @@ For Stripe specifically, failed webhooks retry with exponential backoff for
 3. **Verify** by triggering a test event from the Stripe dashboard (`Send test webhook` → `checkout.session.completed`). Confirm the event is processed (look in CloudWatch Logs `/loveiq/<stage>/app` for `"Stripe webhook processed"`).
 4. **Disable the old secret** in the Stripe dashboard once the redeploy is stable (≥10 min). Stripe stops accepting it; in-flight retries with the old secret start failing — fine because step 3 confirmed the new secret works.
 
-### Resend `RESEND_WEBHOOK_SECRET` (retired)
-
-Retired 5 Dec 2026: kept only until the Resend account closes, for the events of the emails Resend
-sent before. Don't rotate it; delete it then. The steps below are kept for reference.
-
-1. **Generate a new signing secret in Resend dashboard.** Resend → Webhooks → your endpoint → Reveal → "Generate new". Unlike Stripe, Resend does NOT support overlapping secrets — the swap is atomic and any in-flight webhook fails signature verification during the seconds-long window.
-2. **Update `RESEND_WEBHOOK_SECRET`** in Parameter Store `/loveiq/<stage>/app/` AT THE SAME TIME you click "Generate new" in the Resend dashboard. Trigger "Deploy (AWS)".
-3. **Verify** by waiting for the next email-engagement webhook (or sending a test email and tracking the open). Confirm Slack ops doesn't fire the `resend_webhook_signature_fail` alert.
-4. **Bound the failure window**: if step 2 takes >30s, Resend will retry the failed webhooks up to ~24h, so the bounce/complaint/click data isn't lost — it lands slightly late.
-
 ### Health check during rotation
 
-Both webhook handlers post a Slack ops alert on signature failure
-(`stripe_webhook_signature_fail`, `resend_webhook_signature_fail`). During
+The Stripe webhook logs `Stripe webhook signature verification failed` (CloudWatch Logs
+`/loveiq/<stage>/app`) and answers 400 when a signature fails. During
 rotation, expect 1-5 of these immediately after the swap. If they continue
-firing >5 minutes after step 2, rollback: revert the env var and re-enable
+more than 5 minutes after step 2, rollback: revert the env var and re-enable
 the old dashboard secret.
 
 ## Resend domain tracking (T-13 / T-14)
@@ -171,9 +159,7 @@ Every send goes through `shared/emails/mailer.ts` to Amazon SES (account 6740330
 `eu-central-1`, configuration set `loveiq`; staging `loveiq-staging`). There is no provider
 switch any more.
 
-**Rollback** to Resend: `EMAIL_PROVIDER` no longer exists, so it means reverting the pull request
-that removed it (chore/retire-resend), with `RESEND_API_KEY` still set and the Resend account still
-open. Once the account closes (Dec 2026) there is nothing to roll back to.
+**Rollback** to Resend: none. The Resend account was closed on 6 Dec 2026.
 
 - **Keys**, one SecureString per key under `/loveiq/<stage>/app/` in SSM Parameter Store (how:
   `infra/host/README.md`, "App environment"): `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY`
@@ -196,12 +182,11 @@ open. Once the account closes (Dec 2026) there is nothing to roll back to.
 
 ### Resend, retired 5 Dec 2026
 
-Resend sends nothing. Two things stay until the Resend account closes (Dec 2026), each marked
-`ponytail:` in the code: the delete-my-data path deletes the person's Resend contact
-(`features/admin/server/data-subject.ts`, `RESEND_API_KEY`), and `/api/resend/webhook`
-(`RESEND_WEBHOOK_SECRET`) takes the events of the emails Resend sent before. When the account
-closes, remove both, their two keys in Parameter Store, the `resend` package, the `@resend.dev`
-test check in `shared/emails/events.ts`, and Resend's DNS records below.
+Resend sent our emails until 5 Dec 2026, and the account was closed on 6 Dec 2026. Its webhook,
+the delete-my-data path's contact delete and the `resend` and `svix` packages are gone from the
+code. Left to do outside the code: delete `RESEND_API_KEY` and `RESEND_WEBHOOK_SECRET` from
+Parameter Store (`/loveiq/<stage>/app/`) and Resend's DNS records below. The
+`@resend.dev` test-address check in `shared/emails/events.ts` stays: it is harmless.
 
 ## DNS email-authentication records (P-11)
 

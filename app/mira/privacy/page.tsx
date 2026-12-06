@@ -54,8 +54,8 @@ const RECIPIENTS = [
   },
   {
     who: "Resend",
-    role: "Processor. Sent our emails until December 2026.",
-    gets: "Its records of the emails it sent you, opens and clicks included, until we close our account in December 2026.",
+    role: "Processor. Sent our emails until 5 December 2026. We closed that account on 6 December 2026.",
+    gets: "The emails it sent you, with their opens and clicks.",
     basis: "Our contract with you; for opens and clicks, our legitimate interest",
     where: "USA. EU standard contractual clauses.",
   },
@@ -153,7 +153,7 @@ const COLUMNS = [
  * (features/mira/reviews.ts), to be checked by Eman; passkeys, signed-in devices and changing
  * the email (Settings › Sign-in & security); the self-checks (to be checked by Eman).
  * 22 Nov 2026, after the privacy audit: what the analytics tools see (nothing on Mira's pages is
- * masked, DPIA M5), the team's data tool, every email Resend sends, the voice tick, the
+ * masked, DPIA M5), the team's data tool, every email we send, the voice tick, the
  * self-checks' counts and the under-18 stop in full.
  * Round 3 (R3-DATA-4): the email links' cookie (mira_link) and the under-18 browser mark.
  * 24 Nov 2026 (Eman): a chat without an account is kept too, under the tick that says so, until
@@ -161,8 +161,8 @@ const COLUMNS = [
  * DPO to check).
  * 30 Nov 2026 (Eman): Mira's voice. Signed in, ElevenLabs reads her replies aloud, each clip
  * deleted from its history once sent; the voice on the device downloads its files from Hugging Face.
- * 5 Dec 2026: Amazon SES sends every email, from Frankfurt; Resend keeps its records until
- * December (docs/compliance/ROPA.md, 2026-12-05).
+ * 5 Dec 2026: Amazon SES sends every email, from Frankfurt (docs/compliance/ROPA.md, 2026-12-05).
+ * 6 Dec 2026: the Resend account is closed (docs/compliance/ROPA.md, 2026-12-06).
  */
 export default function MiraPrivacyPage() {
   return (
