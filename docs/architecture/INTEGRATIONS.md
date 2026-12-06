@@ -67,7 +67,7 @@
 
 **Caching and counters:**
 
-- Upstash Redis (Vercel KV)
+- Redis on each AWS host, behind srh (serverless-redis-http: Upstash's REST API, so `@upstash/redis` is unchanged; Upstash itself until 6 Dec 2026)
   - Auth: `KV_REST_API_URL` and `KV_REST_API_TOKEN`
   - Used for: rate limits (`shared/http/ratelimit.ts`) and the counters the security-storm detector reads (`shared/http/csrf.ts`)
   - Fails open on Redis errors, and falls back to in-memory limits when unset (local development and the staging project)
