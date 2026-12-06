@@ -10,10 +10,13 @@
  */
 import { reportingDay } from "@shared/time/reporting-day";
 
+import { shortDate } from "./days";
+
 import { fetchAllRows } from "../supabase";
 import type { Column, Table } from "./common";
 import type { StartFact, SubFact } from "./facts";
 import type { SessionGroup } from "./posthog";
+import { countedVisits, REFERRER_FROM, type VisitReferral } from "./search-ai";
 
 /** A short link and its clicks so far. Its notes (meta) can name a person and are never read. */
 export interface InfluencerLink {
@@ -107,6 +110,8 @@ const COLUMNS: Column[] = [
   { label: "Revenue", unit: "eur", digits: 2, info: "traffic.revenue" },
 ];
 
+const COUNTED: Column = { label: "Counted visits", unit: "count", info: "traffic.aiVisits" };
+
 const COST_COLUMNS: Column[] = [
   { label: "Spend", unit: "eur", digits: 2, info: "traffic.aiSpend" },
   { label: "Cost / complete", unit: "eur", digits: 2, info: "traffic.aiCostPerComplete" },
@@ -122,6 +127,7 @@ const VISITORS_NOTE =
   "Visitors: each platform's visits are counted, and PostHog's own visits from that platform split them by influencer and link, so the split is an estimate.";
 const MONEY_NOTE =
   "Completes, payments and revenue: the range's finished surveys and what they bought so far.";
+const COUNTED_NOTE = `Counted visits: the visit log's own count of visits whose link carried this influencer's campaign, complete from ${shortDate(REFERRER_FROM)} 2026 (earlier visits kept no campaign). Blank for a range starting before then.`;
 const OTHER_NOTE =
   "Other link: a long tagged link, or a code we don't know. Only a short link says where it sits, so these visitors and surveys get a row of their own.";
 
@@ -141,6 +147,10 @@ export function buildInfluencers(input: {
   sessions: SessionGroup[] | null;
   /** Why visitors are blank, or null. */
   visitorsWhy: string | null;
+  /** The range's visit-log rows with a campaign (fetchVisitReferrals), or null when unread. */
+  visitLog?: VisitReferral[] | null;
+  /** The range, for the visit log's days. */
+  from?: string;
   /** Every short link, or null when they couldn't be read. */
   links: InfluencerLink[] | null;
   /** The influencers' spend over the range, or null when it couldn't be read. */
@@ -206,6 +216,17 @@ export function buildInfluencers(input: {
     return Math.round(n);
   };
 
+  // Counted visits per influencer: complete only from the day the visit log keeps the campaign.
+  const countedBy = new Map<string, number>();
+  const counted =
+    input.visitLog && input.from !== undefined && input.from >= REFERRER_FROM && !input.filtered
+      ? countedVisits(input.visitLog, input.from, input.to)
+      : null;
+  for (const v of counted ?? []) {
+    const persona = personaOf(v.camp);
+    if (persona) countedBy.set(persona, (countedBy.get(persona) ?? 0) + 1);
+  }
+
   const values = (is: (p: Place) => boolean, clicks: number | null) => {
     const mine = input.subs.filter((s) => {
       const p = placeOf(s);
@@ -250,11 +271,16 @@ export function buildInfluencers(input: {
       .join(" ");
 
   const personas = [
-    ...new Set([...[...places.values()].map((p) => p.persona), ...spendOf.keys()]),
+    ...new Set([
+      ...[...places.values()].map((p) => p.persona),
+      ...spendOf.keys(),
+      ...countedBy.keys(),
+    ]),
   ].sort();
   const byInfluencer: Table = {
     sample,
     note: notes([
+      COUNTED_NOTE,
       input.spend === null
         ? "Spend could not be read just now, so there are no cost columns."
         : !spent
@@ -263,7 +289,13 @@ export function buildInfluencers(input: {
             ? "Spend: what the team recorded for each influencer over the range. An influencer with none recorded is left blank."
             : null,
     ]),
-    columns: [{ label: "Influencer", unit: "text" }, ...COLUMNS, ...(costs ? COST_COLUMNS : [])],
+    columns: [
+      { label: "Influencer", unit: "text" },
+      ...COLUMNS.slice(0, 2),
+      COUNTED,
+      ...COLUMNS.slice(2),
+      ...(costs ? COST_COLUMNS : []),
+    ],
     rows: personas.map((persona) => {
       const v = values(
         (p) => p.persona === persona,
@@ -271,9 +303,10 @@ export function buildInfluencers(input: {
       );
       const eur = spendOf.get(persona) ?? null;
       const [completes, payments] = [v[3] as number, v[4] as number];
+      const row = [...v.slice(0, 2), counted ? (countedBy.get(persona) ?? 0) : null, ...v.slice(2)];
       return {
         label: capital(persona),
-        values: costs ? [...v, eur, ratio(eur, completes), ratio(eur, payments)] : v,
+        values: costs ? [...row, eur, ratio(eur, completes), ratio(eur, payments)] : row,
       };
     }),
   };

@@ -87,7 +87,18 @@ import {
 } from "./influencers";
 import { LANDING_ARM_NAMES, LANDING_TESTS } from "./landing";
 import {
+  buildGlossary,
+  buildSearchAi,
+  gscQueries,
+  type GlossarySection,
+  type RobotFetch,
+  type SearchAiSection,
+  type VisitReferral,
+} from "./search-ai";
+import {
   POSTHOG_FROM,
+  type GlossaryRead,
+  type LandingGroup,
   type PostHogResult,
   type SessionGroup,
   type SessionTags,
@@ -323,6 +334,10 @@ export interface TrafficPayload extends PageHead {
   quality: { dots: QualityDot[]; why: string | null; note: string | null };
   /** The AI influencer pilot, its KPI table (influencers.ts). */
   influencers: InfluencerSection;
+  /** Search engines and AI assistants: visits, landing pages, robot fetches, searches. */
+  searchAi: SearchAiSection;
+  /** The glossary's term pages: visits per term and day, and how many start the survey. */
+  glossary: GlossarySection;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -706,6 +721,15 @@ export function buildTraffic(input: {
   shortLinks?: InfluencerLink[] | null;
   /** The influencers' spend over the range (fetchInfluencerSpend); null when it couldn't be read. */
   influencerSpend?: InfluencerSpend[] | null;
+  /** The range's visit-log rows with a referrer, AI source or ai_ campaign; null when unread. */
+  visitLog?: VisitReferral[] | null;
+  /** AI robots' fetches (ai_robot_fetch); null when unread. */
+  robots?: RobotFetch[] | null;
+  /** PostHog's search and AI visits by landing page, and the glossary's pages. */
+  landings?: PostHogResult<LandingGroup[]> | null;
+  glossary?: PostHogResult<GlossaryRead> | null;
+  /** Search Console's rows (search_console_daily), or why they could not be read. */
+  searchConsole?: { rows: Array<Record<string, unknown>> } | { why: string };
 }): TrafficPayload {
   const { facts, previous, ad, filters: f, today, now } = input;
   const scope = assessmentScope(f);
@@ -1792,11 +1816,33 @@ export function buildTraffic(input: {
         : !input.sessions.ok
           ? input.sessions.error
           : null),
+    visitLog: input.visitLog ?? null,
+    from: facts.from,
     links: input.shortLinks ?? null,
     spend: input.influencerSpend ?? null,
     filtered: allTrafficBlocked(f) !== null,
     blocked: tablet,
   });
+
+  // ---- Search & AI, and the glossary: of all traffic, so a narrowing filter blanks them
+  const allBlocked = allTrafficBlocked(f);
+  const searchAi = buildSearchAi({
+    from: facts.from,
+    to: facts.to,
+    blocked: allBlocked,
+    referrals: input.visitLog ?? null,
+    starts: facts.starts.filter((st) => st.day >= facts.from && st.day <= facts.to),
+    startsOf: (keep) => startsWhere(facts, scope, keep),
+    startsWhy: startsBlocked(scope, facts.from, facts.asOf),
+    landings: input.landings ?? null,
+    robots: input.robots ?? null,
+    queries: input.searchConsole
+      ? "why" in input.searchConsole
+        ? input.searchConsole
+        : { rows: gscQueries(input.searchConsole.rows) }
+      : { why: "Search Console was not read for this range." },
+  });
+  const glossary = buildGlossary({ blocked: allBlocked, read: input.glossary ?? null });
 
   return {
     ...pageHead,
@@ -1830,6 +1876,8 @@ export function buildTraffic(input: {
       note: qualityNote,
     },
     influencers,
+    searchAi,
+    glossary,
   };
 }
 

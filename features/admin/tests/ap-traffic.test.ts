@@ -967,6 +967,7 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
       "Influencer",
       "Short-link clicks",
       "Visitors",
+      "Counted visits",
       "Survey starts",
       "Completes",
       "Payments",
@@ -974,8 +975,8 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
     ]);
     // Clicks, visitors (PostHog wasn't read: blank), starts, completes, payments, revenue.
     expect(rowsOf(v.byInfluencer)).toEqual([
-      ["Mila", 5, null, 0, 1, 1, 1.99],
-      ["Nora", 50, null, 0, 3, 2, 31.98],
+      ["Mila", 5, null, null, 0, 1, 1, 1.99],
+      ["Nora", 50, null, null, 0, 3, 2, 31.98],
     ]);
     // A long link has no click count of its own: blank, never 0.
     expect(rowsOf(v.byPlacement)).toEqual([
@@ -1027,8 +1028,8 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
     const v = view({ facts: busy, sessions });
     // Instagram: 20 counted, which PostHog's 10 split 6 : 2 : 2. TikTok: 3, all Nora's DM.
     expect(rowsOf(v.byInfluencer)).toEqual([
-      ["Mila", 5, 4, 2, 1, 1, 1.99],
-      ["Nora", 50, 15, 6, 3, 2, 31.98],
+      ["Mila", 5, 4, null, 2, 1, 1, 1.99],
+      ["Nora", 50, 15, null, 6, 3, 2, 31.98],
     ]);
     expect(
       rowsOf(v.byPlacement).map(([label, , visitors, starts]) => [label, visitors, starts])
@@ -1048,7 +1049,7 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
     expect(v.byInfluencer.note).toContain("Visitors: PostHog was not read for this range.");
     // 25 Nov: the drafts of 1 to 7 Oct are gone, and with them the starts' tags.
     const late = view({ today: "2026-11-25", now: new Date("2026-11-25T10:00:00Z") });
-    expect(late.byInfluencer.rows.map((r) => r.values[2])).toEqual([null, null]);
+    expect(late.byInfluencer.rows.map((r) => r.values[3])).toEqual([null, null]);
     expect(late.byInfluencer.note).toContain(
       "Survey starts: an unfinished start keeps its source only while its draft does (30 days)"
     );
@@ -1076,15 +1077,15 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
     ]);
     // Nora: €100 over 3 completes and 2 payments. Mila has none recorded: blank, not €0.
     expect(rowsOf(spent.byInfluencer)).toEqual([
-      ["Elena", 0, null, 0, 0, 0, 0, 30, null, null],
-      ["Mila", 5, null, 0, 1, 1, 1.99, null, null, null],
-      ["Nora", 50, null, 0, 3, 2, 31.98, 100, 100 / 3, 50],
+      ["Elena", 0, null, null, 0, 0, 0, 0, 30, null, null],
+      ["Mila", 5, null, null, 0, 1, 1, 1.99, null, null, null],
+      ["Nora", 50, null, null, 0, 3, 2, 31.98, 100, 100 / 3, 50],
     ]);
     // A fee can't be split by platform or placement: no cost columns there.
     expect(spent.byPlacement.columns).toHaveLength(7);
     // Spend that couldn't be read hides the columns and says so.
     const unread = view({ influencerSpend: null });
-    expect(unread.byInfluencer.columns).toHaveLength(7);
+    expect(unread.byInfluencer.columns).toHaveLength(8);
     expect(unread.byInfluencer.note).toContain("Spend could not be read just now");
   });
 
@@ -1111,7 +1112,7 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
     // A link nobody has clicked yet is still no traffic.
     expect(traffic({ shortLinks: [{ ...links[0]!, clicks: 0 }] }).influencers).toMatchObject({
       empty: true,
-      byInfluencer: { rows: [{ label: "Nora", values: [0, null, 0, 0, 0, 0] }] },
+      byInfluencer: { rows: [{ label: "Nora", values: [0, null, null, 0, 0, 0, 0] }] },
     });
   });
 
@@ -1119,5 +1120,116 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
     expect(view({ filters: { ...filters, device: "tablet" } }).blocked).toMatch(
       /^Tablets are told apart from /
     );
+  });
+});
+
+describe("Traffic page: counted influencer visits, Search & AI and the glossary", () => {
+  const dec = parseFilters(
+    { period: "custom", from: "2026-12-04", to: "2026-12-10" },
+    "2026-12-11"
+  );
+  const decFacts = factsFixture({
+    from: "2026-12-04",
+    to: "2026-12-10",
+    asOf: "2026-12-11",
+    visits: [],
+    starts: [],
+    subs: [],
+  });
+  const v = (over: Record<string, unknown> = {}) => ({
+    day: "2026-12-05",
+    src: null,
+    med: null,
+    ref: null,
+    camp: null,
+    arm: "white_card",
+    ...over,
+  });
+  const visitLog = [
+    v({ src: "instagram", camp: "ai_nora" }),
+    v({ src: "instagram", camp: "AI_Nora" }),
+    v({ src: "tiktok", camp: "ai_mila" }),
+    // Not an influencer ("like ai_*" lets _ stand for a letter), a probe, pay to start's.
+    v({ src: "instagram", camp: "aixyz" }),
+    v({ src: "verify", camp: "ai_nora" }),
+    v({ src: "instagram", camp: "ai_nora", arm: "pay_to_start" }),
+    v({ ref: "www.google.com" }),
+    v({ src: "chatgpt.com" }),
+  ];
+  const dtraffic = (over: Partial<Parameters<typeof buildTraffic>[0]> = {}) =>
+    traffic({
+      facts: decFacts,
+      filters: dec,
+      today: "2026-12-11",
+      now: new Date("2026-12-11T10:00:00Z"),
+      visitLog,
+      shortLinks: [],
+      ...over,
+    });
+  const counted = (p: ReturnType<typeof dtraffic>) =>
+    p.influencers.byInfluencer.rows.map((r) => [r.label, r.values[2]]);
+
+  it("counts an influencer's visits from the visit log's campaign, complete from 4 Dec 2026", () => {
+    const p = dtraffic();
+    expect(p.influencers.byInfluencer.columns[3]!.label).toBe("Counted visits");
+    expect(counted(p)).toEqual([
+      ["Mila", 1],
+      ["Nora", 2],
+    ]);
+    expect(p.influencers.byInfluencer.note).toContain("complete from 4 Dec 2026");
+  });
+
+  it("leaves them blank for a range that starts before the visit log kept the campaign", () => {
+    const p = dtraffic({
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-03", to: "2026-12-10" },
+        "2026-12-11"
+      ),
+      facts: { ...decFacts, from: "2026-12-03" },
+      // Two influencers with a link each, so each has a row.
+      shortLinks: ["nora", "mila"].map((influencer, i) => ({
+        code: `code${i}`,
+        influencer,
+        platform: "instagram",
+        placement: "bio",
+        clicks: 1,
+        created_at: "2026-11-01T10:00:00Z",
+      })),
+    });
+    expect(counted(p)).toEqual([
+      ["Mila", null],
+      ["Nora", null],
+    ]);
+  });
+
+  it("builds Search & AI and the glossary from what was read, and blanks both under a filter", () => {
+    const p = dtraffic({
+      robots: [{ day: "2026-12-05", robot: "GPTBot", path: "/", fetches: 14 }],
+      glossary: {
+        ok: true,
+        value: {
+          views: [{ day: "2026-12-05", slug: "libido", views: 2, visits: 2 }],
+          firsts: [{ day: "2026-12-05", slug: "libido", visits: 2, started: 1 }],
+        },
+      },
+      searchConsole: { why: "Search Console could not be read just now." },
+    });
+    expect(p.searchAi.visits.table!.rows.map((r) => [r.label, r.values[0]])).toEqual([
+      ["google.com · Search", 1],
+      ["chatgpt.com · AI", 1],
+    ]);
+    expect(p.searchAi.kpis).toEqual({ aiVisitsPerWeek: 1, robotFetchesPerWeek: 14 });
+    expect(p.searchAi.queries.why).toBe("Search Console could not be read just now.");
+    expect(p.glossary.byTerm!.rows[0]!.values).toEqual([2, 2, 2, 0.5]);
+    const phone = dtraffic({ filters: { ...dec, device: "phone" } });
+    expect(phone.searchAi.blocked).toMatch(/of all traffic/);
+    expect(phone.glossary.blocked).toMatch(/of all traffic/);
+  });
+
+  it("says what was not read, never an empty table, when nothing was handed in", () => {
+    const p = traffic();
+    expect(p.searchAi.visits.why).toMatch(/visit log could not be read/);
+    expect(p.searchAi.queries.why).toBe("Search Console was not read for this range.");
+    expect(p.glossary.why).toBe("PostHog was not read for this range.");
   });
 });

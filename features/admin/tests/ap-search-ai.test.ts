@@ -1,0 +1,373 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mockFetchAllRows = vi.fn();
+vi.mock("@features/admin/server/supabase", () => ({
+  supabaseFetch: vi.fn(),
+  fetchAllRows: (...args: unknown[]) => mockFetchAllRows(...args),
+  countRows: vi.fn(),
+  POSTHOG_MAX_ROWS: 1000,
+  POSTGREST_MAX_ROWS: 1000,
+}));
+
+import type { Table } from "@features/admin/server/ap/common";
+import { AI_SOURCES, type StartFact } from "@features/admin/server/ap/facts";
+import {
+  buildGlossary,
+  buildSearchAi,
+  countedVisits,
+  fetchRobotFetches,
+  fetchVisitReferrals,
+  gscQueries,
+  REFERRER_FROM,
+  type RobotFetch,
+  type VisitReferral,
+} from "@features/admin/server/ap/search-ai";
+import { fields } from "@features/admin/ui/ap/fields/traffic";
+
+const visit = (over: Partial<VisitReferral> = {}): VisitReferral => ({
+  day: "2026-12-05",
+  src: null,
+  med: null,
+  ref: null,
+  camp: null,
+  arm: "white_card",
+  ...over,
+});
+
+const start = (over: Partial<StartFact> = {}): StartFact => ({
+  day: "2026-12-05",
+  known: true,
+  src: null,
+  med: null,
+  ads: false,
+  ref: "chatgpt.com",
+  arm: "white_card",
+  device: "iOS",
+  finished: false,
+  camp: null,
+  term: null,
+  cq: null,
+  email: false,
+  n: 1,
+  ...over,
+});
+
+describe("AP Search & AI: what the visit log is asked for", () => {
+  beforeEach(() => mockFetchAllRows.mockReset());
+
+  it("reads only visits with a referrer, an AI source or an ai_ campaign, in a fixed order", async () => {
+    mockFetchAllRows.mockResolvedValueOnce([
+      {
+        day: "2026-12-05",
+        utm_source: "chatgpt.com",
+        utm_medium: null,
+        referrer_host: null,
+        utm_campaign: null,
+        landing_variant: "white_card",
+      },
+    ]);
+    const rows = await fetchVisitReferrals("2026-12-01", "2026-12-07", [
+      "chatgpt.com",
+      "claude.ai",
+    ]);
+    expect(rows).toEqual([visit({ src: "chatgpt.com" })]);
+    const path = String(mockFetchAllRows.mock.calls[0]![0]);
+    expect(path).toContain("/rest/v1/funnel_event?");
+    expect(path).toContain("event_type=eq.unique_visitor");
+    expect(path).toContain("day=gte.2026-12-01&day=lte.2026-12-07");
+    expect(path).toContain(
+      "or=(referrer_host.not.is.null,utm_source.in.(chatgpt.com,claude.ai),utm_campaign.like.ai_*)"
+    );
+    expect(path).toContain("order=day.asc,visitor_id.asc");
+    // Only the visit rows' public columns are asked for: no visitor id.
+    expect(path).not.toMatch(/select=[^&]*visitor_id/);
+  });
+
+  it("is null when the visit log can't be read, never an empty list", async () => {
+    mockFetchAllRows.mockResolvedValueOnce(null);
+    expect(await fetchVisitReferrals("2026-12-01", "2026-12-07", [...AI_SOURCES])).toBeNull();
+  });
+
+  it("reads robot fetches per day, robot and page, in a fixed order", async () => {
+    mockFetchAllRows.mockResolvedValueOnce([]);
+    expect(await fetchRobotFetches("2026-12-04", "2026-12-07")).toEqual([]);
+    expect(String(mockFetchAllRows.mock.calls[0]![0])).toBe(
+      "/rest/v1/ai_robot_fetch?select=day,robot,path,fetches&day=gte.2026-12-04&day=lte.2026-12-07&order=day.asc,robot.asc,path.asc"
+    );
+  });
+});
+
+describe("AP Search & AI: which visits count", () => {
+  it("leaves out our own probes and pay to start's visits, and sorts the rest by where from", () => {
+    const kinds = countedVisits(
+      [
+        visit({ src: "chatgpt.com" }),
+        visit({ ref: "perplexity.ai" }),
+        visit({ ref: "www.google.com" }),
+        visit({ ref: "duckduckgo.com" }),
+        // Google Ads' own tag is never organic search, whatever the referrer.
+        visit({ src: "google", ref: "www.google.com" }),
+        // A tagged visit's referrer is not read.
+        visit({ src: "newsletter", ref: "chatgpt.com" }),
+        visit({ src: "prod-verification", ref: "www.google.com" }),
+        visit({ med: "probe", ref: "chatgpt.com" }),
+        visit({ ref: "chatgpt.com", arm: "pay_to_start" }),
+        visit({ ref: "chatgpt.com", day: "2026-12-01" }),
+      ],
+      "2026-12-04",
+      "2026-12-07"
+    ).map((v) => v.kind);
+    expect(kinds).toEqual(["ai", "ai", "organic_search", "organic_search", "google_ads", "email"]);
+  });
+});
+
+describe("AP Search & AI: the section", () => {
+  const robots: RobotFetch[] = [
+    { day: "2026-12-04", robot: "GPTBot", path: "/", fetches: 10 },
+    { day: "2026-12-04", robot: "ClaudeBot", path: "/glossary/anxious-attachment", fetches: 4 },
+    { day: "2026-12-08", robot: "GPTBot", path: "/glossary/anxious-attachment", fetches: 6 },
+    // Before the counter began: never in the range's figures.
+    { day: "2026-11-30", robot: "GPTBot", path: "/", fetches: 99 },
+  ];
+  const base = {
+    from: "2026-12-04",
+    to: "2026-12-10",
+    blocked: null,
+    referrals: [
+      visit({ src: "chatgpt.com" }),
+      visit({ ref: "chat.openai.com", day: "2026-12-06" }),
+      visit({ ref: "www.google.com" }),
+      visit({ ref: "www.google.com", day: "2026-12-06" }),
+      visit({ ref: "www.bing.com" }),
+      visit({ src: "prod-e2e-check", ref: "www.google.com" }),
+    ],
+    starts: [
+      start({ n: 2 }),
+      start({ ref: "www.google.com", src: null, n: 3, finished: true }),
+      // The team's own probes are never counted.
+      start({ src: "verify", ref: "www.google.com", n: 50 }),
+    ],
+    startsOf: (keep: (s: StartFact) => boolean) =>
+      base.starts.filter(keep).reduce((n, s) => n + s.n, 0),
+    startsWhy: null,
+    landings: null,
+    robots,
+    queries: { why: "x" },
+  };
+  const rowsOf = (t: Table | null) => t?.rows.map((r) => [r.label, ...r.values]);
+
+  it("counts visits, starts and finishes per search engine and AI host, as the rest of AP reads them", () => {
+    const v = buildSearchAi({ ...base });
+    // Starts: chatgpt's 2 (a start's src is empty and its referrer chatgpt.com). The probe is out.
+    expect(rowsOf(v.visits.table)).toEqual([
+      ["google.com · Search", 2, 3, 3],
+      // Equal visits: search before AI, then by name.
+      ["bing.com · Search", 1, 0, 0],
+      ["chat.openai.com · AI", 1, 0, 0],
+      ["chatgpt.com · AI", 1, 2, 0],
+    ]);
+    expect(v.visits.table!.note).toContain(
+      "From 4 Dec 2026 the visit log keeps the referring site"
+    );
+    expect(v.visits.table!.note).toContain("reads as Direct too");
+  });
+
+  it("puts robot fetches in a week-by-week table, per page and per robot, and not into visits", () => {
+    const v = buildSearchAi({ ...base });
+    // Weeks of 30 Nov and 7 Dec; the fetch before 4 Dec is cut out.
+    expect(v.robotPages.table!.columns.map((c) => c.label)).toEqual([
+      "Page",
+      "Week of 30 Nov",
+      "Week of 7 Dec",
+      "Total",
+    ]);
+    expect(rowsOf(v.robotPages.table)).toEqual([
+      ["/", 10, 0, 10],
+      ["/glossary/anxious-attachment", 4, 6, 10],
+    ]);
+    expect(rowsOf(v.robots.table)).toEqual([
+      ["GPTBot", 10, 6, 16],
+      ["ClaudeBot", 4, 0, 4],
+    ]);
+    // 20 fetches over 7 days: 20 a week. AI visits: 2 over 7 days.
+    expect(v.kpis.robotFetchesPerWeek).toBe(20);
+    expect(v.kpis.aiVisitsPerWeek).toBe(2);
+    // No robot fetch is among the visits.
+    expect(v.visits.table!.rows.some((r) => /bot/i.test(r.label))).toBe(false);
+  });
+
+  it("counts the KPIs from 4 Dec 2026 only, and says so", () => {
+    const v = buildSearchAi({
+      ...base,
+      from: "2026-11-27",
+      referrals: [...base.referrals, visit({ src: "chatgpt.com", day: "2026-11-30" })],
+    });
+    expect(REFERRER_FROM).toBe("2026-12-04");
+    // The 30 Nov visit is tagged, so the table shows it; the weekly figure is over 4 to 10 Dec.
+    expect(v.visits.table!.rows.find((r) => r.label === "chatgpt.com · AI")!.values[0]).toBe(2);
+    expect(v.kpis.aiVisitsPerWeek).toBe(2);
+    expect(v.kpiNote).toContain("the days from 4 Dec 2026 on");
+    expect(v.robotPages.table!.note).toContain("Counted from 4 Dec 2026.");
+    // A range that ends before it has neither.
+    const early = buildSearchAi({ ...base, from: "2026-11-20", to: "2026-11-30" });
+    expect(early.kpis).toEqual({ aiVisitsPerWeek: null, robotFetchesPerWeek: null });
+    expect(early.robotPages.why).toMatch(/counted from 4 Dec 2026/);
+    expect(early.kpiNote).toMatch(/from 4 Dec 2026/);
+  });
+
+  it("is blank, with the reason, where a part can't be read", () => {
+    const v = buildSearchAi({ ...base, referrals: null, robots: null });
+    expect(v.visits).toEqual({ table: null, why: "The visit log could not be read just now." });
+    expect(v.robotPages.why).toBe("AI-robot fetches could not be read just now.");
+    expect(v.kpis).toEqual({ aiVisitsPerWeek: null, robotFetchesPerWeek: null });
+    expect(v.landingsAi.why).toBe("PostHog was not read for this range.");
+    expect(v.queries).toEqual({ table: null, why: "x" });
+  });
+
+  it("leaves the whole section blank under a narrowing filter", () => {
+    const v = buildSearchAi({ ...base, blocked: "This is of all traffic." });
+    expect(v.blocked).toBe("This is of all traffic.");
+    expect(v.visits.table).toBeNull();
+    expect(v.robotPages.table).toBeNull();
+  });
+
+  it("sorts PostHog's landing pages by kind, collapses a reader's page, and keeps the busiest ten", () => {
+    const g = (over: object, path: string, sessions: number) => ({
+      src: null,
+      med: null,
+      ads: false,
+      fb: false,
+      ref: null,
+      path,
+      sessions,
+      ...over,
+    });
+    const v = buildSearchAi({
+      ...base,
+      landings: {
+        ok: true,
+        value: [
+          g({ ref: "chatgpt.com" }, "/glossary/anxious-attachment", 5),
+          g({ src: "chatgpt.com" }, "/glossary/anxious-attachment", 3),
+          g({ ref: "perplexity.ai" }, "/report/abcSECRETtoken", 2),
+          g({ ref: "www.google.com" }, "/", 7),
+          g({ ref: "www.google.com" }, "/report/zzzSECRET", 1),
+          // Google Ads and an email click are neither.
+          g({ ads: true, src: "google", med: "cpc" }, "/", 40),
+          g({ src: "newsletter" }, "/", 9),
+        ],
+      },
+    });
+    expect(rowsOf(v.landingsAi.table)).toEqual([
+      ["/glossary/anxious-attachment", 8, 0.8],
+      ["/report/*", 2, 0.2],
+    ]);
+    expect(rowsOf(v.landingsSearch.table)).toEqual([
+      ["/", 7, 0.875],
+      ["/report/*", 1, 0.125],
+    ]);
+    expect(JSON.stringify(v)).not.toContain("SECRET");
+  });
+
+  it("shows PostHog's failure as its reason", () => {
+    const v = buildSearchAi({ ...base, landings: { ok: false, error: "PostHog down" } });
+    expect(v.landingsAi.why).toBe("PostHog down");
+  });
+
+  it("lists Search Console's searches by clicks, position weighted by times shown", () => {
+    const rows = gscQueries([
+      { query: "sexual archetype test", clicks: 4, impressions: 100, position: 3 },
+      { query: "sexual archetype test", clicks: 2, impressions: 300, position: 7 },
+      { query: "love language", clicks: 9, impressions: 50, position: 1.5 },
+      { query: "", clicks: 99, impressions: 1, position: 1 },
+    ]);
+    expect(rows).toEqual([
+      { query: "sexual archetype test", clicks: 6, impressions: 400, position: 6 },
+      { query: "love language", clicks: 9, impressions: 50, position: 1.5 },
+    ]);
+    const v = buildSearchAi({ ...base, queries: { rows } });
+    expect(rowsOf(v.queries.table)).toEqual([
+      ["love language", 9, 50, 1.5],
+      ["sexual archetype test", 6, 400, 6],
+    ]);
+  });
+});
+
+describe("AP Glossary block", () => {
+  const read = {
+    ok: true as const,
+    value: {
+      views: [
+        { day: "2026-12-05", slug: "anxious-attachment", views: 10, visits: 8 },
+        { day: "2026-12-05", slug: "libido", views: 3, visits: 3 },
+        { day: "2026-12-06", slug: "anxious-attachment", views: 5, visits: 4 },
+      ],
+      firsts: [
+        { day: "2026-12-05", slug: "anxious-attachment", visits: 6, started: 3 },
+        { day: "2026-12-06", slug: "anxious-attachment", visits: 2, started: 0 },
+        { day: "2026-12-06", slug: "libido", visits: 1, started: 1 },
+      ],
+    },
+  };
+  const rowsOf = (t: Table | null) => t?.rows.map((r) => [r.label, ...r.values]);
+
+  it("counts views and visits per term and day, and the share of first-page visits that started the survey", () => {
+    const g = buildGlossary({ blocked: null, read });
+    expect(rowsOf(g.byTerm)).toEqual([
+      ["anxious-attachment", 15, 12, 8, 3 / 8],
+      ["libido", 3, 3, 1, 1],
+    ]);
+    expect(rowsOf(g.byDay)).toEqual([
+      ["5 Dec", 13, 11, 6, 0.5],
+      ["6 Dec", 5, 4, 3, 1 / 3],
+    ]);
+    expect(g.byDay!.note).toContain("a start on a later visit isn't counted");
+  });
+
+  it("says why, rather than showing zeros, when PostHog or the filters leave nothing", () => {
+    expect(buildGlossary({ blocked: "filter", read }).byTerm).toBeNull();
+    expect(buildGlossary({ blocked: null, read: null }).why).toBe(
+      "PostHog was not read for this range."
+    );
+    expect(buildGlossary({ blocked: null, read: { ok: false, error: "down" } }).why).toBe("down");
+    // A day with no first-page visit has no rate, never 0%.
+    const none = buildGlossary({
+      blocked: null,
+      read: { ok: true, value: { views: read.value.views.slice(0, 1), firsts: [] } },
+    });
+    expect(none.byTerm!.rows[0]!.values[3]).toBeNull();
+  });
+});
+
+describe("AP Search & AI: the info cards", () => {
+  it("define every figure the new columns and headings name", () => {
+    const keys = [
+      "traffic.aiVisits",
+      "traffic.searchAi",
+      "traffic.aiVisitsWeek",
+      "traffic.robotFetchesWeek",
+      "traffic.saVisits",
+      "traffic.saStarts",
+      "traffic.saFinished",
+      "traffic.saLanding",
+      "traffic.saRobotFetches",
+      "traffic.saQueryClicks",
+      "traffic.glossary",
+      "traffic.glossaryViews",
+      "traffic.glossaryStart",
+    ];
+    for (const k of keys) expect(fields[k], k).toBeDefined();
+  });
+
+  it("say from which day the visit log keeps referrers and campaigns, and that ChatGPT reads as Direct", () => {
+    const text = (k: string) => JSON.stringify(fields[k]);
+    expect(text("traffic.searchAi")).toContain("4 Dec 2026");
+    expect(text("traffic.searchAi")).toContain("reads as Direct");
+    expect(text("traffic.aiVisits")).toContain("4 Dec 2026");
+    expect(text("traffic.saVisits")).toContain(
+      "earlier days show these visits under their old channel"
+    );
+    expect(text("traffic.glossary")).toContain("PostHog");
+    expect(text("traffic.robotFetchesWeek")).toContain("never counted as one");
+  });
+});
