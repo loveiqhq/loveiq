@@ -12,10 +12,10 @@ const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 /**
  * The weekly database backup (.github/workflows/db-backup.yml) is the copy we restore from
  * if the database is lost. These pin the promises it makes: a copy leaves the runner only
- * encrypted, the job holding the plain data runs no install scripts, a copy is kept no longer
- * than the privacy policy keeps a deleted account, and it is named after its run, which is
- * how a vanished copy is noticed. This repository is public, so a private age key pasted into
- * the workflow would open every copy.
+ * encrypted, the job holding the plain data installs no npm package, a copy is kept no longer
+ * than the privacy policy keeps a deleted account (the S3 bucket's lock and lifecycle, in
+ * infra/lib/backup-stack.ts), and it lands under db/, the only prefix its role may write. This
+ * repository is public, so a private age key pasted into the workflow would open every copy.
  */
 describe("the database backup", () => {
   const yml = read(".github/workflows/db-backup.yml");
@@ -30,23 +30,21 @@ describe("the database backup", () => {
   it("encrypts the dump and deletes the plain copy before anything is uploaded", () => {
     const encrypt = yml.indexOf('age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/db.pgdump.age"');
     const remove = yml.indexOf('rm "$RUNNER_TEMP/db.pgdump"');
-    const upload = yml.indexOf('blob.mjs upload "$RUNNER_TEMP/db.pgdump.age"');
+    const upload = yml.indexOf('aws s3 cp "$RUNNER_TEMP/db.pgdump.age"');
     expect(encrypt).toBeGreaterThan(-1);
     expect(remove).toBeGreaterThan(encrypt);
     expect(upload).toBeGreaterThan(remove);
     // The only other upload is the pg_cron statements, which hold no data.
-    const uploaded = [...yml.matchAll(/blob\.mjs upload "([^"]+)"/g)].map((m) => m[1]);
+    const uploaded = [...yml.matchAll(/aws s3 cp "([^"]+)"/g)].map((m) => m[1]);
     expect(uploaded).toEqual(["$RUNNER_TEMP/db.pgdump.age", "$RUNNER_TEMP/cron.sql"]);
   });
 
-  it("installs nothing beside the plain data but the pinned Blob client, without install scripts", () => {
+  it("installs no npm package beside the plain data", () => {
     const installs = jobs.backup.steps
       .flatMap((s) => (s.run ?? "").split("\n"))
-      .filter((line) => /\b(npm|npx|pnpm|yarn)\b/.test(line));
-    expect(installs).toEqual([
-      "npm ci --prefix scripts/db-backup --ignore-scripts --no-audit --no-fund",
-    ]);
-    expect(read("scripts/db-backup/package-lock.json")).toContain('"@vercel/blob"');
+      .filter((line) => /\b(npm|npx|pnpm|yarn|node)\b/.test(line));
+    expect(installs).toEqual([]);
+    expect(jobs.backup.steps.some((s) => s.uses?.startsWith("actions/setup-node"))).toBe(false);
     // The app's install, with every package's install script, is in a job of its own.
     expect(jobs.record.steps.some((s) => s.run === "npm ci")).toBe(true);
   });
@@ -55,12 +53,15 @@ describe("the database backup", () => {
     expect(read("app/privacy-policy/page.tsx")).toContain(
       "Up to 30 days after deletion of your account"
     );
-    const days = Number(/blob\.mjs prune (\d+)/.exec(yml)?.[1]);
-    expect(days).toBeGreaterThan(0);
-    expect(days).toBeLessThanOrEqual(30);
-    // The missing-copy check must not count a copy the prune is entitled to delete.
-    const checked = Number(/date -u -d '(\d+) days ago'/.exec(yml)?.[1]);
-    expect(checked).toBeLessThan(days);
+    // S3 does the keeping: Object Lock for BACKUP_LOCK_DAYS, then the lifecycle deletes the copy
+    // after BACKUP_EXPIRY_DAYS plus one day as a noncurrent version. The workflow prunes nothing.
+    const stack = read("infra/lib/backup-stack.ts");
+    const lock = Number(/BACKUP_LOCK_DAYS = (\d+)/.exec(stack)?.[1]);
+    const expiry = Number(/BACKUP_EXPIRY_DAYS = (\d+)/.exec(stack)?.[1]);
+    expect(lock).toBeGreaterThan(0);
+    expect(lock).toBeLessThan(expiry);
+    expect(expiry + 1).toBeLessThanOrEqual(30);
+    expect(yml).not.toMatch(/blob\.mjs|BLOB_READ_WRITE_TOKEN|vercel/i);
   });
 
   it("carries auth and restores every key, the ones into auth too", () => {
@@ -105,8 +106,8 @@ describe("the database backup", () => {
     }
   });
 
-  it("names every copy after its run, which is what the missing-copy check looks for", () => {
-    expect(yml).toContain("_run-${GITHUB_RUN_ID}.pgdump.age");
-    expect(read("scripts/db-backup/blob.mjs")).toContain("`_run-${id}.pgdump.age`");
+  it("names every copy after its run, under db/, the only prefix its role may write", () => {
+    expect(yml).toContain('name="db/$(date -u +%Y-%m-%dT%H%MZ)_run-${GITHUB_RUN_ID}.pgdump.age"');
+    expect(read("infra/lib/backup-stack.ts")).toContain('this.bucket.arnForObjects("db/*")');
   });
 });

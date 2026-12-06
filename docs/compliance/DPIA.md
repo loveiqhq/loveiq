@@ -172,7 +172,7 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
 ## 6. Outstanding gaps (re-review when these change)
 
 - **Mira's on-device voice downloads from Hugging Face (2026-11-30)**: for English, when ElevenLabs' voice isn't used, the browser fetches Phonon's model files (about 65 MB) from Hugging Face's servers, which see the IP address and user agent. Named on /mira/privacy; self-hosting the files on our own domain removes the recipient.
-- **Off-Supabase backup — CLOSED 2026-10-29**: a weekly encrypted copy in Vercel Blob (Frankfurt), kept 30 days ([DISASTER_RECOVERY.md](../runbooks/DISASTER_RECOVERY.md) §1).
+- **Off-Supabase backup — CLOSED 2026-10-29**: a weekly encrypted copy, since 6 Dec 2026 in an S3 bucket with Object Lock in AWS Frankfurt (management account), kept 30 days ([DISASTER_RECOVERY.md](../runbooks/DISASTER_RECOVERY.md) §1).
 - **F-09 pre-consent third-party loads — PARTIALLY CLOSED (2026-08-10).** Session
   recording no longer loads before consent: Hotjar and Contentsquare were removed
   and replaced by Microsoft Clarity. **REOPENED 2026-08-10 (owner decision):**
