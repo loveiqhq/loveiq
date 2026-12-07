@@ -9,7 +9,8 @@
  * Email-safe the way features/email-journeys/emails/kit.ts is: tables and inline styles only, a
  * solid colour under every gradient (Outlook and Gmail draw neither gradient text nor gradient
  * borders), a VML twin for every pill button, live text for everything that carries meaning and
- * images only for icons and covers, each with its alt text.
+ * images only for icons and covers, each with its alt text. Unlike the journeys, it loads Lora and
+ * Manrope where the inbox allows a web font (fontFaces below).
  */
 
 import { getEmailImageBaseUrl } from "@shared/emails/site-url";
@@ -20,6 +21,7 @@ import {
   GRADIENT,
   SANS,
   SERIF,
+  badge,
   buttonWidth,
   e,
 } from "@features/email-journeys/emails/kit";
@@ -478,9 +480,9 @@ export function numberedList(
         i
       ) => `<tr><td style="padding:16px 0;${i === items.length - 1 ? "" : " border-bottom:1px solid #ebeaec;"}">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-    <td width="36" style="width:32px; height:32px; border:2px solid #bf66d9; border-radius:9999px; background-color:#fcf9ff; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:32px; color:#3a2a55;">${i + 1}</td>
+    <td width="36" style="width:36px; vertical-align:top;">${badge(`width:32px; height:32px; border:2px solid #bf66d9; border-radius:9999px; background-color:#fcf9ff; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:32px; color:#3a2a55;`, String(i + 1))}</td>
     <td style="padding-left:16px; vertical-align:top;">
-      <div style="padding-top:5px; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:700; color:${C.ink};">${e(it.title)}</div>
+      <div style="padding-top:7px; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:700; color:${C.ink};">${e(it.title)}</div>
       <div style="padding-top:3px; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.muted};">${it.textHtml}</div>
     </td>
   </tr></table>
@@ -606,13 +608,45 @@ export interface NlShellOptions {
 
 const REASON = "You get this email because you asked for LoveIQ hints and insights in the test.";
 
+const LATIN =
+  "U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD";
+const LATIN_EXT =
+  "U+100-2BA, U+2BD-2C5, U+2C7-2CC, U+2CE-2D7, U+2DD-2FF, U+304, U+308, U+329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF";
+
+/** The site's own Manrope and Lora files and ranges (app/fonts.css), the latin alphabets only. */
+const FONT_FACES = [
+  ["Manrope", "normal", "300 800", "manrope-latin.e310b55a.woff2", LATIN],
+  ["Manrope", "normal", "300 800", "manrope-latin-ext.ce093b34.woff2", LATIN_EXT],
+  ["Lora", "normal", "400 700", "lora-normal-latin.6b102ab3.woff2", LATIN],
+  ["Lora", "normal", "400 700", "lora-normal-latin-ext.55606fbc.woff2", LATIN_EXT],
+  ["Lora", "italic", "400 700", "lora-italic-latin.3d536d49.woff2", LATIN],
+  ["Lora", "italic", "400 700", "lora-italic-latin-ext.9568adfa.woff2", LATIN_EXT],
+] as const;
+
+/**
+ * Lora and Manrope for the inboxes that load a web font (Apple Mail and iPhone Mail, Outlook for
+ * Mac, Samsung Mail, Thunderbird). Gmail and Outlook on Windows never do and draw the Georgia and
+ * Arial behind SERIF and SANS (Mark, 7 Dec 2026: "Fonts dont match"). Hidden from Outlook on
+ * Windows, which draws Times New Roman for a font it sees declared but can't load, and in a
+ * <style> of its own, so a client that drops it keeps the layout rules. The files need
+ * Access-Control-Allow-Origin (next.config.js): Chromium and Firefox refuse a font without it.
+ */
+function fontFaces(base: string): string {
+  const rules = FONT_FACES.map(
+    ([family, style, weight, file, range]) =>
+      `@font-face { font-family: "${family}"; font-style: ${style}; font-weight: ${weight}; font-display: swap; src: url("${base}/fonts/${file}") format("woff2"); unicode-range: ${range}; }`
+  ).join("\n  ");
+  return `<!--[if !mso]><!-->\n<style>\n  ${rules}\n</style>\n<!--<![endif]-->`;
+}
+
 function preheader(text: string): string {
   const pad = "&#8199;&#65279;&#847; ".repeat(60);
   return `<div style="display:none; max-height:0; max-width:0; overflow:hidden; opacity:0; mso-hide:all; font-size:1px; line-height:1px; color:${C.page};">${e(text)}${pad}</div>`;
 }
 
 export function nlShell(o: NlShellOptions): string {
-  const logo = `${getEmailImageBaseUrl(o.siteUrl)}${EMAIL_LOGO_PATH}`;
+  const base = getEmailImageBaseUrl(o.siteUrl);
+  const logo = `${base}${EMAIL_LOGO_PATH}`;
   const footnotes = o.footnotes.length
     ? `<div style="padding-bottom:10px; margin-bottom:8px; border-bottom:1px solid ${C.line}; font-size:11px; line-height:16px; color:${C.faint};">${o.footnotes.map((f) => `<div>${e(f)}</div>`).join("")}</div>`
     : "";
@@ -626,6 +660,7 @@ export function nlShell(o: NlShellOptions): string {
 <meta name="supported-color-schemes" content="light only">
 <title>${e(o.title)}</title>
 <!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+${fontFaces(base)}
 <style>
   @media only screen and (max-width: 520px) {
     .px { padding-left: 24px !important; padding-right: 24px !important; }

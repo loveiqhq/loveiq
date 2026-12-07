@@ -106,8 +106,11 @@ function build(
 export function welcomeEmail(c: Common): KitEmail {
   const n = name(c.firstName);
   const subject = "Welcome to LoveIQ. The science of better sex, in your inbox.";
-  const intro =
-    "I’m Marcus, one of the people behind LoveIQ. You took the LoveIQ test and asked for hints and insights. Before the first newsletter, here’s who we are and why we do this.";
+  // Two lines, as on the board since Mark's 7 Dec edit: a line break after "behind LoveIQ."
+  const intro = [
+    "I’m Marcus, one of the people behind LoveIQ.",
+    "You took the LoveIQ test and asked for hints and insights. Before the first newsletter, here’s who we are and why we do this.",
+  ];
   const who = [
     "LoveIQ is made by Applied Psychometrics, a small team in Berlin. Psychometrics simply means measuring how people think, feel and act. We believe measuring the mind should become as normal as tracking your sleep or your steps.",
     "So we build tests that help you understand how you think, feel and love, based on real research. Each one comes with a report and small steps you can try in daily life.",
@@ -147,7 +150,7 @@ export function welcomeEmail(c: Common): KitEmail {
     tagline: "Understand yourself. Grow measurably.",
     footnotes,
     rows: [
-      opening([n ? `Welcome, ${e(n)}.` : "Welcome."], [e(intro)]),
+      opening([n ? `Welcome, ${e(n)}.` : "Welcome."], [intro.map(e).join("<br>")], 16),
       paras(who.map(e)),
       favour(c.siteUrl),
       checklist(c.siteUrl, "How we build our tests", tests.map(e)),
@@ -175,7 +178,7 @@ export function welcomeEmail(c: Common): KitEmail {
     text: [
       n ? `Welcome, ${n}.` : "Welcome.",
       "",
-      intro,
+      ...intro,
       "",
       ...who.flatMap((p) => [p, ""]),
       "ONE QUICK FAVOUR: MOVE US TO YOUR MAIN INBOX",

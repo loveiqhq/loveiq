@@ -27,6 +27,8 @@ The stage is the email's `stage` tag, its `email_journey_send` key, its links'
 - `logic/links.ts`: the UTM tags on every link, `utm_content=main` on the main button, and how the
   webhook reads a click back (main, other or admin).
 - `emails/kit.ts`: the blocks from Mark's component library, email-safe like the email journeys'.
+  It also loads Lora and Manrope from `/fonts` where the inbox allows a web font (Apple Mail,
+  Outlook for Mac, Samsung Mail); Gmail and Outlook on Windows show Georgia and Arial instead.
 - `emails/series.ts`: the six emails, one function each, returning `{ subject, html, text }`.
 - `server/run.ts`: the job behind `/api/cron/newsletter` (every 15 minutes): enrol, then send.
 - `server/preferences.ts`, `ui/EmailPreferences.tsx`: the `/email-preferences` page and
