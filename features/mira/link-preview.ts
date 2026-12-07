@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const MIRA_TITLE = "Mira, your AI coach for body confidence in sex | LoveIQ";
 export const MIRA_DESCRIPTION =

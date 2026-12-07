@@ -65,6 +65,15 @@ describe("llms.txt", () => {
     expect(text).not.toContain("https://www.loveiq.org/glossary");
   });
 
+  it("trims a trailing slash from NEXT_PUBLIC_SITE_URL", async () => {
+    // The Home link is the bare address, as the home page's canonical and the sitemap print it.
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://staging.loveiq.org/");
+    const text = await body();
+    expect(text).toContain("(https://staging.loveiq.org/glossary)");
+    expect(text).toContain("[Home](https://staging.loveiq.org)");
+    expect(text).not.toContain("loveiq.org//");
+  });
+
   it("carries the medical disclaimer, so a summariser cannot miss it", async () => {
     // LoveIQ is not a diagnostic instrument. An agent condensing this site should
     // meet that caveat in the map itself, not only if it happens to open the page.

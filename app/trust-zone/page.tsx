@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import TrustZonePage from "@features/trust-zone/ui/TrustZonePage";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const metadata: Metadata = {
   title: "Trust Zone | LoveIQ — Privacy, Security & Ethics",

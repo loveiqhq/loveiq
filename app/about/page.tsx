@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import AboutPage from "@features/about/ui/AboutPage";
 import { jsonLdString } from "@shared/seo/json-ld";
 import { organizationId } from "@shared/seo/structured-data";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const metadata: Metadata = {
   title: "About LoveIQ | Science-led psychometric insights",

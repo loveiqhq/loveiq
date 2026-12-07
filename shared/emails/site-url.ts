@@ -23,8 +23,9 @@ const STAGING_PATTERNS: RegExp[] = [
  * trailing slash so callers can safely template `${siteUrl}/path`.
  *
  * Scope: EMAIL templates only. Page/SEO surfaces (sitemap, robots, OG tags,
- * canonical URLs) should keep reading the env var directly so previews /
- * staging deployments can self-identify under their actual hostname.
+ * canonical URLs) use `siteUrl` from shared/seo/site-url.ts, which reads the
+ * env var directly so previews / staging deployments can self-identify under
+ * their actual hostname.
  */
 
 export function getEmailSiteUrl(): string {

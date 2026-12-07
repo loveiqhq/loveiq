@@ -43,7 +43,7 @@ import HomePage from "@/app/mira/home/page";
 import MiraLayout from "@/app/mira/layout";
 import { MiraLookRoot } from "@features/mira/ui/MiraLook";
 import { DEFAULT_LOOK } from "@features/mira/ui/prefs";
-import MissingPage from "@/app/mira/[...missing]/page";
+import MissingPage, { metadata as missingMetadata } from "@/app/mira/[...missing]/page";
 import MiraNotFound, { metadata as notFoundMetadata } from "@/app/mira/not-found";
 import { generateMetadata as checkMetadata } from "@/app/mira/assessments/[check]/page";
 import { generateMetadata as recordingMetadata } from "@/app/mira/recordings/[id]/page";
@@ -728,6 +728,15 @@ describe("Mira's own not-found page (SET-5)", () => {
   // R3-UXA-11: /mira/assessments/Anxiety said "Assessment | LoveIQ", a page that isn't there.
   it("names the tab for what it is, not for the address asked for", async () => {
     expect(notFoundMetadata.title).toBe("Page not found | LoveIQ");
+    // Its link preview too, never the home page's, and with no address of its own.
+    for (const metadata of [notFoundMetadata, missingMetadata]) {
+      expect(metadata.title).toBe("Page not found | LoveIQ");
+      expect(metadata.openGraph).toMatchObject({ title: "Page not found | LoveIQ" });
+      expect(metadata.openGraph).not.toHaveProperty("url");
+      expect(metadata.twitter).toMatchObject({ title: "Page not found | LoveIQ" });
+      expect(metadata).not.toHaveProperty("alternates");
+      expect(metadata.robots).toEqual({ index: false, follow: false });
+    }
     // Next.js shows not-found.tsx's metadata only when generateMetadata itself throws notFound().
     await expect(checkMetadata({ params: Promise.resolve({ check: "Anxiety" }) })).rejects.toThrow(
       "not found"

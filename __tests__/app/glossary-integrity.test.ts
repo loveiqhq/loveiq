@@ -7,6 +7,8 @@ import redirectsConfig from "@features/glossary/glossary-redirects.constants.js"
 const { GLOSSARY_MERGED, GLOSSARY_REMOVED } = redirectsConfig;
 // Old URLs the redirect and 404 tests request on purpose; they must stay dead.
 const RETIRED = new Set([...Object.keys(GLOSSARY_MERGED), ...GLOSSARY_REMOVED]);
+// Never a term: e2e/crawler-tags.spec.ts opens it to check an unknown term answers 404.
+const UNKNOWN_ON_PURPOSE = new Set(["no-such-term"]);
 
 // data/glossary-data.ts is edited by hand since the CSV generator was retired
 // (3 Nov 2026). These checks stop a hand edit from breaking links: related-term
@@ -87,7 +89,7 @@ describe("glossary data integrity", () => {
     const dead = SOURCE_DIRS.flatMap((dir) => sourceFiles(path.join(root, dir))).flatMap((file) =>
       [...readFileSync(file, "utf8").matchAll(TERM_URL)]
         .map((match) => match[1]!)
-        .filter((slug) => !live.has(slug) && !RETIRED.has(slug))
+        .filter((slug) => !live.has(slug) && !RETIRED.has(slug) && !UNKNOWN_ON_PURPOSE.has(slug))
         .map((slug) => `${path.relative(root, file)}: /glossary/${slug}`)
     );
     expect(dead).toEqual([]);

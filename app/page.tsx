@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import LandingPageWhite from "@features/landing/ui/white/LandingPageWhite";
 import LandingPageWhiteV1 from "@features/landing/ui/white-v1/LandingPageWhiteV1";
@@ -10,8 +11,15 @@ import { jsonLdString } from "@shared/seo/json-ld";
 import { organizationId, researcherPersonsJsonLd } from "@shared/seo/structured-data";
 import { faqs } from "@/data/faqs";
 import { ENTRY_PRICE_SCHEMA, SURVEY_FREE_LINE } from "@features/landing/logic/freeClaims";
+import { siteUrl } from "@shared/seo/site-url";
+import { SITE_DESCRIPTION, SITE_TITLE, pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+// The home page names itself: the root layout hands out no canonical or og:url.
+export const metadata: Metadata = pageMetadata({
+  path: "/",
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+});
 
 // SoftwareApplication describes the product itself, so it lives on the homepage
 // (the page about the product) rather than site-wide — keeps the aggregateRating

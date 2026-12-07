@@ -19,8 +19,8 @@ import { flaggedVisit, recordUniqueVisit } from "@shared/observability/recordVis
 import { jsonLdString } from "@shared/seo/json-ld";
 import { organizationJsonLd, websiteJsonLd } from "@shared/seo/structured-data";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
+import { SITE_DESCRIPTION, SITE_TITLE, pageMetadata } from "@shared/seo/page-metadata";
 
 /**
  * The latin files of Manrope and Lora, preloaded as `next/font/google` preloaded them.
@@ -37,41 +37,16 @@ const PRELOADED_FONTS = [
 const organizationSchema = organizationJsonLd(siteUrl);
 const websiteSchema = websiteJsonLd(siteUrl);
 
+// The default title, description and share preview, but no address: a page that set no canonical
+// or no openGraph of its own used to inherit the home page's. Indexable pages name themselves
+// (through pageMetadata, or their own blocks: About, Glossary, Trust Zone, Mira); the rest keep
+// this preview without a canonical or og:url.
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "LoveIQ | Science-backed sexual psychology assessment",
-  description:
-    "Take LoveIQ's science-backed sexual psychology assessment to understand your desires, attachment patterns, and intimacy styles.",
-  alternates: {
-    canonical: siteUrl,
-  },
+  ...pageMetadata({ path: null, title: SITE_TITLE, description: SITE_DESCRIPTION }),
   icons: {
     icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
     apple: "/apple-touch-icon.png",
-  },
-  openGraph: {
-    title: "LoveIQ | Science-backed sexual psychology assessment",
-    description:
-      "Take LoveIQ's science-backed sexual psychology assessment to understand your desires, attachment patterns, and intimacy styles.",
-    url: siteUrl,
-    siteName: "LoveIQ",
-    type: "website",
-    locale: "en_US",
-    images: [
-      {
-        url: `${siteUrl}/images/og-image.png`,
-        width: 1200,
-        height: 630,
-        alt: "LoveIQ - Science-backed sexual psychology assessment",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "LoveIQ | Science-backed sexual psychology assessment",
-    description:
-      "Take LoveIQ's science-backed sexual psychology assessment to understand your desires, attachment patterns, and intimacy styles.",
-    images: [`${siteUrl}/images/og-image.png`],
   },
   // Google Search Console property verification. Renders
   // <meta name="google-site-verification" ...> into <head> on every route.

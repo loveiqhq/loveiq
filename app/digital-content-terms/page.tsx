@@ -1,17 +1,14 @@
 import type { Metadata } from "next";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/digital-content-terms",
   title: "Digital Content & Subscription Terms | LoveIQ",
   description:
     "LoveIQ Digital Content and Subscription Terms - Terms for digital products and subscriptions.",
-  alternates: {
-    canonical: `${siteUrl}/digital-content-terms`,
-  },
-};
+});
 
 export default function DigitalContentTermsPage() {
   return (

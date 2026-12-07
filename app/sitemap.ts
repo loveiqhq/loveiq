@@ -1,7 +1,11 @@
 import type { MetadataRoute } from "next";
 import { getAllSlugs } from "@/data/glossary-data";
+import { siteUrl } from "@shared/seo/site-url";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+// The home page is written as Next prints its canonical, the bare address. With or without the
+// slash it is the same URL; one spelling keeps the sitemap and the canonical exactly equal, which
+// is what e2e/crawler-tags.spec.ts compares.
+const pageUrl = (path: string) => (path === "/" ? siteUrl : `${siteUrl}${path}`);
 
 const coreRoutes = ["/"];
 
@@ -27,21 +31,21 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const siteLastModified = new Date();
 
   const coreEntries = coreRoutes.map((path) => ({
-    url: `${siteUrl}${path}`,
+    url: pageUrl(path),
     lastModified: siteLastModified,
     changeFrequency: "weekly" as const,
     priority: 1.0,
   }));
 
   const mainEntries = mainRoutes.map((path) => ({
-    url: `${siteUrl}${path}`,
+    url: pageUrl(path),
     lastModified: siteLastModified,
     changeFrequency: "monthly" as const,
     priority: 0.8,
   }));
 
   const legalEntries = legalRoutes.map((path) => ({
-    url: `${siteUrl}${path}`,
+    url: pageUrl(path),
     lastModified: siteLastModified,
     changeFrequency: "yearly" as const,
     priority: 0.3,

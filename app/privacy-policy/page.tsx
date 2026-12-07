@@ -2,16 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/privacy-policy",
   title: "Privacy Policy | LoveIQ",
   description: "LoveIQ Privacy Policy - How we collect, use, and protect your personal data.",
-  alternates: {
-    canonical: `${siteUrl}/privacy-policy`,
-  },
-};
+});
 
 export default function PrivacyPolicyPage() {
   return (
