@@ -319,7 +319,9 @@ with a "Keep going" that carries on. The rules are in
   before today's page the halfway sheet has one locked step, "Unlock your Core Archetype for
   €1.99", and the map puts the Core Archetype in the €1.99 with three reasons under the legend.
   The arm is the run's session id (`shared/experiments/gateRevealArm.ts`). A `?sheets=` preview
-  shows them on staging; `?reveal=1` or `0` picks a half on dev and staging. The expert's words
+  shows them on staging; `?reveal=1` or `0` picks a half on dev and staging. While Choose your
+  price is on (`report_gate_choose_price`), they are off for everyone: no reader meets the €1.99
+  page they describe (since the picker test's release, neither half does). The expert's words
   need her written agreement.
 - **The State of Desire tick.** Mark, 13 Nov: "just record the tick for now"; he sends the study
   by hand. A tick is kept for its run (`loveiq-survey-desire-tick`) and sent with the answers
@@ -505,7 +507,8 @@ live before checking in with us", Mark 2026-11-19).
   Survey 2.0 test section ([`survey2-test.ts`](../features/admin/server/ap/survey2-test.ts)), counts
   per half the runs that answered question 1 (Next pressed on it, a later question reached, or
   finished) and those that finished, each run in the version it was asked, then the opt-in rate,
-  the median time, the expert-talk requests and the pre-unlock per half of the price test (#13).
+  the median time, the expert-talk requests and the pre-unlock per half of the price tests (#13,
+  then the Choose your price test), each test's halves in a range that reaches it.
   The page still opens on the classic order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
   short guide as a table of its own, read by `ap_guide_facts`; the intro's consent row leaves the
   guide's visitors out. Jarvis's

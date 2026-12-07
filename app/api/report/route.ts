@@ -24,7 +24,7 @@ import {
 import { hasLivePayToStartEntitlement } from "@features/report/server/initialUnlockGate";
 import { buildTourFirstReportPayload } from "@features/report/server/tourFirstReport";
 import { buildGateReveal, gateRevealArmFor } from "@features/report/server/gateReveal";
-import { gatePriceArmFor } from "@features/report/server/gateRevealSwitch";
+import { gatePickerArmFor } from "@features/report/server/gateRevealSwitch";
 import {
   buildInitialUnlockGatePayload,
   needsInitialUnlockGate,
@@ -590,11 +590,12 @@ export async function GET(request: Request) {
         // Mark's redesigned page (gateReveal.ts), the Core Archetype on the gate: behind its own
         // switch, and then for one half of his 50/50, by the session the survey ran under
         // (gateRevealArm.ts), the arm the survey's sheets and the wizard already followed.
-        // The price test (gatePriceArm.ts) replaced it: while its switch is on, no reveal
-        // (gateRevealArmFor gives no half) and the same half chooses its price instead.
+        // Choose your price (gatePriceArm.ts) replaced it: while its switch is on, no reveal
+        // (gateRevealArmFor gives no half) and every reader chooses their price, on the picker
+        // of their half of the picker test.
         const [revealArm, priceArm] = await Promise.all([
           gateRevealArmFor(submission.session_id),
-          gatePriceArmFor(submission.session_id),
+          gatePickerArmFor(submission.session_id),
         ]);
         const gatePayload = buildInitialUnlockGatePayload({
           reportToken: tokenParsed?.success ? tokenParsed.data.token : null,

@@ -111,6 +111,19 @@ describe("AP Payment · #11, the €1.99 page test", () => {
     expect(half(b, "reveal").finishers).toBe(0);
   });
 
+  // 7 Dec 2026: the picker test that replaced the price test stamps its own halves too.
+  it("leaves the picker test's finishers out of both halves", () => {
+    const subs = [finisher(1), finisher(2), finisher(3)];
+    const rows = [
+      row(1, "control"),
+      { ...row(2, "reveal"), utm_tracker: JSON.stringify({ gate_reveal_arm: "choose_399" }) },
+      { ...row(3, "control"), utm_tracker: JSON.stringify({ gate_reveal_arm: "choose_199" }) },
+    ];
+    const b = build(subs, rows);
+    expect(half(b, "control").finishers).toBe(1);
+    expect(half(b, "reveal").finishers).toBe(0);
+  });
+
   it("counts from the switch-on: a survey finished a second before it is left out", () => {
     const subs = [
       finisher(1, { at: at(START - 1000) }),

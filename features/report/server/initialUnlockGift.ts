@@ -8,6 +8,7 @@ import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 
 /**
  * E07's gift (Pre-unlock; app/api/cron/initial-unlock-gift): the initial unlock given, not
@@ -100,14 +101,14 @@ export async function grantGiftedInitialUnlock({
 }
 
 /**
- * EUR 0 chosen on the price test's "Choose your price" page (shared/experiments/gatePriceArm.ts,
+ * EUR 0 chosen on "Choose your price", on either picker (shared/experiments/gatePriceArm.ts,
  * logic/choosePrice.ts): the initial unlock at the reader's own price, written as the gift is,
  * a succeeded EUR 0 `initial` row, so it opens what the EUR 1.99 does and carries its EUR 10
  * credit ("Every price includes €10 off": `getReportCredits` reads `priceOption`). Money readers
  * skip it as every EUR 0 row; AP's price test counts it as a free claim. No Stripe, no receipt.
  *
- * POST /api/stripe/initial-unlock writes it only for an owner the gate stops, in the half that
- * chooses, so it never opens a report for anyone else. Written once: a second call finds the
+ * POST /api/stripe/initial-unlock writes it only for an owner the gate stops while Choose your
+ * price runs, so it never opens a report for anyone else. Written once: a second call finds the
  * report's initial unlock and returns its id, and one at the same moment is refused by
  * payment_chosen_free_once (20261127210000) and returns the first one's. Null when it could not
  * be read or written.
@@ -117,11 +118,14 @@ export async function grantChosenFreeInitialUnlock({
   userId,
   email,
   landingVariant,
+  gateArm,
 }: {
   personalReportId: number;
   userId: number | null;
   email: string | null;
   landingVariant: string | null;
+  /** The reader's half of the picker test, whose picker they chose EUR 0 on. */
+  gateArm: GatePickerArm;
 }): Promise<number | null> {
   const initialUnlockId = async (): Promise<number | null> => {
     const existing = await serviceFetch(
@@ -148,8 +152,9 @@ export async function grantChosenFreeInitialUnlock({
           plan: INITIAL_UNLOCK_PLAN,
           priceOption: "free",
           currentPrice: "0.00",
-          // Its half, as a sale's row carries it (fulfillment): only that half can choose.
-          gateRevealArm: "choose",
+          // Its half, as a sale's row carries it (fulfillment): the picker it was chosen on,
+          // which for a survey finished since the picker test began is the survey's own stamp.
+          gateRevealArm: gateArm,
           landingVariant,
           // Where it was taken: the gate, as the EUR 1.99's own `unlockSource`.
           unlockSource: "report_gate",

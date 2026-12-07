@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { trackInitialGateCta } from "@features/analytics/client";
 import type { InitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
+import { isGatePickerArm } from "@shared/experiments/gatePriceArm";
 import { GATE_PICK_PRICE_EVENT } from "../gateChoosePriceContent";
 import { useExitCloseRequest } from "../useGateBack";
 import { useInitialUnlockCheckout } from "../useInitialUnlockCheckout";
@@ -47,10 +48,10 @@ export default function PreUnlockExit({
   // as the page goes, as a phone's Back always was (`browser_back`).
   useExitCloseRequest(true, onBack);
 
-  // The price test's "Choose your price" half (shared/experiments/gatePriceArm.ts): this page names
-  // no price, and its two buttons go back to the gate's picker (Fatih, 24 Nov 2026), recorded as
-  // pressed here as the EUR 1.99's are, with no checkout of their own.
-  const choosePrice = gate.priceArm === "choose";
+  // Choose your price, on either half of the picker test (shared/experiments/gatePriceArm.ts):
+  // this page names no price, and its two buttons go back to the gate's picker (Fatih, 24 Nov
+  // 2026), recorded as pressed here as the EUR 1.99's are, with no checkout of their own.
+  const choosePrice = isGatePickerArm(gate.priceArm);
   const toPicker = useRef(false);
 
   // The link sat at the top of the gate; the exit page opens at its own top too, and going back

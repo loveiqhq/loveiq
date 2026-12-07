@@ -195,13 +195,14 @@ describe("grantChosenFreeInitialUnlock", () => {
     return posted;
   }
 
-  it("writes one EUR 0 initial payment, marked as the free pick of the choosing half", async () => {
+  it("writes one EUR 0 initial payment, marked as the free pick of the reader's picker", async () => {
     const posted = routeFree({ existing: [] });
     const id = await grantChosenFreeInitialUnlock({
       personalReportId: 9,
       userId: 7,
       email: "reader@example.com",
       landingVariant: "video",
+      gateArm: "choose_399",
     });
     expect(id).toBe(401);
     expect(posted).toHaveLength(1);
@@ -218,7 +219,7 @@ describe("grantChosenFreeInitialUnlock", () => {
           plan: "initial",
           priceOption: "free",
           currentPrice: "0.00",
-          gateRevealArm: "choose",
+          gateRevealArm: "choose_399",
           landingVariant: "video",
           unlockSource: "report_gate",
         },
@@ -233,6 +234,7 @@ describe("grantChosenFreeInitialUnlock", () => {
       userId: 7,
       email: "reader@example.com",
       landingVariant: "white",
+      gateArm: "choose_199",
     });
     expect(id).toBe(377);
     expect(posted).toHaveLength(0);
@@ -265,6 +267,7 @@ describe("grantChosenFreeInitialUnlock", () => {
       userId: 7,
       email: "reader@example.com",
       landingVariant: null,
+      gateArm: "choose_199",
     });
     expect(id).toBe(401);
     expect(posts).toBe(1);
@@ -278,6 +281,7 @@ describe("grantChosenFreeInitialUnlock", () => {
       userId: 7,
       email: "fh@loveiq.org",
       landingVariant: null,
+      gateArm: "choose_199",
     });
     expect(posted[0]).toEqual(expect.objectContaining({ is_test: true }));
 
@@ -290,6 +294,7 @@ describe("grantChosenFreeInitialUnlock", () => {
         userId: 7,
         email: "reader@example.com",
         landingVariant: null,
+        gateArm: "choose_199",
       })
     ).toBeNull();
   });

@@ -12,7 +12,7 @@ import {
   isGateRevealArm,
   type GateRevealArm,
 } from "@shared/experiments/gateRevealArm";
-import { isGatePriceArm } from "@shared/experiments/gatePriceArm";
+import { isGateArmStamp } from "@shared/experiments/gatePriceArm";
 import { reportingDateTime, reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { fetchAllRows } from "../supabase";
@@ -135,9 +135,9 @@ function gateStampOf(row: Pick<GateTestRow, "utm_tracker">): unknown {
   } catch {
     // Not JSON: no stamp.
   }
-  // The price test that replaced this one writes its own halves under the same key
+  // The price tests that replaced this one write their own halves under the same key
   // (shared/experiments/gatePriceArm.ts): those are kept apart by buildGateTest, never hashed.
-  return isGateRevealArm(stamped) || isGatePriceArm(stamped) ? stamped : null;
+  return isGateArmStamp(stamped) ? stamped : null;
 }
 
 interface Half {
@@ -252,9 +252,11 @@ export function buildGateTest(input: {
     // completed purchase (pts), or carrying the journey's label. A finisher the read missed
     // (finished between the two reads) is counted on the next load.
     if (Date.parse(s.at) < start || s.pts || !row || isPayToStartTracker(row.utm_tracker)) continue;
-    // A finisher of the price test that retired this one (24 Nov 2026) is in neither half: its
-    // stamp is `fixed` or `choose`, and its session's hash would file it here by mistake.
-    if (isGatePriceArm(gateStampOf(row))) continue;
+    // A finisher of the price tests that retired this one (from 24 Nov 2026) is in neither half:
+    // its stamp is `fixed` or `choose` (from the picker test, `choose_199` or `choose_399`), and
+    // its session's hash would file it here by mistake.
+    const stamp = gateStampOf(row);
+    if (stamp !== null && !isGateRevealArm(stamp)) continue;
     halves.get(gateArmOf(row))!.push(s);
   }
   const seen = input.gateSeen;

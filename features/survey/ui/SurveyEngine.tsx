@@ -138,10 +138,10 @@ interface SurveyEngineProps {
    */
   sheets?: readonly SurveySheetId[];
   /**
-   * The EUR 1.99 page's price test runs (shared/experiments/gatePriceArm.ts): the half that will
-   * choose its price meets neither sheet that tells what EUR 1.99 opens (GATE_TEST_SHEETS), as
-   * nothing in either is true of its page (Fatih, 24 Nov 2026); today's page's half meets them
-   * in their EUR 1.99 words, as before.
+   * Choose your price runs (shared/experiments/gatePriceArm.ts): every reader will choose their
+   * price, so nobody meets the sheets that tell what EUR 1.99 opens (GATE_TEST_SHEETS), as
+   * nothing in either is true of their page (Fatih, 24 Nov 2026, for the half that chose then;
+   * both halves in the picker test, Marcus, 7 Dec 2026).
    */
   gatePrice?: boolean;
   /**
@@ -220,8 +220,8 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
         assignGateRevealArm(getSessionId()))
   );
   const sheetOffer: LightMapOffer = revealArm === "reveal" ? "light" : "price";
-  // The price test's half that chooses its price is the same session half (gatePriceArm.ts).
-  const choosesPrice = gatePrice && revealArm === "reveal";
+  // Both halves of the picker test choose their price (gatePriceArm.ts).
+  const choosesPrice = gatePrice;
   // A sheet that would draw nothing is never opened, or it would hold the move with nothing
   // on screen: the Trustpilot sheet needs the site's Trustpilot switch and its numbers.
   const sheets = useMemo(

@@ -149,8 +149,9 @@ export function readStampedArms(utmTracker: string | null): {
 
 /**
  * The reader's half of Mark's 50/50 of the EUR 1.99 page, as the survey's submit stamped it
- * (`gate_reveal_arm`, app/api/survey/route.ts), or of the price test that replaced it, under
- * the same key (`fixed`, `choose`: shared/experiments/gatePriceArm.ts). Only real halves count.
+ * (`gate_reveal_arm`, app/api/survey/route.ts), or of the price tests that replaced it, under
+ * the same key (`fixed`, `choose`, then `choose_199`, `choose_399`:
+ * shared/experiments/gatePriceArm.ts). Only real halves count.
  * Null when nothing valid is stamped: no test ran, they paid before the survey, or the survey
  * carried no tracker (mergeTrackerArm stamps nothing on an empty one).
  */
