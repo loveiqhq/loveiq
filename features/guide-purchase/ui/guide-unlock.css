@@ -14,21 +14,40 @@
   background-color: #ffffff;
 }
 
-/* The two Unlock buttons are a little darker than the gate draws them, as the landing page's
-   buttons are (Mark, 5 Dec 2026), so their white words read at 4.5:1 on each colour: the gate's
-   #fe6839 and #a78bfa (the card's), #fb683e, #e88c8c and #ac88ed (the sticky bar's) give 2.9,
-   2.7, 2.9, 2.5 and 2.8. Each keeps its hue and goes only as dark as it must (OKLCH lightness).
-   On hover they lift without the gate's 5% brightening, which would take them back under 4.5:1.
-   The report's own paywall keeps its colours. tests/unlock-contrast.test.ts holds both. */
+/* The two Unlock buttons are drawn as our normal buttons (Mark, 7 Dec 2026: the main one
+   "doesn't look like it matches how our CTAs normally look"), copied from the landing page's offer
+   button, the one a reader pressed to get here: its three-colour ramp, violet shadow, 16px
+   semibold words, padding, height and arrow. White reads at 4.5:1 or more on each of its colours
+   (WCAG 2.2 AA). The sticky bar keeps its own size and takes the same ramp and shadow. On hover
+   they lift without the gate's 5% brightening, which would take them under 4.5:1, and keep their
+   shadow. The report's own paywall keeps its buttons. tests/unlock-contrast.test.ts holds both. */
 .gup .rpg-card__cta--filled {
-  background: linear-gradient(90deg, #d54203 0%, #8163ce 100%);
+  gap: 10px;
+  padding: 15px 22px;
+  background: linear-gradient(135deg, #d54203 0%, #a950c2 43%, #7268cd 100%);
+  box-shadow: 0 10px 26px -12px rgba(191, 102, 217, 0.75);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: normal;
+}
+/* The report paywall's card sets its button's height (45px) at a stronger selector. */
+.gup .iug-page .iug-card .rpg-card__cta--filled {
+  height: auto;
+  min-height: 52px;
 }
 .gup .iug-sticky__cta {
-  background: linear-gradient(168.89deg, #d44313 14.64%, #b35c5e 51.41%, #8763c4 85.36%);
+  background: linear-gradient(135deg, #d54203 0%, #a950c2 43%, #7268cd 100%);
+  box-shadow: 0 10px 26px -12px rgba(191, 102, 217, 0.75);
 }
 .gup .rpg-card__cta--filled:hover:not(:disabled),
 .gup .iug-sticky__cta:hover:not(:disabled) {
   filter: none;
+  box-shadow: 0 10px 26px -12px rgba(191, 102, 217, 0.75);
+}
+
+/* "one time payment" without the report paywall's gradient line under it (Mark, 7 Dec 2026). */
+.gup .iug-card .iug-card__suffix::after {
+  content: none;
 }
 
 /* The guide's title is longer than the gate's: balanced, its gradient line never leaves one word

@@ -50,7 +50,7 @@ export const HEADER = {
 
 export const HERO = {
   title: ["Your guide to ", { g: "more body confidence" }, " in sex"] as Rich,
-  lead: "A science-backed way to get out of your head and back into what you feel, with Mira, your private body-confidence companion, there for any question along the way.",
+  lead: "A science-backed way to get out of your head and back into what you feel, with Mira, your body confidence trained AI companion.",
   ctaPractice: "Start with a 2-minute practice",
   ctaMira: "Talk to Mira",
   kicker: "You’re not alone",
@@ -465,7 +465,7 @@ export const RATE = {
 export const LOCKED = {
   badge: "In the full guide",
   unlock: "Get the full guide",
-  why: "Where the outside view of your body comes from, why it switches on during sex, and the beliefs that keep it going. Mira is there for your questions along the way.",
+  why: "Where the outside view of your body comes from, why it switches on during sex, and the beliefs that keep it going. Plus Mira, your body confidence trained AI companion.",
   practices:
     "Seven short practices in three stages, step by step, alone or with a partner. Each one says when it helps most.",
   library:

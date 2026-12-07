@@ -118,10 +118,18 @@ export function GuideUnlockPage({
               aria-busy={busy || undefined}
               onClick={() => void start("card")}
             >
-              <span>
-                {UNLOCK_COPY.card.cta}
-                <span aria-hidden="true">{"  →"}</span>
-              </span>
+              {UNLOCK_COPY.card.cta}
+              <svg
+                aria-hidden="true"
+                width="17"
+                height="17"
+                viewBox="0 0 17 17"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.42"
+              >
+                <path d="M3.54 8.5h9.92M9.21 12.75 13.46 8.5 9.21 4.25" />
+              </svg>
             </button>
             <p role="status" className="iug-sr-only">
               {busy && state.place === "card" ? UNLOCK_COPY.checkout.starting : ""}
