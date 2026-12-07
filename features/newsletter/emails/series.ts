@@ -6,10 +6,17 @@
  * Personal parts: the first name ("Hi there," without one); the reader's archetype, or "your
  * archetype" where the €1.99 step still sells it (the email-journeys rule: no email gives the
  * Core Archetype away); the report links (a chapter opens from ?chapter=); email 3's price line,
- * from the reader's own quote. Everything else is the same for everyone.
+ * from the reader's own quote; email 4's day the reader took the test. Everything else is the
+ * same for everyone.
  */
 
 import type { KitEmail } from "@features/email-journeys/emails/kit";
+import {
+  GUIDE_GUARANTEE_DAYS,
+  GUIDE_PRICE_CENTS,
+  guideEuros,
+} from "@features/guide-purchase/logic/journey";
+import { LIBRARY, PAPERS, TOP3 } from "@features/guides/content/body-confidence-lists";
 import { greetingName } from "@features/unlock-feedback/logic/audience";
 import {
   callout,
@@ -18,6 +25,7 @@ import {
   e,
   expectList,
   favour,
+  featureGrid,
   guideOffer,
   longRead,
   note,
@@ -29,11 +37,14 @@ import {
   picks,
   practice,
   question,
+  quote,
   reportCard,
   signOff,
   statCard,
+  statCompact,
   statTriple,
   textFooter,
+  titledParas,
   banner,
 } from "./kit";
 
@@ -74,10 +85,13 @@ function build(
   o: {
     subject: string;
     preview: string;
-    minutes: number;
+    /** The reading time in the card's head, or null for a promotional email (email 4). */
+    minutes: number | null;
     rows: string[];
     footnotes: string[];
     tagline?: string;
+    /** Who signs, when the board names someone other than the newsletter's sender. */
+    signer?: string;
     text: string[];
   }
 ): KitEmail {
@@ -95,9 +109,11 @@ function build(
       prefsUrl: c.prefsUrl,
       unsubscribeUrl: c.unsubscribeUrl,
     }),
-    text: [...o.text, "", ...textFooter(o.footnotes, tagline, c.prefsUrl, c.unsubscribeUrl)].join(
-      "\n"
-    ),
+    text: [
+      ...o.text,
+      "",
+      ...textFooter(o.footnotes, tagline, c.prefsUrl, c.unsubscribeUrl, o.signer),
+    ].join("\n"),
   };
 }
 
@@ -419,92 +435,174 @@ export function pedalsEmail(
   });
 }
 
-// ── Email 4 · Body Confidence Guide ──────────────────────────────────────────────────────
+// ── Email 4 · Body Confidence Guide · Promotional ────────────────────────────────────────
 
-export function bodyConfidenceEmail(c: Common & { guideUrl: string }): KitEmail {
-  const subject = "The one change 45% of women want in their sex life";
-  const practiceLead = "Notice the watcher.";
-  const practiceBody =
-    "Two minutes a day. When a thought about how you look shows up, in a hug, in the shower or in bed, label it silently: “there it is.” Don’t argue with it or fix it. Just count it, and before sleep, note today’s number.";
-  const ps = "Next Tuesday: what to read next about desire.";
+/** A word or line set in bold, in the card's ink, as email 4's board sets it. */
+const bold = (html: string) => `<b style="color:#161021;">${html}</b>`;
+
+/**
+ * The day the reader took the test, in their own time zone: "3 November", or "20 June 2025" when
+ * it was another year than the email's. Null when we don't know it, or can't read their zone.
+ */
+function testDay(testedAt: string | null, timeZone: string, nowMs: number): string | null {
+  const at = testedAt ? Date.parse(testedAt) : NaN;
+  if (!Number.isFinite(at)) return null;
+  try {
+    const year = (ms: number) =>
+      new Intl.DateTimeFormat("en-GB", { year: "numeric", timeZone }).format(ms);
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "long",
+      ...(year(at) === year(nowMs) ? {} : { year: "numeric" }),
+      timeZone,
+    }).format(at);
+  } catch {
+    return null;
+  }
+}
+
+export interface BodyConfidenceEmailInput extends Common {
+  guideUrl: string;
+  /** When the reader said yes to our emails in the test (newsletter_subscriber.opted_in_at). */
+  testedAt: string | null;
+  /** The reader's own time zone, which dates the test. */
+  timeZone: string;
+  /** The send's time: the test's year shows only when it was another year. */
+  nowMs: number;
+}
+
+/**
+ * Email 4, the Body Confidence Guide's promotional email, as Mark's board draws it (NL-Email4-Promo,
+ * canvas "Body Confidence Guide"; "create the Email that is included in the Artifact", 7 Dec 2026).
+ * It says what the landing page and the paywall say: Mira is "your body confidence trained AI
+ * companion" (Mark, 7 Dec), and the price and the guarantee are the guide's own. Where the board
+ * has a placeholder or a claim we can't stand behind, the email says: the reader's own test day;
+ * "Nearly 1 in 2", as the landing page does (45%; "1 in 2" alone rounds it up, Mark 3 Dec); the
+ * library's real size; "How to improve it, step by step" for "permanently improve". The board's
+ * "*Test-taker price" footnote has no price to explain, so it isn't here.
+ */
+export function bodyConfidenceEmail(c: BodyConfidenceEmailInput): KitEmail {
+  const subject = "You said you want more body confidence. So we built you a guide.";
+  const day = testDay(c.testedAt, c.timeZone, c.nowMs);
+  const told = (wish: string) =>
+    day
+      ? `On ${day} you took the LoveIQ test and told us you’d like to ${wish}.`
+      : `When you took the LoveIQ test, you told us you’d like to ${wish}.`;
+  const thanks =
+    "Thank you for the trust and honesty. We took it seriously, and wrote a guide for exactly this.";
+  const goodNews =
+    "The underlying problem is a habit of where you point your attention, and attention can be trained.";
+  const resources = Object.values(LIBRARY).flat().length + PAPERS.length - TOP3.length;
+  const features = [
+    {
+      icon: "tileTheory",
+      title: "The theory",
+      text: "Why low body confidence happens, distilled from 100+ scientific papers.",
+    },
+    {
+      icon: "tilePractices",
+      title: "7 practices",
+      text: "Short, step-by-step exercises to do alone or with a partner, from 2 minutes a day.",
+    },
+    { icon: "tileMira", title: "Mira", text: "Your body confidence trained AI companion." },
+    {
+      icon: "tileReading",
+      title: "Further reading",
+      text: `Our top 3 books, plus ${resources} more resources.`,
+    },
+  ] as const;
+  const quoted = {
+    words:
+      "“This guide turns the strongest research on attention and body image into steps people can actually follow.”",
+    name: "Dr. Dijana Galijašević",
+    role: "Business Ethics & Social Science · HHL & ESADE",
+  };
+  const offer = [
+    [
+      "Why low body confidence happens.",
+      "The leading research on body confidence explained in plain words.",
+    ],
+    [
+      "How to improve it, step by step.",
+      "Easy-to-try practices, with the research explaining why they work.",
+    ],
+    ["Works alone or together.", "Partner steps are always optional."],
+  ] as const;
   const footnotes = [
     `1) ${SOD_NOTE} (to 14 Oct 2026) · multiple choice`,
     "2) Brotto & Basson (2014), Behaviour Research and Therapy",
   ];
-  const openingLines = [
-    hi(c.firstName),
-    "Most advice on body confidence says to simply love your body.",
-    "However, that isn't an easy task and if you struggle to do so, that becomes just one more thing to feel bad about.",
-    "There is a better approach and we would love to show it to you.",
-  ];
+  const study =
+    "In a controlled study, women with low desire who practised bringing their attention back to body sensations reported more desire and arousal in just a few weeks.";
+  const spectatoring =
+    ": watching yourself from the outside during sex instead of feeling it. When your attention is on how you look, it isn’t on what you feel.";
   return build(c, {
     subject,
-    preview: "Not a new body. A new way of being in it.",
-    minutes: 3,
+    preview: "With just 2 minutes a day to more body confidence in sex.",
+    minutes: null,
     footnotes,
+    signer: "Your LoveIQ team",
     rows: [
+      // Two lines, where the board's balanced headline (text-wrap: balance) breaks.
       opening(
-        ["It’s not your body.", "It’s where your attention goes."],
-        [openingLines.join("<br>")],
-        16
-      ),
-      banner("number"),
-      statCard(
-        "45%",
-        "of women picked more confidence in their own body as a change they want in the next three months.",
+        ["Your guide to more", "body confidence in sex"],
         [
-          "It came first on their list, ahead of more pleasure.",
-          `29% of men picked it too.${note(1)}`,
-        ]
+          `${hi(c.firstName)}<br>${told(bold("feel more confident in your own body"))} ${thanks}<br><br>The good news: ${bold(goodNews)} <br>The guide will show you how.`,
+        ],
+        16,
+        "24px 40px 20px"
       ),
-      banner("means"),
-      paras([
-        "Sex researchers call this <b>spectatoring</b>, which means watching yourself from the outside during sex instead of feeling it. When your attention is on how you look, it isn’t on what you feel, and arousal quickly fades. You learned this habit from the culture around you. It isn’t a flaw in you.",
-      ]),
-      callout(
-        "You don’t need a different body. You need somewhere else to put your attention, and the practice to keep it there."
+      statCompact(
+        "Nearly",
+        "1 in 2",
+        `women want to feel more confident in their bodies.&nbsp;<b>The&nbsp;</b>${bold("most-wanted change of all")}.${note(1)}`,
+        "0 40px 28px"
       ),
-      paras([
-        `Attention can be trained.<br>In a controlled study, women with low desire who practised bringing their attention back to body sensations reported more desire and arousal than women on a waiting list${note(2)}.`,
+      titledParas("Why it works", [
+        `Sex researchers call it ${bold("spectatoring")}${spectatoring}`,
+        `${bold("Attention can be trained.")} ${study}${note(2)}`,
       ]),
-      banner("try"),
-      practice(2, practiceLead, practiceBody),
-      paras([
-        "That’s the idea behind our Body Confidence Guide.<br><b>7 short practices help you move your attention from how you look to what you feel</b>, one small step at a time.",
-      ]),
-      guideOffer(c.siteUrl, c.guideUrl),
-      question({
-        kicker: "One question",
-        text: "What would you do differently in bed if you weren’t thinking about how you look?",
-        noteText: "You don’t have to answer anyone. Just notice what comes up.",
-      }),
-      signOff(ps),
+      featureGrid(c.siteUrl, "What you get", [...features]),
+      quote(
+        c.siteUrl,
+        { portrait: "portraitDijana", alt: "Portrait of Dr. Dijana Galijašević", ...quoted },
+        "4px 42px 74px"
+      ),
+      guideOffer(
+        c.siteUrl,
+        c.guideUrl,
+        offer.map(
+          ([head, line]) =>
+            `<strong style="font-weight:700; color:#161021;">${e(head)}</strong><br>${e(line)}`
+        )
+      ),
+      signOff(undefined, { signer: "Your LoveIQ team", padding: "0 40px 40px" }),
     ],
     text: [
-      "It’s not your body. It’s where your attention goes.",
+      "Your guide to more body confidence in sex",
       "",
       hiText(c.firstName),
-      "Most advice on body confidence says to simply love your body. However, that isn't an easy task and if you struggle to do so, that becomes just one more thing to feel bad about. There is a better approach and we would love to show it to you.",
+      `${told("feel more confident in your own body")} ${thanks}`,
       "",
-      "TODAY’S NUMBER",
-      "45% of women picked more confidence in their own body as a change they want in the next three months. It came first on their list, ahead of more pleasure. 29% of men picked it too. (1)",
+      `The good news: ${goodNews} The guide will show you how.`,
       "",
-      "WHAT IT MEANS",
-      "Sex researchers call this spectatoring, which means watching yourself from the outside during sex instead of feeling it. When your attention is on how you look, it isn’t on what you feel, and arousal quickly fades. You learned this habit from the culture around you. It isn’t a flaw in you.",
-      "You don’t need a different body. You need somewhere else to put your attention, and the practice to keep it there.",
-      "Attention can be trained. In a controlled study, women with low desire who practised bringing their attention back to body sensations reported more desire and arousal than women on a waiting list (2).",
+      "Nearly 1 in 2 women want to feel more confident in their bodies. The most-wanted change of all. (1)",
       "",
-      "TRY THIS (about 2 minutes)",
-      `${practiceLead} ${practiceBody}`,
-      "Tried it? Hit reply with one word on how it went.",
+      "WHY IT WORKS",
+      `Sex researchers call it spectatoring${spectatoring}`,
+      `Attention can be trained. ${study} (2)`,
       "",
-      "That’s the idea behind our Body Confidence Guide. 7 short practices help you move your attention from how you look to what you feel, one small step at a time.",
-      `Read the guide: ${c.guideUrl}`,
-      "14-day money-back guarantee",
+      "WHAT YOU GET",
+      ...features.map((f) => `- ${f.title}: ${f.text}`),
       "",
-      "ONE QUESTION: What would you do differently in bed if you weren’t thinking about how you look? You don’t have to answer anyone. Just notice what comes up.",
+      `${quoted.words} ${quoted.name} · ${quoted.role}`,
       "",
-      `P.S. ${ps}`,
+      "NEW GUIDE: The Body Confidence Guide",
+      "Learn how to get out of your head and back into what you feel. The leading research distilled into practices that work.",
+      ...offer.map(([head, line]) => `- ${head} ${line}`),
+      "",
+      `Get my guide: ${c.guideUrl}`,
+      `${guideEuros(GUIDE_PRICE_CENTS)}, paid once · ${GUIDE_GUARANTEE_DAYS}-day money-back guarantee`,
     ],
   });
 }

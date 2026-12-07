@@ -29,6 +29,7 @@ import {
 import { pricingArmForReport } from "@features/pricing/logic/reportPricing";
 import { normalizeArchetypeName } from "@features/report/server/chapterTease";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
+import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { suppressionState } from "@shared/emails/suppression";
 import { buildUnsubscribeUrl, generateUnsubscribeToken } from "@shared/emails/unsubscribe-token";
@@ -37,7 +38,6 @@ import {
   BACKLOG_FLAG,
   BACKLOG_PER_RUN,
   BACKLOG_PER_WEEK,
-  GUIDE_PATH,
   SENDER_NAME,
   SERIES,
   STATE_OF_DESIRE_URL,
@@ -233,6 +233,8 @@ interface SubscriberRow {
   user_id: number;
   survey_submission_id: number;
   enrolled_at: string;
+  /** When they said yes to our emails in the test: email 4 dates the test by it. */
+  opted_in_at?: string | null;
   send_hour: SendHour;
   time_zone: string;
   series_step: number;
@@ -248,7 +250,7 @@ interface SubscriberRow {
 }
 
 const SUBSCRIBER_SELECT =
-  "id,user_id,survey_submission_id,enrolled_at,send_hour,time_zone,series_step,series_sent_at,frequency,topics,paused_until," +
+  "id,user_id,survey_submission_id,enrolled_at,opted_in_at,send_hour,time_zone,series_step,series_sent_at,frequency,topics,paused_until," +
   "app_user!newsletter_subscriber_user_id_fkey(email,first_name,processing_restricted_at)";
 
 async function liveReportToken(submissionId: number): Promise<string | null> {
@@ -331,7 +333,8 @@ function readerLinks(
 async function buildFor(
   def: SeriesEmail,
   sub: SubscriberRow,
-  common: Common
+  common: Common,
+  nowMs: number
 ): Promise<KitEmail | null> {
   const stage = def.stage;
   const link = (url: string, content: string) => newsletterLink(url, stage, content);
@@ -359,9 +362,13 @@ async function buildFor(
       });
     }
     case 4:
+      // The guide's landing page sells it; while the paywall is off it opens the guide itself.
       return bodyConfidenceEmail({
         ...common,
-        guideUrl: link(`${getEmailSiteUrl()}${GUIDE_PATH}`, MAIN_LINK),
+        guideUrl: link(`${getEmailSiteUrl()}${GUIDE_LANDING_PATH}`, MAIN_LINK),
+        testedAt: sub.opted_in_at ?? null,
+        timeZone: isTimeZone(sub.time_zone) ? sub.time_zone : DEFAULT_TIME_ZONE,
+        nowMs,
       });
     case 5: {
       const f = await reportFacts(sub.survey_submission_id);
@@ -434,12 +441,17 @@ async function sendNext(
   if (!(await stillYes([sub.user_id])).has(sub.user_id)) return "skipped";
   const links = readerLinks(email, def.stage);
   if (!links) return "held";
-  const built = await buildFor(def, sub, {
-    siteUrl: getEmailSiteUrl(),
-    firstName: sub.app_user?.first_name ?? null,
-    prefsUrl: links.prefsUrl,
-    unsubscribeUrl: links.unsubscribeUrl,
-  });
+  const built = await buildFor(
+    def,
+    sub,
+    {
+      siteUrl: getEmailSiteUrl(),
+      firstName: sub.app_user?.first_name ?? null,
+      prefsUrl: links.prefsUrl,
+      unsubscribeUrl: links.unsubscribeUrl,
+    },
+    ctx.nowMs
+  );
   if (!built) return "held";
 
   const target = `sub:${sub.survey_submission_id}`;
