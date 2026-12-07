@@ -33,7 +33,8 @@ import {
   surveyWaitingEmail,
 } from "../emails/pay-to-start";
 import { surveyPausedEmail, surveyStillSavedEmail } from "../emails/survey-reminders";
-import { TRIALS, withTrialNotice } from "../../../scripts/email-trials";
+import { fromAddress } from "@shared/emails/mailer";
+import { TRIALS, trialFrom, withTrialNotice } from "../../../scripts/email-trials";
 
 const SITE = "https://www.loveiq.org";
 const REPORT = `${SITE}/report/tok_abc?from=email&utm_source=email&utm_medium=report&utm_campaign=report_ready`;
@@ -465,6 +466,7 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       "C2",
       "C3",
       "C4",
+      "NL4",
     ]);
     for (const [i, t] of TRIALS.entries()) {
       const out = withTrialNotice(t, t.build(), i + 1, TRIALS.length);
@@ -472,6 +474,36 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       expect(out.html).toContain(`Trial ${i + 1}/${TRIALS.length}`);
       expect(out.html).not.toContain("<!-- loveiq:card-top -->");
       expect(out.text.startsWith("TRIAL ")).toBe(true);
+    }
+  });
+
+  // Newsletter email 4 (Mark's review, 7 Dec 2026): its trial goes as readers get it, from
+  // "Marcus at LoveIQ", and its button opens the guide's landing page on staging until it's live.
+  it("sends newsletter email 4 from Marcus, its button on the guide's landing page", () => {
+    const nl4 = TRIALS.find((t) => t.key === "nl4");
+    expect(nl4).toBeDefined();
+    const out = withTrialNotice(nl4!, nl4!.build(), 1, 1);
+    expect(trialFrom(nl4!)).toMatch(/^Marcus at LoveIQ <[^\s<>@]+@[^\s<>@]+>$/);
+    expect(out.subject).toBe(
+      "[Trial NL4] You said you want more body confidence. So we built you a guide."
+    );
+    const note =
+      "Sample data (Alex). The button opens the guide’s landing page on staging until it goes live.";
+    expect(out.html).toContain(note);
+    expect(out.text).toContain(note);
+    expect(out.html).toContain(
+      'href="https://staging.loveiq.org/guides/body-confidence?utm_source=email&amp;utm_medium=newsletter&amp;utm_campaign=nl_loveiq_4&amp;utm_content=main"'
+    );
+  });
+
+  it("keeps every journey email's trial on the usual sender and notice", () => {
+    for (const t of TRIALS.filter((t) => t.key !== "nl4")) {
+      expect(trialFrom(t), t.key).toBe(fromAddress());
+      const out = withTrialNotice(t, t.build(), 1, 1);
+      expect(out.html, t.key).toContain(
+        "Sample data (Alex). Buttons open sample links, not a real report."
+      );
+      expect(out.text, t.key).toContain("Sample data (Alex). Links are sample links.");
     }
   });
 });

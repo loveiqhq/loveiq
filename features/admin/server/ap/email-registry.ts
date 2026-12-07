@@ -91,7 +91,7 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
     goal: "Buy the full report",
   },
   4: {
-    subject: "The one change 45% of women want in their sex life",
+    subject: "You said you want more body confidence. So we built you a guide.",
     goal: "Open the Body Confidence Guide",
     goalNote:
       "The guide’s page knows no reader: its main call to action’s clicks stand in (CTR · main CTA).",
