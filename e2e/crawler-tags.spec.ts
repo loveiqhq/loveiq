@@ -187,7 +187,8 @@ test.describe("What crawlers read", () => {
     // A 404 shows at every address that doesn't exist, so it names none as its own.
     const problems: string[] = [];
 
-    for (const path of ["/no-such-page", "/glossary/no-such-term"]) {
+    // Mira's addresses have a not-found page of their own (app/mira/not-found.tsx).
+    for (const path of ["/no-such-page", "/glossary/no-such-term", "/mira/no-such-page"]) {
       const response = await request.get(path, { headers: { "user-agent": GPTBOT_UA } });
       const tags = tagsOf(await response.text());
       if (response.status() !== 404) problems.push(`${path}: status ${response.status()}`);
@@ -195,8 +196,13 @@ test.describe("What crawlers read", () => {
         problems.push(`${path}: canonical ${JSON.stringify(tags.canonicals)}`);
       }
       if (tags.ogUrl !== null) problems.push(`${path}: og:url ${tags.ogUrl}`);
-      if (path === "/no-such-page" && tags.ogTitle !== "Page Not Found | LoveIQ") {
-        problems.push(`${path}: og:title ${tags.ogTitle}`);
+      // Its link preview is the 404's own, never the home page's.
+      if (!/^Page not found \| LoveIQ$/i.test(tags.title ?? "")) {
+        problems.push(`${path}: title ${tags.title}`);
+      }
+      if (tags.ogTitle !== tags.title) problems.push(`${path}: og:title ${tags.ogTitle}`);
+      if (tags.twitterTitle !== tags.title) {
+        problems.push(`${path}: twitter:title ${tags.twitterTitle}`);
       }
     }
 

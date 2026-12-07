@@ -39,7 +39,8 @@ const websiteSchema = websiteJsonLd(siteUrl);
 
 // The default title, description and share preview, but no address: a page that set no canonical
 // or no openGraph of its own used to inherit the home page's. Indexable pages name themselves
-// through pageMetadata; the rest keep this preview without a canonical or og:url.
+// (through pageMetadata, or their own blocks: About, Glossary, Trust Zone, Mira); the rest keep
+// this preview without a canonical or og:url.
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   ...pageMetadata({ path: null, title: SITE_TITLE, description: SITE_DESCRIPTION }),

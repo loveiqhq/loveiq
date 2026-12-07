@@ -20,6 +20,12 @@ describe("siteUrl", () => {
     expect(await siteUrlFor("https://staging.loveiq.org//")).toBe("https://staging.loveiq.org");
   });
 
+  it("trims stray whitespace, as the production-analytics gate does", async () => {
+    // A pasted value with a newline would otherwise put "\n" into every canonical, and robots.ts
+    // would read production as not production and tell every crawler "Disallow: /".
+    expect(await siteUrlFor(" https://www.loveiq.org/\n")).toBe("https://www.loveiq.org");
+  });
+
   it("keeps the address it is given, so staging and local builds name themselves", async () => {
     expect(await siteUrlFor("http://localhost:3142")).toBe("http://localhost:3142");
   });

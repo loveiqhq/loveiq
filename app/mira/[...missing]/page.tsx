@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
+// The same title and link preview as Mira's not-found page, with no address.
 export const metadata: Metadata = {
-  title: "Page not found | LoveIQ",
+  ...pageMetadata({
+    path: null,
+    title: "Page not found | LoveIQ",
+    description: "The page you're looking for doesn't exist.",
+  }),
   robots: { index: false, follow: false },
 };
 

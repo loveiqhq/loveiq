@@ -161,6 +161,17 @@ describe("every page is either in the sitemap or kept out of search", () => {
     })
   );
 
+  it("every address in the sitemap is served by a page", () => {
+    const orphans = sitemap()
+      .map((entry) => new URL(entry.url).pathname)
+      // The home page's route is "", so look for undefined, not a falsy value.
+      .filter(
+        (pathname) =>
+          servingRoute(routes.filter((route) => routePattern(route).test(pathname))) === undefined
+      );
+    expect(orphans).toEqual([]);
+  });
+
   it("every page is in the sitemap, or sets noindex", () => {
     // The walk found the app's pages, so an empty result below means something.
     expect(routes).toEqual(
