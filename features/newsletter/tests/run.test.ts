@@ -550,6 +550,24 @@ describe("runNewsletter: sending", () => {
     for (const n of [1, 2, 3]) expect(html(n)).toContain("14-day money-back guarantee");
     expect(html(4)).not.toContain("money-back");
   });
+
+  it("sends email 4 to the guide's landing page, dated by the day the reader said yes in the test, in their zone (Mark, 7 Dec)", async () => {
+    switches.add("email_nl_4");
+    // 23:30 UTC on 3 November is already 4 November in Berlin.
+    reader(1, {
+      series_step: 3,
+      series_sent_at: "2026-12-01T09:00:00.000Z",
+      opted_in_at: "2026-11-03T23:30:00.000Z",
+    });
+    await run(TUE);
+    const html = sent[0]!.html;
+    const button = new URL(/<a class="btn" href="([^"]+)"/.exec(html)![1]!.replace(/&amp;/g, "&"));
+    expect(`${button.origin}${button.pathname}`).toBe(`${SITE}/guides/body-confidence`);
+    expect(button.searchParams.get("utm_campaign")).toBe("nl_loveiq_4");
+    expect(button.searchParams.get("utm_content")).toBe("main");
+    expect(html).toContain("On 4 November you took the LoveIQ test");
+    expect(subscriber(1).series_step).toBe(4);
+  });
 });
 
 describe("runNewsletter: holding and moving on", () => {

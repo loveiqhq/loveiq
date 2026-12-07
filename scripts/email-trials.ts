@@ -1,7 +1,8 @@
 /**
- * Trial sends of the email journeys' emails (features/email-journeys): each one as a reader
- * gets it, with sample data and a trial notice on top, to team addresses only. Mark reviews a
- * trial of every new or redesigned email before its switch goes on (#all-loveiq, 6 Nov 2026).
+ * Trial sends of the email journeys' emails (features/email-journeys) and of newsletter email 4
+ * (features/newsletter): each one as a reader gets it, with sample data and a trial notice on
+ * top, to team addresses only. Mark reviews a trial of every new or redesigned email before its
+ * switch goes on (#all-loveiq, 6 Nov 2026).
  *
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org,mo@loveiq.org             # dry run
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --only i2,c1 --send      # sends
@@ -9,6 +10,10 @@
  * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
  * address outside @loveiq.org. Links are sample links: they show the real shape and open no
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
+ *
+ * Images load from www.loveiq.org. An email whose images aren't on production yet (newsletter
+ * email 4 until the guide goes live) needs EMAIL_IMAGE_BASE_URL set to a public copy of /public
+ * for its trial, such as the staging commit on raw.githubusercontent.com.
  */
 
 import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
@@ -38,10 +43,17 @@ import {
   surveyStillSavedEmail,
 } from "@features/email-journeys/emails/survey-reminders";
 import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
+import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
+import { bodyConfidenceEmail } from "@features/newsletter/emails/series";
+import { SENDER_NAME, SERIES } from "@features/newsletter/logic/catalog";
+import { MAIN_LINK, newsletterLink } from "@features/newsletter/logic/links";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { escapeHtml } from "@shared/format/html-escape";
 
 const SITE = "https://www.loveiq.org";
+/** The guide's landing page lives here until it's on production. */
+const STAGING = "https://staging.loveiq.org";
+const NL4 = SERIES.find((s) => s.step === 4)!;
 const UNSUB = `${SITE}/unsubscribe?trial=1`;
 const report = (link: (typeof EMAIL_LINKS)[keyof typeof EMAIL_LINKS]) =>
   tagEmailLink(`${SITE}/report/trial-sample?from=email`, link);
@@ -56,6 +68,10 @@ interface Trial {
   name: string;
   when: string;
   build: () => KitEmail;
+  /** The sender's name readers see, when it isn't LoveIQ's (the newsletter's "Marcus at LoveIQ"). */
+  fromName?: string;
+  /** The notice's last line, when the sample links line doesn't fit. */
+  note?: string;
 }
 
 /** Every email, in the canvas's order, with when it goes out. */
@@ -311,7 +327,33 @@ export const TRIALS: Trial[] = [
         unsubscribeUrl: UNSUB,
       }),
   },
+  {
+    key: "nl4",
+    code: "NL4",
+    name: "Newsletter email 4 · Body Confidence Guide",
+    when: "Newsletter step 4: the Tuesday after email 3, at 10:00 or 20:00 in the reader’s time zone.",
+    fromName: `${SENDER_NAME} at LoveIQ`,
+    note: "Sample data (Alex). The button opens the guide’s landing page on staging until it goes live.",
+    build: () =>
+      bodyConfidenceEmail({
+        siteUrl: SITE,
+        firstName: "Alex",
+        prefsUrl: `${SITE}/api/email-preferences/open?t=trial&from=topics`,
+        unsubscribeUrl: `${SITE}/api/email-preferences/open?t=trial`,
+        guideUrl: newsletterLink(`${STAGING}${GUIDE_LANDING_PATH}`, NL4.stage, MAIN_LINK),
+        testedAt: "2026-11-03T10:00:00.000Z",
+        timeZone: "Europe/Berlin",
+        nowMs: Date.now(),
+      }),
+  },
 ];
+
+/** Who a trial comes from: its own sender's name, as the newsletter's fromAs writes it, else LoveIQ. */
+export function trialFrom(trial: Trial): string {
+  if (!trial.fromName) return fromAddress();
+  const address = /<([^>]+)>/.exec(fromAddress())?.[1] ?? fromAddress();
+  return `${trial.fromName.replace(/[^\p{L}\p{N} .'-]/gu, "")} <${address}>`;
+}
 
 /** The trial notice: which email, when it goes, and that the data and links are samples. */
 export function withTrialNotice(
@@ -320,12 +362,14 @@ export function withTrialNotice(
   index: number,
   total: number
 ): KitEmail {
-  const notice = `<tr><td style="padding:16px 40px 0;"><div style="padding:12px 16px; border-radius:12px; background-color:#fff7e6; border:1px solid #f2d39b; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:19px; color:#5c4410;"><strong>Trial ${index}/${total} · ${escapeHtml(trial.code)} · ${escapeHtml(trial.name)}</strong><br>${escapeHtml(trial.when)}<br>Sample data (Alex). Buttons open sample links, not a real report.</div></td></tr>`;
+  const note = trial.note ?? "Sample data (Alex). Buttons open sample links, not a real report.";
+  const textNote = trial.note ?? "Sample data (Alex). Links are sample links.";
+  const notice = `<tr><td style="padding:16px 40px 0;"><div style="padding:12px 16px; border-radius:12px; background-color:#fff7e6; border:1px solid #f2d39b; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:19px; color:#5c4410;"><strong>Trial ${index}/${total} · ${escapeHtml(trial.code)} · ${escapeHtml(trial.name)}</strong><br>${escapeHtml(trial.when)}<br>${escapeHtml(note)}</div></td></tr>`;
   if (!email.html.includes(CARD_TOP)) throw new Error(`${trial.key}: no card-top marker`);
   return {
     subject: `[Trial ${trial.code}] ${email.subject}`,
     html: email.html.replace(CARD_TOP, notice),
-    text: `TRIAL ${index}/${total} · ${trial.code} · ${trial.name}\n${trial.when}\nSample data (Alex). Links are sample links.\n\n${email.text}`,
+    text: `TRIAL ${index}/${total} · ${trial.code} · ${trial.name}\n${trial.when}\n${textNote}\n\n${email.text}`,
   };
 }
 
@@ -365,7 +409,7 @@ async function main(): Promise<void> {
         continue;
       }
       const { data, error } = await resend.emails.send({
-        from: fromAddress(),
+        from: trialFrom(trial),
         to: address,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: email.subject,

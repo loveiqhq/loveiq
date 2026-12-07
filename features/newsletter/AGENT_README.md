@@ -20,7 +20,9 @@ The stage is the email's `stage` tag, its `email_journey_send` key, its links'
 ## Pieces
 
 - `logic/catalog.ts`: the six emails (stage, switch, AP-Analytics name, goal), the sender
-  ("Marcus"), the backlog's batch sizes, `GUIDE_PATH` and `STATE_OF_DESIRE_URL`.
+  ("Marcus"), the backlog's batch sizes and `STATE_OF_DESIRE_URL`. Email 4 links to the guide's
+  landing page (`GUIDE_LANDING_PATH`, features/guide-purchase/logic/journey.ts), which opens the
+  guide itself while the guide's paywall is off.
 - `logic/schedule.ts`: when an email is due (`nextSend`). The welcome at once; each later email on
   the first Tuesday at least two local days after the last, at the reader's hour.
 - `logic/time-zone.ts`: the reader's zone, from the country and postcode answers (15001, 15002).
@@ -86,8 +88,17 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
 
 ## Before a switch goes on
 
-1. Mark approved that email's trial.
-2. Email 4: the paid Body Confidence Guide is live on production at `/mira/guide`.
+1. Mark approved that email's trial. Email 4's trial goes out with
+   `npx tsx scripts/email-trials.ts --to mo@loveiq.org --only nl4 --send` (team addresses only).
+   Until its images are on production, set `EMAIL_IMAGE_BASE_URL` to a public copy of `/public`
+   (the staging commit on raw.githubusercontent.com). A trial sent through Gmail loses the
+   email's phone layout.
+2. Email 4: the guide's landing page and paywall are live on production, and email 4 goes only to
+   readers who said in the test they want more body confidence (question 16001), as its board
+   says ("to everyone who said in the test they want more body confidence"). It opens with "you
+   told us you'd like to feel more confident in your own body", which is only true for them; the
+   series sends step 4 to every reader today. Its board also names a day (Thursday 10 December),
+   where the series sends on Tuesdays.
 3. Email 6: `STATE_OF_DESIRE_URL` in `logic/catalog.ts` names the report's page. Until then
    email 6 holds every reader at step 5, even with its switch on.
 4. The backlog: `email_nl_1` is on, and someone watches the first week's batches (sends, bounces,

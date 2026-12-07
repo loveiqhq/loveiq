@@ -82,9 +82,6 @@ export const BACKLOG_PER_RUN = 40;
  */
 export const STATE_OF_DESIRE_URL: string | null = null;
 
-/** The Body Confidence Guide's page (email 4). Its switch goes on once the paid guide is live. */
-export const GUIDE_PATH = "/mira/guide";
-
 export function seriesEmail(step: number): SeriesEmail | undefined {
   return SERIES.find((s) => s.step === step);
 }

@@ -12,6 +12,7 @@ import {
   type Common,
 } from "../emails/series";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
+import { LIBRARY, PAPERS } from "@features/guides/content/body-confidence-lists";
 
 /**
  * The six emails of Mark's "Newsletter Issues" page (emails/series.ts), built as run.ts builds
@@ -37,10 +38,17 @@ const tagged = (url: string, stage: string, content: string) => newsletterLink(u
 const LINKS = {
   2: report("nl_loveiq_2", "typical_sexual_fantasy_amp_practice_tendencies"),
   3: report("nl_loveiq_3", "typical_arousal_accelerators_turn_ons_of_the_core_archetype"),
-  4: tagged(`${SITE}/mira/guide`, "nl_loveiq_4", MAIN_LINK),
+  4: tagged(`${SITE}/guides/body-confidence`, "nl_loveiq_4", MAIN_LINK),
   5: report("nl_loveiq_5", "typical_beliefs"),
   6: tagged(`${SITE}/state-of-desire`, "nl_loveiq_6", MAIN_LINK),
 } as const;
+
+/** When the reader took the test (their opt-in), their zone, and the send's time. */
+const TESTED = {
+  testedAt: "2026-11-03T10:00:00.000Z",
+  timeZone: "Europe/Berlin",
+  nowMs: Date.parse("2026-12-10T09:00:00.000Z"),
+};
 
 interface Reader {
   firstName: string | null;
@@ -64,7 +72,10 @@ function series({ firstName, archetype, priceNote = null }: Reader) {
       }),
       main: LINKS[3],
     },
-    4: { email: bodyConfidenceEmail({ ...c, guideUrl: LINKS[4] }), main: LINKS[4] },
+    4: {
+      email: bodyConfidenceEmail({ ...c, guideUrl: LINKS[4], ...TESTED }),
+      main: LINKS[4],
+    },
     5: {
       email: readingEmail({
         ...c,
@@ -118,7 +129,7 @@ describe("the newsletter's six emails", () => {
       "Welcome to LoveIQ. The science of better sex, in your inbox.",
       "What over 2,000 people told us about what turns them on",
       "Why desire disappears, even when you love your partner",
-      "The one change 45% of women want in their sex life",
+      "You said you want more body confidence. So we built you a guide.",
       "The best books on desire",
       "Women and men want mostly the same in sex. Except 3 things.",
     ]);
@@ -260,5 +271,124 @@ describe("the newsletter's six emails", () => {
       expect(email.html, label).not.toContain("<img/src");
       expect(email.html, label).toContain("&lt;img/src=x/onerror=alert(document.cookie)&gt;");
     }
+  });
+});
+
+/**
+ * Email 4 as Mark's board "NL-Email4-Promo" draws it (canvas "Body Confidence Guide", 7 Dec
+ * 2026), with his review of the same day held: Mira in her new words, and the guide's own price,
+ * guarantee and refund.
+ */
+describe("email 4, the guide's promotional email", () => {
+  const four = named[4].email;
+  const text = (html: string) =>
+    html
+      .replace(/<!--[\s\S]*?-->/g, "")
+      // Line ends (breaks and closed blocks) read as spaces; inline tags (b, span, sup) as nothing.
+      .replace(/<(br|\/(p|div|td|h[1-6]|li|a))\b[^>]*>/gi, " ")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&rarr;/g, "→")
+      .replace(/&middot;/g, "·")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ");
+
+  it("says the board's words, at the guide's price", () => {
+    const html = text(four.html);
+    for (const line of [
+      "With just 2 minutes a day to more body confidence in sex.",
+      "Your guide to more body confidence in sex",
+      "Hi Alex, On 3 November you took the LoveIQ test and told us you’d like to feel more confident in your own body. Thank you for the trust and honesty. We took it seriously, and wrote a guide for exactly this.",
+      "The good news: The underlying problem is a habit of where you point your attention, and attention can be trained. The guide will show you how.",
+      "Nearly 1 in 2 women want to feel more confident in their bodies. The most-wanted change of all.1)",
+      "Why it works",
+      "Sex researchers call it spectatoring: watching yourself from the outside during sex instead of feeling it.",
+      "reported more desire and arousal in just a few weeks.2)",
+      "What you get",
+      "The theory Why low body confidence happens, distilled from 100+ scientific papers.",
+      "7 practices Short, step-by-step exercises to do alone or with a partner, from 2 minutes a day.",
+      "Mira Your body confidence trained AI companion.",
+      "“This guide turns the strongest research on attention and body image into steps people can actually follow.”",
+      "Dr. Dijana Galijašević · Business Ethics & Social Science · HHL & ESADE",
+      "New guide",
+      "The Body Confidence Guide",
+      "Get my guide →",
+      "14-day money-back guarantee",
+      "€3.99, paid once",
+      "With kindness, Your LoveIQ team",
+      "1) LoveIQ State of Desire 2026 · 2,369 adults who finished our test (to 14 Oct 2026) · multiple choice",
+      "2) Brotto & Basson (2014), Behaviour Research and Therapy",
+    ]) {
+      expect(html, line).toContain(line);
+    }
+  });
+
+  it("names the library's size as the guide holds it: its top 3 books, and the rest", () => {
+    const rest = Object.values(LIBRARY).flat().length + PAPERS.length - 3;
+    expect(text(four.html)).toContain(
+      `Further reading Our top 3 books, plus ${rest} more resources.`
+    );
+    expect(four.text).toContain(`Our top 3 books, plus ${rest} more resources.`);
+  });
+
+  it("promises what the guide's paywall promises, and no test-taker price", () => {
+    for (const part of [four.html, four.text]) {
+      expect(part).not.toMatch(/Test-taker|until \[|\[€|receipt/);
+      expect(part).not.toMatch(/permanently/);
+    }
+    expect(four.text).toContain("Get my guide: ");
+    expect(four.text).toContain("€3.99, paid once · 14-day money-back guarantee");
+  });
+
+  it("has the board's header: the brand line on top, no reading time", () => {
+    expect(four.html).not.toContain("Reading Time");
+    expect(four.html).toContain(
+      "background-image:linear-gradient(135deg,#fe6839 0%,#bf66d9 43%,#958ef6 100%)"
+    );
+    // The other five keep the newsletter's header.
+    for (const step of [1, 2, 3, 5, 6] as const)
+      expect(named[step].email.html).toContain("Reading Time");
+  });
+
+  it("breaks its headline where the board's balanced headline breaks, after “more”", () => {
+    // The board sets the h1 with text-wrap: balance, which most mail apps ignore: the break is
+    // written into the headline instead, so every inbox shows the board's two lines.
+    expect(four.html).toMatch(
+      /<h1 class="nl-h1"[^>]*>Your guide to more<br>body confidence in sex<\/h1>/
+    );
+  });
+
+  it("signs as the LoveIQ team, as drawn; the other five still sign as Marcus", () => {
+    for (const part of [four.html, four.text]) {
+      expect(part).toContain("Your LoveIQ team");
+      expect(part).not.toContain("Marcus, for the LoveIQ team");
+    }
+    for (const step of [1, 2, 3, 5, 6] as const)
+      expect(named[step].email.text).toContain("Marcus, for the LoveIQ team");
+  });
+
+  it("dates the test in the reader's own time zone, with the year only when it was another year", () => {
+    const at = (testedAt: string | null, timeZone: string) =>
+      bodyConfidenceEmail({
+        siteUrl: SITE,
+        firstName: null,
+        prefsUrl: PREFS,
+        unsubscribeUrl: UNSUB,
+        guideUrl: LINKS[4],
+        testedAt,
+        timeZone,
+        nowMs: TESTED.nowMs,
+      }).text;
+    // 23:30 in London on 3 Nov is already 4 Nov in Berlin.
+    expect(at("2026-11-03T23:30:00.000Z", "Europe/Berlin")).toContain(
+      "On 4 November you took the LoveIQ test"
+    );
+    expect(at("2026-11-03T23:30:00.000Z", "America/New_York")).toContain(
+      "On 3 November you took the LoveIQ test"
+    );
+    expect(at("2025-06-20T12:00:00.000Z", "Europe/Berlin")).toContain(
+      "On 20 June 2025 you took the LoveIQ test"
+    );
+    expect(at(null, "Europe/Berlin")).toContain("When you took the LoveIQ test, you told us");
   });
 });
