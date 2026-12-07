@@ -83,6 +83,7 @@ iamcredentials
 IBAN
 Idxy
 inapp
+IndexNow
 ingester
 journalctl
 JSYR

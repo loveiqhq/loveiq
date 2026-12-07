@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { getAllSlugs, glossaryTerms, resolveRelatedTerms } from "@/data/glossary-data";
+import {
+  GLOSSARY_REVISED,
+  getAllSlugs,
+  glossaryTerms,
+  resolveRelatedTerms,
+} from "@/data/glossary-data";
 import redirectsConfig from "@features/glossary/glossary-redirects.constants.js";
 
 const { GLOSSARY_MERGED, GLOSSARY_REMOVED } = redirectsConfig;
@@ -27,6 +32,13 @@ const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
 // A term URL inside a string literal ("/glossary/<slug>"), not a file path such
 // as app/glossary/page.tsx or a regex like /glossary/i.
 const TERM_URL = /["'`]\/glossary\/([a-z0-9][a-z0-9-]*)(?=["'`?#)])/g;
+
+// YYYY-MM-DD that names a real day: 2026-02-30 and 2026-13-01 fail instead of throwing.
+function isCalendarDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -134,5 +146,20 @@ describe("glossary data integrity", () => {
       })
       .map((file) => path.relative(root, file));
     expect(offenders).toEqual([]);
+  });
+
+  // A term's `updated` day is its page's lastmod in the sitemap, and a production deploy tells
+  // IndexNow when it moves. A mistyped, earlier or future day would announce a change that
+  // never happened.
+  it("dates a term only with a real day after the glossary's revision, never the future", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const badDays = glossaryTerms
+      .filter(
+        ({ updated }) =>
+          updated !== undefined &&
+          (!isCalendarDay(updated) || updated <= GLOSSARY_REVISED || updated > today)
+      )
+      .map(({ slug, updated }) => `${slug}: ${updated}`);
+    expect(badDays).toEqual([]);
   });
 });
