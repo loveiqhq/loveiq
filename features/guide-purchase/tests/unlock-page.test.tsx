@@ -127,16 +127,20 @@ describe("the guide's paywall page", () => {
     render(await view());
     expect(screen.getAllByText("€3.99").length).toBeGreaterThan(0);
     expect(screen.getByText("one time payment")).toBeTruthy();
-    for (const line of [
-      "The science, in plain words",
-      "Seven step-by-step practices",
-      "An eight-week roadmap",
-      "Our top books and talks",
-      "A specialist finder",
+    // Mark's list (7 Dec): the eight-week roadmap is out, the rest says what each part is for.
+    const card = cardButton().closest("article")!;
+    expect(
+      within(card)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "The science on low body confidence simply explained",
+      "Seven step-by-step practices to more body confidence",
+      "Our top books and talks on how to gain more body confidence",
+      "A specialist and therapist finder",
       "Mira, your body confidence trained AI companion",
-    ]) {
-      expect(screen.getByText(line)).toBeTruthy();
-    }
+    ]);
+    expect(document.body.textContent).not.toMatch(/eight-week roadmap/i);
     expect(screen.getByText("14-day money-back guarantee.")).toBeTruthy();
     expect(screen.getByText("14-day money-back")).toBeTruthy();
     expect(cardButton()).toBeTruthy();
@@ -150,6 +154,28 @@ describe("the guide's paywall page", () => {
     expect(text).not.toContain("One-off");
     expect(text).not.toContain("Yours to keep");
     expect(text).not.toContain("Mira, for questions along the way");
+  });
+
+  it("calls Mira the body confidence trained AI companion in its card too (Mark, 7 Dec)", async () => {
+    render(await view());
+    const mira = screen.getByText("your body confidence trained AI companion").closest("article")!;
+    expect(mira.querySelector("h3")!.textContent).toBe(
+      "Mira, your body confidence trained AI companion"
+    );
+    expect(document.body.textContent).not.toMatch(
+      /along the way|for any question|for your questions|private body-confidence companion/
+    );
+  });
+
+  it("writes the card's button as the landing page writes its buttons: words, then the arrow (Mark, 7 Dec)", async () => {
+    render(await view());
+    const button = cardButton();
+    expect(button.textContent).toBe("Unlock now");
+    const arrow = button.querySelector("svg");
+    expect(arrow?.getAttribute("aria-hidden")).toBe("true");
+    expect(arrow?.querySelector("path")?.getAttribute("d")).toBe(
+      "M3.54 8.5h9.92M9.21 12.75 13.46 8.5 9.21 4.25"
+    );
   });
 
   it("draws both Unlock buttons inside .gup, where their darker colours apply (5 Dec)", async () => {
@@ -198,7 +224,7 @@ describe("the guide's paywall page", () => {
   it("leaves the specialist finder off the list where the specialists don't show", async () => {
     vi.mocked(showSpecialists).mockResolvedValue(false);
     render(await view());
-    expect(screen.queryByText("A specialist finder")).toBeNull();
+    expect(screen.queryByText("A specialist and therapist finder")).toBeNull();
     expect(screen.getByText("Mira, your body confidence trained AI companion")).toBeTruthy();
   });
 

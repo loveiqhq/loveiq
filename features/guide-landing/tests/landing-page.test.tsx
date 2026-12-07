@@ -29,6 +29,7 @@ import GuideLandingRoute, { dynamic, metadata } from "@/app/guides/body-confiden
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
 import { OPEN_SETTINGS_EVENT } from "@shared/ui/consent/ConsentBanner";
 import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
+import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
 import { showSpecialists } from "@features/guides/server/access";
 
 /**
@@ -163,7 +164,7 @@ describe("what the landing page says", () => {
     render(await view());
     const text = document.body.textContent ?? "";
     for (const kept of [
-      "question along the way. ",
+      "trained AI companion. ",
       "change of all.",
       "of any change.",
       "the link fully.",
@@ -196,19 +197,41 @@ describe("what the landing page says", () => {
 
   it("promises the specialist finder only where the guide shows it", async () => {
     render(await view());
-    expect(screen.getByText("A specialist finder")).toBeTruthy();
+    expect(screen.getByText("A specialist and therapist finder")).toBeTruthy();
     cleanup();
     vi.mocked(showSpecialists).mockResolvedValue(false);
     render(await view());
-    expect(screen.queryByText("A specialist finder")).toBeNull();
+    expect(screen.queryByText("A specialist and therapist finder")).toBeNull();
     expect(screen.getByText("Mira, your body confidence trained AI companion")).toBeTruthy();
   });
 
-  it("names Mira in the offer as the paywall does (Mark, 5 Dec)", async () => {
+  it("lists what's included in Mark's words, as the paywall does (Mark, 7 Dec)", async () => {
     render(await view());
     const offer = document.getElementById("offer")!;
-    expect(within(offer).getByText("Mira, your body confidence trained AI companion")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("Mira, for questions along the way");
+    const included = within(offer)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(included).toEqual([
+      "The science on low body confidence simply explained",
+      "Seven step-by-step practices to more body confidence",
+      "Our top books and talks on how to gain more body confidence",
+      "A specialist and therapist finder",
+      "Mira, your body confidence trained AI companion",
+    ]);
+    // One list for both pages, so a change to one is a change to the other.
+    expect(included).toEqual(UNLOCK_COPY.card.features.map((item) => item.text));
+    expect(document.body.textContent).not.toMatch(/eight-week roadmap/i);
+  });
+
+  it("calls Mira the body confidence trained AI companion in the hero too (Mark, 7 Dec)", async () => {
+    render(await view());
+    const lede = screen.getByText(/^A science-backed guide/, { selector: "p" });
+    expect(lede.textContent).toBe(
+      "A science-backed guide to getting out of your head and back into what you feel, with Mira, your body confidence trained AI companion. "
+    );
+    expect(within(lede).getByText("Mira").tagName).toBe("STRONG");
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/along the way|for any question|private body-confidence companion/);
   });
 
   it("says a refund takes one reply to the confirmation email, the one that asks for it (Mark, 5 Dec)", async () => {
@@ -269,16 +292,30 @@ describe("the questions", () => {
 });
 
 describe("the guide's preview deck", () => {
-  it("shows the theory first, and a tab or 'Meet Mira first' brings its card to the front", async () => {
+  it("shows the theory first, and a tab brings its card to the front", async () => {
     render(await view());
     expect(pressed()).toEqual(["The theory"]);
     expect(shownCard()).toEqual(["The theory"]);
     fireEvent.click(tab("Your roadmap"));
     expect(pressed()).toEqual(["Your roadmap"]);
     expect(shownCard()).toEqual(["Your roadmap"]);
-    fireEvent.click(screen.getByRole("button", { name: "Meet Mira first" }));
+    fireEvent.click(tab("Ask Mira"));
     expect(pressed()).toEqual(["Ask Mira"]);
     expect(shownCard()).toEqual(["Ask Mira"]);
+  });
+
+  it("has no 'Meet Mira first' button: Mira is behind the paywall this round (Mark, 7 Dec)", async () => {
+    render(await view());
+    expect(screen.queryByRole("button", { name: /Meet Mira/ })).toBeNull();
+    expect(document.body.textContent).not.toContain("Meet Mira");
+    // The hero's one way on is the offer.
+    const hero = screen.getByRole("heading", { level: 1 }).parentElement!;
+    expect(
+      within(hero)
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href"))
+    ).toEqual(["#offer", "/trust-zone"]);
+    expect(within(hero).queryAllByRole("button")).toHaveLength(0);
   });
 
   it("keeps the cards behind out of reach of the keyboard and screen readers", async () => {
@@ -291,7 +328,7 @@ describe("the guide's preview deck", () => {
         (card) => !card.hasAttribute("inert") && card.getAttribute("aria-hidden") !== "true"
       );
     expect(reachable()).toEqual([true, false, false]);
-    fireEvent.click(screen.getByRole("button", { name: "Meet Mira first" }));
+    fireEvent.click(tab("Ask Mira"));
     expect(reachable()).toEqual([false, false, true]);
   });
 
@@ -348,14 +385,17 @@ describe("the guide's preview deck", () => {
     }
   });
 
-  it("lets a reader start a chat with Mira from her card, by the words it shows", async () => {
+  it("leads from Mira's card to the offer, by the words it shows: Mira comes with the guide (Mark, 7 Dec)", async () => {
     render(await view());
-    fireEvent.click(screen.getByRole("button", { name: "Meet Mira first" }));
+    fireEvent.click(tab("Ask Mira"));
     // Its name is its visible words, so a voice user can say what they see (WCAG 2.5.3).
     const chat = screen.getByRole("link", {
       name: /^Type how it feels, in your own words…\s*Talk$/,
     });
-    expect(chat.getAttribute("href")).toBe("/mira");
+    expect(chat.getAttribute("href")).toBe("#offer");
+    // No way into Mira's chat from the page before buying.
+    const page = document.querySelector(".glp")!;
+    expect(page.querySelectorAll('a[href^="/mira"]')).toHaveLength(0);
   });
 });
 

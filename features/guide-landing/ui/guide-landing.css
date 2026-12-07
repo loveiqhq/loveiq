@@ -225,21 +225,6 @@
   font-weight: 600;
   text-decoration: none;
 }
-.glp .glp-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 13px 22px;
-  border-radius: 9999px;
-  border: 1.5px solid rgba(22, 16, 33, 0.2);
-  background: #ffffff;
-  color: #161021;
-  font-family: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: normal;
-  cursor: pointer;
-}
 .glp-hero__trust {
   margin: 14px 0 0;
   display: flex;
@@ -1693,8 +1678,7 @@
     flex: none;
     margin-top: 1px;
   }
-  .glp-hero__copy .glp-cta,
-  .glp .glp-hero__copy .glp-ghost {
+  .glp-hero__copy .glp-cta {
     justify-content: center;
     flex: 1 1 100%;
   }

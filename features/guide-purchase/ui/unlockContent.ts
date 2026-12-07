@@ -3,9 +3,11 @@ import { GUIDE_GUARANTEE_DAYS, guideEuros } from "@features/guide-purchase/logic
 /**
  * Every word on the guide's paywall (/mira/guide/unlock). The page is the EUR 1.99 report
  * gate's (features/report/ui/gate), so its parts say what the gate's say, for the guide. The
- * six "What's included" lines and the guarantee line are Mark's landing board's (PGF-Landing,
- * 4 Dec 2026), the card's badge and Mira's line his review's (5 Dec); the rest is proposed
- * wording, Fatih's to change. Sales copy, none of the guide's own words: safe for the browser.
+ * "What's included" lines are Mark's review's (7 Dec 2026), and the landing page's offer shows
+ * the same list (features/guide-landing/content.ts). Mira is "your body confidence trained AI
+ * companion" wherever she's named (Mark, 7 Dec). The guarantee line is his landing board's
+ * (PGF-Landing, 4 Dec), the card's badge his review's (5 Dec); the rest is proposed wording,
+ * Fatih's to change. Sales copy, none of the guide's own words: safe for the browser.
  */
 export const UNLOCK_COPY = {
   back: "Back to the guide",
@@ -21,11 +23,10 @@ export const UNLOCK_COPY = {
     guarantee: `${GUIDE_GUARANTEE_DAYS}-day money-back guarantee.`,
     /** `specialists`: shown only where the guide shows its specialist finder. */
     features: [
-      { text: "The science, in plain words" },
-      { text: "Seven step-by-step practices" },
-      { text: "An eight-week roadmap" },
-      { text: "Our top books and talks" },
-      { text: "A specialist finder", specialists: true },
+      { text: "The science on low body confidence simply explained" },
+      { text: "Seven step-by-step practices to more body confidence" },
+      { text: "Our top books and talks on how to gain more body confidence" },
+      { text: "A specialist and therapist finder", specialists: true },
       { text: "Mira, your body confidence trained AI companion" },
     ] as ReadonlyArray<{ text: string; specialists?: true }>,
   },
@@ -50,8 +51,8 @@ export const UNLOCK_COPY = {
       },
       {
         lead: "Mira, ",
-        emph: "for your questions",
-        body: "Mira, your private body-confidence companion, is there for any question along the way.",
+        emph: "your body confidence trained AI companion",
+        body: "She comes with the guide. Ask her about a practice, or about what comes up while you try it.",
       },
     ] as ReadonlyArray<{ green?: string; lead?: string; emph: string; body: string }>,
   },
