@@ -2,8 +2,10 @@
 
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import Script from "next/script";
 import { useNonce } from "@shared/ui/NonceProvider";
+import { track } from "@features/analytics/client";
 
 type FormFieldProps = {
   id: string;
@@ -70,8 +72,25 @@ const ContactSection: FC = () => {
   const [scriptLoaded, setScriptLoaded] = useState(false);
   const recaptchaContainerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<number | null>(null);
+  const sentRef = useRef<HTMLDivElement | null>(null);
+  const startedRef = useRef(false);
   const siteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY;
   const nonce = useNonce();
+
+  // The sent message replaces a form several screens tall, so on a phone the page stayed where
+  // the Submit button was and "Message Sent!" sat above the screen (measured in Chromium, WebKit
+  // and Firefox, 7 Dec 2026). Bring it into view, and give keyboard focus a place to land
+  // instead of the page's start. A message above the screen, or under the 65 px sticky nav, goes
+  // to the top, held below the nav by its 80 px scroll margin ("nearest" would align its bottom
+  // on a phone held sideways, where it is taller than the screen). Elsewhere "nearest" leaves the
+  // page alone where the message already shows. Instant, so it suits reduced motion and Lenis.
+  useEffect(() => {
+    const sent = sentRef.current;
+    if (status.type !== "success" || !sent) return;
+    sent.scrollIntoView({ block: sent.getBoundingClientRect().top < 80 ? "start" : "nearest" });
+    sent.focus({ preventScroll: true });
+  }, [status.type]);
+
   const getGrecaptcha = () => {
     if (typeof window === "undefined") return undefined;
     const g = (
@@ -94,6 +113,11 @@ const ContactSection: FC = () => {
   };
 
   const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    // The form's funnel: started (the first keystroke of a message), submitted, then sent or failed.
+    if (!startedRef.current) {
+      startedRef.current = true;
+      track("contact_form_started", { field: e.target.name });
+    }
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
@@ -167,6 +191,7 @@ const ContactSection: FC = () => {
     if (submitting) return;
 
     if (!siteKey) {
+      track("contact_form_failed", { reason: "captcha_unconfigured" });
       setStatus({ type: "error", message: "Captcha is not configured. Please try again later." });
       return;
     }
@@ -178,12 +203,14 @@ const ContactSection: FC = () => {
         ? grecaptcha?.getResponse(widgetIdRef.current)
         : grecaptcha?.getResponse());
     if (!token) {
+      track("contact_form_failed", { reason: "captcha_missing" });
       setStatus({ type: "error", message: "Please confirm you are not a robot." });
       return;
     }
 
     setSubmitting(true);
     setStatus({ type: "idle" });
+    track("contact_form_submitted");
 
     try {
       // Get CSRF token from cookie (__Host-csrf in production, __csrf in dev)
@@ -203,6 +230,11 @@ const ContactSection: FC = () => {
 
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
+        track("contact_form_failed", {
+          reason: "server",
+          status: res.status,
+          error: data.error?.slice(0, 100) ?? null,
+        });
         setStatus({
           type: "error",
           message: data.error || "Unable to send right now. Please try again.",
@@ -211,6 +243,8 @@ const ContactSection: FC = () => {
         return;
       }
 
+      track("contact_form_sent");
+      startedRef.current = false;
       setStatus({
         type: "success",
         message: "Thanks! We received your message and will be in touch soon.",
@@ -219,6 +253,7 @@ const ContactSection: FC = () => {
       resetCaptcha();
     } catch (err) {
       console.error(err);
+      track("contact_form_failed", { reason: "network" });
       setStatus({ type: "error", message: "Something went wrong. Please try again." });
     } finally {
       setSubmitting(false);
@@ -264,12 +299,15 @@ const ContactSection: FC = () => {
             />
             {status.type === "success" ? (
               <div
-                className="flex w-full animate-fade-in-up flex-col items-center py-12"
+                ref={sentRef}
+                tabIndex={-1}
+                className="flex w-full scroll-mt-20 animate-fade-in-up flex-col items-center py-12 focus:outline-none motion-reduce:!animate-none"
                 role="status"
                 aria-live="polite"
               >
-                {/* Gradient-bordered checkmark circle */}
-                <div className="relative mb-6 flex h-16 w-16 animate-scale-in items-center justify-center">
+                {/* Gradient-bordered checkmark circle. Under reduced motion it is simply there:
+                    no rise, no pop, no drawing (the !s outrank the animations' own rules). */}
+                <div className="relative mb-6 flex h-16 w-16 animate-scale-in items-center justify-center motion-reduce:!animate-none">
                   <div
                     className="absolute inset-0 rounded-full bg-gradient-to-br from-[#FE6839] to-[#9c7dff] opacity-60 blur-xl"
                     aria-hidden="true"
@@ -279,7 +317,7 @@ const ContactSection: FC = () => {
                     aria-hidden="true"
                   />
                   <div className="absolute inset-[2px] rounded-full bg-white" aria-hidden="true" />
-                  {/* The check takes the ring's gradient: in white it vanished into the white disc
+                  {/* The check takes the ring's colours: in white it vanished into the white disc
                       above (Eman, 5 Dec 2026). It draws itself once the circle has landed, with the
                       survey's checkmark-draw, and it rests drawn, so it still shows wherever the
                       animation does not run. */}
@@ -301,6 +339,7 @@ const ContactSection: FC = () => {
                     </defs>
                     <path
                       d="M5 13l4 4L19 7"
+                      className="motion-reduce:!animate-none"
                       style={{
                         strokeDasharray: 24,
                         animation: "checkmark-draw 600ms cubic-bezier(0.16, 1, 0.3, 1) 700ms both",
@@ -313,7 +352,12 @@ const ContactSection: FC = () => {
                 <button
                   type="button"
                   className="mt-6 rounded-full bg-black px-6 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-[1px] hover:bg-gray-800 focus-visible-ring"
-                  onClick={() => setStatus({ type: "idle" })}
+                  onClick={() => {
+                    // Back to the form with the cursor in its first field: removing this button
+                    // would otherwise drop keyboard focus to the page's start.
+                    flushSync(() => setStatus({ type: "idle" }));
+                    document.getElementById("firstName")?.focus();
+                  }}
                 >
                   Send another message
                 </button>
