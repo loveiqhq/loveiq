@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import sitemap from "@/app/sitemap";
@@ -53,8 +53,10 @@ describe("legal pages are indexable", () => {
     expect(read(route)).not.toMatch(NOINDEX);
   });
 
-  it.each(LEGAL_ROUTES)("/%s declares a self-referencing canonical", (route) => {
-    expect(read(route)).toMatch(new RegExp(`canonical:\\s*\`\\$\\{siteUrl\\}/${route}\``));
+  // Through the shared helper (shared/seo/page-metadata.ts): its canonical, og:url, title and
+  // description all name this page. e2e/crawler-tags.spec.ts checks what the built page sends.
+  it.each(LEGAL_ROUTES)("/%s names itself through pageMetadata", (route) => {
+    expect(read(route)).toMatch(new RegExp(`pageMetadata\\(\\{\\s*path:\\s*"/${route}"`));
   });
 
   it("lists every legal page in the sitemap", () => {
@@ -97,5 +99,88 @@ describe("private pages stay out of the index", () => {
     ]) {
       expect(urls).not.toContain(route);
     }
+  });
+});
+
+// Every page the app serves, as its route ("" for the home page, "glossary/[slug]" for a term
+// page) and its file. A "(group)" folder is not part of the URL.
+function pageRoutes(): { route: string; file: string }[] {
+  const appDir = path.join(process.cwd(), "app");
+  return readdirSync(appDir, { recursive: true, encoding: "utf8" })
+    .filter((file) => path.basename(file) === "page.tsx")
+    .map((file) => ({
+      route: path
+        .dirname(file)
+        .split(path.sep)
+        .filter((segment) => segment !== "." && !(segment.startsWith("(") && segment.endsWith(")")))
+        .join("/"),
+      file: path.join(appDir, file),
+    }));
+}
+
+// "[...slug]" stands for one or more segments, "[slug]" for exactly one.
+function routePattern(route: string): RegExp {
+  const segments = route
+    .split("/")
+    .map((segment) =>
+      segment.startsWith("[...")
+        ? ".+"
+        : segment.startsWith("[")
+          ? "[^/]+"
+          : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    );
+  return new RegExp(`^/${segments.join("/")}$`);
+}
+
+// Of the routes that match one address, the one Next serves it from: a fixed segment beats
+// "[slug]", which beats "[...slug]". So /mira/guide is mira/guide's, not mira/[...missing]'s.
+const segmentRank = (segment: string) =>
+  segment.startsWith("[...") ? 0 : segment.startsWith("[") ? 1 : 2;
+function servingRoute(routes: string[]): string | undefined {
+  return [...routes].sort((a, b) => {
+    const ra = a.split("/").map(segmentRank);
+    const rb = b.split("/").map(segmentRank);
+    for (let i = 0; i < Math.min(ra.length, rb.length); i++) {
+      if (ra[i] !== rb[i]) return rb[i]! - ra[i]!;
+    }
+    return rb.length - ra.length;
+  })[0];
+}
+
+// Pages outside the sitemap that set no noindex, each with its reason.
+const NOT_LISTED = new Map([["practice-preview", "404s on production: a preview for staging"]]);
+
+describe("every page is either in the sitemap or kept out of search", () => {
+  const pages = pageRoutes();
+  const routes = pages.map((page) => page.route);
+  const source = new Map(pages.map((page) => [page.route, readFileSync(page.file, "utf8")]));
+  const listed = new Set(
+    sitemap().map((entry) => {
+      const pathname = new URL(entry.url).pathname;
+      return servingRoute(routes.filter((route) => routePattern(route).test(pathname)));
+    })
+  );
+
+  it("every page is in the sitemap, or sets noindex", () => {
+    // The walk found the app's pages, so an empty result below means something.
+    expect(routes).toEqual(
+      expect.arrayContaining(["", "about", "imprint", "glossary/[slug]", "mira/guide"])
+    );
+    const problems = routes
+      .filter(
+        (route) => !listed.has(route) && !NOINDEX.test(source.get(route)!) && !NOT_LISTED.has(route)
+      )
+      .map(
+        (route) =>
+          `/${route}: add it to app/sitemap.ts (e2e/crawler-tags.spec.ts then checks its tags) or spread PRIVATE_PAGE_METADATA into its metadata`
+      );
+    expect(problems).toEqual([]);
+  });
+
+  it("no page in the sitemap sets noindex", () => {
+    const noindexed = routes.filter(
+      (route) => listed.has(route) && NOINDEX.test(source.get(route)!)
+    );
+    expect(noindexed.map((route) => `/${route}`)).toEqual([]);
   });
 });

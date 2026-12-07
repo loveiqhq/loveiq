@@ -1,0 +1,205 @@
+import { test, expect, type APIRequestContext } from "@playwright/test";
+
+/**
+ * What a crawler that runs no JavaScript reads on every page in the sitemap.
+ *
+ * GPTBot and ClaudeBot take the raw HTML. Next.js renders metadata into <head> up front only for
+ * the bots on its own list (HTML_LIMITED_BOT_UA_RE), and neither is on it, so only the built site
+ * can show what they get. Each page must name itself (its canonical and og:url are its own address),
+ * carry a title and description no other page has, and keep its title and canonical inside <head>.
+ *
+ * Until December 2026 the legal pages' link previews showed the home page's address and title,
+ * inherited from the root layout, and the 404 page named the home page as its canonical.
+ *
+ * Desktop Chrome only: the crawl reads raw HTML, so one browser project is enough. Local builds
+ * only: on a deployed site every GPTBot request here would count as a robot fetch (proxy.ts).
+ */
+
+const GPTBOT_UA =
+  "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)";
+const CLAUDEBOT_UA =
+  "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)";
+
+interface Tags {
+  head: string | null;
+  title: string | null;
+  canonicals: string[];
+  description: string | null;
+  ogTitle: string | null;
+  ogDescription: string | null;
+  ogUrl: string | null;
+  twitterTitle: string | null;
+}
+
+/** The fields no two pages may share, with the tag each one comes from. */
+const OWN_FIELDS = [
+  ["title", "title"],
+  ["description", "description"],
+  ["ogTitle", "og:title"],
+  ["ogDescription", "og:description"],
+  ["twitterTitle", "twitter:title"],
+] as const;
+
+const canonicalsIn = (html: string) =>
+  [...html.matchAll(/<link rel="canonical" href="([^"]*)"/g)].map((m) => m[1]!);
+
+const metaIn = (html: string, name: string) =>
+  html.match(new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`))?.[1] ?? null;
+
+function tagsOf(html: string): Tags {
+  const end = html.indexOf("</head>");
+  const head = end === -1 ? null : html.slice(0, end);
+  return {
+    head,
+    // Searched inside <head> only: icons in the body carry <title> elements of their own.
+    title: head?.match(/<title>([^<]*)<\/title>/)?.[1] ?? null,
+    canonicals: canonicalsIn(html),
+    description: metaIn(html, "description"),
+    ogTitle: metaIn(html, "og:title"),
+    ogDescription: metaIn(html, "og:description"),
+    ogUrl: metaIn(html, "og:url"),
+    twitterTitle: metaIn(html, "twitter:title"),
+  };
+}
+
+async function sitemapUrls(request: APIRequestContext): Promise<string[]> {
+  const response = await request.get("/sitemap.xml");
+  await expect(response).toBeOK();
+  return [...(await response.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]!);
+}
+
+/** The path to request on the test server: the sitemap's addresses carry the site's own origin. */
+const pathOf = (loc: string) => {
+  const { pathname, search } = new URL(loc);
+  return pathname + search;
+};
+
+async function inBatches<T, R>(
+  items: readonly T[],
+  size: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let i = 0; i < items.length; i += size) {
+    results.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  }
+  return results;
+}
+
+async function crawl(request: APIRequestContext, userAgent: string) {
+  const locs = await sitemapUrls(request);
+  return inBatches(locs, 6, async (loc) => {
+    const response = await request.get(pathOf(loc), { headers: { "user-agent": userAgent } });
+    return { loc, status: response.status(), tags: tagsOf(await response.text()) };
+  });
+}
+
+test.describe("What crawlers read", () => {
+  test.beforeEach(({ baseURL }, testInfo) => {
+    test.skip(testInfo.project.name !== "Desktop Chrome", "The crawl runs on Desktop Chrome only");
+    const host = new URL(baseURL ?? "http://localhost").hostname;
+    test.skip(
+      host !== "localhost" && host !== "127.0.0.1",
+      "As GPTBot the crawl would count robot fetches on a deployed site"
+    );
+  });
+
+  test("the sitemap lists the pages to check, with no trailing slashes", async ({ request }) => {
+    const locs = await sitemapUrls(request);
+    const paths = locs.map((loc) => new URL(loc).pathname);
+    const problems: string[] = [];
+
+    for (const path of ["/", "/about", "/privacy-policy", "/imprint", "/mira/guide"]) {
+      if (!paths.includes(path)) problems.push(`${path} is missing from the sitemap`);
+    }
+    if (!paths.includes("/glossary/aftercare")) problems.push("/glossary/aftercare is missing");
+    for (const loc of locs) {
+      if (loc.endsWith("/")) problems.push(`${loc} ends in a slash`);
+      if (loc.replace(/^https?:\/\//, "").includes("//")) problems.push(`${loc} doubles a slash`);
+    }
+
+    expect(problems).toEqual([]);
+  });
+
+  test("every page names itself and has its own title and description", async ({ request }) => {
+    test.setTimeout(300_000);
+    const pages = await crawl(request, GPTBOT_UA);
+    const problems: string[] = [];
+
+    for (const { loc, status, tags } of pages) {
+      if (status !== 200) problems.push(`${loc}: status ${status}`);
+      if (tags.canonicals.length !== 1 || tags.canonicals[0] !== loc) {
+        problems.push(`${loc}: canonical ${JSON.stringify(tags.canonicals)}`);
+      }
+      if (tags.ogUrl !== loc) problems.push(`${loc}: og:url ${tags.ogUrl}`);
+      for (const [field, tag] of OWN_FIELDS) {
+        if (!tags[field])
+          problems.push(`${loc}: no ${tag}${field === "title" ? " in <head>" : ""}`);
+      }
+      if (canonicalsIn(tags.head ?? "").length === 0) {
+        problems.push(`${loc}: canonical not inside <head>`);
+      }
+    }
+
+    for (const [field, tag] of OWN_FIELDS) {
+      const pagesByValue = new Map<string, string[]>();
+      for (const { loc, tags } of pages) {
+        const value = tags[field];
+        if (value) pagesByValue.set(value, [...(pagesByValue.get(value) ?? []), pathOf(loc)]);
+      }
+      for (const [value, paths] of pagesByValue) {
+        if (paths.length > 1) problems.push(`${tag} "${value}" is on ${paths.join(", ")}`);
+      }
+    }
+
+    expect(problems).toEqual([]);
+  });
+
+  test("ClaudeBot finds the title and the canonical inside <head> too", async ({ request }) => {
+    test.setTimeout(300_000);
+    const pages = await crawl(request, CLAUDEBOT_UA);
+    const problems: string[] = [];
+
+    for (const { loc, status, tags } of pages) {
+      if (status !== 200) problems.push(`${loc}: status ${status}`);
+      if (!tags.title) problems.push(`${loc}: no title inside <head>`);
+      const inHead = canonicalsIn(tags.head ?? "");
+      if (inHead.length !== 1 || inHead[0] !== loc) {
+        problems.push(`${loc}: canonical inside <head> ${JSON.stringify(inHead)}`);
+      }
+    }
+
+    expect(problems).toEqual([]);
+  });
+
+  test("a filtered glossary link names the plain glossary as canonical", async ({ request }) => {
+    const glossary = (await sitemapUrls(request)).find((loc) => pathOf(loc) === "/glossary");
+    expect(glossary).toBeTruthy();
+
+    const response = await request.get("/glossary?q=aftercare", {
+      headers: { "user-agent": GPTBOT_UA },
+    });
+    await expect(response).toBeOK();
+    expect(tagsOf(await response.text()).canonicals).toEqual([glossary]);
+  });
+
+  test("a wrong address answers 404 with no canonical and no address", async ({ request }) => {
+    // A 404 shows at every address that doesn't exist, so it names none as its own.
+    const problems: string[] = [];
+
+    for (const path of ["/no-such-page", "/glossary/no-such-term"]) {
+      const response = await request.get(path, { headers: { "user-agent": GPTBOT_UA } });
+      const tags = tagsOf(await response.text());
+      if (response.status() !== 404) problems.push(`${path}: status ${response.status()}`);
+      if (tags.canonicals.length > 0) {
+        problems.push(`${path}: canonical ${JSON.stringify(tags.canonicals)}`);
+      }
+      if (tags.ogUrl !== null) problems.push(`${path}: og:url ${tags.ogUrl}`);
+      if (path === "/no-such-page" && tags.ogTitle !== "Page Not Found | LoveIQ") {
+        problems.push(`${path}: og:title ${tags.ogTitle}`);
+      }
+    }
+
+    expect(problems).toEqual([]);
+  });
+});

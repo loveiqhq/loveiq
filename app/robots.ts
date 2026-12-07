@@ -1,8 +1,5 @@
 import type { MetadataRoute } from "next";
-
-// Trailing slashes trimmed: "https://www.loveiq.org/" must still count as production
-// below. Without the trim, that one character would serve "Disallow: /" to every crawler.
-const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org").replace(/\/+$/, "");
+import { siteUrl } from "@shared/seo/site-url";
 
 // Paths every crawler should skip, search engines excepted (see below):
 //   /api/      — server-side endpoints with no public content
@@ -54,6 +51,9 @@ const AI_USER_AGENTS = [
 ];
 
 export default function robots(): MetadataRoute.Robots {
+  // siteUrl comes with trailing slashes trimmed (shared/seo/site-url.ts), so
+  // "https://www.loveiq.org/" still counts as production. Without the trim, that one
+  // character would serve "Disallow: /" to every crawler.
   const isProduction = siteUrl === "https://www.loveiq.org";
 
   if (!isProduction) {

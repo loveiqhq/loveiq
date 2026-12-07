@@ -1,16 +1,13 @@
 import type { Metadata } from "next";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/imprint",
   title: "Imprint | LoveIQ",
   description: "LoveIQ Imprint - Legal information and company details.",
-  alternates: {
-    canonical: `${siteUrl}/imprint`,
-  },
-};
+});
 
 export default function ImprintPage() {
   return (

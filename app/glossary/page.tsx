@@ -4,8 +4,7 @@ import GlossaryPage from "@features/glossary/ui/GlossaryPage";
 import { toIndexEntries } from "@features/glossary/logic/index-entries";
 import { jsonLdString } from "@shared/seo/json-ld";
 import { glossaryTermSetJsonLd } from "@shared/seo/structured-data";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const metadata: Metadata = {
   title: "Glossary | LoveIQ Psychology Terms & Concepts",
