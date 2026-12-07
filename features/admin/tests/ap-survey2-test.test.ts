@@ -10,7 +10,10 @@ import type { DropoffRun } from "@features/admin/server/dropoff-report";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
 import { fields } from "@features/admin/ui/ap/fields/survey";
 import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
+import { addDays } from "@features/admin/server/ap/days";
+import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 import { sub } from "./ap-fixtures";
 
@@ -283,6 +286,37 @@ describe("what the Survey 2.0 test is read beside", () => {
     ]);
   });
 
+  // Marcus, 7 Dec 2026: the picker test's halves are read here too, each test's halves only in
+  // a range that reaches it (the price test ended when the picker test began).
+  it("crosses the pre-unlock with the picker test's halves in a range that reaches it", () => {
+    const pickerDay = reportingDay(new Date(Date.parse(GATE_PICKER_START_AT)));
+    const rows = ROWS.map((r) =>
+      r.id === 2
+        ? { ...r, utm_tracker: priced("choose_399") }
+        : r.id === 6
+          ? { ...r, utm_tracker: priced("choose_199") }
+          : r
+    );
+    expect(blockOf({ rows, to: pickerDay })!.pre!.rows.map((r) => r.label)).toEqual([
+      "Today's survey · €1.99",
+      "Today's survey · choose your price",
+      "Today's survey · €1.99 version",
+      "Today's survey · €3.99 version",
+      "Survey 2.0 · €1.99",
+      "Survey 2.0 · choose your price",
+      "Survey 2.0 · €1.99 version",
+      "Survey 2.0 · €3.99 version",
+    ]);
+    const after = addDays(pickerDay, 1);
+    const later = blockOf({ rows, from: after, to: after })!;
+    expect(later.pre!.rows.map((r) => [r.label, ...r.values])).toEqual([
+      ["Today's survey · €1.99 version", 0, 0, null, null],
+      ["Today's survey · €3.99 version", 1, 1, 1, 6.99],
+      ["Survey 2.0 · €1.99 version", 1, 0, 0, 0],
+      ["Survey 2.0 · €3.99 version", 0, 0, null, null],
+    ]);
+  });
+
   it("gives every figure an info card", () => {
     for (const t of [b.readout!, b.guards!, b.pre!])
       for (const c of t.columns.slice(1)) expect(c.info, c.label).toMatch(/^(survey|traffic)\./);
@@ -314,6 +348,10 @@ describe("the Survey 2.0 test's info cards", () => {
       expect(sql, k).toContain(`s.terms_version = '${CONSENT_TERMS_VERSION_SURVEY_2}'`);
       expect(sql, k).toContain(`s.start_date_time >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`);
     }
+    // Both price tests' halves, as the page reads them.
+    expect(fields["survey.s2Pre"]!.query.text).toContain(
+      "f.tag->>'gate_reveal_arm' IN ('fixed', 'choose', 'choose_199', 'choose_399')"
+    );
     const finishing = fields["survey.s2Finishing"]!.query.text;
     expect(finishing).toContain(`a.started_at >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`);
     // Answered question 1 as the page counts it: Next pressed on it counts, as a later step does.

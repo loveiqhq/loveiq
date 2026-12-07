@@ -254,6 +254,28 @@ describe("a paid EUR 1.99 Core Archetype", () => {
     });
   });
 
+  // The picker test (7 Dec 2026): Marcus's EUR 3.99 pick and its half are kept the same way.
+  it("keeps Marcus's EUR 3.99 pick and its half on the payment row", async () => {
+    const seen = backend({
+      tracker: JSON.stringify({ landing_path: "/", gate_reveal_arm: "choose_399" }),
+    });
+    await processStripeWebhookEvent({
+      event: completed(),
+      stripe: stripe({
+        amountTotal: 399,
+        metadata: { ...SESSION_METADATA, currentPrice: "3.99", priceOption: "tight399" },
+      }) as never,
+    });
+    const row = seen.find((s) => s.method === "POST" && s.url.endsWith("/rest/v1/payment"))?.body;
+    expect(row).toMatchObject({ amount: 3.99 });
+    expect(row?.metadata).toMatchObject({
+      plan: "initial",
+      priceOption: "tight399",
+      currentPrice: "3.99",
+      gateRevealArm: "choose_399",
+    });
+  });
+
   it("names no pick for today's EUR 1.99", async () => {
     const seen = backend();
     await processStripeWebhookEvent({ event: completed(), stripe: stripe() as never });

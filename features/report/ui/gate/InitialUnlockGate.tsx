@@ -9,7 +9,7 @@ import {
 } from "@features/analytics/client";
 import ScrollAnimator from "@features/landing/ui/ScrollAnimator";
 import { GATE_REVEAL_EXPERIMENT, isGateRevealArm } from "@shared/experiments/gateRevealArm";
-import { GATE_PRICE_EXPERIMENT, isGatePriceArm } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_EXPERIMENT, isGatePickerArm } from "@shared/experiments/gatePriceArm";
 import { CHOOSE_PRICE_DEFAULT } from "@features/report/logic/choosePrice";
 import { isGateReveal } from "@features/report/logic/gateReveal";
 import type { InitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
@@ -65,16 +65,17 @@ export default function InitialUnlockGate({
     const active = document.activeElement;
     if (!active || active === document.body) mainRef.current?.focus({ preventScroll: true });
   }, []);
-  // The price test (shared/experiments/gatePriceArm.ts): its "Choose your price" half picks the
-  // price on Marcus's card (GateChoosePrice.tsx), EUR 6.99 picked as the page opens; today's
-  // page's half meets the gate as it always was.
-  const priceArm = isGatePriceArm(gate.priceArm) ? gate.priceArm : null;
-  const choosing = priceArm === "choose";
+  // Choose your price (shared/experiments/gatePriceArm.ts): the reader picks the price on
+  // Marcus's card (GateChoosePrice.tsx), on their half's picker, EUR 6.99 picked as the page
+  // opens. With no picker (its switch off, or a half from before the picker test) the reader
+  // meets the EUR 1.99 page as it always was.
+  const priceArm = isGatePickerArm(gate.priceArm) ? gate.priceArm : null;
+  const choosing = priceArm !== null;
   const [choice, setChoice] = useState<PriceChoice>({
     option: CHOOSE_PRICE_DEFAULT,
     amountText: "",
   });
-  const chosenCents = choosing ? choiceCents(choice) : null;
+  const chosenCents = priceArm ? choiceCents(priceArm, choice) : null;
   const checkoutChoice = useMemo(
     () => (choosing && chosenCents !== null ? { option: choice.option, cents: chosenCents } : null),
     [choosing, choice.option, chosenCents]
@@ -123,11 +124,11 @@ export default function InitialUnlockGate({
     if (viewedRef.current) return;
     viewedRef.current = true;
     trackInitialGateViewed({ submission_id: gate.submissionId });
-    // The price test replaced the 50/50 and has its own name, so its exposure never joins the
-    // reveal's (one or the other, never both).
+    // The picker test replaced the 50/50 (by way of the price test) and has its own name, so its
+    // exposure never joins the reveal's (one or the other, never both).
     if (priceArm) {
       trackExperimentExposure({
-        experiment: GATE_PRICE_EXPERIMENT,
+        experiment: GATE_PICKER_EXPERIMENT,
         variant: priceArm,
         surface: "gate",
       });
@@ -205,17 +206,18 @@ export default function InitialUnlockGate({
           className={`iug-pricing${reveal ? " iug-pricing--reveal" : ""}`}
           aria-label="Your Core Archetype"
         >
-          {choosing ? (
+          {priceArm ? (
             <>
               <GateChoosePriceCard
                 gate={gate}
+                arm={priceArm}
                 choice={choice}
                 onChoice={setChoice}
                 onUnlock={unlock}
                 state={state}
                 amountRef={amountRef}
               />
-              <GateWhyChoose />
+              <GateWhyChoose arm={priceArm} />
             </>
           ) : (
             <GatePriceCard
@@ -240,11 +242,12 @@ export default function InitialUnlockGate({
           onUnlock={choosing ? unlock : start}
           priceCents={gate.priceCents}
           state={state}
-          ctaLabel={choosing ? choiceStickyCta(choice) : undefined}
+          ctaLabel={priceArm ? choiceStickyCta(priceArm, choice) : undefined}
         />
       </main>
-      {choosing && zeroFrom !== null ? (
+      {priceArm && zeroFrom !== null ? (
         <GateZeroConfirm
+          arm={priceArm}
           state={state}
           onChoose={(pick) => void start(zeroFrom, pick)}
           onClose={closeZero}

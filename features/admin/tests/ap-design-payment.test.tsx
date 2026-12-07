@@ -5,9 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Table } from "@features/admin/server/ap/common";
 import type { Facts, MoneyFact, RefundFact } from "@features/admin/server/ap/facts";
+import { addDays } from "@features/admin/server/ap/days";
 import { parseFilters } from "@features/admin/server/ap/filters";
+import type { PriceTestChoice } from "@features/admin/server/ap/gate-price-test";
 import { buildPayment, people, type PaymentPayload } from "@features/admin/server/ap/payment";
 import { FIELDS } from "@features/admin/ui/ap/fields";
+
+import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 import { factsFixture, sub } from "./ap-fixtures";
 
@@ -260,7 +265,7 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
     ];
     const build = (
       priceRows: Array<{ id: number; utm_tracker: string | null }> | null,
-      priceChoices: Map<number, "fair" | "support" | "custom" | "free"> | null
+      priceChoices: Map<number, PriceTestChoice> | null
     ) =>
       buildPayment({
         facts: factsFixture({
@@ -289,9 +294,9 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
       { id: 12, utm_tracker: tracker("choose") },
       { id: 13, utm_tracker: tracker("choose") },
     ];
-    const picks = new Map<number, "fair" | "support" | "custom" | "free">([
-      [12, "fair"],
-      [9, "custom"],
+    const picks = new Map<number, PriceTestChoice>([
+      [12, { option: "fair", at: Date.parse("2026-11-26T21:00:00Z") }],
+      [9, { option: "custom", at: Date.parse("2026-11-27T09:00:00Z") }],
     ]);
     const p = build(stamps, picks);
     const row = (k: string) => p.types.rows.find((r) => r.key === k)!;
@@ -375,6 +380,57 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
     expect(priceLine(null)).toBe("The price test's switch couldn't be read");
     expect(priceLine(false)).toBe("The price test is switched off");
     expect(priceLine(true)).toBe("");
+  });
+
+  // Marcus, 7 Dec 2026: from the picker test every reader picks a price. Its two halves are the
+  // choosing row's readers, and the fixed EUR 1.99 page is off while the switch stays on.
+  it("payment types: from the picker test both halves choose, and the fixed €1.99 row is off", () => {
+    const START = Date.parse(GATE_PICKER_START_AT);
+    const day = reportingDay(new Date(START));
+    const next = addDays(day, 1);
+    const iso = (minute: number) => new Date(START + minute * 60_000).toISOString();
+    const sec = (minute: number) => Math.floor((START + minute * 60_000) / 1000);
+    const tracker = (arm: string) => JSON.stringify({ gate_reveal_arm: arm });
+    const p = buildPayment({
+      facts: factsFixture({
+        from: day,
+        to: next,
+        subs: [
+          sub({ id: 20, day, at: iso(10), pays: [[sec(20), 3.99, "initial"]] }),
+          sub({ id: 21, day, at: iso(11) }),
+          sub({ id: 22, day, at: iso(12), pays: [[sec(30), 1.99, "initial"]] }),
+        ],
+        checkouts: [],
+        refunds: [],
+        money: [
+          money({ sid: 20, day, amount: 3.99, plan: "initial" }),
+          money({ sid: 22, day, amount: 1.99, plan: "initial" }),
+        ],
+      }),
+      filters: parseFilters({ period: "custom", from: day, to: next }, next),
+      today: next,
+      now: new Date(START + 86_400_000),
+      gateOn: true,
+      priceOn: true,
+      gateSeen: new Set([20, 21, 22]),
+      priceRows: [
+        { id: 20, utm_tracker: tracker("choose_399") },
+        { id: 21, utm_tracker: tracker("choose_399") },
+        { id: 22, utm_tracker: tracker("choose_199") },
+      ],
+      priceChoices: new Map<number, PriceTestChoice>([
+        [20, { option: "tight399", at: START + 20 * 60_000 }],
+        [22, { option: "tight", at: START + 30 * 60_000 }],
+      ]),
+    });
+    const row = (k: string) => p.types.rows.find((r) => r.key === k)!;
+    expect(row("pre-choose")).toMatchObject({ live: true, sales: 2, shown: 3, base: 3, line: "" });
+    expect(row("pre-fixed")).toMatchObject({ live: false, sales: null, base: null });
+    expect(row("pre-fixed").line).toMatch(/^Off since .+: every reader picks a price$/);
+    expect(p.pickerTest.arms.map((a) => [a.arm, a.finishers, a.paid])).toEqual([
+      ["choose_199", 1, 1],
+      ["choose_399", 2, 1],
+    ]);
   });
 
   it("pay to start is retired: its purchases and its readers' later ones share one row, only where the range has them", () => {
@@ -589,8 +645,9 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     view.payload = built();
     render(<ApPayment />);
     const h2 = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.trim());
-    expect(h2.slice(0, 5)).toEqual([
+    expect(h2.slice(0, 6)).toEqual([
       "Payment types",
+      "Choose your price test: €1.99 vs €3.99",
       "Pre-unlock price test: €1.99 vs choose your price",
       "Pre-unlock and full-unlock payments over time",
       "Who pays",
@@ -639,8 +696,9 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     ).toBe("Revenue €4021 Sep – 20 Oct 2026");
     // The CSV carries the tables in the page's order, the payment types first.
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-    expect(exported.sections.map((x) => x.name).slice(0, 3)).toEqual([
+    expect(exported.sections.map((x) => x.name).slice(0, 4)).toEqual([
       "Payment types",
+      "Choose your price test",
       "Pre-unlock price test",
       "Payments over time",
     ]);

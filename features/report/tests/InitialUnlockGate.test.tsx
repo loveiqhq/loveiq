@@ -621,12 +621,13 @@ describe("with the archetype on the gate (report_gate_archetype_reveal)", () => 
 // met the Core Archetype page picks its price instead; the other half keeps today's page. His
 // hotfix of 27 Nov (board "copy 3" and "Custom €0,00 · Are you sure?"): EUR 1.99 "If money is
 // tight" took the EUR 0 tile's place, and an own amount of EUR 0 asks "Are you sure?" first.
-describe("the price test's Choose your price half", () => {
+// In the picker test (Marcus, 7 Dec 2026) that is its `choose_199` half, today's picker.
+describe("Choose your price, today's picker", () => {
   const scrollIntoView = vi.fn();
   beforeEach(() => {
     Element.prototype.scrollIntoView = scrollIntoView;
   });
-  const renderChoose = () => renderGate({ ...GATE, priceArm: "choose" });
+  const renderChoose = () => renderGate({ ...GATE, priceArm: "choose_199" });
   const card = () => document.querySelector<HTMLElement>(".iug-card--choose")!;
   const cta = () => card().querySelector<HTMLButtonElement>(".rpg-card__cta")!;
   const sticky = () => stickyBar().querySelector<HTMLButtonElement>("button")!;
@@ -979,26 +980,138 @@ describe("the price test's Choose your price half", () => {
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: /€6\.99/ }));
   });
 
-  it("counts the price test's exposure in its half, never the reveal's", () => {
+  it("counts the picker test's exposure in its half, never the reveal's", () => {
     renderChoose();
     expect(mockTrackExposure).toHaveBeenCalledTimes(1);
     expect(mockTrackExposure).toHaveBeenCalledWith({
-      experiment: "gate_price_2026_11",
-      variant: "choose",
+      experiment: "gate_price_2026_12",
+      variant: "choose_199",
       surface: "gate",
     });
   });
 
-  it("keeps today's page for the other half, counted as the price test's control", () => {
-    renderGate({ ...GATE, priceArm: "fixed" });
-    expect(mockTrackExposure).toHaveBeenCalledWith({
-      experiment: "gate_price_2026_11",
-      variant: "fixed",
-      surface: "gate",
+  // Choose your price off: everyone meets the EUR 1.99 page again. So does a page an older
+  // server answered during a release, whose halves this page doesn't know: it still sells.
+  it("meets today's EUR 1.99 page while Choose your price is off, counted in no price test", () => {
+    for (const priceArm of [undefined, "fixed", "choose"]) {
+      mockTrackExposure.mockClear();
+      const { unmount } = renderGate({ ...GATE, priceArm: priceArm as never });
+      expect(mockTrackExposure).not.toHaveBeenCalled();
+      expect(pageText()).toContain("Find Out Your");
+      expect(pageText()).toContain("Your Personal Results");
+      expect(cardCta()).toBeInTheDocument();
+      expect(screen.queryByRole("radio")).toBeNull();
+      unmount();
+    }
+  });
+
+  // Marcus, 7 Dec 2026 (board "Paygate · €1,99 (Figma recreation) copy 4"): the half that met
+  // the EUR 1.99 page chooses too, on his picker: EUR 6.99 first and picked, "Most fair", and
+  // EUR 3.99 where 1.99 was, "If the money is tight" (Fatih's words, 7 Dec). The rest is today's
+  // picker, word for word.
+  describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page", () => {
+    const renderMarcus = () => renderGate({ ...GATE, priceArm: "choose_399" });
+
+    it("draws his board: EUR 6.99 most fair and picked, EUR 3.99 if the money is tight, 19.99, an own amount", () => {
+      renderMarcus();
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+        "Unlock Your Sexual Archetypes"
+      );
+      expect(
+        screen.getByRole("heading", { level: 2, name: "Pay What Is Fair to You, Choose a Price." })
+      ).toBeInTheDocument();
+      expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual([
+        "€6.99Most fair",
+        "€3.99If the money is tight",
+        "€19.99Support our research",
+        "Your own amount",
+      ]);
+      expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
+      expect(cta().textContent).toBe("Unlock for €6.99  →");
+      expect(sticky().textContent).toBe("Unlock for €6.99 now →");
+      expect(Array.from(card().querySelectorAll("li")).map((li) => li.textContent)).toEqual([
+        "One-time payment, no subscription",
+        "Your Core Archetype and what drives it",
+        "How you rank against all 14 archetypes",
+        "3x full chapters + 4x partly open",
+        "€10 credit toward your Full Report",
+      ]);
+      expect(pageText()).not.toContain("Recommended");
     });
-    expect(pageText()).toContain("Find Out Your");
-    expect(pageText()).toContain("Your Personal Results");
-    expect(cardCta()).toBeInTheDocument();
-    expect(screen.queryByRole("radio")).toBeNull();
+
+    it("says EUR 3.99 is fair for whoever really can't afford more, and starts the guide at it", () => {
+      renderMarcus();
+      const box = screen.getByRole("region", { name: "Why You Choose the Price" });
+      expect((box.textContent ?? "").replace(/\s+/g, "")).toContain(
+        "€3.99Reallycan’taffordmore?Then€3.99isfair."
+      );
+      const guide = screen.getByRole("table", { name: "A fair guide by monthly net income" });
+      expect(Array.from(guide.querySelectorAll("tr")).map((tr) => tr.textContent)).toEqual([
+        "Under €500€3.99",
+        "€500 to €2,000€6.99",
+        "Over €2,000€19.99 or more",
+      ]);
+      // Nowhere on the page: this half never meets EUR 1.99.
+      expect(pageText()).not.toContain("€1.99");
+    });
+
+    it("charges EUR 3.99 for its money-is-tight tile, sent as a pick of its own", async () => {
+      fetchMock.mockImplementation(() =>
+        reply({ enabled: true, url: "https://checkout.stripe.com/c/pay/cs_5" })
+      );
+      renderMarcus();
+      pick(/€3\.99/);
+      expect(cta().textContent).toContain("Unlock for €3.99");
+      expect(sticky().textContent).toContain("Unlock for €3.99 now");
+      fireEvent.click(cta());
+      await settle();
+      expect(sent()).toMatchObject({ reportToken: GATE.reportToken, priceOption: "tight399" });
+      expect(sent()).not.toHaveProperty("amountCents");
+      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 3.99, "EUR");
+    });
+
+    it("asks “Are you sure?” about EUR 0 with its own prices from the lowest up, EUR 6.99 picked", async () => {
+      fetchMock.mockImplementation(() =>
+        reply({ enabled: true, url: "https://checkout.stripe.com/c/pay/cs_6" })
+      );
+      renderMarcus();
+      fireEvent.focus(amount());
+      fireEvent.change(amount(), { target: { value: "0" } });
+      fireEvent.click(cta());
+      const sheet = screen.getByRole("dialog", { name: "Are You Sure? €0.00 Means Free." });
+      const guide = within(sheet).getByRole("table", {
+        name: "A fair guide by monthly net income",
+      });
+      expect(guide.querySelector("tr")!.textContent).toBe("Under €500€3.99");
+      const prices = within(within(sheet).getByRole("group")).getAllByRole("button");
+      expect(prices.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+        ["€3.99", "false"],
+        ["€6.99", "true"],
+        ["€19.99", "false"],
+      ]);
+      fireEvent.click(within(sheet).getByRole("button", { name: "€3.99" }));
+      fireEvent.click(within(sheet).getByRole("button", { name: "Unlock for €3.99" }));
+      await settle();
+      expect(sent()).toMatchObject({ priceOption: "tight399" });
+      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 3.99, "EUR");
+    });
+
+    it("brings its picker into view with EUR 6.99 focused when the exit page sends the reader back", () => {
+      renderMarcus();
+      act(() => {
+        window.dispatchEvent(new Event("iug:pick-price"));
+      });
+      expect(document.activeElement).toBe(screen.getByRole("radio", { name: /€6\.99/ }));
+    });
+
+    it("counts the picker test's exposure in its half", () => {
+      renderMarcus();
+      expect(mockTrackExposure).toHaveBeenCalledTimes(1);
+      expect(mockTrackExposure).toHaveBeenCalledWith({
+        experiment: "gate_price_2026_12",
+        variant: "choose_399",
+        surface: "gate",
+      });
+    });
   });
 });

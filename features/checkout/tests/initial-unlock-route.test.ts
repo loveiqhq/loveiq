@@ -30,7 +30,7 @@ vi.mock("@features/report/server/personalReport", () => ({
   lookupSubmissionSessionId: vi.fn(),
 }));
 vi.mock("@features/report/server/gateRevealSwitch", () => ({
-  gatePriceArmFor: vi.fn(),
+  gatePickerArmFor: vi.fn(),
 }));
 vi.mock("@features/report/server/initialUnlockGift", () => ({
   grantChosenFreeInitialUnlock: vi.fn(),
@@ -57,7 +57,7 @@ import {
   resolveSubmissionAccessContext,
 } from "@features/report/server/personalReport";
 import { ownerMeetsInitialGate } from "@features/report/server/initialUnlockGate";
-import { gatePriceArmFor } from "@features/report/server/gateRevealSwitch";
+import { gatePickerArmFor } from "@features/report/server/gateRevealSwitch";
 import { grantChosenFreeInitialUnlock } from "@features/report/server/initialUnlockGift";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
 import { flushAfterResponse } from "@shared/http/after-response";
@@ -122,12 +122,12 @@ beforeEach(() => {
   vi.mocked(ownerMeetsInitialGate).mockImplementation(
     async ({ submissionId, personalReportId }) => submissionId === 55 && personalReportId === 99
   );
-  // The price test: this reader's survey ran under SESSION, in the half that chooses its price.
+  // Choose your price: this reader's survey ran under SESSION, in the half on today's picker.
   vi.mocked(lookupSubmissionSessionId).mockImplementation(async (id) =>
     id === 55 ? SESSION : null
   );
-  vi.mocked(gatePriceArmFor).mockImplementation(async (sessionId) =>
-    sessionId === SESSION ? "choose" : "fixed"
+  vi.mocked(gatePickerArmFor).mockImplementation(async (sessionId) =>
+    sessionId === SESSION ? "choose_199" : "choose_399"
   );
   vi.mocked(grantChosenFreeInitialUnlock).mockResolvedValue(501);
 });
@@ -299,20 +299,24 @@ describe("POST /api/stripe/initial-unlock — the EUR 1.99 session", () => {
   });
 });
 
-describe("POST /api/stripe/initial-unlock — the price test's Choose your price half", () => {
+describe("POST /api/stripe/initial-unlock — Choose your price, on either picker", () => {
   const lineAmount = () =>
     (sessionCreated().params.line_items[0]!.price_data as { unit_amount: number }).unit_amount;
 
   it.each([
-    ["tight", undefined, 199, "1.99"],
-    ["fair", undefined, 699, "6.99"],
-    ["support", undefined, 1999, "19.99"],
-    ["custom", 450, 450, "4.50"],
-    ["custom", 50, 50, "0.50"],
-    ["custom", 10_000, 10_000, "100.00"],
+    ["choose_199", "tight", undefined, 199, "1.99"],
+    ["choose_199", "fair", undefined, 699, "6.99"],
+    ["choose_199", "support", undefined, 1999, "19.99"],
+    ["choose_399", "tight399", undefined, 399, "3.99"],
+    ["choose_399", "fair", undefined, 699, "6.99"],
+    ["choose_399", "support", undefined, 1999, "19.99"],
+    ["choose_199", "custom", 450, 450, "4.50"],
+    ["choose_399", "custom", 50, 50, "0.50"],
+    ["choose_399", "custom", 10_000, 10_000, "100.00"],
   ] as const)(
-    "charges the pick %s (%s) as %i cents, its pick on the session",
-    async (priceOption, amountCents, cents, price) => {
+    "on %s, charges the pick %s (%s) as %i cents, its pick on the session",
+    async (arm, priceOption, amountCents, cents, price) => {
+      vi.mocked(gatePickerArmFor).mockResolvedValue(arm);
       const res = await post({ reportToken: TOKEN, priceOption, amountCents });
       expect(res.status).toBe(200);
       expect(lineAmount()).toBe(cents);
@@ -321,9 +325,17 @@ describe("POST /api/stripe/initial-unlock — the price test's Choose your price
         priceOption,
         currentPrice: price,
       });
-      expect(gatePriceArmFor).toHaveBeenCalledWith(SESSION);
+      expect(gatePickerArmFor).toHaveBeenCalledWith(SESSION);
     }
   );
+
+  it("charges only a tile the reader's picker shows: no EUR 1.99 on Marcus's, no EUR 3.99 on today's", async () => {
+    vi.mocked(gatePickerArmFor).mockResolvedValue("choose_399");
+    expect((await post({ reportToken: TOKEN, priceOption: "tight" })).status).toBe(400);
+    vi.mocked(gatePickerArmFor).mockResolvedValue("choose_199");
+    expect((await post({ reportToken: TOKEN, priceOption: "tight399" })).status).toBe(400);
+    expect(mockCreateSession).not.toHaveBeenCalled();
+  });
 
   it("never charges a price the browser names: the amount counts only for the own-amount pick", async () => {
     await post({ reportToken: TOKEN, priceOption: "fair", amountCents: 1 });
@@ -331,6 +343,10 @@ describe("POST /api/stripe/initial-unlock — the price test's Choose your price
     mockCreateSession.mockClear();
     await post({ reportToken: TOKEN, priceOption: "tight", amountCents: 0 });
     expect(lineAmount()).toBe(199);
+    mockCreateSession.mockClear();
+    vi.mocked(gatePickerArmFor).mockResolvedValue("choose_399");
+    await post({ reportToken: TOKEN, priceOption: "tight399", amountCents: 0 });
+    expect(lineAmount()).toBe(399);
   });
 
   it("400 for an own amount under EUR 0.50 or none, and above EUR 100 never reaches Stripe", async () => {
@@ -349,21 +365,26 @@ describe("POST /api/stripe/initial-unlock — the price test's Choose your price
     expect(grantChosenFreeInitialUnlock).not.toHaveBeenCalled();
   });
 
-  it("writes EUR 0 itself, with no Stripe, and sends the reader to their report opened", async () => {
-    const res = await post({ reportToken: TOKEN, priceOption: "free" });
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toBe("no-store, no-cache, must-revalidate");
-    expect(await res.json()).toEqual({
-      enabled: true,
-      url: `http://localhost/report/${TOKEN}?unlocked=initial`,
-    });
+  it("writes EUR 0 itself on either picker, with no Stripe, its half on the row, and sends the reader to their report opened", async () => {
+    for (const arm of ["choose_199", "choose_399"] as const) {
+      vi.mocked(gatePickerArmFor).mockResolvedValue(arm);
+      vi.mocked(grantChosenFreeInitialUnlock).mockClear();
+      const res = await post({ reportToken: TOKEN, priceOption: "free" });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Cache-Control")).toBe("no-store, no-cache, must-revalidate");
+      expect(await res.json()).toEqual({
+        enabled: true,
+        url: `http://localhost/report/${TOKEN}?unlocked=initial`,
+      });
+      expect(grantChosenFreeInitialUnlock).toHaveBeenCalledWith({
+        personalReportId: 99,
+        userId: 77,
+        email: "alice@example.com",
+        landingVariant: "white",
+        gateArm: arm,
+      });
+    }
     expect(mockCreateSession).not.toHaveBeenCalled();
-    expect(grantChosenFreeInitialUnlock).toHaveBeenCalledWith({
-      personalReportId: 99,
-      userId: 77,
-      email: "alice@example.com",
-      landingVariant: "white",
-    });
     await flushAfterResponse();
     expect(refreshJourneyMessage).toHaveBeenCalledWith(55, "paywall");
   });
@@ -374,10 +395,9 @@ describe("POST /api/stripe/initial-unlock — the price test's Choose your price
     expect(res.status).toBe(503);
   });
 
-  it("409 for a pick from today's page's half, or with the test switched off since: the page reloads", async () => {
-    vi.mocked(gatePriceArmFor).mockResolvedValue("fixed");
+  it("409 for a pick once Choose your price is switched off: the page reloads into the EUR 1.99 page", async () => {
+    vi.mocked(gatePickerArmFor).mockResolvedValue(null);
     expect((await post({ reportToken: TOKEN, priceOption: "free" })).status).toBe(409);
-    vi.mocked(gatePriceArmFor).mockResolvedValue(null);
     expect((await post({ reportToken: TOKEN, priceOption: "fair" })).status).toBe(409);
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(grantChosenFreeInitialUnlock).not.toHaveBeenCalled();
@@ -401,6 +421,6 @@ describe("POST /api/stripe/initial-unlock — the price test's Choose your price
     await post({ reportToken: TOKEN });
     expect(lineAmount()).toBe(199);
     expect(sessionCreated().params.metadata.priceOption).toBeUndefined();
-    expect(gatePriceArmFor).not.toHaveBeenCalled();
+    expect(gatePickerArmFor).not.toHaveBeenCalled();
   });
 });

@@ -24,7 +24,7 @@ import { buildPreviewQuotes } from "@/app/report-v4-preview/previewQuotes";
 import { isInitialUnlockPlan } from "@features/report/logic/initialUnlock";
 import { buildInitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
 import type { GateRevealArm } from "@shared/experiments/gateRevealArm";
-import type { GatePriceArm } from "@shared/experiments/gatePriceArm";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import { buildTourFirstReportPayload } from "@features/report/server/tourFirstReport";
 import { buildGateReveal } from "@features/report/server/gateReveal";
 
@@ -108,11 +108,12 @@ export async function GET(request: Request) {
   // And which half of Mark's 50/50 the preview shows (reveal=1 his new page's, reveal=0 today's
   // page's), so the tour's menu tells that half's offer (features/report/logic/lightReportMap.ts).
   const revealParam = url.searchParams.get("reveal");
-  // `&price=1` with a gate: the price test's "Choose your price" page (gatePriceArm.ts), `&price=0`
-  // its today's-page half. It retired the reveal, so it shows none, as its switch does.
+  // `&price=1` with a gate: Choose your price on today's picker, `&price=2` on Marcus's EUR 3.99
+  // one (the picker test's halves, gatePriceArm.ts); `&price=0`, or none, the EUR 1.99 page, as
+  // with its switch off. A picker retired the reveal, so it shows none, as its switch does.
   const priceParam = url.searchParams.get("price");
-  const priceArm: GatePriceArm | null =
-    priceParam === "1" ? "choose" : priceParam === "0" ? "fixed" : null;
+  const priceArm: GatePickerArm | null =
+    priceParam === "1" ? "choose_199" : priceParam === "2" ? "choose_399" : null;
   const revealArm: GateRevealArm | null = priceArm
     ? null
     : revealParam === "1"
