@@ -51,9 +51,9 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * The hero's state: which card of the preview deck is in front. Shared by the deck, its tabs and
- * the hero's "Meet Mira first" button. The deck turns every 4.5 seconds until a reader picks a
- * card, or never for a reader who asks for less motion.
+ * The hero's state: which card of the preview deck is in front. Shared by the deck and its tabs.
+ * The deck turns every 4.5 seconds until a reader picks a card, or never for a reader who asks for
+ * less motion.
  */
 export function DeckProvider({ children }: { children: ReactNode }) {
   const [front, setFront] = useState(0);
@@ -81,16 +81,6 @@ export function DeckProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ front, go, stop }), [front, go, stop]);
   return <DeckContext.Provider value={value}>{children}</DeckContext.Provider>;
-}
-
-/** The hero's second button: shows Mira's card. */
-export function MeetMiraButton({ children }: { children: ReactNode }) {
-  const { go } = useDeck();
-  return (
-    <button type="button" className="glp-ghost" onClick={() => go(2)}>
-      {children}
-    </button>
-  );
 }
 
 /**

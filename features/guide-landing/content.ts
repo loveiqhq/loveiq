@@ -9,6 +9,8 @@
  * The price and the guarantee come from `features/guide-purchase/logic/journey.ts`.
  */
 
+import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
+
 export const NAV_LINKS = [
   { href: "#inside", label: "What’s inside" },
   { href: "#practices", label: "The practices" },
@@ -155,15 +157,11 @@ export const FACES = [
   `${LANDING_IMAGES}/face-3.webp`,
 ] as const;
 
-/** What the offer card lists. The specialist finder only where the guide shows it. */
-export const INCLUDED = [
-  { text: "The science, in plain words" },
-  { text: "Seven step-by-step practices" },
-  { text: "An eight-week roadmap" },
-  { text: "Our top books and talks" },
-  { text: "A specialist finder", specialists: true },
-  { text: "Mira, your body confidence trained AI companion" },
-] as const;
+/**
+ * What the offer card lists: the paywall's own list (Mark, 7 Dec 2026), one list for both pages so
+ * they can't say different things. The specialist finder only where the guide shows it.
+ */
+export const INCLUDED = UNLOCK_COPY.card.features;
 
 /** The questions, in the board's order; every one starts open. */
 export function faqItems(price: string, guaranteeDays: number) {

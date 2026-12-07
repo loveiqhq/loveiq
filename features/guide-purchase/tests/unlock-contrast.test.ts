@@ -31,6 +31,8 @@ function declared(css: string | string[], selector: string): Record<string, stri
   return out;
 }
 
+const LANDING = read("features/guide-landing/ui/guide-landing.css");
+
 const BUTTONS = [".rpg-card__cta--filled", ".iug-sticky__cta"];
 
 describe("the guide's paywall buttons", () => {
@@ -46,5 +48,45 @@ describe("the guide's paywall buttons", () => {
 
   it.each(BUTTONS)("%s: lifts on hover without the brightening that lightens it", (button) => {
     expect(declared(OWN, `.gup ${button}:hover:not(:disabled)`).filter).toBe("none");
+  });
+});
+
+/**
+ * Mark, 7 Dec 2026: "Main CTA doesn't look like it matches how our CTAs normally look." The
+ * paywall's main button is drawn as the landing page's offer button, the one a reader pressed
+ * to get here: the same ramp, shadow, words and height. The sticky bar keeps its size and takes
+ * the same ramp and shadow.
+ */
+describe("the guide's paywall buttons look like the guide's other buttons", () => {
+  const offer = declared(LANDING, ".glp .glp-offer__cta");
+
+  it("the main button: the landing page's offer button", () => {
+    const own = declared(OWN, ".gup .rpg-card__cta--filled");
+    for (const property of [
+      "background",
+      "box-shadow",
+      "font-size",
+      "font-weight",
+      "line-height",
+      "padding",
+      "gap",
+    ]) {
+      expect(own[property], property).toBe(offer[property]);
+    }
+    // The report paywall's card sets 45px (46px on a phone) at a stronger selector.
+    const height = declared(OWN, ".gup .iug-page .iug-card .rpg-card__cta--filled");
+    expect(height.height).toBe("auto");
+    expect(height["min-height"]).toBe(offer["min-height"]);
+  });
+
+  it("the sticky bar's button: the same colours and shadow, at its own size", () => {
+    const own = declared(OWN, ".gup .iug-sticky__cta");
+    expect(own.background).toBe(offer.background);
+    expect(own["box-shadow"]).toBe(offer["box-shadow"]);
+  });
+
+  it("'one time payment' is not underlined on the guide's paywall; the report's keeps its line", () => {
+    expect(declared(OWN, ".gup .iug-card .iug-card__suffix::after").content).toBe("none");
+    expect(declared(SHARED, ".iug-card .iug-card__suffix::after").content).toBe('""');
   });
 });

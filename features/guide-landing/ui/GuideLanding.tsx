@@ -16,7 +16,7 @@ import {
   WATCHER_LINES,
   faqItems,
 } from "../content";
-import { Deck, DeckProvider, MeetMiraButton } from "./HeroDeck";
+import { Deck, DeckProvider } from "./HeroDeck";
 import { LandingFaq } from "./LandingFaq";
 import { OfferButton } from "./OfferButton";
 import { PracticeStages } from "./PracticeStages";
@@ -33,8 +33,9 @@ const MIRA_PHOTO = "/images/mira/mira.webp";
 /**
  * The body confidence guide's landing page (/guides/body-confidence): Mark's boards
  * PGF-Landing-v6x1-improved-statsD (1440) and PGF-Landing-mobile (390), one page for both, the
- * phone's changes in guide-landing.css. Every button but the offer card's leads to the offer; the
- * offer card's starts the guide's checkout. The page holds none of the guide's paid words. Its
+ * phone's changes in guide-landing.css. Every button but the offer card's leads to the offer, Mira's
+ * card too: Mira comes with the guide, behind its paywall (Mark, 7 Dec 2026). The offer card's
+ * button starts the guide's checkout. The page holds none of the guide's paid words. Its
  * footer is the site's (WFooterSection, under it in the route).
  */
 export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
@@ -95,30 +96,13 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
                 </h1>
                 <p className="glp-hero__lede">
                   A science-backed guide to getting out of your head and back into what you feel,
-                  with <strong>Mira</strong>, your private body-confidence companion, there for any
-                  question along the way.{" "}
+                  with <strong>Mira</strong>, your body confidence trained AI companion.{" "}
                 </p>
                 <div className="glp-hero__ctas">
                   <a href="#offer" className="glp-cta">
                     {cta}
                     <CtaArrow />
                   </a>
-                  <MeetMiraButton>
-                    <svg
-                      aria-hidden="true"
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                    </svg>
-                    Meet Mira first
-                  </MeetMiraButton>
                 </div>
                 <p className="glp-hero__trust">
                   <span className="glp-hero__guarantee">
@@ -798,8 +782,9 @@ function MiraCard() {
         </div>
       </div>
       <div className="glp-mira__composer-wrap">
-        {/* Named by its own words (no aria-label), so a voice user can say what they see. */}
-        <Link href="/mira" className="glp-mira__composer">
+        {/* Named by its own words (no aria-label), so a voice user can say what they see. It leads
+            to the offer: Mira comes with the guide (Mark, 7 Dec 2026). */}
+        <a href="#offer" className="glp-mira__composer">
           <span className="glp-mira__placeholder">Type how it feels, in your own words…</span>
           <span className="glp-mira__mic">
             <svg
@@ -848,7 +833,7 @@ function MiraCard() {
               <path d="M5 12l7-7 7 7" />
             </svg>
           </span>
-        </Link>
+        </a>
       </div>
       <p className="glp-mira__note">
         <svg

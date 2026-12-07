@@ -9,7 +9,7 @@ locks: the offer card's button starts that checkout, and every other button scro
 
 - `ui/GuideLanding.tsx` is the page, a server component, in the boards' order. Only the moving
   parts are client components, and each gets its words as props: `HeroDeck.tsx` (the preview
-  deck, its tabs and "Meet Mira first"), `LandingFaq.tsx`, `OfferButton.tsx` (the guide's
+  deck and its tabs), `LandingFaq.tsx`, `OfferButton.tsx` (the guide's
   `useGuideCheckout`). The quotes row is the guide's `ScrollStrip`, a tab stop only while it
   scrolls sideways (phones).
 - `ui/PracticeStages.tsx` (with `ui/practice-stages.css`) is the "Seven practices. Three stages."
