@@ -34,6 +34,8 @@ import { GET as reportGet } from "@/app/api/admin/ap/report/route";
 import { GET as surveyGet } from "@/app/api/admin/ap/survey/route";
 import { clearFactsCache } from "@features/admin/server/ap/facts";
 import type { PriceTestBlock } from "@features/admin/server/ap/gate-price-test";
+import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 const json = (body: unknown, status = 200) => ({
   ok: status < 400,
@@ -440,12 +442,15 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
       ["fixed", 2, 1, 1, 199, 0, 0],
       ["choose", 3, 3, 2, 1149, 1, 0],
     ]);
-    expect(block.options.map((o) => [o.option, o.n, Math.round(o.revenue * 100)])).toEqual([
-      ["tight", 0, 0],
-      ["fair", 1, 699],
-      ["support", 0, 0],
-      ["custom", 1, 450],
-    ]);
+    expect(block.arms[0]!.options).toEqual([]);
+    expect(block.arms[1]!.options.map((o) => [o.option, o.n, Math.round(o.revenue * 100)])).toEqual(
+      [
+        ["tight", 0, 0],
+        ["fair", 1, 699],
+        ["support", 0, 0],
+        ["custom", 1, 450],
+      ]
+    );
     expect(block.verdict).toMatch(
       /^Choose your price earns €3\.83 per finisher against €[\d.]+, with a higher pay rate \(66\.7% vs 50\.0%\) and 1 free claim\. /
     );
@@ -457,5 +462,62 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     expect(reads("payment")).toEqual([]);
     expect(block.arms).toEqual([]);
     expect(block.why).toMatch(/^Not running in this range/);
+  });
+
+  // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps.
+  it("reads the picker test from the same reads, by its own stamps", async () => {
+    const START = Date.parse(GATE_PICKER_START_AT);
+    const day = reportingDay(new Date(START));
+    const atMin = (minute: number) => new Date(START + minute * 60_000).toISOString();
+    const pays = (amount: number) => [[Math.floor((START + 600_000) / 1000), amount, "initial"]];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(START + 2 * 86_400_000));
+    try {
+      mockSupabaseFetch.mockImplementation(async (path: string, init?: { body?: string }) => {
+        const { p_from } = JSON.parse(init?.body ?? "{}") as { p_from?: string };
+        if (path === "/rest/v1/rpc/ap_facts")
+          return json(
+            facts(
+              p_from === day
+                ? [
+                    { ...finisher(1, day), at: atMin(5), pays: pays(1.99) },
+                    { ...finisher(2, day), at: atMin(5), pays: pays(3.99) },
+                    { ...finisher(3, day), at: atMin(5) },
+                  ]
+                : []
+            )
+          );
+        return json(null, 404);
+      });
+      mockFetchAllRows.mockImplementation(async (path: string) => {
+        if (path.startsWith("/rest/v1/survey_submission?status=eq.completed"))
+          return [
+            { id: 1, utm_tracker: stamp("choose_199") },
+            { id: 2, utm_tracker: stamp("choose_399") },
+            { id: 3, utm_tracker: stamp("choose_399") },
+          ];
+        if (path.startsWith("/rest/v1/payment?"))
+          return [
+            { option: "tight", at: atMin(10), personal_report: { survey_submission_id: 1 } },
+            { option: "tight399", at: atMin(10), personal_report: { survey_submission_id: 2 } },
+            { option: "free", at: atMin(10), personal_report: { survey_submission_id: 3 } },
+          ];
+        return [];
+      });
+      const res = await paymentGet(
+        new Request(`http://localhost/api/admin/ap/payment?period=custom&from=${day}&to=${day}`)
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { priceTest: PriceTestBlock; pickerTest: PriceTestBlock };
+      expect(reads("survey_submission")).toHaveLength(1);
+      expect(reads("payment")).toHaveLength(1);
+      expect(body.pickerTest.arms.map((a) => [a.arm, a.finishers, a.paid, a.free])).toEqual([
+        ["choose_199", 1, 1, 0],
+        ["choose_399", 2, 1, 1],
+      ]);
+      expect(body.priceTest.arms.map((a) => a.finishers)).toEqual([0, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

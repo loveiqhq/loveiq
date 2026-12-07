@@ -111,6 +111,8 @@ reasons and reviews.
 
 ## Choose your price (Marcus's RFD, 24 Nov 2026)
 
+Ended at the picker test's release (next section): from then on every reader chooses a price.
+
 Marcus, #all-loveiq, 24 Nov: "Replace & Retire the 'Core Archetype shown' pre-payment wall /
 funnel with the new 'Choose your price' … two version a) 1.99 to pre-unlock b) choose your
 price to pre-unlock". The design is the board "Paygate · €1,99 (Figma recreation) copy 2" in
@@ -168,6 +170,48 @@ readout is "Assessment A · Payment copy" in the AP canvas (`5SkhvkohZMdPfohcbwg
 - **Not in it:** the emails still say EUR 1.99 (I1, I2), and AP's other sections, which Marcus's
   board also changes, are Eman's.
 
+## Choose your price for everyone, with Marcus's EUR 3.99 picker (7 Dec 2026)
+
+The sync of 7 Dec retired the fixed EUR 1.99 page: Choose your price earned the same per finished
+survey and unlocked far more reports. Marcus, #all-loveiq, 7 Dec: "retire 'fixed €1.99' and start
+a new experiment based on the 'choose your price' where we turn 1.99 to 3.99 and preselect the
+and list the 6.99 first". The design is the board "Paygate · €1,99 (Figma recreation) copy 4" in
+the same Claude Design canvas (board link `7df60afa4e88`); where it differs from the call, the
+board wins.
+
+- **Halves:** the same switch and the same session split. While `report_gate_choose_price` is on,
+  every reader meets a picker: the half on today's picker keeps it (`choose_199`), and the half
+  that met the EUR 1.99 page gets Marcus's (`choose_399`, also for a survey with no session).
+  `gatePickerArmFor` (`features/report/server/gateRevealSwitch.ts`) deals the half.
+  `GATE_PICKER_START_AT` (`shared/experiments/gatePriceArm.ts`) is the release moment: set it at
+  the deploy, as `GATE_REVEAL_START_AT` was. The old readout closes there, the new one counts
+  its own stamps.
+- **Marcus's picker:** EUR 6.99 "Most fair" top left, picked as the page opens; EUR 3.99 "If
+  the money is tight" (`tight399`; Fatih's words, where the board writes "If money is tight")
+  top right; EUR 19.99 "Support our research" and the own amount below, as on today's. The why box's second line and its mark, and the income guide's lowest
+  row, say EUR 3.99. The "Are you sure?" sheet lists EUR 3.99, 6.99 and 19.99, EUR 6.99 picked.
+  Menus per half: `CHOOSE_PRICE_MENUS` (`features/report/logic/choosePrice.ts`); words:
+  `features/report/ui/gate/gateChoosePriceContent.ts`.
+- **Paying:** the route charges only a tile on the reader's own half (`tight` on today's,
+  `tight399` on Marcus's; another is a 400). A pick with no half, which a page open from before
+  a switch-off can send, is a 409 `price_changed`; a page from before the release that sends no
+  pick still pays EUR 1.99. A EUR 0 claim records the reader's half.
+- **Elsewhere:** both halves get the choosing half's survey, wizard map, tour menu and exit page,
+  with no EUR 1.99 sheet, map or pill. While the switch is on, the report map leaves the survey
+  for everyone.
+- **Records:** `utm_tracker.gate_reveal_arm` = `choose_199` or `choose_399` (the same key, so no
+  migration), copied to `metadata.gateRevealArm`; `metadata.priceOption` can be `tight399`.
+  Exposure: `experiment: gate_price_2026_12`. Slack: "Choose your price: _With €1.99_ (today's
+  version)" or "_With €3.99_ (new version)", funnel "Choose your price after the survey".
+- **Reading it:** AP-Analytics › Payment › "Choose your price test: €1.99 vs €3.99", above the
+  price test, with the same columns: each half, then its paid picks and its EUR 0 claims.
+  Revenue per finisher decides it, as before, and the bar to call it covers every price in both
+  halves. The price test's section ends at `GATE_PICKER_START_AT`: a sale or EUR 0 claim after it
+  isn't counted there, and a reader stamped `fixed` or `choose` who pays after it is in neither
+  test.
+- **Previews:** `/report?preview=1&v4=1&gate=1&price=1` (today's picker), `&price=2` (Marcus's),
+  `&price=0` (the EUR 1.99 page, as with the switch off).
+
 ## Switch it off
 
 - `report_initial_unlock_gate` off: nobody is gated any more. Readers in the cohort get their
@@ -176,8 +220,9 @@ readout is "Assessment A · Payment copy" in the AP canvas (`5SkhvkohZMdPfohcbwg
 - `initial_unlock_gift_email` is its own switch: with the gate off for good, switch it off
   too, or readers who met the gate before still get the gift on day 1.
 - `report_paywall_enforced` off (the paywall's kill switch) opens every report, gate included.
-- `report_gate_choose_price` off: both halves meet today's EUR 1.99 page again (or Mark's reveal
-  page, if its own switch is still on). Prices chosen and EUR 0 claims made stand.
+- `report_gate_choose_price` off: every reader meets the EUR 1.99 page again (or Mark's reveal
+  page, if its own switch is still on), both pickers gone. Prices chosen and EUR 0 claims made
+  stand; a picker page left open gets `price_changed` and reloads.
 
 ## Old reports, for the campaign
 

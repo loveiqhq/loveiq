@@ -99,6 +99,12 @@ describe("readGateRevealStamp — the EUR 1.99 page's half", () => {
     expect(readGateRevealStamp(JSON.stringify({ gate_reveal_arm: "fixed" }))).toBe("fixed");
   });
 
+  // The picker test that replaced the price test (Marcus, 7 Dec 2026) stamps its own as well.
+  it("reads the picker test's halves too", () => {
+    for (const arm of ["choose_199", "choose_399"])
+      expect(readGateRevealStamp(JSON.stringify({ gate_reveal_arm: arm }))).toBe(arm);
+  });
+
   it("is null when nothing real is stamped", () => {
     for (const input of [
       null,

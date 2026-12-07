@@ -3533,5 +3533,26 @@ describe("ReportPage", () => {
         mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
       }
     });
+
+    // A preview's `&price=` names the picker test's half (app/api/report/preview/route.ts): 1
+    // today's picker, 2 Marcus's EUR 3.99 one, 0 the EUR 1.99 page. The page hands it on as it
+    // is; any other value, or no preview, hands on none.
+    it.each([
+      ["preview=1&v4=1&gate=1&price=1", "1"],
+      ["preview=1&v4=1&gate=1&price=2", "2"],
+      ["preview=1&v4=1&gate=1&price=0", "0"],
+      ["preview=1&v4=1&gate=1&price=3", null],
+      ["v4=1&gate=1&price=2", null],
+    ])("hands a preview's price half to the data hook: %j", (query, price) => {
+      mockSearchParams.mockImplementation(() => new URLSearchParams(query));
+      mockUseReportData.mockReturnValue(buildSuccessResponse());
+      try {
+        render(<ReportPage />);
+        const request = mockUseReportData.mock.calls.at(-1)?.[0] as { previewPrice?: unknown };
+        expect(request.previewPrice).toBe(price);
+      } finally {
+        mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+      }
+    });
   });
 });

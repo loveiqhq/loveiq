@@ -97,7 +97,8 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
     payToStartJourney(headersList.get("cookie")),
     // The sheets between questions: their switches, or a staging preview (?sheets=all).
     params.then((p) => surveySheetsForVisit(p.sheets)),
-    // The EUR 1.99 page's price test: its switch, or a staging preview (?price=1).
+    // Choose your price, on either half of the picker test: its switch, or a staging preview
+    // (?price=1).
     params.then((p) => gatePriceTestForVisit(p.price)),
     // Survey 2.0: its switch, or a staging preview (?order=survey2). One answer for the guide and
     // for the order a fresh run is asked, so the two never mix.

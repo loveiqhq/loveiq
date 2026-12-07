@@ -5,7 +5,8 @@ import { useEffect, useId, useRef, useState, type FC, type RefObject } from "rea
 import {
   CHOOSE_PRICE_CUSTOM_MAX_CENTS,
   CHOOSE_PRICE_CUSTOM_MIN_CENTS,
-  CHOOSE_PRICE_TILES,
+  CHOOSE_PRICE_DEFAULT,
+  CHOOSE_PRICE_MENUS,
   chosenPriceCents,
   isFreeOwnAmount,
   parseAmountCents,
@@ -13,8 +14,9 @@ import {
   type ChoosePriceTileOption,
 } from "@features/report/logic/choosePrice";
 import type { InitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import { lockBodyScroll, unlockBodyScroll } from "@shared/ui/body-scroll-lock";
-import { GATE_CHOOSE_COPY } from "./gateChoosePriceContent";
+import { GATE_CHOOSE_COPY, tileNote } from "./gateChoosePriceContent";
 import { GATE_COPY, euros } from "./gateContent";
 import { useExitCloseRequest } from "./useGateBack";
 import type {
@@ -30,9 +32,13 @@ export interface PriceChoice {
   amountText: string;
 }
 
-/** The price a choice charges, in cents; null for an own amount that can't be charged. */
-export function choiceCents(choice: PriceChoice): number | null {
+/**
+ * The price a choice charges on the reader's picker, in cents; null for an own amount that can't
+ * be charged (or a tile their picker doesn't show).
+ */
+export function choiceCents(arm: GatePickerArm, choice: PriceChoice): number | null {
   return chosenPriceCents(
+    arm,
     choice.option,
     choice.option === "custom" ? parseAmountCents(choice.amountText) : null
   );
@@ -49,16 +55,16 @@ export function isFreeChoice(choice: PriceChoice): boolean {
 }
 
 /** The card's button for a choice: the board's "Get my result for free", "Unlock for €6.99"… */
-export function choiceCta(choice: PriceChoice): string {
+export function choiceCta(arm: GatePickerArm, choice: PriceChoice): string {
   if (isFreeChoice(choice)) return GATE_CHOOSE_COPY.card.cta.free;
-  const cents = choiceCents(choice);
+  const cents = choiceCents(arm, choice);
   return cents === null ? GATE_CHOOSE_COPY.card.cta.empty : GATE_CHOOSE_COPY.card.cta.paid(cents);
 }
 
 /** The sticky bar's button for a choice, in its "… now" form. */
-export function choiceStickyCta(choice: PriceChoice): string {
+export function choiceStickyCta(arm: GatePickerArm, choice: PriceChoice): string {
   if (isFreeChoice(choice)) return GATE_CHOOSE_COPY.sticky.free;
-  const cents = choiceCents(choice);
+  const cents = choiceCents(arm, choice);
   return cents === null ? GATE_CHOOSE_COPY.sticky.empty : GATE_CHOOSE_COPY.sticky.paid(cents);
 }
 
@@ -76,6 +82,8 @@ const CheckMark: FC = () => (
 
 interface GateChoosePriceCardProps {
   gate: InitialUnlockGatePayload;
+  /** The reader's half of the picker test: which tiles, in which order, with which notes. */
+  arm: GatePickerArm;
   choice: PriceChoice;
   onChoice: (choice: PriceChoice) => void;
   onUnlock: (place: GateCtaPlace) => void;
@@ -86,15 +94,18 @@ interface GateChoosePriceCardProps {
 
 /**
  * The board's card, in today's card's frame (GatePriceCard: the badge, the guarantee and the
- * four lines stay): "Pay what is fair to you, choose a price.", four tiles in a 2 × 2 grid (EUR
- * 1.99 if money is tight, 6.99 recommended and picked as the page opens, 19.99, and the reader's
- * own amount, a field in the fourth), and the button, which follows the pick. The tiles are
- * radios, so arrows move between them as in any radio group; the own amount's field picks its
- * tile as it is focused. An own amount of EUR 0 is no error: its button opens the "Are you
- * sure?" sheet (GateZeroConfirm).
+ * four lines stay): "Pay what is fair to you, choose a price.", four tiles in a 2 × 2 grid, row
+ * by row, and the button, which follows the pick. The first three are the reader's picker's
+ * (logic/choosePrice.ts): today's EUR 1.99 if money is tight, 6.99 recommended, 19.99, or
+ * Marcus's EUR 6.99 most fair, 3.99 if the money is tight, 19.99, EUR 6.99 picked as the page
+ * opens on both. The fourth is the reader's own amount, a field. The tiles are radios, so arrows move
+ * between them as in any radio group; the own amount's field picks its tile as it is focused.
+ * An own amount of EUR 0 is no error: its button opens the "Are you sure?" sheet
+ * (GateZeroConfirm).
  */
 export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
   gate,
+  arm,
   choice,
   onChoice,
   onUnlock,
@@ -109,7 +120,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
   const typed = choice.amountText.trim() !== "";
   // A typed amount that can't be charged says why; an empty field only asks for one (the CTA),
   // and EUR 0 is the free result, asked about in the sheet.
-  const outOfRange = custom && typed && choiceCents(choice) === null && !isFreeChoice(choice);
+  const outOfRange = custom && typed && choiceCents(arm, choice) === null && !isFreeChoice(choice);
   const copy = GATE_CHOOSE_COPY.card;
   const pick = (option: ChoosePriceOption) => onChoice({ ...choice, option });
   // Arrows through the group (a keyboard, a screen reader) stay in it: only a click or a tap on
@@ -136,7 +147,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
         onPointerDown={() => (viaKeys.current = false)}
       >
         <legend className="iug-sr-only">{copy.group}</legend>
-        {CHOOSE_PRICE_TILES.map((tile) => {
+        {CHOOSE_PRICE_MENUS[arm].map((tile) => {
           const checked = choice.option === tile.option;
           return (
             <label
@@ -152,7 +163,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
                 onChange={() => pick(tile.option)}
               />
               <span className="iug-choose__price">{euros(tile.cents)}</span>
-              <span className="iug-choose__note">{copy.notes[tile.option]}</span>
+              <span className="iug-choose__note">{tileNote(arm, tile.option)}</span>
               <span className="iug-choose__mark" aria-hidden="true">
                 {checked ? <CheckMark /> : null}
               </span>
@@ -214,7 +225,7 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
         onClick={() => onUnlock("card")}
       >
         <span>
-          {choiceCta(choice)}
+          {choiceCta(arm, choice)}
           <span aria-hidden="true">{"  →"}</span>
         </span>
       </button>
@@ -297,8 +308,8 @@ const SparkIcon: FC = () => (
 );
 
 /** The income guide, in the box under the card and in the "Are you sure?" sheet. */
-const FairGuide: FC = () => {
-  const guide = GATE_CHOOSE_COPY.why.guide;
+const FairGuide: FC<{ arm: GatePickerArm }> = ({ arm }) => {
+  const guide = GATE_CHOOSE_COPY.why(arm).guide;
   return (
     // The box draws the frame: a table's own border leaves its caption outside.
     <div className="iug-why-choose__guide">
@@ -319,13 +330,13 @@ const FairGuide: FC = () => {
 
 /**
  * The board's box under the card: "Why you choose the price", its lead in violet italics, three
- * reasons in one white card (a heart, the EUR 1.99 mark, EUR 0's before 27 Nov, and a spark:
- * Mark's pick "A", then his "revert to the icons before", 24 Nov) and the income guide, its top
- * band shaded.
+ * reasons in one white card (a heart, the picker's EUR 1.99 or 3.99 mark, EUR 0's before 27 Nov,
+ * and a spark: Mark's pick "A", then his "revert to the icons before", 24 Nov) and the income
+ * guide, its top band shaded.
  */
-export const GateWhyChoose: FC = () => {
+export const GateWhyChoose: FC<{ arm: GatePickerArm }> = ({ arm }) => {
   const titleId = useId();
-  const copy = GATE_CHOOSE_COPY.why;
+  const copy = GATE_CHOOSE_COPY.why(arm);
   const marks = [
     <span key="heart" className="iug-why-choose__icon iug-why-choose__icon--heart">
       <HeartIcon />
@@ -354,15 +365,14 @@ export const GateWhyChoose: FC = () => {
           </li>
         ))}
       </ul>
-      <FairGuide />
+      <FairGuide arm={arm} />
     </section>
   );
 };
 
-/** The tiles' prices in the sheet, EUR 6.99 picked as it opens (the board's). */
-const ZERO_SHEET_DEFAULT: ChoosePriceTileOption = "fair";
-
 interface GateZeroConfirmProps {
+  /** The reader's picker: its three prices, from the lowest up, and its guide. */
+  arm: GatePickerArm;
   state: InitialUnlockCheckoutState;
   /** A price or "Yes, continue for free": the pick, sent as it is pressed. */
   onChoose: (pick: InitialUnlockChoice) => void;
@@ -373,9 +383,10 @@ interface GateZeroConfirmProps {
 /**
  * The board "Custom €0,00 · Are you sure?" (Marcus's hotfix, 27 Nov 2026): a sheet from the
  * bottom of the screen when the reader asks for their result with an own amount of EUR 0. It
- * says EUR 0 means free, why a payment helps and the fair guide, offers the three tiles' prices
- * (EUR 6.99 picked) with a button that follows them, and takes EUR 0 only from "Yes, continue
- * for free".
+ * says EUR 0 means free, why a payment helps and the fair guide, offers the picker's three
+ * prices from the lowest up (EUR 6.99 picked, the board's) with a button that follows them, and
+ * takes EUR 0 only from "Yes, continue for free". Marcus's EUR 3.99 picker has no sheet of its
+ * own: it is this board with its prices.
  *
  * A dialog over the page, which InitialUnlockGate makes inert while it is up: the focus moves
  * in, stays in, and goes back to the button that opened it. It adds no history entry, so the
@@ -384,16 +395,17 @@ interface GateZeroConfirmProps {
  * - a phone's back is a close request of its own, as on the exit page (useExitCloseRequest);
  * - a browser's Back still opens the exit page, and the sheet closes as it does (`popstate`).
  */
-export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ state, onChoose, onClose }) => {
+export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose, onClose }) => {
   const titleId = useId();
   const copy = GATE_CHOOSE_COPY.zero;
-  const [option, setOption] = useState<ChoosePriceTileOption>(ZERO_SHEET_DEFAULT);
+  const prices = [...CHOOSE_PRICE_MENUS[arm]].sort((a, b) => a.cents - b.cents);
+  const [option, setOption] = useState<ChoosePriceTileOption>(CHOOSE_PRICE_DEFAULT);
   const [sent, setSent] = useState<"free" | "paid" | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const busy = state.status === "redirecting";
   // Only its own buttons' failures: one the card's button met before it opened stays there.
   const failed = state.status === "error" && sent ? state.message : null;
-  const cents = CHOOSE_PRICE_TILES.find((tile) => tile.option === option)?.cents ?? 0;
+  const cents = prices.find((tile) => tile.option === option)?.cents ?? 0;
 
   const closeRef = useRef(onClose);
   useEffect(() => {
@@ -488,9 +500,9 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ state, onChoose, onC
             {copy.point.text}
           </span>
         </p>
-        <FairGuide />
+        <FairGuide arm={arm} />
         <div className="iug-zero__prices" role="group" aria-label={copy.prices}>
-          {CHOOSE_PRICE_TILES.map((tile) => (
+          {prices.map((tile) => (
             <button
               key={tile.option}
               type="button"

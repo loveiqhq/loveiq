@@ -83,14 +83,14 @@ describe("PreUnlockExit — the phone's Back on the EUR 1.99 page's exit page", 
   });
 });
 
-// Fatih, 24 Nov 2026: the price test's Choose your price half has no exit-page design, so its
-// exit page keeps everything but the EUR 1.99: its price and both buttons say "Choose your
-// price", and both go back to the gate's picker.
-describe("PreUnlockExit — the price test's Choose your price half", () => {
-  const renderChoose = (onBack = vi.fn()) => {
+// Fatih, 24 Nov 2026: Choose your price has no exit-page design, so its exit page keeps
+// everything but the EUR 1.99: its price and both buttons say "Choose your price", and both go
+// back to the gate's picker. In the picker test (Marcus, 7 Dec 2026) both halves choose.
+describe("PreUnlockExit — Choose your price", () => {
+  const renderChoose = (onBack = vi.fn(), priceArm: "choose_199" | "choose_399" = "choose_199") => {
     render(
       <PreUnlockExit
-        gate={{ ...GATE, priceArm: "choose" }}
+        gate={{ ...GATE, priceArm }}
         reportToken={GATE.reportToken}
         reportSessionId={null}
         onBack={onBack}
@@ -106,6 +106,13 @@ describe("PreUnlockExit — the price test's Choose your price half", () => {
     expect(screen.getAllByRole("button", { name: /^Choose your price/ })).toHaveLength(2);
     expect(text()).toContain("One-time payment, no subscription");
     expect(text()).toContain("I wasn’t sure what I’d get");
+  });
+
+  it("is the same page for Marcus's EUR 3.99 picker's half, naming no price", () => {
+    renderChoose(vi.fn(), "choose_399");
+    expect(text()).not.toContain("1.99");
+    expect(text()).not.toContain("3.99");
+    expect(screen.getAllByRole("button", { name: /^Choose your price/ })).toHaveLength(2);
   });
 
   it("goes back to the gate's picker from either button, counted as pressed, with no checkout", () => {
@@ -132,10 +139,10 @@ describe("PreUnlockExit — the price test's Choose your price half", () => {
     window.removeEventListener("iug:pick-price", listener);
   });
 
-  it("keeps today's page's EUR 1.99 for the other half", () => {
+  it("keeps the EUR 1.99 page's exit page while Choose your price is off", () => {
     render(
       <PreUnlockExit
-        gate={{ ...GATE, priceArm: "fixed" }}
+        gate={GATE}
         reportToken={GATE.reportToken}
         reportSessionId={null}
         onBack={vi.fn()}
