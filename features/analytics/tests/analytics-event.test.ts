@@ -302,6 +302,28 @@ describe("POST /api/analytics-event — forced-paywall experiment events (Phase 
       entity_type: "paywall",
       metadata: { to: "exit_page" },
     },
+    // Choose your price (picker test): an own amount refused, the "Are you sure?" sheet's prices
+    // and how it went, the paywall's; a checkout that did not open, the checkout's.
+    {
+      event_type: "initial_gate_amount_invalid",
+      entity_type: "paywall",
+      metadata: { place: "card", reason: "above_max" },
+    },
+    {
+      event_type: "initial_gate_zero_sheet_price",
+      entity_type: "paywall",
+      metadata: { price_option: "tight399", amount_cents: 399 },
+    },
+    {
+      event_type: "initial_gate_zero_sheet_closed",
+      entity_type: "paywall",
+      metadata: { via: "backdrop" },
+    },
+    {
+      event_type: "initial_gate_checkout_failed",
+      entity_type: "checkout",
+      metadata: { place: "zero_sheet", reason: "http_error", status: 503, amount_cents: 699 },
+    },
   ];
 
   it.each(cases)(

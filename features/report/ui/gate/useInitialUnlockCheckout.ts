@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getGaMeasurementContext,
   trackBeginCheckout,
+  trackInitialGateCheckoutFailed,
   trackInitialGateCta,
+  type InitialGateCheckoutFailReason,
   type InitialGateCtaPlace,
 } from "@features/analytics/client";
 import {
@@ -19,7 +21,10 @@ import { isOnOverlayEntry } from "@shared/ui/overlay-history";
 import { previewPaidHref } from "../previewCheckout";
 import { GATE_COPY } from "./gateContent";
 
-/** The gate's card and bar, and the same two on its exit page (`exit_card` / `exit_sticky`). */
+/**
+ * The gate's card and bar, the same two on its exit page (`exit_card` / `exit_sticky`), and the
+ * "Are you sure?" sheet's two buttons (`zero_sheet`).
+ */
 export type GateCtaPlace = InitialGateCtaPlace;
 
 export interface InitialUnlockCheckoutState {
@@ -54,6 +59,8 @@ export interface InitialUnlockChoice {
  *   followed the same way, and nothing counts it as a checkout begun.
  * - `start`'s second argument is a pick made somewhere other than the card, sent in its place:
  *   the "Are you sure?" sheet's prices and its "Yes, continue for free" (GateZeroConfirm).
+ * - The press, the checkout begun and a failure carry the pick (`price_option`, none on the
+ *   EUR 1.99 page) and its price (`amount_cents`); a failure is named with why it failed.
  */
 export function useInitialUnlockCheckout({
   priceCents,
@@ -91,13 +98,15 @@ export function useInitialUnlockCheckout({
         window.location.assign(previewPaidHref(INITIAL_UNLOCK_PLAN));
         return;
       }
-      trackInitialGateCta({ place });
       const cents = pick ? pick.cents : priceCents;
-      if (cents > 0) trackBeginCheckout("initial", cents / 100, "EUR");
+      const picked = { ...(pick ? { price_option: pick.option } : {}), amount_cents: cents };
+      trackInitialGateCta({ place, ...picked });
+      if (cents > 0) trackBeginCheckout("initial", cents / 100, "EUR", picked);
 
-      const fail = (message: string) => {
+      const fail = (message: string, reason: InitialGateCheckoutFailReason, status?: number) => {
         inFlight.current = false;
         setState({ status: "error", message, place });
+        trackInitialGateCheckoutFailed({ place, reason, ...(status ? { status } : {}), ...picked });
       };
 
       try {
@@ -131,19 +140,20 @@ export function useInitialUnlockCheckout({
             response.status < 500 && json && "error" in json && typeof json.error === "string"
               ? json.error
               : null;
-          fail(serverMessage ?? GATE_COPY.checkout.failed);
+          fail(serverMessage ?? GATE_COPY.checkout.failed, "http_error", response.status);
           return;
         }
         if (!json || !("enabled" in json) || !json.enabled) {
           fail(
             json && "message" in json && typeof json.message === "string"
               ? json.message
-              : STRIPE_CHECKOUT_DISABLED_MESSAGE
+              : STRIPE_CHECKOUT_DISABLED_MESSAGE,
+            "checkout_disabled"
           );
           return;
         }
         if (!json.url) {
-          fail(GATE_COPY.checkout.noUrl);
+          fail(GATE_COPY.checkout.noUrl, "no_url");
           return;
         }
         if (cents > 0) {
@@ -160,7 +170,7 @@ export function useInitialUnlockCheckout({
         if (isOnOverlayEntry()) window.location.replace(json.url);
         else window.location.assign(json.url);
       } catch {
-        fail(GATE_COPY.checkout.unreachable);
+        fail(GATE_COPY.checkout.unreachable, "unreachable");
       }
     },
     [choice, preview, priceCents, reportSessionId, reportToken]

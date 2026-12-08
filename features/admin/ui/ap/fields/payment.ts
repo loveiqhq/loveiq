@@ -496,8 +496,8 @@ with b as (
                   where pr.survey_submission_id = h.id and ${REAL_SALE} and ${FULL_PLAN}) as full_unlock
     from half h
     left join lateral (
-      -- The first paid pre-unlock, and the pick it was paid with.
-      select p.amount, coalesce(p.metadata->>'priceOption', 'custom') as pick
+      -- The first paid pre-unlock, and the pick it was paid with ('no_pick': the €1.99 page's).
+      select p.amount, coalesce(p.metadata->>'priceOption', 'no_pick') as pick
         from personal_report pr join payment p on p.personal_report_id = pr.id
        where pr.survey_submission_id = h.id and ${REAL_SALE} and ${PRE_PLAN}${inTest("         ")}
        order by coalesce(p.payment_date_time, p.created_date_time)
@@ -530,7 +530,8 @@ const GATE_PRICE_Q = priceTestQ({
 -- by the stamp the survey's server writes while the test runs (utm_tracker's gate_reveal_arm:
 -- 'fixed' or 'choose'). The range's free finishers in each half, who reached the page, who paid
 -- for the pre-unlock and what, who took it for EUR 0, and who bought a full unlock, so far; then
--- the choosing half's sales per pick (metadata.priceOption; one without a pick is 'custom').
+-- the choosing half's sales per pick (metadata.priceOption; one without a pick, paid on the EUR 1.99
+-- page, is 'no_pick').
 -- It ended when the Choose your price test began: what was paid or taken for EUR 0 from then on
 -- is left out, as both halves met a picker.`,
   arms: ["fixed", "choose"],
@@ -544,8 +545,8 @@ const GATE_PICKER_Q = priceTestQ({
 -- each, by the stamp the survey's server writes while the switch is on (utm_tracker's
 -- gate_reveal_arm: 'choose_199' or 'choose_399'). The range's free finishers in each half, who
 -- reached the page, who paid for the pre-unlock and what, who took it for EUR 0, and who bought a
--- full unlock, so far; then each half's sales per pick (metadata.priceOption; one without a pick
--- is 'custom').`,
+-- full unlock, so far; then each half's sales per pick (metadata.priceOption; one without a pick,
+-- paid on the EUR 1.99 page while the switch was off, is 'no_pick').`,
   arms: ["choose_199", "choose_399"],
   choosers: ["choose_199", "choose_399"],
   end: null,

@@ -46,7 +46,7 @@ const T_GATE_EVENTS: FieldTable = {
   source: "production",
   table: "analytics_event",
   columns:
-    "survey_submission_id, event_type ('initial_gate_cta_click', 'initial_gate_back', 'initial_gate_browser_back'), metadata->>'place' ('card', 'sticky', and from 28 Oct 2026 'exit_card', 'exit_sticky')",
+    "survey_submission_id, event_type ('initial_gate_cta_click', 'initial_gate_back', 'initial_gate_browser_back'), metadata->>'place' ('card', 'sticky', and from 28 Oct 2026 'exit_card', 'exit_sticky'; from the Choose your price test 'zero_sheet', the “Are you sure?” sheet's buttons, after the press that opened it)",
   filters: `Period: through the finishers it belongs to (their survey's day). ${NOT_SPLIT}`,
   watch:
     "One row a press on the report's €1.99 page, written by the page. “Not ready to unlock yet” (initial_gate_back) is stored from 27 Oct 2026; from 28 Oct 2026 it opens the page's exit page, whose Unlock presses are the 'exit_' places. The browser's or phone's own Back on the page opens that exit page too, and is stored (initial_gate_browser_back, once a page load) from 5 Nov 2026; before, it left the report unrecorded.",

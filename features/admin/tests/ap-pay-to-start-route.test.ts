@@ -511,6 +511,8 @@ describe("GET /api/admin/ap/pay-to-start", () => {
       { survey_submission_id: 1, event_type: "initial_gate_cta_click", place: "exit_card" },
       // Since #700 the browser's own Back opens it too: a way out, never an Unlock press.
       { survey_submission_id: 1, event_type: "initial_gate_browser_back", place: null },
+      // The "Are you sure?" sheet's buttons follow the bar's press that opened it: never the card.
+      { survey_submission_id: 1, event_type: "initial_gate_cta_click", place: "zero_sheet" },
     ];
     const body = await figures();
     const gate = body.funnels.find((f) => f.key === "gate")!;

@@ -3,6 +3,11 @@
 import Image from "next/image";
 import { useEffect, useId, useRef, useState, type FC, type RefObject } from "react";
 import {
+  trackInitialGateZeroSheetClosed,
+  trackInitialGateZeroSheetPrice,
+  type InitialGateZeroSheetVia,
+} from "@features/analytics/client";
+import {
   CHOOSE_PRICE_CUSTOM_MAX_CENTS,
   CHOOSE_PRICE_CUSTOM_MIN_CENTS,
   CHOOSE_PRICE_DEFAULT,
@@ -394,6 +399,8 @@ interface GateZeroConfirmProps {
  * - Escape, its handle and the page behind it close it;
  * - a phone's back is a close request of its own, as on the exit page (useExitCloseRequest);
  * - a browser's Back still opens the exit page, and the sheet closes as it does (`popstate`).
+ * Each price tapped and the way it went, its two buttons included, are named for PostHog and
+ * our own table (`initial_gate_zero_sheet_price`, `initial_gate_zero_sheet_closed`).
  */
 export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose, onClose }) => {
   const titleId = useId();
@@ -411,6 +418,11 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
+  const went = (via: InitialGateZeroSheetVia) => trackInitialGateZeroSheetClosed({ via });
+  const closeBy = (via: InitialGateZeroSheetVia) => () => {
+    went(via);
+    closeRef.current();
+  };
 
   // The body holds still under it, through the one shared lock the report's layers use.
   useEffect(() => {
@@ -426,12 +438,15 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
   // A browser's Back opens the gate's exit page (useGateBack), which hides the gate: the sheet
   // goes with it rather than waiting under the exit page.
   useEffect(() => {
-    const onPop = () => closeRef.current();
+    const onPop = () => {
+      trackInitialGateZeroSheetClosed({ via: "browser_back" });
+      closeRef.current();
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  useExitCloseRequest(true, onClose);
+  useExitCloseRequest(true, closeBy("browser_back"));
 
   // Its keys are taken on the window, wherever the focus is (review of #799): a button pressed in
   // it is disabled while its checkout starts, which drops the focus to the page, and Safari skips
@@ -443,6 +458,7 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
         // Cancelled, so the browser makes no close request of it: the sheet is gone by the time
         // one would land, and the gate's own watcher (useGateBack) would open the exit page.
         event.preventDefault();
+        trackInitialGateZeroSheetClosed({ via: "escape" });
         closeRef.current();
         return;
       }
@@ -469,7 +485,7 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
 
   return (
     <div className="iug-zero">
-      <div className="iug-zero__backdrop" aria-hidden="true" onClick={onClose} />
+      <div className="iug-zero__backdrop" aria-hidden="true" onClick={closeBy("backdrop")} />
       <div
         ref={sheetRef}
         className="iug-zero__sheet"
@@ -483,7 +499,7 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
           type="button"
           className="iug-zero__handle"
           aria-label={copy.close}
-          onClick={onClose}
+          onClick={closeBy("handle")}
         >
           <span aria-hidden="true" />
         </button>
@@ -509,7 +525,13 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
               className="iug-zero__price"
               aria-pressed={tile.option === option}
               disabled={busy}
-              onClick={() => setOption(tile.option)}
+              onClick={() => {
+                setOption(tile.option);
+                trackInitialGateZeroSheetPrice({
+                  price_option: tile.option,
+                  amount_cents: tile.cents,
+                });
+              }}
             >
               {euros(tile.cents)}
             </button>
@@ -522,6 +544,7 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
           aria-busy={(busy && sent === "paid") || undefined}
           onClick={() => {
             setSent("paid");
+            went("pay");
             onChoose({ option, cents });
           }}
         >
@@ -534,6 +557,7 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
           aria-busy={(busy && sent === "free") || undefined}
           onClick={() => {
             setSent("free");
+            went("free");
             onChoose({ option: "free", cents: 0 });
           }}
         >

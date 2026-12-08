@@ -1242,7 +1242,8 @@ export async function fetchPayToStartRecords(
   // The €1.99 page's buttons and its ways out, one row a press: pressed "Unlock now" on the card
   // or the bar, pressed "Not ready to unlock yet" (stored since 27 Oct 2026), Unlock on the exit
   // page that opens since 28.10 (`exit_card` / `exit_sticky`), or the browser's own Back, which
-  // opens that exit page too (stored once a page since #700).
+  // opens that exit page too (stored once a page since #700). The "Are you sure?" sheet's buttons
+  // (`zero_sheet`) follow a press on the card or the bar that opened it, counted there.
   const taps = new Map<number, NonNullable<GateMember["taps"]>>();
   for (const ids of chunks(cohort.map((c) => c.survey_submission_id))) {
     const rows = await must<{
@@ -1267,7 +1268,7 @@ export async function fetchPayToStartRecords(
       else if (r.event_type === "initial_gate_browser_back") t.browserBack = true;
       else if (r.place?.startsWith("exit_")) t.exit = true;
       else if (r.place === "sticky") t.bar = true;
-      else t.card = true;
+      else if (r.place !== "zero_sheet") t.card = true;
       taps.set(r.survey_submission_id, t);
     }
   }

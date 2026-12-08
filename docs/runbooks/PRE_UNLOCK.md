@@ -199,15 +199,20 @@ board wins.
 - **Paying:** the route charges only a tile on the reader's own half (`tight` on today's,
   `tight399` on Marcus's; another is a 400). A pick with no half, which a page open from before
   a switch-off can send, is a 409 `price_changed`; a page from before the release that sends no
-  pick still pays EUR 1.99. A EUR 0 claim records the reader's half.
+  pick still pays EUR 1.99. A EUR 0 claim records the survey's stamp, as a sale does.
 - **Elsewhere:** both halves get the choosing half's survey, wizard map, tour menu and exit page,
   with no EUR 1.99 sheet, map or pill. While the switch is on, the survey's report map is Mark's
   "How to read your report" (8 Dec 2026), which tells every reader they choose the price; with it
   off, nobody meets the map.
 - **Records:** `utm_tracker.gate_reveal_arm` = `choose_199` or `choose_399` (the same key, so no
   migration), copied to `metadata.gateRevealArm`; `metadata.priceOption` can be `tight399`.
-  Exposure: `experiment: gate_price_2026_12`. Slack: "Choose your price: _With €1.99_ (today's
-  version)" or "_With €3.99_ (new version)", funnel "Choose your price after the survey".
+  Exposure: `experiment: gate_price_2026_12`; PostHog carries the half on every later event
+  (`gate_reveal_arm`). Presses and checkouts carry `price_option` and `amount_cents`; the
+  "Are you sure?" sheet's buttons are `place: zero_sheet`. Named and stored too:
+  `initial_gate_amount_invalid` (`reason`), `initial_gate_zero_sheet_price`,
+  `initial_gate_zero_sheet_closed` (`via`) and `initial_gate_checkout_failed` (`reason`,
+  `status`). Slack: "Choose your price: _With €1.99_ (today's version)" or "_With €3.99_ (new
+  version)", funnel "Choose your price after the survey".
 - **Reading it:** AP-Analytics › Payment › "Choose your price test: €1.99 vs €3.99", above the
   price test, with the same columns: each half, then its paid picks and its EUR 0 claims.
   Revenue per finisher decides it, as before, and the bar to call it covers every price in both

@@ -77,6 +77,8 @@
   font-size: 12px;
   line-height: 16px;
   color: #6b6678;
+  /* Half B's "If the money is tight" left "tight" alone on a line at 320 px. */
+  text-wrap: balance;
 }
 
 .iug-choose__tile.is-checked .iug-choose__note {
@@ -363,6 +365,12 @@
   font-family: var(--font-sans), system-ui, sans-serif;
   color: var(--rpg-ink-strong);
   animation: iug-zero-in 240ms ease-out;
+}
+
+/* A short screen scrolls the sheet: as a capped flex column it squeezed its children instead,
+   the guide to nothing and the Unlock button to 17 px (landscape phones, 200% zoom; 9 Dec). */
+.iug-zero__sheet > * {
+  flex-shrink: 0;
 }
 
 /* It takes the focus as it opens, so its name is read; the ring is for its controls. */
