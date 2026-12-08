@@ -39,7 +39,8 @@ describe("assignGatePriceArm", () => {
 
 // Marcus, 7 Dec 2026: "retire 'fixed €1.99' and start a new experiment based on the 'choose your
 // price' where we turn 1.99 to 3.99". The half that met the EUR 1.99 page gets his EUR 3.99
-// picker; the half already choosing keeps today's, so nobody who comes back meets new prices.
+// picker, so its readers who come back unpaid meet it in that page's place; the half already
+// choosing keeps today's, so none of them meets new prices.
 describe("assignGatePickerArm", () => {
   it("keeps the price test's halves: the choosing half keeps today's picker, the EUR 1.99 page's half gets the EUR 3.99 one", () => {
     for (let i = 0; i < 2_000; i += 1) {

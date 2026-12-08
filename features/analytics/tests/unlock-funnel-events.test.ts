@@ -173,6 +173,75 @@ describe("begin_checkout carries a monetary value", () => {
       expect.objectContaining({ value: 19, currency: "EUR" })
     );
   });
+
+  // The pre-unlock gate's Choose your price: the pick rides on the event and on our own row.
+  it("carries the gate's pick to PostHog and GA4, and to its stored row", () => {
+    const beacons = beaconsFor(1648);
+    client.trackBeginCheckout("initial", 3.99, "EUR", {
+      price_option: "tight399",
+      amount_cents: 399,
+    });
+    const [[, params]] = captured("begin_checkout") as Array<[string, Record<string, unknown>]>;
+    expect(params).toMatchObject({ value: 3.99, price_option: "tight399", amount_cents: 399 });
+    expect(window.gtag).toHaveBeenCalledWith(
+      "event",
+      "begin_checkout",
+      expect.objectContaining({ price_option: "tight399", amount_cents: 399 })
+    );
+    const [row] = beacons.map((b) => JSON.parse(b) as { metadata: Record<string, unknown> });
+    expect(row!.metadata).toMatchObject({
+      plan: "initial",
+      price: 3.99,
+      price_option: "tight399",
+      amount_cents: 399,
+    });
+    expect(row!.metadata).not.toHaveProperty("items");
+  });
+});
+
+/** Every beacon sent to our own table, for a page bound to `submissionId`. */
+function beaconsFor(submissionId: number): string[] {
+  const beacons: string[] = [];
+  Object.defineProperty(navigator, "sendBeacon", {
+    value: (_url: string, body: string) => {
+      beacons.push(body);
+      return true;
+    },
+    configurable: true,
+  });
+  document.cookie = "__csrf=tok; path=/";
+  client.setReportSubmissionContext(submissionId);
+  return beacons;
+}
+
+// The picker test (7 Dec 2026): its half rides on every later PostHog event, under the key the
+// survey's stamp and the server's purchase events use; the gate's new events are stored too.
+describe("the pre-unlock gate's picker test", () => {
+  it.each(["choose_199", "choose_399"] as const)("registers %s under gate_reveal_arm", (arm) => {
+    client.setGatePickerArm(arm);
+    expect(ph.register).toHaveBeenCalledWith({ gate_reveal_arm: arm });
+  });
+
+  it("names a refused amount, the sheet's prices and ways out, and a failed checkout, and stores each", () => {
+    const beacons = beaconsFor(1648);
+    client.trackInitialGateAmountInvalid({ place: "card", reason: "empty" });
+    client.trackInitialGateZeroSheetPrice({ price_option: "fair", amount_cents: 699 });
+    client.trackInitialGateZeroSheetClosed({ via: "escape" });
+    client.trackInitialGateCheckoutFailed({
+      place: "zero_sheet",
+      reason: "unreachable",
+      price_option: "free",
+      amount_cents: 0,
+    });
+    const names = [
+      "initial_gate_amount_invalid",
+      "initial_gate_zero_sheet_price",
+      "initial_gate_zero_sheet_closed",
+      "initial_gate_checkout_failed",
+    ];
+    for (const name of names) expect(captured(name), name).toHaveLength(1);
+    expect(beacons.map((b) => (JSON.parse(b) as { event_type: string }).event_type)).toEqual(names);
+  });
 });
 
 describe("unlock_click is one canonical event across every unlock surface", () => {

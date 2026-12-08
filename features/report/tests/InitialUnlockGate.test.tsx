@@ -8,7 +8,17 @@ const mockTrackBack = vi.fn();
 const mockTrackBeginCheckout = vi.fn();
 const mockSetContext = vi.fn();
 const mockTrackExposure = vi.fn();
+const mockSetPickerArm = vi.fn();
+const mockTrackAmountInvalid = vi.fn();
+const mockTrackZeroPrice = vi.fn();
+const mockTrackZeroClosed = vi.fn();
+const mockTrackCheckoutFailed = vi.fn();
 vi.mock("@features/analytics/client", () => ({
+  setGatePickerArm: (...args: unknown[]) => mockSetPickerArm(...args),
+  trackInitialGateAmountInvalid: (...args: unknown[]) => mockTrackAmountInvalid(...args),
+  trackInitialGateZeroSheetPrice: (...args: unknown[]) => mockTrackZeroPrice(...args),
+  trackInitialGateZeroSheetClosed: (...args: unknown[]) => mockTrackZeroClosed(...args),
+  trackInitialGateCheckoutFailed: (...args: unknown[]) => mockTrackCheckoutFailed(...args),
   trackExperimentExposure: (...args: unknown[]) => mockTrackExposure(...args),
   trackInitialGateViewed: (...args: unknown[]) => mockTrackViewed(...args),
   trackInitialGateCta: (...args: unknown[]) => mockTrackCta(...args),
@@ -309,8 +319,10 @@ describe("unlocking", () => {
       gaSessionId: "789",
     });
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_1");
-    expect(mockTrackCta).toHaveBeenCalledWith({ place: "card" });
-    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 1.99, "EUR");
+    expect(mockTrackCta).toHaveBeenCalledWith({ place: "card", amount_cents: 199 });
+    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 1.99, "EUR", {
+      amount_cents: 199,
+    });
   });
 
   it("starts it from the sticky bar too, and says so", async () => {
@@ -320,7 +332,7 @@ describe("unlocking", () => {
     renderGate();
     fireEvent.click(stickyCta());
     await settle();
-    expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky" });
+    expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky", amount_cents: 199 });
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_2");
   });
 
@@ -353,6 +365,12 @@ describe("unlocking", () => {
       "We couldn't prepare secure checkout right now. Please try again."
     );
     expect(cardCta()).not.toBeDisabled();
+    expect(mockTrackCheckoutFailed).toHaveBeenCalledWith({
+      place: "card",
+      reason: "http_error",
+      status: 500,
+      amount_cents: 199,
+    });
   });
 
   it("passes on what a 4xx says", async () => {
@@ -361,6 +379,9 @@ describe("unlocking", () => {
     fireEvent.click(cardCta());
     await settle();
     expect(screen.getByRole("alert").textContent).toBe("Please try again later.");
+    expect(mockTrackCheckoutFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "http_error", status: 429 })
+    );
   });
 
   it("starts one checkout however often the button is pressed", async () => {
@@ -755,7 +776,15 @@ describe("Choose your price, today's picker", () => {
     await settle();
     expect(sent()).toMatchObject({ reportToken: GATE.reportToken, priceOption: "fair" });
     expect(sent()).not.toHaveProperty("amountCents");
-    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 6.99, "EUR");
+    expect(mockTrackCta).toHaveBeenCalledWith({
+      place: "card",
+      price_option: "fair",
+      amount_cents: 699,
+    });
+    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 6.99, "EUR", {
+      price_option: "fair",
+      amount_cents: 699,
+    });
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_1");
   });
 
@@ -769,7 +798,11 @@ describe("Choose your price, today's picker", () => {
     fireEvent.click(sticky());
     await settle();
     expect(sent()).toMatchObject({ priceOption: "custom", amountCents: 1250 });
-    expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky" });
+    expect(mockTrackCta).toHaveBeenCalledWith({
+      place: "sticky",
+      price_option: "custom",
+      amount_cents: 1250,
+    });
   });
 
   it("charges EUR 1.99 for the tile for when money is tight", async () => {
@@ -782,7 +815,10 @@ describe("Choose your price, today's picker", () => {
     await settle();
     expect(sent()).toMatchObject({ priceOption: "tight" });
     expect(sent()).not.toHaveProperty("amountCents");
-    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 1.99, "EUR");
+    expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 1.99, "EUR", {
+      price_option: "tight",
+      amount_cents: 199,
+    });
   });
 
   describe("an own amount of EUR 0: the board's “Are you sure?”", () => {
@@ -849,7 +885,12 @@ describe("Choose your price, today's picker", () => {
       expect(sent()).toMatchObject({ reportToken: GATE.reportToken, priceOption: "free" });
       expect(sent()).not.toHaveProperty("amountCents");
       expect(mockTrackBeginCheckout).not.toHaveBeenCalled();
-      expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky" });
+      // The press that opened it, then its own: told apart from the card's by its place.
+      expect(mockTrackCta.mock.calls).toEqual([
+        [{ place: "sticky", price_option: "custom", amount_cents: 0 }],
+        [{ place: "zero_sheet", price_option: "free", amount_cents: 0 }],
+      ]);
+      expect(mockTrackZeroClosed).toHaveBeenCalledWith({ via: "free" });
       expect(assign).toHaveBeenCalledWith(opened);
     });
 
@@ -863,11 +904,24 @@ describe("Choose your price, today's picker", () => {
       fireEvent.click(inSheet("€19.99"));
       expect(inSheet("€19.99")).toHaveAttribute("aria-pressed", "true");
       expect(inSheet("€6.99")).toHaveAttribute("aria-pressed", "false");
+      expect(mockTrackZeroPrice).toHaveBeenCalledWith({
+        price_option: "support",
+        amount_cents: 1999,
+      });
       fireEvent.click(inSheet("Unlock for €19.99"));
       await settle();
       expect(sent()).toMatchObject({ priceOption: "support" });
       expect(sent()).not.toHaveProperty("amountCents");
-      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 19.99, "EUR");
+      expect(mockTrackCta).toHaveBeenLastCalledWith({
+        place: "zero_sheet",
+        price_option: "support",
+        amount_cents: 1999,
+      });
+      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 19.99, "EUR", {
+        price_option: "support",
+        amount_cents: 1999,
+      });
+      expect(mockTrackZeroClosed).toHaveBeenCalledWith({ via: "pay" });
       expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_4");
     });
 
@@ -890,6 +944,11 @@ describe("Choose your price, today's picker", () => {
       });
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
+      expect(mockTrackZeroClosed.mock.calls).toEqual([
+        [{ via: "handle" }],
+        [{ via: "backdrop" }],
+        [{ via: "browser_back" }],
+      ]);
     });
 
     it("says inside it when the free result can't be opened", async () => {
@@ -902,6 +961,13 @@ describe("Choose your price, today's picker", () => {
       // A 5xx body is internal: the page's own words for it, as on the card.
       expect(within(sheet()).getByRole("alert").textContent).toMatch(/couldn.t prepare/i);
       expect(inSheet("Yes, continue for free")).not.toBeDisabled();
+      expect(mockTrackCheckoutFailed).toHaveBeenCalledWith({
+        place: "zero_sheet",
+        reason: "http_error",
+        status: 503,
+        price_option: "free",
+        amount_cents: 0,
+      });
     });
 
     // Review of #799: the sheet opens under the finger, its "Yes, continue for free" where the
@@ -917,7 +983,11 @@ describe("Choose your price, today's picker", () => {
         fireEvent.click(sticky());
         expect(sheet()).toBeInTheDocument();
         expect(document.querySelector("[data-exit-tap-shield]")).not.toBeNull();
-        expect(mockTrackCta).toHaveBeenCalledWith({ place: "sticky" });
+        expect(mockTrackCta).toHaveBeenCalledWith({
+          place: "sticky",
+          price_option: "custom",
+          amount_cents: 0,
+        });
         act(() => {
           vi.advanceTimersByTime(400);
         });
@@ -946,6 +1016,7 @@ describe("Choose your price, today's picker", () => {
       (document.activeElement as HTMLElement).blur();
       expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
       expect(screen.queryByRole("dialog")).toBeNull();
+      expect(mockTrackZeroClosed).toHaveBeenCalledWith({ via: "escape" });
     });
 
     it("opens without an error the card's button met before it", async () => {
@@ -969,6 +1040,24 @@ describe("Choose your price, today's picker", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(amount());
     expect(scrollIntoView).toHaveBeenCalled();
+    expect(mockTrackCta).not.toHaveBeenCalled();
+    expect(mockTrackAmountInvalid).toHaveBeenCalledWith({ place: "sticky", reason: "below_min" });
+  });
+
+  it("names why an own amount can't be charged: none typed, not an amount, or over EUR 100", () => {
+    renderChoose();
+    fireEvent.focus(amount());
+    fireEvent.click(cta());
+    for (const value of ["abc", "150"]) {
+      fireEvent.change(amount(), { target: { value } });
+      fireEvent.click(cta());
+    }
+    expect(mockTrackAmountInvalid.mock.calls).toEqual([
+      [{ place: "card", reason: "empty" }],
+      [{ place: "card", reason: "unreadable" }],
+      [{ place: "card", reason: "above_max" }],
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("brings the picker into view, its pick focused, when the exit page sends the reader back", () => {
@@ -990,6 +1079,16 @@ describe("Choose your price, today's picker", () => {
     });
   });
 
+  // Every later PostHog event on the page (autocapture on the tiles, the buttons, checkout, the
+  // exit page) carries the half, the view and the exposure included.
+  it("registers its half with PostHog once, before the view and the exposure are counted", () => {
+    renderChoose();
+    expect(mockSetPickerArm.mock.calls).toEqual([["choose_199"]]);
+    const registered = mockSetPickerArm.mock.invocationCallOrder[0]!;
+    expect(registered).toBeLessThan(mockTrackViewed.mock.invocationCallOrder[0]!);
+    expect(registered).toBeLessThan(mockTrackExposure.mock.invocationCallOrder[0]!);
+  });
+
   // Choose your price off: everyone meets the EUR 1.99 page again. So does a page an older
   // server answered during a release, whose halves this page doesn't know: it still sells.
   it("meets today's EUR 1.99 page while Choose your price is off, counted in no price test", () => {
@@ -997,6 +1096,7 @@ describe("Choose your price, today's picker", () => {
       mockTrackExposure.mockClear();
       const { unmount } = renderGate({ ...GATE, priceArm: priceArm as never });
       expect(mockTrackExposure).not.toHaveBeenCalled();
+      expect(mockSetPickerArm).not.toHaveBeenCalled();
       expect(pageText()).toContain("Find Out Your");
       expect(pageText()).toContain("Your Personal Results");
       expect(cardCta()).toBeInTheDocument();
@@ -1067,7 +1167,10 @@ describe("Choose your price, today's picker", () => {
       await settle();
       expect(sent()).toMatchObject({ reportToken: GATE.reportToken, priceOption: "tight399" });
       expect(sent()).not.toHaveProperty("amountCents");
-      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 3.99, "EUR");
+      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 3.99, "EUR", {
+        price_option: "tight399",
+        amount_cents: 399,
+      });
     });
 
     it("asks “Are you sure?” about EUR 0 with its own prices from the lowest up, EUR 6.99 picked", async () => {
@@ -1093,7 +1196,10 @@ describe("Choose your price, today's picker", () => {
       fireEvent.click(within(sheet).getByRole("button", { name: "Unlock for €3.99" }));
       await settle();
       expect(sent()).toMatchObject({ priceOption: "tight399" });
-      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 3.99, "EUR");
+      expect(mockTrackBeginCheckout).toHaveBeenCalledWith("initial", 3.99, "EUR", {
+        price_option: "tight399",
+        amount_cents: 399,
+      });
     });
 
     it("brings its picker into view with EUR 6.99 focused when the exit page sends the reader back", () => {
@@ -1104,8 +1210,9 @@ describe("Choose your price, today's picker", () => {
       expect(document.activeElement).toBe(screen.getByRole("radio", { name: /€6\.99/ }));
     });
 
-    it("counts the picker test's exposure in its half", () => {
+    it("counts the picker test's exposure in its half, and registers it with PostHog", () => {
       renderMarcus();
+      expect(mockSetPickerArm.mock.calls).toEqual([["choose_399"]]);
       expect(mockTrackExposure).toHaveBeenCalledTimes(1);
       expect(mockTrackExposure).toHaveBeenCalledWith({
         experiment: "gate_price_2026_12",

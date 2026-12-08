@@ -159,10 +159,16 @@ export async function POST(request: Request) {
       }
       pickerArm = await gatePickerArmFor(sessionId);
       if (!pickerArm) {
+        // The pick only, never who: a page left open across a switch-off sends these.
+        logger.warn({ priceOption }, "initial-unlock: a pick with Choose your price off (409)");
         return NextResponse.json({ error: "price_changed" }, { status: 409 });
       }
       const chosen = chosenPriceCents(pickerArm, priceOption, parsed.data.amountCents ?? null);
       if (chosen === null) {
+        logger.warn(
+          { priceOption, pickerArm, amountCents: parsed.data.amountCents ?? null },
+          "initial-unlock: a price the reader's picker doesn't charge (400)"
+        );
         return NextResponse.json({ error: "Please choose a price." }, { status: 400 });
       }
       priceCents = chosen;
@@ -189,10 +195,10 @@ export async function POST(request: Request) {
     if (priceCents === 0 && pickerArm && report?.id) {
       const granted = await grantChosenFreeInitialUnlock({
         personalReportId: report.id,
+        submissionId: context.submissionId,
         userId: context.userId,
         email: context.userEmail,
         landingVariant,
-        gateArm: pickerArm,
       });
       if (!granted || !returnToken) {
         return NextResponse.json({ error: "Service unavailable." }, { status: 503 });

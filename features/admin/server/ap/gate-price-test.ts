@@ -13,6 +13,7 @@ import {
   type ChoosePriceOption,
   type ChoosePriceTile,
 } from "@features/report/logic/choosePrice";
+import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
 import { tileNote } from "@features/report/ui/gate/gateChoosePriceContent";
 import { GATE_REVEAL_ARM_KEY } from "@shared/experiments/gateRevealArm";
 import {
@@ -89,12 +90,23 @@ const euros = (cents: number) => fmt("eur", cents / 100);
 /** Either test's half, as stamped on the survey. */
 export type PriceTestArmKey = GatePriceArm | GatePickerArm;
 
-/** A pick with a price, as its row names it. */
+/** A pick with a price, as its row names it; `null` is a sale with no pick (NO_PICK). */
 interface PickDef {
-  option: ChoosePriceOption;
+  option: ChoosePriceOption | null;
   name: string;
   sub: string;
 }
+
+/**
+ * A choosing half's sale with no pick: paid on the EUR 1.99 page, which a reader of that half meets
+ * while Choose your price is off. Its own row, shown when there is one, and outside the board's
+ * bar, which is about the picker's prices.
+ */
+const NO_PICK: PickDef = {
+  option: null,
+  name: `No pick · ${euros(INITIAL_UNLOCK_PRICE_CENTS)}`,
+  sub: "the €1.99 page, Choose your price off",
+};
 
 interface ArmDef {
   arm: PriceTestArmKey;
@@ -247,13 +259,16 @@ export interface PriceTestArm {
   free: number;
   /** Of them, those who bought a full unlock. */
   full: number;
-  /** Its paid picks in its page's order (its EUR 0 is `free`); empty on a page without a choice. */
+  /**
+   * Its paid picks in its page's order (its EUR 0 is `free`), then its sales with no pick when it
+   * has any (NO_PICK); empty on a page without a choice.
+   */
   options: PriceTestOption[];
 }
 
-/** A pick on a half that chooses: how many paid with it, and what they paid. */
+/** A pick on a half that chooses (`null`: no pick): how many paid with it, and what they paid. */
 export interface PriceTestOption {
-  option: ChoosePriceOption;
+  option: ChoosePriceOption | null;
   name: string;
   sub: string;
   n: number;
@@ -355,7 +370,7 @@ function readout(def: PriceTestDef, a: PriceTestArm, b: PriceTestArm): string {
   const watch =
     " Watch the free claims and the share choosing the lowest amounts: if they grow, the average price falls.";
   const cells = [a, b].flatMap((h) =>
-    h.options.length > 0 ? h.options.map((o) => o.n) : [h.paid]
+    h.options.length > 0 ? h.options.filter((o) => o.option !== null).map((o) => o.n) : [h.paid]
   );
   const bar =
     Math.min(...cells) < MIN_CELL_COUNT
@@ -434,6 +449,7 @@ export function buildPriceTest(
     // Claimed by a completed purchase before the survey (pts): never on a pre-unlock page.
     const xs = input.subs.filter((s) => !s.pts && armOf.get(s.id) === d.arm);
     const options = d.picks.map((o): PriceTestOption => ({ ...o, n: 0, revenue: 0 }));
+    const noPick: PriceTestOption = { ...NO_PICK, n: 0, revenue: 0 };
     let paid = 0;
     let revenue = 0;
     let free = 0;
@@ -445,11 +461,8 @@ export function buildPriceTest(
         paid += 1;
         revenue += first[1];
         if (options.length > 0) {
-          // A sale with no pick recorded is counted as the reader's own amount: the page sends
-          // a pick with every price, so only a missing payment row's metadata could do this.
-          const option =
-            options.find((o) => o.option === pick?.option) ??
-            options.find((o) => o.option === "custom");
+          // A sale with no pick was paid on the EUR 1.99 page (NO_PICK), never an own amount.
+          const option = pick ? options.find((o) => o.option === pick.option) : noPick;
           if (option) {
             option.n += 1;
             option.revenue += first[1];
@@ -471,7 +484,7 @@ export function buildPriceTest(
       revenue,
       free,
       full: xs.filter((s) => s.full).length,
-      options,
+      options: noPick.n > 0 ? [...options, noPick] : options,
     };
   });
   const [a, b] = arms as [PriceTestArm, PriceTestArm];

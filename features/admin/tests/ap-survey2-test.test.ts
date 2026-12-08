@@ -307,6 +307,13 @@ describe("what the Survey 2.0 test is read beside", () => {
       "Survey 2.0 · €1.99 version",
       "Survey 2.0 · €3.99 version",
     ]);
+    // The price test's halves count no payment from the picker test's start, as its section.
+    const START_MS = Date.parse(GATE_PICKER_START_AT);
+    const paidLate = SUBS.map((s) =>
+      s.id === 1 ? { ...s, pays: [[Math.floor(START_MS / 1000) + 60, 1.99, "initial"]] } : s
+    ) as typeof SUBS;
+    const reached = blockOf({ subs: paidLate, to: pickerDay })!.pre!.rows;
+    expect(reached.find((r) => r.label === "Today's survey · €1.99")!.values).toEqual([1, 0, 0, 0]);
     const after = addDays(pickerDay, 1);
     const later = blockOf({ rows, from: after, to: after })!;
     expect(later.pre!.rows.map((r) => [r.label, ...r.values])).toEqual([
@@ -351,6 +358,10 @@ describe("the Survey 2.0 test's info cards", () => {
     // Both price tests' halves, as the page reads them.
     expect(fields["survey.s2Pre"]!.query.text).toContain(
       "f.tag->>'gate_reveal_arm' IN ('fixed', 'choose', 'choose_199', 'choose_399')"
+    );
+    // The price test's halves stop at the picker test's start, as the page counts them.
+    expect(fields["survey.s2Pre"]!.query.text).toContain(
+      `OR fp.paid_at < '${GATE_PICKER_START_AT}')`
     );
     const finishing = fields["survey.s2Finishing"]!.query.text;
     expect(finishing).toContain(`a.started_at >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`);

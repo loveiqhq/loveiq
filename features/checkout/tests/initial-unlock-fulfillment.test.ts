@@ -334,6 +334,24 @@ describe("a paid EUR 1.99 Core Archetype", () => {
     });
   });
 
+  // Choose your price: the purchase events say which pick it was paid with and the buyer's half,
+  // as the payment row does, so GA4 and PostHog split the test's sales without a join.
+  it("sends the pick and the buyer's half of the gate's test with the purchase", async () => {
+    backend({ tracker: JSON.stringify({ landing_path: "/", gate_reveal_arm: "choose_399" }) });
+    await processStripeWebhookEvent({
+      event: completed(),
+      stripe: stripe({
+        amountTotal: 399,
+        metadata: { ...SESSION_METADATA, currentPrice: "3.99", priceOption: "tight399" },
+      }) as never,
+    });
+    const picked = { price_option: "tight399", gate_reveal_arm: "choose_399" };
+    expect(vi.mocked(sendGa4PurchaseEvent).mock.calls[0]?.[0]).toMatchObject({ params: picked });
+    expect(vi.mocked(sendPosthogPurchaseEvent).mock.calls[0]?.[0]).toMatchObject({
+      params: picked,
+    });
+  });
+
   it("emails E06 once: its own copy, under no A/B test, its stage and reader, unsubscribable as its own campaign", async () => {
     backend();
     await processStripeWebhookEvent({ event: completed(), stripe: stripe() as never });

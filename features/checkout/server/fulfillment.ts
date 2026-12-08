@@ -1777,6 +1777,9 @@ async function syncCheckoutSessionPayment({
           traffic_source: metadata.trafficSource ?? undefined,
           landing_variant: metadata.landingVariant ?? undefined,
           unlock_source: metadata.unlockSource ?? undefined,
+          // The pre-unlock's pick and its buyer's half of the gate's test, as the row keeps them.
+          price_option: metadata.priceOption ?? undefined,
+          gate_reveal_arm: metadata.gateRevealArm ?? undefined,
           ...promoParams,
         },
       });
@@ -1805,6 +1808,8 @@ async function syncCheckoutSessionPayment({
           traffic_source: metadata.trafficSource ?? undefined,
           landing_variant: metadata.landingVariant ?? undefined,
           unlock_source: metadata.unlockSource ?? undefined,
+          price_option: metadata.priceOption ?? undefined,
+          gate_reveal_arm: metadata.gateRevealArm ?? undefined,
           submission_id: context.submissionId ?? undefined,
           ...promoParams,
         },
