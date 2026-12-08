@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -206,8 +207,14 @@ const OptInSwitch: FC<{ on: boolean; onToggle: () => void }> = ({ on, onToggle }
   );
 };
 
-const inputClass =
-  "w-full border-0 border-b-2 border-[#6b5b95] bg-transparent px-0 pb-[9px] pt-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none";
+/**
+ * Keeps a field and its red line clear of the sticky footer (and the cookie bar under it) when
+ * they scroll into view. At 320 px a refused email's line sat behind the footer, so Next seemed
+ * to do nothing (8 Dec).
+ */
+const clearOfFooter = "scroll-mb-[calc(var(--liq-consent-h,0px)_+_112px)]";
+
+const inputClass = `w-full border-0 border-b-2 border-[#6b5b95] bg-transparent px-0 pb-[9px] pt-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none ${clearOfFooter}`;
 
 const DetailsStep: FC<DetailsStepProps> = ({
   ref,
@@ -227,6 +234,10 @@ const DetailsStep: FC<DetailsStepProps> = ({
   const [changingCountry, setChangingCountry] = useState(false);
   const moved = useRef(false);
   const inputs = useRef<Partial<Record<DetailsField, HTMLInputElement | null>>>({});
+  /** A refused Next's line, scrolled into view when the footer hides it. */
+  const showLine = useCallback((el: HTMLParagraphElement | null) => {
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   const { yes, no } = optInLabels(optInOptions);
 
   // A new field to open from the engine (the email, once the server refused it): adjusted while
@@ -304,8 +315,9 @@ const DetailsStep: FC<DetailsStepProps> = ({
   const missing = (field: DetailsField) =>
     blocked === field ? (
       <p
+        ref={showLine}
         role="alert"
-        className="mt-2 font-sans text-[12.5px] font-semibold leading-[18px] text-[#d92d20]"
+        className={`mt-2 ${clearOfFooter} font-sans text-[12.5px] font-semibold leading-[18px] text-[#d92d20]`}
       >
         {DETAILS_COPY.fields[field].missing}
       </p>
@@ -416,7 +428,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
             value={text(answers[POSTAL_QID])}
             onChange={(e) => edit("country", POSTAL_QID, e.target.value)}
             placeholder={DETAILS_COPY.postalExample[country] ?? ""}
-            className="w-full border-0 bg-transparent p-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none"
+            className={`w-full border-0 bg-transparent p-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none ${clearOfFooter}`}
           />
         </span>
         <span className="mt-[6px] block font-sans text-[12px] leading-[16px] text-[#6b5b95]">

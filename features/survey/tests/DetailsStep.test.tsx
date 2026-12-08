@@ -270,3 +270,21 @@ describe("what a refused Next says", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
   });
 });
+
+describe("a refused Next's line on a small phone", () => {
+  it("is scrolled into view and kept clear of the sticky footer", () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { advance } = setup();
+      advance();
+      const line = screen.getByRole("alert");
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts).toContain(line);
+      expect(line.className).toContain("scroll-mb-[calc(var(--liq-consent-h,0px)_+_112px)]");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+});
