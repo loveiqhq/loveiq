@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Survey 2.0's short guide in AP-Analytics: three cards and its consent, read by their own
- * function (ap_guide_facts) as ap_facts reads the intro, and taken out of the intro's consent
- * row, which ap_facts counts for every visitor.
+ * The short guide in AP-Analytics: three cards and its consent, read by their own function
+ * (ap_guide_facts) as ap_facts reads the intro, and taken out of the intro's consent row, which
+ * ap_facts counts for every visitor. Its four headline figures sit beside the intro's, and the
+ * section says since when every run sees it (survey_guide_all, Mark 8 Dec 2026).
  */
 import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -11,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Table } from "@features/admin/server/ap/common";
 import type { IntroFact } from "@features/admin/server/ap/facts";
 import { parseFilters } from "@features/admin/server/ap/filters";
+import { fmt } from "@features/admin/server/ap/format";
 import { parseGuideFacts } from "@features/admin/server/ap/guide";
 import { buildSurveyPage } from "@features/admin/server/ap/survey-page";
 
@@ -63,7 +65,10 @@ const guide: IntroFact[] = [
   fact("survey_engine_mount", { n: 10 }),
 ];
 
-const page = (g: IntroFact[] | null) =>
+const page = (
+  g: IntroFact[] | null,
+  opts: { prev?: IntroFact[] | null; allSince?: string | null } = {}
+) =>
   buildSurveyPage({
     facts: factsFixture({ from: DAY, to: DAY, intro }),
     previous: null,
@@ -76,6 +81,8 @@ const page = (g: IntroFact[] | null) =>
     questionsError: null,
     introClicks: null,
     guide: g,
+    prevGuide: opts.prev ?? null,
+    guideAllSince: opts.allSince ?? null,
   });
 
 describe("ap_guide_facts, the guide's reader", () => {
@@ -150,6 +157,58 @@ describe("the short guide on the Survey page", () => {
     });
   });
 
+  it("has the intro's four figures of its own, each beside the intro's for the same range", () => {
+    const tiles = page(guide).guide!.tiles;
+    expect(tiles.map((t) => [t.key, t.label])).toEqual([
+      ["guide-saw", "Saw the guide"],
+      ["guide-agreed", "Agreed to consent"],
+      ["guide-skipped", "Skipped cards"],
+      ["guide-left", "Left before Q1"],
+    ]);
+    // 20 on card 1; 10 went on from the consent to question 1; 3 Skip intro presses (2 on card 1,
+    // 1 on card 2); 7 left on a card or the consent.
+    expect(tiles.map((t) => t.value)).toEqual([20, 10 / 20, 3 / 20, 7 / 20]);
+    // The intro's, its guide visitors taken out: 10 on the intro and 3 from the landing card
+    // began, 9 reached question 1, none skipped, 4 left.
+    expect(tiles.map((t) => t.foot)).toEqual([
+      `Intro wizard: ${fmt("count", 10)}`,
+      `Intro wizard: ${fmt("pct", 9 / 13)}`,
+      `Intro wizard: ${fmt("pct", 0)}`,
+      `Intro wizard: ${fmt("pct", 4 / 13)}`,
+    ]);
+    expect(tiles.map((t) => t.goodWhen)).toEqual(["up", "up", "down", "down"]);
+    expect(tiles.every((t) => t.blocked === null)).toBe(true);
+    expect(tiles[0]!.spark).toEqual([20]);
+  });
+
+  it("compares them with the period before's guide, when it had one", () => {
+    const PREV = "2026-11-23";
+    const before = [
+      fact("guide_card_1", { day: PREV, n: 40, wentOn: 30, left: 10 }),
+      fact("guide_skip_1", { day: PREV, n: 4 }),
+      fact("consent_view", { day: PREV, n: 24, wentOn: 16, left: 0 }),
+    ];
+    expect(page(guide, { prev: before }).guide!.tiles.map((t) => t.prev)).toEqual([
+      40,
+      16 / 40,
+      4 / 40,
+      10 / 40,
+    ]);
+    // A period before the guide: no comparison, never a change from nothing.
+    expect(page(guide, { prev: [] }).guide!.tiles.map((t) => t.prev)).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("says since when every run sees it, while its switch is on", () => {
+    // The switch's last change, as a Berlin day: 23:30 UTC on 24 Nov is 25 Nov in Berlin.
+    expect(page(guide, { allSince: "2026-11-24T23:30:00Z" }).guide!.allSince).toBe("25 Nov 2026");
+    expect(page(guide).guide!.allSince).toBeNull();
+  });
+
   it("is not there for a range without the guide", () => {
     expect(page(null).guide).toBeNull();
     expect(page([]).guide).toBeNull();
@@ -193,6 +252,16 @@ Element.prototype.scrollIntoView = vi.fn();
 afterEach(cleanup);
 
 describe("the Survey page's short guide section", () => {
+  it("shows the guide's four figures under its own heading, no longer Survey 2.0's alone", () => {
+    render(<ApSurvey />);
+    const section = screen.getByRole("region", { name: "Short guide" });
+    for (const label of ["Saw the guide", "Agreed to consent", "Skipped cards", "Left before Q1"]) {
+      expect(within(section).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(section).getByText(`Intro wizard: ${fmt("count", 10)}`)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Short guide (Survey 2.0)" })).toBeNull();
+  });
+
   it("lists the guide's cards in a table of their own", () => {
     render(<ApSurvey />);
     const table = screen.getByRole("table", { name: "Short guide cards" });
@@ -208,7 +277,7 @@ describe("the Survey page's short guide section", () => {
   it("exports the guide's cards", () => {
     render(<ApSurvey />);
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-    const section = exported.sections.find((s) => s.name === "Short guide (Survey 2.0)");
+    const section = exported.sections.find((s) => s.name === "Short guide");
     expect(section?.table.rows.map((r) => r.label)).toEqual([
       "1 · Card 1 · Three rules to increase your report quality",
       "2 · Card 2 · Answer from the perspective of today",

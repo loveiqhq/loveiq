@@ -459,3 +459,41 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     expect(block.why).toMatch(/^Not running in this range/);
   });
 });
+
+// The short guide for every run (survey_guide_all, Mark 8 Dec 2026): the Survey page reads the
+// switch's row beside the guide's own records and says since when every run sees the guide.
+describe("GET /api/admin/ap/survey: the short guide for every run", () => {
+  const DAY = "2026-12-07";
+  const FLAG = "/rest/v1/system_flags?key=eq.survey_guide_all&select=enabled,updated_at&limit=1";
+  const guideOf = async (flag: unknown[] | "fails") => {
+    mockSupabaseFetch.mockImplementation(async (path: string) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_guide_facts")
+        return json([{ day: DAY, step: "guide_card_1", n: 5, ms: [], wentOn: 4, left: 1 }]);
+      if (path === FLAG) return flag === "fails" ? json({ message: "boom" }, 500) : json(flag);
+      return json(null, 404);
+    });
+    const res = await surveyGet(
+      new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { guide: { allSince: string | null } | null }).guide;
+  };
+
+  it("says since when, from the switch's last change, while it is on", async () => {
+    const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+    expect(guide?.allSince).toBe("7 Dec 2026");
+  });
+
+  it("says nothing while it is off, has no row or can't be read", async () => {
+    for (const flag of [
+      [{ enabled: false, updated_at: "2026-12-07T08:15:00+00:00" }],
+      [],
+      "fails" as const,
+    ]) {
+      const guide = await guideOf(flag);
+      expect(guide).not.toBeNull();
+      expect(guide?.allSince).toBeNull();
+    }
+  });
+});

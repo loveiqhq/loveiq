@@ -27,6 +27,9 @@
  *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts)
  *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
  *                              features/survey/server/survey2Switch.ts)
+ *   survey_guide_all           — the short guide for every run, each keeping its own consent and
+ *                              questions (20261208150000, seeded off; read default OFF:
+ *                              features/survey/server/guideSwitch.ts)
  *   crons_on_aws               — pause switch for every scheduled cron (read default ON, no row
  *                              needed: shared/http/cron-platform.ts; crons_on_vercel retired 6 Dec 2026)
  *
@@ -78,6 +81,8 @@ export type SystemFlagKey =
   // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
   // screens. Off until Mark and Marcus check in.
   | "survey_2"
+  // The short guide for every run, Survey 2.0's or not (Mark, 8 Dec 2026). Off.
+  | "survey_guide_all"
   // The newsletter's first six emails (Mark's opt-in series, 4 Dec 2026), each on its own, and
   // the earlier opt-ins' weekly batches. All off until Mark approves the trials.
   | "email_nl_1"
