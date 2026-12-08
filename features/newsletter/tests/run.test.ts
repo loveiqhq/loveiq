@@ -16,6 +16,8 @@ const plans = new Map<number, string>();
 const initialUnlocks = new Set<number>();
 /** An address Resend refuses, and with which status. */
 const refuse = new Map<string, number>();
+/** Tables the database can't read just now: they answer 503. */
+const broken = new Set<string>();
 
 function field(row: Row, key: string): unknown {
   return key.split(".").reduce<unknown>((v, k) => (v as Row | null | undefined)?.[k], row);
@@ -94,6 +96,7 @@ async function fakeFetch(path: string, opts: { method?: string; body?: string } 
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   if (method === "GET") {
     reads.push(path);
+    if (broken.has(table)) return json({ message: "unavailable" }, 503);
     return json(select(table, url.searchParams));
   }
   if (method === "POST") {
@@ -150,6 +153,7 @@ vi.mock("@shared/observability/logger", () => ({
 import { verifyUnsubscribeToken } from "@shared/emails/unsubscribe-token";
 import { BACKLOG_PER_RUN, BACKLOG_PER_WEEK } from "../logic/catalog";
 import { newsletterClickKind } from "../logic/links";
+import { ONE_OFF_PER_RUN } from "../server/one-off";
 import { runNewsletter } from "../server/run";
 
 interface Sent {
@@ -266,6 +270,7 @@ beforeEach(() => {
     "personal_report",
     "scoring_result",
     "email_journey_send",
+    "guide_purchase",
   ]) {
     db[t] = [];
   }
@@ -273,7 +278,7 @@ beforeEach(() => {
   reads.length = 0;
   sent.length = 0;
   send.mockClear();
-  for (const s of [switches, suppressed, initialUnlocks]) s.clear();
+  for (const s of [switches, suppressed, initialUnlocks, broken]) s.clear();
   plans.clear();
   refuse.clear();
   process.env.NEXT_PUBLIC_SITE_URL = SITE;
@@ -311,7 +316,8 @@ describe("runNewsletter: the switches", () => {
     expect(db.newsletter_subscriber!.map((s) => s.user_id)).toEqual([502]);
     expect(subscriber(2).series_step).toBe(0);
     expect(db.email_journey_send).toEqual([]);
-    expect(reads.some((p) => p.startsWith("/rest/v1/survey_submission?"))).toBe(false);
+    // Enrolling never read the opt-ins (email 4's one-off reads them for itself).
+    expect(reads.filter((p) => /marketing_opt_in_at=(gt|lte)\./.test(p))).toEqual([]);
   });
 });
 
@@ -729,5 +735,234 @@ describe("runNewsletter: more readers than one read holds", () => {
     for (let n = 1; n <= 600; n++) reader(n, n === 550 ? {} : { series_sent_at: NOT_DUE });
     expect(await run(TUE)).toMatchObject({ sent: 1 });
     expect(sent.map((s) => s.to)).toEqual(["reader550@example.com"]);
+  });
+});
+
+describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
+  /** Thursday 10 Dec 2026, 09:00 in Berlin: the day Mark named for email 4. */
+  const THU = Date.parse("2026-12-10T08:00:00.000Z");
+  const BODY = "Feeling more confident in my own body";
+  const SUBJECT = "You said you want more body confidence. So we built you a guide.";
+  /** Person n picked `option` at 16001, in their first survey unless another is named. */
+  const picked = (n: number, option = BODY, submission = 1000 + n) =>
+    db.survey_submission_answer!.push({
+      survey_submission_id: submission,
+      answer_text: null,
+      survey_question: { frontend_qid: "16001" },
+      answer_option: { option_text: option },
+    });
+  const bought = (n: number, status: string) =>
+    db.guide_purchase!.push({
+      id: 300 + n,
+      guide: "body_confidence",
+      status,
+      customer_email: `Reader${n}@Example.com`,
+    });
+
+  it("sends it once to each person whose newest test picked body confidence, from Marcus, to the guide's landing page", async () => {
+    switches.add("email_nl_4");
+    person(1); // said yes to our emails in the test, never joined the newsletter
+    picked(1);
+    reader(2); // a newsletter reader, at email 1
+    picked(2);
+    picked(2, "More pleasure or easier orgasms");
+    person(3); // no answer at 16001
+    person(4);
+    picked(4, "More pleasure or easier orgasms");
+    const first = await run(THU);
+    expect(first.oneOff).toEqual({ sent: 2, failed: 0 });
+    // The series' own counts stay the series'.
+    expect(first).toMatchObject({ sent: 0, failed: 0, held: 0 });
+    await run(THU + 15 * MIN);
+    await run(THU + DAY);
+    expect(sent.map((s) => [s.to, s.subject])).toEqual([
+      ["reader2@example.com", SUBJECT],
+      ["reader1@example.com", SUBJECT],
+    ]);
+    const s = sent[1]!;
+    expect(s.from).toBe("Marcus at LoveIQ <hello@loveiq.org>");
+    // No arm: the timing test is the series'.
+    expect(s.tags).toEqual([
+      { name: "template", value: "nl_loveiq_4" },
+      { name: "stage", value: "nl_loveiq_4" },
+      { name: "sub", value: "1001" },
+    ]);
+    expect(s.headers["List-ID"]).toBe("LoveIQ Newsletter <newsletter.send.loveiq.org>");
+    const button = /<a class="btn" href="([^"]+)"/.exec(s.html)![1]!.replace(/&amp;/g, "&");
+    expect(button).toBe(
+      `${SITE}/guides/body-confidence?utm_source=email&utm_medium=newsletter&utm_campaign=nl_loveiq_4&utm_content=main`
+    );
+    expect(db.email_journey_send).toEqual([
+      expect.objectContaining({ email_key: "nl_loveiq_4", target: "sub:1002", status: "sent" }),
+      expect.objectContaining({ email_key: "nl_loveiq_4", target: "sub:1001", status: "sent" }),
+    ]);
+    // No step of the series: the reader's series goes on from where it was.
+    expect(subscriber(2)).toMatchObject({ series_step: 1, series_sent_at: iso(FRI + 5 * MIN) });
+    expect(db.newsletter_subscriber).toHaveLength(1);
+  });
+
+  it("dates the test in the reader's own zone, and offers the topics page only to a newsletter reader", async () => {
+    switches.add("email_nl_4");
+    // 00:30 on 4 November in Berlin; still 3 November in Chicago, the zone without a country.
+    const lateNight = Date.parse("2026-11-03T23:30:00.000Z");
+    person(1, { optedInAt: lateNight });
+    picked(1);
+    db.survey_submission_answer!.push({
+      survey_submission_id: 1001,
+      answer_text: null,
+      survey_question: { frontend_qid: "15001" },
+      answer_option: { option_text: "Germany" },
+    });
+    person(2, { optedInAt: lateNight });
+    picked(2);
+    reader(3);
+    picked(3);
+    await run(THU);
+    const to = (n: number) => sent.find((s) => s.to === `reader${n}@example.com`)!;
+    expect(to(1).html).toContain("On 4 November you took the LoveIQ test");
+    expect(to(1).text).toContain("On 4 November you took the LoveIQ test");
+    expect(to(2).html).toContain("On 3 November you took the LoveIQ test");
+    // Not a newsletter reader: the footer's one link is the plain unsubscribe, signed for them.
+    for (const n of [1, 2]) {
+      const s = to(n);
+      const oneClick = s.headers["List-Unsubscribe"]!.slice(1, -1);
+      expect(oneClick).toMatch(
+        /^https:\/\/www\.loveiq\.org\/api\/unsubscribe\?token=[^&]+&src=nl_loveiq_4$/
+      );
+      expect(
+        hrefs(s.html).filter(
+          (h) => h.includes("/api/unsubscribe") || h.includes("/email-preferences")
+        )
+      ).toEqual([oneClick]);
+      expect(s.text).toContain(`\nUnsubscribe: ${oneClick}`);
+      for (const part of [s.html, s.text]) expect(part).not.toContain("Choose your topics");
+    }
+    // A reader keeps both of the newsletter's links.
+    const footer = hrefs(to(3).html).filter((h) =>
+      h.startsWith(`${SITE}/api/email-preferences/open?t=`)
+    );
+    expect(footer.map((h) => new URL(h).searchParams.get("from"))).toEqual(["topics", null]);
+    expect(to(3).text).toContain("\nChoose your topics: ");
+  });
+
+  it("leaves out a later no, a suppressed or frozen address, a reader who left, paused, dropped the topic or chose one email a week, and anyone who bought the guide", async () => {
+    switches.add("email_nl_4");
+    person(1);
+    // Their later survey said no to our emails.
+    db.survey_submission!.push({
+      id: 3001,
+      user_id: 501,
+      marketing_opt_in: false,
+      marketing_opt_in_at: null,
+    });
+    person(2);
+    suppressed.add("reader2@example.com");
+    person(3, { restricted: true });
+    reader(4, { unsubscribed_at: iso(FRI + DAY) });
+    reader(5, { paused_until: iso(THU + 20 * DAY) });
+    reader(6, { topics: ["anxiety", "guides"] });
+    reader(7, { frequency: "weekly" });
+    person(8);
+    bought(8, "paid");
+    person(9);
+    bought(9, "refunded");
+    // Opened the checkout and left, or let it run out: not bought.
+    person(10);
+    bought(10, "pending");
+    person(11);
+    bought(11, "expired");
+    reader(12, { paused_until: iso(THU - DAY) }); // a pause that has ended
+    for (let n = 1; n <= 12; n++) picked(n);
+    const r = await run(THU);
+    expect(sent.map((s) => s.to)).toEqual([
+      "reader12@example.com",
+      "reader11@example.com",
+      "reader10@example.com",
+    ]);
+    expect(r.oneOff).toEqual({ sent: 3, failed: 0 });
+  });
+
+  it("goes once per person: never on an older survey's answer, and not again after a retake or after the series sent it", async () => {
+    switches.add("email_nl_4");
+    // Picked it in an earlier survey, not in their newest.
+    person(1);
+    picked(1);
+    db.survey_submission!.push({
+      id: 2001,
+      user_id: 501,
+      marketing_opt_in: true,
+      marketing_opt_in_at: iso(FRI),
+    });
+    person(2);
+    picked(2);
+    // Got email 4 in the series before 8 Dec.
+    reader(3, { series_step: 4 });
+    picked(3);
+    db.email_journey_send!.push({
+      id: 90,
+      email_key: "nl_loveiq_4",
+      target: "sub:1003",
+      survey_submission_id: 1003,
+      status: "sent",
+    });
+    await run(THU);
+    expect(sent.map((s) => s.to)).toEqual(["reader2@example.com"]);
+    // Person 2 takes the test again and picks it again.
+    db.survey_submission!.push({
+      id: 2002,
+      user_id: 502,
+      marketing_opt_in: true,
+      marketing_opt_in_at: iso(THU),
+    });
+    picked(2, BODY, 2002);
+    await run(THU + 15 * MIN);
+    expect(sent.map((s) => s.to)).toEqual(["reader2@example.com"]);
+  });
+
+  it("sends at most ONE_OFF_PER_RUN a run and the rest in the runs after, and stops at the run's budget", async () => {
+    switches.add("email_nl_4");
+    const people = ONE_OFF_PER_RUN + 5;
+    for (let n = 1; n <= people; n++) {
+      person(n);
+      picked(n);
+    }
+    expect((await run(THU)).oneOff.sent).toBe(ONE_OFF_PER_RUN);
+    // Out of time before it starts: it doesn't even read who it fits.
+    reads.length = 0;
+    expect(await run(THU + 5 * MIN, () => true)).toMatchObject({
+      oneOff: { sent: 0, failed: 0 },
+      stoppedEarly: true,
+    });
+    expect(reads.filter((p) => p.includes("marketing_opt_in_at=not.is.null"))).toEqual([]);
+    const late = await run(THU + 15 * MIN, () => sent.length >= ONE_OFF_PER_RUN + 2);
+    expect(late).toMatchObject({ oneOff: { sent: 2, failed: 0 }, stoppedEarly: true });
+    expect((await run(THU + 30 * MIN)).oneOff.sent).toBe(3);
+    expect((await run(THU + 45 * MIN)).oneOff.sent).toBe(0);
+    expect(sent).toHaveLength(people);
+    expect(new Set(sent.map((s) => s.to)).size).toBe(people);
+  });
+
+  it("counts an address Resend refused as failed, and never tries it again", async () => {
+    switches.add("email_nl_4");
+    person(1);
+    picked(1);
+    refuse.set("reader1@example.com", 422);
+    expect((await run(THU)).oneOff).toEqual({ sent: 0, failed: 1 });
+    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 0, failed: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing while email 4's switch is off, and nothing at all while the guide's purchases can't be read", async () => {
+    person(1);
+    picked(1);
+    await run(THU);
+    expect(reads.filter((p) => p.startsWith("/rest/v1/guide_purchase"))).toEqual([]);
+    switches.add("email_nl_4");
+    broken.add("guide_purchase");
+    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 0, failed: 0 });
+    expect(send).not.toHaveBeenCalled();
+    expect(db.email_journey_send).toEqual([]);
+    broken.delete("guide_purchase");
+    expect((await run(THU + 30 * MIN)).oneOff).toEqual({ sent: 1, failed: 0 });
   });
 });
