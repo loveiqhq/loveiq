@@ -148,14 +148,16 @@ export const DESIRE_SHEET_COPY = {
 export const DESIRE_SHEET_COPY_VERSION = "2026-11-12";
 
 /**
- * Sheet 6, the report map when three questions are left. The parts and chapters are the
- * report's own (features/survey/ui/wizard/wizardContent.ts): 6 parts, 17 chapters, where the
- * board said 20 and listed 22. Its Free and EUR 1.99 labels describe the EUR 1.99 change still
- * to come, so its switch stays off in production until that change ships.
+ * Sheet 6, the report map when three questions are left: Mark's "How to read your report"
+ * (#all-loveiq, 8 Dec 2026: "replace the current one that shows a price"; his board "Explain ·
+ * F2 · Report map legend, choose-your-price funnel"), met only while Choose your price runs
+ * (surveySheets.ts, CHOOSE_PRICE_SHEETS). The parts and chapters are the report's own
+ * (features/survey/ui/wizard/wizardContent.ts): 6 parts, 17 chapters, where the board says 20
+ * and lists 22.
  *
- * The `price…` lines are the legend for the half of Mark's 50/50 that meets today's EUR 1.99
- * page (his board "Explain · F2 · Report map legend, 1.99€ funnel copy 2", 16 Nov): no Free
- * entry, the Core Archetype in the EUR 1.99, and three reasons under it.
+ * The `free…`, `price`, `light…` and `price…` lines are the EUR 1.99 legends the map told in
+ * Mark's 50/50 (16 Nov) before his redraw: the pre-report wizard's map still tells them while
+ * that test runs (WizardReportMap.tsx), and the report's menu uses `free`.
  */
 export const REPORT_MAP_COPY = {
   titleLead: "Only ",
@@ -183,11 +185,13 @@ export const REPORT_MAP_COPY = {
   priceMid: ", and part of each ",
   priceFeatured: "featured",
   priceEnd: " chapter.",
-  priceReasons: [
-    "Feel more confident in bed",
-    "Ask for what you want, without shame",
-    "Bring your desire back when it fades",
-  ],
+  /** What a screen reader hears for the price tag on each chapter in the Light Report. */
+  chooseTag: "Choose your price",
+  choose: "You choose the price",
+  chooseLead: "Unlock ",
+  chooseEmphasis: "your Light Report",
+  chooseEnd:
+    " for what feels fair to you, even for free. It also opens part of each featured chapter.",
   previous: "Previous",
   next: "Next",
 } as const;

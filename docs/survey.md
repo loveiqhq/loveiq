@@ -280,7 +280,7 @@ with a "Keep going" that carries on. The rules are in
 | Expert quote    | before 01005, never within the first 10       | an expert's words                                                |
 | Halfway         | after 11003                                   | the steps ahead; the Core Archetype free, the Light Report €1.99 |
 | State of Desire | after 16005 (where the reader's sexuality is) | "only 15% … steady", the report, and a tick box for a €5 code    |
-| Report map      | after the question that leaves three to go    | the report's 6 parts and 17 chapters, and what is free or €1.99  |
+| Report map      | after the question that leaves three to go    | the 6 parts, 17 chapters; the Light Report at a price you choose |
 
 - **Placed by question, not by position.** C13 asked the questions in two orders, and the
   reorder still to come moves them again. In C13's control order 01005 is question 3, so the
@@ -312,17 +312,24 @@ with a "Keep going" that carries on. The rules are in
   C13 orders meet them alike. The expert's sheet waited for the C13 check-in (2026-11-20): C13's
   control order asks 01005 too early for it, so only one C13 half saw it. Fatih and Mark called
   C13 for the new order that day, so every new run is asked it now.
-  Halfway and the map belong to Mark's 50/50 of his new €1.99 page
-  (`docs/runbooks/PRE_UNLOCK.md`), so they need its switch on as well as their own
-  (`GATE_TEST_SHEETS`). Both halves meet them, each in its page's words (Mark's write-up,
-  16 Nov): before his new page the Core Archetype is Free and the Light Report costs €1.99;
-  before today's page the halfway sheet has one locked step, "Unlock your Core Archetype for
-  €1.99", and the map puts the Core Archetype in the €1.99 with three reasons under the legend.
-  The arm is the run's session id (`shared/experiments/gateRevealArm.ts`). A `?sheets=` preview
-  shows them on staging; `?reveal=1` or `0` picks a half on dev and staging. While Choose your
-  price is on (`report_gate_choose_price`), they are off for everyone: no reader meets the €1.99
-  page they describe (since the picker test's release, neither half does). The expert's words
-  need her written agreement.
+  Halfway belongs to Mark's 50/50 of his new €1.99 page (`docs/runbooks/PRE_UNLOCK.md`), so it
+  needs that test's switch on as well as its own (`GATE_TEST_SHEETS`). Both halves met it, each
+  in its page's words (Mark's write-up, 16 Nov): before his new page the Core Archetype is Free
+  and the Light Report costs €1.99; before today's page it has one locked step, "Unlock your Core
+  Archetype for €1.99". The arm is the run's session id (`shared/experiments/gateRevealArm.ts`).
+  A `?sheets=` preview shows it on staging; `?reveal=1` or `0` picks a half on dev and staging.
+  While Choose your price is on (`report_gate_choose_price`), it is off for everyone: no reader
+  meets the €1.99 page it describes (since the picker test's release, neither half does). The
+  expert's words need her written agreement.
+- **Sheet 6 is Mark's "How to read your report" (2026-12-08).** He asked to replace the map that
+  showed a price (#all-loveiq, 8 Dec): the Light Report's four chapters, the Core Archetype among
+  them, carry a price tag where the map said €1.99 or Free, and the legend says "You choose the
+  price … even for free". That is true only of Choose your price, so the map runs only while
+  `report_gate_choose_price` is on (`CHOOSE_PRICE_SHEETS`), for both halves of the picker test,
+  and never before the fixed €1.99 page, whatever its own switch or a preview says. It keeps the
+  id `reportMap`, its switch and its spots, so AP › Survey and PostHog read it on the same row
+  from its deploy. `?sheets=all&price=1` previews it on dev and staging, and on the production
+  build the end-to-end tests run (`SURVEY_SHEETS_PREVIEW=1`).
 - **The State of Desire tick.** Mark, 13 Nov: "just record the tick for now"; he sends the study
   by hand. A tick is kept for its run (`loveiq-survey-desire-tick`) and sent with the answers
   (`stateOfDesireTicked`); the submission's #incoming-surveys message then says "State of
@@ -491,8 +498,8 @@ live before checking in with us", Mark 2026-11-19).
   email the server refuses brings the reader back to this page with the email field open. `00010` is
   never submitted.
 - **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
-  after 03012, State of Desire after 16005 and the report map after 17002 (`survey2Placement` in
-  [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
+  after 03012, State of Desire after 16005 and the report map after 17002 while Choose your price
+  runs (`survey2Placement` in [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
   out of the survey since 2026-11-25 (see the sheets above). The miss-out sheet opens on the details
   page.
 - **Consent records.** A 2.0 submission is filed under `CONSENT_TERMS_VERSION_SURVEY_2` (2026-11-23)

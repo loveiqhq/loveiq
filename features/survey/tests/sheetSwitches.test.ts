@@ -54,44 +54,41 @@ describe("the sheets a visit to /survey gets", () => {
     expect(await surveySheetsForVisit(undefined)).toEqual(["science", "desire"]);
   });
 
-  // The halfway sheet and the report map are the survey's half of Mark's 50/50 of his new EUR
-  // 1.99 page: both halves meet them, each in its page's words (Mark, 16 Nov). While the test's
-  // switch is off they stay off, whatever theirs say.
-  it("keeps the map off while Mark's 50/50 is off", async () => {
+  // Mark's "How to read your report" (8 Dec 2026) tells the reader they choose their price, so the
+  // map runs only while Choose your price does (`report_gate_choose_price`): with that switch off
+  // every reader meets the fixed EUR 1.99 page, where its words aren't true. Mark's old 50/50
+  // switch (`report_gate_archetype_reveal`) no longer brings it, and the AP's list of live sheets
+  // follows (it reads enabledSurveySheets).
+  it("runs the map only while Choose your price is on", async () => {
     env.on = new Set(["survey_sheet_report_map", "survey_sheet_science"]);
     expect(await surveySheetsForVisit(undefined)).toEqual(["science"]);
     env.on.add("report_gate_archetype_reveal");
+    expect(await surveySheetsForVisit(undefined)).toEqual(["science"]);
+    env.on.add("report_gate_choose_price");
+    expect(await surveySheetsForVisit(undefined)).toEqual(["science", "reportMap"]);
+    env.on.delete("report_gate_archetype_reveal");
     expect(await surveySheetsForVisit(undefined)).toEqual(["science", "reportMap"]);
   });
 
-  // Sheet 4, the halfway sheet ("Preliminary Results"), is out of the survey since 26 Nov 2026 (Mark's ask of 25 Nov)
-  // (Mark, #all-loveiq): no reader meets it, whatever its switch says.
-  it("never shows the halfway sheet from its switch, even with Mark's 50/50 on", async () => {
+  it("keeps the map off with its own switch off, Choose your price on or not", async () => {
+    env.on = new Set(["survey_sheet_science", "report_gate_choose_price"]);
+    expect(await surveySheetsForVisit(undefined)).toEqual(["science"]);
+  });
+
+  // Sheet 4, the halfway sheet ("Preliminary Results"), is out of the survey since 26 Nov 2026
+  // (Mark's ask of 25 Nov, #all-loveiq): no reader meets it, whatever its switch says.
+  it("never shows the halfway sheet from its switch, whichever price switch is on", async () => {
     env.on = new Set([
       "survey_sheet_halfway",
       "survey_sheet_report_map",
       "survey_sheet_science",
       "report_gate_archetype_reveal",
     ]);
+    expect(await surveySheetsForVisit(undefined)).toEqual(["science"]);
+    expect(await surveySheetsForVisit("all")).toEqual(["science"]);
+    env.on.add("report_gate_choose_price");
     expect(await surveySheetsForVisit(undefined)).toEqual(["science", "reportMap"]);
     expect(await surveySheetsForVisit("all")).toEqual(["science", "reportMap"]);
-  });
-
-  // Choose your price retired the 50/50 (24 Nov 2026), and in the picker test (Marcus, 7 Dec)
-  // every reader chooses their price: nobody meets the map while its switch is on, whatever the
-  // reveal's says, so the AP's list of live sheets leaves it out too. Sheet 4 (halfway) stays
-  // out for everyone since 26 Nov (RETIRED_SHEETS), its switch on or not.
-  it("runs no map while Choose your price is on, the reveal's switch on or off, and never sheet 4", async () => {
-    env.on = new Set([
-      "survey_sheet_report_map",
-      "survey_sheet_halfway",
-      "report_gate_choose_price",
-    ]);
-    expect(await surveySheetsForVisit(undefined)).toEqual([]);
-    env.on.add("report_gate_archetype_reveal");
-    expect(await surveySheetsForVisit(undefined)).toEqual([]);
-    env.on.delete("report_gate_choose_price");
-    expect(await surveySheetsForVisit(undefined)).toEqual(["reportMap"]);
   });
 
   it("still previews them on staging, Mark's page on or off", async () => {
@@ -122,6 +119,15 @@ describe("whether a visit's survey runs in the EUR 1.99 page's price test", () =
     env.nonProd = true;
     expect(await gatePriceTestForVisit("1")).toBe(true);
     expect(await gatePriceTestForVisit(["1"])).toBe(true);
+    expect(await gatePriceTestForVisit("0")).toBe(false);
+  });
+
+  // The e2e server is a production build: the sheets' own preview flag lets it preview the
+  // survey that chooses its price too, so the end-to-end tests can reach the map.
+  it("is previewed with ?price=1 on the e2e server, which sets SURVEY_SHEETS_PREVIEW=1", async () => {
+    vi.stubEnv("SURVEY_SHEETS_PREVIEW", "1");
+    expect(await gatePriceTestForVisit("1")).toBe(true);
+    expect(await gatePriceTestForVisit(undefined)).toBe(false);
     expect(await gatePriceTestForVisit("0")).toBe(false);
   });
 });

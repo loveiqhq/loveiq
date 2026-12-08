@@ -82,6 +82,9 @@ reasons and reviews.
   - The survey's reply names the half (`initialGateArm`) so the wizard's map can follow it; the
     report's tour menu reads `revealArm`. With the switch off nothing changes: no halfway sheet,
     no map, and the wizard and menu say what they said before the test (offer `today`).
+  - Since 8 Dec 2026 the survey's report map is no longer this test's: it is Mark's "How to read
+    your report", which names no amount and runs only with Choose your price
+    (`CHOOSE_PRICE_SHEETS`, docs/survey.md).
   - The offer, the price, the guarantee and the emails are the same in both (Mark's answers 1,
     2, 4 and 5). His hypotheses: A, readers told of the €1.99 halfway through finish and buy
     knowing it; B, a minimal archetype keeps them from feeling cheated of the free result they
@@ -149,7 +152,8 @@ readout is "Assessment A · Payment copy" in the AP canvas (`5SkhvkohZMdPfohcbwg
   Every price carries the EUR 10 credit (`getReportCredits`). The full report's exit page names
   the price paid ("You earned it with your €6.99 unlock"), and a EUR 0 choice is worded as the gift.
 - **The halves elsewhere** (Fatih, 24 Nov): the choosing half skips the halfway sheet and the
-  report map (nothing in them is true of its page), its wizard map and tour menu name no price,
+  report map (nothing in them was true of its page; since 8 Dec the map is Mark's "How to read
+  your report", which every reader who chooses meets), its wizard map and tour menu name no price,
   and its exit page says "Choose your price" where it said EUR 1.99, both buttons back to the
   picker. Today's page's half is unchanged: its EUR 1.99 sheets, wizard map, menu and exit page.
 - **Records:** the survey's server stamps `utm_tracker.gate_reveal_arm` = `fixed` or `choose`
@@ -197,8 +201,9 @@ board wins.
   a switch-off can send, is a 409 `price_changed`; a page from before the release that sends no
   pick still pays EUR 1.99. A EUR 0 claim records the survey's stamp, as a sale does.
 - **Elsewhere:** both halves get the choosing half's survey, wizard map, tour menu and exit page,
-  with no EUR 1.99 sheet, map or pill. While the switch is on, the report map leaves the survey
-  for everyone.
+  with no EUR 1.99 sheet, map or pill. While the switch is on, the survey's report map is Mark's
+  "How to read your report" (8 Dec 2026), which tells every reader they choose the price; with it
+  off, nobody meets the map.
 - **Records:** `utm_tracker.gate_reveal_arm` = `choose_199` or `choose_399` (the same key, so no
   migration), copied to `metadata.gateRevealArm`; `metadata.priceOption` can be `tight399`.
   Exposure: `experiment: gate_price_2026_12`; PostHog carries the half on every later event

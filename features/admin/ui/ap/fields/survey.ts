@@ -1618,10 +1618,10 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     stat: "Count",
     per: "per sheet, now",
     formula: {
-      num: "Sheets whose switch is on, plus the miss-out sheet; the halfway sheet and the report map only while a €1.99 page test's switch is on too",
+      num: "Sheets whose switch is on, plus the miss-out sheet; the halfway sheet only while Mark's €1.99 page test's switch is on and Choose your price's is off, the report map only while Choose your price's switch is on",
     },
     caveat:
-      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map) never opens for someone who paid before the survey. In the price test (report_gate_choose_price, from 24 Nov 2026) the half that chooses its price meets neither the halfway sheet nor the report map. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
+      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map) never opens for someone who paid before the survey. In the price test (report_gate_choose_price, from 24 Nov 2026) the half that chooses its price meets no halfway sheet. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells the reader they choose their price, so it opens only while Choose your price is on, for every reader. Before it, the map named €1.99 and only readers of the €1.99 page met it. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
     tables: [
       {
         source: "production",
@@ -1632,9 +1632,9 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     ],
     query: {
       lang: "SQL",
-      text: `-- The sheets' switches now. The halfway sheet and the report map also need a EUR 1.99 page
--- test's switch (report_gate_archetype_reveal, or report_gate_choose_price, the price test that
--- replaced it): they run with a test, never alone.
+      text: `-- The sheets' switches now. The halfway sheet also needs Mark's EUR 1.99 page test's switch
+-- (report_gate_archetype_reveal) with Choose your price's off; the report map needs Choose your
+-- price's (report_gate_choose_price): each runs with its price page, never alone.
 SELECT key, enabled, updated_at
   FROM system_flags
  WHERE key IN ('survey_sheet_science', 'survey_sheet_trustpilot', 'survey_sheet_expert',

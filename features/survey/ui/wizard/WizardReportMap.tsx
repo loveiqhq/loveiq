@@ -93,7 +93,10 @@ interface WizardReportMapProps {
   mapOffer?: WizardMapOffer;
 }
 
-/** The survey report map's two pills (ReportMapScreen.tsx), drawn at the drawer's scale. */
+/**
+ * The two pills the survey's report map had in Mark's 50/50 (until 8 Dec 2026), drawn at the
+ * drawer's scale.
+ */
 const PILL_COLOURS = {
   free_pill: { background: "#e3f3ea", color: "#2e7d5b" },
   price_pill: { background: "#f1ebfd", color: "#6b5b95" },
