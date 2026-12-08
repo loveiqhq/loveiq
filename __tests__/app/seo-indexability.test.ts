@@ -72,9 +72,16 @@ describe("Mira's chat and guide are indexable", () => {
     expect(read(route)).not.toMatch(NOINDEX);
   });
 
-  it("lists them in the sitemap", () => {
+  it("lists the chat in the sitemap", () => {
     const urls = sitemap().map((e) => new URL(e.url).pathname);
-    for (const route of MIRA_ROUTES) expect(urls).toContain(`/${route}`);
+    expect(urls).toContain("/mira");
+  });
+
+  // Mark, 8 Dec 2026: the guide opens only for buyers. Everyone else, a crawler too, is sent to
+  // its landing page, so the sitemap would list a page that only ever redirects.
+  it("leaves the guide out of the sitemap, now that it opens only for buyers", () => {
+    const urls = sitemap().map((e) => new URL(e.url).pathname);
+    expect(urls).not.toContain("/mira/guide");
   });
 });
 

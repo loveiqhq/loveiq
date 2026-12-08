@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { readGuideToken } from "@features/guide-purchase/logic/journey";
+import { redirect } from "next/navigation";
+import { GUIDE_LANDING_PATH, readGuideToken } from "@features/guide-purchase/logic/journey";
 import { GUIDE_META } from "@features/guides/content/body-confidence";
 import { guideAccess, showSpecialists } from "@features/guides/server/access";
-import { GUIDE_CONTENT, GUIDE_FREE_CONTENT } from "@features/guides/server/content";
-import { GuideHalfOpen } from "@features/guides/ui/GuideHalfOpen";
+import { GUIDE_CONTENT } from "@features/guides/server/content";
 import { GuidePage } from "@features/guides/ui/GuidePage";
 import { miraLinkPreview } from "@features/mira/link-preview";
 import { headerCountry } from "@features/mira/server/crisis";
@@ -22,9 +22,10 @@ export const metadata: Metadata = {
 
 /**
  * The body confidence guide (features/guides). Mira links to its practices by number
- * (#practice-1 to 7). While it sells (features/guides/server/access.ts), a reader who hasn't
- * bought it gets its free half, which holds none of the rest; `?preview=1` shows the whole guide
- * outside production, for review. The whole guide's Mira card is the real Mira: like /mira's
+ * (#practice-1 to 7). While it sells (features/guides/server/access.ts), only a buyer reads it:
+ * anyone else is sent to its landing page, which sells it (Mark, 8 Dec 2026: no part of the guide
+ * is readable without paying). `?preview=1` shows the whole guide outside production, for review.
+ * The guide's Mira card is the real Mira: like /mira's
  * page, this one reads whether the visitor is signed in and whether this browser or account was
  * stopped as under 18 (unsure is not stopped: the chat route still stops every message). The
  * visitor's country orders the support lines she shows.
@@ -43,9 +44,7 @@ export default async function MiraGuidePage({
     token: readGuideToken(request.get("cookie")),
     preview: query.preview === "1",
   });
-  if (access === "locked") {
-    return <GuideHalfOpen content={GUIDE_FREE_CONTENT} specialists={specialists} />;
-  }
+  if (access === "locked") redirect(GUIDE_LANDING_PATH);
   const account = await getMiraAccount();
   const stopped = await isMinor(account?.id ?? null).catch(() => false);
   return (

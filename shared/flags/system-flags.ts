@@ -30,8 +30,8 @@
  *   crons_on_aws               — pause switch for every scheduled cron (read default ON, no row
  *                              needed: shared/http/cron-platform.ts; crons_on_vercel retired 6 Dec 2026)
  *   guide_paywall              — when ON, production sells the body confidence guide
- *                              (/mira/guide, €3.99): readers who haven't bought it get its
- *                              free half (read default OFF, no row needed; non-prod builds
+ *                              (/mira/guide, €3.99): only buyers read it, anyone else goes
+ *                              to its landing page (read default OFF, no row needed; non-prod builds
  *                              always sell it: features/guide-purchase/server/paywall.ts)
  *   guide_specialists          — when ON, production shows the guide's specialist lead form
  *                              (read default OFF, no row needed; non-prod builds always show it)

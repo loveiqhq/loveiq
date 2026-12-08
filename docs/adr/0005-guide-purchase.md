@@ -26,7 +26,9 @@ page share.
   and the status route both call. "Paid" is pay to start's rule; a refund or dispute that lands
   first never unlocks.
 - Access is the guide page's question (`guideAccess()`): free half or whole guide, decided on the
-  server, so a locked reader's HTML holds none of the paid copy.
+  server, so a locked reader's HTML holds none of the paid copy. Amended 8 Dec 2026 (Mark's
+  review): no free half. A locked reader is redirected to the landing page
+  (`/guides/body-confidence`) before anything is drawn.
 - The email's private link (`/mira/guide/open?t=`) opens the guide in any browser. No account.
 - A system flag, `guide_paywall`, sells it: on outside production, off in production until set.
 
