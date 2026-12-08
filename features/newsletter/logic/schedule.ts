@@ -1,8 +1,8 @@
 /**
- * When each of the newsletter's first six emails goes out (Mark's "Send sequence and timing"
- * board, 4 Dec 2026): the welcome right after the reader is enrolled, then emails 2 to 6 on
- * Tuesdays, one a week, at the reader's send hour (10:00 or 20:00, the timing test) in their own
- * time zone.
+ * When each of the newsletter's series emails goes out (Mark's "Send sequence and timing"
+ * board, 4 Dec 2026): the welcome right after the reader is enrolled, then emails 2, 3, 5 and 6
+ * on Tuesdays, one a week, at the reader's send hour (10:00 or 20:00, the timing test) in their
+ * own time zone. Email 4 goes once, apart from the series (server/one-off.ts, Mark 8 Dec 2026).
  *
  * Each email waits for the one before it: the next is due on the first Tuesday at least
  * MIN_GAP_DAYS local days after the last went, so a welcome on a Monday is not followed the next
@@ -11,7 +11,8 @@
  * to the first slot after it: "then we pick up where we left off".
  */
 
-export const SERIES_LENGTH = 6;
+import { nextStep } from "./catalog";
+
 export const SEND_HOURS = [10, 20] as const;
 export type SendHour = (typeof SEND_HOURS)[number];
 
@@ -125,10 +126,10 @@ export interface SeriesState {
 
 export type NextSend = { step: number; at: number } | { step: number; expired: true } | null;
 
-/** The reader's next series email and when it is due; null once all six have gone. */
+/** The reader's next series email and when it is due; null once email 6 has gone. */
 export function nextSend(s: SeriesState, now: number): NextSend {
-  const step = s.step + 1;
-  if (step > SERIES_LENGTH) return null;
+  const step = nextStep(s.step);
+  if (step === null) return null;
   const pause = s.pausedUntil ?? 0;
 
   if (step === 1) {

@@ -9,8 +9,9 @@
  * 3. Send each enrolled reader their next email when it is due (logic/schedule.ts), its switch
  *    is on and they still may be emailed. An email whose switch is off, or whose destination is
  *    missing (email 6 until the State of Desire report has one), holds the reader there: the
- *    series never skips ahead. A reader who unsubscribed, paused, or dropped the sexuality topic
- *    gets nothing.
+ *    series never skips ahead. Email 4 is no step of it (Mark, 8 Dec 2026): the series goes from
+ *    email 3 to email 5. A reader who unsubscribed, paused, or dropped the sexuality topic gets
+ *    nothing.
  *
  * Each send is claimed in email_journey_send first (features/email-journeys/server/send.ts): a
  * lost email beats a double one. A claim refused for good (a bad address) moves the reader on.
@@ -29,7 +30,6 @@ import {
 import { pricingArmForReport } from "@features/pricing/logic/reportPricing";
 import { normalizeArchetypeName } from "@features/report/server/chapterTease";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
-import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { suppressionState } from "@shared/emails/suppression";
 import { buildUnsubscribeUrl, generateUnsubscribeToken } from "@shared/emails/unsubscribe-token";
@@ -40,8 +40,10 @@ import {
   BACKLOG_PER_WEEK,
   SENDER_NAME,
   SERIES,
+  SERIES_ORDER,
   STATE_OF_DESIRE_URL,
   seriesEmail,
+  waitingFor,
   type SeriesEmail,
 } from "../logic/catalog";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
@@ -55,7 +57,6 @@ import {
 import { DEFAULT_TIME_ZONE, timeZoneFor } from "../logic/time-zone";
 import {
   READING_LINKS,
-  bodyConfidenceEmail,
   fantasyEmail,
   pedalsEmail,
   readingEmail,
@@ -233,8 +234,6 @@ interface SubscriberRow {
   user_id: number;
   survey_submission_id: number;
   enrolled_at: string;
-  /** When they said yes to our emails in the test: email 4 dates the test by it. */
-  opted_in_at?: string | null;
   send_hour: SendHour;
   time_zone: string;
   series_step: number;
@@ -250,7 +249,7 @@ interface SubscriberRow {
 }
 
 const SUBSCRIBER_SELECT =
-  "id,user_id,survey_submission_id,enrolled_at,opted_in_at,send_hour,time_zone,series_step,series_sent_at,frequency,topics,paused_until," +
+  "id,user_id,survey_submission_id,enrolled_at,send_hour,time_zone,series_step,series_sent_at,frequency,topics,paused_until," +
   "app_user!newsletter_subscriber_user_id_fkey(email,first_name,processing_restricted_at)";
 
 async function liveReportToken(submissionId: number): Promise<string | null> {
@@ -333,8 +332,7 @@ function readerLinks(
 async function buildFor(
   def: SeriesEmail,
   sub: SubscriberRow,
-  common: Common,
-  nowMs: number
+  common: Common
 ): Promise<KitEmail | null> {
   const stage = def.stage;
   const link = (url: string, content: string) => newsletterLink(url, stage, content);
@@ -362,14 +360,8 @@ async function buildFor(
       });
     }
     case 4:
-      // The guide's landing page sells it; while the paywall is off it opens the guide itself.
-      return bodyConfidenceEmail({
-        ...common,
-        guideUrl: link(`${getEmailSiteUrl()}${GUIDE_LANDING_PATH}`, MAIN_LINK),
-        testedAt: sub.opted_in_at ?? null,
-        timeZone: isTimeZone(sub.time_zone) ? sub.time_zone : DEFAULT_TIME_ZONE,
-        nowMs,
-      });
+      // Never a step of the series: it goes once, apart (server/one-off.ts, Mark 8 Dec 2026).
+      return null;
     case 5: {
       const f = await reportFacts(sub.survey_submission_id);
       if (!f) return null;
@@ -441,17 +433,12 @@ async function sendNext(
   if (!(await stillYes([sub.user_id])).has(sub.user_id)) return "skipped";
   const links = readerLinks(email, def.stage);
   if (!links) return "held";
-  const built = await buildFor(
-    def,
-    sub,
-    {
-      siteUrl: getEmailSiteUrl(),
-      firstName: sub.app_user?.first_name ?? null,
-      prefsUrl: links.prefsUrl,
-      unsubscribeUrl: links.unsubscribeUrl,
-    },
-    ctx.nowMs
-  );
+  const built = await buildFor(def, sub, {
+    siteUrl: getEmailSiteUrl(),
+    firstName: sub.app_user?.first_name ?? null,
+    prefsUrl: links.prefsUrl,
+    unsubscribeUrl: links.unsubscribeUrl,
+  });
   if (!built) return "held";
 
   const target = `sub:${sub.survey_submission_id}`;
@@ -502,9 +489,11 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
   }
 
   // Read only the readers whose next email is switched on and who are not paused, welcomes
-  // first, then the rest page by page: readers waiting at a held email (email 4 until the paid
-  // guide is live) never crowd a new reader's welcome out of the read.
-  const open = SERIES.filter((s) => switches.get(s.flag)).map((s) => s.step - 1);
+  // first, then the rest page by page: readers waiting at a held email (email 6 until the State
+  // of Desire report has a page) never crowd a new reader's welcome out of the read.
+  const open = SERIES_ORDER.filter((step) => switches.get(seriesEmail(step)!.flag)).flatMap(
+    waitingFor
+  );
   const nowIso = iso(ctx.nowMs);
   const groups = [open.filter((step) => step === 0), open.filter((step) => step > 0)];
   for (const steps of groups) {

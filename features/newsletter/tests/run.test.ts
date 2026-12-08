@@ -551,22 +551,22 @@ describe("runNewsletter: sending", () => {
     expect(html(4)).not.toContain("money-back");
   });
 
-  it("sends email 4 to the guide's landing page, dated by the day the reader said yes in the test, in their zone (Mark, 7 Dec)", async () => {
+  // Mark, 8 Dec 2026: email 4 goes once, apart from the series (server/one-off.ts).
+  it("never sends email 4 in the series: after email 3 comes email 5", async () => {
     switches.add("email_nl_4");
-    // 23:30 UTC on 3 November is already 4 November in Berlin.
-    reader(1, {
-      series_step: 3,
-      series_sent_at: "2026-12-01T09:00:00.000Z",
-      opted_in_at: "2026-11-03T23:30:00.000Z",
-    });
-    await run(TUE);
-    const html = sent[0]!.html;
-    const button = new URL(/<a class="btn" href="([^"]+)"/.exec(html)![1]!.replace(/&amp;/g, "&"));
-    expect(`${button.origin}${button.pathname}`).toBe(`${SITE}/guides/body-confidence`);
-    expect(button.searchParams.get("utm_campaign")).toBe("nl_loveiq_4");
-    expect(button.searchParams.get("utm_content")).toBe("main");
-    expect(html).toContain("On 4 November you took the LoveIQ test");
-    expect(subscriber(1).series_step).toBe(4);
+    const due = { series_step: 3, series_sent_at: "2026-12-01T09:00:00.000Z" };
+    reader(1, due);
+    // Got email 4 in the series before 8 Dec.
+    reader(2, { ...due, series_step: 4 });
+    expect(await run(TUE)).toMatchObject({ sent: 0, failed: 0, held: 0 });
+    expect(send).not.toHaveBeenCalled();
+    switches.add("email_nl_5");
+    expect(await run(TUE + 15 * MIN)).toMatchObject({ sent: 2 });
+    expect(sent.map((s) => [s.to, stageOf(s)])).toEqual([
+      ["reader1@example.com", "nl_loveiq_5"],
+      ["reader2@example.com", "nl_loveiq_5"],
+    ]);
+    expect([1, 2].map((n) => subscriber(n).series_step)).toEqual([5, 5]);
   });
 });
 
