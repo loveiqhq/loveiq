@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { assessmentScope } from "@features/admin/server/ap/assessment";
 import { fetchFacts, fetchFactsFor } from "@features/admin/server/ap/facts";
-import { fetchGuideFacts } from "@features/admin/server/ap/guide";
+import { fetchGuideAllSince, fetchGuideFacts } from "@features/admin/server/ap/guide";
 import {
   DATA_START,
   beforeData,
@@ -55,6 +55,7 @@ export async function GET(request: Request) {
       sheetsOn,
       guide,
       prevGuide,
+      guideAllSince,
       survey2,
     ] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
@@ -80,9 +81,11 @@ export async function GET(request: Request) {
         logger.warn({ err }, "AP survey: the sheets' switches could not be read");
         return null;
       }),
-      // Survey 2.0's short guide (null when unreadable: the page leaves it out).
+      // The short guide (null when unreadable: the page leaves it out), and since when every run
+      // sees it (its switch, survey_guide_all; null while off or unread).
       fetchGuideFacts(filters.from, filters.to),
       cmp && !beforeData(cmp) ? fetchGuideFacts(cmp.from, cmp.to) : Promise.resolve(null),
+      fetchGuideAllSince(),
       // The Survey 2.0 test's finishers: their version, opt-in, price-test half and expert answer.
       readSurvey2(filters.from, filters.to),
     ]);
@@ -115,6 +118,7 @@ export async function GET(request: Request) {
         sheetsSeen,
         guide,
         prevGuide,
+        guideAllSince,
         survey2,
       }),
       { headers: NO_STORE }

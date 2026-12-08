@@ -28,8 +28,9 @@ Top-level step orchestration lives in `SurveyPage`:
 | `5`        | Consent       | `ConsentScreen` inside [`features/survey/ui/SurveyPage.tsx`](../features/survey/ui/SurveyPage.tsx) | Users must agree before entering the question engine.     |
 | `6`        | Survey engine | [`features/survey/ui/SurveyEngine.tsx`](../features/survey/ui/SurveyEngine.tsx)                    | Question loop, submission, retry, and pre-report handoff. |
 
-A Survey 2.0 run shows its short guide on steps `0` to `2` instead of the intro and the slides
-(see [Survey 2.0](#survey-20)); steps `5` and `6` are the same.
+A Survey 2.0 run shows its short guide on steps `0` to `2` instead of the intro and the slides,
+and so does every run while `survey_guide_all` is on (see [Survey 2.0](#survey-20)); steps `5` and
+`6` are the same.
 
 Inside `SurveyEngine`, the completion path moves through three internal phases:
 
@@ -445,9 +446,16 @@ live before checking in with us", Mark 2026-11-19).
   before you start" header (three rules, the perspective of today, privacy) on steps 0 to 2
   ([`features/survey/ui/guide/`](../features/survey/ui/guide/)), then the consent on step 5 in 2.0's
   words: the 18+ and the use of the answers, sex life included, as two ticks, and the terms in a line
-  under the buttons. The page shows the guide and consent of the version the run's questions use. The
+  under the buttons. The page shows the consent of the version the run's questions use. The
   cards record `guide_card_1..3`, `guide_back_2..3` and `guide_skip_1..3` in `funnel_event`;
   `consent_view`, `consent_back` and `survey_engine_mount` are recorded as before.
+- **The short guide for every run.** Mark (8 Dec 2026): "Ideally it is rolled out 100% to gather
+  data faster". While its own switch, `survey_guide_all`, is on, every run opens on the guide
+  ([`guideSwitch.ts`](../features/survey/server/guideSwitch.ts), read default off; `?guide=all`
+  previews it off production). Only the cards change: a classic run keeps today's consent and
+  questions, and its first card says 15 minutes (`CLASSIC_SURVEY_MINUTES`, the figure its progress
+  bar counts from), a 2.0 run's 9 (`SURVEY_2_MINUTES`). The cards record the guide's steps for
+  every run that sees them.
 - **The screens.** 62, in Mark's order (`SURVEY_2_ORDER` in
   [`features/survey/survey2/order.ts`](../features/survey/survey2/order.ts)): his 61 entries with
   16016 split in two. A question a landing card answered is dropped, as in the classic survey: 01002,
@@ -510,7 +518,9 @@ live before checking in with us", Mark 2026-11-19).
   the median time, the expert-talk requests and the pre-unlock per half of the price tests (#13,
   then the Choose your price test), each test's halves in a range that reaches it.
   The page still opens on the classic order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
-  short guide as a table of its own, read by `ap_guide_facts`; the intro's consent row leaves the
+  short guide as a section of its own, read by `ap_guide_facts`: the intro's four headline figures
+  for the guide, each with the intro's for the same range under it, the day `survey_guide_all` went
+  on (its row's last change, while it is on), and its cards. The intro's consent row leaves the
   guide's visitors out. Jarvis's
   `intro_completed` counts the guide's last card as the intro's last slide. The drop-off KPI in
   Notion (its page and its row in 📊 KPI) leaves 2.0's runs out; the digests' drop-off
@@ -520,9 +530,11 @@ live before checking in with us", Mark 2026-11-19).
   questions; on the production database since 23 Nov 2026, because the `survey-db-sync` check reads
   it), `20261124190000_survey_2_expert_question.sql` (the expert question; the same check needs it
   on the production database before a push that carries it),
-  `20261123130000_funnel_event_guide_steps.sql` (the guide's records) and
-  `20261123140000_ap_guide_facts.sql` (AP's reader for them). Each has its rollback in
-  `supabase/rollbacks/`.
+  `20261123130000_funnel_event_guide_steps.sql` (the guide's records),
+  `20261123140000_ap_guide_facts.sql` (AP's reader for them) and
+  `20261208150000_survey_guide_all_flag.sql` (the guide-for-every-run switch's row, seeded off:
+  without it the switch reads off and the admin switch API can't turn it on). Each has its rollback
+  in `supabase/rollbacks/`.
 
 ## Related Coverage
 

@@ -7,6 +7,7 @@ import { findEntitlementByToken } from "@features/pay-to-start/server/entitlemen
 import { recordSurveyPageView } from "@shared/observability/recordVisit";
 import { gatePriceTestForVisit, surveySheetsForVisit } from "@features/survey/server/sheetSwitches";
 import { survey2ForVisit } from "@features/survey/server/survey2Switch";
+import { guideForAllVisit } from "@features/survey/server/guideSwitch";
 import { PRIVATE_PAGE_METADATA } from "@shared/seo/private-page";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
@@ -69,6 +70,7 @@ interface SurveyRouteProps {
     sheets?: string | string[];
     price?: string | string[];
     order?: string | string[];
+    guide?: string | string[];
   }>;
 }
 
@@ -92,17 +94,29 @@ export default async function Page({ searchParams }: SurveyRouteProps = {}) {
   }
 
   const params =
-    searchParams ?? Promise.resolve({ sheets: undefined, price: undefined, order: undefined });
-  const [journey, sheets, gatePrice, survey2] = await Promise.all([
+    searchParams ??
+    Promise.resolve({ sheets: undefined, price: undefined, order: undefined, guide: undefined });
+  const [journey, sheets, gatePrice, survey2, guideForAll] = await Promise.all([
     payToStartJourney(headersList.get("cookie")),
     // The sheets between questions: their switches, or a staging preview (?sheets=all).
     params.then((p) => surveySheetsForVisit(p.sheets)),
     // Choose your price, on either half of the picker test: its switch, or a staging preview
     // (?price=1).
     params.then((p) => gatePriceTestForVisit(p.price)),
-    // Survey 2.0: its switch, or a staging preview (?order=survey2). One answer for the guide and
+    // Survey 2.0: its switch, or a staging preview (?order=survey2). One answer for the consent and
     // for the order a fresh run is asked, so the two never mix.
     params.then((p) => survey2ForVisit(p.order)),
+    // The short guide for every run: its switch, or a staging preview (?guide=all). It changes only
+    // the cards before the consent; the consent and the questions follow `survey2`.
+    params.then((p) => guideForAllVisit(p.guide)),
   ]);
-  return <SurveyPage journey={journey} sheets={sheets} gatePrice={gatePrice} survey2={survey2} />;
+  return (
+    <SurveyPage
+      journey={journey}
+      sheets={sheets}
+      gatePrice={gatePrice}
+      survey2={survey2}
+      guideForAll={guideForAll}
+    />
+  );
 }

@@ -19,6 +19,13 @@ export const SURVEY_2_DETAILS_QID = "00010";
  */
 export const SURVEY_2_MINUTES = 9;
 
+/**
+ * How long the classic survey takes: the 15 its progress bar counts from (SurveyProgress, since
+ * the question screen of 4 Oct 2026) and its intro says ("For ~15 min"). The short guide tells a
+ * classic run this figure when it shows the guide to every run (survey_guide_all, SurveyPage).
+ */
+export const CLASSIC_SURVEY_MINUTES = 15;
+
 /** The first of 16016's two screens: up to two of its 13 areas. Never submitted. */
 export const SURVEY_2_AREAS_QID = "16016a";
 

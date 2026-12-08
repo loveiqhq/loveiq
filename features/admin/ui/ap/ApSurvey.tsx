@@ -68,6 +68,10 @@ const TILE_INFO: Array<{ tile: string; k: string }> = [
   { tile: "intro-agreed", k: "survey.introAgreed" },
   { tile: "intro-skipped", k: "survey.introSkipped" },
   { tile: "intro-left", k: "survey.introLeft" },
+  { tile: "guide-saw", k: "survey.guideSaw" },
+  { tile: "guide-agreed", k: "survey.guideAgreed" },
+  { tile: "guide-skipped", k: "survey.guideSkipped" },
+  { tile: "guide-left", k: "survey.guideLeft" },
 ];
 
 /** Each demographic card's info card. */
@@ -271,7 +275,7 @@ export default function ApSurvey() {
                   ...(data.guide
                     ? [
                         {
-                          name: "Short guide (Survey 2.0)",
+                          name: "Short guide",
                           table: {
                             columns: [
                               { label: "Card", unit: "text" as const },
@@ -470,7 +474,7 @@ export default function ApSurvey() {
           </Card>
 
           <IntroSection data={data} />
-          {data.guide && <GuideSection data={data} cards={data.guide.cards} />}
+          {data.guide && <GuideSection data={data} guide={data.guide} />}
         </Busy>
       )}
     </>
@@ -708,14 +712,21 @@ function IntroSection({ data }: { data: SurveyPayload }) {
 }
 
 /**
- * Survey 2.0's short guide (Mark's Pre Survey Wizard): its three cards and its consent, as the
- * intro's table shows the intro's, for the runs that saw it. Recorded from its first day, so no
- * PostHog fallback and no engagement column.
+ * The short guide (Mark's Pre Survey Wizard): its four headline figures, each over the intro's for
+ * the same range, then its three cards and its consent, as the intro's table shows the intro's, for
+ * the runs that saw it: Survey 2.0's, and every run while survey_guide_all is on. Recorded from its
+ * first day, so no PostHog fallback and no engagement column.
  */
-function GuideSection({ data, cards }: { data: SurveyPayload; cards: IntroCard[] }) {
+function GuideSection({
+  data,
+  guide,
+}: {
+  data: SurveyPayload;
+  guide: NonNullable<SurveyPayload["guide"]>;
+}) {
   const [sort, setSort] =
     useState<Sort<"time" | "reachedShare" | "cont" | "skip" | "back" | "exit">>(null);
-  const rows: IntroRowData[] = cards.map((card, i) => ({
+  const rows: IntroRowData[] = guide.cards.map((card, i) => ({
     ...card,
     n: i + 1,
     time: card.medianMs,
@@ -725,11 +736,26 @@ function GuideSection({ data, cards }: { data: SurveyPayload; cards: IntroCard[]
     <Card id="guide" labelledBy="h-guide">
       <SectionHead
         id="h-guide"
-        title="Short guide (Survey 2.0)"
+        title="Short guide"
         info="survey.guide"
-        description="The cards Survey 2.0 shows in the intro's place, for the runs that saw them. Their consent row is theirs alone; the intro's leaves them out."
+        description={`The cards shown in the intro's place: to Survey 2.0's runs${guide.allSince ? `, and to every run since ${guide.allSince}` : ""}. Under each figure, the intro's for the same range. The consent row counts only these runs; the intro's leaves them out.`}
       />
       <AllTraffic note={data.narrowed} />
+      <TileGrid min={200}>
+        {guide.tiles.map((t) => (
+          <KpiTileV2
+            key={t.key}
+            tile={t}
+            // The change, then the intro's figure for the same range (the tile's foot).
+            foot
+            titles={bucketTitles(data.range.from, data.range.to)}
+            info={{
+              k: TILE_INFO.find((x) => x.tile === t.key)?.k ?? `survey.${t.key}`,
+              worked: workedOf(t) && { value: fmt(t.unit, t.value) },
+            }}
+          />
+        ))}
+      </TileGrid>
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
         <div role="table" aria-label="Short guide cards" style={{ minWidth: 1040 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: INTRO_GRID }}>
