@@ -909,7 +909,7 @@ SELECT count(*) FILTER (WHERE saw) AS saw_the_guide,
 
 /** What the four short guide tiles say about the line under them and their change. */
 const GUIDE_TILE_NOTE =
-  "Our own visit log, every visitor who saw a guide card, from Survey 2.0's first runs; someone back on another day counts again. Under it, the intro's figure for the same range, while the intro's come from our own log too (a range from 17 Oct 2026). The change is against the period before's guide, when that period had one. None of it follows the filters.";
+  "Our own visit log, every visitor who saw a guide card, from Survey 2.0's first runs; someone back on another day counts again. Under it, the intro wizard's figure for the same dates, while the intro's come from our own log too (a range from 17 Oct 2026). Once the range reaches the day every run began to see the guide (survey_guide_all's switch-on), only the landing card's visitors still skip it, so the line gives the intro wizard's figure for as many days just before that day instead, and names them (from 17 Oct 2026 at the earliest). The change is against the period before's guide, when that period had one. None of it follows the filters.";
 
 /** The tables the funnel reads, with what each gives it. */
 const FUNNEL_TABLES: FieldDef["tables"] = [
