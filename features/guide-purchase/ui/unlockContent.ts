@@ -30,6 +30,11 @@ export const UNLOCK_COPY = {
       { text: "Mira, your body confidence trained AI companion" },
     ] as ReadonlyArray<{ text: string; specialists?: true }>,
   },
+  /**
+   * Under the offer. The guide opens only for buyers (Mark, 8 Dec 2026), and a buyer on another
+   * device has no cookie: their email's link opens it there too.
+   */
+  alreadyBought: "Already bought it? Use the link in your confirmation email.",
   paymentsLabel: "Guaranteed Safe & Secure Checkout",
   why: {
     title: { lead: "Why get the ", emph: "full guide", tail: "?" },

@@ -244,6 +244,16 @@ describe("what the landing page says", () => {
     expect(document.body.textContent).not.toContain("receipt");
   });
 
+  // Mark, 8 Dec 2026: the guide opens only for buyers, and a reader without the purchase's cookie
+  // (a buyer on another device too) is sent here from /mira/guide.
+  it("tells a buyer, in the offer's card, that their email's link opens the guide", async () => {
+    render(await view());
+    const offer = document.getElementById("offer")!;
+    const line = within(offer).getByText(UNLOCK_COPY.alreadyBought);
+    expect(line.textContent).toBe("Already bought it? Use the link in your confirmation email.");
+    expect(line.closest(".glp-offer__card")).not.toBeNull();
+  });
+
   it("ends with the footer the landing pages have, outside the page's own styles (Mark, 5 Dec)", async () => {
     render(await view());
     const footer = screen.getByRole("contentinfo");

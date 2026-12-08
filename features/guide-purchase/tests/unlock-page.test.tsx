@@ -114,6 +114,16 @@ describe("the guide's paywall page", () => {
     expect(hasPaidGuide).toHaveBeenCalledWith(TOKEN);
   });
 
+  // Mark, 8 Dec 2026: the guide opens only for buyers, so a buyer on another device, without
+  // the cookie, needs to know their email's link opens it.
+  it("tells a buyer, right under the offer, where their guide is", async () => {
+    render(await view());
+    const offer = document.getElementById("offer")!;
+    expect(
+      within(offer).getByText("Already bought it? Use the link in your confirmation email.")
+    ).toBeTruthy();
+  });
+
   it("still shows the paywall when the purchase can't be checked", async () => {
     req.cookie = `__liq_gd=${TOKEN}`;
     vi.mocked(hasPaidGuide).mockRejectedValue(new Error("guide_purchase_lookup_failed"));

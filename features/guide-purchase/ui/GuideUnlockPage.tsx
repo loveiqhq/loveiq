@@ -16,7 +16,7 @@ import "@features/report/ui/paygate.css";
 import "@features/report/ui/gate/initial-unlock-gate.css";
 import "./guide-unlock.css";
 
-/** Dr. Dijana Galijašević's line from the guide's free half (CREDIBILITY): who stands behind it. */
+/** Dr. Dijana Galijašević's line from the guide (CREDIBILITY): who stands behind it. */
 export interface GuideUnlockQuote {
   label: string;
   quote: string;
@@ -173,6 +173,7 @@ export function GuideUnlockPage({
               </ul>
             </div>
           </article>
+          <p className="gup-bought">{UNLOCK_COPY.alreadyBought}</p>
         </section>
 
         <div className="iug-payments">

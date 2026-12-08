@@ -9,7 +9,8 @@ Never paste a token into Slack, Notion or a ticket: it opens the guide for whoev
 ## Pause it, or switch it on
 
 The `guide_paywall` system flag. Off (production's default): the guide is free and whole, and the
-paywall sends readers to it. On: readers who haven't bought it see the free half and the paywall.
+paywall sends readers to it. On: only buyers read it; anyone else who opens `/mira/guide` is
+sent to its landing page (`/guides/body-confidence`), which sells it (Mark, 8 Dec 2026).
 Non-production deploys always sell it.
 
 ```http
