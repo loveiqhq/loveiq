@@ -8,7 +8,9 @@
  *
  * Left out: a later no to our emails, a suppressed or frozen address (GDPR Art. 18), a reader who
  * unsubscribed, paused, dropped the sexuality topic or chose one email a week, and anyone who
- * bought the guide (refunded too). An unreadable purchase list sends nothing. Each send is claimed
+ * bought the guide (refunded too). A reader whose last newsletter email went in the last day waits
+ * a day, so a new reader's welcome and email 4 never arrive together. An unreadable purchase list
+ * sends nothing; one person's error leaves the rest to go. Each send is claimed
  * first (email_journey_send: nl_loveiq_4, sub:<survey>), and anyone with a claim on any of their
  * surveys is done, those the series sent email 4 to before 8 Dec too. At most ONE_OFF_PER_RUN a
  * run, so the few hundred go out over a few hours of the cron's 15-minute runs.
@@ -18,6 +20,7 @@ import type { Mailer } from "@shared/emails/mailer";
 import { claimAndSend } from "@features/email-journeys/server/send";
 import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
+import logger from "@shared/observability/logger";
 import { SENDER_NAME, seriesEmail } from "../logic/catalog";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
 import { bodyConfidenceEmail } from "../emails/series";
@@ -29,6 +32,7 @@ export const ONE_OFF_PER_RUN = 50;
 export const BODY_CONFIDENCE_OPTION = "Feeling more confident in my own body";
 /** PostgREST hands out at most this many rows a read. */
 const PAGE = 1000;
+const DAY = 86_400_000;
 
 export interface OneOffContext {
   resend: Mailer;
@@ -59,6 +63,7 @@ interface ReaderRow {
   frequency: string;
   paused_until: string | null;
   unsubscribed_at: string | null;
+  series_sent_at: string | null;
 }
 
 const chunks = <T>(xs: T[], size: number): T[][] =>
@@ -75,23 +80,42 @@ async function readAll<T extends { id: number }>(path: string): Promise<T[]> {
   }
 }
 
-/** The surveys among `ids` that picked body confidence at 16001 (two picks at most each). */
+interface PicksRow {
+  survey_submission_id: number;
+  answer_text: string | null;
+  answer_option?: { option_text?: string | null } | null;
+  survey_submission_answer_options?: Array<{
+    answer_option?: { option_text?: string | null } | null;
+  }> | null;
+}
+
+/**
+ * A 16001 answer's picks, wherever the survey kept them (as the admin's submission view reads
+ * them): a multiple choice answer keeps each pick in survey_submission_answer_options and none
+ * on its own row (submit_survey; every production answer, 8 Dec 2026), an older single answer
+ * on its row, and a label the option list didn't match in answer_text, joined by " | ".
+ */
+function picksOf(r: PicksRow): string[] {
+  return [
+    ...(r.survey_submission_answer_options ?? []).map((o) => o.answer_option?.option_text),
+    r.answer_option?.option_text,
+    ...(r.answer_text ?? "").split(" | "),
+  ].filter((t): t is string => Boolean(t));
+}
+
+/** The surveys among `ids` that picked body confidence at 16001: one answer row each. */
 async function pickedBodyConfidence(ids: number[]): Promise<Set<number>> {
   const picked = new Set<number>();
   for (const part of chunks(ids, 200)) {
-    const rows = await getJson<
-      Array<{
-        survey_submission_id: number;
-        answer_option?: { option_text?: string | null } | null;
-      }>
-    >(
+    const rows = await getJson<PicksRow[]>(
       `/rest/v1/survey_submission_answer?survey_submission_id=in.(${part.join(",")})` +
-        "&select=survey_submission_id,survey_question!inner(frontend_qid),answer_option!fk_ssa_answer_option(option_text)" +
+        "&select=survey_submission_id,answer_text,survey_question!inner(frontend_qid)," +
+        "answer_option!fk_ssa_answer_option(option_text)," +
+        "survey_submission_answer_options(answer_option!fk_ssao_answer_option(option_text))" +
         "&survey_question.frontend_qid=eq.16001"
     );
     for (const r of rows) {
-      if (r.answer_option?.option_text === BODY_CONFIDENCE_OPTION)
-        picked.add(r.survey_submission_id);
+      if (picksOf(r).includes(BODY_CONFIDENCE_OPTION)) picked.add(r.survey_submission_id);
     }
   }
   return picked;
@@ -103,19 +127,73 @@ async function readersOf(userIds: number[]): Promise<Map<number, ReaderRow>> {
   for (const part of chunks(userIds, 200)) {
     const rows = await getJson<ReaderRow[]>(
       `/rest/v1/newsletter_subscriber?user_id=in.(${part.join(",")})` +
-        "&select=user_id,topics,frequency,paused_until,unsubscribed_at"
+        "&select=user_id,topics,frequency,paused_until,unsubscribed_at,series_sent_at"
     );
     for (const r of rows) readers.set(r.user_id, r);
   }
   return readers;
 }
 
-/** Whether a newsletter reader's choices leave room for email 4. */
+/** Whether a newsletter reader's choices, and their last newsletter email, leave room for it. */
 function readerTakesIt(r: ReaderRow, nowMs: number): boolean {
   if (r.unsubscribed_at || !r.topics.includes("sexuality")) return false;
   if (r.paused_until && Date.parse(r.paused_until) > nowMs) return false;
+  // Never on the heels of another newsletter email: a new reader's welcome goes first.
+  if (r.series_sent_at && nowMs - Date.parse(r.series_sent_at) < DAY) return false;
   // "One email a week": the series' Tuesday email is theirs.
   return r.frequency !== "weekly";
+}
+
+interface Facts {
+  yes: Set<number>;
+  readers: Map<number, ReaderRow>;
+  buyers: Set<string | undefined>;
+}
+
+/** One person's email 4: "stop" when no email can go this run (no unsubscribe secret). */
+async function sendOne(
+  ctx: OneOffContext,
+  s: Survey,
+  facts: Facts
+): Promise<"sent" | "failed" | "skipped" | "stop"> {
+  const def = seriesEmail(4)!;
+  const email = s.app_user?.email?.trim().toLowerCase();
+  if (!email || s.app_user?.processing_restricted_at || facts.buyers.has(email)) return "skipped";
+  if (!facts.yes.has(s.user_id!)) return "skipped";
+  const reader = facts.readers.get(s.user_id!);
+  if (reader && !readerTakesIt(reader, ctx.nowMs)) return "skipped";
+  if (!(await mayEmail(email))) return "skipped";
+  const links = readerLinks(email, def.stage);
+  if (!links) return "stop";
+
+  const site = getEmailSiteUrl();
+  const built = bodyConfidenceEmail({
+    siteUrl: site,
+    firstName: s.app_user?.first_name ?? null,
+    // The topics page is a newsletter reader's; anyone else gets the plain unsubscribe page.
+    prefsUrl: reader ? links.prefsUrl : null,
+    unsubscribeUrl: reader ? links.unsubscribeUrl : links.oneClick,
+    guideUrl: newsletterLink(`${site}${GUIDE_LANDING_PATH}`, def.stage, MAIN_LINK),
+    testedAt: s.marketing_opt_in_at,
+    timeZone: await zoneOf(s.id),
+    nowMs: ctx.nowMs,
+  });
+  const outcome = await claimAndSend(
+    ctx.resend,
+    { emailKey: def.stage, target: `sub:${s.id}`, submissionId: s.id },
+    {
+      to: email,
+      email: built,
+      stage: def.stage,
+      submissionId: s.id,
+      unsubscribeUrl: links.oneClick,
+      fromName: `${SENDER_NAME} at LoveIQ`,
+      listId: LIST_ID,
+      tags: [],
+    }
+  );
+  // "retry" (a rate limit) dropped its claim: the next run tries them again.
+  return outcome === "sent" || outcome === "failed" ? outcome : "skipped";
 }
 
 export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOffRun> {
@@ -152,8 +230,11 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
       "/rest/v1/guide_purchase?guide=eq.body_confidence&status=in.(paid,refunded)&select=id,customer_email"
     ),
   ]);
-  const buyers = new Set(purchases.map((p) => p.customer_email?.trim().toLowerCase()));
-  const site = getEmailSiteUrl();
+  const facts: Facts = {
+    yes,
+    readers,
+    buyers: new Set(purchases.map((p) => p.customer_email?.trim().toLowerCase())),
+  };
 
   for (const s of fits) {
     if (run.sent + run.failed >= ONE_OFF_PER_RUN) break;
@@ -161,42 +242,16 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
       run.stoppedEarly = true;
       break;
     }
-    const email = s.app_user?.email?.trim().toLowerCase();
-    if (!email || s.app_user?.processing_restricted_at || buyers.has(email)) continue;
-    if (!yes.has(s.user_id!)) continue;
-    const reader = readers.get(s.user_id!);
-    if (reader && !readerTakesIt(reader, ctx.nowMs)) continue;
-    if (!(await mayEmail(email))) continue;
-    const links = readerLinks(email, def.stage);
-    if (!links) return run;
-
-    const built = bodyConfidenceEmail({
-      siteUrl: site,
-      firstName: s.app_user?.first_name ?? null,
-      // The topics page is a newsletter reader's; anyone else gets the plain unsubscribe page.
-      prefsUrl: reader ? links.prefsUrl : null,
-      unsubscribeUrl: reader ? links.unsubscribeUrl : links.oneClick,
-      guideUrl: newsletterLink(`${site}${GUIDE_LANDING_PATH}`, def.stage, MAIN_LINK),
-      testedAt: s.marketing_opt_in_at,
-      timeZone: await zoneOf(s.id),
-      nowMs: ctx.nowMs,
-    });
-    const outcome = await claimAndSend(
-      ctx.resend,
-      { emailKey: def.stage, target: `sub:${s.id}`, submissionId: s.id },
-      {
-        to: email,
-        email: built,
-        stage: def.stage,
-        submissionId: s.id,
-        unsubscribeUrl: links.oneClick,
-        fromName: `${SENDER_NAME} at LoveIQ`,
-        listId: LIST_ID,
-        tags: [],
-      }
-    );
-    if (outcome === "sent") run.sent++;
-    else if (outcome === "failed") run.failed++;
+    try {
+      const outcome = await sendOne(ctx, s, facts);
+      if (outcome === "stop") break;
+      if (outcome === "sent") run.sent++;
+      else if (outcome === "failed") run.failed++;
+    } catch (err) {
+      // One person's error (a read, their claim) leaves the rest to go.
+      run.failed++;
+      logger.warn({ err, submissionId: s.id }, "newsletter: email 4 failed for one person");
+    }
   }
   return run;
 }

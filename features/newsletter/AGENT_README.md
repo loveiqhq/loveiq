@@ -63,9 +63,12 @@ the series before goes on to email 5.
   survey said yes to our emails (16015) and picked "Feeling more confident in my own body"
   (16001), newsletter reader or not. Not to a later no, a suppressed or frozen address, a reader
   who unsubscribed, paused, dropped Sexuality or chose one email a week, or anyone who bought the
-  guide (refunded too); while the guide's purchases can't be read it sends nothing. One claim per
-  person (`sub:<survey>`): a retake never brings it again, nor does it go to the readers the
-  series sent it to before 8 Dec. At most `ONE_OFF_PER_RUN` (50) a run. Someone who never joined
+  guide (refunded too); while the guide's purchases can't be read it sends nothing. A reader
+  whose last newsletter email went in the last day waits a day, so a welcome and email 4 never
+  arrive together. One claim per person (`sub:<survey>`): a retake never brings it again, nor
+  does it go to the readers the series sent it to before 8 Dec. At most `ONE_OFF_PER_RUN` (50) a
+  run. The picks at 16001 are read where the survey keeps them: a multiple choice answer keeps
+  each in `survey_submission_answer_options`, none on its own row. Someone who never joined
   the newsletter gets only the unsubscribe link in the footer, to the confirm page every LoveIQ
   email uses (`/api/unsubscribe`): they have no topics to choose.
 - **The archetype is named only to a reader who already sees it** (no €1.99 gate, or past it).
@@ -110,11 +113,12 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
    (the staging commit on raw.githubusercontent.com). A trial sent through Gmail loses the
    email's phone layout.
 2. Email 4: the guide's landing page and paywall are live on production, with the
-   `guide_purchase` table (without it, each run logs "email 4's one-off send stopped" and sends
-   nothing). Mark, 8 Dec 2026: it goes once, on Thursday 10 December, to everyone who said in
+   `guide_purchase` table (without it, each run sends nothing, says "email 4 once: stopped by an
+   error" and records the cron run as an error). Mark, 8 Dec 2026: it goes once, on Thursday 10 December, to everyone who said in
    the test they want more body confidence (question 16001), as its board says, and never as a
    step of the series. Switching `email_nl_4` on starts the send: 50 a run, every 15 minutes,
-   until everyone it fits has it. Switch it off once the runs' "email 4 once: sent 0" says so.
+   until everyone it fits has it. Switch it off once the runs say "email 4 once: sent 0, failed
+   0" (an error says "stopped by an error" instead).
 3. Email 6: `STATE_OF_DESIRE_URL` in `logic/catalog.ts` names the report's page. Until then
    email 6 holds every reader at step 5, even with its switch on.
 4. The backlog: `email_nl_1` is on, and someone watches the first week's batches (sends, bounces,
@@ -130,6 +134,7 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
 - `schedule.test.ts`, `time-zone.test.ts`: when each email is due, and in which zone.
 - `run.test.ts`: the job against an in-memory database (switches, enrolling, the backlog's
   quotas, sending, holding, email 4's one-off send).
+- `cron-route.test.ts`: what the cron run's record says about email 4's one-off send.
 - `catalog.test.ts`: the series' order without email 4.
 - `preferences-route.test.ts`: `POST /api/email-preferences` and what the page shows.
 - `open-route.test.ts`: `GET /api/email-preferences/open`.

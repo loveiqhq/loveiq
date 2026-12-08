@@ -90,8 +90,8 @@ export interface NewsletterRun {
   /** Readers whose next email is due but held (its switch off, or no destination yet). */
   held: number;
   skipped: number;
-  /** Email 4, sent once apart from the series (one-off.ts). */
-  oneOff: { sent: number; failed: number };
+  /** Email 4, sent once apart from the series (one-off.ts); `error`: it stopped on one. */
+  oneOff: { sent: number; failed: number; error: boolean };
   stoppedEarly: boolean;
 }
 
@@ -434,7 +434,7 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
     failed: 0,
     held: 0,
     skipped: 0,
-    oneOff: { sent: 0, failed: 0 },
+    oneOff: { sent: 0, failed: 0, error: false },
     stoppedEarly: false,
   };
 
@@ -453,9 +453,11 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
     }
     try {
       const once = await sendBodyConfidenceOnce(ctx);
-      run.oneOff = { sent: once.sent, failed: once.failed };
+      run.oneOff = { sent: once.sent, failed: once.failed, error: false };
       if (once.stoppedEarly) run.stoppedEarly = true;
     } catch (err) {
+      // Its reads failed (the guide's purchases among them): nothing went, and the run says so.
+      run.oneOff.error = true;
       logger.warn({ err }, "newsletter: email 4's one-off send stopped");
     }
   }
