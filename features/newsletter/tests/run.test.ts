@@ -16,7 +16,7 @@ const plans = new Map<number, string>();
 const initialUnlocks = new Set<number>();
 /** An address Resend refuses, and with which status. */
 const refuse = new Map<string, number>();
-/** Tables the database can't read just now: they answer 503. */
+/** Reads the database can't answer just now (a table, or a filter in the read): 503. */
 const broken = new Set<string>();
 
 function field(row: Row, key: string): unknown {
@@ -96,7 +96,9 @@ async function fakeFetch(path: string, opts: { method?: string; body?: string } 
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   if (method === "GET") {
     reads.push(path);
-    if (broken.has(table)) return json({ message: "unavailable" }, 503);
+    if ([...broken].some((b) => b === table || path.includes(b))) {
+      return json({ message: "unavailable" }, 503);
+    }
     return json(select(table, url.searchParams));
   }
   if (method === "POST") {
@@ -743,13 +745,18 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
   const THU = Date.parse("2026-12-10T08:00:00.000Z");
   const BODY = "Feeling more confident in my own body";
   const SUBJECT = "You said you want more body confidence. So we built you a guide.";
-  /** Person n picked `option` at 16001, in their first survey unless another is named. */
-  const picked = (n: number, option = BODY, submission = 1000 + n) =>
+  /**
+   * Person n's picks at 16001, in their first survey unless another is named, kept as production
+   * keeps a multiple choice answer (submit_survey): one answer row with no option of its own, and
+   * each pick in survey_submission_answer_options.
+   */
+  const picked = (n: number, options: string[] = [BODY], submission = 1000 + n) =>
     db.survey_submission_answer!.push({
       survey_submission_id: submission,
       answer_text: null,
       survey_question: { frontend_qid: "16001" },
-      answer_option: { option_text: option },
+      answer_option: null,
+      survey_submission_answer_options: options.map((o) => ({ answer_option: { option_text: o } })),
     });
   const bought = (n: number, status: string) =>
     db.guide_purchase!.push({
@@ -764,13 +771,12 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     person(1); // said yes to our emails in the test, never joined the newsletter
     picked(1);
     reader(2); // a newsletter reader, at email 1
-    picked(2);
-    picked(2, "More pleasure or easier orgasms");
+    picked(2, ["More pleasure or easier orgasms", BODY]);
     person(3); // no answer at 16001
     person(4);
-    picked(4, "More pleasure or easier orgasms");
+    picked(4, ["More pleasure or easier orgasms"]);
     const first = await run(THU);
-    expect(first.oneOff).toEqual({ sent: 2, failed: 0 });
+    expect(first.oneOff).toEqual({ sent: 2, failed: 0, error: false });
     // The series' own counts stay the series'.
     expect(first).toMatchObject({ sent: 0, failed: 0, held: 0 });
     await run(THU + 15 * MIN);
@@ -799,6 +805,31 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     // No step of the series: the reader's series goes on from where it was.
     expect(subscriber(2)).toMatchObject({ series_step: 1, series_sent_at: iso(FRI + 5 * MIN) });
     expect(db.newsletter_subscriber).toHaveLength(1);
+  });
+
+  it("finds the pick however the survey kept it: an older single answer, or a label the option list didn't match", async () => {
+    switches.add("email_nl_4");
+    const answer = (n: number, row: Record<string, unknown>) =>
+      db.survey_submission_answer!.push({
+        survey_submission_id: 1000 + n,
+        answer_text: null,
+        survey_question: { frontend_qid: "16001" },
+        answer_option: null,
+        survey_submission_answer_options: [],
+        ...row,
+      });
+    person(1);
+    answer(1, { answer_option: { option_text: BODY } });
+    person(2);
+    answer(2, {
+      answer_text: `Something I wrote | ${BODY}`,
+      survey_submission_answer_options: [{ answer_option: { option_text: "Something else" } }],
+    });
+    // Their own words, not the option.
+    person(3);
+    answer(3, { answer_text: "I want to feel more confident in my own body" });
+    await run(THU);
+    expect(sent.map((s) => s.to)).toEqual(["reader2@example.com", "reader1@example.com"]);
   });
 
   it("dates the test in the reader's own zone, and offers the topics page only to a newsletter reader", async () => {
@@ -879,7 +910,7 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
       "reader11@example.com",
       "reader10@example.com",
     ]);
-    expect(r.oneOff).toEqual({ sent: 3, failed: 0 });
+    expect(r.oneOff).toEqual({ sent: 3, failed: 0, error: false });
   });
 
   it("goes once per person: never on an older survey's answer, and not again after a retake or after the series sent it", async () => {
@@ -914,7 +945,7 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
       marketing_opt_in: true,
       marketing_opt_in_at: iso(THU),
     });
-    picked(2, BODY, 2002);
+    picked(2, [BODY], 2002);
     await run(THU + 15 * MIN);
     expect(sent.map((s) => s.to)).toEqual(["reader2@example.com"]);
   });
@@ -942,13 +973,43 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     expect(new Set(sent.map((s) => s.to)).size).toBe(people);
   });
 
+  it("goes on past a person whose send hits an error, counts them failed and tries them again next run", async () => {
+    switches.add("email_nl_4");
+    for (let n = 1; n <= 3; n++) {
+      person(n);
+      picked(n);
+    }
+    // Person 2's time zone can't be read just now.
+    broken.add("survey_submission_id=eq.1002");
+    expect((await run(THU)).oneOff).toEqual({ sent: 2, failed: 1, error: false });
+    expect(sent.map((s) => s.to)).toEqual(["reader3@example.com", "reader1@example.com"]);
+    broken.clear();
+    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 1, failed: 0, error: false });
+    expect(sent.map((s) => s.to)).toEqual([
+      "reader3@example.com",
+      "reader1@example.com",
+      "reader2@example.com",
+    ]);
+  });
+
+  it("waits a day after a newsletter email, so a new reader's welcome and email 4 never arrive together", async () => {
+    switches.add("email_nl_1").add("email_nl_4");
+    person(1, { optedInAt: THU - H });
+    picked(1);
+    await run(THU);
+    await run(THU + 15 * MIN);
+    expect(sent.map(stageOf)).toEqual(["nl_loveiq_1"]);
+    await run(THU + DAY + 15 * MIN);
+    expect(sent.map(stageOf)).toEqual(["nl_loveiq_1", "nl_loveiq_4"]);
+  });
+
   it("counts an address Resend refused as failed, and never tries it again", async () => {
     switches.add("email_nl_4");
     person(1);
     picked(1);
     refuse.set("reader1@example.com", 422);
-    expect((await run(THU)).oneOff).toEqual({ sent: 0, failed: 1 });
-    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 0, failed: 0 });
+    expect((await run(THU)).oneOff).toEqual({ sent: 0, failed: 1, error: false });
+    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 0, failed: 0, error: false });
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -959,10 +1020,10 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     expect(reads.filter((p) => p.startsWith("/rest/v1/guide_purchase"))).toEqual([]);
     switches.add("email_nl_4");
     broken.add("guide_purchase");
-    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 0, failed: 0 });
+    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 0, failed: 0, error: true });
     expect(send).not.toHaveBeenCalled();
     expect(db.email_journey_send).toEqual([]);
     broken.delete("guide_purchase");
-    expect((await run(THU + 30 * MIN)).oneOff).toEqual({ sent: 1, failed: 0 });
+    expect((await run(THU + 30 * MIN)).oneOff).toEqual({ sent: 1, failed: 0, error: false });
   });
 });

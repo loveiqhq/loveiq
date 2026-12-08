@@ -59,9 +59,16 @@ export async function GET(request: Request) {
     });
     message =
       `enrolled ${run.enrolled.optin}+${run.enrolled.backlog}, sent ${run.sent}, failed ${run.failed}, ` +
-      `held ${run.held}, email 4 once: sent ${run.oneOff.sent}, failed ${run.oneOff.failed}` +
+      `held ${run.held}, email 4 once: ` +
+      (run.oneOff.error
+        ? "stopped by an error"
+        : `sent ${run.oneOff.sent}, failed ${run.oneOff.failed}`) +
       `${run.stoppedEarly ? ", stopped at the budget" : ""}`;
-    if (run.failed + run.oneOff.failed > 0 && run.sent + run.oneOff.sent === 0) {
+    if (run.oneOff.error) {
+      // Never a quiet "sent 0", which reads as done (features/newsletter/AGENT_README.md).
+      status = "error";
+      logger.error({ run }, "newsletter: email 4's one-off send stopped on an error");
+    } else if (run.failed + run.oneOff.failed > 0 && run.sent + run.oneOff.sent === 0) {
       status = "error";
       logger.error(
         { run },
