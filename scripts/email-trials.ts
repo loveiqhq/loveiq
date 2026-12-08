@@ -331,7 +331,7 @@ export const TRIALS: Trial[] = [
     key: "nl4",
     code: "NL4",
     name: "Newsletter email 4 · Body Confidence Guide",
-    when: "Newsletter step 4: the Tuesday after email 3, at 10:00 or 20:00 in the reader’s time zone.",
+    when: "Once, apart from the newsletter series: to everyone whose newest test picked “Feeling more confident in my own body”. Newsletter readers see this footer; everyone else gets only the unsubscribe link.",
     fromName: `${SENDER_NAME} at LoveIQ`,
     note: "Sample data (Alex). The button opens the guide’s landing page on staging until it goes live.",
     build: () =>

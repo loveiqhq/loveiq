@@ -494,6 +494,11 @@ describe("trial sends (scripts/email-trials.ts)", () => {
     expect(out.html).toContain(
       'href="https://staging.loveiq.org/guides/body-confidence?utm_source=email&amp;utm_medium=newsletter&amp;utm_campaign=nl_loveiq_4&amp;utm_content=main"'
     );
+    // Mark, 8 Dec 2026: it goes once, apart from the series (features/newsletter/server/one-off.ts).
+    const when =
+      "Once, apart from the newsletter series: to everyone whose newest test picked “Feeling more confident in my own body”. Newsletter readers see this footer; everyone else gets only the unsubscribe link.";
+    expect(out.text).toContain(`\n${when}\n`);
+    expect(out.html).not.toContain("Tuesday");
   });
 
   it("keeps every journey email's trial on the usual sender and notice", () => {
