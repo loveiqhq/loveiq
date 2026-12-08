@@ -473,8 +473,11 @@ export default function ApSurvey() {
             )}
           </Card>
 
+          {/* While every run sees the guide, it comes first: the intro then has only the landing
+              card's visitors. */}
+          {data.guide?.allSince && <GuideSection data={data} guide={data.guide} />}
           <IntroSection data={data} />
-          {data.guide && <GuideSection data={data} guide={data.guide} />}
+          {data.guide && !data.guide.allSince && <GuideSection data={data} guide={data.guide} />}
         </Busy>
       )}
     </>
@@ -712,10 +715,12 @@ function IntroSection({ data }: { data: SurveyPayload }) {
 }
 
 /**
- * The short guide (Mark's Pre Survey Wizard): its four headline figures, each over the intro's for
- * the same range, then its three cards and its consent, as the intro's table shows the intro's, for
- * the runs that saw it: Survey 2.0's, and every run while survey_guide_all is on. Recorded from its
- * first day, so no PostHog fallback and no engagement column.
+ * The short guide (Mark's Pre Survey Wizard): its four headline figures, each over the intro
+ * wizard's (the same dates, or once every run sees the guide, as many days just before that: Mark,
+ * 8 Dec 2026, "compare with the previous wizard"), then its three cards and its consent, as the
+ * intro's table shows the intro's, for the runs that saw it: Survey 2.0's, and every run while
+ * survey_guide_all is on. Recorded from its first day, so no PostHog fallback and no engagement
+ * column.
  */
 function GuideSection({
   data,
@@ -738,7 +743,7 @@ function GuideSection({
         id="h-guide"
         title="Short guide"
         info="survey.guide"
-        description={`The cards shown in the intro's place: to Survey 2.0's runs${guide.allSince ? `, and to every run since ${guide.allSince}` : ""}. Under each figure, the intro's for the same range. The consent row counts only these runs; the intro's leaves them out.`}
+        description={`The cards shown in the intro's place: to Survey 2.0's runs${guide.allSince ? `, and to every run since ${guide.allSince}` : ""}. Under each figure, the intro wizard's for the same dates${guide.allSince ? `, or, once the range reaches ${guide.allSince}, for as many days just before it` : ""}. The consent row counts only these runs; the intro's leaves them out.`}
       />
       <AllTraffic note={data.narrowed} />
       <TileGrid min={200}>

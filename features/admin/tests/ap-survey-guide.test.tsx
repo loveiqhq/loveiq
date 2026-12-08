@@ -14,7 +14,7 @@ import type { IntroFact } from "@features/admin/server/ap/facts";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import { fmt } from "@features/admin/server/ap/format";
 import { parseGuideFacts } from "@features/admin/server/ap/guide";
-import { buildSurveyPage } from "@features/admin/server/ap/survey-page";
+import { buildSurveyPage, guideCompareRange } from "@features/admin/server/ap/survey-page";
 
 import { factsFixture } from "./ap-fixtures";
 
@@ -67,14 +67,20 @@ const guide: IntroFact[] = [
 
 const page = (
   g: IntroFact[] | null,
-  opts: { prev?: IntroFact[] | null; allSince?: string | null } = {}
+  opts: {
+    prev?: IntroFact[] | null;
+    allSince?: string | null;
+    beforeAll?: { intro: IntroFact[]; guide: IntroFact[] | null } | null;
+    /** The range's first day; it always ends on DAY. */
+    from?: string;
+  } = {}
 ) =>
   buildSurveyPage({
-    facts: factsFixture({ from: DAY, to: DAY, intro }),
+    facts: factsFixture({ from: opts.from ?? DAY, to: DAY, intro }),
     previous: null,
     benchmark: factsFixture(),
     benchmarkKind: "all",
-    filters: parseFilters({ period: "custom", from: DAY, to: DAY }, "2026-11-25"),
+    filters: parseFilters({ period: "custom", from: opts.from ?? DAY, to: DAY }, "2026-11-25"),
     today: "2026-11-25",
     now: new Date("2026-11-25T10:00:00Z"),
     questions: null,
@@ -83,6 +89,7 @@ const page = (
     guide: g,
     prevGuide: opts.prev ?? null,
     guideAllSince: opts.allSince ?? null,
+    beforeAll: opts.beforeAll ?? null,
   });
 
 describe("ap_guide_facts, the guide's reader", () => {
@@ -171,10 +178,10 @@ describe("the short guide on the Survey page", () => {
     // The intro's, its guide visitors taken out: 10 on the intro and 3 from the landing card
     // began, 9 reached question 1, none skipped, 4 left.
     expect(tiles.map((t) => t.foot)).toEqual([
-      `Intro wizard: ${fmt("count", 10)}`,
-      `Intro wizard: ${fmt("pct", 9 / 13)}`,
-      `Intro wizard: ${fmt("pct", 0)}`,
-      `Intro wizard: ${fmt("pct", 4 / 13)}`,
+      `Intro wizard, same dates: ${fmt("count", 10)}`,
+      `Intro wizard, same dates: ${fmt("pct", 9 / 13)}`,
+      `Intro wizard, same dates: ${fmt("pct", 0)}`,
+      `Intro wizard, same dates: ${fmt("pct", 4 / 13)}`,
     ]);
     expect(tiles.map((t) => t.goodWhen)).toEqual(["up", "up", "down", "down"]);
     expect(tiles.every((t) => t.blocked === null)).toBe(true);
@@ -203,6 +210,51 @@ describe("the short guide on the Survey page", () => {
     ]);
   });
 
+  it("once every run sees it, sets it beside the intro wizard's for as many days just before", () => {
+    // Mark, 8 Dec 2026: "We can compare with the previous wizard that was live in the last weeks".
+    const B = "2026-11-23";
+    const before = {
+      // The intro's 30 that day; the 2.0 half's 4 guide visitors on the consent come out of it.
+      intro: [
+        fact("intro_view", { day: B, n: 30, wentOn: 27, left: 3 }),
+        fact("intro_skip_1", { day: B, n: 3 }),
+        fact("consent_view", { day: B, n: 24, wentOn: 21, left: 3 }),
+      ],
+      guide: [fact("consent_view", { day: B, n: 4, wentOn: 3, left: 1 })],
+    };
+    // On for every run since 24 Nov (Berlin), the range's one day: the day before is the intro's.
+    const tiles = page(guide, { allSince: "2026-11-24T08:00:00Z", beforeAll: before }).guide!.tiles;
+    // 30 began, 18 went on to question 1, 3 skipped, 5 left (3 on the intro, 2 on the consent).
+    expect(tiles.map((t) => t.foot)).toEqual([
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("count", 30)}`,
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("pct", 18 / 30)}`,
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("pct", 3 / 30)}`,
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("pct", 5 / 30)}`,
+    ]);
+  });
+
+  it("names those days but gives no figure when they can't be read", () => {
+    const tiles = page(guide, { allSince: "2026-11-24T08:00:00Z", beforeAll: null }).guide!.tiles;
+    expect(tiles.map((t) => t.foot)).toEqual([
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("count", null)}`,
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("pct", null)}`,
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("pct", null)}`,
+      `Intro wizard, the day before 24 Nov 2026: ${fmt("pct", null)}`,
+    ]);
+  });
+
+  it("counts those days in the line under each figure", () => {
+    // A week up to the switch-on's day: the week before it.
+    const tiles = page(guide, {
+      from: "2026-11-18",
+      allSince: "2026-11-24T08:00:00Z",
+      beforeAll: null,
+    }).guide!.tiles;
+    expect(tiles[0]!.foot).toBe(
+      `Intro wizard, the 7 days before 24 Nov 2026: ${fmt("count", null)}`
+    );
+  });
+
   it("says since when every run sees it, while its switch is on", () => {
     // The switch's last change, as a Berlin day: 23:30 UTC on 24 Nov is 25 Nov in Berlin.
     expect(page(guide, { allSince: "2026-11-24T23:30:00Z" }).guide!.allSince).toBe("25 Nov 2026");
@@ -228,7 +280,43 @@ describe("the short guide on the Survey page", () => {
   });
 });
 
-const payload = page(guide);
+describe("the days the guide's tiles read the intro wizard from", () => {
+  // On for every run from 12 Dec in Berlin.
+  const S = "2026-12-12T09:00:00Z";
+
+  it("are the same dates while the switch is off, or before it went on", () => {
+    expect(guideCompareRange({ from: "2026-12-01", to: "2026-12-07" }, null)).toBeNull();
+    expect(guideCompareRange({ from: "2026-12-01", to: "2026-12-11" }, S)).toBeNull();
+  });
+
+  it("are as many days just before the switch-on, once the range reaches it", () => {
+    expect(guideCompareRange({ from: "2026-12-12", to: "2026-12-18" }, S)).toEqual({
+      from: "2026-12-05",
+      to: "2026-12-11",
+    });
+    // A range across the switch-on: as many days as it has, all before the switch-on.
+    expect(guideCompareRange({ from: "2026-12-09", to: "2026-12-15" }, S)).toEqual({
+      from: "2026-12-05",
+      to: "2026-12-11",
+    });
+  });
+
+  it("count the switch-on in Berlin days", () => {
+    // 23:30 UTC on 11 Dec is 12 Dec in Berlin.
+    expect(
+      guideCompareRange({ from: "2026-12-12", to: "2026-12-12" }, "2026-12-11T23:30:00Z")
+    ).toEqual({ from: "2026-12-11", to: "2026-12-11" });
+  });
+
+  it("start no earlier than the intro's own records (17 Oct 2026)", () => {
+    expect(guideCompareRange({ from: "2026-10-20", to: "2026-12-18" }, S)).toEqual({
+      from: "2026-10-17",
+      to: "2026-12-11",
+    });
+  });
+});
+
+let payload = page(guide);
 vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
   useAdminFetch: (url: string) => ({
     data: url === "/api/admin/ap/survey" ? payload : null,
@@ -258,8 +346,36 @@ describe("the Survey page's short guide section", () => {
     for (const label of ["Saw the guide", "Agreed to consent", "Skipped cards", "Left before Q1"]) {
       expect(within(section).getByText(label)).toBeInTheDocument();
     }
-    expect(within(section).getByText(`Intro wizard: ${fmt("count", 10)}`)).toBeInTheDocument();
+    expect(
+      within(section).getByText(`Intro wizard, same dates: ${fmt("count", 10)}`)
+    ).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Short guide (Survey 2.0)" })).toBeNull();
+  });
+
+  it("comes after the intro wizard while only Survey 2.0's runs see it", () => {
+    render(<ApSurvey />);
+    const guideSection = screen.getByRole("region", { name: "Short guide" });
+    const introSection = screen.getByRole("region", { name: "Intro wizard" });
+    expect(
+      introSection.compareDocumentPosition(guideSection) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("comes first once every run sees it, with the intro wizard's days before the switch-on", () => {
+    payload = page(guide, { allSince: "2026-11-24T08:00:00Z", beforeAll: null });
+    try {
+      render(<ApSurvey />);
+      const guideSection = screen.getByRole("region", { name: "Short guide" });
+      const introSection = screen.getByRole("region", { name: "Intro wizard" });
+      expect(
+        guideSection.compareDocumentPosition(introSection) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        within(guideSection).getAllByText(/^Intro wizard, the day before 24 Nov 2026: /).length
+      ).toBeGreaterThan(0);
+    } finally {
+      payload = page(guide);
+    }
   });
 
   it("lists the guide's cards in a table of their own", () => {

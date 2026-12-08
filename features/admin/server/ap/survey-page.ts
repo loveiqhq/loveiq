@@ -5,10 +5,12 @@
  */
 import { assessmentScope } from "./assessment";
 import { deviceClass, type Facts, type IntroFact, type SubFact } from "./facts";
+import { addDays } from "./days";
 import { withoutGuide } from "./guide";
 import {
   bucketCaption,
   type ApFilters,
+  dayCount,
   rangeLabel,
   SURVEY_TRACKING_FROM,
   trendBuckets,
@@ -416,6 +418,11 @@ export function buildSurveyPage(input: {
    * (fetchGuideAllSince, an ISO time); null while it is off or unread.
    */
   guideAllSince?: string | null;
+  /**
+   * The intro's rows and the guide's for guideCompareRange's days, the intro wizard's last ones
+   * before every run saw the guide (null: not needed, or not read).
+   */
+  beforeAll?: { intro: IntroFact[]; guide: IntroFact[] | null } | null;
   /** The Survey 2.0 test's finishers and their expert answers (readSurvey2); null parts: unread. */
   survey2?: { rows: Survey2Row[] | null; expert: Map<number, string> | null } | null;
 }): SurveyPayload {
@@ -581,7 +588,12 @@ export function buildSurveyPage(input: {
           firstStep: "guide_card_1",
           known: () => true,
         }),
-        tiles: buildGuideTiles(facts, guideRows, input.prevGuide ?? null),
+        tiles: buildGuideTiles(
+          facts,
+          guideRows,
+          input.prevGuide ?? null,
+          introCompare(f, facts, input.guideAllSince ?? null, input.beforeAll ?? null)
+        ),
         allSince: berlinDayLabel(input.guideAllSince ?? null),
       }
     : null;
@@ -687,6 +699,56 @@ function berlinDayLabel(iso: string | null): string | null {
 }
 
 /**
+ * The days the short guide's tiles read the intro wizard's figures from (Mark, 8 Dec 2026: "We can
+ * compare with the previous wizard that was live in the last weeks"). Null: the range's own dates,
+ * while survey_guide_all is off or the range ends before the Berlin day it went on (`allSince`, an
+ * ISO time). Once the range reaches that day only the landing card's visitors skip the guide, so
+ * the intro's figures come from as many days as the range has, just before that day, and from
+ * SURVEY_TRACKING_FROM (the intro's own records) at the earliest.
+ */
+export function guideCompareRange(
+  range: Pick<ApFilters, "from" | "to">,
+  allSince: string | null
+): { from: string; to: string } | null {
+  if (!allSince || !Number.isFinite(Date.parse(allSince))) return null;
+  const on = reportingDay(new Date(allSince));
+  if (range.to < on) return null;
+  const to = addDays(on, -1);
+  const start = addDays(on, -dayCount(range.from, range.to));
+  const from = start < SURVEY_TRACKING_FROM ? SURVEY_TRACKING_FROM : start;
+  return from <= to ? { from, to } : null;
+}
+
+/** The intro wizard's figures the guide's tiles show under theirs, and how the line names them. */
+type IntroCompare = { label: string; figures: CardFigures | null };
+
+/**
+ * What the guide's tiles set their figures beside: the intro wizard's for guideCompareRange's days
+ * once every run sees the guide (no figures when those days couldn't be read), else for the same
+ * dates while the intro's come from our own records; null when there is nothing to set beside them.
+ */
+function introCompare(
+  range: Pick<ApFilters, "from" | "to">,
+  facts: Facts,
+  allSince: string | null,
+  beforeAll: { intro: IntroFact[]; guide: IntroFact[] | null } | null
+): IntroCompare | null {
+  const days = guideCompareRange(range, allSince);
+  if (days) {
+    // "the 7 days before 12 Dec 2026": the switch-on's day is the one after the last of them.
+    const n = dayCount(days.from, days.to);
+    const on = addDays(days.to, 1);
+    return {
+      label: `Intro wizard, ${n === 1 ? "the day" : `the ${n} days`} before ${rangeLabel(on, on)}`,
+      figures: beforeAll ? ownFigures(withoutGuide(beforeAll.intro, beforeAll.guide), CARDS) : null,
+    };
+  }
+  return facts.from >= SURVEY_TRACKING_FROM
+    ? { label: "Intro wizard, same dates", figures: ownFigures(facts.intro, CARDS) }
+    : null;
+}
+
+/**
  * The intro's four figures for a period: from our own records once the period starts on
  * SURVEY_TRACKING_FROM (every visitor), else from PostHog's clicks (a share of its survey
  * sessions). Null where neither can say.
@@ -779,14 +841,18 @@ function buildIntroTiles(
 
 /**
  * The short guide's four figures as headline tiles, as the intro's are, from its own records (it
- * has no PostHog days). Under each, the intro's figure for the same range (`facts.intro`, its guide
- * visitors already out), while the intro's come from our own records too; the change is against
- * the period before's guide, when that period had one.
+ * has no PostHog days). Under each, the intro wizard's figure `compare` names (introCompare: the
+ * same dates, or once every run sees the guide, as many days just before that); the change is
+ * against the period before's guide, when that period had one.
  */
-function buildGuideTiles(facts: Facts, rows: IntroFact[], prevRows: IntroFact[] | null): Tile[] {
+function buildGuideTiles(
+  facts: Facts,
+  rows: IntroFact[],
+  prevRows: IntroFact[] | null,
+  compare: IntroCompare | null
+): Tile[] {
   const now = ownFigures(rows, GUIDE_CARDS);
   const prev = hasGuideCards(prevRows) ? ownFigures(prevRows, GUIDE_CARDS) : null;
-  const intro = facts.from >= SURVEY_TRACKING_FROM ? ownFigures(facts.intro, CARDS) : null;
   const points = trendBuckets(facts.from, facts.to);
   const tile = (
     key: string,
@@ -809,7 +875,9 @@ function buildGuideTiles(facts: Facts, rows: IntroFact[], prevRows: IntroFact[] 
         )
       )
     ),
-    foot: intro ? `Intro wizard: ${fmt(unit, pick(intro))}` : "",
+    foot: compare
+      ? `${compare.label}: ${fmt(unit, compare.figures ? pick(compare.figures) : null)}`
+      : "",
     blocked: null,
     trend: "",
   });
