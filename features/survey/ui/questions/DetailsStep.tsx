@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -64,6 +65,12 @@ interface DetailsStepProps {
   countryQuestion: SurveyQuestion;
   /** Open this field: the email, after the server refused it. */
   focusField?: DetailsField;
+  /**
+   * Whether Next would move on from the open field. The engine draws Next ready only then, as on
+   * every other screen: drawn ready on the empty page, it was tapped first (88 refused Nexts from
+   * 48 readers, 28 Nov to 8 Dec).
+   */
+  onReadyChange?: (ready: boolean) => void;
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -203,6 +210,12 @@ const OptInSwitch: FC<{ on: boolean; onToggle: () => void }> = ({ on, onToggle }
 const inputClass =
   "w-full border-0 border-b-2 border-[#6b5b95] bg-transparent px-0 pb-[9px] pt-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none";
 
+/**
+ * What the faint Next waits for, read with it (SurveyEngine points the button's description here
+ * on this screen): aria-disabled alone said "dimmed" and nothing more.
+ */
+export const DETAILS_NEXT_HINT_ID = "survey-details-next-hint";
+
 const DetailsStep: FC<DetailsStepProps> = ({
   ref,
   answers,
@@ -211,15 +224,26 @@ const DetailsStep: FC<DetailsStepProps> = ({
   optInOptions,
   countryQuestion,
   focusField,
+  onReadyChange,
 }) => {
   const [active, setActive] = useState<DetailsField>(
     () => focusField ?? firstOpenStep(answers) ?? "country"
   );
   const [blocked, setBlocked] = useState<DetailsField | null>(null);
+  /** Refused Nexts so far: each one draws the line afresh, so it scrolls back and is read again. */
+  const [refusals, setRefusals] = useState(0);
+  const lineId = useId();
   /** The country search reopened over a picked country (a tap on its row). */
   const [changingCountry, setChangingCountry] = useState(false);
   const moved = useRef(false);
   const inputs = useRef<Partial<Record<DetailsField, HTMLInputElement | null>>>({});
+  /**
+   * A refused Next's line, scrolled into view: at 320 px it sat behind the sticky footer, so Next
+   * seemed to do nothing (8 Dec). The page's scroll padding (globals.css) keeps it above the footer.
+   */
+  const showLine = useCallback((el: HTMLParagraphElement | null) => {
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   const { yes, no } = optInLabels(optInOptions);
 
   // A new field to open from the engine (the email, once the server refused it): adjusted while
@@ -237,6 +261,13 @@ const DetailsStep: FC<DetailsStepProps> = ({
     moved.current = false;
     inputs.current[active]?.focus();
   }, [active]);
+
+  // Next moves on from the open field once it is filled (advanceDetails), so that is when the
+  // engine draws it ready.
+  const ready = fieldDone(active, answers);
+  useEffect(() => {
+    onReadyChange?.(ready);
+  }, [onReadyChange, ready]);
 
   useImperativeHandle(
     ref,
@@ -258,6 +289,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
           setBlocked(null);
         } else if (step.kind === "blocked") {
           setBlocked(step.field);
+          setRefusals((n) => n + 1);
         } else {
           setBlocked(null);
         }
@@ -273,6 +305,16 @@ const DetailsStep: FC<DetailsStepProps> = ({
     setBlocked(null);
   };
 
+  /**
+   * An edit to the field a Next refused takes back what that Next said: the reader is on it, and
+   * the next Next says it again if it is still missing. Left up, the line stayed under the
+   * address typed after it, up to the submit (Marcus's replay, 8 Dec).
+   */
+  const edit = (field: DetailsField, qId: string, value: string) => {
+    if (blocked === field) setBlocked(null);
+    onAnswer(qId, value);
+  };
+
   const country = text(answers[COUNTRY_QID]);
   const emailDone = fieldDone("email", answers);
   const optInOn = isOptInYes(answers[OPT_IN_QID]);
@@ -280,6 +322,9 @@ const DetailsStep: FC<DetailsStepProps> = ({
   const missing = (field: DetailsField) =>
     blocked === field ? (
       <p
+        key={refusals}
+        id={lineId}
+        ref={showLine}
         role="alert"
         className="mt-2 font-sans text-[12.5px] font-semibold leading-[18px] text-[#d92d20]"
       >
@@ -314,7 +359,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
               question={countryQuestion}
               value={country || null}
               onChange={(value) => {
-                onAnswer(COUNTRY_QID, value);
+                edit("country", COUNTRY_QID, value);
                 if (value) setChangingCountry(false);
               }}
               heading={false}
@@ -339,7 +384,9 @@ const DetailsStep: FC<DetailsStepProps> = ({
             autoComplete={email ? "email" : "nickname"}
             maxLength={field === "name" ? NAME_MAX_LENGTH : undefined}
             value={text(answers[email ? EMAIL_QID : NAME_QID])}
-            onChange={(e) => onAnswer(email ? EMAIL_QID : NAME_QID, e.target.value)}
+            onChange={(e) => edit(field, email ? EMAIL_QID : NAME_QID, e.target.value)}
+            aria-invalid={blocked === field || undefined}
+            aria-describedby={blocked === field ? lineId : undefined}
             placeholder={copy.placeholder}
             className={`${email ? "mt-[6px]" : "mt-2"} ${inputClass}`}
           />
@@ -390,7 +437,9 @@ const DetailsStep: FC<DetailsStepProps> = ({
             inputMode="text"
             autoComplete="postal-code"
             value={text(answers[POSTAL_QID])}
-            onChange={(e) => onAnswer(POSTAL_QID, e.target.value)}
+            onChange={(e) => edit("country", POSTAL_QID, e.target.value)}
+            aria-invalid={blocked === "country" || undefined}
+            aria-describedby={blocked === "country" ? lineId : undefined}
             placeholder={DETAILS_COPY.postalExample[country] ?? ""}
             className="w-full border-0 bg-transparent p-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none"
           />
@@ -405,6 +454,11 @@ const DetailsStep: FC<DetailsStepProps> = ({
 
   return (
     <div className="flex flex-col" data-survey-details>
+      {ready ? null : (
+        <span id={DETAILS_NEXT_HINT_ID} className="sr-only">
+          {DETAILS_COPY.fields[active].missing}
+        </span>
+      )}
       <h2 className="m-0 font-serif text-[22.5px] font-medium leading-[27px] tracking-[-0.2px] text-[#161021]">
         {DETAILS_COPY.titleLead}
         <span className="text-transparent" style={GRADIENT_TEXT}>

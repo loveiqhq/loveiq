@@ -4143,3 +4143,13 @@ body {
     animation: none;
   }
 }
+
+/* Survey: the sticky footer covers the bottom of the page, so a field the page scrolls to (a
+   focused field, a refused Next's red line) stops above it and the cookie bar under it. WebKit
+   does not scroll a focused field that is already in the window, so a scroll margin on the field
+   alone left it half under the footer (8 Dec). Short windows have no sticky footer. */
+@media (min-height: 501px) {
+  html:has([data-survey-footer]) {
+    scroll-padding-bottom: calc(var(--liq-consent-h, 0px) + 112px);
+  }
+}
