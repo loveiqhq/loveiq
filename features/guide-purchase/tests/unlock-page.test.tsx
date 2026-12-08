@@ -128,13 +128,14 @@ describe("the guide's paywall page", () => {
     expect(screen.getAllByText("€3.99").length).toBeGreaterThan(0);
     expect(screen.getByText("one time payment")).toBeTruthy();
     // Mark's list (7 Dec): the eight-week roadmap is out, the rest says what each part is for.
+    // Mark, 8 Dec: "The science on low body confidence, explained simply".
     const card = cardButton().closest("article")!;
     expect(
       within(card)
         .getAllByRole("listitem")
         .map((item) => item.textContent)
     ).toEqual([
-      "The science on low body confidence simply explained",
+      "The science on low body confidence, explained simply",
       "Seven step-by-step practices to more body confidence",
       "Our top books and talks on how to gain more body confidence",
       "A specialist and therapist finder",
