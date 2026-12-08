@@ -426,6 +426,21 @@ describe("edge", () => {
     ]);
   });
 
+  it("reaches the app through Origin Shield in the host's region, and S3 and the PostHog relay directly", () => {
+    for (const [t, appOrigin] of [
+      [prod.edge, "origin.aws.loveiq.org"],
+      [staging.edge, "origin.aws-staging.loveiq.org"],
+    ] as const) {
+      const origins = site(t).Origins as { DomainName: unknown; OriginShield?: unknown }[];
+      expect(origins.find((o) => o.DomainName === appOrigin)?.OriginShield).toEqual({
+        Enabled: true,
+        OriginShieldRegion: "eu-central-1",
+      });
+      for (const o of origins.filter((o) => o.DomainName !== appOrigin))
+        expect(o.OriginShield).toBeUndefined();
+    }
+  });
+
   it("never caches dynamic responses and forwards everything but Host", () => {
     const d = site(prod.edge);
     expect(d.DefaultCacheBehavior).toMatchObject({
