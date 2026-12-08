@@ -262,3 +262,39 @@ describe("the newsletter's six emails", () => {
     }
   });
 });
+
+describe("Mark's feedback of 7 Dec 2026 (#all-loveiq)", () => {
+  it.each(both())(
+    "%s: loads Lora and Manrope from the site's own font files, out of Outlook's sight",
+    (_name, email) => {
+      const block = email.html.match(
+        /<!--\[if !mso\]><!-->\n<style>([\s\S]*?)<\/style>\n<!--<!\[endif\]-->/
+      );
+      expect(block).not.toBeNull();
+      const faces = [
+        ...block![1]!.matchAll(
+          /font-family: "(\w+)";[^}]*url\("https:\/\/www\.loveiq\.org\/fonts\/([^"]+)"\)/g
+        ),
+      ];
+      expect(new Set(faces.map((f) => f[1]))).toEqual(new Set(["Lora", "Manrope"]));
+      const served = readdirSync(join(process.cwd(), "public/fonts"));
+      for (const [, , file] of faces) expect(served).toContain(file);
+    }
+  );
+
+  it("email 1 breaks the line after “behind LoveIQ.”", () => {
+    const { email } = named[1];
+    expect(email.html).toContain("one of the people behind LoveIQ.<br>You took the LoveIQ test");
+    expect(email.text).toContain("one of the people behind LoveIQ.\nYou took the LoveIQ test");
+  });
+
+  it("email 6 draws each number in a circle of its own, which the text beside it can't stretch", () => {
+    const { email } = named[6];
+    for (const n of ["1", "2", "3"])
+      expect(email.html).toMatch(
+        new RegExp(
+          `<td width="36" style="width:36px; vertical-align:top;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="width:32px; height:32px;[^"]*">${n}</td></tr></table></td>`
+        )
+      );
+  });
+});

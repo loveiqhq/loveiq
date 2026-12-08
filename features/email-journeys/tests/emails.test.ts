@@ -7,7 +7,7 @@ import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_CREDIT_CENTS } from "@features/report/logic/initialUnlock";
 import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
 import { QUESTIONS_ASKED } from "@features/report/logic/reportFacts";
-import { EMAIL_IMAGES, buttonWidth } from "../emails/kit";
+import { EMAIL_IMAGES, buttonWidth, steps } from "../emails/kit";
 import { CHAPTER_COUNT, PART_COUNT, initialReportMap } from "../emails/chapters";
 import { CREDIT, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
 import {
@@ -528,4 +528,20 @@ describe("the calls on Mark's open questions (17 Nov)", () => {
       expect(email.html).toContain("Invite a friend&nbsp;&rarr;");
     }
   );
+});
+
+describe("the step list's circles (Mark, 7 Dec 2026)", () => {
+  it("draws each disc in a table of its own, so a step's text can't stretch it into an oval", () => {
+    const html = steps([
+      { state: "done", title: "Take the test", detail: "Done." },
+      { state: "next", title: "Open your report", detail: "Two lines of text on a phone." },
+      { state: "todo", title: "Unlock the full report", detail: "All chapters." },
+    ]);
+    const discs = [
+      ...html.matchAll(
+        /<td width="36" style="width:36px; vertical-align:middle;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="[^"]*">([^<]*)<\/td><\/tr><\/table><\/td>/g
+      ),
+    ].map((m) => m[1]);
+    expect(discs).toEqual(["&#10003;", "2", "3"]);
+  });
 });
