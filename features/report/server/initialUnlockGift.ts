@@ -8,7 +8,7 @@ import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
+import { readGateRevealStamp } from "@features/attribution/server/traffic";
 
 /**
  * E07's gift (Pre-unlock; app/api/cron/initial-unlock-gift): the initial unlock given, not
@@ -108,24 +108,26 @@ export async function grantGiftedInitialUnlock({
  * skip it as every EUR 0 row; AP's price test counts it as a free claim. No Stripe, no receipt.
  *
  * POST /api/stripe/initial-unlock writes it only for an owner the gate stops while Choose your
- * price runs, so it never opens a report for anyone else. Written once: a second call finds the
+ * price runs, so it never opens a report for anyone else. Its half is the survey's own stamp, as
+ * on a sale's row (fulfillment), so a reader stamped before the picker test keeps that stamp
+ * (`fixed`, say) while choosing on their picker. Written once: a second call finds the
  * report's initial unlock and returns its id, and one at the same moment is refused by
  * payment_chosen_free_once (20261127210000) and returns the first one's. Null when it could not
  * be read or written.
  */
 export async function grantChosenFreeInitialUnlock({
   personalReportId,
+  submissionId,
   userId,
   email,
   landingVariant,
-  gateArm,
 }: {
   personalReportId: number;
+  /** The report's survey, whose `utm_tracker` stamp the row carries. */
+  submissionId: number;
   userId: number | null;
   email: string | null;
   landingVariant: string | null;
-  /** The reader's half of the picker test, whose picker they chose EUR 0 on. */
-  gateArm: GatePickerArm;
 }): Promise<number | null> {
   const initialUnlockId = async (): Promise<number | null> => {
     const existing = await serviceFetch(
@@ -139,6 +141,12 @@ export async function grantChosenFreeInitialUnlock({
     const found = await initialUnlockId();
     if (found !== null) return found;
 
+    // Null when the survey has no stamp, or it can't be read just now: the claim never waits on it.
+    const surveys = await serviceFetch(
+      `/rest/v1/survey_submission?id=eq.${submissionId}&select=utm_tracker&limit=1`
+    )
+      .then((r) => (r.ok ? (r.json() as Promise<Array<{ utm_tracker?: string | null }>>) : []))
+      .catch(() => []);
     const now = new Date().toISOString();
     const created = await serviceFetch("/rest/v1/payment", {
       method: "POST",
@@ -152,9 +160,8 @@ export async function grantChosenFreeInitialUnlock({
           plan: INITIAL_UNLOCK_PLAN,
           priceOption: "free",
           currentPrice: "0.00",
-          // Its half, as a sale's row carries it (fulfillment): the picker it was chosen on,
-          // which for a survey finished since the picker test began is the survey's own stamp.
-          gateRevealArm: gateArm,
+          // Its half, as a sale's row carries it (fulfillment): the survey's own stamp.
+          gateRevealArm: readGateRevealStamp(surveys[0]?.utm_tracker ?? null),
           landingVariant,
           // Where it was taken: the gate, as the EUR 1.99's own `unlockSource`.
           unlockSource: "report_gate",

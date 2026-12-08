@@ -61,6 +61,7 @@ import { gatePickerArmFor } from "@features/report/server/gateRevealSwitch";
 import { grantChosenFreeInitialUnlock } from "@features/report/server/initialUnlockGift";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
 import { flushAfterResponse } from "@shared/http/after-response";
+import logger from "@shared/observability/logger";
 
 const TOKEN = "rpt_abcdefghij0123456789";
 const SESSION = "02d88f31-eceb-4402-940d-c8cd98d01848";
@@ -335,6 +336,17 @@ describe("POST /api/stripe/initial-unlock — Choose your price, on either picke
     vi.mocked(gatePickerArmFor).mockResolvedValue("choose_199");
     expect((await post({ reportToken: TOKEN, priceOption: "tight399" })).status).toBe(400);
     expect(mockCreateSession).not.toHaveBeenCalled();
+    // Each refusal is logged with the pick and the half only: nothing of the reader's.
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([
+      [
+        { priceOption: "tight", pickerArm: "choose_399", amountCents: null },
+        "initial-unlock: a price the reader's picker doesn't charge (400)",
+      ],
+      [
+        { priceOption: "tight399", pickerArm: "choose_199", amountCents: null },
+        "initial-unlock: a price the reader's picker doesn't charge (400)",
+      ],
+    ]);
   });
 
   it("never charges a price the browser names: the amount counts only for the own-amount pick", async () => {
@@ -376,12 +388,13 @@ describe("POST /api/stripe/initial-unlock — Choose your price, on either picke
         enabled: true,
         url: `http://localhost/report/${TOKEN}?unlocked=initial`,
       });
+      // Its half is the survey's own stamp, which the claim reads from the survey itself.
       expect(grantChosenFreeInitialUnlock).toHaveBeenCalledWith({
         personalReportId: 99,
+        submissionId: 55,
         userId: 77,
         email: "alice@example.com",
         landingVariant: "white",
-        gateArm: arm,
       });
     }
     expect(mockCreateSession).not.toHaveBeenCalled();
@@ -402,6 +415,10 @@ describe("POST /api/stripe/initial-unlock — Choose your price, on either picke
     expect((await post({ reportToken: TOKEN, priceOption: "fair" })).status).toBe(409);
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(grantChosenFreeInitialUnlock).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      { priceOption: "fair" },
+      "initial-unlock: a pick with Choose your price off (409)"
+    );
   });
 
   it("409 before any pick is read for a reader the gate no longer stops", async () => {

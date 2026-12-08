@@ -90,6 +90,12 @@ const ALLOWED_EVENTS = [
   "initial_gate_cta_click",
   "initial_gate_back",
   "initial_gate_browser_back",
+  // Its own amount that can't be charged, its "Are you sure?" sheet's prices and how the sheet
+  // went, and a checkout it could not open
+  "initial_gate_amount_invalid",
+  "initial_gate_zero_sheet_price",
+  "initial_gate_zero_sheet_closed",
+  "initial_gate_checkout_failed",
   // The paygate's exit pages (pre: the gate's way out; full: the full report's, after the
   // EUR 1.99): seen, the reason tapped, a sentence written, Unlock pressed, and left
   "paygate_exit_viewed",
@@ -155,6 +161,9 @@ function entityTypeFor(event: AllowedEvent): string {
     case "initial_gate_cta_click":
     case "initial_gate_back":
     case "initial_gate_browser_back":
+    case "initial_gate_amount_invalid":
+    case "initial_gate_zero_sheet_price":
+    case "initial_gate_zero_sheet_closed":
     case "paygate_exit_viewed":
     case "paygate_exit_reason":
     case "paygate_exit_note":
@@ -167,6 +176,7 @@ function entityTypeFor(event: AllowedEvent): string {
     case "checkout_return_viewed":
     case "checkout_retry_clicked":
     case "checkout_abandoned_return":
+    case "initial_gate_checkout_failed":
       return "checkout";
     case "wizard_slide_advanced":
     case "wizard_map_step":

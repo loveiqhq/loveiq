@@ -180,7 +180,16 @@ describe("initialUnlockPaidCentsOf", () => {
 
 /** EUR 0 chosen on the price test's Choose your price page: no Stripe, a EUR 0 initial row. */
 describe("grantChosenFreeInitialUnlock", () => {
-  function routeFree({ existing }: { existing: unknown[] }) {
+  /** The survey's tracker as the claim reads it (survey 55's), or a failed read. */
+  function routeFree({
+    existing,
+    tracker = JSON.stringify({ gate_reveal_arm: "choose_399" }),
+    surveyStatus = 200,
+  }: {
+    existing: unknown[];
+    tracker?: string | null;
+    surveyStatus?: number;
+  }) {
     const posted: Record<string, unknown>[] = [];
     mockFetchWithTimeout.mockImplementation(
       async (url: string, options?: { body?: string; method?: string }) => {
@@ -189,6 +198,9 @@ describe("grantChosenFreeInitialUnlock", () => {
           return json([{ id: 401 }], 201);
         }
         if (url.includes("/rest/v1/payment?personal_report_id=eq.9")) return json(existing);
+        if (url.includes("/rest/v1/survey_submission?id=eq.55&select=utm_tracker")) {
+          return json([{ utm_tracker: tracker }], surveyStatus);
+        }
         throw new Error(`Unexpected fetch call: ${options?.method ?? "GET"} ${url}`);
       }
     );
@@ -199,10 +211,10 @@ describe("grantChosenFreeInitialUnlock", () => {
     const posted = routeFree({ existing: [] });
     const id = await grantChosenFreeInitialUnlock({
       personalReportId: 9,
+      submissionId: 55,
       userId: 7,
       email: "reader@example.com",
       landingVariant: "video",
-      gateArm: "choose_399",
     });
     expect(id).toBe(401);
     expect(posted).toHaveLength(1);
@@ -227,6 +239,29 @@ describe("grantChosenFreeInitialUnlock", () => {
     );
   });
 
+  // As a sale's row (fulfillment): the survey's own stamp, so a reader stamped before the picker
+  // test began keeps it, and a survey with no stamp, or one that can't be read, records none.
+  it("records the survey's own stamp as its half, or none, and claims either way", async () => {
+    const cases: Array<[string | null, number, string | null]> = [
+      [JSON.stringify({ gate_reveal_arm: "fixed" }), 200, "fixed"],
+      [JSON.stringify({ utm_source: "google" }), 200, null],
+      [null, 200, null],
+      [JSON.stringify({ gate_reveal_arm: "choose_199" }), 500, null],
+    ];
+    for (const [tracker, surveyStatus, stamp] of cases) {
+      const posted = routeFree({ existing: [], tracker, surveyStatus });
+      const id = await grantChosenFreeInitialUnlock({
+        personalReportId: 9,
+        submissionId: 55,
+        userId: 7,
+        email: "reader@example.com",
+        landingVariant: null,
+      });
+      expect(id).toBe(401);
+      expect(posted[0]?.metadata).toMatchObject({ priceOption: "free", gateRevealArm: stamp });
+    }
+  });
+
   it("adds nothing when the report holds its initial unlock already", async () => {
     const posted = routeFree({ existing: [{ id: 377 }] });
     const id = await grantChosenFreeInitialUnlock({
@@ -234,7 +269,7 @@ describe("grantChosenFreeInitialUnlock", () => {
       userId: 7,
       email: "reader@example.com",
       landingVariant: "white",
-      gateArm: "choose_199",
+      submissionId: 55,
     });
     expect(id).toBe(377);
     expect(posted).toHaveLength(0);
@@ -259,6 +294,8 @@ describe("grantChosenFreeInitialUnlock", () => {
           lookups += 1;
           return json(lookups === 1 ? [] : [{ id: 401 }]);
         }
+        if (url.includes("/rest/v1/survey_submission?id=eq.55"))
+          return json([{ utm_tracker: null }]);
         throw new Error(`Unexpected fetch call: ${options?.method ?? "GET"} ${url}`);
       }
     );
@@ -267,7 +304,7 @@ describe("grantChosenFreeInitialUnlock", () => {
       userId: 7,
       email: "reader@example.com",
       landingVariant: null,
-      gateArm: "choose_199",
+      submissionId: 55,
     });
     expect(id).toBe(401);
     expect(posts).toBe(1);
@@ -281,7 +318,7 @@ describe("grantChosenFreeInitialUnlock", () => {
       userId: 7,
       email: "fh@loveiq.org",
       landingVariant: null,
-      gateArm: "choose_199",
+      submissionId: 55,
     });
     expect(posted[0]).toEqual(expect.objectContaining({ is_test: true }));
 
@@ -294,7 +331,7 @@ describe("grantChosenFreeInitialUnlock", () => {
         userId: 7,
         email: "reader@example.com",
         landingVariant: null,
-        gateArm: "choose_199",
+        submissionId: 55,
       })
     ).toBeNull();
   });

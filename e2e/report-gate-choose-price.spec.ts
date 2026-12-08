@@ -269,6 +269,30 @@ test.describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page
     await expect(sheet).not.toContainText("€1.99");
   });
 
+  test("“Are you sure?” scrolls on a short screen instead of squeezing its guide and button", async ({
+    page,
+  }) => {
+    for (const size of [
+      { width: 568, height: 320 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto(URL_399);
+      await page.getByLabel("Your own amount in euros").fill("0");
+      await cardCta(page).click();
+      const sheet = zeroSheet(page);
+      await expect(sheet).toBeVisible();
+      const unlock = sheet.getByRole("button", { name: /^Unlock for/ });
+      expect((await unlock.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      // All three rows of the guide, none cut off by its box.
+      const guide = sheet.locator(".iug-why-choose__guide");
+      await expect(guide.getByRole("row")).toHaveCount(3);
+      expect(await guide.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(
+        1
+      );
+    }
+  });
+
   test("passes axe on the card and the box", async ({ page }) => {
     await page.goto(URL_399);
     await expect(card(page)).toBeVisible();

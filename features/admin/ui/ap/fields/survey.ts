@@ -4,6 +4,7 @@
  * production for 21 Sep – 20 Oct 2026 and gave the page's own figures for "Last 30 days"
  * (the intro's skip, back and exit columns, recorded from 17 Oct 2026, for 17 – 20 Oct).
  */
+import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { QUESTION_ORDER_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -1294,7 +1295,7 @@ SELECT count(*) AS survey_2_finishers,
       den: "The half's finishers in that half of the price test",
       mult: "× 100 for the pay rate",
     },
-    caveat: `${S2_CAVEAT} A finisher is in a half of a price test by the stamp the survey's server writes while the switch is on (gate_reveal_arm: fixed or choose; from the Choose your price test, choose_199 or choose_399); one without it is in neither row. Each test's halves show only in a range that reaches it: the price test's up to the day the Choose your price test began, that test's from that day. A sale is a paid pre-unlock above €0 (plan initial), counted once, at what was first paid; a €0 choice is no sale. So far: a later payment still counts.`,
+    caveat: `${S2_CAVEAT} A finisher is in a half of a price test by the stamp the survey's server writes while the switch is on (gate_reveal_arm: fixed or choose; from the Choose your price test, choose_199 or choose_399); one without it is in neither row. Each test's halves show only in a range that reaches it: the price test's up to the day the Choose your price test began, that test's from that day. A sale is a paid pre-unlock above €0 (plan initial), counted once, at what was first paid; a €0 choice is no sale. So far: a later payment still counts, but the price test's halves (fixed, choose) count none paid from the Choose your price test's start, as its own section does.`,
     tables: [
       ...S2_TABLES,
       {
@@ -1316,7 +1317,7 @@ SELECT count(*) AS survey_2_finishers,
       text: `${S2_FINISHERS.trimEnd()},
 -- Each finisher's first paid pre-unlock: the €1.99 Core Archetype or a chosen price above €0.
 first_pre AS (
-  SELECT DISTINCT ON (f.id) f.id, p.amount
+  SELECT DISTINCT ON (f.id) f.id, p.amount, coalesce(p.payment_date_time, p.created_date_time) AS paid_at
     FROM finishers f
     JOIN personal_report pr ON pr.survey_submission_id = f.id
     JOIN payment p ON p.personal_report_id = pr.id
@@ -1324,13 +1325,14 @@ first_pre AS (
      AND p.metadata->>'plan' = 'initial'
    ORDER BY f.id, coalesce(p.payment_date_time, p.created_date_time), p.id
 )
--- Per half, and per half of the price tests (gate_reveal_arm: fixed €1.99 or choose; then
--- choose_199 or choose_399, the Choose your price test's).
+-- Per half, and per half of the price tests (gate_reveal_arm: fixed €1.99 or choose, whose
+-- payments count until the Choose your price test began; then choose_199 or choose_399, its own).
 SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishers,
        count(fp.id) AS paid, round(100.0 * count(fp.id) / count(*), 1) AS pay_rate_pct,
        round(coalesce(sum(fp.amount), 0) / count(*), 2) AS pre_unlock_eur_per_finisher
   FROM finishers f
   LEFT JOIN first_pre fp ON fp.id = f.id
+   AND (f.tag->>'gate_reveal_arm' IN ('choose_199', 'choose_399') OR fp.paid_at < '${GATE_PICKER_START_AT}')
  WHERE f.tag->>'gate_reveal_arm' IN ('fixed', 'choose', 'choose_199', 'choose_399')
  GROUP BY 1, 2
  ORDER BY 1 DESC, 2 DESC;

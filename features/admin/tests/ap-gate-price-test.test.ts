@@ -96,7 +96,7 @@ describe("AP Payment · the pre-unlock price test", () => {
         finisher(2, { pays: [paid(6.99)] }),
         finisher(3, { pays: [paid(19.99)] }),
         finisher(4, { pays: [paid(3)] }),
-        // A sale with no pick recorded: the reader's own amount.
+        // A sale with no pick: paid on the EUR 1.99 page (Choose your price off), its own row.
         finisher(5, { pays: [paid(5)] }),
         finisher(6),
         finisher(7, { pays: [paid(1.99)] }),
@@ -117,7 +117,8 @@ describe("AP Payment · the pre-unlock price test", () => {
       ["tight", 1, 199],
       ["fair", 1, 699],
       ["support", 1, 1999],
-      ["custom", 2, 800],
+      ["custom", 1, 300],
+      [null, 1, 500],
     ]);
     // Named as Marcus's board names the picks, with this page's amounts; the EUR 1.99 tile
     // (his hotfix of 27 Nov) by its own words.
@@ -126,6 +127,7 @@ describe("AP Payment · the pre-unlock price test", () => {
       ["Fair price · €6.99", "recommended"],
       ["Support our research · €19.99", ""],
       ["Own amount · from €0.50", "avg. of what they typed"],
+      ["No pick · €1.99", "the €1.99 page, Choose your price off"],
     ]);
     expect(block.arms.map((x) => [x.name, x.sub])).toEqual([
       ["A · Fixed €1.99", "Control: today’s page"],
@@ -189,13 +191,14 @@ describe("AP Payment · the pre-unlock price test", () => {
     for (let i = 1; i <= 120; i += 1) {
       const choose = i > 60;
       const pick = choose ? picks[i - 61] : undefined;
-      const amount = pick ? price[pick] : i <= 6 ? 1.99 : 0;
+      // One more in B paid EUR 1.99 with no pick (the EUR 1.99 page): no price of the picker's.
+      const amount = pick ? price[pick] : i <= 6 || i === 120 ? 1.99 : 0;
       subs.push(finisher(i, { pays: amount > 0 ? [paid(amount)] : [] }));
       rows.push(row(i, choose ? "choose" : "fixed"));
       if (pick) choices.set(i, { option: pick, at: at(30).getTime() });
     }
     const block = build(subs, rows, choices);
-    expect(block.arms[1]!.options.map((o) => o.n)).toEqual([5, 5, 5, 5]);
+    expect(block.arms[1]!.options.map((o) => o.n)).toEqual([5, 5, 5, 5, 1]);
     expect(block.verdict).toMatch(/ and 3 free claims\. /);
     expect(block.verdict).toMatch(/the average price falls\.$/);
     expect(block.verdict).not.toContain("To call it");
@@ -328,6 +331,8 @@ describe("AP Payment · the pre-unlock price test", () => {
     expect(q).toContain("coalesce(j->>'journey', '') <> 'pay_to_start'");
     expect(q).toContain("p.metadata->>'priceOption' = 'free'");
     expect(q).toContain("p.metadata->>'plan' = 'initial'");
+    // A sale with no pick is its own line, as on the page, never 'custom'.
+    expect(q).toContain("coalesce(p.metadata->>'priceOption', 'no_pick') as pick");
     // Closed when the picker test began: nothing paid or claimed after it is this test's.
     expect(q).toContain(
       `coalesce(p.payment_date_time, p.created_date_time) < '${GATE_PICKER_START_AT}'`
@@ -450,6 +455,26 @@ describe("AP Payment · the Choose your price test (EUR 1.99 vs EUR 3.99)", () =
       ["support", 0],
       ["custom", 1],
     ]);
+  });
+
+  // Choose your price off, a reader of either half meets the EUR 1.99 page and pays with no pick:
+  // never filed as an own amount, and its row shows only when there is one.
+  it("files a sale with no pick under its own row, never the own amount", () => {
+    const block = build2(
+      [finisher2(1, { pays: [paid2(1.99)] }), finisher2(2, { pays: [paid2(4)] })],
+      [row(1, "choose_399"), row(2, "choose_399")],
+      picks2([[2, "custom"]])
+    );
+    const [a, b] = block.arms;
+    expect(b!.options.map((o) => [o.option, o.n, Math.round(o.revenue * 100)])).toEqual([
+      ["fair", 0, 0],
+      ["tight399", 0, 0],
+      ["support", 0, 0],
+      ["custom", 1, 400],
+      [null, 1, 199],
+    ]);
+    expect(b!.paid).toBe(2);
+    expect(a!.options.map((o) => o.option)).not.toContain(null);
   });
 
   it("reads out the EUR 3.99 version against today's picker, both halves' free claims beside it", () => {

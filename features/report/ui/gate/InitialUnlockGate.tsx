@@ -2,15 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  setGatePickerArm,
   setReportSubmissionContext,
   trackExperimentExposure,
+  trackInitialGateAmountInvalid,
   trackInitialGateCta,
   trackInitialGateViewed,
 } from "@features/analytics/client";
 import ScrollAnimator from "@features/landing/ui/ScrollAnimator";
 import { GATE_REVEAL_EXPERIMENT, isGateRevealArm } from "@shared/experiments/gateRevealArm";
 import { GATE_PICKER_EXPERIMENT, isGatePickerArm } from "@shared/experiments/gatePriceArm";
-import { CHOOSE_PRICE_DEFAULT } from "@features/report/logic/choosePrice";
+import {
+  CHOOSE_PRICE_CUSTOM_MIN_CENTS,
+  CHOOSE_PRICE_DEFAULT,
+  parseAmountCents,
+} from "@features/report/logic/choosePrice";
 import { isGateReveal } from "@features/report/logic/gateReveal";
 import type { InitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
 import { shieldTaps } from "./exit/exitHistory";
@@ -123,6 +129,8 @@ export default function InitialUnlockGate({
   useEffect(() => {
     if (viewedRef.current) return;
     viewedRef.current = true;
+    // The picker test's half rides on every PostHog event from here on, this view's included.
+    if (priceArm) setGatePickerArm(priceArm);
     trackInitialGateViewed({ submission_id: gate.submissionId });
     // The picker test replaced the 50/50 (by way of the price test) and has its own name, so its
     // exposure never joins the reveal's (one or the other, never both).
@@ -177,17 +185,29 @@ export default function InitialUnlockGate({
   }, [choosing, toPicker]);
 
   // Both buttons: an own amount of EUR 0 asks "Are you sure?" first, and one that can't be
-  // charged sends the reader to its field instead.
+  // charged sends the reader to its field instead, named with why.
   const unlock = (place: GateCtaPlace) => {
     if (choosing && isFreeChoice(choice)) {
       // Counted as any Unlock press is (AP's "pressed Unlock"), and shielded: a double tap's
       // second tap would land on the sheet's buttons, which open under the finger.
-      trackInitialGateCta({ place });
+      trackInitialGateCta({ place, price_option: choice.option, amount_cents: 0 });
       shieldTaps();
       setZeroFrom(place);
       return;
     }
     if (choosing && chosenCents === null) {
+      const typed = parseAmountCents(choice.amountText);
+      trackInitialGateAmountInvalid({
+        place,
+        reason:
+          typed === null
+            ? choice.amountText.trim()
+              ? "unreadable"
+              : "empty"
+            : typed < CHOOSE_PRICE_CUSTOM_MIN_CENTS
+              ? "below_min"
+              : "above_max",
+      });
       toPicker(true);
       return;
     }
@@ -249,7 +269,7 @@ export default function InitialUnlockGate({
         <GateZeroConfirm
           arm={priceArm}
           state={state}
-          onChoose={(pick) => void start(zeroFrom, pick)}
+          onChoose={(pick) => void start("zero_sheet", pick)}
           onClose={closeZero}
         />
       ) : null}
