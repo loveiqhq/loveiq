@@ -2,8 +2,8 @@
  * Who reads the whole body confidence guide (/mira/guide), and where its specialist lead form
  * shows.
  *
- * guide_paywall: the guide sells for €3.99 (sync 2 Dec 2026; option A, Fatih 4 Dec: the hero
- * and "Is this you?" stay free, the rest shows locked). It is on in local, preview and staging
+ * guide_paywall: the guide sells for €3.99 (sync 2 Dec 2026), and only a buyer reads any of it
+ * (Mark, 8 Dec 2026; the free half of 4 Dec is gone). It is on in local, preview and staging
  * builds, and in production only once its row says so (features/guide-purchase/server/paywall.ts);
  * until then the guide stays open to everyone, as it has been since 1 Dec. A reader who bought it
  * holds the purchase's token in a cookie, which opens the whole guide.
@@ -26,7 +26,7 @@ import logger from "@shared/observability/logger";
 export type GuideAccess = "full" | "locked";
 
 /**
- * "full" draws the whole guide; "locked" its free half, with the rest behind the paywall.
+ * "full" draws the whole guide; "locked" sends the reader to its landing page, which sells it.
  *
  * - The paywall off: the whole guide, for everyone.
  * - `preview` (?preview=1) outside production: the whole guide, so it can still be reviewed

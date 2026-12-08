@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { INCLUDED } from "@features/guide-landing/content";
 import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
-import { HERO, LOCKED } from "@features/guides/content/body-confidence";
+import { HERO } from "@features/guides/content/body-confidence";
 import { bodyConfidenceEmail } from "@features/newsletter/emails/series";
 
 /**
  * Mark's review of 7 Dec 2026, held on every page that sells or opens the guide: the landing
- * page, the paywall, the guide's free half and the newsletter's email 4. A decision made for one
+ * page, the paywall, the guide itself and the newsletter's email 4. A decision made for one
  * of them is made for all of them, so each line is checked on each.
  */
 
@@ -29,7 +29,6 @@ const email = bodyConfidenceEmail({
 describe("Mira, in the same words everywhere the guide is sold or read", () => {
   it.each([
     ["the guide's hero", HERO.lead],
-    ["the guide's free half", LOCKED.why],
     ["the paywall's list", UNLOCK_COPY.card.features.map((f) => f.text).join(" · ")],
     [
       "the paywall's why-cards",

@@ -71,6 +71,18 @@
   text-align: center;
 }
 
+/* Under the offer: where a buyer on another device finds their guide (Mark, 8 Dec 2026: the guide
+   opens only for buyers). #5f5a6e reads at 6.6:1 on the page's white. */
+.gup-bought {
+  margin: 16px 0 0;
+  color: #5f5a6e;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+  text-wrap: balance;
+}
+
 /* Who stands behind it, where the gate has its reviews. */
 .gup-trust {
   display: flex;

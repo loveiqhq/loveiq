@@ -4,8 +4,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { instantScroll } from "./fixtures/instant-scroll";
 
 /**
- * The body confidence guide's paywall on a real build (features/guide-purchase): the guide's free
- * half, the paywall it leads to, and the page Stripe returns buyers to. Stripe and the guide's two
+ * The body confidence guide's paywall on a real build (features/guide-purchase): who the guide
+ * opens for, its paywall, and the page Stripe returns buyers to. Stripe and the guide's two
  * checkout APIs are stood in for with page.route, so nothing is charged and no database is needed.
  *
  * Whether the guide is sold is the server's switch: `guide_paywall`, on for every non-production
@@ -16,6 +16,8 @@ import { instantScroll } from "./fixtures/instant-scroll";
  */
 const GUIDE = "/mira/guide";
 const UNLOCK = "/mira/guide/unlock";
+const LANDING = "/guides/body-confidence";
+const BOUGHT = "Already bought it? Use the link in your confirmation email.";
 const RETURN = "/mira/guide/checkout";
 const SESSION = "cs_test_e2eGuideAbcdefghijk";
 const purchase = {
@@ -51,6 +53,23 @@ async function stubPaidStatus(page: Page, asked: string[] = []) {
   });
 }
 
+/**
+ * The guide itself, stood in for. It opens only with a paid purchase's cookie (Mark, 8 Dec 2026:
+ * anyone else is sent to its landing page), which the stubbed status route never sets; these
+ * cases are about the way to it.
+ */
+async function stubGuide(page: Page) {
+  await page.route(ends(GUIDE), (route) =>
+    route.request().resourceType() === "document"
+      ? route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: "<!doctype html><html lang=en><title>The guide</title><main>The guide</main></html>",
+        })
+      : route.fallback()
+  );
+}
+
 async function blockingViolations(page: Page) {
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -58,6 +77,7 @@ async function blockingViolations(page: Page) {
     .exclude(".bg-clip-text") // gradient text: axe cannot evaluate variable-contrast gradients
     .exclude(".rpg-gradient") // the gate's gradient words, for the same reason
     .exclude(".iug-hero__emph")
+    .exclude(".glp-grad") // the landing page's gradient words, for the same reason
     .analyze();
   return results.violations
     .filter((v) => v.impact === "critical" || v.impact === "serious")
@@ -84,18 +104,22 @@ test.describe("the guide while it isn't sold", () => {
 });
 
 test.describe("the guide while it's sold", () => {
-  test("shows its free half, each locked part leading to the paywall", async ({ page }) => {
+  // Mark, 8 Dec 2026: no part of the guide is readable without paying.
+  test("sends a reader who hasn't bought it to its landing page, none of the guide shown", async ({
+    page,
+  }) => {
     test.skip(!(await guideIsSold(page)), "this server gives the guide away");
-    await go(page, GUIDE);
-    const unlock = page.locator(`a[href="${UNLOCK}"]`);
-    expect(await unlock.count()).toBeGreaterThanOrEqual(3);
-    // Mira's links to a practice land on its name, on the lock.
-    await expect(page.locator("#practice-7")).toContainText("Slow touch with a partner");
-    await unlock.first().click();
-    await expect(page).toHaveURL(ends(UNLOCK));
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(
-      "more body confidence in sex"
-    );
+    // Mira's links to a practice too: the browser keeps their #practice-7 across the redirect.
+    await go(page, `${GUIDE}#practice-7`);
+    await expect(page).toHaveURL(new RegExp(`${LANDING}(#practice-7)?$`));
+    await expect(page.locator("#practice-7")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Get my guide/ })).toBeVisible();
+    await expect(page.getByText(BOUGHT)).toBeVisible();
+  });
+
+  test("tells a buyer on its paywall where their guide is", async ({ page }) => {
+    test.skip(!(await guideIsSold(page)), "this server gives the guide away");
+    await expect(page.locator("#offer").getByText(BOUGHT)).toBeVisible();
   });
 
   test("its sticky button opens checkout for the price shown, then the guide", async ({ page }) => {
@@ -118,6 +142,7 @@ test.describe("the guide while it's sold", () => {
       });
     });
     await stubPaidStatus(page);
+    await stubGuide(page);
     await go(page, UNLOCK);
     const sticky = page.getByRole("button", { name: /Unlock for €3\.99 now/ });
     await expect(sticky).toBeInViewport();
@@ -133,12 +158,12 @@ test.describe("the guide while it's sold", () => {
     });
   });
 
-  test("the free half and the paywall have no serious accessibility violations", async ({
+  test("the landing page and the paywall have no serious accessibility violations", async ({
     page,
   }) => {
     test.skip(!(await guideIsSold(page)), "this server gives the guide away");
     await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const path of [GUIDE, UNLOCK]) {
+    for (const path of [LANDING, UNLOCK]) {
       await go(page, path);
       expect(await blockingViolations(page), path).toEqual([]);
     }
@@ -151,6 +176,7 @@ test.describe("the page Stripe returns guide buyers to", () => {
   }) => {
     const asked: string[] = [];
     await stubPaidStatus(page, asked);
+    await stubGuide(page);
     await go(page, `${RETURN}?session_id=${SESSION}`);
     await expect(page.getByText("Payment complete.")).toBeVisible();
     await expect(page).toHaveURL(ends(RETURN));

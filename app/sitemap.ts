@@ -24,14 +24,15 @@ const later = (a: string, b: string) => (a > b ? a : b);
 const newestTermDay = glossaryTerms.map(termLastModified).reduce(later, GLOSSARY_REVISED);
 
 // /survey and /report are intentionally excluded — disallowed in robots.ts.
-// Mira, the AI coach: its chat and its body confidence guide (indexed since 3 Dec 2026).
+// Mira, the AI coach: its chat (indexed since 3 Dec 2026). Its body confidence guide is left out:
+// while it sells, only a buyer reads it (Mark, 8 Dec 2026) and everyone else, a crawler too, is
+// redirected to its landing page.
 const mainPages: Page[] = [
   { path: "/about", lastModified: "2026-07-05" },
   // The index lists every term, so a term's edit changes it too.
   { path: "/glossary", lastModified: later("2026-12-04", newestTermDay) },
   { path: "/trust-zone", lastModified: "2026-11-05" },
   { path: "/mira", lastModified: "2026-12-03" },
-  { path: "/mira/guide", lastModified: "2026-12-03" },
 ];
 
 // Legal pages are indexable on purpose: they are original text, people search

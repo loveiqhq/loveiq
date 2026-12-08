@@ -28,14 +28,17 @@ vi.mock("@features/guides/ui/track", async (actual) => ({
   ...(await actual<typeof import("@features/guides/ui/track")>()),
   trackGuide: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn((to: string) => {
+    throw new Error(`NEXT_REDIRECT ${to}`);
+  }),
+}));
 
 import MiraGuidePage, { dynamic, metadata } from "@/app/mira/guide/page";
 import * as COPY from "@features/guides/content/body-confidence";
 import * as LISTS from "@features/guides/content/body-confidence-lists";
 import { NAV_SECTIONS } from "@features/guides/content/body-confidence-lists";
-import { GUIDE_SECTIONS, PRACTICE_OUTLINE } from "@features/guides/outline";
 import { guideAccess, showSpecialists } from "@features/guides/server/access";
-import { GUIDE_FREE_CONTENT } from "@features/guides/server/content";
 import { contrast, gradientColours } from "@shared/testing/contrast";
 
 /** The guide's page (/mira/guide): who sees what, and the anchors Mira links to. */
@@ -47,68 +50,6 @@ const page = async (searchParams: Record<string, string> = {}) =>
   new DOMParser().parseFromString(renderToString(await view(searchParams)), "text/html");
 
 const TOKEN = `gde_${"t".repeat(32)}`;
-
-/** What the outline may show anywhere (features/guides/outline.ts): practice names, stages… */
-const OUTLINE = new Set<string>([
-  ...PRACTICE_OUTLINE.flatMap((p) => [p.name, p.time, p.when, p.stage]),
-  ...GUIDE_SECTIONS.map((s) => s.title),
-  ...NAV_SECTIONS.map(([, label]) => label),
-]);
-
-/** Every string in a piece of content, however deep. */
-function strings(v: unknown, out: string[] = []): string[] {
-  if (typeof v === "string") out.push(v);
-  else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
-  else if (v && typeof v === "object") Object.values(v).forEach((x) => strings(x, out));
-  return out;
-}
-
-/** The free half's own words: the sources footer names the same papers the theory cites. */
-const FREE = strings(GUIDE_FREE_CONTENT).join("\n");
-
-/**
- * Every string of the sections the free half locks (the theory, Mira's card, the practices and
- * their roadmap, the library, the specialists), long enough to be the guide's own words, less
- * what the free half says itself.
- */
-function lockedLines(): string[] {
-  const out: string[] = [];
-  const walk = (v: unknown) => {
-    for (const s of strings(v)) {
-      if (s.length < 20 || s.startsWith("/") || s.startsWith("http")) continue;
-      if (!OUTLINE.has(s) && !FREE.includes(s)) out.push(s);
-    }
-  };
-  [
-    COPY.THEORY,
-    COPY.MIRA_PREVIEW,
-    COPY.PRACTICE_COPY,
-    COPY.LIBRARY_COPY,
-    COPY.SPECIALISTS,
-    LISTS.PRACTICES,
-    LISTS.STAGES,
-    LISTS.WEEKS,
-    LISTS.WHY_TABS,
-    LISTS.SHIFTS,
-    LISTS.MORE_BELIEFS,
-    LISTS.CHAT_START,
-    LISTS.CHAT_START_CHIPS,
-    LISTS.LIBRARY,
-    LISTS.LIBRARY_TABS,
-    LISTS.TOP3,
-    LISTS.PAPERS,
-    LISTS.SPECIALIST_EXAMPLES,
-    LISTS.MATCH_QUESTIONS,
-  ].forEach(walk);
-  return out;
-}
-
-/** What a page says, decoded: its text and every attribute's value (alt, aria-label, href…). */
-const said = (doc: Document) =>
-  [
-    doc.documentElement.textContent ?? "",
-    ...[...doc.querySelectorAll("*")].flatMap((el) => [...el.attributes].map((a) => a.value)),
-  ].join("\n");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -237,49 +178,15 @@ describe("the guide's page", () => {
   });
 });
 
-describe("the guide's free half (guide_paywall on, not bought)", () => {
+// Mark, 8 Dec 2026: no part of the guide is readable without paying; its landing page sells it.
+describe("a reader who hasn't bought the guide while it sells (guide_paywall on)", () => {
   beforeEach(() => vi.mocked(guideAccess).mockResolvedValue("locked"));
 
-  it("shows the hero, Is this you? and the help, and a lock wherever the menu and Mira point", async () => {
-    const doc = await page();
-    expect(doc.querySelector("h1")?.textContent).toBe("Your guide to more body confidence in sex");
-    expect(doc.getElementById("for-you")?.textContent).toContain(COPY.FOR_YOU.title);
-    expect(doc.body.textContent).toContain(COPY.HELP.title);
-    expect(doc.querySelector("footer")?.textContent).toContain(COPY.SOURCES.note);
-    for (const [id] of NAV_SECTIONS) expect(doc.getElementById(id), id).not.toBeNull();
-    expect(doc.getElementById("chat"), "Mira's card").not.toBeNull();
-    for (const p of PRACTICE_OUTLINE) {
-      expect(doc.getElementById(`practice-${p.number}`)?.textContent, p.name).toContain(p.name);
-    }
+  it("is sent to the guide's landing page, before any of the guide is drawn", async () => {
+    await expect(view()).rejects.toThrow("NEXT_REDIRECT /guides/body-confidence");
   });
 
-  it("sends every lock to the paywall, at the price on sale", async () => {
-    const doc = await page();
-    const links = [...doc.querySelectorAll('a[href="/mira/guide/unlock"]')];
-    expect(links).toHaveLength(4);
-    // "Unlock" is the paywall's own button word (house voice); the guide's links say "Get".
-    for (const a of links) expect(a.textContent).toContain("Get the full guide · €3.99");
-  });
-
-  it("holds none of the locked sections' words: theory, practice steps, library, Mira's first words", async () => {
-    const text = said(await page());
-    expect(lockedLines().filter((line) => text.includes(line))).toEqual([]);
-  });
-
-  it("would catch it: the whole guide says over a hundred of those lines", async () => {
-    vi.mocked(guideAccess).mockResolvedValue("full");
-    const text = said(await page());
-    expect(lockedLines().filter((line) => text.includes(line)).length).toBeGreaterThan(100);
-  });
-
-  it("asks no rating of a guide not yet read", async () => {
-    expect(said(await page())).not.toContain(COPY.RATE.label);
-  });
-
-  it("leaves the specialists' lock out where they may not show", async () => {
-    vi.mocked(showSpecialists).mockResolvedValue(false);
-    const doc = await page();
-    expect(doc.getElementById("experts")).toBeNull();
-    expect(doc.querySelectorAll('a[href="/mira/guide/unlock"]')).toHaveLength(3);
+  it("is sent there with ?preview=1 too: only the access check opens the guide", async () => {
+    await expect(view({ preview: "1" })).rejects.toThrow("NEXT_REDIRECT /guides/body-confidence");
   });
 });

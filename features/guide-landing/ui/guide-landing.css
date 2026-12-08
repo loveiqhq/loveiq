@@ -1299,6 +1299,17 @@
   color: #2e7d5b;
 }
 
+/* Where a buyer on another device finds their guide: /mira/guide sends a reader without the
+   purchase's cookie here (Mark, 8 Dec 2026). #5f5a6e reads at 6.6:1 on the card's white. */
+.glp-offer__bought {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #5f5a6e;
+  text-align: center;
+  text-wrap: balance;
+}
+
 /* A practice page from the guide, blurred under a lock. */
 .glp-preview {
   position: relative;

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { GUIDE_GUARANTEE_DAYS, guideEuros } from "@features/guide-purchase/logic/journey";
+import { UNLOCK_COPY } from "@features/guide-purchase/ui/unlockContent";
 import { ScrollStrip } from "@features/guides/ui/ScrollStrip";
 import { LoveIQMark } from "@shared/ui/branding/LoveIQBrand";
 import {
@@ -434,6 +435,8 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
                   <ShieldCheck size={16} />
                   <span>{guarantee} · No questions asked</span>
                 </div>
+                {/* /mira/guide sends a reader without the purchase's cookie here (Mark, 8 Dec 2026). */}
+                <p className="glp-offer__bought">{UNLOCK_COPY.alreadyBought}</p>
               </div>
             </div>
             <PracticePreview />
