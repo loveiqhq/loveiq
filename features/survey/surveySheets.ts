@@ -46,8 +46,8 @@ export interface SurveySheetDef {
    */
   survey2Placement: SurveySheetPlacement;
   /**
-   * The sheet names a price (EUR 1.99, the State of Desire report). A reader who paid before
-   * the survey never sees one.
+   * The sheet speaks of a price (EUR 1.99, the State of Desire report, choosing your price). A
+   * reader who paid before the survey never sees one.
    */
   priced: boolean;
   /** A bottom sheet over the question, or a full screen with Previous and Next (the map). */
@@ -67,7 +67,9 @@ export interface SurveySheetDef {
  * 4. Halfway, after 11003 "During sex, I focus more on the other person's pleasure…" (32/62).
  * 5. State of Desire, after 16005 "Which of these best describes where your sexuality feels
  *    right now?"
- * 6. The report map, when three questions are left: true in every classic order.
+ * 6. The report map, when three questions are left: true in every classic order. Since 8 Dec
+ *    2026 it is Mark's "How to read your report", which tells the reader they choose their price
+ *    (CHOOSE_PRICE_SHEETS).
  *
  * Survey 2.0 (his Survey Review, 19 Nov 2026) has its own spot for each (`survey2Placement`):
  * Trustpilot after 03013, science after 02004, the expert after 03012, halfway after 14021,
@@ -136,15 +138,26 @@ export function placementFor(
 export const SURVEY_SHEET_IDS: readonly SurveySheetId[] = SURVEY_SHEETS.map((s) => s.id);
 
 /**
- * The two sheets that tell the reader what EUR 1.99 opens: the halfway sheet and the report
- * map. They are the survey's half of Mark's 50/50 of his new EUR 1.99 page
- * (shared/experiments/gateRevealArm.ts). Every reader meets them, in the words of the page that
- * follows (his write-up, 16 Nov): before his new page the Core Archetype is free and the Light
- * Report costs EUR 1.99; before today's page the Core Archetype is in the EUR 1.99. They run
- * only while that test does (server/sheetSwitches.ts); a staging preview (`?sheets=`) still
- * shows them.
+ * The sheet that tells the reader what EUR 1.99 opens: the halfway sheet, the survey's half of
+ * Mark's 50/50 of his new EUR 1.99 page (shared/experiments/gateRevealArm.ts). Every reader met
+ * it in the words of the page that follows (his write-up, 16 Nov): before his new page the Core
+ * Archetype is free and the Light Report costs EUR 1.99; before today's page the Core Archetype
+ * is in the EUR 1.99. It runs only while that test does and Choose your price doesn't
+ * (server/sheetSwitches.ts, SurveyEngine); a staging preview (`?sheets=`) still shows it then.
+ * The report map was the other one until 8 Dec 2026 (CHOOSE_PRICE_SHEETS).
  */
-export const GATE_TEST_SHEETS: ReadonlySet<SurveySheetId> = new Set(["halfway", "reportMap"]);
+export const GATE_TEST_SHEETS: ReadonlySet<SurveySheetId> = new Set(["halfway"]);
+
+/**
+ * The sheet that tells the reader they choose their price: the report map as Mark redrew it,
+ * "How to read your report" (#all-loveiq, 8 Dec 2026: "replace the current one that shows a
+ * price"). Its words are true only of Choose your price (shared/experiments/gatePriceArm.ts),
+ * where both halves of the picker test choose, so it runs only while that switch is on
+ * (`report_gate_choose_price`, server/sheetSwitches.ts) and the visit's survey chooses its price
+ * (SurveyEngine's `gatePrice`), whatever a preview asks. Off, every reader meets the fixed EUR 1.99
+ * page, and nobody meets the map.
+ */
+export const CHOOSE_PRICE_SHEETS: ReadonlySet<SurveySheetId> = new Set(["reportMap"]);
 
 /**
  * Sheets taken out of the survey: no reader meets one, whatever its switch says

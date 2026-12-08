@@ -12,8 +12,9 @@ import type { GateRevealArm } from "../shared/experiments/gateRevealArm";
 
 /**
  * The sheets between questions (Mark's "Survey & Report Components", 11 Nov 2026) in a real
- * browser, through the `?sheets=all` preview (the production build allows it only where the
- * test server sets SURVEY_SHEETS_PREVIEW=1, see playwright.config.ts): each opens at its
+ * browser, through the `?sheets=all` preview, and `&price=1` for the report map, which opens only
+ * while Choose your price runs (the production build allows both only where the test server sets
+ * SURVEY_SHEETS_PREVIEW=1, see playwright.config.ts): each opens at its
  * question with the board's words and shape, Keep going carries on, it opens once per run,
  * its motion is finished within a second and is absent under reduced motion, and axe finds
  * nothing on it.
@@ -47,13 +48,15 @@ const RESPOND = "The other person starts things — I respond to them";
 /**
  * A run resumed on the question at `index`, answered (with `answer` if given), in one half of
  * Mark's 50/50 of the new EUR 1.99 page (`gate`, the new page's unless named): the half decides
- * how the halfway sheet and the report map tell the offer (Mark, 16 Nov).
+ * how the halfway sheet tells the offer (Mark, 16 Nov). `choosesPrice` previews Choose your
+ * price (`?price=1`), the only page the report map speaks of (Mark's redraw, 8 Dec 2026).
  */
 async function onQuestion(
   page: Page,
   index: number,
   answer?: unknown,
-  gate: GateRevealArm = "reveal"
+  gate: GateRevealArm = "reveal",
+  choosesPrice = false
 ): Promise<void> {
   for (const p of [
     "**/api/survey-partial",
@@ -83,7 +86,7 @@ async function onQuestion(
     { index, qId: q.qId, value: answer ?? answerFor(q), arm: ARM }
   );
   // Sheet 4 (halfway) is out of the survey since 25 Nov 2026; named, the preview still shows it.
-  await page.goto("/survey?sheets=all,halfway");
+  await page.goto(`/survey?sheets=all,halfway${choosesPrice ? "&price=1" : ""}`);
   await expect(page.getByRole("heading", { name: q.question, exact: true })).toBeVisible({
     timeout: 20_000,
   });
@@ -339,16 +342,13 @@ test.describe("Survey: the sheets between questions", () => {
 
   test("report map: three questions left, the report's own 17 chapters", async ({ page }) => {
     const at = ASKED.length - 4;
-    await onQuestion(page, at);
+    await onQuestion(page, at, undefined, "reveal", true);
     await next(page).click();
     const root = sheetRoot(page, "reportMap");
     await expect(root.getByRole("dialog")).toBeVisible();
     await expect(root).toContainText("3 questions left");
     await expect(root).toContainText("6 Parts,");
     await expect(root).toContainText("17 Chapters");
-    await expect(root).toContainText(
-      /your Light Report\s*also opening part of each featured chapter\./
-    );
     // Readable on a desktop: drawn 238px wide from 640px, 156px on a phone (Mark, 12 Nov).
     const map = (await root.locator("[data-report-map] > div").boundingBox())!;
     if (page.viewportSize()!.width >= 640) expect(map.width).toBeGreaterThanOrEqual(230);
@@ -373,8 +373,8 @@ test.describe("Survey: the sheets between questions", () => {
   });
 
   // Mark's write-up of his 50/50 (16 Nov): the half that meets today's EUR 1.99 page, which shows
-  // no archetype, gets his versions of the halfway sheet and the map, with the Core Archetype in
-  // the EUR 1.99 instead of free.
+  // no archetype, gets his version of the halfway sheet, with the Core Archetype in the EUR 1.99
+  // instead of free.
   test("halfway, today's page's half: one locked step sells the Core Archetype for €1.99", async ({
     page,
   }) => {
@@ -403,29 +403,31 @@ test.describe("Survey: the sheets between questions", () => {
     ).toBeVisible();
   });
 
-  test("report map, today's page's half: the Core Archetype in the €1.99, and three reasons", async ({
+  // Mark's "How to read your report" (#all-loveiq, 8 Dec 2026): "replace the current one that
+  // shows a price". The Light Report's chapters carry a price tag, and the legend says the reader
+  // chooses the price.
+  test("report map: no amount, a price tag on the Light Report's four chapters", async ({
     page,
   }) => {
     const at = ASKED.length - 4;
-    await onQuestion(page, at, undefined, "control");
+    await onQuestion(page, at, undefined, "control", true);
     await next(page).click();
     const root = sheetRoot(page, "reportMap");
     await expect(root.getByRole("dialog")).toBeVisible();
-    const core = root.locator('[data-map-row-id="core_archetype"]');
-    await expect(core).toHaveAttribute("data-map-row", "priced");
-    await expect(core).toContainText("€1.99");
-    await expect(root.locator('[data-map-row="free"]')).toHaveCount(0);
-    await expect(root).not.toContainText("for free");
-    await expect(root).toContainText(
-      "Unlock your Core Archetype, and part of each featured chapter."
+    await expect(root.getByRole("img", { name: "Choose your price" })).toHaveCount(4);
+    await expect(root.locator('[data-map-row-id="core_archetype"]')).toHaveAttribute(
+      "data-map-row",
+      "priced"
     );
-    for (const reason of [
-      "Feel more confident in bed",
-      "Ask for what you want, without shame",
-      "Bring your desire back when it fades",
-    ])
-      await expect(root).toContainText(reason);
-    await saveShot(page, "6-report-map-today");
+    await expect(root.locator('[data-map-row="free"]')).toHaveCount(0);
+    await expect(root.getByText("Free", { exact: true })).toHaveCount(0);
+    await expect(root).not.toContainText("€");
+    await expect(root.getByText("You choose the price", { exact: true })).toBeVisible();
+    await expect(root).toContainText(
+      "Unlock your Light Report for what feels fair to you, even for free. It also opens part of each featured chapter."
+    );
+    await expect(root).toContainText("The full report unlocks all chapters.");
+    await saveShot(page, "6-report-map-choose");
     await settle(page);
     await animationsDone(root);
     // The map and its legend: the footer below them is every question's own (progress strip,
@@ -434,6 +436,16 @@ test.describe("Survey: the sheets between questions", () => {
       .include('[data-survey-sheet="reportMap"] [data-lenis-prevent]')
       .analyze();
     expect(results.violations).toEqual([]);
+  });
+
+  test("report map: stays closed while nobody chooses their price", async ({ page }) => {
+    const at = ASKED.length - 4;
+    await onQuestion(page, at);
+    await next(page).click();
+    await expect(
+      page.getByRole("heading", { name: ASKED[at + 1]!.question, exact: true })
+    ).toBeVisible();
+    await expect(sheetRoot(page, "reportMap").getByRole("dialog")).toHaveCount(0);
   });
 
   test("under reduced motion nothing moves, the numbers stand, and axe finds nothing", async ({

@@ -358,8 +358,10 @@ describe("Survey 2.0's expert sheet", () => {
   });
 });
 
+// Mark's "How to read your report" (8 Dec 2026) tells the reader they choose their price, so it
+// opens only while Choose your price runs (`gatePrice`).
 describe("Survey 2.0's report map", () => {
-  it("opens after 17002 and counts the three screens left", async () => {
+  const onIt = () =>
     localStorage.setItem(
       "loveiq-survey-answers",
       JSON.stringify({
@@ -370,12 +372,35 @@ describe("Survey 2.0's report map", () => {
         orderArm: "survey2",
       })
     );
+
+  it("opens after 17002 and counts the three screens left", async () => {
+    onIt();
+    const user = userEvent.setup();
+    render(
+      <SurveyEngine
+        onExit={() => {}}
+        onComplete={() => {}}
+        survey2="test"
+        sheets={["reportMap"]}
+        gatePrice
+      />
+    );
+    await user.click(await screen.findByRole("button", { name: /^next/i }));
+    expect(await screen.findByText(/3 questions left/)).toBeTruthy();
+    expect(screen.getByText("You choose the price")).toBeTruthy();
+  });
+
+  it("stays closed after 17002 while nobody chooses their price", async () => {
+    onIt();
     const user = userEvent.setup();
     render(
       <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["reportMap"]} />
     );
     await user.click(await screen.findByRole("button", { name: /^next/i }));
-    expect(await screen.findByText(/3 questions left/)).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: SCREENS[at("17002") + 1]!.question })
+    ).toBeTruthy();
+    expect(screen.queryByText(/3 questions left/)).toBeNull();
   });
 });
 
