@@ -46,7 +46,7 @@ import { pruneTopics, withPickedAreas } from "@features/survey/survey2/areas";
 import { SURVEY_2_AREAS_QID, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { type DetailsField } from "@features/survey/survey2/details";
 import { EXPERT_QID, expertPhoneValid, isExpertYes } from "@features/survey/survey2/expert";
-import DetailsStep, { type DetailsStepHandle } from "./questions/DetailsStep";
+import DetailsStep, { DETAILS_NEXT_HINT_ID, type DetailsStepHandle } from "./questions/DetailsStep";
 
 /** 16016, whose topics Survey 2.0 asks inside the areas picked on `16016a`. */
 const TOPICS_QID = "16016";
@@ -1585,7 +1585,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                 hasAnswer={hasAnswer || !question.required}
                 onPrevious={goPrev}
                 onNext={goNext}
-                nextHintId={NEXT_HINT_ID}
+                nextHintId={question.answerType === "details" ? DETAILS_NEXT_HINT_ID : NEXT_HINT_ID}
                 progress={
                   <SurveyProgress
                     index={currentIndex}

@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { surveyQuestions } from "@/data/survey-data";
 import { optInLabels } from "@features/survey/survey2/details";
-import DetailsStep, { type DetailsStepHandle } from "@features/survey/ui/questions/DetailsStep";
+import DetailsStep, {
+  DETAILS_NEXT_HINT_ID,
+  type DetailsStepHandle,
+} from "@features/survey/ui/questions/DetailsStep";
 
 /**
  * Survey 2.0's details screen (Mark's boards "Details · 1 · Name", "2a · Email", "2b · Email
@@ -271,8 +274,8 @@ describe("what a refused Next says", () => {
   });
 });
 
-describe("a refused Next's line on a small phone", () => {
-  it("is scrolled into view and kept clear of the sticky footer", () => {
+describe("a refused Next's line", () => {
+  it("scrolls into view on every refusal and is tied to its field", () => {
     const scroll = vi.fn();
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = scroll;
@@ -280,11 +283,22 @@ describe("a refused Next's line on a small phone", () => {
       const { advance } = setup();
       advance();
       const line = screen.getByRole("alert");
-      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
-      expect(scroll.mock.contexts).toContain(line);
-      expect(line.className).toContain("scroll-mb-[calc(var(--liq-consent-h,0px)_+_112px)]");
+      const field = document.querySelector(`[aria-describedby="${line.id}"]`);
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(scroll).toHaveBeenCalledTimes(1);
+      advance();
+      expect(scroll).toHaveBeenCalledTimes(2);
+      expect(scroll).toHaveBeenLastCalledWith({ block: "nearest" });
     } finally {
       Element.prototype.scrollIntoView = original;
     }
+  });
+
+  it("says what the faint Next waits for, until the field is filled", async () => {
+    const user = userEvent.setup();
+    setup();
+    expect(document.getElementById(DETAILS_NEXT_HINT_ID)).toHaveTextContent(/name or nickname/i);
+    await user.type(screen.getByLabelText("Name or nickname"), "Sam");
+    expect(document.getElementById(DETAILS_NEXT_HINT_ID)).toBeNull();
   });
 });

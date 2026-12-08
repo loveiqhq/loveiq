@@ -207,14 +207,14 @@ const OptInSwitch: FC<{ on: boolean; onToggle: () => void }> = ({ on, onToggle }
   );
 };
 
-/**
- * Keeps a field and its red line clear of the sticky footer (and the cookie bar under it) when
- * they scroll into view. At 320 px a refused email's line sat behind the footer, so Next seemed
- * to do nothing (8 Dec).
- */
-const clearOfFooter = "scroll-mb-[calc(var(--liq-consent-h,0px)_+_112px)]";
+const inputClass =
+  "w-full border-0 border-b-2 border-[#6b5b95] bg-transparent px-0 pb-[9px] pt-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none";
 
-const inputClass = `w-full border-0 border-b-2 border-[#6b5b95] bg-transparent px-0 pb-[9px] pt-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none ${clearOfFooter}`;
+/**
+ * What the faint Next waits for, read with it (SurveyEngine points the button's description here
+ * on this screen): aria-disabled alone said "dimmed" and nothing more.
+ */
+export const DETAILS_NEXT_HINT_ID = "survey-details-next-hint";
 
 const DetailsStep: FC<DetailsStepProps> = ({
   ref,
@@ -230,11 +230,17 @@ const DetailsStep: FC<DetailsStepProps> = ({
     () => focusField ?? firstOpenStep(answers) ?? "country"
   );
   const [blocked, setBlocked] = useState<DetailsField | null>(null);
+  /** Refused Nexts so far: each one draws the line afresh, so it scrolls back and is read again. */
+  const [refusals, setRefusals] = useState(0);
+  const lineId = useId();
   /** The country search reopened over a picked country (a tap on its row). */
   const [changingCountry, setChangingCountry] = useState(false);
   const moved = useRef(false);
   const inputs = useRef<Partial<Record<DetailsField, HTMLInputElement | null>>>({});
-  /** A refused Next's line, scrolled into view when the footer hides it. */
+  /**
+   * A refused Next's line, scrolled into view: at 320 px it sat behind the sticky footer, so Next
+   * seemed to do nothing (8 Dec). The page's scroll padding (globals.css) keeps it above the footer.
+   */
   const showLine = useCallback((el: HTMLParagraphElement | null) => {
     el?.scrollIntoView?.({ block: "nearest" });
   }, []);
@@ -283,6 +289,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
           setBlocked(null);
         } else if (step.kind === "blocked") {
           setBlocked(step.field);
+          setRefusals((n) => n + 1);
         } else {
           setBlocked(null);
         }
@@ -315,9 +322,11 @@ const DetailsStep: FC<DetailsStepProps> = ({
   const missing = (field: DetailsField) =>
     blocked === field ? (
       <p
+        key={refusals}
+        id={lineId}
         ref={showLine}
         role="alert"
-        className={`mt-2 ${clearOfFooter} font-sans text-[12.5px] font-semibold leading-[18px] text-[#d92d20]`}
+        className="mt-2 font-sans text-[12.5px] font-semibold leading-[18px] text-[#d92d20]"
       >
         {DETAILS_COPY.fields[field].missing}
       </p>
@@ -376,6 +385,8 @@ const DetailsStep: FC<DetailsStepProps> = ({
             maxLength={field === "name" ? NAME_MAX_LENGTH : undefined}
             value={text(answers[email ? EMAIL_QID : NAME_QID])}
             onChange={(e) => edit(field, email ? EMAIL_QID : NAME_QID, e.target.value)}
+            aria-invalid={blocked === field || undefined}
+            aria-describedby={blocked === field ? lineId : undefined}
             placeholder={copy.placeholder}
             className={`${email ? "mt-[6px]" : "mt-2"} ${inputClass}`}
           />
@@ -427,8 +438,10 @@ const DetailsStep: FC<DetailsStepProps> = ({
             autoComplete="postal-code"
             value={text(answers[POSTAL_QID])}
             onChange={(e) => edit("country", POSTAL_QID, e.target.value)}
+            aria-invalid={blocked === "country" || undefined}
+            aria-describedby={blocked === "country" ? lineId : undefined}
             placeholder={DETAILS_COPY.postalExample[country] ?? ""}
-            className={`w-full border-0 bg-transparent p-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none ${clearOfFooter}`}
+            className="w-full border-0 bg-transparent p-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none"
           />
         </span>
         <span className="mt-[6px] block font-sans text-[12px] leading-[16px] text-[#6b5b95]">
@@ -441,6 +454,11 @@ const DetailsStep: FC<DetailsStepProps> = ({
 
   return (
     <div className="flex flex-col" data-survey-details>
+      {ready ? null : (
+        <span id={DETAILS_NEXT_HINT_ID} className="sr-only">
+          {DETAILS_COPY.fields[active].missing}
+        </span>
+      )}
       <h2 className="m-0 font-serif text-[22.5px] font-medium leading-[27px] tracking-[-0.2px] text-[#161021]">
         {DETAILS_COPY.titleLead}
         <span className="text-transparent" style={GRADIENT_TEXT}>

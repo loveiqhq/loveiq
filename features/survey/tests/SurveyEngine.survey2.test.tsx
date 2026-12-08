@@ -276,8 +276,10 @@ describe("Survey 2.0's details screen", () => {
 
     await screen.findByLabelText("Name or nickname");
     expect(nextButton()).toHaveAttribute("aria-disabled", "true");
+    expect(nextButton()).toHaveAccessibleDescription("Add a name or nickname to continue.");
     await user.type(screen.getByLabelText("Name or nickname"), "Sam");
     expect(nextButton()).not.toHaveAttribute("aria-disabled");
+    expect(nextButton()).toHaveAccessibleDescription("");
 
     await next(user);
     await screen.findByText("Where should we send your report?");
