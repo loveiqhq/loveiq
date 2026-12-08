@@ -23,7 +23,7 @@ export const UNLOCK_COPY = {
     guarantee: `${GUIDE_GUARANTEE_DAYS}-day money-back guarantee.`,
     /** `specialists`: shown only where the guide shows its specialist finder. */
     features: [
-      { text: "The science on low body confidence simply explained" },
+      { text: "The science on low body confidence, explained simply" },
       { text: "Seven step-by-step practices to more body confidence" },
       { text: "Our top books and talks on how to gain more body confidence" },
       { text: "A specialist and therapist finder", specialists: true },

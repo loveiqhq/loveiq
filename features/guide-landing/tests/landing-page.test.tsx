@@ -212,7 +212,7 @@ describe("what the landing page says", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent);
     expect(included).toEqual([
-      "The science on low body confidence simply explained",
+      "The science on low body confidence, explained simply",
       "Seven step-by-step practices to more body confidence",
       "Our top books and talks on how to gain more body confidence",
       "A specialist and therapist finder",
