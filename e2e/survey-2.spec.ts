@@ -160,7 +160,8 @@ test.describe("Survey 2.0", () => {
       window.sessionStorage.setItem("loveiq-survey-step", "6");
     });
     await instantScroll(page);
-    await page.goto("/survey?order=survey2&sheets=all");
+    // `&price=1`: Choose your price runs, the only page the report map speaks of (8 Dec 2026).
+    await page.goto("/survey?order=survey2&sheets=all&price=1");
     // `next dev` only: its badge sits over the bottom-left corner and takes the taps there.
     await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
 
