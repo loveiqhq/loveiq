@@ -1,7 +1,8 @@
 /**
- * Survey 2.0's short guide in AP-Analytics (Mark's Pre Survey Wizard, behind the `survey_2`
- * switch): its steps per day from ap_guide_facts (20261123140000), shaped as ap_facts' intro rows,
- * so the Survey page shows its three cards and its consent as it shows the intro's.
+ * The short guide in AP-Analytics (Mark's Pre Survey Wizard: Survey 2.0's runs see it, behind the
+ * `survey_2` switch, and every run while `survey_guide_all` is on): its steps per day from
+ * ap_guide_facts (20261123140000), shaped as ap_facts' intro rows, so the Survey page shows its
+ * three cards and its consent as it shows the intro's.
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
@@ -52,6 +53,27 @@ export async function fetchGuideFacts(from: string, to: string): Promise<IntroFa
     return parseGuideFacts(await res.json());
   } catch (err) {
     logger.warn({ err }, "AP survey: the short guide's steps could not be read");
+    return null;
+  }
+}
+
+/**
+ * Since when every run sees the guide: survey_guide_all's last change (`updated_at`, which the
+ * admin switch API stamps on every change) while the switch is on; null while it is off, has no
+ * row, or can't be read. A change made by hand in SQL leaves `updated_at` as it was, and a switch
+ * forced on in a deployment's settings (its SYSTEM_FLAG_ variable) has no row to show.
+ */
+export async function fetchGuideAllSince(): Promise<string | null> {
+  try {
+    const res = await supabaseFetch(
+      "/rest/v1/system_flags?key=eq.survey_guide_all&select=enabled,updated_at&limit=1"
+    );
+    if (!res.ok) return null;
+    const rows: unknown = await res.json();
+    const row = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
+    return row?.enabled === true && typeof row.updated_at === "string" ? row.updated_at : null;
+  } catch (err) {
+    logger.warn({ err }, "AP survey: the short guide's switch could not be read");
     return null;
   }
 }

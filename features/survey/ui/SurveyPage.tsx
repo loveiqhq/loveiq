@@ -33,6 +33,7 @@ import { useIntroCardNav } from "./hooks/useIntroCardNav";
 import { runOrderArm } from "./hooks/useSurveyState";
 import { GuideScreen } from "./guide/SurveyGuide";
 import { GUIDE_CARD_COUNT } from "./guide/guideContent";
+import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import { pingFunnelEvent } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
@@ -48,9 +49,11 @@ import {
  * consent_view when shown, intro_back_N / consent_back on going back, intro_skip_N on Skip
  * Intro. Leaving is not sent: AP-Analytics takes each visitor's furthest card that day.
  *
- * A Survey 2.0 run shows Mark's short guide in the intro's place (./guide): three cards on steps
- * 0 to 2, recording guide_card_N, guide_back_N and guide_skip_N, then the same consent (in 2.0's
- * words) on step 5 and the questions on step 6.
+ * A Survey 2.0 run shows Mark's short guide in the intro's place (./guide), and so does every run
+ * while the guide's own switch is on (survey_guide_all, Mark 8 Dec 2026): three cards on steps 0
+ * to 2, recording guide_card_N, guide_back_N and guide_skip_N, then the consent on step 5 and the
+ * questions on step 6, both in the run's own version (2.0's words for a 2.0 run, today's for a
+ * classic one).
  */
 
 /* ------------------------------------------------------------------ */
@@ -1259,9 +1262,10 @@ const ConsentScreen: FC<{
  * Whether this visit's run is a Survey 2.0 run, decided as the questions decide their order
  * (runOrderArm): a fresh run in the Survey 2.0 test's variant half while 2.0's switch is on,
  * unless it is a pay-to-start buyer's (freshQuestionOrderArm, from the same session id the
- * questions read), and a run already on 2.0 whatever the switch says now. Its guide and consent
- * are then 2.0's, so a reader never agrees to one version's words and then answers the other's
- * questions (the server files the consent by the questions answered, isSurvey2Run).
+ * questions read), and a run already on 2.0 whatever the switch says now. Its consent and
+ * questions are then 2.0's, so a reader never agrees to one version's words and then answers the
+ * other's questions (the server files the consent by the questions answered, isSurvey2Run). Its
+ * guide too, which other runs show only while the guide's own switch is on (`guideForAll`).
  */
 function isSurvey2Visit(survey2: Survey2Visit, journey: SurveyJourney | null): boolean {
   return (
@@ -1361,6 +1365,12 @@ interface SurveyPageProps {
    * draws its half of the Survey 2.0 test), `forced` on a staging preview, `off` by default.
    */
   survey2?: Survey2Visit;
+  /**
+   * The short guide for every run, not only Survey 2.0's (app/survey/page.tsx: survey_guide_all, or
+   * `?guide=all` off production). Only the cards before the consent change: the consent, the
+   * questions and the minutes the guide tells stay the run's own version's. Off by default.
+   */
+  guideForAll?: boolean;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -1370,16 +1380,19 @@ const SurveyPage: FC<SurveyPageProps> = ({
   sheets = NO_SHEETS,
   gatePrice = false,
   survey2 = "off",
+  guideForAll = false,
 }) => {
-  // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (Survey 2.0: 0–2 = the short guide)
+  // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (the short guide: 0–2 its cards)
   const [step, setStep] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   /** Set only when THIS TAB already finished the survey. See AlreadyFinishedScreen. */
   const [finishedToken, setFinishedToken] = useState<string | null>(null);
   const [transitioning, setTransitioning] = useState(false);
-  /** A Survey 2.0 run: Mark's short guide and 2.0's consent words (isSurvey2Visit). */
+  /** A Survey 2.0 run: 2.0's consent words, questions and minutes (isSurvey2Visit). */
+  const [survey2Run, setSurvey2Run] = useState(false);
+  /** The short guide in the intro's place: a Survey 2.0 run, or any run while `guideForAll`. */
   const [guide, setGuide] = useState(false);
-  /** The same, for the popstate handler, which is bound once. */
+  /** The same, for the popstate handler, which is bound once: which cards' steps it records. */
   const guideRef = useRef(false);
   const isPopStateNav = useRef(false);
   /** The step on screen, for the popstate handler, which is bound once. */
@@ -1404,11 +1417,13 @@ const SurveyPage: FC<SurveyPageProps> = ({
     // this tab did before, and Start a new one is the only right answer. Start it.
     if (journey && completedReportToken()) retireFinishedRun();
     if (restored !== 0) setStep(restored);
-    guideRef.current = isSurvey2Visit(survey2, journey);
+    const run2 = isSurvey2Visit(survey2, journey);
+    guideRef.current = run2 || guideForAll;
+    setSurvey2Run(run2);
     setGuide(guideRef.current);
     setFinishedToken(completedReportToken());
     setHydrated(true);
-  }, [journey, survey2]);
+  }, [journey, survey2, guideForAll]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Persist step to sessionStorage on every change
@@ -1575,10 +1590,11 @@ const SurveyPage: FC<SurveyPageProps> = ({
       />
     );
   } else if (guide && step <= TOTAL_STEPS) {
-    // Survey 2.0's short guide, in place of the intro and its slides
+    // The short guide, in place of the intro and its slides, telling the run's own minutes
     content = (
       <GuideScreen
         cardIndex={guideCardAt(step)}
+        minutes={survey2Run ? SURVEY_2_MINUTES : CLASSIC_SURVEY_MINUTES}
         onContinue={handleGuideContinue}
         onBack={handleGuideBack}
         onSkip={handleSkip}
@@ -1598,7 +1614,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
     );
   } else if (step === TOTAL_STEPS + 1) {
     // Consent screen
-    content = <ConsentScreen onAgree={handleAgree} onReturn={handleReturn} survey2={guide} />;
+    content = <ConsentScreen onAgree={handleAgree} onReturn={handleReturn} survey2={survey2Run} />;
   } else {
     // Survey engine — identical for both landing arms.
     content = (
@@ -1609,10 +1625,10 @@ const SurveyPage: FC<SurveyPageProps> = ({
         payToStart={journey !== null}
         sheets={sheets}
         gatePrice={gatePrice}
-        // The version this visit's guide and consent showed, never a second draw: "Start a new
-        // one" (or I agree, or Forward) after a finished run drops the session id in between, and
-        // the new id's half could give the other version's questions after this one's consent.
-        survey2={guide ? "forced" : "off"}
+        // The version this visit's consent showed, never a second draw: "Start a new one" (or I
+        // agree, or Forward) after a finished run drops the session id in between, and the new
+        // id's half could give the other version's questions after this one's consent.
+        survey2={survey2Run ? "forced" : "off"}
       />
     );
   }

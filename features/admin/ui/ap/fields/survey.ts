@@ -873,6 +873,44 @@ const INTRO_LOG: FieldTable = {
   watch: "One row per visitor, day and step: someone back on another day counts again.",
 };
 
+/** The short guide tiles' visit-log table. */
+const GUIDE_LOG: FieldTable = {
+  source: "production",
+  table: "funnel_event",
+  columns: "visitor_id, day, event_type",
+  filters: "Period (day). No other filter.",
+  watch: "One row per visitor, day and step: someone back on another day counts again.",
+};
+
+const GUIDE_TILES = `-- The short guide's four figures from our own visit log (funnel_event: one row per visitor, day
+-- and step), as the page reads them (ap_guide_facts): only the visitors who saw a guide card that
+-- day. Saw: on card 1. Agreed: on the consent, then on question 1 that day. Skipped: Skip intro
+-- presses over those on card 1. Left: the furthest card that day was before question 1 (card 5).
+WITH cards (step, card) AS (VALUES ('guide_card_1', 1), ('guide_card_2', 2), ('guide_card_3', 3),
+  ('consent_view', 4), ('survey_engine_mount', 5)),
+per AS (
+  SELECT f.visitor_id, f.day,
+         bool_or(f.event_type = 'guide_card_1') AS saw,
+         bool_or(f.event_type = 'consent_view') AND bool_or(f.event_type = 'survey_engine_mount') AS agreed,
+         count(*) FILTER (WHERE f.event_type IN ('guide_skip_1', 'guide_skip_2', 'guide_skip_3')) AS skips,
+         max(c.card) AS furthest
+    FROM funnel_event f
+    LEFT JOIN cards c ON c.step = f.event_type
+   WHERE f.day BETWEEN :from::date AND :to::date
+   GROUP BY 1, 2
+  HAVING bool_or(f.event_type IN ('guide_card_1', 'guide_card_2', 'guide_card_3'))
+)
+SELECT count(*) FILTER (WHERE saw) AS saw_the_guide,
+       round(100.0 * count(*) FILTER (WHERE agreed) / nullif(count(*) FILTER (WHERE saw), 0), 1) AS agreed_pct,
+       round(100.0 * sum(skips) / nullif(count(*) FILTER (WHERE saw), 0), 1) AS skipped_pct,
+       round(100.0 * count(*) FILTER (WHERE furthest <= 4) / nullif(count(*) FILTER (WHERE saw), 0), 1) AS left_pct
+  FROM per;
+`;
+
+/** What the four short guide tiles say about the line under them and their change. */
+const GUIDE_TILE_NOTE =
+  "Our own visit log, every visitor who saw a guide card, from Survey 2.0's first runs; someone back on another day counts again. Under it, the intro's figure for the same range, while the intro's come from our own log too (a range from 17 Oct 2026). The change is against the period before's guide, when that period had one. None of it follows the filters.";
+
 /** The tables the funnel reads, with what each gives it. */
 const FUNNEL_TABLES: FieldDef["tables"] = [
   {
@@ -1973,13 +2011,13 @@ SELECT key, enabled, updated_at
     related: ["survey.wizReached", "survey.introSaw", "survey.wizEngagement", "survey.guide"],
   },
   "survey.guide": {
-    label: "Short guide (Survey 2.0)",
-    what: "The cards Survey 2.0 shows before question 1 in the intro's place (three rules, the perspective of today, privacy, then the consent in 2.0's words) and how many go on, skip, go back or leave on each.",
+    label: "Short guide",
+    what: "The cards shown before question 1 in the intro's place (three rules, the perspective of today, privacy, then the consent) and how many go on, skip, go back or leave on each. Survey 2.0's runs see them, and every run while the switch survey_guide_all is on.",
     stat: "Count and share",
     per: "per visitor and day",
     formula: { num: "Visitors who saw a guide card that day, who reached each card" },
     caveat:
-      "Our own visit log, every visitor, from Survey 2.0's first runs (its switch, survey_2). Only the visitors who saw a guide card that day: its consent row is theirs alone, and the intro's consent and question 1 rows leave them out, so no visitor counts in both tables. Skip intro on card 3 lands on the consent: a skip, not going on. A Back after question 1 that day is the browser's Back through the cards, not counted. None of it follows the filters.",
+      "Our own visit log, every visitor, from Survey 2.0's first runs (its switch, survey_2). While survey_guide_all is on, every run sees the guide, each with its own version's consent, so the consent row holds both versions' consents. Only the visitors who saw a guide card that day: its consent row is theirs alone, and the intro's consent and question 1 rows leave them out, so no visitor counts in both tables. Skip intro on card 3 lands on the consent: a skip, not going on. A Back after question 1 that day is the browser's Back through the cards, not counted. The day in the description is that switch's last change while it is on: a change made by hand in the database, or a switch forced on in a deployment's settings (SYSTEM_FLAG_…), doesn't show there. None of it follows the filters.",
     tables: [
       {
         source: "production",
@@ -2000,7 +2038,67 @@ SELECT x->>'day' AS day, x->>'step' AS step, (x->>'n')::int AS visitors,
  ORDER BY 1, 2;
 `,
     },
-    related: ["survey.wizard", "survey.wizReached", "survey.wizContinue"],
+    related: ["survey.wizard", "survey.wizReached", "survey.wizContinue", "survey.guideSaw"],
+  },
+  "survey.guideSaw": {
+    label: "Saw the guide",
+    what: "How many people saw the short guide's first card in the range: the start of the way to question 1 for the runs that see the guide.",
+    good: "up",
+    stat: "Count",
+    per: "per visitor and day",
+    formula: { num: "Visitors on the guide's first card" },
+    caveat: GUIDE_TILE_NOTE,
+    tables: [GUIDE_LOG],
+    query: { lang: "SQL", text: GUIDE_TILES },
+    related: ["survey.introSaw", "survey.guide"],
+  },
+  "survey.guideAgreed": {
+    label: "Agreed to consent",
+    what: "The share of people who began on the short guide that agreed to the consent and went on to the questions.",
+    good: "up",
+    stat: "Share",
+    per: "per visitor and day",
+    formula: {
+      num: "The guide's visitors on the consent who reached question 1 that day",
+      den: "Visitors on the guide's first card",
+      mult: "× 100",
+    },
+    caveat: GUIDE_TILE_NOTE,
+    tables: [GUIDE_LOG],
+    query: { lang: "SQL", text: GUIDE_TILES },
+    related: ["survey.introAgreed", "survey.guideLeft"],
+  },
+  "survey.guideSkipped": {
+    label: "Skipped cards",
+    what: "Skip intro presses on the short guide's cards (each jumps to the consent) for every hundred people who saw its first card.",
+    good: "down",
+    stat: "Share",
+    per: "per visitor and day",
+    formula: {
+      num: "Skip intro presses on cards 1 to 3",
+      den: "Visitors on the guide's first card",
+      mult: "× 100",
+    },
+    caveat: `Someone who skips on two cards counts twice. ${GUIDE_TILE_NOTE}`,
+    tables: [GUIDE_LOG],
+    query: { lang: "SQL", text: GUIDE_TILES },
+    related: ["survey.introSkipped", "survey.wizSkip"],
+  },
+  "survey.guideLeft": {
+    label: "Left before Q1",
+    what: "The share of people who began on the short guide and left before question 1: on one of its cards or the consent.",
+    good: "down",
+    stat: "Share",
+    per: "per visitor and day",
+    formula: {
+      num: "The guide's visitors whose furthest card that day was before question 1",
+      den: "Visitors on the guide's first card",
+      mult: "× 100",
+    },
+    caveat: GUIDE_TILE_NOTE,
+    tables: [GUIDE_LOG],
+    query: { lang: "SQL", text: GUIDE_TILES },
+    related: ["survey.introLeft", "survey.guideAgreed"],
   },
   "survey.introSaw": {
     label: "Saw the intro",

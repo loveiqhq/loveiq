@@ -42,6 +42,7 @@ import {
 import type { SurveyQuestions } from "./survey";
 import { buildSurvey2Test, type Survey2Readout, type Survey2Row } from "./survey2-test";
 import type { SurveySheetId } from "@features/survey/surveySheets";
+import { reportingDay } from "@shared/time/reporting-day";
 
 export type Benchmark = "all" | "same" | "prev";
 
@@ -113,8 +114,13 @@ export interface SurveyPayload extends PageHead {
      */
     tiles: Tile[];
   };
-  /** Survey 2.0's short guide: its three cards and its consent, when the range has its runs. */
-  guide: { cards: IntroCard[] } | null;
+  /**
+   * The short guide, when the range has runs that saw it: its three cards and its consent, and its
+   * four headline figures (the intro's, each with the intro's figure for the same range under it).
+   * Survey 2.0's runs see it, and every run while survey_guide_all is on: `allSince` is the Berlin
+   * day that switch went on ("9 Dec 2026"), null while it is off or unread.
+   */
+  guide: { cards: IntroCard[]; tiles: Tile[]; allSince: string | null } | null;
   questions: SurveyQuestions | null;
   questionsError: string | null;
   /** The Survey 2.0 test's readout and what it is read beside, once the range reaches its switch-on. */
@@ -305,12 +311,16 @@ const CARDS: CardDef[] = [
   },
 ];
 
-/** Survey 2.0's short guide (Mark's Pre Survey Wizard): three cards, then its consent. */
+/**
+ * The short guide (Mark's Pre Survey Wizard): three cards, then the consent. Survey 2.0's runs see
+ * it, and every run while survey_guide_all is on, each with its own version's consent and minutes.
+ */
 const GUIDE_CARDS: CardDef[] = [
   {
     step: "guide_card_1",
     name: "Card 1 · Three rules to increase your report quality",
-    purpose: "Be honest, answer freely, stay to the end (about 9 minutes)",
+    purpose:
+      "Be honest, answer freely, stay to the end (about 9 minutes in Survey 2.0, 15 in the classic survey)",
     skip: "guide_skip_1",
   },
   {
@@ -330,7 +340,8 @@ const GUIDE_CARDS: CardDef[] = [
   {
     step: "consent_view",
     name: "Consent · Before we begin",
-    purpose: "18+ and the use of the answers as two ticks; I agree or Return to site",
+    purpose:
+      "The run's own version: 2.0's two ticks (18+, the use of the answers) or the classic 18+ and terms; I agree or Return to site",
     back: "consent_back",
   },
 ];
@@ -395,11 +406,16 @@ export function buildSurveyPage(input: {
   sheetsOn?: SurveySheetId[] | null;
   sheetsSeen?: PostHogResult<SurveySheetsByOrder> | null;
   /**
-   * Survey 2.0's short guide, the range's and the period before's (ap_guide_facts; null: not
-   * read). Its visitors also leave the intro's consent and question 1 rows.
+   * The short guide, the range's and the period before's (ap_guide_facts; null: not read). Its
+   * visitors also leave the intro's consent and question 1 rows.
    */
   guide?: IntroFact[] | null;
   prevGuide?: IntroFact[] | null;
+  /**
+   * When every run began to see the guide: survey_guide_all's last change while it is on
+   * (fetchGuideAllSince, an ISO time); null while it is off or unread.
+   */
+  guideAllSince?: string | null;
   /** The Survey 2.0 test's finishers and their expert answers (readSurvey2); null parts: unread. */
   survey2?: { rows: Survey2Row[] | null; expert: Map<number, string> | null } | null;
 }): SurveyPayload {
@@ -556,15 +572,17 @@ export function buildSurveyPage(input: {
     firstStep: tracked ? "intro_view" : "intro_slide_1",
     known: (step) => on && (tracked || step.startsWith("intro_slide_")),
   });
-  // Survey 2.0's short guide: its own cards, recorded from its first day (Skip, Back, Exit too).
+  // The short guide: its own cards, recorded from its first day (Skip, Back, Exit too).
   const guideRows = on ? (input.guide ?? []) : [];
-  const guide = guideRows.some((r) => r.step.startsWith("guide_card_"))
+  const guide = hasGuideCards(guideRows)
     ? {
         cards: cardTable(GUIDE_CARDS, guideRows, {
           tracked: true,
           firstStep: "guide_card_1",
           known: () => true,
         }),
+        tiles: buildGuideTiles(facts, guideRows, input.prevGuide ?? null),
+        allSince: berlinDayLabel(input.guideAllSince ?? null),
       }
     : null;
   const introTiles = buildIntroTiles(
@@ -617,45 +635,64 @@ export function buildSurveyPage(input: {
   };
 }
 
+/** The four figures over the cards before question 1: saw, agreed, skipped and left. */
+type CardFigures = {
+  saw: number | null;
+  agreed: number | null;
+  skipped: number | null;
+  left: number | null;
+};
+
+/**
+ * The four figures from our own records for one table's cards, the intro's or the short guide's
+ * (`defs`, the first card first): visitors on the first card; of those who began (them, and the
+ * consent's visitors who saw no card that day: the landing card's), the share who went on from the
+ * consent to question 1; Skip intro presses per visitor on the first card; and the share who left
+ * on a card or the consent.
+ */
+function ownFigures(rows: IntroFact[], defs: CardDef[]): CardFigures {
+  const rowsOf = (step: string) => rows.filter((r) => r.step === step);
+  const count = (step: string) => rowsOf(step).reduce((n, r) => n + r.n, 0);
+  const saw = count(defs[0]!.step);
+  const direct = rowsOf("consent_view").reduce((n, r) => n + r.direct, 0);
+  const began = saw + direct;
+  const wentOn = rowsOf("consent_view").map((r) => r.wentOn);
+  const agreed = wentOn.every((n): n is number => typeof n === "number")
+    ? ratio(
+        wentOn.reduce((a, n) => a + n, 0),
+        began
+      )
+    : null;
+  const skipped = ratio(
+    defs.reduce((n, d) => n + (d.skip ? count(d.skip) : 0), 0),
+    saw
+  );
+  // Everyone who began and never reached question 1 left on one of the cards.
+  const left = defs
+    .flatMap((d) => rowsOf(d.step).map((r) => r.left))
+    .reduce<number | null>((a, n) => (a === null || n === null ? null : a + n), 0);
+  return { saw, agreed, skipped, left: left === null ? null : ratio(left, began) };
+}
+
+/** Whether the rows hold any of the short guide's cards. */
+function hasGuideCards(rows: IntroFact[] | null): rows is IntroFact[] {
+  return !!rows?.some((r) => r.step.startsWith("guide_card_"));
+}
+
+/** An ISO time as its Berlin day's label ("9 Dec 2026"); null for none or an unreadable one. */
+function berlinDayLabel(iso: string | null): string | null {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return null;
+  const day = reportingDay(new Date(iso));
+  return rangeLabel(day, day);
+}
+
 /**
  * The intro's four figures for a period: from our own records once the period starts on
  * SURVEY_TRACKING_FROM (every visitor), else from PostHog's clicks (a share of its survey
  * sessions). Null where neither can say.
  */
-function introFigures(
-  x: Facts,
-  clicks: PostHogResult<IntroClicks> | null
-): { saw: number | null; agreed: number | null; skipped: number | null; left: number | null } {
-  if (x.from >= SURVEY_TRACKING_FROM) {
-    const rows = (step: string) => x.intro.filter((r) => r.step === step);
-    const count = (step: string) => rows(step).reduce((n, r) => n + r.n, 0);
-    const saw = count("intro_view");
-    const direct = rows("consent_view").reduce((n, r) => n + r.direct, 0);
-    const began = saw + direct;
-    const wentOn = rows("consent_view").map((r) => r.wentOn);
-    const agreed = wentOn.every((n): n is number => typeof n === "number")
-      ? ratio(
-          wentOn.reduce((a, n) => a + n, 0),
-          began
-        )
-      : null;
-    const skipped = ratio(
-      [1, 2, 3, 4].reduce((n, i) => n + count(`intro_skip_${i}`), 0),
-      saw
-    );
-    // Everyone who began and never reached question 1 left on one of the cards.
-    const left = [
-      "intro_view",
-      "intro_slide_1",
-      "intro_slide_2",
-      "intro_slide_3",
-      "intro_slide_4",
-      "consent_view",
-    ]
-      .flatMap((step) => rows(step).map((r) => r.left))
-      .reduce<number | null>((a, n) => (a === null || n === null ? null : a + n), 0);
-    return { saw, agreed, skipped, left: left === null ? null : ratio(left, began) };
-  }
+function introFigures(x: Facts, clicks: PostHogResult<IntroClicks> | null): CardFigures {
+  if (x.from >= SURVEY_TRACKING_FROM) return ownFigures(x.intro, CARDS);
   const c = clicks && clicks.ok ? clicks.value : null;
   if (!c || !c.opened) return { saw: c ? c.opened : null, agreed: null, skipped: null, left: null };
   // Left before question 1: the sessions that never reached the questions (the engine never
@@ -737,5 +774,49 @@ function buildIntroTiles(
     tile("intro-agreed", "Agreed to consent", "pct", (x) => x.agreed, "up"),
     tile("intro-skipped", "Skipped slides", "pct", (x) => x.skipped, "down"),
     tile("intro-left", "Left before Q1", "pct", (x) => x.left, "down"),
+  ];
+}
+
+/**
+ * The short guide's four figures as headline tiles, as the intro's are, from its own records (it
+ * has no PostHog days). Under each, the intro's figure for the same range (`facts.intro`, its guide
+ * visitors already out), while the intro's come from our own records too; the change is against
+ * the period before's guide, when that period had one.
+ */
+function buildGuideTiles(facts: Facts, rows: IntroFact[], prevRows: IntroFact[] | null): Tile[] {
+  const now = ownFigures(rows, GUIDE_CARDS);
+  const prev = hasGuideCards(prevRows) ? ownFigures(prevRows, GUIDE_CARDS) : null;
+  const intro = facts.from >= SURVEY_TRACKING_FROM ? ownFigures(facts.intro, CARDS) : null;
+  const points = trendBuckets(facts.from, facts.to);
+  const tile = (
+    key: string,
+    label: string,
+    unit: Tile["unit"],
+    pick: (f: CardFigures) => number | null,
+    goodWhen: Tile["goodWhen"]
+  ): Tile => ({
+    key,
+    label,
+    unit,
+    value: pick(now),
+    prev: prev ? pick(prev) : null,
+    goodWhen,
+    spark: points.map((b) =>
+      pick(
+        ownFigures(
+          rows.filter((r) => r.day >= b.from && r.day <= b.to),
+          GUIDE_CARDS
+        )
+      )
+    ),
+    foot: intro ? `Intro wizard: ${fmt(unit, pick(intro))}` : "",
+    blocked: null,
+    trend: "",
+  });
+  return [
+    tile("guide-saw", "Saw the guide", "count", (x) => x.saw, "up"),
+    tile("guide-agreed", "Agreed to consent", "pct", (x) => x.agreed, "up"),
+    tile("guide-skipped", "Skipped cards", "pct", (x) => x.skipped, "down"),
+    tile("guide-left", "Left before Q1", "pct", (x) => x.left, "down"),
   ];
 }
