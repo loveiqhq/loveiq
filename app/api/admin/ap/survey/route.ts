@@ -20,7 +20,11 @@ import {
 } from "@features/admin/server/ap/posthog";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { fetchSurveyQuestions } from "@features/admin/server/ap/survey";
-import { buildSurveyPage, type Benchmark } from "@features/admin/server/ap/survey-page";
+import {
+  buildSurveyPage,
+  guideCompareRange,
+  type Benchmark,
+} from "@features/admin/server/ap/survey-page";
 import { readSurvey2 } from "@features/admin/server/ap/survey2-test";
 import { addDays } from "@features/admin/server/dropoff-weekly";
 import { enabledSurveySheets } from "@features/survey/server/sheetSwitches";
@@ -89,6 +93,21 @@ export async function GET(request: Request) {
       // The Survey 2.0 test's finishers: their version, opt-in, price-test half and expert answer.
       readSurvey2(filters.from, filters.to),
     ]);
+    // Once the range reaches the day every run began to see the guide, its tiles read the intro
+    // wizard's figures from as many days just before that day (null: not needed, or unreadable).
+    const compare = guideCompareRange(filters, guideAllSince);
+    const beforeAll = compare
+      ? await Promise.all([
+          fetchFactsFor(compare.from, compare.to, filters),
+          fetchGuideFacts(compare.from, compare.to),
+        ]).then(
+          ([f, g]) => ({ intro: f.intro, guide: g }),
+          (err: unknown) => {
+            logger.warn({ err }, "AP survey: the intro wizard's days before the guide's switch-on");
+            return null;
+          }
+        )
+      : null;
     // The previous period as the benchmark (the comparison's own facts when it has them).
     const prevRange = previousRange(filters);
     const benchmark =
@@ -119,6 +138,7 @@ export async function GET(request: Request) {
         guide,
         prevGuide,
         guideAllSince,
+        beforeAll,
         survey2,
       }),
       { headers: NO_STORE }

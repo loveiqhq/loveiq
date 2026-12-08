@@ -539,12 +539,26 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
       new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
     );
     expect(res.status).toBe(200);
-    return ((await res.json()) as { guide: { allSince: string | null } | null }).guide;
+    return (
+      (await res.json()) as {
+        guide: { allSince: string | null; tiles: Array<{ foot: string }> } | null;
+      }
+    ).guide;
   };
 
   it("says since when, from the switch's last change, while it is on", async () => {
     const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
     expect(guide?.allSince).toBe("7 Dec 2026");
+  });
+
+  it("reads the intro wizard's days just before the switch-on, once the range reaches it", async () => {
+    const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+    // The range is the switch-on's day, so the intro wizard's figures are the day before's.
+    expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, the day before 7 Dec 2026: /);
+    const bodies = mockSupabaseFetch.mock.calls
+      .filter(([path]) => path === "/rest/v1/rpc/ap_facts")
+      .map(([, init]) => JSON.parse(String((init as RequestInit | undefined)?.body ?? "{}")));
+    expect(bodies).toContainEqual({ p_from: "2026-12-06", p_to: "2026-12-06" });
   });
 
   it("says nothing while it is off, has no row or can't be read", async () => {
@@ -556,6 +570,7 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
       const guide = await guideOf(flag);
       expect(guide).not.toBeNull();
       expect(guide?.allSince).toBeNull();
+      expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, same dates: /);
     }
   });
 });

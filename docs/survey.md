@@ -519,8 +519,11 @@ live before checking in with us", Mark 2026-11-19).
   then the Choose your price test), each test's halves in a range that reaches it.
   The page still opens on the classic order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
   short guide as a section of its own, read by `ap_guide_facts`: the intro's four headline figures
-  for the guide, each with the intro's for the same range under it, the day `survey_guide_all` went
-  on (its row's last change, while it is on), and its cards. The intro's consent row leaves the
+  for the guide, each with the intro wizard's under it, the day `survey_guide_all` went on (its
+  row's last change, while it is on), and its cards. The intro wizard's figure is for the same
+  dates; once the range reaches that day, it is for as many days just before it (Mark, 8 Dec:
+  "compare with the previous wizard that was live in the last weeks"), and the section moves above
+  the intro's, which then holds only the landing card's visitors. The intro's consent row leaves the
   guide's visitors out. Jarvis's
   `intro_completed` counts the guide's last card as the intro's last slide. The drop-off KPI in
   Notion (its page and its row in 📊 KPI) leaves 2.0's runs out; the digests' drop-off
