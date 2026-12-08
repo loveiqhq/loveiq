@@ -2,6 +2,14 @@
 // (scripts/update-glossary.js) are retired. __tests__/app/glossary-integrity.test.ts
 // checks slugs, related-term links and hard-coded term URLs after every edit.
 
+/**
+ * The lastmod every term page has carried in the sitemap since the full revision of November
+ * 2026 (the template card left every page; filler examples and duplicates went). That revision
+ * went live on 6 Nov 2026, and IndexNow was told about every term then. A term edited later
+ * carries its own `updated` day instead.
+ */
+export const GLOSSARY_REVISED = "2026-11-03";
+
 export interface GlossaryTerm {
   id: number;
   term: string;
@@ -17,6 +25,12 @@ export interface GlossaryTerm {
   reality: string[];
   relatedTerms: string[];
   tags: string[];
+  /**
+   * YYYY-MM-DD: the day this term's text last changed, when that is later than
+   * GLOSSARY_REVISED. Set it with every edit: the sitemap prints it as the page's lastmod, and
+   * the next production deploy tells IndexNow.
+   */
+  updated?: string;
 }
 
 export const glossaryTerms: GlossaryTerm[] = [

@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getAllSlugs } from "@/data/glossary-data";
+import { GLOSSARY_REVISED, glossaryTerms } from "@/data/glossary-data";
 import { siteUrl } from "@shared/seo/site-url";
 
 // The home page is written as Next prints its canonical, the bare address. With or without the
@@ -7,61 +7,69 @@ import { siteUrl } from "@shared/seo/site-url";
 // is what e2e/crawler-tags.spec.ts compares.
 const pageUrl = (path: string) => (path === "/" ? siteUrl : `${siteUrl}${path}`);
 
-const coreRoutes = ["/"];
+// Each page carries the day its own content last changed: its text, its links, its structured
+// data, its title or its description. Parts every page shares (header, footer, cookie banner,
+// the company markup in the root layout) don't count, and neither do the share tags, the
+// canonical, style-only edits or refactors that print the same page. Otherwise every page would
+// move together on every release, and search engines trust lastmod only while it stays accurate.
+// Change a page's content, change its date here in the same PR. The next production deploy tells
+// IndexNow which dates moved (scripts/indexnow.mjs).
+type Page = { path: string; lastModified: string };
+
+const corePages: Page[] = [{ path: "/", lastModified: "2026-12-04" }];
+
+// A term's lastmod is its own `updated` day, or the glossary's last full revision.
+const termLastModified = (term: { updated?: string }) => term.updated ?? GLOSSARY_REVISED;
+const later = (a: string, b: string) => (a > b ? a : b);
+const newestTermDay = glossaryTerms.map(termLastModified).reduce(later, GLOSSARY_REVISED);
 
 // /survey and /report are intentionally excluded — disallowed in robots.ts.
 // Mira, the AI coach: its chat and its body confidence guide (indexed since 3 Dec 2026).
-const mainRoutes = ["/about", "/glossary", "/trust-zone", "/mira", "/mira/guide"];
+const mainPages: Page[] = [
+  { path: "/about", lastModified: "2026-07-05" },
+  // The index lists every term, so a term's edit changes it too.
+  { path: "/glossary", lastModified: later("2026-12-04", newestTermDay) },
+  { path: "/trust-zone", lastModified: "2026-11-05" },
+  { path: "/mira", lastModified: "2026-12-03" },
+  { path: "/mira/guide", lastModified: "2026-12-03" },
+];
 
 // Legal pages are indexable on purpose: they are original text, people search
 // for them by name, and an accessible privacy policy / terms set is a trust
 // signal for a site that takes payments and handles sensitive data. They sit at
 // a low priority so they never compete with real content.
-const legalRoutes = [
-  "/privacy-policy",
-  "/terms-of-use",
-  "/terms-and-conditions",
-  "/digital-content-terms",
-  "/medical-disclaimer",
-  "/cookies",
-  "/imprint",
+const legalPages: Page[] = [
+  { path: "/privacy-policy", lastModified: "2026-12-06" },
+  { path: "/terms-of-use", lastModified: "2026-11-20" },
+  { path: "/terms-and-conditions", lastModified: "2026-11-20" },
+  { path: "/digital-content-terms", lastModified: "2026-11-20" },
+  { path: "/medical-disclaimer", lastModified: "2026-11-20" },
+  { path: "/cookies", lastModified: "2026-12-04" },
+  { path: "/imprint", lastModified: "2026-10-29" },
 ];
 
+type ChangeFrequency = NonNullable<MetadataRoute.Sitemap[number]["changeFrequency"]>;
+
+const entriesFor = (pages: Page[], changeFrequency: ChangeFrequency, priority: number) =>
+  pages.map(({ path, lastModified }) => ({
+    url: pageUrl(path),
+    lastModified,
+    changeFrequency,
+    priority,
+  }));
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteLastModified = new Date();
-
-  const coreEntries = coreRoutes.map((path) => ({
-    url: pageUrl(path),
-    lastModified: siteLastModified,
-    changeFrequency: "weekly" as const,
-    priority: 1.0,
-  }));
-
-  const mainEntries = mainRoutes.map((path) => ({
-    url: pageUrl(path),
-    lastModified: siteLastModified,
-    changeFrequency: "monthly" as const,
-    priority: 0.8,
-  }));
-
-  const legalEntries = legalRoutes.map((path) => ({
-    url: pageUrl(path),
-    lastModified: siteLastModified,
-    changeFrequency: "yearly" as const,
-    priority: 0.3,
-  }));
-
-  // The day the term pages' content last changed. Google uses lastmod only while it
-  // stays accurate, so bump it with real content edits, not on every deploy.
-  // 2026-11-03: the template card left every page; filler examples and duplicates went.
-  const glossaryLastModified = new Date("2026-11-03");
-
-  const glossaryEntries = getAllSlugs().map((slug) => ({
-    url: `${siteUrl}/glossary/${slug}`,
-    lastModified: glossaryLastModified,
+  const glossaryEntries = glossaryTerms.map((term) => ({
+    url: `${siteUrl}/glossary/${term.slug}`,
+    lastModified: termLastModified(term),
     changeFrequency: "monthly" as const,
     priority: 0.7,
   }));
 
-  return [...coreEntries, ...mainEntries, ...legalEntries, ...glossaryEntries];
+  return [
+    ...entriesFor(corePages, "weekly", 1.0),
+    ...entriesFor(mainPages, "monthly", 0.8),
+    ...entriesFor(legalPages, "yearly", 0.3),
+    ...glossaryEntries,
+  ];
 }
