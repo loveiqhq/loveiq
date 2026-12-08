@@ -64,6 +64,12 @@ interface DetailsStepProps {
   countryQuestion: SurveyQuestion;
   /** Open this field: the email, after the server refused it. */
   focusField?: DetailsField;
+  /**
+   * Whether Next would move on from the open field. The engine draws Next ready only then, as on
+   * every other screen: drawn ready on the empty page, it was tapped first (88 refused Nexts from
+   * 48 readers, 28 Nov to 8 Dec).
+   */
+  onReadyChange?: (ready: boolean) => void;
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -211,6 +217,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
   optInOptions,
   countryQuestion,
   focusField,
+  onReadyChange,
 }) => {
   const [active, setActive] = useState<DetailsField>(
     () => focusField ?? firstOpenStep(answers) ?? "country"
@@ -237,6 +244,13 @@ const DetailsStep: FC<DetailsStepProps> = ({
     moved.current = false;
     inputs.current[active]?.focus();
   }, [active]);
+
+  // Next moves on from the open field once it is filled (advanceDetails), so that is when the
+  // engine draws it ready.
+  const ready = fieldDone(active, answers);
+  useEffect(() => {
+    onReadyChange?.(ready);
+  }, [onReadyChange, ready]);
 
   useImperativeHandle(
     ref,
@@ -271,6 +285,16 @@ const DetailsStep: FC<DetailsStepProps> = ({
     moved.current = true;
     setActive(field);
     setBlocked(null);
+  };
+
+  /**
+   * An edit to the field a Next refused takes back what that Next said: the reader is on it, and
+   * the next Next says it again if it is still missing. Left up, the line stayed under the
+   * address typed after it, up to the submit (Marcus's replay, 8 Dec).
+   */
+  const edit = (field: DetailsField, qId: string, value: string) => {
+    if (blocked === field) setBlocked(null);
+    onAnswer(qId, value);
   };
 
   const country = text(answers[COUNTRY_QID]);
@@ -314,7 +338,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
               question={countryQuestion}
               value={country || null}
               onChange={(value) => {
-                onAnswer(COUNTRY_QID, value);
+                edit("country", COUNTRY_QID, value);
                 if (value) setChangingCountry(false);
               }}
               heading={false}
@@ -339,7 +363,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
             autoComplete={email ? "email" : "nickname"}
             maxLength={field === "name" ? NAME_MAX_LENGTH : undefined}
             value={text(answers[email ? EMAIL_QID : NAME_QID])}
-            onChange={(e) => onAnswer(email ? EMAIL_QID : NAME_QID, e.target.value)}
+            onChange={(e) => edit(field, email ? EMAIL_QID : NAME_QID, e.target.value)}
             placeholder={copy.placeholder}
             className={`${email ? "mt-[6px]" : "mt-2"} ${inputClass}`}
           />
@@ -390,7 +414,7 @@ const DetailsStep: FC<DetailsStepProps> = ({
             inputMode="text"
             autoComplete="postal-code"
             value={text(answers[POSTAL_QID])}
-            onChange={(e) => onAnswer(POSTAL_QID, e.target.value)}
+            onChange={(e) => edit("country", POSTAL_QID, e.target.value)}
             placeholder={DETAILS_COPY.postalExample[country] ?? ""}
             className="w-full border-0 bg-transparent p-0 font-sans text-[17px] leading-[22px] text-[#161021] placeholder:text-[#8e8e8e] focus:outline-none focus-visible:outline-none"
           />

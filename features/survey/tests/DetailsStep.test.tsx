@@ -211,3 +211,62 @@ describe("the steps on the details screen", () => {
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe(EMAIL);
   });
 });
+
+/**
+ * Marcus's replay (8 Dec 2026): Next on the empty email said "Add an email address we can send
+ * your report to.", and the line stayed under the address typed after it, up to the submit. What
+ * a refused Next says goes as soon as the reader starts on that field, and a refused Next says it
+ * again.
+ */
+describe("what a refused Next says", () => {
+  it("goes as the reader types a name", async () => {
+    const { advance } = setup();
+    advance();
+    expect(screen.getByRole("alert").textContent).toBe("Add a name or nickname to continue.");
+    await userEvent.type(screen.getByLabelText("Name or nickname"), "S");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes as the reader types an email, before it is a whole address", async () => {
+    const { advance } = setup({ "00001": "Sam" });
+    advance();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Add an email address we can send your report to."
+    );
+    await userEvent.type(screen.getByLabelText("Email"), "s");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes as the reader picks a country", async () => {
+    // jsdom draws no layout: the country search scrolls its highlighted option into view.
+    Element.prototype.scrollIntoView = vi.fn();
+    const { advance } = setup({ "00001": "Sam", "00000": EMAIL, "16015": NO });
+    advance();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Pick your country and add your postal code."
+    );
+    await userEvent.type(screen.getByRole("combobox", { name: COUNTRY.question }), "Germany");
+    await userEvent.click(screen.getByRole("option", { name: /Germany/ }));
+    expect(screen.getByText("Postal code in Germany")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("goes as the reader types the postal code", async () => {
+    const { advance } = setup({ "00001": "Sam", "00000": EMAIL, "16015": NO, "15001": "Germany" });
+    advance();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Pick your country and add your postal code."
+    );
+    await userEvent.type(screen.getByPlaceholderText("e.g. 10115"), "1");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("comes back on the next Next that is refused", async () => {
+    const { advance } = setup({ "00001": "Sam" });
+    advance();
+    await userEvent.type(screen.getByLabelText("Email"), "sam@");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(advance()).toEqual({ kind: "blocked", field: "email" });
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+});
