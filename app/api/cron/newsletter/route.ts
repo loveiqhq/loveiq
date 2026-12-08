@@ -3,10 +3,11 @@
  *
  * Every 15 minutes. The LoveIQ newsletter's first six emails (features/newsletter/server/run.ts):
  * enrols new opt-ins (and, a batch a week, the earlier ones), then sends each reader the email
- * that is due: the welcome within the quarter hour, emails 2 to 6 on Tuesdays at 10:00 or 20:00
- * in the reader's own time zone. Each email has its own switch in system_flags (email_nl_1 to
- * email_nl_6, newsletter_backlog), all off until Mark approves the trials; with every switch off
- * a run enrols nothing and sends nothing. Production only. Protected by
+ * that is due: the welcome within the quarter hour, emails 2, 3, 5 and 6 on Tuesdays at 10:00 or
+ * 20:00 in the reader's own time zone. Email 4 goes once, apart from the series, while its switch
+ * is on (server/one-off.ts, Mark 8 Dec 2026). Each email has its own switch in system_flags
+ * (email_nl_1 to email_nl_6, newsletter_backlog), all off until Mark approves the trials; with
+ * every switch off a run enrols nothing and sends nothing. Production only. Protected by
  * `Authorization: Bearer ${CRON_SECRET}`.
  */
 
@@ -58,10 +59,14 @@ export async function GET(request: Request) {
     });
     message =
       `enrolled ${run.enrolled.optin}+${run.enrolled.backlog}, sent ${run.sent}, failed ${run.failed}, ` +
-      `held ${run.held}${run.stoppedEarly ? ", stopped at the budget" : ""}`;
-    if (run.failed > 0 && run.sent === 0) {
+      `held ${run.held}, email 4 once: sent ${run.oneOff.sent}, failed ${run.oneOff.failed}` +
+      `${run.stoppedEarly ? ", stopped at the budget" : ""}`;
+    if (run.failed + run.oneOff.failed > 0 && run.sent + run.oneOff.sent === 0) {
       status = "error";
-      logger.error({ run }, `newsletter: ${run.failed} sends failed, none went`);
+      logger.error(
+        { run },
+        `newsletter: ${run.failed + run.oneOff.failed} sends failed, none went`
+      );
     } else {
       logger.info({ run }, "newsletter finished");
     }

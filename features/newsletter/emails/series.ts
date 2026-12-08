@@ -59,11 +59,15 @@ export const READING_LINKS = {
   podcastApple: "https://podcasts.apple.com/us/podcast/sex-and-psychology-podcast/id1505460817",
 } as const;
 
-/** What every email gets: the reader, and the two footer links. */
+/** What every email gets: the reader, and the footer's links. */
 export interface Common {
   siteUrl: string;
   firstName: string | null;
-  prefsUrl: string;
+  /**
+   * The topics page, or null for someone with no newsletter row: email 4's one-off goes to them
+   * too (Mark, 8 Dec 2026), and the page has nothing of theirs to save.
+   */
+  prefsUrl: string | null;
   unsubscribeUrl: string;
 }
 

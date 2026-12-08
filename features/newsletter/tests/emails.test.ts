@@ -359,6 +359,22 @@ describe("email 4, the guide's promotional email", () => {
       expect(named[step].email.html).toContain("Reading Time");
   });
 
+  // Mark, 8 Dec 2026: email 4 goes once to everyone who wants more body confidence, newsletter
+  // reader or not. Without a newsletter row the topics page has nothing to save.
+  it("offers only the unsubscribe link to someone who isn't a newsletter reader", () => {
+    const c: Common = { siteUrl: SITE, firstName: "Alex", prefsUrl: null, unsubscribeUrl: UNSUB };
+    const once = bodyConfidenceEmail({ ...c, guideUrl: LINKS[4], ...TESTED });
+    expect(hrefs(once.html).filter((h) => h.startsWith(`${SITE}/api/email-preferences/`))).toEqual([
+      UNSUB,
+    ]);
+    expect(once.html).toContain(">Unsubscribe from these emails</a>");
+    expect(once.text).toContain(`\nUnsubscribe: ${UNSUB}`);
+    for (const part of [once.html, once.text]) expect(part).not.toContain("Choose your topics");
+    // A reader's copy keeps both.
+    expect(four.html).toContain(">Choose your topics</a>");
+    expect(four.text).toContain(`\nChoose your topics: ${PREFS}\n`);
+  });
+
   it("breaks its headline where the board's balanced headline breaks, after “more”", () => {
     // The board sets the h1 with text-wrap: balance, which most mail apps ignore: the break is
     // written into the headline instead, so every inbox shows the board's two lines.

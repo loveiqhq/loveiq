@@ -718,7 +718,8 @@ export interface NlShellOptions {
   /** "1) LoveIQ State of Desire 2026 · …", one per line. */
   footnotes: string[];
   tagline: string;
-  prefsUrl: string;
+  /** The topics page, or null for someone with no newsletter row (email 4's one-off send). */
+  prefsUrl: string | null;
   unsubscribeUrl: string;
 }
 
@@ -760,6 +761,9 @@ function preheader(text: string): string {
 export function nlShell(o: NlShellOptions): string {
   const footnotes = o.footnotes.length
     ? `<div style="padding-bottom:10px; margin-bottom:8px; border-bottom:1px solid ${C.line}; font-size:11px; line-height:16px; color:${C.faint};">${o.footnotes.map((f) => `<div>${e(f)}</div>`).join("")}</div>`
+    : "";
+  const topics = o.prefsUrl
+    ? `<a href="${e(o.prefsUrl)}" style="color:${C.muted}; text-decoration:underline;">Choose your topics</a> &middot; `
     : "";
   return `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -804,7 +808,7 @@ ${preheader(o.previewText)}
           <div style="font-weight:600; color:${C.body};">Applied Psychometrics UG &middot; Berlin</div>
           <div>${e(o.tagline)}</div>
           <div>${REASON}</div>
-          <div style="padding-top:6px;"><a href="${e(o.prefsUrl)}" style="color:${C.muted}; text-decoration:underline;">Choose your topics</a> &middot; <a href="${e(o.unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe from these emails</a></div>
+          <div style="padding-top:6px;">${topics}<a href="${e(o.unsubscribeUrl)}" style="color:${C.muted}; text-decoration:underline;">Unsubscribe from these emails</a></div>
         </td></tr>
       </table>
     </td>
@@ -819,7 +823,7 @@ ${preheader(o.previewText)}
 export function textFooter(
   footnotes: string[],
   tagline: string,
-  prefsUrl: string,
+  prefsUrl: string | null,
   unsubscribeUrl: string,
   signer: string = SIGNER
 ): string[] {
@@ -834,7 +838,7 @@ export function textFooter(
     "Applied Psychometrics UG · Berlin",
     tagline,
     REASON,
-    `Choose your topics: ${prefsUrl}`,
+    ...(prefsUrl ? [`Choose your topics: ${prefsUrl}`] : []),
     `Unsubscribe: ${unsubscribeUrl}`,
   ];
 }
