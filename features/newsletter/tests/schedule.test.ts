@@ -92,10 +92,25 @@ describe("nextSend", () => {
     });
   });
 
-  it("sends every following Tuesday, and stops after the sixth", () => {
+  // Mark, 8 Dec 2026: email 4 goes once, apart from the series (server/one-off.ts).
+  it("goes from email 3 straight to email 5, the next Tuesday", () => {
     const s = state({ step: 3, lastSentAt: at("2026-12-15T09:00:30Z") });
     expect(nextSend(s, at("2026-12-15T10:00:00Z"))).toEqual({
-      step: 4,
+      step: 5,
+      at: at("2026-12-22T09:00:00Z"),
+    });
+    // A reader who got email 4 in the series before then goes on to email 5 too.
+    const got4 = state({ step: 4, lastSentAt: at("2026-12-15T09:00:30Z") });
+    expect(nextSend(got4, at("2026-12-15T10:00:00Z"))).toEqual({
+      step: 5,
+      at: at("2026-12-22T09:00:00Z"),
+    });
+  });
+
+  it("sends every following Tuesday, and stops after the sixth", () => {
+    const s = state({ step: 5, lastSentAt: at("2026-12-15T09:00:30Z") });
+    expect(nextSend(s, at("2026-12-15T10:00:00Z"))).toEqual({
+      step: 6,
       at: at("2026-12-22T09:00:00Z"),
     });
     expect(

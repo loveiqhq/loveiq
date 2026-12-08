@@ -338,7 +338,8 @@ export function pedalsEmail(
   const practiceLead = "Map your pedals.";
   const practiceBody =
     "Write down three things that turn you on and three that turn you off. Don’t judge the list. Just notice which side is longer this week.";
-  const ps = "Next Tuesday: the one change 45% of women want in their sex life.";
+  // Email 4 goes once, apart (Mark, 8 Dec 2026): email 5 is next, as the old email 4's P.S. said.
+  const ps = "Next Tuesday: what to read next about desire.";
   const footnotes = [
     `1) ${SOD_NOTE}`,
     "2) Bancroft & Janssen (2000), Neuroscience & Biobehavioral Reviews",

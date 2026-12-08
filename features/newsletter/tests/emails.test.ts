@@ -265,6 +265,15 @@ describe("the newsletter's six emails", () => {
     }
   });
 
+  // Mark, 8 Dec 2026: email 4 goes once, apart, so email 5 follows email 3. The line is the one
+  // Mark wrote for the old email 4's P.S., which pointed at email 5.
+  it("email 3's P.S. points at email 5, the next in the series", () => {
+    for (const part of [named[3].email.html, named[3].email.text]) {
+      expect(part).toContain("Next Tuesday: what to read next about desire.");
+      expect(part).not.toContain("45% of women");
+    }
+  });
+
   it("escapes what a reader typed as their first name", () => {
     const hostile = series({ firstName: HOSTILE, archetype: null });
     for (const [label, email] of every(hostile)) {
