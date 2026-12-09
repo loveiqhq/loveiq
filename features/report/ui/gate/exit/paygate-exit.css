@@ -298,59 +298,9 @@
   padding: 40px 16px 0;
 }
 
-.pge-tp {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* Trustpilot (TrustpilotBadge, trustpilot-badge.css) over "Why it's worth unlocking". */
+.pge-why .tp-badge {
   margin: 16px 0 28px;
-  padding: 12px 14px;
-  border: 1px solid #e9e6ee;
-  border-radius: 14px;
-  background: #ffffff;
-  color: #161021;
-  text-decoration: none;
-}
-
-.pge-tp__stars {
-  display: flex;
-  gap: 2px;
-}
-
-.pge-tp__star {
-  width: 20px;
-  height: 20px;
-  background: #00b67a;
-  color: #ffffff;
-  font-size: 13px;
-  line-height: 20px;
-  text-align: center;
-}
-
-.pge-tp__star--part {
-  background: linear-gradient(
-    90deg,
-    #00b67a var(--pge-tp-fill, 50%),
-    #dcdce6 var(--pge-tp-fill, 50%)
-  );
-}
-
-.pge-tp__star--empty {
-  background: #dcdce6;
-}
-
-.pge-tp__text {
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-  line-height: 18px;
-}
-
-.pge-tp__muted {
-  color: #6b6678;
-}
-
-.pge-tp__muted strong {
-  color: #161021;
 }
 
 .pge-h2 {
