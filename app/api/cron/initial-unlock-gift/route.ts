@@ -39,6 +39,7 @@ import {
   readSurveyQuestionTimes,
 } from "@features/report/server/initialGateState";
 import { grantGiftedInitialUnlock } from "@features/report/server/initialUnlockGift";
+import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
 import { assignInitialGiftArm } from "@shared/experiments/initialGiftArm";
 import { suppressionState } from "@shared/emails/suppression";
@@ -355,6 +356,8 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
   const tpl = (await isEmailSwitchOn("i3"))
     ? giftEmail({
         ...giftParams,
+        // Choose your price on: no "worth €1.99", as the gate sells no fixed price then.
+        choosePrice: await isGatePriceEnabled(),
         surveyMinutes: sessionId
           ? surveyMinutesFromDuration(surveyActiveMs(await readSurveyQuestionTimes(sessionId)))
           : null,

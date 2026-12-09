@@ -129,8 +129,9 @@ export default function InitialUnlockGate({
   useEffect(() => {
     if (viewedRef.current) return;
     viewedRef.current = true;
-    // The picker test's half rides on every PostHog event from here on, this view's included.
-    if (priceArm) setGatePickerArm(priceArm);
+    // The picker test's half rides on every PostHog event from here on, this view's included;
+    // the EUR 1.99 page drops one an earlier page registered.
+    setGatePickerArm(priceArm);
     trackInitialGateViewed({ submission_id: gate.submissionId });
     // The picker test replaced the 50/50 (by way of the price test) and has its own name, so its
     // exposure never joins the reveal's (one or the other, never both).

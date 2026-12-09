@@ -399,8 +399,10 @@ interface GateZeroConfirmProps {
  * - Escape, its handle and the page behind it close it;
  * - a phone's back is a close request of its own, as on the exit page (useExitCloseRequest);
  * - a browser's Back still opens the exit page, and the sheet closes as it does (`popstate`).
- * Each price tapped and the way it went, its two buttons included, are named for PostHog and
- * our own table (`initial_gate_zero_sheet_price`, `initial_gate_zero_sheet_closed`).
+ * Each price tapped and the way it closed, once per open, are named for PostHog and our own
+ * table (`initial_gate_zero_sheet_price`, `initial_gate_zero_sheet_closed`). Its two buttons
+ * are no close (the sheet stays up through the redirect, a failure or a Back from Stripe): each
+ * is the press it is (`initial_gate_cta_click`, `zero_sheet`).
  */
 export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose, onClose }) => {
   const titleId = useId();
@@ -418,9 +420,8 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
-  const went = (via: InitialGateZeroSheetVia) => trackInitialGateZeroSheetClosed({ via });
   const closeBy = (via: InitialGateZeroSheetVia) => () => {
-    went(via);
+    trackInitialGateZeroSheetClosed({ via });
     closeRef.current();
   };
 
@@ -544,7 +545,6 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
           aria-busy={(busy && sent === "paid") || undefined}
           onClick={() => {
             setSent("paid");
-            went("pay");
             onChoose({ option, cents });
           }}
         >
@@ -557,7 +557,6 @@ export const GateZeroConfirm: FC<GateZeroConfirmProps> = ({ arm, state, onChoose
           aria-busy={(busy && sent === "free") || undefined}
           onClick={() => {
             setSent("free");
-            went("free");
             onChoose({ option: "free", cents: 0 });
           }}
         >

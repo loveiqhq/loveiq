@@ -52,7 +52,11 @@ import {
   isInInitialGateCohort,
   joinInitialGateCohort,
 } from "@features/report/server/initialGateState";
-import { gatePickerArmFor, gateRevealArmFor } from "@features/report/server/gateRevealSwitch";
+import {
+  gatePickerArmFor,
+  gateRevealArmFor,
+  isGatePriceEnabled,
+} from "@features/report/server/gateRevealSwitch";
 import { GATE_REVEAL_ARM_KEY, type GateRevealArm } from "@shared/experiments/gateRevealArm";
 import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
@@ -938,7 +942,8 @@ export async function POST(request: Request) {
       const unlockedFull = claim?.outcome === "unlocked" && !unlockedInitial;
       /**
        * The reworked emails (features/email-journeys), each behind its switch: I1 for a reader
-       * the EUR 1.99 gate will stop (it names the price), U1 and C1 for a pay-to-start buyer
+       * the EUR 1.99 gate will stop (it names the price, or none while Choose your price is on, by
+       * the switch the gate reads), U1 and C1 for a pay-to-start buyer
        * whose report opened. With the switch on there is one email, not the A/B pair, and it
        * carries the `stage` and `sub` tags, so its delivery, opens and clicks are kept per reader.
        */
@@ -973,7 +978,7 @@ export async function POST(request: Request) {
           : redesign === EMAIL_STAGES.c1
             ? fullUnlockedEmail({ ...redesignParams, shareUrl: withShareOpen(reportUrl) })
             : redesign === EMAIL_STAGES.i1
-              ? reportReadyEmail(redesignParams)
+              ? reportReadyEmail({ ...redesignParams, choosePrice: await isGatePriceEnabled() })
               : claim?.outcome === "unlocked"
                 ? unlockedInitial
                   ? initialUnlockEmail({
