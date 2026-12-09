@@ -26,6 +26,7 @@ import {
   type EmailQuestionArm,
 } from "@shared/experiments/emailQuestionArm";
 import { gaSessionId } from "@features/analytics/ga-session-id";
+import { isPosthogSessionId } from "@features/analytics/posthog-session-id";
 
 type GTag = {
   (command: "event", eventName: string, params?: Record<string, unknown>): void;
@@ -1091,15 +1092,30 @@ export const pageEmailVia = (search: string): string | null => {
 };
 
 /**
+ * The PostHog session this page is recorded in, or null. `get_session_id()` throws when PostHog
+ * never started (no project token, an ad blocker), as at the survey's submit (useSubmitSurvey).
+ */
+function recordedSessionId(): string | null {
+  try {
+    const id: unknown = posthog.get_session_id();
+    return isPosthogSessionId(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A minute of active reading: on screen, with a touch, click, wheel or key press in the last 30
  * seconds (useReportEngagementTimers). Our own table only, no GA4 or PostHog event:
  * #report-reactivations posts a returning reader once it arrives
- * (features/attribution/server/reactivation-post.ts).
+ * (features/attribution/server/reactivation-post.ts), with the recording of this visit when
+ * PostHog records it (`session`).
  */
 export const trackReportActiveMinute = (reportType: ReportEngagementType, via: string | null) => {
+  const session = recordedSessionId();
   persistAnalyticsEvent(
     "report_active_1min",
-    { active_seconds: 60, report_type: reportType, via },
+    { active_seconds: 60, report_type: reportType, via, ...(session ? { session } : {}) },
     60_000
   );
 };
