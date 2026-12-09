@@ -611,6 +611,45 @@ describe("POST /api/analytics-event — the active minute (report_active_1min)",
     expect(mockOnRead).toHaveBeenCalledWith(expect.objectContaining({ via: null }));
   });
 
+  // The #report-reactivations post links the recording of the visit a reader came back on.
+  it("keeps the visit's session id and hands it to the post", async () => {
+    await POST(
+      makeRequest({
+        event_type: "report_active_1min",
+        submission_id: 4242,
+        metadata: {
+          active_seconds: 60,
+          report_type: "locked",
+          via: null,
+          session: "019b0c2e-7a1f",
+        },
+      })
+    );
+    expect(inserted().metadata.session).toBe("019b0c2e-7a1f");
+    expect(mockOnRead).toHaveBeenCalledWith(expect.objectContaining({ session: "019b0c2e-7a1f" }));
+  });
+
+  // The id lands in a link's path on the post. A bad one costs the button, never the minute;
+  // one a report token's redaction rewrites is bad too, so the row and the post agree.
+  it.each([
+    ["a path", "../x"],
+    ["too long", "x".repeat(101)],
+    ["a number", 42],
+    ["a report token", "rpt_abcdefgh12345678"],
+  ])("drops a session id that is %s, and keeps the minute", async (_label, session) => {
+    const res = await POST(
+      makeRequest({
+        event_type: "report_active_1min",
+        submission_id: 4242,
+        metadata: { active_seconds: 60, report_type: "locked", via: null, session },
+      })
+    );
+    expect(res.status).toBe(204);
+    expect(inserted().metadata).toMatchObject({ active_seconds: 60, report_type: "locked" });
+    expect(inserted().metadata).not.toHaveProperty("session");
+    expect(mockOnRead).toHaveBeenCalledWith(expect.objectContaining({ session: null }));
+  });
+
   it.each([
     ["markup", "<b>x</b>"],
     ["a sentence", "come back now"],
