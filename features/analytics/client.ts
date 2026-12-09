@@ -926,10 +926,12 @@ export const trackInitialGateViewed = (params: { submission_id: number | null })
 /**
  * One of the EUR 1.99 buttons: the gate's price card or sticky bar, or (from 28.10) the same
  * two on the gate's exit page, `exit_card` / `exit_sticky`, so AP's "Pressed Unlock" keeps
- * every press and can tell where it came from; and (from the picker test) the two buttons of
- * the "Are you sure?" sheet, `zero_sheet`, so its sales are told from the card's.
+ * every press and can tell where it came from; (from the picker test) the two buttons of the
+ * "Are you sure?" sheet, `zero_sheet`, so its sales are told from the card's; and (from 9 Dec
+ * 2026) a picker's exit page's "Unlock for €0", `exit_zero`, which opens that sheet on the gate.
  */
-export type InitialGateCtaPlace = "card" | "sticky" | "exit_card" | "exit_sticky" | "zero_sheet";
+export type InitialGateCtaPlace =
+  "card" | "sticky" | "exit_card" | "exit_sticky" | "zero_sheet" | "exit_zero";
 
 /**
  * A press's pick on "Choose your price" (features/report/logic/choosePrice.ts): its option (a

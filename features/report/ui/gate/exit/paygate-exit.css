@@ -219,6 +219,88 @@
   gap: 6px;
 }
 
+/* ── A picker's Main: "Can't afford it right now?" (Marcus, 9 Dec 2026, board "Main-c07s") ──
+ * It takes the canvas's 45px under the guarantee, where the box about the results was; that box
+ * keeps its own section's 16px under this one. */
+.pge-zero-wrap {
+  padding: 45px 16px 0;
+}
+
+.pge-zero-wrap + .pge-credit-wrap {
+  padding-top: 16px;
+}
+
+.pge-zero {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1.5px solid rgba(167, 139, 250, 0.4);
+  border-radius: 20px;
+  background: #f3ecff;
+}
+
+.pge-zero__top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pge-zero__tile {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #6a5ef0;
+  color: #ffffff;
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.pge-zero__title {
+  margin: 0;
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 26px;
+  color: #4000b6;
+  text-wrap: balance;
+}
+
+.pge-zero__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 23px;
+  color: #3f3a4d;
+}
+
+.pge-zero__text strong {
+  color: #161021;
+}
+
+/* An outline, quieter than the page's filled Unlock buttons. */
+.pge-zero__cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1.5px solid #6a5ef0;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #4000b6;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 /* ── FullUnlock: "Don't lose your €10 credit" (no deadline: the credit has none), and Main's
  * box in the same place and style: "Your result is ready and saved" (29.10) ── */
 /* The canvas's fixed section heights leave 45px over the banner and, with the next section's
@@ -921,6 +1003,9 @@
   .pge-sticky__cta:hover:not(:disabled) {
     filter: brightness(1.05);
     transform: translateY(-1px);
+  }
+  .pge-zero__cta:hover {
+    background: #f8f5ff;
   }
 }
 
