@@ -33,6 +33,17 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("anchor=summary"),
 }));
 vi.mock("@shared/http/csrf-client", () => ({ getCsrfToken: () => "csrf-token" }));
+/** The site's Trustpilot switch and numbers, off unless a test turns them on. */
+const trustpilot = { enabled: false, score: null as string | null, count: null as string | null };
+vi.mock("@shared/ui/trustpilot/config", () => ({
+  isTrustpilotEnabled: () => trustpilot.enabled,
+  getTrustpilotConfig: () => ({
+    score: trustpilot.score,
+    reviewCount: trustpilot.count,
+    profileUrl: null,
+  }),
+  TRUSTPILOT_FALLBACK_URL: "https://www.trustpilot.com/review/loveiq.org",
+}));
 
 import InitialUnlockGate from "@features/report/ui/gate/InitialUnlockGate";
 import type { InitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
@@ -129,6 +140,9 @@ async function settle() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  trustpilot.enabled = false;
+  trustpilot.score = null;
+  trustpilot.count = null;
   observers.length = 0;
   originalLocation = window.location;
   setLocation(`https://www.loveiq.org/report/${GATE.reportToken}`);
@@ -665,13 +679,15 @@ describe("Choose your price, today's picker", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "Pay What Is Fair to You, Choose a Price." })
     ).toBeInTheDocument();
+    // Today's half keeps today's badge (Marcus's new one is the EUR 3.99 picker's).
+    expect(card().querySelector(".iug-card__badge")!.textContent).toBe("Built from your Answers");
     expect(screen.getByRole("group", { name: "Choose your price" })).toBeInTheDocument();
     const radios = screen.getAllByRole("radio");
     expect(radios.map((r) => r.closest("label")!.textContent)).toEqual([
       "€1.99If money is tight",
       "€6.99Recommended",
       "€19.99Support our research",
-      "Your own amount",
+      "Or set your own",
     ]);
     expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
     expect(cta().textContent).toBe("Unlock for €6.99  →");
@@ -732,7 +748,7 @@ describe("Choose your price, today's picker", () => {
     pick(/€19\.99/);
     expect(cta().textContent).toContain("Unlock for €19.99");
     fireEvent.focus(amount());
-    expect(screen.getByRole("radio", { name: "Your own amount" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Or set your own" })).toBeChecked();
     expect(cta().textContent).toContain("Enter your amount");
     fireEvent.change(amount(), { target: { value: "4,5" } });
     expect(cta().textContent).toContain("Unlock for €4.50");
@@ -755,7 +771,7 @@ describe("Choose your price, today's picker", () => {
   // own amount's field takes the focus only when its words are clicked or tapped.
   it("keeps the arrows in the radio group when they reach the own amount", () => {
     renderChoose();
-    const own = screen.getByRole("radio", { name: "Your own amount" });
+    const own = screen.getByRole("radio", { name: "Or set your own" });
     fireEvent.keyDown(screen.getByRole("radio", { name: /€19\.99/ }), { key: "ArrowRight" });
     fireEvent.click(own);
     expect(own).toBeChecked();
@@ -765,6 +781,103 @@ describe("Choose your price, today's picker", () => {
     fireEvent.pointerDown(own);
     fireEvent.click(own);
     expect(document.activeElement).toBe(amount());
+  });
+
+  // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4": "many users don't seem to get they can
+  // unlock for 0€"): the own amount is a fourth price tile. Its field is a box that reads
+  // "€ 0.00" above its words, "Or set your own", with the tiles' round mark; while the tile is
+  // free and empty a caret blinks in the box, to say it takes an amount.
+  it("draws the own amount as a fourth price tile: its field over its words, the round mark, a caret while free and empty", () => {
+    renderChoose();
+    const tile = card().querySelector<HTMLElement>('[data-option="custom"]')!;
+    const field = tile.querySelector<HTMLElement>(".iug-choose__field")!;
+    const words = tile.querySelector<HTMLElement>(".iug-choose__own-label")!;
+    // The field comes first in the page, as on the screen.
+    expect(field.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(field.textContent).toBe("€");
+    expect(amount().placeholder).toBe("0.00");
+    expect(words.textContent).toBe("Or set your own");
+    const mark = tile.querySelector<HTMLElement>(".iug-choose__mark")!;
+    expect(mark).toHaveAttribute("aria-hidden", "true");
+    expect(mark.querySelector("svg")).toBeNull();
+    expect(tile.querySelector(".iug-choose__caret")).toHaveAttribute("aria-hidden", "true");
+
+    fireEvent.focus(amount());
+    expect(tile).toHaveClass("is-checked");
+    expect(mark.querySelector("svg")).not.toBeNull();
+    expect(tile.querySelector(".iug-choose__caret")).toBeNull();
+
+    // Free again with an amount typed: the amount shows, and no caret stands in front of it.
+    fireEvent.change(amount(), { target: { value: "5" } });
+    pick(/€6\.99/);
+    expect(tile).not.toHaveClass("is-checked");
+    expect(amount().value).toBe("5");
+    expect(tile.querySelector(".iug-choose__caret")).toBeNull();
+  });
+
+  // A price tile takes a tap anywhere on it; the own amount's, drawn as one, does too: its ring
+  // and its edges land in its field, which picks it.
+  it("takes a tap on its ring or its edge into its field, picking it", () => {
+    renderChoose();
+    const tile = card().querySelector<HTMLElement>('[data-option="custom"]')!;
+    const own = screen.getByRole("radio", { name: "Or set your own" });
+    fireEvent.click(tile.querySelector(".iug-choose__mark")!);
+    expect(document.activeElement).toBe(amount());
+    expect(own).toBeChecked();
+
+    pick(/€6\.99/);
+    amount().blur();
+    fireEvent.click(tile);
+    expect(document.activeElement).toBe(amount());
+    expect(own).toBeChecked();
+  });
+
+  // Marcus, 9 Dec 2026 (boards "copy 3" and "copy 4"): Trustpilot under the card, before the box
+  // that says why, on both halves; as on the exit page, only with the site's switch on and both
+  // numbers configured, never typed in.
+  describe("Trustpilot under the card", () => {
+    const turnOn = () => {
+      trustpilot.enabled = true;
+      trustpilot.score = "4.4";
+      trustpilot.count = "10";
+    };
+    const badge = () =>
+      screen.queryByRole("link", {
+        name: "Rated Excellent, 4.4 out of 5 on Trustpilot, from 10 reviews",
+      });
+
+    it.each(["choose_199", "choose_399"] as const)(
+      "sits between the card and the box under it (%s)",
+      (priceArm) => {
+        turnOn();
+        renderGate({ ...GATE, priceArm });
+        expect(card().nextElementSibling).toBe(badge());
+        expect(badge()!.nextElementSibling).toBe(
+          screen.getByRole("region", { name: "Why You Choose the Price" })
+        );
+        expect((badge()!.textContent ?? "").replace(/\s+/g, " ")).toContain(
+          "Excellent · 4.4 out of 5"
+        );
+      }
+    );
+
+    it("is not drawn while the site's switch is off, or without both numbers", () => {
+      trustpilot.score = "4.4";
+      trustpilot.count = "10";
+      const { unmount } = renderChoose();
+      expect(screen.queryByRole("link", { name: /trustpilot/i })).toBeNull();
+      unmount();
+      trustpilot.enabled = true;
+      trustpilot.count = null;
+      renderChoose();
+      expect(screen.queryByRole("link", { name: /trustpilot/i })).toBeNull();
+    });
+
+    it("is not on the EUR 1.99 page", () => {
+      turnOn();
+      renderGate(GATE);
+      expect(screen.queryByRole("link", { name: /trustpilot/i })).toBeNull();
+    });
   });
 
   it("sends the pick, and the amount for an own amount; EUR 6.99 begins a checkout of 6.99", async () => {
@@ -1129,24 +1242,31 @@ describe("Choose your price, today's picker", () => {
 
   // Marcus, 7 Dec 2026 (board "Paygate · €1,99 (Figma recreation) copy 4"): the half that met
   // the EUR 1.99 page chooses too, on his picker: EUR 6.99 first and picked, "Most fair", and
-  // EUR 3.99 where 1.99 was, "If the money is tight" (Fatih's words, 7 Dec). The rest is today's
-  // picker, word for word.
+  // EUR 3.99 where 1.99 was, "If the money is tight" (Fatih's words, 7 Dec). Since 9 Dec it also
+  // has its own headline, badge and card title; the rest is today's picker, word for word.
   describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page", () => {
     const renderMarcus = () => renderGate({ ...GATE, priceArm: "choose_399" });
 
-    it("draws his board: EUR 6.99 most fair and picked, EUR 3.99 if the money is tight, 19.99, an own amount", () => {
+    // Marcus, 9 Dec 2026 (board "copy 4", his "one more modification on the new test"): this
+    // half's headline, badge and card title say up front that the reader sets the price.
+    it("draws his board: Choose a Price Fair to You, Unlock your report, Pick Any Price or Set One, EUR 6.99 most fair and picked, EUR 3.99 if the money is tight, 19.99, an own amount", () => {
       renderMarcus();
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-        "Unlock Your Sexual Archetypes"
+        "Choose a Price Fair to You"
       );
       expect(
-        screen.getByRole("heading", { level: 2, name: "Pay What Is Fair to You, Choose a Price." })
+        screen.getByRole("heading", { level: 2, name: "Pick Any Price or Set One" })
       ).toBeInTheDocument();
+      expect(card().querySelector(".iug-card__badge")!.textContent).toBe("Unlock your report");
+      // Today's half's words stay with today's half.
+      expect(pageText()).not.toContain("Sexual Archetypes");
+      expect(pageText()).not.toContain("Pay What Is");
+      expect(pageText()).not.toContain("Built from your Answers");
       expect(screen.getAllByRole("radio").map((r) => r.closest("label")!.textContent)).toEqual([
         "€6.99Most fair",
         "€3.99If the money is tight",
         "€19.99Support our research",
-        "Your own amount",
+        "Or set your own",
       ]);
       expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
       expect(cta().textContent).toBe("Unlock for €6.99  →");
@@ -1159,6 +1279,13 @@ describe("Choose your price, today's picker", () => {
         "€10 credit toward your Full Report",
       ]);
       expect(pageText()).not.toContain("Recommended");
+    });
+
+    it("puts every heading in the report's 02.10 heading case", () => {
+      renderMarcus();
+      for (const h of screen.getAllByRole("heading").map((x) => x.textContent ?? "")) {
+        expect(h).toBe(titleCase(h));
+      }
     });
 
     it("says EUR 3.99 is fair for whoever really can't afford more, and starts the guide at it", () => {

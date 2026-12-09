@@ -107,50 +107,81 @@
   background: #6a5ef0;
 }
 
-/* The fourth tile, the reader's own amount: dashed while free, a field under its words. */
+/* The fourth tile, the reader's own amount (Marcus, 9 Dec 2026: boards "copy 3" and "copy 4"):
+ * a price tile like the other three, its field over its words, "Or set your own". */
 .iug-choose__own {
-  gap: 4px;
   padding: 10px 12px;
-  border-style: dashed;
-  border-color: #b9a6f2;
   cursor: text;
-}
-
-.iug-choose__own.is-checked {
-  border-style: solid;
 }
 
 .iug-choose__own-label {
   cursor: pointer;
 }
 
+/* The field: a small box, grey while the tile is free, white in a 1.5px violet ring once it
+ * is picked, stopping short of the round mark. The ring's half pixel is an inset shadow, so
+ * picking moves nothing. */
 .iug-choose__field {
   display: flex;
   align-items: center;
-  gap: 4px;
-  width: 100%;
-  padding-bottom: 2px;
-  border-bottom: 1.5px solid #ddd5fb;
+  gap: 2px;
+  box-sizing: border-box;
+  width: calc(100% - 26px);
+  padding: 0 8px;
+  border: 1px solid #c9bff5;
+  border-radius: 8px;
+  background: #f5f6f8;
+  cursor: text;
 }
 
 .iug-choose__own.is-checked .iug-choose__field {
-  border-bottom-color: #6a5ef0;
+  border-color: #6a5ef0;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 0.5px #6a5ef0;
 }
 
 .iug-choose__euro,
 .iug-choose__input {
   font-family: var(--font-serif), Georgia, serif;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
-  line-height: 24px;
-}
-
-.iug-choose__euro {
-  color: #9c95a3;
-}
-
-.iug-choose__own.is-checked .iug-choose__euro {
+  line-height: 26px;
   color: var(--rpg-ink-strong);
+}
+
+/* "0.00" in ink, as an amount reads, where a hint would be grey (the board's). */
+.iug-choose__input::placeholder {
+  color: var(--rpg-ink-strong);
+  opacity: 1;
+}
+
+/* The board's caret, while the tile is free and its field empty: it says the box takes typing.
+ * It blinks as a caret does, and holds still with "reduce motion". */
+.iug-choose__caret {
+  flex: none;
+  width: 2px;
+  height: 18px;
+  margin: 0 1px;
+  border-radius: 1px;
+  background: #6a5ef0;
+  animation: iug-choose-caret 1s step-end infinite;
+}
+
+@keyframes iug-choose-caret {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iug-choose__caret {
+    animation: none;
+  }
 }
 
 .iug-choose__input {
@@ -172,6 +203,12 @@
   line-height: 16px;
   color: #a62700;
   text-align: center;
+}
+
+/* Trustpilot under the card (TrustpilotBadge, trustpilot-badge.css; boards "copy 3" and "copy 4",
+ * 9 Dec 2026), 16px under it, as the box below keeps 16px under it. */
+.iug-pricing .tp-badge {
+  margin-top: 16px;
 }
 
 /* ── The box under the card: "Why you choose the price" ─────────────────── */

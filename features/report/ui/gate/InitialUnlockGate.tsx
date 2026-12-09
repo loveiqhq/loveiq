@@ -36,6 +36,7 @@ import { GateReveal } from "./GateReveal";
 import { GATE_REVEAL_COPY } from "./gateRevealContent";
 import { GatePayments, GatePriceCard } from "./GatePriceCard";
 import { GateStickyBar } from "./GateStickyBar";
+import { TrustpilotBadge } from "./TrustpilotBadge";
 import { GateReviews, GateWhyUnlock } from "./GateWhyUnlock";
 import { useInitialUnlockCheckout, type GateCtaPlace } from "./useInitialUnlockCheckout";
 import "../paygate.css";
@@ -220,7 +221,11 @@ export default function InitialUnlockGate({
     <div className="iug-shell">
       <main ref={mainRef} className="iug-page" tabIndex={-1} inert={zeroFrom !== null}>
         <ScrollAnimator />
-        <GateHero headline={!reveal} lead={choosing ? GATE_CHOOSE_COPY.headlineLead : undefined} />
+        <GateHero
+          headline={!reveal}
+          lead={priceArm ? GATE_CHOOSE_COPY.head[priceArm].headline.lead : undefined}
+          emph={priceArm ? GATE_CHOOSE_COPY.head[priceArm].headline.emph : undefined}
+        />
         {reveal ? <GateReveal reveal={reveal} onLocked={toPricing} /> : null}
         <section
           ref={pricingRef}
@@ -238,6 +243,8 @@ export default function InitialUnlockGate({
                 state={state}
                 amountRef={amountRef}
               />
+              {/* Marcus's boards "copy 3" and "copy 4" (9 Dec 2026): Trustpilot under the card. */}
+              <TrustpilotBadge />
               <GateWhyChoose arm={priceArm} />
             </>
           ) : (
