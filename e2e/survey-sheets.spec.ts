@@ -349,7 +349,8 @@ test.describe("Survey: the sheets between questions", () => {
     await expect(root).toContainText("3 questions left");
     await expect(root).toContainText("6 Parts,");
     await expect(root).toContainText("17 Chapters");
-    // Readable on a desktop: drawn 238px wide from 640px, 156px on a phone (Mark, 12 Nov).
+    // Readable on a desktop: from 640px two columns, 398.5px at zoom 1, drawn at 0.65 to 1.2
+    // (Mark, 12 Nov and 9 Dec); 156px on a phone.
     const map = (await root.locator("[data-report-map] > div").boundingBox())!;
     if (page.viewportSize()!.width >= 640) expect(map.width).toBeGreaterThanOrEqual(230);
     else expect(map.width).toBeLessThan(160);
@@ -420,6 +421,46 @@ test.describe("Survey: the sheets between questions", () => {
     expect(body.scroll).toBeLessThanOrEqual(body.client);
     const nextBox = (await root.getByRole("button", { name: "Next", exact: true }).boundingBox())!;
     expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(568 - 200);
+  });
+
+  // Mark, 9 Dec 2026, on a desktop: "It is scrollable and then the shadow cuts off on the left of
+  // the element." From 640px the card sets its parts in two columns and takes the room the
+  // screen leaves it (0.65 to 1.2): a laptop's window does not scroll, and the shadow has room.
+  test("report map on a desktop: two columns, no scroll, the shadow whole", async ({ page }) => {
+    test.skip(page.viewportSize()!.width < 640, "a phone keeps the board's one column");
+    await page.setViewportSize({ width: 1366, height: 650 });
+    await onQuestion(page, ASKED.length - 4, undefined, "control", true);
+    await next(page).click();
+    const root = sheetRoot(page, "reportMap");
+    await expect(root.getByRole("dialog")).toBeVisible();
+    const region = root.locator('[role="region"]');
+    const card = root.locator("[data-report-map] > div");
+    const fits = async () => {
+      const box = await region.evaluate((el) => ({
+        scroll: el.scrollHeight,
+        client: el.clientHeight,
+      }));
+      expect(box.scroll).toBeLessThanOrEqual(box.client);
+      const r = (await region.boundingBox())!;
+      const c = (await card.boundingBox())!;
+      const zoom = c.width / 398.5;
+      expect(zoom).toBeGreaterThanOrEqual(0.64);
+      expect(zoom).toBeLessThanOrEqual(1.21);
+      // The shadow: its 44px blur beside the card, 10px down and 44px under it, at the zoom.
+      expect(c.x - r.x).toBeGreaterThanOrEqual(44 * zoom);
+      expect(r.y + r.height - (c.y + c.height)).toBeGreaterThanOrEqual(54 * zoom);
+    };
+    await fits();
+    // Parts 5 and 6 stand beside parts 1 to 4.
+    const parts = card.locator(":scope > .sheet-in");
+    const first = (await parts.nth(0).boundingBox())!;
+    const fifth = (await parts.nth(4).boundingBox())!;
+    expect(fifth.x).toBeGreaterThan(first.x + first.width / 2);
+    expect(fifth.y).toBeLessThan(first.y + first.height);
+    // A big window: Mark's 12 Nov size, 1.2.
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(398.5 * 1.19);
+    await fits();
   });
 
   // Mark's "How to read your report" (#all-loveiq, 8 Dec 2026): "replace the current one that
