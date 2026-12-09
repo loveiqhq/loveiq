@@ -4,7 +4,8 @@
  * figure for Last 30 days (and the per-person counts for Last 12 months too): see the report of
  * 21 Oct 2026. `:from` and `:to` are the range's first and last Berlin days.
  */
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { reportingDateTime } from "@shared/time/reporting-day";
 
 import type { FieldDef, FieldRegistry, FieldTable } from "./types";
 
@@ -445,6 +446,8 @@ function priceTestQ(o: {
   arms: readonly string[];
   choosers: readonly string[];
   end: string | null;
+  /** Its count's restart: only the finishers from then on, to the minute; null for none. */
+  start: string | null;
 }): string {
   // Paid or claimed while the test ran: its own line, under the lines it follows.
   const inTest = (indent: string) =>
@@ -469,7 +472,13 @@ with b as (
               then s.utm_tracker::jsonb end as j
     from survey_submission s, b
    where s.status = 'completed'
-     and s.created_date_time >= b.since and s.created_date_time < b.until
+     and s.created_date_time >= b.since and s.created_date_time < b.until${
+       o.start
+         ? `
+     -- From its restart: a reader who finished before it met the earlier pages.
+     and s.created_date_time >= '${o.start}'`
+         : ""
+     }
      and ${NOT_STAFF}
      -- Bought before the survey (pay to start): never meets a pre-unlock page.
      and not exists (select 1 from prepaid_report_access pa
@@ -537,6 +546,7 @@ const GATE_PRICE_Q = priceTestQ({
   arms: ["fixed", "choose"],
   choosers: ["choose"],
   end: GATE_PICKER_START_AT,
+  start: null,
 });
 
 const GATE_PICKER_Q = priceTestQ({
@@ -546,10 +556,14 @@ const GATE_PICKER_Q = priceTestQ({
 -- gate_reveal_arm: 'choose_199' or 'choose_399'). The range's free finishers in each half, who
 -- reached the page, who paid for the pre-unlock and what, who took it for EUR 0, and who bought a
 -- full unlock, so far; then each half's sales per pick (metadata.priceOption; one without a pick,
--- paid on the EUR 1.99 page while the switch was off, is 'no_pick').`,
+-- paid on the EUR 1.99 page while the switch was off, is 'no_pick').
+-- It counts from the release of Marcus's 9 Dec 2026 changes (the EUR 0 card on the exit page, the
+-- own amount as a price tile, the EUR 3.99 version's own headline), which reached both halves'
+-- pages: only the readers who finished from then on.`,
   arms: ["choose_199", "choose_399"],
   choosers: ["choose_199", "choose_399"],
   end: null,
+  start: GATE_PICKER_COUNT_FROM_AT,
 });
 
 // ---- the tables, as the Data sources catalog lists them
@@ -631,8 +645,7 @@ const GATE_TEST_RULES =
   "Test #11: half the free finishers meet Mark's new €1.99 page, which shows their Core Archetype before they pay; half meet today's page. The price, the guarantee and what €1.99 opens are the same in both. Counted from the switch-on, 17 Nov 2026 at 10:01: readers who finished before it are left out, even if they meet the new page now. The code went out at 01:32 that night, but the page, its sheets and the half's stamp on the survey all began with the switch. A reader's half is the one stamped on their survey (utm_tracker's gate_reveal_arm), else the one their survey's session gives, as the report's server works it out; without a session, today's page. Readers who paid before the survey (pay to start) never meet a €1.99 page and are left out. A cohort figure: the range's finishers within the test and what they did so far, so a recent range keeps rising. From 26 Nov 2026 the price test that replaced it stamps its own halves (fixed, choose) under the same key, and from its release the Choose your price test its own (choose_199, choose_399): those readers are in neither half.";
 const GATE_PRICE_RULES =
   "The pre-unlock price test (switched on 26 Nov 2026, 20:23 Berlin): half the free finishers meet today's €1.99 page, half the \"Choose your price\" page, where they pick €1.99 (\"If money is tight\", since 27 Nov, in the €0 tile's place), €6.99 (recommended, picked as the page opens), €19.99 or their own amount (€0.50 to €100, or €0 after an \"Are you sure?\") for the same pre-unlock and its €10 credit. It replaced test #11 (the Core Archetype shown): the choosing half is the half that met that page. A reader is in the test when their survey carries its stamp, fixed or choose under utm_tracker's gate_reveal_arm, which the survey's server writes while its switch (report_gate_choose_price) is on; #11's control and reveal never count. Readers who paid before the survey (pay to start) never meet a €1.99 page and are left out. A cohort figure: the range's finishers within the test and what they did so far, so a recent range keeps rising. It ended when the Choose your price test began: from then on both halves meet a picker, so what was paid or taken for €0 after it isn't counted.";
-const GATE_PICKER_RULES =
-  "The Choose your price test (from its release; Marcus, 7 Dec 2026): every free finisher picks the price of the same pre-unlock and its €10 credit. Half keep today's picker (A, the control): €1.99 (\"If money is tight\"), €6.99 (recommended, picked as the page opens), €19.99 or their own amount. The half that met the €1.99 page in the price test before it meet Marcus's (B): €6.99 first (\"Most fair\", picked as the page opens), €3.99 (\"If the money is tight\") in the €1.99's place, €19.99 or their own amount. In both, the own amount is €0.50 to €100, or €0 after an \"Are you sure?\". A reader is in the test when their survey carries its stamp, choose_199 or choose_399 under utm_tracker's gate_reveal_arm, which the survey's server writes while the switch (report_gate_choose_price) is on; the price test's fixed and choose, and #11's control and reveal, never count. Readers who paid before the survey (pay to start) never meet the page and are left out. A cohort figure: the range's finishers within the test and what they did so far, so a recent range keeps rising.";
+const GATE_PICKER_RULES = `The Choose your price test (from its release; Marcus, 7 Dec 2026): every free finisher picks the price of the same pre-unlock and its €10 credit. Half keep today's picker (A, the control): €1.99 (\"If money is tight\"), €6.99 (recommended, picked as the page opens), €19.99 or their own amount. The half that met the €1.99 page in the price test before it meet Marcus's (B): €6.99 first (\"Most fair\", picked as the page opens), €3.99 (\"If the money is tight\") in the €1.99's place, €19.99 or their own amount. In both, the own amount is €0.50 to €100, or €0 after an \"Are you sure?\". A reader is in the test when their survey carries its stamp, choose_199 or choose_399 under utm_tracker's gate_reveal_arm, which the survey's server writes while the switch (report_gate_choose_price) is on; the price test's fixed and choose, and #11's control and reveal, never count. Readers who paid before the survey (pay to start) never meet the page and are left out. It counts from ${reportingDateTime(new Date(GATE_PICKER_COUNT_FROM_AT))} Berlin, the release of Marcus's changes of 9 Dec 2026 on both halves (a €0 card on the exit page, whose button opens the same "Are you sure?", the own amount drawn as a price tile, and the €3.99 version's own headline, "Choose a Price Fair to You"): readers who finished before it met the earlier pages and are left out. A cohort figure: the range's finishers within the test and what they did so far, so a recent range keeps rising.`;
 const E07_RULE =
   "A day after the page, E07 gives the Core Archetype free to 4 in 5 readers still unpaid (test #9), in both halves alike: its €0 gift is no payment, and a reader who got it can no longer pay the €1.99.";
 const E07_PICKER_RULE =
