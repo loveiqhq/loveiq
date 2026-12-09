@@ -216,10 +216,16 @@ function trafficLine(journey: SubmissionJourney): string {
  *    tutorial nor the price page.
  */
 /**
- * The rail's steps, in order. Exported so the milestone that a caller KNOWS
- * happened can be named rather than passed as a bare index.
+ * The stored states, in the order readers meet them. Exported so the milestone that a caller
+ * KNOWS happened can be named rather than passed as a bare index; FLOOR_DOT below says which
+ * dot each one witnesses.
+ *
+ * Since 9 Dec 2026 everyone meets the price page before the report, and the report opens only
+ * once it is paid for, EUR 0 included, so the open comes last. Rows from before keep their
+ * tokens: an old `report_opened` now ranks last, which only costs an older reader an
+ * immediate redraw.
  */
-export const JOURNEY_STEPS = ["completed", "report_opened", "paywall", "checkout", "paid"] as const;
+export const JOURNEY_STEPS = ["completed", "paywall", "checkout", "paid", "report_opened"] as const;
 export type JourneyStep = (typeof JOURNEY_STEPS)[number];
 
 const PAYWALL_DOT = 3;
