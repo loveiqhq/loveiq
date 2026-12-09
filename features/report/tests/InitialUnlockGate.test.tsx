@@ -890,7 +890,8 @@ describe("Choose your price, today's picker", () => {
         [{ place: "sticky", price_option: "custom", amount_cents: 0 }],
         [{ place: "zero_sheet", price_option: "free", amount_cents: 0 }],
       ]);
-      expect(mockTrackZeroClosed).toHaveBeenCalledWith({ via: "free" });
+      // The press is no close: the sheet stays up until the report opens.
+      expect(mockTrackZeroClosed).not.toHaveBeenCalled();
       expect(assign).toHaveBeenCalledWith(opened);
     });
 
@@ -921,7 +922,7 @@ describe("Choose your price, today's picker", () => {
         price_option: "support",
         amount_cents: 1999,
       });
-      expect(mockTrackZeroClosed).toHaveBeenCalledWith({ via: "pay" });
+      expect(mockTrackZeroClosed).not.toHaveBeenCalled();
       expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_4");
     });
 
@@ -949,6 +950,25 @@ describe("Choose your price, today's picker", () => {
         [{ via: "backdrop" }],
         [{ via: "browser_back" }],
       ]);
+    });
+
+    // Review of #967: its buttons leave it up (the redirect, a failure, a Back from Stripe), and
+    // each counted a close, so the real close after them was a second one.
+    it("counts one close per open, its buttons pressed before it or not", async () => {
+      fetchMock.mockImplementation(() => reply({ error: "Service unavailable." }, 503));
+      renderChoose();
+      typeZero();
+      fireEvent.click(cta());
+      fireEvent.click(inSheet("Yes, continue for free"));
+      await settle();
+      fireEvent.click(inSheet("Unlock for €6.99"));
+      await settle();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(sheet()).toBeInTheDocument();
+      expect(mockTrackZeroClosed).not.toHaveBeenCalled();
+      fireEvent.click(inSheet("Close"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(mockTrackZeroClosed.mock.calls).toEqual([[{ via: "handle" }]]);
     });
 
     it("says inside it when the free result can't be opened", async () => {
@@ -1090,13 +1110,15 @@ describe("Choose your price, today's picker", () => {
   });
 
   // Choose your price off: everyone meets the EUR 1.99 page again. So does a page an older
-  // server answered during a release, whose halves this page doesn't know: it still sells.
+  // server answered during a release, whose halves this page doesn't know: it still sells. A
+  // picker half registered on an earlier page is dropped, so it rides on none of this page's events.
   it("meets today's EUR 1.99 page while Choose your price is off, counted in no price test", () => {
     for (const priceArm of [undefined, "fixed", "choose"]) {
       mockTrackExposure.mockClear();
+      mockSetPickerArm.mockClear();
       const { unmount } = renderGate({ ...GATE, priceArm: priceArm as never });
       expect(mockTrackExposure).not.toHaveBeenCalled();
-      expect(mockSetPickerArm).not.toHaveBeenCalled();
+      expect(mockSetPickerArm.mock.calls).toEqual([[null]]);
       expect(pageText()).toContain("Find Out Your");
       expect(pageText()).toContain("Your Personal Results");
       expect(cardCta()).toBeInTheDocument();

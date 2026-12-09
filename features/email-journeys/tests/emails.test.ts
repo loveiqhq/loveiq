@@ -9,7 +9,7 @@ import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlock
 import { QUESTIONS_ASKED } from "@features/report/logic/reportFacts";
 import { EMAIL_IMAGES, buttonWidth } from "../emails/kit";
 import { CHAPTER_COUNT, PART_COUNT, initialReportMap } from "../emails/chapters";
-import { CREDIT, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
+import { CREDIT, GUARANTEE_DAYS, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
 import {
   giftEmail,
   giftUnopenedEmail,
@@ -565,4 +565,96 @@ describe("the calls on Mark's open questions (17 Nov)", () => {
       expect(email.html).toContain("Invite a friend&nbsp;&rarr;");
     }
   );
+});
+
+// Choose your price for everyone (#967): while report_gate_choose_price is on, the gate sells no
+// EUR 1.99, so the emails before a purchase name none, in the wording decided on 9 Dec 2026. Off,
+// each is today's, word for word.
+describe("while Choose your price is on", () => {
+  const paused = {
+    firstName: "alex",
+    answered: 37,
+    resumeUrl: RESUME,
+    siteUrl: SITE,
+    unsubscribeUrl: UNSUB,
+  };
+  const gift = { ...reader, answeredYesterday: true, surveyMinutes: 14 };
+  const chosen = {
+    I1: reportReadyEmail({ ...reader, choosePrice: true }),
+    I2: whatPriceOpensEmail({ ...reader, choosePrice: true }),
+    I3: giftEmail({ ...gift, choosePrice: true }),
+    R1: surveyPausedEmail({ ...paused, choosePrice: true }),
+  };
+
+  it.each(Object.entries(chosen))("%s names no €1.99 anywhere", (_name, email) => {
+    for (const part of [email.subject, email.html, email.text]) expect(part).not.toContain("1.99");
+  });
+
+  it("I1: the reader chooses what the Core Archetype costs; the credit stays", () => {
+    const { subject, html, text } = chosen.I1;
+    expect(subject).toBe("Alex, your Core Archetype is ready");
+    expect(html).toContain(`You choose what it costs, with ${CREDIT} off the full report.`);
+    expect(html).toContain(
+      `You choose what your Core Archetype costs, paid once. Once unlocked, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`
+    );
+    expect(html).toContain(
+      `A price you choose, paid once &middot; ${GUARANTEE_DAYS}-day money-back guarantee`
+    );
+    expect(html).toContain("A price you choose, with a preview of every chapter");
+    expect(text).toContain(
+      `You choose what your Core Archetype costs, paid once. It comes with ${CREDIT} off the full report.`
+    );
+    expect(text).toContain(
+      `Open my Core Archetype (a price you choose, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+    expect(text).toContain(
+      "3. Open your Core Archetype (next): a price you choose, with a preview of every chapter"
+    );
+  });
+
+  it("I2: what the Core Archetype opens, at a price the reader chooses", () => {
+    const { subject, html, text } = chosen.I2;
+    expect(subject).toBe("Here’s what your Core Archetype opens for you");
+    expect(text.startsWith("Here’s what your Core Archetype opens for you\n")).toBe(true);
+    expect(html).toContain("You can open both at a price you choose.");
+    expect(html).toContain("Open my Core Archetype&nbsp;&rarr;");
+    expect(html).toContain(">Included</span>");
+    expect(html).toContain("With your Core Archetype, read these chapters in full.");
+    expect(html).toContain("The featured chapters open partly.");
+    expect(html).toContain(
+      `Every other chapter shows what it covers. Unlock them later with ${CREDIT} off.`
+    );
+    expect(text).toContain("You can open both at a price you choose.");
+    expect(text).toContain(
+      `Open my Core Archetype (a price you choose, paid once, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+  });
+
+  it("I3: the gift is free, worth no price; R1: its third step is I1's", () => {
+    const unlocked =
+      "unlocked your Initial Report for you, for free, including your Core Archetype. No payment, no catch.";
+    expect(chosen.I3.html).toContain(`So we’ve ${unlocked}`);
+    expect(chosen.I3.text).toContain(`So we've ${unlocked}`);
+    expect(chosen.R1.html).toContain("A price you choose, with a preview of every chapter");
+    expect(chosen.R1.text).toContain(
+      "3. Open your Core Archetype: a price you choose, with a preview of every chapter"
+    );
+  });
+
+  it("off, each is today's email, word for word", () => {
+    expect(reportReadyEmail({ ...reader, choosePrice: false })).toEqual(ALL.I1.email);
+    expect(whatPriceOpensEmail({ ...reader, choosePrice: false })).toEqual(ALL.I2.email);
+    expect(giftEmail({ ...gift, choosePrice: false })).toEqual(ALL.I3.email);
+    expect(surveyPausedEmail({ ...paused, choosePrice: false })).toEqual(ALL.R1.email);
+    expect(ALL.I1.email.html).toContain(
+      `It opens for ${PRICE}, with ${CREDIT} off the full report.`
+    );
+    expect(ALL.I1.email.text).toContain(
+      `Open my Core Archetype (${PRICE}, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+    expect(ALL.I2.email.subject).toBe(`Here’s what ${PRICE} opens for you`);
+    expect(ALL.I2.email.html).toContain(`Open my Core Archetype for ${PRICE}&nbsp;&rarr;`);
+    expect(ALL.I2.email.html).toContain(`With ${PRICE}, read these chapters in full.`);
+    expect(ALL.I3.email.text).toContain(`(worth ${PRICE})`);
+  });
 });

@@ -58,6 +58,7 @@ vi.mock("@shared/http/is-prod-cron-host", () => ({
 
 import { GET } from "@/app/api/cron/survey-paused/route";
 import logger from "@shared/observability/logger";
+import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -74,6 +75,8 @@ describe("GET /api/cron/survey-paused", () => {
     mockSwitchOn.mockImplementation(async () => false);
     mockIsPurchaseDraft.mockImplementation(async () => false);
     mockFinishedElsewhere.mockReset().mockImplementation(async () => false);
+    // Choose your price off: the gate meets readers at EUR 1.99, and so does R1.
+    __resetSystemFlagsCacheForTests({ report_gate_choose_price: false });
     process.env = {
       ...ORIGINAL_ENV,
       CRON_SECRET: "test-cron-secret",
@@ -451,10 +454,30 @@ describe("GET /api/cron/survey-paused", () => {
     );
     expect(payload.html).toContain("2 of 62 questions");
     expect(payload.html).toContain("Or paste this link into your browser");
+    expect(payload.html).toContain("€1.99, with a preview of every chapter");
     expect(payload.tags).toEqual([
       { name: "template", value: "survey_paused" },
       { name: "stage", value: "survey_paused" },
     ]);
+  });
+
+  it("names no €1.99 in the redesigned R1 while Choose your price is on, as the gate sells none", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "r1");
+    __resetSystemFlagsCacheForTests({ report_gate_choose_price: true });
+    mockSupabaseSequence();
+    mockIsEmailSuppressed.mockResolvedValue(false);
+    mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mockResendSend.mockResolvedValue({ data: { id: "re_5" }, error: null });
+    await GET(makeRequest("test-cron-secret"));
+    const payload = mockResendSend.mock.calls[0]?.[0] as {
+      subject: string;
+      html: string;
+      text: string;
+    };
+    expect(payload.html).toContain("A price you choose, with a preview of every chapter");
+    for (const part of [payload.subject, payload.html, payload.text]) {
+      expect(part).not.toContain("1.99");
+    }
   });
 
   it("keeps today's email's A/B tags and names it by its stage, with no reader (no survey yet)", async () => {
