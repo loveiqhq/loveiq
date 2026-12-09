@@ -1222,6 +1222,26 @@ describe("Choose your price, today's picker", () => {
     expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
   });
 
+  // Instantly (reviewer, 9 Dec 2026): where Lenis is off, on a phone and under reduced motion, the
+  // page glides (html { scroll-behavior: smooth }), and the sheet's scroll lock pins the page
+  // where the glide began, so the card's button it focuses as it closes was out of view.
+  it("brings the picker into view instantly as the exit page's €0 button opens the sheet, past the page's smooth scrolling", () => {
+    const html = document.documentElement;
+    const before = html.style.scrollBehavior;
+    const seen: Array<{ options: unknown; scrollBehavior: string }> = [];
+    Element.prototype.scrollIntoView = vi.fn((options?: unknown) => {
+      seen.push({ options, scrollBehavior: html.style.scrollBehavior });
+    }) as unknown as Element["scrollIntoView"];
+    renderChoose();
+    act(() => {
+      window.dispatchEvent(new Event("iug:zero-sheet"));
+    });
+    expect(seen).toEqual([
+      { options: { block: "center", behavior: "instant" }, scrollBehavior: "auto" },
+    ]);
+    expect(html.style.scrollBehavior).toBe(before);
+  });
+
   it("leaves the EUR 1.99 page alone when the €0 sheet is asked for", () => {
     renderGate(GATE);
     act(() => {
