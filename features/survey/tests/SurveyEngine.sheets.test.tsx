@@ -539,6 +539,12 @@ describe("the sheets while Choose your price runs", () => {
         "Unlock your Light Report for what feels fair to you, even for free. It also opens part of each featured chapter."
       );
       expect(map).toHaveTextContent("The full report unlocks all chapters.");
+      // A screen reader hears what each lock means, and the keyboard can reach the scrolling area.
+      expect(
+        within(map).getAllByRole("img", { name: "Part of it opens with your Light Report" })
+      ).toHaveLength(4);
+      expect(within(map).getAllByRole("img", { name: "In the full report" })).toHaveLength(11);
+      expect(within(map).getByRole("region")).toHaveAttribute("tabindex", "0");
       freshRun();
     }
   });
