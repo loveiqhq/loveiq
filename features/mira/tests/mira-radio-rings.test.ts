@@ -11,9 +11,11 @@ import { describe, expect, it } from "vitest";
  */
 
 const UI = "features/mira/ui";
+// Paths with "/" on every OS, as the list below writes them (path.join and path.relative give
+// "\" on Windows).
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
+    const full = path.posix.join(dir, name);
     return statSync(full).isDirectory() ? files(full) : /\.tsx$/.test(name) ? [full] : [];
   });
 const read = (f: string) => readFileSync(path.join(UI, f), "utf8");
@@ -40,7 +42,7 @@ describe("a radio's focus ring", () => {
     };
     const withRadios = files(UI)
       .filter((f) => readFileSync(f, "utf8").includes('type="radio"'))
-      .map((f) => path.relative(UI, f))
+      .map((f) => path.posix.relative(UI, f))
       .sort();
     // A new radio group joins the list, and so this check.
     expect(withRadios).toEqual(Object.keys(groups).sort());
