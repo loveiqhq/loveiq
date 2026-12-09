@@ -53,7 +53,10 @@ let wide = true;
 let short = false;
 let resize: (() => void) | null = null;
 
+// The layout below draws the map at the zoom in force: 1.2, the class's own default, until the
+// screen sets one. The tests read only what the screen set: 0 when it set nothing.
 const zoomOf = (el: HTMLElement) => Number(el.style.getPropertyValue("--map-zoom")) || MAP_ZOOM_MAX;
+const zoomSet = (el: HTMLElement) => Number(el.style.getPropertyValue("--map-zoom"));
 const rect = (top: number, width: number, height: number) =>
   ({ x: 0, y: top, top, left: 0, right: width, bottom: top + height, width, height }) as DOMRect;
 const mapEl = () => document.querySelector<HTMLElement>("[data-report-map]")!;
@@ -124,30 +127,31 @@ describe("the report map on a desktop", () => {
 
   it("takes the height the heading and the footer leave it, so the screen does not scroll", () => {
     render(mapScreen());
-    expect(zoomOf(mapEl())).toBeCloseTo((700 - MAP_TOP) / NATURAL.height);
+    expect(zoomSet(mapEl())).toBeCloseTo((700 - MAP_TOP) / NATURAL.height);
   });
 
   it("leaves the legend a phone's width at least", () => {
     rowWidth = 520;
     render(mapScreen());
-    expect(zoomOf(mapEl())).toBeCloseTo((520 - LEGEND_MIN_WIDTH) / NATURAL.width);
+    expect(zoomSet(mapEl())).toBeCloseTo((520 - LEGEND_MIN_WIDTH) / NATURAL.width);
   });
 
   it("fits again when the window changes, from 0.65 up to 1.2", () => {
     render(mapScreen());
     regionHeight = 1400;
     act(() => resize!());
-    expect(zoomOf(mapEl())).toBe(MAP_ZOOM_MAX);
+    expect(zoomSet(mapEl())).toBe(MAP_ZOOM_MAX);
     regionHeight = 300;
     act(() => resize!());
-    expect(zoomOf(mapEl())).toBe(MAP_ZOOM_MIN);
+    expect(zoomSet(mapEl())).toBe(MAP_ZOOM_MIN);
   });
 
   it("on a phone on its side, which scrolls as it did, only the width limits it", () => {
     short = true;
-    regionHeight = 300;
+    regionHeight = 300; // by the height it would be 0.65
+    rowWidth = 520;
     render(mapScreen());
-    expect(zoomOf(mapEl())).toBe(MAP_ZOOM_MAX);
+    expect(zoomSet(mapEl())).toBeCloseTo((520 - LEGEND_MIN_WIDTH) / NATURAL.width);
   });
 
   it("leaves a phone to its classes", () => {
