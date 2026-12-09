@@ -158,6 +158,16 @@ describe("the exit pages' words", () => {
     expect(EXIT_COPY.guarantee.title(14)).toBe("14-Day Money-Back Guarantee");
   });
 
+  // Marcus, 9 Dec 2026 (board "Main-c07s"), in his words; its title is a sentence, so as written.
+  it("words the picker's €0 card as Marcus's board does, its prices the house's", () => {
+    expect(EXIT_COPY.zero.badge).toBe("€0");
+    expect(EXIT_COPY.zero.title).toBe("Can’t afford it right now?");
+    expect(`${EXIT_COPY.zero.lead} ${EXIT_COPY.zero.strong} ${EXIT_COPY.zero.rest}`).toBe(
+      "Use €0 only if you really can’t afford it, and stay fair. What others pay keeps LoveIQ open to people who can’t."
+    );
+    expect(EXIT_COPY.zero.cta).toBe("Unlock for €0");
+  });
+
   it("caps a sentence at 500 characters", () => {
     expect(EXIT_NOTE_MAX).toBe(500);
   });

@@ -134,6 +134,20 @@ export const EXIT_COPY = {
     chips: ["Full refund", "No questions asked", "Zero risk"],
   },
   /**
+   * A picker's Main only: the card under the guarantee that says EUR 0 is there for whoever
+   * really can't pay (Marcus, 9 Dec 2026, board "Main-c07s": "many users don't seem to get they
+   * can unlock for 0€"), in his words. Its button takes nothing itself: it opens the gate's
+   * "Are you sure?" sheet (GateZeroConfirm). The title is a sentence, so as written.
+   */
+  zero: {
+    badge: euros(0),
+    title: "Can’t afford it right now?",
+    lead: "Use",
+    strong: euros(0),
+    rest: "only if you really can’t afford it, and stay fair. What others pay keeps LoveIQ open to people who can’t.",
+    cta: `Unlock for ${euros(0)}`,
+  },
+  /**
    * Main's box under the guarantee, in Marcus's own words from his canvas (29.10; his ask on
    * 30.10: "use my copy as it is designed to have more FOMO"). The minutes are the reader's own
    * (surveyActiveMs: the time on the questions, not the survey's clock); without them, the
