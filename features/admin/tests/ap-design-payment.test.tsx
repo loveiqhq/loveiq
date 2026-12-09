@@ -11,7 +11,7 @@ import type { PriceTestChoice } from "@features/admin/server/ap/gate-price-test"
 import { buildPayment, people, type PaymentPayload } from "@features/admin/server/ap/payment";
 import { FIELDS } from "@features/admin/ui/ap/fields";
 
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import { factsFixture, sub } from "./ap-fixtures";
@@ -383,9 +383,10 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
   });
 
   // Marcus, 7 Dec 2026: from the picker test every reader picks a price. Its two halves are the
-  // choosing row's readers, and the fixed EUR 1.99 page is off while the switch stays on.
+  // choosing row's readers, and the fixed EUR 1.99 page is off while the switch stays on. Its
+  // readers finish after its readout's restart (Marcus's 9 Dec 2026 changes), so they count there.
   it("payment types: from the picker test both halves choose, and the fixed €1.99 row is off", () => {
-    const START = Date.parse(GATE_PICKER_START_AT);
+    const START = Date.parse(GATE_PICKER_COUNT_FROM_AT);
     const day = reportingDay(new Date(START));
     const next = addDays(day, 1);
     const iso = (minute: number) => new Date(START + minute * 60_000).toISOString();
