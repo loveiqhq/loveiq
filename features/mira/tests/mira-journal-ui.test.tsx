@@ -462,7 +462,12 @@ describe("the journal's settings", () => {
     expect(read).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByRole("switch", { name: "Include my notes" })).toBeNull();
     fireEvent.click(read);
-    const notes = await screen.findByRole("switch", { name: "Include my notes" });
+    // It appears after the first PATCH; under a full run's load that took over the default 1 s.
+    const notes = await screen.findByRole(
+      "switch",
+      { name: "Include my notes" },
+      { timeout: 5000 }
+    );
     await waitFor(() => expect(notes).not.toBeDisabled());
     fireEvent.click(notes);
     await waitFor(() => expect(notes).toHaveAttribute("aria-checked", "true"));
