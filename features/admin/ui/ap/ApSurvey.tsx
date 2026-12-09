@@ -743,7 +743,7 @@ function GuideSection({
         id="h-guide"
         title="Short guide"
         info="survey.guide"
-        description={`The cards shown in the intro's place: to Survey 2.0's runs${guide.allSince ? `, and to every run since ${guide.allSince}` : ""}. Under each figure, the intro wizard's for the same dates${guide.allSince ? `, or, once the range reaches ${guide.allSince}, for as many days just before it` : ""}. The consent row counts only these runs; the intro's leaves them out.`}
+        description={`The cards shown in the intro's place: to Survey 2.0's runs${guide.allSince ? `, and to every run since ${guide.allSince}` : ""}. Under each figure, the intro wizard's for the same dates (its own records begin on 17 Oct 2026)${guide.allSince ? `, or, once the range reaches ${guide.allSince}, for as many days just before it` : ""}. The consent row counts only these runs; the intro's leaves them out.`}
       />
       <AllTraffic note={data.narrowed} />
       <TileGrid min={200}>

@@ -145,8 +145,8 @@ interface SurveyEngineProps {
    */
   gatePrice?: boolean;
   /**
-   * Survey 2.0 for a FRESH run: `forced` (2.0) or `off` (the new order), as SurveyPage's guide and
-   * consent showed it, so the questions always follow the words agreed to; `test` draws the half
+   * Survey 2.0 for a FRESH run: `forced` (2.0) or `off` (the new order), as SurveyPage's consent
+   * showed it, so the questions always follow the words agreed to; `test` draws the half
    * here from the session id. A draft keeps the order it began in (resolveDraftQuestionOrderArm).
    * `off` by default.
    */

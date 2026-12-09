@@ -104,7 +104,7 @@ export interface SurveyPayload extends PageHead {
   intro: {
     /**
      * The intro, slides 1 to 4 and the consent, in order. Its consent and question 1 rows leave
-     * out Survey 2.0's guide visitors (withoutGuide), who have their own table below.
+     * out the short guide's visitors (withoutGuide), who have their own table (`guide`).
      */
     cards: IntroCard[];
     clicks: PostHogResult<IntroClicks> | null;
@@ -349,7 +349,7 @@ const GUIDE_CARDS: CardDef[] = [
 ];
 
 /**
- * A table of the cards before question 1, the intro's or Survey 2.0's short guide's: per card who
+ * A table of the cards before question 1, the intro's or the short guide's: per card who
  * reached it and as a share of the first card, who went on, the median time to the next card, and
  * Skip, Back and Exit. `known` says whether a card's own figures exist for the range; Skip, Back
  * and Exit need `tracked`.

@@ -787,6 +787,9 @@ seen AS (
     LEFT JOIN funnel_event q1 ON c.card = 5 AND nx.visitor_id IS NULL AND q1.visitor_id = f.visitor_id
                              AND q1.day = f.day AND q1.event_type = 'survey_engine_mount'
    WHERE f.day BETWEEN :from::date AND :to::date
+     -- the consent of a visitor on a short guide card that day is the guide's (survey.guide)
+     AND NOT (c.card = 6 AND EXISTS (SELECT 1 FROM funnel_event g WHERE g.visitor_id = f.visitor_id
+              AND g.day = f.day AND g.event_type IN ('guide_card_1', 'guide_card_2', 'guide_card_3')))
 )
 -- The intro's and consent's own rows and Skip intro, Back and Exit are recorded from 17 Oct 2026:
 -- a range starting earlier leaves them blank, as the page does (they'd read low).
@@ -837,7 +840,8 @@ SELECT uniqExact($session_id) AS opened,
 const INTRO_TILES = `-- Part 1, production (SQL): a range from 17 Oct 2026 reads our own visit log (funnel_event: one
 -- row per visitor, day and step), as the page does; a range starting earlier gets no row here.
 -- Began: on the intro, or on the consent from the landing page's question card (no intro that
--- day). Left: the furthest card that day was before question 1 (card 7).
+-- day). Left: the furthest card that day was before question 1 (card 7). A visitor on a short
+-- guide card that day is the guide's (survey.guideSaw), left out here as the page leaves them out.
 WITH cards (step, card) AS (VALUES ('intro_view', 1), ('intro_slide_1', 2), ('intro_slide_2', 3),
   ('intro_slide_3', 4), ('intro_slide_4', 5), ('consent_view', 6), ('survey_engine_mount', 7)),
 per AS (
@@ -851,6 +855,7 @@ per AS (
     LEFT JOIN cards c ON c.step = f.event_type
    WHERE f.day BETWEEN :from::date AND :to::date
    GROUP BY 1, 2
+  HAVING NOT bool_or(f.event_type IN ('guide_card_1', 'guide_card_2', 'guide_card_3'))
 )
 SELECT count(*) FILTER (WHERE saw) AS saw_the_intro,
        count(*) FILTER (WHERE began) AS began,
@@ -910,7 +915,7 @@ SELECT count(*) FILTER (WHERE saw) AS saw_the_guide,
 
 /** What the four short guide tiles say about the line under them and their change. */
 const GUIDE_TILE_NOTE =
-  "Our own visit log, every visitor who saw a guide card, from Survey 2.0's first runs; someone back on another day counts again. Under it, the intro wizard's figure for the same dates, while the intro's come from our own log too (a range from 17 Oct 2026). Once the range reaches the day every run began to see the guide (survey_guide_all's switch-on), only the landing card's visitors still skip it, so the line gives the intro wizard's figure for as many days just before that day instead, and names them (from 17 Oct 2026 at the earliest). The change is against the period before's guide, when that period had one. None of it follows the filters.";
+  "Our own visit log, every visitor who saw a guide card, from Survey 2.0's first runs; someone back on another day counts again. Under it, the intro wizard's figure for the same dates, while the intro's come from our own log too (a range from 17 Oct 2026). Once the range reaches the day every run began to see the guide (survey_guide_all's switch-on), only the landing card's visitors still skip it, so the line gives the intro wizard's figure for as many days just before that day instead, and names them (from 17 Oct 2026 at the earliest). The change is against the period before's guide, when that period had one. The intro's figure also counts the people who began on the consent from the landing page's question card (no card that day), and the guide's figures leave them out, so the two can differ a little even when the cards do equally well. None of it follows the filters.";
 
 /** The tables the funnel reads, with what each gives it. */
 const FUNNEL_TABLES: FieldDef["tables"] = [
@@ -2031,7 +2036,8 @@ SELECT key, enabled, updated_at
     ],
     query: {
       lang: "SQL",
-      text: `-- Survey 2.0's short guide, per day and step: the visitors who reached it, each one's time to
+      text: `-- The short guide (Survey 2.0's runs, and every run while survey_guide_all is on), per day
+-- and step: the visitors who reached it, each one's time to
 -- the next card, those who went on to it and those who left there (ap_guide_facts, the
 -- function the page reads; 20261123140000_ap_guide_facts.sql has its body).
 SELECT x->>'day' AS day, x->>'step' AS step, (x->>'n')::int AS visitors,

@@ -561,6 +561,26 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
     expect(bodies).toContainEqual({ p_from: "2026-12-06", p_to: "2026-12-06" });
   });
 
+  it("gives no intro figure when the guide's records for those days can't be read", async () => {
+    mockSupabaseFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_guide_facts") {
+        const { p_from } = JSON.parse(String(init?.body ?? "{}")) as { p_from?: string };
+        return p_from === DAY
+          ? json([{ day: DAY, step: "guide_card_1", n: 5, ms: [], wentOn: 4, left: 1 }])
+          : json({ message: "boom" }, 500);
+      }
+      if (path === FLAG) return json([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+      return json(null, 404);
+    });
+    const res = await surveyGet(
+      new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
+    );
+    const { guide } = (await res.json()) as { guide: { tiles: Array<{ foot: string }> } | null };
+    // Without them the guide's visitors would count as the intro's: the line names the day, no figure.
+    expect(guide?.tiles[0]?.foot).toBe("Intro wizard, the day before 7 Dec 2026: —");
+  });
+
   it("says nothing while it is off, has no row or can't be read", async () => {
     for (const flag of [
       [{ enabled: false, updated_at: "2026-12-07T08:15:00+00:00" }],

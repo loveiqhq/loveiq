@@ -98,10 +98,12 @@ export async function GET(request: Request) {
     const compare = guideCompareRange(filters, guideAllSince);
     const beforeAll = compare
       ? await Promise.all([
-          fetchFactsFor(compare.from, compare.to, filters),
+          fetchFacts(compare.from, compare.to),
           fetchGuideFacts(compare.from, compare.to),
         ]).then(
-          ([f, g]) => ({ intro: f.intro, guide: g }),
+          // Unread guide records (null) would leave the guide's visitors in the intro's rows, so
+          // no figures then rather than wrong ones.
+          ([f, g]) => (g === null ? null : { intro: f.intro, guide: g }),
           (err: unknown) => {
             logger.warn({ err }, "AP survey: the intro wizard's days before the guide's switch-on");
             return null;
