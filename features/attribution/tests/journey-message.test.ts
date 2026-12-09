@@ -157,7 +157,7 @@ describe("journeyStateOf", () => {
         checkoutStartedAt: "x",
         purchasedAt: "x",
       })
-    ).toBe("paid");
+    ).toBe("report_opened");
   });
 
   it("reports paid even when the earlier consent-gated milestones are missing", () => {
@@ -275,16 +275,16 @@ describe("refreshJourneyMessage", () => {
 
   it("skips the Slack call when the journey has not advanced", async () => {
     // A reader opening the same report twenty times must not spend twenty edits.
-    mockSupabaseFetch.mockResolvedValueOnce(storedRow("checkout"));
+    mockSupabaseFetch.mockResolvedValueOnce(storedRow("report_opened"));
     mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ reportViewedAt: "x" }));
     await refreshJourneyMessage(1756, "report_opened");
     expect(mockFetchWithTimeout).not.toHaveBeenCalled();
   });
 
   it("skips when the state is already the furthest one", async () => {
-    mockSupabaseFetch.mockResolvedValueOnce(storedRow("paid"));
-    mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ purchasedAt: "x" }));
-    await refreshJourneyMessage(1756, "report_opened");
+    mockSupabaseFetch.mockResolvedValueOnce(storedRow("report_opened"));
+    mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ reportViewedAt: "x" }));
+    await refreshJourneyMessage(1756, "paywall");
     expect(mockFetchWithTimeout).not.toHaveBeenCalled();
   });
 
@@ -350,14 +350,14 @@ describe("refreshJourneyMessage", () => {
   });
 
   it("takes whichever is further along, the data or the caller", async () => {
-    // Caller only witnessed the report open, but the row already shows a payment:
-    // the payment wins, and the rail fills completely.
+    // Caller only witnessed the price page, but the row already shows a payment:
+    // the payment wins, and the rail fills up to it.
     mockSupabaseFetch.mockResolvedValueOnce(storedRow("completed"));
     mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ purchasedAt: "x" }));
     mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
     mockSupabaseFetch.mockResolvedValue(json([], true, 204));
 
-    await refreshJourneyMessage(1756, "report_opened");
+    await refreshJourneyMessage(1756, "paywall");
 
     const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
     expect(JSON.parse(patch[1].body).state).toBe("paid");
@@ -366,7 +366,57 @@ describe("refreshJourneyMessage", () => {
   it("still skips when the witnessed step is behind what is already drawn", async () => {
     mockSupabaseFetch.mockResolvedValueOnce(storedRow("checkout"));
     mockBuildSubmissionJourney.mockResolvedValue(journeyAt({}));
+    await refreshJourneyMessage(1756, "paywall");
+    expect(mockFetchWithTimeout).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A payment redraws even when it is not an advance, and since the open ranks above it, the
+   * redraw can come behind what is drawn. A rebuild that missed the open must neither turn
+   * "Report unlocked" red nor write "paid" over the stored open.
+   */
+  it("a payment redraw never moves the stored state back", async () => {
+    mockSupabaseFetch.mockResolvedValueOnce(storedRow("report_opened"));
+    mockBuildSubmissionJourney.mockResolvedValue(journeyAt({ purchasedAt: "x" }));
+    mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
+    mockSupabaseFetch.mockResolvedValue(json([], true, 204));
+
+    await refreshJourneyMessage(1756, "paid");
+
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
+    const [, init] = mockFetchWithTimeout.mock.calls[0] as [string, { body: string }];
+    expect(JSON.stringify(JSON.parse(init.body).blocks)).toContain(
+      ":large_green_circle: Report unlocked"
+    );
+    const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
+    expect(JSON.parse(patch[1].body).state).toBe("report_opened");
+  });
+
+  /**
+   * Since 9 Dec 2026 everyone meets the price page before the report, and the report opens
+   * only once it is paid for (EUR 0 included): "Report unlocked" comes after "Paywall paid".
+   */
+  it("redraws the open after a payment: Report unlocked follows Paywall paid", async () => {
+    mockSupabaseFetch.mockResolvedValueOnce(storedRow("paid"));
+    mockBuildSubmissionJourney.mockResolvedValue(
+      journeyAt({ purchasedAt: "x", reportViewedAt: "x" })
+    );
+    mockFetchWithTimeout.mockResolvedValue(json({ ok: true }));
+    mockSupabaseFetch.mockResolvedValue(json([], true, 204));
+
     await refreshJourneyMessage(1756, "report_opened");
+
+    expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
+    const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
+    expect(JSON.parse(patch[1].body).state).toBe("report_opened");
+  });
+
+  // The accepted trade-off: a reader from before the price page whose open is stored waits
+  // for the next detail refresh to show the price page.
+  it("a price page after an old open does not redraw at once", async () => {
+    mockSupabaseFetch.mockResolvedValueOnce(storedRow("report_opened"));
+    mockBuildSubmissionJourney.mockResolvedValue(journeyAt({}));
+    await refreshJourneyMessage(1756, "paywall");
     expect(mockFetchWithTimeout).not.toHaveBeenCalled();
   });
 
@@ -430,7 +480,7 @@ describe("refreshJourneyDetail", () => {
   it("takes the rail floor at write time, so a concurrent advance is not clobbered", async () => {
     // first read: before the advance. second read: after markState landed.
     mockSupabaseFetch
-      .mockResolvedValueOnce(storedRow("report_opened"))
+      .mockResolvedValueOnce(storedRow("completed"))
       .mockResolvedValueOnce(storedRow("paywall"));
     // the rebuild cannot see the paywall milestone — it is consent-gated
     mockBuildSubmissionJourney.mockResolvedValue(journeyWithDwell(600_000));
