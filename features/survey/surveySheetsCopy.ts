@@ -187,6 +187,10 @@ export const REPORT_MAP_COPY = {
   priceEnd: " chapter.",
   /** What a screen reader hears for the price tag on each chapter in the Light Report. */
   chooseTag: "Choose your price",
+  /** What a screen reader hears for a featured chapter's lock: the legend's "part of each featured chapter". */
+  featuredTag: "Part of it opens with your Light Report",
+  /** What a screen reader hears for a chapter's grey lock. */
+  lockedTag: "In the full report",
   choose: "You choose the price",
   chooseLead: "Unlock ",
   chooseEmphasis: "your Light Report",

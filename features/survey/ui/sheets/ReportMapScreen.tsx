@@ -160,7 +160,9 @@ const MapRow: FC<{ id: string; label: string; gradientId: string }> = ({
     return (
       <div data-map-row={kind} data-map-row-id={id} className={`${base} h-[29.22px] pr-[7.8px]`}>
         <span className="min-w-0 truncate">{label}</span>
-        <GreyLock size={11} />
+        <span role="img" aria-label={REPORT_MAP_COPY.lockedTag} className="inline-flex flex-none">
+          <GreyLock size={11} />
+        </span>
       </div>
     );
   }
@@ -182,7 +184,13 @@ const MapRow: FC<{ id: string; label: string; gradientId: string }> = ({
         />
       ) : null}
       <span className="min-w-0 truncate">{label}</span>
-      {kind === "featured" ? <GradientLock size={12} id={gradientId} /> : <ChooseTag />}
+      {kind === "featured" ? (
+        <span role="img" aria-label={REPORT_MAP_COPY.featuredTag} className="inline-flex flex-none">
+          <GradientLock size={12} id={gradientId} />
+        </span>
+      ) : (
+        <ChooseTag />
+      )}
     </div>
   );
 };
@@ -258,8 +266,18 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
       exitOnClose
       noSwipe
     >
-      <div className="min-h-0 flex-1 overflow-y-auto" data-lenis-prevent>
-        <div className="flex flex-col gap-2 px-5 pt-[76px]">
+      {/* A region the keyboard can reach, so the arrows and Page Down scroll it once focus has
+          moved on from the heading (Tab otherwise only cycles Previous and Next). */}
+      <div
+        tabIndex={0}
+        role="region"
+        aria-labelledby={titleId}
+        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(149,142,246,0.9)]"
+        data-lenis-prevent
+      >
+        {/* Short screens (a phone on its side, 200% zoom) drop the band left for the survey's
+            top controls, so the legend starts above the footer. */}
+        <div className="flex flex-col gap-2 px-5 pt-[76px] [@media(max-height:500px)]:pt-5">
           <h1
             id={titleId}
             ref={headingRef}
@@ -275,7 +293,7 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
             <GradientText inkAt={520}>{copy.titleEnd}</GradientText>
           </h1>
         </div>
-        <div className="mb-3 mt-[10px] flex items-center gap-4 px-5 sm:items-start sm:gap-8">
+        <div className="mb-3 mt-[10px] flex items-center gap-4 px-5 sm:items-start sm:gap-8 [@media(max-height:500px)]:items-start">
           {/* The board's 156px slot on a phone: the map drawn at 0.7872 is 155.87px, and the
               legend beside it should wrap where the board's does. */}
           <div className="w-[156px] flex-none sm:w-auto">
@@ -304,7 +322,7 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
               </div>
             </div>
           </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-5 font-sans sm:sticky sm:top-6">
+          <div className="flex min-w-0 flex-1 flex-col gap-5 font-sans sm:sticky sm:top-6 [@media(max-height:500px)]:sticky [@media(max-height:500px)]:top-4">
             <div className="sheet-in font-serif text-[#161021]" style={order(8)}>
               <div className="text-[26px] font-medium leading-[30px]">
                 {copy.parts(WIZARD_PART_COUNT)}
