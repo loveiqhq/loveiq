@@ -12,6 +12,7 @@ import { __resetStaffEmailRegexForTests } from "@shared/env/staff-email";
 // The grant's own constant: journey.ts keeps a copy (an import would be circular), and a
 // renamed source would otherwise read every feedback grant as a "€0 code".
 import { UNLOCK_FEEDBACK_SOURCE } from "@features/unlock-feedback/server/grant";
+import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
 
 function ok(body: unknown) {
   return { ok: true, status: 200, json: async () => body } as Response;
@@ -58,11 +59,14 @@ function route(handlers: {
   payments?: unknown;
   reports?: unknown;
   returns?: unknown;
+  /** The price page's pay-button clicks, newest first as queried. */
+  gateClicks?: unknown;
 }) {
   mockSupabaseFetch.mockImplementation(async (path: string) => {
     if (path.includes("/survey_submission?")) return ok(handlers.sub ?? [SUBMISSION]);
     if (path.includes("/report_price_quote?")) return ok(handlers.quotes ?? []);
     if (path.includes("event_type=eq.email_return")) return ok(handlers.returns ?? []);
+    if (path.includes("event_type=eq.initial_gate_cta_click")) return ok(handlers.gateClicks ?? []);
     if (path.includes("/analytics_event?")) return ok(handlers.events ?? []);
     if (path.includes("/personal_report?")) return ok(handlers.reports ?? []);
     if (path.includes("/report_session?")) return ok(handlers.reportSessions ?? []);
@@ -113,14 +117,15 @@ describe("buildSubmissionJourney", () => {
     expect(await buildSubmissionJourney(1296)).not.toHaveProperty("stateOfDesireTicked");
   });
 
-  it("fetches its seven sources concurrently, not sequentially", async () => {
+  it("fetches its eight sources concurrently, not sequentially", async () => {
     route({ quotes: [QUOTE_PURCHASED] });
     await buildSubmissionJourney(1296);
     // One call per source, issued in one Promise.all wave. report_session is
     // the server-side proof that the report was opened; payment says whether
     // any money changed hands; personal_report holds the EUR 1.99 gate's
-    // cohort stamp, and the email returns are analytics rows of their own.
-    expect(mockSupabaseFetch).toHaveBeenCalledTimes(7);
+    // cohort stamp, and the email returns and the price page's pay clicks are
+    // analytics rows of their own.
+    expect(mockSupabaseFetch).toHaveBeenCalledTimes(8);
   });
 
   it("masks the email and never exposes the raw address", async () => {
@@ -1179,5 +1184,229 @@ describe("journeyFromPurchase", () => {
     expect(journey.payToStart).toBe(true);
     expect(journey.payToStartOffer).toBe("pre");
     expect(journeyFromPurchase(purchase).payToStart).toBeUndefined();
+  });
+});
+
+/**
+ * Marcus's rail (#all-loveiq, 9 Dec 2026): Survey done > Report Wizard > Report Tutorial >
+ * Paywall hit > Paywall paid [Amount] > Report unlocked. From that day everyone meets Choose
+ * your price, EUR 0 included, after the tour: the journey has to know each of those steps.
+ */
+describe("Marcus's rail, 9 Dec 2026", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  describe("the tutorial", () => {
+    it("reads the tutorial off the first tour event", async () => {
+      route({
+        events: [
+          { event_type: "tour_completed", event_time: "2026-12-09T14:37:06.043Z" },
+          { event_type: "tour_started", event_time: "2026-12-09T14:36:53.796Z" },
+        ],
+      });
+      const j = await buildSubmissionJourney(1296);
+      expect(j?.milestones.tutorialAt).toBe("2026-12-09T14:36:53.796Z");
+    });
+
+    it.each([
+      ["tour_skipped", "2026-12-09T14:36:59.000Z"],
+      ["tour_left", "2026-12-09T14:36:59.000Z"],
+      // A replay is asked for from inside the report, after the price page: no tutorial step.
+      ["tour_replayed", null],
+    ])("reads %s as the tutorial: %s", async (event_type, expected) => {
+      route({ events: [{ event_type, event_time: "2026-12-09T14:36:59.000Z" }] });
+      expect((await buildSubmissionJourney(1296))?.milestones.tutorialAt).toBe(expected);
+    });
+  });
+
+  describe("the price page", () => {
+    it("takes the price page's server stamp as the paywall", async () => {
+      route({
+        reports: [
+          {
+            initial_gate_cohort_at: "2026-12-09T14:30:00.000Z",
+            initial_gift_arm: null,
+            initial_gate_seen_at: "2026-12-09T14:37:06.893Z",
+          },
+        ],
+      });
+      const j = await buildSubmissionJourney(1296);
+      expect(j?.milestones.paywallInitiatedAt).toBe("2026-12-09T14:37:06.893Z");
+      expect(queryFor("/personal_report?")).toContain("initial_gate_seen_at");
+    });
+
+    it("takes the price page's own view event as the paywall", async () => {
+      route({
+        events: [{ event_type: "initial_gate_viewed", event_time: "2026-12-09T14:37:06.843Z" }],
+      });
+      const j = await buildSubmissionJourney(1296);
+      expect(j?.milestones.paywallInitiatedAt).toBe("2026-12-09T14:37:06.843Z");
+    });
+  });
+
+  describe("what was paid on the price page", () => {
+    it.each([
+      [
+        "money",
+        { amount: 3.99, is_test: false, currency: "eur", metadata: { plan: "initial" } },
+        { amount: 3.99, currency: "EUR", kind: "money" },
+      ],
+      [
+        "EUR 0 chosen on Choose your price",
+        { amount: 0, is_test: false, metadata: { plan: "initial", priceOption: "free" } },
+        { amount: 0, currency: "EUR", kind: "chosen" },
+      ],
+      [
+        "the E07 gift",
+        { amount: 0, is_test: false, metadata: { plan: "initial", gifted: INITIAL_UNLOCK_GIFT } },
+        { amount: 0, currency: "EUR", kind: "gift" },
+      ],
+      [
+        "a team test",
+        { amount: 1.99, is_test: true, metadata: { plan: "initial" } },
+        { amount: 1.99, currency: "EUR", kind: "test" },
+      ],
+      [
+        "a EUR 0 code",
+        { amount: 0, is_test: false, metadata: {} },
+        { amount: 0, currency: "EUR", kind: "code" },
+      ],
+      [
+        "the feedback answer",
+        { amount: 0, is_test: false, metadata: { source: UNLOCK_FEEDBACK_SOURCE } },
+        { amount: 0, currency: "EUR", kind: "feedback" },
+      ],
+    ])("names %s", async (_label, payment, expected) => {
+      route({ payments: [{ payment_date_time: "2026-12-09T04:34:08.484Z", ...payment }] });
+      expect((await buildSubmissionJourney(1296))?.paywallPayment).toEqual(expected);
+    });
+
+    it("names the price page's payment, not a later one", async () => {
+      route({
+        payments: [
+          {
+            amount: 19.99,
+            is_test: false,
+            payment_date_time: "2026-12-09T04:30:00.000Z",
+            metadata: { plan: "full_report" },
+          },
+          {
+            amount: 0,
+            is_test: false,
+            payment_date_time: "2026-12-09T04:34:08.484Z",
+            metadata: { plan: "initial", priceOption: "free" },
+          },
+        ],
+      });
+      expect((await buildSubmissionJourney(1296))?.paywallPayment).toEqual({
+        amount: 0,
+        currency: "EUR",
+        kind: "chosen",
+      });
+    });
+
+    it("falls back to the earliest payment when none is the price page's", async () => {
+      route({
+        payments: [
+          {
+            amount: 39,
+            is_test: false,
+            payment_date_time: "2026-08-24T10:30:00.000Z",
+            metadata: { plan: "core" },
+          },
+          {
+            amount: 19.99,
+            is_test: false,
+            payment_date_time: "2026-08-25T10:30:00.000Z",
+            metadata: { plan: "full_report" },
+          },
+        ],
+      });
+      expect((await buildSubmissionJourney(1296))?.paywallPayment).toEqual({
+        amount: 39,
+        currency: "EUR",
+        kind: "money",
+      });
+    });
+
+    it("carries no paywall payment without a succeeded payment", async () => {
+      route({});
+      expect((await buildSubmissionJourney(1296))?.paywallPayment).toBeUndefined();
+    });
+  });
+
+  describe("the checkout's amount", () => {
+    it("takes the checkout's amount from the latest pay click above EUR 0", async () => {
+      // Newest first, as queried: EUR 3.99 to Stripe, then back, then EUR 0 on the zero sheet.
+      route({
+        gateClicks: [
+          { metadata: { place: "zero_sheet", amount_cents: 0, price_option: "free" } },
+          { metadata: { place: "card", amount_cents: 399, price_option: "custom" } },
+        ],
+      });
+      const j = await buildSubmissionJourney(1296);
+      expect(j?.checkoutAmount).toEqual({ amount: 3.99, currency: "EUR" });
+      const query = queryFor("event_type=eq.initial_gate_cta_click");
+      expect(query).toContain("survey_submission_id=eq.1296");
+      expect(query).toContain("select=metadata");
+      expect(query).toContain("order=event_time.desc");
+    });
+
+    it("falls back to the checkout quote's price", async () => {
+      route({
+        quotes: [
+          {
+            ...QUOTE_PURCHASED,
+            purchased_at: null,
+            checkout_started_at: "2026-08-24T10:28:00.000Z",
+            current_price: 9.99,
+            currency: "eur",
+          },
+        ],
+      });
+      expect((await buildSubmissionJourney(1296))?.checkoutAmount).toEqual({
+        amount: 9.99,
+        currency: "EUR",
+      });
+    });
+
+    it("carries no checkout amount when neither a click nor a quote has one", async () => {
+      route({
+        gateClicks: [{ metadata: { amount_cents: 0 } }, { metadata: { amount_cents: "399" } }],
+      });
+      expect((await buildSubmissionJourney(1296))?.checkoutAmount).toBeUndefined();
+    });
+  });
+});
+
+describe("journeyFromPurchase: the price page's payment", () => {
+  const purchase = {
+    submissionId: 4090,
+    firstName: null,
+    email: null,
+    internal: false,
+    utmTracker: null,
+    experimentGroup: null,
+    basePriceBucket: null,
+    deviceType: null,
+    countryTier: null,
+    amount: 3.99,
+    currency: "eur",
+    plan: "initial",
+  };
+
+  it.each([
+    ["money", {}, { amount: 3.99, currency: "EUR", kind: "money" }],
+    ["a team test", { internal: true }, { amount: 3.99, currency: "EUR", kind: "test" }],
+    ["a EUR 0 code", { amount: 0 }, { amount: 0, currency: "EUR", kind: "code" }],
+  ])("names %s", (_label, over, expected) => {
+    expect(journeyFromPurchase({ ...purchase, ...over }).paywallPayment).toEqual(expected);
+  });
+
+  it("names nothing when the amount is unknown", () => {
+    expect(journeyFromPurchase({ ...purchase, amount: null }).paywallPayment).toBeUndefined();
+  });
+
+  it("knows no tutorial: it reads no event", () => {
+    expect(journeyFromPurchase(purchase).milestones.tutorialAt).toBeNull();
   });
 });
