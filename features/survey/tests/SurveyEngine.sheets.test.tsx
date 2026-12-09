@@ -432,9 +432,10 @@ describe("the sheets between questions", () => {
     const map = dialog(/Only 3 questions left/);
     expect(map).toBeInTheDocument();
     expect(map).toHaveTextContent("17 Chapters");
-    // Bigger from 640px (Mark's review, 12 Nov): 0.7872 on a phone, 1.2 on a desktop.
+    // Bigger from 640px (Mark's review, 12 Nov), fitted to the window there so the screen does
+    // not scroll (Mark, 9 Dec): 0.7872 on a phone, --map-zoom (at most 1.2) on a desktop.
     const zoomed = map!.querySelector("[data-report-map]")!;
-    expect(zoomed.className).toMatch(/sm:\[zoom:1\.2\]/);
+    expect(zoomed.className).toMatch(/sm:\[zoom:var\(--map-zoom,1\.2\)\]/);
     // On a phone it sits in the board's 156px slot, not its own 155.87px, so the legend beside
     // it wraps where the board's does at 390px ("even / for free", measured 8 Dec 2026).
     expect(zoomed.parentElement!.className).toMatch(/(^| )w-\[156px\]( |$)/);

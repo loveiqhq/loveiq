@@ -329,7 +329,10 @@ with a "Keep going" that carries on. The rules are in
   and never before the fixed €1.99 page, whatever its own switch or a preview says. It keeps the
   id `reportMap`, its switch and its spots, so AP › Survey and PostHog read it on the same row
   from its deploy. `?sheets=all&price=1` previews it on dev and staging, and on the production
-  build the end-to-end tests run (`SURVEY_SHEETS_PREVIEW=1`).
+  build the end-to-end tests run (`SURVEY_SHEETS_PREVIEW=1`). On a desktop (from 640px) the map
+  sets its parts in two columns and takes the room the screen leaves it, 0.65 to 1.2 times the
+  board's size, so the screen doesn't scroll and the card's shadow isn't cut (Mark, 9 Dec: "It is
+  scrollable and then the shadow cuts off on the left"). Only a window too short for 0.65 scrolls.
 - **The State of Desire tick.** Mark, 13 Nov: "just record the tick for now"; he sends the study
   by hand. A tick is kept for its run (`loveiq-survey-desire-tick`) and sent with the answers
   (`stateOfDesireTicked`); the submission's #incoming-surveys message then says "State of
