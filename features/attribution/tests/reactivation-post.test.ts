@@ -411,6 +411,8 @@ function backend(
     /** The day's active minutes, as their email is looked up: none unless given. */
     minutes?: unknown[];
     minutesOk?: boolean;
+    /** The day's minutes' read throws (an open breaker, a timeout). */
+    minutesThrow?: boolean;
     /** The reader's report sessions that day: one unless given. */
     sessions?: unknown[];
     sessionsOk?: boolean;
@@ -434,6 +436,7 @@ function backend(
     if (path.startsWith("/rest/v1/slack_journey_message?"))
       return res(opts.journeyRow ?? [JOURNEY_ROW]);
     if (path.startsWith("/rest/v1/analytics_event?")) {
+      if (opts.minutesThrow) throw new Error("breaker open");
       return res(opts.minutes ?? [], opts.minutesOk ?? true);
     }
     if (path.startsWith("/rest/v1/reader_return?") && init?.method === "PATCH") {
@@ -615,6 +618,49 @@ describe("postReactivationOnRead: a returning reader is posted once they have re
     expect(lines(posted())).toContain("Reactivation source: *Email*");
   });
 
+  // Fatih, 9 Dec 2026: the recording, as on #incoming-surveys, of the visit they came back on.
+  it("links the recording of the day's first minute", async () => {
+    backend({ minutes: [{ metadata: { via: null, session: "019b0c2e-7a1f" } }] });
+    await postReactivationOnRead({ submissionId: 2826, at: AT, via: null });
+    const blocks = JSON.stringify(posted().blocks);
+    expect(blocks).toContain("https://eu.posthog.com/project/244778/replay/019b0c2e-7a1f");
+    expect(blocks).toContain("▶ Watch session recording");
+  });
+
+  it("falls back to this minute's session when the day's minutes can't be read", async () => {
+    backend({ minutesOk: false });
+    await postReactivationOnRead({
+      submissionId: 2826,
+      at: AT,
+      via: null,
+      session: "019b0c2e-aaaa",
+    });
+    expect(JSON.stringify(posted().blocks)).toContain("replay/019b0c2e-aaaa");
+  });
+
+  // The minutes are read for every post now, also for a row that names its own email, which
+  // never needed them: a read that throws must not cost that return its post.
+  it("still posts when the day's minutes can't be read at all, with this minute's session", async () => {
+    backend({ minutesThrow: true });
+    await postReactivationOnRead({
+      submissionId: 2826,
+      at: AT,
+      via: null,
+      session: "019b0c2e-aaaa",
+    });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(lines(posted())).toContain("Reactivation source: *Email*");
+    expect(JSON.stringify(posted().blocks)).toContain("replay/019b0c2e-aaaa");
+  });
+
+  it("posts no button without a session, or with one not id-shaped", async () => {
+    backend({ minutes: [{ metadata: { via: null, session: "bad id!" } }] });
+    await postReactivationOnRead({ submissionId: 2826, at: AT, via: null, session: null });
+    const blocks = posted().blocks as Array<{ type: string }>;
+    expect(blocks.some((b) => b.type === "actions")).toBe(false);
+    expect(JSON.stringify(blocks)).not.toContain("posthog.com");
+  });
+
   it("drops a minute's email that is not utm-shaped", async () => {
     backend({
       claimed: [{ returned_at: RETURNED_AT, source: "report", via: null }],
@@ -748,6 +794,13 @@ describe("refreshReactivationPost", () => {
     await refreshReactivationPost(4201);
     const edit = mockUpdate.mock.calls[0]![0] as { blocks: unknown[] };
     expect(lines(edit)).toContain("Reactivation source: *Email*");
+  });
+
+  it("a redraw keeps the first minute's recording", async () => {
+    backend({ reactivations: [ROW], minutes: [{ metadata: { session: "019b0c2e-7a1f" } }] });
+    await refreshReactivationPost(4201);
+    const edit = mockUpdate.mock.calls[0]![0] as { blocks: unknown[] };
+    expect(JSON.stringify(edit.blocks)).toContain("replay/019b0c2e-7a1f");
   });
 
   it("redraws the stored post in place, the time measured from its return", async () => {
