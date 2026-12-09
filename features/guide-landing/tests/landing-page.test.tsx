@@ -41,6 +41,8 @@ const view = async () => (await GuideLandingRoute()) as ReactElement;
 
 const assign = vi.fn();
 const fetchMock = vi.fn();
+/** jsdom draws nothing, so it has no scrollIntoView: the tests read who asked for it (`this`). */
+const scrollIntoView = vi.fn();
 let originalLocation: Location;
 let reducedMotion = false;
 
@@ -84,6 +86,21 @@ const shownCard = () =>
   [...document.querySelectorAll("[data-deck-card]")]
     .filter((card) => card.getAttribute("aria-hidden") !== "true")
     .map((card) => card.querySelector("h3")?.textContent);
+/** The offer card's button. */
+const offerButton = () =>
+  within(document.getElementById("offer") as HTMLElement).getByRole("button", {
+    name: "Get my guide · €3.99",
+  });
+/** The buy buttons above and below the offer: the top bar's, the hero's and the closing one. */
+function buyLinks() {
+  const [hero, closing] = screen.getAllByRole("link", { name: "Get my guide · €3.99" });
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  return {
+    top: within(nav).getByRole("link", { name: "Get the guide" }),
+    hero: hero!,
+    closing: closing!,
+  };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -93,6 +110,7 @@ beforeEach(() => {
   originalLocation = window.location;
   setLocation("https://www.loveiq.org/guides/body-confidence");
   vi.stubGlobal("fetch", fetchMock);
+  Element.prototype.scrollIntoView = scrollIntoView;
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -109,6 +127,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
 });
 
 describe("who sees the landing page", () => {
@@ -410,11 +429,6 @@ describe("the guide's preview deck", () => {
 });
 
 describe("the offer's button", () => {
-  const offerButton = () =>
-    within(document.getElementById("offer") as HTMLElement).getByRole("button", {
-      name: "Get my guide · €3.99",
-    });
-
   it("opens Stripe's checkout for the price shown", async () => {
     fetchMock.mockReturnValue(json({ state: "redirect", url: "https://checkout.stripe.com/c/1" }));
     render(await view());
@@ -448,13 +462,110 @@ describe("the offer's button", () => {
       "We couldn’t prepare secure checkout right now. Please try again."
     );
     expect((offerButton() as HTMLButtonElement).disabled).toBe(false);
+    // The reader is already at the button: the page stays where it is.
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+});
+
+// Mark, 9 Dec 2026: "Clicking on the main CTA should go to the payment page and not scroll down
+// to the paywall element on the landing page". Fatih: the top bar's and the closing one too.
+describe("the buy buttons above and below the offer", () => {
+  it.each(["top", "hero", "closing"] as const)(
+    "the %s one opens Stripe's checkout for the price shown, as the offer's button does",
+    async (where) => {
+      fetchMock.mockReturnValue(
+        json({ state: "redirect", url: "https://checkout.stripe.com/c/1" })
+      );
+      render(await view());
+      fireEvent.click(buyLinks()[where]);
+      await flush();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("/api/stripe/guide");
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        guide: "body_confidence",
+        displayedPriceCents: 399,
+      });
+      expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/1");
+    }
+  );
+
+  it("still point at the offer, so a tap before the page is ready or a ctrl or cmd click lands there", async () => {
+    render(await view());
+    const { top, hero, closing } = buyLinks();
+    expect([top, hero, closing].map((a) => a.getAttribute("href"))).toEqual([
+      "#offer",
+      "#offer",
+      "#offer",
+    ]);
+    fireEvent.click(hero, { ctrlKey: true });
+    fireEvent.click(closing, { metaKey: true });
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("is the only way to checkout: the other buttons lead to the offer", async () => {
+  it("open one checkout however many are pressed, and say they're busy while it opens", async () => {
+    fetchMock.mockReturnValue(new Promise(() => {}));
     render(await view());
-    const toOffer = screen
-      .getAllByRole("link", { name: /Get my guide · €3\.99|Get the guide/ })
-      .map((a) => a.getAttribute("href"));
-    expect(toOffer).toEqual(["#offer", "#offer", "#offer"]);
+    const { top, hero, closing } = buyLinks();
+    fireEvent.click(hero);
+    await flush();
+    fireEvent.click(closing);
+    fireEvent.click(top);
+    fireEvent.click(offerButton());
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    for (const link of [top, hero, closing]) {
+      expect(link.getAttribute("aria-busy")).toBe("true");
+      expect(link.getAttribute("aria-disabled")).toBe("true");
+    }
+    expect((offerButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("bring the reader to the offer when the checkout can't open, with the reason beside its button", async () => {
+    fetchMock.mockReturnValueOnce(json({ error: "boom" }, 500));
+    render(await view());
+    fireEvent.click(buyLinks().hero);
+    await flush();
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(document.getElementById("offer")!.contains(alerts[0]!)).toBe(true);
+    expect(alerts[0]!.textContent).toBe(
+      "We couldn’t prepare secure checkout right now. Please try again."
+    );
+    expect(scrollIntoView.mock.contexts).toEqual([offerButton()]);
+    expect(document.activeElement).toBe(offerButton());
+    expect((offerButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("leave the offer's own failure in place, though one was pressed while its checkout opened", async () => {
+    let answer!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
+    render(await view());
+    fireEvent.click(offerButton());
+    await flush();
+    fireEvent.click(buyLinks().top);
+    answer(new Response(JSON.stringify({ error: "boom" }), { status: 500 }));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "We couldn’t prepare secure checkout right now. Please try again."
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("leave the page's other ways to the offer as they are: the practices' line and Mira's box", async () => {
+    render(await view());
+    const practices = screen.getByRole("link", { name: "See what’s in the guide" });
+    fireEvent.click(tab("Ask Mira"));
+    const chat = screen.getByRole("link", {
+      name: /^Type how it feels, in your own words…\s*Talk$/,
+    });
+    for (const link of [practices, chat]) {
+      expect(link.getAttribute("href")).toBe("#offer");
+      fireEvent.click(link);
+    }
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
