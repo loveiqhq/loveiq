@@ -222,7 +222,10 @@ page `1604:2374`, its sticky bar `1650:2667`; Notion "RFD > Pre-Unlock"). Runboo
     `survey_submission.duration_ms`, which counts pauses; none outside 3–90, no number when
     unreadable). "Maybe later" and the header's
     arrow both go back to the gate, whose "Not ready to unlock yet" opens this page: the loop
-    has no way off the report (Marcus, 30.10).
+    has no way off the report (Marcus, 30.10). On either half of the picker, Marcus's EUR 0 card
+    sits between the guarantee and that box (9 Dec): its "Unlock for €0" counts a press
+    (`exit_zero`), goes back, and the gate opens its "Are you sure?" sheet
+    (`GATE_ZERO_SHEET_EVENT`); it never claims EUR 0 itself (`docs/runbooks/PRE_UNLOCK.md`).
   - `full` is a dialog over the report for a EUR 1.99 holder (`FullReportExit`; the full-report
     quote's `creditKind: "initial"`), opened by the plan picker's "Not ready to unlock yet",
     which takes the place of its × for them (`onNotReady`). Tapping outside, Escape and Back
@@ -232,7 +235,8 @@ page `1604:2374`, its sticky bar `1650:2667`; Notion "RFD > Pre-Unlock"). Runboo
     us why." (`ExitReasons`: seven reasons fitted to the stage, shuffled per reader,
     "Something else" last with a box for a sentence), and offer the same unlock again. No
     deadline on the credit: none exists. Trustpilot shows only with the site's switch on and
-    both numbers configured. E07's gift readers are told the EUR 10 is theirs, not earned
+    both numbers configured (`ui/gate/TrustpilotBadge.tsx`, since 9 Dec also under the picker's
+    price card). E07's gift readers are told the EUR 10 is theirs, not earned
     (`initialUnlockSource` on `/api/report`).
   - Events `paygate_exit_*`, stored; the sentence under `metadata.answer_text`, masked in the
     team export and Jarvis. Every reason tap is sent as it is made, up to twelve a visit, then

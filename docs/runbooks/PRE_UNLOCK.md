@@ -1,5 +1,7 @@
 # Pre-unlock: runbook
 
+<!-- cspell:ignore dont -->
+
 The forced EUR 1.99 gate (Notion "RFD > Pre-Unlock", Figma Report-3.0 `1604:2328`): a reader
 who finished the free survey pays EUR 1.99 for their Core Archetype before their report
 opens, and gets EUR 10 off the full report with it. How it works is in
@@ -220,9 +222,50 @@ board wins.
   Revenue per finisher decides it, as before, and the bar to call it covers every price in both
   halves. The price test's section ends at `GATE_PICKER_START_AT`: a sale or EUR 0 claim after it
   isn't counted there, and a reader stamped `fixed` or `choose` who pays after it is in neither
-  test.
+  test. Since 9 Dec's release the picker test's section counts from `GATE_PICKER_COUNT_FROM_AT`
+  (below).
 - **Previews:** `/report?preview=1&v4=1&gate=1&price=1` (today's picker), `&price=2` (Marcus's),
   `&price=0` (the EUR 1.99 page, as with the switch off).
+
+## EUR 0 made clear (Marcus, 9 Dec 2026)
+
+Marcus, #all-loveiq, 9 Dec: "many users dont seem to get they can unlock for 0€". His boards in
+the same canvas: the exit page "Main-c07s" (the Main board plus the EUR 0 card) and his changes
+to copy 3 (today's picker) and copy 4 (his). Where his screenshots and the boards differ, the
+boards win.
+
+- **The exit page's EUR 0 card (both halves):** between the 14-day guarantee and "Don’t lose your
+  results": a "€0" tile, "Can’t afford it right now?", "Use **€0** only if you really can’t
+  afford it, and stay fair. What others pay keeps LoveIQ open to people who can’t." and an
+  outlined "Unlock for €0". Its button sends nothing. It counts a press
+  (`initial_gate_cta_click`, `place: exit_zero`), goes back to the gate, and the gate opens the
+  "Are you sure?" sheet over the picker (`GATE_ZERO_SHEET_EVENT`), so "Yes, continue for free"
+  stays the only way EUR 0 is sent, one per report. The pick stays as it was, and closing the
+  sheet leaves the focus on the card's button. Never on the EUR 1.99 page (switch off) or the
+  full report's exit page. Code: `features/report/ui/gate/exit/PaygateExitPage.tsx` and
+  `PreUnlockExit.tsx`; words: `exitContent.ts`.
+- **The own amount (both halves):** drawn as a fourth price tile: its radio top right, a framed
+  "€ 0.00" box (a caret blinks in it while it is empty and not picked, and holds still under
+  reduced motion) and "Or set your own" under it, which is the radio's name. The field keeps its label, "Your
+  own amount in euros". Picking, the limits (EUR 0.50 to 100, or 0) and the sheet for 0 are
+  unchanged.
+- **Trustpilot under the price card (both halves):** the exit page's badge
+  (`features/report/ui/gate/TrustpilotBadge.tsx`), with the same rule: the site's switch on and
+  both numbers configured.
+- **Marcus's half's own words (`choose_399` only):** headline "Choose a Price / Fair to You",
+  badge "Unlock your report", card title "Pick Any Price or Set One" (`GATE_CHOOSE_COPY.head` in
+  `gateChoosePriceContent.ts`). Today's half keeps "Unlock Your Sexual Archetypes", "Built from
+  your Answers" and "Pay What Is Fair to You, Choose a Price.". The halves now differ in words
+  as well as prices, so a win for B is its page's, not its price's alone.
+- **Reading it:** the picker test's readout restarts at this release (Fatih, 9 Dec), so it
+  compares only readers who met these pages: `GATE_PICKER_COUNT_FROM_AT`
+  (`shared/experiments/gatePriceArm.ts`) is set at the deploy to the planned go-live, as
+  `GATE_PICKER_START_AT` was. Its section and its cards count finishers from that moment, to the
+  minute; a range before it is blank and says from when it counts. `GATE_PICKER_START_AT` stays
+  the price test's end, the fixed EUR 1.99 row's "Off since" and Survey 2.0's boundary.
+  "Unlock for €0" counts on Funnel and paywall's "Pressed Unlock", on the exit page's line.
+- **Previews:** as above (`&price=1`, `&price=2`); the exit page through "Not ready to unlock
+  yet".
 
 ## Switch it off
 
@@ -282,7 +325,8 @@ gift keeps the Core Archetype and the EUR 10 credit open, so the reader loses no
   unlock (plan `initial`) are never the report's paywall or payment, and a visit that went no
   further than the gate, or its checkout, ends at "gate". The proof walks keep its events.
 - AP-Analytics, Funnel and paywall, the gate's funnel: "Pressed Unlock" (on the card, on the bar,
-  and since 28.10 on the gate's exit page: `place` `exit_card` / `exit_sticky`) and, under "Saw
+  and since 28.10 on the gate's exit page: `place` `exit_card` / `exit_sticky`, and since 9 Dec
+  `exit_zero`, the picker's "Unlock for €0") and, under "Saw
   the €1.99 page", who pressed "Not ready to unlock yet" and who pressed the browser's own Back
   there, from the page's own events (`initial_gate_cta_click` with its `place`,
   `initial_gate_back`, stored since 27.10, and `initial_gate_browser_back`, stored once the
