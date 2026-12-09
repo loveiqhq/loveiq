@@ -342,8 +342,9 @@ describe("refreshJourneyMessage", () => {
     const body = JSON.parse(init.body) as Record<string, unknown>;
     // ...and the rail must SHOW it, not just record it.
     const rail = JSON.stringify(body.blocks);
-    expect(rail).toContain(":large_green_circle: Report opened");
-    expect(rail).toContain(":red_circle: Checkout");
+    expect(rail).toContain(":large_green_circle: Report unlocked");
+    // A reader from before the price page read for free: the open proves no payment.
+    expect(rail).toContain(":red_circle: Paywall paid");
     const patch = mockSupabaseFetch.mock.calls.at(-1) as [string, { body: string }];
     expect(JSON.parse(patch[1].body).state).toBe("report_opened");
   });
@@ -506,11 +507,10 @@ describe("refreshJourneyDetail", () => {
 
     const [, init] = mockFetchWithTimeout.mock.calls[0] as [string, { body: string }];
     const rendered = JSON.stringify(JSON.parse(init.body).blocks);
-    // Everything up to and including checkout stays green.
+    // Everything up to the price page stays green.
     expect(rendered).not.toContain(":red_circle: Paywall hit");
-    expect(rendered).not.toContain(":red_circle: Checkout");
-    // And the step genuinely not reached stays red.
-    expect(rendered).toContain(":red_circle: Paid");
+    // And the payment genuinely not made stays red, saying a checkout was opened.
+    expect(rendered).toContain(":red_circle: Paywall paid (opened checkout)");
   });
 
   it("does nothing when the bot is not configured", async () => {

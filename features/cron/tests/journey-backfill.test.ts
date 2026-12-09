@@ -223,8 +223,8 @@ describe("GET /api/cron/journey-backfill", () => {
     await GET(req());
     const reply = mockPost.mock.calls.find((c) => (c[0] as { threadTs?: string }).threadTs)!;
     const rendered = JSON.stringify((reply[0] as { blocks: unknown }).blocks);
-    expect(rendered).toContain(":large_green_circle: Report opened");
-    expect(rendered).not.toContain(":red_circle: Report opened");
+    expect(rendered).toContain(":large_green_circle: Report unlocked");
+    expect(rendered).not.toContain(":red_circle: Report unlocked");
   });
 
   it("never re-renders a live message with FEWER steps than it already shows", async () => {
@@ -249,11 +249,11 @@ describe("GET /api/cron/journey-backfill", () => {
     await GET(req());
     const reply = mockPost.mock.calls.find((c) => (c[0] as { threadTs?: string }).threadTs)!;
     const rendered = JSON.stringify((reply[0] as { blocks: unknown }).blocks);
-    expect(rendered).toContain(":large_green_circle: Report opened");
+    expect(rendered).toContain(":large_green_circle: Report Tutorial");
     expect(rendered).toContain(":large_green_circle: Paywall hit");
     // Steps genuinely not reached stay red.
-    expect(rendered).toContain(":red_circle: Checkout");
-    expect(rendered).toContain(":red_circle: Paid");
+    expect(rendered).toContain(":red_circle: Paywall paid");
+    expect(rendered).toContain(":red_circle: Report unlocked");
   });
 
   it("ignores a stored state it does not recognise rather than trusting it", async () => {
@@ -273,7 +273,9 @@ describe("GET /api/cron/journey-backfill", () => {
     await GET(req());
     const reply = mockPost.mock.calls.find((c) => (c[0] as { threadTs?: string }).threadTs)!;
     const rendered = JSON.stringify((reply[0] as { blocks: unknown }).blocks);
-    expect(rendered).toContain(":red_circle: Report opened");
+    // Trusted as any step, it would turn the price page or the open green.
+    expect(rendered).toContain(":red_circle: Paywall hit");
+    expect(rendered).toContain(":red_circle: Report unlocked");
   });
 
   it("leaves a step red when neither the server nor analytics saw it", async () => {
@@ -281,7 +283,7 @@ describe("GET /api/cron/journey-backfill", () => {
     await GET(req());
     const reply = mockPost.mock.calls.find((c) => (c[0] as { threadTs?: string }).threadTs)!;
     const rendered = JSON.stringify((reply[0] as { blocks: unknown }).blocks);
-    expect(rendered).toContain(":red_circle: Report opened");
+    expect(rendered).toContain(":red_circle: Report unlocked");
     // The survey itself is always reached — these are completions.
     expect(rendered).toContain(":large_green_circle: Survey done");
   });

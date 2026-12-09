@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildJourneyMessage, formatDuration } from "@features/attribution/server/slack-journey";
+import {
+  buildJourneyMessage,
+  formatDuration,
+  recordingButton,
+  type JourneyStep,
+} from "@features/attribution/server/slack-journey";
 import {
   GATE_STAMPED_AT_SUBMIT_MS,
   type SubmissionJourney,
@@ -81,53 +86,175 @@ function filledSteps(blocks: SlackBlock[]): string[] {
     .map((chunk) => chunk.replace(REACHED, "").trim());
 }
 
-describe("journey rail — filled means reached", () => {
-  it("fills only the survey step for a fresh completion", () => {
-    const message = buildJourneyMessage(journey(), {
+/** Every dot as drawn, "<glyph> <label>", in order: one dot's exact label, not a prefix. */
+function dots(blocks: SlackBlock[]): string[] {
+  return rail(blocks).split("  \u2192  ");
+}
+
+/**
+ * Marcus's rail (#all-loveiq, 9 Dec 2026): "Survey done > Report Wizard > Report Tutorial >
+ * Paywall hit > Paywall paid [Amount] > Report unlocked", so the team can see where each reader
+ * stops on the new journey and what they paid on Choose your price, EUR 0 included.
+ */
+describe("journey rail — Marcus's six steps", () => {
+  const AT = "2026-12-09T14:37:06.000Z";
+  const survey = (j: SubmissionJourney, reachedFloor?: JourneyStep) =>
+    buildJourneyMessage(j, {
       kind: "survey_completed",
       questionCount: 59,
+      ...(reachedFloor ? { reachedFloor } : {}),
     });
-    expect(filledSteps(message.blocks)).toEqual(["Survey done"]);
-    // The regression that shipped: the solid marker on everything NOT reached.
-    expect(rail(message.blocks)).toContain(`${NOT_REACHED} Report opened`);
-    expect(rail(message.blocks)).not.toContain(`${REACHED} Paid`);
+  const milestones = (over: Partial<SubmissionJourney["milestones"]>) => ({
+    ...journey().milestones,
+    ...over,
   });
 
-  it("fills every earlier step from the furthest one reached", () => {
-    // Checkout started but not paid, and the paywall milestone is MISSING —
-    // analytics_event is consent-gated, so this is the common real shape.
-    const message = buildJourneyMessage(
-      journey({
-        milestones: {
-          reportViewedAt: null,
-          paywallInitiatedAt: null,
-          checkoutStartedAt: "2026-08-24T19:00:00.000Z",
-          purchasedAt: null,
-        },
-      }),
-      { kind: "survey_completed", questionCount: 59 }
-    );
-    // Nobody reaches checkout without opening the report and hitting the paywall,
-    // so a consent gap must not render as "did not happen".
+  it("fills only the survey and the wizard for a fresh completion", () => {
+    const message = survey(journey());
+    expect(filledSteps(message.blocks)).toEqual(["Survey done", "Report Wizard"]);
+    // The regression that shipped once: the solid marker on everything NOT reached.
+    expect(rail(message.blocks)).toContain(`${NOT_REACHED} Report Tutorial`);
+    expect(rail(message.blocks)).toContain(`${NOT_REACHED} Paywall paid`);
+  });
+
+  it("turns the tutorial green on its own event", () => {
+    const message = survey(journey({ milestones: milestones({ tutorialAt: AT }) }));
     expect(filledSteps(message.blocks)).toEqual([
       "Survey done",
-      "Report opened",
-      "Paywall hit",
-      "Checkout",
+      "Report Wizard",
+      "Report Tutorial",
     ]);
-    expect(rail(message.blocks)).toContain(`${NOT_REACHED} Paid`);
   });
 
-  it("fills the whole rail on a purchase, even with no analytics milestones", () => {
+  it("fills everything before the price page", () => {
+    const message = survey(journey({ milestones: milestones({ paywallInitiatedAt: AT }) }));
+    expect(filledSteps(message.blocks)).toEqual([
+      "Survey done",
+      "Report Wizard",
+      "Report Tutorial",
+      "Paywall hit",
+    ]);
+    expect(dots(message.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid`);
+    expect(dots(message.blocks)[5]).toBe(`${NOT_REACHED} Report unlocked`);
+  });
+
+  it("names a payment and its amount", () => {
+    const message = survey(
+      journey({
+        gateCohort: true,
+        paywallPayment: { amount: 3.99, currency: "EUR", kind: "money" },
+      })
+    );
+    expect(filledSteps(message.blocks)).toEqual([
+      "Survey done",
+      "Report Wizard",
+      "Report Tutorial",
+      "Paywall hit",
+      "Paywall paid €3.99",
+    ]);
+    expect(dots(message.blocks)[5]).toBe(`${NOT_REACHED} Report unlocked`);
+  });
+
+  it.each([
+    ["chosen", 0, "Paywall paid €0"],
+    ["gift", 0, "Paywall paid €0 (gift)"],
+    ["feedback", 0, "Paywall paid €0 (feedback)"],
+    ["code", 0, "Paywall paid €0 (code)"],
+    ["test", 1.99, "Paywall paid €1.99 (test)"],
+  ] as const)("names a %s payment of %s as %s", (kind, amount, label) => {
+    const message = survey(
+      journey({ gateCohort: true, paywallPayment: { amount, currency: "EUR", kind } })
+    );
+    expect(dots(message.blocks)[4]).toBe(`${REACHED} ${label}`);
+  });
+
+  it("says where checkout was left", () => {
+    const at699 = survey(
+      journey({ checkoutAmount: { amount: 6.99, currency: "EUR" } }),
+      "checkout"
+    );
+    expect(dots(at699.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid (opened checkout at €6.99)`);
+    expect(dots(at699.blocks)[3]).toBe(`${REACHED} Paywall hit`);
+
+    const noAmount = survey(journey(), "checkout");
+    expect(dots(noAmount.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid (opened checkout)`);
+
+    // The quote's checkout stamp alone, with no stored state yet.
+    const fromQuote = survey(journey({ milestones: milestones({ checkoutStartedAt: AT }) }));
+    expect(dots(fromQuote.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid (opened checkout)`);
+    expect(dots(fromQuote.blocks)[3]).toBe(`${REACHED} Paywall hit`);
+  });
+
+  it("fills the payment from the open, behind the price page", () => {
+    // Behind the price page the report opens only once it is paid for, EUR 0 included.
+    const message = survey(
+      journey({ gateCohort: true, milestones: milestones({ reportViewedAt: AT }) })
+    );
+    expect(filledSteps(message.blocks)).toEqual([
+      "Survey done",
+      "Report Wizard",
+      "Report Tutorial",
+      "Paywall hit",
+      "Paywall paid",
+      "Report unlocked",
+    ]);
+  });
+
+  it("an older reader who read for free: Report unlocked green, Paywall paid red", () => {
+    const message = survey(
+      journey({ gateCohort: false, milestones: milestones({ reportViewedAt: AT }) })
+    );
+    expect(filledSteps(message.blocks)).toEqual([
+      "Survey done",
+      "Report Wizard",
+      "Report unlocked",
+    ]);
+    expect(dots(message.blocks)[4]).toBe(`${NOT_REACHED} Paywall paid`);
+  });
+
+  it("a gift proves no price page", () => {
+    // E07's gift arrives by email the next day, with no tutorial and no price page behind it.
+    const message = survey(
+      journey({
+        gateCohort: true,
+        paywallPayment: { amount: 0, currency: "EUR", kind: "gift" },
+        paid: [],
+        milestones: milestones({ reportViewedAt: AT }),
+      })
+    );
+    expect(filledSteps(message.blocks)).toEqual([
+      "Survey done",
+      "Report Wizard",
+      "Paywall paid €0 (gift)",
+      "Report unlocked",
+    ]);
+  });
+
+  it("keeps a server-witnessed step green", () => {
+    expect(dots(survey(journey(), "paywall").blocks)[3]).toBe(`${REACHED} Paywall hit`);
+    expect(dots(survey(journey(), "paid").blocks)[4]).toBe(`${REACHED} Paywall paid`);
+    expect(filledSteps(survey(journey({ gateCohort: true }), "report_opened").blocks)).toEqual([
+      "Survey done",
+      "Report Wizard",
+      "Report Tutorial",
+      "Paywall hit",
+      "Paywall paid",
+      "Report unlocked",
+    ]);
+    // The wizard is green together with the survey, a witnessed completion included.
+    const noStamp = journey({ timings: { durationMs: 720_000 } });
+    expect(filledSteps(survey(noStamp, "completed").blocks)).toEqual([
+      "Survey done",
+      "Report Wizard",
+    ]);
+  });
+
+  it("stops the purchase message at the payment", () => {
     const message = buildJourneyMessage(
       journey({
-        milestones: {
-          reportViewedAt: null,
-          paywallInitiatedAt: null,
-          checkoutStartedAt: null,
-          purchasedAt: "2026-08-24T19:10:00.000Z",
-        },
+        milestones: milestones({ purchasedAt: "2026-12-09T14:40:00.000Z" }),
         money: { plan: "full_report", amount: 39.99, currency: "EUR" },
+        paywallPayment: { amount: 39.99, currency: "EUR", kind: "money" },
       }),
       {
         kind: "purchase",
@@ -138,22 +265,19 @@ describe("journey rail — filled means reached", () => {
     );
     expect(filledSteps(message.blocks)).toEqual([
       "Survey done",
-      "Report opened",
+      "Report Wizard",
+      "Report Tutorial",
       "Paywall hit",
-      "Checkout",
-      "Paid",
+      "Paywall paid €39.99",
     ]);
-    // A purchase message that showed "Report opened" hollow would contradict the
-    // payment it is announcing.
+    // Posted the moment the money lands, before the reader can open the report: a red
+    // "Report unlocked" beside a payment would read as a failed unlock.
+    expect(rail(message.blocks)).not.toContain("Report unlocked");
     expect(rail(message.blocks)).not.toContain(NOT_REACHED);
   });
 
   it("never uses the old inverted glyph pair", () => {
-    const message = buildJourneyMessage(journey(), {
-      kind: "survey_completed",
-      questionCount: 59,
-    });
-    expect(JSON.stringify(message.blocks)).not.toContain(":black_circle:");
+    expect(JSON.stringify(survey(journey()).blocks)).not.toContain(":black_circle:");
   });
 });
 
@@ -194,7 +318,7 @@ describe("the compact incoming-survey layout", () => {
       // rather than read as if the design were still being served.
       "Landing page design: *Landing Page V1* (First Design) _(retired arm)_",
       "Country (self-reported): *United States*",
-      `${NOT_REACHED} Survey done  →  ${NOT_REACHED} Report opened  →  ${NOT_REACHED} Paywall hit  →  ${NOT_REACHED} Checkout  →  ${NOT_REACHED} Paid`,
+      `${NOT_REACHED} Survey done  →  ${NOT_REACHED} Report Wizard  →  ${NOT_REACHED} Report Tutorial  →  ${NOT_REACHED} Paywall hit  →  ${NOT_REACHED} Paywall paid  →  ${NOT_REACHED} Report unlocked`,
     ]);
   });
 
@@ -220,7 +344,7 @@ describe("the compact incoming-survey layout", () => {
     });
     const section = soleSection(message.blocks);
     expect(section).toContain("Survey done");
-    expect(section).toContain("Paid");
+    expect(section).toContain("Report unlocked");
     // Still inside Slack's cap — the country is what gives, not the message.
     expect(section.length).toBeLessThanOrEqual(2900);
   });
@@ -1056,21 +1180,29 @@ describe("journey rail — the glyphs themselves", () => {
     const drawn = rail(message.blocks);
     // The literals, so a silent recolour fails here rather than in Slack.
     expect(drawn).toContain(":large_green_circle: Survey done");
-    expect(drawn).toContain(":red_circle: Paid");
+    expect(drawn).toContain(":red_circle: Paywall paid");
     expect(drawn).not.toContain(":large_blue_circle:");
     expect(drawn).not.toContain(":white_circle:");
     // Green/red is the worst pair for a colourblind reader, so every step must
     // keep its text label — colour is never the only channel carrying meaning.
-    for (const label of ["Survey done", "Report opened", "Paywall hit", "Checkout", "Paid"]) {
+    for (const label of [
+      "Survey done",
+      "Report Wizard",
+      "Report Tutorial",
+      "Paywall hit",
+      "Paywall paid",
+      "Report unlocked",
+    ]) {
       expect(drawn).toContain(label);
     }
   });
 });
 
 /**
- * 9 of the 12 messages ever to reach "Paid" (by 2026-10-06) took no money — a
- * 100% coupon or one of our own test runs — and each showed the same green "Paid"
- * as a sale, while #payments announced "EUR 0.00" with no test tag.
+ * 9 of the 12 messages ever to reach "Paid" (by 2026-10-06) took no money — a 100% coupon or
+ * one of our own test runs — while #payments announced "EUR 0.00" with no test tag. The header
+ * still tags a staff payment. The rail names the kind of a EUR 0 payment instead of keeping its
+ * dot red: since 9 Dec 2026 EUR 0 is a price readers choose, and Marcus asked for every amount.
  */
 describe("a purchase that took no money", () => {
   const free = (over: Partial<SubmissionJourney> = {}) =>
@@ -1080,35 +1212,16 @@ describe("a purchase that took no money", () => {
       ...over,
     });
 
-  it("keeps Paid red and says why, while still filling every step before it", () => {
-    const message = buildJourneyMessage(free(), { kind: "survey_completed", questionCount: 58 });
-    expect(rail(message.blocks)).toContain(`${NOT_REACHED} Paid €0 (test/comp)`);
-    expect(filledSteps(message.blocks)).toEqual([
-      "Survey done",
-      "Report opened",
-      "Paywall hit",
-      "Checkout",
-    ]);
-  });
-
-  it("does so when only the server-witnessed floor reaches Paid", () => {
-    // fulfillment's refreshJourneyMessage(…, "paid") arrives as a floor, not as data
-    const message = buildJourneyMessage(journey({ noMoneyTaken: true }), {
-      kind: "survey_completed",
-      questionCount: 58,
-      reachedFloor: "paid",
-    });
-    expect(rail(message.blocks)).toContain(`${NOT_REACHED} Paid €0 (test/comp)`);
-    expect(rail(message.blocks)).not.toContain(`${REACHED} Paid`);
-  });
-
   it("marks a staff €0 purchase on #payments, in the header and the notification text", () => {
-    const message = buildJourneyMessage(free({ internal: true }), {
-      kind: "purchase",
-      planLabel: "Full report",
-      archetype: null,
-      amountText: "EUR 0.00",
-    });
+    const message = buildJourneyMessage(
+      free({ internal: true, paywallPayment: { amount: 0, currency: "EUR", kind: "test" } }),
+      {
+        kind: "purchase",
+        planLabel: "Full report",
+        archetype: null,
+        amountText: "EUR 0.00",
+      }
+    );
     const header = (message.blocks as Array<{ type: string; text?: { text?: string } }>).find(
       (b) => b.type === "header"
     );
@@ -1118,7 +1231,7 @@ describe("a purchase that took no money", () => {
     );
     // the id and amount stay inside the 100-character dedup key
     expect(message.text.indexOf("EUR 0.00")).toBeLessThan(100);
-    expect(rail(message.blocks)).toContain(`${NOT_REACHED} Paid €0 (test/comp)`);
+    expect(rail(message.blocks)).toContain(`${REACHED} Paywall paid €0 (test)`);
   });
 
   it("leaves a real sale green and untagged", () => {
@@ -1126,7 +1239,7 @@ describe("a purchase that took no money", () => {
       journey({ milestones: { ...journey().milestones, purchasedAt: "2026-10-06T19:10:00.000Z" } }),
       { kind: "purchase", planLabel: "Full report", archetype: null, amountText: "EUR 39.99" }
     );
-    expect(rail(message.blocks)).toContain(`${REACHED} Paid`);
+    expect(rail(message.blocks)).toContain(`${REACHED} Paywall paid`);
     expect(JSON.stringify(message.blocks)).not.toContain("[internal]");
     expect(JSON.stringify(message.blocks)).not.toContain("€0");
     expect(message.text).toMatch(/^:credit_card: Purchase #1756/);
@@ -1382,7 +1495,7 @@ describe("session-recording link", () => {
   it("is the ONLY button on a survey message — no admin link", () => {
     // Removed on request. At survey-completion time the "full journey" that button
     // promised does not exist yet: report-open, paywall, checkout and payment have
-    // no rows, which is why the progress rail shows one green dot and four red. The
+    // no rows, which is why the progress rail shows two green dots and four red. The
     // facts that DO exist are already in the message, so it was a click to a
     // restatement.
     const message = buildJourneyMessage(journey({ recordingSessionId: "sess_abc" }), {
@@ -1437,6 +1550,23 @@ describe("session-recording link", () => {
     expect(urls(message.blocks)).toEqual(["https://eu.posthog.com/project/244778/replay/sess_abc"]);
     expect(JSON.stringify(message.blocks)).not.toContain("/admin/");
     expect(JSON.stringify(message.blocks)).not.toContain("Open full journey");
+  });
+
+  it("builds the recording button from a PostHog session id", () => {
+    const button = JSON.stringify(recordingButton("019b0c2e-7a1f-7c0d-9e2b-2f3a4b5c6d7e"));
+    expect(button).toContain(
+      "https://eu.posthog.com/project/244778/replay/019b0c2e-7a1f-7c0d-9e2b-2f3a4b5c6d7e"
+    );
+    expect(button).toContain("▶ Watch session recording");
+  });
+
+  // The id lands in a link's path: only PostHog's own shape, as /api/survey accepts it.
+  it.each([
+    ["no id", null],
+    ["an id with a space and a bang", "bad id!"],
+    ["an id longer than 100 characters", "x".repeat(101)],
+  ])("builds no recording button from %s", (_label, sessionId) => {
+    expect(recordingButton(sessionId)).toBeNull();
   });
 
   it("leaves a purchase message with no recording carrying no buttons either", () => {

@@ -106,9 +106,18 @@ function journey(overrides: Partial<SubmissionJourney> = {}): SubmissionJourney 
     gateCohort: true,
     paid: [],
     freeUnlocks: ["gift"],
+    paywallPayment: { amount: 0, currency: "EUR", kind: "gift" },
     ...overrides,
   };
 }
+
+/** A reader who reached checkout and has not paid, with no record of either: only a floor says so. */
+const unpaid = () =>
+  journey({
+    freeUnlocks: [],
+    paywallPayment: undefined,
+    milestones: { ...journey().milestones, reportViewedAt: null, paywallInitiatedAt: null },
+  });
 
 const RETURNED_AT = "2026-11-19T07:12:08.268Z";
 const lines = (built: { blocks: unknown[] }) =>
@@ -147,7 +156,7 @@ describe("buildReactivationMessage: Marcus's layout, real values", () => {
       "Landing page design: *Landing Page V4* (Pain Points) _(retired arm)_",
       "Country (self-reported): *New Zealand*",
       "",
-      `${GREEN} Survey done  →  ${GREEN} Report opened  →  ${GREEN} Paywall hit  →  ${RED} Checkout  →  ${RED} Paid`,
+      `${GREEN} Survey done  →  ${GREEN} Report Wizard  →  ${GREEN} Report Tutorial  →  ${GREEN} Paywall hit  →  ${GREEN} Paywall paid €0 (gift)  →  ${GREEN} Report unlocked`,
     ]);
     // The notification text: no address, the id first.
     expect(built.text).toBe(
@@ -254,12 +263,12 @@ describe("buildReactivationMessage: Marcus's layout, real values", () => {
 
   it("keeps the rail's floor: a step the server saw stays green", () => {
     const built = buildReactivationMessage(
-      journey(),
+      unpaid(),
       { submissionId: 2826, source: "email", via: "gift_unopened", returnedAt: RETURNED_AT },
       { floor: "checkout" }
     );
-    expect(lines(built).at(-1)).toContain(`${GREEN} Checkout`);
-    expect(lines(built).at(-1)).toContain(`${RED} Paid`);
+    expect(lines(built).at(-1)).toContain(`${GREEN} Paywall hit`);
+    expect(lines(built).at(-1)).toContain(`${RED} Paywall paid (opened checkout)`);
   });
 
   it("omits the country when the reader gave none", () => {
@@ -635,8 +644,10 @@ describe("postReactivationOnRead: a returning reader is posted once they have re
 
   it("takes the rail's floor from the reader's #incoming-surveys message", async () => {
     backend({ journeyRow: [{ ...JOURNEY_ROW, state: "checkout" }] });
+    mockBuild.mockResolvedValue(unpaid());
     await postReactivationOnRead({ submissionId: 2826, at: AT, via: null });
-    expect(lines(posted()).at(-1)).toContain(`${GREEN} Checkout`);
+    expect(lines(posted()).at(-1)).toContain(`${GREEN} Paywall hit`);
+    expect(lines(posted()).at(-1)).toContain(`${RED} Paywall paid (opened checkout)`);
   });
 
   it("posts with the plain id when the reader has no message, or only a catch-up one", async () => {
@@ -795,7 +806,7 @@ describe("refreshReactivationPost", () => {
     await refreshReactivationPost(4201, "paid");
     expect(mockRateLimit).not.toHaveBeenCalled();
     const edit = mockUpdate.mock.calls[0]![0] as { blocks: unknown[] };
-    expect(lines(edit).at(-1)).toContain(`${GREEN} Paid`);
+    expect(lines(edit).at(-1)).toContain(`${GREEN} Paywall paid`);
   });
 
   it("never redraws a draft's row", async () => {
