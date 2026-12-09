@@ -17,6 +17,7 @@ import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlock
 import { tileNote } from "@features/report/ui/gate/gateChoosePriceContent";
 import { GATE_REVEAL_ARM_KEY } from "@shared/experiments/gateRevealArm";
 import {
+  GATE_PICKER_COUNT_FROM_AT,
   GATE_PICKER_START_AT,
   isGatePickerArm,
   isGatePriceArm,
@@ -46,7 +47,10 @@ import { fmt } from "./format";
  * The picker test that replaced it (Marcus, 7 Dec 2026, board "Paygate · €1,99 (Figma
  * recreation) copy 4"): every free finisher chooses, the half that met the EUR 1.99 page now
  * with EUR 3.99 in its EUR 1.99's place and EUR 6.99 first; the other half keeps today's picker
- * and is the control. Both halves have picks and EUR 0 claims.
+ * and is the control. Both halves have picks and EUR 0 claims. Its count restarted with the
+ * release of Marcus's changes of 9 Dec 2026 (GATE_PICKER_COUNT_FROM_AT: the €0 card on the exit
+ * page, the own amount drawn as a price tile, the EUR 3.99 picker's own headline), which reached
+ * both halves' pages; a reader who finished before it met another test and is left out.
  *
  * Read as #11 was, from the page's own finishers (ap_facts: the range under its filters, the
  * team and our probes left out), less those who paid before the survey. A finisher is in a test
@@ -84,6 +88,10 @@ export const GATE_PICKER_FROM = reportingDay(new Date(PICKER_START));
 
 /** When it began, as the page names it: "8 Dec 2026, 10:00". */
 export const GATE_PICKER_WHEN = whenOf(new Date(PICKER_START));
+
+/** When its readout's count restarted (ms), with the release of Marcus's 9 Dec 2026 changes. */
+const PICKER_COUNT_FROM = Date.parse(GATE_PICKER_COUNT_FROM_AT);
+const PICKER_RESTART_WHY = "the release of the €0 card and the new own-amount box";
 
 const euros = (cents: number) => fmt("eur", cents / 100);
 
@@ -187,6 +195,12 @@ export interface PriceTestDef {
   notYet: string;
   /** When it ended (ms): nothing paid or taken for EUR 0 from then on is its. Null while it runs. */
   endsAt: number | null;
+  /**
+   * When its count restarted (ms), and why: a reader who finished before it met other pages and
+   * is left out, to the minute (the same day's earlier readers carry its stamps too). Null when
+   * it counts from its first day.
+   */
+  restart: { at: number; why: string } | null;
   /** A survey's half in it, from its stamp. */
   armOf: (row: Pick<PriceTestRow, "utm_tracker">) => PriceTestArmKey | null;
   /** The control, then the half it is tested against. */
@@ -201,6 +215,7 @@ export const PRICE_TEST: PriceTestDef = {
   notYet:
     "Not running in this range: the test starts with its switch, from 26 Nov 2026. Pick a range that reaches it.",
   endsAt: PICKER_START,
+  restart: null,
   armOf: priceArmOf,
   arms: [
     { arm: "fixed", letter: "A", name: "A · Fixed €1.99", sub: "Control: today’s page", picks: [] },
@@ -219,9 +234,10 @@ export const PRICE_TEST: PriceTestDef = {
 export const PICKER_TEST: PriceTestDef = {
   name: `Choose your price test: ${euros(tileCents("tight"))} vs ${euros(tileCents("tight399"))}`,
   challenger: `The ${euros(tileCents("tight399"))} version`,
-  from: GATE_PICKER_FROM,
-  notYet: `Not running in this range: the test starts with its release, on ${GATE_PICKER_WHEN}. Pick a range that reaches it.`,
+  from: reportingDay(new Date(PICKER_COUNT_FROM)),
+  notYet: `Not counting in this range: it counts from ${whenOf(new Date(PICKER_COUNT_FROM))}, ${PICKER_RESTART_WHY}. Pick a range that reaches it.`,
   endsAt: null,
+  restart: { at: PICKER_COUNT_FROM, why: PICKER_RESTART_WHY },
   armOf: pickerArmOf,
   arms: [
     {
@@ -445,9 +461,12 @@ export function buildPriceTest(
   const choices = input.choices;
   // After its end its halves met the next test's pages: what they paid or claimed then isn't its.
   const inTest = (ms: number) => def.endsAt === null || ms < def.endsAt;
+  // Before its restart they met its earlier pages: only readers who finished from then on count.
+  const restart = def.restart;
+  const counted = (s: SubFact) => restart === null || Date.parse(s.at) >= restart.at;
   const arms = def.arms.map((d): PriceTestArm => {
     // Claimed by a completed purchase before the survey (pts): never on a pre-unlock page.
-    const xs = input.subs.filter((s) => !s.pts && armOf.get(s.id) === d.arm);
+    const xs = input.subs.filter((s) => !s.pts && armOf.get(s.id) === d.arm && counted(s));
     const options = d.picks.map((o): PriceTestOption => ({ ...o, n: 0, revenue: 0 }));
     const noPick: PriceTestOption = { ...NO_PICK, n: 0, revenue: 0 };
     let paid = 0;
@@ -490,6 +509,11 @@ export function buildPriceTest(
   const [a, b] = arms as [PriceTestArm, PriceTestArm];
   const reachesPast =
     def.endsAt !== null && reportingDayStart(addDays(input.to, 1)).getTime() > def.endsAt;
+  // A range that starts before its restart says who it leaves out.
+  const restartNote =
+    restart !== null && reportingDayStart(input.from).getTime() < restart.at
+      ? `Counted from ${whenOf(new Date(restart.at))}, ${restart.why}: readers who finished before it met the earlier pages and are left out.`
+      : null;
   return {
     test: def.name,
     arms,
@@ -497,6 +521,6 @@ export function buildPriceTest(
     why: null,
     note: reachesPast
       ? `Ended ${endWhen}: from then on both halves choose a price (the test above), so sales and €0 claims after it aren't counted here.`
-      : null,
+      : restartNote,
   };
 }

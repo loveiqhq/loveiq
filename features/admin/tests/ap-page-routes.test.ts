@@ -34,7 +34,7 @@ import { GET as reportGet } from "@/app/api/admin/ap/report/route";
 import { GET as surveyGet } from "@/app/api/admin/ap/survey/route";
 import { clearFactsCache } from "@features/admin/server/ap/facts";
 import type { PriceTestBlock } from "@features/admin/server/ap/gate-price-test";
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 const json = (body: unknown, status = 200) => ({
@@ -464,10 +464,13 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     expect(block.why).toMatch(/^Not running in this range/);
   });
 
-  // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps.
+  // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps; its
+  // readers here finish after its readout's restart (Marcus's 9 Dec 2026 changes). The range runs
+  // from the price test's last day, so both tests read it.
   it("reads the picker test from the same reads, by its own stamps", async () => {
-    const START = Date.parse(GATE_PICKER_START_AT);
+    const START = Date.parse(GATE_PICKER_COUNT_FROM_AT);
     const day = reportingDay(new Date(START));
+    const first = reportingDay(new Date(Date.parse(GATE_PICKER_START_AT)));
     const atMin = (minute: number) => new Date(START + minute * 60_000).toISOString();
     const pays = (amount: number) => [[Math.floor((START + 600_000) / 1000), amount, "initial"]];
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -478,7 +481,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
         if (path === "/rest/v1/rpc/ap_facts")
           return json(
             facts(
-              p_from === day
+              p_from === first
                 ? [
                     { ...finisher(1, day), at: atMin(5), pays: pays(1.99) },
                     { ...finisher(2, day), at: atMin(5), pays: pays(3.99) },
@@ -505,10 +508,11 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
         return [];
       });
       const res = await paymentGet(
-        new Request(`http://localhost/api/admin/ap/payment?period=custom&from=${day}&to=${day}`)
+        new Request(`http://localhost/api/admin/ap/payment?period=custom&from=${first}&to=${day}`)
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { priceTest: PriceTestBlock; pickerTest: PriceTestBlock };
+      expect(body.pickerTest.note).toMatch(/^Counted from \d{1,2} \w{3} 2026, \d{2}:\d{2}, /);
       expect(reads("survey_submission")).toHaveLength(1);
       expect(reads("payment")).toHaveLength(1);
       expect(body.pickerTest.arms.map((a) => [a.arm, a.finishers, a.paid, a.free])).toEqual([
