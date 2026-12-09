@@ -64,6 +64,11 @@ export interface PaygateExitPageProps {
   seed: string;
   checkout: { busy: boolean; error: string | null; errorPlace: ExitCtaPlace | null };
   onUnlock: (place: ExitCtaPlace) => void;
+  /**
+   * A picker's Main only (`choosePrice`): the €0 card's "Unlock for €0" (Marcus, 9 Dec 2026,
+   * board "Main-c07s"), back to the gate's "Are you sure?" sheet. Without it, no card.
+   */
+  onZero?: () => void;
   onBack: () => void;
   /**
    * The quiet way out at the foot: "Maybe later" back to the EUR 1.99 page (pre) or "Back to my
@@ -104,6 +109,7 @@ const PaygateExitPage: FC<PaygateExitPageProps> = ({
   seed,
   checkout,
   onUnlock,
+  onZero,
   onBack,
   onLeave,
   random,
@@ -193,6 +199,13 @@ const PaygateExitPage: FC<PaygateExitPageProps> = ({
     recordLeave(full ? "chapters" : "maybe_later");
     onLeave();
   };
+  // "Unlock for €0" leaves for the gate's "Are you sure?" sheet: a press toward the unlock, so
+  // no way out and no Back, and once, as the page's ways out are.
+  const zero = () => {
+    if (!onZero || !once()) return;
+    unlocking.current = true;
+    onZero();
+  };
 
   const features = full
     ? EXIT_COPY.offer.full.features(
@@ -280,6 +293,28 @@ const PaygateExitPage: FC<PaygateExitPageProps> = ({
             </ul>
           </div>
         </div>
+
+        {choose && onZero ? (
+          <div className="pge-zero-wrap">
+            <section className="pge-zero" aria-labelledby={`${offerTitleId}-zero`}>
+              <div className="pge-zero__top">
+                <span className="pge-zero__tile" aria-hidden="true">
+                  {EXIT_COPY.zero.badge}
+                </span>
+                <h2 id={`${offerTitleId}-zero`} className="pge-zero__title">
+                  {EXIT_COPY.zero.title}
+                </h2>
+              </div>
+              <p className="pge-zero__text">
+                {EXIT_COPY.zero.lead} <strong>{EXIT_COPY.zero.strong}</strong> {EXIT_COPY.zero.rest}
+              </p>
+              <button type="button" className="pge-zero__cta" onClick={zero}>
+                {EXIT_COPY.zero.cta}
+                <ArrowRightIcon size={18} width={2.2} />
+              </button>
+            </section>
+          </div>
+        ) : null}
 
         {full ? (
           <div className="pge-credit-wrap">

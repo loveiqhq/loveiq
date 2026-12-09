@@ -34,6 +34,13 @@ import { GATE_COPY, euros } from "./gateContent";
  */
 export const GATE_PICK_PRICE_EVENT = "iug:pick-price";
 
+/**
+ * The exit page's "Unlock for €0" (exit/PreUnlockExit.tsx, Marcus's board "Main-c07s", 9 Dec
+ * 2026): back on the gate, the gate opens its "Are you sure?" sheet (InitialUnlockGate), whose
+ * "Yes, continue for free" stays the only button that takes EUR 0.
+ */
+export const GATE_ZERO_SHEET_EVENT = "iug:zero-sheet";
+
 /** A heading in two runs, its `emph` in the brand gradient. */
 interface ChooseHeadline {
   lead: string;

@@ -1202,6 +1202,34 @@ describe("Choose your price, today's picker", () => {
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: /€6\.99/ }));
   });
 
+  // Marcus, 9 Dec 2026 (board "Main-c07s"): the exit page's "Unlock for €0" leads to the same
+  // "Are you sure?" sheet, so EUR 0 is still taken only by its "Yes, continue for free".
+  it("opens “Are you sure?” when the exit page's €0 button sends the reader back: the picker in view under it, the pick untouched, the card's button focused as it closes", () => {
+    renderChoose();
+    const shields = () => document.querySelectorAll("[data-exit-tap-shield]").length;
+    const before = shields();
+    act(() => {
+      window.dispatchEvent(new Event("iug:zero-sheet"));
+    });
+    const sheet = screen.getByRole("dialog", { name: "Are You Sure? €0.00 Means Free." });
+    expect(scrollIntoView).toHaveBeenCalled();
+    // Shielded as the gate's own buttons are: a double tap's second tap lands on the sheet.
+    expect(shields()).toBe(before + 1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(cta());
+    expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
+  });
+
+  it("leaves the EUR 1.99 page alone when the €0 sheet is asked for", () => {
+    renderGate(GATE);
+    act(() => {
+      window.dispatchEvent(new Event("iug:zero-sheet"));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("counts the picker test's exposure in its half, never the reveal's", () => {
     renderChoose();
     expect(mockTrackExposure).toHaveBeenCalledTimes(1);
@@ -1357,6 +1385,19 @@ describe("Choose your price, today's picker", () => {
         window.dispatchEvent(new Event("iug:pick-price"));
       });
       expect(document.activeElement).toBe(screen.getByRole("radio", { name: /€6\.99/ }));
+    });
+
+    it("opens its own “Are you sure?”, EUR 3.99 first, when the exit page's €0 button sends the reader back", () => {
+      renderMarcus();
+      act(() => {
+        window.dispatchEvent(new Event("iug:zero-sheet"));
+      });
+      const sheet = screen.getByRole("dialog", { name: "Are You Sure? €0.00 Means Free." });
+      expect(
+        within(within(sheet).getByRole("group"))
+          .getAllByRole("button")
+          .map((b) => b.textContent)
+      ).toEqual(["€3.99", "€6.99", "€19.99"]);
     });
 
     it("counts the picker test's exposure in its half, and registers it with PostHog", () => {
