@@ -196,7 +196,15 @@ export default function InitialUnlockGate({
   useEffect(() => {
     if (!choosing) return;
     const onZero = () => {
-      pricingRef.current?.scrollIntoView({ block: "center" });
+      // Instantly, or the page glides (html { scroll-behavior: smooth }, on every engine) and the
+      // sheet's scroll lock pins it where the glide began, the picker out of view as the sheet
+      // closes. An inline `scroll-behavior: auto` outranks the stylesheet for the one call, as in
+      // shared/ui/restore-scroll.ts.
+      const html = document.documentElement;
+      const previous = html.style.scrollBehavior;
+      html.style.scrollBehavior = "auto";
+      pricingRef.current?.scrollIntoView({ block: "center", behavior: "instant" });
+      html.style.scrollBehavior = previous;
       shieldTaps();
       setZeroFrom("exit_zero");
     };

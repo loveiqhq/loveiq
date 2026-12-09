@@ -214,6 +214,37 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await expect(page).toHaveURL(/price=1/);
   });
 
+  // A reader who read on and pressed Back, which opens the exit page (gate/useGateBack.ts), comes
+  // back further down than the card. On a phone Lenis is off and the page glides, and the sheet's
+  // scroll lock must not stop the glide where it began (reviewer, 9 Dec 2026). The desktops jump
+  // under Lenis.
+  test("closing the sheet the exit page's €0 card opened, after Back from further down, leaves the reader at the card's button", async ({
+    page,
+  }) => {
+    await page.goto(URL);
+    await expect(card(page)).toBeVisible();
+    // The Back catch's entry is on top, or Back would step past the page.
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Boolean((window.history.state as { __loveiqOverlay?: boolean } | null)?.__loveiqOverlay)
+        )
+      )
+      .toBe(true);
+    await page.evaluate(() =>
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+    );
+    await expect(cardCta(page)).not.toBeInViewport();
+    await page.goBack();
+    await expect(page).toHaveURL(/leave=pre/);
+    await page.getByRole("button", { name: "Unlock for €0" }).click();
+    await expect(zeroSheet(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(zeroSheet(page)).toBeHidden();
+    await expect(cardCta(page)).toBeFocused();
+    await expect(cardCta(page)).toBeInViewport();
+  });
+
   test("passes axe on its exit page's €0 card", async ({ page }) => {
     await page.goto(URL);
     await page.getByRole("link", { name: /not ready to unlock yet/i }).click();
