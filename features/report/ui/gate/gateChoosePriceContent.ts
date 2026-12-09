@@ -5,7 +5,7 @@ import {
   type MenuOption,
 } from "@features/report/logic/choosePrice";
 import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
-import { euros } from "./gateContent";
+import { GATE_COPY, euros } from "./gateContent";
 
 /**
  * Every word the "Choose your price" half of the EUR 1.99 page test adds to the gate (Marcus's
@@ -13,13 +13,14 @@ import { euros } from "./gateContent";
  * 24 Nov 2026, and his hotfix of 27 Nov: board "copy 3", EUR 1.99 "If money is tight" in the EUR
  * 0 tile's place, and "Custom €0,00 · Are you sure?"; shared/experiments/gatePriceArm.ts).
  * Everything else on that page is today's gate, word for word (gateContent.ts): the boards only
- * change the headline's first words, the card, the box under it and the sheet an own amount of
- * EUR 0 opens.
+ * change the headline, the card, the box under it and the sheet an own amount of EUR 0 opens.
  *
- * The picker test's other half (`choose_399`, his board "copy 4", 7 Dec 2026) changes only the
- * tiles' order and notes, EUR 3.99 where 1.99 was in the box's second row and its mark, and the
- * guide's first row; its "Are you sure?" sheet is the same board with its picker's prices. As
- * the gate's other words (gateContent.ts):
+ * The picker test's other half (`choose_399`, his board "copy 4", 7 Dec 2026) changes the tiles'
+ * order and notes, EUR 3.99 where 1.99 was in the box's second row and its mark, and the guide's
+ * first row; its "Are you sure?" sheet is the same board with its picker's prices. On 9 Dec
+ * ("many users don't seem to get they can unlock for 0€") it also took a headline, a badge and a
+ * card title of its own (`head`), and both halves an own amount drawn as a fourth price tile,
+ * "Or set your own". As the gate's other words (gateContent.ts):
  *   - prices print as the gate prints them, "€6.99" where the board writes "€6,99", and the
  *     income guide's "€2.000" as "€2,000" beside them;
  *   - headings are in the report's 02.10 heading case (logic/titleCase.ts);
@@ -33,12 +34,42 @@ import { euros } from "./gateContent";
  */
 export const GATE_PICK_PRICE_EVENT = "iug:pick-price";
 
+/** A heading in two runs, its `emph` in the brand gradient. */
+interface ChooseHeadline {
+  lead: string;
+  emph: string;
+}
+
+/** The card's title: its `emph`, if any, in the brand gradient between `lead` and `tail`. */
+interface ChooseCardTitle {
+  lead: string;
+  emph?: string;
+  tail?: string;
+}
+
 export const GATE_CHOOSE_COPY = {
-  /** The board's "Unlock your" over today's "Sexual Archetypes". */
-  headlineLead: "Unlock Your",
+  /**
+   * Each picker's headline, the badge over its card and the card's title. Today's picker keeps
+   * its board's: "Unlock your" over today's "Sexual Archetypes", today's badge, and "Pay what is
+   * fair to you, choose a price." with "fair" in the brand gradient. Marcus's EUR 3.99 picker
+   * reads his board "copy 4" of 9 Dec 2026: "Choose a price / fair to you", "Unlock your report"
+   * and "Pick any price or set one", which says before any tile that the reader sets the price.
+   */
+  head: {
+    choose_199: {
+      headline: { lead: "Unlock Your", emph: GATE_COPY.headline.emph },
+      badge: GATE_COPY.card.badge,
+      title: { lead: "Pay What Is ", emph: "Fair", tail: " to You, Choose a Price." },
+    },
+    choose_399: {
+      headline: { lead: "Choose a Price", emph: "Fair to You" },
+      badge: "Unlock your report",
+      title: { lead: "Pick Any Price or Set One" },
+    },
+  } satisfies {
+    [A in GatePickerArm]: { headline: ChooseHeadline; badge: string; title: ChooseCardTitle };
+  },
   card: {
-    /** "Pay what is fair to you, choose a price.", "fair" in the brand gradient. */
-    title: { lead: "Pay What Is ", emph: "Fair", tail: " to You, Choose a Price." },
     /** The tiles' radio group, as the board names it. */
     group: "Choose your price",
     /**
@@ -57,7 +88,8 @@ export const GATE_CHOOSE_COPY = {
         support: "Support our research",
       },
     } satisfies { [A in GatePickerArm]: Record<MenuOption<A>, string> },
-    own: "Your own amount",
+    /** The own amount's words under its field (boards "copy 3" and "copy 4", 9 Dec 2026). */
+    own: "Or set your own",
     ownPlaceholder: "0.00",
     ownAria: "Your own amount in euros",
     /** Shown only while the typed amount can't be charged (logic/choosePrice.ts). */

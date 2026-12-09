@@ -1,24 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type FC } from "react";
+import { useEffect, useId, useRef, useState, type FC } from "react";
 import {
   trackPaygateExitLeave,
   trackPaygateExitViewed,
   type PaygateExitLeaveVia,
 } from "@features/analytics/client";
-import {
-  getTrustpilotConfig,
-  isTrustpilotEnabled,
-  TRUSTPILOT_FALLBACK_URL,
-} from "@shared/ui/trustpilot/config";
 import { PaymentLogos } from "../../PaymentLogos";
 import { GATE_CHOOSE_COPY } from "../gateChoosePriceContent";
 import { euros } from "../gateContent";
+import { TrustpilotBadge } from "../TrustpilotBadge";
 import ExitReasons from "./ExitReasons";
 import {
   EXIT_COPY,
   EXIT_LEAVE_PARAM,
-  trustpilotLabel,
   type ExitStage,
   type InitialUnlockSource,
 } from "./exitContent";
@@ -87,60 +82,6 @@ function focusedElement(): HTMLElement | null {
   const active = document.activeElement;
   return active instanceof HTMLElement && active !== document.body ? active : null;
 }
-
-/** Trustpilot, only with the site's switch on and both numbers configured, never typed in. */
-const ExitTrustpilot: FC = () => {
-  if (!isTrustpilotEnabled()) return null;
-  const config = getTrustpilotConfig();
-  if (!config.score || !config.reviewCount) return null;
-  const score = Number.parseFloat(config.score);
-  if (!Number.isFinite(score)) return null;
-  const label = trustpilotLabel(score);
-  return (
-    <a
-      className="pge-tp"
-      href={config.profileUrl ?? TRUSTPILOT_FALLBACK_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={EXIT_COPY.trustpilot.aria(label, config.score, config.reviewCount)}
-    >
-      <span className="pge-tp__stars" aria-hidden="true">
-        {[0, 1, 2, 3, 4].map((i) => {
-          const fill = Math.max(0, Math.min(1, score - i));
-          const part = fill > 0 && fill < 1;
-          return (
-            <span
-              key={i}
-              className={
-                part
-                  ? "pge-tp__star pge-tp__star--part"
-                  : fill === 0
-                    ? "pge-tp__star pge-tp__star--empty"
-                    : "pge-tp__star"
-              }
-              style={
-                part
-                  ? ({ "--pge-tp-fill": `${Math.round(fill * 100)}%` } as CSSProperties)
-                  : undefined
-              }
-            >
-              ★
-            </span>
-          );
-        })}
-      </span>
-      <span className="pge-tp__text">
-        <span>
-          <strong>{label}</strong> {EXIT_COPY.trustpilot.outOf(config.score)}
-        </span>
-        <span className="pge-tp__muted">
-          {EXIT_COPY.trustpilot.reviews(config.reviewCount)}{" "}
-          <strong>{EXIT_COPY.trustpilot.brand}</strong>
-        </span>
-      </span>
-    </a>
-  );
-};
 
 /**
  * Marcus's "Paygate exit pages" (28.10): Main (`pre`), where the EUR 1.99 gate's "Not ready to
@@ -390,7 +331,7 @@ const PaygateExitPage: FC<PaygateExitPageProps> = ({
         )}
 
         <section className="pge-why" aria-labelledby={`${offerTitleId}-why`}>
-          <ExitTrustpilot />
+          <TrustpilotBadge />
           <h2 id={`${offerTitleId}-why`} className="pge-h2">
             {EXIT_COPY.why.title}
           </h2>

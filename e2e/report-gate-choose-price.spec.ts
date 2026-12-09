@@ -65,7 +65,7 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
 
     const amount = page.getByLabel("Your own amount in euros");
     await amount.fill("4,50");
-    await expect(page.getByRole("radio", { name: "Your own amount" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Or set your own" })).toBeChecked();
     await expect(cardCta(page)).toContainText("Unlock for €4.50");
     await amount.fill("0,20");
     await expect(cardCta(page)).toContainText("Enter your amount");
@@ -212,10 +212,17 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
 });
 
 test.describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page", () => {
-  test("draws his board: EUR 6.99 “Most fair” top left and picked, EUR 3.99 top right", async ({
+  // His board "copy 4" of 9 Dec 2026: this half's headline, badge and card title say up front
+  // that the reader sets the price.
+  test("draws his board: its own headline and card title, EUR 6.99 “Most fair” top left and picked, EUR 3.99 top right", async ({
     page,
   }) => {
     await page.goto(URL_399);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose a Price Fair to You");
+    await expect(
+      card(page).getByRole("heading", { level: 2, name: "Pick Any Price or Set One" })
+    ).toBeVisible();
+    await expect(card(page).locator(".iug-card__badge")).toHaveText("Unlock your report");
     await expect(tiles(page)).toHaveCount(4);
     await expect(tiles(page).nth(0)).toContainText("€6.99");
     await expect(tiles(page).nth(0)).toContainText("Most fair");
@@ -223,7 +230,7 @@ test.describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page
     await expect(tiles(page).nth(1)).toContainText("If the money is tight");
     await expect(tiles(page).nth(2)).toContainText("€19.99");
     await expect(tiles(page).nth(2)).toContainText("Support our research");
-    await expect(tiles(page).nth(3)).toContainText("Your own amount");
+    await expect(tiles(page).nth(3)).toContainText("Or set your own");
     // Two rows of two, as drawn: EUR 6.99 and 3.99 on top, 19.99 and the own amount below.
     const [a, b, c, d] = await Promise.all(
       [0, 1, 2, 3].map(async (i) => (await tiles(page).nth(i).boundingBox())!)
