@@ -283,7 +283,8 @@
   color: #161021;
 }
 
-/* An outline, quieter than the page's filled Unlock buttons. */
+/* An outline, quieter than the page's filled Unlock buttons. Content-box, as on the canvas (it
+   has no box-sizing reset): 48 inside the ring, as Main-c07s renders it. */
 .pge-zero__cta {
   display: flex;
   align-items: center;
@@ -293,6 +294,7 @@
   padding: 0 16px;
   border: 1.5px solid #6a5ef0;
   border-radius: 9999px;
+  box-sizing: content-box;
   background: #ffffff;
   color: #4000b6;
   font: inherit;
