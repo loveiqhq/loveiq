@@ -111,14 +111,25 @@ const ALLOWED_EVENTS = [
 type AllowedEvent = (typeof ALLOWED_EVENTS)[number];
 
 /**
- * The active-time heartbeats the report page emits at 1, 5 and 10 minutes. They
- * get their own refresh slot below — see the comment there.
+ * The events that get their own refresh slot below — see the comment there: the
+ * active-time heartbeats the report page emits at 1, 5 and 10 minutes, and the
+ * tour's start, the rail's "Report Tutorial" (Marcus, 9 Dec 2026), which lands
+ * with the wizard's last events.
  */
-const DWELL_MILESTONES = new Set<string>([
+const OWN_SLOT_EVENTS = new Set<string>([
   "report_engagement_1min",
   "report_engagement_5min",
   "report_engagement_10min",
+  "tour_started",
 ]);
+
+/**
+ * The tour's ends that lead straight to the price page. They refresh nothing: the
+ * price page follows within a second and redraws the whole rail itself (/api/report),
+ * and a detail redraw started here, slower and built from older rows, could land
+ * over it and leave "Paywall hit" red.
+ */
+const LEFT_TO_THE_PRICE_PAGE = new Set<string>(["tour_completed", "tour_skipped"]);
 
 function entityTypeFor(event: AllowedEvent): string {
   switch (event) {
@@ -423,7 +434,7 @@ export async function POST(request: Request) {
    * sitting in (and, at the end of a sitting, possibly one they are closing). A
    * Slack round-trip must not be in front of that.
    */
-  if (entityTypeFor(event_type) !== "survey") {
+  if (entityTypeFor(event_type) !== "survey" && !LEFT_TO_THE_PRICE_PAGE.has(event_type)) {
     /**
      * Two buckets, both keyed on the SUBMISSION and deliberately not on the IP —
      * the thing worth protecting is the one Slack message.
@@ -446,7 +457,7 @@ export async function POST(request: Request) {
     // An email return keeps a slot of its own too: it lands with the open's burst
     // (report_viewed and friends), whose shared slot would otherwise swallow the one
     // refresh that names it.
-    const isMilestone = DWELL_MILESTONES.has(event_type) || event_type === "email_return";
+    const isMilestone = OWN_SLOT_EVENTS.has(event_type) || event_type === "email_return";
     const fresh = await checkRateLimit(
       isMilestone ? `${submission_id}:${event_type}` : String(submission_id),
       isMilestone

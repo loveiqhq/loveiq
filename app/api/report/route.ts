@@ -641,7 +641,13 @@ export async function GET(request: Request) {
         }
         if (personalReportId && !gateState?.seenAt) {
           const seenReportId = personalReportId;
-          scheduleAfterResponse("initial-gate-seen", () => stampInitialGateSeen(seenReportId));
+          const seenSubmissionId = submission.id;
+          // The price page's first view moves the Slack journey to "Paywall hit" (Marcus,
+          // 9 Dec 2026). The redraw reads the stamp, so it waits for it; the stamp never throws.
+          scheduleAfterResponse("initial-gate-seen", async () => {
+            await stampInitialGateSeen(seenReportId);
+            await refreshJourneyMessage(seenSubmissionId, "paywall");
+          });
         }
         const gated = NextResponse.json(gatePayload);
         gated.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
