@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const ph = vi.hoisted(() => ({
   capture: vi.fn(),
   register: vi.fn(),
+  unregister: vi.fn(),
   identify: vi.fn(),
   init: vi.fn(),
 }));
@@ -214,12 +215,21 @@ function beaconsFor(submissionId: number): string[] {
   return beacons;
 }
 
-// The picker test (7 Dec 2026): its half rides on every later PostHog event, under the key the
-// survey's stamp and the server's purchase events use; the gate's new events are stored too.
+// The picker test (7 Dec 2026): the picker met rides on every later PostHog event under its own
+// key, never the survey's stamp (gate_reveal_arm), which a reader stamped before the test keeps
+// (review of #967); the gate's new events are stored too.
 describe("the pre-unlock gate's picker test", () => {
-  it.each(["choose_199", "choose_399"] as const)("registers %s under gate_reveal_arm", (arm) => {
+  it.each(["choose_199", "choose_399"] as const)("registers %s under gate_picker_arm", (arm) => {
     client.setGatePickerArm(arm);
-    expect(ph.register).toHaveBeenCalledWith({ gate_reveal_arm: arm });
+    expect(ph.register.mock.calls).toEqual([[{ gate_picker_arm: arm }]]);
+    expect(ph.unregister).not.toHaveBeenCalled();
+  });
+
+  it("drops the half on the EUR 1.99 page, so an earlier one rides on no later event", () => {
+    client.setGatePickerArm("choose_399");
+    client.setGatePickerArm(null);
+    expect(ph.unregister.mock.calls).toEqual([["gate_picker_arm"]]);
+    expect(ph.register).toHaveBeenCalledTimes(1);
   });
 
   it("names a refused amount, the sheet's prices and ways out, and a failed checkout, and stores each", () => {

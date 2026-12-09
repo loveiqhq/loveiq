@@ -203,11 +203,13 @@ board wins.
 - **Elsewhere:** both halves get the choosing half's survey, wizard map, tour menu and exit page,
   with no EUR 1.99 sheet, map or pill. While the switch is on, the survey's report map is Mark's
   "How to read your report" (8 Dec 2026), which tells every reader they choose the price; with it
-  off, nobody meets the map.
+  off, nobody meets the map. The emails before a purchase (I1, I2, R1's steps, I3) name no EUR 1.99
+  while the switch is on: they read the switch as the gate does (`isGatePriceEnabled`).
 - **Records:** `utm_tracker.gate_reveal_arm` = `choose_199` or `choose_399` (the same key, so no
   migration), copied to `metadata.gateRevealArm`; `metadata.priceOption` can be `tight399`.
-  Exposure: `experiment: gate_price_2026_12`; PostHog carries the half on every later event
-  (`gate_reveal_arm`). Presses and checkouts carry `price_option` and `amount_cents`; the
+  Exposure: `experiment: gate_price_2026_12`; PostHog carries the picker met on every later
+  event under its own key, `gate_picker_arm` (a reader stamped before the test keeps that stamp;
+  the EUR 1.99 page drops it). Presses and checkouts carry `price_option` and `amount_cents`; the
   "Are you sure?" sheet's buttons are `place: zero_sheet`. Named and stored too:
   `initial_gate_amount_invalid` (`reason`), `initial_gate_zero_sheet_price`,
   `initial_gate_zero_sheet_closed` (`via`) and `initial_gate_checkout_failed` (`reason`,

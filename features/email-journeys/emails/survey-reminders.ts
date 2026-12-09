@@ -6,7 +6,7 @@
 
 import { greetingName } from "@features/unlock-feedback/logic/audience";
 import { QUESTIONS, eur, minutesLeft } from "./facts";
-import { OPEN_CORE_STEP, UNLOCK_FULL_STEP } from "./free-funnel";
+import { UNLOCK_FULL_STEP, openCoreStep } from "./free-funnel";
 import {
   INSIDE_TILES,
   button,
@@ -42,6 +42,8 @@ export interface SurveyReminderParams {
   paidOffer?: PaidOffer | null;
   /** What that buyer paid (prepaid_report_access.amount_cents); 0 with a 100% code. */
   paidCents?: number | null;
+  /** Choose your price is on: the free reader's steps name no EUR 1.99, as I1's (free-funnel.ts). */
+  choosePrice?: boolean;
 }
 
 export const STARTED_REASON = "You get this email because you started the LoveIQ test.";
@@ -78,6 +80,7 @@ export function surveyPausedEmail({
   unsubscribeUrl,
   paidOffer = null,
   paidCents = null,
+  choosePrice = false,
 }: SurveyReminderParams): KitEmail {
   const name = greetingName(firstName);
   const answered = clampAnswered(rawAnswered);
@@ -111,7 +114,7 @@ export function surveyPausedEmail({
           title: "Finish the survey",
           detail: `${minutesText(minutes).replace(" left", "")}, anonymous by default`,
         },
-        { state: "todo", ...OPEN_CORE_STEP },
+        { state: "todo", ...openCoreStep(choosePrice) },
         UNLOCK_FULL_STEP,
       ];
   const reason = paidOffer ? BOUGHT_REASON : STARTED_REASON;

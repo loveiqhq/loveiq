@@ -49,7 +49,7 @@ export const GATE_PICKER_EXPERIMENT = "gate_price_2026_12";
  * reader it stamped `fixed` meets a picker from now on, and the picker test's readout counts
  * from here.
  */
-export const GATE_PICKER_START_AT = "2026-12-08T09:00:00Z";
+export const GATE_PICKER_START_AT = "2026-12-09T02:30:00Z";
 
 export function isGatePriceArm(value: unknown): value is GatePriceArm {
   return value === "fixed" || value === "choose";
