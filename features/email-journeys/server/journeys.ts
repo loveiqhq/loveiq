@@ -21,6 +21,7 @@ import type { Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
 import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
+import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import {
   buildContinueUrl,
   resolveEmailOrigin,
@@ -260,6 +261,9 @@ export async function runWhatPriceOpens(ctx: JourneyContext): Promise<StageCount
   // The gate off, nobody meets the €1.99 step, so I2's offer would be untrue (an unreadable
   // switch is no answer either).
   if ((await readInitialUnlockGateSwitch()) !== true) return counts;
+  // Choose your price on: the gate sells no €1.99, so I2 names none. Read once a run, as the
+  // gate reads it.
+  const choosePrice = await isGatePriceEnabled();
   const rows = await getJson<Array<ReaderRow & { initial_gift_arm: string | null }>>(
     `/rest/v1/personal_report?initial_gate_cohort_at=lte.${iso(ctx.nowMs - 3 * HOUR)}` +
       `&initial_gate_cohort_at=gt.${iso(ctx.nowMs - 24 * HOUR)}&initial_gift_arm=is.null` +
@@ -283,7 +287,7 @@ export async function runWhatPriceOpens(ctx: JourneyContext): Promise<StageCount
       row,
       reader,
       link: EMAIL_LINKS.whatPriceOpens,
-      build: whatPriceOpensEmail,
+      build: (p) => whatPriceOpensEmail({ ...p, choosePrice }),
     });
   });
   return counts;

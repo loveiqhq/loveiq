@@ -42,6 +42,8 @@ approved: off, today's email goes out (or none, for a new one).
 - **No archetype name in any email**: the €1.99 step sells it; the card is one blurred image.
 - **A price is what was paid**: pay to start's R1 names the buyer's `amount_cents`, and nothing
   for a 100% code (€0), never a price they did not pay.
+- **No €1.99 while Choose your price is on** (`report_gate_choose_price`, read with the gate's
+  own `isGatePriceEnabled`): I1, I2, R1's steps and I3 take `choosePrice` and name no price.
 - **The I3 gift test (80/20) is untouched**: the holdout never gets I4, and I2 goes to both arms.
 - Each email's links carry `utm_campaign` = its stage (or its existing tag for a redesign), so
   #incoming-surveys names it under "Came back by email"; its `template` tag (the stage) counts it

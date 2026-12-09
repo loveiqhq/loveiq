@@ -26,7 +26,6 @@ import {
   EMAIL_QUESTION_ARM_KEY,
   type EmailQuestionArm,
 } from "@shared/experiments/emailQuestionArm";
-import { GATE_REVEAL_ARM_KEY } from "@shared/experiments/gateRevealArm";
 import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import { gaSessionId } from "@features/analytics/ga-session-id";
 
@@ -474,15 +473,21 @@ export const setEmailQuestionArm = (arm: EmailQuestionArm) => {
   }
 };
 
+/** The picker the reader met, as a PostHog super property (setGatePickerArm). */
+const GATE_PICKER_ARM_KEY = "gate_picker_arm";
+
 /**
  * The picker test's half (shared/experiments/gatePriceArm.ts), set as the gate opens on a picker:
  * PostHog carries it on every later event, autocapture's taps on the tiles, the buttons, the
- * checkout and the exit page included. Same key as the survey's utm_tracker stamp and the
- * server's purchase events, so every source groups by one name.
+ * checkout and the exit page included. Its own key, not the survey's `gate_reveal_arm` stamp
+ * the server's purchase events carry: a reader stamped before the picker test (`fixed`, say)
+ * meets a picker all the same, so the two can differ. The EUR 1.99 page (`null`) drops it, so
+ * an earlier page's half rides on no later event.
  */
-export const setGatePickerArm = (arm: GatePickerArm) => {
+export const setGatePickerArm = (arm: GatePickerArm | null) => {
   if (typeof window === "undefined") return;
-  posthog.register({ [GATE_REVEAL_ARM_KEY]: arm });
+  if (arm) posthog.register({ [GATE_PICKER_ARM_KEY]: arm });
+  else posthog.unregister(GATE_PICKER_ARM_KEY);
 };
 
 export const track = (
@@ -959,12 +964,12 @@ export const trackInitialGateZeroSheetPrice = (params: InitialGatePick) => {
 };
 
 /**
- * How the "Are you sure?" sheet went: its handle, the page behind it, Escape, a phone's or a
- * browser's Back, or, as pressed, one of its two buttons: "Yes, continue for free" (`free`)
- * and its Unlock (`pay`), each also the press it is (`initial_gate_cta_click`, `zero_sheet`).
+ * How the "Are you sure?" sheet closed: its handle, the page behind it, Escape, or a phone's or a
+ * browser's Back. Once per open. Its two buttons are no close: the sheet stays up through the
+ * redirect, a failure or a Back from Stripe, so each is only the press it is
+ * (`initial_gate_cta_click`, `zero_sheet`).
  */
-export type InitialGateZeroSheetVia =
-  "handle" | "backdrop" | "escape" | "browser_back" | "free" | "pay";
+export type InitialGateZeroSheetVia = "handle" | "backdrop" | "escape" | "browser_back";
 
 export const trackInitialGateZeroSheetClosed = (params: { via: InitialGateZeroSheetVia }) => {
   track("initial_gate_zero_sheet_closed", params);

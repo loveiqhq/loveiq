@@ -86,7 +86,8 @@ vi.mock("@features/analytics/client", () => ({
   trackPaywallInitiated: (...args: unknown[]) => mockTrackPaywallInitiated(...args),
   trackBeginCheckout: (...args: unknown[]) => mockTrackBeginCheckout(...args),
   trackPriceShown: (...args: unknown[]) => mockTrackPriceShown(...args),
-  // The EUR 1.99 gate (features/report/ui/gate).
+  // The EUR 1.99 gate (features/report/ui/gate), which drops any picker half registered before.
+  setGatePickerArm: vi.fn(),
   trackInitialGateViewed: vi.fn(),
   trackInitialGateCta: vi.fn(),
   trackInitialGateBack: vi.fn(),
