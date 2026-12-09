@@ -198,8 +198,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
       }
       const submissionIdForFree = context.submissionId;
+      // EUR 0 chosen is the price page's payment: the Slack journey reads "Paywall paid €0".
       scheduleAfterResponse("journey-message-free-choice", async () => {
-        await refreshJourneyMessage(submissionIdForFree, "paywall");
+        await refreshJourneyMessage(submissionIdForFree, "paid");
       });
       const reportUrl = new URL(`/report/${encodeURIComponent(returnToken)}`, siteUrl);
       reportUrl.searchParams.set("unlocked", INITIAL_UNLOCK_PLAN);
