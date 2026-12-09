@@ -46,3 +46,9 @@ describe("contrast on the landing page", () => {
     expect(contrast(grey, "#ffffff"), grey).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("the buy buttons while the checkout opens", () => {
+  it("dims a busy buy link with a progress cursor, as the offer's button is dimmed", () => {
+    expect(rule('.glp a[aria-busy="true"]')).toEqual(rule(".glp .glp-offer__cta:disabled"));
+  });
+});

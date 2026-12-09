@@ -1282,6 +1282,11 @@
   cursor: progress;
   opacity: 0.85;
 }
+/* The top bar's, hero's and closing buy links while the checkout opens (LandingCheckout.tsx). */
+.glp a[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.85;
+}
 .glp-offer__error {
   margin: -8px 0 0;
   font-size: 13px;
