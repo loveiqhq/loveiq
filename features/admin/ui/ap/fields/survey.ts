@@ -1657,7 +1657,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
       num: "Sheets whose switch is on, plus the miss-out sheet; the halfway sheet only while Mark's €1.99 page test's switch is on and Choose your price's is off, the report map only while Choose your price's switch is on",
     },
     caveat:
-      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map) never opens for someone who paid before the survey. In the price test (report_gate_choose_price, from 24 Nov 2026) the half that chooses its price meets no halfway sheet. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells the reader they choose their price, so it opens only while Choose your price is on, for every reader. Before it, the map named €1.99 and only readers of the €1.99 page met it. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
+      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map) never opens for someone who paid before the survey. The halfway sheet has been out of the survey since 25 Nov 2026, whatever its switch says. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells the reader they choose their price, so it opens only while Choose your price is on, for every reader. Before it, the map named €1.99 and only readers of the €1.99 page met it. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
     tables: [
       {
         source: "production",
