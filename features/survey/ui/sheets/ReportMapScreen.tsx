@@ -293,7 +293,7 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
             <GradientText inkAt={520}>{copy.titleEnd}</GradientText>
           </h1>
         </div>
-        <div className="mb-3 mt-[10px] flex items-center gap-4 px-5 sm:items-start sm:gap-8 [@media(max-height:500px)]:items-start">
+        <div className="mb-3 mt-[10px] flex items-center gap-4 px-5 sm:items-start sm:gap-8 [@media(max-height:500px)]:items-start [@media(max-width:374px)]:items-start">
           {/* The board's 156px slot on a phone: the map drawn at 0.7872 is 155.87px, and the
               legend beside it should wrap where the board's does. */}
           <div className="w-[156px] flex-none sm:w-auto">
