@@ -1214,27 +1214,30 @@ describe("GET /api/report — the EUR 1.99 gate", () => {
     const body = (await (await meetGet()).json()) as RevealBody;
     expect(body.reveal).toBeUndefined();
     expect(body.revealArm).toBe("control");
+    // Choose your price is off: no picker, so the EUR 1.99 page.
+    expect(body.priceArm).toBeUndefined();
   });
 
   // Marcus, 24 Nov: "Replace & Retire the 'Core Archetype shown' pre-payment wall … with the new
   // 'Choose your price'": the same half picks its price, and nobody meets the reveal any more.
-  it("gives the reveal's half Choose your price, and no archetype, while the price test runs", async () => {
+  // Then Marcus, 7 Dec: the EUR 1.99 page retires too, and its half gets his EUR 3.99 picker.
+  it("keeps today's picker for the reveal's half, and no archetype, while Choose your price is on", async () => {
     mockIsFeatureEnabled.mockResolvedValue(true);
     submittedUnder(sessionIn("reveal"));
     const body = (await (await meetGet()).json()) as RevealBody;
-    expect(body.priceArm).toBe("choose");
+    expect(body.priceArm).toBe("choose_199");
     expect(body.reveal).toBeUndefined();
     expect(body.revealArm).toBeUndefined();
     expect(mockIsFeatureEnabled).toHaveBeenCalledWith("report_gate_choose_price", false);
   });
 
-  it("keeps today's page for the other half of the price test, and tells the gate so", async () => {
+  it("gives the EUR 1.99 page's half Marcus's EUR 3.99 picker instead, and tells the gate so", async () => {
     mockIsFeatureEnabled.mockImplementation(
       async (key: string) => key !== "report_gate_archetype_reveal"
     );
     submittedUnder(sessionIn("control"));
     const body = (await (await meetGet()).json()) as RevealBody;
-    expect(body.priceArm).toBe("fixed");
+    expect(body.priceArm).toBe("choose_399");
     expect(body.reveal).toBeUndefined();
     expect(body.revealArm).toBeUndefined();
   });

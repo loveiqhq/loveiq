@@ -818,6 +818,22 @@ describe("funnel, money, first page and returns", () => {
       "Funnel: *Choose your price after the survey*  |  *Paid €1.99*",
     ],
     [
+      // The picker test (7 Dec 2026): both halves choose their price.
+      "the picker test's half on today's picker",
+      { gateCohort: true, gateRevealArm: "choose_199" },
+      "Funnel: *Choose your price after the survey*  |  *Free*",
+    ],
+    [
+      "the picker test's half on Marcus's EUR 3.99 picker, EUR 3.99 if the money is tight",
+      { gateCohort: true, gateRevealArm: "choose_399", paid: [{ amount: 3.99, currency: "EUR" }] },
+      "Funnel: *Choose your price after the survey*  |  *Paid €3.99*",
+    ],
+    [
+      "EUR 0 chosen on Marcus's EUR 3.99 picker",
+      { gateCohort: true, gateRevealArm: "choose_399", freeUnlocks: ["chosen"] },
+      "Funnel: *Choose your price after the survey*  |  *Free* (chose €0 on Choose your price)",
+    ],
+    [
       // Mark's 50/50 (ended 26 Nov 2026): both of its pages sold the pre-unlock at EUR 1.99.
       "the Core Archetype test's new page",
       { gateCohort: true, gateRevealArm: "reveal" },
@@ -1519,6 +1535,24 @@ describe("the EUR 1.99 page's 50/50 on the survey's message", () => {
     );
     expect(half({ gateCohort: true, gateRevealArm: "fixed" })).toBe(
       "€1.99 page: *Fixed €1.99* (today's page)"
+    );
+  });
+
+  // Marcus, 7 Dec 2026: the picker test replaced the price test, and nobody meets a EUR 1.99
+  // page while it runs, so its halves sit under a title of their own.
+  it("names the picker test's halves under their own title", () => {
+    const picker = (over: Partial<SubmissionJourney>) =>
+      lines(over).find((l) => l.startsWith("Choose your price:"));
+    expect(picker({ gateCohort: true, gateRevealArm: "choose_199" })).toBe(
+      "Choose your price: *With €1.99* (today's version)"
+    );
+    expect(picker({ gateCohort: true, gateRevealArm: "choose_399" })).toBe(
+      "Choose your price: *With €3.99* (new version)"
+    );
+    expect(half({ gateCohort: true, gateRevealArm: "choose_399" })).toBeUndefined();
+    const all = lines({ gateCohort: true, gateRevealArm: "choose_399" });
+    expect(all.findIndex((l) => l.startsWith("Choose your price:"))).toBe(
+      all.findIndex((l) => l.startsWith("Landing page design:")) + 1
     );
   });
 

@@ -254,6 +254,28 @@ describe("a paid EUR 1.99 Core Archetype", () => {
     });
   });
 
+  // The picker test (7 Dec 2026): Marcus's EUR 3.99 pick and its half are kept the same way.
+  it("keeps Marcus's EUR 3.99 pick and its half on the payment row", async () => {
+    const seen = backend({
+      tracker: JSON.stringify({ landing_path: "/", gate_reveal_arm: "choose_399" }),
+    });
+    await processStripeWebhookEvent({
+      event: completed(),
+      stripe: stripe({
+        amountTotal: 399,
+        metadata: { ...SESSION_METADATA, currentPrice: "3.99", priceOption: "tight399" },
+      }) as never,
+    });
+    const row = seen.find((s) => s.method === "POST" && s.url.endsWith("/rest/v1/payment"))?.body;
+    expect(row).toMatchObject({ amount: 3.99 });
+    expect(row?.metadata).toMatchObject({
+      plan: "initial",
+      priceOption: "tight399",
+      currentPrice: "3.99",
+      gateRevealArm: "choose_399",
+    });
+  });
+
   it("names no pick for today's EUR 1.99", async () => {
     const seen = backend();
     await processStripeWebhookEvent({ event: completed(), stripe: stripe() as never });
@@ -309,6 +331,24 @@ describe("a paid EUR 1.99 Core Archetype", () => {
       plan: "initial",
       itemName: "Your Core Archetype",
       params: { unlock_source: "report_gate" },
+    });
+  });
+
+  // Choose your price: the purchase events say which pick it was paid with and the buyer's half,
+  // as the payment row does, so GA4 and PostHog split the test's sales without a join.
+  it("sends the pick and the buyer's half of the gate's test with the purchase", async () => {
+    backend({ tracker: JSON.stringify({ landing_path: "/", gate_reveal_arm: "choose_399" }) });
+    await processStripeWebhookEvent({
+      event: completed(),
+      stripe: stripe({
+        amountTotal: 399,
+        metadata: { ...SESSION_METADATA, currentPrice: "3.99", priceOption: "tight399" },
+      }) as never,
+    });
+    const picked = { price_option: "tight399", gate_reveal_arm: "choose_399" };
+    expect(vi.mocked(sendGa4PurchaseEvent).mock.calls[0]?.[0]).toMatchObject({ params: picked });
+    expect(vi.mocked(sendPosthogPurchaseEvent).mock.calls[0]?.[0]).toMatchObject({
+      params: picked,
     });
   });
 

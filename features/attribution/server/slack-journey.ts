@@ -16,7 +16,7 @@ import {
   armLabel,
   AXIS_TITLES,
   GATE_REVEAL_LABELS,
-  GATE_REVEAL_TITLE,
+  gateTestTitle,
   GIFT_EMAIL_LABELS,
   GIFT_EMAIL_TITLE,
   NO_LANDING_PAGE,
@@ -28,6 +28,7 @@ import {
 } from "@features/checkout/server/reportPurchase";
 import type { FreeUnlock, SubmissionJourney } from "@features/attribution/server/journey";
 import { getPayToStartOffer } from "@features/pay-to-start/server/offer";
+import { isGatePickerArm } from "@shared/experiments/gatePriceArm";
 import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
 import { REPORTING_TIME_ZONE } from "@shared/time/reporting-day";
 import { EMAIL_LINKS } from "@shared/emails/email-link";
@@ -329,7 +330,9 @@ function experimentRows(journey: SubmissionJourney): ExperimentRow[] {
     rows.push(armRow(AXIS_TITLES.pricing, pricing.short, pricing.retired));
   }
   if (journey.gateCohort && journey.gateRevealArm) {
-    rows.push(armRow(GATE_REVEAL_TITLE, GATE_REVEAL_LABELS[journey.gateRevealArm]));
+    rows.push(
+      armRow(gateTestTitle(journey.gateRevealArm), GATE_REVEAL_LABELS[journey.gateRevealArm])
+    );
   }
   if (journey.giftArm) {
     rows.push(armRow(GIFT_EMAIL_TITLE, GIFT_EMAIL_LABELS[journey.giftArm]));
@@ -411,16 +414,17 @@ function freeUnlockText(kind: FreeUnlock): string {
  * the two equal. A survey a pay-to-start payment claimed is "Pay to start · €29.99" or
  * "· €1.99" by the page it was bought on, at the offer's price now. A free survey is "€1.99
  * after the survey" when its submit stamped it into the gate's cohort, else "Pay after the
- * report". The price test's half that chooses its price met no EUR 1.99 page, so its funnel
- * is "Choose your price after the survey" (Marcus, #bugs-issues 27 Nov 2026: two recordings,
- * two pages, one label); AP counts both halves in the gate's funnel.
+ * report". The price test's half that chose its price met no EUR 1.99 page, so its funnel is
+ * "Choose your price after the survey" (Marcus, #bugs-issues 27 Nov 2026: two recordings, two
+ * pages, one label), and so is either half of the picker test that replaced it (7 Dec 2026);
+ * AP counts every half in the gate's funnel.
  */
 function funnelName(journey: SubmissionJourney): string {
   if (journey.payToStartOffer) {
     return `Pay to start · ${euros(getPayToStartOffer(journey.payToStartOffer).priceCents)}`;
   }
   if (!journey.gateCohort) return "Pay after the report";
-  return journey.gateRevealArm === "choose"
+  return journey.gateRevealArm === "choose" || isGatePickerArm(journey.gateRevealArm)
     ? "Choose your price after the survey"
     : `${euros(INITIAL_UNLOCK_PRICE_CENTS)} after the survey`;
 }

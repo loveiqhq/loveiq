@@ -1514,8 +1514,8 @@ async function syncCheckoutSessionPayment({
       (typeof existingPayment?.metadata?.gateRevealArm === "string"
         ? existingPayment.metadata.gateRevealArm
         : null),
-    // The price test's pick on the "Choose your price" half ("tight", "fair", "support", "custom"),
-    // stamped on the session by /api/stripe/initial-unlock; the price is `currentPrice`.
+    // The pick on "Choose your price" ("tight", "tight399", "fair", "support", "custom"), stamped
+    // on the session by /api/stripe/initial-unlock; the price is `currentPrice`.
     priceOption: settledSession.metadata?.priceOption ?? null,
     basePriceBucket: settledSession.metadata?.basePriceBucket ?? null,
     // Which paygate sold this ("3.0" since Pricing 3.0; absent before it).
@@ -1777,6 +1777,9 @@ async function syncCheckoutSessionPayment({
           traffic_source: metadata.trafficSource ?? undefined,
           landing_variant: metadata.landingVariant ?? undefined,
           unlock_source: metadata.unlockSource ?? undefined,
+          // The pre-unlock's pick and its buyer's half of the gate's test, as the row keeps them.
+          price_option: metadata.priceOption ?? undefined,
+          gate_reveal_arm: metadata.gateRevealArm ?? undefined,
           ...promoParams,
         },
       });
@@ -1805,6 +1808,8 @@ async function syncCheckoutSessionPayment({
           traffic_source: metadata.trafficSource ?? undefined,
           landing_variant: metadata.landingVariant ?? undefined,
           unlock_source: metadata.unlockSource ?? undefined,
+          price_option: metadata.priceOption ?? undefined,
+          gate_reveal_arm: metadata.gateRevealArm ?? undefined,
           submission_id: context.submissionId ?? undefined,
           ...promoParams,
         },

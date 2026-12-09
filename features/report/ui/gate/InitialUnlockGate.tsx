@@ -2,15 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  setGatePickerArm,
   setReportSubmissionContext,
   trackExperimentExposure,
+  trackInitialGateAmountInvalid,
   trackInitialGateCta,
   trackInitialGateViewed,
 } from "@features/analytics/client";
 import ScrollAnimator from "@features/landing/ui/ScrollAnimator";
 import { GATE_REVEAL_EXPERIMENT, isGateRevealArm } from "@shared/experiments/gateRevealArm";
-import { GATE_PRICE_EXPERIMENT, isGatePriceArm } from "@shared/experiments/gatePriceArm";
-import { CHOOSE_PRICE_DEFAULT } from "@features/report/logic/choosePrice";
+import { GATE_PICKER_EXPERIMENT, isGatePickerArm } from "@shared/experiments/gatePriceArm";
+import {
+  CHOOSE_PRICE_CUSTOM_MIN_CENTS,
+  CHOOSE_PRICE_DEFAULT,
+  parseAmountCents,
+} from "@features/report/logic/choosePrice";
 import { isGateReveal } from "@features/report/logic/gateReveal";
 import type { InitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
 import { shieldTaps } from "./exit/exitHistory";
@@ -65,16 +71,17 @@ export default function InitialUnlockGate({
     const active = document.activeElement;
     if (!active || active === document.body) mainRef.current?.focus({ preventScroll: true });
   }, []);
-  // The price test (shared/experiments/gatePriceArm.ts): its "Choose your price" half picks the
-  // price on Marcus's card (GateChoosePrice.tsx), EUR 6.99 picked as the page opens; today's
-  // page's half meets the gate as it always was.
-  const priceArm = isGatePriceArm(gate.priceArm) ? gate.priceArm : null;
-  const choosing = priceArm === "choose";
+  // Choose your price (shared/experiments/gatePriceArm.ts): the reader picks the price on
+  // Marcus's card (GateChoosePrice.tsx), on their half's picker, EUR 6.99 picked as the page
+  // opens. With no picker (its switch off, or a half from before the picker test) the reader
+  // meets the EUR 1.99 page as it always was.
+  const priceArm = isGatePickerArm(gate.priceArm) ? gate.priceArm : null;
+  const choosing = priceArm !== null;
   const [choice, setChoice] = useState<PriceChoice>({
     option: CHOOSE_PRICE_DEFAULT,
     amountText: "",
   });
-  const chosenCents = choosing ? choiceCents(choice) : null;
+  const chosenCents = priceArm ? choiceCents(priceArm, choice) : null;
   const checkoutChoice = useMemo(
     () => (choosing && chosenCents !== null ? { option: choice.option, cents: chosenCents } : null),
     [choosing, choice.option, chosenCents]
@@ -122,12 +129,15 @@ export default function InitialUnlockGate({
   useEffect(() => {
     if (viewedRef.current) return;
     viewedRef.current = true;
+    // The picker test's half rides on every PostHog event from here on, this view's included;
+    // the EUR 1.99 page drops one an earlier page registered.
+    setGatePickerArm(priceArm);
     trackInitialGateViewed({ submission_id: gate.submissionId });
-    // The price test replaced the 50/50 and has its own name, so its exposure never joins the
-    // reveal's (one or the other, never both).
+    // The picker test replaced the 50/50 (by way of the price test) and has its own name, so its
+    // exposure never joins the reveal's (one or the other, never both).
     if (priceArm) {
       trackExperimentExposure({
-        experiment: GATE_PRICE_EXPERIMENT,
+        experiment: GATE_PICKER_EXPERIMENT,
         variant: priceArm,
         surface: "gate",
       });
@@ -176,17 +186,29 @@ export default function InitialUnlockGate({
   }, [choosing, toPicker]);
 
   // Both buttons: an own amount of EUR 0 asks "Are you sure?" first, and one that can't be
-  // charged sends the reader to its field instead.
+  // charged sends the reader to its field instead, named with why.
   const unlock = (place: GateCtaPlace) => {
     if (choosing && isFreeChoice(choice)) {
       // Counted as any Unlock press is (AP's "pressed Unlock"), and shielded: a double tap's
       // second tap would land on the sheet's buttons, which open under the finger.
-      trackInitialGateCta({ place });
+      trackInitialGateCta({ place, price_option: choice.option, amount_cents: 0 });
       shieldTaps();
       setZeroFrom(place);
       return;
     }
     if (choosing && chosenCents === null) {
+      const typed = parseAmountCents(choice.amountText);
+      trackInitialGateAmountInvalid({
+        place,
+        reason:
+          typed === null
+            ? choice.amountText.trim()
+              ? "unreadable"
+              : "empty"
+            : typed < CHOOSE_PRICE_CUSTOM_MIN_CENTS
+              ? "below_min"
+              : "above_max",
+      });
       toPicker(true);
       return;
     }
@@ -205,17 +227,18 @@ export default function InitialUnlockGate({
           className={`iug-pricing${reveal ? " iug-pricing--reveal" : ""}`}
           aria-label="Your Core Archetype"
         >
-          {choosing ? (
+          {priceArm ? (
             <>
               <GateChoosePriceCard
                 gate={gate}
+                arm={priceArm}
                 choice={choice}
                 onChoice={setChoice}
                 onUnlock={unlock}
                 state={state}
                 amountRef={amountRef}
               />
-              <GateWhyChoose />
+              <GateWhyChoose arm={priceArm} />
             </>
           ) : (
             <GatePriceCard
@@ -240,13 +263,14 @@ export default function InitialUnlockGate({
           onUnlock={choosing ? unlock : start}
           priceCents={gate.priceCents}
           state={state}
-          ctaLabel={choosing ? choiceStickyCta(choice) : undefined}
+          ctaLabel={priceArm ? choiceStickyCta(priceArm, choice) : undefined}
         />
       </main>
-      {choosing && zeroFrom !== null ? (
+      {priceArm && zeroFrom !== null ? (
         <GateZeroConfirm
+          arm={priceArm}
           state={state}
-          onChoose={(pick) => void start(zeroFrom, pick)}
+          onChoose={(pick) => void start("zero_sheet", pick)}
           onClose={closeZero}
         />
       ) : null}

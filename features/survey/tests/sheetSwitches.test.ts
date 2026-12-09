@@ -77,15 +77,20 @@ describe("the sheets a visit to /survey gets", () => {
     expect(await surveySheetsForVisit("all")).toEqual(["science", "reportMap"]);
   });
 
-  // The price test that replaced the 50/50 (24 Nov 2026): today's page's half keeps the report
-  // map, so it runs with its switch too, whatever the reveal's says. Sheet 4 (halfway) stays out
-  // for everyone since 26 Nov (RETIRED_SHEETS), its switch on or not.
-  it("runs the map with the price test's switch alone, never sheet 4", async () => {
+  // Choose your price retired the 50/50 (24 Nov 2026), and in the picker test (Marcus, 7 Dec)
+  // every reader chooses their price: nobody meets the map while its switch is on, whatever the
+  // reveal's says, so the AP's list of live sheets leaves it out too. Sheet 4 (halfway) stays
+  // out for everyone since 26 Nov (RETIRED_SHEETS), its switch on or not.
+  it("runs no map while Choose your price is on, the reveal's switch on or off, and never sheet 4", async () => {
     env.on = new Set([
       "survey_sheet_report_map",
       "survey_sheet_halfway",
       "report_gate_choose_price",
     ]);
+    expect(await surveySheetsForVisit(undefined)).toEqual([]);
+    env.on.add("report_gate_archetype_reveal");
+    expect(await surveySheetsForVisit(undefined)).toEqual([]);
+    env.on.delete("report_gate_choose_price");
     expect(await surveySheetsForVisit(undefined)).toEqual(["reportMap"]);
   });
 

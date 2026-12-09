@@ -6,17 +6,22 @@ import { expect, test, type Page } from "@playwright/test";
  * recreation) copy 2", then his hotfix of 27 Nov, "copy 3" and "Custom €0,00 · Are you sure?"):
  * the half that met the Core Archetype page picks its price instead, EUR 1.99, 6.99, 19.99 or its
  * own amount, EUR 0 only as an own amount it confirms. Behind `report_gate_choose_price` in
- * production; the
- * preview's `&price=1` draws it (app/api/report/preview/route.ts), and a preview's buttons open
- * the preview of the report after the unlock, with nothing bought.
+ * production; the preview's `&price=1` draws it (app/api/report/preview/route.ts), and a
+ * preview's buttons open the preview of the report after the unlock, with nothing bought.
+ *
+ * From the picker test (Marcus, 7 Dec 2026; board "Paygate · €1,99 (Figma recreation) copy 4")
+ * that page is today's picker, and the half that met the EUR 1.99 page gets Marcus's: EUR 6.99
+ * first, EUR 3.99 in EUR 1.99's place. `&price=2` draws his.
  */
 const URL = "/report?preview=1&v4=1&gate=1&price=1&archetype=spark-seeker";
+const URL_399 = "/report?preview=1&v4=1&gate=1&price=2&archetype=spark-seeker";
 
 const card = (page: Page) => page.locator(".iug-card--choose");
 const cardCta = (page: Page) => card(page).locator(".rpg-card__cta");
 const stickyCta = (page: Page) => page.getByTestId("iug-sticky").getByRole("button");
 const zeroSheet = (page: Page) =>
   page.getByRole("dialog", { name: "Are You Sure? €0.00 Means Free." });
+const tiles = (page: Page) => card(page).locator(".iug-choose__tile");
 
 test.describe("The EUR 1.99 page's Choose your price half", () => {
   test("draws the board: the headline, four tiles with EUR 6.99 picked, and the box", async ({
@@ -197,6 +202,112 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
       )
     );
     const results = await new AxeBuilder({ page }).include(".iug-zero__sheet").analyze();
+    const serious = results.violations.filter(
+      (v) => v.impact === "serious" || v.impact === "critical"
+    );
+    expect(
+      serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)
+    ).toEqual([]);
+  });
+});
+
+test.describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page", () => {
+  test("draws his board: EUR 6.99 “Most fair” top left and picked, EUR 3.99 top right", async ({
+    page,
+  }) => {
+    await page.goto(URL_399);
+    await expect(tiles(page)).toHaveCount(4);
+    await expect(tiles(page).nth(0)).toContainText("€6.99");
+    await expect(tiles(page).nth(0)).toContainText("Most fair");
+    await expect(tiles(page).nth(1)).toContainText("€3.99");
+    await expect(tiles(page).nth(1)).toContainText("If the money is tight");
+    await expect(tiles(page).nth(2)).toContainText("€19.99");
+    await expect(tiles(page).nth(2)).toContainText("Support our research");
+    await expect(tiles(page).nth(3)).toContainText("Your own amount");
+    // Two rows of two, as drawn: EUR 6.99 and 3.99 on top, 19.99 and the own amount below.
+    const [a, b, c, d] = await Promise.all(
+      [0, 1, 2, 3].map(async (i) => (await tiles(page).nth(i).boundingBox())!)
+    );
+    expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+    expect(b!.x).toBeGreaterThan(a!.x + a!.width - 2);
+    expect(c!.y).toBeGreaterThan(a!.y + a!.height - 2);
+    expect(Math.abs(c!.x - a!.x)).toBeLessThan(2);
+    expect(Math.abs(d!.y - c!.y)).toBeLessThan(2);
+    await expect(page.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
+    await expect(cardCta(page)).toContainText("Unlock for €6.99");
+    await expect(stickyCta(page)).toContainText("Unlock for €6.99 now");
+    // EUR 3.99 in EUR 1.99's place on the whole page: the box and its income guide too.
+    await expect(
+      page.getByRole("table", { name: "A fair guide by monthly net income" })
+    ).toContainText("€3.99");
+    expect(await page.locator("body").innerText()).not.toContain("€1.99");
+  });
+
+  test("picking EUR 3.99 moves the card's button and the bar", async ({ page }) => {
+    await page.goto(URL_399);
+    await page.getByText("If the money is tight", { exact: true }).click();
+    await expect(page.getByRole("radio", { name: /€3\.99/ })).toBeChecked();
+    await expect(cardCta(page)).toContainText("Unlock for €3.99");
+    await expect(stickyCta(page)).toContainText("Unlock for €3.99 now");
+  });
+
+  test("“Are you sure?” lists EUR 3.99, 6.99 and 19.99, with EUR 6.99 picked", async ({ page }) => {
+    await page.goto(URL_399);
+    await page.getByLabel("Your own amount in euros").fill("0");
+    await cardCta(page).click();
+    const sheet = zeroSheet(page);
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("button", { name: /^€\d/ })).toHaveText([
+      "€3.99",
+      "€6.99",
+      "€19.99",
+    ]);
+    await expect(sheet.getByRole("button", { name: "€6.99", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(sheet).not.toContainText("€1.99");
+  });
+
+  test("“Are you sure?” scrolls on a short screen instead of squeezing its guide and button", async ({
+    page,
+  }) => {
+    for (const size of [
+      { width: 568, height: 320 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto(URL_399);
+      await page.getByLabel("Your own amount in euros").fill("0");
+      await cardCta(page).click();
+      const sheet = zeroSheet(page);
+      await expect(sheet).toBeVisible();
+      const unlock = sheet.getByRole("button", { name: /^Unlock for/ });
+      expect((await unlock.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      // All three rows of the guide, none cut off by its box.
+      const guide = sheet.locator(".iug-why-choose__guide");
+      await expect(guide.getByRole("row")).toHaveCount(3);
+      expect(await guide.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(
+        1
+      );
+    }
+  });
+
+  test("passes axe on the card and the box", async ({ page }) => {
+    await page.goto(URL_399);
+    await expect(card(page)).toBeVisible();
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished)
+      )
+    );
+    const results = await new AxeBuilder({ page })
+      .include(".iug-card--choose")
+      .include(".iug-why-choose")
+      .analyze();
     const serious = results.violations.filter(
       (v) => v.impact === "serious" || v.impact === "critical"
     );

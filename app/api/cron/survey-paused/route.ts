@@ -37,6 +37,7 @@ import { surveyPausedEmail as surveyPausedV2Email } from "@features/email-journe
 import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
 import { finishedElsewhere, isPurchaseDraft } from "@features/email-journeys/server/journeys";
 import { claimSend, settleClaim } from "@features/email-journeys/server/send";
+import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import { countAnsweredQuestions } from "@features/survey/server/utils";
 
 function safeCompare(a: string, b: string): boolean {
@@ -175,6 +176,8 @@ export async function GET(request: Request) {
   };
   // R1 redesigned (features/email-journeys), behind its switch: one email, no A/B.
   const redesign = await isEmailSwitchOn("r1");
+  // Choose your price on: its steps name no EUR 1.99, as the gate the reader will meet sells none.
+  const choosePrice = redesign && (await isGatePriceEnabled());
   // A buyer's linked draft is left to pay to start's own reminders only once they are on;
   // until then the draft is treated as today.
   const buyersRemindedElsewhere = await isEmailSwitchOn("ptsReminders");
@@ -272,6 +275,7 @@ export async function GET(request: Request) {
             resumeUrl,
             siteUrl,
             unsubscribeUrl,
+            choosePrice,
           })
         : variant === "b"
           ? surveyPausedBEmail({ firstName, resumeUrl, siteUrl, unsubscribeUrl })

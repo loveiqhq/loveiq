@@ -128,6 +128,15 @@ const gate = { on: true as boolean | null };
 vi.mock("@features/report/server/initialGateState", () => ({
   readInitialUnlockGateSwitch: async () => gate.on,
 }));
+// Choose your price's switch, as the gate reads it (isGatePriceEnabled), and how often it is read.
+const choosePrice = { on: false, reads: 0 };
+vi.mock("@features/report/server/gateRevealSwitch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/report/server/gateRevealSwitch")>()),
+  isGatePriceEnabled: async () => {
+    choosePrice.reads++;
+    return choosePrice.on;
+  },
+}));
 const suppressed = new Set<string>();
 vi.mock("@shared/emails/suppression", () => ({
   suppressionState: async (email: string) => (suppressed.has(email) ? "suppressed" : "clear"),
@@ -229,6 +238,8 @@ function seed(): void {
   db.app_user = [];
   db.scoring_result = [];
   gate.on = true;
+  choosePrice.on = false;
+  choosePrice.reads = 0;
   reads = 0;
   db.survey_submission = [];
   db.survey_partial_save = [
@@ -463,6 +474,33 @@ describe("the email journeys over eight days", () => {
     gate.on = null;
     await runDays(1);
     expect(sends).toEqual([]);
+  });
+
+  it("I2 names the €1.99 while Choose your price is off", async () => {
+    switches.add("i2");
+    await runDays(1);
+    expect(sentTo("gated@example.com").map((s) => s.subject)).toEqual([
+      "Here’s what €1.99 opens for you",
+    ]);
+  });
+
+  it("I2 names no €1.99 while Choose your price is on, its switch read once a run", async () => {
+    switches.add("i2");
+    choosePrice.on = true;
+    const send = (resend as { emails: { send: ReturnType<typeof vi.fn> } }).emails.send;
+    const before = send.mock.calls.length;
+    // One run at the third hour: the gated reader and the payer, whose payment the world hasn't
+    // made yet, both get I2.
+    clock = T0 + 3 * H;
+    await runJourneys({ resend, nowMs: clock, outOfTime: () => false });
+    const i2 = sends.filter((s) => stageOf(s) === "what_199_opens");
+    expect(i2.map((s) => s.to)).toEqual(["gated@example.com", "payer@example.com"]);
+    for (const s of i2) expect(s.subject).toBe("Here’s what your Core Archetype opens for you");
+    for (const [p] of send.mock.calls.slice(before) as Array<[{ html: string; text: string }]>) {
+      expect(p.html).not.toContain("1.99");
+      expect(p.text).not.toContain("1.99");
+    }
+    expect(choosePrice.reads).toBe(1);
   });
 
   it("I2 leaves out an old reader stamped into the cohort, and a person who bought before", async () => {

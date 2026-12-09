@@ -48,9 +48,9 @@ export async function GET(request: Request) {
             logger.warn({ err }, "AP payment: the EUR 1.99 page's viewers could not be read");
             return null;
           }),
-      // The price test's halves, every one since it could begin (a range's sale can come from
-      // a survey finished before the range), and the choosing half's picks: its section and
-      // the pre-unlock rows say so when either fails.
+      // Both price tests' halves, every one since the first could begin (a range's sale can come
+      // from a survey finished before the range), and each survey's pick with its time: their
+      // sections and the pre-unlock rows say so when either fails.
       priceTestInRange
         ? readPriceTestRows(GATE_PRICE_FROM, filters.to).catch((err: unknown) => {
             logger.warn({ err }, "AP payment: the price test's halves could not be read");

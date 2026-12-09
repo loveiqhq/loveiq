@@ -1,4 +1,10 @@
-import { tileCents, type ChoosePriceTileOption } from "@features/report/logic/choosePrice";
+import {
+  tightOption,
+  tileCents,
+  type ChoosePriceTileOption,
+  type MenuOption,
+} from "@features/report/logic/choosePrice";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import { euros } from "./gateContent";
 
 /**
@@ -8,7 +14,12 @@ import { euros } from "./gateContent";
  * 0 tile's place, and "Custom €0,00 · Are you sure?"; shared/experiments/gatePriceArm.ts).
  * Everything else on that page is today's gate, word for word (gateContent.ts): the boards only
  * change the headline's first words, the card, the box under it and the sheet an own amount of
- * EUR 0 opens. As the gate's other words (gateContent.ts):
+ * EUR 0 opens.
+ *
+ * The picker test's other half (`choose_399`, his board "copy 4", 7 Dec 2026) changes only the
+ * tiles' order and notes, EUR 3.99 where 1.99 was in the box's second row and its mark, and the
+ * guide's first row; its "Are you sure?" sheet is the same board with its picker's prices. As
+ * the gate's other words (gateContent.ts):
  *   - prices print as the gate prints them, "€6.99" where the board writes "€6,99", and the
  *     income guide's "€2.000" as "€2,000" beside them;
  *   - headings are in the report's 02.10 heading case (logic/titleCase.ts);
@@ -30,11 +41,22 @@ export const GATE_CHOOSE_COPY = {
     title: { lead: "Pay What Is ", emph: "Fair", tail: " to You, Choose a Price." },
     /** The tiles' radio group, as the board names it. */
     group: "Choose your price",
+    /**
+     * Each picker's tile notes, as its board words them (tileNote), but EUR 3.99's: "If the money
+     * is tight", Fatih's words (7 Dec 2026), where the board writes "If money is tight".
+     */
     notes: {
-      tight: "If money is tight",
-      fair: "Recommended",
-      support: "Support our research",
-    } satisfies Record<ChoosePriceTileOption, string>,
+      choose_199: {
+        tight: "If money is tight",
+        fair: "Recommended",
+        support: "Support our research",
+      },
+      choose_399: {
+        fair: "Most fair",
+        tight399: "If the money is tight",
+        support: "Support our research",
+      },
+    } satisfies { [A in GatePickerArm]: Record<MenuOption<A>, string> },
     own: "Your own amount",
     ownPlaceholder: "0.00",
     ownAria: "Your own amount in euros",
@@ -50,34 +72,40 @@ export const GATE_CHOOSE_COPY = {
     /** The board's new first line under the guarantee (Mark's "V5", 24 Nov). */
     oneTime: { strong: "One-time payment", text: ", no subscription" },
   },
-  why: {
-    title: "Why You Choose the Price",
-    lead: "We believe in fairness. So you set the price, not us.",
-    rows: [
-      { strong: "Knowing your sexuality", text: " shouldn’t depend on your budget." },
-      {
-        strong: "Really can’t afford more?",
-        text: ` Then ${euros(tileCents("tight"))} is fair.`,
-      },
-      {
-        strong: "Paying more",
-        text: " keeps it affordable for those who can’t, and funds our research.",
-      },
-    ],
-    /** The board's "€1,99" mark on the second row (the EUR 0 mark before 27 Nov). */
-    lowMark: euros(tileCents("tight")),
-    guide: {
-      caption: "A fair guide by monthly net income",
+  /** The box under the card on a picker: its EUR 1.99 or 3.99 in the second row and the guide. */
+  why: (arm: GatePickerArm) => {
+    const low = euros(tileCents(tightOption(arm)));
+    return {
+      title: "Why You Choose the Price",
+      lead: "We believe in fairness. So you set the price, not us.",
       rows: [
-        { income: "Under €500", price: euros(tileCents("tight")), highlight: false },
-        { income: "€500 to €2,000", price: euros(tileCents("fair")), highlight: false },
-        { income: "Over €2,000", price: `${euros(tileCents("support"))} or more`, highlight: true },
+        { strong: "Knowing your sexuality", text: " shouldn’t depend on your budget." },
+        { strong: "Really can’t afford more?", text: ` Then ${low} is fair.` },
+        {
+          strong: "Paying more",
+          text: " keeps it affordable for those who can’t, and funds our research.",
+        },
       ],
-    },
+      /** The board's "€1,99" or "€3,99" mark on the second row (the EUR 0 mark before 27 Nov). */
+      lowMark: low,
+      guide: {
+        caption: "A fair guide by monthly net income",
+        rows: [
+          { income: "Under €500", price: low, highlight: false },
+          { income: "€500 to €2,000", price: euros(tileCents("fair")), highlight: false },
+          {
+            income: "Over €2,000",
+            price: `${euros(tileCents("support"))} or more`,
+            highlight: true,
+          },
+        ],
+      },
+    };
   },
   /**
    * The board "Custom €0,00 · Are you sure?": the sheet an own amount of EUR 0 opens. Its guide
-   * is the box's (`why.guide`), its prices the three tiles', EUR 6.99 picked as it opens.
+   * is the box's (`why(arm).guide`), its prices the picker's three tiles' from the lowest up,
+   * EUR 6.99 picked as it opens.
    */
   zero: {
     /** "Are you sure? €0,00 means free.", the amount in the brand gradient. */
@@ -104,3 +132,9 @@ export const GATE_CHOOSE_COPY = {
     opening: "Opening your result…",
   },
 } as const;
+
+/** A tile's note on a picker, as its board words it; nothing for a tile it doesn't show. */
+export function tileNote(arm: GatePickerArm, option: ChoosePriceTileOption): string {
+  const notes: Partial<Record<ChoosePriceTileOption, string>> = GATE_CHOOSE_COPY.card.notes[arm];
+  return notes[option] ?? "";
+}

@@ -16,13 +16,14 @@ import {
   type StripeCheckoutSessionResponse,
 } from "@features/checkout/server/stripeCheckout";
 import { toMetadataValue } from "@features/pay-to-start/server/checkout";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import {
   CHOOSE_PRICE_CUSTOM_MAX_CENTS,
   chosenPriceCents,
 } from "@features/report/logic/choosePrice";
 import { INITIAL_UNLOCK_PLAN } from "@features/report/logic/initialUnlock";
 import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
-import { gatePriceArmFor } from "@features/report/server/gateRevealSwitch";
+import { gatePickerArmFor } from "@features/report/server/gateRevealSwitch";
 import { ownerMeetsInitialGate } from "@features/report/server/initialUnlockGate";
 import { grantChosenFreeInitialUnlock } from "@features/report/server/initialUnlockGift";
 import {
@@ -51,14 +52,15 @@ import logger from "@shared/observability/logger";
  * A route of its own rather than a plan of checkout-session's: that one sells the paygate's
  * priced plans, each from a quote and for an archetype, and `initial` is neither.
  *
- * The price test's "Choose your price" half (shared/experiments/gatePriceArm.ts) sends its pick,
- * `priceOption` and, for an own amount, `amountCents`. Only a reader the server deals that half
- * to may name one, and it charges only what logic/choosePrice.ts gives for it: EUR 1.99 (`tight`,
- * since 27 Nov), 6.99, 19.99, or an own amount between the floor and the ceiling. EUR 0 (`free`,
- * an own amount of 0 the page asked "Are you sure?" about) needs no Stripe: the pre-unlock is
- * written at once (grantChosenFreeInitialUnlock) and the answer is the report's own address.
- * A pick from a reader in the other half, or with no test running (the switch went off since
- * the page was drawn), is told to reload, as for one the gate no longer stops.
+ * "Choose your price" (shared/experiments/gatePriceArm.ts) sends its pick, `priceOption` and, for
+ * an own amount, `amountCents`. Only while its switch deals the reader a picker may they name
+ * one, and it charges only what logic/choosePrice.ts gives for it on their picker: EUR 1.99
+ * (`tight`, since 27 Nov) on today's, 3.99 (`tight399`, Marcus's board of 7 Dec) on his, 6.99,
+ * 19.99, or an own amount between the floor and the ceiling. EUR 0 (`free`, an own amount of 0
+ * the page asked "Are you sure?" about) needs no Stripe: the pre-unlock is written at once
+ * (grantChosenFreeInitialUnlock) and the answer is the report's own address. A tile the reader's
+ * picker doesn't show is no price (400). A pick with Choose your price off (the switch went off
+ * since the page was drawn) is told to reload, as for one the gate no longer stops.
  */
 
 export const runtime = "nodejs";
@@ -70,7 +72,7 @@ const bodySchema = z
     gaSessionId: z.string().max(64).nullable().optional(),
     reportSessionId: z.string().uuid().nullable().optional(),
     reportToken: z.string().regex(REPORT_ACCESS_TOKEN_REGEX).nullable().optional(),
-    priceOption: z.enum(["free", "tight", "fair", "support", "custom"]).optional(),
+    priceOption: z.enum(["free", "tight", "tight399", "fair", "support", "custom"]).optional(),
     amountCents: z.number().int().min(0).max(CHOOSE_PRICE_CUSTOM_MAX_CENTS).optional(),
   })
   .refine((value) => !!(value.reportSessionId || value.reportToken), {
@@ -141,9 +143,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "already_unlocked" }, { status: 409 });
     }
 
-    // The price test: what the reader picked, when the server deals them the half that picks.
+    // Choose your price: what the reader picked, on the picker the server deals them. With no
+    // pick, the EUR 1.99 page's price: the page with Choose your price off, or a page still open
+    // from before the picker test.
     const priceOption = parsed.data.priceOption ?? null;
     let priceCents = INITIAL_UNLOCK_PRICE_CENTS;
+    let pickerArm: GatePickerArm | null = null;
     if (priceOption) {
       let sessionId: string | null;
       try {
@@ -152,11 +157,18 @@ export async function POST(request: Request) {
         logger.warn({ err }, "initial-unlock: the survey's session could not be read");
         return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
       }
-      if ((await gatePriceArmFor(sessionId)) !== "choose") {
+      pickerArm = await gatePickerArmFor(sessionId);
+      if (!pickerArm) {
+        // The pick only, never who: a page left open across a switch-off sends these.
+        logger.warn({ priceOption }, "initial-unlock: a pick with Choose your price off (409)");
         return NextResponse.json({ error: "price_changed" }, { status: 409 });
       }
-      const chosen = chosenPriceCents(priceOption, parsed.data.amountCents ?? null);
+      const chosen = chosenPriceCents(pickerArm, priceOption, parsed.data.amountCents ?? null);
       if (chosen === null) {
+        logger.warn(
+          { priceOption, pickerArm, amountCents: parsed.data.amountCents ?? null },
+          "initial-unlock: a price the reader's picker doesn't charge (400)"
+        );
         return NextResponse.json({ error: "Please choose a price." }, { status: 400 });
       }
       priceCents = chosen;
@@ -180,9 +192,10 @@ export async function POST(request: Request) {
 
     // EUR 0: no checkout. The pre-unlock is written now, and the reader goes straight to their
     // report, opened as after a sale (`?unlocked=initial`).
-    if (priceCents === 0 && report?.id) {
+    if (priceCents === 0 && pickerArm && report?.id) {
       const granted = await grantChosenFreeInitialUnlock({
         personalReportId: report.id,
+        submissionId: context.submissionId,
         userId: context.userId,
         email: context.userEmail,
         landingVariant,
@@ -240,7 +253,8 @@ export async function POST(request: Request) {
         // What fulfillment grants. No `journey`: "pay_to_start" would send the webhook
         // down pay to start's branch.
         plan: INITIAL_UNLOCK_PLAN,
-        // The price test's pick ("tight", "fair", "support", "custom"); none on today's page.
+        // The picker's pick ("tight", "tight399", "fair", "support", "custom"); none on the
+        // EUR 1.99 page.
         ...(priceOption ? { priceOption } : {}),
         reportSessionId: reportSessionId ?? "",
         reportToken: reportToken ?? "",

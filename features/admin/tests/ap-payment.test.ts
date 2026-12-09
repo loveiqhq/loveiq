@@ -270,6 +270,7 @@ describe("Payment page builder", () => {
     expect(p.segments).toEqual([]);
     expect(p.types.rows).toEqual([]);
     expect(p.priceTest.why).toBe(p.blocked);
+    expect(p.pickerTest.why).toBe(p.blocked);
     expect(p.checkout.why).toBe(p.blocked);
   });
 });
