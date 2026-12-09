@@ -18,6 +18,7 @@ import {
   faqItems,
 } from "../content";
 import { Deck, DeckProvider } from "./HeroDeck";
+import { BuyLink, LandingCheckoutProvider } from "./LandingCheckout";
 import { LandingFaq } from "./LandingFaq";
 import { OfferButton } from "./OfferButton";
 import { PracticeStages } from "./PracticeStages";
@@ -34,12 +35,22 @@ const MIRA_PHOTO = "/images/mira/mira.webp";
 /**
  * The body confidence guide's landing page (/guides/body-confidence): Mark's boards
  * PGF-Landing-v6x1-improved-statsD (1440) and PGF-Landing-mobile (390), one page for both, the
- * phone's changes in guide-landing.css. Every button but the offer card's leads to the offer, Mira's
- * card too: Mira comes with the guide, behind its paywall (Mark, 7 Dec 2026). The offer card's
- * button starts the guide's checkout. The page holds none of the guide's paid words. Its
- * footer is the site's (WFooterSection, under it in the route).
+ * phone's changes in guide-landing.css. Its four buy buttons (the top bar's, the hero's, the offer
+ * card's and the closing one) open the guide's checkout: the main one goes to the payment page,
+ * not down to the offer (Mark, 9 Dec 2026). The practices' line and Mira's card lead to the
+ * offer: Mira comes with the guide, behind its paywall (Mark, 7 Dec 2026). The page holds none
+ * of the guide's paid words. Its footer is the site's (WFooterSection, under it in the route).
  */
-export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
+export function GuideLanding(props: GuideLandingProps) {
+  return (
+    <LandingCheckoutProvider priceCents={props.priceCents}>
+      <LandingPage {...props} />
+    </LandingCheckoutProvider>
+  );
+}
+
+/** The page itself, in the boards' order. */
+function LandingPage({ priceCents, specialists }: GuideLandingProps) {
   const price = guideEuros(priceCents);
   // The price is its own element, as the board draws it: the pill's 10px gap stands before it.
   const cta = (
@@ -67,7 +78,7 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
               </a>
             ))}
           </div>
-          <a href="#offer" className="glp-nav__cta">
+          <BuyLink className="glp-nav__cta">
             Get the guide
             <svg
               aria-hidden="true"
@@ -83,7 +94,7 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
               <path d="M5 12h14" />
               <path d="m12 5 7 7-7 7" />
             </svg>
-          </a>
+          </BuyLink>
         </nav>
       </header>
 
@@ -100,10 +111,10 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
                   with <strong>Mira</strong>, your body confidence trained AI companion.{" "}
                 </p>
                 <div className="glp-hero__ctas">
-                  <a href="#offer" className="glp-cta">
+                  <BuyLink className="glp-cta">
                     {cta}
                     <CtaArrow />
-                  </a>
+                  </BuyLink>
                 </div>
                 <p className="glp-hero__trust">
                   <span className="glp-hero__guarantee">
@@ -430,7 +441,7 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
                     </li>
                   ))}
                 </ul>
-                <OfferButton priceCents={priceCents} price={price} />
+                <OfferButton price={price} />
                 <div className="glp-offer__guarantee">
                   <ShieldCheck size={16} />
                   <span>{guarantee} · No questions asked</span>
@@ -489,10 +500,10 @@ export function GuideLanding({ priceCents, specialists }: GuideLandingProps) {
             <p className="glp-final__lede">
               Start with the first practice tonight. It takes two minutes.
             </p>
-            <a href="#offer" className="glp-final__cta">
+            <BuyLink className="glp-final__cta">
               {cta}
               <CtaArrow />
-            </a>
+            </BuyLink>
             <p className="glp-final__note">{guarantee} · Private · One payment</p>
           </div>
         </section>

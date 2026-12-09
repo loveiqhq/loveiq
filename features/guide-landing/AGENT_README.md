@@ -3,15 +3,17 @@
 The body confidence guide's landing page, `/guides/body-confidence` (`app/guides/body-confidence`).
 Mark's boards, 5 Dec 2026, on the "Body Confidence Guide" canvas: `PGF-Landing-v6x1-improved-statsD`
 (1440 wide) and `PGF-Landing-mobile` (390). It sells the guide that `features/guide-purchase`
-locks: the offer card's button starts that checkout, and every other button scrolls to the offer.
+locks: its four buy buttons (the top bar's, the hero's, the offer card's and the closing one)
+start that checkout, so the main one goes to the payment page, not down to the offer (Mark,
+9 Dec 2026). The practices' line and Mira's box scroll to the offer.
 
 ## How it is built
 
 - `ui/GuideLanding.tsx` is the page, a server component, in the boards' order. Only the moving
   parts are client components, and each gets its words as props: `HeroDeck.tsx` (the preview
-  deck and its tabs), `LandingFaq.tsx`, `OfferButton.tsx` (the guide's
-  `useGuideCheckout`). The quotes row is the guide's `ScrollStrip`, a tab stop only while it
-  scrolls sideways (phones).
+  deck and its tabs), `LandingFaq.tsx`, `LandingCheckout.tsx` (the page's one
+  `useGuideCheckout`, shared by the three `BuyLink`s and `OfferButton.tsx`). The quotes row is
+  the guide's `ScrollStrip`, a tab stop only while it scrolls sideways (phones).
 - `ui/PracticeStages.tsx` (with `ui/practice-stages.css`) is the "Seven practices. Three stages."
   section. The paywall shows it too (Mark, 5 Dec 2026), as the phone version at every width
   (`column`), so the section sets its own type and boxes instead of leaning on `.glp`.
@@ -47,6 +49,12 @@ locks: the offer card's button starts that checkout, and every other button scro
   own: same route, same price check, same Stripe page.
 - **The header is sticky**: `scroll-padding-top` on the root (65px, 57px on phones) lands every
   `#section` link below it. Lenis reads it too.
+- **The buy links stop their click.** They keep `href="#offer"`, so a tap before the page is
+  ready, or a new tab, still reaches the offer. On desktop, Lenis (`anchors: true` in
+  `shared/ui/SmoothScroll.tsx`) glides to a `#` link's target from its own window listener even
+  after `preventDefault`, so `BuyLink` also stops the click's propagation. A link whose checkout
+  can't open brings the reader to the offer card's button, where the reason shows.
+  `e2e/guide-paywall.spec.ts` checks that the page stays put.
 - **Darker than the board, on purpose**: the gradient buttons (hero, offer, last call and Mira's
   send) and the Mira box's "Type how it feels…" are a little darker, so their text reaches 4.5:1
   (Mark, 5 Dec 2026). The words in the brand gradient keep the board's colors.

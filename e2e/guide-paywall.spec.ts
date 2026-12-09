@@ -158,6 +158,48 @@ test.describe("the guide while it's sold", () => {
     });
   });
 
+  // Mark, 9 Dec 2026: "Clicking on the main CTA should go to the payment page and not scroll
+  // down to the paywall element on the landing page".
+  test("the landing page's main button opens checkout where the reader is, without scrolling down to the offer", async ({
+    page,
+  }) => {
+    test.skip(!(await guideIsSold(page)), "this server gives the guide away");
+    const posts: Array<Record<string, unknown>> = [];
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/stripe/guide", async (route) => {
+      posts.push((route.request().postDataJSON() ?? {}) as Record<string, unknown>);
+      // Held, so the page can be read while its checkout opens.
+      await answered;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          state: "redirect",
+          url: new URL(`${RETURN}?session_id=${SESSION}`, page.url()).href,
+        }),
+      });
+    });
+    await stubPaidStatus(page);
+    await stubGuide(page);
+    await go(page, LANDING);
+    const main = page.locator(".glp-hero").getByRole("link", { name: "Get my guide · €3.99" });
+    await main.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => window.scrollY);
+    await main.click();
+
+    await expect(main).toHaveAttribute("aria-busy", "true");
+    // Lenis (anchors: true) would glide to #offer in its 0.7s: give it longer than that.
+    await page.waitForTimeout(1000);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+    expect(new URL(page.url()).hash).toBe("");
+    answer();
+
+    await expect(page).toHaveURL(/\/mira\/guide\/checkout/);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ guide: "body_confidence", displayedPriceCents: 399 });
+  });
+
   test("the landing page and the paywall have no serious accessibility violations", async ({
     page,
   }) => {
