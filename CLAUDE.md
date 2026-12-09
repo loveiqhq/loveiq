@@ -729,6 +729,22 @@ When working in this codebase:
 10. **Document unknowns** - If uncertain, note assumptions and which files to check
 11. **Clean up temporary files** - If you create any `.md` files for planning, implementation logs, fix summaries, or debugging notes (e.g., in `docs/plans/` or repo root), **delete them once the task is complete**. Only permanent documentation (like this file, `docs/runbooks/SECURITY.md`, `docs/runbooks/DEVELOPMENT.md`, `docs/architecture/*`) should remain in the repo.
 12. **Request Eman's review on every PR into `main`** - `main` deploys to production. When the work on a PR into `main` is done, request a review from Eman: `gh pr edit <number> --add-reviewer eman-cickusic`. This holds for every PR, whoever or whatever wrote it. `.github/CODEOWNERS` usually requests him when the PR opens; add him anyway, which does nothing if he is already requested. A PR opened from Eman's own account cannot request its author.
+13. **Check AP-Analytics before every push** - If the branch changes anything AP-Analytics reads or repeats, update AP in the same branch before the push. See "AP-Analytics check before every push" below.
+
+### AP-Analytics check before every push
+
+**Before every push, check whether the branch changes anything AP-Analytics reads or repeats. If it does, update AP in the same branch, before the push** (Eman, 9 Dec 2026). AP's tests mock the data it reads, so a product change AP doesn't follow leaves AP wrong while every test stays green. On 9 Dec 2026, the morning the price picker test went live, AP › Funnel and paywall still showed the Core Archetype test (ended 26 Nov) as Running and had no funnel for the picker: only AP › Payment had moved with the change.
+
+1. **List the branch's changes** against the branch it came from: `git diff --stat origin/main...HEAD` (or `origin/staging...HEAD`).
+2. **Ask of each change whether AP reads it or repeats it:**
+   - **What the product records:** event names and their properties (`analytics_event`, `funnel_event`, PostHog), survey steps and answers, `utm_tracker` keys, payment rows (plan, amount, `metadata`), report and gate stamps, email sends and their tags. AP reads them through `ap_facts` and the other `ap_*` views and functions in `supabase/migrations/`.
+   - **Rules AP imports or copies:** the experiments, their arms and dates (`shared/experiments/`, and AP's own `*_FROM`, `*_START_AT` and `*_LAST_DAY` constants in `features/admin/server/ap/`), the survey's orders, sheets and wizard, the gate's prices and plans, the email list (`features/admin/server/ap/email-registry.ts`), who counts as the team (`ap_team_user`), retired report chapters, Mira.
+   - **What AP says:** the ⓘ texts (`features/admin/ui/ap/fields/`), pills, labels and dates that state a rule, a price or a period.
+   - **Not sure?** Search AP and its SQL for the name: `git grep -n "<event, column or constant>" -- features/admin app/admin app/api/admin supabase/migrations`.
+3. **If AP reads it, update AP in this branch:** the figure, its ⓘ text, a test's end (its date, an "Ended" label, ranges that stop there), a row or table for a new arm, step, email or plan, and the test that holds AP to the product's rule. A change to an `ap_*` view or function is a migration, which Eman applies. A test that starts or ends also moves Jarvis's reader (`armReader` in `features/brain/server/experiments.ts`).
+4. **Say what you found in the PR**, on its "AP-Analytics checked" line: what AP now shows differently, or "no AP impact" and why.
+
+Claude sessions also get a reminder: `.claude/settings.json` runs `scripts/ap-push-check.mjs` before every `git push` from the Bash or PowerShell tool. When the push changes product code AP may read (under `features/`, `shared/`, `app/`, `data/` or `supabase/migrations/`, or `proxy.ts` or `vercel.json`; AP's own folders, tests, docs and styles don't count), it holds the push once and lists the files. Do the check, then run the same push again. It holds again only when the push's product changes are new.
 
 ### Testing without touching real data (production and staging)
 
