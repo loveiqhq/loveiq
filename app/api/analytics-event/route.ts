@@ -21,7 +21,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyCsrfHeaderOrBody } from "@shared/http/csrf";
-import { redactReportTokensDeep } from "@shared/format/redact-report-token";
+import { redactReportToken, redactReportTokensDeep } from "@shared/format/redact-report-token";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { refreshJourneyDetail } from "@features/attribution/server/journey-message";
@@ -245,15 +245,16 @@ function activeMinuteValid(event: AllowedEvent, metadata: Record<string, unknown
 /**
  * The active minute's PostHog session names the recording the #report-reactivations post links
  * (reactivation-post.ts), in that link's path: one not of PostHog's shape costs the link, never
- * the minute. Checked on the metadata as it will be written, after the report-token redaction,
- * so the row and the post hold the same id. Returns a copy; the parsed body is left alone.
+ * the minute. So does one the report-token redaction at the write would change, so the row and
+ * the post hold the same id. Returns a copy; the parsed body is left alone.
  */
 function keepRecordedSession(
   event: AllowedEvent,
   metadata: Record<string, unknown>
 ): Record<string, unknown> {
   if (event !== "report_active_1min" || !("session" in metadata)) return metadata;
-  if (isPosthogSessionId(metadata.session)) return metadata;
+  const { session } = metadata;
+  if (isPosthogSessionId(session) && redactReportToken(session) === session) return metadata;
   const kept = { ...metadata };
   delete kept.session;
   return kept;
@@ -348,14 +349,8 @@ export async function POST(request: Request) {
   }
   void parsed.data._csrf;
 
-  // A report token is the auth on a report, so it must not persist here. Applied here, at the
-  // insert, rather than at the parse, because this is the only point that sees exactly what is
-  // about to be written — and the PostHog event, which we decided to keep intact, has already
-  // been sent from the client by now. See shared/format/redact-report-token.ts.
-  const stored = keepRecordedSession(
-    event_type,
-    redactReportTokensDeep(clampExitNote(event_type, metadata ?? {}))
-  );
+  // The metadata to write, its session checked (keepRecordedSession); the write redacts it.
+  const eventMetadata = keepRecordedSession(event_type, clampExitNote(event_type, metadata ?? {}));
 
   // Best effort, as every answer below is a 204: a timeout, an open breaker or an unreadable
   // reply loses this one event, and is no reason to answer a beacon with a 500.
@@ -385,7 +380,12 @@ export async function POST(request: Request) {
         // entity_type:entity_id has consistent meaning across rows.
         entity_id: submission_id,
         survey_submission_id: submission_id,
-        metadata: stored,
+        // A report token is the auth on a report, so it must not persist here.
+        // Applied at the INSERT rather than at the parse, because this is the
+        // only point that sees exactly what is about to be written — and the
+        // PostHog event, which we decided to keep intact, has already been sent
+        // from the client by now. See shared/format/redact-report-token.ts.
+        metadata: redactReportTokensDeep(eventMetadata),
         ...(typeof duration_ms === "number" ? { duration_ms } : {}),
       }),
     });
@@ -421,8 +421,9 @@ export async function POST(request: Request) {
   // report that day (a report_session): a minute faked for anyone else posts nothing.
   if (event_type === "report_active_1min") {
     const via = typeof metadata?.via === "string" ? metadata.via : null;
-    // The session as the row keeps it: the post and its redraws link the same recording.
-    const session = isPosthogSessionId(stored.session) ? stored.session : null;
+    // The session as the row keeps it (the redaction leaves a kept id whole): the post and its
+    // redraws link the same recording.
+    const session = isPosthogSessionId(eventMetadata.session) ? eventMetadata.session : null;
     scheduleAfterResponse("reactivation-read", () =>
       postReactivationOnRead({ submissionId: submission_id, at: new Date(), via, session })
     );
