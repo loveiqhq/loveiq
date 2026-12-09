@@ -73,6 +73,7 @@ const SMALL_GROUP = 15;
 const SMALL_LEFT_OUT: ReadonlySet<string> = new Set(["relationship", "country"]);
 
 const SECTIONS = [
+  { id: "picker-test", label: "Choose your price test" },
   { id: "gate-test", label: "Pre-unlock price test" },
   { id: "over-time", label: "Over time" },
   { id: "segments", label: "Segments" },
@@ -994,97 +995,128 @@ function Segments({
 
 const PRICE_TEST_COLUMNS = "minmax(220px, 2fr) repeat(7, minmax(96px, 1fr))";
 
+type PriceTestTable = PaymentPayload["priceTest"];
+type PriceTestHalf = PriceTestTable["arms"][number];
+type PriceTestHead = Array<{ label: string; left?: boolean; info?: string }>;
+
+/** The picker test's columns, each with its info card. */
+const PICKER_TEST_HEAD: PriceTestHead = [
+  { label: "Arm · price", left: true, info: "payment.pk-arm" },
+  { label: "Free finishers", info: "payment.pk-finishers" },
+  { label: "Reached the paywall", info: "payment.pk-reached" },
+  { label: "Paid", info: "payment.pk-paid" },
+  { label: "Pay rate", info: "payment.pk-rate" },
+  { label: "Avg. price paid", info: "payment.pk-avg" },
+  { label: "Revenue per finisher", info: "payment.pk-revenue" },
+  { label: "Full report", info: "payment.pk-full" },
+];
+
+/** The price test's columns, each with its info card. */
+const PRICE_TEST_HEAD: PriceTestHead = [
+  { label: "Arm · price", left: true, info: "payment.gp-arm" },
+  { label: "Free finishers", info: "payment.gp-finishers" },
+  { label: "Reached the paywall", info: "payment.gp-reached" },
+  { label: "Paid", info: "payment.gp-paid" },
+  { label: "Pay rate", info: "payment.gp-rate" },
+  { label: "Avg. price paid", info: "payment.gp-avg" },
+  { label: "Revenue per finisher", info: "payment.gp-revenue" },
+  { label: "Full report", info: "payment.gp-full" },
+];
+
 /**
- * The pre-unlock price test (Marcus's board "Assessment A · Payment copy", 24 Nov 2026): EUR 1.99
- * against "Choose your price", one row per half, the choosing half's paid picks under it, then
- * those who took it free, on the board's pale ground. Green marks the half ahead on the pay rate
- * and on revenue per finisher, the number the board decides it on; the sentence under the table
- * says how far the numbers can be trusted.
+ * A pre-unlock price test (gate-price-test.ts; Marcus's board "Assessment A · Payment copy", 24
+ * Nov 2026): one row per half, each followed, when its page lets the reader choose, by its paid
+ * picks and then those who took it free, on the board's pale ground. Green marks the half ahead
+ * on the pay rate and on revenue per finisher, the number the board decides it on; the sentence
+ * under the table says how far the numbers can be trusted. The picker test comes first, the
+ * price test it replaced under it, with when that one ended.
  */
-function PriceTest({ d }: { d: PaymentPayload }) {
-  const t = d.priceTest;
+function PriceTestCard({
+  t,
+  id,
+  head,
+}: {
+  t: PriceTestTable;
+  id: string;
+  /** Its columns, with its own info cards. */
+  head: PriceTestHead;
+}) {
   const [a, b] = t.arms;
   const perFinisher = (x: { revenue: number }, of: number) => ratio(x.revenue, of);
   const ahead = (mine: number | null, theirs: number | null): Shade =>
     mine !== null && theirs !== null && mine > theirs ? "good" : "plain";
-  const armRows =
-    a && b
-      ? [a, b].map((x, i) => {
-          const other = i === 0 ? b : a;
-          return {
-            key: x.arm,
-            cells: [
-              { v: x.name, sub: x.sub, left: true, weight: "bold" as const },
-              { v: fmt("count", x.finishers) },
-              x.reached === null
-                ? { v: EMPTY, sub: "could not be read" }
-                : { v: fmt("count", x.reached) },
-              { v: fmt("count", x.paid) },
-              {
-                v: fmt("pct", ratio(x.paid, x.finishers)),
-                weight: "bold" as const,
-                shade: ahead(ratio(x.paid, x.finishers), ratio(other.paid, other.finishers)),
-              },
-              { v: fmt("eur", ratio(x.revenue, x.paid), 2) },
-              {
-                v: fmt("eur", perFinisher(x, x.finishers), 2),
-                sub: `${fmt("eur", x.revenue, 2)} in total`,
-                weight: "bold" as const,
-                shade: ahead(perFinisher(x, x.finishers), perFinisher(other, other.finishers)),
-              },
-              { v: fmt("count", x.full) },
-            ],
-          };
-        })
-      : [];
-  const pickRows = b
-    ? t.options.map((o) => ({
-        key: `pick-${o.option}`,
-        tint: true,
-        cells: [
-          { v: o.name, sub: o.sub, left: true, weight: "semibold" as const, indent: true },
-          { v: "" },
-          { v: "" },
-          { v: fmt("count", o.n) },
-          { v: fmt("pct", ratio(o.n, b.finishers)) },
-          { v: fmt("eur", ratio(o.revenue, o.n), 2) },
-          {
-            v: fmt("eur", perFinisher(o, b.finishers), 2),
-            sub: `${fmt("eur", o.revenue, 2)} in total`,
-          },
-          { v: "" },
-        ],
-      }))
-    : [];
-  const freeRow = b
-    ? [
+  const armRow = (x: PriceTestHalf, other: PriceTestHalf) => ({
+    key: x.arm,
+    cells: [
+      { v: x.name, sub: x.sub, left: true, weight: "bold" as const },
+      { v: fmt("count", x.finishers) },
+      x.reached === null ? { v: EMPTY, sub: "could not be read" } : { v: fmt("count", x.reached) },
+      { v: fmt("count", x.paid) },
+      {
+        v: fmt("pct", ratio(x.paid, x.finishers)),
+        weight: "bold" as const,
+        shade: ahead(ratio(x.paid, x.finishers), ratio(other.paid, other.finishers)),
+      },
+      { v: fmt("eur", ratio(x.revenue, x.paid), 2) },
+      {
+        v: fmt("eur", perFinisher(x, x.finishers), 2),
+        sub: `${fmt("eur", x.revenue, 2)} in total`,
+        weight: "bold" as const,
+        shade: ahead(perFinisher(x, x.finishers), perFinisher(other, other.finishers)),
+      },
+      { v: fmt("count", x.full) },
+    ],
+  });
+  const pickRows = (x: PriceTestHalf) =>
+    x.options.map((o) => ({
+      key: `${x.arm}-pick-${o.option}`,
+      tint: true,
+      cells: [
+        { v: o.name, sub: o.sub, left: true, weight: "semibold" as const, indent: true },
+        { v: "" },
+        { v: "" },
+        { v: fmt("count", o.n) },
+        { v: fmt("pct", ratio(o.n, x.finishers)) },
+        { v: fmt("eur", ratio(o.revenue, o.n), 2) },
         {
-          key: "pick-free",
-          tint: true,
-          cells: [
-            {
-              // The board's "Took it free · …", priced as the picks above are: an own amount of
-              // €0, confirmed (the page's €0 tile until 27 Nov).
-              v: `Took it free · ${fmt("eur", 0)}`,
-              sub: `${fmt("count", b.free)} ${b.free === 1 ? "reader" : "readers"} · ${fmt("pct", ratio(b.free, b.finishers))} of finishers`,
-              left: true,
-              weight: "semibold" as const,
-              indent: true,
-            },
-            { v: "" },
-            { v: "" },
-            { v: EMPTY },
-            { v: EMPTY },
-            { v: fmt("eur", 0, 2) },
-            { v: fmt("eur", 0, 2) },
-            { v: "" },
-          ],
+          v: fmt("eur", perFinisher(o, x.finishers), 2),
+          sub: `${fmt("eur", o.revenue, 2)} in total`,
         },
-      ]
-    : [];
+        { v: "" },
+      ],
+    }));
+  const freeRow = (x: PriceTestHalf) => ({
+    key: `${x.arm}-pick-free`,
+    tint: true,
+    cells: [
+      {
+        // The board's "Took it free · …", priced as the picks above are: an own amount of €0,
+        // confirmed (the page's €0 tile until 27 Nov).
+        v: `Took it free · ${fmt("eur", 0)}`,
+        sub: `${fmt("count", x.free)} ${x.free === 1 ? "reader" : "readers"} · ${fmt("pct", ratio(x.free, x.finishers))} of finishers`,
+        left: true,
+        weight: "semibold" as const,
+        indent: true,
+      },
+      { v: "" },
+      { v: "" },
+      { v: EMPTY },
+      { v: EMPTY },
+      { v: fmt("eur", 0, 2) },
+      { v: fmt("eur", 0, 2) },
+      { v: "" },
+    ],
+  });
+  const tableRows =
+    a && b
+      ? [a, b].flatMap((x, i) => [
+          armRow(x, i === 0 ? b : a),
+          ...(x.options.length > 0 ? [...pickRows(x), freeRow(x)] : []),
+        ])
+      : [];
   return (
-    <Card id="gate-test" labelledBy="h-gate-test">
-      <SectionHead id="h-gate-test" title={t.test} />
+    <Card id={id} labelledBy={`h-${id}`}>
+      <SectionHead id={`h-${id}`} title={t.test} description={t.note ?? undefined} />
       {t.why ? (
         <Why>{t.why}</Why>
       ) : (
@@ -1094,17 +1126,8 @@ function PriceTest({ d }: { d: PaymentPayload }) {
             columns={PRICE_TEST_COLUMNS}
             minWidth={980}
             rowHeaders={false}
-            head={[
-              { label: "Arm · price", left: true, info: "payment.gp-arm" },
-              { label: "Free finishers", info: "payment.gp-finishers" },
-              { label: "Reached the paywall", info: "payment.gp-reached" },
-              { label: "Paid", info: "payment.gp-paid" },
-              { label: "Pay rate", info: "payment.gp-rate" },
-              { label: "Avg. price paid", info: "payment.gp-avg" },
-              { label: "Revenue per finisher", info: "payment.gp-revenue" },
-              { label: "Full report", info: "payment.gp-full" },
-            ]}
-            rows={[...armRows, ...pickRows, ...freeRow]}
+            head={head}
+            rows={tableRows}
           />
           <p className="m-0 text-[13px] leading-relaxed text-ap-ink">{t.verdict}</p>
         </>
@@ -1122,6 +1145,51 @@ function toCsv(d: PaymentPayload, segKey: string): Array<{ name: string; table: 
   const segSales = (seg?.rows ?? []).reduce((n, r) => n + r.sales, 0);
   const methodSales = d.checkout.methods.reduce((n, m) => n + m.sales, 0);
   const typeRevenue = d.types.rows.reduce((n, r) => n + (r.live ? (r.revenue ?? 0) : 0), 0);
+  // A price test as the page draws it: each half, then its own picks.
+  const priceTestTable = (t: PriceTestTable): Table => ({
+    columns: [
+      col("Arm · price", "text"),
+      col("Free finishers", "count"),
+      col("Reached the paywall", "count"),
+      col("Paid", "count"),
+      col("Pay rate", "pct"),
+      col("Avg. price paid", "eur"),
+      col("Revenue per finisher", "eur"),
+      col("Revenue", "eur"),
+      col("Took it free", "count"),
+      col("Full report", "count"),
+    ],
+    rows: t.arms.flatMap((a) => [
+      {
+        label: `${a.name}${a.control ? " (control)" : ""}`,
+        values: [
+          a.finishers,
+          a.reached,
+          a.paid,
+          ratio(a.paid, a.finishers),
+          ratio(a.revenue, a.paid),
+          ratio(a.revenue, a.finishers),
+          a.revenue,
+          a.options.length > 0 ? a.free : null,
+          a.full,
+        ],
+      },
+      ...a.options.map((o) => ({
+        label: `${a.letter} · ${o.name}`,
+        values: [
+          null,
+          null,
+          o.n,
+          ratio(o.n, a.finishers),
+          ratio(o.revenue, o.n),
+          ratio(o.revenue, a.finishers),
+          o.revenue,
+          null,
+          null,
+        ],
+      })),
+    ]),
+  });
   return [
     {
       name: "Payment types",
@@ -1160,56 +1228,8 @@ function toCsv(d: PaymentPayload, segKey: string): Array<{ name: string; table: 
         })),
       },
     },
-    {
-      name: "Pre-unlock price test",
-      table: {
-        columns: [
-          col("Arm · price", "text"),
-          col("Free finishers", "count"),
-          col("Reached the paywall", "count"),
-          col("Paid", "count"),
-          col("Pay rate", "pct"),
-          col("Avg. price paid", "eur"),
-          col("Revenue per finisher", "eur"),
-          col("Revenue", "eur"),
-          col("Took it free", "count"),
-          col("Full report", "count"),
-        ],
-        rows: [
-          ...d.priceTest.arms.map((a) => ({
-            label: `${a.name}${a.control ? " (control)" : ""}`,
-            values: [
-              a.finishers,
-              a.reached,
-              a.paid,
-              ratio(a.paid, a.finishers),
-              ratio(a.revenue, a.paid),
-              ratio(a.revenue, a.finishers),
-              a.revenue,
-              a.control ? null : a.free,
-              a.full,
-            ],
-          })),
-          ...d.priceTest.options.map((o) => {
-            const of = d.priceTest.arms[1]?.finishers ?? null;
-            return {
-              label: `B · ${o.name}`,
-              values: [
-                null,
-                null,
-                o.n,
-                ratio(o.n, of),
-                ratio(o.revenue, o.n),
-                ratio(o.revenue, of),
-                o.revenue,
-                null,
-                null,
-              ],
-            };
-          }),
-        ],
-      },
-    },
+    { name: "Choose your price test", table: priceTestTable(d.pickerTest) },
+    { name: "Pre-unlock price test", table: priceTestTable(d.priceTest) },
     {
       name: "Payments over time",
       table: {
@@ -1421,7 +1441,8 @@ export default function ApPayment() {
             ))}
           </div>
           <PaymentTypes d={data} />
-          <PriceTest d={data} />
+          <PriceTestCard t={data.pickerTest} id="picker-test" head={PICKER_TEST_HEAD} />
+          <PriceTestCard t={data.priceTest} id="gate-test" head={PRICE_TEST_HEAD} />
           <OverTime d={data} />
           <Segments d={data} segKey={segKey} onSegKey={setSegKey} />
           <Checkout d={data} />

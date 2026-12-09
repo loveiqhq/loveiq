@@ -52,12 +52,17 @@ import {
 import { genderShort, relationshipShort } from "./traffic";
 import {
   buildPriceTest,
+  GATE_PICKER_FROM,
+  GATE_PICKER_WHEN,
   GATE_PRICE_FROM,
+  pickerArmOf,
+  PICKER_TEST,
   priceArmOf,
+  PRICE_TEST,
   type PriceTestBlock,
+  type PriceTestChoice,
   type PriceTestRow,
 } from "./gate-price-test";
-import type { ChoosePriceOption } from "@features/report/logic/choosePrice";
 
 export interface OverTimeRow {
   label: string;
@@ -191,9 +196,15 @@ export interface PaymentPayload extends PageHead {
   segments: SegmentTable[];
   /**
    * The pre-unlock price test, EUR 1.99 against "Choose your price" (gate-price-test.ts), per
-   * half and per pick. It replaced #11 (the Core Archetype shown) and took its section.
+   * half and per pick. It replaced #11 (the Core Archetype shown) and took its section; it ended
+   * when the picker test began.
    */
   priceTest: PriceTestBlock;
+  /**
+   * The picker test that replaced it (Marcus, 7 Dec 2026): today's picker against his, EUR 3.99
+   * in EUR 1.99's place, per half and per pick. Its section comes first.
+   */
+  pickerTest: PriceTestBlock;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -264,8 +275,8 @@ export function buildPayment(input: {
   gateSeen?: ReadonlySet<number> | null;
   /** The price test's surveys with their tracker (readPriceTestRows); null when unreadable. */
   priceRows?: PriceTestRow[] | null;
-  /** The choosing half's picks by survey (readPriceTestChoices); null when unreadable. */
-  priceChoices?: ReadonlyMap<number, ChoosePriceOption> | null;
+  /** Each survey's first pick and when it was taken (readPriceTestChoices); null when unreadable. */
+  priceChoices?: ReadonlyMap<number, PriceTestChoice> | null;
 }): PaymentPayload {
   const { facts, filters: f, today, now } = input;
   const scope: Scope = assessmentScope(f);
@@ -695,13 +706,18 @@ export function buildPayment(input: {
   // them all, with the reason, so the rows still add up to the paid sales.
   const splitWhy =
     !beforeTest && choices === null ? "Who chose a price could not be read just now." : null;
-  // The survey's stamp (the price test's half) decides who could buy each: the bases.
+  // The survey's stamp (a price test's half) decides who could buy each: the bases. Both halves
+  // of the picker test choose a price.
   const halves = new Map<number, string>();
   for (const row of input.priceRows ?? []) {
     if (isPayToStartTracker(row.utm_tracker)) continue;
-    const arm = priceArmOf(row);
+    const arm = priceArmOf(row) ?? pickerArmOf(row);
     if (arm) halves.set(row.id, arm);
   }
+  const choosing = (id: number) => {
+    const arm = halves.get(id);
+    return arm !== undefined && arm !== "fixed";
+  };
   const halvesWhy =
     !beforeTest && (input.priceRows ?? null) === null
       ? "Who is in which half of the price test could not be read just now."
@@ -712,11 +728,15 @@ export function buildPayment(input: {
   const freeFinishers = subs.filter((s) => !s.pts);
   // The free survey's EUR 1.99 page met only the finishers who submitted after its switch-on.
   const gated = freeFinishers.filter((s) => Date.parse(s.at) >= FREE_GATE_ON_MS);
-  const fixedFinishers = gated.filter((s) => halves.get(s.id) !== "choose");
-  const chooseFinishers = gated.filter((s) => halves.get(s.id) === "choose");
+  const fixedFinishers = gated.filter((s) => !choosing(s.id));
+  const chooseFinishers = gated.filter((s) => choosing(s.id));
   const preBuyers = freeFinishers.filter((s) => preBuysOf(s).length > 0).length;
   const gateOn = input.gateOn === true;
   const priceOn = input.priceOn === true && !beforeTest;
+  // From the picker test on, while its switch stays on, every reader picks a price: the fixed
+  // EUR 1.99 page is off (it comes back for everyone if the switch goes off).
+  const pickerReached = priceOn && facts.to >= GATE_PICKER_FROM;
+  const fixedOff = priceOn && facts.from >= GATE_PICKER_FROM;
   const gateDay = rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY);
   const beforeGate = facts.to < FREE_GATE_ON_DAY;
   const otherPlans = [
@@ -739,7 +759,8 @@ export function buildPayment(input: {
   const gateLine = beforeGate
     ? `On sale from ${gateDay}`
     : gateOn
-      ? (halvesWhy ?? "")
+      ? (halvesWhy ??
+        (pickerReached ? `Off since ${GATE_PICKER_WHEN}: every reader picks a price` : ""))
       : input.gateOn === false
         ? "The €1.99 gate is switched off"
         : "The €1.99 gate's switch couldn't be read";
@@ -765,7 +786,7 @@ export function buildPayment(input: {
             "pre-fixed",
             "Pre-unlock · fixed €1.99",
             gateLine,
-            gateOn && !beforeGate,
+            gateOn && !beforeGate && !fixedOff,
             (m) => isPreHere(m) && !chose(m),
             reachOf(fixedFinishers)
           ),
@@ -830,6 +851,16 @@ export function buildPayment(input: {
               classifySource(c) !== "test"
           )
           .reduce((n, c) => n + c.n, 0);
+  // Both price tests read the same finishers, halves and picks; each keeps its own stamps.
+  const priceTestInput = {
+    subs,
+    rows: input.priceRows ?? null,
+    choices: input.priceChoices ?? null,
+    gateSeen: input.gateSeen ?? null,
+    blocked: tablet,
+    from: facts.from,
+    to: facts.to,
+  };
   return {
     ...pageHead,
     notes: [
@@ -878,14 +909,8 @@ export function buildPayment(input: {
         .join(" "),
     },
     segments: tablet ? [] : segments,
-    priceTest: buildPriceTest({
-      subs,
-      rows: input.priceRows ?? null,
-      choices: input.priceChoices ?? null,
-      gateSeen: input.gateSeen ?? null,
-      blocked: tablet,
-      to: facts.to,
-    }),
+    priceTest: buildPriceTest(PRICE_TEST, priceTestInput),
+    pickerTest: buildPriceTest(PICKER_TEST, priceTestInput),
   };
 }
 

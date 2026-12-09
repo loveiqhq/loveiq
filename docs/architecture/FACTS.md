@@ -223,9 +223,10 @@ list (`get_business_numbers` with `group_by: price_list`) were always right. Sin
 of the EUR 1.99 page test, copied from the survey's `utm_tracker.gate_reveal_arm` at
 fulfillment: null when the survey has no stamp, and absent on pay-to-start, E07 gift and
 unlock-feedback rows. Its values are `control` / `reveal` (Mark's 50/50) or, from the price test
-that replaced it (switch `report_gate_choose_price`), `fixed` / `choose`. A sale on the
-"Choose your price" half also carries `metadata.priceOption` (`tight`, `fair`, `support` or `custom`)
-beside `currentPrice`, the price paid; EUR 0 chosen there is a EUR 0 `initial` row with
+that replaced it (switch `report_gate_choose_price`), `fixed` / `choose`, then, from the picker
+test's release (`GATE_PICKER_START_AT`; Marcus, 7 Dec 2026), `choose_199` / `choose_399`, both
+halves choosing. A sale on a "Choose your price" page also carries `metadata.priceOption`
+(`tight`, `tight399`, `fair`, `support` or `custom`) beside `currentPrice`, the price paid; EUR 0 chosen there is a EUR 0 `initial` row with
 `priceOption: "free"` (no Stripe), which grants the same EUR 10 credit as the E07 gift.
 
 `essentials` (EUR 9.99) and `core` (EUR 39) are no longer sold; their buyers keep what they

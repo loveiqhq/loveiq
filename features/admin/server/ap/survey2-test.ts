@@ -15,7 +15,11 @@ import { peoplePerArm } from "@features/admin/server/dropoff-report";
 import { isPayToStartTracker } from "@features/pay-to-start/logic/journey";
 import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
 import { EXPERT_QID, isExpertYes } from "@features/survey/survey2/expert";
-import type { GatePriceArm } from "@shared/experiments/gatePriceArm";
+import {
+  GATE_PICKER_START_AT,
+  type GatePickerArm,
+  type GatePriceArm,
+} from "@shared/experiments/gatePriceArm";
 import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
@@ -25,7 +29,7 @@ import type { Table } from "./common";
 import { preBuysOf, type SubFact } from "./facts";
 import { rangeLabel, windowOf } from "./filters";
 import { fmt } from "./format";
-import { priceArmOf } from "./gate-price-test";
+import { GATE_PICKER_FROM, pickerArmOf, priceArmOf } from "./gate-price-test";
 import { median, ratio } from "./metrics";
 import type { Survey2TestCounts, SurveyQuestions } from "./survey";
 import { liveSince, proportionTest } from "./traffic";
@@ -44,6 +48,8 @@ const SINCE = liveSince(
 /** The registry's expected gain (#14: "+3 points finishing"): what the sample is sized for. */
 const EXPECTED_RISE = 0.03;
 const DAY_MS = 86_400_000;
+/** When the picker test began (ms): the price test's halves count no payment from then on. */
+const PICKER_START = Date.parse(GATE_PICKER_START_AT);
 
 /** The halves as the page names them; today's survey is the control. */
 const HALVES = [
@@ -51,11 +57,17 @@ const HALVES = [
   { key: "variant", name: "Variant · Survey 2.0", short: "Survey 2.0" },
 ] as const;
 
-/** The price test's halves (#13), as its stamp names them. */
-const PRICES: ReadonlyArray<[GatePriceArm, string]> = [
-  ["fixed", "€1.99"],
-  ["choose", "choose your price"],
-];
+/**
+ * The price tests' halves, as their stamps name them: the price test's (#13), until the picker
+ * test began, then the picker test's (Marcus, 7 Dec 2026), named as its section names them.
+ */
+const PRICES: ReadonlyArray<{ arm: GatePriceArm | GatePickerArm; name: string; picker: boolean }> =
+  [
+    { arm: "fixed", name: "€1.99", picker: false },
+    { arm: "choose", name: "choose your price", picker: false },
+    { arm: "choose_199", name: "€1.99 version", picker: true },
+    { arm: "choose_399", name: "€3.99 version", picker: true },
+  ];
 
 /** A survey finished in the range: what places it in the test and what it chose. */
 export interface Survey2Row {
@@ -273,6 +285,11 @@ export function buildSurvey2Test(input: {
     }),
     ...(expert ? {} : { note: "The expert question's answers could not be read just now." }),
   };
+  // Each price test's halves in a range that reaches it: the price test's up to the day the
+  // picker test began, the picker test's from that day.
+  const prices = PRICES.filter(({ picker }) =>
+    picker ? input.to >= GATE_PICKER_FROM : input.from <= GATE_PICKER_FROM
+  );
   const pre: Table = {
     columns: [
       { label: "Half · price", unit: "text" },
@@ -282,11 +299,15 @@ export function buildSurvey2Test(input: {
       { label: "Pre-unlock € per finisher", unit: "eur", digits: 2, info: "survey.s2Pre" },
     ],
     rows: HALVES.flatMap(({ key, short }) =>
-      PRICES.map(([arm, price]) => {
+      prices.map(({ arm, name: price, picker }) => {
         // eslint-disable-next-line security/detect-object-injection -- key is "control" or "variant".
-        const xs = byHalf[key].filter(([, r]) => priceArmOf(r) === arm);
-        // What each paid first for the pre-unlock (the price test's rule): EUR 0 is no sale.
-        const firsts = xs.flatMap(([s]) => preBuysOf(s).slice(0, 1));
+        const xs = byHalf[key].filter(([, r]) => (priceArmOf(r) ?? pickerArmOf(r)) === arm);
+        // What each paid first for the pre-unlock (the price test's rule): EUR 0 is no sale. The
+        // price test's halves stop at the picker test's start, as its own section does: from then
+        // on they met a picker.
+        const firsts = xs
+          .flatMap(([s]) => preBuysOf(s).slice(0, 1))
+          .filter(([at]) => picker || at * 1000 < PICKER_START);
         const revenue = firsts.reduce((n, [, amount]) => n + amount, 0);
         return {
           label: `${short} · ${price}`,
