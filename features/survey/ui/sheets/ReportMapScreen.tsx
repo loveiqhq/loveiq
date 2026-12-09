@@ -312,8 +312,11 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
               <div className="text-[19px] leading-6">{copy.chapters(WIZARD_CHAPTER_COUNT)}</div>
             </div>
             <div className="sheet-in flex flex-col gap-[6px]" style={order(10.4)}>
-              <span className="flex items-center gap-2">
-                <span className="inline-flex flex-none items-center gap-[5px] whitespace-nowrap rounded-full bg-[#f1ebfd] px-[9px] py-[3px] text-[11px] font-bold leading-[normal] text-[#6b5b95]">
+              {/* Below 390px the column beside the map is narrower than the pill and its lock:
+                  the lock goes under the pill, and on the narrowest phones the pill's words wrap,
+                  so the screen never scrolls sideways (320px ran 45px past its edge). */}
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="inline-flex min-w-0 items-center gap-[5px] rounded-full bg-[#f1ebfd] px-[9px] py-[3px] text-[11px] font-bold leading-[normal] text-[#6b5b95]">
                   <PriceTag size={13} />
                   {copy.choose}
                 </span>

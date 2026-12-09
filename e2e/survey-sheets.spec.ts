@@ -403,6 +403,25 @@ test.describe("Survey: the sheets between questions", () => {
     ).toBeVisible();
   });
 
+  // On a 320px phone with the cookie banner still up (its height in --liq-consent-h): the map
+  // never scrolls sideways, and its Previous and Next sit above the banner.
+  test("report map: fits a 320px phone and clears the cookie banner", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await onQuestion(page, ASKED.length - 4, undefined, "control", true);
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("--liq-consent-h", "200px")
+    );
+    await next(page).click();
+    const root = sheetRoot(page, "reportMap");
+    await expect(root.getByRole("dialog")).toBeVisible();
+    const body = await root
+      .locator(".overflow-y-auto")
+      .evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(body.scroll).toBeLessThanOrEqual(body.client);
+    const nextBox = (await root.getByRole("button", { name: "Next", exact: true }).boundingBox())!;
+    expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(568 - 200);
+  });
+
   // Mark's "How to read your report" (#all-loveiq, 8 Dec 2026): "replace the current one that
   // shows a price". The Light Report's chapters carry a price tag, and the legend says the reader
   // chooses the price.

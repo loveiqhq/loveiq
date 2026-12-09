@@ -6,7 +6,8 @@
  * what EUR 1.99 opens stay the same in both (his answers 1, 2, 4 and 5).
  *
  * ONE ARM FOR THE WHOLE RUN, decided before the survey ends (Fatih, 14 Nov). Two of Mark's
- * sheets promise the page's free archetype (the halfway sheet and the report map), and so do
+ * sheets promised the page's free archetype (the halfway sheet, out of the survey since 25 Nov,
+ * and the report map, his "How to read your report" for Choose your price since 8 Dec), and so do
  * the pre-report wizard's map and the report's menu during the tour once they follow it. A
  * reader on today's page must never be told the archetype is free, so all of it follows
  * this one arm: the survey's sheets, the wizard, the tour's menu and the gate itself. Since
