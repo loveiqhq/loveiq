@@ -8,6 +8,9 @@ interface ScaleQuestionProps {
   question: SurveyQuestion;
   value: number | null;
   onChange: (value: number) => void;
+  /** The scale's two ends: 1 to 7 on every question of the main survey. */
+  min?: number;
+  max?: number;
 }
 
 /**
@@ -18,6 +21,22 @@ interface ScaleQuestionProps {
  */
 const RING_PX = [46, 38, 31, 27, 31, 38, 46] as const;
 const PHONE_RING_PX = [34, 29, 24, 21, 24, 29, 34] as const;
+
+/**
+ * Ring diameters for a scale of any length (the Libido Blueprint's run 0 to 8 and 1 to 5): each point
+ * takes the 7-point size at its distance from the middle, so 7 points stay exactly as drawn.
+ */
+export function ringSizes(points: number, sizes: readonly number[]): number[] {
+  const half = sizes.slice(Math.floor(sizes.length / 2)); // middle to end
+  const steps = half.length - 1;
+  const mid = (points - 1) / 2;
+  return Array.from({ length: points }, (_, i) => {
+    const at = mid > 0 ? (Math.abs(i - mid) / mid) * steps : 0;
+    const lo = Math.floor(at);
+    const hi = Math.min(lo + 1, steps);
+    return Math.round(half[lo]! + (half[hi]! - half[lo]!) * (at - lo));
+  });
+}
 
 function splitHoverState(raw: string): { title: string; description: string | null } {
   const colonIndex = raw.indexOf(":");
@@ -43,7 +62,12 @@ function getValueExplanation(value: number, question: SurveyQuestion): string | 
   return null;
 }
 
-const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange }) => {
+const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange, min = 1, max = 7 }) => {
+  const points = max - min + 1;
+  const rings = ringSizes(points, RING_PX);
+  const phoneRings = ringSizes(points, PHONE_RING_PX);
+  // The hairline runs from the first ring's centre to the last one's.
+  const inset = `calc(100% / ${points * 2})`;
   const selectedLabel = value !== null ? getValueLabel(value, question) : "";
   const selectedExplanation = value !== null ? getValueExplanation(value, question) : null;
 
@@ -57,16 +81,17 @@ const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange }) =>
         <div className="relative flex h-12 items-center" data-no-swipe>
           <div
             aria-hidden
-            className="pointer-events-none absolute left-[calc(100%/14)] right-[calc(100%/14)] top-1/2 h-px -translate-y-1/2 bg-[rgba(22,16,33,0.09)]"
+            className="pointer-events-none absolute top-1/2 h-px -translate-y-1/2 bg-[rgba(22,16,33,0.09)]"
+            style={{ left: inset, right: inset }}
           >
             <div
               className="h-full bg-[#6b5b95] transition-[width] duration-300 ease-out"
-              style={{ width: value ? `${((value - 1) / 6) * 100}%` : "0%" }}
+              style={{ width: value !== null ? `${((value - min) / (points - 1)) * 100}%` : "0%" }}
             />
           </div>
 
-          {RING_PX.map((ring, i) => {
-            const v = i + 1;
+          {rings.map((ring, i) => {
+            const v = min + i;
             const isSelected = v === value;
             const isLit = value !== null && v <= value;
 
@@ -74,12 +99,12 @@ const ScaleQuestion: FC<ScaleQuestionProps> = ({ question, value, onChange }) =>
               <button
                 key={v}
                 type="button"
-                aria-label={`${v} of 7`}
+                aria-label={`${v} of ${max}`}
                 aria-pressed={isSelected}
                 onClick={() => onChange(v)}
                 className="group relative z-10 flex h-12 flex-1 cursor-pointer items-center justify-center focus-visible:outline-none"
                 style={
-                  { "--ring": `${ring}px`, "--ring-sm": `${PHONE_RING_PX[i]}px` } as CSSProperties
+                  { "--ring": `${ring}px`, "--ring-sm": `${phoneRings[i]}px` } as CSSProperties
                 }
               >
                 <span
