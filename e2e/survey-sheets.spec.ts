@@ -349,11 +349,13 @@ test.describe("Survey: the sheets between questions", () => {
     await expect(root).toContainText("3 questions left");
     await expect(root).toContainText("6 Parts,");
     await expect(root).toContainText("17 Chapters");
-    // Readable on a desktop: from 640px two columns, 398.5px at zoom 1, drawn at 0.65 to 1.2
-    // (Mark, 12 Nov and 9 Dec); 156px on a phone.
+    // On a desktop the board's one column, 202px at zoom 1, drawn as large as the window's
+    // height lets it, 0.46 to 1.2 (Mark, 12 Nov and the sync of 10 Dec); 156px on a phone.
     const map = (await root.locator("[data-report-map] > div").boundingBox())!;
-    if (page.viewportSize()!.width >= 640) expect(map.width).toBeGreaterThanOrEqual(230);
-    else expect(map.width).toBeLessThan(160);
+    if (page.viewportSize()!.width >= 640) {
+      expect(map.width).toBeGreaterThanOrEqual(202 * 0.46 - 1);
+      expect(map.width).toBeLessThanOrEqual(202 * 1.2 + 1);
+    } else expect(map.width).toBeLessThan(160);
     // Slower again since Mark's third review (15 Nov: "Slow down all the animations"): the
     // screen fades in over 0.45s, and the six parts arrive over 100ms apart, each over 0.5s.
     await expect(root.getByRole("dialog")).toHaveCSS("animation-duration", "0.45s");
@@ -424,10 +426,15 @@ test.describe("Survey: the sheets between questions", () => {
   });
 
   // Mark, 9 Dec 2026, on a desktop: "It is scrollable and then the shadow cuts off on the left of
-  // the element." From 640px the card sets its parts in two columns and takes the room the
-  // screen leaves it (0.65 to 1.2): a laptop's window does not scroll, and the shadow has room.
-  test("report map on a desktop: two columns, no scroll, the shadow whole", async ({ page }) => {
-    test.skip(page.viewportSize()!.width < 640, "a phone keeps the board's one column");
+  // the element." At the sync on 10 Dec he asked for the map in one column, as it was, not
+  // scrollable, with the shadow as it is. From 640px the card keeps the board's one column and
+  // takes the height under the heading (0.46 to 1.2): a laptop's window does not scroll, and the
+  // shadow has room.
+  test("report map on a desktop: one column, no scroll, the shadow whole", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(page.viewportSize()!.width < 640, "a phone keeps the board's one column at its size");
     await page.setViewportSize({ width: 1366, height: 650 });
     await onQuestion(page, ASKED.length - 4, undefined, "control", true);
     await next(page).click();
@@ -443,24 +450,50 @@ test.describe("Survey: the sheets between questions", () => {
       expect(box.scroll).toBeLessThanOrEqual(box.client);
       const r = (await region.boundingBox())!;
       const c = (await card.boundingBox())!;
-      const zoom = c.width / 398.5;
-      expect(zoom).toBeGreaterThanOrEqual(0.64);
+      const zoom = c.width / 202;
+      expect(zoom).toBeGreaterThanOrEqual(0.45);
       expect(zoom).toBeLessThanOrEqual(1.21);
       // The shadow: its 44px blur beside the card, 10px down and 44px under it, at the zoom.
       expect(c.x - r.x).toBeGreaterThanOrEqual(44 * zoom);
       expect(r.y + r.height - (c.y + c.height)).toBeGreaterThanOrEqual(54 * zoom);
+      // Every chapter name the phone shows whole is whole here too, however small: the board
+      // cuts only "3 Highest Scoring Archetypes".
+      const cut = await card
+        .locator("[data-map-row] > span.truncate")
+        .evaluateAll((spans) =>
+          spans.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent ?? "")
+        );
+      expect(cut.filter((name) => !name.startsWith("3 Highest Scoring"))).toEqual([]);
+      return zoom;
     };
-    await fits();
-    // Parts 5 and 6 stand beside parts 1 to 4.
+    const small = await fits();
+    // One column: part 5 starts under part 4, at its left.
     const parts = card.locator(":scope > .sheet-in");
-    const first = (await parts.nth(0).boundingBox())!;
+    const fourth = (await parts.nth(3).boundingBox())!;
     const fifth = (await parts.nth(4).boundingBox())!;
-    expect(fifth.x).toBeGreaterThan(first.x + first.width / 2);
-    expect(fifth.y).toBeLessThan(first.y + first.height);
-    // A big window: Mark's 12 Nov size, 1.2.
-    await page.setViewportSize({ width: 1440, height: 1100 });
-    await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(398.5 * 1.19);
+    expect(Math.abs(fifth.x - fourth.x)).toBeLessThan(1);
+    expect(fifth.y).toBeGreaterThanOrEqual(fourth.y + fourth.height - 1);
+    // A 13-inch laptop's window draws it larger, and still nothing scrolls.
+    await page.setViewportSize({ width: 1440, height: 790 });
+    await expect
+      .poll(async () => (await card.boundingBox())!.width)
+      .toBeGreaterThan(202 * small + 10);
     await fits();
+    // A big window: Mark's 12 Nov size, 1.2.
+    await page.setViewportSize({ width: 1440, height: 1300 });
+    await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(202 * 1.19);
+    await fits();
+    // Mark at the sync, 10 Dec: "Why is it scrollable again?" At 1280x600 the smallest map is a
+    // pixel taller than the screen, and where the map is fitted no scroll bar is drawn. A window
+    // 500px tall or less scrolls the map at 1.2 and keeps its bar. Playwright's Firefox hides
+    // every scroll bar itself (scrollbar-width "none" on any element), so it can't tell them apart.
+    if (browserName === "firefox") return;
+    const bar = () =>
+      region.evaluate((el) => getComputedStyle(el).getPropertyValue("scrollbar-width"));
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await expect.poll(bar).toBe("none");
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await expect.poll(bar).toBe("auto");
   });
 
   // Mark's "How to read your report" (#all-loveiq, 8 Dec 2026): "replace the current one that
