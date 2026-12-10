@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const send = vi.fn();
 
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => send(...args) };
-  },
+vi.mock("@shared/emails/mailer", () => ({
+  getMailer: () => ({ emails: { send: (...args: unknown[]) => send(...args) } }),
+  sesKeysSet: () => Boolean(process.env.SES_ACCESS_KEY_ID && process.env.SES_SECRET_ACCESS_KEY),
+  fromAddress: () => "LoveIQ <hello@loveiq.org>",
 }));
 
 vi.mock("@shared/observability/logger", () => ({
@@ -23,11 +23,13 @@ const OPEN = `https://www.loveiq.org/mira/guide/open?t=${TOKEN}`;
 
 beforeEach(() => {
   send.mockReset();
-  delete process.env.RESEND_API_KEY;
+  delete process.env.SES_ACCESS_KEY_ID;
+  delete process.env.SES_SECRET_ACCESS_KEY;
 });
 
 afterEach(() => {
-  delete process.env.RESEND_API_KEY;
+  delete process.env.SES_ACCESS_KEY_ID;
+  delete process.env.SES_SECRET_ACCESS_KEY;
 });
 
 describe("guideConfirmationEmail", () => {
@@ -82,7 +84,8 @@ describe("sendGuideConfirmationEmail", () => {
   });
 
   it("sends to the buyer, from the stamped origin, tagged as the guide", async () => {
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test-key-id";
+    process.env.SES_SECRET_ACCESS_KEY = "test-secret";
     send.mockResolvedValue({ data: { id: "e1" }, error: null });
     expect(await sendGuideConfirmationEmail(input)).toBe(true);
     const message = send.mock.calls[0][0] as {
@@ -101,15 +104,17 @@ describe("sendGuideConfirmationEmail", () => {
   });
 
   it("falls back to the site's own address for an origin that is not ours", async () => {
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test-key-id";
+    process.env.SES_SECRET_ACCESS_KEY = "test-secret";
     send.mockResolvedValue({ data: { id: "e1" }, error: null });
     await sendGuideConfirmationEmail({ ...input, origin: "https://evil.example" });
     const message = send.mock.calls[0][0] as { html: string };
     expect(message.html).not.toContain("evil.example");
   });
 
-  it("reports false when Resend refuses or throws", async () => {
-    process.env.RESEND_API_KEY = "re_test";
+  it("reports false when the mailer refuses or throws", async () => {
+    process.env.SES_ACCESS_KEY_ID = "test-key-id";
+    process.env.SES_SECRET_ACCESS_KEY = "test-secret";
     send.mockResolvedValue({ data: null, error: { message: "nope" } });
     expect(await sendGuideConfirmationEmail(input)).toBe(false);
     send.mockRejectedValue(new Error("down"));
