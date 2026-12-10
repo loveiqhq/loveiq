@@ -36,7 +36,7 @@ import { useIsV4 } from "./v3/V3Chapter";
  * 961:333's closed padlock is this same drawing in the same grey.
  *
  * Two more, only while the tour runs before Mark's new EUR 1.99 page (Mark, 13 Nov: the menu
- * must name the offer as the survey's report map does, logic/lightReportMap.ts):
+ * must name the offer as the survey's report map did in his 50/50, logic/lightReportMap.ts):
  * - `free_pill`  — the Core Archetype, which that page shows for free: the map's green Free.
  * - `price_pill` — a Light Report chapter: the map's violet chip with the EUR 1.99 price.
  */

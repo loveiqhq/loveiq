@@ -14,6 +14,7 @@ import {
   sheetBeforeQuestion,
   sheetsShownFor,
   SCIENCE_QID,
+  CHOOSE_PRICE_SHEETS,
   GATE_TEST_SHEETS,
   SURVEY_SHEETS,
   SURVEY_SHEET_IDS,
@@ -106,12 +107,21 @@ describe("where the sheets open", () => {
   });
 });
 
-// Mark's 50/50 of his new EUR 1.99 page (16 Nov): two sheets tell what EUR 1.99 opens, each
-// half in its page's words (SurveyEngine.sheets.test.tsx), and they run only with the test.
-describe("the sheets that belong to Mark's 50/50", () => {
-  it("are the halfway sheet and the report map, both priced", () => {
-    expect([...GATE_TEST_SHEETS]).toEqual(["halfway", "reportMap"]);
-    for (const id of GATE_TEST_SHEETS)
+// Mark's 50/50 of his new EUR 1.99 page (16 Nov): the halfway sheet tells what EUR 1.99 opens,
+// each half in its page's words (SurveyEngine.sheets.test.tsx), and runs only with the test.
+// The report map left it on 8 Dec 2026 for Mark's "How to read your report", which tells the
+// reader they choose their price: it runs only while Choose your price does.
+describe("the sheets tied to a price page", () => {
+  it("Mark's 50/50 keeps the halfway sheet alone", () => {
+    expect([...GATE_TEST_SHEETS]).toEqual(["halfway"]);
+  });
+
+  it("Choose your price has the report map", () => {
+    expect([...CHOOSE_PRICE_SHEETS]).toEqual(["reportMap"]);
+  });
+
+  it("are all priced, so a reader who paid before the survey never meets one", () => {
+    for (const id of [...GATE_TEST_SHEETS, ...CHOOSE_PRICE_SHEETS])
       expect(SURVEY_SHEETS.find((s) => s.id === id)!.priced, id).toBe(true);
   });
 });

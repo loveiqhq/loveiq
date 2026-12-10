@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import ReportMapScreen, {
+  FIT_SLACK,
+  MAP_ZOOM_MAX,
+  MAP_ZOOM_MIN,
+  fitMapZoom,
+} from "@features/survey/ui/sheets/ReportMapScreen";
+
+/**
+ * Mark at the sync, 10 Dec 2026, on the map in two columns: "we've had versions where this entire
+ * element with all the chapters was in one view … now it's like move to two columns. It's quite
+ * confusing now." He asked for one column, not scrollable, and the shadow as it is ("The shadow
+ * looks great"). So from 640px the card is production's one column again and takes the height
+ * under the heading: up to 1.2 (his 12 Nov size), down to 0.46, where its chapter names are as
+ * small as the report wizard draws the same list on a short window. A fit to the pixel can round
+ * over by one and show a scroll bar with nothing to scroll, so a little is left spare.
+ */
+describe("fitMapZoom", () => {
+  const natural = 800;
+
+  it("draws the map at the height left to it, a little spare", () => {
+    expect(fitMapZoom(560 + FIT_SLACK, natural)).toBeCloseTo(0.7);
+    expect(FIT_SLACK).toBeGreaterThan(0);
+  });
+
+  it("stops at 1.2 on a big window", () => {
+    expect(fitMapZoom(2000, natural)).toBe(MAP_ZOOM_MAX);
+    expect(MAP_ZOOM_MAX).toBe(1.2);
+  });
+
+  it("goes down to 0.46 before the screen scrolls", () => {
+    expect(fitMapZoom(400 + FIT_SLACK, natural)).toBeCloseTo(0.5);
+    expect(fitMapZoom(300, natural)).toBe(MAP_ZOOM_MIN);
+    expect(MAP_ZOOM_MIN).toBe(0.46);
+  });
+
+  it("keeps 1.2 while the map has no size to go by", () => {
+    expect(fitMapZoom(300, 0)).toBe(MAP_ZOOM_MAX);
+  });
+});
+
+/** jsdom lays nothing out, so the screen's region, its map and a ResizeObserver are played. */
+const NATURAL_HEIGHT = 800; // the map at zoom 1, the room under its card included
+const MAP_TOP = 150; // the band, the heading and the row's top margin
+let regionHeight = 700;
+let wide = true;
+let short = false;
+let resize: (() => void) | null = null;
+
+// The layout below draws the map at the zoom in force: 1.2, the class's own default, until the
+// screen sets one. The tests read only what the screen set: 0 when it set nothing.
+const zoomOf = (el: HTMLElement) => Number(el.style.getPropertyValue("--map-zoom")) || MAP_ZOOM_MAX;
+const zoomSet = (el: HTMLElement) => Number(el.style.getPropertyValue("--map-zoom"));
+const rect = (top: number, width: number, height: number) =>
+  ({ x: 0, y: top, top, left: 0, right: width, bottom: top + height, width, height }) as DOMRect;
+const mapEl = () => document.querySelector<HTMLElement>("[data-report-map]")!;
+
+function mapScreen(open = true) {
+  return (
+    <ReportMapScreen
+      open={open}
+      left={3}
+      progressIndex={58}
+      total={62}
+      onNext={() => {}}
+      onPrevious={() => {}}
+      onDismiss={() => {}}
+    />
+  );
+}
+
+describe("the report map on a desktop", () => {
+  beforeEach(() => {
+    regionHeight = 700;
+    wide = true;
+    short = false;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      if (this instanceof HTMLElement && this.hasAttribute("data-report-map")) {
+        const zoom = zoomOf(this);
+        return rect(MAP_TOP, 198 * zoom, NATURAL_HEIGHT * zoom);
+      }
+      return rect(0, 0, 0);
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      return this.getAttribute("role") === "region" ? regionHeight : 0;
+    });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {
+          resize = null;
+        }
+      }
+    );
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: media.includes("min-width") ? wide : short,
+      media,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    resize = null;
+  });
+
+  it("takes the height the heading and the footer leave it, less the spare, so nothing scrolls", () => {
+    render(mapScreen());
+    expect(zoomSet(mapEl())).toBeCloseTo((700 - MAP_TOP - FIT_SLACK) / NATURAL_HEIGHT);
+  });
+
+  it("fits again when the window changes, from 0.46 up to 1.2", () => {
+    render(mapScreen());
+    regionHeight = 1400;
+    act(() => resize!());
+    expect(zoomSet(mapEl())).toBe(MAP_ZOOM_MAX);
+    regionHeight = 300;
+    act(() => resize!());
+    expect(zoomSet(mapEl())).toBe(MAP_ZOOM_MIN);
+  });
+
+  it("on a phone on its side, which scrolls as production did, keeps the class's 1.2", () => {
+    short = true;
+    regionHeight = 300;
+    render(mapScreen());
+    expect(mapEl().style.getPropertyValue("--map-zoom")).toBe("");
+  });
+
+  it("leaves a phone to its classes", () => {
+    wide = false;
+    render(mapScreen());
+    expect(mapEl().style.getPropertyValue("--map-zoom")).toBe("");
+  });
+
+  it("stops watching the window once the screen closes", () => {
+    const { rerender } = render(mapScreen());
+    expect(resize).not.toBeNull();
+    rerender(mapScreen(false));
+    expect(resize).toBeNull();
+  });
+
+  // Drawn under 0.7, Chrome sets the chapter names a touch wider than the zoom: at 198px "What
+  // Shaped This Report" and "Curiosity & Relationship Form" were cut, which the phone shows whole.
+  it("keeps the board's one column at every width, 4px wider on a desktop", () => {
+    render(mapScreen());
+    const card = mapEl().firstElementChild!;
+    expect(card.className).toMatch(/(^| )w-\[198px\]( |$)/);
+    expect(card.className).toMatch(/(^| )sm:w-\[202px\]( |$)/);
+    expect(card.className).not.toMatch(/columns-/);
+    expect(card.children).toHaveLength(6);
+  });
+
+  // Mark at the sync, 10 Dec, seeing a scroll bar that barely moved: "Why is it scrollable
+  // again?" A window shorter than the smallest map needs (about 600px) is a few pixels taller
+  // than its screen, and Chrome then draws a whole bar for them. Where the map is fitted no bar
+  // is drawn; a screen 500px tall or less, which does scroll, keeps it.
+  it("draws no scroll bar wherever the map is fitted to the window", () => {
+    render(mapScreen());
+    const region = document.querySelector('[role="region"]')!;
+    const fitted = "[@media(min-width:640px)_and_(min-height:501px)]";
+    expect(region.className).toContain(`${fitted}:[scrollbar-width:none]`);
+    expect(region.className).toContain(`${fitted}:[&::-webkit-scrollbar]:hidden`);
+    expect(region.className).toMatch(/(^| )overflow-y-auto( |$)/);
+  });
+
+  // A scroll box clips sideways as well: the shadow (10px down, 44px blur, at most 1.2) needs
+  // ~53px beside the card and ~65px under it before the screen's edge or its footer.
+  it("keeps the card's shadow inside the screen", () => {
+    render(mapScreen());
+    const map = mapEl();
+    expect(map.className).toMatch(/(^| )sm:pb-\[48px\]( |$)/);
+    const row = map.parentElement!.parentElement!;
+    expect(row.className).toMatch(/(^| )sm:pl-14( |$)/);
+    expect(document.querySelector("h1")!.parentElement!.className).toMatch(/(^| )sm:pl-14( |$)/);
+  });
+});

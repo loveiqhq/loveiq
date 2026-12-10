@@ -8,13 +8,15 @@
  * question too early for it, so only one C13 half would see it (the test has ended since, and
  * every new run is asked the order where it opens); 4 and 6 with Mark's 50/50 of
  * his new EUR 1.99 page, when both halves meet them, each in its page's words (surveySheets.ts,
- * Mark 16 Nov).
+ * Mark 16 Nov). Since 8 Dec 2026, 6 is Mark's "How to read your report" and runs with Choose
+ * your price instead.
  */
 
 import { areFeaturesEnabled, type SystemFlagKey } from "@shared/flags/system-flags";
 import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
 import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import {
+  CHOOSE_PRICE_SHEETS,
   GATE_TEST_SHEETS,
   parseSheetsPreview,
   RETIRED_SHEETS,
@@ -32,13 +34,15 @@ export const SURVEY_SHEET_SWITCHES = {
 } as const satisfies Record<SurveySheetId, SystemFlagKey>;
 
 /**
- * The sheets whose switch is on, in Mark's order. The two that tell what EUR 1.99 opens
- * (GATE_TEST_SHEETS) are Mark's 50/50's, so they also need its switch,
- * `report_gate_archetype_reveal`, whatever their own say: they run with a test, never alone.
- * And never while `report_gate_choose_price` is on: Choose your price retired that test, and
- * every reader then chooses their price, so nothing in them is true of their page (Fatih 24 Nov
- * for the half that chose then; both halves in the picker test, Marcus 7 Dec). SurveyEngine
- * leaves them out too, whatever a preview asks.
+ * The sheets whose switch is on, in Mark's order, each with its price page:
+ * - the one that tells what EUR 1.99 opens (GATE_TEST_SHEETS) is Mark's 50/50's, so it also
+ *   needs that test's switch, `report_gate_archetype_reveal`, and never runs while
+ *   `report_gate_choose_price` is on: Choose your price retired the test, and every reader then
+ *   chooses their price, so nothing in it is true of their page (Fatih 24 Nov for the half that
+ *   chose then; both halves in the picker test, Marcus 7 Dec);
+ * - the one that tells the reader they choose their price (CHOOSE_PRICE_SHEETS, Mark's "How to
+ *   read your report", 8 Dec) runs only while `report_gate_choose_price` is on.
+ * SurveyEngine applies the same rule to the visit's own `gatePrice`, whatever a preview asks.
  */
 export async function enabledSurveySheets(): Promise<SurveySheetId[]> {
   // One read for the eight switches, not eight (areFeaturesEnabled).
@@ -50,23 +54,29 @@ export async function enabledSurveySheets(): Promise<SurveySheetId[]> {
     ],
     false
   );
-  const testOn = on[SURVEY_SHEET_IDS.length] === true && on[SURVEY_SHEET_IDS.length + 1] !== true;
+  const choosePrice = on[SURVEY_SHEET_IDS.length + 1] === true;
+  const testOn = on[SURVEY_SHEET_IDS.length] === true && !choosePrice;
   return SURVEY_SHEET_IDS.filter(
-    (id, i) => on[i] === true && (testOn || !GATE_TEST_SHEETS.has(id))
+    (id, i) =>
+      on[i] === true &&
+      (testOn || !GATE_TEST_SHEETS.has(id)) &&
+      (choosePrice || !CHOOSE_PRICE_SHEETS.has(id))
   );
 }
 
 /**
  * Whether this visit's reader will choose their price (Choose your price, gatePriceArm.ts): its
- * switch, or a `?price=1` preview on dev, previews and staging, never production. The engine
- * then skips the two sheets that tell what EUR 1.99 opens, for every reader: nothing in them is
- * true of the picker (Fatih, 24 Nov 2026). Off on any failure.
+ * switch, or a `?price=1` preview on dev, previews and staging, and on the production build the
+ * end-to-end tests run against (SURVEY_SHEETS_PREVIEW=1, as for `?sheets=`), never production.
+ * The engine then skips the sheet that tells what EUR 1.99 opens and shows the one that tells
+ * the reader they choose (surveySheets.ts). Off on any failure.
  */
 export async function gatePriceTestForVisit(
   preview: string | string[] | undefined
 ): Promise<boolean> {
   const param = Array.isArray(preview) ? preview[0] : preview;
-  if (isNonProdDeploy() && param === "1") return true;
+  const previewable = isNonProdDeploy() || process.env.SURVEY_SHEETS_PREVIEW === "1";
+  if (previewable && param === "1") return true;
   return isGatePriceEnabled().catch(() => false);
 }
 

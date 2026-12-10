@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import ContactSection from "@features/about/ui/ContactSection";
 import { track } from "@features/analytics/client";
@@ -29,11 +29,17 @@ function fillAndSubmit() {
   fireEvent.click(screen.getByRole("button", { name: /submit/i }));
 }
 
-/** Fills in the form, passes the captcha and sends it; returns the check under "Message Sent!". */
+/**
+ * Fills in the form, passes the captcha and sends it; returns the check under "Message Sent!".
+ * It returns once the message's effect has run. That effect scrolls the message into view, then
+ * moves focus to it, after the render that shows it, and on a busy machine findByRole can find
+ * the message in between: both scroll tests then saw no scroll (the full suite, 9 Dec 2026).
+ */
 async function sendMessage() {
   fillAndSubmit();
   const sent = await screen.findByRole("status");
   expect(sent).toHaveTextContent("Message Sent!");
+  await waitFor(() => expect(document.activeElement, "focus never reached it").toBe(sent));
   const check = sent.querySelector("svg path");
   if (!(check instanceof SVGElement)) throw new Error("no check in the sent circle");
   return check;

@@ -47,7 +47,7 @@ describe("the chapter menu while the tour runs before the EUR 1.99 page", () => 
     expect(withAccess("light", "free")).toEqual([]);
   });
 
-  it("row for row as the survey's report map (Q59) draws it", () => {
+  it("row for row as the survey's report map (Q59) drew it in Mark's 50/50", () => {
     for (const id of ids)
       expect(tourFirstNavAccess(id, "light"), id).toBe(asTheMap[mapRowKind(id)]);
   });
