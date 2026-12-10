@@ -31,8 +31,9 @@
  *                              needed: shared/http/cron-platform.ts; crons_on_vercel retired 6 Dec 2026)
  *   guide_paywall              — when ON, production sells the body confidence guide
  *                              (/mira/guide, €3.99): only buyers read it, anyone else goes
- *                              to its landing page (read default OFF, no row needed; non-prod builds
- *                              always sell it: features/guide-purchase/server/paywall.ts)
+ *                              to its landing page (20261210200000, seeded ON; read default OFF,
+ *                              which makes it free; non-prod builds always sell it:
+ *                              features/guide-purchase/server/paywall.ts)
  *   guide_specialists          — when ON, production shows the guide's specialist lead form
  *                              (read default OFF, no row needed; non-prod builds always show it)
  *
