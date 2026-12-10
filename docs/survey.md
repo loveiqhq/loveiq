@@ -331,9 +331,12 @@ with a "Keep going" that carries on. The rules are in
   id `reportMap`, its switch and its spots, so AP › Survey and PostHog read it on the same row
   from its deploy. `?sheets=all&price=1` previews it on dev and staging, and on the production
   build the end-to-end tests run (`SURVEY_SHEETS_PREVIEW=1`). On a desktop (from 640px) the map
-  sets its parts in two columns and takes the room the screen leaves it, 0.65 to 1.2 times the
-  board's size, so the screen doesn't scroll and the card's shadow isn't cut (Mark, 9 Dec: "It is
-  scrollable and then the shadow cuts off on the left"). Only a window too short for 0.65 scrolls.
+  keeps the board's one column (Mark at the sync, 10 Dec: one column, not scrollable, the shadow as
+  it is) and takes the height the screen leaves it under the heading, 0.46 to 1.2 times the board's
+  size, so the screen doesn't scroll and the card's shadow isn't cut (Mark, 9 Dec: "It is
+  scrollable and then the shadow cuts off on the left"). Only a window under about 600px tall
+  scrolls, and above 500px it draws no scroll bar (Mark at the sync: "Why is it scrollable
+  again?").
 - **The State of Desire tick.** Mark, 13 Nov: "just record the tick for now"; he sends the study
   by hand. A tick is kept for its run (`loveiq-survey-desire-tick`) and sent with the answers
   (`stateOfDesireTicked`); the submission's #incoming-surveys message then says "State of

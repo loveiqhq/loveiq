@@ -33,36 +33,32 @@ const MAP_OFFER: LightMapOffer = "price";
  * scroll, and the scroll box cut the card's shadow at its left edge (Mark, 9 Dec: "It is
  * scrollable and then the shadow cuts off on the left of the element").
  *
- * One column at 1.2 is 900px tall, more than a laptop's window leaves it (measured 9 Dec: the
- * screen scrolled 342px on a 13-inch laptop, 172px on a 1080p screen), and shrunk to fit it was
- * smaller than on a phone. So from 640px the card sets its parts in two columns, 1 to 4 and 5
- * to 6 (Fatih, 9 Dec), and takes the room the screen leaves it, up to 1.2 and down to 0.65 as
- * the wizard's own map does (mapZoom in WizardReportMap.tsx): the height under the heading, and
- * the width beside a legend no narrower than a phone's. Only a window too short even for 0.65
- * scrolls. A screen 500px tall or less (a phone on its side) scrolls as it did, its legend held
- * beside the map, so there only the width limits the map. The zoom is set in --map-zoom, which
+ * Two columns then fitted laptops at a larger size (9 Dec), but at the sync on 10 Dec Mark asked
+ * for the element as production had it, all its chapters in one column, not scrollable, with the
+ * shadow as it is. So from 640px the map keeps the board's one column and takes the height under
+ * the heading, up to 1.2 and down to 0.46, where its 10px chapter names are drawn at 4.6px: as
+ * small as the report wizard draws the same list on a short window (7px names at its floor of
+ * 0.65, mapZoom in WizardReportMap.tsx). Measured 10 Dec: 0.90 on a 1080p screen, 0.70 on a
+ * 13-inch laptop, 0.52 at 1366x650; only a window under about 600px tall scrolls, and it draws
+ * no scroll bar (see the region below). A screen 500px tall or less (a phone on its side)
+ * scrolls at 1.2 with its legend held, as production did. The zoom is set in --map-zoom, which
  * only the desktop class reads.
  */
 const MAP_ZOOM_CLASS = "[zoom:0.7872] sm:[zoom:var(--map-zoom,1.2)]";
 export const MAP_ZOOM_MAX = 1.2;
-export const MAP_ZOOM_MIN = 0.65;
-/** The legend's narrowest column beside a desktop's map: about a phone's (178px at 390). */
-export const LEGEND_MIN_WIDTH = 180;
+export const MAP_ZOOM_MIN = 0.46;
+/**
+ * Pixels left spare under the map. A fit to the pixel can round over by one, and the screen then
+ * shows a scroll bar with nothing to scroll.
+ */
+export const FIT_SLACK = 2;
 const DESKTOP_QUERY = "(min-width: 640px)";
 const SHORT_QUERY = "(max-height: 500px)";
 
-interface Box {
-  width: number;
-  height: number;
-}
-
-/** The map's zoom for the `room` left to it, `natural` being its size at zoom 1. */
-export function fitMapZoom(room: Box, natural: Box): number {
-  const byHeight = natural.height > 0 ? room.height / natural.height : Infinity;
-  const byWidth = natural.width > 0 ? room.width / natural.width : Infinity;
-  const fit = Math.min(byHeight, byWidth);
-  if (!Number.isFinite(fit)) return MAP_ZOOM_MAX;
-  return Math.min(MAP_ZOOM_MAX, Math.max(MAP_ZOOM_MIN, fit));
+/** The map's zoom for the height `room` left to it, `natural` being its height at zoom 1. */
+export function fitMapZoom(room: number, natural: number): number {
+  if (!(natural > 0)) return MAP_ZOOM_MAX;
+  return Math.min(MAP_ZOOM_MAX, Math.max(MAP_ZOOM_MIN, (room - FIT_SLACK) / natural));
 }
 
 const PART_LABEL: CSSProperties = {
@@ -288,7 +284,7 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
   const regionRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<HTMLDivElement | null>(null);
-  // From 640px the map takes the room left to it (MAP_ZOOM_CLASS). It is measured before the
+  // From 640px the map takes the height left to it (MAP_ZOOM_CLASS). It is measured before the
   // screen is painted, and again when the window or the heading changes size (a font arriving
   // can re-wrap the heading). The map itself is not watched: its own zoom changes its size.
   useLayoutEffect(() => {
@@ -305,29 +301,17 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
     ) {
       return;
     }
-    const px = (value: string) => parseFloat(value) || 0;
     const fit = () => {
-      if (!window.matchMedia(DESKTOP_QUERY).matches) {
+      if (!window.matchMedia(DESKTOP_QUERY).matches || window.matchMedia(SHORT_QUERY).matches) {
         map.style.removeProperty("--map-zoom");
         return;
       }
       const zoom = Number(map.style.getPropertyValue("--map-zoom")) || MAP_ZOOM_MAX;
       const drawn = map.getBoundingClientRect();
-      const rowStyle = getComputedStyle(row);
       const top = drawn.top - region.getBoundingClientRect().top + region.scrollTop;
-      const room = {
-        height: window.matchMedia(SHORT_QUERY).matches
-          ? Infinity
-          : region.clientHeight - top - px(rowStyle.marginBottom),
-        width:
-          row.clientWidth -
-          px(rowStyle.paddingLeft) -
-          px(rowStyle.paddingRight) -
-          px(rowStyle.columnGap) -
-          LEGEND_MIN_WIDTH,
-      };
-      const natural = { width: drawn.width / zoom, height: drawn.height / zoom };
-      map.style.setProperty("--map-zoom", String(fitMapZoom(room, natural)));
+      const room =
+        region.clientHeight - top - (parseFloat(getComputedStyle(row).marginBottom) || 0);
+      map.style.setProperty("--map-zoom", String(fitMapZoom(room, drawn.height / zoom)));
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -349,13 +333,17 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
       noSwipe
     >
       {/* A region the keyboard can reach, so the arrows and Page Down scroll it once focus has
-          moved on from the heading (Tab otherwise only cycles Previous and Next). */}
+          moved on from the heading (Tab otherwise only cycles Previous and Next). Where the map
+          is fitted to the window it draws no scroll bar (Mark at the sync, 10 Dec, seeing one
+          that barely moved: "Why is it scrollable again?"): a window shorter than the smallest
+          map needs, about 600px, scrolls its last few pixels, and Chrome draws a whole bar for
+          them. The wheel, the arrows and Page Down still scroll it. */}
       <div
         ref={regionRef}
         tabIndex={0}
         role="region"
         aria-labelledby={titleId}
-        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(149,142,246,0.9)]"
+        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(149,142,246,0.9)] [@media(min-width:640px)_and_(min-height:501px)]:[scrollbar-width:none] [@media(min-width:640px)_and_(min-height:501px)]:[&::-webkit-scrollbar]:hidden"
         data-lenis-prevent
       >
         {/* Short screens (a phone on its side, 200% zoom) drop the band left for the survey's
@@ -388,13 +376,13 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
               footer at any size. */}
           <div className="w-[156px] flex-none sm:w-auto">
             <div ref={mapRef} data-report-map className={`${MAP_ZOOM_CLASS} sm:pb-[48px]`}>
-              {/* From 640px two columns 16px apart, each 5px wider than the one column's
-                  174.5px: under zoom 1 the longest locked chapter ("Curiosity & Relationship
-                  Form") was cut. The parts are never split, so the columns balance at 1 to 4 and
-                  5 to 6. */}
-              <div className="relative box-border w-[198px] overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white py-[13px] pl-[10.5px] pr-[10px] shadow-[0_10px_44px_rgba(22,16,33,0.28)] sm:w-[398.5px] sm:columns-2 sm:gap-x-4">
+              {/* The board's one column at every width (Mark at the sync, 10 Dec). From 640px it
+                  is 4px wider: drawn under 0.7, Chrome sets the chapter names a touch wider than
+                  the zoom, and at 198px "What Shaped This Report" and "Curiosity & Relationship
+                  Form" were cut, which the phone shows whole (from 200px none is). */}
+              <div className="relative box-border w-[198px] overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white py-[13px] pl-[10.5px] pr-[10px] shadow-[0_10px_44px_rgba(22,16,33,0.28)] sm:w-[202px]">
                 {WIZARD_DRAWER.map((part, i) => (
-                  <div key={part.part} className="sheet-in break-inside-avoid" style={order(1 + i)}>
+                  <div key={part.part} className="sheet-in" style={order(1 + i)}>
                     <div
                       className={`mb-[2.3px] w-fit max-w-[156px] text-[7.5px] font-bold uppercase leading-[13px] tracking-[0.13em] text-transparent ${
                         i === 0 ? "" : "mt-[12.9px]"
