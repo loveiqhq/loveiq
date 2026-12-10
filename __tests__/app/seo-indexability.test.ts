@@ -155,7 +155,12 @@ function servingRoute(routes: string[]): string | undefined {
 }
 
 // Pages outside the sitemap that set no noindex, each with its reason.
-const NOT_LISTED = new Map([["practice-preview", "404s on production: a preview for staging"]]);
+const NOT_LISTED = new Map([
+  ["practice-preview", "404s on production: a preview for staging"],
+  // Mark, 8 Dec 2026: only a buyer reads the guide. Everyone else, a crawler too, is redirected
+  // to its landing page (/guides/body-confidence), so search never sees this page's tags.
+  ["mira/guide", "buyers only: everyone else is redirected to its landing page"],
+]);
 
 describe("every page is either in the sitemap or kept out of search", () => {
   const pages = pageRoutes();
