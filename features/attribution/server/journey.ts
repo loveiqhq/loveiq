@@ -30,6 +30,7 @@ import { PRICE_TEST_END_AT } from "@features/checkout/server/reportPurchase";
 import { PAY_TO_START_JOURNEY, isPayToStartTracker } from "@features/pay-to-start/logic/journey";
 import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
+import { CHOOSE_PRICE_CUSTOM_MAX_CENTS } from "@features/report/logic/choosePrice";
 
 /**
  * `payment.metadata.source` on the free full report an unlock-feedback answer grants
@@ -615,7 +616,13 @@ function checkoutAmountOf(
 ): { amount: number; currency: string } | undefined {
   for (const click of clicksNewestFirst) {
     const cents = click.metadata?.amount_cents;
-    if (typeof cents === "number" && Number.isInteger(cents) && cents > 0) {
+    if (
+      typeof cents === "number" &&
+      Number.isInteger(cents) &&
+      cents > 0 &&
+      // The browser's number: at most what Choose your price can charge.
+      cents <= CHOOSE_PRICE_CUSTOM_MAX_CENTS
+    ) {
       return { amount: cents / 100, currency: "EUR" };
     }
   }

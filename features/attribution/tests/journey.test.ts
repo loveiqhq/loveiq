@@ -1371,7 +1371,12 @@ describe("Marcus's rail, 9 Dec 2026", () => {
 
     it("carries no checkout amount when neither a click nor a quote has one", async () => {
       route({
-        gateClicks: [{ metadata: { amount_cents: 0 } }, { metadata: { amount_cents: "399" } }],
+        gateClicks: [
+          { metadata: { amount_cents: 0 } },
+          { metadata: { amount_cents: "399" } },
+          // More than Choose your price can charge: a browser's number, never an amount.
+          { metadata: { amount_cents: 99_999_999 } },
+        ],
       });
       expect((await buildSubmissionJourney(1296))?.checkoutAmount).toBeUndefined();
     });
@@ -1405,7 +1410,6 @@ describe("journeyFromPurchase: the price page's payment", () => {
   it("names nothing when the amount is unknown", () => {
     expect(journeyFromPurchase({ ...purchase, amount: null }).paywallPayment).toBeUndefined();
   });
-
   it("knows no tutorial: it reads no event", () => {
     expect(journeyFromPurchase(purchase).milestones.tutorialAt).toBeNull();
   });
