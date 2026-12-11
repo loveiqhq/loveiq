@@ -375,10 +375,12 @@ test.describe("Survey: the sheets between questions", () => {
     }
     expect(await cutChapterNames(card)).toEqual([]);
     // Hana sets the featured chapters medium (500), between the full report's regular and the
-    // Light Report's semibold. The card's font must draw that weight, not fall back to 400.
+    // Light Report's semibold. The card's font must draw that weight, not fall back to 400. Only
+    // its first family is loaded: document.fonts.load() fails when any face it matches fails, and
+    // the list ends in local(Arial) faces that Linux, which has no Arial, can't load (CI, 11 Dec).
     const [regular, medium] = await card.evaluate(async (el) => {
       const family = getComputedStyle(el).fontFamily;
-      await document.fonts.load(`500 100px ${family}`);
+      await document.fonts.load(`500 100px ${family.split(",")[0]}`);
       return [400, 500].map((weight) => {
         const probe = document.createElement("span");
         probe.style.cssText = `position:absolute;white-space:nowrap;font:${weight} 100px ${family}`;
@@ -480,6 +482,11 @@ test.describe("Survey: the sheets between questions", () => {
     await next(page).click();
     const root = sheetRoot(page, "reportMap");
     await expect(root.getByRole("dialog")).toBeVisible();
+    // The card's own font is first asked for when the sheet draws it, and the map is fitted again
+    // once it has loaded (on Linux it can re-wrap a part label). Measure the screen after that.
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     const region = root.locator('[role="region"]');
     const card = root.locator("[data-report-map] > div");
     const fits = async () => {
