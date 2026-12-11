@@ -9,8 +9,11 @@
  * 3. Send each enrolled reader their next email when it is due (logic/schedule.ts), its switch
  *    is on and they still may be emailed. An email whose switch is off, or whose destination is
  *    missing (email 6 until the State of Desire report has one), holds the reader there: the
- *    series never skips ahead. A reader who unsubscribed, paused, or dropped the sexuality topic
- *    gets nothing.
+ *    series never skips ahead. Email 4 is no step of it (Mark, 8 Dec 2026): the series goes from
+ *    email 3 to email 5. A reader who unsubscribed, paused, or dropped the sexuality topic gets
+ *    nothing.
+ * 4. While email 4's switch is on: send it once to the people it fits (one-off.ts), after the
+ *    series and only if the run has time left.
  *
  * Each send is claimed in email_journey_send first (features/email-journeys/server/send.ts): a
  * lost email beats a double one. A claim refused for good (a bad address) moves the reader on.
@@ -20,6 +23,8 @@ import type { Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { claimAndSend } from "@features/email-journeys/server/send";
 import { stillYes } from "./consent";
+import { sendBodyConfidenceOnce } from "./one-off";
+import { LIST_ID, getJson, mayEmail, readerLinks, zoneOf } from "./reader";
 import { CREDIT, GUARANTEE_DAYS } from "@features/email-journeys/emails/facts";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
 import {
@@ -30,18 +35,17 @@ import { pricingArmForReport } from "@features/pricing/logic/reportPricing";
 import { normalizeArchetypeName } from "@features/report/server/chapterTease";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
-import { suppressionState } from "@shared/emails/suppression";
-import { buildUnsubscribeUrl, generateUnsubscribeToken } from "@shared/emails/unsubscribe-token";
 import logger from "@shared/observability/logger";
 import {
   BACKLOG_FLAG,
   BACKLOG_PER_RUN,
   BACKLOG_PER_WEEK,
-  GUIDE_PATH,
   SENDER_NAME,
   SERIES,
+  SERIES_ORDER,
   STATE_OF_DESIRE_URL,
   seriesEmail,
+  waitingFor,
   type SeriesEmail,
 } from "../logic/catalog";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
@@ -52,10 +56,9 @@ import {
   nextSend,
   type SendHour,
 } from "../logic/schedule";
-import { DEFAULT_TIME_ZONE, timeZoneFor } from "../logic/time-zone";
+import { DEFAULT_TIME_ZONE } from "../logic/time-zone";
 import {
   READING_LINKS,
-  bodyConfidenceEmail,
   fantasyEmail,
   pedalsEmail,
   readingEmail,
@@ -65,7 +68,6 @@ import {
 } from "../emails/series";
 
 const DAY = 86_400_000;
-const LIST_ID = "LoveIQ Newsletter <newsletter.send.loveiq.org>";
 /** Readers read per page; every page is read each run, so none is ever left behind. */
 const PAGE_SIZE = 500;
 
@@ -88,21 +90,13 @@ export interface NewsletterRun {
   /** Readers whose next email is due but held (its switch off, or no destination yet). */
   held: number;
   skipped: number;
+  /** Email 4, sent once apart from the series (one-off.ts); `error`: it stopped on one. */
+  // `retried`: sends the mail service put off to the next run, there only when some were.
+  oneOff: { sent: number; failed: number; error: boolean; retried?: number };
   stoppedEarly: boolean;
 }
 
 const iso = (ms: number) => encodeURIComponent(new Date(ms).toISOString());
-
-async function getJson<T>(path: string): Promise<T> {
-  const r = await supabaseFetch(path);
-  if (!r.ok) throw new Error(`newsletter_query_failed:${r.status}:${path.split("?")[0]}`);
-  return (await r.json()) as T;
-}
-
-/** Only an address the suppression list clears (an unreadable list is no answer: skip). */
-async function mayEmail(email: string): Promise<boolean> {
-  return (await suppressionState(email)) === "clear";
-}
 
 // ── Enrolment ────────────────────────────────────────────────────────────────────────────
 
@@ -115,27 +109,6 @@ interface OptinRow {
 
 const OPTIN_SELECT =
   "id,user_id,marketing_opt_in_at,app_user!fk_survey_submission_user(email,processing_restricted_at)";
-
-/** The reader's zone, from their country and postcode answers. */
-async function zoneOf(submissionId: number): Promise<string> {
-  const rows = await getJson<
-    Array<{
-      answer_text: string | null;
-      survey_question?: { frontend_qid?: string } | null;
-      answer_option?: { option_text?: string | null } | null;
-    }>
-  >(
-    `/rest/v1/survey_submission_answer?survey_submission_id=eq.${submissionId}` +
-      "&select=answer_text,survey_question!inner(frontend_qid),answer_option!fk_ssa_answer_option(option_text)" +
-      "&survey_question.frontend_qid=in.(15001,15002)"
-  );
-  const answer = (qid: string) => {
-    const r = rows.find((x) => x.survey_question?.frontend_qid === qid);
-    return r?.answer_option?.option_text ?? r?.answer_text ?? null;
-  };
-  const zone = timeZoneFor(answer("15001"), answer("15002"));
-  return isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE;
-}
 
 /** The timing test's arm: half at 10:00, half at 20:00 (Mark's timing board). */
 function pickSendHour(): SendHour {
@@ -310,23 +283,6 @@ function reportLink(token: string, stage: string, chapter: string | null): strin
   return newsletterLink(url.toString(), stage, MAIN_LINK);
 }
 
-/** The footer's two links and the one-click header's, each signed for this reader and email. */
-function readerLinks(
-  email: string,
-  stage: string
-): { prefsUrl: string; unsubscribeUrl: string; oneClick: string } | null {
-  const secret = process.env.UNSUBSCRIBE_SECRET;
-  if (!secret) return null;
-  const site = getEmailSiteUrl();
-  const token = encodeURIComponent(generateUnsubscribeToken(email, secret, stage));
-  return {
-    // Through /api/email-preferences/open, which keeps the token out of the page's address.
-    prefsUrl: `${site}/api/email-preferences/open?t=${token}&from=topics`,
-    unsubscribeUrl: `${site}/api/email-preferences/open?t=${token}`,
-    oneClick: buildUnsubscribeUrl(email, site, secret, stage),
-  };
-}
-
 /** The email for a step, or null when it cannot be built yet (no report, no destination). */
 async function buildFor(
   def: SeriesEmail,
@@ -359,10 +315,8 @@ async function buildFor(
       });
     }
     case 4:
-      return bodyConfidenceEmail({
-        ...common,
-        guideUrl: link(`${getEmailSiteUrl()}${GUIDE_PATH}`, MAIN_LINK),
-      });
+      // Never a step of the series: it goes once, apart (server/one-off.ts, Mark 8 Dec 2026).
+      return null;
     case 5: {
       const f = await reportFacts(sub.survey_submission_id);
       if (!f) return null;
@@ -481,6 +435,7 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
     failed: 0,
     held: 0,
     skipped: 0,
+    oneOff: { sent: 0, failed: 0, error: false },
     stoppedEarly: false,
   };
 
@@ -489,10 +444,44 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
     if (switches.get(BACKLOG_FLAG)) run.enrolled.backlog = await enrolBacklog(ctx);
   }
 
+  await sendSeries(ctx, switches, run);
+
+  if (switches.get(seriesEmail(4)!.flag) && !run.stoppedEarly) {
+    // Its reads alone take a few seconds: none of them once the budget is spent.
+    if (ctx.outOfTime()) {
+      run.stoppedEarly = true;
+      return run;
+    }
+    try {
+      const once = await sendBodyConfidenceOnce(ctx);
+      run.oneOff = {
+        sent: once.sent,
+        failed: once.failed,
+        error: false,
+        ...(once.retried ? { retried: once.retried } : {}),
+      };
+      if (once.stoppedEarly) run.stoppedEarly = true;
+    } catch (err) {
+      // Its reads failed (the guide's purchases among them): nothing went, and the run says so.
+      run.oneOff.error = true;
+      logger.warn({ err }, "newsletter: email 4's one-off send stopped");
+    }
+  }
+  return run;
+}
+
+/** Step 3: each reader's next series email, where it is due. Stops at the run's budget. */
+async function sendSeries(
+  ctx: NewsletterContext,
+  switches: Map<string, boolean>,
+  run: NewsletterRun
+): Promise<void> {
   // Read only the readers whose next email is switched on and who are not paused, welcomes
-  // first, then the rest page by page: readers waiting at a held email (email 4 until the paid
-  // guide is live) never crowd a new reader's welcome out of the read.
-  const open = SERIES.filter((s) => switches.get(s.flag)).map((s) => s.step - 1);
+  // first, then the rest page by page: readers waiting at a held email (email 6 until the State
+  // of Desire report has a page) never crowd a new reader's welcome out of the read.
+  const open = SERIES_ORDER.filter((step) => switches.get(seriesEmail(step)!.flag)).flatMap(
+    waitingFor
+  );
   const nowIso = iso(ctx.nowMs);
   const groups = [open.filter((step) => step === 0), open.filter((step) => step > 0)];
   for (const steps of groups) {
@@ -507,7 +496,7 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
       for (const sub of page) {
         if (ctx.outOfTime()) {
           run.stoppedEarly = true;
-          return run;
+          return;
         }
         try {
           const outcome = await sendNext(ctx, sub, switches);
@@ -524,5 +513,4 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
       lastId = page[page.length - 1]!.id;
     }
   }
-  return run;
 }

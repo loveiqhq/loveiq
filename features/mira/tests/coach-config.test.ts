@@ -12,9 +12,11 @@ const compose = (cfg = bundledCoachConfig()) => composeStable(cfg, { goalOffer: 
 describe("Mira's instructions from the coach settings (coach studio, 1 Dec 2026)", () => {
   it("are today's instructions word for word with the settings in code", () => {
     // Captured on 1 Dec 2026 from server/prompt.ts STABLE_INSTRUCTIONS, before the coach studio.
+    // Recaptured 2 Dec 2026 when the guide's practices took Mark's MVP v2 copy: main's
+    // STABLE_INSTRUCTIONS with that change is this same text.
     const text = compose();
-    expect(text.length).toBe(96238);
-    expect(sha(text)).toBe("5d29100415edc6cd01e5ca9f04039b597b60af2af8c08e484ce42b4135dc7f9f");
+    expect(text.length).toBe(94230);
+    expect(sha(text)).toBe("c4b9337683f969455920bb7915e611aabd60db021c0be88ba73faa9bced89206");
   });
 
   it("are settings the studio accepts as they are", () => {

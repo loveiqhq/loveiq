@@ -748,10 +748,19 @@ export default function MiraPrivacyPage() {
           answers a message about a crisis, even after your free messages are used up.
         </p>
         <p className="mt-3">
-          Mira&apos;s body confidence guide is a page to read. It asks for nothing and stores
-          nothing beyond the analytics on all our pages. &ldquo;Ask Mira about this&rdquo; opens the
-          chat with a question about that practice, for you to send or change; the chat notes which
-          practice it was.
+          Mira&apos;s body confidence guide is a page to read, with Mira&apos;s chat in it. That
+          chat is Mira herself, and the same chat as on her chat page. Once you tick the same two
+          boxes as in her chat (that you&apos;re 18 or older and agree to how she handles what you
+          share, and the terms), what you type there goes to Mira and is handled like any chat with
+          her, as this notice describes. Without an account, it&apos;s the chat kept in this
+          browser: her chat page shows it, &ldquo;Delete this chat&rdquo; there deletes it, and it
+          moves into your account if you make one. Until you tick the boxes, what you type there
+          isn&apos;t sent to Mira. A message about harming yourself gets her answer and the support
+          lines right on the page. If Mira has stopped because you said you&apos;re under 18, she
+          answers there as she does in her chat. We count, as steps, which of the guide&apos;s parts
+          are used (a practice opened, a step ticked, a suggestion tapped or a message sent in its
+          chat, a rating, a link opened or shared), never your words or what they are about. Like
+          the rest of Mira&apos;s log, the counts are deleted after 12 months.
         </p>
       </article>
     </MiraFrame>

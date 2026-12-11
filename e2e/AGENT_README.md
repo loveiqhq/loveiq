@@ -26,3 +26,4 @@ End-to-end browser tests using Playwright. Tests run against a production build 
 | `landing-pain-point.spec.ts` | The new page, landing arm B (round 4): survey links, question 1, film, FAQ, footer, widths |
 | `report-guided-tour.spec.ts` | The report's guided tour on a first open, and its replay                                   |
 | `pay-to-start.spec.ts`       | Pay to start: the page, its checkout button, the status page (APIs stubbed)                |
+| `guide-strips.spec.ts`       | Mira's guide on phones (Mark, 3 Dec): strips land and stay; logo, weeks, typical rows      |

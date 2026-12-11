@@ -74,9 +74,16 @@ describe("Mira's chat and guide are indexable", () => {
     expect(read(route)).not.toMatch(NOINDEX);
   });
 
-  it("lists them in the sitemap", () => {
+  it("lists the chat in the sitemap", () => {
     const urls = sitemap().map((e) => new URL(e.url).pathname);
-    for (const route of MIRA_ROUTES) expect(urls).toContain(`/${route}`);
+    expect(urls).toContain("/mira");
+  });
+
+  // Mark, 8 Dec 2026: the guide opens only for buyers. Everyone else, a crawler too, is sent to
+  // its landing page, so the sitemap would list a page that only ever redirects.
+  it("leaves the guide out of the sitemap, now that it opens only for buyers", () => {
+    const urls = sitemap().map((e) => new URL(e.url).pathname);
+    expect(urls).not.toContain("/mira/guide");
   });
 });
 
@@ -148,7 +155,12 @@ function servingRoute(routes: string[]): string | undefined {
 }
 
 // Pages outside the sitemap that set no noindex, each with its reason.
-const NOT_LISTED = new Map([["practice-preview", "404s on production: a preview for staging"]]);
+const NOT_LISTED = new Map([
+  ["practice-preview", "404s on production: a preview for staging"],
+  // Mark, 8 Dec 2026: only a buyer reads the guide. Everyone else, a crawler too, is redirected
+  // to its landing page (/guides/body-confidence), so search never sees this page's tags.
+  ["mira/guide", "buyers only: everyone else is redirected to its landing page"],
+]);
 
 describe("every page is either in the sitemap or kept out of search", () => {
   const pages = pageRoutes();

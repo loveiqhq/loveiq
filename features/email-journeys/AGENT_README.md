@@ -31,6 +31,7 @@ approved: off, today's email goes out (or none, for a new one).
 - `server/send.ts`: claim in `email_journey_send` before the send, the send (Amazon SES), the record after.
 - `server/journeys.ts`: the new emails' windows and stop rules, run by the hourly job.
 - `scripts/email-trials.ts`: trial sends of every email to team addresses (`--send`, else a dry run).
+  It also sends newsletter email 4's trial (`--only nl4`), from "Marcus at LoveIQ" as the series does.
 
 ## Rules
 

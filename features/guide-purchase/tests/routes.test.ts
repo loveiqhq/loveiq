@@ -1,0 +1,394 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shared/http/csrf", () => ({ verifyCsrfToken: vi.fn() }));
+vi.mock("@shared/http/ratelimit", () => ({
+  checkRateLimit: vi.fn(),
+  getClientIp: vi.fn().mockReturnValue("203.0.113.9"),
+}));
+vi.mock("@shared/observability/logger", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+const mockNotifySlack = vi.fn();
+vi.mock("@shared/observability/slack", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shared/observability/slack")>();
+  return { ...actual, notifySlack: (...args: unknown[]) => mockNotifySlack(...args) };
+});
+vi.mock("@features/checkout/server/stripeCheckout", () => ({
+  STRIPE_CHECKOUT_DISABLED_MESSAGE: "Checkout preview only.",
+  createCheckoutSession: (
+    stripe: { checkout: { sessions: { create: (p: unknown, o: unknown) => unknown } } },
+    params: unknown,
+    idempotencyKey: string
+  ) => stripe.checkout.sessions.create(params, { idempotencyKey }),
+  getStripeServerClient: vi.fn(),
+  isStripeCheckoutEnabled: vi.fn(),
+}));
+vi.mock("@features/guide-purchase/server/paywall", () => ({ guidePaywallOn: vi.fn() }));
+vi.mock("@features/guide-purchase/server/confirm", () => ({ confirmGuideSession: vi.fn() }));
+vi.mock("@features/guide-purchase/server/purchase", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@features/guide-purchase/server/purchase")>();
+  return {
+    ...actual,
+    createPendingPurchase: vi.fn(),
+    findPurchaseByToken: vi.fn(),
+    setPurchaseSession: vi.fn(),
+  };
+});
+
+import { POST } from "@/app/api/stripe/guide/route";
+import { GET as STATUS } from "@/app/api/stripe/guide/status/route";
+import { GET as OPEN } from "@/app/mira/guide/open/route";
+import {
+  getStripeServerClient,
+  isStripeCheckoutEnabled,
+} from "@features/checkout/server/stripeCheckout";
+import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
+import { guidePaywallOn } from "@features/guide-purchase/server/paywall";
+import {
+  createPendingPurchase,
+  findPurchaseByToken,
+  setPurchaseSession,
+  type GuidePurchase,
+} from "@features/guide-purchase/server/purchase";
+import { verifyCsrfToken } from "@shared/http/csrf";
+import { checkRateLimit } from "@shared/http/ratelimit";
+
+const TOKEN = `gde_${"e".repeat(32)}`;
+const ORIGIN = "https://staging.loveiq.org";
+
+function row(overrides: Partial<GuidePurchase> = {}): GuidePurchase {
+  return {
+    id: 7,
+    token: TOKEN,
+    guide: "body_confidence",
+    status: "pending",
+    stripe_session_id: null,
+    stripe_payment_intent_id: null,
+    amount_cents: null,
+    list_price_cents: 399,
+    currency: "EUR",
+    customer_email: null,
+    is_test: false,
+    utm_tracker: null,
+    paid_at: null,
+    created_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+const sessionsCreate = vi.fn();
+const sessionsExpire = vi.fn();
+
+function post(body: Record<string, unknown>, cookie?: string, url = `${ORIGIN}/api/stripe/guide`) {
+  return POST(
+    new Request(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "vitest",
+        ...(cookie ? { cookie } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+const VALID = { guide: "body_confidence", displayedPriceCents: 399 };
+
+function setCookie(response: Response): string {
+  return response.headers.get("set-cookie") ?? "";
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockNotifySlack.mockResolvedValue(undefined);
+  vi.mocked(verifyCsrfToken).mockResolvedValue(true);
+  vi.mocked(checkRateLimit).mockResolvedValue({
+    allowed: true,
+    remaining: 9,
+    resetAt: new Date(Date.now() + 60_000),
+  } as Awaited<ReturnType<typeof checkRateLimit>>);
+  vi.mocked(guidePaywallOn).mockResolvedValue(true);
+  vi.mocked(isStripeCheckoutEnabled).mockReturnValue(true);
+  vi.mocked(getStripeServerClient).mockReturnValue({
+    checkout: { sessions: { create: sessionsCreate, expire: sessionsExpire } },
+  } as unknown as ReturnType<typeof getStripeServerClient>);
+  sessionsCreate.mockResolvedValue({ id: "cs_test_new", url: "https://checkout.stripe.com/c/new" });
+  sessionsExpire.mockResolvedValue({});
+  vi.mocked(findPurchaseByToken).mockResolvedValue(null);
+  vi.mocked(createPendingPurchase).mockResolvedValue(row());
+  vi.mocked(setPurchaseSession).mockResolvedValue(true);
+});
+
+describe("POST /api/stripe/guide", () => {
+  it("refuses a request without a valid CSRF token", async () => {
+    vi.mocked(verifyCsrfToken).mockResolvedValue(false);
+    expect((await post(VALID)).status).toBe(403);
+    expect(sessionsCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses when rate limited", async () => {
+    vi.mocked(checkRateLimit).mockResolvedValue({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(Date.now() + 30_000),
+    } as Awaited<ReturnType<typeof checkRateLimit>>);
+    expect((await post(VALID)).status).toBe(429);
+  });
+
+  it("refuses a body it does not know", async () => {
+    expect((await post({ guide: "other", displayedPriceCents: 399 })).status).toBe(400);
+    expect((await post({ guide: "body_confidence" })).status).toBe(400);
+  });
+
+  it("sells nothing while the paywall is off: the guide is free", async () => {
+    vi.mocked(guidePaywallOn).mockResolvedValue(false);
+    expect((await post(VALID)).status).toBe(404);
+    expect(createPendingPurchase).not.toHaveBeenCalled();
+  });
+
+  it("says checkout is off when Stripe checkout is disabled", async () => {
+    vi.mocked(isStripeCheckoutEnabled).mockReturnValue(false);
+    const response = await post(VALID);
+    expect(await response.json()).toEqual({
+      state: "unavailable",
+      message: "Checkout preview only.",
+    });
+    expect(createPendingPurchase).not.toHaveBeenCalled();
+  });
+
+  it("answers a stale price with the price it sells at", async () => {
+    const response = await post({ ...VALID, displayedPriceCents: 299 });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ state: "price_changed", priceCents: 399 });
+  });
+
+  it("records a pending purchase, opens a €3.99 session and sets the cookie", async () => {
+    const response = await post({ ...VALID, utmTracker: '{"utm_source":"ig"}' });
+    expect(await response.json()).toEqual({
+      state: "redirect",
+      url: "https://checkout.stripe.com/c/new",
+    });
+    expect(createPendingPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        currency: "EUR",
+        guide: "body_confidence",
+        listPriceCents: 399,
+        utmTracker: '{"utm_source":"ig"}',
+      })
+    );
+    const [params, options] = sessionsCreate.mock.calls[0] as [
+      { success_url: string; metadata: Record<string, string> },
+      { idempotencyKey: string },
+    ];
+    expect(params.success_url).toBe(
+      `${ORIGIN}/mira/guide/checkout?session_id={CHECKOUT_SESSION_ID}`
+    );
+    expect(params.metadata).toMatchObject({ journey: "guide", purchaseId: "7" });
+    expect(options.idempotencyKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(setPurchaseSession).toHaveBeenCalledWith({
+      id: 7,
+      listPriceCents: 399,
+      stripeSessionId: "cs_test_new",
+    });
+    const token = vi.mocked(createPendingPurchase).mock.calls[0][0].token;
+    expect(token).toMatch(/^gde_[a-zA-Z0-9]{32}$/);
+    expect(setCookie(response)).toContain(`__liq_gd=${token}`);
+    expect(setCookie(response).toLowerCase()).toContain("httponly");
+  });
+
+  it("builds Stripe's return address from the visitor's host behind AWS, not 0.0.0.0", async () => {
+    const response = await POST(
+      new Request("https://0.0.0.0:3000/api/stripe/guide", {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "staging.loveiq.org" },
+        body: JSON.stringify(VALID),
+      })
+    );
+    expect(response.status).toBe(200);
+    const [params] = sessionsCreate.mock.calls[0] as [{ success_url: string; cancel_url: string }];
+    expect(params.success_url.startsWith("https://staging.loveiq.org/")).toBe(true);
+    expect(params.cancel_url.startsWith("https://staging.loveiq.org/")).toBe(true);
+  });
+
+  it("sends a browser that already owns the guide straight to it, charging nothing", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
+    const response = await post(VALID, `__liq_gd=${TOKEN}`);
+    expect(await response.json()).toEqual({ state: "paid" });
+    expect(sessionsCreate).not.toHaveBeenCalled();
+  });
+
+  it("hands back the open session of this browser instead of a second one", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "open",
+      purchase: row({ stripe_session_id: "cs_test_open" }),
+      session: { url: "https://checkout.stripe.com/c/open", amount_subtotal: 399 },
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    const response = await post(VALID, `__liq_gd=${TOKEN}`);
+    expect(await response.json()).toEqual({
+      state: "redirect",
+      url: "https://checkout.stripe.com/c/open",
+    });
+    expect(sessionsCreate).not.toHaveBeenCalled();
+  });
+
+  it("closes an open session at an old price and opens a new one under the same token", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_open" }));
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "open",
+      purchase: row({ stripe_session_id: "cs_test_open" }),
+      session: { url: "https://checkout.stripe.com/c/open", amount_subtotal: 299 },
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    const response = await post(VALID, `__liq_gd=${TOKEN}`);
+    expect(sessionsExpire).toHaveBeenCalledWith("cs_test_open");
+    expect(createPendingPurchase).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({
+      state: "redirect",
+      url: "https://checkout.stripe.com/c/new",
+    });
+    expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
+  });
+
+  it("sends a payment still settling to the status page", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ stripe_session_id: "cs_test_slow" }));
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "processing",
+      purchase: row(),
+      session: null,
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    expect(await (await post(VALID, `__liq_gd=${TOKEN}`)).json()).toEqual({
+      state: "redirect",
+      url: `${ORIGIN}/mira/guide/checkout?session_id=cs_test_slow`,
+    });
+  });
+
+  it("starts a new purchase for a browser whose last one was refunded", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "refunded" }));
+    await post(VALID, `__liq_gd=${TOKEN}`);
+    expect(createPendingPurchase).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(createPendingPurchase).mock.calls[0][0].token).not.toBe(TOKEN);
+  });
+
+  it("tells #ops and answers 500 when the pending row cannot be written", async () => {
+    vi.mocked(createPendingPurchase).mockResolvedValue(null);
+    expect((await post(VALID)).status).toBe(500);
+    expect(mockNotifySlack).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: "ops", kind: "guide_checkout_failure" })
+    );
+    expect(sessionsCreate).not.toHaveBeenCalled();
+  });
+});
+
+function status(sessionId: string, cookie?: string) {
+  return STATUS(
+    new Request(`${ORIGIN}/api/stripe/guide/status?session_id=${sessionId}`, {
+      headers: cookie ? { cookie } : {},
+    })
+  );
+}
+
+describe("GET /api/stripe/guide/status", () => {
+  it("refuses a malformed session id", async () => {
+    expect((await status("nope")).status).toBe(400);
+    expect(confirmGuideSession).not.toHaveBeenCalled();
+  });
+
+  it("answers paid with the purchase, and hands the cookie to a browser that lacks it", async () => {
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "paid",
+      purchase: row({ status: "paid", amount_cents: 399, paid_at: new Date().toISOString() }),
+      session: null,
+      firstFlip: true,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    const response = await status("cs_test_abcdefghij");
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual({
+      state: "paid",
+      purchase: {
+        value: 3.99,
+        currency: "EUR",
+        transaction_id: "cs_test_abcdefghij",
+        item_name: "Body confidence guide",
+        isTest: false,
+      },
+    });
+    expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
+  });
+
+  it("does not hand the cookie over hours after the payment", async () => {
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "paid",
+      purchase: row({
+        status: "paid",
+        amount_cents: 399,
+        paid_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+      }),
+      session: null,
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    expect(setCookie(await status("cs_test_abcdefghij"))).toBe("");
+  });
+
+  it("answers unknown for a session that is not a guide's", async () => {
+    vi.mocked(confirmGuideSession).mockResolvedValue({
+      state: "unknown",
+      purchase: null,
+      session: null,
+      firstFlip: false,
+    } as Awaited<ReturnType<typeof confirmGuideSession>>);
+    expect(await (await status("cs_test_abcdefghij")).json()).toEqual({ state: "unknown" });
+  });
+});
+
+function open(query: string, url = `${ORIGIN}/mira/guide/open`) {
+  return OPEN(new Request(`${url}${query}`));
+}
+
+describe("GET /mira/guide/open (the email's link)", () => {
+  it("opens the guide in this browser for a paid purchase", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
+    const response = await open(`?t=${TOKEN}`);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(`${ORIGIN}/mira/guide`);
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(setCookie(response)).toContain(`__liq_gd=${TOKEN}`);
+  });
+
+  it("never sets the cookie for a purchase that is not paid", async () => {
+    for (const [state, reason] of [
+      ["pending", "unpaid"],
+      ["expired", "unpaid"],
+      ["refunded", "refunded"],
+    ] as const) {
+      vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: state }));
+      const response = await open(`?t=${TOKEN}`);
+      expect(response.headers.get("location")).toBe(`${ORIGIN}/mira/guide/unlock?open=${reason}`);
+      expect(setCookie(response)).toBe("");
+    }
+  });
+
+  it("sends a malformed or unknown link to the paywall, saying so", async () => {
+    expect((await open("?t=gde_bad")).headers.get("location")).toBe(
+      `${ORIGIN}/mira/guide/unlock?open=invalid`
+    );
+    expect(findPurchaseByToken).not.toHaveBeenCalled();
+    vi.mocked(findPurchaseByToken).mockResolvedValue(null);
+    expect((await open(`?t=${TOKEN}`)).headers.get("location")).toBe(
+      `${ORIGIN}/mira/guide/unlock?open=invalid`
+    );
+  });
+
+  it("redirects to the visitor's host behind AWS", async () => {
+    vi.mocked(findPurchaseByToken).mockResolvedValue(row({ status: "paid" }));
+    const response = await OPEN(
+      new Request(`https://0.0.0.0:3000/mira/guide/open?t=${TOKEN}`, {
+        headers: { host: "www.loveiq.org" },
+      })
+    );
+    expect(response.headers.get("location")).toBe("https://www.loveiq.org/mira/guide");
+  });
+});
