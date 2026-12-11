@@ -91,8 +91,8 @@ export const RingsIcon: FC = () => (
 );
 
 /** The offer button's arrow. */
-export const ArrowRightIcon: FC = () => (
-  <Line size={20} width={2}>
+export const ArrowRightIcon: FC<{ size?: number; width?: number }> = ({ size = 20, width = 2 }) => (
+  <Line size={size} width={width}>
     <path d="M5 12h14M13 6l6 6-6 6" />
   </Line>
 );

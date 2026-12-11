@@ -114,6 +114,18 @@ describe("the field info cards", () => {
   });
 });
 
+// Marcus, 9 Dec 2026: a picker's exit page has "Unlock for €0" (place exit_zero). The page
+// counts it on the exit page (any exit_ place); the card's query must say the same.
+describe("Pressed Unlock's card, with the exit page's €0 button", () => {
+  it("counts “Unlock for €0” on the exit page's line, as the page does, and says so", () => {
+    const card = FIELDS["pts.step-pressed"]!;
+    expect(card.query.text).toContain(
+      "a.metadata->>'place' IN ('exit_card', 'exit_sticky', 'exit_zero')) AS on_the_exit_page"
+    );
+    expect(card.what).toContain("“Unlock for €0”");
+  });
+});
+
 describe("Funnel and paywall's cards (review, 23 Nov 2026)", () => {
   it("map the queries' four funnels to the two the page shows, on every card", () => {
     const cards = Object.entries(PTS_FIELDS);

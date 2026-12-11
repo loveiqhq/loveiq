@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { posix } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb, token } from "./fake-db";
 
@@ -164,10 +164,10 @@ describe("a signed-out device, on every Mira route", () => {
 });
 
 describe("every route and page reads the account through getMiraAccount", () => {
-  /** Every .ts/.tsx file under `dir`. */
+  /** Every .ts/.tsx file under `dir`, its path joined with "/" (as the filter's) on every OS. */
   const files = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {
-      const p = join(dir, f);
+      const p = posix.join(dir, f);
       return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(f) ? [p] : [];
     });
   it("so none asks Supabase for the user or session itself", () => {

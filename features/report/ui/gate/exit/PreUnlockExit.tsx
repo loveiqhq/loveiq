@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { trackInitialGateCta } from "@features/analytics/client";
 import type { InitialUnlockGatePayload } from "@features/report/logic/initialUnlockGate";
 import { isGatePickerArm } from "@shared/experiments/gatePriceArm";
-import { GATE_PICK_PRICE_EVENT } from "../gateChoosePriceContent";
+import { GATE_PICK_PRICE_EVENT, GATE_ZERO_SHEET_EVENT } from "../gateChoosePriceContent";
 import { useExitCloseRequest } from "../useGateBack";
 import { useInitialUnlockCheckout } from "../useInitialUnlockCheckout";
 import PaygateExitPage, { type ExitCtaPlace } from "./PaygateExitPage";
@@ -50,13 +50,17 @@ export default function PreUnlockExit({
 
   // Choose your price, on either half of the picker test (shared/experiments/gatePriceArm.ts):
   // this page names no price, and its two buttons go back to the gate's picker (Fatih, 24 Nov
-  // 2026), recorded as pressed here as the EUR 1.99's are, with no checkout of their own.
+  // 2026), recorded as pressed here as the EUR 1.99's are, with no checkout of their own. Its
+  // €0 card's button (Marcus, 9 Dec 2026, board "Main-c07s") goes back too, to the gate's "Are
+  // you sure?" sheet, so the sheet's "Yes, continue for free" stays the only way to EUR 0.
   const choosePrice = isGatePickerArm(gate.priceArm);
   const toPicker = useRef(false);
+  const toZero = useRef(false);
 
   // The link sat at the top of the gate; the exit page opens at its own top too, and going back
   // (the arrow or "Maybe later") finds the gate where the reader left it, or, after "Choose your
-  // price", at its picker once the gate is on screen again (InitialUnlockGate).
+  // price", at its picker once the gate is on screen again (InitialUnlockGate), or, after
+  // "Unlock for €0", with its "Are you sure?" sheet open over the picker.
   useEffect(() => {
     const gateY = window.scrollY;
     const path = window.location.pathname;
@@ -65,6 +69,8 @@ export default function PreUnlockExit({
       if (window.location.pathname === path) window.scrollTo({ top: gateY, behavior: "instant" });
       if (toPicker.current) {
         window.requestAnimationFrame(() => window.dispatchEvent(new Event(GATE_PICK_PRICE_EVENT)));
+      } else if (toZero.current) {
+        window.requestAnimationFrame(() => window.dispatchEvent(new Event(GATE_ZERO_SHEET_EVENT)));
       }
     };
   }, []);
@@ -96,6 +102,15 @@ export default function PreUnlockExit({
         }
         void start(exitPlace);
       }}
+      onZero={
+        choosePrice
+          ? () => {
+              trackInitialGateCta({ place: "exit_zero" });
+              toZero.current = true;
+              onBack();
+            }
+          : undefined
+      }
       onBack={onBack}
       onLeave={onBack}
     />
