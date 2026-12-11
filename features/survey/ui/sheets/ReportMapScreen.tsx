@@ -27,9 +27,11 @@ export const mapRowKind = lightMapRowKind;
 const MAP_OFFER: LightMapOffer = "price";
 
 /**
- * The board draws the map at 198px and shows it at 156px on a phone (0.7872). From 640px Mark's
- * review drew it larger, at 1.2 (12 Nov: "I can hardly read the chapter overview… Can we make
- * that bigger? Maybe the user might even have to scroll"). On a laptop that made the screen
+ * Hana's board (11 Dec 2026) draws the card at 214px and shows it at 169px on a phone (0.7872).
+ * A phone under 375px, narrower than her board, keeps the 156px the map had there before (0.729):
+ * the legend beside it needs that width, its "You choose the price" pill being 147px. From 640px
+ * Mark's review drew it larger, at 1.2 (12 Nov: "I can hardly read the chapter overview… Can we
+ * make that bigger? Maybe the user might even have to scroll"). On a laptop that made the screen
  * scroll, and the scroll box cut the card's shadow at its left edge (Mark, 9 Dec: "It is
  * scrollable and then the shadow cuts off on the left of the element").
  *
@@ -44,7 +46,14 @@ const MAP_OFFER: LightMapOffer = "price";
  * scrolls at 1.2 with its legend held, as production did. The zoom is set in --map-zoom, which
  * only the desktop class reads.
  */
-const MAP_ZOOM_CLASS = "[zoom:0.7872] sm:[zoom:var(--map-zoom,1.2)]";
+const MAP_ZOOM_CLASS =
+  "[zoom:0.7872] [@media(max-width:374px)]:[zoom:0.729] sm:[zoom:var(--map-zoom,1.2)]";
+/**
+ * Hana's card is set in Plus Jakarta Sans, as the wizard's map is (WizardReportMap.tsx). Its
+ * featured chapters are medium (500), a weight the site's Jakarta faces leave out, so it asks
+ * first for the family app/fonts.css declares over the same files' whole range.
+ */
+const JAKARTA = '"Plus Jakarta Sans Variable", var(--font-jakarta), var(--font-sans)';
 export const MAP_ZOOM_MAX = 1.2;
 export const MAP_ZOOM_MIN = 0.46;
 /**
@@ -67,62 +76,38 @@ const PART_LABEL: CSSProperties = {
   backgroundClip: "text",
 };
 
-/** A featured chapter's lock on the map: its opening is in the Light Report. */
-const GradientLock: FC<{ size: number; id: string }> = ({ size, id }) => (
-  <svg
-    className="flex-none"
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={`url(#${id})`}
-    strokeWidth="2.3"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    focusable="false"
+/**
+ * Hana's filled badge on a featured chapter: a violet lock opening in a lilac circle, for the part
+ * of the chapter the price opens (her board, "Filled badge = unlocked").
+ */
+const FilledBadge: FC = () => (
+  <span
+    role="img"
+    aria-label={REPORT_MAP_COPY.featuredTag}
+    className="mr-[4.5px] inline-flex h-4 w-4 flex-none items-center justify-center rounded-full bg-[#ece3fd]"
   >
-    <defs>
-      <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#fe6839" />
-        <stop offset="0.5" stopColor="#bf66d9" />
-        <stop offset="1" stopColor="#958ef6" />
-      </linearGradient>
-    </defs>
-    <rect x="5" y="11" width="14" height="10" rx="2" />
-    <path d="M8 11V8a4 4 0 0 1 8 0" />
-  </svg>
+    <svg
+      width={9}
+      height={9}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#6b5b95"
+      strokeWidth="2.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 7.5-1.9" />
+    </svg>
+  </span>
 );
 
-/** The legend's lock beside "You choose the price", its shackle lifting (Mark's board). */
-const OpeningLock: FC<{ id: string }> = ({ id }) => (
-  <svg
-    className="flex-none"
-    width={18}
-    height={18}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke={`url(#${id})`}
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <defs>
-      <linearGradient id={id} x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0" stopColor="#fe6839" />
-        <stop offset="1" stopColor="#958ef6" />
-      </linearGradient>
-    </defs>
-    <rect x="5" y="11" width="14" height="10" rx="2" />
-    <path d="M8 11V8a4 4 0 0 1 7.5-1.9" />
-  </svg>
-);
-
+/** A lock: light on a chapter of the full report (Hana's board), darker in the legend. */
 const GreyLock: FC<{ size: number; color?: string; strokeWidth?: number }> = ({
   size,
-  color = "#8a8695",
+  color = "#b5b1be",
   strokeWidth = 2.2,
 }) => (
   <svg
@@ -168,7 +153,7 @@ const ChooseTag: FC = () => (
   <span
     role="img"
     aria-label={REPORT_MAP_COPY.chooseTag}
-    className="inline-flex flex-none items-center gap-[1px] rounded-full bg-[#f1ebfd] px-[7px] py-[2px]"
+    className="inline-flex flex-none items-center rounded-full bg-[#f1ebfd] px-[7px] py-[2px]"
   >
     <PriceTag size={11} />
   </span>
@@ -176,34 +161,52 @@ const ChooseTag: FC = () => (
 
 const CORE_ARCHETYPE_ROW = "core_archetype";
 
-const MapRow: FC<{ id: string; label: string; gradientId: string }> = ({
-  id,
-  label,
-  gradientId,
-}) => {
+/**
+ * A chapter's row as Hana draws it (11 Dec 2026): no outline, every row 28px. The Light Report's
+ * chapters dark and semibold with their price tag, the Core Archetype on its tint with its dot;
+ * the featured chapters dark with the filled badge; the full report's grey with a light lock,
+ * set in a 16px box so the locks stand under the badges.
+ */
+const MapRow: FC<{ id: string; label: string }> = ({ id, label }) => {
   const kind = mapRowKind(id, MAP_OFFER);
   const base =
-    "relative my-[1px] -mr-[1px] flex items-center justify-between gap-[6px] whitespace-nowrap pl-[16.5px] text-[10px] font-normal text-[#3f3a4d]";
+    "relative flex h-[28px] items-center justify-between gap-[6px] whitespace-nowrap pl-[16.5px] pr-[7.8px] text-[10px]";
   if (kind === "locked") {
     return (
-      <div data-map-row={kind} data-map-row-id={id} className={`${base} h-[29.22px] pr-[7.8px]`}>
+      <div
+        data-map-row={kind}
+        data-map-row-id={id}
+        className={`${base} font-normal text-[#77727f]`}
+      >
         <span className="min-w-0 truncate">{label}</span>
-        <span role="img" aria-label={REPORT_MAP_COPY.lockedTag} className="inline-flex flex-none">
+        <span
+          role="img"
+          aria-label={REPORT_MAP_COPY.lockedTag}
+          className="mr-[4.5px] inline-flex w-4 flex-none justify-center"
+        >
           <GreyLock size={11} />
         </span>
       </div>
     );
   }
-  // The Core Archetype keeps its tinted row and dot, its dashes violet like the rest.
+  if (kind === "featured") {
+    return (
+      <div
+        data-map-row={kind}
+        data-map-row-id={id}
+        className={`${base} font-medium text-[#161021]`}
+      >
+        <span className="min-w-0 truncate">{label}</span>
+        <FilledBadge />
+      </div>
+    );
+  }
   const core = id === CORE_ARCHETYPE_ROW;
-  const dashed = core
-    ? "rounded-[9px] border-[0.8px] border-dashed border-[#c9b6f2] bg-[#f6f1fd]"
-    : "rounded-[7px] border-[0.8px] border-dashed border-[#c9b6f2]";
   return (
     <div
       data-map-row={kind}
       data-map-row-id={id}
-      className={`${base} h-[27.22px] pr-[7px] ${dashed}`}
+      className={`${base} font-semibold text-[#161021]${core ? " rounded-[9px] bg-[#f6f1fd]" : ""}`}
     >
       {core ? (
         <span
@@ -212,13 +215,7 @@ const MapRow: FC<{ id: string; label: string; gradientId: string }> = ({
         />
       ) : null}
       <span className="min-w-0 truncate">{label}</span>
-      {kind === "featured" ? (
-        <span role="img" aria-label={REPORT_MAP_COPY.featuredTag} className="inline-flex flex-none">
-          <GradientLock size={12} id={gradientId} />
-        </span>
-      ) : (
-        <ChooseTag />
-      )}
+      <ChooseTag />
     </div>
   );
 };
@@ -264,9 +261,10 @@ interface ReportMapScreenProps {
  * the details. Mark's "How to read your report" (#all-loveiq, 8 Dec 2026; his board "Explain ·
  * F2 · Report map legend, choose-your-price funnel") in place of the map that showed a price: the
  * Light Report's chapters carry a price tag, and the legend says the reader chooses the price,
- * even nothing. Met only while Choose your price runs (CHOOSE_PRICE_SHEETS). A full screen with
- * Previous and Next, as the board draws it. Its moment: the map builds part by part, then the
- * legend.
+ * even nothing. Since 11 Dec 2026 it is drawn as Hana redesigned it (her board "V1 · option 3 ·
+ * Filled badge = unlocked"; Mark: "Can we please go with Hana's design"). Met only while Choose
+ * your price runs (CHOOSE_PRICE_SHEETS). A full screen with Previous and Next, as the board draws
+ * it. Its moment: the map builds part by part, then the legend.
  */
 const ReportMapScreen: FC<ReportMapScreenProps> = ({
   open,
@@ -278,8 +276,6 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
   onDismiss,
 }) => {
   const titleId = useId();
-  // An id SVG's url(#…) can point at: useId's own characters are not all safe there.
-  const gradientBase = `map${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const regionRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -370,21 +366,23 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
           ref={rowRef}
           className="mb-3 mt-[10px] flex items-center gap-4 px-5 sm:items-start sm:gap-8 sm:pl-14 [@media(max-height:500px)]:items-start [@media(max-width:374px)]:items-start"
         >
-          {/* The board's 156px slot on a phone: the map drawn at 0.7872 is 155.87px, and the
-              legend beside it should wrap where the board's does. From 640px the 48px under
-              the card, inside the zoom, keep its shadow (10px down, 44px blur) above the
-              footer at any size. */}
-          <div className="w-[156px] flex-none sm:w-auto">
+          {/* Hana's 169px slot on a phone: the map drawn at 0.7872 is 168.46px. Under 375px it
+              keeps 156px (0.729), so the legend's pill still fits beside it at 360px. From 640px
+              the 48px under the card, inside the zoom, keep its shadow (10px down, 44px blur)
+              above the footer at any size. */}
+          <div className="w-[169px] flex-none sm:w-auto [@media(max-width:374px)]:w-[156px]">
             <div ref={mapRef} data-report-map className={`${MAP_ZOOM_CLASS} sm:pb-[48px]`}>
-              {/* The board's one column at every width (Mark at the sync, 10 Dec). From 640px it
-                  is 4px wider: drawn under 0.7, Chrome sets the chapter names a touch wider than
-                  the zoom, and at 198px "What Shaped This Report" and "Curiosity & Relationship
-                  Form" were cut, which the phone shows whole (from 200px none is). */}
-              <div className="relative box-border w-[198px] overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white py-[13px] pl-[10.5px] pr-[10px] shadow-[0_10px_44px_rgba(22,16,33,0.28)] sm:w-[202px]">
+              {/* One column at every width (Mark at the sync, 10 Dec), 214px as Hana draws it:
+                  measured with the real fonts from 0.46 to 1.2, no chapter name is cut but "3
+                  Highest Scoring Archetypes", as before. */}
+              <div
+                className="relative box-border w-[214px] overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white pb-[14px] pl-[10.5px] pr-[10px] pt-[13px] shadow-[0_10px_44px_rgba(22,16,33,0.28)]"
+                style={{ fontFamily: JAKARTA }}
+              >
                 {WIZARD_DRAWER.map((part, i) => (
                   <div key={part.part} className="sheet-in" style={order(1 + i)}>
                     <div
-                      className={`mb-[2.3px] w-fit max-w-[156px] text-[7.5px] font-bold uppercase leading-[13px] tracking-[0.13em] text-transparent ${
+                      className={`mb-[2.3px] w-fit max-w-[150px] text-[7.5px] font-bold uppercase leading-[13px] tracking-[0.13em] text-transparent ${
                         i === 0 ? "" : "mt-[12.9px]"
                       }`}
                       style={PART_LABEL}
@@ -392,12 +390,7 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
                       {`${part.part} · ${part.label}`}
                     </div>
                     {part.rows.map((row) => (
-                      <MapRow
-                        key={row.id}
-                        id={row.id}
-                        label={row.label}
-                        gradientId={`${gradientBase}-${row.id}`}
-                      />
+                      <MapRow key={row.id} id={row.id} label={row.label} />
                     ))}
                   </div>
                 ))}
@@ -412,15 +405,14 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
               <div className="text-[19px] leading-6">{copy.chapters(WIZARD_CHAPTER_COUNT)}</div>
             </div>
             <div className="sheet-in flex flex-col gap-[6px]" style={order(10.4)}>
-              {/* Below 390px the column beside the map is narrower than the pill and its lock:
-                  the lock goes under the pill, and on the narrowest phones the pill's words wrap,
-                  so the screen never scrolls sideways (320px ran 45px past its edge). */}
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {/* The pill alone, as Hana draws it. On the narrowest phones the column beside the
+                  map is narrower than the pill and its words wrap, so the screen never scrolls
+                  sideways (320px ran 45px past its edge). */}
+              <span className="flex">
                 <span className="inline-flex min-w-0 items-center gap-[5px] rounded-full bg-[#f1ebfd] px-[9px] py-[3px] text-[11px] font-bold leading-[normal] text-[#6b5b95]">
                   <PriceTag size={13} />
                   {copy.choose}
                 </span>
-                <OpeningLock id={`${gradientBase}-legend`} />
               </span>
               <p className="m-0 text-[13px] leading-[19px] text-[#4a4558]">
                 {copy.chooseLead}

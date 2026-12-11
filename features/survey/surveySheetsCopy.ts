@@ -187,10 +187,10 @@ export const REPORT_MAP_COPY = {
   priceEnd: " chapter.",
   /** What a screen reader hears for the price tag on each chapter in the Light Report. */
   chooseTag: "Choose your price",
-  /** What a screen reader hears for a featured chapter's lock: the legend's "part of each featured chapter". */
-  featuredTag: "Part of it opens with your Light Report",
-  /** What a screen reader hears for a chapter's grey lock. */
-  lockedTag: "In the full report",
+  /** What a screen reader hears for a featured chapter's filled badge, in the words of Hana's board (11 Dec 2026). */
+  featuredTag: "Partly opens with your price",
+  /** What a screen reader hears for a chapter's grey lock, in the words of Hana's board. */
+  lockedTag: "Locked",
   choose: "You choose the price",
   chooseLead: "Unlock ",
   chooseEmphasis: "your Light Report",
