@@ -314,6 +314,15 @@ describe("ap-push-check, the hook before a push", () => {
   );
 });
 
+describe("ap-push-check, a command with no push", () => {
+  it("answers at once, however long a run of options it repeats", () => {
+    const started = Date.now();
+    expect(hook(`git ${"-C . ".repeat(28)}status`, process.cwd())).toBeNull();
+    // Without its word check, the push pattern backtracked here for over a minute.
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
+
 describe(".claude/settings.json", () => {
   it("runs the check before git push from Bash and PowerShell, beside the guards already there", () => {
     const settings = JSON.parse(

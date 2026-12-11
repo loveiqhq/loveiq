@@ -164,6 +164,9 @@ function closestBase(git, tip) {
 function decide(input) {
   const command = input?.tool_input?.command;
   if (typeof command !== "string") return null;
+  // No "push", no push: the pattern below never runs on such a command, which matters because
+  // it backtracks for seconds over a long run of options (`git -C . -C . … status`).
+  if (!/\bpush\b/i.test(command)) return null;
   const match = PUSH.exec(command);
   if (!match) return null;
   const sources = pushedSources(match[2]);
