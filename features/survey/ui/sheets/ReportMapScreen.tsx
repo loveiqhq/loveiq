@@ -282,7 +282,11 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
   const mapRef = useRef<HTMLDivElement | null>(null);
   // From 640px the map takes the height left to it (MAP_ZOOM_CLASS). It is measured before the
   // screen is painted, and again when the window or the heading changes size (a font arriving
-  // can re-wrap the heading). The map itself is not watched: its own zoom changes its size.
+  // can re-wrap the heading). The map itself is not watched: its own zoom changes its size. So
+  // it is measured again once a font has loaded: the card's own family (JAKARTA) is first asked
+  // for when the sheet draws it, and until it arrives a fallback can wrap a part label one line
+  // differently (CI's Chrome on Linux, 11 Dec: Jakarta came 65ms after the fit, and the screen
+  // had 5px to scroll at 1366x650).
   useLayoutEffect(() => {
     const region = regionRef.current;
     const row = rowRef.current;
@@ -313,7 +317,12 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
     const observer = new ResizeObserver(fit);
     observer.observe(region);
     if (headingRef.current) observer.observe(headingRef.current);
-    return () => observer.disconnect();
+    const fonts: FontFaceSet | undefined = document.fonts;
+    fonts?.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      fonts?.removeEventListener("loadingdone", fit);
+    };
   }, [open]);
   const copy = REPORT_MAP_COPY;
   return (

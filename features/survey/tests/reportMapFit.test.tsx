@@ -45,6 +45,7 @@ describe("fitMapZoom", () => {
 const NATURAL_HEIGHT = 800; // the map at zoom 1, the room under its card included
 const MAP_TOP = 150; // the band, the heading and the row's top margin
 let regionHeight = 700;
+let naturalHeight = NATURAL_HEIGHT;
 let wide = true;
 let short = false;
 let resize: (() => void) | null = null;
@@ -74,6 +75,7 @@ function mapScreen(open = true) {
 describe("the report map on a desktop", () => {
   beforeEach(() => {
     regionHeight = 700;
+    naturalHeight = NATURAL_HEIGHT;
     wide = true;
     short = false;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
@@ -81,7 +83,7 @@ describe("the report map on a desktop", () => {
     ) {
       if (this instanceof HTMLElement && this.hasAttribute("data-report-map")) {
         const zoom = zoomOf(this);
-        return rect(MAP_TOP, 214 * zoom, NATURAL_HEIGHT * zoom);
+        return rect(MAP_TOP, 214 * zoom, naturalHeight * zoom);
       }
       return rect(0, 0, 0);
     });
@@ -114,6 +116,34 @@ describe("the report map on a desktop", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     resize = null;
+    delete (document as { fonts?: unknown }).fonts;
+  });
+
+  // Hana's card asks first for a family of its own ("Plus Jakarta Sans Variable"), which loads
+  // only once the sheet draws it. Until it arrives a fallback draws the card, and where Arial is
+  // missing (Linux; CI on 11 Dec) the fallback is Manrope, which wraps a part label differently:
+  // the map fitted in Manrope was 5px too tall once Jakarta came. So it is fitted again then.
+  it("fits again once a font has loaded, which can change the map's height", () => {
+    const fonts = new EventTarget();
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    render(mapScreen());
+    expect(zoomSet(mapEl())).toBeCloseTo((700 - MAP_TOP - FIT_SLACK) / NATURAL_HEIGHT, 4);
+    naturalHeight = NATURAL_HEIGHT + 13; // a part label on a second line, at zoom 1
+    act(() => {
+      fonts.dispatchEvent(new Event("loadingdone"));
+    });
+    expect(zoomSet(mapEl())).toBeCloseTo((700 - MAP_TOP - FIT_SLACK) / (NATURAL_HEIGHT + 13), 4);
+  });
+
+  it("stops listening for fonts once the screen closes", () => {
+    const fonts = new EventTarget();
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    const add = vi.spyOn(fonts, "addEventListener");
+    const remove = vi.spyOn(fonts, "removeEventListener");
+    const { rerender } = render(mapScreen());
+    expect(add).toHaveBeenCalledWith("loadingdone", expect.any(Function));
+    rerender(mapScreen(false));
+    expect(remove).toHaveBeenCalledWith("loadingdone", add.mock.calls[0]![1]);
   });
 
   it("takes the height the heading and the footer leave it, less the spare, so nothing scrolls", () => {
