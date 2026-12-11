@@ -196,6 +196,21 @@
   color: var(--rpg-ink-strong);
 }
 
+/* Under 360px (an iPhone SE, 200% zoom) the tile is narrow: a slimmer field and type keep
+ * "0.00", or a typed amount, whole in the box. 16px is as small as iOS lets a field go without
+ * zooming the page when it is tapped. */
+@media (max-width: 359px) {
+  .iug-choose__field {
+    width: calc(100% - 22px);
+    padding: 0 5px;
+  }
+
+  .iug-choose__euro,
+  .iug-choose__input {
+    font-size: 16px;
+  }
+}
+
 /* Only while a typed amount can't be charged: what it can be. */
 .iug-choose__hint {
   margin: -6px 0 0;
