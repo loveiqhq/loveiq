@@ -436,9 +436,9 @@ describe("the sheets between questions", () => {
     // not scroll (Mark, 9 Dec): 0.7872 on a phone, --map-zoom (at most 1.2) on a desktop.
     const zoomed = map!.querySelector("[data-report-map]")!;
     expect(zoomed.className).toMatch(/sm:\[zoom:var\(--map-zoom,1\.2\)\]/);
-    // On a phone it sits in the board's 156px slot, not its own 155.87px, so the legend beside
-    // it wraps where the board's does at 390px ("even / for free", measured 8 Dec 2026).
-    expect(zoomed.parentElement!.className).toMatch(/(^| )w-\[156px\]( |$)/);
+    // On a phone it sits in the 169px slot of Hana's board (11 Dec 2026), as her board's legend
+    // beside it does at 390px.
+    expect(zoomed.parentElement!.className).toMatch(/(^| )w-\[169px\]( |$)/);
     expect(zoomed.parentElement!.className).toMatch(/(^| )sm:w-auto( |$)/);
     await settle();
     const previous = screen
@@ -540,11 +540,12 @@ describe("the sheets while Choose your price runs", () => {
         "Unlock your Light Report for what feels fair to you, even for free. It also opens part of each featured chapter."
       );
       expect(map).toHaveTextContent("The full report unlocks all chapters.");
-      // A screen reader hears what each lock means, and the keyboard can reach the scrolling area.
+      // A screen reader hears what each badge and lock means, in the words of Hana's board (11
+      // Dec), and the keyboard can reach the scrolling area.
       expect(
-        within(map).getAllByRole("img", { name: "Part of it opens with your Light Report" })
+        within(map).getAllByRole("img", { name: "Partly opens with your price" })
       ).toHaveLength(4);
-      expect(within(map).getAllByRole("img", { name: "In the full report" })).toHaveLength(11);
+      expect(within(map).getAllByRole("img", { name: "Locked" })).toHaveLength(11);
       expect(within(map).getByRole("region")).toHaveAttribute("tabindex", "0");
       freshRun();
     }

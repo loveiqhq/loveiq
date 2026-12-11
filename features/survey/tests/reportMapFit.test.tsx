@@ -81,7 +81,7 @@ describe("the report map on a desktop", () => {
     ) {
       if (this instanceof HTMLElement && this.hasAttribute("data-report-map")) {
         const zoom = zoomOf(this);
-        return rect(MAP_TOP, 198 * zoom, NATURAL_HEIGHT * zoom);
+        return rect(MAP_TOP, 214 * zoom, NATURAL_HEIGHT * zoom);
       }
       return rect(0, 0, 0);
     });
@@ -151,13 +151,14 @@ describe("the report map on a desktop", () => {
     expect(resize).toBeNull();
   });
 
-  // Drawn under 0.7, Chrome sets the chapter names a touch wider than the zoom: at 198px "What
-  // Shaped This Report" and "Curiosity & Relationship Form" were cut, which the phone shows whole.
-  it("keeps the board's one column at every width, 4px wider on a desktop", () => {
+  // Mark's 198px card needed 4px more on a desktop, where Chrome cut two chapter names under 0.7.
+  // Hana's is 214px (11 Dec), and measured with the real fonts from 0.46 to 1.2 no name is cut,
+  // so the desktop draws the phone's card.
+  it("keeps one column at every width, the card as wide on a desktop as on a phone", () => {
     render(mapScreen());
     const card = mapEl().firstElementChild!;
-    expect(card.className).toMatch(/(^| )w-\[198px\]( |$)/);
-    expect(card.className).toMatch(/(^| )sm:w-\[202px\]( |$)/);
+    expect(card.className).toMatch(/(^| )w-\[214px\]( |$)/);
+    expect(card.className).not.toMatch(/(^| )sm:w-/);
     expect(card.className).not.toMatch(/columns-/);
     expect(card.children).toHaveLength(6);
   });

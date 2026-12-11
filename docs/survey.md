@@ -336,7 +336,15 @@ with a "Keep going" that carries on. The rules are in
   size, so the screen doesn't scroll and the card's shadow isn't cut (Mark, 9 Dec: "It is
   scrollable and then the shadow cuts off on the left"). Only a window under about 600px tall
   scrolls, and above 500px it draws no scroll bar (Mark at the sync: "Why is it scrollable
-  again?").
+  again?"). Since 11 Dec it is drawn as Hana redesigned it (Mark: "Can we please go with Hana's
+  design"): rows without outlines, the Light Report's four chapters dark with their price tag,
+  the four featured chapters with a filled badge for the part the price opens, the rest grey with
+  a light lock, the card 214px wide in Plus Jakarta Sans, and no lock beside "You choose the
+  price". The site's own Jakarta faces have no medium weight (500 is drawn at 400), so the card
+  asks first for `Plus Jakarta Sans Variable`, the same files over their whole range
+  (`app/fonts.css`). Her board lists the chapters as they were before 16 Oct, so the map keeps the report's
+  own 17. A phone under 375px, narrower than her board, draws the map at 156px instead of her
+  169px, so the legend's pill still fits beside it.
 - **The State of Desire tick.** Mark, 13 Nov: "just record the tick for now"; he sends the study
   by hand. A tick is kept for its run (`loveiq-survey-desire-tick`) and sent with the answers
   (`stateOfDesireTicked`); the submission's #incoming-surveys message then says "State of
