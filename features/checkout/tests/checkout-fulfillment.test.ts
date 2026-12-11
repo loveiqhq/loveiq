@@ -1532,7 +1532,9 @@ describe("checkout fulfillment", () => {
         };
       };
 
-      it("marks a staff €0 purchase as internal, and its Paid as no sale", async () => {
+      // Since Marcus's journey line (9 Dec 2026) every payment at the price page is a green
+      // "Paywall paid", its kind named: a staff purchase reads "(test)", under the [internal] tag.
+      it("marks a staff €0 purchase as internal, and its payment as a test", async () => {
         const body = await purchaseBy("qa@loveiq.org", 0);
         expect(body.blocks.find((b) => b.type === "header")?.text?.text).toBe(
           ":test_tube: [internal] 💳 EUR 0.00 — Only Your Highest Archetype"
@@ -1540,14 +1542,16 @@ describe("checkout fulfillment", () => {
         expect(body.text).toMatch(
           /^:test_tube: \[internal\] :credit_card: Purchase #70 — EUR 0\.00/
         );
-        expect(rendered(JSON.stringify(body))).toContain(":red_circle: Paid €0 (test/comp)");
+        expect(rendered(JSON.stringify(body))).toContain(
+          ":large_green_circle: Paywall paid €0 (test)"
+        );
       });
 
       it("leaves a customer's sale untagged and green", async () => {
         const all = rendered(JSON.stringify(await purchaseBy("buyer@gmail.com", 1999)));
         expect(all).not.toContain("[internal]");
         expect(all).not.toContain("€0");
-        expect(all).toContain(":large_green_circle: Paid");
+        expect(all).toContain(":large_green_circle: Paywall paid €19.99");
       });
     });
 

@@ -40,7 +40,11 @@ const TABLE = "/rest/v1/slack_journey_message";
  * does not advance this skips the Slack call, so re-opening a report twenty times
  * costs zero chat.update calls.
  *
- * Ordered, and compared by index — never by string.
+ * Ordered, and compared by index — never by string. The order is the price page's journey:
+ * completed < paywall < checkout < paid < report_opened, so "Report unlocked" redraws as soon
+ * as a payment is followed by an open. A row from before 9 Dec 2026 keeps its token, and its
+ * `report_opened` now ranks last: a price page after it waits for the next detail refresh
+ * (`refreshJourneyDetail`) instead of redrawing at once.
  */
 // One ordered list, shared with the rail, so the stored state and what is drawn
 // can never disagree about what "further along" means.
@@ -53,11 +57,18 @@ export function journeyStateOf(milestones: {
   checkoutStartedAt: string | null;
   purchasedAt: string | null;
 }): JourneyState {
+  if (milestones.reportViewedAt) return "report_opened";
   if (milestones.purchasedAt) return "paid";
   if (milestones.checkoutStartedAt) return "checkout";
   if (milestones.paywallInitiatedAt) return "paywall";
-  if (milestones.reportViewedAt) return "report_opened";
   return "completed";
+}
+
+/** The furthest of the states given, in STATES' order. A token it does not know is ignored. */
+function furthestState(...states: Array<string | null | undefined>): JourneyState | undefined {
+  let best = -1;
+  for (const s of states) best = Math.max(best, s ? STATES.indexOf(s as JourneyState) : -1);
+  return best >= 0 ? STATES.at(best) : undefined;
 }
 
 function isAdvance(from: string | null | undefined, to: JourneyState): boolean {
@@ -204,12 +215,14 @@ export async function refreshJourneyDetail(submissionId: number): Promise<void> 
      * Never let the rail go backwards.
      *
      * The stored state is the furthest any caller has witnessed server-side,
-     * which can be ahead of what a rebuild derives: two of the five milestones
-     * come from consent-gated `analytics_event` rows. Passing it as the floor
-     * keeps dots that are already green from turning red on an edit that was
-     * only ever meant to change one line.
+     * which the data a rebuild reads may not show: the browser's events are
+     * best-effort. Passing it as the floor keeps dots that are already green
+     * from turning red on an edit that was only ever meant to change one line.
+     *
+     * It is passed alone. The rail reads every derived milestone itself, and since
+     * the open ranks last (9 Dec 2026), a max with the derived state would drop a
+     * stored paywall or checkout behind a derived open.
      */
-    const derived = journeyStateOf(journey.milestones);
     /**
      * Re-read the state HERE rather than reusing the one fetched above.
      *
@@ -221,8 +234,7 @@ export async function refreshJourneyDetail(submissionId: number): Promise<void> 
      * Cheap: one extra read on a path that already makes six.
      */
     const latest = (await readStored(submissionId)) ?? stored;
-    const storedIdx = latest.state ? STATES.indexOf(latest.state as JourneyState) : -1;
-    const floor = storedIdx > STATES.indexOf(derived) ? (latest.state as JourneyState) : derived;
+    const floor = furthestState(latest.state);
 
     const message = buildJourneyMessage(journey, {
       kind: "survey_completed",
@@ -264,7 +276,9 @@ export async function refreshJourneyMessage(
    * the state and therefore never advanced past "completed" for those readers —
    * the update silently no-opped.
    */
-  witnessed: JourneyState
+  witnessed: JourneyState,
+  /** Off for the one look again a payment's redraw takes (below), so it never loops. */
+  recheck = true
 ): Promise<void> {
   if (!isSlackBotConfigured()) return;
   // The reader's #report-reactivations post carries the same rail (reactivation-post.ts):
@@ -284,6 +298,9 @@ export async function refreshJourneyMessage(
     // the funnel line's "Paid €…" has to take the next one too. Payments are few, so this
     // costs a handful of edits, not the twenty report opens the advance check exists for.
     if (!isAdvance(stored.state, state) && witnessed !== "paid") return;
+    // A payment's redraw can come behind what is drawn, since the open ranks above it: it
+    // keeps the stored step, so neither the rail nor the row moves back.
+    const drawn = furthestState(state, stored.state) ?? state;
 
     // Rebuilt from source, so the arms that were unknowable at submit time
     // (pricing needs a quote to exist) fill themselves in on the first update.
@@ -294,9 +311,9 @@ export async function refreshJourneyMessage(
       // reuse the STORED question count, which is not derivable here. Rendering
       // 0 would silently downgrade "59 questions in 12 min" on the first update.
       questionCount: stored.question_count ?? 0,
-      // Fill the rail up to what the server witnessed, so a consent gap cannot
-      // render a step hollow that we know was reached.
-      reachedFloor: state,
+      // Fill the rail up to what the server witnessed, so a gap in the browser's
+      // events cannot render a step hollow that we know was reached.
+      reachedFloor: drawn,
     });
 
     const ok = await updateJourneyMessage({
@@ -305,7 +322,17 @@ export async function refreshJourneyMessage(
       text: message.text,
       blocks: message.blocks,
     });
-    if (ok) await markState(submissionId, state);
+    if (ok) await markState(submissionId, drawn);
+    if (ok && recheck && witnessed === "paid") {
+      // A payment's redraw and the report's open come a few hundred milliseconds apart, and
+      // this one may have read before the open existed while the report's own redraw drew it.
+      // Once more from the data as it is now, so a step reached meanwhile is never drawn over.
+      const now = await buildSubmissionJourney(submissionId);
+      const reached = now ? journeyStateOf(now.milestones) : null;
+      if (reached && isAdvance(drawn, reached)) {
+        await refreshJourneyMessage(submissionId, reached, false);
+      }
+    }
   } catch (err) {
     logger.warn({ err, submissionId }, "journey-message: refresh failed");
   } finally {

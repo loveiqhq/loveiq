@@ -26,6 +26,10 @@
  * the latest post is redrawn: one claimed just before midnight stops moving once the next
  * day's return is posted.
  *
+ * The post carries the recording of the return visit, as the survey message carries the survey's
+ * ("▶ Watch session recording"; Fatih, 9 Dec 2026): the PostHog session of the day's first active
+ * minute, which the browser sends with it. Its redraws keep that link.
+ *
  * Off unless SLACK_REACTIVATIONS_CHANNEL_ID is set (with the journey bot's SLACK_BOT_TOKEN +
  * SLACK_JOURNEY_CHANNEL_ID, and the bot invited to the channel). Unset, nothing here makes a
  * request. Never throws: every caller runs it after its response.
@@ -33,6 +37,7 @@
 
 import { EMAILS } from "@features/admin/server/ap/email-registry";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { isPosthogSessionId } from "@features/analytics/posthog-session-id";
 import {
   buildSubmissionJourney,
   type SubmissionJourney,
@@ -52,6 +57,7 @@ import {
   JOURNEY_STEPS,
   journeyRail,
   experimentLines,
+  recordingButton,
   type JourneyStep,
 } from "@features/attribution/server/slack-journey";
 import { EMAIL_LINKS, EMAIL_LINKS_TAGGED_FROM } from "@shared/emails/email-link";
@@ -77,6 +83,8 @@ export interface Reactivation {
   via: string | null;
   /** When they came back (reader_return.returned_at). */
   returnedAt: string;
+  /** The PostHog session of the day's first active minute: the return visit's recording. */
+  recordingSessionId?: string | null;
 }
 
 /** The post is redrawn for a day after the return; a later return gets a post of its own. */
@@ -198,7 +206,11 @@ export function buildReactivationMessage(
 
   const head = r.source === "report" && !r.via ? "report link" : "email";
   const text = `Report reactivation of survey submission ${id}: ${head}, ${since} after the survey`;
-  return { text, blocks: fitBlocks([section(body)], text).blocks };
+  const replay = recordingButton(r.recordingSessionId);
+  return {
+    text,
+    blocks: fitBlocks(replay ? [section(body), replay] : [section(body)], text).blocks,
+  };
 }
 
 /** The furthest of the steps given, for the rail's floor (journeyRail's `reachedFloor`). */
@@ -253,25 +265,42 @@ interface ClaimedRow {
   via: string | null;
 }
 
+/** The day's first minute of reading: the email it came through, and its PostHog session. */
+interface FirstMinute {
+  via: string | null;
+  session: string | null;
+}
+
 /**
- * The email the day's first minute of reading came through (`report_active_1min`'s `via`), for
- * a return whose row names none. The post and its redraws both read it here, so they agree, and
- * it is never written onto the row: AP-Analytics names a reader's way back by the row's own.
- * Undefined when it cannot be read.
+ * The day's first minute of reading (`report_active_1min`): the email it came through, for a
+ * return whose row names none, and the session whose recording the post links. The post and its
+ * redraws both read it here, so they agree, and neither is written onto the row: AP-Analytics
+ * names a reader's way back by the row's own. Undefined when it cannot be read; never throws, as
+ * every post reads it, also one whose row names its own email and needs only the recording.
  */
-async function readEmailOfRead(
+async function readFirstMinute(
   submissionId: number,
   returnedAt: string
-): Promise<string | null | undefined> {
-  const res = await supabaseFetch(
-    `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
-      `&event_type=eq.report_active_1min&event_time=gte.${encodeURIComponent(returnedAt)}` +
-      `&select=metadata&order=event_time.asc&limit=1`
-  );
-  if (!res.ok) return undefined;
-  const rows = (await res.json()) as Array<{ metadata?: { via?: unknown } | null }>;
-  const via = rows[0]?.metadata?.via;
-  return typeof via === "string" && VIA.test(via) ? via : null;
+): Promise<FirstMinute | undefined> {
+  try {
+    const res = await supabaseFetch(
+      `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
+        `&event_type=eq.report_active_1min&event_time=gte.${encodeURIComponent(returnedAt)}` +
+        `&select=metadata&order=event_time.asc&limit=1`
+    );
+    if (!res.ok) return undefined;
+    const rows = (await res.json()) as Array<{
+      metadata?: { via?: unknown; session?: unknown } | null;
+    }>;
+    const { via, session } = rows[0]?.metadata ?? {};
+    return {
+      via: typeof via === "string" && VIA.test(via) ? via : null,
+      session: isPosthogSessionId(session) ? session : null,
+    };
+  } catch (err) {
+    logger.warn({ err, submissionId }, "reactivation post: the day's first minute is unreadable");
+    return undefined;
+  }
 }
 
 /**
@@ -320,6 +349,8 @@ export async function postReactivationOnRead(input: {
   at: Date;
   /** The page's email (`pageEmailVia`): the link's campaign, "email", or null. */
   via: string | null;
+  /** This minute's PostHog session (`/api/analytics-event` has checked its shape), or null. */
+  session?: string | null;
 }): Promise<void> {
   const channel = reactivationsChannel();
   if (!channel) return;
@@ -348,19 +379,26 @@ export async function postReactivationOnRead(input: {
 
     // The day's own email first (the click, the email link the return came through); else the
     // one its first minute of reading came through, as every redraw reads it; else, if that
-    // cannot be read, this minute's own.
-    const [journey, message, readEmail] = await Promise.all([
+    // cannot be read, this minute's own. The recording likewise: the first minute's session, as
+    // every redraw reads it, and this minute's only when that cannot be read.
+    const [journey, message, first] = await Promise.all([
       buildSubmissionJourney(submissionId, { dwellSince: row.returned_at }),
       readJourneyMessage(submissionId),
-      row.via ? null : readEmailOfRead(submissionId, row.returned_at),
+      readFirstMinute(submissionId, row.returned_at),
     ]);
     const via =
       row.via ??
-      (readEmail === undefined ? (input.via && VIA.test(input.via) ? input.via : null) : readEmail);
+      (first === undefined ? (input.via && VIA.test(input.via) ? input.via : null) : first.via);
+    const recordingSessionId =
+      first === undefined
+        ? isPosthogSessionId(input.session)
+          ? input.session
+          : null
+        : first.session;
     if (!journey) return;
     const post = buildReactivationMessage(
       journey,
-      { submissionId, source: row.source, via, returnedAt: row.returned_at },
+      { submissionId, source: row.source, via, returnedAt: row.returned_at, recordingSessionId },
       { floor: furthest(message?.state), journeyLink: await linkOf(message) }
     );
     const posted = await postJourneyMessage({ ...post, channel });
@@ -438,11 +476,12 @@ export async function refreshReactivationPost(
       if (!slot.allowed) return;
     }
 
-    // The email as the post named it: the row's own, else its first minute's (postReactivationOnRead).
-    const [journey, message, readEmail] = await Promise.all([
+    // The email as the post named it: the row's own, else its first minute's
+    // (postReactivationOnRead). The recording, the first minute's session.
+    const [journey, message, first] = await Promise.all([
       buildSubmissionJourney(submissionId, { dwellSince: row.returned_at }),
       readJourneyMessage(submissionId),
-      row.via ? null : readEmailOfRead(submissionId, row.returned_at),
+      readFirstMinute(submissionId, row.returned_at),
     ]);
     if (!journey) return;
     const post = buildReactivationMessage(
@@ -450,8 +489,9 @@ export async function refreshReactivationPost(
       {
         submissionId,
         source: row.source,
-        via: row.via ?? readEmail ?? null,
+        via: row.via ?? first?.via ?? null,
         returnedAt: row.returned_at,
+        recordingSessionId: first?.session ?? null,
       },
       { floor: furthest(message?.state, witnessed), journeyLink: await linkOf(message) }
     );
