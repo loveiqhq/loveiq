@@ -5,15 +5,15 @@ import { useIntroCardNav } from "../hooks/useIntroCardNav";
 import { GRADIENT_TEXT } from "../sheets/parts";
 import {
   GUIDE_CARD_COUNT,
-  GUIDE_CARDS,
   GUIDE_HEADER,
+  guideCards,
   type GuideCard,
   type GuideRule,
   type GuideRun,
 } from "./guideContent";
 
 /*
- * Survey 2.0's short guide: three cards in the intro's place (copy: ./guideContent.ts). Mark's
+ * The short guide: three cards in the intro's place (copy: ./guideContent.ts). Mark's
  * boards give the header, the rules list, the icons and the progress under the header; what they
  * redraw of today's slides in their own palette (the dark background, the orange, the bars, Skip
  * Intro, Continue) keeps today's values. Desktop follows today's slides: Mark drew phones only.
@@ -180,12 +180,15 @@ const fadeUp = (delayMs: number) => ({
 export const GuideScreen: FC<{
   /** The card, from 0. */
   cardIndex: number;
+  /** How long the run's survey takes, which the first card tells (SurveyPage, by its version). */
+  minutes: number;
   onContinue: () => void;
   onBack: () => void;
   onSkip: () => void;
-}> = ({ cardIndex, onContinue, onBack, onSkip }) => {
+}> = ({ cardIndex, minutes, onContinue, onBack, onSkip }) => {
   const index = Math.min(Math.max(cardIndex, 0), GUIDE_CARD_COUNT - 1);
-  const card = GUIDE_CARDS[index]!;
+  const cards = guideCards(minutes);
+  const card = cards[index]!;
   const number = index + 1;
   const { isLeaving, isLeavingForward, handleNext, handlePrev, handleTouchStart, handleTouchEnd } =
     useIntroCardNav({
@@ -248,7 +251,7 @@ export const GuideScreen: FC<{
           style={{ animation: "survey-fade-in 600ms cubic-bezier(0.16,1,0.3,1) both" }}
         >
           <div aria-hidden className="flex h-1 w-full gap-3 sm:max-w-[448px]">
-            {GUIDE_CARDS.map((_, i) => (
+            {cards.map((_, i) => (
               <div
                 key={i}
                 className="relative h-1 flex-1 overflow-hidden rounded-full"

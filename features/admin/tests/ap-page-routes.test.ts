@@ -521,3 +521,76 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     }
   });
 });
+
+// The short guide for every run (survey_guide_all, Mark 8 Dec 2026): the Survey page reads the
+// switch's row beside the guide's own records and says since when every run sees the guide.
+describe("GET /api/admin/ap/survey: the short guide for every run", () => {
+  const DAY = "2026-12-07";
+  const FLAG = "/rest/v1/system_flags?key=eq.survey_guide_all&select=enabled,updated_at&limit=1";
+  const guideOf = async (flag: unknown[] | "fails") => {
+    mockSupabaseFetch.mockImplementation(async (path: string) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_guide_facts")
+        return json([{ day: DAY, step: "guide_card_1", n: 5, ms: [], wentOn: 4, left: 1 }]);
+      if (path === FLAG) return flag === "fails" ? json({ message: "boom" }, 500) : json(flag);
+      return json(null, 404);
+    });
+    const res = await surveyGet(
+      new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
+    );
+    expect(res.status).toBe(200);
+    return (
+      (await res.json()) as {
+        guide: { allSince: string | null; tiles: Array<{ foot: string }> } | null;
+      }
+    ).guide;
+  };
+
+  it("says since when, from the switch's last change, while it is on", async () => {
+    const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+    expect(guide?.allSince).toBe("7 Dec 2026");
+  });
+
+  it("reads the intro wizard's days just before the switch-on, once the range reaches it", async () => {
+    const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+    // The range is the switch-on's day, so the intro wizard's figures are the day before's.
+    expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, the day before 7 Dec 2026: /);
+    const bodies = mockSupabaseFetch.mock.calls
+      .filter(([path]) => path === "/rest/v1/rpc/ap_facts")
+      .map(([, init]) => JSON.parse(String((init as RequestInit | undefined)?.body ?? "{}")));
+    expect(bodies).toContainEqual({ p_from: "2026-12-06", p_to: "2026-12-06" });
+  });
+
+  it("gives no intro figure when the guide's records for those days can't be read", async () => {
+    mockSupabaseFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_guide_facts") {
+        const { p_from } = JSON.parse(String(init?.body ?? "{}")) as { p_from?: string };
+        return p_from === DAY
+          ? json([{ day: DAY, step: "guide_card_1", n: 5, ms: [], wentOn: 4, left: 1 }])
+          : json({ message: "boom" }, 500);
+      }
+      if (path === FLAG) return json([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+      return json(null, 404);
+    });
+    const res = await surveyGet(
+      new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
+    );
+    const { guide } = (await res.json()) as { guide: { tiles: Array<{ foot: string }> } | null };
+    // Without them the guide's visitors would count as the intro's: the line names the day, no figure.
+    expect(guide?.tiles[0]?.foot).toBe("Intro wizard, the day before 7 Dec 2026: —");
+  });
+
+  it("says nothing while it is off, has no row or can't be read", async () => {
+    for (const flag of [
+      [{ enabled: false, updated_at: "2026-12-07T08:15:00+00:00" }],
+      [],
+      "fails" as const,
+    ]) {
+      const guide = await guideOf(flag);
+      expect(guide).not.toBeNull();
+      expect(guide?.allSince).toBeNull();
+      expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, same dates: /);
+    }
+  });
+});

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { assessmentScope } from "@features/admin/server/ap/assessment";
 import { fetchFacts, fetchFactsFor } from "@features/admin/server/ap/facts";
-import { fetchGuideFacts } from "@features/admin/server/ap/guide";
+import { fetchGuideAllSince, fetchGuideFacts } from "@features/admin/server/ap/guide";
 import {
   DATA_START,
   beforeData,
@@ -20,7 +20,11 @@ import {
 } from "@features/admin/server/ap/posthog";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { fetchSurveyQuestions } from "@features/admin/server/ap/survey";
-import { buildSurveyPage, type Benchmark } from "@features/admin/server/ap/survey-page";
+import {
+  buildSurveyPage,
+  guideCompareRange,
+  type Benchmark,
+} from "@features/admin/server/ap/survey-page";
 import { readSurvey2 } from "@features/admin/server/ap/survey2-test";
 import { addDays } from "@features/admin/server/dropoff-weekly";
 import { enabledSurveySheets } from "@features/survey/server/sheetSwitches";
@@ -55,6 +59,7 @@ export async function GET(request: Request) {
       sheetsOn,
       guide,
       prevGuide,
+      guideAllSince,
       survey2,
     ] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
@@ -80,12 +85,31 @@ export async function GET(request: Request) {
         logger.warn({ err }, "AP survey: the sheets' switches could not be read");
         return null;
       }),
-      // Survey 2.0's short guide (null when unreadable: the page leaves it out).
+      // The short guide (null when unreadable: the page leaves it out), and since when every run
+      // sees it (its switch, survey_guide_all; null while off or unread).
       fetchGuideFacts(filters.from, filters.to),
       cmp && !beforeData(cmp) ? fetchGuideFacts(cmp.from, cmp.to) : Promise.resolve(null),
+      fetchGuideAllSince(),
       // The Survey 2.0 test's finishers: their version, opt-in, price-test half and expert answer.
       readSurvey2(filters.from, filters.to),
     ]);
+    // Once the range reaches the day every run began to see the guide, its tiles read the intro
+    // wizard's figures from as many days just before that day (null: not needed, or unreadable).
+    const compare = guideCompareRange(filters, guideAllSince);
+    const beforeAll = compare
+      ? await Promise.all([
+          fetchFacts(compare.from, compare.to),
+          fetchGuideFacts(compare.from, compare.to),
+        ]).then(
+          // Unread guide records (null) would leave the guide's visitors in the intro's rows, so
+          // no figures then rather than wrong ones.
+          ([f, g]) => (g === null ? null : { intro: f.intro, guide: g }),
+          (err: unknown) => {
+            logger.warn({ err }, "AP survey: the intro wizard's days before the guide's switch-on");
+            return null;
+          }
+        )
+      : null;
     // The previous period as the benchmark (the comparison's own facts when it has them).
     const prevRange = previousRange(filters);
     const benchmark =
@@ -115,6 +139,8 @@ export async function GET(request: Request) {
         sheetsSeen,
         guide,
         prevGuide,
+        guideAllSince,
+        beforeAll,
         survey2,
       }),
       { headers: NO_STORE }

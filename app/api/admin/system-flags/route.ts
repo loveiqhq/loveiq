@@ -70,6 +70,8 @@ const ALLOWED_KEYS = new Set([
   "report_gate_choose_price",
   // Survey 2.0 as a 50/50 test of fresh runs: changes what half of all survey takers see.
   "survey_2",
+  // The short guide for every survey run: changes what every survey taker sees first.
+  "survey_guide_all",
   // The newsletter's six emails and the earlier opt-ins' batches: each sends email when on.
   "email_nl_1",
   "email_nl_2",

@@ -38,8 +38,8 @@ import { PAY_TO_START_JOURNEY, readPrepaidToken } from "@features/pay-to-start/l
 //   • the intro cards' own steps (view, back, skip) — 20261014120200, applied first
 //   • prepaid_gate_viewed / prepaid_checkout_started — the June pay-first test's two, which
 //     the CHECK kept; pay to start (/sexual-archetype) sends them again since 18.10
-//   • guide_card_1..3, guide_back_2..3, guide_skip_1..3 — Survey 2.0's short guide in place of
-//     the intro (20261123130000, applied first)
+//   • guide_card_1..3, guide_back_2..3, guide_skip_1..3 — the short guide in place of the intro
+//     (Survey 2.0's runs, and every run while survey_guide_all is on; 20261123130000, applied first)
 const ALLOWED_EVENTS = [
   "unique_visitor",
   "survey_engine_mount",
@@ -81,7 +81,7 @@ const PAY_TO_START_EVENTS: ReadonlySet<string> = new Set([
 
 /**
  * The steps added with the intro cards' Back and Skip, on a rate-limit bucket of their own, and
- * Survey 2.0's short guide, which takes the intro's place on it.
+ * the short guide's, which takes the intro's place on it.
  */
 const INTRO_STEPS: ReadonlySet<string> = new Set([
   "intro_view",
