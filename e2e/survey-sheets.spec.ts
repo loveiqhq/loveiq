@@ -156,6 +156,19 @@ async function animationsDone(root: Locator) {
   );
 }
 
+/**
+ * The chapter names the report map's card cuts short with its "…". Only "3 Highest Scoring
+ * Archetypes" should be, as it was before Hana's design: its price tag takes the room.
+ */
+async function cutChapterNames(card: Locator) {
+  const cut = await card
+    .locator("[data-map-row] > span.truncate")
+    .evaluateAll((spans) =>
+      spans.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent ?? "")
+    );
+  return cut.filter((name) => !name.startsWith("3 Highest Scoring"));
+}
+
 async function saveShot(page: Page, name: string) {
   const dir = process.env.SHEETS_SHOTS_DIR;
   if (!dir) return;
@@ -349,13 +362,34 @@ test.describe("Survey: the sheets between questions", () => {
     await expect(root).toContainText("3 questions left");
     await expect(root).toContainText("6 Parts,");
     await expect(root).toContainText("17 Chapters");
-    // On a desktop the board's one column, 202px at zoom 1, drawn as large as the window's
-    // height lets it, 0.46 to 1.2 (Mark, 12 Nov and the sync of 10 Dec); 156px on a phone.
-    const map = (await root.locator("[data-report-map] > div").boundingBox())!;
+    // On a desktop one column, Hana's 214px at zoom 1, drawn as large as the window's height lets
+    // it, 0.46 to 1.2 (Mark, 12 Nov and the sync of 10 Dec); her 169px on a phone.
+    const card = root.locator("[data-report-map] > div");
+    const map = (await card.boundingBox())!;
     if (page.viewportSize()!.width >= 640) {
-      expect(map.width).toBeGreaterThanOrEqual(202 * 0.46 - 1);
-      expect(map.width).toBeLessThanOrEqual(202 * 1.2 + 1);
-    } else expect(map.width).toBeLessThan(160);
+      expect(map.width).toBeGreaterThanOrEqual(214 * 0.46 - 1);
+      expect(map.width).toBeLessThanOrEqual(214 * 1.2 + 1);
+    } else {
+      expect(map.width).toBeGreaterThan(167.5);
+      expect(map.width).toBeLessThanOrEqual(169);
+    }
+    expect(await cutChapterNames(card)).toEqual([]);
+    // Hana sets the featured chapters medium (500), between the full report's regular and the
+    // Light Report's semibold. The card's font must draw that weight, not fall back to 400.
+    const [regular, medium] = await card.evaluate(async (el) => {
+      const family = getComputedStyle(el).fontFamily;
+      await document.fonts.load(`500 100px ${family}`);
+      return [400, 500].map((weight) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = `position:absolute;white-space:nowrap;font:${weight} 100px ${family}`;
+        probe.textContent = "Typical Beliefs";
+        document.body.append(probe);
+        const width = probe.getBoundingClientRect().width;
+        probe.remove();
+        return width;
+      });
+    });
+    expect(medium! - regular!).toBeGreaterThan(3);
     // Slower again since Mark's third review (15 Nov: "Slow down all the animations"): the
     // screen fades in over 0.45s, and the six parts arrive over 100ms apart, each over 0.5s.
     await expect(root.getByRole("dialog")).toHaveCSS("animation-duration", "0.45s");
@@ -407,7 +441,8 @@ test.describe("Survey: the sheets between questions", () => {
   });
 
   // On a 320px phone with the cookie banner still up (its height in --liq-consent-h): the map
-  // never scrolls sideways, and its Previous and Next sit above the banner.
+  // never scrolls sideways, and its Previous and Next sit above the banner. Under 375px the map
+  // keeps 156px, and its chapter names are as whole as at 169px.
   test("report map: fits a 320px phone and clears the cookie banner", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await onQuestion(page, ASKED.length - 4, undefined, "control", true);
@@ -421,6 +456,11 @@ test.describe("Survey: the sheets between questions", () => {
       .locator(".overflow-y-auto")
       .evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
     expect(body.scroll).toBeLessThanOrEqual(body.client);
+    const card = root.locator("[data-report-map] > div");
+    const map = (await card.boundingBox())!;
+    expect(map.width).toBeGreaterThan(155);
+    expect(map.width).toBeLessThanOrEqual(156.5);
+    expect(await cutChapterNames(card)).toEqual([]);
     const nextBox = (await root.getByRole("button", { name: "Next", exact: true }).boundingBox())!;
     expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(568 - 200);
   });
@@ -450,20 +490,14 @@ test.describe("Survey: the sheets between questions", () => {
       expect(box.scroll).toBeLessThanOrEqual(box.client);
       const r = (await region.boundingBox())!;
       const c = (await card.boundingBox())!;
-      const zoom = c.width / 202;
+      const zoom = c.width / 214;
       expect(zoom).toBeGreaterThanOrEqual(0.45);
       expect(zoom).toBeLessThanOrEqual(1.21);
       // The shadow: its 44px blur beside the card, 10px down and 44px under it, at the zoom.
       expect(c.x - r.x).toBeGreaterThanOrEqual(44 * zoom);
       expect(r.y + r.height - (c.y + c.height)).toBeGreaterThanOrEqual(54 * zoom);
-      // Every chapter name the phone shows whole is whole here too, however small: the board
-      // cuts only "3 Highest Scoring Archetypes".
-      const cut = await card
-        .locator("[data-map-row] > span.truncate")
-        .evaluateAll((spans) =>
-          spans.filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent ?? "")
-        );
-      expect(cut.filter((name) => !name.startsWith("3 Highest Scoring"))).toEqual([]);
+      // Every chapter name the phone shows whole is whole here too, however small.
+      expect(await cutChapterNames(card)).toEqual([]);
       return zoom;
     };
     const small = await fits();
@@ -477,11 +511,11 @@ test.describe("Survey: the sheets between questions", () => {
     await page.setViewportSize({ width: 1440, height: 790 });
     await expect
       .poll(async () => (await card.boundingBox())!.width)
-      .toBeGreaterThan(202 * small + 10);
+      .toBeGreaterThan(214 * small + 10);
     await fits();
     // A big window: Mark's 12 Nov size, 1.2.
     await page.setViewportSize({ width: 1440, height: 1300 });
-    await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(202 * 1.19);
+    await expect.poll(async () => (await card.boundingBox())!.width).toBeGreaterThan(214 * 1.19);
     await fits();
     // Mark at the sync, 10 Dec: "Why is it scrollable again?" At 1280x600 the smallest map is a
     // pixel taller than the screen, and where the map is fitted no scroll bar is drawn. A window
@@ -508,6 +542,9 @@ test.describe("Survey: the sheets between questions", () => {
     const root = sheetRoot(page, "reportMap");
     await expect(root.getByRole("dialog")).toBeVisible();
     await expect(root.getByRole("img", { name: "Choose your price" })).toHaveCount(4);
+    // Hana's badges (11 Dec 2026): the featured chapters' filled one, the full report's lock.
+    await expect(root.getByRole("img", { name: "Partly opens with your price" })).toHaveCount(4);
+    await expect(root.getByRole("img", { name: "Locked", exact: true })).toHaveCount(11);
     await expect(root.locator('[data-map-row-id="core_archetype"]')).toHaveAttribute(
       "data-map-row",
       "priced"
