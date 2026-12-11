@@ -21,11 +21,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyCsrfHeaderOrBody } from "@shared/http/csrf";
-import { redactReportTokensDeep } from "@shared/format/redact-report-token";
+import { redactReportToken, redactReportTokensDeep } from "@shared/format/redact-report-token";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { refreshJourneyDetail } from "@features/attribution/server/journey-message";
 import { postReactivationOnRead } from "@features/attribution/server/reactivation-post";
+import { isPosthogSessionId } from "@features/analytics/posthog-session-id";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import logger from "@shared/observability/logger";
 import { exitReasons, type ExitStage } from "@features/report/ui/gate/exit/exitContent";
@@ -111,14 +112,25 @@ const ALLOWED_EVENTS = [
 type AllowedEvent = (typeof ALLOWED_EVENTS)[number];
 
 /**
- * The active-time heartbeats the report page emits at 1, 5 and 10 minutes. They
- * get their own refresh slot below — see the comment there.
+ * The events that get their own refresh slot below — see the comment there: the
+ * active-time heartbeats the report page emits at 1, 5 and 10 minutes, and the
+ * tour's start, the rail's "Report Tutorial" (Marcus, 9 Dec 2026), which lands
+ * with the wizard's last events.
  */
-const DWELL_MILESTONES = new Set<string>([
+const OWN_SLOT_EVENTS = new Set<string>([
   "report_engagement_1min",
   "report_engagement_5min",
   "report_engagement_10min",
+  "tour_started",
 ]);
+
+/**
+ * The tour's ends that lead straight to the price page. They refresh nothing: the
+ * price page follows within a second and redraws the whole rail itself (/api/report),
+ * and a detail redraw started here, slower and built from older rows, could land
+ * over it and leave "Paywall hit" red.
+ */
+const LEFT_TO_THE_PRICE_PAGE = new Set<string>(["tour_completed", "tour_skipped"]);
 
 function entityTypeFor(event: AllowedEvent): string {
   switch (event) {
@@ -240,6 +252,24 @@ function activeMinuteValid(event: AllowedEvent, metadata: Record<string, unknown
   return typeof via === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(via);
 }
 
+/**
+ * The active minute's PostHog session names the recording the #report-reactivations post links
+ * (reactivation-post.ts), in that link's path: one not of PostHog's shape costs the link, never
+ * the minute. So does one the report-token redaction at the write would change, so the row and
+ * the post hold the same id. Returns a copy; the parsed body is left alone.
+ */
+function keepRecordedSession(
+  event: AllowedEvent,
+  metadata: Record<string, unknown>
+): Record<string, unknown> {
+  if (event !== "report_active_1min" || !("session" in metadata)) return metadata;
+  const { session } = metadata;
+  if (isPosthogSessionId(session) && redactReportToken(session) === session) return metadata;
+  const kept = { ...metadata };
+  delete kept.session;
+  return kept;
+}
+
 function emailReturnValid(event: AllowedEvent, metadata: Record<string, unknown> = {}): boolean {
   if (event !== "email_return") return true;
   const campaign = metadata.campaign;
@@ -329,6 +359,9 @@ export async function POST(request: Request) {
   }
   void parsed.data._csrf;
 
+  // The metadata to write, its session checked (keepRecordedSession); the write redacts it.
+  const eventMetadata = keepRecordedSession(event_type, clampExitNote(event_type, metadata ?? {}));
+
   // Best effort, as every answer below is a 204: a timeout, an open breaker or an unreadable
   // reply loses this one event, and is no reason to answer a beacon with a 500.
   try {
@@ -362,7 +395,7 @@ export async function POST(request: Request) {
         // only point that sees exactly what is about to be written — and the
         // PostHog event, which we decided to keep intact, has already been sent
         // from the client by now. See shared/format/redact-report-token.ts.
-        metadata: redactReportTokensDeep(clampExitNote(event_type, metadata ?? {})),
+        metadata: redactReportTokensDeep(eventMetadata),
         ...(typeof duration_ms === "number" ? { duration_ms } : {}),
       }),
     });
@@ -398,8 +431,11 @@ export async function POST(request: Request) {
   // report that day (a report_session): a minute faked for anyone else posts nothing.
   if (event_type === "report_active_1min") {
     const via = typeof metadata?.via === "string" ? metadata.via : null;
+    // The session as the row keeps it (the redaction leaves a kept id whole): the post and its
+    // redraws link the same recording.
+    const session = isPosthogSessionId(eventMetadata.session) ? eventMetadata.session : null;
     scheduleAfterResponse("reactivation-read", () =>
-      postReactivationOnRead({ submissionId: submission_id, at: new Date(), via })
+      postReactivationOnRead({ submissionId: submission_id, at: new Date(), via, session })
     );
   }
 
@@ -423,7 +459,7 @@ export async function POST(request: Request) {
    * sitting in (and, at the end of a sitting, possibly one they are closing). A
    * Slack round-trip must not be in front of that.
    */
-  if (entityTypeFor(event_type) !== "survey") {
+  if (entityTypeFor(event_type) !== "survey" && !LEFT_TO_THE_PRICE_PAGE.has(event_type)) {
     /**
      * Two buckets, both keyed on the SUBMISSION and deliberately not on the IP —
      * the thing worth protecting is the one Slack message.
@@ -446,7 +482,7 @@ export async function POST(request: Request) {
     // An email return keeps a slot of its own too: it lands with the open's burst
     // (report_viewed and friends), whose shared slot would otherwise swallow the one
     // refresh that names it.
-    const isMilestone = DWELL_MILESTONES.has(event_type) || event_type === "email_return";
+    const isMilestone = OWN_SLOT_EVENTS.has(event_type) || event_type === "email_return";
     const fresh = await checkRateLimit(
       isMilestone ? `${submission_id}:${event_type}` : String(submission_id),
       isMilestone

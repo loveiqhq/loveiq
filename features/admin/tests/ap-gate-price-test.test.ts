@@ -22,7 +22,7 @@ import {
 } from "@features/admin/server/ap/gate-price-test";
 import type { ChoosePriceOption } from "@features/report/logic/choosePrice";
 import { FIELDS } from "@features/admin/ui/ap/fields";
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import { sub } from "./ap-fixtures";
@@ -348,7 +348,9 @@ describe("AP Payment · the pre-unlock price test", () => {
 // retires and both halves choose; the half that met it gets EUR 3.99 in place of 1.99, EUR 6.99
 // first. Read from its own stamps, `choose_199` and `choose_399`, so no date is needed.
 describe("AP Payment · the Choose your price test (EUR 1.99 vs EUR 3.99)", () => {
-  const START = Date.parse(GATE_PICKER_START_AT);
+  // Its count restarted with the release of Marcus's 9 Dec 2026 changes (Fatih): its readers
+  // finish from then on.
+  const START = Date.parse(GATE_PICKER_COUNT_FROM_AT);
   const DAY2 = reportingDay(new Date(START + 3_600_000));
   const at2 = (minute: number) => new Date(START + (60 + minute) * 60_000);
   const paid2 = (amount: number): [number, number, string] => [
@@ -410,7 +412,9 @@ describe("AP Payment · the Choose your price test (EUR 1.99 vs EUR 3.99)", () =
       ["Support our research · €19.99", ""],
       ["Own amount · from €0.50", "avg. of what they typed"],
     ]);
-    expect(block.note).toBeNull();
+    // Running, so no "Ended" note; a range after its restart needs no restart note either.
+    const after = reportingDay(new Date(START + 86_400_000));
+    expect(build2([], [], new Map(), { from: after, to: after }).note).toBeNull();
   });
 
   it("counts each half's sales under their picks and its EUR 0 as free claims", () => {
@@ -492,11 +496,54 @@ describe("AP Payment · the Choose your price test (EUR 1.99 vs EUR 3.99)", () =
     );
   });
 
-  it("says why it is blank before its release", () => {
+  it("says why it is blank in a range before its count restarted", () => {
     const before = reportingDay(new Date(START - 2 * 86_400_000));
     expect(build2([], [], new Map(), { from: before, to: before }).why).toMatch(
-      /^Not running in this range: the test starts with its release, on /
+      /^Not counting in this range: it counts from \d{1,2} \w{3} 2026, \d{2}:\d{2}, the release of the €0 card and the new own-amount box\. Pick a range that reaches it\.$/
     );
+  });
+
+  // Fatih, 9 Dec 2026: restart at the release. Marcus's changes reached both halves' pages, so a
+  // reader who finished before them met another test; stamps from the morning before exist, so
+  // the cut is the moment, not the day.
+  it("counts from its restart to the minute: a reader who finished before it is left out, and the note says so", () => {
+    const before = new Date(START - 60_000);
+    const after = new Date(START + 60_000);
+    const later = Math.floor(after.getTime() / 1000) + 600;
+    const block = buildPriceTest(PICKER_TEST, {
+      subs: [
+        sub({
+          id: 1,
+          day: reportingDay(before),
+          at: before.toISOString(),
+          pays: [[later, 6.99, "initial"]],
+        }),
+        sub({ id: 2, day: reportingDay(after), at: after.toISOString() }),
+      ],
+      rows: [row(1, "choose_199"), row(2, "choose_199")],
+      choices: picks([[1, "fair"]], later * 1000),
+      gateSeen: new Set(),
+      blocked: null,
+      from: reportingDay(before),
+      to: reportingDay(after),
+    });
+    const [a] = block.arms;
+    expect([a!.finishers, a!.paid, a!.revenue]).toEqual([1, 0, 0]);
+    expect(block.note).toMatch(
+      /^Counted from \d{1,2} \w{3} 2026, \d{2}:\d{2}, the release of the €0 card and the new own-amount box: readers who finished before it met the earlier pages and are left out\.$/
+    );
+    // A range that starts after it needs no note.
+    expect(
+      buildPriceTest(PICKER_TEST, {
+        subs: [],
+        rows: [],
+        choices: new Map(),
+        gateSeen: new Set(),
+        blocked: null,
+        from: reportingDay(new Date(START + 86_400_000)),
+        to: reportingDay(new Date(START + 86_400_000)),
+      }).note
+    ).toBeNull();
   });
 
   it("shows the query behind each figure: its own stamps, picks in both halves, no end", () => {
@@ -519,6 +566,9 @@ describe("AP Payment · the Choose your price test (EUR 1.99 vs EUR 3.99)", () =
     expect(q).toContain("coalesce(j->>'journey', '') <> 'pay_to_start'");
     expect(q).toContain("p.metadata->>'priceOption' = 'free'");
     expect(q).not.toContain(GATE_PICKER_START_AT);
+    // Its finishers from its restart, to the minute; the price test's query keeps no such cut.
+    expect(q).toContain(`and s.created_date_time >= '${GATE_PICKER_COUNT_FROM_AT}'`);
+    expect(FIELDS["payment.gp-revenue"]!.query.text).not.toContain(GATE_PICKER_COUNT_FROM_AT);
     // Both halves choose, so the picks are listed for each.
     expect(q).not.toContain("where arm = 'choose' and amount is not null");
   });

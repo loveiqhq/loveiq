@@ -13,9 +13,10 @@
  * ping already sources the archetype name itself, and the privacy test asserts it
  * never arrives through here.
  *
- * Reliability note: `report_price_quote` and `survey_submission` are written
- * server-side with no consent gate, so their fields are always present.
- * `analytics_event` is consent-gated at the client, so its milestones are
+ * Reliability note: `report_price_quote`, `survey_submission`, `personal_report` and
+ * `payment` are written server-side, so their fields are always present.
+ * `analytics_event` rows come from the reader's browser (no longer consent-gated
+ * since 2026-09-18, features/analytics/client.ts), so its milestones are
  * best-effort and a missing one means "not recorded", not "did not happen".
  */
 
@@ -29,6 +30,7 @@ import { PRICE_TEST_END_AT } from "@features/checkout/server/reportPurchase";
 import { PAY_TO_START_JOURNEY, isPayToStartTracker } from "@features/pay-to-start/logic/journey";
 import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
+import { CHOOSE_PRICE_CUSTOM_MAX_CENTS } from "@features/report/logic/choosePrice";
 
 /**
  * `payment.metadata.source` on the free full report an unlock-feedback answer grants
@@ -39,6 +41,22 @@ const UNLOCK_FEEDBACK_SOURCE = "unlock_feedback";
 
 /** A EUR 0 (or test) unlock: E07's gift, the feedback grant, a 100% code, or the team's own. */
 export type FreeUnlock = "gift" | "feedback" | "chosen" | "code" | "test";
+
+/** What the price page's payment was: money, or one of the unlocks that took none. */
+export type PaywallPaymentKind = "money" | FreeUnlock;
+
+/**
+ * The price page's payment, for the rail's "Paywall paid [Amount]" (Marcus, #all-loveiq,
+ * 9 Dec 2026): the amount even when it is EUR 0, and what kind of payment it was.
+ */
+export interface PaywallPayment {
+  amount: number;
+  currency: string;
+  kind: PaywallPaymentKind;
+}
+
+/** The tour's own events: any of them means the reader met the Report Tutorial. */
+const TUTORIAL_EVENTS = new Set(["tour_started", "tour_completed", "tour_skipped", "tour_left"]);
 
 export interface JourneyArms {
   /** Raw stored values — "white" | "white_prev" | "control" | null etc. Label via labels.ts. */
@@ -114,9 +132,19 @@ export interface SubmissionJourney {
   };
   milestones: {
     reportViewedAt: string | null;
+    /**
+     * The first paywall the reader met: the price page's own stamp
+     * (`personal_report.initial_gate_seen_at`) or view event, the quote's `paywall_reached_at`,
+     * or `paywall_initiated`, whichever came first.
+     */
     paywallInitiatedAt: string | null;
     checkoutStartedAt: string | null;
     purchasedAt: string | null;
+    /**
+     * When the reader met the Report Tutorial: the first of the tour's own events (started,
+     * completed, skipped, left). Absent from journeys built before the rail had the step.
+     */
+    tutorialAt?: string | null;
   };
   money: {
     plan: string | null;
@@ -171,6 +199,17 @@ export interface SubmissionJourney {
   paid?: Array<{ amount: number; currency: string; at?: string | null }>;
   /** The EUR 0 unlocks on the report, when nothing was paid, each kind once. */
   freeUnlocks?: FreeUnlock[];
+  /**
+   * The price page's payment (`metadata.plan` "initial"), else the earliest succeeded payment,
+   * EUR 0 and tests included. Absent when nothing succeeded.
+   */
+  paywallPayment?: PaywallPayment;
+  /**
+   * What a checkout was opened at, for a reader who has not paid: the price page's latest pay
+   * click above EUR 0 (`initial_gate_cta_click`), else the checkout quote's price. Absent when
+   * neither knows.
+   */
+  checkoutAmount?: { amount: number; currency: string };
   /**
    * The email links they came back through, oldest first: the link's `utm_campaign`, null
    * for a link that carries only `from=email` (the report-ready, purchase and invite emails).
@@ -249,6 +288,18 @@ interface EmailReturnRow {
 interface AnalyticsRow {
   event_type: string;
   event_time: string;
+}
+
+/** The price page's pay click: the amount the reader chose, in cents. */
+interface GateClickRow {
+  metadata: { amount_cents?: unknown } | null;
+}
+
+/** The report's price-page stamps and the E07 arm. */
+interface PersonalReportRow {
+  initial_gate_cohort_at: string | null;
+  initial_gift_arm?: string | null;
+  initial_gate_seen_at?: string | null;
 }
 
 /** Server-side proof that the report was opened, via report_session. */
@@ -539,6 +590,49 @@ function freeUnlockOf(p: PaymentRow): FreeUnlock {
   return "code";
 }
 
+/**
+ * The price page's payment: the unlock it sells (`metadata.plan` "initial"), else the earliest
+ * succeeded payment (`payments` come oldest first), which for a reader from before the price
+ * page was the paywall they paid at. Undefined when nothing succeeded.
+ */
+function paywallPaymentOf(payments: PaymentRow[]): PaywallPayment | undefined {
+  const p = payments.find((row) => row.metadata?.plan === "initial") ?? payments[0];
+  if (!p) return undefined;
+  return {
+    amount: toNumber(p.amount) ?? 0,
+    currency: (p.currency ?? "EUR").toUpperCase(),
+    kind: tookMoney(p) ? "money" : freeUnlockOf(p),
+  };
+}
+
+/**
+ * What a checkout was opened at: the newest pay click above EUR 0 (a reader can choose EUR
+ * 3.99, leave Stripe and then choose EUR 0), else the price of the quote a checkout started
+ * on. Undefined when neither knows.
+ */
+function checkoutAmountOf(
+  clicksNewestFirst: GateClickRow[],
+  quotes: QuoteRow[]
+): { amount: number; currency: string } | undefined {
+  for (const click of clicksNewestFirst) {
+    const cents = click.metadata?.amount_cents;
+    if (
+      typeof cents === "number" &&
+      Number.isInteger(cents) &&
+      cents > 0 &&
+      // The browser's number: at most what Choose your price can charge.
+      cents <= CHOOSE_PRICE_CUSTOM_MAX_CENTS
+    ) {
+      return { amount: cents / 100, currency: "EUR" };
+    }
+  }
+  const quote = quotes.find((q) => q.checkout_started_at);
+  const price = toNumber(quote?.current_price ?? null);
+  return quote && price !== null && price > 0
+    ? { amount: price, currency: (quote.currency ?? "EUR").toUpperCase() }
+    : undefined;
+}
+
 async function fetchJson<T>(path: string, what: string): Promise<T[]> {
   try {
     const res = await supabaseFetch(path);
@@ -569,100 +663,109 @@ export async function buildSubmissionJourney(
 ): Promise<SubmissionJourney | null> {
   // Wave 1: everything keyed directly off the submission id, concurrently. The
   // existing admin timeline route does 13 of these sequentially; don't copy that.
-  const [subs, quotes, eventsDesc, reportSessions, payments, reports, returns] = await Promise.all([
-    fetchJson<SubmissionRow>(
-      `/rest/v1/survey_submission?id=eq.${submissionId}` +
-        `&select=id,session_id,start_date_time,created_date_time,status,duration_ms,utm_tracker,` +
-        `posthog_session_id,state_of_desire_opt_in_at,` +
-        `app_user!fk_survey_submission_user(email,first_name,user_profile(location_primary))`,
-      "survey_submission"
-    ),
-    fetchJson<QuoteRow>(
-      `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}` +
-        `&select=plan,experiment_group,base_price_bucket,forced_paywall_arm,device_type,country_tier,` +
-        `current_price,currency,purchased_at,checkout_started_at,paywall_reached_at` +
-        `&order=created_date_time.asc`,
-      "report_price_quote"
-    ),
-    /**
-     * Every event this reader produced AFTER the survey, newest first.
-     *
-     * Widened from the five named types it used to fetch, because the dwell is
-     * now MEASURED from this stream rather than read off three milestone rows —
-     * a scroll, a chapter open or a dismissed paywall all prove the reader was
-     * still in there. `entity_type=neq.survey` drops the wizard events, which
-     * fire before the report exists and can only ever sit before the anchor.
-     *
-     * NEWEST FIRST, then reversed below. PostgREST caps a response at 1,000 rows
-     * and a Range header does not lift it, so an ascending order would silently
-     * drop the TAIL on the one submission that carries 1,962 rows — and the tail
-     * is the entire point: it is what says how long they stayed. Descending puts
-     * any truncation on the oldest end, where the worst case is understating a
-     * dwell we already document as a lower bound. 500 is ~44x the average
-     * submission (11.4 non-survey rows) and well inside the cap.
-     */
-    fetchJson<AnalyticsRow>(
-      `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
-        `&entity_type=neq.survey` +
-        `&select=event_type,event_time&order=event_time.desc&limit=500`,
-      "analytics_event"
-    ),
-    /**
-     * The server-side record of the report being opened AND closed. `report_viewed`
-     * in `analytics_event` sits behind the consent gate and misses 45% of real
-     * opens (96 of 216 over 2026-08-25 → 09-05), which left `reportViewedAt`
-     * null — and every timing derived from it blank — for readers who declined
-     * analytics. The report route writes this row itself and its own comment
-     * already calls it "the server-side truth here"; this is that truth reaching
-     * the journey. Embedded filter, so one request rather than a lookup hop.
-     *
-     * ALL the sessions now, not just the first. `ended_at` is written by
-     * /api/report-session-end on the way out, and it is the only record of when
-     * a reader actually LEFT — every other signal is the last thing they
-     * happened to click. Both boundaries feed the dwell below, which is also
-     * what finally gives a consent-declining reader a measured time instead of
-     * an em dash.
-     *
-     * ASCENDING, because [0] is the anchor and the anchor must be the reader's
-     * FIRST open — every timing hangs off it. That puts any truncation on the
-     * newest end, the opposite of the events query above, so the limit has to be
-     * generous rather than tight: 500 leaves 5 of 1,974 reports truncated, and
-     * all five are QA reload storms (the worst carries 2,356 sessions), where
-     * understating a dwell costs nothing.
-     */
-    fetchJson<ReportSessionRow>(
-      `/rest/v1/report_session?select=started_at,ended_at,personal_report!inner(survey_submission_id)` +
-        `&personal_report.survey_submission_id=eq.${submissionId}` +
-        `&order=started_at.asc&limit=500`,
-      "report_session"
-    ),
-    /**
-     * The succeeded payments, test ones INCLUDED: this reads `is_test` to label a
-     * test, never to sum revenue. Through personal_report because payment has no
-     * submission id; the hint because `personal_report.payment_id` makes the
-     * embed ambiguous.
-     */
-    fetchJson<PaymentRow>(
-      `/rest/v1/payment?select=amount,is_test,payment_date_time,currency,metadata,` +
-        `personal_report!fk_payment_personal_report!inner(survey_submission_id)` +
-        `&personal_report.survey_submission_id=eq.${submissionId}&status=eq.succeeded` +
-        `&order=payment_date_time.asc`,
-      "payment"
-    ),
-    // The EUR 1.99 gate's cohort stamp, its own query as initialGateState.ts reads it.
-    // The E07 gift email's arm rides along: drawn on the same row, a day later.
-    fetchJson<{ initial_gate_cohort_at: string | null; initial_gift_arm?: string | null }>(
-      `/rest/v1/personal_report?survey_submission_id=eq.${submissionId}` +
-        `&select=initial_gate_cohort_at,initial_gift_arm&limit=1`,
-      "personal_report"
-    ),
-    // Its own query, for the metadata the events query above leaves out of its 500 rows.
-    fetchJson<EmailReturnRow>(
-      `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
-        `&event_type=eq.email_return&select=event_time,metadata&order=event_time.asc&limit=50`,
-      "email_return"
-    ),
-  ]);
+  const [subs, quotes, eventsDesc, reportSessions, payments, reports, returns, gateClicks] =
+    await Promise.all([
+      fetchJson<SubmissionRow>(
+        `/rest/v1/survey_submission?id=eq.${submissionId}` +
+          `&select=id,session_id,start_date_time,created_date_time,status,duration_ms,utm_tracker,` +
+          `posthog_session_id,state_of_desire_opt_in_at,` +
+          `app_user!fk_survey_submission_user(email,first_name,user_profile(location_primary))`,
+        "survey_submission"
+      ),
+      fetchJson<QuoteRow>(
+        `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}` +
+          `&select=plan,experiment_group,base_price_bucket,forced_paywall_arm,device_type,country_tier,` +
+          `current_price,currency,purchased_at,checkout_started_at,paywall_reached_at` +
+          `&order=created_date_time.asc`,
+        "report_price_quote"
+      ),
+      /**
+       * Every event this reader produced AFTER the survey, newest first.
+       *
+       * Widened from the five named types it used to fetch, because the dwell is
+       * now MEASURED from this stream rather than read off three milestone rows —
+       * a scroll, a chapter open or a dismissed paywall all prove the reader was
+       * still in there. `entity_type=neq.survey` drops the wizard events, which
+       * fire before the report exists and can only ever sit before the anchor.
+       *
+       * NEWEST FIRST, then reversed below. PostgREST caps a response at 1,000 rows
+       * and a Range header does not lift it, so an ascending order would silently
+       * drop the TAIL on the one submission that carries 1,962 rows — and the tail
+       * is the entire point: it is what says how long they stayed. Descending puts
+       * any truncation on the oldest end, where the worst case is understating a
+       * dwell we already document as a lower bound. 500 is ~44x the average
+       * submission (11.4 non-survey rows) and well inside the cap.
+       */
+      fetchJson<AnalyticsRow>(
+        `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
+          `&entity_type=neq.survey` +
+          `&select=event_type,event_time&order=event_time.desc&limit=500`,
+        "analytics_event"
+      ),
+      /**
+       * The server-side record of the report being opened AND closed. `report_viewed`
+       * in `analytics_event` sits behind the consent gate and misses 45% of real
+       * opens (96 of 216 over 2026-08-25 → 09-05), which left `reportViewedAt`
+       * null — and every timing derived from it blank — for readers who declined
+       * analytics. The report route writes this row itself and its own comment
+       * already calls it "the server-side truth here"; this is that truth reaching
+       * the journey. Embedded filter, so one request rather than a lookup hop.
+       *
+       * ALL the sessions now, not just the first. `ended_at` is written by
+       * /api/report-session-end on the way out, and it is the only record of when
+       * a reader actually LEFT — every other signal is the last thing they
+       * happened to click. Both boundaries feed the dwell below, which is also
+       * what finally gives a consent-declining reader a measured time instead of
+       * an em dash.
+       *
+       * ASCENDING, because [0] is the anchor and the anchor must be the reader's
+       * FIRST open — every timing hangs off it. That puts any truncation on the
+       * newest end, the opposite of the events query above, so the limit has to be
+       * generous rather than tight: 500 leaves 5 of 1,974 reports truncated, and
+       * all five are QA reload storms (the worst carries 2,356 sessions), where
+       * understating a dwell costs nothing.
+       */
+      fetchJson<ReportSessionRow>(
+        `/rest/v1/report_session?select=started_at,ended_at,personal_report!inner(survey_submission_id)` +
+          `&personal_report.survey_submission_id=eq.${submissionId}` +
+          `&order=started_at.asc&limit=500`,
+        "report_session"
+      ),
+      /**
+       * The succeeded payments, test ones INCLUDED: this reads `is_test` to label a
+       * test, never to sum revenue. Through personal_report because payment has no
+       * submission id; the hint because `personal_report.payment_id` makes the
+       * embed ambiguous.
+       */
+      fetchJson<PaymentRow>(
+        `/rest/v1/payment?select=amount,is_test,payment_date_time,currency,metadata,` +
+          `personal_report!fk_payment_personal_report!inner(survey_submission_id)` +
+          `&personal_report.survey_submission_id=eq.${submissionId}&status=eq.succeeded` +
+          `&order=payment_date_time.asc`,
+        "payment"
+      ),
+      // The EUR 1.99 gate's cohort stamp, its own query as initialGateState.ts reads it.
+      // The E07 gift email's arm rides along: drawn on the same row, a day later. So does the
+      // stamp of the price page's first view (/api/report), the rail's server-side "Paywall hit".
+      fetchJson<PersonalReportRow>(
+        `/rest/v1/personal_report?survey_submission_id=eq.${submissionId}` +
+          `&select=initial_gate_cohort_at,initial_gift_arm,initial_gate_seen_at&limit=1`,
+        "personal_report"
+      ),
+      // Its own query, for the metadata the events query above leaves out of its 500 rows.
+      fetchJson<EmailReturnRow>(
+        `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
+          `&event_type=eq.email_return&select=event_time,metadata&order=event_time.asc&limit=50`,
+        "email_return"
+      ),
+      // The price page's pay clicks, newest first, for what a checkout left unpaid was opened
+      // at: the amount the reader chose is on the click alone until Stripe expires the session.
+      fetchJson<GateClickRow>(
+        `/rest/v1/analytics_event?survey_submission_id=eq.${submissionId}` +
+          `&event_type=eq.initial_gate_cta_click&select=metadata&order=event_time.desc&limit=20`,
+        "gate_click"
+      ),
+    ]);
 
   const sub = subs[0];
   if (!sub) return null;
@@ -693,14 +796,21 @@ export async function buildSubmissionJourney(
       .filter((v): v is string => Boolean(v))
       .sort()[0] ?? null;
   const reportDwellMs = measureReportDwellMs(reportViewedAt, events, reportSessions);
-  // Earliest of the two again. The server stamp is written by POST /api/price the
-  // first time the reader meets an offer (usually the first offer card scrolling
-  // into view) and is not consent-gated; the event fires only when the pop-up or a
-  // lock tap opens the paywall.
+  // The earliest paywall of any kind. The quote's stamp is written by POST /api/price the
+  // first time the reader meets an offer (usually the first offer card scrolling into
+  // view); the event fires only when the pop-up or a lock tap opens the paywall. The price
+  // page that comes after the tour (everyone's since 9 Dec 2026) has a stamp of its own,
+  // written the first time /api/report serves it, and a view event.
   const paywallInitiatedAt =
-    [...quotes.map((q) => q.paywall_reached_at), firstOf("paywall_initiated")]
+    [
+      ...quotes.map((q) => q.paywall_reached_at),
+      firstOf("paywall_initiated"),
+      firstOf("initial_gate_viewed"),
+      reports[0]?.initial_gate_seen_at ?? null,
+    ]
       .filter((v): v is string => Boolean(v))
       .sort()[0] ?? null;
+  const tutorialAt = events.find((e) => TUTORIAL_EVENTS.has(e.event_type))?.event_time ?? null;
   const checkoutStartedAt =
     purchased?.checkout_started_at ??
     quotes.find((q) => q.checkout_started_at)?.checkout_started_at ??
@@ -723,6 +833,8 @@ export async function buildSubmissionJourney(
     currency: (p.currency ?? "EUR").toUpperCase(),
     at: p.payment_date_time,
   }));
+  const paywallPayment = paywallPaymentOf(payments);
+  const checkoutAmount = checkoutAmountOf(gateClicks, quotes);
   // A return is a visit more than half an hour after the reader's first one, AP-Analytics'
   // rule for report returns (fetchReportReturns, features/admin/server/ap/posthog.ts). Every
   // report link we mail carries from=email, so a first open from the report-ready email is
@@ -799,6 +911,7 @@ export async function buildSubmissionJourney(
       paywallInitiatedAt,
       checkoutStartedAt,
       purchasedAt,
+      tutorialAt,
     },
     money: purchased
       ? {
@@ -832,6 +945,8 @@ export async function buildSubmissionJourney(
     ...(giftArm ? { giftArm } : {}),
     paid,
     freeUnlocks: paid.length > 0 ? [] : [...new Set(payments.map(freeUnlockOf))],
+    ...(paywallPayment ? { paywallPayment } : {}),
+    ...(checkoutAmount ? { checkoutAmount } : {}),
     emailReturns: backByEmail,
     ...(sub.state_of_desire_opt_in_at ? { stateOfDesireTicked: true } : {}),
   };
@@ -917,6 +1032,7 @@ export function journeyFromPurchase(input: {
       paywallInitiatedAt: null,
       checkoutStartedAt: null,
       purchasedAt,
+      tutorialAt: null,
     },
     money: {
       plan: input.plan,
@@ -925,6 +1041,17 @@ export function journeyFromPurchase(input: {
     },
     // An unknown amount is not evidence of a free one.
     noMoneyTaken: input.internal || input.amount === 0,
+    // The payment this message announces, for the rail's "Paywall paid [Amount]". A staff
+    // payment is a test; EUR 0 through Stripe can only be a 100% code.
+    ...(typeof input.amount === "number"
+      ? {
+          paywallPayment: {
+            amount: input.amount,
+            currency: (input.currency ?? "EUR").toUpperCase(),
+            kind: input.internal ? "test" : input.amount > 0 ? "money" : "code",
+          } satisfies PaywallPayment,
+        }
+      : {}),
     quoteCount: 0,
     // This builder deliberately does not touch the database (it exists so the
     // purchase ping cannot be delayed by a read), so there is no session id to

@@ -98,15 +98,16 @@ interface GateChoosePriceCardProps {
 }
 
 /**
- * The board's card, in today's card's frame (GatePriceCard: the badge, the guarantee and the
- * four lines stay): "Pay what is fair to you, choose a price.", four tiles in a 2 × 2 grid, row
- * by row, and the button, which follows the pick. The first three are the reader's picker's
- * (logic/choosePrice.ts): today's EUR 1.99 if money is tight, 6.99 recommended, 19.99, or
- * Marcus's EUR 6.99 most fair, 3.99 if the money is tight, 19.99, EUR 6.99 picked as the page
- * opens on both. The fourth is the reader's own amount, a field. The tiles are radios, so arrows move
- * between them as in any radio group; the own amount's field picks its tile as it is focused.
- * An own amount of EUR 0 is no error: its button opens the "Are you sure?" sheet
- * (GateZeroConfirm).
+ * The board's card, in today's card's frame (GatePriceCard: the guarantee and the four lines
+ * stay): its picker's badge and title (gateChoosePriceContent.ts `head`), four tiles in a 2 × 2
+ * grid, row by row, and the button, which follows the pick. The first three are the reader's
+ * picker's (logic/choosePrice.ts): today's EUR 1.99 if money is tight, 6.99 recommended, 19.99,
+ * or Marcus's EUR 6.99 most fair, 3.99 if the money is tight, 19.99, EUR 6.99 picked as the page
+ * opens on both. The fourth is the reader's own amount, drawn as a price tile since 9 Dec 2026
+ * (boards "copy 3" and "copy 4"): a field that reads "€ 0.00" over "Or set your own", the round
+ * mark top right. The tiles are radios, so arrows move between them as in any radio group; the
+ * own amount's field picks its tile as it is focused. An own amount of EUR 0 is no error: its
+ * button opens the "Are you sure?" sheet (GateZeroConfirm).
  */
 export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
   gate,
@@ -127,6 +128,8 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
   // and EUR 0 is the free result, asked about in the sheet.
   const outOfRange = custom && typed && choiceCents(arm, choice) === null && !isFreeChoice(choice);
   const copy = GATE_CHOOSE_COPY.card;
+  const head: { badge: string; title: { lead: string; emph?: string; tail?: string } } =
+    GATE_CHOOSE_COPY.head[arm];
   const pick = (option: ChoosePriceOption) => onChoice({ ...choice, option });
   // Arrows through the group (a keyboard, a screen reader) stay in it: only a click or a tap on
   // the own amount's words moves the focus into its field.
@@ -134,14 +137,14 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
 
   return (
     <article className="rpg-card rpg-card--hero iug-card iug-card--choose">
-      <span className="rpg-card__badge iug-card__badge">{GATE_COPY.card.badge}</span>
+      <span className="rpg-card__badge iug-card__badge">{head.badge}</span>
 
       <div className="rpg-card__head">
         <h2 className="rpg-card__title iug-card__title iug-choose__title">
           <span className="rpg-card__lead">
-            {copy.title.lead}
-            <em className="iug-choose__fair">{copy.title.emph}</em>
-            {copy.title.tail}
+            {head.title.lead}
+            {head.title.emph ? <em className="iug-choose__fair">{head.title.emph}</em> : null}
+            {head.title.tail}
           </span>
         </h2>
       </div>
@@ -175,28 +178,25 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
             </label>
           );
         })}
-        {/* The fourth tile: its words pick it (and land in its field), and so does the field. */}
+        {/* The fourth tile, drawn as the board draws it: the field over its words. A tap on the
+            words picks it and lands in the field; a tap anywhere in the field's box lands in the
+            field, which picks it. */}
         <div
           className={`iug-choose__tile iug-choose__own${custom ? " is-checked" : ""}`}
           data-option="custom"
+          // A tap on its ring or its edges lands in the field, as a price tile takes a tap
+          // anywhere; its two labels answer their own taps. Keys reach it by its radio.
+          onClick={(event) => {
+            if (event.target instanceof Element && event.target.closest("label")) return;
+            amountRef.current?.focus();
+          }}
         >
-          <label className="iug-choose__note iug-choose__own-label">
-            <input
-              type="radio"
-              name={name}
-              className="iug-sr-only"
-              checked={custom}
-              onChange={() => {
-                pick("custom");
-                if (!viaKeys.current) amountRef.current?.focus();
-              }}
-            />
-            {copy.own}
-          </label>
-          <span className="iug-choose__field">
+          <label className="iug-choose__field">
             <span className="iug-choose__euro" aria-hidden="true">
               €
             </span>
+            {/* The board's caret, while the tile is free and its field empty: it takes typing. */}
+            {custom || typed ? null : <span className="iug-choose__caret" aria-hidden="true" />}
             <input
               ref={amountRef}
               type="text"
@@ -213,6 +213,22 @@ export const GateChoosePriceCard: FC<GateChoosePriceCardProps> = ({
               }}
               onChange={(event) => onChoice({ option: "custom", amountText: event.target.value })}
             />
+          </label>
+          <label className="iug-choose__note iug-choose__own-label">
+            <input
+              type="radio"
+              name={name}
+              className="iug-sr-only"
+              checked={custom}
+              onChange={() => {
+                pick("custom");
+                if (!viaKeys.current) amountRef.current?.focus();
+              }}
+            />
+            {copy.own}
+          </label>
+          <span className="iug-choose__mark" aria-hidden="true">
+            {custom ? <CheckMark /> : null}
           </span>
         </div>
       </fieldset>

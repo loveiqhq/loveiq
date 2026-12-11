@@ -74,6 +74,8 @@ const ALLOWED_KEYS = new Set([
   "guide_paywall",
   // The guide's specialist lead form in production: it asks readers for their email.
   "guide_specialists",
+  // The short guide for every survey run: changes what every survey taker sees first.
+  "survey_guide_all",
   // The newsletter's six emails and the earlier opt-ins' batches: each sends email when on.
   "email_nl_1",
   "email_nl_2",

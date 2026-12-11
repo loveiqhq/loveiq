@@ -529,6 +529,28 @@ describe("GET /api/admin/ap/pay-to-start", () => {
     );
   });
 
+  // Marcus, 9 Dec 2026: a picker's exit page has "Unlock for €0" (place exit_zero), a press on
+  // the exit page that opens the gate's "Are you sure?" sheet.
+  it("counts the exit page's €0 button as a press on the exit page, never the card", async () => {
+    mockGateOn.mockResolvedValue(true);
+    rows["/rest/v1/personal_report?initial_gate_cohort_at"] = [
+      {
+        survey_submission_id: 1,
+        initial_gate_cohort_at: "2026-10-20T10:00:04Z",
+        initial_gate_seen_at: "2026-10-20T10:01:00Z",
+      },
+    ];
+    rows["/rest/v1/analytics_event?survey_submission_id"] = [
+      { survey_submission_id: 1, event_type: "initial_gate_cta_click", place: "exit_zero" },
+    ];
+    const body = await figures();
+    const step = body.funnels
+      .find((f) => f.key === "gate")!
+      .steps.find((s) => s.label === "Pressed Unlock")!;
+    expect(step.n).toBe(1);
+    expect(step.detail).toBe("on the card 0 · on the bar 0 · on the exit page 1");
+  });
+
   // Before #700 is live, or on a range nobody pressed it in, there are no rows: a 0, not a gap.
   it("says nobody pressed the browser's Back where none is stored", async () => {
     mockGateOn.mockResolvedValue(true);

@@ -16,6 +16,14 @@ This holds for every PR, whoever or whatever wrote it. `.github/CODEOWNERS` usua
 when the PR opens; add him anyway, which does nothing if he is already requested. A PR opened from
 Eman's own account cannot request its author.
 
+## AP-Analytics check before every push
+
+Before every push, check whether the branch changes anything AP-Analytics (`/admin/ap`) reads or
+repeats: an event or row the product records, an experiment's arms or dates, a rule AP imports, a
+price, an ⓘ text. If it does, update AP in the same branch before the push, and say what you found
+on the PR's "AP-Analytics checked" line. The full check is the "AP-Analytics check before every
+push" section of `CLAUDE.md`.
+
 ## Working alongside other sessions
 
 Several people and AI sessions work on this repository at the same time, often on one machine.

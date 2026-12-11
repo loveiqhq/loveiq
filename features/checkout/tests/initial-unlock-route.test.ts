@@ -399,7 +399,8 @@ describe("POST /api/stripe/initial-unlock — Choose your price, on either picke
     }
     expect(mockCreateSession).not.toHaveBeenCalled();
     await flushAfterResponse();
-    expect(refreshJourneyMessage).toHaveBeenCalledWith(55, "paywall");
+    // EUR 0 chosen is the price page's payment: "Paywall paid €0".
+    expect(refreshJourneyMessage).toHaveBeenCalledWith(55, "paid");
   });
 
   it("503 when EUR 0 can't be written, and the reader stays on the page", async () => {

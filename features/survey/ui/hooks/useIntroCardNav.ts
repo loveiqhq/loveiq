@@ -6,7 +6,7 @@ import { pingFunnelEvent } from "@features/analytics/client";
 interface IntroCardNavOptions {
   /** The card on screen, from 0. Only cards after the first go back. */
   index: number;
-  /** Sent when the card shows, once a page (`intro_slide_N`, Survey 2.0's `guide_card_N`). */
+  /** Sent when the card shows, once a page (`intro_slide_N`, the short guide's `guide_card_N`). */
   viewEvent: string;
   /** Sent on going back from this card; null on a card with no way back (the first). */
   backEvent: string | null;
@@ -15,7 +15,7 @@ interface IntroCardNavOptions {
 }
 
 /**
- * How the cards before the consent move: today's intro slides and Survey 2.0's short guide
+ * How the cards before the consent move: today's intro slides and the short guide
  * (features/survey/ui/guide). Continue, the right arrow, Enter and a swipe left go on; Back, the
  * left arrow and a swipe right go back; each after the card's 200 ms fade.
  */

@@ -46,7 +46,7 @@ const T_GATE_EVENTS: FieldTable = {
   source: "production",
   table: "analytics_event",
   columns:
-    "survey_submission_id, event_type ('initial_gate_cta_click', 'initial_gate_back', 'initial_gate_browser_back'), metadata->>'place' ('card', 'sticky', and from 28 Oct 2026 'exit_card', 'exit_sticky'; from the Choose your price test 'zero_sheet', the “Are you sure?” sheet's buttons, after the press that opened it)",
+    "survey_submission_id, event_type ('initial_gate_cta_click', 'initial_gate_back', 'initial_gate_browser_back'), metadata->>'place' ('card', 'sticky', and from 28 Oct 2026 'exit_card', 'exit_sticky'; from the Choose your price test 'zero_sheet', the “Are you sure?” sheet's buttons, after the press that opened it; from Marcus's €0 card, 'exit_zero', the exit page's “Unlock for €0”, which opens that sheet)",
   filters: `Period: through the finishers it belongs to (their survey's day). ${NOT_SPLIT}`,
   watch:
     "One row a press on the report's €1.99 page, written by the page. “Not ready to unlock yet” (initial_gate_back) is stored from 27 Oct 2026; from 28 Oct 2026 it opens the page's exit page, whose Unlock presses are the 'exit_' places. The browser's or phone's own Back on the page opens that exit page too, and is stored (initial_gate_browser_back, once a page load) from 5 Nov 2026; before, it left the report unrecorded.",
@@ -327,15 +327,16 @@ const GATE_PRESSED =
   `
 -- What the report's EUR 1.99 page's finishers did on it, from its own events (one row a press):
 -- pressed "Unlock now" on the card or on the bar, pressed "Not ready to unlock yet" (stored
--- since 27 Oct 2026), or, on the exit page it opens from 28 Oct 2026, pressed Unlock there.
--- Each reader counts once a line.
+-- since 27 Oct 2026), or, on the exit page it opens from 28 Oct 2026, pressed Unlock there
+-- (and, for a reader who chooses the price, "Unlock for EUR 0" there: 'exit_zero', Marcus,
+-- 9 Dec 2026). Each reader counts once a line.
 SELECT count(DISTINCT f.id) FILTER (WHERE a.event_type = 'initial_gate_cta_click') AS pressed_unlock,
        count(DISTINCT f.id) FILTER (WHERE a.event_type = 'initial_gate_cta_click'
                                       AND coalesce(a.metadata->>'place', 'card') = 'card') AS on_the_card,
        count(DISTINCT f.id) FILTER (WHERE a.event_type = 'initial_gate_cta_click'
                                       AND a.metadata->>'place' = 'sticky') AS on_the_bar,
        count(DISTINCT f.id) FILTER (WHERE a.event_type = 'initial_gate_cta_click'
-                                      AND a.metadata->>'place' IN ('exit_card', 'exit_sticky')) AS on_the_exit_page,
+                                      AND a.metadata->>'place' IN ('exit_card', 'exit_sticky', 'exit_zero')) AS on_the_exit_page,
        count(DISTINCT f.id) FILTER (WHERE a.event_type = 'initial_gate_back') AS not_ready
   FROM free f JOIN analytics_event a ON a.survey_submission_id = f.id
  WHERE f.gate AND a.event_type IN ('initial_gate_cta_click', 'initial_gate_back');
@@ -722,7 +723,7 @@ const cards: FieldRegistry = {
   },
   "pts.step-pressed": {
     label: "Pressed Unlock",
-    what: "Finishers of the €1.99-after-the-survey funnel who pressed “Unlock now” on the report's €1.99 page: on its card, on the bar along the bottom, or (from 28 Oct 2026) on its exit page.",
+    what: "Finishers of the €1.99-after-the-survey funnel who pressed “Unlock now” on the report's €1.99 page: on its card, on the bar along the bottom, or (from 28 Oct 2026) on its exit page, where readers who choose their price also have “Unlock for €0” since its release (Marcus, 9 Dec 2026), which opens the same “Are you sure?”.",
     good: "up",
     stat: "Count",
     per: "per person",

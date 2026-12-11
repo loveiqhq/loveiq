@@ -35,6 +35,7 @@ import { EMAIL_LINKS } from "@shared/emails/email-link";
 import { SOURCES } from "@features/admin/server/ap/filters";
 import { escapeSlack, type SlackBlock } from "@shared/observability/slack";
 import { describeQuestionCount } from "@features/survey/server/utils";
+import { isPosthogSessionId } from "@features/analytics/posthog-session-id";
 import {
   codeSpan,
   context,
@@ -184,19 +185,20 @@ function trafficLine(journey: SubmissionJourney): string {
 }
 
 /**
- * A one-line progress rail.
+ * A one-line progress rail, in Marcus's six steps (#all-loveiq, 9 Dec 2026): "Survey done >
+ * Report Wizard > Report Tutorial > Paywall hit > Paywall paid [Amount] > Report unlocked".
+ * It shows where each reader stops on the journey everyone has taken since that day, and what
+ * they paid on Choose your price, EUR 0 included.
  *
  * GREEN means reached, RED means not reached yet — the Formula One convention
  * asked for at the 2026-08-25 strategy meeting, so the rail is readable at a
- * glance without parsing labels.
+ * glance without parsing labels. A green "Paywall paid" means a payment was made at the
+ * price page, whatever its amount: the label says what it was ("€3.99", "€0", "€0 (gift)",
+ * "€1.99 (test)"), and without one, where a checkout was left ("opened checkout at €6.99").
  *
  * Every step keeps its text label, so colour is never the only channel. That is
  * deliberate: green/red is the worst possible pair for a colourblind reader, and
  * the label is what keeps the rail legible for them.
- *
- * One exception to green: a purchase that took no money (see `noMoneyTaken`)
- * still fills every step before it, but its own dot stays red and reads
- * "Paid €0 (test/comp)". A green "Paid" means a sale.
  *
  * The pairing was INVERTED until 2026-08-24, when this was blue/hollow:
  * `:white_circle:` meant done and `:black_circle:` meant not-done, so the solid
@@ -204,57 +206,113 @@ function trafficLine(journey: SubmissionJourney): string {
  * had NOT happened. The message stated the opposite of the truth in a channel
  * people read to judge how the funnel is doing.
  *
- * A later step proves every earlier one: nobody pays without finishing the
- * survey, opening the report and reaching the paywall. That matters because two
- * of these milestones come from `analytics_event`, which is consent-gated — so
- * without the implication a purchase ping would render "Report opened" hollow and
- * appear to contradict the payment it is announcing.
+ * A later step proves every earlier one: nobody pays without finishing the survey, meeting the
+ * tutorial and reaching the price page. So a step whose own record is missing (the browser's
+ * events are best-effort) still fills in, and a purchase ping never shows the price page red
+ * beside the payment it announces. Two exceptions:
+ *  - Opening the report proves a payment only behind the price page (`gateCohort`). Readers
+ *    from before it opened their report for free, so their "Paywall paid" stays red.
+ *  - E07's gift and the feedback answer unlock the report by email. They prove neither the
+ *    tutorial nor the price page.
  */
 /**
- * The rail's steps, in order. Exported so the milestone that a caller KNOWS
- * happened can be named rather than passed as a bare index.
+ * The stored states, in the order readers meet them. Exported so the milestone that a caller
+ * KNOWS happened can be named rather than passed as a bare index; FLOOR_DOT below says which
+ * dot each one witnesses.
+ *
+ * Since 9 Dec 2026 everyone meets the price page before the report, and the report opens only
+ * once it is paid for, EUR 0 included, so the open comes last. Rows from before keep their
+ * tokens: an old `report_opened` now ranks last, which only costs an older reader an
+ * immediate redraw.
  */
-export const JOURNEY_STEPS = ["completed", "report_opened", "paywall", "checkout", "paid"] as const;
+export const JOURNEY_STEPS = ["completed", "paywall", "checkout", "paid", "report_opened"] as const;
 export type JourneyStep = (typeof JOURNEY_STEPS)[number];
+
+const PAYWALL_DOT = 3;
+const PAID_DOT = 4;
+
+/**
+ * The dot each stored state witnesses. "completed" is the wizard, which is green together
+ * with the survey; "paywall" and "checkout" are both the price page, and an opened checkout
+ * is told by the "Paywall paid" label.
+ */
+const FLOOR_DOT = new Map<JourneyStep, number>([
+  ["completed", 1],
+  ["paywall", PAYWALL_DOT],
+  ["checkout", PAYWALL_DOT],
+  ["paid", PAID_DOT],
+  ["report_opened", 5],
+]);
+
+/** "€0" for nothing, else the price as the rest of the message writes it ("€3.99", "USD 9.50"). */
+const amountText = (amount: number, currency: string) =>
+  amount === 0 ? "€0" : priceText(amount, currency);
+
+/**
+ * "Paywall paid" with what was paid at the price page: "€3.99", "€0" chosen on Choose your
+ * price, or another EUR 0 unlock and test by its kind ("€0 (gift)", "€1.99 (test)"). With no
+ * payment, where a checkout was left: "(opened checkout at €6.99)". The line redraws the moment
+ * Stripe opens, before anyone knows whether the reader left it.
+ */
+function paidLabel(journey: SubmissionJourney, checkoutOpened: boolean): string {
+  const payment = journey.paywallPayment;
+  if (payment) {
+    const kind = payment.kind === "money" || payment.kind === "chosen" ? "" : ` (${payment.kind})`;
+    return `Paywall paid ${amountText(payment.amount, payment.currency)}${kind}`;
+  }
+  if (!checkoutOpened) return "Paywall paid";
+  const opened = journey.checkoutAmount;
+  return opened
+    ? `Paywall paid (opened checkout at ${amountText(opened.amount, opened.currency)})`
+    : "Paywall paid (opened checkout)";
+}
 
 /**
  * `reachedFloor` is a step the SERVER witnessed directly, and it wins over the
- * derived milestones.
+ * derived milestones: the browser's events are best-effort, and the route that just
+ * served the price page or wrote `report_session` knows better than they do. Without it a
+ * live update could no-op, because the state never appeared to advance.
  *
- * Needed because two of the five milestones come from `analytics_event`, which is
- * consent-gated: a reader who opened their report but declined analytics has a
- * null `reportViewedAt`, so deriving the rail purely from milestones renders the
- * step hollow and — worse — made the live update no-op, because the state never
- * appeared to advance. The route that just wrote `report_session` knows better
- * than the consent gate does.
+ * `stopAtPaid` draws the first five dots only, for #payments: posted the moment the money
+ * lands, before the reader can open the report, a red "Report unlocked" would read as a
+ * failed unlock.
  */
-export function journeyRail(journey: SubmissionJourney, reachedFloor?: JourneyStep): string {
-  const floorIdx = reachedFloor ? JOURNEY_STEPS.indexOf(reachedFloor) : -1;
-  const steps: Array<[string, boolean]> = [
-    ["Survey done", Boolean(journey.timings.completedAt)],
-    ["Report opened", Boolean(journey.milestones.reportViewedAt)],
-    ["Paywall hit", Boolean(journey.milestones.paywallInitiatedAt)],
-    ["Checkout", Boolean(journey.milestones.checkoutStartedAt)],
-    [
-      journey.noMoneyTaken ? "Paid €0 (test/comp)" : "Paid",
-      Boolean(journey.milestones.purchasedAt),
-    ],
+export function journeyRail(
+  journey: SubmissionJourney,
+  reachedFloor?: JourneyStep,
+  options: { stopAtPaid?: boolean } = {}
+): string {
+  const { milestones } = journey;
+  // A stored state the rail does not know draws nothing.
+  const floorAt = reachedFloor ? (FLOOR_DOT.get(reachedFloor) ?? -1) : -1;
+  const payment = journey.paywallPayment;
+  const checkoutOpened = Boolean(milestones.checkoutStartedAt) || reachedFloor === "checkout";
+  const surveyDone = Boolean(journey.timings.completedAt);
+  const steps: Array<[label: string, ownEvidence: boolean]> = [
+    ["Survey done", surveyDone],
+    ["Report Wizard", surveyDone],
+    ["Report Tutorial", Boolean(milestones.tutorialAt)],
+    ["Paywall hit", Boolean(milestones.paywallInitiatedAt) || checkoutOpened],
+    [paidLabel(journey, checkoutOpened), Boolean(milestones.purchasedAt) || Boolean(payment)],
+    ["Report unlocked", Boolean(milestones.reportViewedAt)],
   ];
-  // Walk backwards so the FURTHEST step reached fills in everything before it,
-  // rather than only a payment doing so.
+  const byEmailUnlock =
+    (payment?.kind === "gift" || payment?.kind === "feedback") && !journey.paid?.length;
+  // Walk backwards so the FURTHEST step reached fills in everything before it.
   let reached = false;
   const filled: boolean[] = [];
   for (let i = steps.length - 1; i >= 0; i -= 1) {
-    reached = reached || steps[i]![1] || i <= floorIdx;
+    // Reading proves a payment only behind the price page: before it, the report was free.
+    if (i === PAID_DOT && !journey.gateCohort) reached = false;
+    // A gift or a feedback answer comes by email, not through the tutorial and the price page.
+    if (i === PAYWALL_DOT && byEmailUnlock) reached = false;
+    reached = reached || steps[i]![1] || i === floorAt;
     filled[i] = reached;
   }
-  const paid = steps.length - 1;
-  return steps
-    .map(([label], i) => {
-      const green = filled[i] && !(i === paid && journey.noMoneyTaken);
-      return `${green ? ":large_green_circle:" : ":red_circle:"} ${label}`;
-    })
-    .join("  \u2192  ");
+  const drawn = options.stopAtPaid ? steps.slice(0, PAID_DOT + 1) : steps;
+  return drawn
+    .map(([label], i) => `${filled[i] ? ":large_green_circle:" : ":red_circle:"} ${label}`)
+    .join("  →  ");
 }
 
 /**
@@ -711,11 +769,21 @@ function compactSurveyLines(journey: SubmissionJourney, reachedFloor?: JourneySt
  */
 const POSTHOG_REPLAY_BASE = "https://eu.posthog.com/project/244778/replay";
 
-function recordingLink(sessionId: string | null): string | null {
-  if (!sessionId) return null;
-  // The id is already constrained to [A-Za-z0-9_-] by the /api/survey schema that
-  // accepted it; re-encode anyway so this function is safe on its own terms.
+function recordingLink(sessionId: string): string {
+  // recordingButton has checked the id against PostHog's shape; re-encode anyway so this
+  // function is safe on its own terms.
   return `${POSTHOG_REPLAY_BASE}/${encodeURIComponent(sessionId)}`;
+}
+
+/**
+ * The "▶ Watch session recording" button, or null when there is no id or the id is not
+ * PostHog's shape: it goes into the link's path. Also under the #report-reactivations post,
+ * for the visit a reader came back in.
+ */
+export function recordingButton(sessionId: string | null | undefined): SlackBlock | null {
+  return isPosthogSessionId(sessionId)
+    ? linkButton("▶ Watch session recording", recordingLink(sessionId))
+    : null;
 }
 
 export interface JourneyMessage {
@@ -781,8 +849,10 @@ export function buildJourneyMessage(
      * the survey ping has no equivalent for. Compacting it as a side effect
      * would be an unrequested change to the one notification where height
      * costs nothing.
+     *
+     * Its rail stops at "Paywall paid €X": it is posted the moment the money lands.
      */
-    blocks.push(section(journeyRail(journey, options.reachedFloor)));
+    blocks.push(section(journeyRail(journey, options.reachedFloor, { stopAtPaid: true })));
 
     // Where they came from and on what.
     const whereRows: Array<{ label: string; value: string }> = [
@@ -863,8 +933,8 @@ export function buildJourneyMessage(
    * at all, and the block is only pushed when there is something to put in it.
    * Slack rejects an actions block with zero elements.
    */
-  const replay = recordingLink(journey.recordingSessionId);
-  if (replay) blocks.push(linkButton("▶ Watch session recording", replay));
+  const replay = recordingButton(journey.recordingSessionId);
+  if (replay) blocks.push(replay);
 
   const fitted = fitBlocks(blocks, text);
   return { text, blocks: fitted.blocks, trimmed: fitted.trimmed, size: fitted.size };

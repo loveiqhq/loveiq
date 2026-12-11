@@ -34,7 +34,7 @@ import { GET as reportGet } from "@/app/api/admin/ap/report/route";
 import { GET as surveyGet } from "@/app/api/admin/ap/survey/route";
 import { clearFactsCache } from "@features/admin/server/ap/facts";
 import type { PriceTestBlock } from "@features/admin/server/ap/gate-price-test";
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 const json = (body: unknown, status = 200) => ({
@@ -464,10 +464,13 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     expect(block.why).toMatch(/^Not running in this range/);
   });
 
-  // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps.
+  // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps; its
+  // readers here finish after its readout's restart (Marcus's 9 Dec 2026 changes). The range runs
+  // from the price test's last day, so both tests read it.
   it("reads the picker test from the same reads, by its own stamps", async () => {
-    const START = Date.parse(GATE_PICKER_START_AT);
+    const START = Date.parse(GATE_PICKER_COUNT_FROM_AT);
     const day = reportingDay(new Date(START));
+    const first = reportingDay(new Date(Date.parse(GATE_PICKER_START_AT)));
     const atMin = (minute: number) => new Date(START + minute * 60_000).toISOString();
     const pays = (amount: number) => [[Math.floor((START + 600_000) / 1000), amount, "initial"]];
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -478,7 +481,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
         if (path === "/rest/v1/rpc/ap_facts")
           return json(
             facts(
-              p_from === day
+              p_from === first
                 ? [
                     { ...finisher(1, day), at: atMin(5), pays: pays(1.99) },
                     { ...finisher(2, day), at: atMin(5), pays: pays(3.99) },
@@ -505,10 +508,11 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
         return [];
       });
       const res = await paymentGet(
-        new Request(`http://localhost/api/admin/ap/payment?period=custom&from=${day}&to=${day}`)
+        new Request(`http://localhost/api/admin/ap/payment?period=custom&from=${first}&to=${day}`)
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as { priceTest: PriceTestBlock; pickerTest: PriceTestBlock };
+      expect(body.pickerTest.note).toMatch(/^Counted from \d{1,2} \w{3} 2026, \d{2}:\d{2}, /);
       expect(reads("survey_submission")).toHaveLength(1);
       expect(reads("payment")).toHaveLength(1);
       expect(body.pickerTest.arms.map((a) => [a.arm, a.finishers, a.paid, a.free])).toEqual([
@@ -518,6 +522,79 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
       expect(body.priceTest.arms.map((a) => a.finishers)).toEqual([0, 0]);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+// The short guide for every run (survey_guide_all, Mark 8 Dec 2026): the Survey page reads the
+// switch's row beside the guide's own records and says since when every run sees the guide.
+describe("GET /api/admin/ap/survey: the short guide for every run", () => {
+  const DAY = "2026-12-07";
+  const FLAG = "/rest/v1/system_flags?key=eq.survey_guide_all&select=enabled,updated_at&limit=1";
+  const guideOf = async (flag: unknown[] | "fails") => {
+    mockSupabaseFetch.mockImplementation(async (path: string) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_guide_facts")
+        return json([{ day: DAY, step: "guide_card_1", n: 5, ms: [], wentOn: 4, left: 1 }]);
+      if (path === FLAG) return flag === "fails" ? json({ message: "boom" }, 500) : json(flag);
+      return json(null, 404);
+    });
+    const res = await surveyGet(
+      new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
+    );
+    expect(res.status).toBe(200);
+    return (
+      (await res.json()) as {
+        guide: { allSince: string | null; tiles: Array<{ foot: string }> } | null;
+      }
+    ).guide;
+  };
+
+  it("says since when, from the switch's last change, while it is on", async () => {
+    const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+    expect(guide?.allSince).toBe("7 Dec 2026");
+  });
+
+  it("reads the intro wizard's days just before the switch-on, once the range reaches it", async () => {
+    const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+    // The range is the switch-on's day, so the intro wizard's figures are the day before's.
+    expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, the day before 7 Dec 2026: /);
+    const bodies = mockSupabaseFetch.mock.calls
+      .filter(([path]) => path === "/rest/v1/rpc/ap_facts")
+      .map(([, init]) => JSON.parse(String((init as RequestInit | undefined)?.body ?? "{}")));
+    expect(bodies).toContainEqual({ p_from: "2026-12-06", p_to: "2026-12-06" });
+  });
+
+  it("gives no intro figure when the guide's records for those days can't be read", async () => {
+    mockSupabaseFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_guide_facts") {
+        const { p_from } = JSON.parse(String(init?.body ?? "{}")) as { p_from?: string };
+        return p_from === DAY
+          ? json([{ day: DAY, step: "guide_card_1", n: 5, ms: [], wentOn: 4, left: 1 }])
+          : json({ message: "boom" }, 500);
+      }
+      if (path === FLAG) return json([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
+      return json(null, 404);
+    });
+    const res = await surveyGet(
+      new Request(`http://localhost/api/admin/ap/survey?period=custom&from=${DAY}&to=${DAY}`)
+    );
+    const { guide } = (await res.json()) as { guide: { tiles: Array<{ foot: string }> } | null };
+    // Without them the guide's visitors would count as the intro's: the line names the day, no figure.
+    expect(guide?.tiles[0]?.foot).toBe("Intro wizard, the day before 7 Dec 2026: —");
+  });
+
+  it("says nothing while it is off, has no row or can't be read", async () => {
+    for (const flag of [
+      [{ enabled: false, updated_at: "2026-12-07T08:15:00+00:00" }],
+      [],
+      "fails" as const,
+    ]) {
+      const guide = await guideOf(flag);
+      expect(guide).not.toBeNull();
+      expect(guide?.allSince).toBeNull();
+      expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, same dates: /);
     }
   });
 });
