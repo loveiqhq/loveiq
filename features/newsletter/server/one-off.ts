@@ -43,6 +43,8 @@ export interface OneOffContext {
 export interface OneOffRun {
   sent: number;
   failed: number;
+  /** Sends the mail service put off (a rate limit): their claims are freed for the next run. */
+  retried: number;
   stoppedEarly: boolean;
 }
 
@@ -155,7 +157,7 @@ async function sendOne(
   ctx: OneOffContext,
   s: Survey,
   facts: Facts
-): Promise<"sent" | "failed" | "skipped" | "stop"> {
+): Promise<"sent" | "failed" | "retry" | "skipped" | "stop"> {
   const def = seriesEmail(4)!;
   const email = s.app_user?.email?.trim().toLowerCase();
   if (!email || s.app_user?.processing_restricted_at || facts.buyers.has(email)) return "skipped";
@@ -193,12 +195,12 @@ async function sendOne(
     }
   );
   // "retry" (a rate limit) dropped its claim: the next run tries them again.
-  return outcome === "sent" || outcome === "failed" ? outcome : "skipped";
+  return outcome === "already" ? "skipped" : outcome;
 }
 
 export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOffRun> {
   const def = seriesEmail(4)!;
-  const run: OneOffRun = { sent: 0, failed: 0, stoppedEarly: false };
+  const run: OneOffRun = { sent: 0, failed: 0, retried: 0, stoppedEarly: false };
 
   // Each person's newest survey that said yes to our emails.
   const surveys = await readAll<Survey>(
@@ -237,21 +239,27 @@ export async function sendBodyConfidenceOnce(ctx: OneOffContext): Promise<OneOff
   };
 
   for (const s of fits) {
-    if (run.sent + run.failed >= ONE_OFF_PER_RUN) break;
+    // A put-off send counts too: a mail service that refuses every send isn't asked 380 times.
+    if (run.sent + run.failed + run.retried >= ONE_OFF_PER_RUN) break;
     if (ctx.outOfTime()) {
       run.stoppedEarly = true;
       break;
     }
+    let outcome: Awaited<ReturnType<typeof sendOne>>;
     try {
-      const outcome = await sendOne(ctx, s, facts);
-      if (outcome === "stop") break;
-      if (outcome === "sent") run.sent++;
-      else if (outcome === "failed") run.failed++;
+      outcome = await sendOne(ctx, s, facts);
     } catch (err) {
       // One person's error (a read, their claim) leaves the rest to go.
       run.failed++;
       logger.warn({ err, submissionId: s.id }, "newsletter: email 4 failed for one person");
+      continue;
     }
+    // No unsubscribe link can be made, so no email may go: the run stops on an error, never a
+    // quiet "sent 0, failed 0", which reads as done.
+    if (outcome === "stop") throw new Error("newsletter: email 4 has no unsubscribe links");
+    if (outcome === "sent") run.sent++;
+    else if (outcome === "failed") run.failed++;
+    else if (outcome === "retry") run.retried++;
   }
   return run;
 }

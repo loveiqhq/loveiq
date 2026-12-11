@@ -2,9 +2,10 @@
 
 import posthog from "posthog-js";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getGaMeasurementContext } from "@features/analytics/client";
+import { getGaMeasurementContext, track } from "@features/analytics/client";
 import { GUIDE_CHECKOUT_API, type GuideCheckoutResponse } from "@features/guide-purchase/logic/api";
 import { GUIDE_PATH, type GuideId } from "@features/guide-purchase/logic/journey";
+import { trackGuide } from "@features/guides/ui/track";
 import { getCsrfToken } from "@shared/http/csrf-client";
 import { getStoredUtm } from "@shared/url/utm";
 import { UNLOCK_COPY } from "./unlockContent";
@@ -20,6 +21,13 @@ export interface GuideCheckoutState {
 }
 
 const IDLE: GuideCheckoutState = { status: "idle", message: null, place: null };
+
+/** A checkout call that hasn't answered in this long frees the buttons and says so. */
+const CHECKOUT_TIMEOUT_MS = 15_000;
+
+/** Why a checkout didn't open, as the guide's checkout_failed event counts it. */
+type CheckoutFailure =
+  "unavailable" | "rate_limited" | "expired" | "failed" | "unreachable" | "timeout";
 
 /**
  * The visitor's anonymous PostHog id, so the server's purchase event joins this visit to the
@@ -41,6 +49,12 @@ function messageForStatus(status: number): string {
   if (status === 429) return UNLOCK_COPY.checkout.tooMany;
   if (status === 403) return UNLOCK_COPY.checkout.expired;
   return UNLOCK_COPY.checkout.failed;
+}
+
+function reasonForStatus(status: number): CheckoutFailure {
+  if (status === 429) return "rate_limited";
+  if (status === 403) return "expired";
+  return "failed";
 }
 
 /**
@@ -72,19 +86,39 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
   }, []);
 
   const start = useCallback(
-    async (place: GuideCheckoutPlace) => {
+    // `source` names the button in the guide's events: the paywall's by default, the landing
+    // page's ("landing-card", "landing-link") from its own checkout.
+    async (place: GuideCheckoutPlace, source: string = `unlock-${place}`) => {
       if (inFlight.current) return;
       inFlight.current = true;
       setState({ status: "redirecting", message: null, place });
-      const fail = (message: string) => {
+      trackGuide("buy_click", source);
+      const euros = priceCents / 100;
+      track("begin_checkout", {
+        plan: "guide",
+        guide,
+        place: source,
+        price: euros,
+        currency: "EUR",
+        value: euros,
+        items: [{ item_id: guide, item_name: guide, price: euros, quantity: 1 }],
+      });
+      const fail = (message: string, reason: CheckoutFailure) => {
         inFlight.current = false;
         setState({ status: "error", message, place });
+        trackGuide("checkout_failed", reason);
+        track("guide_checkout_failed", { guide, place: source, reason });
       };
+      // No answer in time frees the buttons, which would otherwise wait for the browser's own
+      // timeout, minutes away, with no word to the reader.
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), CHECKOUT_TIMEOUT_MS);
 
       try {
         const ga = getGaMeasurementContext();
         const response = await fetch(GUIDE_CHECKOUT_API, {
           method: "POST",
+          signal: controller.signal,
           headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() },
           body: JSON.stringify({
             guide,
@@ -106,12 +140,14 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
           window.location.reload();
           return;
         }
-        if (answer?.state === "unavailable") return fail(answer.message);
+        if (answer?.state === "unavailable") return fail(answer.message, "unavailable");
         if (response.status === 404) {
           window.location.assign(GUIDE_PATH);
           return;
         }
-        if (!response.ok || !answer) return fail(messageForStatus(response.status));
+        if (!response.ok || !answer) {
+          return fail(messageForStatus(response.status), reasonForStatus(response.status));
+        }
 
         if (answer.state === "paid") {
           window.location.assign(GUIDE_PATH);
@@ -128,7 +164,12 @@ export function useGuideCheckout({ guide, priceCents }: { guide: GuideId; priceC
         }
         window.location.assign(answer.url);
       } catch {
-        fail(UNLOCK_COPY.checkout.unreachable);
+        fail(
+          UNLOCK_COPY.checkout.unreachable,
+          controller.signal.aborted ? "timeout" : "unreachable"
+        );
+      } finally {
+        window.clearTimeout(timer);
       }
     },
     [guide, priceCents]

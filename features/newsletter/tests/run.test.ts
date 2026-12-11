@@ -1013,6 +1013,25 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it("says how many sends the mail service put off, so a throttled run never reads as done", async () => {
+    switches.add("email_nl_4");
+    person(1);
+    picked(1);
+    refuse.set("reader1@example.com", 429);
+    expect((await run(THU)).oneOff).toEqual({ sent: 0, failed: 0, error: false, retried: 1 });
+    refuse.clear();
+    expect((await run(THU + 15 * MIN)).oneOff).toEqual({ sent: 1, failed: 0, error: false });
+  });
+
+  it("stops on an error, not a quiet zero, when no unsubscribe link can be made", async () => {
+    switches.add("email_nl_4");
+    person(1);
+    picked(1);
+    delete process.env.UNSUBSCRIBE_SECRET;
+    expect((await run(THU)).oneOff).toEqual({ sent: 0, failed: 0, error: true });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("sends nothing while email 4's switch is off, and nothing at all while the guide's purchases can't be read", async () => {
     person(1);
     picked(1);

@@ -118,7 +118,8 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
    the test they want more body confidence (question 16001), as its board says, and never as a
    step of the series. Switching `email_nl_4` on starts the send: 50 a run, every 15 minutes,
    until everyone it fits has it. Switch it off once the runs say "email 4 once: sent 0, failed
-   0" (an error says "stopped by an error" instead).
+   0" and nothing more (an error says "stopped by an error" instead, and sends the mail service
+   put off add ", N put off to the next run").
 3. Email 6: `STATE_OF_DESIRE_URL` in `logic/catalog.ts` names the report's page. Until then
    email 6 holds every reader at step 5, even with its switch on.
 4. The backlog: `email_nl_1` is on, and someone watches the first week's batches (sends, bounces,

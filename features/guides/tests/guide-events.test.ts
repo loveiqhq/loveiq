@@ -74,6 +74,15 @@ describe("guideEventProps", () => {
     expect(guideEventProps("rated", "5")).toEqual({ stars: 5 });
     expect(guideEventProps("shared", "whatsapp")).toEqual({ via: "whatsapp" });
     expect(guideEventProps("shared", "copy")).toEqual({ via: "copy" });
+    // The way in and the way to paying (11 Dec 2026).
+    expect(guideEventProps("landing_view")).toEqual({});
+    expect(guideEventProps("opened")).toEqual({});
+    expect(guideEventProps("unlock_view", "none")).toEqual({ notice: "none" });
+    expect(guideEventProps("unlock_view", "cancelled")).toEqual({ notice: "cancelled" });
+    expect(guideEventProps("buy_click", "landing-link")).toEqual({ place: "landing-link" });
+    expect(guideEventProps("buy_click", "unlock-sticky")).toEqual({ place: "unlock-sticky" });
+    expect(guideEventProps("checkout_failed", "timeout")).toEqual({ reason: "timeout" });
+    expect(guideEventProps("checkout_status", "paid")).toEqual({ state: "paid" });
   });
 
   it("keeps the board's lead-survey events, tagged with its variant", () => {
@@ -130,6 +139,13 @@ describe("guideEventProps", () => {
       ["match_step", "Berlin"],
       ["match_step", "email=lea@example.com"],
       ["match_submit", "lea@example.com"],
+      ["landing_view", "x"],
+      ["opened", "1"],
+      ["unlock_view", undefined],
+      ["unlock_view", "maybe"],
+      ["buy_click", "hero"],
+      ["checkout_failed", "Card declined"],
+      ["checkout_status", "lea@example.com"],
     ];
     for (const [name, detail] of refused)
       expect(guideEventProps(name, detail), `${name} ${detail}`).toBeNull();

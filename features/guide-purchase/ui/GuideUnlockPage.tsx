@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { GateStickyBar } from "@features/report/ui/gate/GateStickyBar";
 import { PaymentLogos } from "@features/report/ui/PaymentLogos";
+import { trackGuide } from "@features/guides/ui/track";
 import {
   BODY_CONFIDENCE_GUIDE,
   GUIDE_GUARANTEE_DAYS,
@@ -56,6 +57,8 @@ export function GuideUnlockPage({
   quote,
 }: GuideUnlockPageProps) {
   const { start, state } = useGuideCheckout({ guide: BODY_CONFIDENCE_GUIDE, priceCents });
+  // The paywall shown, with the notice that brought the reader (features/guides/events.ts).
+  useEffect(() => trackGuide("unlock_view", notice ?? "none"), [notice]);
   const busy = state.status === "redirecting";
   const cardError = state.status === "error" && state.place === "card" ? state.message : null;
   const features = UNLOCK_COPY.card.features.filter((f) => specialists || !f.specialists);
@@ -90,7 +93,11 @@ export function GuideUnlockPage({
           </h1>
         </div>
 
-        {notice ? <p className="gup-notice">{UNLOCK_COPY.notices[notice]}</p> : null}
+        {notice ? (
+          <p className="gup-notice" role="status">
+            {UNLOCK_COPY.notices[notice]}
+          </p>
+        ) : null}
 
         {/* "offer": where the practices' "See what’s in the guide" leads, as on the landing page. */}
         <section id="offer" className="iug-pricing" aria-label={UNLOCK_COPY.card.title}>

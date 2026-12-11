@@ -7,6 +7,8 @@ const analytics = vi.hoisted(() => ({
   gtagQueueSettled: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("@features/analytics/client", () => analytics);
+const guideTrack = vi.hoisted(() => ({ trackGuide: vi.fn() }));
+vi.mock("@features/guides/ui/track", () => guideTrack);
 
 import GuideCheckoutRoute, { metadata } from "@/app/mira/guide/checkout/page";
 import {

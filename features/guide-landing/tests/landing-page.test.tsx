@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const analytics = vi.hoisted(() => ({
   getGaMeasurementContext: vi.fn(() => ({ clientId: "ga.1", sessionId: "s.1", consent: true })),
+  track: vi.fn(),
 }));
 vi.mock("@features/analytics/client", () => analytics);
+const guideTrack = vi.hoisted(() => ({ trackGuide: vi.fn() }));
+vi.mock("@features/guides/ui/track", () => guideTrack);
 const posthog = vi.hoisted(() => ({
   capture: vi.fn(),
   get_property: vi.fn(() => "anonymous"),
@@ -217,10 +220,16 @@ describe("what the landing page says", () => {
   it("promises the specialist finder only where the guide shows it", async () => {
     render(await view());
     expect(screen.getByText("A specialist and therapist finder")).toBeTruthy();
+    expect(document.body.textContent).toContain("find a qualified specialist near you");
     cleanup();
     vi.mocked(showSpecialists).mockResolvedValue(false);
     render(await view());
     expect(screen.queryByText("A specialist and therapist finder")).toBeNull();
+    // The FAQ too: "Is this therapy?" points to the guide's own help instead.
+    expect(document.body.textContent).not.toContain("find a qualified specialist near you");
+    expect(document.body.textContent).toContain(
+      "If you need more support, it shows you where to start."
+    );
     expect(screen.getByText("Mira, your body confidence trained AI companion")).toBeTruthy();
   });
 
@@ -464,6 +473,29 @@ describe("the offer's button", () => {
     expect((offerButton() as HTMLButtonElement).disabled).toBe(false);
     // The reader is already at the button: the page stays where it is.
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("counts the page, the press with its button, and why the checkout didn't open", async () => {
+    guideTrack.trackGuide.mockClear();
+    analytics.track.mockClear();
+    fetchMock.mockReturnValueOnce(json({ error: "boom" }, 500));
+    render(await view());
+    fireEvent.click(offerButton());
+    await flush();
+    expect(guideTrack.trackGuide.mock.calls).toEqual([
+      ["landing_view"],
+      ["buy_click", "landing-card"],
+      ["checkout_failed", "failed"],
+    ]);
+    expect(analytics.track).toHaveBeenCalledWith(
+      "begin_checkout",
+      expect.objectContaining({
+        plan: "guide",
+        place: "landing-card",
+        value: 3.99,
+        currency: "EUR",
+      })
+    );
   });
 });
 

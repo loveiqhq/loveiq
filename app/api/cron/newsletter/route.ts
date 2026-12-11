@@ -62,17 +62,22 @@ export async function GET(request: Request) {
       `held ${run.held}, email 4 once: ` +
       (run.oneOff.error
         ? "stopped by an error"
-        : `sent ${run.oneOff.sent}, failed ${run.oneOff.failed}`) +
+        : `sent ${run.oneOff.sent}, failed ${run.oneOff.failed}` +
+          (run.oneOff.retried ? `, ${run.oneOff.retried} put off to the next run` : "")) +
       `${run.stoppedEarly ? ", stopped at the budget" : ""}`;
     if (run.oneOff.error) {
       // Never a quiet "sent 0", which reads as done (features/newsletter/AGENT_README.md).
       status = "error";
       logger.error({ run }, "newsletter: email 4's one-off send stopped on an error");
-    } else if (run.failed + run.oneOff.failed > 0 && run.sent + run.oneOff.sent === 0) {
+    } else if (
+      run.failed + run.oneOff.failed + (run.oneOff.retried ?? 0) > 0 &&
+      run.sent + run.oneOff.sent === 0
+    ) {
+      // Sends put off by the mail service count here too: none went, so the run isn't done.
       status = "error";
       logger.error(
         { run },
-        `newsletter: ${run.failed + run.oneOff.failed} sends failed, none went`
+        `newsletter: ${run.failed + run.oneOff.failed + (run.oneOff.retried ?? 0)} sends failed or were put off, none went`
       );
     } else {
       logger.info({ run }, "newsletter finished");
