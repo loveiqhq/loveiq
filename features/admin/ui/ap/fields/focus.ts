@@ -108,13 +108,17 @@ const PREPAID: FieldTable = {
   watch:
     "A survey is pay to start's when a completed purchase (paid, kept or refunded) claimed it; a checkout left unpaid is bound to the survey too, and doesn't count.",
 };
+// The page reads Google Ads' cost by the page each ad lands on (landing_page_view) live from
+// Google Ads, which no catalog table holds and the explorer can't open: Google Ads' own daily
+// copy, campaign_daily, is the table that shows the same spend, by campaign.
 export const ADS_LANDING: FieldTable = {
   source: "ads",
-  table: "landing_page_view",
-  columns: "unexpanded_final_url, segments.date, metrics.cost_micros, metrics.clicks",
-  filters: "Period (the day); read live from Google Ads",
+  table: "campaign_daily",
+  columns:
+    "cost_eur, clicks (the page reads the same spend by the page each ad lands on, live from Google Ads: landing_page_view's unexpanded_final_url, cost_micros and clicks)",
+  filters: "Period (the day); split by landing page as Google Ads reads it live",
   watch:
-    "Its cost comes close to Google Analytics' ad cost but not to the cent: over 12 Nov – 11 Dec 2026 it was €1.68 short of €1,319.49.",
+    "Google's cost by landing page comes close to Google Analytics' ad cost but not to the cent: over 12 Nov – 11 Dec 2026 it was €1.68 short of €1,319.49.",
 };
 
 /** The funnel comparison: the Funnel and paywall page's figures, said once. */
