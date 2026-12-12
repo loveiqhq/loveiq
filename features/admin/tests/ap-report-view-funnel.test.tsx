@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -18,10 +18,17 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
 }));
 vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
+const exported = vi.hoisted(() => ({ names: [] as string[] }));
+vi.mock("@features/admin/ui/ap/csv", () => ({
+  exportTables: (_file: string, sections: Array<{ name: string }>) => {
+    exported.names = sections.map((s) => s.name);
+  },
+}));
 
 import { parseFilters } from "@features/admin/server/ap/filters";
 import {
   buildReportPage,
+  buildViewSteps,
   viewCounts,
   viewKind,
   type ReaderReturn,
@@ -70,9 +77,9 @@ const PAID = "2026-11-18T10:03:00Z";
 const subs = [
   fin(1, { paidAt: PAID }), // paid at the paywall, opened the same day: right after
   fin(2, { openedAt: LATER, paidAt: "2026-11-20T09:30:00Z" }), // gift email, then paid
-  fin(3, { openedAt: LATER }), // "Why didn't you unlock?"
-  fin(4, { openedAt: LATER }), // 72h reminder (an earlier report-ready click does not count)
-  fin(5, { openedAt: LATER }), // a switched-off promotional email
+  fin(3, { openedAt: LATER }), // an old "Why didn't you unlock?" email: none of the four
+  fin(4, { openedAt: LATER }), // the report-ready email first, a 72h reminder later
+  fin(5, { openedAt: LATER }), // "What €1.99 opens"
   fin(6, { openedAt: LATER }), // opened later, but never saw the €1.99 page
   fin(7, { openedAt: null, visits: 0 }), // saw the page, never opened
   fin(8), // opened the same day without paying
@@ -109,6 +116,25 @@ describe("the Report view funnel", () => {
     expect(viewKind(fin(9, { visits: 0, paidAt: PAID }), seen)).toBe("never");
   });
 
+  it("counts a €0 choice read the same day as viewed right after, and tells it from paying", () => {
+    // Chose €0 on the pre-unlock page ("Are you sure?") and read straight away.
+    const free = fin(11, { gifted: true });
+    const withFree = new Set([...seen, 11]);
+    expect(viewKind(free, withFree)).toBe("right_after");
+    // E07's €0 gift comes a day later at the earliest: a first view then is reactivation.
+    expect(viewKind(fin(12, { gifted: true, openedAt: LATER }), new Set([12]))).toBe(
+      "reactivation"
+    );
+    const c = viewCounts([...subs, free], withFree, rows, true);
+    expect(c).toMatchObject({ finished: 9, after: 2, afterPaid: 1, react: 4, never: 3 });
+    // Right after splits paid / chose €0, as reactivation splits paid / not paid.
+    expect(buildViewSteps(c).find((s) => s.key === "after")).toMatchObject({
+      count: 2,
+      share: 2 / 9,
+      paid: 1,
+    });
+  });
+
   it("counts the steps, splits reactivation paid / not paid and by email", () => {
     const c = viewCounts(subs, seen, rows, true);
     expect(c).toMatchObject({
@@ -120,11 +146,12 @@ describe("the Report view funnel", () => {
       reactPaid: 1,
       never: 3,
     });
+    // The four emails a reader the pre-unlock page stopped is sent (I1 to I4), in that order.
     expect(Object.fromEntries(c.byEmail!)).toEqual({
+      report_ready: { n: 1, paid: 0 },
+      what_199_opens: { n: 1, paid: 0 },
       initial_gift: { n: 1, paid: 1 },
-      unlock_feedback: { n: 1, paid: 0 },
-      h72: { n: 1, paid: 0 },
-      promo: { n: 1, paid: 0 },
+      gift_unopened: { n: 0, paid: 0 },
     });
     // Finished before the €1.99 page went on (27 Oct): not in the base.
     expect(viewCounts([fin(10, { day: "2026-10-20" })], seen, rows, true).finished).toBe(0);
@@ -166,12 +193,12 @@ describe("the Report view funnel", () => {
       ["submitted", 8, null],
       ["wizard", 8, null],
       ["paywall", 6, null],
-      ["after", 1, null],
+      ["after", 1, 1],
       ["react", 4, 1],
+      ["react_report_ready", 1, 0],
+      ["react_what_199_opens", 1, 0],
       ["react_initial_gift", 1, 1],
-      ["react_unlock_feedback", 1, 0],
-      ["react_h72", 1, 0],
-      ["react_promo", 1, 0],
+      ["react_gift_unopened", 0, 0],
       ["never", 3, null],
     ]);
     // The top card replaces Avg. read time, and is the funnel's "Saw the report".
@@ -214,6 +241,19 @@ describe("the Report view funnel", () => {
     expect(p.tiles.find((t) => t.key === "view")!.blocked).toBe("Counted from 27 Oct 2026");
     const unread = build({ gateSeen: null });
     expect(unread.viewFunnel.blocked).toMatch(/could not be read/);
+    expect(unread.viewFunnel.blocked).toContain("pre-unlock page");
+  });
+
+  it("says on its tiles that a range starting earlier is counted from 27 Oct 2026", () => {
+    const p = build({
+      filters: parseFilters({ period: "custom", from: "2026-10-20", to: "2026-11-24" }, TODAY),
+      facts: factsFixture({ from: "2026-10-20", to: "2026-11-24", subs }),
+    });
+    const view = p.tiles.find((t) => t.key === "view")!;
+    expect(view).toMatchObject({ value: 5 / 8, blocked: null, note: "Counted from 27 Oct 2026" });
+    for (const t of p.viewFunnel.tiles) expect(t.note, t.key).toBe("Counted from 27 Oct 2026");
+    // A range from that day on has nothing to say there: its change shows.
+    expect(build().tiles.find((t) => t.key === "view")!.note).toBeUndefined();
   });
 
   it("compares with the period before, read at the same age", () => {
@@ -255,18 +295,26 @@ describe("the Report view funnel", () => {
       // Reactivation's bar splits paid / not paid; counts are on hover.
       const hover = [...section.querySelectorAll("[title]")].map((e) => e.getAttribute("title"));
       expect(hover).toEqual(
-        expect.arrayContaining(["1 paid", "3 not paid", "1 paid", "0 not paid"])
+        expect.arrayContaining(["1 paid", "0 chose €0", "1 paid", "3 not paid", "0 not paid"])
       );
       for (const word of [
         "Steps before the report",
-        "Viewed right after the survey (paid at the paywall)",
+        "Viewed right after the survey, paid",
+        "Viewed right after the survey, chose €0",
         "Viewed via reactivation, then paid",
         "Viewed via reactivation, not paid",
         "Never viewed",
-        "E07 gift email",
-        "Promotional emails",
+        // The emails by the names AP › Emails gives them.
+        "Survey done · your report is ready",
+        "What €1.99 opens",
+        "Your Core Archetype, unlocked as a gift",
+        "Your gift is still unopened",
       ]) {
         expect(text).toContain(word);
+      }
+      // Off, or never sent to these readers: no row.
+      for (const gone of ["Promotional emails", "Why didn’t you unlock?", "72 hours"]) {
+        expect(text).not.toContain(gone);
       }
       // The old grey lines are not there.
       expect(text).not.toMatch(/Finished surveys|Saw the €1.99 page|finished surveys$/);
@@ -274,8 +322,22 @@ describe("the Report view funnel", () => {
       expect(
         screen.queryByText(/Thanks the reader; shows the research behind the report/)
       ).toBeNull();
-      // The campaigns block is gone from Returns.
+      // The campaigns block is gone from Returns, and from the CSV.
       expect(screen.queryByText("Email campaigns that bring readers back")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+      expect(exported.names).toContain("Report view funnel");
+      expect(exported.names).not.toContain("Email campaigns");
+    });
+
+    it("keeps every bar on one width: an email's row is indented in its name, not in its bar", () => {
+      screenData.payload = build();
+      render(createElement(ApReport));
+      const rows = [...document.querySelectorAll<HTMLElement>("#view-funnel .grid.items-center")];
+      expect(rows.length).toBe(build().viewFunnel.steps.length);
+      // One grid for every row, whose name column can give way on a phone (390px).
+      expect(new Set(rows.map((r) => r.style.gridTemplateColumns)).size).toBe(1);
+      expect(rows[0]!.style.gridTemplateColumns).toContain("min(");
+      expect(rows.every((r) => r.style.paddingLeft === "")).toBe(true);
     });
 
     it("has an info card for every figure it draws", () => {

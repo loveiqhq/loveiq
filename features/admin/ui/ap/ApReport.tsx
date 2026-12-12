@@ -127,7 +127,7 @@ const TONE: Record<Tone, string> = {
 /**
  * Each tile's info card by the tile's key; a headline tile's 12-week line is read by the same
  * key (field-info finds it among the payload's `tiles`). The wizard's tiles sit in their own
- * list, which the card does not read, so theirs is not offered; nor Pre unlock's, never sold.
+ * list, which the card does not read, so theirs is not offered.
  */
 const TILE_INFO: Record<string, { k: string; trend?: true }> = {
   opened: { k: "report.opened", trend: true },
@@ -138,7 +138,7 @@ const TILE_INFO: Record<string, { k: string; trend?: true }> = {
   share: { k: "report.share", trend: true },
   rating: { k: "report.rating", trend: true },
   invite: { k: "report.invite", trend: true },
-  pre: { k: "report.pre" },
+  pre: { k: "report.pre", trend: true },
   full: { k: "report.full", trend: true },
   intro: { k: "report.intro" },
   completed: { k: "report.completed" },
@@ -383,7 +383,7 @@ export default function ApReport() {
                         columns: [
                           { label: "Finished surveys", unit: "count" },
                           { label: "Share of finished surveys", unit: "pct" },
-                          { label: "Of them, paid", unit: "count" },
+                          { label: "Of them, paid (over €0)", unit: "count" },
                         ],
                         rows: data.viewFunnel.steps.map((s) => ({
                           label: s.label,
@@ -606,43 +606,6 @@ export default function ApReport() {
                         ]
                       : []),
                     {
-                      name: "Email campaigns",
-                      table: {
-                        columns: [
-                          { label: "Campaign", unit: "text" },
-                          { label: "Status", unit: "text" },
-                          { label: "Sent", unit: "count" },
-                          { label: "Send times estimated", unit: "text" },
-                          { label: "Delivered (since opens)", unit: "count" },
-                          { label: "Opened", unit: "count" },
-                          { label: "Open rate", unit: "pct" },
-                          { label: "Delivered", unit: "count" },
-                          { label: "Clicked", unit: "count" },
-                          { label: "Click rate", unit: "pct" },
-                          { label: "Returned", unit: "count" },
-                          { label: "Return rate", unit: "pct" },
-                          { label: "Purchased", unit: "count" },
-                        ],
-                        rows: data.returns.campaigns.map((c) => ({
-                          label: c.stage,
-                          values: [
-                            c.status,
-                            c.sent,
-                            c.estimated ? "yes" : "no",
-                            c.deliveredOpens,
-                            c.opened,
-                            c.openRate,
-                            c.delivered,
-                            c.clicked,
-                            c.clickRate,
-                            c.returned,
-                            c.returnRate,
-                            c.purchased,
-                          ],
-                        })),
-                      },
-                    },
-                    {
                       name: "Feedback reasons (bad votes, all time)",
                       table: {
                         columns: [
@@ -731,6 +694,7 @@ export default function ApReport() {
 const VF = {
   before: "#c0b4e6",
   after: "#5a42a6",
+  free: "#8c7bcf",
   paid: "#1f5c42",
   unpaid: "#9fd0b6",
   never: "#d8d4e0",
@@ -744,7 +708,8 @@ const VF_ACCENT: Record<string, { c: string; vc: string }> = {
 };
 const VF_LEGEND: Array<[string, string]> = [
   [VF.before, "Steps before the report"],
-  [VF.after, "Viewed right after the survey (paid at the paywall)"],
+  [VF.after, "Viewed right after the survey, paid"],
+  [VF.free, "Viewed right after the survey, chose €0"],
   [VF.paid, "Viewed via reactivation, then paid"],
   [VF.unpaid, "Viewed via reactivation, not paid"],
   [VF.never, "Never viewed"],
@@ -784,18 +749,18 @@ function ViewFunnelSection({ data }: { data: ReportPayload }) {
               const sub = s.level === 1;
               const w = (n: number | null) =>
                 `${((n ?? 0) / Math.max(1, v.steps[0]!.count ?? 0)) * 100}%`;
-              const split = s.paid !== null && s.kind === "react";
+              // Right after splits paid / chose €0, reactivation paid / not paid.
+              const split = s.paid !== null && (s.kind === "react" || s.kind === "after");
+              const rest = s.kind === "after" ? "chose €0" : "not paid";
               const notRecorded = s.count === null;
               return (
+                // One grid for every row, so the bars compare; the name gives way on a phone.
                 <div
                   key={s.key}
                   className="grid items-center gap-3"
-                  style={{
-                    gridTemplateColumns: "minmax(180px,1.1fr) minmax(0,3fr) 120px",
-                    paddingLeft: sub ? 24 : 0,
-                  }}
+                  style={{ gridTemplateColumns: "minmax(min(180px,40%),1.1fr) minmax(0,3fr) 80px" }}
                 >
-                  <span className={sub ? "text-[13px] font-semibold" : "text-sm font-bold"}>
+                  <span className={sub ? "pl-6 text-[13px] font-semibold" : "text-sm font-bold"}>
                     {s.label}
                     {notRecorded && s.kind === "react" && (
                       <span className="sr-only"> (not recorded for this range)</span>
@@ -811,13 +776,16 @@ function ViewFunnelSection({ data }: { data: ReportPayload }) {
                       <>
                         <span
                           title={`${fmt("count", s.paid)} paid`}
-                          style={{ width: w(s.paid), background: VF.paid }}
+                          style={{
+                            width: w(s.paid),
+                            background: s.kind === "after" ? VF.after : VF.paid,
+                          }}
                         />
                         <span
-                          title={`${fmt("count", (s.count ?? 0) - (s.paid ?? 0))} not paid`}
+                          title={`${fmt("count", (s.count ?? 0) - (s.paid ?? 0))} ${rest}`}
                           style={{
                             width: w((s.count ?? 0) - (s.paid ?? 0)),
-                            background: VF.unpaid,
+                            background: s.kind === "after" ? VF.free : VF.unpaid,
                           }}
                         />
                       </>
@@ -995,14 +963,20 @@ const TOUR_GRID = "44px minmax(280px,2.6fr) 74px minmax(130px,1.2fr) 80px 80px 9
  */
 function TourSection({ data }: { data: ReportPayload }) {
   const t = data.tour;
-  const [key, setKey] = useState<TourView["key"]>("free");
+  // Opens on the readers with the most tours: since 3 Nov 2026 most meet the pre-unlock page.
+  const [key, setKey] = useState<TourView["key"]>(
+    () =>
+      t.audiences.reduce((top, x) =>
+        (x.tiles[0]?.value ?? 0) > (top.tiles[0]?.value ?? 0) ? x : top
+      ).key
+  );
   const a = t.audiences.find((x) => x.key === key) ?? t.audiences[0]!;
   return (
     <Card id="tour" labelledBy="h-tour">
       <SectionHead
         id="h-tour"
         title="Guided tour"
-        description="Runs once when a reader first opens the report. Free readers get 5 stops, paid readers 4, and readers the €1.99 page stops get 4 before it, which they can't skip. Readers move with Next and Back, and can otherwise skip at any stop."
+        description="Runs once when a reader first opens the report. Free readers get 5 stops, paid readers 4, and readers the pre-unlock page stops get 4 before it, which they can't skip. Readers move with Next and Back, and can otherwise skip at any stop."
         align="end"
         right={
           <Pills
@@ -1161,28 +1135,36 @@ function TimeSection({ data }: { data: ReportPayload }) {
             </span>
           </div>
           <div className="relative flex h-[150px] items-end border-b border-ap-line">
-            {t.buckets.map((b) => (
-              <div
-                key={b.label}
-                className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 px-[5px]"
-              >
-                <span className="text-xs font-bold">
-                  {fmt("pct", b.share)}{" "}
-                  <span className="whitespace-nowrap font-medium text-ap-muted">
-                    · {fmt("pct", b.bench)}
+            {t.buckets.map((b) => {
+              const bar = Math.round((b.share / max) * 110);
+              const bench = Math.round((b.bench / max) * 110);
+              return (
+                <div
+                  key={b.label}
+                  className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 px-[5px]"
+                >
+                  {/* Above the bar, and above the benchmark's line where that is higher. */}
+                  <span
+                    className="text-center text-xs font-bold"
+                    style={{ marginBottom: Math.max(0, bench - bar) }}
+                  >
+                    {fmt("pct", b.share)}{" "}
+                    <span className="whitespace-nowrap font-medium text-ap-muted">
+                      · {fmt("pct", b.bench)}
+                    </span>
                   </span>
-                </span>
-                <span
-                  className="w-full max-w-12 rounded-t-md rounded-b-sm bg-ap-purple"
-                  style={{ height: `${Math.round((b.share / max) * 110)}px` }}
-                />
-                <span
-                  aria-hidden="true"
-                  className="absolute left-[4%] right-[4%] border-t-2 border-dashed border-ap-ink"
-                  style={{ bottom: `${Math.round((b.bench / max) * 110)}px` }}
-                />
-              </div>
-            ))}
+                  <span
+                    className="w-full max-w-12 rounded-t-md rounded-b-sm bg-ap-purple"
+                    style={{ height: `${bar}px` }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-[4%] right-[4%] border-t-2 border-dashed border-ap-ink"
+                    style={{ bottom: `${bench}px` }}
+                  />
+                </div>
+              );
+            })}
             <IndexHover
               xs={t.buckets.map((_, i) => ((i + 0.5) / t.buckets.length) * 100)}
               label="Share of readers by total active reading time"
@@ -1558,8 +1540,9 @@ function PingReturns({ p }: { p: ReportPayload["returns"]["pings"] }) {
           <span className="text-xs leading-normal text-ap-muted">
             Surveys finished from {p.from} whose 7 days are over
             {p.waiting ? `; ${fmt("count", p.waiting)} more are counted once theirs are` : ""}. Four
-            ways back count: a report visit on a later day, a click in one of our emails, the unlock
-            question answered, a survey finished on a later day than it was begun.
+            ways back count: a report visit on a later day, a click in one of our emails, the
+            &ldquo;Why didn&rsquo;t you unlock?&rdquo; question answered (its email is off since 22
+            Oct 2026), a survey finished on a later day than it was begun.
           </span>
         </>
       )}
@@ -1744,9 +1727,9 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
     onSort: (k: ChapterKey) => setSort((s) => nextSort(s, k, k === "name" ? 1 : -1)),
   };
   const maxVotes = Math.max(1, ...data.chapters.map((c) => c.up + c.down));
-  // Wider than drawn: each heading also carries its info icon.
+  // Every column fits a 1440px screen (a card of about 1,060px); narrower ones scroll sideways.
   const gtc =
-    "40px minmax(220px,2fr) minmax(130px,1fr) 132px minmax(200px,1.5fr) repeat(4, minmax(120px,0.7fr))";
+    "36px minmax(150px,2fr) minmax(104px,1fr) 96px minmax(150px,1.5fr) repeat(4, minmax(88px,0.7fr))";
   const from = reading.from ? rangeLabel(reading.from, reading.from) : null;
   return (
     <Card id="chapters" labelledBy="h-ch">
@@ -1772,10 +1755,10 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
       <p className="m-0 text-[13px] leading-relaxed text-ap-muted">
         The live report&rsquo;s {liveChapters} chapters in its order, its Summary, then the{" "}
         {data.chapters.length - liveChapters - 1} chapters of earlier report versions that were
-        voted on or read in this range (one read here is a share of the readers who read the report
-        while it was in it). Feedback (live, all time): bar length = number of votes relative to the
-        most-voted chapter, split into good (green) and bad (red). Reach, median time and the
-        click-through rates are of the {fmt("count", reading.readers)}{" "}
+        voted on (all time) or read in this range (one read here is a share of the readers who read
+        the report while it was in it). Feedback (live, all time): bar length = number of votes
+        relative to the most-voted chapter, split into good (green) and bad (red). Reach, median
+        time and the click-through rates are of the {fmt("count", reading.readers)}{" "}
         {reading.readers === 1 ? "reader" : "readers"} in this range whose reading per chapter was
         recorded (those who finished from {from ?? "the day it starts"}); &ldquo;—&rdquo; = nobody
         did it, or the chapter has no such button.
@@ -1785,7 +1768,7 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
       </p>
       {filters.choice}
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Chapters" style={{ minWidth: 1300 }}>
+        <div role="table" aria-label="Chapters" style={{ minWidth: 900 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             <Th label="#" />
             <Th label="Chapter" col="name" filter={filters.funnel("name")} {...head} />
