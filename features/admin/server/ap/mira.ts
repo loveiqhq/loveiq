@@ -116,14 +116,11 @@ const EVENT_NAMES = [
   "referred",
   "body_check_offered",
   "body_check_started",
-  // Logged by other streams from 21 Nov 2026: the "Keep this chat" card, and two safety stops.
-  "keep_card_shown",
-  "keep_card_keep",
-  "keep_card_not_now",
   // The coaching-style tip on the chat's header button, and styles saved there (21 Nov 2026).
   "style_tip_shown",
   "style_tip_opened",
   "style_saved",
+  // Two safety stops, logged from 20 Nov 2026 (#758).
   "reply_declined",
   "minor_stop",
   // Coaches & picks: Notify me, the coaches page, the finder, Home's picks and search, the
@@ -473,10 +470,6 @@ interface Person {
   /** When the body check was offered to them, and when they started it. */
   bodyOffers: number[];
   bodyStarts: number[];
-  /** When the "Keep this chat" card was shown to them, and when they tapped Keep or Not now. */
-  keepShown: number[];
-  keepKept: number[];
-  keepNotNow: number[];
   /** When the "Make Mira yours" tip was shown to them, opened, and when they saved a style. */
   tipShown: number[];
   tipOpened: number[];
@@ -646,9 +639,6 @@ export function prepare(data: MiraData): Prepared {
         refers: [],
         bodyOffers: [],
         bodyStarts: [],
-        keepShown: [],
-        keepKept: [],
-        keepNotNow: [],
         tipShown: [],
         tipOpened: [],
         styleSaved: [],
@@ -691,9 +681,6 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "referred") p.refers.push(at);
     else if (e.name === "body_check_offered") p.bodyOffers.push(at);
     else if (e.name === "body_check_started") p.bodyStarts.push(at);
-    else if (e.name === "keep_card_shown") p.keepShown.push(at);
-    else if (e.name === "keep_card_keep") p.keepKept.push(at);
-    else if (e.name === "keep_card_not_now") p.keepNotNow.push(at);
     else if (e.name === "style_tip_shown") p.tipShown.push(at);
     else if (e.name === "style_tip_opened") p.tipOpened.push(at);
     else if (e.name === "style_saved") p.styleSaved.push(at);
@@ -1111,22 +1098,48 @@ export interface ChipRow {
 }
 
 /**
- * Which starter chip opened the range's new chats, most used first, the person's own words last.
- * ponytail: a chat records its chip's index in today's starterChips, so reordering the chips in
- * mira-config.json relabels the chats before it; record the chip's text if they ever move.
+ * The starter chips before Hana's design (#861, live from 2026-12-02T00:15:31Z): a chat records
+ * its chip's index in the list it was started from, and from 20 Nov 2026 (#750) to then it was
+ * this one (mira-config.json at #750).
+ */
+const OLD_CHIPS_UNTIL = Date.parse("2026-12-02T00:15:31Z");
+const OLD_CHIPS = [
+  "What are body confidence root causes?",
+  "How to solve body confidence issues?",
+  "I avoid mirrors",
+  "I hide during sex",
+  "Compliments feel fake",
+  "I compare myself a lot",
+  "I don’t know where to start",
+  "I’m not sure how to put it",
+];
+
+/**
+ * Which starter chip opened the range's new chats, most used first, the person's own words last;
+ * a chip of the list before 2 Dec 2026 only where it opened one of them.
+ * ponytail: a chat records its chip's index, not its text, so a coach-studio version that changes
+ * the chips (none is published yet) relabels the chats after it; log the chip's text to end this.
  */
 function chips(prep: Prepared, w: Win): ChipRow[] {
-  const rows = [...miraConfig.starterChips, "Their own words"].map((label) => ({
-    label,
-    chats: 0,
-    real: 0,
-  }));
+  const today = miraConfig.starterChips;
+  const rows = [
+    ...today,
+    ...OLD_CHIPS.map((c) => `${c} (until 2 Dec 2026)`),
+    "Their own words",
+  ].map((label) => ({ label, chats: 0, real: 0 }));
   const own = rows.at(-1)!;
   let all = 0;
   for (const p of prep.people.values()) {
     for (const s of p.starts) {
       if (s.chip === null || !within(s.at, w)) continue;
-      const row = s.chip === -1 ? own : s.chip < rows.length - 1 ? rows[s.chip] : undefined;
+      const old = s.at < OLD_CHIPS_UNTIL;
+      const list = old ? OLD_CHIPS : today;
+      const row =
+        s.chip === -1
+          ? own
+          : s.chip < list.length
+            ? rows[(old ? today.length : 0) + s.chip]
+            : undefined;
       if (!row) continue;
       all++;
       row.chats++;
@@ -1140,7 +1153,8 @@ function chips(prep: Prepared, w: Win): ChipRow[] {
     share: ratio(r.chats, all),
     real: ratio(r.real, r.chats),
   }));
-  return [...out.slice(0, -1).sort((a, b) => b.chats - a.chats), out.at(-1)!];
+  const chipRows = out.slice(0, -1).filter((r, i) => i < today.length || r.chats > 0);
+  return [...chipRows.sort((a, b) => b.chats - a.chats), out.at(-1)!];
 }
 
 /** What Mira knows of today's accounts: the five areas of Marcus's "Profile depth". */
@@ -1229,26 +1243,6 @@ function bodyFunnel(prep: Prepared, w: Win) {
     });
   }
   return { offered, started, baselines, followUps };
-}
-
-/**
- * The "Keep this chat" card in the range: the people shown it; of them, those who tapped Keep,
- * and of those, the ones whose account was created after their first tap, by the range's end
- * (signing in to an older account is no new one); and those shown it who tapped Not now.
- */
-function keepCardFunnel(prep: Prepared, w: Win) {
-  const out = { shown: 0, kept: 0, accounts: 0, notNow: 0 };
-  for (const p of prep.people.values()) {
-    if (!p.keepShown.some((at) => within(at, w))) continue;
-    out.shown++;
-    if (p.keepNotNow.some((at) => within(at, w))) out.notNow++;
-    const kept = p.keepKept.filter((at) => within(at, w));
-    if (!kept.length) continue;
-    out.kept++;
-    const created = p.account ? Date.parse(p.account.created_at) : NaN;
-    if (created > Math.min(...kept) && created < w.until) out.accounts++;
-  }
-  return out;
 }
 
 /**
@@ -1763,8 +1757,6 @@ export interface MiraPayload extends PageHead {
     notHelpful: number;
     referred: number;
   };
-  /** The "Keep this chat" card in the range (keepCardFunnel). */
-  keepCard: { shown: number; kept: number; accounts: number; notNow: number };
   /** The "Make Mira yours" tip in the range (styleTipFunnel). */
   styleTip: { shown: number; opened: number; saved: number };
   /** The sidebar and the phone menu in the range (menuFigures). */
@@ -2065,7 +2057,6 @@ export function buildMiraPage(input: {
       declined: cur.declined,
       minorStops: cur.minorStops,
     },
-    keepCard: keepCardFunnel(prep, w),
     styleTip: styleTipFunnel(prep, w),
     menu: menuFigures(prep, w),
     tools: toolFigures(prep, w),

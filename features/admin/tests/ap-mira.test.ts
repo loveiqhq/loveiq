@@ -346,22 +346,54 @@ describe("buildMiraPage", () => {
     const d = data(
       [],
       [
-        ...chat({ anon: "a" }, "2026-11-03T10:00:00Z", 3, 0),
-        ...chat({ anon: "b" }, "2026-11-03T10:00:00Z", 1, 0),
-        ...chat({ anon: "c" }, "2026-11-04T10:00:00Z", 4, 3),
-        ...chat({ anon: "d" }, "2026-11-05T10:00:00Z", 2, -1),
+        ...chat({ anon: "a" }, "2026-12-03T10:00:00Z", 3, 0),
+        ...chat({ anon: "b" }, "2026-12-03T10:00:00Z", 1, 0),
+        ...chat({ anon: "c" }, "2026-12-04T10:00:00Z", 4, 3),
+        ...chat({ anon: "d" }, "2026-12-05T10:00:00Z", 2, -1),
         // A crisis first message records no chip; a chat before the range isn't the range's.
-        ...chat({ anon: "e" }, "2026-11-05T10:00:00Z", 3, null),
-        ...chat({ anon: "f" }, "2026-10-05T10:00:00Z", 3, 0),
+        ...chat({ anon: "e" }, "2026-12-05T10:00:00Z", 3, null),
+        ...chat({ anon: "f" }, "2026-11-05T10:00:00Z", 3, 0),
       ]
     );
-    const rows = page(d, "2026-11-02", "2026-11-15").chips;
+    const rows = page(d, "2026-12-02", "2026-12-15").chips;
     const [chip0, , , chip3] = miraConfig.starterChips;
     expect(rows).toHaveLength(miraConfig.starterChips.length + 1);
     expect(rows[0]).toEqual({ label: chip0, chats: 2, share: 0.5, real: 0.5 });
     expect(rows[1]).toEqual({ label: chip3, chats: 1, share: 0.25, real: 1 });
     expect(rows.at(-1)).toEqual({ label: "Their own words", chats: 1, share: 0.25, real: 0 });
     expect(rows.slice(2, -1).every((r) => r.chats === 0 && r.real === null)).toBe(true);
+  });
+
+  // Production's two chats with a chip before Hana's design (21 and 22 Nov 2026) were started
+  // from the eight chips Mira offered then: their index is in that list, never in today's.
+  it("reads a chip recorded before 2 Dec 2026 in the list Mira offered then", () => {
+    const d = data(
+      [],
+      [
+        ...chat({ anon: "a" }, "2026-11-21T09:04:47Z", 1, 0),
+        ...chat({ anon: "b" }, "2026-11-22T17:44:54Z", 3, 3),
+        // The release's minute: the last chat of the old list, then the first of today's.
+        ...chat({ anon: "c" }, "2026-12-02T00:15:30Z", 1, 2),
+        ...chat({ anon: "d" }, "2026-12-02T00:15:32Z", 1, 2),
+      ]
+    );
+    const rows = page(d, "2026-11-20", "2026-12-11").chips;
+    const row = (label: string) => rows.find((r) => r.label === label);
+    expect(row("What are body confidence root causes? (until 2 Dec 2026)")).toMatchObject({
+      chats: 1,
+      real: 0,
+    });
+    expect(row("I hide during sex (until 2 Dec 2026)")).toMatchObject({ chats: 1, real: 1 });
+    expect(row("I avoid mirrors (until 2 Dec 2026)")).toMatchObject({ chats: 1 });
+    expect(row(miraConfig.starterChips[2]!)).toMatchObject({ chats: 1 });
+    // Today's first and fourth chips opened none of them.
+    expect(row(miraConfig.starterChips[0]!)).toMatchObject({ chats: 0 });
+    expect(row(miraConfig.starterChips[3]!)).toMatchObject({ chats: 0 });
+    // An old chip shows only where it opened a chat in the range.
+    expect(rows).toHaveLength(miraConfig.starterChips.length + 3 + 1);
+    expect(page(d, "2026-12-03", "2026-12-11").chips).toHaveLength(
+      miraConfig.starterChips.length + 1
+    );
   });
 
   it("leaves the team out: its accounts, their events and the browser they signed in from", () => {
@@ -858,9 +890,6 @@ describe("fetchMira", () => {
       "referred",
       "body_check_offered",
       "body_check_started",
-      "keep_card_shown",
-      "keep_card_keep",
-      "keep_card_not_now",
       "style_tip_shown",
       "style_tip_opened",
       "style_saved",
@@ -873,7 +902,6 @@ describe("fetchMira", () => {
       "finder_done",
       "picks_shown",
       "pick_clicked",
-      "guide_ask",
       "search_empty",
       // Settings (21 Nov 2026).
       "theme_changed",

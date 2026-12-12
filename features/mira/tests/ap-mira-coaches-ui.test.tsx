@@ -33,7 +33,7 @@ const ev = (
 });
 
 describe("AP › Mira's “Coaches & picks” card", () => {
-  it("shows who people want next, and the guide's practices that led to a chat", () => {
+  it("shows who people want next, and no “Ask Mira about this” table (the guide has no such link)", () => {
     view.payload = buildMiraPage({
       data: {
         users: [
@@ -70,13 +70,6 @@ describe("AP › Mira's “Coaches & picks” card", () => {
       "1",
       "1",
     ]);
-    const guide = within(card).getByRole("table", { name: "“Ask Mira about this”, per practice" });
-    const bodyScan = within(guide)
-      .getByRole("rowheader", { name: /2\. Body scan/ })
-      .closest('[role="row"]')!;
-    expect([...bodyScan.querySelectorAll('[role="cell"]')].map((c) => c.textContent)).toEqual([
-      "1",
-      "1",
-    ]);
+    expect(within(card).queryByRole("table", { name: /Ask Mira about this/ })).toBeNull();
   });
 });

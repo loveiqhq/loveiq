@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { shortDate } from "@features/admin/server/ap/days";
 import { EMPTY, fmt } from "@features/admin/server/ap/format";
 import type { CohortRow, MiraPayload } from "@features/admin/server/ap/mira";
-import { NAV_PLACES, type NavPlace } from "@features/mira/server/config";
+import { ANON_FREE_CHATS, NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { getCsrfToken } from "@shared/http/csrf-client";
@@ -239,52 +239,12 @@ function Overview({ data }: { data: Data }) {
       </p>
       <Scorecard data={data} />
       <Funnel data={data} />
-      <KeepCard data={data} />
       <StyleTipCard data={data} />
       <MenuCard data={data} />
       <ToolsCard data={data} />
       <SignInCard data={data} />
       <Sources data={data} />
     </Board>
-  );
-}
-
-/**
- * The "Keep this chat" card: shown, Keep, an account after it, and Not now. Retired when the free
- * messages went down to one (decision 2, 22 Nov 2026): the sign-up card carries its promise, as
- * the chat comes with the account, and is counted in the funnel as "Shown the sign-up card". Its
- * own figures stay readable for the days it ran, with no empty bars after them.
- */
-function KeepCard({ data }: { data: Data }) {
-  const { shown, kept, accounts, notNow } = data.keepCard;
-  const title = "“Keep this chat” card (retired)";
-  const retired =
-    "Retired when the free messages went down to one: the sign-up card now makes its promise, as the chat comes with the account (see “Shown the sign-up card” above). These figures cover only the days it ran.";
-  if (!shown) {
-    return (
-      <Card id="keep-card" labelledBy="h-keep-card">
-        <SectionHead id="h-keep-card" level={3} title={title} description={retired} />
-      </Card>
-    );
-  }
-  return (
-    <FunnelCard
-      id="keep-card"
-      title={title}
-      description={retired}
-      base={shown}
-      rows={[
-        ["Shown the card", shown, "People who saw “Keep this chat” in the range"],
-        ["Tapped Keep", kept, "Of those shown it, in the range"],
-        [
-          "Created an account after it",
-          accounts,
-          "Of those who tapped Keep, by the range’s last day",
-        ],
-        ["Tapped Not now", notNow, "Of those shown it, in the range"],
-      ]}
-      note="People: an account, or a browser before it signs in. Bars and shares are of the people shown the card in the range. An account counts when it was created after the person’s first Keep in the range, by its last day; signing in to an older account is no new one. Recorded from 21 Nov 2026."
-    />
   );
 }
 
@@ -712,7 +672,7 @@ function Funnel({ data }: { data: Data }) {
             label: "Shown the sign-up card",
             unit: "count",
             value: data.gate,
-            note: "People, each once: signed out, with their free messages used up",
+            note: `People, each once: signed out, with their ${ANON_FREE_CHATS} free conversations used up (until 2 Dec 2026: 10 free messages)`,
           }}
         />
         <StatBox
@@ -1146,7 +1106,8 @@ function Chips({ data }: { data: Data }) {
         The range&rsquo;s new chats by their first message: a starter chip, or the person&rsquo;s
         own words. A real conversation: 3 or more messages before a gap of more than 30 minutes. A
         chat whose first message was a crisis message records no chip, nor do chats before 20 Nov
-        2026: both are left out.
+        2026: both are left out. A chip from the list Mira offered until 2 Dec 2026 shows with that
+        date, only where it opened a chat in the range.
       </p>
     </Card>
   );
