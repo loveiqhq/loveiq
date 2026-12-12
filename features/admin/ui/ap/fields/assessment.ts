@@ -408,7 +408,7 @@ const T_SUBS: FieldTable = {
   table: "survey_submission",
   columns: "status ('completed'), created_date_time, user_id, utm_tracker, duration_ms",
   filters:
-    "Period: created_date_time (the finish day). Source: utm_tracker (the person's first page). Device and tier: through their price quote (report_price_quote), else the survey's own steps. New or returning: posthog_session_id, through PostHog.",
+    "Period: created_date_time (the finish day). Source: utm_tracker (the person's first page). Device: through their price quote (report_price_quote), else the survey's own steps. Tier: through their price quote, else the country they gave in the survey. New or returning: posthog_session_id, through PostHog.",
   watch:
     "The team's own surveys (an @loveiq.org account, or one that used the team's test code) and our probes (tagged links) are left out.",
 };

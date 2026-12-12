@@ -308,6 +308,16 @@ describe("the cards since the pre-unlock page", () => {
     expect(pay.caveat).toMatch(/the Payment page's Payment CVR counts people/);
   });
 
+  it("say where a finisher's tier comes from: their quote, else their survey's country", () => {
+    const subs = FIELDS["assessment.submission-cvr"]!.tables.find(
+      (t) => t.table === "survey_submission"
+    )!;
+    expect(subs.filters).not.toMatch(/Device and tier/);
+    expect(subs.filters).toMatch(
+      /Tier: through their price quote, else the country they gave in the survey\./
+    );
+  });
+
   it("give the prices table a query a read-only account can run", () => {
     // get_price_list_changes() is the service role's alone: its price lists are written in.
     const q = sqlOnly(FIELDS["assessment.price"]!.query.text);

@@ -21,7 +21,6 @@ import {
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { freeAdsOnly } from "@features/admin/server/ap/pay-to-start";
 import { adCostByDay } from "@features/brain/server/ingest/analytics";
-import { readVercelOidcToken } from "@shared/http/google-oauth";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
 
@@ -66,11 +65,7 @@ export async function GET(request: Request) {
       Promise.all([
         adCostByDay(),
         filters.funnel === "free"
-          ? freeAdsOnly(
-              cmp && cmp.from < filters.from ? cmp.from : filters.from,
-              filters.to,
-              readVercelOidcToken(request)
-            )
+          ? freeAdsOnly(cmp && cmp.from < filters.from ? cmp.from : filters.from, filters.to)
           : null,
       ]).then(([cost, freeAds]) => ({ ...cost, freeAds })),
       // PostHog is a side panel: its failure shows there, it never fails the page.
