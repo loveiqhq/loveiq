@@ -81,7 +81,7 @@ describe("the dashboard's prices table", () => {
       }),
     };
     render(<ApDashboard />);
-    const table = screen.getByRole("table", { name: "Prices" });
+    const table = screen.getByRole("table", { name: "Full report prices" });
     const rows = () => within(table).getAllByRole("row").length - 1;
     expect(rows()).toBe(2);
 

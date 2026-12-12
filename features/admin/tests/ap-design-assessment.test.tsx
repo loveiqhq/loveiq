@@ -297,6 +297,8 @@ describe("the journey around the pre-unlock page", () => {
 });
 
 describe("the cards since the pre-unlock page", () => {
+  const sqlOnly = (q: string) => q.replace(/--.*$/gm, "");
+
   it("no longer call the open rate a health check, nor a payment the free report's sale", () => {
     const open = FIELDS["assessment.open-rate"]!;
     expect(`${open.what} ${open.caveat}`).not.toMatch(/health check|Nearly everyone/);
@@ -304,6 +306,13 @@ describe("the cards since the pre-unlock page", () => {
     const pay = FIELDS["assessment.pay-cvr"]!;
     expect(pay.what).not.toMatch(/free report sells/);
     expect(pay.caveat).toMatch(/the Payment page's Payment CVR counts people/);
+  });
+
+  it("give the prices table a query a read-only account can run", () => {
+    // get_price_list_changes() is the service role's alone: its price lists are written in.
+    const q = sqlOnly(FIELDS["assessment.price"]!.query.text);
+    expect(q).not.toContain("get_price_list_changes");
+    expect(q).toContain("from lists l");
   });
 });
 
@@ -456,6 +465,27 @@ describe("the dashboard screen", () => {
     );
     expect(screen.getByText(/each % says of what$/)).toBeTruthy();
     expect(screen.getByText(/^Steps 4 to 9 follow the people who submitted/)).toBeTruthy();
+  });
+
+  it("names the price table for the full report and sends the pre-unlock page's sales to Payment", () => {
+    show();
+    expect(screen.getByRole("heading", { name: "Full report prices" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Payment › Payment types" }).getAttribute("href")).toBe(
+      "/admin/ap/assessment-a/payment#payment-types"
+    );
+  });
+
+  it("keeps each price column as wide as its heading and its buttons, so none spills on a phone", () => {
+    show();
+    const table = screen.getByRole("table", { name: "Full report prices" });
+    const head = within(table).getAllByRole("row")[0]!.getAttribute("style") ?? "";
+    const least = [...head.matchAll(/minmax\((\d+)px/g)].map((m) => Number(m[1]));
+    // Price: its word (5 capitals at 8.2px), the info icon (18px and a 4px gap), its filter and
+    // sort buttons (24px and a 4px gap each), inside the 14px sides: the sort icon sat on
+    // "Quoted" at 390px when its column was 114px.
+    expect(least[1]).toBeGreaterThanOrEqual(Math.ceil(5 * 8.2) + 22 + 2 * 28 + 28);
+    // Payment CVR: "Payment" over "CVR", with the info icon and the sort button beside them.
+    expect(least[5]).toBeGreaterThanOrEqual(Math.ceil(7 * 8.2) + 22 + 28 + 28);
   });
 
   it("gives New & return's figures their cards", () => {

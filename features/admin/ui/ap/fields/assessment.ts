@@ -312,7 +312,34 @@ JOIN (SELECT person_id, min(timestamp) AS first_seen
        GROUP BY person_id) f ON f.person_id = v.pid`;
 
 /** The prices quoted in the period, per plan, price and arm, and what came of them. */
-const PRICES = String.raw`with quotes as (
+const PRICES = String.raw`with lists as (
+  -- Every change of a price list, as get_price_list_changes() holds it (a function a read-only
+  -- account may not run): Pricing 2.0, 2.1 and 2.x's end pinned, then each re-sync's.
+  select v.changed_at, v.arm, v.plan, v.starting_price
+    from (values
+      (timestamptz '2026-08-03 20:09:45+00', 'A', 'full_report', 9.99),
+      (timestamptz '2026-08-03 20:09:45+00', 'A', 'core', 19.99),
+      (timestamptz '2026-08-03 20:09:45+00', 'A', 'all_reports', 29.99),
+      (timestamptz '2026-08-03 20:09:45+00', 'B', 'full_report', 29.00),
+      (timestamptz '2026-08-03 20:09:45+00', 'B', 'core', 39.00),
+      (timestamptz '2026-08-03 20:09:45+00', 'B', 'all_reports', 49.00),
+      (timestamptz '2026-08-24 02:43:12+00', 'A', 'full_report', 39.99),
+      (timestamptz '2026-08-24 02:43:12+00', 'A', 'core', 49.99),
+      (timestamptz '2026-08-24 02:43:12+00', 'A', 'all_reports', 59.00),
+      (timestamptz '2026-08-31 10:09:20+00', 'A', 'full_report', 29.00),
+      (timestamptz '2026-08-31 10:09:20+00', 'A', 'core', 39.00),
+      (timestamptz '2026-08-31 10:09:20+00', 'A', 'all_reports', 49.00)
+    ) as v(changed_at, arm, plan, starting_price)
+  union all
+  select h.changed_at, h.new_experiment_group, h.plan, h.new_starting_price
+    from report_price_quote_arm_history h
+   where h.old_starting_price is not null
+     and (h.old_experiment_group, h.old_starting_price)
+         is distinct from (h.new_experiment_group, h.new_starting_price)
+   group by h.changed_at, h.new_experiment_group, h.plan, h.new_starting_price
+  having count(*) > 1
+),
+quotes as (
   -- The price quotes made in the period; the team's own and our probes left out, and the plans
   -- no longer on sale (Essentials from Pricing 2.0, Core from Pricing 3.0).
   select q.id, q.survey_submission_id as reader, q.plan, q.checkout_started_at,
@@ -339,7 +366,7 @@ priced as (
                                         and not coalesce(p.is_test, false) and p.amount > 0)
                         then coalesce(q.initial_price, q.current_price) end
               -- since, the price list of the quote's arm on the day it was made
-              else (select l.starting_price from get_price_list_changes() l
+              else (select l.starting_price from lists l
                      where l.arm = q.arm and l.plan = q.plan and l.changed_at <= q.created_date_time
                      order by l.changed_at desc limit 1) end as price,
          paid.n as payments, paid.revenue
