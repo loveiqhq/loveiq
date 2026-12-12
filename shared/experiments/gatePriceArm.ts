@@ -55,13 +55,12 @@ export const GATE_PICKER_START_AT = "2026-12-09T02:30:00Z";
  * When the picker test's readout counts from: the release of Marcus's changes of 9 Dec 2026 (a
  * €0 card on the exit page, the own amount drawn as a price tile, the EUR 3.99 picker's own
  * headline), which changed both halves' pages, so a reader who finished before it met another
- * test (Fatih, 9 Dec 2026: restart the readout at the release). Set at that deploy (11 Dec 2026)
- * to 23:00 Berlin, just after its go-live, as GATE_PICKER_START_AT was set: a value before the
- * go-live would count readers of the earlier pages, one after it drops only those minutes.
- * GATE_PICKER_START_AT stays the price test's end and the moment every reader began to pick a
- * price.
+ * test (Fatih, 9 Dec 2026: restart the readout at the release). It is that release's go-live,
+ * 11 Dec 2026 at 22:24 Berlin (the deploy switched at 22:23:54): a value before it would count
+ * readers of the earlier pages, one after it drops the first minutes. GATE_PICKER_START_AT
+ * stays the price test's end and the moment every reader began to pick a price.
  */
-export const GATE_PICKER_COUNT_FROM_AT = "2026-12-11T22:00:00Z";
+export const GATE_PICKER_COUNT_FROM_AT = "2026-12-11T21:24:00Z";
 
 export function isGatePriceArm(value: unknown): value is GatePriceArm {
   return value === "fixed" || value === "choose";
