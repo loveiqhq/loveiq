@@ -11,6 +11,8 @@
 import { WIZARD_DRAWER } from "@features/survey/ui/wizard/wizardContent";
 import { masker, MASKED, type Masker } from "@features/admin/server/team-export";
 import { supabaseFetch } from "@features/admin/server/supabase";
+import logger from "@shared/observability/logger";
+import { reportingDay } from "@shared/time/reporting-day";
 import {
   isUnlockReason,
   keepKnownChips,
@@ -180,6 +182,52 @@ export async function fetchUnlockFeedback(from: string, to: string): Promise<Unl
   return parseUnlockFeedback(await res.json());
 }
 
+/** The email today, whatever the range: the hourly send's switch and the last email out. */
+export interface SendState {
+  /** The hourly send's switch (system_flags.unlock_feedback); null when it can't be read. */
+  on: boolean | null;
+  /** The Berlin day the switch last changed (its updated_at); null when unread. */
+  changed: string | null;
+  /** The Berlin day the email last went to a reader (an admin's test left out); null when unread. */
+  lastSent: string | null;
+}
+
+/**
+ * The switch as the admin switch API stamps it (updated_at on every change), and the newest send
+ * that wasn't an admin's test. Each read may fail on its own: the page then says less, never
+ * something wrong. A switch forced in a deployment's settings (its SYSTEM_FLAG_ variable) is not
+ * seen here.
+ */
+export async function fetchSendState(): Promise<SendState> {
+  const first = async (path: string): Promise<Record<string, unknown> | null> => {
+    try {
+      const res = await supabaseFetch(path);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const rows: unknown = await res.json();
+      return Array.isArray(rows)
+        ? ((rows[0] as Record<string, unknown> | undefined) ?? null)
+        : null;
+    } catch (err) {
+      logger.warn({ err }, "AP unlock feedback: the email's state could not be read");
+      return null;
+    }
+  };
+  const [flag, last] = await Promise.all([
+    // eslint-disable-next-line no-secrets/no-secrets -- REST path, not a secret
+    first("/rest/v1/system_flags?key=eq.unlock_feedback&select=enabled,updated_at&limit=1"),
+    first(
+      "/rest/v1/unlock_feedback?select=sent_at&sent_at=not.is.null&send_batch=neq.test&order=sent_at.desc&limit=1"
+    ),
+  ]);
+  const day = (v: unknown) =>
+    typeof v === "string" && Number.isFinite(Date.parse(v)) ? reportingDay(new Date(v)) : null;
+  return {
+    on: typeof flag?.enabled === "boolean" ? flag.enabled : null,
+    changed: day(flag?.updated_at),
+    lastSent: day(last?.sent_at),
+  };
+}
+
 /** An answer this soon after delivery is a link scanner or a bot running the page, not a person. */
 export const BOT_MS = 2_000;
 const HOUR_MS = 3_600_000;
@@ -188,6 +236,11 @@ const DAY_MS = 24 * HOUR_MS;
 export const MIN_GROUP = 20;
 /** The written answers the page lists, newest first. */
 export const WRITTEN_MAX = 500;
+/**
+ * The subject test's last day (registry #8, 27 Oct to 23 Nov 2026, no winner): its arms count
+ * the emails sent up to then, so a later send (subject C, the test's call) never joins them.
+ */
+export const SUBJECT_TEST_END = "2026-11-23";
 /** The report's first chapter: a reader "opened the report" once they read past it. */
 const FIRST_CHAPTER = WIZARD_DRAWER[0]?.rows[0]?.id ?? "introduction";
 /** z of a two-sided 90% interval. */
@@ -252,7 +305,7 @@ export interface CountedEmail {
   row: FeedbackEmail;
   delivered: boolean;
   opened: boolean;
-  /** A click Resend saw, or an answer: either is a tap on a link in the email. */
+  /** A click the email's events recorded, or an answer: either is a tap on a link in the email. */
   clicked: boolean;
   bounced: boolean;
   /** An answer we count; null when there is none, or it was a scanner's or a bot's. */
@@ -423,8 +476,11 @@ export interface WrittenAnswer {
 }
 
 export interface UnlockFeedbackPayload extends PageHead {
-  /** The design's "Epic running · day N", from the first email; null before it. */
-  running: { since: string; day: number } | null;
+  /**
+   * The header's pill: the design's "Epic running · day N" (from the first email) while the hourly
+   * send is on; otherwise when the email last went out, "Off" first when the switch reads off.
+   */
+  status: { live: boolean; text: string };
   tiles: Tile[];
   funnel: FunnelStep[];
   bounced: number;
@@ -535,15 +591,19 @@ export function buildUnlockFeedbackPage(input: {
   /** The period before's emails, for the tiles' change; null when it is not compared or unread. */
   previous: UnlockFeedbackData | null;
   filters: ApFilters;
+  /** The email today: the hourly send's switch and the last send, whatever the range. */
+  state: SendState;
   today: string;
   now: Date;
 }): UnlockFeedbackPayload {
-  const { data, filters: f, today, now } = input;
-  // Every email, over all traffic: the page's notes must not describe filters a shared link
-  // carried in from another page (the bar shows them fixed).
+  const { data, filters: f, state, today, now } = input;
+  // Every email, over all traffic, so the head describes no filter a shared link carried in. Its
+  // notes are about the visit log, sources and survey drafts, which this page doesn't read: the
+  // page writes its own.
   const all: ApFilters = { ...f, source: "all", device: "all", tier: "all", visitor: "all" };
   const pageHead = head(all, today, now);
-  const notes = [...pageHead.notes];
+  const notes: string[] = [];
+  const day = (d: string) => rangeLabel(d, d);
   const firstSent = data.firstSent;
   if (!firstSent) {
     notes.push("The email has not been sent yet: every figure here starts with the first send.");
@@ -555,6 +615,15 @@ export function buildUnlockFeedbackPage(input: {
 
   const emails = data.rows.filter((r) => !isProbe(r)).map((r) => countEmail(r));
   const c = counts(emails);
+  // A range after the first email with none in it: say why, rather than show a page of zeros.
+  if (firstSent && firstSent <= f.to && c.sent === 0) {
+    const off =
+      state.on === false
+        ? `: the hourly send is off${state.changed ? ` (since ${day(state.changed)})` : ""}`
+        : "";
+    const last = state.lastSent ? ` The last went out on ${day(state.lastSent)}.` : "";
+    notes.push(`No email went out in this range${off}.${last}`);
+  }
 
   // The period before, at the same age as this one (its readers had no longer to answer), and
   // only when all of it came after the first email: a period partly before it would read as growth.
@@ -753,7 +822,9 @@ export function buildUnlockFeedbackPage(input: {
   for (const w of waits) days[Math.min(10, Math.max(0, Math.floor(w / DAY_MS)))]!.n += 1;
 
   const arms: ArmRow[] = SUBJECT_ARMS.map((arm) => {
-    const mine = emails.filter((e) => isSubjectArm(e.row.arm) && e.row.arm === arm);
+    const mine = emails.filter(
+      (e) => e.row.day <= SUBJECT_TEST_END && isSubjectArm(e.row.arm) && e.row.arm === arm
+    );
     const delivered = mine.filter((e) => e.delivered).length;
     const k = mine.filter((e) => e.answer !== null).length;
     const ci = wilson(k, delivered);
@@ -775,10 +846,24 @@ export function buildUnlockFeedbackPage(input: {
     .filter((p) => !isProbe(p) && (firstSent === null || p.day >= firstSent))
     .map((p) => p.after);
 
+  const status = !firstSent
+    ? { live: false, text: "Not sent yet" }
+    : state.on
+      ? { live: true, text: `Epic running · day ${Math.max(1, dayCount(firstSent, today))}` }
+      : {
+          live: false,
+          text:
+            state.on === false
+              ? `Off${state.lastSent ? ` · last sent ${day(state.lastSent)}` : ""}`
+              : `${state.lastSent ? "Last" : "First"} sent ${day(state.lastSent ?? firstSent)}`,
+        };
+
   return {
     ...pageHead,
+    // The header's range says "vs" a period only when the tiles really are compared with it.
+    compare: compared ? pageHead.compare : null,
     notes,
-    running: firstSent ? { since: firstSent, day: Math.max(1, dayCount(firstSent, today)) } : null,
+    status,
     tiles,
     funnel,
     bounced: c.bounced,

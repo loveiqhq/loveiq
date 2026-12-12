@@ -226,7 +226,7 @@ export default function ApUnlockFeedback() {
           description="Why people who saw their free result didn’t unlock the full report. One answer in the email unlocks the report for free; this page reads those answers."
           actions={
             <>
-              {data && <Running running={data.running} />}
+              {data && <Status status={data.status} />}
               <BlackButton
                 disabled={!data}
                 onClick={() =>
@@ -281,17 +281,17 @@ export default function ApUnlockFeedback() {
   );
 }
 
-/** The design's "Epic running · day 10": since the first email went out. */
-function Running({ running }: { running: Data["running"] }) {
+/** The email's state: the design's "Epic running · day 10" while it sends, else its last send. */
+function Status({ status }: { status: Data["status"] }) {
   return (
     <span
-      className={`inline-flex min-h-9 items-center gap-2 rounded-full border border-ap-line bg-white px-3.5 text-[13px] font-bold ${running ? "text-ap-good-ink" : "text-ap-muted"}`}
+      className={`inline-flex min-h-9 items-center gap-2 rounded-full border border-ap-line bg-white px-3.5 text-[13px] font-bold ${status.live ? "text-ap-good-ink" : "text-ap-muted"}`}
     >
       <span
         aria-hidden="true"
-        className={`h-2 w-2 rounded-full ${running ? "bg-ap-good" : "bg-ap-quiet"}`}
+        className={`h-2 w-2 rounded-full ${status.live ? "bg-ap-good" : "bg-ap-quiet"}`}
       />
-      {running ? `Epic running · day ${running.day}` : "Not sent yet"}
+      {status.text}
     </span>
   );
 }
@@ -522,7 +522,9 @@ function Reasons({ data }: { data: Data }) {
 
 function Segments({ data }: { data: Data }) {
   const cols = data.segments.columns;
-  const gtc = `minmax(240px,2fr) repeat(${cols.length}, minmax(76px,1fr))`;
+  // At its narrowest the table is its columns' least widths: at 1440 px all ten fit the card
+  // (about 1,060 px inside it), a long reason wrapping to two lines; narrower, it scrolls.
+  const gtc = `minmax(160px,2fr) repeat(${cols.length}, minmax(76px,1fr))`;
   return (
     <Card id="segments" labelledBy="h-seg">
       <SectionHead
@@ -534,7 +536,7 @@ function Segments({ data }: { data: Data }) {
         <div
           role="table"
           aria-label="Reasons by segment"
-          style={{ minWidth: 240 + cols.length * 92 }}
+          style={{ minWidth: 160 + cols.length * 76 }}
         >
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             <span role="columnheader" className={HEAD}>
@@ -546,7 +548,8 @@ function Segments({ data }: { data: Data }) {
                 role="columnheader"
                 className={`${HEAD} flex flex-col gap-0.5 text-center ${c.small ? "opacity-60" : ""}`}
               >
-                <span>{c.name}</span>
+                {/* Word joiners round the dash: a narrow column wraps "Age" over "18–24", never at it. */}
+                <span>{c.name.replace(/–/g, "\u2060–\u2060")}</span>
                 <span className="font-semibold normal-case tracking-normal">n = {count(c.n)}</span>
               </span>
             ))}
@@ -599,7 +602,7 @@ function Time({ data }: { data: Data }) {
       <SectionHead
         id="h-time"
         title="Answers per day after send"
-        description={`${total ? `${fmt("pct", t.within48h)} of the answers came in the first 48 hours.` : "No answers in this range yet."} No reminder is sent in this version.`}
+        description={`${total ? `${fmt("pct", t.within48h)} of the answers came in the first 48 hours.` : "No answers in this range."} No reminder is sent in this version.`}
       />
       <div className="relative">
         <div
@@ -647,7 +650,6 @@ function Time({ data }: { data: Data }) {
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(170px, 100%), 1fr))" }}
       >
         <Box label="Median time to answer" value={waitText(t.medianMs)} />
-        <Box label="From reminder" value="None" note="No reminder in this version" />
         <Box label="Unsubscribed" value={pct1(t.unsubRate)} note={people(t.unsubscribed)} />
       </div>
       <p className={NOTE}>
@@ -679,7 +681,7 @@ function Subjects({ data }: { data: Data }) {
       <SectionHead
         id="h-subj"
         title="Subject test"
-        description="Answer rate per subject line, of the emails delivered, with its 90% interval."
+        description="Ended 23 Nov 2026 with no winner (test #8): too few answers to tell the four subject lines apart. If the email goes out again, it uses C. Below, each line's answer rate, of the emails delivered, with its 90% interval."
       />
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
         <div role="table" aria-label="Subject test" style={{ minWidth: 720 }}>
@@ -742,9 +744,10 @@ function Subjects({ data }: { data: Data }) {
         </div>
       </div>
       <p className={NOTE}>
-        Each email draws one of the four subject lines at random, an equal split, so the arms differ
-        by their subject alone. Answer rate: the answers we count of the emails delivered; the bar
-        is its 90% Wilson interval, the dot the rate. Arm D names the reader&rsquo;s archetype.
+        Each email drew one of the four subject lines at random, an equal split, so the arms
+        differed by their subject alone. Emails sent after 23 Nov 2026 are not counted here. Answer
+        rate: the answers we count of the emails delivered; the bar is its 90% Wilson interval, the
+        dot the rate. Arm D named the reader&rsquo;s archetype.
       </p>
     </Card>
   );
@@ -758,7 +761,7 @@ function After({ data }: { data: Data }) {
       <SectionHead
         id="h-aft"
         title="After the free unlock"
-        description={`What the ${people(a.free)} did with their full report, against readers who paid to unlock theirs in the same period (pay to start's full-report buyers, whose report came unlocked, left out).`}
+        description={`What the ${people(a.free)} did with their full report, against readers who paid to unlock theirs in the same period.`}
       />
       <div className="overflow-hidden rounded-[14px] border border-ap-line">
         <div role="table" aria-label="After the free unlock">
@@ -809,11 +812,12 @@ function After({ data }: { data: Data }) {
       <p className={NOTE}>
         Free unlock: the readers whose answer unlocked their report, from the moment it did. Paid:
         readers whose first full unlock (Full, Full All or Core) was paid in the range, from the
-        first email on, from the moment they paid; anyone this email gifted the report to first is
-        left out. Opened the full report: read past the first chapter. Avg. time: over the readers
-        whose reading was recorded, each visit up to 30 minutes. Chapters opened: per reader who
-        opened any. Thumbs up: of the chapter votes. Shared or invited: shared the report or invited
-        someone to the test.
+        first email on, from the moment they paid. Left out of Paid: anyone this email gifted the
+        report to first, and anyone who bought the full report before the survey on pay to start
+        (retired 27 Nov 2026), whose report came unlocked. Opened the full report: read past the
+        first chapter. Avg. time: over the readers whose reading was recorded, each visit up to 30
+        minutes. Chapters opened: per reader who opened any. Thumbs up: of the chapter votes. Shared
+        or invited: shared the report or invited someone to the test.
       </p>
     </Card>
   );

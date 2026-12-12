@@ -4,6 +4,7 @@ import { beforeData, comparisonRange, parseFilters } from "@features/admin/serve
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import {
   buildUnlockFeedbackPage,
+  fetchSendState,
   fetchUnlockFeedback,
 } from "@features/admin/server/ap/unlock-feedback";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
   const cmp = comparisonRange(filters);
 
   try {
-    const [data, previous] = await Promise.all([
+    const [data, previous, state] = await Promise.all([
       fetchUnlockFeedback(filters.from, filters.to),
       // The period before, for the tiles' change only: without it they are shown uncompared
       // rather than the page failing.
@@ -33,10 +34,13 @@ export async function GET(request: Request) {
             return null;
           })
         : Promise.resolve(null),
+      // The email today (the header's pill): never fails, an unread part is left out.
+      fetchSendState(),
     ]);
-    return NextResponse.json(buildUnlockFeedbackPage({ data, previous, filters, today, now }), {
-      headers: NO_STORE,
-    });
+    return NextResponse.json(
+      buildUnlockFeedbackPage({ data, previous, filters, state, today, now }),
+      { headers: NO_STORE }
+    );
   } catch (err) {
     logger.error({ err }, "AP unlock feedback page failed");
     return NextResponse.json(

@@ -8,6 +8,7 @@ import {
   parseUnlockFeedback,
   wilson,
   WRITTEN_MAX,
+  type SendState,
   type UnlockFeedbackPayload,
 } from "@features/admin/server/ap/unlock-feedback";
 import type { Masker } from "@features/admin/server/team-export";
@@ -61,17 +62,29 @@ const answer = (reason: string, over: Raw = {}): Raw =>
 
 const TODAY = "2026-10-26";
 const NOW = new Date("2026-10-26T10:00:00Z");
+/** The hourly send on and sending, as in the fixtures' week. */
+const ON: SendState = { on: true, changed: "2026-10-19", lastSent: "2026-10-25" };
+/** Production on 12 Dec 2026: switched off on 22 Oct, the last tranche out on 3 Nov. */
+const OFF: SendState = { on: false, changed: "2026-10-22", lastSent: "2026-11-03" };
 
 function build(
   data: Raw,
-  { from = "2026-10-19", to = "2026-10-25", previous = null as Raw | null } = {}
+  {
+    from = "2026-10-19",
+    to = "2026-10-25",
+    previous = null as Raw | null,
+    state = ON,
+    today = TODAY,
+    now = NOW,
+  } = {}
 ): UnlockFeedbackPayload {
   return buildUnlockFeedbackPage({
     data: parseUnlockFeedback(data),
     previous: previous ? parseUnlockFeedback(previous) : null,
-    filters: parseFilters({ period: "custom", from, to }, TODAY),
-    today: TODAY,
-    now: NOW,
+    filters: parseFilters({ period: "custom", from, to }, today),
+    state,
+    today,
+    now,
   });
 }
 
@@ -121,7 +134,7 @@ describe("an empty range", () => {
   const page = build({ rows: [], paid: [], first_sent: null });
 
   it("says the email has not gone out, and shows every part empty, never a made-up zero rate", () => {
-    expect(page.running).toBeNull();
+    expect(page.status).toEqual({ live: false, text: "Not sent yet" });
     expect(page.notes).toContain(
       "The email has not been sent yet: every figure here starts with the first send."
     );
@@ -340,6 +353,29 @@ describe("wilson", () => {
     );
     expect(page.arms.find((a) => a.arm === "C")).toMatchObject({ delivered: 1, rate: 0 });
   });
+
+  it("counts the subject test's emails up to its end only (23 Nov 2026), the rest of the page all", () => {
+    // After the test, the admin's sends go out with C: none of them joins the ended test.
+    const later = {
+      day: "2026-11-24",
+      sent_at: "2026-11-24T08:00:00Z",
+      delivered_at: "2026-11-24T08:00:05Z",
+    };
+    const page = build(
+      {
+        rows: [
+          email({ arm: "C", day: "2026-11-23" }),
+          email({ arm: "C", ...later }),
+          email({ arm: "C", ...later }),
+        ],
+        paid: [],
+        first_sent: "2026-10-19",
+      },
+      { to: "2026-11-30", today: "2026-12-01", now: new Date("2026-12-01T10:00:00Z") }
+    );
+    expect(page.arms.find((a) => a.arm === "C")).toMatchObject({ delivered: 1, answers: 0 });
+    expect(page.funnel.find((s) => s.key === "delivered")!.n).toBe(3);
+  });
 });
 
 describe("segments", () => {
@@ -485,7 +521,96 @@ describe("the period before", () => {
     expect(page.notes).toContain(
       "Not compared with the period before: the first email went out on 19 Oct 2026."
     );
-    expect(page.running).toEqual({ since: "2026-10-19", day: 8 });
+    // The header names no period it doesn't compare with.
+    expect(page.compare).toBeNull();
+    expect(page.status).toEqual({ live: true, text: "Epic running · day 8" });
+  });
+
+  it("names no period before when that period can't be read", () => {
+    const page = build({ rows: [answer("time_commitment")], paid: [], first_sent: "2026-10-01" });
+    expect(page.tiles.every((t) => t.prev === null)).toBe(true);
+    expect(page.compare).toBeNull();
+  });
+});
+
+describe("the email's state, in the header's pill", () => {
+  const sent = { rows: [answer("time_commitment")], paid: [], first_sent: "2026-10-19" };
+
+  it.each<[SendState, { live: boolean; text: string }]>([
+    [ON, { live: true, text: "Epic running · day 8" }],
+    // Production on 12 Dec 2026.
+    [OFF, { live: false, text: "Off · last sent 3 Nov 2026" }],
+    [
+      { ...OFF, lastSent: null },
+      { live: false, text: "Off" },
+    ],
+    // The switch unread: what is known, never "running".
+    [
+      { ...OFF, on: null },
+      { live: false, text: "Last sent 3 Nov 2026" },
+    ],
+    [
+      { on: null, changed: null, lastSent: null },
+      { live: false, text: "First sent 19 Oct 2026" },
+    ],
+  ])("reads %o as %o", (state, status) => {
+    expect(build(sent, { state }).status).toEqual(status);
+  });
+
+  it("is not sent yet before the first email, whatever the switch says", () => {
+    expect(build({ rows: [], paid: [], first_sent: null }, { state: ON }).status).toEqual({
+      live: false,
+      text: "Not sent yet",
+    });
+  });
+});
+
+describe("a range with no email in it", () => {
+  // 12 Dec 2026's Last 30 days: nothing sent since 3 Nov.
+  const thirty = {
+    from: "2026-11-12",
+    to: "2026-12-11",
+    today: "2026-12-12",
+    now: new Date("2026-12-12T09:48:00Z"),
+  };
+
+  it("says no email went out, that the hourly send is off and when the last went", () => {
+    const page = build({ rows: [], paid: [], first_sent: "2026-10-27" }, { ...thirty, state: OFF });
+    expect(page.notes).toEqual([
+      "No email went out in this range: the hourly send is off (since 22 Oct 2026). The last went out on 3 Nov 2026.",
+      "Not compared with the period before: the first email went out on 27 Oct 2026.",
+    ]);
+    expect(page.compare).toBeNull();
+  });
+
+  it("says only what it knows when the switch or the last send can't be read", () => {
+    const page = build(
+      { rows: [], paid: [], first_sent: "2026-10-27" },
+      { ...thirty, state: { on: null, changed: null, lastSent: null } }
+    );
+    expect(page.notes[0]).toBe("No email went out in this range.");
+  });
+
+  it("is not said of a range with emails in it, or one before the first", () => {
+    const withEmail = build(
+      { rows: [email()], paid: [], first_sent: "2026-10-19" },
+      { state: OFF }
+    );
+    expect(withEmail.notes.filter((n) => n.startsWith("No email"))).toEqual([]);
+    expect(build({ rows: [], paid: [], first_sent: "2026-10-27" }, { state: OFF }).notes).toEqual([
+      "The email was first sent on 27 Oct 2026: pick a range from that day on.",
+    ]);
+  });
+
+  it("carries none of the notes on visits, sources or survey drafts, which this page doesn't read", () => {
+    // 12 Dec 2026's Last 90 days, which the other AP pages note starts before 18 Sep.
+    const page = build(
+      { rows: [email({ day: "2026-10-27" })], paid: [], first_sent: "2026-10-27" },
+      { ...thirty, from: "2026-09-13", state: OFF }
+    );
+    expect(page.notes).toEqual([
+      "Not compared with the period before: the first email went out on 27 Oct 2026.",
+    ]);
   });
 });
 
