@@ -1001,7 +1001,7 @@ type PriceTestHalf = PriceTestTable["arms"][number];
 type PriceTestHead = Array<{ label: string; left?: boolean; info?: string }>;
 
 /** The picker test's columns, each with its info card. */
-const PICKER_TEST_HEAD: PriceTestHead = [
+export const PICKER_TEST_HEAD: PriceTestHead = [
   { label: "Arm · price", left: true, info: "payment.pk-arm" },
   { label: "Free finishers", info: "payment.pk-finishers" },
   { label: "Reached the paywall", info: "payment.pk-reached" },
@@ -1013,7 +1013,7 @@ const PICKER_TEST_HEAD: PriceTestHead = [
 ];
 
 /** The price test's columns, each with its info card. */
-const PRICE_TEST_HEAD: PriceTestHead = [
+export const PRICE_TEST_HEAD: PriceTestHead = [
   { label: "Arm · price", left: true, info: "payment.gp-arm" },
   { label: "Free finishers", info: "payment.gp-finishers" },
   { label: "Reached the paywall", info: "payment.gp-reached" },
@@ -1030,9 +1030,10 @@ const PRICE_TEST_HEAD: PriceTestHead = [
  * picks and then those who took it free, on the board's pale ground. Green marks the half ahead
  * on the pay rate and on revenue per finisher, the number the board decides it on; the sentence
  * under the table says how far the numbers can be trusted. The picker test comes first, the
- * price test it replaced under it, with when that one ended.
+ * price test it replaced under it, with when that one ended. AP › Funnel and paywall shows the
+ * same two cards on top.
  */
-function PriceTestCard({
+export function PriceTestCard({
   t,
   id,
   head,
