@@ -607,10 +607,16 @@ function DemographicCard({ card }: { card: DemoCard }) {
   );
 }
 
-type IntroRowData = IntroCard & { n: number; time: number | null; eng: string };
+/** A card's row; `eng` only in the intro's table (the guide has no PostHog clicks to read). */
+type IntroRowData = IntroCard & { n: number; time: number | null; eng?: string };
 
-const INTRO_GRID =
-  "44px minmax(200px,2fr) 72px minmax(150px,1.1fr) 84px 84px 72px 72px minmax(160px,1.2fr)";
+/**
+ * The cards' columns, narrow enough that a phone shows the time and the reach beside the card,
+ * and the tables only as wide as their columns need (the intro's minus its last for the guide).
+ */
+const CARD_COLS = "44px minmax(150px,2fr) 72px minmax(120px,1.1fr) 84px 84px 72px 72px";
+const CARD_MIN = 698;
+const INTRO_GRID = `${CARD_COLS} minmax(160px,1.2fr)`;
 
 function IntroSection({ data }: { data: SurveyPayload }) {
   const [sort, setSort] =
@@ -645,9 +651,20 @@ function IntroSection({ data }: { data: SurveyPayload }) {
         "intro-left": [ph.opened - ph.reachedQ1, ph.opened],
       }
     : {};
+  const replaced = data.intro.replacedOn;
   return (
     <Card id="wizard" labelledBy="h-wiz">
-      <SectionHead id="h-wiz" title="Intro wizard" info="survey.wizard" />
+      <SectionHead
+        id="h-wiz"
+        title="Intro wizard"
+        info="survey.wizard"
+        eyebrow={replaced ? `Replaced by the short guide on ${replaced}` : undefined}
+        description={
+          replaced
+            ? `Every run sees the short guide (above) in its place since ${replaced}: these figures are from the days before, and after it only the visitors who start from the landing page's question card reach the consent this way.`
+            : undefined
+        }
+      />
       <AllTraffic note={data.narrowed} />
       <TileGrid min={200}>
         {data.intro.tiles.map((t) => {
@@ -672,6 +689,12 @@ function IntroSection({ data }: { data: SurveyPayload }) {
       {c && !c.ok && (
         <p className="m-0 text-sm text-ap-bad-ink">The engagement column is blank: {c.error}</p>
       )}
+      {ok?.until && (
+        <p className="m-0 text-xs leading-relaxed text-ap-muted">
+          Engagement on card is PostHog&apos;s clicks to {ok.until}, when the short guide began to
+          take the intro&apos;s place: PostHog can&apos;t tell the two apart.
+        </p>
+      )}
       {data.intro.recordedFrom && (
         <NotTracked>
           Skip intro, Back, Exit, the intro and consent rows and the tiles&apos; trend lines are
@@ -679,7 +702,7 @@ function IntroSection({ data }: { data: SurveyPayload }) {
         </NotTracked>
       )}
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Intro wizard cards" style={{ minWidth: 1040 }}>
+        <div role="table" aria-label="Intro wizard cards" style={{ minWidth: CARD_MIN + 160 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: INTRO_GRID }}>
             <Th label="#" />
             <Th label="Card" />
@@ -734,7 +757,7 @@ function IntroSection({ data }: { data: SurveyPayload }) {
             <Th label="Engagement on card" info="survey.wizEngagement" />
           </div>
           {sortRows(cards, sort).map((card) => (
-            <IntroRow key={card.n} card={card} from={data.intro.recordedFrom} />
+            <IntroRow key={card.n} card={card} grid={INTRO_GRID} from={data.intro.recordedFrom} />
           ))}
         </div>
       </div>
@@ -747,8 +770,8 @@ function IntroSection({ data }: { data: SurveyPayload }) {
  * wizard's (the same dates, or once every run sees the guide, as many days just before that: Mark,
  * 8 Dec 2026, "compare with the previous wizard"), then its three cards and its consent, as the
  * intro's table shows the intro's, for the runs that saw it: Survey 2.0's, and every run while
- * survey_guide_all is on. Recorded from its first day, so no PostHog fallback and no engagement
- * column.
+ * survey_guide_all is on. Recorded from its first day, so no PostHog fallback, and no engagement
+ * column: PostHog's clicks are the intro's, up to the guide's start.
  */
 function GuideSection({
   data,
@@ -763,7 +786,6 @@ function GuideSection({
     ...card,
     n: i + 1,
     time: card.medianMs,
-    eng: "—",
   }));
   return (
     <Card id="guide" labelledBy="h-guide">
@@ -790,8 +812,8 @@ function GuideSection({
         ))}
       </TileGrid>
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Short guide cards" style={{ minWidth: 1040 }}>
-          <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: INTRO_GRID }}>
+        <div role="table" aria-label="Short guide cards" style={{ minWidth: CARD_MIN }}>
+          <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: CARD_COLS }}>
             <Th label="#" />
             <Th label="Card" />
             <Th
@@ -841,10 +863,9 @@ function GuideSection({
               onSort={setSort}
               right
             />
-            <Th label="Engagement on card" />
           </div>
           {sortRows(rows, sort).map((card) => (
-            <IntroRow key={card.n} card={card} from={null} />
+            <IntroRow key={card.n} card={card} grid={CARD_COLS} from={null} />
           ))}
         </div>
       </div>
@@ -852,12 +873,12 @@ function GuideSection({
   );
 }
 
-function IntroRow({ card, from }: { card: IntroRowData; from: string | null }) {
+function IntroRow({ card, grid, from }: { card: IntroRowData; grid: string; from: string | null }) {
   return (
     <div
       role="row"
       className="grid items-center border-t border-ap-line"
-      style={{ gridTemplateColumns: INTRO_GRID }}
+      style={{ gridTemplateColumns: grid }}
     >
       <span role="cell" className="px-3 py-2.5 text-xs tabular-nums text-ap-muted">
         {card.n}
@@ -903,9 +924,11 @@ function IntroRow({ card, from }: { card: IntroRowData; from: string | null }) {
           {fmt("pct", v)}
         </span>
       ))}
-      <span role="cell" className="px-3 py-2.5 text-xs leading-snug text-ap-body">
-        {card.eng}
-      </span>
+      {card.eng !== undefined && (
+        <span role="cell" className="px-3 py-2.5 text-xs leading-snug text-ap-body">
+          {card.eng}
+        </span>
+      )}
     </div>
   );
 }

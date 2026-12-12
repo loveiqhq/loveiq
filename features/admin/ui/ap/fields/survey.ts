@@ -29,6 +29,19 @@ const ORDER_TEST_END_DAY = new Date(QUESTION_ORDER_TEST_END).toLocaleDateString(
   timeZone: "Europe/Berlin",
 });
 
+/** A moment as the cards write it, in Berlin time: "28 Nov 2026, 18:01". */
+const berlinWhen = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Berlin",
+  });
+/** The Survey 2.0 test's switch-on, as the cards write it (also the short guide's start). */
+const S2_SWITCH = berlinWhen(SURVEY_2_TEST_START);
+
 /**
  * The order the page opens on, in SQL: the new one for a range reaching the Berlin day the test
  * ended, the old one before it (ApSurvey's ORDER_TEST_END_DAY). The cards' queries read it, so
@@ -813,8 +826,11 @@ SELECT card,
  ORDER BY card;
 `;
 
-const INTRO_CLICKS = `-- PostHog's visits (sessions) to the survey page and what they clicked before question 1.
--- The team's own people are left out by the PostHog visits of their finished surveys
+const INTRO_CLICKS = `-- PostHog's visits (sessions) to the survey page and what they clicked before question 1, up to
+-- the short guide's start (${S2_SWITCH} Berlin, Survey 2.0's switch-on): from then the guide took
+-- the intro's place for 2.0's runs (for every run from 11 Dec 2026), with its own Skip Intro,
+-- Trust Zone link and consent on the same page, and PostHog can't tell its visits from the
+-- intro's. The team's own people are left out by the PostHog visits of their finished surveys
 -- (survey_submission.posthog_session_id of staff accounts).
 SELECT uniqExact($session_id) AS opened,
        uniqExactIf($session_id, properties.$el_text = 'Skip Intro'
@@ -830,7 +846,8 @@ SELECT uniqExact($session_id) AS opened,
   FROM events
  WHERE properties.$host = 'www.loveiq.org' AND properties.$pathname = '/survey'
    AND timestamp >= toDateTime(:from, 'Europe/Berlin')
-   AND timestamp < toDateTime(:to, 'Europe/Berlin') + INTERVAL 1 DAY
+   AND timestamp < least(toDateTime(:to, 'Europe/Berlin') + INTERVAL 1 DAY,
+                         toDateTime('${SURVEY_2_TEST_START.slice(0, 19).replace("T", " ")}', 'UTC'))
    AND person_id NOT IN (SELECT person_id FROM events
                           WHERE $session_id IN :team_visits
                             AND timestamp >= toDateTime('2026-08-23', 'Europe/Berlin'))
@@ -1051,18 +1068,7 @@ const SHEET_EVENTS: FieldDef["tables"] = [
 const SHEET_PEOPLE =
   "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
 
-/** A moment as the cards write it, in Berlin time: "28 Nov 2026, 18:01". */
-const berlinWhen = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Berlin",
-  });
-/** The Survey 2.0 test's switch-on, as the cards write it and in SQL. */
-const S2_SWITCH = berlinWhen(SURVEY_2_TEST_START);
+/** The Survey 2.0 test's switch-on in SQL. */
 const S2_FROM = `TIMESTAMPTZ '${SURVEY_2_TEST_START}'`;
 /** Its Berlin day: the readout's first day, whatever the range's. */
 const S2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
@@ -2005,12 +2011,12 @@ SELECT key, enabled, updated_at
 
   "survey.wizard": {
     label: "Intro wizard",
-    what: "The cards people see before question 1 (the intro, four slides and the consent) and how many go on, skip, go back or leave on each.",
+    what: "The cards people saw before question 1 (the intro, four slides and the consent) until the short guide took their place for every run on 11 Dec 2026, and how many went on, skipped, went back or left on each. Since then only the visitors who start from the landing page's question card reach the consent this way.",
     stat: "Count and share",
     per: "per visitor and day",
     formula: { num: "Visitors who reached each card that day" },
     caveat:
-      "Our own visit log: every visitor from 17 Oct 2026, before it only visitors who accepted cookies; the intro and consent cards, Skip intro, Back and Exit are recorded from 17 Oct 2026. A visitor is one browser on one day. The four boxes come from PostHog for a range starting before 17 Oct 2026. None of it follows the filters.",
+      "Our own visit log: every visitor from 17 Oct 2026, before it only visitors who accepted cookies; the intro and consent cards, Skip intro, Back and Exit are recorded from 17 Oct 2026. A visitor is one browser on one day. The four boxes come from PostHog for a range starting before 17 Oct 2026, and the engagement column always: PostHog's clicks are read up to 28 Nov 2026, 18:01, when the short guide began to take the intro's place for Survey 2.0's runs, as it can't tell the two apart. None of it follows the filters.",
     tables: [
       {
         source: "production",
@@ -2129,8 +2135,7 @@ SELECT x->>'day' AS day, x->>'step' AS step, (x->>'n')::int AS visitors,
     formula: {
       num: "Visitors on the intro card (before 17 Oct 2026: PostHog's visits to the survey page)",
     },
-    caveat:
-      "From 17 Oct 2026 our own log's visitors on the intro card (the wizard's first row): someone back on another day counts again. For a range starting earlier, PostHog's visits to the survey page (it sees most of them, not people with a blocker). Compared with the period before only when both come from the same records.",
+    caveat: `From 17 Oct 2026 our own log's visitors on the intro card (the wizard's first row): someone back on another day counts again. For a range starting earlier, PostHog's visits to the survey page up to ${S2_SWITCH}, when the short guide began to take the intro's place (it sees most of them, not people with a blocker). Compared with the period before only when both come from the same records, and the whole range.`,
     tables: [
       INTRO_LOG,
       {
@@ -2360,7 +2365,8 @@ SELECT x->>'day' AS day, x->>'step' AS step, (x->>'n')::int AS visitors,
       den: "Visits to the survey page",
       mult: "× 100",
     },
-    caveat: "PostHog's clicks for every range: it sees most visits, not people with a blocker.",
+    caveat:
+      "PostHog's clicks, up to 28 Nov 2026, 18:01: from then the short guide took the intro's place for Survey 2.0's runs (for every run from 11 Dec 2026), with its own Trust Zone link and consent on the same page, and PostHog can't tell its visits from the intro's. A range from then on has none. PostHog sees most visits, not people with a blocker.",
     tables: [
       {
         source: "posthog",

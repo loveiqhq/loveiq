@@ -116,6 +116,11 @@ export interface SurveyPayload extends PageHead {
     /** The day Skip, Back, Exit and the intro's and consent's cards start, when the range starts earlier. */
     recordedFrom: string | null;
     /**
+     * The day every run began to see the short guide in the intro's place (survey_guide_all's
+     * switch-on, "11 Dec 2026"), once the range reaches it; null before it, or while it is off.
+     */
+    replacedOn: string | null;
+    /**
      * The design's four boxes as headline tiles (16 Oct 2026): saw the intro, agreed to the
      * consent, skipped slides, left before question 1, each against the period before.
      */
@@ -283,7 +288,7 @@ const CARDS: CardDef[] = [
   {
     step: "intro_view",
     name: "Intro · Let’s prepare you to discover your sexual archetypes",
-    purpose: "Short guide; start with Continue or a tap on the silhouette",
+    purpose: "Opening card; start with Continue or a tap on the silhouette",
   },
   {
     step: "intro_slide_1",
@@ -605,6 +610,11 @@ export function buildSurveyPage(input: {
         allSince: berlinDayLabel(input.guideAllSince ?? null),
       }
     : null;
+  // The day every run began to see the guide (survey_guide_all), while it is on.
+  const guideDay =
+    input.guideAllSince && Number.isFinite(Date.parse(input.guideAllSince))
+      ? reportingDay(new Date(input.guideAllSince))
+      : null;
   const introTiles = buildIntroTiles(
     facts,
     introPrevious,
@@ -630,6 +640,7 @@ export function buildSurveyPage(input: {
             }
           : input.introClicks,
       recordedFrom: on && !tracked ? rangeLabel(SURVEY_TRACKING_FROM, SURVEY_TRACKING_FROM) : null,
+      replacedOn: guideDay !== null && guideDay <= f.to ? rangeLabel(guideDay, guideDay) : null,
       tiles: introTiles,
     },
     guide,
@@ -786,12 +797,15 @@ function buildIntroTiles(
   const own = facts.from >= SURVEY_TRACKING_FROM;
   // PostHog's clicks are whole only from POSTHOG_FROM: a period starting earlier is partial.
   const complete = (x: Facts) => x.from >= POSTHOG_FROM;
-  // Compared only like with like: both periods from our records, or both from PostHog.
+  // PostHog's clicks stop at the short guide's start (posthog.ts GUIDE_FROM): said under each tile.
+  const cut = !own && clicks?.ok ? (clicks.value.until ?? null) : null;
+  // Compared only like with like: both periods from our records, or both from PostHog, whole.
   const prev =
     previous !== null &&
     previous.from >= SURVEY_TRACKING_FROM === own &&
     complete(previous) &&
-    complete(facts)
+    complete(facts) &&
+    !cut
       ? introFigures(previous, prevClicks)
       : null;
   // Our own records give a line per week; PostHog's clicks are read for the whole range only.
@@ -838,6 +852,8 @@ function buildIntroTiles(
     foot: "",
     blocked: why,
     trend: "",
+    // In the change's place, grey: the comparison is off for a cut period.
+    ...(cut ? { note: `PostHog's visits to ${cut}` } : {}),
   });
   return [
     tile("intro-saw", "Saw the intro", "count", (x) => x.saw, "up"),
