@@ -308,7 +308,7 @@ function inTab(r: EmailRow, tab: string, overall: boolean): boolean {
 
 function EveryEmail({ data }: { data: Data }) {
   const overall = data.scope === "overall";
-  const [tab, setTab] = useState<string>("all");
+  const [picked, setTab] = useState<string>("all");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const cols = columns(data.scope);
@@ -327,6 +327,8 @@ function EveryEmail({ data }: { data: Data }) {
           .filter((f) => !(FUNNEL_LAST_DAY[f] && data.range.from > FUNNEL_LAST_DAY[f]))
           .map((f) => ({ value: f, label: FUNNEL_NAMES[f] })),
       ];
+  // A tab the range no longer has (pay to start's, after a later range is picked) reads as all.
+  const tab = tabs.some((t) => t.value === picked) ? picked : "all";
 
   // A newsletter's tab with none of its issues sent says so, whatever the search.
   const newsletterTab = NEWSLETTERS.find((n) => `nl:${n.key}` === tab);
@@ -499,7 +501,7 @@ function EveryEmail({ data }: { data: Data }) {
                   {r.version === null && group && (
                     <span
                       title={group.text}
-                      className={`block truncate rounded-full px-2.5 py-1 text-[11px] font-bold ${overall ? "text-center" : ""} ${group.cls}`}
+                      className={`block rounded-[10px] px-2.5 py-1 text-[11px] font-bold leading-tight ${overall ? "text-center" : ""} ${group.cls}`}
                     >
                       {group.text}
                     </span>
@@ -574,7 +576,8 @@ function EveryEmail({ data }: { data: Data }) {
                       unsub: "plain",
                     },
                   },
-                  data.finished
+                  // A total's emails per finished survey is no share of them: none shown.
+                  0
                 ).map((c, i) => (
                   <span role="cell" key={i}>
                     {c}
@@ -1087,6 +1090,9 @@ function Weeks({ data }: { data: Data }) {
   const maxSent = Math.max(1, ...data.weeks.map((w) => w.sent));
   const top = Math.max(10, Math.ceil(maxSent / 10) * 10);
   const rateOf = (w: Data["weeks"][number]) => ratio(w.clicked, w.kept);
+  // Over many weeks (a year's 40) every label can't fit: every step-th is written, the rest
+  // are in each bar's title.
+  const step = Math.ceil(data.weeks.length / 13);
   const maxRate = Math.max(0.05, ...data.weeks.map((w) => rateOf(w) ?? 0));
   // Quarter lines on whole tenths of a point, so each reads exactly as written ("1.5%").
   const rateTop = quarterTop(maxRate, 0.001);
@@ -1144,9 +1150,11 @@ function Weeks({ data }: { data: Data }) {
               key={w.from}
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
             >
-              <span className="text-[11px] font-bold tabular-nums text-ap-ink">
-                {count(w.sent)}
-              </span>
+              {data.weeks.length <= 13 && (
+                <span className="text-[11px] font-bold tabular-nums text-ap-ink">
+                  {count(w.sent)}
+                </span>
+              )}
               <span
                 title={`${w.label}: ${count(w.sent)} sent, ${count(w.clicked)} clicked`}
                 className="w-1/2 max-w-12 rounded-t-md"
@@ -1174,12 +1182,16 @@ function Weeks({ data }: { data: Data }) {
         </svg>
       </div>
       <div className="flex pl-10 pr-10">
-        {data.weeks.map((w) => (
-          <span key={w.from} className="flex flex-1 flex-col items-center text-center">
-            <span className="text-[11px] text-ap-muted">{w.label}</span>
-            <span className="text-[11px] font-bold tabular-nums" style={{ color: ORANGE }}>
-              {pct1(rateOf(w))}
-            </span>
+        {data.weeks.map((w, i) => (
+          <span key={w.from} className="flex min-w-0 flex-1 flex-col items-center text-center">
+            {i % step === 0 && (
+              <>
+                <span className="whitespace-nowrap text-[11px] text-ap-muted">{w.label}</span>
+                <span className="text-[11px] font-bold tabular-nums" style={{ color: ORANGE }}>
+                  {pct1(rateOf(w))}
+                </span>
+              </>
+            )}
           </span>
         ))}
       </div>
@@ -1313,7 +1325,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
       <ApFilterBar
         scope={scope}
         fixed={["funnel", "source", "device", "tier", "visitor"]}
-        fixedNote="This page reads every email over all traffic, so the funnel, source, device, tier and visitor filters do not apply. Its funnel tabs split Assessment A's emails by the funnel that sends them."
+        fixedNote={`This page reads every email over all traffic, so the funnel, source, device, tier and visitor filters do not apply.${overall ? "" : " Its funnel tabs split Assessment A's emails by the funnel that sends them."}`}
       />
       {loading && !data && <Loading label="the emails page" />}
       {error && <Failed message={error} onRetry={refetch} />}

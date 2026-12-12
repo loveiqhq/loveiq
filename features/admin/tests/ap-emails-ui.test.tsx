@@ -433,6 +433,47 @@ describe("what the page says about today's emails", () => {
     expect(screen.getByRole("group", { name: "Funnel" }).textContent).not.toMatch(/Pay to start/);
   });
 
+  it("gives the total row no share of submissions: a total isn't one email per survey", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const rows = within(screen.getByRole("table", { name: "Every email" })).getAllByRole("row");
+    const total = rows.at(-1)!;
+    expect(total.textContent).toMatch(/^All emails/);
+    expect(total.textContent).not.toMatch(/of submissions/);
+    expect(rows.some((r) => /of submissions/.test(r.textContent ?? ""))).toBe(true);
+  });
+
+  it("writes one week label in four over a year, the rest in each bar's title", () => {
+    const base = payload("overall") as ReturnType<typeof buildEmailsPage>;
+    view.payload = {
+      ...base,
+      weeks: Array.from({ length: 40 }, (_, i) => ({
+        label: `W${i}`,
+        from: `2026-01-${String(i + 1).padStart(2, "0")}`,
+        to: `2026-01-${String(i + 1).padStart(2, "0")}`,
+        sent: 10,
+        kept: 10,
+        clicked: 1,
+      })),
+    };
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "Week by week" }).closest("section")!;
+    expect(within(card).getByText("W0")).toBeTruthy();
+    expect(within(card).getByText("W4")).toBeTruthy();
+    expect(within(card).queryByText("W1")).toBeNull();
+    expect(within(card).getByTitle("W1: 10 sent, 1 clicked")).toBeTruthy();
+  });
+
+  it("speaks of funnel tabs only on Assessment A's page", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    expect((view.bar as { fixedNote: string }).fixedNote).not.toMatch(/funnel tabs/);
+    cleanup();
+    view.payload = payload("assessment");
+    render(<ApEmails scope="assessment" />);
+    expect((view.bar as { fixedNote: string }).fixedNote).toMatch(/Its funnel tabs split/);
+  });
+
   it("points to where the guide's buyer email and Mira's nudges are counted, and calls only the newsletter switched off", () => {
     view.payload = payload("overall");
     render(<ApEmails scope="overall" />);
