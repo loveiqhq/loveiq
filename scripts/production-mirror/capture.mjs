@@ -560,6 +560,9 @@ async function captureOne(browser, s, device, order) {
         if (!re.test(text))
           throw new Error("expected " + re + " on the page, not found (wrong state?)");
     }
+    // Scrolling through can start late requests (reviews, lazy images): let them land first, so the
+    // screenshot and the board are taken from the same page.
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     const stills = await markStills(page, s);
     // Stop JS-driven motion (rAF loops such as the archetype carousel) so the screenshot and the board hold the same frame.
     await page.evaluate(() => {
