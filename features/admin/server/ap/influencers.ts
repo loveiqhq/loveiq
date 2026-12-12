@@ -16,7 +16,7 @@ import { fetchAllRows } from "../supabase";
 import type { Column, Table } from "./common";
 import type { StartFact, SubFact } from "./facts";
 import type { SessionGroup } from "./posthog";
-import { countedVisits, REFERRER_FROM, type VisitReferral } from "./search-ai";
+import { countedVisits, REFERRER_WHOLE_FROM, type VisitReferral } from "./search-ai";
 
 /** A short link and its clicks so far. Its notes (meta) can name a person and are never read. */
 export interface InfluencerLink {
@@ -127,7 +127,7 @@ const VISITORS_NOTE =
   "Visitors: each platform's visits are counted, and PostHog's own visits from that platform split them by influencer and link, so the split is an estimate.";
 const MONEY_NOTE =
   "Completes, payments and revenue: the range's finished surveys and what they bought so far.";
-const COUNTED_NOTE = `Counted visits: the visit log's own count of visits whose link carried this influencer's campaign, complete from ${shortDate(REFERRER_FROM)} 2026 (earlier visits kept no campaign). Blank for a range starting before then.`;
+const COUNTED_NOTE = `Counted visits: the visit log's own count of visits whose link carried this influencer's campaign. The log keeps the campaign from 10:57 on 4 Dec 2026, so a range starting before ${shortDate(REFERRER_WHOLE_FROM)} 2026 leaves it blank rather than count part of it.`;
 const OTHER_NOTE =
   "Other link: a long tagged link, or a code we don't know. Only a short link says where it sits, so these visitors and surveys get a row of their own.";
 
@@ -216,10 +216,11 @@ export function buildInfluencers(input: {
     return Math.round(n);
   };
 
-  // Counted visits per influencer: complete only from the day the visit log keeps the campaign.
+  // Counted visits per influencer: complete only from the first whole day the visit log keeps
+  // the campaign.
   const countedBy = new Map<string, number>();
   const counted =
-    input.visitLog && input.from !== undefined && input.from >= REFERRER_FROM && !input.filtered
+    input.visitLog && input.from !== undefined && input.from >= REFERRER_WHOLE_FROM && !input.filtered
       ? countedVisits(input.visitLog, input.from, input.to)
       : null;
   for (const v of counted ?? []) {

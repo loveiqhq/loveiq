@@ -1350,13 +1350,13 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
 
 describe("Traffic page: counted influencer visits, Search & AI and the glossary", () => {
   const dec = parseFilters(
-    { period: "custom", from: "2026-12-04", to: "2026-12-10" },
-    "2026-12-11"
+    { period: "custom", from: "2026-12-05", to: "2026-12-11" },
+    "2026-12-12"
   );
   const decFacts = factsFixture({
-    from: "2026-12-04",
-    to: "2026-12-10",
-    asOf: "2026-12-11",
+    from: "2026-12-05",
+    to: "2026-12-11",
+    asOf: "2026-12-12",
     visits: [],
     starts: [],
     subs: [],
@@ -1385,8 +1385,8 @@ describe("Traffic page: counted influencer visits, Search & AI and the glossary"
     traffic({
       facts: decFacts,
       filters: dec,
-      today: "2026-12-11",
-      now: new Date("2026-12-11T10:00:00Z"),
+      today: "2026-12-12",
+      now: new Date("2026-12-12T10:00:00Z"),
       visitLog,
       shortLinks: [],
       ...over,
@@ -1394,23 +1394,26 @@ describe("Traffic page: counted influencer visits, Search & AI and the glossary"
   const counted = (p: ReturnType<typeof dtraffic>) =>
     p.influencers.byInfluencer.rows.map((r) => [r.label, r.values[2]]);
 
-  it("counts an influencer's visits from the visit log's campaign, complete from 4 Dec 2026", () => {
+  it("counts an influencer's visits from the visit log's campaign, complete from 5 Dec 2026", () => {
     const p = dtraffic();
     expect(p.influencers.byInfluencer.columns[3]!.label).toBe("Counted visits");
     expect(counted(p)).toEqual([
       ["Mila", 1],
       ["Nora", 2],
     ]);
-    expect(p.influencers.byInfluencer.note).toContain("complete from 4 Dec 2026");
+    expect(p.influencers.byInfluencer.note).toContain(
+      "The log keeps the campaign from 10:57 on 4 Dec 2026, so a range starting before 5 Dec 2026 leaves it blank"
+    );
   });
 
-  it("leaves them blank for a range that starts before the visit log kept the campaign", () => {
+  it("leaves them blank for a range that starts before a whole day of the campaign kept", () => {
+    // 4 Dec 2026 is a part day: the log began keeping the campaign at 10:57.
     const p = dtraffic({
       filters: parseFilters(
-        { period: "custom", from: "2026-12-03", to: "2026-12-10" },
-        "2026-12-11"
+        { period: "custom", from: "2026-12-04", to: "2026-12-11" },
+        "2026-12-12"
       ),
-      facts: { ...decFacts, from: "2026-12-03" },
+      facts: { ...decFacts, from: "2026-12-04" },
       // Two influencers with a link each, so each has a row.
       shortLinks: ["nora", "mila"].map((influencer, i) => ({
         code: `code${i}`,

@@ -469,7 +469,7 @@ const payload: TrafficPayload = {
   searchAi: {
     blocked: null,
     kpis: { aiVisitsPerWeek: 12.5, robotFetchesPerWeek: null },
-    kpiNote: "Counted over 4 Dec to 10 Dec.",
+    kpiNote: "Counted over 5 Dec to 11 Dec.",
     visits: {
       why: null,
       table: {
@@ -480,7 +480,7 @@ const payload: TrafficPayload = {
           { label: "Finished", unit: "count", info: "traffic.saFinished" },
         ],
         rows: [{ label: "google.com · Search", values: [40, 6, 3] }],
-        note: "From 4 Dec 2026 the visit log keeps the referring site.",
+        note: "Visits: the visit log keeps the referring site from 10:57 on 4 Dec 2026.",
       },
     },
     landingsAi: { table: null, why: "PostHog could not be read just now." },

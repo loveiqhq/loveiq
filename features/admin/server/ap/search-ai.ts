@@ -5,9 +5,9 @@
  * survey.
  *
  * The visit log (funnel_event, our server's one row per browser per day) keeps the referring
- * site's host and the link's campaign from 4 Dec 2026 (REFERRER_FROM): earlier days show those
- * visits under their old channel. It records no page, so landing pages and glossary pages come
- * from PostHog, which sees only part of the visits.
+ * site's host and the link's campaign from 10:57 on 4 Dec 2026 (REFERRER_FROM): before then an
+ * untagged visit has no referrer to sort it by. It records no page, so landing pages and glossary
+ * pages come from PostHog, which sees only part of the visits.
  *
  * A robot fetch (ai_robot_fetch) is never a visit. The team's own people are left out of every
  * count that can know them (finished surveys, starts and PostHog); a visit row names nobody, so
@@ -21,8 +21,14 @@ import { addDays, shortDate } from "./days";
 import { classifySource, type SourceClass, type StartFact } from "./facts";
 import type { GlossaryRead, LandingGroup, PostHogResult } from "./posthog";
 
-/** The first day the visit log keeps the referrer host and campaign (migration 20261130120000). */
+/**
+ * The first day the visit log keeps the referrer host, medium and campaign and AI robots' fetches
+ * are counted (#841, migration 20261130120000): from its release at 10:57 Berlin, so 4 Dec 2026 is
+ * a part day (445 of its 728 visits came before and kept neither, measured 12 Dec 2026).
+ */
 export const REFERRER_FROM = "2026-12-04";
+/** The first whole day of them: a count or a rate that must be complete starts here. */
+export const REFERRER_WHOLE_FROM = addDays(REFERRER_FROM, 1);
 
 /** One server visit that came with a referrer, an AI source or an AI influencer's campaign. */
 export interface VisitReferral {
@@ -211,7 +217,7 @@ function robotTable(
 }
 
 const VISIT_NOTE =
-  "From 4 Dec 2026 the visit log keeps the referring site; earlier days show these visits under their old channel (a visit with no tag then counts as Direct). An AI assistant's visit that arrives with no referrer and no tag reads as Direct too: we can't tell it from any other, so it isn't guessed.";
+  "Visits: the visit log keeps the referring site from 10:57 on 4 Dec 2026, so a search engine's visit, or an AI's without a tag, is counted from then; a visit tagged for an AI (utm_source chatgpt.com and the like) is counted over the whole range. An AI assistant's visit that arrives with no referrer and no tag reads as Direct: we can't tell it from any other, so it isn't guessed. Survey starts and Finished come from the survey's own tracker over the whole range, so they are not a share of the visits.";
 
 export function buildSearchAi(input: {
   from: string;
@@ -325,7 +331,7 @@ export function buildSearchAi(input: {
   const robotRows = input.robots?.filter((f) => f.day >= first && f.day <= to) ?? null;
   const robotWhy =
     to < REFERRER_FROM
-      ? "AI-robot fetches are counted from 4 Dec 2026: pick a range that reaches that day."
+      ? "AI-robot fetches are counted from 10:57 on 4 Dec 2026: pick a range that reaches that day."
       : robotRows === null
         ? "AI-robot fetches could not be read just now."
         : null;
@@ -338,27 +344,32 @@ export function buildSearchAi(input: {
     const table = robotTable(robotRows, key, first, to, label, limit);
     return {
       why: null,
-      table: first !== from ? { ...table, note: `${table.note} Counted from 4 Dec 2026.` } : table,
+      table:
+        from <= REFERRER_FROM
+          ? { ...table, note: `${table.note} Counted from 10:57 on 4 Dec 2026, so that day is a part day.` }
+          : table,
     };
   };
 
-  // ---- KPI line: both are counted from REFERRER_FROM on
-  const aiVisits = counted ? counted.filter((v) => v.kind === "ai" && v.day >= first).length : null;
+  // ---- KPI line: two rates, so over whole days only (REFERRER_WHOLE_FROM on)
+  const whole = from < REFERRER_WHOLE_FROM ? REFERRER_WHOLE_FROM : from;
+  const early = to < REFERRER_WHOLE_FROM;
+  const aiVisits =
+    counted && !early ? counted.filter((v) => v.kind === "ai" && v.day >= whole).length : null;
   const kpis = {
-    aiVisitsPerWeek: aiVisits === null || to < REFERRER_FROM ? null : perWeek(aiVisits, first, to),
+    aiVisitsPerWeek: aiVisits === null ? null : perWeek(aiVisits, whole, to),
     robotFetchesPerWeek:
-      robotWhy || !robotRows
+      early || robotWhy || !robotRows
         ? null
         : perWeek(
-            robotRows.reduce((n, f) => n + f.fetches, 0),
-            first,
+            robotRows.filter((f) => f.day >= whole).reduce((n, f) => n + f.fetches, 0),
+            whole,
             to
           ),
   };
-  const kpiNote =
-    to < REFERRER_FROM
-      ? "Both are counted from 4 Dec 2026: pick a range that reaches that day."
-      : `Counted over ${shortDate(first)} to ${shortDate(to)}${first !== from ? ", the days from 4 Dec 2026 on" : ""}.`;
+  const kpiNote = early
+    ? "Both are counted over whole days from 5 Dec 2026 (the counting began at 10:57 on 4 Dec): pick a range that reaches 5 Dec."
+    : `Counted over ${shortDate(whole)} to ${shortDate(to)}${whole !== from ? ", the whole days since the counting began at 10:57 on 4 Dec 2026" : ""}.`;
 
   // ---- Search Console
   let queries: Part;

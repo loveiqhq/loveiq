@@ -24,6 +24,7 @@ import {
   fetchVisitReferrals,
   gscQueries,
   REFERRER_FROM,
+  REFERRER_WHOLE_FROM,
   type RobotFetch,
   type VisitReferral,
 } from "@features/admin/server/ap/search-ai";
@@ -173,9 +174,12 @@ describe("AP Search & AI: the section", () => {
       ["chatgpt.com · AI", 1, 2, 0],
     ]);
     expect(v.visits.table!.note).toContain(
-      "From 4 Dec 2026 the visit log keeps the referring site"
+      "the visit log keeps the referring site from 10:57 on 4 Dec 2026"
     );
-    expect(v.visits.table!.note).toContain("reads as Direct too");
+    expect(v.visits.table!.note).toContain("reads as Direct");
+    expect(v.visits.table!.note).toContain("over the whole range");
+    // Before 4 Dec no visit's referrer was kept: the note never sends the reader to an old channel.
+    expect(v.visits.table!.note).not.toContain("old channel");
   });
 
   it("puts robot fetches in a week-by-week table, per page and per robot, and not into visits", () => {
@@ -195,30 +199,52 @@ describe("AP Search & AI: the section", () => {
       ["GPTBot", 10, 6, 16],
       ["ClaudeBot", 4, 0, 4],
     ]);
-    // 20 fetches over 7 days: 20 a week. AI visits: 2 over 7 days.
-    expect(v.kpis.robotFetchesPerWeek).toBe(20);
-    expect(v.kpis.aiVisitsPerWeek).toBe(2);
+    // The tables keep 4 Dec's part day, and say so.
+    expect(v.robotPages.table!.note).toContain(
+      "Counted from 10:57 on 4 Dec 2026, so that day is a part day."
+    );
+    // The two rates are over whole days only, 5 to 10 Dec: 6 fetches and 2 AI visits in 6 days.
+    expect(v.kpis.robotFetchesPerWeek).toBe(7);
+    expect(v.kpis.aiVisitsPerWeek).toBe(2.3);
+    expect(v.kpiNote).toBe(
+      "Counted over 5 Dec to 10 Dec, the whole days since the counting began at 10:57 on 4 Dec 2026."
+    );
     // No robot fetch is among the visits.
     expect(v.visits.table!.rows.some((r) => /bot/i.test(r.label))).toBe(false);
   });
 
-  it("counts the KPIs from 4 Dec 2026 only, and says so", () => {
+  it("counts the KPIs over whole days from 5 Dec 2026 only, and says so", () => {
     const v = buildSearchAi({
       ...base,
       from: "2026-11-27",
       referrals: [...base.referrals, visit({ src: "chatgpt.com", day: "2026-11-30" })],
     });
+    // The visit log and the robot counter began at 10:57 on 4 Dec 2026 (#841): a part day.
     expect(REFERRER_FROM).toBe("2026-12-04");
-    // The 30 Nov visit is tagged, so the table shows it; the weekly figure is over 4 to 10 Dec.
+    expect(REFERRER_WHOLE_FROM).toBe("2026-12-05");
+    // The 30 Nov visit is tagged, so the table shows it; the weekly figure is over 5 to 10 Dec.
     expect(v.visits.table!.rows.find((r) => r.label === "chatgpt.com · AI")!.values[0]).toBe(2);
-    expect(v.kpis.aiVisitsPerWeek).toBe(2);
-    expect(v.kpiNote).toContain("the days from 4 Dec 2026 on");
-    expect(v.robotPages.table!.note).toContain("Counted from 4 Dec 2026.");
+    expect(v.kpis.aiVisitsPerWeek).toBe(2.3);
+    expect(v.kpiNote).toContain("the whole days since the counting began at 10:57 on 4 Dec 2026");
+    expect(v.robotPages.table!.note).toContain("Counted from 10:57 on 4 Dec 2026");
     // A range that ends before it has neither.
     const early = buildSearchAi({ ...base, from: "2026-11-20", to: "2026-11-30" });
     expect(early.kpis).toEqual({ aiVisitsPerWeek: null, robotFetchesPerWeek: null });
-    expect(early.robotPages.why).toMatch(/counted from 4 Dec 2026/);
-    expect(early.kpiNote).toMatch(/from 4 Dec 2026/);
+    expect(early.robotPages.why).toMatch(/counted from 10:57 on 4 Dec 2026/);
+    expect(early.kpiNote).toMatch(/whole days from 5 Dec 2026/);
+    // A range that ends on the part day shows its fetches, but no rate built on part of a day.
+    const partDay = buildSearchAi({ ...base, from: "2026-12-01", to: "2026-12-04" });
+    expect(rowsOf(partDay.robots.table)).toEqual([
+      ["GPTBot", 10, 10],
+      ["ClaudeBot", 4, 4],
+    ]);
+    expect(partDay.kpis).toEqual({ aiVisitsPerWeek: null, robotFetchesPerWeek: null });
+    expect(partDay.kpiNote).toMatch(/pick a range that reaches 5 Dec\.$/);
+    // A range of whole days says nothing about 4 Dec.
+    const whole = buildSearchAi({ ...base, from: "2026-12-05" });
+    expect(whole.kpiNote).toBe("Counted over 5 Dec to 10 Dec.");
+    expect(whole.robotPages.table!.note).not.toContain("4 Dec");
+    expect(whole.kpis.robotFetchesPerWeek).toBe(7);
   });
 
   it("is blank, with the reason, where a part can't be read", () => {
@@ -404,12 +430,17 @@ describe("AP Search & AI: the info cards", () => {
 
   it("say from which day the visit log keeps referrers and campaigns, and that ChatGPT reads as Direct", () => {
     const text = (k: string) => JSON.stringify(fields[k]);
-    expect(text("traffic.searchAi")).toContain("4 Dec 2026");
+    // From 10:57 on 4 Dec 2026 (#841), so the first whole day is 5 Dec.
+    for (const k of ["traffic.searchAi", "traffic.aiVisits", "traffic.saVisits"]) {
+      expect(text(k), k).toContain("10:57 on 4 Dec 2026");
+      expect(text(k), k).not.toContain("old channel");
+    }
+    expect(text("traffic.aiVisits")).toContain("before 5 Dec 2026");
+    for (const k of ["traffic.aiVisitsWeek", "traffic.robotFetchesWeek"]) {
+      expect(text(k), k).toContain("whole days from 5 Dec 2026");
+      expect(text(k), k).toContain("DATE '2026-12-05'");
+    }
     expect(text("traffic.searchAi")).toContain("reads as Direct");
-    expect(text("traffic.aiVisits")).toContain("4 Dec 2026");
-    expect(text("traffic.saVisits")).toContain(
-      "earlier days show these visits under their old channel"
-    );
     expect(text("traffic.glossary")).toContain("PostHog");
     expect(text("traffic.robotFetchesWeek")).toContain("never counted as one");
   });

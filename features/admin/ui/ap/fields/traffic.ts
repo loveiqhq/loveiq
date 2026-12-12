@@ -620,7 +620,7 @@ const ROBOT_TABLE: FieldTable = {
   filters:
     "None: robot fetches are of all traffic, so a source, device, tier or visitor filter leaves them blank.",
   watch:
-    "Counted from 4 Dec 2026, per Berlin day, robot and page. A page that names one reader (a report's token) counts under its prefix only (/report/*). A robot is never a visit.",
+    "Counted from 10:57 on 4 Dec 2026 (a part day), per Berlin day, robot and page. A page that names one reader (a report's token) counts under its prefix only (/report/*). A robot is never a visit.",
 };
 
 const GSC_TABLE: FieldTable = {
@@ -2162,17 +2162,17 @@ SELECT influencer, platform, placement, count(*) AS links, sum(clicks) AS clicks
   // ---- AI influencers: counted visits (from 4 Dec 2026)
   "traffic.aiVisits": {
     label: "Counted visits",
-    what: "How many visits an AI influencer's links brought, counted by our own visit log. It is exact, where Visitors is an estimate, but it covers only days from 4 Dec 2026.",
+    what: "How many visits an AI influencer's links brought, counted by our own visit log. It is exact, where Visitors is an estimate, but only for ranges from 5 Dec 2026.",
     good: "up",
     stat: "Count",
     per: "per visit (one per browser per day)",
     formula: { num: "Visit-log rows whose utm_campaign is ai_ and the influencer's name" },
     caveat:
-      "The visit log keeps the link's campaign only from 4 Dec 2026, so a range that starts earlier leaves this blank rather than count part of it. One browser counts once a day. Pay to start's visits and our own probes are left out; the log names nobody, so the team's own visits can't be taken out of it. Blank under a source, device, tier or visitor filter.",
+      "The visit log keeps the link's campaign from 10:57 on 4 Dec 2026, so a range that starts before 5 Dec 2026 leaves this blank rather than count part of it. One browser counts once a day. Pay to start's visits and our own probes are left out; the log names nobody, so the team's own visits can't be taken out of it. Blank under a source, device, tier or visitor filter.",
     tables: [T.visits()],
     query: {
       lang: "SQL",
-      text: `-- Only complete for a range starting 4 Dec 2026 or later.
+      text: `-- Only complete for a range starting 5 Dec 2026 or later.
 SELECT substr(lower(trim(utm_campaign)), 4) AS influencer, count(*) AS visits
   FROM funnel_event
  WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
@@ -2193,7 +2193,7 @@ SELECT substr(lower(trim(utm_campaign)), 4) AS influencer, count(*) AS visits
       num: "Visits from a search engine or an AI assistant, and robot fetches, each counted as its own table says",
     },
     caveat:
-      "AI is a visit tagged utm_source chatgpt.com (or another AI name) or arriving from an AI assistant's site; search is a visit arriving from a search engine's. An AI assistant's visit that arrives with no referrer and no tag (ChatGPT often does) reads as Direct: we can't tell it from any other, so it isn't guessed. The visit log keeps the referring site only from 4 Dec 2026: earlier days show these visits under their old channel. Robot fetches are not visits and are counted from 4 Dec 2026. Blank under a source, device, tier or visitor filter.",
+      "AI is a visit tagged utm_source chatgpt.com (or another AI name) or arriving from an AI assistant's site; search is a visit arriving from a search engine's. An AI assistant's visit that arrives with no referrer and no tag (ChatGPT often does) reads as Direct: we can't tell it from any other, so it isn't guessed. The visit log keeps the referring site from 10:57 on 4 Dec 2026, so a search engine's visit, or an AI's without a tag, is counted from then. Robot fetches are not visits and are counted from the same moment. Blank under a source, device, tier or visitor filter.",
     tables: [T.visits(), ROBOT_TABLE, GSC_TABLE],
     query: {
       lang: "SQL",
@@ -2215,16 +2215,16 @@ SELECT CASE WHEN src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexit
     good: "up",
     stat: "Count (average per week)",
     per: "per visit (one per browser per day), per 7 days",
-    formula: { num: "AI visits in the range × 7", den: "Days in the range (from 4 Dec 2026)" },
+    formula: { num: "AI visits in the range × 7", den: "Whole days in the range from 5 Dec 2026" },
     caveat:
-      "Counted over the days of the range from 4 Dec 2026 on, when the visit log began keeping the referring site; a range that ends before then is blank. ChatGPT visits that arrive with no referrer and no tag read as Direct, so this is a floor.",
+      "Counted over the range's whole days from 5 Dec 2026: the visit log began keeping the referring site at 10:57 on 4 Dec 2026, so that day is left out of the rate, and a range that ends before 5 Dec is blank. ChatGPT visits that arrive with no referrer and no tag read as Direct, so this is a floor.",
     tables: [T.visits()],
     query: {
       lang: "SQL",
       text: `WITH ${SEARCH_AI_HOSTS}
-SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-04') + 1), 1) AS ai_visits_per_week
+SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-05') + 1), 1) AS ai_visits_per_week
   FROM v
- WHERE day >= DATE '2026-12-04'
+ WHERE day >= DATE '2026-12-05'
    AND (src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexity', 'claude.ai')
         OR (src = '' AND ref ~ ${SEARCH_AI_AI_RE}))`,
     },
@@ -2236,15 +2236,15 @@ SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-0
     good: "up",
     stat: "Count (average per week)",
     per: "per fetch, per 7 days",
-    formula: { num: "Robot fetches in the range × 7", den: "Days in the range (from 4 Dec 2026)" },
+    formula: { num: "Robot fetches in the range × 7", den: "Whole days in the range from 5 Dec 2026" },
     caveat:
-      "A robot fetch is not a visit and is never counted as one. Counted from 4 Dec 2026; a range that ends before then is blank.",
+      "A robot fetch is not a visit and is never counted as one. Counted over the range's whole days from 5 Dec 2026 (the counting began at 10:57 on 4 Dec 2026); a range that ends before 5 Dec is blank.",
     tables: [ROBOT_TABLE],
     query: {
       lang: "SQL",
-      text: `SELECT round(sum(fetches) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-04') + 1), 1) AS fetches_per_week
+      text: `SELECT round(sum(fetches) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-05') + 1), 1) AS fetches_per_week
   FROM ai_robot_fetch
- WHERE day BETWEEN greatest(:from::date, DATE '2026-12-04') AND :to`,
+ WHERE day BETWEEN greatest(:from::date, DATE '2026-12-05') AND :to`,
     },
     related: ["traffic.searchAi", "traffic.saRobotFetches"],
   },
@@ -2256,7 +2256,7 @@ SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-0
     per: "per visit (one per browser per day)",
     formula: { num: "Visit-log rows from the site, by its tag or (untagged) its referring site" },
     caveat:
-      "From 4 Dec 2026 the visit log keeps the referring site; earlier days show these visits under their old channel, so a range that starts earlier undercounts. An untagged AI visit with no referrer reads as Direct. One browser counts once a day; our own probes and pay to start's visits are left out.",
+      "The visit log keeps the referring site from 10:57 on 4 Dec 2026, so a search engine's visit, or an AI's without a tag, is counted from then: a range that starts earlier holds fewer of them than came. An untagged AI visit with no referrer reads as Direct. One browser counts once a day; our own probes and pay to start's visits are left out.",
     tables: [T.visits()],
     query: {
       lang: "SQL",
@@ -2331,7 +2331,7 @@ SELECT if(extract(url, '^https?://[^/]+(/[^?#]*)') = '', '/', extract(url, '^htt
     per: "per fetch",
     formula: { num: "Robot fetches of the page (or by the robot) in the week" },
     caveat:
-      "Counted from 4 Dec 2026, per Berlin day; weeks start on Monday and the first and last may be part weeks. A robot fetch is never a visit. A report link counts as /report/* so no reader's token is stored.",
+      "Counted from 10:57 on 4 Dec 2026 (a part day), per Berlin day; weeks start on Monday and the first and last may be part weeks. A robot fetch is never a visit. A report link counts as /report/* so no reader's token is stored.",
     tables: [ROBOT_TABLE],
     query: {
       lang: "SQL",
