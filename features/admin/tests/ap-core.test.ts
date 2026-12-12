@@ -752,6 +752,53 @@ describe("AP totals", () => {
     expect(subs.map((s) => s.tier)).toEqual(["tier_1", "tier_3", null]);
   });
 
+  it("leaves Google's ad crawler's opens out: a paywall seen with no visit since 18 Sep 2026", () => {
+    const base = { day: "2026-10-04", at: "2026-10-04T09:00:00Z", country: null, tier: null };
+    const raw = {
+      visits: [],
+      starts: [],
+      subs: [
+        // Only AdsBot-Google came: no visit of a reader's, the paywall marked seen by its visit.
+        {
+          ...base,
+          id: 1,
+          visits: 0,
+          openedAt: "2026-10-04T10:00:00Z",
+          paywallAt: "2026-10-04T10:00:00Z",
+        },
+        // A reader's own sign keeps it, visit recorded or not.
+        {
+          ...base,
+          id: 2,
+          visits: 0,
+          openedAt: "2026-10-04T10:00:00Z",
+          paywallAt: "2026-10-04T10:00:00Z",
+          paidAt: "2026-10-04T10:01:00Z",
+        },
+        // Before 18 Sep 2026 a visit was recorded only with cookie consent: the sign still counts.
+        {
+          ...base,
+          id: 3,
+          day: "2026-09-11",
+          visits: 0,
+          openedAt: "2026-09-11T10:05:00Z",
+          paywallAt: "2026-09-11T10:05:00Z",
+        },
+      ],
+      money: [],
+      checkouts: [],
+      intro: [],
+      invites: [],
+      quotes: [],
+    };
+    const subs = parseFacts(raw, "2026-09-01", "2026-10-31").subs;
+    expect(subs.map((s) => [s.openedAt !== null, s.paywallAt !== null])).toEqual([
+      [false, false],
+      [true, true],
+      [true, true],
+    ]);
+  });
+
   it("reads the facts as PostgREST and a SQL client both return them", () => {
     const raw = {
       visits: [{ day: "2026-10-01", arm: "white", src: null, n: "3" }],

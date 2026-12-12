@@ -1058,27 +1058,6 @@ export function buildViewSteps(c: ReturnType<typeof viewCounts>): ViewStep[] {
   ];
 }
 
-/**
- * A report is opened when a reader's visit to it was recorded. Before 18 Sep 2026 a visit was
- * recorded only with cookie consent, so ap_facts also dates an opening by the first sign the
- * report was open (the paywall seen, a paywall click, a checkout, a payment). Since then every
- * reader's visit is recorded, and the paywall seen with no visit and no other sign is Google's
- * ad crawler: AdsBot-Google opens report links days later, and its visit marks the paywall seen
- * (56 finishers from 18 Sep to 11 Dec 2026, every one of them so).
- * ponytail: this page only; the other pages' "Report opened" and Jarvis still count them until
- * ap_facts (or parseFacts) leaves that sign out from 18 Sep 2026.
- */
-function withoutCrawlerOpens(f: Facts): Facts {
-  const crawled = (s: SubFact) =>
-    s.visits === 0 &&
-    s.day >= EVENTS_COMPLETE_FROM &&
-    Boolean(s.paywallAt) &&
-    !s.clickedAt &&
-    !s.checkoutAt &&
-    !s.paidAt;
-  return { ...f, subs: f.subs.map((s) => (crawled(s) ? { ...s, openedAt: null } : s)) };
-}
-
 export function buildReportPage(input: {
   facts: Facts;
   previous: Facts | null;
@@ -1114,15 +1093,14 @@ export function buildReportPage(input: {
   now: Date;
 }): ReportPayload {
   const { extras, filters: f, today, now } = input;
-  const facts = withoutCrawlerOpens(input.facts);
+  // Google's ad crawler's opens are left out by parseFacts (withoutCrawlerSigns), for every page.
+  const facts = input.facts;
   const scope = assessmentScope(f);
   // A filter the records can't follow over this range: every tile is blank with the reason,
   // and an earlier period it can't follow either is not compared.
   const tablet = peopleBlocked(scope, facts.from);
   const previous =
-    input.previous && !peopleBlocked(scope, input.previous.from)
-      ? withoutCrawlerOpens(input.previous)
-      : null;
+    input.previous && !peopleBlocked(scope, input.previous.from) ? input.previous : null;
   const t = totals(facts, scope);
   // The earlier period at the same age as this one: its readers had no longer to act.
   const prevAged = previous ? ageMatched(previous, sameAge(facts, previous, now)) : null;

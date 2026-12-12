@@ -127,19 +127,10 @@ describe("report page", () => {
     for (const t of [...q.tiles, ...q.wizard.tiles]) expect(t.foot).not.toMatch(/18 Sep|cookies/);
   });
 
-  it("opens a report with a reader's visit since 18 Sep 2026: Google's ad crawler's sign alone is none", () => {
-    const f = factsFixture({
-      subs: [
-        sub({ id: 1, readMs: 120_000, closed: 1 }),
-        // Only AdsBot-Google came: no visit of a reader's, the paywall marked seen by its visit.
-        sub({
-          id: 2,
-          visits: 0,
-          openedAt: "2026-10-04T10:00:00Z",
-          paywallAt: "2026-10-04T10:00:00Z",
-        }),
-      ],
-    });
+  it("opens a report with a reader's visit, or a payment, or before 18 Sep 2026 the paywall sign", () => {
+    // Google's ad crawler's sign alone (no visit since 18 Sep 2026) is left out by parseFacts for
+    // every page: ap-core.test.ts, "leaves Google's ad crawler's opens out".
+    const f = factsFixture({ subs: [sub({ id: 1, readMs: 120_000, closed: 1 })] });
     const p = page({ facts: f, benchmark: f });
     expect(p.tiles.find((t) => t.key === "opened")!.value).toBe(1);
     expect(p.time.readers).toBe(1);

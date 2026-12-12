@@ -316,6 +316,35 @@ const rows = (v: unknown, key: string): Record<string, unknown>[] => {
   return v as Record<string, unknown>[];
 };
 
+/**
+ * Survey steps and the report's own events are written without cookie consent from this
+ * day (60924b5a). Earlier, everyone who declined the banner is missing from them.
+ */
+export const EVENTS_COMPLETE_FROM = "2026-09-18";
+
+/**
+ * Google's ad crawler (AdsBot-Google) opens report links days later, and its visit marks the
+ * paywall seen; ap_facts leaves the crawler's visit out but keeps that stamp, which then dated an
+ * opening. Since every reader's visit is recorded (EVENTS_COMPLETE_FROM), a paywall seen with no
+ * visit and no other sign of a reader is the crawler's: neither an opening nor a paywall reached
+ * (56 finishers from 18 Sep to 11 Dec 2026, every one of them so).
+ */
+function withoutCrawlerSigns<
+  T extends Pick<
+    SubFact,
+    "day" | "visits" | "paywallAt" | "clickedAt" | "checkoutAt" | "paidAt" | "openedAt"
+  >,
+>(s: T): T {
+  const crawled =
+    s.visits === 0 &&
+    s.day >= EVENTS_COMPLETE_FROM &&
+    Boolean(s.paywallAt) &&
+    !s.clickedAt &&
+    !s.checkoutAt &&
+    !s.paidAt;
+  return crawled ? ({ ...s, openedAt: null, paywallAt: null } as T) : s;
+}
+
 /** The function's JSON, checked: a part that is missing stops the page, it never reads as zero. */
 export function parseFacts(
   raw: unknown,
@@ -376,82 +405,89 @@ export function parseFacts(
       email: r.email === true,
       n: num(r.n),
     })),
-    subs: rows(o.subs, "subs").map((r) => ({
-      ...tagged(r),
-      ...adTags(r),
-      id: num(r.id),
-      day: String(r.day),
-      at: String(r.at),
-      startAt: str(r.startAt),
-      durationMs: numOrNull(r.durationMs),
-      arm: str(r.arm),
-      device: str(r.device),
-      // The tier is the finisher's price quote's. Since the pre-unlock page (27 Oct 2026) most
-      // finishers never get a quote (it is made when the report opens), so without one the tier is
-      // their survey country's, from the same table the quotes use.
-      tier: str(r.tier) ?? (str(r.country) ? countryTierOf(str(r.country)) : null),
-      priceArm: str(r.priceArm),
-      quotedAt: str(r.quotedAt),
-      country: str(r.country),
-      gender: str(r.gender),
-      relationship: str(r.relationship),
-      age: str(r.age),
-      openedAt: str(r.openedAt),
-      visits: num(r.visits),
-      returnedAt: str(r.returnedAt),
-      readMs: num(r.readMs),
-      closed: num(r.closed),
-      sessions: Array.isArray(r.sessions)
-        ? (r.sessions as unknown[]).map((x) => {
-            const a = Array.isArray(x) ? x : [];
-            return [num(a[0]), num(a[1]), num(a[2]), num(a[3])] as [number, number, number, number];
-          })
-        : null,
-      paywallAt: str(r.paywallAt),
-      clickedAt: str(r.clickedAt),
-      checkoutAt: str(r.checkoutAt),
-      paidAt: str(r.paidAt),
-      sales: num(r.sales),
-      revenue: num(r.revenue),
-      gifted: r.gifted === true,
-      plan: str(r.plan),
-      // An ap_facts from before the flag: the first plan, as it was read then.
-      full: typeof r.full === "boolean" ? r.full : FULL_PLANS.has(str(r.plan) ?? ""),
-      // A reader of the facts without them: its first plan, when that was a full unlock.
-      fullSales:
-        r.fullSales !== undefined
-          ? num(r.fullSales)
-          : FULL_PLANS.has(str(r.plan) ?? "")
-            ? num(r.sales)
-            : 0,
-      pays: Array.isArray(r.pays)
-        ? (r.pays as unknown[]).map((x) => {
-            const a = Array.isArray(x) ? x : [];
-            return [num(a[0]), num(a[1]), str(a[2])] as [number, number, string | null];
-          })
-        : null,
-      fullRevenue:
-        r.fullRevenue !== undefined
-          ? num(r.fullRevenue)
-          : FULL_PLANS.has(str(r.plan) ?? "")
-            ? num(r.revenue)
-            : 0,
-      shared: r.shared === true,
-      sharedAt: str(r.sharedAt),
-      votes: num(r.votes),
-      votedAt: str(r.votedAt),
-      invited: r.invited === true,
-      invitedAt: str(r.invitedAt),
-      wizardSlide: numOrNull(r.wizardSlide),
-      ph: str(r.ph),
-      net: str(r.net),
-      cq: str(r.cq),
-      archetype: str(r.archetype),
-      uid: numOrNull(r.uid),
-      userFirstAt: str(r.userFirstAt),
-      userSubs: num(r.userSubs),
-      userPays: pays(r.userPays),
-    })),
+    subs: rows(o.subs, "subs").map((r) =>
+      withoutCrawlerSigns({
+        ...tagged(r),
+        ...adTags(r),
+        id: num(r.id),
+        day: String(r.day),
+        at: String(r.at),
+        startAt: str(r.startAt),
+        durationMs: numOrNull(r.durationMs),
+        arm: str(r.arm),
+        device: str(r.device),
+        // The tier is the finisher's price quote's. Since the pre-unlock page (27 Oct 2026) most
+        // finishers never get a quote (it is made when the report opens), so without one the tier is
+        // their survey country's, from the same table the quotes use.
+        tier: str(r.tier) ?? (str(r.country) ? countryTierOf(str(r.country)) : null),
+        priceArm: str(r.priceArm),
+        quotedAt: str(r.quotedAt),
+        country: str(r.country),
+        gender: str(r.gender),
+        relationship: str(r.relationship),
+        age: str(r.age),
+        openedAt: str(r.openedAt),
+        visits: num(r.visits),
+        returnedAt: str(r.returnedAt),
+        readMs: num(r.readMs),
+        closed: num(r.closed),
+        sessions: Array.isArray(r.sessions)
+          ? (r.sessions as unknown[]).map((x) => {
+              const a = Array.isArray(x) ? x : [];
+              return [num(a[0]), num(a[1]), num(a[2]), num(a[3])] as [
+                number,
+                number,
+                number,
+                number,
+              ];
+            })
+          : null,
+        paywallAt: str(r.paywallAt),
+        clickedAt: str(r.clickedAt),
+        checkoutAt: str(r.checkoutAt),
+        paidAt: str(r.paidAt),
+        sales: num(r.sales),
+        revenue: num(r.revenue),
+        gifted: r.gifted === true,
+        plan: str(r.plan),
+        // An ap_facts from before the flag: the first plan, as it was read then.
+        full: typeof r.full === "boolean" ? r.full : FULL_PLANS.has(str(r.plan) ?? ""),
+        // A reader of the facts without them: its first plan, when that was a full unlock.
+        fullSales:
+          r.fullSales !== undefined
+            ? num(r.fullSales)
+            : FULL_PLANS.has(str(r.plan) ?? "")
+              ? num(r.sales)
+              : 0,
+        pays: Array.isArray(r.pays)
+          ? (r.pays as unknown[]).map((x) => {
+              const a = Array.isArray(x) ? x : [];
+              return [num(a[0]), num(a[1]), str(a[2])] as [number, number, string | null];
+            })
+          : null,
+        fullRevenue:
+          r.fullRevenue !== undefined
+            ? num(r.fullRevenue)
+            : FULL_PLANS.has(str(r.plan) ?? "")
+              ? num(r.revenue)
+              : 0,
+        shared: r.shared === true,
+        sharedAt: str(r.sharedAt),
+        votes: num(r.votes),
+        votedAt: str(r.votedAt),
+        invited: r.invited === true,
+        invitedAt: str(r.invitedAt),
+        wizardSlide: numOrNull(r.wizardSlide),
+        ph: str(r.ph),
+        net: str(r.net),
+        cq: str(r.cq),
+        archetype: str(r.archetype),
+        uid: numOrNull(r.uid),
+        userFirstAt: str(r.userFirstAt),
+        userSubs: num(r.userSubs),
+        userPays: pays(r.userPays),
+      })
+    ),
     money: rows(o.money, "money").map((r) => ({
       ...tagged(r),
       ...adTags(r),

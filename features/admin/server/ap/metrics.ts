@@ -15,6 +15,7 @@ import {
   visitSource,
   type Facts,
   type SubFact,
+  EVENTS_COMPLETE_FROM,
 } from "./facts";
 import {
   rangeLabel,
@@ -56,11 +57,8 @@ export const QUOTED_FROM = "2026-05-15";
  * payment shows a reader got there.
  */
 export const PAYWALL_SEEN_FROM = "2026-09-06";
-/**
- * Survey steps and the report's own events are written without cookie consent from this
- * day (60924b5a). Earlier, everyone who declined the banner is missing from them.
- */
-export const EVENTS_COMPLETE_FROM = "2026-09-18";
+// Survey steps and the report's own events are whole from this day (defined with the facts).
+export { EVENTS_COMPLETE_FROM };
 /** Drafts of people who never finish are cleared after about this many days. */
 export const DRAFT_DAYS = 30;
 
