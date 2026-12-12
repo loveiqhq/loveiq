@@ -35,16 +35,16 @@ Notion › **Design Links**: one row per artifact. Name = the artifact's title, 
 
 ## 3. The production mirror
 
-Eight canvases, one per journey step, show what is live on www.loveiq.org. Each board is a frozen copy of the live page, built from its real markup and styles: phone 390 px and desktop 1440 px wide (emails: phone and a 720 px mail pane), with sample data, never a real person's.
+Eight canvases, one per journey step, show what is live on `www.loveiq.org`. Each board is a frozen copy of the live page, built from its real markup and styles: phone 390 px and desktop 1440 px wide (emails: phone and a 720 px mail pane), with sample data, never a real person's.
 
-- Landing page: https://claude.ai/artifact/1YC5MmYAiLvD6B2zNbEzSR
-- Survey: https://claude.ai/artifact/SstJ5eenBjZqDVvsgwZa6J
-- Paywall & funnels: https://claude.ai/artifact/MVFNQ5EF7n33wPzwjDoHd3
-- Report: https://claude.ai/artifact/LSZs32MBpNF9ekLCVHcuSa
-- Guides: https://claude.ai/artifact/Xcb8WyWKDvz44sv36DKopN
-- Mira: https://claude.ai/artifact/3FAh3VWtmVLUxMRumAzjuY
-- Emails: https://claude.ai/artifact/46EqP4ZHL2U1bd8TqUA9Jm
-- Website: https://claude.ai/artifact/L4P4tdRnuLXxXs3wLcTyGQ
+- [Landing page](https://claude.ai/artifact/1YC5MmYAiLvD6B2zNbEzSR)
+- [Survey](https://claude.ai/artifact/SstJ5eenBjZqDVvsgwZa6J)
+- [Paywall & funnels](https://claude.ai/artifact/MVFNQ5EF7n33wPzwjDoHd3)
+- [Report](https://claude.ai/artifact/LSZs32MBpNF9ekLCVHcuSa)
+- [Guides](https://claude.ai/artifact/Xcb8WyWKDvz44sv36DKopN)
+- [Mira](https://claude.ai/artifact/3FAh3VWtmVLUxMRumAzjuY)
+- [Emails](https://claude.ai/artifact/46EqP4ZHL2U1bd8TqUA9Jm)
+- [Website](https://claude.ai/artifact/L4P4tdRnuLXxXs3wLcTyGQ)
 
 Rules:
 
@@ -56,7 +56,7 @@ Rules:
 
 Do this after every production release that changes what customers see. In Claude Code, in the loveiq repo at the released commit:
 
-1. Run `npm run mirror:capture`. It renders the live emails and captures every screen in `scripts/production-mirror/screens.mjs` from www.loveiq.org. Captures are zero-write: only GETs reach the site, the probe cookie stops visit rows, and consent is "reject all". Exit 1 means a screen failed or a write escaped. Fix that before you publish.
-2. Fetch Claude Design's runtime with the claude-artifacts `read_file` tool: `artifact-type/dc-runtime.js` of any of the canvases above, saved as `tmp/production-mirror/dc-runtime.js`. Then run `npm run mirror:check`. It renders every board with that runtime and compares it with the live screenshot. Exit 1 means a board differs by more than 0.5% of its pixels, or its height changed.
-3. Publish each folder `tmp/production-mirror/<canvas>/project/` to its canvas: `list_files` first, then `publish_files` (mode patch, at most 256 files per call), with `remove` for boards that no longer exist. The canvas slugs are in `screens.mjs` (CANVASES). Keep the same canvases, so the links never change.
+1. Run `npm run mirror:capture`. It renders the live emails and captures every screen in `scripts/production-mirror/screens.mjs` from `www.loveiq.org`. Captures are zero-write: only GETs reach the site, the probe cookie stops visit rows, and consent is "reject all". Exit 1 means a screen failed or a write escaped. Fix that before you publish.
+2. Fetch Claude Design's runtime with Claude's artifact tools (read a file of a canvas): `artifact-type/dc-runtime.js` of any of the canvases above, saved as `tmp/production-mirror/dc-runtime.js`. Then run `npm run mirror:check`. It renders every board with that runtime and compares it with the live screenshot. Exit 1 means a board differs by more than 0.5% of its pixels, or its height changed.
+3. Publish each folder `tmp/production-mirror/<canvas>/project/` to its canvas: list its files first, then publish the folder with the artifact tools (patch, at most 256 files a call), removing boards that no longer exist. The canvas slugs are in `screens.mjs` (CANVASES). Keep the same canvases, so the links never change.
 4. When a release adds, changes or retires a screen or a test arm, update `screens.mjs` in the same PR.

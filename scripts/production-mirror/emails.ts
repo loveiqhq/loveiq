@@ -27,7 +27,7 @@ import {
 } from "@features/mira/server/sign-in";
 
 const i = process.argv.indexOf("--out");
-const OUT = join(resolve(i > 0 ? process.argv[i + 1] : "tmp/production-mirror"), "_emails");
+const OUT = join(resolve((i > 0 ? process.argv[i + 1] : undefined) ?? "tmp/production-mirror"), "_emails");
 const SITE = "https://www.loveiq.org";
 const UNSUB = SITE + "/api/unsubscribe?token=sample";
 const REPORT = SITE + "/report/REPORT-TOKEN";
