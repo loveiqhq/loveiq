@@ -677,6 +677,9 @@ export function classifySource(t: Tagged, known = true): SourceClass {
 export function visitSource(src: string | null): SourceClass | null {
   const s = (src ?? "").trim().toLowerCase();
   if (!s) return null;
+  // Our own emails' links (refer-a-friend, test links) say utm_source=loveiq_email, and the
+  // visit log keeps no medium to tell them apart.
+  if (s === "loveiq_email") return "email";
   return classifySource({ src: s, med: s === "google" ? "cpc" : null, ads: false });
 }
 

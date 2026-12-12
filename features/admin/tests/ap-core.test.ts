@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { addDays, dayRange, shortDate } from "@features/admin/server/ap/days";
-import { classifySource, deviceClass, parseFacts } from "@features/admin/server/ap/facts";
+import {
+  classifySource,
+  deviceClass,
+  parseFacts,
+  visitSource,
+} from "@features/admin/server/ap/facts";
 import {
   activeNarrowing,
   comparisonRange,
@@ -797,6 +802,11 @@ describe("AP totals", () => {
       [true, true],
       [true, true],
     ]);
+  });
+
+  it("counts our own emails' links in the visit log as Email", () => {
+    expect(visitSource("loveiq_email")).toBe("email");
+    expect(visitSource("google")).toBe("google_ads");
   });
 
   it("reads the facts as PostgREST and a SQL client both return them", () => {

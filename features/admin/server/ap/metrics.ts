@@ -47,8 +47,10 @@ export const SOURCE_FROM = "2026-07-19";
 /** Finished surveys keep the PostHog visit they were finished in from this day (whole days). */
 export const VISITOR_FROM = "2026-08-28";
 /**
- * Every finisher has a price quote, and so a country tier, from this day: 94 earlier ones (the
- * last on 14 May 2026) have none.
+ * Price quotes, and so their country tier, cover every finisher from this day (94 earlier ones,
+ * the last on 14 May 2026, have none) until the pre-unlock page (27 Oct 2026), since when a quote
+ * is made only once the report opens: a finisher without one takes their survey country's tier
+ * (facts.ts, parseFacts).
  */
 export const QUOTED_FROM = "2026-05-15";
 /**
