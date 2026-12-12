@@ -79,7 +79,7 @@ const subs = [
   fin(2, { openedAt: LATER, paidAt: "2026-11-20T09:30:00Z" }), // gift email, then paid
   fin(3, { openedAt: LATER }), // an old "Why didn't you unlock?" email: none of the four
   fin(4, { openedAt: LATER }), // the report-ready email first, a 72h reminder later
-  fin(5, { openedAt: LATER }), // "What €1.99 opens"
+  fin(5, { openedAt: LATER }), // "What your Core Archetype opens"
   fin(6, { openedAt: LATER }), // opened later, but never saw the €1.99 page
   fin(7, { openedAt: null, visits: 0 }), // saw the page, never opened
   fin(8), // opened the same day without paying
@@ -306,7 +306,7 @@ describe("the Report view funnel", () => {
         "Never viewed",
         // The emails by the names AP › Emails gives them.
         "Survey done · your report is ready",
-        "What €1.99 opens",
+        "What your Core Archetype opens",
         "Your Core Archetype, unlocked as a gift",
         "Your gift is still unopened",
       ]) {
