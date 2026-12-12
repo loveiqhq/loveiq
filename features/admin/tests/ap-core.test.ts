@@ -9,6 +9,7 @@ import {
 } from "@features/admin/server/ap/facts";
 import {
   activeNarrowing,
+  bucketCaption,
   comparisonRange,
   DATA_START,
   filterParams,
@@ -151,6 +152,25 @@ describe("AP filters", () => {
     const b = trendBuckets("2026-09-13", "2026-10-12");
     expect(b.map((x) => x.from)).toEqual(["2026-09-14", "2026-09-21", "2026-09-28", "2026-10-05"]);
     expect(b.every((x) => x.full)).toBe(true);
+  });
+
+  // AP-Analytics audit, 12 Dec 2026: "Weekly · 16 Nov – 30 Nov" under a line whose last week ran
+  // to 6 Dec. A week is named by its Monday: the caption ends on the last week's Sunday.
+  it("captions a trend line from its first day to its last, saying when part-weeks are left out", () => {
+    // Last 30 days on 12 Dec 2026: 12 Nov (Thu) to 11 Dec (Fri), whole weeks 16 Nov to 6 Dec.
+    expect(bucketCaption("2026-11-12", "2026-12-11")).toBe(
+      "Weekly · 16 Nov – 6 Dec · partial weeks left out"
+    );
+    // Whole weeks only: nothing left out, so nothing said.
+    expect(bucketCaption("2026-11-16", "2026-12-06")).toBe("Weekly · 16 Nov – 6 Dec");
+    // Fewer than two whole weeks: every week is drawn, the range's own days named.
+    expect(bucketCaption("2026-11-11", "2026-11-25")).toBe("Weekly · 11 Nov – 25 Nov");
+    // Days and months keep their names; a month cut short by the range is left out, and said.
+    expect(bucketCaption("2026-12-05", "2026-12-11")).toBe("Daily · 5 Dec – 11 Dec");
+    expect(bucketCaption("2026-12-11", "2026-12-11")).toBe("Daily · 11 Dec");
+    expect(bucketCaption("2026-03-21", "2026-12-11")).toBe(
+      "Monthly · Apr – Nov · partial months left out"
+    );
   });
 
   it("marks a range that reaches today as running, and compares it with nothing", () => {

@@ -417,12 +417,24 @@ export function trendBuckets(from: string, to: string): Bucket[] {
   return full.length >= 2 ? full : all;
 }
 
-/** "Weekly · 14 Sep – 5 Oct": what a trend line's points are. */
+/**
+ * "Weekly · 16 Nov – 6 Dec · partial weeks left out": what a trend line's points are, from the
+ * first point's first day to the last one's last (a week is named by its Monday, so the caption
+ * ends on its Sunday), and whether trendBuckets left a week or month cut short by the range out.
+ */
 export function bucketCaption(from: string, to: string): string {
   const b = trendBuckets(from, to);
   if (!b.length) return "";
-  const kind = { day: "Daily", week: "Weekly", month: "Monthly" }[grainOf(from, to)];
-  return b.length === 1
-    ? `${kind} · ${b[0]!.label}`
-    : `${kind} · ${b[0]!.label} – ${b[b.length - 1]!.label}`;
+  const grain = grainOf(from, to);
+  const kind = { day: "Daily", week: "Weekly", month: "Monthly" }[grain];
+  const first = b[0]!;
+  const last = b[b.length - 1]!;
+  const span =
+    b.length === 1
+      ? first.label
+      : grain === "week"
+        ? `${shortDate(first.from)} – ${shortDate(last.to)}`
+        : `${first.label} – ${last.label}`;
+  const cut = b.length < buckets(from, to).length ? ` · partial ${grain}s left out` : "";
+  return `${kind} · ${span}${cut}`;
 }
