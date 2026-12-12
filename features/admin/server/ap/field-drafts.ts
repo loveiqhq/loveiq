@@ -367,7 +367,7 @@ export const DRAFTS: Record<string, TableDraft> = {
   },
   unlock_feedback: {
     table:
-      'The "Why didn\'t you unlock?" email and its answers: one row per reader it went to. The email is off since 22 Oct 2026 (its last sends were on 3 Nov 2026), so nothing is added. An answer counts only once /why loaded in a browser.',
+      'The "Why didn\'t you unlock?" email and its answers: one row per reader picked for it. The email is off since 22 Oct 2026 (its last sends were on 3 Nov 2026), so nothing is added. An answer counts only once /why loaded in a browser.',
     fields: {
       subject_arm:
         "Which subject line the email had (A to D, an equal split): test #8, 27 Oct – 23 Nov 2026, ended with no winner.",
@@ -445,7 +445,7 @@ export const DRAFTS: Record<string, TableDraft> = {
   },
   invite_event: {
     table:
-      "A reader inviting someone to take the survey, from the page after the survey or from their report: how they shared it (email, a copied link, WhatsApp, Facebook…) and, for an email, the addresses (masked).",
+      "A reader inviting someone to take the survey, from the page after the survey or from their report: how they shared it (email, a copied link, WhatsApp, Facebook…), the inviter's address and, for an email invite, the friend's (both masked).",
     fields: {},
   },
   waitlist_mapping: {
