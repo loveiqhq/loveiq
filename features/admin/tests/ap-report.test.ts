@@ -127,6 +127,56 @@ describe("report page", () => {
     for (const t of [...q.tiles, ...q.wizard.tiles]) expect(t.foot).not.toMatch(/18 Sep|cookies/);
   });
 
+  it("opens a report with a reader's visit since 18 Sep 2026: Google's ad crawler's sign alone is none", () => {
+    const f = factsFixture({
+      subs: [
+        sub({ id: 1, readMs: 120_000, closed: 1 }),
+        // Only AdsBot-Google came: no visit of a reader's, the paywall marked seen by its visit.
+        sub({
+          id: 2,
+          visits: 0,
+          openedAt: "2026-10-04T10:00:00Z",
+          paywallAt: "2026-10-04T10:00:00Z",
+        }),
+      ],
+    });
+    const p = page({ facts: f, benchmark: f });
+    expect(p.tiles.find((t) => t.key === "opened")!.value).toBe(1);
+    expect(p.time.readers).toBe(1);
+    // A payment is a reader's own sign, visit recorded or not.
+    const paid = factsFixture({
+      subs: [
+        ...f.subs,
+        sub({
+          id: 4,
+          visits: 0,
+          paywallAt: "2026-10-04T10:00:00Z",
+          paidAt: "2026-10-04T10:01:00Z",
+        }),
+      ],
+    });
+    expect(
+      page({ facts: paid, benchmark: paid }).tiles.find((t) => t.key === "opened")!.value
+    ).toBe(2);
+    // Every reader made a visit: none at 0 drags Sessions per reader under one.
+    expect(p.returns.boxes.find((b) => b.key === "visits")!.value).toBe(1);
+    // Before 18 Sep 2026 a visit was recorded only with cookie consent: the sign still counts.
+    const consent = factsFixture({
+      from: "2026-09-10",
+      to: "2026-09-16",
+      visits: [],
+      starts: [],
+      money: [],
+      subs: [sub({ id: 3, ...day("2026-09-11"), visits: 0, paywallAt: "2026-09-11T10:05:00Z" })],
+    });
+    const q = page({
+      facts: consent,
+      benchmark: consent,
+      filters: parseFilters({ period: "custom", from: "2026-09-10", to: "2026-09-16" }, TODAY),
+    });
+    expect(q.tiles.find((t) => t.key === "opened")!.value).toBe(1);
+  });
+
   it("the wizard's four tiles compare like the others, and fewer leaving reads as better", () => {
     const cur = factsFixture({
       subs: [sub({ id: 1, wizardSlide: 5 }), sub({ id: 2, wizardSlide: 2, openedAt: null })],
@@ -261,7 +311,9 @@ describe("report page", () => {
     }).tiles;
     expect(tiles.find((t) => t.key === "pre")).toMatchObject({
       value: 2 / 4,
-      foot: "Core Archetype (€1.99) purchases ÷ report openers",
+      foot: "Core Archetype purchases (over €0) ÷ report openers",
+      // What its card works the rate out of.
+      parts: { num: 2, den: 4 },
     });
     expect(tiles.find((t) => t.key === "full")?.value).toBe(1 / 4);
     // "Free survey" sells it only through the report's gate: off, and none sold, blank with why;
@@ -286,6 +338,34 @@ describe("report page", () => {
     expect(free(none, null).note).toMatch(/switch couldn't be read/);
     expect(free(none, true).value).toBe(0);
     expect(free(cur.subs, false).value).toBe(2 / 4);
+  });
+
+  it("Pre unlock rate before it went on sale: blank, its line from 23 Oct 2026 for its card", () => {
+    const f = factsFixture({
+      from: "2026-10-20",
+      to: "2026-10-26",
+      visits: [],
+      starts: [],
+      money: [],
+      subs: [
+        sub({ id: 1, ...day("2026-10-21") }),
+        sub({ id: 2, ...day("2026-10-24"), pays: [[1_761_300_000, 1.99, "initial"]] }),
+        sub({ id: 3, ...day("2026-10-24") }),
+      ],
+    });
+    const pre = page({
+      facts: f,
+      benchmark: f,
+      filters: parseFilters(
+        { period: "custom", from: "2026-10-20", to: "2026-10-26" },
+        "2026-10-27"
+      ),
+      today: "2026-10-27",
+      now: new Date("2026-10-27T10:00:00Z"),
+    }).tiles.find((t) => t.key === "pre")!;
+    expect(pre).toMatchObject({ value: null, note: "Counted from 23 Oct 2026" });
+    // A day a line: none before it was on sale, then each day's readers.
+    expect(pre.spark).toEqual([null, null, null, null, 0.5, null, null]);
   });
 
   it("leaves the headline rates' and the wizard's decimals to fmt: one, as every rate", () => {
@@ -402,6 +482,54 @@ describe("report page", () => {
     // Readers of the map only before 6 Oct: blank, not 0%.
     const before = factsFixture({ subs: [sub({ id: 1, wizardSlide: 2 })] });
     expect(page({ facts: before, benchmark: before }).wizard.slides[1]!.engaged).toBeNull();
+  });
+
+  it("the intro: slide 6's Continue is reaching the report, its pre-unlock page too", () => {
+    const nov = (id: number, over: Parameters<typeof sub>[0] = {}) =>
+      sub({
+        id,
+        day: "2026-11-18",
+        at: "2026-11-18T10:00:00Z",
+        openedAt: "2026-11-18T10:05:00Z",
+        ...over,
+      });
+    const f = factsFixture({
+      from: "2026-11-18",
+      to: "2026-11-24",
+      visits: [],
+      starts: [],
+      money: [],
+      subs: [
+        nov(1, { wizardSlide: 5 }), // read their report
+        nov(2, { wizardSlide: 5, openedAt: null, visits: 0 }), // stopped at the pre-unlock page
+        nov(3, { wizardSlide: 2, openedAt: null, visits: 0 }), // left on slide 3
+      ],
+    });
+    const wizard = (gateSeen: ReadonlySet<number> | null) =>
+      page({
+        facts: f,
+        benchmark: f,
+        gateSeen,
+        filters: parseFilters(
+          { period: "custom", from: "2026-11-18", to: "2026-11-24" },
+          "2026-11-30"
+        ),
+        today: "2026-11-30",
+        now: new Date("2026-11-30T10:00:00Z"),
+      }).wizard;
+    const w = wizard(new Set([2]));
+    const tile = (k: string) => w.tiles.find((t) => t.key === k)!;
+    // The page itself opens no report session: meeting it is going on, not leaving.
+    expect(tile("completed")).toMatchObject({ value: 2 / 3, parts: { num: 2, den: 3 } });
+    expect(tile("left")).toMatchObject({ value: 1 / 3, parts: { num: 1, den: 3 } });
+    expect(w.slides[5]).toMatchObject({ reached: 2, cont: 1, exit: 0 });
+    // Who met the page could not be read: those figures are blank and say why, never a guess.
+    const unread = wizard(null);
+    for (const k of ["completed", "left"]) {
+      expect(unread.tiles.find((t) => t.key === k)!.blocked, k).toMatch(/could not be read/);
+    }
+    expect(unread.slides[5]).toMatchObject({ reached: 2, cont: null, skip: null, exit: null });
+    expect(unread.slides[4]!.cont).toBe(1);
   });
 
   it("Back is a share of the slide's readers, and a count once a filter is on", () => {
@@ -749,6 +877,32 @@ describe("report page", () => {
       expect(FIELDS[`report.campaign_${k}`], k).toBeUndefined();
     }
     expect(FIELDS["report.read"]).toBeUndefined();
+  });
+});
+
+describe("the Report page's words, as things run on 12 Dec 2026", () => {
+  it("pins no share of ended visits that drifts, and names no stopped email as current", () => {
+    const sessions = FIELDS["report.median"]!.tables.find((x) => x.table === "report_session")!;
+    expect(sessions.watch).not.toMatch(/seven in ten/);
+    expect(FIELDS["report.median"]!.caveat).not.toMatch(/seven in ten/);
+    expect(FIELDS["report.via_email"]!.what).not.toMatch(/nurture|chapter nudge/);
+    expect(FIELDS["report.time_avg"]!.what).not.toMatch(/Avg\. read time/);
+    for (const k of ["report.median", "report.time_avg", "report.time_median"]) {
+      expect(FIELDS[k]!.related ?? [], k).not.toContain("report.read");
+    }
+  });
+
+  it("calls the page every reader meets after the survey the pre-unlock page", () => {
+    for (const k of [
+      "report.view",
+      "report.vf-saw",
+      "report.vf-after",
+      "report.vf-react",
+      "report.tour-started",
+    ]) {
+      const card = FIELDS[k]!;
+      expect(`${card.what} ${card.caveat ?? ""}`, k).not.toMatch(/€1\.99 page(?! until)/);
+    }
   });
 });
 
@@ -1489,6 +1643,14 @@ describe("report page, on screen", () => {
     expect(cellOf("5.0%").className).toContain("font-bold text-ap-good-ink");
   });
 
+  it("says the earlier report versions' chapters are listed by their votes of all time", () => {
+    screenData.payload = payload;
+    render(createElement(ApReport));
+    expect(document.getElementById("chapters")!.textContent).toContain(
+      "voted on (all time) or read in this range"
+    );
+  });
+
   it("gives the feedback log's comment the room left, and names each chapter alone", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
@@ -1641,7 +1803,7 @@ describe("the guided tour", () => {
       },
     });
     const gate = audience(p, "gate");
-    expect(gate.label).toBe("Before the €1.99 page · 4 stops");
+    expect(gate.label).toBe("Before the pre-unlock page · 4 stops");
     expect(gate.stops.map((s) => s.id)).toEqual([
       "chapter_menu",
       "show_all",
@@ -1663,7 +1825,7 @@ describe("the guided tour", () => {
     expect(p.tour.audiences.map((a) => a.label)).toEqual([
       "Free readers · 5 stops",
       "Paid readers · 4 stops",
-      "Before the €1.99 page · 4 stops",
+      "Before the pre-unlock page · 4 stops",
     ]);
     expect(audience(p, "free").stops.map((s) => [s.n, s.name])).toEqual([
       [1, "Easily Navigate Your Report"],
@@ -2153,6 +2315,12 @@ describe("Came back within 7 days, any way (the #incoming-surveys 'Came back' re
       expect(screen.getByText("2 of 3 who finished the survey")).toBeInTheDocument();
       expect(screen.getByText("Your Core Archetype, unlocked as a gift")).toBeInTheDocument();
       expect(screen.getByText(/1 more are counted once theirs are/)).toBeInTheDocument();
+      // The unlock question still counts as a way back, but its email no longer goes out.
+      expect(
+        screen.getByText(
+          /the “Why didn’t you unlock\?” question answered \(its email is off since 22 Oct 2026\)/
+        )
+      ).toBeInTheDocument();
     });
 
     it("says when it could not be read", () => {

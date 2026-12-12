@@ -229,7 +229,7 @@ const isAudience = (v: unknown): v is TourAudience => v === "free" || v === "pai
 const AUDIENCE_NAME = new Map<TourAudience, string>([
   ["free", "Free readers"],
   ["paid", "Paid readers"],
-  ["gate", "Before the €1.99 page"],
+  ["gate", "Before the pre-unlock page"],
 ]);
 
 export async function fetchReportTour(from: string, to: string): Promise<ReportTour> {
@@ -352,8 +352,8 @@ const WEEK_MS = 7 * 86_400_000;
 /**
  * Came back within 7 days, any way: of the surveys finished from RETURN_PINGS_FROM whose 7 days are
  * over, those with a "Came back" day within 7 days of finishing, and what brought each back first.
- * Everyone who finished counts, not only AP's readers (a report opened): a reader the EUR 1.99
- * gate stopped has not opened it, and coming back is what is measured. A survey still inside its
+ * Everyone who finished counts, not only AP's readers (a report opened): a reader the pre-unlock
+ * page stopped has not opened it, and coming back is what is measured. A survey still inside its
  * week is counted once it ends (`waiting`). Null when the rows could not be read.
  */
 export function pingReturns(
@@ -678,13 +678,14 @@ export interface ViewStep {
   count: number | null;
   /** count ÷ finished surveys. */
   share: number | null;
-  /** Reactivation rows: of the count, those who paid; the rest did not. */
+  /**
+   * Of the count, those who paid (over €0, any plan, so far): on Right after the survey the rest
+   * chose €0; on the reactivation rows the rest did not pay.
+   */
   paid: number | null;
 }
 
 export interface ViewFunnel {
-  /** The day the €1.99 page went on, as the page writes it: the funnel counts finishers from it. */
-  from: string;
   /** Why the funnel is blank for this range, or null. */
   blocked: string | null;
   /** Saw the report, Right after the survey, Only through reactivation. */
@@ -915,47 +916,43 @@ function berlinDays(a: string, b: string): number {
 
 /**
  * How a finished survey's report was first viewed, for the Report view funnel. A view is a
- * report session (a gate view is none: the €1.99 page opens no session until the reader is let
- * through). A first view on the survey's own Berlin day, by a reader who paid, is "right after";
- * one on a later day, by a reader who saw the €1.99 page, came through reactivation (the gift,
- * a code or their own link). Anything else has no view after the paywall: never.
+ * report session (the pre-unlock page opens none until the reader is let through). A first view
+ * on the survey's own Berlin day, by a reader who paid or chose €0 at that page, is "right
+ * after"; one on a later day, by a reader who met the page, came through reactivation (the gift,
+ * a code or their own link). Anything else has no view after the page: never.
  */
 export type ViewKind = "right_after" | "reactivation" | "never";
 
 export function viewKind(s: SubFact, gateSeen: ReadonlySet<number>): ViewKind {
   if (!(s.visits > 0 && s.openedAt)) return "never";
   const sameDay = reportingDay(new Date(s.openedAt)) === s.day;
-  if (sameDay) return s.paidAt ? "right_after" : "never";
+  // `gifted`: a €0 unlock. E07's gift comes 24 hours after the survey at the earliest, so on its
+  // own day that is a €0 choice at the page (or, until 3 Nov 2026, a 100% code).
+  if (sameDay) return s.paidAt || s.gifted ? "right_after" : "never";
   return gateSeen.has(s.id) ? "reactivation" : "never";
 }
 
-/** The four reactivation emails the funnel breaks a view down by, by their stage tag. */
-const REACTIVATION_EMAILS: Array<{ key: string; label: string; stages: string[] }> = [
-  { key: "initial_gift", label: "E07 gift email", stages: ["initial_gift"] },
-  { key: "unlock_feedback", label: "“Why didn’t you unlock?” email", stages: ["unlock_feedback"] },
-  { key: "h72", label: "“Still locked after 72 hours” reminder", stages: ["72h_no_unlock"] },
-  {
-    key: "promo",
-    label: "Promotional emails",
-    // The retired nurture ladder's codes and Mark's switched-off rework.
-    stages: [
-      "6h_no_view",
-      "30h_no_unlock",
-      "54h_no_unlock",
-      "78h_no_unlock",
-      "what_199_opens",
-      "gift_unopened",
-      "back_into_report",
-    ],
-  },
-];
+/**
+ * The emails a reader the pre-unlock page stopped is sent, in the order they go (the email
+ * journeys' I1 to I4), by their stage tag and as AP › Emails names them: what the funnel breaks
+ * a reactivation view down by. The 72-hour email goes only to readers the page didn't stop, and
+ * the "Why didn't you unlock?" email stopped on 3 Nov 2026, before which email brought a reader
+ * back was recorded: neither can bring one of these readers back.
+ */
+const REACTIVATION_EMAILS = ["report_ready", "what_199_opens", "initial_gift", "gift_unopened"].map(
+  (stage) => ({
+    key: stage,
+    label: EMAILS.find((e) => e.stages.includes(stage))?.name ?? stage,
+    stages: [stage],
+  })
+);
 
 /** Where the email behind a return is recorded from: the day after reader_return's release. */
 export const VIEW_EMAILS_FROM = RETURN_PINGS_FROM;
 
 /**
- * The funnel's counts over a range's finished surveys (from the day the €1.99 page went on):
- * each finisher once, under the first way their report was viewed. `rows` are the "Came back"
+ * The funnel's counts over a range's finished surveys (from the day the pre-unlock page went
+ * on): each finisher once, under the first way their report was viewed. `rows` are the "Came back"
  * rows (null: not read); each reactivated reader is placed under the first email whose link
  * brought them, when the range is one the emails are recorded for.
  */
@@ -972,12 +969,16 @@ export function viewCounts(
     if (email && !first.has(r.sid)) first.set(r.sid, email.key);
   }
   let after = 0;
+  let afterPaid = 0;
   let react = 0;
   let reactPaid = 0;
   const byEmail = new Map(REACTIVATION_EMAILS.map((e) => [e.key, { n: 0, paid: 0 }]));
   for (const s of base) {
     const kind = viewKind(s, gateSeen);
-    if (kind === "right_after") after += 1;
+    if (kind === "right_after") {
+      after += 1;
+      if (s.paidAt) afterPaid += 1;
+    }
     if (kind !== "reactivation") continue;
     react += 1;
     if (s.paidAt) reactPaid += 1;
@@ -992,6 +993,7 @@ export function viewCounts(
     wizard: base.length,
     paywall: base.filter((s) => gateSeen.has(s.id)).length,
     after,
+    afterPaid,
     react,
     reactPaid,
     byEmail: emailsRecorded && rows ? byEmail : null,
@@ -1044,7 +1046,7 @@ export function buildViewSteps(c: ReturnType<typeof viewCounts>): ViewStep[] {
     step("submitted", "Survey submitted", "before", c.finished),
     step("wizard", "Report wizard", "before", c.wizard),
     step("paywall", "Paywall", "before", c.paywall),
-    step("after", "Viewed right after the survey", "after", c.after),
+    step("after", "Viewed right after the survey", "after", c.after, { paid: c.afterPaid }),
     step("react", "Viewed via reactivation", "react", c.react, { paid: c.reactPaid }),
     ...REACTIVATION_EMAILS.map((e) =>
       step(`react_${e.key}`, e.label, "react", c.byEmail ? c.byEmail.get(e.key)!.n : null, {
@@ -1054,6 +1056,27 @@ export function buildViewSteps(c: ReturnType<typeof viewCounts>): ViewStep[] {
     ),
     step("never", "Never viewed", "never", c.never),
   ];
+}
+
+/**
+ * A report is opened when a reader's visit to it was recorded. Before 18 Sep 2026 a visit was
+ * recorded only with cookie consent, so ap_facts also dates an opening by the first sign the
+ * report was open (the paywall seen, a paywall click, a checkout, a payment). Since then every
+ * reader's visit is recorded, and the paywall seen with no visit and no other sign is Google's
+ * ad crawler: AdsBot-Google opens report links days later, and its visit marks the paywall seen
+ * (56 finishers from 18 Sep to 11 Dec 2026, every one of them so).
+ * ponytail: this page only; the other pages' "Report opened" and Jarvis still count them until
+ * ap_facts (or parseFacts) leaves that sign out from 18 Sep 2026.
+ */
+function withoutCrawlerOpens(f: Facts): Facts {
+  const crawled = (s: SubFact) =>
+    s.visits === 0 &&
+    s.day >= EVENTS_COMPLETE_FROM &&
+    Boolean(s.paywallAt) &&
+    !s.clickedAt &&
+    !s.checkoutAt &&
+    !s.paidAt;
+  return { ...f, subs: f.subs.map((s) => (crawled(s) ? { ...s, openedAt: null } : s)) };
 }
 
 export function buildReportPage(input: {
@@ -1080,23 +1103,26 @@ export function buildReportPage(input: {
    * Null when they could not be read; left out, none.
    */
   votes?: Vote[] | null;
-  /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
+  /** The report's pre-unlock gate now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
   /** The "Came back" rows (fetchReaderReturns); null when they could not be read. */
   pings?: ReaderReturn[] | null;
-  /** Surveys whose report met the EUR 1.99 page (readGateSeen); null when it could not be read. */
+  /** Surveys whose report met the pre-unlock page (readGateSeen); null when it could not be read. */
   gateSeen?: ReadonlySet<number> | null;
   filters: ApFilters;
   today: string;
   now: Date;
 }): ReportPayload {
-  const { facts, extras, filters: f, today, now } = input;
+  const { extras, filters: f, today, now } = input;
+  const facts = withoutCrawlerOpens(input.facts);
   const scope = assessmentScope(f);
   // A filter the records can't follow over this range: every tile is blank with the reason,
   // and an earlier period it can't follow either is not compared.
   const tablet = peopleBlocked(scope, facts.from);
   const previous =
-    input.previous && !peopleBlocked(scope, input.previous.from) ? input.previous : null;
+    input.previous && !peopleBlocked(scope, input.previous.from)
+      ? withoutCrawlerOpens(input.previous)
+      : null;
   const t = totals(facts, scope);
   // The earlier period at the same age as this one: its readers had no longer to act.
   const prevAged = previous ? ageMatched(previous, sameAge(facts, previous, now)) : null;
@@ -1120,7 +1146,7 @@ export function buildReportPage(input: {
     per((l) => l.filter((s) => s.openedAt && s.invited).length, list);
   const unlockRate = (list: SubFact[]) =>
     per((l) => l.filter((s) => s.openedAt && s.paidAt && s.full).length, list);
-  // As the full unlock's: openers who pre-unlocked (paid EUR 1.99 for the Core Archetype) so far.
+  // As the full unlock's: openers who pre-unlocked (paid over €0 for the Core Archetype) so far.
   const preRate = (list: SubFact[]) =>
     per((l) => l.filter((s) => s.openedAt && preBuysOf(s).length > 0).length, list);
   const preWhy =
@@ -1132,6 +1158,10 @@ export function buildReportPage(input: {
       : null;
   const spark = (pick: (x: SubFact[]) => number | null) =>
     trend(facts, scope, (_x, from, to) => pick(subsIn(facts, scope, from, to)));
+  const preOn = PRE_PLANS.size > 0 && facts.from >= PRE_ON_SALE_FROM && !preWhy;
+  const preSpark = trend(facts, scope, (_x, from, to) =>
+    from >= PRE_ON_SALE_FROM ? preRate(subsIn(facts, scope, from, to)) : null
+  );
   // Paywall clicks, share-method invites and the wizard's slides were recorded only with
   // cookie consent before 18 Sep 2026: their lines start there.
   const sparkFull = (pick: (x: SubFact[]) => number | null) =>
@@ -1181,16 +1211,16 @@ export function buildReportPage(input: {
     : null;
   const readTimes = (list: SubFact[]) => recorded(list).map((s) => s.readMs);
   const readMedian = (list: SubFact[]) => median(readTimes(list));
-  // The Report view funnel's base: finished surveys from the day the EUR 1.99 page went on.
+  // The Report view funnel's base: finished surveys from the day the pre-unlock page went on.
   const gateSeen = input.gateSeen ?? null;
   const seen: ReadonlySet<number> = gateSeen ?? new Set<number>();
-  const vfBlocked =
-    tablet ??
-    (facts.to < FREE_GATE_ON_DAY
-      ? `Counted from ${rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY)}`
-      : gateSeen
-        ? null
-        : "The €1.99 page's viewers could not be read just now. Try again in a minute.");
+  const gateFrom = `Counted from ${rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY)}`;
+  // Who met the page, unread for a range that reaches it: what needs it is blank, never a guess.
+  const gateWhy =
+    facts.to >= FREE_GATE_ON_DAY && !gateSeen
+      ? "Who met the pre-unlock page could not be read just now. Try again in a minute."
+      : null;
+  const vfBlocked = tablet ?? (facts.to < FREE_GATE_ON_DAY ? gateFrom : gateWhy);
   const viewTile = (
     key: string,
     label: string,
@@ -1208,6 +1238,8 @@ export function buildReportPage(input: {
       vfBlocked
     ),
     parts: viewParts(subs, seen, kind),
+    // A range reaching back before the page went on counts its finishers from that day.
+    ...(facts.from < FREE_GATE_ON_DAY && !vfBlocked ? { note: gateFrom } : {}),
   });
   const tiles: ReportTile[] = [
     tile(
@@ -1220,12 +1252,12 @@ export function buildReportPage(input: {
       trend(facts, scope, (x) => x.opened)
     ),
     // Marcus's board of 24 Nov 2026 swaps Avg. read time for the share of finished surveys whose
-    // report was viewed after the EUR 1.99 page (the Report view funnel's "Saw the report").
+    // report was viewed after the pre-unlock page (the Report view funnel's "Saw the report").
     viewTile(
       "view",
       "Report view rate",
       undefined,
-      "of finished surveys: report opened after the €1.99 page"
+      "of finished surveys: report opened after the pre-unlock page"
     ),
     {
       ...tile(
@@ -1300,21 +1332,30 @@ export function buildReportPage(input: {
       ),
       ...noCmpNote,
     },
-    // The Initial plan (EUR 1.99, the Core Archetype: on sale from PRE_ON_SALE_FROM through pay
-    // to start). Over days before it, nobody could: no figure, and the tile says so. "Free
+    // The Initial plan (the Core Archetype bought first: on sale from PRE_ON_SALE_FROM, at €1.99
+    // or, from 26 Nov 2026, a price the reader chose). Over days before it, nobody could: no
+    // figure, and the tile says so, its line (for its card's 12 weeks) from that day. "Free
     // survey" sells it only through the report's gate: with that off and none sold, the same.
-    PRE_PLANS.size && facts.from >= PRE_ON_SALE_FROM && !preWhy
+    preOn
       ? tile(
           "pre",
           "Pre unlock rate",
           "pct",
           preRate(subs),
           previous && previous.from >= PRE_ON_SALE_FROM ? preRate(prevSubs) : null,
-          "Core Archetype (€1.99) purchases ÷ report openers",
-          spark(preRate)
+          "Core Archetype purchases (over €0) ÷ report openers",
+          preSpark
         )
       : {
-          ...tile("pre", "Pre unlock rate", "pct", null, null, "", []),
+          ...tile(
+            "pre",
+            "Pre unlock rate",
+            "pct",
+            null,
+            null,
+            "",
+            PRE_PLANS.size && !preWhy ? preSpark : []
+          ),
           note: !PRE_PLANS.size
             ? "Initial plan not on sale yet"
             : facts.from < PRE_ON_SALE_FROM
@@ -1343,6 +1384,7 @@ export function buildReportPage(input: {
     share: openers((s) => s.shared),
     rating: openers((s) => s.votes > 0),
     invite: openers((s) => s.invited),
+    ...(preOn ? { pre: openers((s) => preBuysOf(s).length > 0) } : {}),
     full: openers((s) => s.paidAt && s.full),
   };
 
@@ -1354,7 +1396,10 @@ export function buildReportPage(input: {
   const reach = [0, 1, 2, 3, 4, 5].map((i) =>
     i === 0 ? started : subs.filter((s) => (s.wizardSlide ?? 0) >= i).length
   );
-  const openedAfter = subs.filter((s) => s.openedAt && (s.wizardSlide ?? 0) >= 5).length;
+  // Going on from slide 6 is reaching the report: opened it, or met its pre-unlock page (which
+  // opens no report session). Unknown while who met the page could not be read (gateWhy).
+  const wentIn = (s: SubFact) => Boolean(s.openedAt) || seen.has(s.id);
+  const openedAfter = subs.filter((s) => wentIn(s) && (s.wizardSlide ?? 0) >= 5).length;
   // The map's steppers come as submissions, so unlike Back this share follows the filters.
   const steppers = extras.map_steppers ? new Set(extras.map_steppers) : null;
   const mapReaders = subs.filter((s) => s.day >= MAP_STEPS_FROM && (s.wizardSlide ?? 0) >= 1);
@@ -1374,20 +1419,21 @@ export function buildReportPage(input: {
     // stopped here having pressed Skip Intro (here, or on a slide they went back to) skipped,
     // the rest who stopped here left. So Continue, Skip intro and Exit add up to its readers.
     const skipped = readersHere.filter(
-      (x) => skippers.has(x.id) && !(i < 5 ? (x.wizardSlide ?? 0) > i : x.openedAt)
+      (x) => skippers.has(x.id) && !(i < 5 ? (x.wizardSlide ?? 0) > i : wentIn(x))
     ).length;
+    const lost = i === 5 && gateWhy !== null;
     return {
       n: i + 1,
       name: s.name,
       purpose: s.purpose,
       reached,
       reachedShare: ratio(reached, started),
-      cont: ratio(wentOn, reached),
-      skip: skipsCounted ? ratio(skipped, reached) : null,
+      cont: lost ? null : ratio(wentOn, reached),
+      skip: skipsCounted && !lost ? ratio(skipped, reached) : null,
       back,
       // Slide 1 has no Back button: nothing to share out.
       backShare: narrowed || i === 0 ? null : ratio(back, reached),
-      exit: ratio(reached - wentOn - skipped, reached),
+      exit: lost ? null : ratio(reached - wentOn - skipped, reached),
       medianMs: w && w.timed > 0 && w.median_ms !== null ? Number(w.median_ms) : null,
       engaged:
         i === 1 && steppers
@@ -1454,11 +1500,12 @@ export function buildReportPage(input: {
         // A count of the sessions PostHog saw, not a share of our readers: said so, not compared.
         note: "sessions PostHog saw",
       };
-  // Continued through slide 6: reached it, then opened the report (its Continue).
+  // Continued through slide 6: reached it, then went on to the report (its Continue).
   const completedShare = (l: SubFact[]) =>
-    ratio(l.filter((s) => s.openedAt && (s.wizardSlide ?? 0) >= 5).length, l.length);
-  // Finishers whose report was never opened (so far): they left during the intro.
-  const leftShare = (l: SubFact[]) => ratio(l.filter((s) => !s.openedAt).length, l.length);
+    ratio(l.filter((s) => wentIn(s) && (s.wizardSlide ?? 0) >= 5).length, l.length);
+  // Finishers who reached neither their report nor its pre-unlock page (so far): they left
+  // during the intro.
+  const leftShare = (l: SubFact[]) => ratio(l.filter((s) => !wentIn(s)).length, l.length);
   const wizardTiles: ReportTile[] = [
     tile(
       "intro",
@@ -1477,7 +1524,8 @@ export function buildReportPage(input: {
         completedShare(subs),
         prevComparable ? completedShare(prevSubs) : null,
         `continued through slide 6${withheld}`,
-        sparkFull(completedShare)
+        sparkFull(completedShare),
+        gateWhy
       ),
       ...noCmpNote,
     },
@@ -1490,14 +1538,15 @@ export function buildReportPage(input: {
         leftShare(subs),
         p ? leftShare(prevSubs) : null,
         "closed during the intro",
-        spark(leftShare)
+        spark(leftShare),
+        gateWhy
       ),
       goodWhen: "down",
     },
   ];
   const wizardParts: Record<string, Parts> = {
     completed: { num: openedAfter, den: started },
-    left: { num: subs.filter((s) => !s.openedAt).length, den: started },
+    left: { num: subs.filter((s) => !wentIn(s)).length, den: started },
     ...(ownSkips
       ? { skipped: { num: subs.filter((x) => skippers.has(x.id)).length, den: started } }
       : {}),
@@ -1915,7 +1964,6 @@ export function buildReportPage(input: {
     launched: launched(scope),
     blocked: tablet,
     viewFunnel: {
-      from: rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY),
       blocked: vfBlocked,
       tiles: [
         viewTile("vf_saw", "Saw the report", undefined, ""),
@@ -1993,7 +2041,7 @@ export function buildReportPage(input: {
     },
     wizardNote:
       f.from < EVENTS_COMPLETE_FROM
-        ? "Before 18 Sep 2026 a slide was recorded only for readers who accepted cookies, so for those days the later slides read low and Exit high. Left the wizard (the report never opened) counts everyone."
+        ? "Before 18 Sep 2026 a slide was recorded only for readers who accepted cookies, so for those days the later slides read low and Exit high. Left the wizard (the report never reached) counts everyone."
         : null,
     chapters,
     chapterReading: {

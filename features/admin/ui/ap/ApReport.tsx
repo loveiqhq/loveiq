@@ -127,7 +127,7 @@ const TONE: Record<Tone, string> = {
 /**
  * Each tile's info card by the tile's key; a headline tile's 12-week line is read by the same
  * key (field-info finds it among the payload's `tiles`). The wizard's tiles sit in their own
- * list, which the card does not read, so theirs is not offered; nor Pre unlock's, never sold.
+ * list, which the card does not read, so theirs is not offered.
  */
 const TILE_INFO: Record<string, { k: string; trend?: true }> = {
   opened: { k: "report.opened", trend: true },
@@ -138,7 +138,7 @@ const TILE_INFO: Record<string, { k: string; trend?: true }> = {
   share: { k: "report.share", trend: true },
   rating: { k: "report.rating", trend: true },
   invite: { k: "report.invite", trend: true },
-  pre: { k: "report.pre" },
+  pre: { k: "report.pre", trend: true },
   full: { k: "report.full", trend: true },
   intro: { k: "report.intro" },
   completed: { k: "report.completed" },
@@ -383,7 +383,7 @@ export default function ApReport() {
                         columns: [
                           { label: "Finished surveys", unit: "count" },
                           { label: "Share of finished surveys", unit: "pct" },
-                          { label: "Of them, paid", unit: "count" },
+                          { label: "Of them, paid (over €0)", unit: "count" },
                         ],
                         rows: data.viewFunnel.steps.map((s) => ({
                           label: s.label,
@@ -694,6 +694,7 @@ export default function ApReport() {
 const VF = {
   before: "#c0b4e6",
   after: "#5a42a6",
+  free: "#8c7bcf",
   paid: "#1f5c42",
   unpaid: "#9fd0b6",
   never: "#d8d4e0",
@@ -707,7 +708,8 @@ const VF_ACCENT: Record<string, { c: string; vc: string }> = {
 };
 const VF_LEGEND: Array<[string, string]> = [
   [VF.before, "Steps before the report"],
-  [VF.after, "Viewed right after the survey (paid at the paywall)"],
+  [VF.after, "Viewed right after the survey, paid"],
+  [VF.free, "Viewed right after the survey, chose €0"],
   [VF.paid, "Viewed via reactivation, then paid"],
   [VF.unpaid, "Viewed via reactivation, not paid"],
   [VF.never, "Never viewed"],
@@ -747,7 +749,9 @@ function ViewFunnelSection({ data }: { data: ReportPayload }) {
               const sub = s.level === 1;
               const w = (n: number | null) =>
                 `${((n ?? 0) / Math.max(1, v.steps[0]!.count ?? 0)) * 100}%`;
-              const split = s.paid !== null && s.kind === "react";
+              // Right after splits paid / chose €0, reactivation paid / not paid.
+              const split = s.paid !== null && (s.kind === "react" || s.kind === "after");
+              const rest = s.kind === "after" ? "chose €0" : "not paid";
               const notRecorded = s.count === null;
               return (
                 <div
@@ -774,13 +778,16 @@ function ViewFunnelSection({ data }: { data: ReportPayload }) {
                       <>
                         <span
                           title={`${fmt("count", s.paid)} paid`}
-                          style={{ width: w(s.paid), background: VF.paid }}
+                          style={{
+                            width: w(s.paid),
+                            background: s.kind === "after" ? VF.after : VF.paid,
+                          }}
                         />
                         <span
-                          title={`${fmt("count", (s.count ?? 0) - (s.paid ?? 0))} not paid`}
+                          title={`${fmt("count", (s.count ?? 0) - (s.paid ?? 0))} ${rest}`}
                           style={{
                             width: w((s.count ?? 0) - (s.paid ?? 0)),
-                            background: VF.unpaid,
+                            background: s.kind === "after" ? VF.free : VF.unpaid,
                           }}
                         />
                       </>
@@ -965,7 +972,7 @@ function TourSection({ data }: { data: ReportPayload }) {
       <SectionHead
         id="h-tour"
         title="Guided tour"
-        description="Runs once when a reader first opens the report. Free readers get 5 stops, paid readers 4, and readers the €1.99 page stops get 4 before it, which they can't skip. Readers move with Next and Back, and can otherwise skip at any stop."
+        description="Runs once when a reader first opens the report. Free readers get 5 stops, paid readers 4, and readers the pre-unlock page stops get 4 before it, which they can't skip. Readers move with Next and Back, and can otherwise skip at any stop."
         align="end"
         right={
           <Pills
@@ -1521,8 +1528,9 @@ function PingReturns({ p }: { p: ReportPayload["returns"]["pings"] }) {
           <span className="text-xs leading-normal text-ap-muted">
             Surveys finished from {p.from} whose 7 days are over
             {p.waiting ? `; ${fmt("count", p.waiting)} more are counted once theirs are` : ""}. Four
-            ways back count: a report visit on a later day, a click in one of our emails, the unlock
-            question answered, a survey finished on a later day than it was begun.
+            ways back count: a report visit on a later day, a click in one of our emails, the
+            &ldquo;Why didn&rsquo;t you unlock?&rdquo; question answered (its email is off since 22
+            Oct 2026), a survey finished on a later day than it was begun.
           </span>
         </>
       )}
@@ -1735,10 +1743,10 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
       <p className="m-0 text-[13px] leading-relaxed text-ap-muted">
         The live report&rsquo;s {liveChapters} chapters in its order, its Summary, then the{" "}
         {data.chapters.length - liveChapters - 1} chapters of earlier report versions that were
-        voted on or read in this range (one read here is a share of the readers who read the report
-        while it was in it). Feedback (live, all time): bar length = number of votes relative to the
-        most-voted chapter, split into good (green) and bad (red). Reach, median time and the
-        click-through rates are of the {fmt("count", reading.readers)}{" "}
+        voted on (all time) or read in this range (one read here is a share of the readers who read
+        the report while it was in it). Feedback (live, all time): bar length = number of votes
+        relative to the most-voted chapter, split into good (green) and bad (red). Reach, median
+        time and the click-through rates are of the {fmt("count", reading.readers)}{" "}
         {reading.readers === 1 ? "reader" : "readers"} in this range whose reading per chapter was
         recorded (those who finished from {from ?? "the day it starts"}); &ldquo;—&rdquo; = nobody
         did it, or the chapter has no such button.
