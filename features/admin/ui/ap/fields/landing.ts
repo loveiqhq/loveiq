@@ -1011,14 +1011,14 @@ export const fields: FieldRegistry = {
   },
   "landing.tests": {
     label: "Tests and variants",
-    what: "Every landing test running in the range, its versions side by side: how many visits each got and how many of them started, finished and paid. It shows which version of the page brings more people through.",
+    what: "Every landing test that ran in the range, its versions side by side: how many visits each got and how many of them started, finished and paid. It shows which version of the page brings more people through.",
     stat: "Count",
     per: "per visit (a browser counts once a day), per version of the page; its rates are shares of those visits",
     formula: {
       num: "Each version's visits, starts, finished surveys and sales",
       den: "That version's visits",
     },
-    caveat: `Each test is read over its own days inside the range; a version's visits are those the visit log tagged with it. ${LEFT_OUT} Bounce, CTA clicks, time and scroll are PostHog's, which sees only part of the visits.`,
+    caveat: `Each test is read over its own days inside the range, and its versions are shaded against each other, never against another test's. A version's visits are those the visit log tagged with it. Under the table, each test's registry number and its state, dated: running since its first day, or ended or paused, with what became of it. ${LEFT_OUT} Bounce, CTA clicks, time and scroll are PostHog's, which sees only part of the visits.`,
     tables: [T_VISITS_ARM, T_STEPS, T_DRAFTS, T_SUBS, T_PAYMENTS],
     query: { lang: "SQL", text: Q_ARMS },
     related: ["landing.arm-start-cvr", "landing.engagement"],

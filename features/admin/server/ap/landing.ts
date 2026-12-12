@@ -5,7 +5,7 @@
  * engagement from PostHog, the presenter video's step by step, and what visitors answer on our
  * own cookie banner (cookie-consent.ts). For Assessment A the landing page is its assessment page.
  */
-import { addDays, shortDate } from "./days";
+import { addDays } from "./days";
 import {
   LANDING_HERO_LAST_DAY,
   LANDING_HERO_RESTART_DAY,
@@ -51,22 +51,31 @@ export interface LandingTest {
   key: string;
   /**
    * The one name every line uses (both tables, the Traffic page's landing rows and tests): the
-   * pages it compares, not its registry number, so a reader tells the tests apart by what they
-   * test (Marcus's card "lets improve naming of LP", 19 Nov 2026). The number stays in `code`.
+   * pages it compares, so a reader tells the tests apart by what they test (Marcus's card "lets
+   * improve naming of LP", 19 Nov 2026). The registry number leads its line under the table.
    */
   name: string;
-  /** The compare tab's few characters, as the design's "LP-07". */
+  /** Its registry number ("#12"), as every AP page names a test. */
   code: string;
   from: string;
   /** Last day, or null while it runs. */
   to: string | null;
+  /** The registry's "paused": not called, its half handed to a newer version. */
+  paused?: true;
+  /** A running test's decision date in the registry (admin_experiment.decision_date). */
+  decision?: string;
   /** The arm that was kept, once ended. */
   winner?: string;
-  outcome: string;
+  /** What became of an ended or paused test: past tense, from its end date. */
+  outcome?: string;
+  /** What the test changes, where its name can't say it. */
   note?: string;
   /** The control, then the variant. */
   arms: [string, string];
 }
+
+/** A Berlin day as AP writes it: "26 Nov 2026". */
+const day = (d: string) => rangeLabel(d, d);
 
 /**
  * The landing tests this page shows, newest first (shared/experiments/landingVariant.ts), each
@@ -85,7 +94,8 @@ export const LANDING_TESTS: LandingTest[] = [
     code: "#12",
     from: LANDING_TEST_START_DAY,
     to: null,
-    outcome: "Running, read over up to 28 days.",
+    // Registry #12's: it runs on past it until the team calls it.
+    decision: "2026-12-11",
     note: "Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
     arms: ["video", "pain_point_c"],
   },
@@ -95,7 +105,10 @@ export const LANDING_TESTS: LandingTest[] = [
     code: "#10",
     from: LANDING_PAIN_POINT_START_DAY,
     to: LANDING_PAIN_POINT_LAST_DAY,
-    outcome: `Paused on ${shortDate(LANDING_PAIN_POINT_LAST_DAY)} ${LANDING_PAIN_POINT_LAST_DAY.slice(0, 4)}, after the 24 Nov sync: version C of the pain-point page took B's half, with an easier question, the privacy line under the film and v2's sections.`,
+    paused: true,
+    // The day B stopped (C went live at 01:10 Berlin), written out: not the readouts' last day.
+    outcome:
+      "Paused on 26 Nov 2026, not called. After the 24 Nov sync, version C of the pain-point page took B's half, with an easier question, the privacy line under the film and v2's sections.",
     arms: ["video", "pain_point"],
   },
   {
@@ -105,8 +118,7 @@ export const LANDING_TESTS: LandingTest[] = [
     from: LANDING_HERO_RESTART_DAY,
     to: LANDING_HERO_LAST_DAY,
     winner: "white_video",
-    outcome:
-      "Ended: the 10 Nov 2026 sync kept the video page, now the control of the pain-point page tests.",
+    outcome: `Ended ${day(LANDING_HERO_LAST_DAY)}. The 10 Nov 2026 sync kept the video page, which became the control of the pain-point page tests (#10, #12).`,
     arms: ["white_card", "white_video"],
   },
   {
@@ -115,7 +127,7 @@ export const LANDING_TESTS: LandingTest[] = [
     code: "#6 · run 1",
     from: LANDING_HERO_VIDEO_LAUNCH_DAY,
     to: addDays(LANDING_HERO_RESTART_DAY, -1),
-    outcome: `Run again from ${rangeLabel(LANDING_HERO_RESTART_DAY, LANDING_HERO_RESTART_DAY)}, when the video or question 1 moves onto a phone's first screen and both versions take the new copy.`,
+    outcome: `Ended ${day(addDays(LANDING_HERO_RESTART_DAY, -1))}. It ran again from ${day(LANDING_HERO_RESTART_DAY)} as #6, when the video or question 1 moved onto a phone's first screen and both versions took the new copy.`,
     arms: ["white_card", "white_video"],
   },
 ];
@@ -123,11 +135,11 @@ export const LANDING_TESTS: LandingTest[] = [
 /**
  * Each tested version's one name across AP-Analytics (this page and the Traffic page): what the
  * page is, then its version number as Slack's labels number it (attribution/server/labels.ts,
- * "Landing Page V3 (Video in Hero)"). The video page is V3 in both tests: #6's version B and
- * #10's version A are the same page, so they carry the same name (Marcus, 19 Nov 2026: the
- * presenter video and the video page read as two pages). In #10, A is the video page and B
- * Marcus's pain-point page; in #6, A had question 1 in the hero (the question card) and B the
- * video.
+ * "Landing Page V3 (Video in Hero)"). The video page is V3 in every test: #6's version B and
+ * the control (A) of #10 and #12 are the same page, so they carry the same name (Marcus, 19 Nov
+ * 2026: the presenter video and the video page read as two pages). In #10, B is Marcus's
+ * pain-point page, in #12 its version C; in #6, A had question 1 in the hero (the question card)
+ * and B the video.
  */
 export const LANDING_ARM_NAMES: ReadonlyMap<string, string> = new Map([
   ["video", "Video page (V3)"],
@@ -172,6 +184,18 @@ export function heroVideoWindow(from: string, to: string): { from: string; to: s
   return start > to ? null : { from: start, to };
 }
 
+/**
+ * A test's line under the tests table: its number and name, then its state, dated: running since
+ * its first day (with its decision date), or what became of it.
+ */
+export function testLine(t: LandingTest, today: string): string {
+  const due = t.decision
+    ? `; its decision ${t.decision < today ? "was" : "is"} due ${day(t.decision)}`
+    : "";
+  const state = t.to === null ? `Running since ${day(t.from)}${due}.` : t.outcome;
+  return [`${t.code} ${t.name}: ${state}`, t.note].filter(Boolean).join(" ");
+}
+
 /** The windows to read PostHog's per-arm engagement for: tests it tags reliably. */
 export function engagementWindows(
   from: string,
@@ -184,7 +208,7 @@ export function engagementWindows(
   });
 }
 
-export type ArmStatus = "Running" | "Winner" | "Ended";
+export type ArmStatus = "Running" | "Winner" | "Ended" | "Paused";
 
 export interface ArmRow {
   testKey: string;
@@ -273,6 +297,8 @@ export interface LandingPayload extends PageHead {
   tiles: Tile[];
   counts: LandingCounts;
   rows: ArmRow[];
+  /** Each test in the rows, one line: its number and name, then its state, dated. */
+  tests: string[];
   /** Why a test's bounce and time are blank: its PostHog read failed. */
   unread: string[];
   /** Every landing visit in the range together: the engagement table's last row. */
@@ -394,7 +420,14 @@ function armRow(
     test: test.name,
     label: `${role} · ${LANDING_ARM_NAMES.get(arm) ?? arm}`,
     arm,
-    status: test.to === null ? "Running" : test.winner === arm ? "Winner" : "Ended",
+    status:
+      test.to === null
+        ? "Running"
+        : test.paused
+          ? "Paused"
+          : test.winner === arm
+            ? "Winner"
+            : "Ended",
     from: w.from,
     to: w.to,
     visits,
@@ -535,6 +568,7 @@ export function buildLanding(input: {
 }): LandingPayload {
   const { facts, previous, filters: f, today, now } = input;
   const rows: ArmRow[] = [];
+  const tests: string[] = [];
   const unread: string[] = [];
   // "Free survey" sells the EUR 1.99 only through the report's gate: with it off and none sold,
   // the arms' pre-unlock rate is blank with why, as the tile's is.
@@ -571,6 +605,7 @@ export function buildLanding(input: {
       )
     ) as [ArmRow, ArmRow];
     rows.push(a, b);
+    tests.push(testLine(test, today));
     // A failed read is not a small sample: the table says which it was.
     if (ph && !ph.ok)
       unread.push(
@@ -595,6 +630,7 @@ export function buildLanding(input: {
     ...landingTiles(facts, previous, all, today, now, input.gateOn),
     notes,
     rows,
+    tests,
     unread,
     engagement:
       input.engagement === null

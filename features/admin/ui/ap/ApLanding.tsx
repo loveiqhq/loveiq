@@ -49,6 +49,7 @@ const STATUS: Record<ArmStatus, string> = {
   Running: "bg-ap-purple/10 text-ap-violet",
   Winner: "bg-ap-good/10 text-ap-good-ink",
   Ended: "bg-ap-track text-ap-muted",
+  Paused: "bg-ap-track text-ap-muted",
 };
 
 type MetricKey =
@@ -93,7 +94,29 @@ function shown(text: string): number {
   return s === undefined ? Number(m) : Number(m) * 60 + Number(s);
 }
 
-/** Shaded from best (green) to worst (red) among the rows shown, as the design shades it. */
+/**
+ * Each test's lowest and highest value as shown, per column: a test's versions are shaded
+ * against each other, never against another test's, which ran on other days.
+ */
+function spans(
+  rows: ArmRow[],
+  columns: Array<(r: ArmRow) => number | null>
+): Map<string, Array<[number, number] | null>> {
+  return new Map(
+    [...new Set(rows.map((r) => r.testKey))].map((key) => {
+      const mine = rows.filter((r) => r.testKey === key);
+      return [
+        key,
+        columns.map((value) => {
+          const vs = mine.map(value).filter((v): v is number => v !== null);
+          return vs.length ? [Math.min(...vs), Math.max(...vs)] : null;
+        }),
+      ];
+    })
+  );
+}
+
+/** Shaded from best (green) to worst (red) among a test's rows, as the design shades it. */
 function heat(t: number) {
   const bg =
     t >= 0.5
@@ -130,18 +153,16 @@ function TestsTable({ data }: { data: LandingPayload }) {
       return (x - y) * sort.dir;
     });
   }, [data.rows, sort, test, statusFilter]);
-  // Shaded among the variants shown, as the heading says: a filter re-shades the rest.
+  // Each test's versions shaded against each other, among the rows the filters leave.
   const ranges = useMemo(
     () =>
-      Object.fromEntries(
-        COLUMNS.map((c) => {
-          const vs = rows
-            .map((r) => r[c.key])
-            .filter((v): v is number => v !== null)
-            .map((v) => shown(cell(c.key, v)));
-          return [c.key, vs.length ? [Math.min(...vs), Math.max(...vs)] : null];
+      spans(
+        rows,
+        COLUMNS.map((c) => (r: ArmRow) => {
+          const v = r[c.key];
+          return v === null ? null : shown(cell(c.key, v));
         })
-      ) as Record<MetricKey, [number, number] | null>,
+      ),
     [rows]
   );
   const filterButton = (label: string) => (
@@ -165,7 +186,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
         id="h-tests"
         title="Tests and variants"
         info="landing.tests"
-        description="Each column is shaded from best (green) to worst (red) among the variants shown. Lower is better for bounce."
+        description="Each test's versions are shaded against each other, from best (green) to worst (red). Lower is better for bounce."
       />
       {filtering && data.rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-ap-body">
@@ -195,6 +216,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
               <option value="Running">Running</option>
               <option value="Winner">Winner</option>
               <option value="Ended">Ended</option>
+              <option value="Paused">Paused</option>
             </select>
           </label>
         </div>
@@ -202,19 +224,27 @@ function TestsTable({ data }: { data: LandingPayload }) {
       {data.rows.length === 0 ? (
         <p className="m-0 text-sm text-ap-muted">No landing test ran in this range.</p>
       ) : (
-        <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+        // A keyboard reaches what scrolls, as on the page's other tables.
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Landing tests and variants, scrolls sideways"
+          className="overflow-x-auto rounded-[14px] border border-ap-line"
+        >
           <div role="table" aria-label="Landing tests and variants" style={{ minWidth: 1040 }}>
+            {/* A heading's icons wrap under its words when the column is narrow, never into the
+                column beside it. */}
             <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
               <span
                 role="columnheader"
-                className="flex items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
+                className="flex flex-wrap items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
               >
                 Test · variant
                 {filterButton("Test · variant")}
               </span>
               <span
                 role="columnheader"
-                className="flex items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
+                className="flex flex-wrap items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
               >
                 Status
                 {filterButton("Status")}
@@ -226,7 +256,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
                   aria-sort={
                     sort?.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"
                   }
-                  className="flex items-center justify-end gap-1 px-3.5 py-2.5 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
+                  className="flex flex-wrap items-center justify-end gap-1 px-3.5 py-2.5 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
                 >
                   {c.label}
                   <Info k={c.info} label={c.label} />
@@ -260,9 +290,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
                 style={{ gridTemplateColumns: gtc }}
               >
                 <span role="cell" className="flex min-w-0 flex-col gap-0.5 px-3.5 py-2.5">
-                  <span className="truncate text-sm font-semibold text-ap-ink" title={r.test}>
-                    {r.test}
-                  </span>
+                  <span className="text-sm font-semibold text-ap-ink">{r.test}</span>
                   <span className="text-xs text-ap-muted">{r.label}</span>
                 </span>
                 <span role="cell" className="flex items-center px-3.5 py-3">
@@ -272,10 +300,10 @@ function TestsTable({ data }: { data: LandingPayload }) {
                     {r.status}
                   </span>
                 </span>
-                {COLUMNS.map((c) => {
+                {COLUMNS.map((c, i) => {
                   const v = r[c.key];
                   const text = cell(c.key, v);
-                  const range = ranges[c.key];
+                  const range = ranges.get(r.testKey)?.[i];
                   let style = {};
                   if (c.heat && v !== null && range) {
                     const [mn, mx] = range;
@@ -298,6 +326,16 @@ function TestsTable({ data }: { data: LandingPayload }) {
               </div>
             ))}
           </div>
+        </div>
+      )}
+      {/* Each test's number and state, dated, with what became of it. */}
+      {data.tests.length > 0 && (
+        <div className="flex flex-col gap-1.5 text-xs leading-relaxed text-ap-muted">
+          {data.tests.map((t) => (
+            <p key={t} className="m-0">
+              {t}
+            </p>
+          ))}
         </div>
       )}
       {data.unread.length > 0 && (
@@ -483,14 +521,15 @@ function engagementText(i: number, v: number | null): string {
 
 function EngagementTable({ data }: { data: LandingPayload }) {
   const rows = data.rows;
-  // Shaded among the variants, best green to worst red; lower is better for bounce.
-  const ranges = ENG_COLUMNS.map((_, i) => {
-    const vs = rows
-      .map((r) => engagementValues(r)[i])
-      .filter((v): v is number => v !== null && v !== undefined)
-      .map((v) => shown(engagementText(i, v)));
-    return vs.length ? ([Math.min(...vs), Math.max(...vs)] as const) : null;
-  });
+  // Each test's versions shaded against each other, best green to worst red; lower is better
+  // for bounce.
+  const ranges = spans(
+    rows,
+    ENG_COLUMNS.map((_, i) => (r: ArmRow) => {
+      const v = engagementValues(r)[i];
+      return v === null || v === undefined ? null : shown(engagementText(i, v));
+    })
+  );
   const e = data.engagement;
   const avg: Array<number | null> | null =
     e && e.ok
@@ -505,7 +544,7 @@ function EngagementTable({ data }: { data: LandingPayload }) {
         id="h-engage"
         title="Engagement per landing page"
         info="landing.engagement"
-        description="Bounce, time on page, CTA clicks and how far visitors scroll. Each column is shaded from best (green) to worst (red)."
+        description="Bounce, time on page, CTA clicks and how far visitors scroll. Each test's versions are shaded against each other, from best (green) to worst (red)."
       />
       {rows.length === 0 && !avg ? (
         <p className="m-0 text-sm text-ap-muted">No landing test ran in this range.</p>
@@ -558,14 +597,12 @@ function EngagementTable({ data }: { data: LandingPayload }) {
                   style={{ gridTemplateColumns: gtc }}
                 >
                   <span role="cell" className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5">
-                    <span className="truncate text-[13px] font-bold text-ap-ink" title={r.test}>
-                      {r.test}
-                    </span>
+                    <span className="text-[13px] font-bold text-ap-ink">{r.test}</span>
                     <span className="text-xs text-ap-muted">{r.label}</span>
                   </span>
                   {values.map((v, i) => {
                     const text = engagementText(i, v);
-                    const range = ranges[i];
+                    const range = ranges.get(r.testKey)?.[i];
                     let style = {};
                     if (v !== null && range) {
                       const [mn, mx] = range;

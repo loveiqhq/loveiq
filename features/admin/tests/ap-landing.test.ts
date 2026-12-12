@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,6 +39,7 @@ import {
   heroVideoWindow,
   LANDING_TESTS,
   PAY_TO_START_LAST_DAY,
+  testLine,
   testWindow,
 } from "@features/admin/server/ap/landing";
 import {
@@ -429,10 +430,10 @@ describe("buildLanding", () => {
       armEngagement: {},
       engagement: null,
     });
-    // B's test has a last day (paused on 26 Nov 2026), so it reads as ended over the days it ran.
+    // B's test has a last day: paused on 26 Nov 2026 (the registry's word), not ended or called.
     expect(p.rows.map((r) => [r.testKey, r.label, r.status, r.visits])).toEqual([
-      ["pain-point", "Control · Video page (V3)", "Ended", 80],
-      ["pain-point", "Variant · Pain-point page (V4)", "Ended", 90],
+      ["pain-point", "Control · Video page (V3)", "Paused", 80],
+      ["pain-point", "Variant · Pain-point page (V4)", "Paused", 90],
     ]);
   });
 
@@ -980,6 +981,148 @@ describe("the landing page's screen", () => {
     // The sidebar's "Assessment page" link lands on this table.
     expect(document.getElementById("assessment-page")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/);
+  });
+});
+
+describe("what the page says about each test, dated", () => {
+  afterEach(cleanup);
+  /** The page over 12 Nov – 11 Dec 2026 as read on 12 Dec: #12 running, #10 paused. */
+  const decemberPage = (over: Partial<Parameters<typeof buildLanding>[0]> = {}) =>
+    buildLanding({
+      facts: factsFixture({
+        from: "2026-11-12",
+        to: "2026-12-11",
+        asOf: "2026-12-12",
+        visits: [
+          { day: "2026-11-20", arm: "video", src: null, n: 100 },
+          { day: "2026-11-20", arm: "pain_point", src: null, n: 100 },
+          { day: "2026-11-28", arm: "video", src: null, n: 100 },
+          { day: "2026-11-28", arm: "pain_point_c", src: null, n: 100 },
+        ],
+        starts: [
+          ["2026-11-20", "video", 20],
+          ["2026-11-20", "pain_point", 15],
+          ["2026-11-28", "video", 10],
+          ["2026-11-28", "pain_point_c", 10],
+        ].map(([day, arm, n]) => ({
+          day: day as string,
+          known: true,
+          src: null,
+          med: null,
+          ads: false,
+          arm: arm as string,
+          device: null,
+          finished: false,
+          camp: null,
+          term: null,
+          cq: null,
+          email: false,
+          n: n as number,
+        })),
+        subs: [],
+        money: [],
+      }),
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-11-12", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      today: "2026-12-12",
+      now: new Date("2026-12-12T10:00:00Z"),
+      armEngagement: {},
+      engagement: null,
+      ...over,
+    });
+
+  it("names each test by its registry number, running since its first day or ended, dated", () => {
+    const p = decemberPage();
+    expect(p.tests).toEqual([
+      "#12 Pain-point page C vs. video page: Running since 27 Nov 2026; its decision was due 11 Dec 2026. Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
+      "#10 Pain-point page vs. video page: Paused on 26 Nov 2026, not called. After the 24 Nov sync, version C of the pain-point page took B's half, with an easier question, the privacy line under the film and v2's sections.",
+    ]);
+    // The registry's own words: #12 runs, #10 is paused (never "Ended", never called).
+    expect(p.rows.map((r) => [r.testKey, r.status])).toEqual([
+      ["pain-point-c", "Running"],
+      ["pain-point-c", "Running"],
+      ["pain-point", "Paused"],
+      ["pain-point", "Paused"],
+    ]);
+    // On or before its decision date, the decision is still due.
+    expect(testLine(test("pain-point-c"), "2026-12-11")).toContain(
+      "Running since 27 Nov 2026; its decision is due 11 Dec 2026."
+    );
+    expect(testLine(test("hero"), "2026-12-12")).toBe(
+      "#6 Video page vs. question card: Ended 11 Nov 2026. The 10 Nov 2026 sync kept the video page, which became the control of the pain-point page tests (#10, #12)."
+    );
+    expect(testLine(test("hero-first-run"), "2026-12-12")).toMatch(
+      /^#6 · run 1 Video page vs\. question card · first run \(7–13 Oct\): Ended 13 Oct 2026\. It ran again from 14 Oct 2026 as #6, when /
+    );
+  });
+
+  it("writes every ended or paused test in the past tense, from its date", () => {
+    for (const t of LANDING_TESTS.filter((x) => x.to !== null)) {
+      expect(t.outcome, t.key).toMatch(
+        /^(Ended \d{1,2} [A-Z][a-z]{2} 2026\. |Paused on \d{1,2} [A-Z][a-z]{2} 2026, )/
+      );
+      expect(t.outcome, t.key).not.toMatch(/\b(running|live|yet|day \d|watch|needed to call)\b/i);
+    }
+    // The running test has no outcome to show yet, only its dates.
+    expect(test("pain-point-c").outcome).toBeUndefined();
+    expect(test("pain-point-c").decision).toBe("2026-12-11");
+  });
+
+  it("shows each test's line under the table, and a Paused pill and filter", () => {
+    screenData.payload = decemberPage();
+    render(createElement(ApLanding));
+    const card = document.getElementById("tests")!;
+    for (const line of (screenData.payload as { tests: string[] }).tests)
+      expect(within(card).getByText(line)).toBeTruthy();
+    const table = within(card).getByRole("table", { name: "Landing tests and variants" });
+    expect(within(table).getAllByText("Paused")).toHaveLength(2);
+    fireEvent.click(within(card).getByRole("button", { name: "Filter Status" }));
+    const options = within(card)
+      .getAllByRole("combobox")
+      .flatMap((s) => [...s.querySelectorAll("option")].map((o) => o.textContent));
+    expect(options).toContain("Paused");
+  });
+
+  it("shades each test's versions against each other, never against another test's days", () => {
+    screenData.payload = decemberPage();
+    render(createElement(ApLanding));
+    const table = screen.getByRole("table", { name: "Landing tests and variants" });
+    // Start CVR, the third figure: #12's two versions tie at 10%, #10's run 20% against 15%.
+    const startCvr = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => {
+        const shade = within(r).getAllByRole("cell")[3]!.firstElementChild as HTMLElement;
+        return [shade.textContent, shade.style.color];
+      });
+    expect(startCvr).toEqual([
+      // A tie is no better or worse: plain ink, though another test's versions did better.
+      ["10.0%", "rgb(22, 16, 33)"],
+      ["10.0%", "rgb(22, 16, 33)"],
+      ["20.0%", "rgb(31, 92, 66)"],
+      ["15.0%", "rgb(166, 39, 0)"],
+    ]);
+  });
+
+  it("lets a keyboard reach the tests table's scroller, and wraps names and headings in place", () => {
+    screenData.payload = decemberPage();
+    render(createElement(ApLanding));
+    const region = screen.getByRole("region", {
+      name: "Landing tests and variants, scrolls sideways",
+    });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("overflow-x-auto");
+    const table = within(region).getByRole("table", { name: "Landing tests and variants" });
+    // A narrow column wraps its heading's icons under its words, never into the next column.
+    for (const h of within(table).getAllByRole("columnheader")) expect(h).toHaveClass("flex-wrap");
+    // The test's name wraps rather than being cut off ("Pain-point page C vs. vi…").
+    const name = within(within(table).getAllByRole("row")[1]!).getAllByRole("cell")[0]!
+      .firstElementChild!;
+    expect(name.textContent).toBe("Pain-point page C vs. video page");
+    expect(name).not.toHaveClass("truncate");
   });
 });
 
