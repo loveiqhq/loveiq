@@ -1,6 +1,7 @@
 /**
- * The Survey 2.0 test (registry #14) in AP-Analytics: counted from its switch-on, in the halves
- * the runs were actually asked (their order, read from their questions), buyers and the team out.
+ * The Survey 2.0 test (registry #14) in AP-Analytics: read from its switch-on to the range's last
+ * day, whatever the range's first, in the halves the runs were actually asked (their order, read
+ * from their questions), buyers and the team out.
  */
 import { describe, expect, it } from "vitest";
 
@@ -11,7 +12,7 @@ import { askedQuestions } from "@features/admin/server/dropoff-weekly";
 import { fields } from "@features/admin/ui/ap/fields/survey";
 import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
 import { addDays } from "@features/admin/server/ap/days";
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -209,7 +210,6 @@ const blockOf = (over: Partial<Parameters<typeof buildSurvey2Test>[0]> = {}) =>
     rows: ROWS,
     expert: EXPERT,
     blocked: null,
-    from: "2026-11-28",
     to: "2026-12-02",
     // Four days after the switch-on.
     now: START + 96 * HOUR,
@@ -220,7 +220,8 @@ describe("the Survey 2.0 test's readout", () => {
   const b = blockOf()!;
 
   it("reads each half's runs that answered question 1, those that finished, and Survey 2.0 against today's", () => {
-    expect(b.since).toBe("Since 28 Nov 2026, 18:01 · live");
+    // A running test: its registry number, since when, and the day it is read to.
+    expect(b.since).toBe("#14 · Running since 28 Nov 2026, 18:01 · counted to 2 Dec 2026");
     expect(b.readout!.rows.map((r) => [r.label, ...r.values.slice(0, 3)])).toEqual([
       ["Control · today's survey", 400, 260, 0.65],
       ["Variant · Survey 2.0", 400, 300, 0.75],
@@ -258,7 +259,7 @@ describe("the Survey 2.0 test's readout", () => {
     ).toBe("The questions could not be read.");
     expect(
       blockOf({ questions: { survey2: null, survey2Test: null, blocked: null } })!.readoutWhy
-    ).toBe("No Survey 2.0 runs in this range yet.");
+    ).toBe("No Survey 2.0 runs by the end of this range.");
     expect(
       blockOf({
         questions: { survey2: { rows: [], people: 3 }, survey2Test: null, blocked: null },
@@ -279,17 +280,22 @@ describe("what the Survey 2.0 test is read beside", () => {
 
   it("crosses the pre-unlock with the price test's halves: what each paid first, per finisher", () => {
     expect(b.pre!.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["Today's survey · €1.99", 1, 1, 1, 1.99],
-      ["Today's survey · choose your price", 2, 1, 0.5, 3.495],
-      ["Survey 2.0 · €1.99", 1, 0, 0, 0],
-      ["Survey 2.0 · choose your price", 1, 1, 1, 19.99],
+      ["Today's survey · €1.99 page (#13)", 1, 1, 1, 1.99],
+      ["Today's survey · Choose your price (#13)", 2, 1, 0.5, 3.495],
+      ["Survey 2.0 · €1.99 page (#13)", 1, 0, 0, 0],
+      ["Survey 2.0 · Choose your price (#13)", 1, 1, 1, 19.99],
     ]);
+    // The ended test says so, with its outcome; the picker test isn't counting yet.
+    expect(b.pre!.note).toBe(
+      "#13, the €1.99 page against Choose your price, ended 9 Dec 2026, 03:30 (Choose your price won): its rows count what was paid before then."
+    );
   });
 
-  // Marcus, 7 Dec 2026: the picker test's halves are read here too, each test's halves only in
-  // a range that reaches it (the price test ended when the picker test began).
-  it("crosses the pre-unlock with the picker test's halves in a range that reaches it", () => {
-    const pickerDay = reportingDay(new Date(Date.parse(GATE_PICKER_START_AT)));
+  // Marcus, 7 Dec 2026: the picker test's halves (#1015) are read here too, as Payment counts them:
+  // only the readers who finished from its count's start (the release of 11 Dec 2026, 22:24 Berlin).
+  it("crosses the pre-unlock with the picker test's halves, from its count's start", () => {
+    const count = Date.parse(GATE_PICKER_COUNT_FROM_AT);
+    const countDay = reportingDay(new Date(count));
     const rows = ROWS.map((r) =>
       r.id === 2
         ? { ...r, utm_tracker: priced("choose_399") }
@@ -297,31 +303,56 @@ describe("what the Survey 2.0 test is read beside", () => {
           ? { ...r, utm_tracker: priced("choose_199") }
           : r
     );
-    expect(blockOf({ rows, to: pickerDay })!.pre!.rows.map((r) => r.label)).toEqual([
-      "Today's survey · €1.99",
-      "Today's survey · choose your price",
-      "Today's survey · €1.99 version",
-      "Today's survey · €3.99 version",
-      "Survey 2.0 · €1.99",
-      "Survey 2.0 · choose your price",
-      "Survey 2.0 · €1.99 version",
-      "Survey 2.0 · €3.99 version",
+    const labels = (to: string) => blockOf({ rows, to })!.pre!.rows.map((r) => r.label);
+    const thirteen = (half: string) => [
+      `${half} · €1.99 page (#13)`,
+      `${half} · Choose your price (#13)`,
+    ];
+    const picker = (half: string) => [
+      `${half} · €1.99 version (#1015)`,
+      `${half} · €3.99 version (#1015)`,
+    ];
+    // The day before its count starts, only the price test's halves.
+    expect(labels(addDays(countDay, -1))).toEqual([
+      ...thirteen("Today's survey"),
+      ...thirteen("Survey 2.0"),
+    ]);
+    expect(labels(countDay)).toEqual([
+      ...thirteen("Today's survey"),
+      ...picker("Today's survey"),
+      ...thirteen("Survey 2.0"),
+      ...picker("Survey 2.0"),
     ]);
     // The price test's halves count no payment from the picker test's start, as its section.
     const START_MS = Date.parse(GATE_PICKER_START_AT);
     const paidLate = SUBS.map((s) =>
       s.id === 1 ? { ...s, pays: [[Math.floor(START_MS / 1000) + 60, 1.99, "initial"]] } : s
     ) as typeof SUBS;
-    const reached = blockOf({ subs: paidLate, to: pickerDay })!.pre!.rows;
-    expect(reached.find((r) => r.label === "Today's survey · €1.99")!.values).toEqual([1, 0, 0, 0]);
-    const after = addDays(pickerDay, 1);
-    const later = blockOf({ rows, from: after, to: after })!;
-    expect(later.pre!.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["Today's survey · €1.99 version", 0, 0, null, null],
-      ["Today's survey · €3.99 version", 1, 1, 1, 6.99],
-      ["Survey 2.0 · €1.99 version", 1, 0, 0, 0],
-      ["Survey 2.0 · €3.99 version", 0, 0, null, null],
+    const reached = blockOf({ subs: paidLate, to: countDay })!.pre!.rows;
+    expect(reached.find((r) => r.label === "Today's survey · €1.99 page (#13)")!.values).toEqual([
+      1, 0, 0, 0,
     ]);
+    // A picker half's reader counts only once they finished from its count's start.
+    const at = (ms: number) => new Date(ms).toISOString();
+    const subs = SUBS.map((s) =>
+      s.id === 2
+        ? { ...s, at: at(count + 60_000) }
+        : s.id === 6
+          ? { ...s, at: at(count - 60_000) }
+          : s
+    );
+    const later = blockOf({ rows, subs, to: countDay })!;
+    expect(
+      later.pre!.rows.filter((r) => r.label.endsWith("(#1015)")).map((r) => [r.label, ...r.values])
+    ).toEqual([
+      ["Today's survey · €1.99 version (#1015)", 0, 0, null, null],
+      ["Today's survey · €3.99 version (#1015)", 1, 1, 1, 6.99],
+      ["Survey 2.0 · €1.99 version (#1015)", 0, 0, null, null],
+      ["Survey 2.0 · €3.99 version (#1015)", 0, 0, null, null],
+    ]);
+    expect(later.pre!.note).toBe(
+      "#13, the €1.99 page against Choose your price, ended 9 Dec 2026, 03:30 (Choose your price won): its rows count what was paid before then. #1015, today's picker against the €3.99 one, counts readers who finished from 11 Dec 2026, 22:24."
+    );
   });
 
   it("gives every figure an info card", () => {

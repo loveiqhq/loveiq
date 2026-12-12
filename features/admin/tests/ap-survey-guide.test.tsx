@@ -261,6 +261,18 @@ describe("the short guide on the Survey page", () => {
     expect(page(guide).guide!.allSince).toBeNull();
   });
 
+  it("tells the intro wizard since when every run sees the guide in its place, once the range reaches it", () => {
+    // On since 24 Nov (Berlin): the range's one day reaches it.
+    expect(page(guide, { allSince: "2026-11-24T08:00:00Z" }).intro.replacedOn).toBe("24 Nov 2026");
+    // On from 25 Nov in Berlin: after the range's last day.
+    expect(page(guide, { allSince: "2026-11-24T23:30:00Z" }).intro.replacedOn).toBeNull();
+    expect(page(guide).intro.replacedOn).toBeNull();
+    // The intro's opening card no longer shares the guide's name.
+    expect(page(guide).intro.cards[0]!.purpose).toBe(
+      "Opening card; start with Continue or a tap on the silhouette"
+    );
+  });
+
   it("is not there for a range without the guide", () => {
     expect(page(null).guide).toBeNull();
     expect(page([]).guide).toBeNull();
@@ -378,10 +390,54 @@ describe("the Survey page's short guide section", () => {
     }
   });
 
-  it("lists the guide's cards in a table of their own", () => {
+  it("says the intro wizard was replaced, once the range reaches the day every run saw the guide", () => {
+    payload = page(guide, { allSince: "2026-11-24T08:00:00Z", beforeAll: null });
+    try {
+      render(<ApSurvey />);
+      const intro = within(screen.getByRole("region", { name: "Intro wizard" }));
+      expect(intro.getByText("Replaced by the short guide on 24 Nov 2026")).toBeInTheDocument();
+      expect(
+        intro.getByText(/^Every run sees the short guide \(above\) in its place since 24 Nov 2026/)
+      ).toBeInTheDocument();
+    } finally {
+      payload = page(guide);
+      cleanup();
+    }
+    // Before that day, nothing replaced it yet.
+    render(<ApSurvey />);
+    const intro = within(screen.getByRole("region", { name: "Intro wizard" }));
+    expect(intro.queryByText(/^Replaced by the short guide/)).toBeNull();
+  });
+
+  it("says up to when the engagement column's clicks are read", () => {
+    const base = page(guide);
+    const clicks = {
+      ...{ opened: 10, skipped: 1, agreed: 8, returned: 1, trust: 1, terms: 1 },
+      ...{ answered: 7, reachedQ1: 7, silhouette: 2, until: "28 Nov 2026, 18:01" },
+    };
+    payload = { ...base, intro: { ...base.intro, clicks: { ok: true, value: clicks } } };
+    try {
+      render(<ApSurvey />);
+      expect(
+        screen.getByText(/^Engagement on card is PostHog's clicks to 28 Nov 2026, 18:01, when/)
+      ).toBeInTheDocument();
+    } finally {
+      payload = page(guide);
+    }
+  });
+
+  it("lists the guide's cards in a table of their own, with no engagement column to fill", () => {
     render(<ApSurvey />);
     const table = screen.getByRole("table", { name: "Short guide cards" });
+    const head = within(table).getAllByRole("row")[0]!;
+    expect(within(head).queryByText("Engagement on card")).toBeNull();
+    expect(
+      within(
+        within(screen.getByRole("table", { name: "Intro wizard cards" })).getAllByRole("row")[0]!
+      ).getByText("Engagement on card")
+    ).toBeInTheDocument();
     const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows.every((r) => within(r).getAllByRole("cell").length === 7)).toBe(true);
     expect(rows.map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
       expect.stringContaining("Card 1 · Three rules to increase your report quality"),
       expect.stringContaining("Card 2 · Answer from the perspective of today"),

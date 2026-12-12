@@ -390,7 +390,27 @@ export interface SurveyIntroClicks {
   reachedQ1: number;
   /** Tapped the silhouette on the intro card (it has no text, only its aria-label). */
   silhouette: number;
+  /** Set when the read stopped before the range's end, at the short guide's start (GUIDE_FROM). */
+  until?: string;
 }
+
+/**
+ * When the short guide began to take the intro's place on the survey page: Survey 2.0's runs see
+ * it from its switch-on, and every run since 11 Dec 2026 (survey_guide_all). It has its own Skip
+ * Intro, Trust Zone link and consent on the same page, and PostHog can't tell its visits from the
+ * intro's: with them, the intro's silhouette taps read 2.4% of the visits from 28 Nov to 11 Dec
+ * against 4.2% from 12 to 28 Nov. So the intro's clicks are read up to then.
+ */
+const GUIDE_FROM = new Date(SURVEY_2_TEST_START);
+/** "28 Nov 2026, 18:01", as the page says when the intro's clicks stop. */
+const GUIDE_FROM_LABEL = GUIDE_FROM.toLocaleString("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Berlin",
+});
 
 /**
  * Sessions on the survey page and what they clicked in the intro: the silhouette, Skip Intro,
@@ -398,13 +418,20 @@ export interface SurveyIntroClicks {
  * question. PostHog's autocapture names a button by its text (or its aria-label in the
  * elements chain), so a renamed button needs this list too.
  * The report's pre-wizard runs on the same page with its own Skip Intro (class wz-skip), so
- * that one is left out here and counted for the report page.
+ * that one is left out here and counted for the report page. Read up to the short guide's start
+ * (GUIDE_FROM), whose visits PostHog can't tell apart; a range from then on has none to read.
  */
 export async function fetchSurveyIntroClicks(
   from: string,
   to: string
 ): Promise<PostHogResult<SurveyIntroClicks>> {
-  const { since, until } = windowOf({ from, to });
+  const { since, until: end } = windowOf({ from, to });
+  const until = end > GUIDE_FROM ? GUIDE_FROM : end;
+  if (until <= since)
+    return {
+      ok: false,
+      error: `From ${GUIDE_FROM_LABEL} the short guide began to take the intro's place, and PostHog can't tell its clicks from the intro's: pick a range that starts before then.`,
+    };
   const q = `
     SELECT uniqExact($session_id) AS opened,
            uniqExactIf($session_id, properties.$el_text = 'Skip Intro' AND elements_chain NOT LIKE '%wz-skip%') AS skipped,
@@ -437,6 +464,7 @@ export async function fetchSurveyIntroClicks(
       answered: answered ?? 0,
       reachedQ1: reachedQ1 ?? 0,
       silhouette: silhouette ?? 0,
+      ...(until < end ? { until: GUIDE_FROM_LABEL } : {}),
     },
   };
 }
@@ -471,6 +499,17 @@ export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
   desire: "2026-11-18",
   reportMap: "2026-11-17",
   [MISS_OUT_SHEET]: SHEETS_FROM,
+};
+
+/**
+ * The last day (Berlin) each sheet that opens for nobody now opened on the live site, from
+ * PostHog's last survey_sheet_shown: the halfway sheet, taken out for everyone on 26 Nov 2026
+ * (RETIRED_SHEETS), and the report map, which tells what €1.99 opens and stopped when every reader
+ * began to choose a price (#967, 9 Dec 2026). A range from the next day has nothing of them.
+ */
+export const SHEET_LAST_DAYS: Readonly<Partial<Record<ApSheetId, string>>> = {
+  halfway: "2026-11-26",
+  reportMap: "2026-12-09",
 };
 const isApSheetId = (value: unknown): value is ApSheetId =>
   typeof value === "string" && (AP_SHEET_IDS as readonly string[]).includes(value);
