@@ -50,10 +50,10 @@ const TEST_OF: Record<string, number> = {
 };
 
 /**
- * Ended in the registry, with no end in code yet: AP › Payment's fix of #11 adds
- * GATE_REVEAL_END_AT. The last test below fails once it lands, to take it out of here.
+ * Ended in the registry, with no end in code yet (none today). The last test below fails once an
+ * end lands, to take its start out of here.
  */
-const END_TO_COME = new Set(["GATE_REVEAL_START_AT"]);
+const END_TO_COME = new Set<string>();
 
 /**
  * A start's end in code, named as its start is: GATE_PICKER_START_AT ends at GATE_PICKER_END_AT,
