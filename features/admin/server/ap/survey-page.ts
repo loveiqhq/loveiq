@@ -42,7 +42,12 @@ import {
   type SurveySheetsByOrder,
 } from "./posthog";
 import type { SurveyQuestions } from "./survey";
-import { buildSurvey2Test, type Survey2Readout, type Survey2Row } from "./survey2-test";
+import {
+  buildSurvey2Test,
+  SURVEY_2_DAY,
+  type Survey2Read,
+  type Survey2Readout,
+} from "./survey2-test";
 import type { SurveySheetId } from "@features/survey/surveySheets";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -125,7 +130,10 @@ export interface SurveyPayload extends PageHead {
   guide: { cards: IntroCard[]; tiles: Tile[]; allSince: string | null } | null;
   questions: SurveyQuestions | null;
   questionsError: string | null;
-  /** The Survey 2.0 test's readout and what it is read beside, once the range reaches its switch-on. */
+  /**
+   * The Survey 2.0 test's readout and what it is read beside, once the range reaches its switch-on:
+   * from that day to the range's last, whatever the range's first.
+   */
   survey2Readout: Survey2Readout | null;
   /**
    * The sheets between the questions (Mark's Survey copy board, 17 Nov 2026): which are
@@ -423,8 +431,8 @@ export function buildSurveyPage(input: {
    * before every run saw the guide (null: not needed, or not read).
    */
   beforeAll?: { intro: IntroFact[]; guide: IntroFact[] | null } | null;
-  /** The Survey 2.0 test's finishers and their expert answers (readSurvey2); null parts: unread. */
-  survey2?: { rows: Survey2Row[] | null; expert: Map<number, string> | null } | null;
+  /** The Survey 2.0 test's reads from its switch-on's day (readSurvey2Test); null parts: unread. */
+  survey2?: Survey2Read | null;
 }): SurveyPayload {
   const { filters: f, today, now } = input;
   // The intro's rows are the intro's visitors' (and the landing card's): ap_facts counts every
@@ -628,13 +636,13 @@ export function buildSurveyPage(input: {
     questions: input.questions,
     questionsError: input.questionsError,
     survey2Readout: buildSurvey2Test({
-      questions: input.questions,
-      questionsError: input.questionsError,
-      subs: mine,
-      rows: input.survey2?.rows ?? null,
+      questions: input.survey2?.questions ?? null,
+      questionsError: input.survey2?.questions ? null : "The questions could not be read.",
+      subs: input.survey2?.facts ? subsIn(input.survey2.facts, scope) : [],
+      // Without the finishers' facts nobody can be placed: blank, never noughts.
+      rows: input.survey2?.facts ? input.survey2.rows : null,
       expert: input.survey2?.expert ?? null,
-      blocked: demoBlocked,
-      from: f.from,
+      blocked: peopleBlocked(scope, SURVEY_2_DAY),
       to: f.to,
       now: now.getTime(),
     }),

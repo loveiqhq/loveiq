@@ -179,6 +179,13 @@ const payload = buildSurveyPage({
   questions: pageQuestions,
   questionsError: null,
   introClicks: null,
+  // The Survey 2.0 test's own reads, from its switch-on's day (here the same runs).
+  survey2: {
+    questions: pageQuestions,
+    facts: factsFixture({ from: "2026-11-28", to: "2026-11-29" }),
+    rows: [],
+    expert: new Map(),
+  },
 });
 
 const view = { payload };
@@ -271,7 +278,9 @@ describe("the Survey page with Survey 2.0 runs", () => {
   it("reads the Survey 2.0 test in its own section, each half against the other", () => {
     render(<ApSurvey />);
     const card = within(screen.getByRole("region", { name: "Survey 2.0 test" }));
-    expect(card.getByText("Since 28 Nov 2026, 18:01 · live")).toBeInTheDocument();
+    expect(
+      card.getByText("#14 · Running since 28 Nov 2026, 18:01 · counted to 29 Nov 2026")
+    ).toBeInTheDocument();
     const rows = within(card.getByRole("table", { name: "Survey 2.0 test" })).getAllByRole("row");
     expect(rows.slice(1).map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
       "Control · today's survey",

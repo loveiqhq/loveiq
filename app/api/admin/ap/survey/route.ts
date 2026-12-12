@@ -25,7 +25,7 @@ import {
   guideCompareRange,
   type Benchmark,
 } from "@features/admin/server/ap/survey-page";
-import { readSurvey2 } from "@features/admin/server/ap/survey2-test";
+import { readSurvey2Test } from "@features/admin/server/ap/survey2-test";
 import { addDays } from "@features/admin/server/dropoff-weekly";
 import { enabledSurveySheets } from "@features/survey/server/sheetSwitches";
 import { reportingDay } from "@shared/time/reporting-day";
@@ -90,8 +90,9 @@ export async function GET(request: Request) {
       fetchGuideFacts(filters.from, filters.to),
       cmp && !beforeData(cmp) ? fetchGuideFacts(cmp.from, cmp.to) : Promise.resolve(null),
       fetchGuideAllSince(),
-      // The Survey 2.0 test's finishers: their version, opt-in, price-test half and expert answer.
-      readSurvey2(filters.from, filters.to),
+      // The Survey 2.0 test from its switch-on to the range's end, whatever the range's start: its
+      // runs, its finishers (their version, opt-in, price-test half and expert answer).
+      readSurvey2Test(filters, scope),
     ]);
     // Once the range reaches the day every run began to see the guide, its tiles read the intro
     // wizard's figures from as many days just before that day (null: not needed, or unreadable).
