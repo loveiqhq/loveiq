@@ -19,6 +19,7 @@ import {
   type Unit,
   pctDigits,
 } from "@features/admin/server/ap/format";
+import { DATA_START } from "@features/admin/server/ap/filters";
 
 import { Info, type TrendSource, type Worked } from "./field-info";
 import { IndexHover } from "./hover";
@@ -1129,7 +1130,10 @@ export function RangeLine({
         {withRange && <LiveBadge dot />}
         <span>
           {withRange &&
-            `Figures below: ${data.range.label}${data.compare ? ` vs ${data.compare.label}` : ""} · `}
+            `Figures below: ${data.range.label}${
+              // A comparison that ends before the first day with data compares with nothing.
+              data.compare && data.compare.to >= DATA_START ? ` vs ${data.compare.label}` : ""
+            } · `}
           {sources} · updated {at}
           {trend ? ` · trend lines: ${lowerFirst(trend)}` : ""}
         </span>

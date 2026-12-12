@@ -22,8 +22,45 @@ vi.mock("@features/admin/ui/ap/field-info", () => ({
 }));
 
 import ApShell from "@features/admin/ui/ap/ApShell";
+import { RangeLine } from "@features/admin/ui/ap/kit";
+import { activeKey, NAV } from "@features/admin/ui/ap/nav";
 
 afterEach(cleanup);
+
+it("highlights the data source the catalog shows, Search Console too", () => {
+  expect(activeKey("/admin/ap/sources", "ga4")).toBe("s-ga");
+  expect(activeKey("/admin/ap/sources", "gsc")).toBe("s-gsc");
+  expect(activeKey("/admin/ap/sources", null)).toBe("sources");
+  expect(activeKey("/admin/ap/explorer", "ga4")).toBe("explorer");
+  const items = NAV.flatMap((g) => g.items);
+  expect(items.find((i) => i.key === "s-gsc")?.href).toBe("/admin/ap/sources?source=gsc");
+});
+
+it("names no period before the first day with data", () => {
+  const base = {
+    range: { from: "2026-03-21", to: "2026-12-11", label: "21 Mar – 11 Dec 2026" },
+    generatedAt: "2026-12-12T09:00:00Z",
+    notes: [],
+  };
+  const { rerender } = render(
+    <RangeLine
+      data={{
+        ...base,
+        compare: { from: "2025-06-28", to: "2026-03-20", label: "28 Jun 2025 – 20 Mar 2026" },
+      }}
+    />
+  );
+  expect(screen.getByText(/Figures below/).textContent).not.toContain(" vs ");
+  rerender(
+    <RangeLine
+      data={{
+        ...base,
+        compare: { from: "2026-03-21", to: "2026-06-30", label: "21 Mar – 30 Jun 2026" },
+      }}
+    />
+  );
+  expect(screen.getByText(/Figures below/).textContent).toContain(" vs 21 Mar – 30 Jun 2026");
+});
 
 it("is where the site's Skip to main content link lands", () => {
   render(

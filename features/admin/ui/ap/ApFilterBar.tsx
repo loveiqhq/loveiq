@@ -371,7 +371,7 @@ export default function ApFilterBar({
               >
                 {FUNNELS.map((f) => (
                   <option key={f.value} value={f.value} disabled={"live" in f && !f.live}>
-                    {"live" in f && !f.live ? `${f.label} (on the Pay to start page)` : f.label}
+                    {"live" in f && !f.live ? `${f.label} (retired 27 Nov 2026)` : f.label}
                   </option>
                 ))}
               </select>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import posthog from "posthog-js";
 import { useMemo, useState } from "react";
 
@@ -89,7 +89,7 @@ export default function ApSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const { query } = useApFilters();
-  const active = activeKey(pathname);
+  const active = activeKey(pathname, useSearchParams().get("source"));
   const [search, setSearch] = useState("");
   const { status, error: statusError } = useApStatus();
 
@@ -192,7 +192,9 @@ export default function ApSidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       ))}
 
-      <div className="mt-auto flex flex-col gap-2.5 border-t border-ap-line px-2.5 pt-3.5 text-xs text-ap-body">
+      {/* Pinned to the bottom of the sidebar on wide screens, so the status and Sign out stay in
+          view however long the menu is. */}
+      <div className="mt-auto flex flex-col gap-2.5 border-t border-ap-line bg-white px-2.5 pt-3.5 text-xs text-ap-body lg:sticky lg:bottom-0 lg:pb-3">
         {statusError && <span className="text-ap-bad-ink">Status unavailable: {statusError}</span>}
         <span className="flex items-center gap-2">
           <Dot health={status ? (status.production.ok ? "ok" : "down") : null} />

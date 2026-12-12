@@ -48,9 +48,11 @@ const CACHE_MS = 5 * 60_000;
 let staffCache: { at: number; ids: Promise<string[] | null> } | null = null;
 
 /**
- * The PostHog visits of the team's own finished surveys (its accounts: teamUserIds), whose
- * people every figure leaves out. Read every five minutes; null when they can't be read
- * (logged), which leaves nobody out rather than failing the page.
+ * The PostHog visits whose people every figure leaves out: the team's own finished surveys (its
+ * accounts: teamUserIds) and every visit that opened AP-Analytics, which only a signed-in teammate
+ * can (on 12 Dec 2026, 5 of the 8 people who used AP were in no team survey and browsed the site
+ * besides). Read every five minutes; null when the surveys' can't be read (logged), which leaves
+ * nobody out rather than failing the page; unreadable AP visits leave only those out.
  */
 export function teamVisits(): Promise<string[] | null> {
   const now = Date.now();
@@ -72,6 +74,7 @@ export function teamVisits(): Promise<string[] | null> {
         .map((r) => r.posthog_session_id)
         .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
     })
+    .then(async (surveys) => [...new Set([...surveys, ...(await adminVisits())])])
     .catch((err: unknown) => {
       logger.warn({ err }, "AP: the team's PostHog visits could not be read");
       staffCache = null;
@@ -79,6 +82,22 @@ export function teamVisits(): Promise<string[] | null> {
     });
   staffCache = { at: now, ids };
   return ids;
+}
+
+/** The PostHog visits that opened an AP-Analytics page; none when they can't be read. */
+async function adminVisits(): Promise<string[]> {
+  try {
+    const r = await rows(
+      `SELECT DISTINCT $session_id FROM events WHERE properties.$pathname LIKE '/admin/ap%' AND timestamp >= toDateTime('${POSTHOG_FROM} 00:00:00', 'UTC') LIMIT 5000`,
+      5000
+    );
+    return r.ok
+      ? r.value.map((row) => String(row[0])).filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+      : [];
+  } catch (err) {
+    logger.warn({ err }, "AP: the team's AP-Analytics visits could not be read");
+    return [];
+  }
 }
 
 /** A HogQL condition leaving out the PostHog people behind the team's own visits. */
