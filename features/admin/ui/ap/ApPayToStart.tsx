@@ -13,16 +13,13 @@ import type {
   PtsView,
   PtsWeek,
 } from "@features/admin/server/ap/pay-to-start";
-import { rangeLabel } from "@features/admin/server/ap/filters";
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
-import { reportingDateTime, reportingDay } from "@shared/time/reporting-day";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 
 import ApFilterBar from "./ApFilterBar";
+import { PICKER_TEST_HEAD, PRICE_TEST_HEAD, PriceTestCard } from "./ApPayment";
 import { exportTables } from "./csv";
 import { Info } from "./field-info";
 import { IndexHover, periodTitle, type TipRow } from "./hover";
-import { ASSESSMENT_A } from "./nav";
 import {
   BlackButton,
   Busy,
@@ -44,10 +41,10 @@ import { useApFilters } from "./useApFilters";
 /**
  * AP-Analytics, Assessment A · Funnel and paywall (the Pay to start page, renamed by Marcus on
  * 19 Nov 2026; pay to start was retired on 27 Nov 2026): the paywall tests on top (the running
- * Choose your price test, #1015, with #13 before it, both read on AP › Payment; #11, ended), then
- * the free funnel before the paywall beside the pre-unlock page's, as he drew them on 23.10
- * ("Funnel metrics compared"): the hard KPIs first (visit → paying customer, revenue per visit,
- * ROAS), then each funnel step by step and week by week.
+ * Choose your price test, #1015, and #13 before it, ended, as AP › Payment's own cards; #11,
+ * ended), then the free funnel before the paywall beside the pre-unlock page's, as he drew them
+ * on 23.10 ("Funnel metrics compared"): the hard KPIs first (visit → paying customer, revenue
+ * per visit, ROAS), then each funnel step by step and week by week.
  */
 
 const FIXED_NOTE =
@@ -836,61 +833,6 @@ function WeekChart({ weeks, funnels }: { weeks: PtsWeek[]; funnels: PtsFunnel[] 
 const isWholeWeek = (w: { from: string; to: string }) =>
   (Date.parse(`${w.to}T12:00:00Z`) - Date.parse(`${w.from}T12:00:00Z`)) / 86_400_000 === 6;
 
-/** When the running Choose your price test is to be decided: registry #1015's decision_date. */
-const PICKER_DECISION_DAY = "2026-12-22";
-
-/** The day a moment falls on, as the page names days ("9 Dec 2026"). */
-const dayOf = (at: string) => {
-  const day = reportingDay(new Date(at));
-  return rangeLabel(day, day);
-};
-
-/** Its time of day in Berlin ("03:30"). */
-const timeOf = (at: string) => reportingDateTime(new Date(at)).split(" ")[1];
-
-/**
- * The paywall tests as AP › Payment reads them (its builder, gate-price-test.ts): the running
- * Choose your price test (#1015) with its readout and when it is to be decided, then #13 before
- * it, ended. Their halves, picks and €0 claims are on AP › Payment, linked with this page's range.
- */
-function PriceTests({
-  picker,
-  query,
-}: {
-  picker: FunnelPaywallPayload["pickerTest"];
-  query: string;
-}) {
-  const payment = `${ASSESSMENT_A}/payment${query}`;
-  return (
-    <Card id="paywall-test" labelledBy="h-pw">
-      <SectionHead
-        id="h-pw"
-        title="#1015 · Choose your price: €1.99 vs €3.99 picker"
-        description="Every free finisher chooses what to pay for the pre-unlock, €0 after an “Are you sure?”. Half keep today’s picker: €1.99 lowest, €6.99 picked as it opens. Half meet Marcus’s: €6.99 first and picked, €3.99 in the €1.99’s place. Decided by revenue per free finisher."
-        right={
-          <span className="self-start rounded-full bg-ap-good/[0.12] px-2.5 py-1 text-xs font-bold text-ap-good-ink">
-            Running since {dayOf(GATE_PICKER_START_AT)} · decision due{" "}
-            {rangeLabel(PICKER_DECISION_DAY, PICKER_DECISION_DAY)}
-          </span>
-        }
-      />
-      <p className="m-0 text-[13px] leading-relaxed text-ap-ink">{picker.why ?? picker.verdict}</p>
-      {picker.note && <p className="m-0 text-xs leading-snug text-ap-muted">{picker.note}</p>}
-      <a href={`${payment}#picker-test`} className="text-[13px] font-semibold text-ap-violet">
-        Its halves, picks and €0 claims on AP › Payment →
-      </a>
-      <p className="m-0 border-t border-ap-line pt-3 text-[13px] leading-relaxed text-ap-body">
-        <strong className="text-ap-ink">#13 · Choose your price vs the fixed €1.99 page:</strong>{" "}
-        ended 7 Dec 2026, Choose your price won. Every free finisher has chosen their price since{" "}
-        {dayOf(GATE_PICKER_START_AT)}, {timeOf(GATE_PICKER_START_AT)}.{" "}
-        <a href={`${payment}#gate-test`} className="font-semibold text-ap-violet">
-          Its readout on AP › Payment →
-        </a>
-      </p>
-    </Card>
-  );
-}
-
 /**
  * Marcus's "Paywall test: Core Archetype before paying" (19 Nov 2026), #11, ended without a call on
  * 26 Nov 2026: a card per half with who saw the EUR 1.99 page, who paid and the pay rate (paid over
@@ -1095,7 +1037,7 @@ function toCsv(d: FunnelPaywallPayload): Array<{ name: string; table: Table }> {
 }
 
 export default function ApPayToStart() {
-  const { params, query } = useApFilters();
+  const { params } = useApFilters();
   const { data, loading, error, refetch } = useAdminFetch<FunnelPaywallPayload>(
     "/api/admin/ap/pay-to-start",
     params
@@ -1135,7 +1077,8 @@ export default function ApPayToStart() {
       {error && <Failed message={error} onRetry={refetch} />}
       {data && (
         <Busy busy={loading}>
-          <PriceTests picker={data.pickerTest} query={query} />
+          <PriceTestCard t={data.pickerTest} id="paywall-test" head={PICKER_TEST_HEAD} />
+          <PriceTestCard t={data.priceTest} id="gate-test" head={PRICE_TEST_HEAD} />
           <CoreArchetypeTest t={data.gateTest} />
           <Card id="funnels" labelledBy="pts-funnels">
             <SectionHead

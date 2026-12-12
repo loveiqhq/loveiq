@@ -1,7 +1,7 @@
 # Admin Pages and Shell
 
 > Owner: CODEOWNERS default
-> Last verified: 2026-10-16
+> Last verified: 2026-12-12
 > Verified against: `app/admin/**`, `features/admin/ui/**`, `next.config.js`, `proxy.ts`, `features/admin/server/auth.ts`, `features/admin/server/roles.ts`
 > Canonical source: Product-surface reference for the `/admin` pages and their shell; route contracts live in [admin-api.md](admin-api.md).
 
@@ -16,7 +16,7 @@ For fastest cross-root lookup, start with [docs/admin/AGENT_README.md](admin/AGE
 
 ## Access Model
 
-- Sign-in is by one team password (since 22 Nov 2026), as on staging's `/login`. [`/admin/login`](../app/admin/login/page.tsx) renders [`AdminLoginForm`](../features/admin/ui/AdminLoginForm.tsx) in AP's light design and posts to [`POST /api/admin/login`](admin-api.md#sign-in-gdpr-submissions-and-kill-switch), where Supabase Auth checks it as the password of the team account (`ap-team@loveiq.org`, an admin in `admin_users`). Everyone signed in is that account: roles, the audit log and saved filters are its. A sign-in never ends the other sessions.
+- Sign-in is by one team password (since 22 Nov 2026), as on staging's `/login`. [`/admin/login`](../app/admin/login/page.tsx) renders [`AdminLoginForm`](../features/admin/ui/AdminLoginForm.tsx) in AP's light design and posts to [`POST /api/admin/login`](admin-api.md#sign-in-gdpr-submissions-and-kill-switch), where our auth server (the Supabase Auth software, on our own AWS host since 4 Dec 2026) checks it as the password of the team account (`ap-team@loveiq.org`, an admin in `admin_users`). Everyone signed in is that account: roles, the audit log and saved filters are its. A sign-in never ends the other sessions.
 - An operator's one-time link (minted with the service key, never emailed) opens [`/admin/auth/callback`](../app/admin/auth/callback/route.ts), which sets the session and lands on `/admin/ap`.
 - `proxy.ts` sends a signed-out visitor to `/admin/login`, and after 30 minutes without activity to `/admin/login?error=idle_timeout`, where the form says why.
 - API routes check the session again through [`verifyAdminSession()`](../features/admin/server/auth.ts) and map the email to its role in `admin_users`. The role hierarchy lives in [`features/admin/server/roles.ts`](../features/admin/server/roles.ts): `viewer`, `editor`, `admin`.
@@ -24,40 +24,51 @@ For fastest cross-root lookup, start with [docs/admin/AGENT_README.md](admin/AGE
 
 ## Shell
 
-| Layer        | Backing file(s)                                                                                                                                | Notes                                                                                                                                                                                                                                                                                            |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Admin layout | [`app/admin/layout.tsx`](../app/admin/layout.tsx)                                                                                              | Draws nothing. It identifies the signed-in admin to PostHog from the `admin_posthog_distinct_id` cookie the callback sets.                                                                                                                                                                       |
-| AP shell     | [`app/admin/ap/layout.tsx`](../app/admin/ap/layout.tsx), [`features/admin/ui/ap/ApShell.tsx`](../features/admin/ui/ap/ApShell.tsx)             | The light frame around every `/admin/ap` page. It reads who is signed in and how fresh the sources are (`/api/admin/ap/status`). The page starts at the sidebar and takes the whole width, with no maximum (Marcus, 10 and 11 Nov 2026), where the design's boards draw a centred 1160px column. |
-| Sidebar      | [`features/admin/ui/ap/ApSidebar.tsx`](../features/admin/ui/ap/ApSidebar.tsx), [`features/admin/ui/ap/nav.ts`](../features/admin/ui/ap/nav.ts) | The page list (`NAV`), the active link and "Sign out". Links between report pages keep the filters.                                                                                                                                                                                              |
-| Filter bar   | [`features/admin/ui/ap/ApFilterBar.tsx`](../features/admin/ui/ap/ApFilterBar.tsx)                                                              | Period and narrowing on the report pages, with saved filters (`/api/admin/ap/saved-filters`).                                                                                                                                                                                                    |
-| Error box    | [`features/admin/ui/DashboardErrorBoundary.tsx`](../features/admin/ui/DashboardErrorBoundary.tsx)                                              | Wraps each page, so one failing page shows its own error in AP's colors instead of blanking the app.                                                                                                                                                                                             |
+| Layer        | Backing file(s)                                                                                                                                | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin layout | [`app/admin/layout.tsx`](../app/admin/layout.tsx)                                                                                              | Draws nothing. It identifies the signed-in admin to PostHog from the `admin_posthog_distinct_id` cookie the callback sets.                                                                                                                                                                                                                                                                                                                                                                         |
+| AP shell     | [`app/admin/ap/layout.tsx`](../app/admin/ap/layout.tsx), [`features/admin/ui/ap/ApShell.tsx`](../features/admin/ui/ap/ApShell.tsx)             | The light frame around every `/admin/ap` page. It reads who is signed in and how fresh the sources are (`/api/admin/ap/status`), and shows one amber line, "AP may be out of date: …", while the test registry or a switch disagrees with what AP's pages assume ([`state-check.ts`](../features/admin/server/ap/state-check.ts)). The page starts at the sidebar and takes the whole width, with no maximum (Marcus, 10 and 11 Nov 2026), where the design's boards draw a centred 1160px column. |
+| Sidebar      | [`features/admin/ui/ap/ApSidebar.tsx`](../features/admin/ui/ap/ApSidebar.tsx), [`features/admin/ui/ap/nav.ts`](../features/admin/ui/ap/nav.ts) | The page list (`NAV`), the active link and "Sign out". Links between report pages keep the filters.                                                                                                                                                                                                                                                                                                                                                                                                |
+| Filter bar   | [`features/admin/ui/ap/ApFilterBar.tsx`](../features/admin/ui/ap/ApFilterBar.tsx)                                                              | Period and narrowing on the report pages, with saved filters (`/api/admin/ap/saved-filters`).                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Error box    | [`features/admin/ui/DashboardErrorBoundary.tsx`](../features/admin/ui/DashboardErrorBoundary.tsx)                                              | Wraps each page, so one failing page shows its own error in AP's colors instead of blanking the app.                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Pages
 
-| Page                   | Route                                    | Component                                                              | Feed                                                                              |
-| ---------------------- | ---------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Dashboard              | `/admin/ap`                              | [`ApFocus.tsx`](../features/admin/ui/ap/ApFocus.tsx)                   | `GET /api/admin/ap/focus`                                                         |
-| Emails (every email)   | `/admin/ap/emails`                       | [`ApEmails.tsx`](../features/admin/ui/ap/ApEmails.tsx)                 | `GET /api/admin/ap/emails?scope=overall`                                          |
-| Assessment A dashboard | `/admin/ap/assessment-a`                 | [`ApDashboard.tsx`](../features/admin/ui/ap/ApDashboard.tsx)           | `GET /api/admin/ap/assessment`                                                    |
-| Traffic                | `/admin/ap/assessment-a/traffic`         | [`ApTraffic.tsx`](../features/admin/ui/ap/ApTraffic.tsx)               | `GET /api/admin/ap/traffic`                                                       |
-| Landing page           | `/admin/ap/assessment-a/landing`         | [`ApLanding.tsx`](../features/admin/ui/ap/ApLanding.tsx)               | `GET /api/admin/ap/landing` (the sidebar's "Assessment page" is a section of it)  |
-| Survey                 | `/admin/ap/assessment-a/survey`          | [`ApSurvey.tsx`](../features/admin/ui/ap/ApSurvey.tsx)                 | `GET /api/admin/ap/survey`, `GET /api/admin/ap/survey/answers`                    |
-| Report                 | `/admin/ap/assessment-a/report`          | [`ApReport.tsx`](../features/admin/ui/ap/ApReport.tsx)                 | `GET /api/admin/ap/report`                                                        |
-| Payment                | `/admin/ap/assessment-a/payment`         | [`ApPayment.tsx`](../features/admin/ui/ap/ApPayment.tsx)               | `GET /api/admin/ap/payment`                                                       |
-| Funnel and paywall     | `/admin/ap/assessment-a/pay-to-start`    | [`ApPayToStart.tsx`](../features/admin/ui/ap/ApPayToStart.tsx)         | `GET /api/admin/ap/pay-to-start`                                                  |
-| Unlock feedback        | `/admin/ap/assessment-a/unlock-feedback` | [`ApUnlockFeedback.tsx`](../features/admin/ui/ap/ApUnlockFeedback.tsx) | `GET /api/admin/ap/unlock-feedback`                                               |
-| Mira (beta)            | `/admin/ap/mira`                         | [`ApMira.tsx`](../features/admin/ui/ap/ApMira.tsx)                     | `GET /api/admin/ap/mira`                                                          |
-| Emails (Assessment A)  | `/admin/ap/assessment-a/emails`          | [`ApEmails.tsx`](../features/admin/ui/ap/ApEmails.tsx)                 | `GET /api/admin/ap/emails?scope=assessment`                                       |
-| Catalog (data sources) | `/admin/ap/sources`                      | [`ApSources.tsx`](../features/admin/ui/ap/ApSources.tsx)               | `GET`/`PUT /api/admin/ap/catalog`, `GET /api/admin/ap/catalog/rows`               |
-| Raw data explorer      | `/admin/ap/explorer`                     | [`ApExplorer.tsx`](../features/admin/ui/ap/ApExplorer.tsx)             | `GET /api/admin/ap/explorer`, `POST /api/admin/ap/explorer/unlock`, saved filters |
+| Page                   | Route                                    | Component                                                              | Feed                                                                                 |
+| ---------------------- | ---------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Dashboard              | `/admin/ap`                              | [`ApFocus.tsx`](../features/admin/ui/ap/ApFocus.tsx)                   | `GET /api/admin/ap/focus`                                                            |
+| Emails (every email)   | `/admin/ap/emails`                       | [`ApEmails.tsx`](../features/admin/ui/ap/ApEmails.tsx)                 | `GET /api/admin/ap/emails?scope=overall`                                             |
+| Assessment A dashboard | `/admin/ap/assessment-a`                 | [`ApDashboard.tsx`](../features/admin/ui/ap/ApDashboard.tsx)           | `GET /api/admin/ap/assessment`                                                       |
+| Traffic                | `/admin/ap/assessment-a/traffic`         | [`ApTraffic.tsx`](../features/admin/ui/ap/ApTraffic.tsx)               | `GET /api/admin/ap/traffic`                                                          |
+| Landing page           | `/admin/ap/assessment-a/landing`         | [`ApLanding.tsx`](../features/admin/ui/ap/ApLanding.tsx)               | `GET /api/admin/ap/landing` (the sidebar's "Assessment page" is a section of it)     |
+| Survey                 | `/admin/ap/assessment-a/survey`          | [`ApSurvey.tsx`](../features/admin/ui/ap/ApSurvey.tsx)                 | `GET /api/admin/ap/survey`, `GET /api/admin/ap/survey/answers`                       |
+| Report                 | `/admin/ap/assessment-a/report`          | [`ApReport.tsx`](../features/admin/ui/ap/ApReport.tsx)                 | `GET /api/admin/ap/report`                                                           |
+| Payment                | `/admin/ap/assessment-a/payment`         | [`ApPayment.tsx`](../features/admin/ui/ap/ApPayment.tsx)               | `GET /api/admin/ap/payment`                                                          |
+| Funnel and paywall     | `/admin/ap/assessment-a/pay-to-start`    | [`ApPayToStart.tsx`](../features/admin/ui/ap/ApPayToStart.tsx)         | `GET /api/admin/ap/pay-to-start`                                                     |
+| Unlock feedback        | `/admin/ap/assessment-a/unlock-feedback` | [`ApUnlockFeedback.tsx`](../features/admin/ui/ap/ApUnlockFeedback.tsx) | `GET /api/admin/ap/unlock-feedback`                                                  |
+| Mira (beta)            | `/admin/ap/mira`                         | [`ApMira.tsx`](../features/admin/ui/ap/ApMira.tsx)                     | `GET /api/admin/ap/mira`, `/api/admin/ap/mira/reviews`, `/api/admin/ap/team-browser` |
+| Coach studio           | `/admin/ap/mira/studio`                  | [`ApCoachStudio.tsx`](../features/admin/ui/ap/ApCoachStudio.tsx)       | `GET`/`POST /api/admin/ap/mira/studio`, `POST /api/admin/ap/mira/studio/test`        |
+| Emails (Assessment A)  | `/admin/ap/assessment-a/emails`          | [`ApEmails.tsx`](../features/admin/ui/ap/ApEmails.tsx)                 | `GET /api/admin/ap/emails?scope=assessment`                                          |
+| Catalog (data sources) | `/admin/ap/sources`                      | [`ApSources.tsx`](../features/admin/ui/ap/ApSources.tsx)               | `GET`/`PUT /api/admin/ap/catalog`, `GET /api/admin/ap/catalog/rows`                  |
+| Raw data explorer      | `/admin/ap/explorer`                     | [`ApExplorer.tsx`](../features/admin/ui/ap/ApExplorer.tsx)             | `GET /api/admin/ap/explorer`, `POST /api/admin/ap/explorer/unlock`, saved filters    |
 
-Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026 when pay to start
-was paused. The running paywall test (#11) sits on top, with the same readout as Payment's. Under
-it, the free funnel before the paywall (1–22 Oct 2026, whatever the range) and the €1.99 page's
-funnel over the range: each funnel's steps as funnel bands, with the market's reference rate
-beside ours where a source exists (named under the cards), its money with profit per paying
-customer and per survey completion (Traffic's formula), and an info card on every figure. The
-pay-to-start funnels are still built (`payToStartFor`) for the Dashboard and Landing.
+The Dashboard's Revenue tile counts the reports' sales and, from 11 Dec 2026, the body
+confidence guide's (`guide_purchase`), as Payment does: under All funnels with no source, device,
+tier or visitor filter, since the guide's buyers take no survey. When the guide's sales can't be
+read, Revenue leaves them out and a note under the page says so. Its funnel comparison sets only
+the funnels that ran in the range against each other.
+
+Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
+retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
+the running Choose your price test (#1015, from 9 Dec 2026, decision 22 Dec 2026), then #13 (Choose
+your price against the fixed €1.99 page: called for Choose your price on 7 Dec 2026, ended when the
+picker test began on 9 Dec 2026). Under them, #11 (Mark's Core Archetype €1.99 page, ended 26 Nov
+2026 without a call), frozen at its end. Then the free funnel before the paywall (1–22 Oct 2026,
+whatever the range) and the pre-unlock page's funnel over the range: each funnel's steps as funnel
+bands, with the market's reference rate beside ours where a source exists (named under the cards),
+its money with profit per paying customer and per survey completion (Traffic's formula), and an info
+card on every figure. The pay-to-start funnels are still built (`payToStartFor`) for the Dashboard's
+comparison and Landing, as history.
 
 Survey shows Mark's sheets between the questions (his Survey copy board, 17–18 Nov 2026): a
 Sheets section above the demographics, each sheet's row in the question funnel (in survey order),
@@ -67,8 +78,8 @@ PostHog. The opt-in's "Sure you want to miss out?" sheet is the seventh (since 2
 its own events (`survey_optin_sheet_shown`, `survey_optin_sheet_closed`, whose `outcome` `yes` is
 its tap). The page's CSV carries the Sheets table too, one per question order in the range. The
 question funnel sorts by two columns, and Question detail has a question dropdown.
-Landing's pay-to-start table counts "Started survey" from `prepaid_report_access.survey_started_at`,
-recorded from 28 Oct 2026. Landing ends with the Cookie banner section: loveiq.org's answers to our
+Landing's pay-to-start table (history: pay to start was retired on 27 Nov 2026) counts "Started
+survey" from `prepaid_report_access.survey_started_at`, recorded from 28 Oct 2026. Landing ends with the Cookie banner section: loveiq.org's answers to our
 own cookie banner from 4 Dec 2026 (`ap_cookie_consent`), each browser's first answer by its choice
 and what it allowed, and the later changes made in Cookie settings. Above them, its reach from
 PostHog (since the afternoon of 4 Dec 2026): the people who saw the banner (`consent_banner_shown`,
@@ -106,11 +117,12 @@ days. The registry in `features/admin/server/ap/email-registry.ts` says how each
 per reader (`email_message_event`, kept by the email webhooks from the stage and sub tags) or from
 the daily email tallies (`email_experiment_event`). Survey done, the receipts and the pay-to-start
 report emails count from `EMAIL_TAGS_FROM` (11 Nov 2026): before, their tallies also held staging's
-test emails, which reached production's webhook through the same Resend account. "Promotional
+test emails, which reached production's webhook through the same Resend account (our email
+sender until Amazon SES took over on 5 Dec 2026). "Promotional
 emails" is in the sidebar as "soon" until the first campaign; a send under its own stage shows on
 Emails, under "Not tied to an assessment", from its first send. The overall page's All emails by
-template counts every send by the `template` tag each one names (`resend_webhook_event`, read by
-`ap_email_templates`): sent, delivered, opened, clicked, bounced and spam complaints, by the day
+template counts every send by the `template` tag each one names (`resend_webhook_event`, which
+keeps Amazon SES's events under its old name, read by `ap_email_templates`): sent, delivered, opened, clicked, bounced and spam complaints, by the day
 each email was sent, the team's own emails included and test addresses left out.
 
 Mira (beta) lays out Marcus's four "MVP success" boards from Mira's own tables, with the
@@ -130,6 +142,17 @@ inside `DashboardErrorBoundary`. The components load their data through
 "Assessment C" are in the sidebar as "soon", with no page yet, and so is "Promotional emails".
 
 Use [admin-api.md](admin-api.md) for each route's methods and roles.
+
+## Keeping AP current
+
+A product change AP reads, or repeats, is followed in AP in the same branch (CLAUDE.md, "AP-Analytics
+check before every push"). CI holds a pull request that changes product code AP may read until its
+description's `- [x] AP-Analytics checked:` line says what AP now shows differently, or "no AP
+impact" and why ([`scripts/check-docs-impact.sh`](../scripts/check-docs-impact.sh), the
+[pull request template](../.github/pull_request_template.md)); Claude sessions also get a reminder
+before each push (`scripts/ap-push-check.mjs`). What no code shows, such as a switch turned off, a
+registry test ended or a decision date passed, is caught by the amber line at the top of every page
+([`state-check.ts`](../features/admin/server/ap/state-check.ts)).
 
 ## How numbers are written
 

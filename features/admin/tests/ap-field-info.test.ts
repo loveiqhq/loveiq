@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { buildCatalog } from "@features/admin/server/ap/catalog";
 import { fillRange } from "@features/admin/ui/ap/field-info";
 import { FIELDS } from "@features/admin/ui/ap/fields";
 import { fields as PTS_FIELDS } from "@features/admin/ui/ap/fields/pay-to-start";
@@ -60,6 +61,19 @@ describe("the field info cards", () => {
       expect(d.query.text.trim().length, where + "query").toBeGreaterThan(20);
       for (const r of d.related ?? []) expect(FIELDS[r], `${k} → ${r}`).toBeDefined();
     }
+  });
+
+  // AP audit, 12 Dec 2026: 14 cards named Google Ads' landing_page_view, which neither the catalog
+  // nor the explorer has, so their "Open in catalog" and "Run in explorer" went nowhere. Every
+  // table a card names outside the production database is one the catalog lists.
+  it("name only tables the catalog lists, outside the production database too", () => {
+    const listed = new Set(buildCatalog([], []).map((t) => `${t.source}.${t.name}`));
+    const unlisted = Object.entries(FIELDS).flatMap(([k, d]) =>
+      d.tables
+        .filter((t) => t.source !== "production" && !listed.has(`${t.source}.${t.table}`))
+        .map((t) => `${k}: ${t.source}.${t.table}`)
+    );
+    expect(unlisted).toEqual([]);
   });
 
   it("name each table once", () => {

@@ -16,6 +16,11 @@ const mockSupabaseFetch = vi.fn();
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: (...a: unknown[]) => mockSupabaseFetch(...(a as [])),
 }));
+// Who saw the pre-unlock page (personal_report.initial_gate_seen_at), for the journey's step 5.
+const mockGateSeen = vi.fn();
+vi.mock("@features/admin/server/ap/gate-seen", () => ({
+  readGateSeen: (...a: unknown[]) => mockGateSeen(...(a as [])),
+}));
 vi.mock("@features/admin/server/auth", () => ({
   verifyAdminSession: async () => ({ email: "ap-check@example.com", role: "admin" }),
 }));
@@ -186,6 +191,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   process.env.LOVEIQ_MCP_TOKEN = TOKEN;
   clearFactsCache();
+  mockGateSeen.mockReset().mockResolvedValue(null);
   apFails = false;
   ga4Fails = false;
   // As the database answers: one row per day, for as many days back as asked, 4,000 at most.
@@ -300,6 +306,24 @@ describe("get_business_numbers counts as the AP-Analytics dashboard does", () =>
         "revenue",
       ].map(sum)
     ).toEqual([300, 60, 6, 1, 1, 29.99]);
+  });
+
+  it("walks the journey through the pre-unlock page, read as the Assessment A route reads it", async () => {
+    // From 27 Oct 2026 a finisher meets the pre-unlock page before the report: the journey's step
+    // 5 counts who saw it (personal_report.initial_gate_seen_at), as the dashboard's step does.
+    vi.setSystemTime(new Date("2026-11-05T10:00:00Z"));
+    // Each day's first finisher (factsJson's ids 100 + 2i) saw it; the second didn't.
+    mockGateSeen.mockResolvedValue(new Set(Array.from({ length: 7 }, (_, i) => 100 + 2 * i)));
+    const { text } = await call({ since: "2026-10-28", until: "2026-11-03" });
+    expect(mockGateSeen).toHaveBeenCalledWith("2026-10-28");
+    expect(text).toContain("→ Saw the pre-unlock page 7 (50.0% of submits) →");
+    // Unreadable, the step is left out of the line, never given as 0.
+    mockGateSeen.mockRejectedValue(new Error("personal_report read failed"));
+    clearFactsCache();
+    const unread = await call({ since: "2026-10-28", until: "2026-11-03" });
+    expect(unread.isError).toBeFalsy();
+    expect(unread.text).toContain("Journey: ");
+    expect(unread.text).not.toContain("Saw the pre-unlock page");
   });
 
   it("reads `days` as the dashboard's Last N days, and links that preset", async () => {

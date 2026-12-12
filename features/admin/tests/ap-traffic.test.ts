@@ -1022,7 +1022,7 @@ describe("Traffic page builder", () => {
     expect(google.crossSell).toBe(1);
   });
 
-  it("under Free survey with the report's €1.99 gate off and none sold, blanks the pre-unlock columns, with why", () => {
+  it("under Free survey with the pre-unlock page off and none sold, blanks the pre-unlock columns, with why", () => {
     const subsFacts = factsFixture({
       from: "2026-10-24",
       to: "2026-10-30",
@@ -1038,7 +1038,7 @@ describe("Traffic page builder", () => {
         gateOn,
       });
     const off = at(false);
-    const why = "Not sold in the free survey: the report's €1.99 gate is switched off.";
+    const why = "Not sold in the free survey: the pre-unlock page is switched off.";
     for (const t of Object.values(off.breakdowns)) {
       for (const r of t.rows) expect(r.counts.prePayers).toBeNull();
       expect(t.notes).toContain(why);

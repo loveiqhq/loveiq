@@ -664,28 +664,142 @@ describe("Funnel and paywall (Marcus, 19 Nov 2026)", () => {
     expect(document.body.textContent).not.toMatch(/paused/i);
   });
 
-  // Eman, 12 Dec 2026: the running test on top, with the same builder as AP › Payment.
-  it("puts the running Choose your price test on top: since when, its decision day, its readout, and #13's outcome", () => {
-    view.payload = withPeriods;
+  // Eman, 12 Dec 2026: the running test on top, as AP › Payment's own cards draw it, from the
+  // payload's price tests (the route builds them with Payment's builder).
+  it("puts the running Choose your price test on top as Payment's card: its halves, picks and €0 claims, then #13, ended", () => {
+    const half = (
+      arm: string,
+      letter: "A" | "B",
+      name: string,
+      sub: string,
+      options: PriceTestBlock["arms"][number]["options"],
+      free: number
+    ): PriceTestBlock["arms"][number] => ({
+      arm: arm as PriceTestBlock["arms"][number]["arm"],
+      letter,
+      name,
+      sub,
+      control: letter === "A",
+      finishers: 20,
+      reached: 19,
+      paid: options.reduce((n, o) => n + o.n, 0),
+      revenue: options.reduce((n, o) => n + o.revenue, 0),
+      free,
+      full: letter === "A" ? 1 : 0,
+      options,
+    });
+    const running: PriceTestBlock = {
+      ...picker,
+      status: "#1015 · Running since 9 Dec 2026 · decision 22 Dec 2026",
+      arms: [
+        half(
+          "choose_199",
+          "A",
+          "A · €1.99 version",
+          "Control: today’s picker",
+          [
+            { option: "tight", name: "If money is tight · €1.99", sub: "", n: 1, revenue: 1.99 },
+            { option: "fair", name: "Fair price · €6.99", sub: "recommended", n: 1, revenue: 6.99 },
+          ],
+          2
+        ),
+        half(
+          "choose_399",
+          "B",
+          "B · €3.99 version",
+          "€6.99 first, €3.99 if the money is tight",
+          [
+            { option: "fair", name: "Fair price · €6.99", sub: "most fair", n: 1, revenue: 6.99 },
+            {
+              option: "tight399",
+              name: "If the money is tight · €3.99",
+              sub: "",
+              n: 1,
+              revenue: 3.99,
+            },
+          ],
+          3
+        ),
+      ],
+    };
+    const ended: PriceTestBlock = {
+      ...noPrice,
+      test: "Pre-unlock price test: €1.99 vs choose your price",
+      status: "#13 · Ended 9 Dec 2026",
+      why: null,
+      verdict:
+        "Called on 7 Dec 2026 on judgement (Marcus and Fatih): Choose your price for every reader, and the €1.99 page retired. In this range, Choose your price earned €0.50 per finisher against €0.20.",
+      note: null,
+      arms: [
+        half("fixed", "A", "A · Fixed €1.99", "Control: the €1.99 page", [], 0),
+        half(
+          "choose",
+          "B",
+          "B · Choose your price",
+          "Suggested €6.99",
+          [
+            {
+              option: "fair",
+              name: "Fair price · €6.99",
+              sub: "recommended",
+              n: 2,
+              revenue: 13.98,
+            },
+          ],
+          1
+        ),
+      ],
+    };
+    view.payload = { ...withPeriods, pickerTest: running, priceTest: ended };
     render(<ApPayToStart />);
+    const order = [...document.querySelectorAll("section[id]")].map((s) => s.id);
+    expect(order.slice(0, 4)).toEqual([
+      "paywall-test",
+      "gate-test",
+      "core-archetype-test",
+      "funnels",
+    ]);
     const top = within(document.getElementById("paywall-test")!);
     expect(
-      top.getByRole("heading", { name: "#1015 · Choose your price: €1.99 vs €3.99 picker" })
+      top.getByRole("heading", { name: "Choose your price test: €1.99 vs €3.99" })
     ).toBeTruthy();
-    expect(top.getByText("Running since 9 Dec 2026 · decision due 22 Dec 2026")).toBeTruthy();
-    expect(top.getByText(picker.verdict)).toBeTruthy();
-    expect(top.getByText(picker.note!)).toBeTruthy();
-    // #13 ended with its outcome, never as running.
-    expect(
-      top.getByText(
-        /ended 7 Dec 2026, Choose your price won\. Every free finisher has chosen their price since 9 Dec 2026, 03:30\./
-      )
-    ).toBeTruthy();
-    // Their halves and picks are AP › Payment's cards, with this page's range.
-    expect(top.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
-      "/admin/ap/assessment-a/payment?period=30d#picker-test",
-      "/admin/ap/assessment-a/payment?period=30d#gate-test",
+    expect(top.getByText("#1015 · Running since 9 Dec 2026 · decision 22 Dec 2026")).toBeTruthy();
+    // Each half, its paid picks, then those who took it for €0: a €0 choice is no sale.
+    const rowsOf = (scope: typeof top, name: string) =>
+      within(scope.getByRole("table", { name }))
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => within(r).getAllByRole("cell")[0]!.textContent);
+    expect(rowsOf(top, running.test)).toEqual([
+      "A · €1.99 versionControl: today’s picker",
+      "If money is tight · €1.99",
+      "Fair price · €6.99recommended",
+      "Took it free · €02 readers · 10.0% of finishers",
+      "B · €3.99 version€6.99 first, €3.99 if the money is tight",
+      "Fair price · €6.99most fair",
+      "If the money is tight · €3.99",
+      "Took it free · €03 readers · 15.0% of finishers",
     ]);
+    expect(top.getByText(running.verdict)).toBeTruthy();
+    expect(top.getByText(running.note!)).toBeTruthy();
+    // Every column says what it counts, with Payment's own cards.
+    expect(top.getByRole("button", { name: "About Revenue per finisher" })).toBeTruthy();
+    // #13 under it: ended, with its outcome, never as running.
+    const before = document.getElementById("gate-test")!;
+    expect(within(before).getByText("#13 · Ended 9 Dec 2026")).toBeTruthy();
+    expect(within(before).getByText(ended.verdict)).toBeTruthy();
+    expect(rowsOf(within(before), ended.test)[0]).toBe("A · Fixed €1.99Control: the €1.99 page");
+    expect(before.textContent).not.toMatch(/Running|\blive\b|day \d|\byet\b/);
+    // The card itself, no pointer to AP › Payment in its place.
+    expect(top.queryByRole("link", { name: /on AP › Payment/ })).toBeNull();
+  });
+
+  it("says why in the running test's place when its range has none of it", () => {
+    view.payload = payload;
+    render(<ApPayToStart />);
+    const top = within(document.getElementById("paywall-test")!);
+    expect(top.getByText(noPicker.why!)).toBeTruthy();
+    expect(top.queryByRole("table")).toBeNull();
   });
 
   it("shows #11 as ended: frozen figures per half, no sample bars, nothing needed to call it", () => {
