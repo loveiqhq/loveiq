@@ -57,7 +57,7 @@ const now = () => new Date().toISOString();
 const outArg = process.argv.indexOf("--out");
 const OUT = resolve(outArg > 0 ? process.argv[outArg + 1] : "tmp/production-mirror");
 
-const readme = (what) => (metas, release) => {
+const readme = (what, extra) => (metas, release) => {
   const at = metas
     .map((m) => m.capturedAt)
     .sort()
@@ -71,8 +71,23 @@ const readme = (what) => (metas, release) => {
     "Don't edit here. Duplicate a board into your own canvas to design on it.",
     "Engineering refreshes it after each release (skill: loveiq-design-artifacts).",
     "Sample data, never a real person's. Videos and embeds show as stills; long pages are split into parts.",
-  ].join("\n");
+    extra,
+  ]
+    .filter(Boolean)
+    .join("\n");
 };
+
+/** The sample account's cookies and storage, from MIRROR_STAGING_STATE (a Playwright storage state). */
+function signedIn() {
+  const file = process.env.MIRROR_STAGING_STATE;
+  if (!file) return {};
+  const state = JSON.parse(readFileSync(file, "utf8"));
+  const site = state.origins.find((o) => o.origin === "https://staging.loveiq.org");
+  return {
+    cookies: state.cookies,
+    local: Object.fromEntries((site?.localStorage || []).map((x) => [x.name, x.value])),
+  };
+}
 
 export const CANVASES = {
   landing: {
@@ -109,7 +124,10 @@ export const CANVASES = {
     title: "Mira / Production mirror / Live",
     url: "https://claude.ai/artifact/3FAh3VWtmVLUxMRumAzjuY",
     slug: "122ca97a-0d24-4878-8130-2840b9ac82c7",
-    readme: readme("Mira"),
+    readme: readme(
+      "Mira",
+      "Signed-in boards are copied from staging (the same Mira code, a sample account) and refreshed by hand."
+    ),
   },
   emails: {
     title: "Emails / Production mirror / Live",
@@ -485,6 +503,29 @@ export const SCREENS = [
     ...atQuestion(V, 62, pending(V, "2026-12-01T10:00:00.000Z")),
     expect: /interrupted/i,
   },
+  // The answer the server gives decides the screen (useSubmitSurvey errorKindOf): stubbed here, so nothing is sent.
+  ...[
+    ["busy", 429, {}, "Almost there (busy)", /almost there/i],
+    ["paused", 409, {}, "Submissions are paused", /submissions are paused/i],
+    ["email", 400, { field: "email" }, "Check your email address", /check your email/i],
+    ["answers", 400, {}, "Some answers couldn't be saved", /couldn.t be saved/i],
+  ].map(([kind, status, json, name, expect]) => ({
+    canvas: "survey",
+    group: "Submitting",
+    id: "submit-error-" + kind,
+    title: "Survey · " + name,
+    mode: "viewport",
+    ...atQuestion(V, 62, pending(V, now())),
+    stubs: [
+      { path: "/api/survey", method: "POST", status, json: { error: "Invalid input", ...json } },
+    ],
+    setup: async (page, h) => {
+      // The resumed submit goes out after 2 s and the processing screen plays out first.
+      await page.getByText(expect).first().waitFor({ timeout: 60000 });
+      await h.wait(2500);
+    },
+    expect,
+  })),
   {
     canvas: "survey",
     group: "Submitting",
@@ -634,6 +675,19 @@ export const SCREENS = [
         json: { enabled: false, message: "Checkout is temporarily unavailable." },
       },
     ],
+  },
+
+  // Stripe's own checkout page, from staging's Stripe test mode, so no live session is made for a
+  // picture: tmp/stg-style capture writes _stripe/report-<device>.png (see the skill). The buyer is
+  // placed in Germany (Stripe's +location_DE test address). Live shows the live account's name and
+  // no Sandbox badge; everything else is the same page.
+  {
+    canvas: "paywall",
+    group: "Stripe checkout · copied from staging (Stripe test mode, buyer in Germany)",
+    id: "stripe-checkout-report",
+    title: "Paywall · Stripe checkout · Core Archetype €1.99",
+    path: ({ device }) => "file://" + join(OUT, "_stripe", "report-" + device + ".html"),
+    staging: true,
   },
 
   /* ===== Report (sample profile from the preview) ===== */
@@ -843,6 +897,31 @@ export const SCREENS = [
     path: "/mira/this-page-does-not-exist",
     mode: "viewport",
   },
+  // Signed in: copied from staging (the same Mira code as live) with a sample account, only when a
+  // staging sign-in is given (MIRROR_STAGING_STATE, a Playwright storage state; see the skill).
+  // Their meta is kept in kept/, so a refresh without the sign-in still lays them out.
+  ...[
+    ["mira-in-new", "Signed in · New chat", "/mira", "viewport"],
+    [
+      "mira-in-chat",
+      "Signed in · A chat",
+      "/mira?chat=" + (process.env.MIRROR_STAGING_CHAT || ""),
+      "viewport",
+    ],
+    ["mira-in-settings", "Signed in · Settings", "/mira/settings", "page"],
+  ].map(([id, name, path, mode]) => ({
+    canvas: "mira",
+    group: "Signed in · copied from staging (same code as live)",
+    id,
+    title: "Mira · " + name,
+    path,
+    mode,
+    staging: true,
+    // A device's place comes from the capturing network: the sample account lives in Berlin.
+    scrub: [/>[^<>]{1,60} · Active now</g],
+    scrubWith: ">Berlin · Active now<",
+    ...signedIn(),
+  })),
 
   /* ===== Emails (rendered from this commit's templates, sample data) ===== */
   ...EMAILS.map((e) => ({
@@ -856,6 +935,40 @@ export const SCREENS = [
 
   /* ===== Website ===== */
   { canvas: "website", group: "Pages", id: "about", title: "About", path: "/about" },
+  // The contact form's answers, stubbed: the reCAPTCHA tick is faked in the page and nothing is sent.
+  ...[
+    ["robot", null, "Not a robot check", /not a robot/i],
+    ["sent", { status: 200, json: { success: true } }, "Message sent", /message sent/i],
+    ["error", { status: 500, json: {} }, "Could not send", /unable to send right now/i],
+  ].map(([kind, reply, name, expect]) => ({
+    canvas: "website",
+    group: "About · contact form",
+    id: "about-contact-" + kind,
+    title: "About · Contact form · " + name,
+    path: "/about",
+    mode: "viewport",
+    stubs: reply ? [{ path: "/api/contact", method: "POST", ...reply }] : [],
+    scrollTo: "#contact [role=status], #contact [role=alert]",
+    setup: async (page, h) => {
+      const fields = {
+        firstName: "Alex",
+        lastName: "Sample",
+        phone: "+49 30 1234567",
+        email: "alex@example.com",
+      };
+      for (const [id, v] of Object.entries(fields)) await page.locator("#" + id).fill(v);
+      await page
+        .locator("#message")
+        .fill("Hello! I'd like to know more about LoveIQ for our team.");
+      if (reply)
+        await page.evaluate(() => {
+          if (window.grecaptcha) window.grecaptcha.getResponse = () => "mirror-sample";
+        });
+      await page.locator("#contact button[type=submit]").click({ force: true });
+      await h.wait(1500);
+    },
+    expect,
+  })),
   {
     canvas: "website",
     group: "Pages",

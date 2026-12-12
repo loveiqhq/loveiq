@@ -54,9 +54,17 @@ Rules:
 
 ## Refreshing the mirror (engineering)
 
-Do this after every production release that changes what customers see. In Claude Code, in the loveiq repo at the released commit:
+It refreshes itself. A cloud scheduled task in Claude Code, "LoveIQ production mirror refresh", runs every 3 hours: it compares the live release (`www.loveiq.org/api/build-info`) with the release on the canvases, and after a release it runs the steps below. It publishes only when every screen passes, and otherwise publishes nothing and reports why.
+
+By hand, in Claude Code, in the loveiq repo at the released commit:
 
 1. Run `npm run mirror:capture`. It renders the live emails and captures every screen in `scripts/production-mirror/screens.mjs` from `www.loveiq.org`. Captures are zero-write: only GETs reach the site, the probe cookie stops visit rows, and consent is "reject all". Exit 1 means a screen failed or a write escaped. Fix that before you publish.
 2. Fetch Claude Design's runtime with Claude's artifact tools (read a file of a canvas): `artifact-type/dc-runtime.js` of any of the canvases above, saved as `tmp/production-mirror/dc-runtime.js`. Then run `npm run mirror:check`. It renders every board with that runtime and compares it with the live screenshot. Exit 1 means a board differs by more than 0.5% of its pixels, or its height changed.
-3. Publish each folder `tmp/production-mirror/<canvas>/project/` to its canvas: list its files first, then publish the folder with the artifact tools (patch, at most 256 files a call), removing boards that no longer exist. The canvas slugs are in `screens.mjs` (CANVASES). Keep the same canvases, so the links never change.
+3. Publish each folder `tmp/production-mirror/<canvas>/project/` to its canvas: list its files first, then publish the folder with the artifact tools (patch, at most 256 files a call), removing boards that no longer exist. Never remove `assets/` or `css/` files: the staging boards below use them too. The canvas slugs are in `screens.mjs` (CANVASES). Keep the same canvases, so the links never change.
 4. When a release adds, changes or retires a screen or a test arm, update `screens.mjs` in the same PR.
+
+Mira signed in and Stripe's checkout page can't be captured from `www.loveiq.org` without writing to it, so they come from staging (the same code, a sample account, Stripe's test mode). Refresh them by hand when a release changes them:
+
+1. With the staging password in `STAGING_PASSWORD`, run `npx tsx scripts/production-mirror/staging.mjs mira tmp/stg`, and put the code Mira emails to `ec+mira-sample@loveiq.org` in `tmp/stg/code.txt`. Then run `npx tsx scripts/production-mirror/staging.mjs stripe`.
+2. Run `MIRROR_STAGING_STATE=tmp/stg/state.json MIRROR_STAGING_CHAT=<the chat id it printed> npx tsx scripts/production-mirror/capture.mjs --release <live sha>`, then `npm run mirror:check`, and publish the Mira and Paywall canvases as above.
+3. Commit `scripts/production-mirror/kept/`, so the automatic refresh keeps these boards on their canvases.
