@@ -4,6 +4,7 @@ import { fetchFactsFor } from "@features/admin/server/ap/facts";
 import { beforeData, comparisonRange, parseFilters } from "@features/admin/server/ap/filters";
 import { buildFocus, chartWindows } from "@features/admin/server/ap/focus";
 import { GATE_PRICE_FROM, readPriceTestChoices } from "@features/admin/server/ap/gate-price-test";
+import { GUIDE_ON_SALE_FROM, readGuideSales } from "@features/admin/server/ap/guide-sales";
 import { freeAdsOnly, payToStartFor } from "@features/admin/server/ap/pay-to-start";
 import { fetchReportExtras } from "@features/admin/server/ap/report-page";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
@@ -54,6 +55,17 @@ export async function GET(request: Request) {
             return null;
           })
       : Promise.resolve(new Set<number>());
+  // The body confidence guide's sales, for the Revenue tile, from its first day on sale: from the
+  // period before's first day when it is compared. Null when unreadable, and the page says so.
+  const guideRead =
+    filters.to < GUIDE_ON_SALE_FROM
+      ? Promise.resolve(null)
+      : readGuideSales(cmp && cmp.from < filters.from ? cmp.from : filters.from, filters.to).catch(
+          (err: unknown) => {
+            logger.warn({ err }, "AP dashboard: the guide's sales could not be read");
+            return null;
+          }
+        );
   try {
     const factsRead = fetchFactsFor(filters.from, filters.to, filters);
     const [facts, wide, previous, ad, extras, pts] = await Promise.all([
@@ -98,6 +110,7 @@ export async function GET(request: Request) {
         pts,
         gateOn: await gateRead,
         zeroChoices: await zeroRead,
+        guide: await guideRead,
       }),
       { headers: NO_STORE }
     );

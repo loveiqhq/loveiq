@@ -37,6 +37,16 @@ export const USERS: FieldTable = {
     "id (the team's own accounts: an @loveiq.org address, or one that used the team's test code)",
   filters: "None",
 };
+/** The body confidence guide's sales (from 11 Dec 2026): its own table, its buyers take no survey. */
+const GUIDE: FieldTable = {
+  source: "production",
+  table: "guide_purchase",
+  columns: "status, amount_cents, is_test, paid_at, stripe_session_id",
+  filters:
+    "Period: the Berlin day it was paid. Its buyers take no survey, so the Free survey funnel and the source, device, tier and visitor filters leave it out.",
+  watch:
+    "On sale from 11 Dec 2026: a sale is status paid, not is_test (a staff address), over €0. A full refund or an opened dispute turns it to refunded.",
+};
 const VISITS: FieldTable = {
   source: "production",
   table: "funnel_event",
@@ -232,27 +242,40 @@ const WINDOW_CAVEAT =
 export const fields: FieldRegistry = {
   "focus.revenue": {
     label: "Revenue",
-    what: "The money taken from report sales in the range, each payment on the day it was made. It is what the ad spend has to earn back.",
+    what: "The money taken in the range: the reports' sales and, from 11 Dec 2026, the body confidence guide's, each payment on the day it was made. It is what the ad spend has to earn back.",
     good: "up",
     stat: "Sum",
     per: "per payment, on the day it was paid",
     formula: { num: "Real payments in the range (euros)" },
     caveat:
-      "A payment counts on the day it was made, whoever's survey it unlocks: someone who finished in June and paid in October counts in October. Test payments, free (€0) unlocks and the team's own are left out. A sale refunded in full drops out; a partial refund still counts in full. Shown in whole euros. Under a source, device, tier or visitor filter, the payer's own survey decides.",
-    tables: [PAYMENTS, REPORTS, { ...SUBMISSIONS, columns: "id, user_id" }, USERS],
+      "A payment counts on the day it was made, whoever's survey it unlocks: someone who finished in June and paid in October counts in October. Test payments, free (€0) unlocks and the team's own are left out. A sale refunded in full drops out; a partial refund still counts in full. Shown in whole euros. Under a source, device, tier or visitor filter, the payer's own survey decides. The guide's buyers take no survey, so Free survey and the source, device, tier and visitor filters leave its sales out, as on Payment.",
+    tables: [PAYMENTS, REPORTS, { ...SUBMISSIONS, columns: "id, user_id" }, USERS, GUIDE],
     query: {
       lang: "SQL",
-      text: `-- Real payments in the range, by the Berlin day they were paid; the team's own left out.
-SELECT coalesce(sum(p.amount), 0) AS revenue
-FROM payment p
-JOIN personal_report pr ON pr.id = p.personal_report_id
-JOIN survey_submission s ON s.id = pr.survey_submission_id
-WHERE p.status = 'succeeded'
-  AND NOT coalesce(p.is_test, false)
-  AND p.amount > 0
-  AND (coalesce(p.payment_date_time, p.created_date_time) AT TIME ZONE 'Europe/Berlin')::date BETWEEN :from AND :to
-  AND NOT EXISTS (SELECT 1 FROM ap_team_user t
-                  WHERE t.id = s.user_id);`,
+      text: `-- Real payments in the range, by the Berlin day they were paid; the team's own left out. The
+-- body confidence guide's sales count too (from 11 Dec 2026, its own table): All funnels only.
+WITH sales AS (
+  SELECT p.amount
+  FROM payment p
+  JOIN personal_report pr ON pr.id = p.personal_report_id
+  JOIN survey_submission s ON s.id = pr.survey_submission_id
+  WHERE p.status = 'succeeded'
+    AND NOT coalesce(p.is_test, false)
+    AND p.amount > 0
+    AND (coalesce(p.payment_date_time, p.created_date_time) AT TIME ZONE 'Europe/Berlin')::date BETWEEN :from AND :to
+    AND NOT EXISTS (SELECT 1 FROM ap_team_user t
+                    WHERE t.id = s.user_id)
+  UNION ALL
+  SELECT g.amount_cents / 100.0
+  FROM guide_purchase g
+  WHERE g.status = 'paid'
+    AND NOT g.is_test
+    AND g.amount_cents > 0
+    AND g.stripe_session_id IS NOT NULL
+    AND (g.paid_at AT TIME ZONE 'Europe/Berlin')::date BETWEEN :from AND :to
+)
+SELECT coalesce(sum(amount), 0) AS revenue
+FROM sales;`,
     },
     related: ["focus.spend", "focus.rev-per-sub", "focus.fc-roas"],
   },

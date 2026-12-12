@@ -4,6 +4,7 @@
  * costs and earns and the funnel rates (each by day, week or month), then each assessment's
  * scorecard.
  */
+import { GUIDE_PRODUCT_NAME } from "@features/guide-purchase/logic/journey";
 import type { AdCost } from "@features/brain/server/ingest/analytics";
 
 import { addDays, shortDate } from "./days";
@@ -22,6 +23,7 @@ import {
 } from "./filters";
 import { fmt, linearFit, lowerFirst, type Unit } from "./format";
 import { GATE_PRICE_FROM } from "./gate-price-test";
+import { GUIDE_ON_SALE_FROM, type GuideSales } from "./guide-sales";
 import type { PtsFunnel, PtsPayload } from "./pay-to-start";
 import { proportionTest } from "./traffic";
 import { freePreBlocked, head, readMeanMs, readMedianMs, type PageHead, type Tile } from "./common";
@@ -250,13 +252,18 @@ export function buildFocus(input: {
   ratings: { up: number; down: number } | null;
   /** Every funnel's figures for the range (payToStartFor); null when not read. */
   pts?: PtsPayload | null;
-  /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
+  /** The pre-unlock page's switch now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
   /**
    * The surveys whose reader chose EUR 0 on the pre-unlock page (readPriceTestChoices' "free"
    * picks), for the pre-unlock chart's "Chose €0"; null or unset when they couldn't be read.
    */
   zeroChoices?: ReadonlySet<number> | null;
+  /**
+   * The body confidence guide's sales (readGuideSales) from the first day the Revenue tile reads
+   * (the period before's, when compared) to the range's end; null when they couldn't be read.
+   */
+  guide?: GuideSales | null;
 }): FocusPayload {
   const { facts, previous, ad, filters: f, today, now, ratings } = input;
   const wide = input.wide ?? facts;
@@ -304,16 +311,32 @@ export function buildFocus(input: {
   };
   const spark = (pick: (from: string, to: string) => number | null) =>
     trendBuckets(facts.from, facts.to).map((b) => pick(b.from, b.to));
+  // The body confidence guide (from 11 Dec 2026): its buyers take no survey, so its sales count in
+  // Revenue only as AP › Payment counts them, under All funnels with no source, device, tier or
+  // visitor filter. Unreadable, Revenue leaves them out and the page says so, never a 0 for them.
+  const guideCounts =
+    on && facts.to >= GUIDE_ON_SALE_FROM && scope.funnel === "all" && !activeNarrowing(f).length;
+  const guideUnread = guideCounts && input.guide === null;
+  const revenueIn = (x: Totals, from: string, to: string) =>
+    Math.round(
+      (x.revenue +
+        (guideCounts && input.guide
+          ? input.guide.sales
+              .filter((g) => g.day >= from && g.day <= to)
+              .reduce((n, g) => n + g.amount, 0)
+          : 0)) *
+        100
+    ) / 100;
 
   const tiles: Tile[] = [
     {
       key: "revenue",
       label: "Revenue",
       unit: "eur",
-      value: tablet || notLive ? null : t.revenue,
-      prev: p ? p.revenue : null,
+      value: tablet || notLive ? null : revenueIn(t, facts.from, facts.to),
+      prev: previous && p ? revenueIn(p, previous.from, previous.to) : null,
       goodWhen: "up",
-      spark: spark((from, to) => totals(facts, scope, from, to).revenue),
+      spark: spark((from, to) => revenueIn(totals(facts, scope, from, to), from, to)),
       foot: "",
       blocked: notLive ?? tablet,
       trend: "",
@@ -857,8 +880,17 @@ export function buildFocus(input: {
   // "since 21 Sep", with the year only when the range runs into the next one.
   const since = `${shortDate(facts.from)}${facts.from.slice(0, 4) === facts.to.slice(0, 4) ? "" : ` ${facts.from.slice(0, 4)}`}`;
 
+  const pageHead = head(f, today, now, true, facts);
   return {
-    ...head(f, today, now, true, facts),
+    ...pageHead,
+    notes: [
+      ...pageHead.notes,
+      ...(guideUnread
+        ? [
+            `The ${GUIDE_PRODUCT_NAME.toLowerCase()}'s sales could not be read just now: Revenue leaves them out.`,
+          ]
+        : []),
+    ],
     launched: on,
     tiles,
     funnels,
