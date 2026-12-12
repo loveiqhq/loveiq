@@ -754,15 +754,13 @@ function ViewFunnelSection({ data }: { data: ReportPayload }) {
               const rest = s.kind === "after" ? "chose €0" : "not paid";
               const notRecorded = s.count === null;
               return (
+                // One grid for every row, so the bars compare; the name gives way on a phone.
                 <div
                   key={s.key}
                   className="grid items-center gap-3"
-                  style={{
-                    gridTemplateColumns: "minmax(180px,1.1fr) minmax(0,3fr) 120px",
-                    paddingLeft: sub ? 24 : 0,
-                  }}
+                  style={{ gridTemplateColumns: "minmax(min(180px,40%),1.1fr) minmax(0,3fr) 80px" }}
                 >
-                  <span className={sub ? "text-[13px] font-semibold" : "text-sm font-bold"}>
+                  <span className={sub ? "pl-6 text-[13px] font-semibold" : "text-sm font-bold"}>
                     {s.label}
                     {notRecorded && s.kind === "react" && (
                       <span className="sr-only"> (not recorded for this range)</span>
@@ -965,7 +963,13 @@ const TOUR_GRID = "44px minmax(280px,2.6fr) 74px minmax(130px,1.2fr) 80px 80px 9
  */
 function TourSection({ data }: { data: ReportPayload }) {
   const t = data.tour;
-  const [key, setKey] = useState<TourView["key"]>("free");
+  // Opens on the readers with the most tours: since 3 Nov 2026 most meet the pre-unlock page.
+  const [key, setKey] = useState<TourView["key"]>(
+    () =>
+      t.audiences.reduce((top, x) =>
+        (x.tiles[0]?.value ?? 0) > (top.tiles[0]?.value ?? 0) ? x : top
+      ).key
+  );
   const a = t.audiences.find((x) => x.key === key) ?? t.audiences[0]!;
   return (
     <Card id="tour" labelledBy="h-tour">
@@ -1131,28 +1135,36 @@ function TimeSection({ data }: { data: ReportPayload }) {
             </span>
           </div>
           <div className="relative flex h-[150px] items-end border-b border-ap-line">
-            {t.buckets.map((b) => (
-              <div
-                key={b.label}
-                className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 px-[5px]"
-              >
-                <span className="text-xs font-bold">
-                  {fmt("pct", b.share)}{" "}
-                  <span className="whitespace-nowrap font-medium text-ap-muted">
-                    · {fmt("pct", b.bench)}
+            {t.buckets.map((b) => {
+              const bar = Math.round((b.share / max) * 110);
+              const bench = Math.round((b.bench / max) * 110);
+              return (
+                <div
+                  key={b.label}
+                  className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 px-[5px]"
+                >
+                  {/* Above the bar, and above the benchmark's line where that is higher. */}
+                  <span
+                    className="text-center text-xs font-bold"
+                    style={{ marginBottom: Math.max(0, bench - bar) }}
+                  >
+                    {fmt("pct", b.share)}{" "}
+                    <span className="whitespace-nowrap font-medium text-ap-muted">
+                      · {fmt("pct", b.bench)}
+                    </span>
                   </span>
-                </span>
-                <span
-                  className="w-full max-w-12 rounded-t-md rounded-b-sm bg-ap-purple"
-                  style={{ height: `${Math.round((b.share / max) * 110)}px` }}
-                />
-                <span
-                  aria-hidden="true"
-                  className="absolute left-[4%] right-[4%] border-t-2 border-dashed border-ap-ink"
-                  style={{ bottom: `${Math.round((b.bench / max) * 110)}px` }}
-                />
-              </div>
-            ))}
+                  <span
+                    className="w-full max-w-12 rounded-t-md rounded-b-sm bg-ap-purple"
+                    style={{ height: `${bar}px` }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-[4%] right-[4%] border-t-2 border-dashed border-ap-ink"
+                    style={{ bottom: `${bench}px` }}
+                  />
+                </div>
+              );
+            })}
             <IndexHover
               xs={t.buckets.map((_, i) => ((i + 0.5) / t.buckets.length) * 100)}
               label="Share of readers by total active reading time"
@@ -1715,9 +1727,9 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
     onSort: (k: ChapterKey) => setSort((s) => nextSort(s, k, k === "name" ? 1 : -1)),
   };
   const maxVotes = Math.max(1, ...data.chapters.map((c) => c.up + c.down));
-  // Wider than drawn: each heading also carries its info icon.
+  // Every column fits a 1440px screen (a card of about 1,060px); narrower ones scroll sideways.
   const gtc =
-    "40px minmax(220px,2fr) minmax(130px,1fr) 132px minmax(200px,1.5fr) repeat(4, minmax(120px,0.7fr))";
+    "36px minmax(150px,2fr) minmax(104px,1fr) 96px minmax(150px,1.5fr) repeat(4, minmax(88px,0.7fr))";
   const from = reading.from ? rangeLabel(reading.from, reading.from) : null;
   return (
     <Card id="chapters" labelledBy="h-ch">
@@ -1756,7 +1768,7 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
       </p>
       {filters.choice}
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Chapters" style={{ minWidth: 1300 }}>
+        <div role="table" aria-label="Chapters" style={{ minWidth: 900 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             <Th label="#" />
             <Th label="Chapter" col="name" filter={filters.funnel("name")} {...head} />

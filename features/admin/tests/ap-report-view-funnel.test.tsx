@@ -328,5 +328,30 @@ describe("the Report view funnel", () => {
       expect(exported.names).toContain("Report view funnel");
       expect(exported.names).not.toContain("Email campaigns");
     });
+
+    it("keeps every bar on one width: an email's row is indented in its name, not in its bar", () => {
+      screenData.payload = build();
+      render(createElement(ApReport));
+      const rows = [...document.querySelectorAll<HTMLElement>("#view-funnel .grid.items-center")];
+      expect(rows.length).toBe(build().viewFunnel.steps.length);
+      // One grid for every row, whose name column can give way on a phone (390px).
+      expect(new Set(rows.map((r) => r.style.gridTemplateColumns)).size).toBe(1);
+      expect(rows[0]!.style.gridTemplateColumns).toContain("min(");
+      expect(rows.every((r) => r.style.paddingLeft === "")).toBe(true);
+    });
+
+    it("has an info card for every figure it draws", () => {
+      screenData.payload = build();
+      render(createElement(ApReport));
+      for (const k of [
+        "report.view",
+        "report.vf-saw",
+        "report.vf-after",
+        "report.vf-react",
+        ...build().viewFunnel.steps.map((s) => `report.vf-step-${s.key}`),
+      ]) {
+        expect(FIELDS[k], k).toBeDefined();
+      }
+    });
   });
 });

@@ -1651,6 +1651,40 @@ describe("report page, on screen", () => {
     );
   });
 
+  it("fits the chapters table on a 1440px screen", () => {
+    screenData.payload = payload;
+    render(createElement(ApReport));
+    const table = screen.getByRole("table", { name: "Chapters" });
+    // AP's card is about 1,060px wide at 1440: every column shows without scrolling sideways.
+    const width = parseFloat(table.style.minWidth);
+    expect(width).toBeLessThanOrEqual(1000);
+    const gtc = within(table).getAllByRole("row")[0]!.style.gridTemplateColumns;
+    const tracks = gtc.replace(
+      /repeat\((\d+),\s*(minmax\([^)]*\))\)/g,
+      (_m, n: string, track: string) => Array(Number(n)).fill(track).join(" ")
+    );
+    const mins = [...tracks.matchAll(/(?:^|\s|\()(\d+)px/g)].reduce((a, m) => a + Number(m[1]), 0);
+    expect(mins).toBeLessThanOrEqual(width);
+  });
+
+  it("keeps the benchmark's dashed line off the figures above each reading-time bar", () => {
+    screenData.payload = {
+      ...payload,
+      time: {
+        ...payload.time,
+        buckets: [
+          { label: "< 1 min", share: 0.1, bench: 0.3 },
+          { label: "1–3", share: 0.3, bench: 0.1 },
+        ],
+      },
+    };
+    render(createElement(ApReport));
+    // The figures sit above the bar and, where the benchmark is higher, above its line too.
+    const figure = (bench: string) => screen.getByText(`· ${bench}`).parentElement!;
+    expect(parseFloat(figure("30.0%").style.marginBottom)).toBe(110 - 37);
+    expect(parseFloat(figure("10.0%").style.marginBottom || "0")).toBe(0);
+  });
+
   it("gives the feedback log's comment the room left, and names each chapter alone", () => {
     screenData.payload = payload;
     render(createElement(ApReport));
@@ -2095,6 +2129,25 @@ describe("the guided tour", () => {
       expect(
         screen.getByText(/also holds the 1 run whose end was never recorded/)
       ).toBeInTheDocument();
+    });
+
+    it("opens on the readers with the most tours: since 3 Nov most meet the pre-unlock page first", () => {
+      screenData.payload = tourPage({
+        tour: {
+          ...tourData,
+          days: [
+            ...tourData.days,
+            runDay("2026-10-26", "gate", { readers: 5, runs: 5, completed: 5 }),
+          ],
+        },
+      });
+      render(createElement(ApReport));
+      expect(
+        screen.getByRole("button", { name: "Before the pre-unlock page · 4 stops" })
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(document.getElementById("tour")!.textContent).toContain(
+        "readers the pre-unlock page stops get 4 before it"
+      );
     });
 
     it("switches to paid readers' four stops", () => {
