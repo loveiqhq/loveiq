@@ -885,7 +885,7 @@ const NOT_FORCED = `person_id NOT IN (SELECT person_id FROM events
           AND timestamp >= toDateTime('${POSTHOG_FROM} 00:00:00', 'UTC')
           AND match(toString(properties.$current_url), '[?&]variant='))`;
 
-/** The people at each step of the landing hero's presenter video (version B), from PostHog. */
+/** The people at each step of the video page's presenter video (its hero), from PostHog. */
 export interface HeroVideo {
   /** Had at least half of the video's box on screen (cta_seen 'hero_video'): the shares' base. */
   saw: number;
@@ -901,18 +901,6 @@ export interface HeroVideo {
   failed: number;
 }
 
-/**
- * The landing hero's presenter video (version B), step by step: the people PostHog recorded who
- * saw it, tapped play, saw it start, reached each quarter and watched it to the end, and those
- * whose start failed. People, not visits: what share of those who see the video tap play is
- * the question it answers. Anyone who ever forced a version is left out with the team.
- */
-/**
- * The landing arms whose hero is the presenter video: #6's version B and #10's version A, the
- * same page. Round 4's new page plays the same film in a card of its own, with the same events,
- * so the block reads the video page alone, as it did in round 3 (every hero video event from
- * 13 Oct to 14 Nov 2026 carries white_video: checked in PostHog on 14 Nov).
- */
 /** One Berlin day of the cookie banner's reach: the people who first saw it that day, and of them
  * who answered it in the range and who chose Accept all. */
 export interface CookieReachDay {
@@ -964,8 +952,21 @@ export async function fetchCookieBannerReach(
   };
 }
 
+/**
+ * The landing arms whose hero is the presenter video: #6's version B and the control (A) of #10
+ * and #12, the same page. The pain-point pages (#10's B, #12's C) play the same film in a card of
+ * their own, with the same events, so the block reads the video page alone, as it did in round 3
+ * (every hero video event from 13 Oct to 14 Nov 2026 carries white_video: checked in PostHog on
+ * 14 Nov).
+ */
 const VIDEO_PAGE_ARMS = ["white_video", "video"] as const;
 
+/**
+ * The video page's presenter video, step by step: the people PostHog recorded who saw it, tapped
+ * play, saw it start, reached each quarter and watched it to the end, and those whose start
+ * failed. People, not visits: what share of those who see the video tap play is the question it
+ * answers. Anyone who ever forced a version is left out with the team.
+ */
 export async function fetchHeroVideo(from: string, to: string): Promise<PostHogResult<HeroVideo>> {
   const { since, until } = windowOf({ from, to });
   const q = `
