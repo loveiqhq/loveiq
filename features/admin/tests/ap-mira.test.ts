@@ -931,8 +931,10 @@ describe("fetchMira", () => {
       "session_cancelled",
       "session_reminder_sent",
       "session_attended",
-      // One chat deleted (22 Nov 2026, DELETE /api/mira/chats/[id]): no id, no words.
+      // The Sign-in card's account moments: a code emailed, a chat deleted, an account deleted.
+      "signup_code_sent",
       "chat_deleted",
+      "account_deleted",
       // The sidebar and the phone menu (29 Nov 2026): the place is in the name.
       "nav_place_home",
       "nav_place_journal",
@@ -988,14 +990,15 @@ describe("fetchMira", () => {
     });
     expect(out.events[150_001]).toMatchObject({ name: "chat_started", detail: "3" });
     expect(mockSupabaseFetch).toHaveBeenCalledTimes(1);
-    // The counted events, that is: the voice sessions (one row each) are read with their props,
-    // and the Beta feedback list (mira-feedback.ts) with its words.
+    // The counted events, that is: the voice sessions (one row each) and the guide's events are
+    // read with their props, and the Beta feedback list (mira-feedback.ts) with its words.
     const paged = mockFetchAllRows.mock.calls.map(([p]) => String(p));
     expect(
       paged.some(
         (p) =>
           p.includes("mira_event") &&
           !p.includes("name=in.(voice_") &&
+          !p.includes("name=in.(guide_") &&
           !p.includes("name=eq.feedback&")
       )
     ).toBe(false);
@@ -1222,7 +1225,7 @@ describe("Replies by settings version", () => {
     ]);
     const path = mockFetchAllRows.mock.calls
       .map(([p]) => String(p))
-      .find((p) => p.includes("mira_message"));
+      .find((p) => p.startsWith("/rest/v1/mira_message"));
     expect(path).toContain("role=eq.assistant");
   });
 

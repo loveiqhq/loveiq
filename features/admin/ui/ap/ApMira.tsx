@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { shortDate } from "@features/admin/server/ap/days";
 import { EMPTY, fmt } from "@features/admin/server/ap/format";
 import type { CohortRow, MiraPayload } from "@features/admin/server/ap/mira";
+import { GUIDE_PRICE_CENTS, guideEuros } from "@features/guide-purchase/logic/journey";
 import { ANON_FREE_CHATS, NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
@@ -92,6 +93,15 @@ export default function ApMira() {
             title="Daily nudge emails"
             description="How the daily nudges perform by type: opens, clicks, the conversations they start, how many messages those have, and unsubscribes."
           >
+            <p className="m-0 text-sm font-semibold text-ap-ink">
+              {data.nudgeStatus.on
+                ? `Switched on (MIRA_NUDGES_ENABLED): ${count(data.nudgeStatus.accounts)} ${data.nudgeStatus.accounts === 1 ? "account" : "accounts"} can get one today.`
+                : "Switched off on this server (MIRA_NUDGES_ENABLED): no nudge goes out."}{" "}
+              <span className="font-normal text-ap-muted">
+                An account can get one with nudges on in Settings and its chats remembered, unless
+                it stopped or paused them or is under 18; the team is left out.
+              </span>
+            </p>
             <Tiles
               data={data}
               keys={[
@@ -225,7 +235,7 @@ function Overview({ data }: { data: Data }) {
     <Board
       id="overview"
       title="Overview"
-      description="Conversations, the 10-conversation mark, sign-ups and the way from a first message to an account."
+      description="Conversations, the 10-conversation mark, sign-ups, the way from a first message to an account, and how the body confidence guide sells."
     >
       <Tiles data={data} keys={["conversations", "passTen", "signups", "signupRate", "nps"]} />
       <p className={NOTE}>
@@ -244,6 +254,7 @@ function Overview({ data }: { data: Data }) {
       <ToolsCard data={data} />
       <SignInCard data={data} />
       <Sources data={data} />
+      <GuideCard data={data} />
     </Board>
   );
 }
@@ -368,7 +379,16 @@ function StyleTipCard({ data }: { data: Data }) {
  * passkey, how the "Use Face ID next time?" offer lands, and the account-safety moments.
  */
 function SignInCard({ data }: { data: Data }) {
-  const { byMethod, passkeys, offer, signedOutEverywhere, emailChanges } = data.signIn;
+  const {
+    byMethod,
+    passkeys,
+    offer,
+    signedOutEverywhere,
+    emailChanges,
+    codesSent,
+    chatsDeleted,
+    accountsDeleted,
+  } = data.signIn;
   const all = byMethod.email + byMethod.google + byMethod.passkey;
   const of = `of ${count(all)} sign-ins in the range`;
   return (
@@ -377,7 +397,7 @@ function SignInCard({ data }: { data: Data }) {
         id="h-sign-in"
         level={3}
         title="Sign-in"
-        description="How people sign in, how many use a passkey, and how often they sign out everywhere or change their email."
+        description="How people sign in, how many use a passkey, and how often they sign out everywhere, change their email, or delete a chat or their account."
       />
       <div
         className="grid gap-3"
@@ -424,12 +444,41 @@ function SignInCard({ data }: { data: Data }) {
             note: "in the range",
           }}
         />
+        <StatBox
+          stat={{
+            label: "Sign-in codes emailed",
+            unit: "count",
+            value: codesSent,
+            note: `to sign up or in; ${count(byMethod.email)} signed in with one`,
+          }}
+        />
+        <StatBox
+          stat={{
+            label: "Chats deleted",
+            unit: "count",
+            value: chatsDeleted,
+            note: "one at a time",
+          }}
+        />
+        <StatBox
+          stat={{
+            label: "Accounts deleted",
+            unit: "count",
+            value: accountsDeleted,
+            note: "in the range",
+          }}
+        />
       </div>
       <p className={NOTE}>
         Every sign-in counts, a returning person&rsquo;s too, so these are sign-ins, not people.
         &ldquo;Use Face ID next time?&rdquo; (Touch ID, Windows Hello, a fingerprint, by device) is
         offered once per browser after a code sign-in on a device that can make a passkey; accepted
-        means a passkey was added from it. The team is left out. Recorded from 22 Nov 2026.
+        means a passkey was added from it. Chats deleted: one chat at a time, signed in or out
+        (Settings&rsquo; &ldquo;delete all&rdquo; isn&rsquo;t counted here). A deleted account keeps
+        no link to anyone, so one deleted from a team browser that was never marked counts too. The
+        team is left out. Sign-ins with a code or Google, codes emailed and deleted accounts are
+        recorded from 20 Nov 2026; passkeys, the Face ID offer, signing out everywhere, email
+        changes and deleted chats from 2 Dec 2026.
       </p>
     </Card>
   );
@@ -533,6 +582,79 @@ function Sources({ data }: { data: Data }) {
         Mira.
       </p>
     </Card>
+  );
+}
+
+/** The guide's buy buttons, paywall notices and checkout failures, as the card writes them. */
+const GUIDE_WORDS: Record<string, string> = {
+  "landing-card": "landing page’s offer card",
+  "landing-link": "landing page’s other buttons",
+  "unlock-card": "paywall’s card",
+  "unlock-sticky": "paywall’s bottom bar",
+  none: "no notice",
+  cancelled: "a cancelled checkout",
+  invalid: "a link that didn’t open",
+  unpaid: "a link to an unpaid checkout",
+  refunded: "a link to a refunded purchase",
+  error: "an error",
+  unavailable: "checkout paused",
+  rate_limited: "too many tries",
+  expired: "page expired",
+  failed: "failed",
+  unreachable: "no connection",
+  timeout: "no answer in 15 s",
+};
+
+/** "a 2 · b 1", most first; "none" when nothing was counted. */
+const tallyText = (t: Record<string, number>) =>
+  Object.entries(t)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `${GUIDE_WORDS[k] ?? k} ${count(n)}`)
+    .join(" · ") || "none";
+
+/**
+ * The body confidence guide (sold since 11 Dec 2026): its landing page, the buy buttons, the
+ * checkouts and what became of them, the guide opened, and Mira inside it.
+ */
+function GuideCard({ data }: { data: Data }) {
+  const g = data.guide;
+  const title = "Body confidence guide";
+  const description = `Sold for ${guideEuros(GUIDE_PRICE_CENTS)} since 11 Dec 2026: how many people see its landing page, press Buy, pay and open the guide, and where a checkout goes wrong.`;
+  if (!g) {
+    return (
+      <Card id="guide" labelledBy="h-guide">
+        <SectionHead id="h-guide" level={3} title={title} description={description} />
+        <p role="alert" className="m-0 text-sm text-ap-bad-ink">
+          The guide&rsquo;s events could not be read just now. Reload the page to try again.
+        </p>
+      </Card>
+    );
+  }
+  const c = g.checkouts;
+  const paid: Array<[string, number, string]> = c
+    ? [["Paid", c.paid, "Checkouts opened in the range and paid: purchases, not people"]]
+    : [];
+  return (
+    <FunnelCard
+      id="guide"
+      title={title}
+      description={description}
+      base={g.landing}
+      rows={[
+        ["Saw the landing page", g.landing, "The page that sells the guide"],
+        ["Pressed Buy", g.pressedBuy, `Times, by button: ${tallyText(g.clicks)}`],
+        ...paid,
+        ["Opened the guide", g.opened, "The guide itself, on any device"],
+        ["Wrote to Mira in the guide", g.wroteToMira, "With her card inside the guide"],
+      ]}
+      note={[
+        "People: an account, or a browser before it signs in; the team is left out as everywhere on this page. Shares are of the people who saw the landing page, each row counted on its own.",
+        c
+          ? `Checkouts opened in the range: ${count(c.opened)} (paid ${count(c.paid)}, paid €0 with a code ${count(c.free)}, refunded ${count(c.refunded)}, expired unpaid ${count(c.expired)}, still open ${count(c.open)}). One from a team address is left out; an unpaid one has no address, so a team test that expired counts.`
+          : "The checkouts could not be read just now: the Paid row is missing, not zero.",
+        `Checkouts that didn’t open: ${tallyText(g.failures)}. Back on the paywall: ${tallyText(g.notices)}.`,
+      ].join(" ")}
+    />
   );
 }
 
@@ -698,7 +820,9 @@ function Funnel({ data }: { data: Data }) {
         consent: ticked the first-message consent in the range or before, or has an account (signing
         up asks for it). A real conversation: 3 or more messages with no gap of more than 30
         minutes, the 3rd sent in the range. Subscribed: paid plans start after the beta. A
-        sign-up&rsquo;s method is that of the account&rsquo;s first sign-in.
+        sign-up&rsquo;s method is that of the account&rsquo;s first sign-in. Chats with Mira from
+        inside the body confidence guide record no opening, so they are not in this funnel; the
+        guide&rsquo;s card below counts the people who wrote to her there.
       </p>
     </Card>
   );

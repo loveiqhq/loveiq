@@ -37,6 +37,8 @@
  * (check_support_shown, a count) and, of today's accounts that finished one, the share that let
  * Mira use their results (mira_user.use_checks). Events carry no answers, scores or bands.
  */
+import { BODY_CONFIDENCE_GUIDE } from "@features/guide-purchase/logic/journey";
+import { guideEventName } from "@features/guides/events";
 import miraConfig from "@features/mira/content/mira-config.json";
 import { CHECKS } from "@features/mira/content/checks";
 import nudgeConfig from "@features/mira/content/nudges.json";
@@ -152,9 +154,11 @@ const EVENT_NAMES = [
   "session_cancelled",
   "session_reminder_sent",
   "session_attended",
-  // One chat deleted from the chat list (22 Nov 2026, DELETE /api/mira/chats/[id]): no id, no
-  // words. Read so a card can count it; none does yet.
+  // The Sign-in card's account moments: a sign-in code emailed, one chat deleted (signed in or
+  // out: no id, no words) and an account deleted (no link to the person at all).
+  "signup_code_sent",
   "chat_deleted",
+  "account_deleted",
   // The sidebar and the phone menu (29 Nov 2026, features/mira/ui/MiraSidebar.tsx): the "Sidebar &
   // menu" card. The place is in the name (nav_place_home…), so mira_ap_events needs no new detail.
   ...NAV_PLACES.map((p) => `nav_place_${p}`),
@@ -202,6 +206,12 @@ export interface MiraUserRow {
   reply_language?: string | null;
   /** "Mira may use my check results" (20261122090000_mira_checks.sql). */
   use_checks?: boolean;
+  /** Who the nudge cron may write to (features/mira/server/nudges.ts nudgeCandidates). */
+  nudges_on?: boolean;
+  nudges_stopped_at?: string | null;
+  nudges_paused_until?: string | null;
+  remember_chats?: boolean;
+  minor_at?: string | null;
 }
 
 /** An event's source when the visit had neither campaign tags nor a referring site. */
@@ -296,7 +306,45 @@ export interface MiraData {
   feedback?: MiraFeedbackRow[] | null;
   /** Mira's stored replies, for the settings-versions card; null when they can't be read. */
   replies?: MiraReplyRow[] | null;
+  /** The guide card's events (GUIDE_READ), oldest first; null when they can't be read. */
+  guide?: MiraGuideRow[] | null;
+  /** The guide's checkouts (guide_purchase); null when they can't be read. */
+  guidePurchases?: GuidePurchaseRow[] | null;
+  /** MIRA_NUDGES_ENABLED on this server: without it the nudge cron sends nothing. */
+  nudgesOn?: boolean;
 }
+
+/** One of the guide's events, with its one prop the card reads (MiraGuideRow.detail). */
+export interface MiraGuideRow {
+  name: string;
+  anon_id: string | null;
+  user_id: string | null;
+  /** created_at, in milliseconds. */
+  at: number;
+  /** buy_click's place, unlock_view's notice, checkout_failed's reason; null on the rest. */
+  detail: string | null;
+  team?: true;
+}
+
+/** One checkout of the guide (guide_purchase); its address only tells the team's apart. */
+export interface GuidePurchaseRow {
+  status: "pending" | "paid" | "refunded" | "expired";
+  amount_cents: number | null;
+  is_test: boolean;
+  customer_email: string | null;
+  created_at: string;
+}
+
+/** The guide's events the card reads (features/guides/events.ts). */
+const GUIDE_READ = [
+  "landing_view",
+  "buy_click",
+  "unlock_view",
+  "checkout_failed",
+  "opened",
+  "mira_chip",
+  "mira_message",
+] as const;
 
 /**
  * Every Mira account and every counted event since the beta began.
@@ -304,10 +352,25 @@ export interface MiraData {
  * answer (every event's time) nears tens of megabytes.
  */
 export async function fetchMira(): Promise<MiraData> {
+  // Only the guide's card: unreadable, that card says so and the page stays.
+  const guideReads = Promise.all([
+    fetchAllRows<{
+      name: string;
+      anon_id: string | null;
+      user_id: string | null;
+      created_at: string;
+      props: Record<string, unknown> | null;
+    }>(
+      `/rest/v1/mira_event?name=in.(${GUIDE_READ.map(guideEventName).join(",")})&select=name,anon_id,user_id,created_at,props&order=id.asc`
+    ).catch(() => null),
+    fetchAllRows<GuidePurchaseRow>(
+      `/rest/v1/guide_purchase?guide=eq.${BODY_CONFIDENCE_GUIDE}&select=status,amount_cents,is_test,customer_email,created_at&order=id.asc`
+    ).catch(() => null),
+  ]);
   const [users, events, nudges, bodyChecks, goals, reviews, voice, passkeys, feedback, replies] =
     await Promise.all([
       fetchAllRows<MiraUserRow>(
-        "/rest/v1/mira_user?select=id,email,created_at,style,use_assessment,is_team,theme,text_size,reply_language,use_checks&order=id.asc"
+        "/rest/v1/mira_user?select=id,email,created_at,style,use_assessment,is_team,theme,text_size,reply_language,use_checks,nudges_on,nudges_stopped_at,nudges_paused_until,remember_chats,minor_at&order=id.asc"
       ),
       fetchEvents(),
       fetchAllRows<MiraNudgeRow>(
@@ -350,6 +413,7 @@ export async function fetchMira(): Promise<MiraData> {
     throw new Error("Mira's tables could not be read");
   }
   const asked = users.filter((u) => u.use_assessment && !isStaffEmail(u.email) && !u.is_team);
+  const [guide, guidePurchases] = await guideReads;
   return {
     users,
     events,
@@ -383,6 +447,18 @@ export async function fetchMira(): Promise<MiraData> {
         version: r.config_version,
         rating: r.rating,
       })) ?? null,
+    guide:
+      guide?.map(({ props: p, created_at, ...row }) => {
+        const detail = p?.place ?? p?.notice ?? p?.reason;
+        return {
+          ...row,
+          at: Date.parse(created_at),
+          detail: typeof detail === "string" ? detail : null,
+          ...(p?.team === true ? { team: true as const } : {}),
+        };
+      }) ?? null,
+    guidePurchases,
+    nudgesOn: process.env.MIRA_NUDGES_ENABLED === "true",
   };
 }
 
@@ -1690,11 +1766,93 @@ export function versionFigures(prep: Prepared, rows: MiraReplyRow[], w: Win): Ve
   return [...by.values()].sort((a, b) => (b.version ?? 0) - (a.version ?? 0));
 }
 
+/** The body confidence guide's card: from its landing page to the guide, in the range. */
+export interface GuideFigures {
+  /** People (an account, or a browser before it signs in), the team left out. */
+  landing: number;
+  pressedBuy: number;
+  opened: number;
+  /** Sent Mira a message or a suggestion from her card inside the guide. */
+  wroteToMira: number;
+  /** Times: buy buttons pressed by place, the paywall's notices, why a checkout didn't open. */
+  clicks: Record<string, number>;
+  notices: Record<string, number>;
+  failures: Record<string, number>;
+  /**
+   * Checkouts opened in the range (guide_purchase), not the team's, by how they stand now: paid
+   * (a real amount), paid €0 (a code), refunded, expired unpaid, still open. Null: unreadable.
+   */
+  checkouts: {
+    opened: number;
+    paid: number;
+    free: number;
+    refunded: number;
+    expired: number;
+    open: number;
+  } | null;
+}
+
+/** The guide's card for the range; null when its events can't be read. */
+function guideFigures(
+  prep: Prepared,
+  rows: MiraGuideRow[] | null,
+  purchases: GuidePurchaseRow[] | null,
+  w: Win
+): GuideFigures | null {
+  if (!rows) return null;
+  const people = new Map<string, Set<string>>();
+  // Times per detail: buy buttons, the paywall's notices, a checkout's failures.
+  const times = new Map(
+    ["buy_click", "unlock_view", "checkout_failed"].map((k) => [k, new Map<string, number>()])
+  );
+  for (const r of rows) {
+    const who = prep.personOf(r);
+    if (who === null || !within(r.at, w)) continue;
+    const name = r.name.slice("guide_".length);
+    const seen = people.get(name) ?? new Set<string>();
+    people.set(name, seen.add(who));
+    const tally = times.get(name);
+    if (tally && r.detail) tally.set(r.detail, (tally.get(r.detail) ?? 0) + 1);
+  }
+  const n = (name: string) => people.get(name)?.size ?? 0;
+  const theirs = purchases?.filter(
+    (p) =>
+      !p.is_test && !isStaffEmail(p.customer_email ?? "") && within(Date.parse(p.created_at), w)
+  );
+  const status = (s: GuidePurchaseRow["status"], paid?: boolean) =>
+    theirs!.filter(
+      (p) => p.status === s && (paid === undefined || paid === (p.amount_cents ?? 0) > 0)
+    ).length;
+  return {
+    landing: n("landing_view"),
+    pressedBuy: n("buy_click"),
+    opened: n("opened"),
+    wroteToMira: new Set([
+      ...(people.get("mira_chip") ?? []),
+      ...(people.get("mira_message") ?? []),
+    ]).size,
+    clicks: Object.fromEntries(times.get("buy_click")!),
+    notices: Object.fromEntries(times.get("unlock_view")!),
+    failures: Object.fromEntries(times.get("checkout_failed")!),
+    checkouts: theirs
+      ? {
+          opened: theirs.length,
+          paid: status("paid", true),
+          free: status("paid", false),
+          refunded: status("refunded"),
+          expired: status("expired"),
+          open: status("pending"),
+        }
+      : null,
+  };
+}
+
 /**
  * The "Sign-in" card (22 Nov 2026), the team left out: sign-ins in the range by method (every
  * sign-in logs signup_completed with its method), today's accounts with a passkey, the "Use Face
  * ID next time?" offer shown and accepted in the range (times: it shows once per browser), and in
- * the range how often people signed out everywhere and changed their email.
+ * the range how often people signed out everywhere and changed their email, sign-in codes were
+ * emailed, and chats and accounts were deleted.
  */
 export interface SignInFigures {
   byMethod: { email: number; google: number; passkey: number };
@@ -1703,6 +1861,10 @@ export interface SignInFigures {
   offer: { shown: number; accepted: number };
   signedOutEverywhere: number;
   emailChanges: number;
+  /** Sign-in codes emailed (to sign up or in), one chat deleted, an account deleted: times. */
+  codesSent: number;
+  chatsDeleted: number;
+  accountsDeleted: number;
 }
 
 function signInFigures(prep: Prepared, w: Win, passkeyUsers: string[] | null): SignInFigures {
@@ -1712,6 +1874,9 @@ function signInFigures(prep: Prepared, w: Win, passkeyUsers: string[] | null): S
     offer: { shown: 0, accepted: 0 },
     signedOutEverywhere: 0,
     emailChanges: 0,
+    codesSent: 0,
+    chatsDeleted: 0,
+    accountsDeleted: 0,
   };
   for (const e of prep.events) {
     if (!within(e.at, w)) continue;
@@ -1723,6 +1888,9 @@ function signInFigures(prep: Prepared, w: Win, passkeyUsers: string[] | null): S
     else if (e.name === "passkey_offer_accepted") out.offer.accepted++;
     else if (e.name === "signed_out_everywhere") out.signedOutEverywhere++;
     else if (e.name === "email_changed") out.emailChanges++;
+    else if (e.name === "signup_code_sent") out.codesSent++;
+    else if (e.name === "chat_deleted") out.chatsDeleted++;
+    else if (e.name === "account_deleted") out.accountsDeleted++;
   }
   if (passkeyUsers) {
     const withKey = new Set(passkeyUsers);
@@ -1804,6 +1972,13 @@ export interface MiraPayload extends PageHead {
   journal: JournalFigures;
   /** Beta feedback in the range, newest first (mira-feedback.ts); null when it can't be read. */
   feedback: FeedbackItem[] | null;
+  /** The body confidence guide's card (guideFigures); null when its events can't be read. */
+  guide: GuideFigures | null;
+  /**
+   * The daily nudges today: switched on on this server (MIRA_NUDGES_ENABLED), and the accounts
+   * the cron may write to now (nudges on, chats remembered, not stopped, paused or under 18).
+   */
+  nudgeStatus: { on: boolean; accounts: number };
 }
 
 export function buildMiraPage(input: {
@@ -2093,5 +2268,23 @@ export function buildMiraPage(input: {
       f.to
     ),
     feedback: feedbackOf(input.data.feedback, prep, w.since, w.until),
+    // Data from before the guide (a fixture) has none; null is a failed read.
+    guide: guideFigures(
+      prep,
+      input.data.guide === undefined ? [] : input.data.guide,
+      input.data.guidePurchases === undefined ? [] : input.data.guidePurchases,
+      w
+    ),
+    nudgeStatus: {
+      on: input.data.nudgesOn === true,
+      accounts: prep.accounts.filter(
+        (a) =>
+          a.nudges_on &&
+          a.remember_chats &&
+          !a.nudges_stopped_at &&
+          !a.minor_at &&
+          !(a.nudges_paused_until && Date.parse(a.nudges_paused_until) > now.getTime())
+      ).length,
+    },
   };
 }
