@@ -534,7 +534,7 @@ describe("buildLanding", () => {
     const free = (subs: ReturnType<typeof sub>[], gateOn: boolean | null) =>
       page(subs, gateOn).tiles.find((t) => t.key === "pre-cvr")!;
     const none = [sub({ id: 2, day: "2026-10-25", at: "2026-10-25T11:00:00Z", arm: "white_card" })];
-    const off = "Not sold in the free survey: the report's €1.99 gate is switched off.";
+    const off = "Not sold in the free survey: the pre-unlock page is switched off.";
     expect(free(none, false)).toMatchObject({ value: null, blocked: off });
     expect(free(none, true).value).toBe(0);
     expect(free(facts.subs, false).value).toBeCloseTo(1 / 3);
@@ -1233,7 +1233,7 @@ describe("the landing cards' words", () => {
       "Choose your price (for half the readers from 26 Nov 2026, for everyone from 9 Dec 2026)"
     );
     expect(card.caveat).toContain("until pay to start was switched off on 27 Nov 2026");
-    expect(card.caveat).not.toMatch(/gate is switched off/);
+    expect(card.caveat).not.toMatch(/pre-unlock page is switched off/);
     expect(`${card.what} ${LANDING_FIELDS["landing.arm-pre-cvr"]!.what}`).not.toContain(
       "€1.99 Initial plan"
     );

@@ -628,14 +628,14 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     const off = at(false);
     expect(tile(off, "pre")).toMatchObject({
       value: null,
-      note: "Not sold in the free survey: the report's €1.99 gate is switched off.",
+      note: "Not sold in the free survey: the pre-unlock page is switched off.",
       spark: [],
     });
     expect(tile(off, "pre-cvr")).toMatchObject({ value: null, spark: [] });
     expect(off.overTime.preOnSale).toBe(false);
-    expect(off.overTime.preWhy).toMatch(/gate is switched off/);
+    expect(off.overTime.preWhy).toMatch(/pre-unlock page is switched off/);
     // A switch that couldn't be read is said so, never read as off.
-    expect(tile(at(null), "pre").note).toMatch(/switch couldn't be read/);
+    expect(tile(at(null), "pre").note).toMatch(/pre-unlock page's switch couldn't be read/);
     // With the gate on, the free survey's 0 is a real 0.
     expect(tile(at(true), "pre").value).toBe(0);
     // All funnels: pay to start's €1.99 sale counts, as before.

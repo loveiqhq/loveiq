@@ -324,9 +324,9 @@ describe("report page", () => {
     const none = [sub({ id: 4, ...day("2026-10-27") })];
     expect(free(none, false)).toMatchObject({
       value: null,
-      note: "Not sold in the free survey: the report's €1.99 gate is switched off.",
+      note: "Not sold in the free survey: the pre-unlock page is switched off.",
     });
-    expect(free(none, null).note).toMatch(/switch couldn't be read/);
+    expect(free(none, null).note).toMatch(/pre-unlock page's switch couldn't be read/);
     expect(free(none, true).value).toBe(0);
     expect(free(cur.subs, false).value).toBe(2 / 4);
   });
