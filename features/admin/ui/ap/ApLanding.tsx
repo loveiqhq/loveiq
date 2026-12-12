@@ -680,8 +680,8 @@ const VIDEO_COLS =
   "grid-cols-[minmax(0,1fr)_56px_96px] sm:grid-cols-[200px_72px_120px_minmax(0,1fr)]";
 
 /**
- * The presenter video (version B's hero), step by step from PostHog: the people who had it on
- * screen, then how many of them tapped play, saw it start, reached each quarter and watched it
+ * The video page's presenter video (its hero), step by step from PostHog: the people who had it
+ * on screen, then how many of them tapped play, saw it start, reached each quarter and watched it
  * to the end, and whose start failed, each with its share of those who saw it.
  */
 function HeroVideoCard({ data }: { data: LandingPayload }) {
@@ -770,7 +770,7 @@ function HeroVideoCard({ data }: { data: LandingPayload }) {
         id="h-video"
         title="Hero video"
         info="landing.hero-video"
-        description="Version B's presenter video, step by step: of the people who had it on screen, how many tapped play, saw it start and watched on. People, not visits, from PostHog."
+        description="The presenter video in the video page's hero (#6's version B; the control, A, of #10 and #12), step by step: of the people who had it on screen, how many tapped play, saw it start and watched on. People, not visits, from PostHog."
       />
       {steps ? (
         <div role="table" aria-label="Hero video, step by step" className="flex flex-col">
@@ -810,9 +810,18 @@ function HeroVideoCard({ data }: { data: LandingPayload }) {
   );
 }
 
+/** A table's name column and its value columns from..to (to left out), as a table of its own. */
+function columnsOf(t: Table, from: number, to: number): Table {
+  return {
+    ...t,
+    columns: [t.columns[0]!, ...t.columns.slice(from + 1, to + 1)],
+    rows: t.rows.map((r) => ({ ...r, values: r.values.slice(from, to) })),
+  };
+}
+
 /**
  * Our own cookie banner, in CookieYes's place since 4 Dec 2026 (cookie-consent.ts): loveiq.org's
- * first answers and what they allowed, then the later changes, per day, week or month.
+ * first answers and what they allowed, then the later answers, per day, week or month.
  */
 function CookieBannerCard({ data }: { data: LandingPayload }) {
   const c = data.cookieBanner;
@@ -822,7 +831,7 @@ function CookieBannerCard({ data }: { data: LandingPayload }) {
         id="h-cookies"
         title="Cookie banner"
         info="landing.cookie-banner"
-        description="Who sees our own cookie banner on loveiq.org and how many answer and accept, then each browser's first answer and the changes made later in Cookie settings."
+        description="Who sees our own cookie banner on loveiq.org and how many answer and accept, then each browser's first answer and the answers saved later in Cookie settings."
       />
       {c.days && !c.read && (
         <p className="m-0 text-sm text-ap-bad-ink">
@@ -840,7 +849,7 @@ function CookieBannerCard({ data }: { data: LandingPayload }) {
             ))}
           </div>
           {/* How they answered (the three choices add up to the answers), then what they
-              allowed and the later changes: two full rows from a tablet up. */}
+              allowed and the later answers: two full rows from a tablet up. */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {c.stats.slice(0, 4).map((s) => (
               <StatBox key={s.label} stat={s} />
@@ -851,17 +860,20 @@ function CookieBannerCard({ data }: { data: LandingPayload }) {
               <StatBox key={s.label} stat={s} />
             ))}
           </div>
-          <DataTable table={c.table} minWidth={760} />
+          {/* Two tables, so neither scrolls on a laptop: PostHog's people who saw the banner, then
+              the answers our own log counts per browser. The export keeps them as one. */}
+          <DataTable table={columnsOf(c.table, 0, c.reach.length)} />
+          <DataTable table={columnsOf(c.table, c.reach.length, c.table.columns.length - 1)} />
           <p className="m-0 text-xs leading-relaxed text-ap-muted">
-            Saw the banner, Answered and Accepted all are PostHog&rsquo;s people, recorded since the
-            afternoon of 4 Dec 2026: the share of those who saw the banner who answered it, and who
+            Saw the banner, Answered and Accepted all are PostHog&rsquo;s people, recorded from
+            20:20 on 4 Dec 2026: the share of those who saw the banner who answered it, and who
             chose Accept all. Answers: each browser&rsquo;s first answer, counted once by what it
             chose, so Accept all, Reject all and own choice add up to them; analytics and ads
-            allowed include Accept all. Later changes are made in Cookie settings and counted apart.
-            Counted from 4 Dec 2026, when our own banner replaced CookieYes: CookieYes&rsquo;s
-            answers weren&rsquo;t brought over, and a visitor who answered it isn&rsquo;t asked
-            again. Our probes aren&rsquo;t recorded; the team&rsquo;s own answers can&rsquo;t be
-            told apart, so they&rsquo;re in.
+            allowed include Accept all. Later answers are saved in Cookie settings, whether the
+            choice changed or not, and counted apart. Counted from 4 Dec 2026, when our own banner
+            replaced CookieYes: CookieYes&rsquo;s answers weren&rsquo;t brought over, and a visitor
+            who answered it isn&rsquo;t asked again. Our probes aren&rsquo;t recorded; the
+            team&rsquo;s own answers can&rsquo;t be told apart, so they&rsquo;re in.
           </p>
         </>
       )}

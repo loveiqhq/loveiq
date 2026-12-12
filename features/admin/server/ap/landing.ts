@@ -19,7 +19,6 @@ import {
   classifySource,
   PAY_TO_START_FROM,
   PRE_ON_SALE_FROM,
-  PRE_PLANS,
   preBuysOf,
   type Facts,
 } from "./facts";
@@ -178,6 +177,12 @@ export function testWindow(
  */
 export const HERO_VIDEO_SEEN_FROM = "2026-10-13";
 
+/**
+ * The first day PostHog recorded a tap on play (hero_video_tap: 5 Nov 2026, 17:11 Berlin). A range
+ * reaching back before it counts fewer taps than films started.
+ */
+export const HERO_VIDEO_TAP_FROM = "2026-11-05";
+
 /** The range's days the hero video block reads: from HERO_VIDEO_SEEN_FROM on, or none. */
 export function heroVideoWindow(from: string, to: string): { from: string; to: string } | null {
   const start = from > HERO_VIDEO_SEEN_FROM ? from : HERO_VIDEO_SEEN_FROM;
@@ -271,7 +276,7 @@ export interface VideoStep {
   share: number | null;
 }
 
-/** The presenter video (version B's hero), step by step, from PostHog. */
+/** The video page's presenter video (its hero), step by step, from PostHog. */
 export interface HeroVideoBlock {
   /** The days read: the range's own, from HERO_VIDEO_SEEN_FROM on; null when none are. */
   days: { from: string; to: string } | null;
@@ -442,7 +447,7 @@ function armRow(
     // Pre-unlocks (the Initial plan) per visit, as the other rates; blank over a window that
     // reaches back before it was on sale (nobody could, so the rate would read low).
     preCvr:
-      PRE_PLANS.size && w.from >= PRE_ON_SALE_FROM && !preOff
+      w.from >= PRE_ON_SALE_FROM && !preOff
         ? ratio(subs.filter((s) => preBuysOf(s).length > 0).length, visits)
         : null,
     fullCvr: ratio(subs.filter((s) => s.full).length, visits),
@@ -526,7 +531,7 @@ function heroVideoBlock(
   // A start comes after a tap, so fewer taps than starts means days before taps were recorded.
   if (v.tapped < v.started)
     notes.push(
-      "Tapped play is recorded only since its release, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it."
+      `Tapped play is recorded from ${day(HERO_VIDEO_TAP_FROM)}, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it.`
     );
   return {
     days,
@@ -793,35 +798,28 @@ function landingTiles(
       startsWhy,
       noCmp(prevComplete, startsGap)
     ),
-    PRE_PLANS.size
-      ? tile(
-          "pre-cvr",
-          "Pre-unlock CVR",
-          "pct",
-          facts.from < PRE_ON_SALE_FROM || preWhy ? null : ratio(preBuyers(facts), t.subs),
-          preWhy ? null : prevPreCvr,
-          preWhy
-            ? []
-            : spark((from, to) =>
-                from < PRE_ON_SALE_FROM
-                  ? null
-                  : ratio(preBuyers(facts, from, to), totals(facts, scope, from, to).subs)
-              ),
-          facts.from < PRE_ON_SALE_FROM
-            ? `Pre-unlock figures start on ${rangeLabel(PRE_ON_SALE_FROM, PRE_ON_SALE_FROM)}, its first whole day on sale (from the evening before): pick a range from that day on.`
-            : preWhy,
-          noCmp(prevPreCvr, p && previous!.from < PRE_ON_SALE_FROM ? "not on sale then" : null)
-        )
-      : tile(
-          "pre-cvr",
-          "Pre-unlock CVR",
-          "pct",
-          null,
-          null,
-          [],
-          null,
-          "Initial plan not on sale yet"
-        ),
+    tile(
+      "pre-cvr",
+      "Pre-unlock CVR",
+      "pct",
+      facts.from < PRE_ON_SALE_FROM || preWhy ? null : ratio(preBuyers(facts), t.subs),
+      preWhy ? null : prevPreCvr,
+      preWhy
+        ? []
+        : spark((from, to) =>
+            from < PRE_ON_SALE_FROM
+              ? null
+              : ratio(preBuyers(facts, from, to), totals(facts, scope, from, to).subs)
+          ),
+      facts.from < PRE_ON_SALE_FROM
+        ? `Pre-unlock figures start on ${day(PRE_ON_SALE_FROM)}, its first whole day on sale (from the evening before): pick a range from that day on.`
+        : preWhy,
+      // The period before reaches back to days it wasn't on sale: its rate would read low.
+      noCmp(
+        prevPreCvr,
+        p && previous!.from < PRE_ON_SALE_FROM ? `on sale only from ${day(PRE_ON_SALE_FROM)}` : null
+      )
+    ),
     tile(
       "full-cvr",
       "Full-unlock CVR",

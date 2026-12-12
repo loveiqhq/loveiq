@@ -36,6 +36,7 @@ import {
   buildLanding,
   engagementWindows,
   HERO_VIDEO_SEEN_FROM,
+  HERO_VIDEO_TAP_FROM,
   heroVideoWindow,
   LANDING_TESTS,
   PAY_TO_START_LAST_DAY,
@@ -97,9 +98,9 @@ const video = (over: Partial<HeroVideo> = {}): HeroVideo => ({
   ...over,
 });
 
-/** Under the block while taps aren't recorded for all of the range's days. */
+/** Under the block while taps aren't recorded for all of the range's days (from 5 Nov 2026). */
 const TAP_NOTE =
-  "Tapped play is recorded only since its release, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it.";
+  "Tapped play is recorded from 5 Nov 2026, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it.";
 
 const test = (key: string) => LANDING_TESTS.find((t) => t.key === key)!;
 const now = new Date("2026-10-13T12:00:00Z");
@@ -950,7 +951,6 @@ describe("the landing page's screen", () => {
     render(createElement(ApLanding));
     expect(screen.getAllByText("Survey start CVR").length).toBeGreaterThan(0);
     expect(screen.getByText("Revenue / survey complete")).toBeTruthy();
-    expect(screen.queryByText("Initial plan not on sale yet")).toBeNull();
     const tests = screen.getByRole("table", { name: "Landing tests and variants" });
     const heads = within(tests)
       .getAllByRole("columnheader")
@@ -1198,5 +1198,106 @@ describe("pay to start, retired on 27 Nov 2026", () => {
     screenData.payload = at("2026-12-05", "2026-12-11", "2026-12-12");
     render(createElement(ApLanding));
     expect(document.getElementById("pay-first")).toBeNull();
+  });
+});
+
+describe("the landing cards' words", () => {
+  it("compare the pre-unlock tile only where the period before was on sale throughout", () => {
+    const facts = factsFixture({
+      from: "2026-11-12",
+      to: "2026-12-11",
+      visits: [],
+      starts: [],
+      subs: [],
+      money: [],
+    });
+    const p = buildLanding({
+      facts,
+      previous: factsFixture({ from: "2026-10-13", to: "2026-11-11", visits: [], subs: [] }),
+      filters: parseFilters(
+        { period: "custom", from: "2026-11-12", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      today: "2026-12-12",
+      now: new Date("2026-12-12T10:00:00Z"),
+      armEngagement: {},
+      engagement: null,
+    });
+    // The period before (13 Oct – 11 Nov) had it on sale from 23 Oct: 20 of its 30 days.
+    expect(p.tiles.find((t) => t.key === "pre-cvr")!.note).toBe(
+      "No comparison: on sale only from 23 Oct 2026"
+    );
+    // What sells it today: the pre-unlock page's Choose your price, never "the gate is off".
+    const card = LANDING_FIELDS["landing.pre-cvr"]!;
+    expect(card.caveat).toContain(
+      "Choose your price (for half the readers from 26 Nov 2026, for everyone from 9 Dec 2026)"
+    );
+    expect(card.caveat).toContain("until pay to start was switched off on 27 Nov 2026");
+    expect(card.caveat).not.toMatch(/gate is switched off/);
+    expect(`${card.what} ${LANDING_FIELDS["landing.arm-pre-cvr"]!.what}`).not.toContain(
+      "€1.99 Initial plan"
+    );
+  });
+
+  it("show every PostHog query with the range and the team left out, as the page runs it", () => {
+    const hogql = Object.entries(LANDING_FIELDS).filter(([, f]) => f.query.lang === "HogQL");
+    expect(hogql.length).toBeGreaterThan(0);
+    for (const [k, f] of hogql) {
+      expect(f.query.text, k).toContain("toDateTime(':from 00:00:00', 'Europe/Berlin')");
+      expect(f.query.text, k).toContain(
+        "toDateTime(':to 00:00:00', 'Europe/Berlin') + INTERVAL 1 DAY"
+      );
+      expect(f.query.text, k).toContain("$session_id IN :team_visits");
+      expect(f.query.text, k).not.toMatch(/\{from\}|\{to\}/);
+    }
+  });
+
+  it("date what they count from: taps from 5 Nov, the banner's reach from 20:20 on 4 Dec", () => {
+    expect(HERO_VIDEO_TAP_FROM).toBe("2026-11-05");
+    for (const k of ["landing.video-tapped", "landing.video-failed"])
+      expect(LANDING_FIELDS[k]!.caveat, k).toMatch(
+        /[Rr]ecorded from 5 Nov 2026, the release that added/
+      );
+    for (const k of ["landing.cookie-shown", "landing.cookie-answered", "landing.cookie-accepted"])
+      expect(LANDING_FIELDS[k]!.caveat, k).toMatch(/^Recorded from 20:20 on 4 Dec 2026 \(Berlin\)/);
+    expect(LANDING_FIELDS["landing.median-time"]!.caveat).toContain(
+      "about 7 times the median from 12 Nov to 11 Dec 2026"
+    );
+    // A later answer may keep the same choice (the only one so far, 7 Dec 2026, did): not a change.
+    expect(LANDING_FIELDS["landing.cookie-changes"]!.label).toBe("Later answers");
+    expect(LANDING_FIELDS["landing.cookie-changes"]!.what).toContain(
+      "whether the choice changed or stayed the same"
+    );
+  });
+
+  it("call the hero video the video page's, the control of #10 and #12, never version B's", () => {
+    screenData.payload = buildLanding({
+      facts: factsFixture({
+        from: "2026-11-27",
+        to: "2026-12-11",
+        visits: [],
+        starts: [],
+        subs: [],
+        money: [],
+      }),
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-11-27", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      today: "2026-12-12",
+      now: new Date("2026-12-12T10:00:00Z"),
+      armEngagement: {},
+      engagement: null,
+      video: { ok: true, value: video({ tapped: 14, started: 12 }) },
+    });
+    render(createElement(ApLanding));
+    const block = document.getElementById("hero-video")!;
+    expect(block.textContent).toContain(
+      "The presenter video in the video page's hero (#6's version B; the control, A, of #10 and #12)"
+    );
+    expect(block.textContent).not.toMatch(/Version B's/);
+    expect(LANDING_FIELDS["landing.hero-video"]!.what).toContain("the control, A, of #10 and #12");
+    cleanup();
   });
 });

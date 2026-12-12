@@ -44,6 +44,7 @@ import { fmt } from "@features/admin/server/ap/format";
 import {
   buildLanding,
   HERO_VIDEO_SEEN_FROM,
+  HERO_VIDEO_TAP_FROM,
   LANDING_TESTS,
 } from "@features/admin/server/ap/landing";
 import {
@@ -561,11 +562,11 @@ describe("the hero video block", () => {
     expect(video.table.rows[2]).toEqual({ label: "Started", values: [8, 8 / 364] });
   });
 
-  it("says under it that Tapped play isn't recorded yet, and points to Started", () => {
+  it("says under it from when Tapped play is recorded, and points to Started", () => {
     screenData.payload = heroWeek();
     render(createElement(ApLanding));
     expect(document.getElementById("hero-video")!.textContent).toContain(
-      "Tapped play is recorded only since its release, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it."
+      `Tapped play is recorded from ${rangeLabel(HERO_VIDEO_TAP_FROM, HERO_VIDEO_TAP_FROM)}, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it.`
     );
   });
 });
@@ -597,15 +598,16 @@ describe("the hero video's info cards", () => {
       );
       expect(f.query.text, k).toContain("match(toString(properties.$current_url), '[?&]variant=')");
       expect(f.query.text, k).toContain("$session_id IN :team_visits");
-      // The video page's hero alone, as the block reads it (#6's version B, #10's version A).
+      // The video page's hero alone, as the block reads it (#6's version B; A of #10 and #12).
       expect(f.query.text, k).toContain("properties.landing_variant IN ('white_video', 'video')");
     }
   });
 
   it("say Tapped play reads 0 before its release, Started being the closest earlier measure", () => {
     const tapped = FIELDS["landing.video-tapped"]!.caveat!;
-    expect(tapped).toMatch(
-      /recorded only since the release that added it, so a range before then reads 0/
+    // Hand-written in the card: the same day the code counts taps from.
+    expect(tapped).toContain(
+      `Recorded from ${rangeLabel(HERO_VIDEO_TAP_FROM, HERO_VIDEO_TAP_FROM)}, the release that added it, so a range before then reads 0`
     );
     expect(tapped).toMatch(/Until then Started is the closest measure/);
     expect(FIELDS["landing.video-started"]!.related).toContain("landing.video-tapped");
@@ -616,7 +618,9 @@ describe("the hero video's info cards", () => {
     expect(failed.good).toBe("down");
     for (const reason of ["media-error-N", "paused-before-playing", "timeout", "abandoned"])
       expect(failed.caveat).toContain(reason);
-    expect(failed.caveat).toMatch(/abandoned is new/);
+    expect(failed.caveat).toContain(
+      `abandoned is recorded from ${rangeLabel(HERO_VIDEO_TAP_FROM, HERO_VIDEO_TAP_FROM)}`
+    );
     // The muted loop's errors were no tap's: left out.
     expect(failed.query.text).toContain("properties.video = 'full'");
   });
