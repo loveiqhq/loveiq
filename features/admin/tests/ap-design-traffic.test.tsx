@@ -550,6 +550,25 @@ describe("the Traffic page, as drawn", () => {
     );
   });
 
+  it("sends the picker test (#1015) to its readout on the Payment page, once its count began", () => {
+    // It counts from the release of 11 Dec 2026 (GATE_PICKER_COUNT_FROM_AT): a range ending
+    // before has no readout to send anyone to.
+    const p = traffic();
+    view.payload = { ...p, range: { ...p.range, to: "2026-12-10" } };
+    render(<ApTraffic />);
+    const before = within(document.getElementById("experiments")!);
+    expect(before.queryByRole("link", { name: "Payment page" })).toBeNull();
+    cleanup();
+    view.payload = { ...p, range: { ...p.range, to: "2026-12-11" } };
+    render(<ApTraffic />);
+    const card = within(document.getElementById("experiments")!);
+    const link = card.getByRole("link", { name: "Payment page" });
+    expect(link).toHaveAttribute("href", "/admin/ap/assessment-a/payment#picker-test");
+    expect(link.parentElement!.textContent).toBe(
+      "The Choose your price test (#1015) is read on the Payment page, beside the pre-unlock figures: its halves are the two pickers readers meet after the survey."
+    );
+  });
+
   it("describes the scorecard as the design does", () => {
     page();
     expect(

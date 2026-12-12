@@ -528,6 +528,7 @@ describe("the Traffic page as drawn", () => {
       nav.getAllByRole("link").map((l) => `${l.textContent} ${l.getAttribute("href")}`)
     ).toEqual([
       "Scorecard #scorecard",
+      "Channel trend #channel-trend",
       "Performance #performance",
       "Funnel leakage #leakage",
       "Creatives & intent #intent",
@@ -543,7 +544,29 @@ describe("the Traffic page as drawn", () => {
     expect(screen.getByText("Visitors with a source").nextSibling).toHaveClass("text-ap-bad");
     expect(screen.getByText("Unattributed visitors").nextSibling).toHaveTextContent("995 of 3,239");
     expect(screen.queryByText("Buyers with a source")).toBeNull();
+    // Both figures are of visitors: the line above them says so, and nothing of purchases.
+    expect(
+      screen.getByText(
+        "Share of visitors we can tie to a source. Paid clicks that arrive without UTM or gclid land in Direct, so every number below depends on this."
+      )
+    ).toBeTruthy();
     clean();
+  });
+
+  it("scrolls the wide tables sideways from their columns' least widths, so no column runs past its rows", () => {
+    // At 1440 the experiments' columns need 1379px, and the box began scrolling at 1260: the
+    // last two columns ran past the header's ground and the rows' lines.
+    render(<ApTraffic />);
+    for (const name of ["Experiments", "Cohorts by acquisition source"]) {
+      const table = screen.getByRole("table", { name });
+      const head = within(table).getAllByRole("row")[0]!;
+      const least = [...head.style.gridTemplateColumns.matchAll(/minmax\((\d+)px/g)].reduce(
+        (n, m) => n + Number(m[1]),
+        0
+      );
+      expect(least).toBeGreaterThan(0);
+      expect(table.style.minWidth).toBe(`${least}px`);
+    }
   });
 
   it("reads the attribution red by the figure shown: under 50.0%", () => {
