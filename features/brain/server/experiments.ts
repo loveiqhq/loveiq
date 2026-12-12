@@ -25,6 +25,7 @@ import {
   type ExperimentReadout,
   type PriceListChange,
 } from "@features/admin/server/experiment-readouts";
+import { LANDING_TESTS } from "@features/admin/server/ap/landing";
 import { MIN_CELL_COUNT } from "@features/admin/server/statistics";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { reportingDateTime, reportingDay, reportingDayStart } from "@shared/time/reporting-day";
@@ -32,6 +33,11 @@ import { AXIS_TITLES, armLabel, type ExperimentAxis } from "@features/attributio
 import { loadPeople } from "@features/brain/server/people";
 
 export const AXES: ExperimentAxis[] = ["landing", "survey", "pricing", "paywall"];
+/**
+ * The registry's axes by name. Its paywall axis holds the pre-unlock page's tests (#11, #13,
+ * #1015); "Paywall style" (AXIS_TITLES) is the forced paywall's, which ended on 31 Aug 2026.
+ */
+const AXIS_NAMES: Record<ExperimentAxis, string> = { ...AXIS_TITLES, paywall: "Pre-unlock page" };
 export const STATUSES = ["draft", "active", "paused", "completed", "archived"] as const;
 type Status = (typeof STATUSES)[number];
 /** Where an experiment is recorded when the person's own address is not in the registry. */
@@ -89,7 +95,7 @@ function armsLine(r: ExperimentReadout): string {
 }
 
 function describe(e: Row): string {
-  const where = e.axis ? `, ${AXIS_TITLES[e.axis]}` : "";
+  const where = e.axis ? `, ${AXIS_NAMES[e.axis]}` : "";
   const dates = e.start_date
     ? `, ${e.start_date}${e.decision_date ? ` to ${e.decision_date}` : " onwards"}`
     : "";
@@ -285,8 +291,11 @@ async function finalLines(
   return lines;
 }
 
-/** A running test's readout since its own start, by the same code /admin's overview runs. */
-async function liveLine(e: Row, now: number, load: LoadOutcomes): Promise<string> {
+/**
+ * A registered test's readout, by the same code /admin's overview runs: a running test's since its
+ * own start, a paused one's over its own days only, in its own arms.
+ */
+async function readLine(e: Row, now: number, load: LoadOutcomes): Promise<string> {
   if (!e.axis) {
     return "  No axis is recorded for it, so there are no stamped arms to read; its numbers are whatever was recorded with it.";
   }
@@ -295,14 +304,37 @@ async function liveLine(e: Row, now: number, load: LoadOutcomes): Promise<string
   if (e.axis === "survey") {
     return "  Not readable here: it is decided on finishing, not buying, and a run that stops before the end carries no stamp of the version it was asked. Its readout is on AP-Analytics › Survey, under Survey 2.0 test.";
   }
+  // Registry #1015 (and #11 and #13 before it): the pre-unlock page's halves are decided on what
+  // their readers pay there, and the readout here counts only full-report purchases.
+  if (e.axis === "paywall") {
+    return "  Not readable here: it is decided on what readers pay on the pre-unlock page, and this readout counts only full-report purchases. Its readout is on AP-Analytics › Payment.";
+  }
+  if (e.status === "paused" && !e.decision_date) {
+    return "  Paused with no decision date recorded, so there are no days of its own to read it over.";
+  }
   // From the start of its first day in Berlin, as the registry reads a day: the
-  // landing test's start (LANDING_TEST_START_AT) is the evening before in UTC.
-  const outcomes = await load(
-    reportingDayStart(e.start_date ?? isoDay(now - 30 * DAY_MS)).toISOString()
-  );
+  // landing test's start (LANDING_TEST_START_AT) is the evening before in UTC. A paused test
+  // ends with its decision date's last minute: nobody has been dealt its arms since.
+  const since = reportingDayStart(e.start_date ?? isoDay(now - 30 * DAY_MS)).toISOString();
+  const outcomes = await (e.status === "paused" && e.decision_date
+    ? load(since, reportingDayStart(nextDay(e.decision_date)).toISOString())
+    : load(since));
   const read = armReader(e.axis, outcomes);
   if (!read) {
-    return `  Nothing stamps an arm for ${AXIS_TITLES[e.axis]} any more, so there is nothing live to read.`;
+    return `  Nothing stamps an arm for ${AXIS_NAMES[e.axis]} any more, so there is nothing live to read.`;
+  }
+  if (e.status === "paused") {
+    // Its own arms, as AP-Analytics › Landing names them: #10's version B gave its half to
+    // version C on its last day, so C's first readers are in its days too. Any other test, the
+    // arms its days hold.
+    const own = LANDING_TESTS.find((t) => t.code === `#${e.id}`)?.arms;
+    const arms = own
+      ? [...own]
+      : [...new Set(outcomes.submissions.map((s) => read(s.id, s.utm_tracker)))]
+          .filter((a): a is string => a !== null)
+          .sort();
+    const r = tallyAxis(outcomes, e.axis, read, { arms });
+    return `  Over its own days, ${e.start_date} to ${e.decision_date}: ${armsLine(r)}. ${r.verdict}`;
   }
   const r = tallyAxis(outcomes, e.axis, read);
   const needed = sampleLine(r, firstCounted(outcomes, read, r), now);
@@ -315,11 +347,12 @@ export async function listExperiments(
   lists: LoadPriceLists = loadPriceListChanges
 ): Promise<string> {
   const rows = await readRows("status=neq.archived&order=id.desc&limit=100");
-  const running = rows.filter((e) => e.status === "active" || e.status === "paused");
+  const running = rows.filter((e) => e.status === "active");
+  const paused = rows.filter((e) => e.status === "paused");
   const planned = rows.filter((e) => e.status === "draft");
   const done = rows.filter((e) => e.status === "completed");
   const out = ["RUNNING NOW"];
-  for (const e of running) out.push(describe(e), await liveLine(e, now, load));
+  for (const e of running) out.push(describe(e), await readLine(e, now, load));
   // A split being randomised with nothing registered against it is the confusion the
   // registry exists to end, so it is named rather than left out.
   const covered = new Set(running.map((e) => e.axis));
@@ -338,6 +371,9 @@ export async function listExperiments(
     }
   }
   if (out.length === 1) out.push("- None. No test is being randomised right now.");
+  // A paused test deals nobody its arms, so it is not running, and it is read over its own days.
+  if (paused.length) out.push("", "PAUSED");
+  for (const e of paused) out.push(describe(e), await readLine(e, now, load));
   if (planned.length) out.push("", "PLANNED", ...planned.map(describe));
   out.push("", "FINISHED");
   for (const e of done) {
@@ -506,7 +542,7 @@ export async function recordExperiment(
     id,
     text:
       `${existing ? "Updated" : "Registered"} experiment #${id}: ${name} (${nextStatus}` +
-      `${(axis ?? existing?.axis) ? `, ${AXIS_TITLES[(axis ?? existing?.axis) as ExperimentAxis]}` : ""}).\n` +
+      `${(axis ?? existing?.axis) ? `, ${AXIS_NAMES[(axis ?? existing?.axis) as ExperimentAxis]}` : ""}).\n` +
       `Hypothesis: ${hypothesis}\nDecided by: ${metric}\n` +
       "It is saved in the experiment registry. " +
       (nextStatus === "completed"
