@@ -348,8 +348,9 @@ describe("the data sources page as drawn", () => {
     state.path = "/admin/ap/sources";
     render(<ApSources />);
     // The team copy's exclusions (isExported): the brain, Mira, the plumbing, the deletion log.
+    // Every Mira table, not only her chats and labels; the switches named.
     expect(screen.getByText(/Not listed:/).textContent).toContain(
-      "Not listed: the company brain’s own index, Mira’s chats and labels (her numbers are on the Mira pages), job plumbing and the log of deletion requests."
+      "Not listed: the company brain’s own index, Mira’s tables (her numbers are on the Mira pages), the switches (system_flags), job plumbing (cron runs, rate limits, Slack) and the log of deletion requests."
     );
   });
 

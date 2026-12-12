@@ -222,6 +222,13 @@ describe("AP › Mira › Coach studio screen", () => {
     );
     expect(screen.getByText(/USA, Europe, Asia or Australia/)).toBeInTheDocument();
     expect(screen.queryByText(/open decision|EU and US/)).toBeNull();
+    // Nudges are on for every new account (switched off, not on), and none go while the server's
+    // daily send is off.
+    expect(screen.getByText(/to everyone who hasn't switched nudges off/)).toBeInTheDocument();
+    expect(screen.queryByText(/only to people who switched nudges on/)).toBeNull();
+    expect(
+      screen.getByText(/None go out while the server's daily send is off/)
+    ).toBeInTheDocument();
     expect(screen.getByText("words on active cards")).toBeInTheDocument();
     expect(screen.queryByText("words Mira reads")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Test in chat" }));

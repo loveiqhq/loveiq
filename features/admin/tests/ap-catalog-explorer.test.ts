@@ -321,6 +321,17 @@ describe("data catalog", () => {
     expect(DRAFTS.payment?.table).not.toContain("a €0 payment is a gifted unlock");
     expect(DRAFTS.payment?.fields.payment_method_type).toContain("amazon_pay or klarna");
     expect(DRAFTS.admin_submission_facts?.fields.has_payment).toContain("a €0 choice");
+    // Its own definition reads a succeeded payment, €0 ones included: no "paid unlock".
+    expect(DRAFTS.admin_submission_facts?.table).toContain(
+      "a succeeded payment (€0 unlocks included)"
+    );
+    expect(DRAFTS.admin_submission_facts?.table).not.toContain("paid unlock");
+    // Its column's comment in the database still says Resend: every send there was, and SES
+    // takes any since 5 Dec 2026.
+    expect(DRAFTS.unlock_feedback?.fields.sent_at).toContain("went through Resend");
+    expect(DRAFTS.unlock_feedback?.fields.sent_at).toContain(
+      "since 5 Dec 2026 goes through Amazon SES"
+    );
   });
 
   it("describes every table still written to that had no description", () => {
