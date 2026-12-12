@@ -2236,7 +2236,10 @@ SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-0
     good: "up",
     stat: "Count (average per week)",
     per: "per fetch, per 7 days",
-    formula: { num: "Robot fetches in the range × 7", den: "Whole days in the range from 5 Dec 2026" },
+    formula: {
+      num: "Robot fetches in the range × 7",
+      den: "Whole days in the range from 5 Dec 2026",
+    },
     caveat:
       "A robot fetch is not a visit and is never counted as one. Counted over the range's whole days from 5 Dec 2026 (the counting began at 10:57 on 4 Dec 2026); a range that ends before 5 Dec is blank.",
     tables: [ROBOT_TABLE],

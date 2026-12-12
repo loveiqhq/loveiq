@@ -220,7 +220,10 @@ export function buildInfluencers(input: {
   // the campaign.
   const countedBy = new Map<string, number>();
   const counted =
-    input.visitLog && input.from !== undefined && input.from >= REFERRER_WHOLE_FROM && !input.filtered
+    input.visitLog &&
+    input.from !== undefined &&
+    input.from >= REFERRER_WHOLE_FROM &&
+    !input.filtered
       ? countedVisits(input.visitLog, input.from, input.to)
       : null;
   for (const v of counted ?? []) {

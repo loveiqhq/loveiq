@@ -1289,11 +1289,7 @@ export async function fetchGlossary(
     GROUP BY d, slug
     ORDER BY d, visits DESC
     LIMIT 5000`;
-  const [v, d, f] = await Promise.all([
-    rows(viewsQ, 5000),
-    rows(daysQ, 5000),
-    rows(firstsQ, 5000),
-  ]);
+  const [v, d, f] = await Promise.all([rows(viewsQ, 5000), rows(daysQ, 5000), rows(firstsQ, 5000)]);
   if (!v.ok) return v;
   if (!d.ok) return d;
   if (!f.ok) return f;

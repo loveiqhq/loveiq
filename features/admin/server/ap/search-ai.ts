@@ -346,7 +346,10 @@ export function buildSearchAi(input: {
       why: null,
       table:
         from <= REFERRER_FROM
-          ? { ...table, note: `${table.note} Counted from 10:57 on 4 Dec 2026, so that day is a part day.` }
+          ? {
+              ...table,
+              note: `${table.note} Counted from 10:57 on 4 Dec 2026, so that day is a part day.`,
+            }
           : table,
     };
   };
