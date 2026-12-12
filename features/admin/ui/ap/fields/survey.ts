@@ -1656,13 +1656,13 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
 
   "survey.sheets": {
     label: "Sheets",
-    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the halfway card, the State of Desire promo, the report map and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch.",
+    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. Two open for nobody now and show only in a range that reaches their days: the halfway card, taken out on 26 Nov 2026, and the report map, shown to nobody since 9 Dec 2026 (it says what €1.99 opens, and every reader now chooses a price).",
     stat: "Count",
     per: "per person a sheet opened for",
     formula: {
       num: "People each sheet opened for, those who left with it open, its median time open, and its taps",
     },
-    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the last question (the miss-out sheet).`,
+    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the last question (the miss-out sheet). A sheet that opens for nobody now sits there only in a range that reaches its days.`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: [
@@ -1675,14 +1675,14 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   },
   "survey.sheetsOn": {
     label: "Sheets in the survey",
-    what: "How many of the seven sheets are on now, so a survey run meets them: Mark's six by their switches, and the miss-out sheet, which has no switch and is always on.",
+    what: "How many of the seven sheets are on now, so a survey run meets them: Mark's six by their switches (the halfway card never: it was taken out), and the miss-out sheet, which has no switch and is always on.",
     stat: "Count",
     per: "per sheet, now",
     formula: {
-      num: "Sheets whose switch is on, plus the miss-out sheet; the halfway sheet and the report map only while a €1.99 page test's switch is on too",
+      num: "Sheets whose switch is on, plus the miss-out sheet; never the halfway sheet (taken out on 26 Nov 2026), and the report map only while Mark's €1.99 page test is on (report_gate_archetype_reveal) and Choose your price is off (report_gate_choose_price)",
     },
     caveat:
-      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map) never opens for someone who paid before the survey. In the price test (report_gate_choose_price, from 24 Nov 2026) the half that chooses its price meets neither the halfway sheet nor the report map. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
+      "Now, whatever the range. A sheet with a price (State of Desire, and the report map when it opens) never opens for someone who paid before the survey. The halfway sheet was taken out for everyone on 26 Nov 2026, whatever its switch. The report map runs only with Mark's €1.99 page test (report_gate_archetype_reveal, off since 26 Nov 2026) and never while readers choose their price (report_gate_choose_price, on since 26 Nov 2026): the half that met the €1.99 page still saw it until every reader began to choose, on 9 Dec 2026, so it opens for nobody now, though its own switch is on. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
     tables: [
       {
         source: "production",
@@ -1693,9 +1693,9 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     ],
     query: {
       lang: "SQL",
-      text: `-- The sheets' switches now. The halfway sheet and the report map also need a EUR 1.99 page
--- test's switch (report_gate_archetype_reveal, or report_gate_choose_price, the price test that
--- replaced it): they run with a test, never alone.
+      text: `-- The sheets' switches now. The halfway sheet is taken out whatever its switch (26 Nov 2026).
+-- The report map also needs Mark's EUR 1.99 page test's switch (report_gate_archetype_reveal) on
+-- and Choose your price's (report_gate_choose_price) off: it runs with that test, never alone.
 SELECT key, enabled, updated_at
   FROM system_flags
  WHERE key IN ('survey_sheet_science', 'survey_sheet_trustpilot', 'survey_sheet_expert',

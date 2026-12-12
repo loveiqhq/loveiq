@@ -47,6 +47,7 @@ import {
   sheetConversion,
   sheetCountedFrom,
   sheetSpots,
+  sheetsShown,
   type SheetSpot,
 } from "./sheets";
 import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheets";
@@ -1307,7 +1308,7 @@ function FunnelSection({
   // questions would read as theirs.
   const allTraffic = !q || q.segment === "All traffic";
   if (!first && !term && data.sheets.seen && allTraffic)
-    for (const spot of sheetSpots(rows, order ?? "survey")) {
+    for (const spot of sheetSpots(rows, order ?? "survey", sheetsShown(data))) {
       const id = asked0[spot.after]!.id;
       sheetsAfter.set(id, [...(sheetsAfter.get(id) ?? []), spot]);
     }

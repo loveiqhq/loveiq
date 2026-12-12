@@ -1,7 +1,7 @@
 "use client";
 
 import { fmt, quarterTop, tenths } from "@features/admin/server/ap/format";
-import type { SheetFigures } from "@features/admin/server/ap/posthog";
+import type { ApSheetId, SheetFigures } from "@features/admin/server/ap/posthog";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
 
@@ -17,6 +17,7 @@ import {
   sheetConversion,
   sheetCountedFrom,
   sheetSpots,
+  sheetsShown,
   type SheetSpot,
 } from "./sheets";
 
@@ -96,17 +97,22 @@ export interface TimeDropChart {
 export function timeDropChart(
   rows: QuestionRow[],
   /**
-   * Pin the sheets between the questions: only for a range that reaches them. `order` is the
-   * funnel's (Survey 2.0's sheets sit at its own spots).
+   * Pin the sheets between the questions: only for a range that reaches them, and of them only
+   * those it reaches (`keep`, sheetsShown). `order` is the funnel's (Survey 2.0's sheets sit at
+   * its own spots).
    */
-  { sheets = false, order = "survey" }: { sheets?: boolean; order?: SurveyOrder } = {}
+  {
+    sheets = false,
+    order = "survey",
+    keep,
+  }: { sheets?: boolean; order?: SurveyOrder; keep?: (id: ApSheetId) => boolean } = {}
 ): TimeDropChart {
   const asked = rows.filter((r) => r.n > 0);
   const times = asked.flatMap((r) => (r.medianMs === null ? [] : [r.medianMs]));
   const rates = asked.flatMap((r) => (r.dropRate === null ? [] : [r.dropRate * 100]));
   const avg = times.length ? times.reduce((a, b) => a + b, 0) / times.length : 0;
   let run = 0;
-  const spots = sheets ? sheetSpots(rows, order) : [];
+  const spots = sheets ? sheetSpots(rows, order, keep) : [];
   const cols = asked.map((row, i) => {
     run += row.medianMs ?? 0;
     return {
@@ -160,6 +166,7 @@ export default function TimeDropSection({
   const chart = timeDropChart(rows, {
     sheets: data.sheets.seen !== null && (q?.segment ?? "All traffic") === "All traffic",
     order: order ?? "survey",
+    keep: sheetsShown(data),
   });
   const title = (c: ChartColumn) => `#${c.row.n} · ${c.row.id} · ${c.band}`;
   // The sheets' figures for the charts' own runs: begun in the range, in the order shown.

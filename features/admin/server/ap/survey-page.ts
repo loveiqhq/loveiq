@@ -48,7 +48,7 @@ import {
   type Survey2Read,
   type Survey2Readout,
 } from "./survey2-test";
-import type { SurveySheetId } from "@features/survey/surveySheets";
+import { isRetiredSheet, type SurveySheetId } from "@features/survey/surveySheets";
 import { reportingDay } from "@shared/time/reporting-day";
 
 export type Benchmark = "all" | "same" | "prev";
@@ -658,7 +658,10 @@ export function buildSurveyPage(input: {
       now: now.getTime(),
     }),
     sheets: {
-      on: input.sheetsOn ? [...input.sheetsOn, MISS_OUT_SHEET] : null,
+      // A sheet taken out opens for nobody, whatever its switch says (surveySheetsForVisit).
+      on: input.sheetsOn
+        ? [...input.sheetsOn.filter((id) => !isRetiredSheet(id)), MISS_OUT_SHEET]
+        : null,
       seen: f.to < SHEETS_FROM ? null : (input.sheetsSeen ?? null),
       from:
         f.to >= SHEETS_FROM && f.from < SHEETS_FROM ? rangeLabel(SHEETS_FROM, SHEETS_FROM) : null,
