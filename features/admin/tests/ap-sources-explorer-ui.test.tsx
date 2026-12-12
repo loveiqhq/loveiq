@@ -344,6 +344,15 @@ describe("the data sources page as drawn", () => {
     );
   });
 
+  it("names the tables it leaves out, Mira's among them", () => {
+    state.path = "/admin/ap/sources";
+    render(<ApSources />);
+    // The team copy's exclusions (isExported): the brain, Mira, the plumbing, the deletion log.
+    expect(screen.getByText(/Not listed:/).textContent).toContain(
+      "Not listed: the company brain’s own index, Mira’s chats and labels (her numbers are on the Mira pages), job plumbing and the log of deletion requests."
+    );
+  });
+
   it("lists the design's tables first, and keeps a closed table's buttons off", () => {
     state.path = "/admin/ap/sources";
     render(<ApSources />);

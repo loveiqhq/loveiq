@@ -180,6 +180,86 @@ describe("data catalog", () => {
     expect(table("funnel_event").dateFields).toEqual(["day"]);
   });
 
+  it("groups the tables added since October with the product's, so they keep their joins", () => {
+    expect(groupOf("guide_purchase")).toBe("Revenue");
+    expect(groupOf("reader_return")).toBe("Report");
+    expect(groupOf("cookie_consent_log")).toBe("Traffic");
+    expect(groupOf("short_link")).toBe("Traffic");
+    expect(groupOf("newsletter_subscriber")).toBe("People & email");
+    expect(groupOf("newsletter_preference_event")).toBe("People & email");
+    // The Funding Radar is the company's own tool, not the product.
+    expect(groupOf("funding_run")).toBe("Admin & tools");
+    const fk = (to: string) => ({
+      format: "bigint",
+      description: `<fk table='${to}' column='id'/>`,
+    });
+    const joined = buildCatalog(
+      schemaOf({
+        app_user: { properties: { id: { format: "bigint" } } },
+        survey_submission: { properties: { id: { format: "bigint" }, user_id: fk("app_user") } },
+        reader_return: { properties: { survey_submission_id: fk("survey_submission") } },
+        newsletter_subscriber: {
+          properties: { id: { format: "bigint" }, user_id: fk("app_user") },
+        },
+        admin_note: {
+          properties: { id: { format: "bigint" }, submission_id: fk("survey_submission") },
+        },
+      }),
+      []
+    );
+    const joins = (name: string) => joined.find((t) => t.name === name)?.joins;
+    // As the Joins card's query lists them: the admin tools left out, nothing else.
+    expect(joins("survey_submission")).toEqual(["app_user", "reader_return"]);
+    expect(joins("app_user")).toEqual(["newsletter_subscriber", "survey_submission"]);
+  });
+
+  it("says how each table is fed today, and which nothing writes any more", () => {
+    const feeds = buildCatalog(
+      schemaOf(
+        Object.fromEntries(
+          [
+            "unlock_feedback",
+            "report_price_quote_arm_history",
+            "waitlist_mapping",
+            "newsletter_subscriber",
+            "newsletter_preference_event",
+            "funding_opportunity",
+            "email_message_event",
+            "survey_submission",
+          ].map((name) => [name, { properties: { id: { format: "bigint" } } }])
+        )
+      ),
+      []
+    );
+    const feed = (name: string) => feeds.find((t) => t.name === name)?.feed;
+    // The "Why didn't you unlock?" email is off (last sends 3 Nov 2026), no quote's price list
+    // has changed since 8 Oct 2026, the waitlist is retired, the newsletter switched off.
+    for (const name of [
+      "unlock_feedback",
+      "report_price_quote_arm_history",
+      "waitlist_mapping",
+      "newsletter_subscriber",
+      "newsletter_preference_event",
+    ])
+      expect(feed(name)).toBe("not in use");
+    expect(feed("funding_opportunity")).toBe("scheduled jobs");
+    expect(feed("email_message_event")).toBe("live · Email webhooks");
+    expect(feed("survey_submission")).toBe("live");
+  });
+
+  it("tells purchases in GA4 and PostHog as they are counted now", () => {
+    const outside = (source: string, name: string) =>
+      catalog.find((t) => t.source === source && t.name === name)!;
+    const ga4 = outside("ga4", "site_daily").description;
+    // Measured 12 Dec 2026: 35 of 41 sales from 9 Sep to 4 Dec, 5 of 5 since; no test since 9 Sep.
+    expect(ga4).toContain("from 9 Sep they are paid sales only");
+    expect(ga4).toContain("every one since 5 Dec 2026");
+    expect(ga4).not.toContain("half of the real sales");
+    const posthog = outside("posthog", "events").description;
+    expect(posthog).toContain("one for each paid sale");
+    expect(posthog).not.toContain("mostly €0");
+  });
+
   it("describes a field by the team's note, else the draft, else the database's comment", () => {
     const notes = [
       {

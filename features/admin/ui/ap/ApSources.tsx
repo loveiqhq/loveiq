@@ -188,8 +188,8 @@ function Description({
 }
 
 /**
- * The table's facts, in the design's order (Key, Joins, Rows, Fresh) and then its field count,
- * each with its info card. Rows and the newest row are read for the table picked.
+ * The table's facts, in the design's order (Key, Joins, Rows, Fresh), each with its info card.
+ * Rows and the newest row are read for the table picked.
  */
 function TableFacts({ table }: { table: CatalogTable }) {
   const params = useMemo(
@@ -682,8 +682,9 @@ export default function ApSources() {
                   Field names come from the live schema. Descriptions are drafts for the team to
                   confirm; edit them in place. PII fields read [masked] in the raw data explorer, as
                   in the team&rsquo;s copy of the data; free text keeps its words, so a name someone
-                  typed can remain. Not listed: the company brain&rsquo;s own index, job plumbing
-                  and the log of deletion requests.
+                  typed can remain. Not listed: the company brain&rsquo;s own index, Mira&rsquo;s
+                  chats and labels (her numbers are on the Mira pages), job plumbing and the log of
+                  deletion requests.
                 </p>
               </section>
             )}
