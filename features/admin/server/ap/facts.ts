@@ -211,16 +211,17 @@ export interface CheckoutFact extends Tagged {
 export const FULL_PLANS: ReadonlySet<string> = new Set(["full_report", "all_reports", "core"]);
 
 /**
- * The plans that pre-unlock a report (Marcus's "Initial plan", EUR 1.99): the initial unlock
- * (features/report/logic/initialUnlock.ts), on sale on /sexual-archetype/initial (PRE_ON_SALE_FROM).
- * With none here, every pre-unlock figure says it is not on sale.
+ * The plans that pre-unlock a report (Marcus's "Initial plan"): the initial unlock
+ * (features/report/logic/initialUnlock.ts). Sold on pay to start's EUR 1.99 page from 22 Oct to
+ * 27 Nov 2026, and on the report's pre-unlock page since 27 Oct 2026: at EUR 1.99 until Choose
+ * your price (half from 26 Nov, everyone from 9 Dec 2026), where a EUR 0 choice is no sale.
  */
 export const PRE_PLANS: ReadonlySet<string> = new Set<string>([INITIAL_UNLOCK_PLAN]);
 
 /**
  * The first whole day the pre-unlock was on sale on the live site: pay to start's EUR 1.99 page
- * went live 22 Oct 2026 18:48 Berlin (#631; the report's own gate is still off). Before it nobody
- * could pre-unlock, so a pre-unlock rate over earlier days is blank, never 0%.
+ * went live 22 Oct 2026 18:48 Berlin (#631), the report's own pre-unlock page on 27 Oct. Before
+ * it nobody could pre-unlock, so a pre-unlock rate over earlier days is blank, never 0%.
  */
 export const PRE_ON_SALE_FROM = "2026-10-23";
 
@@ -232,8 +233,8 @@ export const PRE_ON_SALE_FROM = "2026-10-23";
 export const PAY_TO_START_FROM = "2026-10-22";
 
 /**
- * A finisher's paid pre-unlocks, from their sales ([time, amount, plan]): the EUR 1.99 from
- * the report's gate or from pay to start. E07's day-1 gift is a EUR 0 row and never one.
+ * A finisher's paid pre-unlocks, from their sales ([time, amount, plan]): bought on the report's
+ * pre-unlock page or on pay to start. E07's day-1 gift and a EUR 0 choice are EUR 0 rows, never one.
  */
 export function preBuysOf(s: Pick<SubFact, "pays">): Array<[number, number, string | null]> {
   return (s.pays ?? []).filter(([, amount, plan]) => amount > 0 && PRE_PLANS.has(plan ?? ""));
