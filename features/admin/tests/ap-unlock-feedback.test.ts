@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseFilters } from "@features/admin/server/ap/filters";
 import {
+  BOT_MS,
   buildUnlockFeedbackPage,
   maskNote,
   parseUnlockFeedback,
@@ -12,6 +13,9 @@ import {
   type UnlockFeedbackPayload,
 } from "@features/admin/server/ap/unlock-feedback";
 import type { Masker } from "@features/admin/server/team-export";
+import { FIELDS } from "@features/admin/ui/ap/fields";
+import { WIZARD_DRAWER } from "@features/survey/ui/wizard/wizardContent";
+import { UNLOCK_REASONS } from "@features/unlock-feedback/logic/reasons";
 
 type Raw = Record<string, unknown>;
 
@@ -646,6 +650,27 @@ describe("written answers", () => {
       `Note ${WRITTEN_MAX}`,
       `Note ${WRITTEN_MAX - 1}`,
     ]);
+  });
+});
+
+describe("the tiles' info cards", () => {
+  it("define a card for every tile the page draws, under the tile's own name", () => {
+    const page = build({ rows: [answer("time_commitment")], paid: [], first_sent: "2026-10-19" });
+    expect(page.tiles.map((t) => FIELDS[`unlock.${t.key}`]?.label)).toEqual(
+      page.tiles.map((t) => t.label)
+    );
+  });
+
+  it("count as the page does: its first chapter, its 2 s for a scanner, its eight reasons", () => {
+    expect(FIELDS["unlock.report"]!.query.text).toContain(
+      `chapter <> '${WIZARD_DRAWER[0]!.rows[0]!.id}'`
+    );
+    const cards = Object.entries(FIELDS).filter(([k]) => k.startsWith("unlock."));
+    expect(cards).toHaveLength(6);
+    for (const [k, d] of cards) {
+      expect(d.query.text, k).toContain(`interval '${BOT_MS / 1000} seconds'`);
+      expect(d.query.text, k).toContain(UNLOCK_REASONS.map((r) => `'${r}'`).join(", "));
+    }
   });
 });
 

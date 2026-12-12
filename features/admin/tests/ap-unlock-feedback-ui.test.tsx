@@ -222,6 +222,23 @@ describe("the Unlock feedback page", () => {
     expect(heads).toContain("Age 18\u2060–\u206024n = 0");
   });
 
+  it("gives each of the six tiles its info card", () => {
+    view.payload = payload();
+    render(<ApUnlockFeedback />);
+    for (const label of [
+      "Delivered",
+      "Answers",
+      "Added detail",
+      "Free unlocks",
+      "Opened report",
+      "Unsubscribed",
+    ]) {
+      // A key the registry lacks draws a grey icon titled "Not defined yet.".
+      const button = screen.getByRole("button", { name: `About ${label}` });
+      expect(button.getAttribute("title"), label).not.toBe("Not defined yet.");
+    }
+  });
+
   it("says so before the first email", () => {
     view.payload = payload(null);
     render(<ApUnlockFeedback />);
