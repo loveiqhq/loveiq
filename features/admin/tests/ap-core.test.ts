@@ -326,12 +326,12 @@ describe("AP blanks that say why", () => {
       why: null,
     });
     // Under the Funnel filter's Free survey the whole account's spend (pay to start's campaigns
-    // too) would be the free survey's: blank, with where each funnel's own is.
+    // too) would be the free survey's: blank, saying why.
     expect(
       spend(ad("2026-05-28", "2026-10-12"), { ...ALL, funnel: "free" }, "2026-06-01", "2026-06-07")
     ).toMatchObject({
       eur: null,
-      why: "Ad spend here is the whole Google Ads account's, pay to start's campaigns too: pick All funnels, or see the Pay to start page for each funnel's own spend.",
+      why: "Ad spend here is the whole Google Ads account's, pay to start's campaigns too (pay to start ran 22 Oct to 27 Nov 2026): pick All funnels.",
     });
   });
 

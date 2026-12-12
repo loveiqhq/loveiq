@@ -1,9 +1,12 @@
 /** Every console error/warning on the landing page, verbatim, no filtering. */
 import { chromium, devices } from "playwright";
+import { stagingCookies } from "./staging-cookie.mjs";
 const O = process.env.ORIGIN ?? "https://www.loveiq.org";
 const URL_ = process.env.URL_ ?? `${O}/?utm_source=google&utm_medium=cpc&utm_campaign=probe`;
 const b = await chromium.launch();
 const c = await b.newContext({ ...devices["Pixel 7"], locale: "en-US" });
+// The probe cookie: without it each run counted as a Google Ads visitor in our own figures.
+await c.addCookies(stagingCookies(O)).catch(() => {});
 const p = await c.newPage();
 const msgs = [];
 p.on("console", (m) => {

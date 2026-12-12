@@ -192,7 +192,7 @@ export function spendBlocked(scope: Scope, freeAds?: FreeAds | null): string | n
   if (scope.funnel === "free" && !freeAds?.ok)
     return freeAds && !freeAds.ok
       ? freeAds.why
-      : "Ad spend here is the whole Google Ads account's, pay to start's campaigns too: pick All funnels, or see the Pay to start page for each funnel's own spend.";
+      : "Ad spend here is the whole Google Ads account's, pay to start's campaigns too (pay to start ran 22 Oct to 27 Nov 2026): pick All funnels.";
   if (scope.source === "meta_ads") return "Meta's ad spend isn't read: only Google Ads spend is.";
   // "—", never a €0 that would rank a source with no ads as the cheapest.
   if (scope.source !== "all" && scope.source !== "google_ads")
