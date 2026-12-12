@@ -1434,6 +1434,7 @@ describe("Traffic page: counted influencer visits, Search & AI and the glossary"
         ok: true,
         value: {
           views: [{ day: "2026-12-05", slug: "libido", views: 2, visits: 2 }],
+          days: [{ day: "2026-12-05", views: 2, visits: 2 }],
           firsts: [{ day: "2026-12-05", slug: "libido", visits: 2, started: 1 }],
         },
       },

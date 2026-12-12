@@ -638,7 +638,7 @@ ${HOGQL_WINDOW}
 SELECT slug, count() AS visits, countIf(started > 0) AS started, started / visits AS rate
   FROM (
     SELECT $session_id AS sid,
-           extract(argMinIf(properties.$pathname, timestamp, event = '$pageview'), '^/glossary/([^/?#]+)') AS slug,
+           extract(coalesce(argMinIf(properties.$pathname, timestamp, event = '$pageview'), ''), '^/glossary/([^/?#]+)') AS slug,
            countIf(event = 'survey_started') AS started
       FROM events
      WHERE event IN ('$pageview', 'survey_started') AND properties.$host = 'www.loveiq.org' AND $session_id != ''
@@ -2395,13 +2395,13 @@ SELECT toDate(toTimeZone(timestamp, 'Europe/Berlin')) AS day, extract(properties
   },
   "traffic.glossaryViews": {
     label: "Glossary views and visits",
-    what: "How many times a glossary term page was viewed, and how many visits viewed it (a visit that opens several terms counts once per term, and once in a day's total only if it viewed one).",
+    what: "How many times a glossary term page was viewed, and how many visits viewed it (a visit that opens several terms counts once in each term's row, and once in its day's).",
     good: "up",
     stat: "Count",
     per: "per page view, and per visit",
     formula: { num: "$pageview events on /glossary/<term>; distinct PostHog sessions among them" },
     caveat:
-      "PostHog's sample of the visits. A day's visits add the terms' visits, so a visit that viewed two terms is in both rows.",
+      "PostHog's sample of the visits. A visit that viewed two terms is in both terms' rows, and once in its day's.",
     tables: [T.posthog("$session_id, $pathname, $host, timestamp")],
     query: {
       lang: "HogQL",

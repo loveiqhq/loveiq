@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const mockHogql = vi.fn();
+vi.mock("@features/ux-review/server/review", () => ({
+  hogqlTable: (...args: unknown[]) => mockHogql(...args),
+}));
+vi.mock("@features/admin/server/ap/team", () => ({ teamUserIds: async () => new Set<number>() }));
 const mockFetchAllRows = vi.fn();
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: vi.fn(),
@@ -22,6 +27,7 @@ import {
   type RobotFetch,
   type VisitReferral,
 } from "@features/admin/server/ap/search-ai";
+import { fetchGlossary } from "@features/admin/server/ap/posthog";
 import { fields } from "@features/admin/ui/ap/fields/traffic";
 
 const visit = (over: Partial<VisitReferral> = {}): VisitReferral => ({
@@ -293,6 +299,38 @@ describe("AP Search & AI: the section", () => {
   });
 });
 
+describe("AP Glossary: what PostHog is asked", () => {
+  it("counts each day's visits once, and never takes a visit with no page view for a term", async () => {
+    mockHogql.mockImplementation(async (q: string) => ({
+      ok: true,
+      rows: /GROUP BY sid/.test(q)
+        ? [["2026-12-05", "libido", 2, 1]]
+        : /GROUP BY d, slug/.test(q)
+          ? [["2026-12-05", "libido", 4, 3]]
+          : [["2026-12-05", 9, 5]],
+    }));
+    const r = await fetchGlossary("2026-12-05", "2026-12-11");
+    expect(r).toEqual({
+      ok: true,
+      value: {
+        views: [{ day: "2026-12-05", slug: "libido", views: 4, visits: 3 }],
+        days: [{ day: "2026-12-05", views: 9, visits: 5 }],
+        firsts: [{ day: "2026-12-05", slug: "libido", visits: 2, started: 1 }],
+      },
+    });
+    const queries = mockHogql.mock.calls.map((c) => String(c[0]));
+    // A day's visits are its own distinct count, not the terms' visits added up.
+    const days = queries.find((q) => /GROUP BY d\s/.test(q) && !/GROUP BY d, slug/.test(q))!;
+    expect(days).toContain("uniqExact($session_id) AS visits");
+    // A visit whose survey_started came with no page view has a NULL first page, which HogQL's
+    // != keeps: it read as a term on 1 Jan 1970 (12 Dec 2026, 2 visits in Last 7 days).
+    const firsts = queries.find((q) => /GROUP BY sid/.test(q))!;
+    expect(firsts).toContain(
+      "extract(coalesce(argMinIf(properties.$pathname, timestamp, event = '$pageview'), ''),"
+    );
+  });
+});
+
 describe("AP Glossary block", () => {
   const read = {
     ok: true as const,
@@ -301,6 +339,11 @@ describe("AP Glossary block", () => {
         { day: "2026-12-05", slug: "anxious-attachment", views: 10, visits: 8 },
         { day: "2026-12-05", slug: "libido", views: 3, visits: 3 },
         { day: "2026-12-06", slug: "anxious-attachment", views: 5, visits: 4 },
+      ],
+      // Two of 5 Dec's visits read both terms: 11 visits by term, 9 visits.
+      days: [
+        { day: "2026-12-05", views: 13, visits: 9 },
+        { day: "2026-12-06", views: 5, visits: 4 },
       ],
       firsts: [
         { day: "2026-12-05", slug: "anxious-attachment", visits: 6, started: 3 },
@@ -318,7 +361,7 @@ describe("AP Glossary block", () => {
       ["libido", 3, 3, 1, 1],
     ]);
     expect(rowsOf(g.byDay)).toEqual([
-      ["5 Dec", 13, 11, 6, 0.5],
+      ["5 Dec", 13, 9, 6, 0.5],
       ["6 Dec", 5, 4, 3, 1 / 3],
     ]);
     expect(g.byDay!.note).toContain("a start on a later visit isn't counted");
@@ -333,7 +376,7 @@ describe("AP Glossary block", () => {
     // A day with no first-page visit has no rate, never 0%.
     const none = buildGlossary({
       blocked: null,
-      read: { ok: true, value: { views: read.value.views.slice(0, 1), firsts: [] } },
+      read: { ok: true, value: { views: read.value.views.slice(0, 1), days: [], firsts: [] } },
     });
     expect(none.byTerm!.rows[0]!.values[3]).toBeNull();
   });

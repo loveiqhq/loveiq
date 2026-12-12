@@ -1234,16 +1234,19 @@ export async function fetchSearchAiLandings(
 
 /** The glossary's pages, as PostHog reads them. */
 export interface GlossaryRead {
-  /** Page views and the visits that viewed the term, per Berlin day. */
+  /** Page views and the visits that viewed the term, per Berlin day and term. */
   views: Array<{ day: string; slug: string; views: number; visits: number }>;
+  /** Per Berlin day, every term's page views and the visits that viewed any term, each once. */
+  days: Array<{ day: string; views: number; visits: number }>;
   /** Visits whose first page was the term, and those that started the survey in that visit. */
   firsts: Array<{ day: string; slug: string; visits: number; started: number }>;
 }
 
 /**
  * Glossary term pages (/glossary/<slug>) from PostHog's page views on the live site, the team's
- * own people left out: views per term and day, and per term and day the visits that began on it
- * and whether the survey was started (survey_started) in that same visit.
+ * own people left out: views per term and day, each day's views and visits (a visit once), and
+ * per term and day the visits that began on it and whether the survey was started
+ * (survey_started) in that same visit.
  */
 export async function fetchGlossary(
   from: string,
@@ -1261,12 +1264,22 @@ export async function fetchGlossary(
     GROUP BY d, slug
     ORDER BY d, views DESC
     LIMIT 5000`;
+  const daysQ = `
+    SELECT toString(toDate(toTimeZone(timestamp, 'Europe/Berlin'))) AS d,
+           count() AS views, uniqExact($session_id) AS visits
+    FROM events
+    WHERE event = '$pageview' AND properties.$pathname LIKE '/glossary/%' AND ${range}
+    GROUP BY d
+    ORDER BY d
+    LIMIT 5000`;
+  // A visit whose survey_started came with no page view in the range has no first page: its
+  // NULL is made '' here, as HogQL's != keeps a NULL (it read as a term on 1 Jan 1970).
   const firstsQ = `
     SELECT d, slug, count() AS visits, countIf(started > 0) AS started
     FROM (
       SELECT $session_id AS sid,
              toString(toDate(toTimeZone(minIf(timestamp, event = '$pageview'), 'Europe/Berlin'))) AS d,
-             extract(argMinIf(properties.$pathname, timestamp, event = '$pageview'), ${slug}) AS slug,
+             extract(coalesce(argMinIf(properties.$pathname, timestamp, event = '$pageview'), ''), ${slug}) AS slug,
              countIf(event = 'survey_started') AS started
       FROM events
       WHERE event IN ('$pageview', 'survey_started') AND notEmpty($session_id) AND ${range}
@@ -1276,8 +1289,13 @@ export async function fetchGlossary(
     GROUP BY d, slug
     ORDER BY d, visits DESC
     LIMIT 5000`;
-  const [v, f] = await Promise.all([rows(viewsQ, 5000), rows(firstsQ, 5000)]);
+  const [v, d, f] = await Promise.all([
+    rows(viewsQ, 5000),
+    rows(daysQ, 5000),
+    rows(firstsQ, 5000),
+  ]);
   if (!v.ok) return v;
+  if (!d.ok) return d;
   if (!f.ok) return f;
   return {
     ok: true,
@@ -1285,6 +1303,11 @@ export async function fetchGlossary(
       views: v.value.map(([day, s, views, visits]) => ({
         day: String(day).slice(0, 10),
         slug: String(s),
+        views: Number(views) || 0,
+        visits: Number(visits) || 0,
+      })),
+      days: d.value.map(([day, views, visits]) => ({
+        day: String(day).slice(0, 10),
         views: Number(views) || 0,
         visits: Number(visits) || 0,
       })),

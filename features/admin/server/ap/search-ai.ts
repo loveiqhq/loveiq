@@ -442,7 +442,7 @@ export function buildGlossary(input: {
   if (input.blocked) return { blocked: input.blocked, why: null, ...empty };
   if (!input.read) return { blocked: null, why: "PostHog was not read for this range.", ...empty };
   if (!input.read.ok) return { blocked: null, why: input.read.error, ...empty };
-  const { views, firsts } = input.read.value;
+  const { views, days, firsts } = input.read.value;
 
   const day = new Map<string, { views: number; visits: number; first: number; started: number }>();
   const term = new Map<string, { views: number; visits: number; first: number; started: number }>();
@@ -451,11 +451,16 @@ export function buildGlossary(input: {
     if (!e) m.set(k, (e = { views: 0, visits: 0, first: 0, started: 0 }));
     return e;
   };
+  // A visit that read two terms is in both terms' rows, and once in its day's (days).
   for (const v of views) {
-    for (const e of [slot(day, v.day), slot(term, v.slug)]) {
-      e.views += v.views;
-      e.visits += v.visits;
-    }
+    const e = slot(term, v.slug);
+    e.views += v.views;
+    e.visits += v.visits;
+  }
+  for (const v of days) {
+    const e = slot(day, v.day);
+    e.views += v.views;
+    e.visits += v.visits;
   }
   for (const f of firsts) {
     for (const e of [slot(day, f.day), slot(term, f.slug)]) {
@@ -478,7 +483,7 @@ export function buildGlossary(input: {
     RATE("traffic.glossaryStart"),
   ];
   const note =
-    "PostHog's visits, which it records only in part. A visit that began on a term page counts as having started the survey when survey_started came in that same visit; a start on a later visit isn't counted. Views and visits count every visit that viewed the term, wherever it began.";
+    "PostHog's visits, which it records only in part. A visit that began on a term page counts as having started the survey when survey_started came in that same visit; a start on a later visit isn't counted. Views and visits count every visit that viewed the term, wherever it began: a visit that read several terms is in each term's row, and once in its day's.";
   return {
     blocked: null,
     why: null,
