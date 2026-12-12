@@ -233,8 +233,9 @@ describe("what is live today (12 Dec 2026)", () => {
     expect(countedFrom(def("core_unlocked"))! <= countedFrom(def("receipt_initial"))!).toBe(true);
   });
 
-  it("marks the tests that are over: Survey done's A/B and the unlock email's subject lines", () => {
+  it("marks the tests that are over: Survey done's and survey paused's A/B, and the unlock email's subject lines", () => {
     expect(def("report_ready").testEnded).toMatch(/ended 18 Nov 2026/);
+    expect(def("survey_paused").testEnded).toMatch(/ended 18 Nov 2026/);
     expect(def("unlock_feedback").testEnded).toMatch(/\(#8\) ended 23 Nov 2026 without a winner/);
   });
 });

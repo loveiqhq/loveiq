@@ -153,6 +153,7 @@ export const EMAILS: EmailDef[] = [
     goalNote: "It goes to an unfinished survey, before there is a reader to follow.",
     unsub: ["survey_paused"],
     live: true,
+    testEnded: "its A/B test ended 18 Nov 2026: the new design (No version) replaced both",
   },
   {
     key: "survey_paused_2",
