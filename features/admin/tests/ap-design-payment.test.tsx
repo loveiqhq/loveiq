@@ -688,7 +688,7 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     ]);
     expect(
       screen.getByText(
-        "Refunds come from the payment records (refunded in full or in part). The free survey's €1.99 page is on from 27 Oct 2026, the Choose your price page with the price test from 26 Nov 2026. CVR is of the range's finishers who could buy the type, or of the pre-unlock buyers for the full report after one. Pay to start is retired (27 Nov 2026): its sales keep a row only in a range that has them."
+        "Refunds come from the payment records (refunded in full or in part). The €1.99 page met the free survey's readers from 27 Oct to 9 Dec 2026; Choose your price met half of them from 26 Nov 2026 and everyone since 9 Dec 2026. CVR is of the range's finishers who could buy the type, of the pre-unlock buyers for the full report after one, and of the checkouts opened for the guide, whose buyers take no survey. Pay to start (retired 27 Nov 2026) keeps a row only in a range that has its sales."
       )
     ).toBeTruthy();
     // The Revenue tile in whole euros.

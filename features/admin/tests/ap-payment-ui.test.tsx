@@ -218,6 +218,7 @@ const payload: PaymentPayload = {
   ],
   priceTest: {
     test: "Pre-unlock price test: €1.99 vs choose your price",
+    status: "#13 · Ended 9 Dec 2026",
     arms: [
       {
         arm: "fixed",
@@ -272,6 +273,7 @@ const payload: PaymentPayload = {
   // Marcus, 7 Dec 2026: both halves choose, his with EUR 3.99 in EUR 1.99's place.
   pickerTest: {
     test: "Choose your price test: €1.99 vs €3.99",
+    status: "#1015 · Running since 9 Dec 2026 · decision 22 Dec 2026",
     arms: [
       {
         arm: "choose_199",
@@ -392,6 +394,33 @@ describe("the Payment page as drawn", () => {
     ]);
     expect(pills[0]!.getAttribute("aria-current")).toBe("true");
     expect(pills[1]!.getAttribute("aria-current")).toBeNull();
+  });
+
+  // Registry numbers name the tests: the running one heads the page, each section says where its
+  // test stands, and the payment types say which page sold what, when.
+  it("names the running test in the header and each price test's number and standing", () => {
+    render(<ApPayment />);
+    expect(
+      screen.getByText(
+        "Who pays, how and at what price, and how the Choose your price test (#1015) is doing."
+      )
+    ).toBeTruthy();
+    expect(
+      within(region("Choose your price test: €1.99 vs €3.99")).getByText(
+        "#1015 · Running since 9 Dec 2026 · decision 22 Dec 2026"
+      )
+    ).toBeTruthy();
+    expect(
+      within(region("Pre-unlock price test: €1.99 vs choose your price")).getByText(
+        "#13 · Ended 9 Dec 2026"
+      )
+    ).toBeTruthy();
+    const types = region("Payment types").textContent ?? "";
+    expect(types).toContain(
+      "the pre-unlock on the €1.99 page (27 Oct to 9 Dec 2026) or at a price they choose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026)"
+    );
+    expect(types).toContain("and the body confidence guide (from 11 Dec 2026)");
+    expect(types).not.toMatch(/is on from 27 Oct|after the free survey/);
   });
 
   it("nine tiles with the design's lines in place of a change", () => {
