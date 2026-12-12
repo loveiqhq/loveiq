@@ -94,7 +94,7 @@ export default function ApDashboard() {
                   },
                   { name: "Sources", table: data.sources },
                   {
-                    name: "Prices",
+                    name: "Full report prices",
                     table: {
                       columns: [
                         { label: "Plan · price", unit: "text" },
@@ -159,7 +159,7 @@ export default function ApDashboard() {
                   Journey, step by step
                 </h3>
                 <span className="text-[13px] text-ap-muted">
-                  Each step links to its report · % = of previous step
+                  Each step links to its report · each % says of what
                 </span>
               </div>
               <ol
@@ -178,11 +178,7 @@ export default function ApDashboard() {
                     </span>
                     <span className="text-[13px] font-bold">
                       <a
-                        href={
-                          j.href.startsWith("#")
-                            ? j.href
-                            : `${ASSESSMENT_A}/${j.href.split("#")[0]}${query}${j.href.includes("#") ? `#${j.href.split("#")[1]}` : ""}`
-                        }
+                        href={`${ASSESSMENT_A}/${j.href.split("#")[0]}${query}${j.href.includes("#") ? `#${j.href.split("#")[1]}` : ""}`}
                         className="text-ap-ink no-underline after:absolute after:inset-0 after:rounded-[14px] after:content-['']"
                       >
                         {j.label}
@@ -204,7 +200,8 @@ export default function ApDashboard() {
                 ))}
               </ol>
               <p className="m-0 text-xs text-ap-muted">
-                Steps 4 to 7 follow the people who submitted in the range, up to today.
+                Steps 4 to {data.journey.length} follow the people who submitted in the range, up to
+                today.
                 {data.journeyNote ? ` ${data.journeyNote}` : ""}
               </p>
             </Card>
@@ -282,8 +279,8 @@ export default function ApDashboard() {
             <SectionHead
               id="h-pay"
               eyebrow="Assessment A · Payment"
-              title="Prices"
-              description="Prices quoted in the selected period, and the checkouts and sales on them so far · comps (€0 unlocks) are not counted as sales"
+              title="Full report prices"
+              description="The full report's prices quoted in the selected period, and the checkouts and sales on them so far · comps (€0 unlocks) are not counted as sales"
               align="end"
               right={
                 <a
@@ -305,7 +302,15 @@ export default function ApDashboard() {
               here). Payment CVR = sales ÷ quoted. A reader is quoted every plan on sale, so the
               rows of one price list share their readers. Each quote shows the arm and price it was
               dealt: later re-syncs moved unpaid quotes to newer lists. Before Pricing 2.0 (3 Aug
-              2026) prices were personal and only a paid one was kept.
+              2026) prices were personal and only a paid one was kept. Sales on the pre-unlock page
+              have no price quote, so they are not here: see{" "}
+              <a
+                href={`${ASSESSMENT_A}/payment${query}#payment-types`}
+                className="font-bold text-ap-plum hover:text-ap-violet"
+              >
+                Payment › Payment types
+              </a>
+              .
             </p>
           </Card>
         </Busy>
@@ -507,10 +512,12 @@ function PricesTable({ rows: all }: { rows: DashboardPayload["prices"] }) {
     { h: "Payment CVR", key: "cvr", info: "assessment.price-cvr" },
     { h: "Revenue", key: "revenue", info: "assessment.price-revenue" },
   ];
-  // Each column at least as wide as its heading and buttons (Plan and Price filter and sort,
-  // the rest sort, and the info icon), so no heading spills into the next on a phone.
+  // Each column at least as wide as its heading (in two lines at most) and the buttons beside
+  // it, as drawn here: 28px a filter or sort button and 22px the info icon, each with its gap
+  // (headWidth's 15px a button is the inline tables'). Plan and Price filter and sort, the rest
+  // sort, so no heading spills into the next on a phone.
   const widths = head.map(({ h, info }, i) =>
-    Math.max(i === 0 ? 130 : 110, headWidth(h, (i < 2 ? 2 : 1) + (info ? 1 : 0)))
+    Math.max(i === 0 ? 130 : 110, headWidth(h, 0) + (i < 2 ? 2 : 1) * 28 + (info ? 22 : 0))
   );
   const gtc = widths
     .map((w, i) => `minmax(${w}px,${i === 0 ? 1.2 : i === 1 ? 0.9 : 1}fr)`)
@@ -529,7 +536,7 @@ function PricesTable({ rows: all }: { rows: DashboardPayload["prices"] }) {
         />
       )}
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Prices" style={{ minWidth }}>
+        <div role="table" aria-label="Full report prices" style={{ minWidth }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {head.map(({ h, key, info }, i) => (
               <span
