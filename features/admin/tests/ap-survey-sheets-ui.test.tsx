@@ -390,16 +390,20 @@ describe("sorting the funnel by two columns (Mark, 17 Nov 2026)", () => {
     fireEvent.click(head.getByRole("button", { name: "Sort by Drop-out rate" }));
     expect(banner()!.parentElement!.textContent).toContain("Sorted by Drop-out rate.");
     expect(funnelRows().some((r) => r.hasAttribute("data-sheet"))).toBe(false);
-    fireEvent.click(head.getByRole("button", { name: "Sort by Median time" }));
+    fireEvent.click(head.getByRole("button", { name: "Sort by Median time (all versions)" }));
     expect(banner()!.parentElement!.textContent).toContain(
       "Sorted by Median time, then Drop-out rate."
     );
-    expect(head.getByRole("button", { name: "Sort by Median time, now sort 1" })).toBeTruthy();
+    expect(
+      head.getByRole("button", { name: "Sort by Median time (all versions), now sort 1" })
+    ).toBeTruthy();
     expect(head.getByRole("button", { name: "Sort by Drop-out rate, now sort 2" })).toBeTruthy();
     // The slowest question first: 02004's 9 s, then 03008's 4 s.
     expect(funnelRows()[0]!.textContent).toContain("02004");
     expect(funnelRows()[1]!.textContent).toContain("03008");
-    fireEvent.click(head.getByRole("button", { name: "Sort by Median time, now sort 1" }));
+    fireEvent.click(
+      head.getByRole("button", { name: "Sort by Median time (all versions), now sort 1" })
+    );
     expect(banner()).toBeNull();
     expect(sheetRow("science")).toBeTruthy();
   });

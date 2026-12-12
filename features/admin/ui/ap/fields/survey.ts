@@ -48,7 +48,8 @@ WITH b AS (
   SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
 ),
--- The two orders the questions are asked in (the survey code's; stored nowhere else).
+-- The orders the questions are asked in: C13's two and Survey 2.0's (the survey code's; stored
+-- nowhere else).
 ${ORDERS},
 -- The team's runs: its own finished surveys, and unfinished runs from the networks they came from.
 staff_sessions AS (
@@ -945,7 +946,7 @@ const FUNNEL_TABLES: FieldDef["tables"] = [
 ];
 
 const FUNNEL_CAVEAT =
-  "Counts survey runs (one browser's go at the survey) begun in the range, not people: someone who restarts in another browser counts twice. A run begun earlier and carried on in the range (a saved draft picked up again, or a survey that ran past midnight into it) belongs to the period it began in, as Survey starts counts it, so it is left out. Since 6 Oct 2026 half of the new runs are asked the opening questions in a different order (the C13 test); each order has its own funnel (the toggle), and so has Survey 2.0 (its own screens, in its own order and words) while its switch is on. A run counts as reaching every question up to the furthest it got to, in its order (a step lost while the tab was in the background, an answer given on the landing page's card, steps recorded only from part-way before 18 Sep 2026), so no question has more runs than the one before it. The email question asked first (by a run begun before 17 Aug 2026) is not how far a run got. A run that leaves by walking back through the questions with the browser's Back (a fraction of a second on each) left where that walk began, and its Backs aren't Went back. The drop-out rate and Skipped are shares of the runs a question was put to. A question first asked during the range (marked) was put only to the runs begun after; one first asked after the range isn't listed. The team's runs are left out. Under a device filter the survey's steps class Android tablets as phones and iPads as computers.";
+  "Counts survey runs (one browser's go at the survey) begun in the range, not people: someone who restarts in another browser counts twice. A run begun earlier and carried on in the range (a saved draft picked up again, or a survey that ran past midnight into it) belongs to the period it began in, as Survey starts counts it, so it is left out. From 6 Oct to 21 Nov 2026 half of the new runs were asked the opening questions in a different order (the C13 test, #4); the new order won, and every run begun since is asked it. Each order has its own funnel (the pills), and so has Survey 2.0 (its own screens, in its own order and words) while its switch is on. A run counts as reaching every question up to the furthest it got to, in its order (a step lost while the tab was in the background, an answer given on the landing page's card, steps recorded only from part-way before 18 Sep 2026), so no question has more runs than the one before it. The email question asked first (by a run begun before 17 Aug 2026) is not how far a run got. A run that leaves by walking back through the questions with the browser's Back (a fraction of a second on each) left where that walk began, and its Backs aren't Went back. The drop-out rate and Skipped are shares of the runs a question was put to. A question first asked during the range (marked) was put only to the runs begun after; one first asked after the range isn't listed. The team's runs are left out. Under a device filter the survey's steps class Android tablets as phones and iPads as computers.";
 
 /**
  * The sheets between the questions (Mark's Sheets section, 17 Nov 2026, and the opt-in's
@@ -961,16 +962,16 @@ const SHEETS = `-- The sheets between the survey's questions, for the runs begun
 -- ms) and its taps (the State of Desire sheet's box ticked, the miss-out sheet's Yes). The
 -- opt-in's miss-out sheet is 'missOut': its own events; its time open is its ms_open from 25 Nov
 -- 2026, before then the time between its two events. A run's order: it answered 03011 before
--- 01005 (new) or 01005 first (old); Survey 2.0's answered 10003 before the name question
--- (00001), which every classic run answers first and 2.0 never sends (its details page answers as
--- 00010), so it is told apart before the classic orders. The rows with an empty sheet are every
--- sheet together. The team's people are left out.
+-- 01005 (new) or 01005 first (old); Survey 2.0's answered 10003 (11003, when the landing page's
+-- card answered 10003) before the name question (00001), which every classic run answers first
+-- and 2.0 never sends (its details page answers as 00010), so it is told apart before the classic
+-- orders. The rows with an empty sheet are every sheet together. The team's people are left out.
 WITH runs AS (
   SELECT person_id,
          minIf(timestamp, event IN ('survey_started', 'survey_answer')) AS began,
          minIf(timestamp, event = 'survey_answer' AND properties.question_id = '03011') AS at_new,
          minIf(timestamp, event = 'survey_answer' AND properties.question_id = '01005') AS at_old,
-         minIf(timestamp, event = 'survey_answer' AND properties.question_id = '10003') AS at_s2,
+         minIf(timestamp, event = 'survey_answer' AND properties.question_id IN ('10003', '11003')) AS at_s2,
          minIf(timestamp, event = 'survey_answer' AND properties.question_id = '00001') AS at_name,
          maxIf(timestamp, event = 'survey_answer') AS last_answer,
          maxIf(timestamp, event = 'survey_completed') AS completed
@@ -1041,7 +1042,7 @@ const SHEET_EVENTS: FieldDef["tables"] = [
     columns:
       "event (survey_sheet_shown, survey_sheet_closed, survey_optin_sheet_shown, survey_optin_sheet_closed, survey_started, survey_answer, survey_completed), properties.sheet, properties.ms_open, properties.ticked, properties.outcome, properties.question_id, person_id, timestamp, properties.$host",
     filters:
-      "Period, by when the run began (Berlin days), as the question funnel counts; the order picked above, from whether the run answered 03011 or 01005 first. Nothing else: the sheets are read from PostHog, while the page's other filters narrow the survey runs in our database.",
+      "Period, by when the run began (Berlin days), as the question funnel counts; the order picked above: Survey 2.0 when the run answered 10003 or 11003 before the name question (00001), else the new order when it answered 03011 before 01005, the old one when 01005 came first. Nothing else: the sheets are read from PostHog, while the page's other filters narrow the survey runs in our database.",
     watch:
       "PostHog is not consent-gated on the site, so it sees nearly every survey run; a browser that blocks it is missing. The miss-out sheet went live on 16 Nov 2026, Mark's six on 17 Nov (the expert's and State of Desire's on 18 Nov).",
   },
@@ -1455,7 +1456,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   },
   "survey.order": {
     label: "The question order test and the Survey 2.0 test",
-    what: `Two tests, one stacked on the other (Mark, 25 Nov 2026). The question order test (C13): from 6 Oct 2026 half of the new survey runs were asked five later questions first. Its Variant, the new order, won, and every run begun since ${ORDER_TEST_END_DAY} is asked it. The Survey 2.0 test: while its switch is on, half of the new runs are asked Survey 2.0 (its Variant: Mark's survey review, its own screens, order and words) and half the new order, the first test's winner and this test's Control. Each order has its own funnel; the number beside it is how many runs were asked that way. The Survey 2.0 test counts from its switch-on (${S2_SWITCH} Berlin): its Control pill is the new order's runs begun since, without pay to start's buyers, so it holds fewer runs than the question order test's Variant pill. Its readout is in the Survey 2.0 test section.`,
+    what: `Two tests, one stacked on the other (Mark, 25 Nov 2026). The question order test (C13): from 6 Oct 2026 half of the new survey runs were asked five later questions first. Its Variant, the new order, won, and every run begun since ${ORDER_TEST_END_DAY} is asked it. The Survey 2.0 test: while its switch is on, half of the new runs are asked Survey 2.0 (its Variant: Mark's survey review, its own screens, order and words) and half the new order, the first test's winner and this test's Control. Each order has its own funnel; the number beside it is how many runs were asked that way. The Survey 2.0 test counts from its switch-on (${S2_SWITCH} Berlin): its Control pill is the new order's runs begun since, without pay to start's buyers, so it holds fewer runs than the question order test's Variant pill. Its readout is in the Survey 2.0 test section. In a range from 22 Nov 2026 on, nobody was in the question order test: its pills are just the orders, the old one only while a draft begun in it is resumed.`,
     stat: "Count",
     per: "per survey run",
     formula: { num: "Survey runs begun in the range, by the order they were asked in" },
@@ -1466,12 +1467,12 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   },
   "survey.firstStep": {
     label: "First step",
-    what: "Survey runs begun in the range that reached a question: the top of the question funnel. Each got at least as far as the first question (the name question).",
+    what: "Survey runs begun in the range that reached a question: the top of the question funnel. Each got at least as far as the first question (the name question in today's survey, 10003 in Survey 2.0).",
     stat: "Count",
     per: "per survey run",
     formula: { num: "Survey runs begun in the range with a step on a question" },
     caveat:
-      "In the order picked above; Survey starts counts both orders. Starts are the runs begun in the range that answered a question, so they leave out runs that opened the first question and left without answering, and they leave out our test probes: the two orders' first steps together differ from Survey starts by about that many.",
+      "In the order picked above; Survey starts counts every order and version. Starts are the runs begun in the range that answered a question, so they leave out runs that opened the first question and left without answering, and they leave out our test probes: the orders' first steps together differ from Survey starts by about that many.",
     tables: FUNNEL_TABLES,
     query: { lang: "SQL", text: FUNNEL_ROWS },
     related: ["survey.lastStep", "survey.starts", "survey.order"],
@@ -1488,7 +1489,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
       mult: "× 100",
     },
     caveat:
-      "The last question is the hints opt-in (16015), after the email question. Reaching it is not quite finishing: Submissions counts the finished surveys.",
+      "The last question is the hints opt-in (16015), after the email question, in today's survey; in Survey 2.0 it is the details page (00010), which asks for the email and the opt-in among the reader's details. Reaching it is not quite finishing: Submissions counts the finished surveys.",
     tables: FUNNEL_TABLES,
     query: { lang: "SQL", text: FUNNEL_ROWS },
     related: ["survey.firstStep", "survey.ofStart", "survey.completion"],
@@ -1592,7 +1593,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     per: "per stay on the question's screen (someone who comes back to it counts again)",
     formula: { num: "Time on the question's screen, until moving on" },
     caveat:
-      "Stays of 30 minutes or more (a tab left open) are left out. All traffic and both question orders, whatever the filters: the steps don't record a run's source or order. The team's runs are left out. In whole seconds.",
+      "Stays of 30 minutes or more (a tab left open) are left out. All traffic and every question order and version together (the old order, the new order, Survey 2.0), whatever the filters and the pill picked: the steps don't record a run's source, order or version, so where the range has runs in more than one, the column, the chart and the question detail say all versions. The team's runs are left out. In whole seconds.",
     tables: [
       {
         source: "production",
@@ -1611,7 +1612,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     per: "per question, in the order picked",
     formula: { num: "The median times of the first question to this one, added up" },
     caveat:
-      "A sum of each question's median, not the median of people's own times: nobody need have taken exactly this long. It runs shorter than a whole survey's time from start to finish: medians leave out the slow stays, and the intro wizard before question 1 is not in it. Each median is all traffic's and both question orders', whatever the filters; a question with no time recorded in the range adds nothing. The team's runs are left out.",
+      "A sum of each question's median, not the median of people's own times: nobody need have taken exactly this long. It runs shorter than a whole survey's time from start to finish: medians leave out the slow stays, and the cards before question 1 (the short guide, before it the intro wizard) are not in it. Each median is all traffic's and every order's and version's together, whatever the filters; a question with no time recorded in the range adds nothing. The team's runs are left out.",
     tables: [
       {
         source: "production",
@@ -1764,11 +1765,11 @@ SELECT key, enabled, updated_at
     per: "per survey run the question was put to",
     formula: {
       num: "Runs that went on without answering",
-      den: "Runs it was put to, in both question orders",
+      den: "Runs it was put to, in every order and version",
       mult: "× 100",
     },
     caveat:
-      "All traffic and both question orders: the steps don't record a run's source or order, so it is a share of every run the question was put to.",
+      "All traffic and every order and version together: the steps don't record a run's source, order or version, so it is a share of every run the question was put to.",
     tables: [
       {
         source: "production",

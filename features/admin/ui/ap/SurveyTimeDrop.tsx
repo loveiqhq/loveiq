@@ -199,6 +199,7 @@ export default function TimeDropSection({
           <OrderTests
             label="Question order for these charts"
             q={q}
+            from={data.range.from}
             value={order}
             onChange={onOrder}
           />
@@ -222,7 +223,7 @@ export default function TimeDropSection({
           <Figure
             title="Median time per question"
             info="survey.medianTime"
-            description="Seconds on the left; running survey time in minutes on the right."
+            description={`${q?.pooled ? "Every order and version together, whichever is picked: the steps don't record which a run was asked. " : ""}Seconds on the left; running survey time in minutes on the right.`}
             keys={[
               { label: "Median time", color: BAR },
               { label: "Well above average", color: SLOW_BAR },

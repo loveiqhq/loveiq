@@ -1,6 +1,8 @@
+import { rangeLabel } from "@features/admin/server/ap/filters";
 import { fmt } from "@features/admin/server/ap/format";
 import type { QuestionRow, SurveyQuestions } from "@features/admin/server/ap/survey";
-import { QUESTION_ORDER_TEST_END } from "@shared/experiments/questionOrderArm";
+import { QUESTION_ORDER_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 /**
  * Which question order the Survey page's funnel and charts count in: the survey's old order, the
@@ -55,12 +57,10 @@ const HALF_NAMES: Record<SurveyOrder, string> = {
   control2: "New order",
 };
 
-/** The day the question order test ended, as its row says it ("21 Nov"). */
-const ORDER_TEST_ENDED = new Date(QUESTION_ORDER_TEST_END).toLocaleDateString("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "Europe/Berlin",
-});
+/** The Berlin day the question order test (#4) ended: a range from the next day had nobody in it. */
+const ORDER_TEST_END_DAY = reportingDay(new Date(QUESTION_ORDER_TEST_END));
+/** The Berlin day the Survey 2.0 test (#14) began. */
+const SURVEY_2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
 
 /** One test of the survey's order: its name, when it ran, and a pill per half it has runs in. */
 export interface OrderTest {
@@ -73,37 +73,43 @@ export interface OrderTest {
 
 /**
  * The order tests, stacked as Mark set them out (sync, 25 Nov 2026): the question order test
- * (C13: Control the old order, Variant the new one; ended 21 Nov 2026), and once the range has
- * Survey 2.0 runs, the Survey 2.0 test on top of it, whose Control is the first test's Variant
- * (the new order) and whose Variant is Survey 2.0. Each pill carries how many runs were asked
- * that order. The Survey 2.0 test counts from its switch-on, so its Control is the new order's
- * runs begun since (buyers out), a funnel of its own. The old order's is always there, as the
- * page's pill for it always was.
+ * (#4, C13: Control the old order, Variant the new one; ended 21 Nov 2026, the new order won), and
+ * once the range has Survey 2.0 runs, the Survey 2.0 test (#14) on top of it, whose Control is the
+ * first test's Variant (the new order) and whose Variant is Survey 2.0. Each pill carries how many
+ * runs were asked that order. The Survey 2.0 test counts from its switch-on, so its Control is the
+ * new order's runs begun since (buyers out), a funnel of its own. In a range from the day after
+ * the question order test ended (`from`), nobody was in it: its pills are just the orders, the
+ * old one only while a draft begun in it is resumed. A test with no pill isn't listed.
  */
-export function orderTests(q: SurveyQuestions): OrderTest[] {
-  const half = (h: "Control" | "Variant", value: SurveyOrder, people: number) => ({
+export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
+  const inC13 = from <= ORDER_TEST_END_DAY;
+  const pill = (h: "Control" | "Variant" | null, value: SurveyOrder, people: number) => ({
     value,
-    label: `${h} · ${HALF_NAMES[value]} · ${fmt("count", people)} runs`,
+    label: `${h ? `${h} · ` : ""}${HALF_NAMES[value]} · ${fmt("count", people)} runs`,
   });
   const tests: OrderTest[] = [
     {
       name: "Question order test",
-      when: `ended ${ORDER_TEST_ENDED}`,
+      when: `#4 · Ended ${rangeLabel(ORDER_TEST_END_DAY, ORDER_TEST_END_DAY)}: the new order won`,
       options: [
-        half("Control", "survey", q.people),
-        ...(q.test ? [half("Variant", "test", q.test.people)] : []),
+        ...(inC13 || q.people > 0 ? [pill(inC13 ? "Control" : null, "survey", q.people)] : []),
+        ...(q.test ? [pill(inC13 ? "Variant" : null, "test", q.test.people)] : []),
       ],
     },
   ];
   if (q.survey2)
     tests.push({
       name: "Survey 2.0 test",
-      when: "while its switch is on",
+      when: `#14 · Running since ${rangeLabel(SURVEY_2_DAY, SURVEY_2_DAY)}`,
       options: [
-        ...(q.survey2Control ? [half("Control", "control2", q.survey2Control.people)] : []),
-        half("Variant", "survey2", q.survey2.people),
+        ...(q.survey2Control ? [pill("Control", "control2", q.survey2Control.people)] : []),
+        pill("Variant", "survey2", q.survey2.people),
       ],
       readout: "#survey2-test",
     });
-  return tests;
+  return tests.filter((t) => t.options.length > 0);
 }
+
+/** The orders the pills offer, for a range from `from`: a pick no longer offered falls back. */
+export const offeredOrders = (q: SurveyQuestions | null, from: string): SurveyOrder[] =>
+  q ? orderTests(q, from).flatMap((t) => t.options.map((o) => o.value)) : [];

@@ -53,7 +53,13 @@ import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheet
 import Survey2Test, { survey2CsvTables } from "./Survey2Test";
 import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
 import { OrderTests } from "./OrderTests";
-import { hasOrderChoice, orderFunnel, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
+import {
+  hasOrderChoice,
+  offeredOrders,
+  orderFunnel,
+  ORDER_NAMES,
+  type SurveyOrder,
+} from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
 
 /** The design's three colours, one per group (at most three). */
@@ -108,15 +114,24 @@ function completionWorked(tiles: Tile[], t: Tile): Worked | undefined {
     : value;
 }
 
-/** One order's funnel for the CSV, its questions in that order. */
-const questionTable = (list: QuestionRow[]): Table => ({
+/**
+ * What a question's median time, went back and skipped say while they are every order's and
+ * version's together (SurveyQuestions.pooled): the steps don't record which a run was asked.
+ */
+const ALL_VERSIONS = " (all versions)";
+
+/**
+ * One order's funnel for the CSV, its questions in that order. `pooled`: its median time and
+ * went back are every order's and version's together (SurveyQuestions.pooled), and say so.
+ */
+const questionTable = (list: QuestionRow[], pooled = false): Table => ({
   columns: [
     { label: "Question", unit: "text" },
     { label: "Reached", unit: "count" },
     { label: "Exits", unit: "count" },
     { label: "Drop-out rate", unit: "pct" },
-    { label: "Median time", unit: "mmss" },
-    { label: "Went back", unit: "count" },
+    { label: `Median time${pooled ? ALL_VERSIONS : ""}`, unit: "mmss" },
+    { label: `Went back${pooled ? ALL_VERSIONS : ""}`, unit: "count" },
   ],
   rows: list.map((r) => ({
     label: `${r.id} · ${r.text}`,
@@ -163,8 +178,14 @@ export default function ApSurvey() {
   // away (its pill) while it runs beside them, and the default when the range has no runs in the
   // new order (staging with its switch on; every range once 2.0 is everyone's survey).
   const classic: Order = data && data.range.to >= ORDER_TEST_END_DAY ? "test" : "survey";
+  // A pick the range's pills no longer offer (the old order, in a range it has no runs in) falls back.
+  const offered = data ? offeredOrders(questions, data.range.from) : [];
   const order: Order =
-    picked ?? (classic === "test" && questions?.survey2 && !questions.test ? "survey2" : classic);
+    picked && offered.includes(picked)
+      ? picked
+      : classic === "test" && questions?.survey2 && !questions.test
+        ? "survey2"
+        : classic;
   // The funnel in the order picked: the test's or Survey 2.0's only while the range has runs in it.
   const rows = orderFunnel(questions, order)?.rows ?? [];
   // The Sheets section's runs: the funnel's order; without the questions, the order the range
@@ -217,12 +238,15 @@ export default function ApSurvey() {
                   // Every order's funnel when the range has runs in more than one, each in its own.
                   ...(questions && hasOrderChoice(questions)
                     ? [
-                        { name: "Questions · old order", table: questionTable(questions.rows) },
+                        {
+                          name: "Questions · old order",
+                          table: questionTable(questions.rows, questions.pooled),
+                        },
                         ...(questions.test
                           ? [
                               {
                                 name: "Questions · new order (C13)",
-                                table: questionTable(questions.test.rows),
+                                table: questionTable(questions.test.rows, questions.pooled),
                               },
                             ]
                           : []),
@@ -230,7 +254,7 @@ export default function ApSurvey() {
                           ? [
                               {
                                 name: `Questions · ${ORDER_NAMES.survey2}`,
-                                table: questionTable(questions.survey2.rows),
+                                table: questionTable(questions.survey2.rows, questions.pooled),
                               },
                             ]
                           : []),
@@ -238,7 +262,10 @@ export default function ApSurvey() {
                           ? [
                               {
                                 name: `Questions · ${ORDER_NAMES.control2}`,
-                                table: questionTable(questions.survey2Control.rows),
+                                table: questionTable(
+                                  questions.survey2Control.rows,
+                                  questions.pooled
+                                ),
                               },
                             ]
                           : []),
@@ -412,6 +439,7 @@ export default function ApSurvey() {
               shownBoth={shownBoth.get(current.id) ?? 0}
               segmented={questions.segment !== "All traffic"}
               unfiltered={questions.blocked !== null}
+              pooled={questions.pooled}
               onSelect={setSelected}
             />
           )}
@@ -889,6 +917,7 @@ function QuestionDetail({
   shownBoth,
   segmented,
   unfiltered,
+  pooled,
   onSelect,
 }: {
   q: QuestionRow;
@@ -900,6 +929,8 @@ function QuestionDetail({
   segmented: boolean;
   /** A filter is on that the funnel can't follow: it shows all traffic. */
   unfiltered: boolean;
+  /** Skipped, time and back are every order's and version's together (SurveyQuestions.pooled). */
+  pooled: boolean;
   /** Picks another question (Mark's dropdown, 16–17 Nov 2026). */
   onSelect: (id: string) => void;
 }) {
@@ -935,7 +966,7 @@ function QuestionDetail({
   // Skips are all traffic's in both orders (the steps carry neither): a share of all it was put to.
   const skipShare = shownBoth ? q.skipped / shownBoth : null;
   // Under a filter the funnel can't follow, every figure here is all traffic's too.
-  const allTraffic = segmented || unfiltered ? " · all traffic" : "";
+  const allTraffic = `${segmented || unfiltered ? " · all traffic" : ""}${pooled ? " · all versions" : ""}`;
   return (
     <section
       id="question-detail"
@@ -1297,7 +1328,13 @@ function FunnelSection({
       {/* No note under it (Marcus, 10 Nov 2026): its info card explains the two orders. */}
       {order && q && hasOrderChoice(q) && (
         <div className="flex flex-wrap items-center gap-2">
-          <OrderTests label="Question order" q={q} value={order} onChange={onOrder} />
+          <OrderTests
+            label="Question order"
+            q={q}
+            from={data.range.from}
+            value={order}
+            onChange={onOrder}
+          />
           <Info k="survey.order" />
         </div>
       )}
@@ -1459,7 +1496,7 @@ function FunnelSection({
               right
             />
             <FunnelTh
-              label="Median time"
+              label={`Median time${q?.pooled ? ALL_VERSIONS : ""}`}
               info="survey.medianTime"
               k="time"
               first={first}

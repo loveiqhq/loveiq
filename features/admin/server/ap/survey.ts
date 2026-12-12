@@ -67,15 +67,13 @@ export interface QuestionRow {
 }
 
 /**
- * The opening-order test (C13): from 6 Oct 2026 (20:46 Berlin) half of the new runs were asked
- * five later questions first and four of the first ones much later. Counted in one order, those
- * runs reach question 6 without question 5, and the funnel rises (21 Oct 2026 call). So each
- * order has its own funnel: `rows` the survey's old order, `test` the test's. The new order won:
- * every run begun from QUESTION_ORDER_TEST_END (21 Nov 2026) is asked it, so a range after that
- * has its runs in `test`.
+ * The question funnel per order. The opening-order test (C13, #4): from 6 Oct 2026 (20:46 Berlin)
+ * half of the new runs were asked five later questions first and four of the first ones much
+ * later. Counted in one order, those runs reach question 6 without question 5, and the funnel
+ * rises (21 Oct 2026 call). So each order has its own funnel: `rows` the survey's old order,
+ * `test` the test's. The new order won: every run begun from QUESTION_ORDER_TEST_END (21 Nov
+ * 2026) is asked it, so a range after that has its runs in `test`.
  */
-export const ORDER_TEST_FROM = "2026-10-06";
-
 export interface SurveyQuestions {
   /**
    * In the survey's old order: every run before the test, its control arm during it, and a
@@ -103,6 +101,12 @@ export interface SurveyQuestions {
    * A run still answering, or whose last step falls after the range, isn't counted yet.
    */
   survey2Test: Record<"control" | "variant", Survey2TestCounts> | null;
+  /**
+   * The range has runs in more than one order or version: each question's median time, went back
+   * and skipped (ap_survey_steps, by question only: the steps don't record a run's order) are
+   * theirs together, under every pill, and the page says so.
+   */
+  pooled: boolean;
   segment: Segment;
   /** Why the filters could not be applied to the questions, if they could not. */
   blocked: string | null;
@@ -591,6 +595,7 @@ export function buildSurveyQuestions(
     survey2Test: test2
       ? { control: half(QUESTION_ORDER_WINNER), variant: half(SURVEY_2_ARM) }
       : null,
+    pooled: new Set(armOf.values()).size > 1,
     segment,
     blocked,
     notes,
@@ -631,10 +636,4 @@ export function fetchSurveyQuestions(
   value.catch(() => cache.delete(key));
   if (cache.size > 50) cache.delete(cache.keys().next().value!);
   return value;
-}
-
-/** The question most people left on, for the Overview's survey card. */
-export function topExit(q: SurveyQuestions): { id: string; text: string } | null {
-  const top = [...q.rows].sort((a, b) => b.exits - a.exits)[0];
-  return top && top.exits > 0 ? { id: top.id, text: top.text } : null;
 }
