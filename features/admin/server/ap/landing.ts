@@ -278,17 +278,24 @@ export interface LandingPayload extends PageHead {
   /** Every landing visit in the range together: the engagement table's last row. */
   engagement: PostHogResult<LandingEngagement> | null;
   /**
-   * The pay-to-start pages, step by step, as the Pay to start page counts them (so the two
-   * agree); null when they could not be read.
+   * Pay to start's two pages, step by step (payToStartFor), for a range starting by
+   * PAY_TO_START_LAST_DAY; null when they could not be read, and left out for a range starting
+   * later: the section is history, never a retired funnel at zero.
    */
-  payFirst: { rows: PayFirstRow[]; notes: string[] } | null;
+  payFirst?: { rows: PayFirstRow[]; notes: string[] } | null;
   /** The presenter video, step by step: how many of those who saw it tapped play, and on. */
   heroVideo: HeroVideoBlock;
   /** What loveiq.org's visitors answer on our own cookie banner, from 4 Dec 2026. */
   cookieBanner: CookieBanner;
 }
 
-/** One pay-to-start page: its Step by step card's figures on the Pay to start page. */
+/**
+ * Pay to start's last day: its switch (pay_to_start_checkout) went off on 27 Nov 2026 at 05:59
+ * Berlin, and its pages have sent visitors to the survey since.
+ */
+export const PAY_TO_START_LAST_DAY = "2026-11-27";
+
+/** One pay-to-start page, step by step. */
 export interface PayFirstRow {
   key: "full" | "pre";
   /** "/sexual-archetype · €29.99". */
@@ -306,15 +313,16 @@ export interface PayFirstRow {
   started: number | null;
 }
 
-/** Pay to start page notes about what this table doesn't show: ads, and the free survey's funnels. */
+/** payToStartFor's notes about what this table doesn't show: ads, the free survey, today. */
 const NOT_PAY_FIRST = [
   /^No ad in this range/,
   /^Pay after the report/,
   /page after the survey was on/,
   /the free survey's visits/,
+  /^Today is still running/,
 ];
 
-/** The two pay-to-start pages, from their funnels on the Pay to start page. */
+/** The two pay-to-start pages, from their funnels (payToStartFor). */
 function payFirstRows(pts: PtsPayload): PayFirstRow[] {
   return (["full", "pre"] as const).flatMap((key): PayFirstRow[] => {
     const x = pts.funnels.find((f) => f.key === key);
@@ -514,7 +522,7 @@ export function buildLanding(input: {
   engagement: PostHogResult<LandingArmEngagement[]> | null;
   /** The page's time on page over the range, every version together. */
   pageTime?: PostHogResult<LandingTime> | null;
-  /** The Pay to start page's figures for the range (payToStartFor); null when not read. */
+  /** Pay to start's figures for the range (payToStartFor); null when not read. */
   pts?: PtsPayload | null;
   /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
@@ -594,34 +602,39 @@ export function buildLanding(input: {
         : input.engagement.ok
           ? { ok: true, value: pageEngagement(input.engagement.value, input.pageTime ?? null) }
           : input.engagement,
-    // Free survey leaves pay to start out, here as on every page: its pages aren't the free funnel.
+    // Pay to start is history: a range starting after its last day has no section. Free survey
+    // leaves it out, here as on every page: its pages aren't the free funnel.
     payFirst:
-      f.funnel === "free"
-        ? {
-            rows: [],
-            notes: [
-              "The Funnel filter is on Free survey, which leaves pay to start out: pick All funnels to see its pages.",
-            ],
-          }
-        : input.pts
+      facts.from > PAY_TO_START_LAST_DAY
+        ? undefined
+        : f.funnel === "free"
           ? {
-              rows: payFirstRows(input.pts),
-              // Before its pages went live, when they did is all there is to say; then the Pay
-              // to start page's notes about the pages, and why a blank Started survey is blank.
-              notes: input.pts.funnels.some((x) => x.key !== "after" && x.key !== "gate" && !x.live)
-                ? [
-                    `Pay to start's pages went live on ${rangeLabel(PAY_TO_START_FROM, PAY_TO_START_FROM)}: pick a range reaching that day.`,
-                  ]
-                : [
-                    ...input.pts.notes.filter((x) => !NOT_PAY_FIRST.some((re) => re.test(x))),
-                    ...(payFirstRows(input.pts).some((r) => r.started === null)
-                      ? [
-                          `Started survey is recorded from ${rangeLabel(SURVEY_STARTED_FROM, SURVEY_STARTED_FROM)}: a paying buyer before then who hasn't finished the survey can't be told apart from one who never started.`,
-                        ]
-                      : []),
-                  ],
+              rows: [],
+              notes: [
+                "The Funnel filter is on Free survey, which leaves pay to start out: pick All funnels to see its pages.",
+              ],
             }
-          : null,
+          : input.pts
+            ? {
+                rows: payFirstRows(input.pts),
+                // Before its pages went live, when they did is all there is to say; then
+                // payToStartFor's notes about the pages, and why a blank Started survey is blank.
+                notes: input.pts.funnels.some(
+                  (x) => x.key !== "after" && x.key !== "gate" && !x.live
+                )
+                  ? [
+                      `Pay to start's pages went live on ${rangeLabel(PAY_TO_START_FROM, PAY_TO_START_FROM)}: pick a range reaching that day.`,
+                    ]
+                  : [
+                      ...input.pts.notes.filter((x) => !NOT_PAY_FIRST.some((re) => re.test(x))),
+                      ...(payFirstRows(input.pts).some((r) => r.started === null)
+                        ? [
+                            `Started survey is recorded from ${rangeLabel(SURVEY_STARTED_FROM, SURVEY_STARTED_FROM)}: a paying buyer before then who hasn't finished the survey can't be told apart from one who never started.`,
+                          ]
+                        : []),
+                    ],
+              }
+            : null,
     heroVideo: heroVideoBlock(facts.from, facts.to, input.video ?? null),
     cookieBanner: cookieBanner(input.cookies, facts.from, facts.to, input.cookieReach),
   };

@@ -38,7 +38,6 @@ import {
   SectionHead,
   SortIcon,
   STANDING,
-  STANDING_WORD,
   standingOf,
   StatBox,
   TileGrid,
@@ -315,10 +314,10 @@ function TestsTable({ data }: { data: LandingPayload }) {
 }
 
 /**
- * The design's pay-first landing pages (the price before the survey): each page's Step by step
- * figures on the Pay to start page, so the two pages agree, the better page green and the other
- * red where higher is better. "Saw the price" is no step on these pages: the price is on screen
- * from the first moment on every device, as the note under the table says.
+ * Pay to start's two landing pages (the price before the survey), switched off on 27 Nov 2026:
+ * each page's figures step by step, the better page green and the other red where higher is
+ * better. "Saw the price" was no step on these pages: the price was on screen from the first
+ * moment on every device, as the note under the table says.
  */
 const PAY_FIRST_COLUMNS: Array<{
   label: string;
@@ -356,6 +355,12 @@ const PAY_FIRST_COLUMNS: Array<{
   },
 ];
 
+/** What a cell's colour says on pay to start's two pages, for a screen reader and on hover. */
+const PAGE_WORD = {
+  best: "the better of the two pages",
+  worst: "the worse of the two pages",
+} as const;
+
 function PayToStart({ data }: { data: LandingPayload }) {
   const gtc = "minmax(230px, 2fr) repeat(7, minmax(96px, 1fr))";
   const pf = data.payFirst;
@@ -363,8 +368,8 @@ function PayToStart({ data }: { data: LandingPayload }) {
     <Card id="pay-first" labelledBy="h-pay-first">
       <SectionHead
         id="h-pay-first"
-        title="Pay-to-start landing pages"
-        description="Landing pages with the price shown before the survey. The visitor pays first, then takes the survey. The same figures as the Pay to start page, step by step."
+        title="Pay to start (retired 27 Nov 2026)"
+        description="Two landing pages that showed the price before the survey: the visitor paid first, then took the survey. Switched off on 27 Nov 2026, so these are the range's days up to then."
       />
       {pf && pf.rows.length === 0 ? null : pf ? (
         // `relative`: the cells' sr-only words are placed absolutely, and without a placed box
@@ -372,10 +377,10 @@ function PayToStart({ data }: { data: LandingPayload }) {
         <div
           tabIndex={0}
           role="region"
-          aria-label="Pay-to-start landing pages, scrolls sideways"
+          aria-label="Pay to start's pages, scrolls sideways"
           className="relative overflow-x-auto rounded-[14px] border border-ap-line"
         >
-          <div role="table" aria-label="Pay-to-start landing pages" className="min-w-[980px]">
+          <div role="table" aria-label="Pay to start's pages" className="min-w-[980px]">
             <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
               <span
                 role="columnheader"
@@ -413,13 +418,11 @@ function PayToStart({ data }: { data: LandingPayload }) {
                     <span
                       key={c.label}
                       role="cell"
-                      title={tone === "plain" ? undefined : STANDING_WORD[tone]}
+                      title={tone === "plain" ? undefined : PAGE_WORD[tone]}
                       className={`px-3 py-2.5 text-right text-[13px] tabular-nums ${STANDING[tone]}`}
                     >
                       {c.cell(r)}
-                      {tone !== "plain" && (
-                        <span className="sr-only"> ({STANDING_WORD[tone]})</span>
-                      )}
+                      {tone !== "plain" && <span className="sr-only"> ({PAGE_WORD[tone]})</span>}
                     </span>
                   );
                 })}
@@ -434,11 +437,11 @@ function PayToStart({ data }: { data: LandingPayload }) {
       )}
       {pf && pf.rows.length > 0 && (
         <p className="m-0 text-xs text-ap-muted">
-          Saw the price: the price is on screen from the first moment on every device (the card
-          beside the text on a computer, the bar at the bottom on a phone), so it is no step of its
-          own here. Started survey: paying buyers whose survey saved an answer or was finished
-          (recorded from 28 Oct 2026). Paid → completed: of the paying buyers, those who finished.
-          Green is the better of the two pages in a column, red the other.
+          Saw the price: the price was on screen from the first moment on every device (the card
+          beside the text on a computer, the bar at the bottom on a phone), so it was no step of its
+          own. Started survey: paying buyers whose survey saved an answer or was finished (recorded
+          from 28 Oct 2026). Paid → completed: of the paying buyers, those who finished. Green is
+          the better of the two pages in a column, red the other.
         </p>
       )}
       {(pf?.notes ?? []).map((x) => (
@@ -1051,7 +1054,8 @@ export default function ApLanding() {
             ))}
           </TileGrid>
           <TestsTable data={data} />
-          <PayToStart data={data} />
+          {/* History: only for a range reaching back to pay to start's days. */}
+          {data.payFirst !== undefined && <PayToStart data={data} />}
           {/* Assessment A starts on the landing page: its assessment page is this page. */}
           <section
             id="assessment-page"

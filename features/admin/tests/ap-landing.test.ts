@@ -38,6 +38,7 @@ import {
   HERO_VIDEO_SEEN_FROM,
   heroVideoWindow,
   LANDING_TESTS,
+  PAY_TO_START_LAST_DAY,
   testWindow,
 } from "@features/admin/server/ap/landing";
 import {
@@ -979,5 +980,80 @@ describe("the landing page's screen", () => {
     // The sidebar's "Assessment page" link lands on this table.
     expect(document.getElementById("assessment-page")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/NaN|undefined|Infinity/);
+  });
+});
+
+describe("pay to start, retired on 27 Nov 2026", () => {
+  afterEach(cleanup);
+  const pts = {
+    funnels: [
+      {
+        key: "full",
+        label: "Pay to start · €29.99",
+        live: true,
+        steps: [
+          { label: "Visits", n: 108 },
+          { label: "Checkout started", n: 1 },
+          { label: "Paid €29.99", n: 0 },
+        ],
+        paidFinished: 0,
+        paidStarted: 0,
+      },
+      {
+        key: "pre",
+        label: "Pay to start · €1.99",
+        live: true,
+        steps: [
+          { label: "Visits", n: 8 },
+          { label: "Checkout started", n: 0 },
+          { label: "Paid €1.99", n: 0 },
+        ],
+        paidFinished: 0,
+        paidStarted: 0,
+      },
+    ],
+    notes: ["Today is still running: its figures are so far, and the ads lag a few hours."],
+  } as unknown as PtsPayload;
+  const at = (from: string, to: string, today: string) =>
+    buildLanding({
+      facts: factsFixture({ from, to, visits: [], starts: [], subs: [], money: [] }),
+      previous: null,
+      filters: parseFilters({ period: "custom", from, to }, today),
+      today,
+      now: new Date(`${today}T10:00:00Z`),
+      armEngagement: {},
+      engagement: null,
+      pts,
+    });
+
+  it("is history: shown for a range reaching back to its last day, left out after it", () => {
+    expect(PAY_TO_START_LAST_DAY).toBe("2026-11-27");
+    // 12 Nov – 11 Dec: its days up to 27 Nov are there to show.
+    expect(at("2026-11-12", "2026-12-11", "2026-12-12").payFirst?.rows).toHaveLength(2);
+    // Its last morning (switched off at 05:59 Berlin) still reaches it.
+    expect(at(PAY_TO_START_LAST_DAY, "2026-12-11", "2026-12-12").payFirst).toBeTruthy();
+    // From the day after, there is nothing of it: no section, never a table of zeros.
+    expect(at("2026-11-28", "2026-12-11", "2026-12-12").payFirst).toBeUndefined();
+    expect(at("2026-12-05", "2026-12-11", "2026-12-12").payFirst).toBeUndefined();
+    // A range running through today still says nothing of a running funnel.
+    expect(at("2026-11-20", "2026-12-12", "2026-12-12").payFirst?.notes).toEqual([]);
+  });
+
+  it("draws its pages under the retired title, past tense, never as a running funnel", () => {
+    screenData.payload = at("2026-11-12", "2026-12-11", "2026-12-12");
+    render(createElement(ApLanding));
+    const section = document.getElementById("pay-first")!;
+    expect(
+      within(section).getByRole("heading", { name: "Pay to start (retired 27 Nov 2026)" })
+    ).toBeTruthy();
+    expect(section.textContent).toContain("Switched off on 27 Nov 2026");
+    expect(section.textContent).toContain("the price was on screen from the first moment");
+    // The better page's cell says so in words, as the footnote does: two pages, not funnels.
+    expect(section.textContent).toContain("(the better of the two pages)");
+    expect(section.textContent).not.toMatch(/running funnels|Pay to start page|pays first/);
+    cleanup();
+    screenData.payload = at("2026-12-05", "2026-12-11", "2026-12-12");
+    render(createElement(ApLanding));
+    expect(document.getElementById("pay-first")).toBeNull();
   });
 });

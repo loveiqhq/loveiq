@@ -246,11 +246,11 @@ SELECT r.run, r.r_from AS first_day, r.r_to AS last_day, r.version,
  WHERE r.r_from <= r.r_to
  ORDER BY r.r_from DESC, r.version;`;
 
-/** The pay-to-start pages' steps, as the Pay to start page counts them (its Step by step card). */
-const Q_PAY_FIRST = `-- Each pay-to-start page's steps over the range, as the Pay to start page counts them, a row
--- each: 'full' (/sexual-archetype, €29.99) and 'pre' (/sexual-archetype/initial, €1.99). Test
--- purchases, the team's and our own probes are left out. The pages went live on 22 Oct 2026: a
--- range ending before has no row.
+/** Pay to start's two pages, step by step (switched off on 27 Nov 2026). */
+const Q_PAY_FIRST = `-- Each pay-to-start page's steps over the range, a row each: 'full' (/sexual-archetype,
+-- €29.99) and 'pre' (/sexual-archetype/initial, €1.99). Test purchases, the team's and our own
+-- probes are left out. The pages ran from 22 Oct 2026 until pay to start was switched off on
+-- 27 Nov 2026 (05:59 Berlin): a range ending before 22 Oct has no row.
 WITH b AS (
   SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
@@ -541,8 +541,8 @@ const UNDER_30 = "A version shows no figure where PostHog saw fewer than 30 of i
 const STARTS_GAP =
   "Survey starts before 18 Sep 2026 are incomplete once their drafts are cleared (30 days on): blank for a range that starts earlier, and “No comparison: earlier starts incomplete” while the period before does.";
 const LEFT_OUT = "The team's own surveys and our test runs are left out.";
-const PF_SAME =
-  "The Pay to start page's own Step by step figure for the page, all traffic, so the two pages agree; the query gives a row for each page. Test purchases, the team's and our probes are left out. The pages went live on 22 Oct 2026: a range ending before is blank, and so is the Free survey filter, which leaves pay to start out.";
+const PF_RULES =
+  "The page's own figure, all traffic; the query gives a row for each page. Test purchases, the team's and our probes are left out. The pages ran from 22 Oct 2026 until pay to start was switched off on 27 Nov 2026: a range ending before 22 Oct is blank, a range starting after 27 Nov has no section, and the Free survey filter leaves pay to start out.";
 const SALES_RULES =
   "A fully refunded sale drops out, a partial refund isn't taken off; test payments and €0 unlocks are never revenue.";
 
@@ -750,7 +750,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per visitor-day (a visitor counts once a day)",
     formula: { num: "The page's visitors each day, added up over the range" },
-    caveat: `${PF_SAME} Counted apart by page from 24 Oct 2026.`,
+    caveat: `${PF_RULES} Counted apart by page from 24 Oct 2026.`,
     tables: [T_PTS_VISITS],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-v2p", "landing.pf-checkout"],
@@ -761,7 +761,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per checkout",
     formula: { num: "The page's checkouts opened, or paid, in the range" },
-    caveat: `${PF_SAME} A checkout reopened later keeps its first day, so one paid in the range counts too.`,
+    caveat: `${PF_RULES} A checkout reopened later keeps its first day, so one paid in the range counts too.`,
     tables: [T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-visitors"],
@@ -773,7 +773,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per purchase",
     formula: { num: "Purchases paid in the range, above €0, not refunded" },
-    caveat: `${PF_SAME} A 100% code's €0 purchase is no sale here.`,
+    caveat: `${PF_RULES} A 100% code's €0 purchase is no sale here.`,
     tables: [T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-v2p", "landing.pf-p2c"],
@@ -785,7 +785,7 @@ export const fields: FieldRegistry = {
     stat: "Share",
     per: "per visitor-day",
     formula: { num: "Paid", den: "Visitors", mult: "× 100" },
-    caveat: `${PF_SAME} Blank when the page sold on a day its visitors weren't counted apart yet.`,
+    caveat: `${PF_RULES} Blank when the page sold on a day its visitors weren't counted apart yet.`,
     tables: [T_PTS_VISITS, T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-visitors"],
@@ -797,7 +797,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per purchase",
     formula: { num: "Paid purchases whose survey saved an answer, or was finished" },
-    caveat: `${PF_SAME} A buyer's first saved answer stamps the purchase from 28 Oct 2026 (survey_started_at); before then only a finished survey shows a start, so a range with a paying buyer from before who hasn't finished is blank.`,
+    caveat: `${PF_RULES} A buyer's first saved answer stamps the purchase from 28 Oct 2026 (survey_started_at); before then only a finished survey shows a start, so a range with a paying buyer from before who hasn't finished is blank.`,
     tables: [T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-p2c"],
@@ -809,7 +809,7 @@ export const fields: FieldRegistry = {
     stat: "Share",
     per: "per purchase",
     formula: { num: "Paid purchases whose survey was finished", den: "Paid", mult: "× 100" },
-    caveat: `${PF_SAME} Paid purchases only (above €0, not refunded), so it is a share of Paid: a 100% code's €0 buyer isn't in it. A buyer who hasn't taken the survey yet may still finish it, so a recent range reads low.`,
+    caveat: `${PF_RULES} Paid purchases only (above €0, not refunded), so it is a share of Paid: a 100% code's €0 buyer isn't in it. A buyer who hasn't taken the survey yet may still finish it, so a recent range reads low.`,
     tables: [T_PREPAID, T_SUBS],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-checkout"],

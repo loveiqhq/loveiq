@@ -325,7 +325,7 @@ describe("the headline tiles", () => {
 });
 
 describe("the pay-to-start section", () => {
-  /** One pay-to-start funnel as the Pay to start page reads it, with its Step by step steps. */
+  /** One pay-to-start funnel as payToStartFor reads it, with its steps. */
   const funnel = (key: "full" | "pre", price: string, steps: number[]): PtsFunnel => {
     const [visits, checkout, paid, finished, paidFinished, paidStarted] = steps as [
       number,
@@ -367,15 +367,15 @@ describe("the pay-to-start section", () => {
     notes: ["4 visits to the pay-to-start pages came before the two pages were counted apart."],
   };
 
-  it("draws each pay-to-start page with the Pay to start page's own step figures", () => {
+  it("draws each pay-to-start page step by step, as history (retired 27 Nov 2026)", () => {
     screenData.payload = buildLanding({ ...heroInput(), pts });
     render(createElement(ApLanding));
     const section = document.getElementById("pay-first")!;
     expect(
-      within(section).getByRole("heading", { name: "Pay-to-start landing pages" })
+      within(section).getByRole("heading", { name: "Pay to start (retired 27 Nov 2026)" })
     ).toBeTruthy();
     expect(section.textContent).toContain(
-      "Landing pages with the price shown before the survey. The visitor pays first, then takes the survey. The same figures as the Pay to start page, step by step."
+      "Two landing pages that showed the price before the survey: the visitor paid first, then took the survey. Switched off on 27 Nov 2026, so these are the range's days up to then."
     );
     const table = within(section).getByRole("table");
     expect(
@@ -419,7 +419,7 @@ describe("the pay-to-start section", () => {
         h.textContent !== "Saw the price"
       );
     expect(section.textContent).toContain(
-      "Saw the price: the price is on screen from the first moment on every device"
+      "Saw the price: the price was on screen from the first moment on every device"
     );
     // The board's note: what the two new columns count, from the stamp's first day.
     expect(section.textContent).toContain(
@@ -428,7 +428,7 @@ describe("the pay-to-start section", () => {
     expect(section.textContent).toContain(pts.notes[0]);
     // `relative`: the cells' sr-only words stay in the box, or they widen the page on a phone.
     expect(
-      within(section).getByRole("region", { name: "Pay-to-start landing pages, scrolls sideways" })
+      within(section).getByRole("region", { name: "Pay to start's pages, scrolls sideways" })
     ).toHaveClass("overflow-x-auto", "relative");
   });
 
