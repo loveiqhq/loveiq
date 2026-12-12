@@ -16,6 +16,11 @@ export interface ApStatus {
    * when they couldn't be read.
    */
   teamVisits?: string[] | null;
+  /**
+   * "AP may be out of date: …" when the registry or a switch no longer matches what AP's pages
+   * assume (server/ap/state-check.ts); null while they match or can't be read.
+   */
+  stale?: string | null;
 }
 
 const Ctx = createContext<{ status: ApStatus | null; error: string | null }>({
@@ -23,9 +28,26 @@ const Ctx = createContext<{ status: ApStatus | null; error: string | null }>({
   error: null,
 });
 
+/** Every page's status, and above each page the one amber line when AP may be out of date. */
 export function ApStatusProvider({ children }: { children: ReactNode }) {
   const { data, error } = useAdminFetch<ApStatus>("/api/admin/ap/status");
-  return <Ctx.Provider value={{ status: data, error }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ status: data, error }}>
+      {data?.stale && (
+        <p
+          role="status"
+          className="m-0 flex items-start gap-2 border-b border-[#ecd48f] bg-[#fff8e6] px-4 py-2.5 font-sans text-[13px] leading-snug text-ap-ink sm:px-[clamp(16px,3vw,40px)]"
+        >
+          <span
+            aria-hidden="true"
+            className="mt-[5px] h-2 w-2 shrink-0 rounded-full bg-[#d99a00]"
+          />
+          <span>{data.stale}</span>
+        </p>
+      )}
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useApStatus() {
