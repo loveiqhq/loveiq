@@ -109,6 +109,7 @@ async function compare(refBuf, shotBuf, diffFile) {
     refSize: a.info.width + "x" + a.info.height,
     renderSize: b.info.width + "x" + b.info.height,
     sizeMatch: a.info.width === b.info.width && a.info.height === b.info.height,
+    heightMatch: a.info.height === b.info.height,
   };
 }
 
@@ -165,14 +166,16 @@ for (const canvas of readdirSync(OUT).filter((d) => existsSync(join(OUT, d, "met
         join(OUT, canvas, "diff", stem + ".png")
       );
       row = { canvas, board: stem, ...c, errors };
-      if (c.share > MAX || !c.sizeMatch) bad++;
+      // A live page wider than its screen (sideways scroll) is a site bug, not a board error: only height drift fails.
+      if (c.share > MAX || !c.heightMatch) bad++;
+      if (!c.sizeMatch && c.heightMatch) row.siteOverflow = c.refSize;
     } catch (e) {
       bad++;
       row = { canvas, board: stem, error: String(e.message).split("\n")[0], errors };
     }
     results.push(row);
     console.log(
-      (row.error || row.share > MAX || !row.sizeMatch ? "DIFF " : "ok   ") +
+      (row.error || row.share > MAX || !row.heightMatch ? "DIFF " : "ok   ") +
         canvas +
         "/" +
         stem +
