@@ -488,7 +488,7 @@ describe("AP › Mira before Mira existed (her first record: 20 Nov 2026)", () =
   it("draws no trend point and no settings week from before her, instead of zeros", () => {
     const p = page(data(), "2026-09-13", "2026-12-11");
     const spark = p.tiles.conversations!.spark;
-    expect(p.tiles.conversations!.trend).toBe("Weekly · 14 Sep – 30 Nov");
+    expect(p.tiles.conversations!.trend).toBe("Weekly · 14 Sep – 6 Dec · partial weeks left out");
     // The weeks of 14 Sep to 9 Nov end before 20 Nov; 16 Nov's holds her first record.
     expect(spark.slice(0, 9)).toEqual(Array(9).fill(null));
     expect(spark.slice(9)).toEqual([0, 0, 0]);
