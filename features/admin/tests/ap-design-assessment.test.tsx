@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildDashboard, rangeText } from "@features/admin/server/ap/assessment";
@@ -142,13 +142,15 @@ describe("the journey, scorecard and sources", () => {
   it("give every figure an info card; the KPIs nothing measures have none", () => {
     const d = dashboard();
     expect(d.journey.map((j) => j.info ?? null)).toEqual([
-      "assessment.step-landing",
+      "assessment.step-visits",
       null,
       "assessment.step-start",
       "assessment.step-submitted",
+      "assessment.step-gate",
+      "assessment.step-paid-gate",
       "assessment.step-opened",
       "assessment.step-paywall",
-      "assessment.step-paid",
+      "assessment.step-full",
     ]);
     expect(d.journey[2]!.worked).toEqual({ value: "14" });
     const measured = d.scorecard.filter((r) => r.value !== null);
@@ -170,6 +172,138 @@ describe("the journey, scorecard and sources", () => {
       "assessment.src-cvr",
       "assessment.src-per-visit",
     ]);
+  });
+});
+
+// From 27 Oct 2026 a finisher meets the pre-unlock page before their report: most pay there,
+// and its view is no report open (production, 12 Nov – 11 Dec 2026: 312 of 332 saw it, 30 of the
+// 31 payers paid on it, 1 bought the full report).
+describe("the journey around the pre-unlock page", () => {
+  const TODAY_NOV = "2026-11-12";
+  const nov = parseFilters({ period: "custom", from: "2026-11-02", to: "2026-11-08" }, TODAY_NOV);
+  const paid = (amount: number, plan: string): [number, number, string] => [
+    Date.parse("2026-11-03T12:00:00Z") / 1000,
+    amount,
+    plan,
+  ];
+  const finisher = (id: number, day: string, over: Parameters<typeof sub>[0] = {}) =>
+    sub({ id, day, at: `${day}T10:00:00Z`, openedAt: null, ...over });
+  const novFacts = factsFixture({
+    from: "2026-11-02",
+    to: "2026-11-08",
+    asOf: TODAY_NOV,
+    visits: [{ day: "2026-11-02", arm: "video", src: null, n: 400 }],
+    starts: [],
+    subs: [
+      // Saw the page and paid on it, then read and met the report's paywall.
+      finisher(1, "2026-11-03", {
+        paidAt: "2026-11-03T12:00:00Z",
+        pays: [paid(1.99, "initial")],
+        openedAt: "2026-11-03T12:00:00Z",
+        paywallAt: "2026-11-03T12:05:00Z",
+      }),
+      // Saw it and left.
+      finisher(2, "2026-11-03"),
+      // Saw it, came in with the gift (no sale) and bought the full report.
+      finisher(3, "2026-11-04", {
+        paidAt: "2026-11-05T12:00:00Z",
+        pays: [paid(29.99, "full_report")],
+        full: true,
+        openedAt: "2026-11-04T12:00:00Z",
+        paywallAt: "2026-11-04T12:05:00Z",
+      }),
+      // Bought on pay to start's page before the survey: never met the page.
+      finisher(4, "2026-11-04", {
+        pts: true,
+        paidAt: "2026-11-01T12:00:00Z",
+        pays: [paid(1.99, "initial")],
+        openedAt: "2026-11-04T12:00:00Z",
+      }),
+    ],
+    money: [],
+  });
+  const journey = (over: Partial<Parameters<typeof buildDashboard>[0]> = {}) =>
+    dashboard({
+      facts: novFacts,
+      previous: null,
+      filters: nov,
+      today: TODAY_NOV,
+      now: new Date(`${TODAY_NOV}T10:00:00Z`),
+      gateSeen: new Set([1, 2, 3]),
+      ...over,
+    });
+  const step = (d: ReturnType<typeof dashboard>, n: number) => d.journey.find((j) => j.n === n)!;
+
+  it("counts who saw the page and who paid on it, apart from the full report", () => {
+    const d = journey();
+    expect(d.journey.map((j) => j.label)).toEqual([
+      "Site visits",
+      "Assessment page",
+      "Survey start",
+      "Submitted",
+      "Saw the pre-unlock page",
+      "Paid on the pre-unlock page",
+      "Report opened",
+      "Paywall reached",
+      "Bought the full report",
+    ]);
+    expect(step(d, 5)).toMatchObject({ value: 3, step: "75.0% of submits" });
+    // Of the three who saw it, one paid on it: not the pay-to-start buyer, not the €0 gift.
+    expect(step(d, 6)).toMatchObject({ value: 1, step: "33.3% of those who saw it" });
+    // Every payer reached the paywall; one of the three bought the full report there.
+    expect(step(d, 8)).toMatchObject({ value: 3 });
+    expect(step(d, 9)).toMatchObject({ value: 1, step: "33.3% of paywall" });
+    // The payers are counted on the Payment page, never this page's own price table.
+    for (const n of [5, 6, 9]) expect(step(d, n).href).toBe("payment#payment-types");
+    // A buyer on pay to start's page is in neither paid step: the note says so.
+    expect(d.journeyNote).toBe(
+      "One finisher paid only on Pay to start's page (retired 27 Nov 2026), before the survey, so neither step 6 nor step 9 counts them."
+    );
+  });
+
+  it("says the page's viewers couldn't be read, and still counts the payments made on it", () => {
+    const d = journey({ gateSeen: null });
+    expect(step(d, 5)).toMatchObject({ value: null, step: "couldn't be read just now" });
+    expect(step(d, 6)).toMatchObject({ value: 1, step: "— of those who saw it" });
+  });
+
+  it("is blank before the page went on, and a range reaching back takes its share from 27 Oct", () => {
+    const early = dashboard();
+    expect(step(early, 5)).toMatchObject({ value: null, step: "on from 27 Oct 2026" });
+    expect(step(early, 6)).toMatchObject({ value: null, step: "on from 27 Oct 2026" });
+    const span = parseFilters(
+      { period: "custom", from: "2026-10-20", to: "2026-11-08" },
+      TODAY_NOV
+    );
+    const d = journey({
+      filters: span,
+      facts: {
+        ...novFacts,
+        from: "2026-10-20",
+        subs: [...novFacts.subs, finisher(5, "2026-10-21")],
+      },
+    });
+    expect(step(d, 5)).toMatchObject({ value: 3, step: "75.0% of submits from 27 Oct" });
+  });
+
+  it("calls the first step what it counts: visits to every page, the Traffic page's", () => {
+    expect(step(journey(), 1)).toMatchObject({
+      label: "Site visits",
+      value: 400,
+      step: "every page · each browser once a day",
+      href: "traffic",
+    });
+  });
+});
+
+describe("the cards since the pre-unlock page", () => {
+  it("no longer call the open rate a health check, nor a payment the free report's sale", () => {
+    const open = FIELDS["assessment.open-rate"]!;
+    expect(`${open.what} ${open.caveat}`).not.toMatch(/health check|Nearly everyone/);
+    expect(open.what).toMatch(/pre-unlock page/);
+    const pay = FIELDS["assessment.pay-cvr"]!;
+    expect(pay.what).not.toMatch(/free report sells/);
+    expect(pay.caveat).toMatch(/the Payment page's Payment CVR counts people/);
   });
 });
 
@@ -279,8 +413,10 @@ describe("the dashboard screen", () => {
       "Survey start CVR",
       "€ rev. per survey submission",
       "CAC (paid)",
-      "Landing page",
-      "Paid",
+      "Site visits",
+      "Saw the pre-unlock page",
+      "Paid on the pre-unlock page",
+      "Bought the full report",
       "Completion CVR",
       "ROAS",
       "Submissions",
@@ -307,6 +443,19 @@ describe("the dashboard screen", () => {
     expect(screen.queryByText("Survey complete CVR")).toBeNull();
     expect(about("Survey submission CVR").length).toBe(2);
     expect(about("€ revenue per visit")).toHaveLength(1);
+  });
+
+  it("links each journey step to its report, the paid ones to the Payment page", () => {
+    show();
+    for (const name of ["Paid on the pre-unlock page", "Bought the full report"])
+      expect(screen.getByRole("link", { name }).getAttribute("href"), name).toBe(
+        "/admin/ap/assessment-a/payment#payment-types"
+      );
+    expect(screen.getByRole("link", { name: "Site visits" }).getAttribute("href")).toBe(
+      "/admin/ap/assessment-a/traffic"
+    );
+    expect(screen.getByText(/each % says of what$/)).toBeTruthy();
+    expect(screen.getByText(/^Steps 4 to 9 follow the people who submitted/)).toBeTruthy();
   });
 
   it("gives New & return's figures their cards", () => {

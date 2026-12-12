@@ -401,6 +401,18 @@ const T_REPORT: FieldTable = {
   columns: "id, survey_submission_id",
   filters: "None of its own: it links a finished survey to its report.",
 };
+const T_GATE: FieldTable = {
+  source: "production",
+  table: "personal_report",
+  columns: "survey_submission_id, initial_gate_seen_at",
+  filters: "None of its own: the finisher's filters apply.",
+  watch:
+    "Stamped at the pre-unlock page's first view, from 27 Oct 2026. A reader who left during the guided tour before it has none until they come back.",
+};
+const T_PAID_PLAN: FieldTable = {
+  ...T_PAYMENT,
+  columns: `${T_PAYMENT.columns}, metadata (plan, journey)`,
+};
 const T_STEPS: FieldTable = {
   source: "production",
   table: "survey_behavior_event",
@@ -553,7 +565,7 @@ select (select count(*) from finishers) as submissions, (select n from visitors)
 
 const payCvr: FieldDef = {
   label: "Payment CVR",
-  what: "Of the surveys finished in the period, the share whose report was paid for so far. It shows how well the free report sells the paid one.",
+  what: "Of the surveys finished in the period, the share whose report was paid for so far, on the pre-unlock page or for the full report. It shows how well finished surveys turn into money.",
   good: "up",
   stat: "Share",
   per: "per finished survey",
@@ -563,14 +575,14 @@ const payCvr: FieldDef = {
     mult: "× 100",
   },
   caveat:
-    "It follows the period's finishers up to today, whenever they paid: a recent period has had less time to pay, so against the period before, that one is read as it stood at the same age. A payment in the period by someone who finished earlier is not in it (Revenue has it). Free unlocks (€0) and test payments are not payments.",
+    "It follows the period's finishers up to today, whenever they paid: a recent period has had less time to pay, so against the period before, that one is read as it stood at the same age. A payment in the period by someone who finished earlier is not in it (Revenue has it). Since 27 Oct 2026 most payments are made on the pre-unlock page, before the report opens: the journey's steps 6 and 9 split them. Free unlocks (€0: a €0 choice or the gift) and test payments are not payments. It counts finished surveys; the Payment page's Payment CVR counts people, each once however many surveys they finished, so the two can differ a little.",
   tables: [T_SUBS, T_REPORT, T_PAYMENT],
   query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
 select count(*) filter (where paid) as paid_so_far, count(*) as submissions,
        round(100.0 * count(*) filter (where paid) / nullif(count(*), 0), 2) as payment_cvr_pct
   from followed;`),
-  related: ["assessment.step-paid", "assessment.price-cvr", "assessment.revenue"],
+  related: ["assessment.step-paid-gate", "assessment.step-full", "assessment.revenue"],
 };
 
 const revenue: FieldDef = {
@@ -611,7 +623,7 @@ select (select eur from spend) as google_ads_spend, count(distinct survey_id) as
 
 const readers: FieldDef = {
   label: "Report open rate",
-  what: "Of the surveys finished in the period, the share whose report was opened. Nearly everyone opens it, so it is a health check of the report link and page.",
+  what: "Of the surveys finished in the period, the share whose report was opened. Since 27 Oct 2026 the pre-unlock page comes first and a reader it stops has not opened their report, so it is mostly the share who got past that page.",
   stat: "Share",
   per: "per finished survey",
   formula: {
@@ -620,7 +632,7 @@ const readers: FieldDef = {
     mult: "× 100",
   },
   caveat:
-    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
+    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. A view of the pre-unlock page is not an open: the report opens once the reader unlocks it there (paying, choosing €0 or with the gift). Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
   tables: [T_SUBS, T_SESSIONS, T_QUOTE, T_CLICKS, T_PAYMENT],
   query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
@@ -766,14 +778,14 @@ select sum(amount) as revenue, count(*) as payments,
   "assessment.open-rate": readers,
 
   // The journey, step by step (step 2 has no figure of its own).
-  "assessment.step-landing": {
-    label: "Landing page",
-    what: "Visitors in the period: the journey's first step. The landing page is Assessment A's own page, so step 2 has no figure of its own.",
+  "assessment.step-visits": {
+    label: "Site visits",
+    what: "Visits to any page of the site in the period, each browser once a day: the journey's first step. Not only the landing page: many visits begin on another page (the survey, a report, the glossary).",
     stat: "Count",
     per: "per visitor per day",
     formula: { num: "Browsers that loaded a page, each once a day" },
     caveat:
-      "Daily visits rather than people: a browser back on another day counts again. It is every visit to the site, not only to the landing page.",
+      "Daily visits rather than people: a browser back on another day counts again. The landing page is Assessment A's own page, so step 2 has no figure of its own.",
     tables: [T_VISITS],
     query: sql(String.raw`with ${VISITORS}
 select n as visitors from visitors;`),
@@ -802,7 +814,43 @@ select count(*) as starts from starts;`),
     tables: [T_SUBS],
     query: sql(String.raw`with ${FINISHERS}
 select count(*) as submissions from finishers;`),
-    related: ["assessment.submission-cvr", "assessment.step-opened"],
+    related: ["assessment.submission-cvr", "assessment.step-gate"],
+  },
+  "assessment.step-gate": {
+    label: "Saw the pre-unlock page",
+    what: "Of the surveys finished in the period, those whose reader saw the pre-unlock page, up to today: the page a reader meets after the survey, before their report (the €1.99 page from 27 Oct 2026, then Choose your price, for half the readers from 26 Nov and for everyone from 9 Dec 2026). Its share is of the submissions since 27 Oct 2026.",
+    stat: "Count",
+    per: "per finished survey",
+    formula: { num: "Finished surveys whose report showed the pre-unlock page (its first view)" },
+    caveat:
+      "Blank before 27 Oct 2026, when the page went on. A reader who left during the guided tour before the page is not here until they come back, and one who already held an unlock (bought on pay to start's page, say) never meets it.",
+    tables: [T_SUBS, T_GATE],
+    query: sql(String.raw`with ${FINISHERS}
+select count(*) filter (where (f.finished_at at time zone 'Europe/Berlin')::date >= '2026-10-27')
+         as submissions_since_27_oct,
+       count(*) filter (where pr.initial_gate_seen_at is not null) as saw_the_page
+  from finishers f
+  left join personal_report pr on pr.survey_submission_id = f.id;`),
+    related: ["assessment.step-paid-gate", "assessment.step-opened"],
+  },
+  "assessment.step-paid-gate": {
+    label: "Paid on the pre-unlock page",
+    what: "Of the surveys finished in the period, those whose reader paid on the pre-unlock page, up to today: €1.99, or a price they chose over €0. Its share is of those who saw the page.",
+    stat: "Count",
+    per: "per finished survey",
+    formula: { num: "Finished surveys with a pre-unlock payment over €0 (so far)" },
+    caveat:
+      "A €0 choice and the gift are not payments. A pre-unlock bought on pay to start's page (retired 27 Nov 2026), before the survey, is not one made on this page. A reader who later bought the full report too is in step 9 as well.",
+    tables: [T_SUBS, T_REPORT, T_PAID_PLAN],
+    query: sql(String.raw`with ${FINISHERS}
+select count(distinct f.id) as paid_on_the_page
+  from finishers f
+  join personal_report pr on pr.survey_submission_id = f.id
+  join payment p on p.personal_report_id = pr.id
+ where p.status = 'succeeded' and not coalesce(p.is_test, false) and p.amount > 0
+   and p.metadata->>'plan' = 'initial'
+   and coalesce(p.metadata->>'journey', '') <> 'pay_to_start';`),
+    related: ["assessment.step-gate", "assessment.pay-cvr"],
   },
   "assessment.step-opened": {
     label: "Report opened",
@@ -819,32 +867,37 @@ select count(*) filter (where visited or at_paywall or paid) as opened from foll
   },
   "assessment.step-paywall": {
     label: "Paywall reached",
-    what: "Of the surveys finished in the period, those whose reader got to the paywall, up to today. Its share is of the reports opened.",
+    what: "Of the surveys finished in the period, those whose reader got to the report's paywall (its locked chapters), up to today. Its share is of the reports opened.",
     stat: "Count",
     per: "per finished survey",
     formula: {
       num: "Finished surveys whose paywall was seen or clicked, or that went on to a checkout or a payment",
     },
     caveat:
-      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in).",
+      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in). A payment counts as reaching it, also one made on the pre-unlock page, before the report.",
     tables: [T_SUBS, T_QUOTE, T_CLICKS, T_PAYMENT],
     query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
 select count(*) filter (where at_paywall or paid) as reached_paywall from followed;`),
-    related: ["assessment.step-opened", "assessment.step-paid"],
+    related: ["assessment.step-opened", "assessment.step-full"],
   },
-  "assessment.step-paid": {
-    label: "Paid",
-    what: "Of the surveys finished in the period, those whose report was paid for, up to today. Its share is of the paywall step.",
+  "assessment.step-full": {
+    label: "Bought the full report",
+    what: "Of the surveys finished in the period, those whose reader bought the full report (Full or Full All), up to today, first or after a pre-unlock. Its share is of the paywall step.",
     stat: "Count",
     per: "per finished survey",
-    formula: { num: "Finished surveys of the period with a paid report (so far)" },
-    caveat: payCvr.caveat,
-    tables: payCvr.tables,
-    query: sql(String.raw`with ${FINISHERS},
-${FOLLOWED}
-select count(*) filter (where paid) as paid_so_far from followed;`),
-    related: ["assessment.pay-cvr", "assessment.revenue"],
+    formula: { num: "Finished surveys with a full-report payment over €0 (so far)" },
+    caveat:
+      "Free unlocks (€0) and test payments are not payments. Core (retired) counts as a full report, and so does one bought on pay to start's page (retired 27 Nov 2026), before the survey. A reader who paid on the pre-unlock page first is in step 6 too.",
+    tables: [T_SUBS, T_REPORT, T_PAID_PLAN],
+    query: sql(String.raw`with ${FINISHERS}
+select count(distinct f.id) as bought_the_full_report
+  from finishers f
+  join personal_report pr on pr.survey_submission_id = f.id
+  join payment p on p.personal_report_id = pr.id
+ where p.status = 'succeeded' and not coalesce(p.is_test, false) and p.amount > 0
+   and p.metadata->>'plan' in ('full_report', 'all_reports', 'core');`),
+    related: ["assessment.step-paywall", "assessment.pay-cvr", "assessment.price-sales"],
   },
 
   // The scorecard (the KPIs nothing measures yet have no figure, so no card).

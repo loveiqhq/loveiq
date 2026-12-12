@@ -159,7 +159,7 @@ export default function ApDashboard() {
                   Journey, step by step
                 </h3>
                 <span className="text-[13px] text-ap-muted">
-                  Each step links to its report · % = of previous step
+                  Each step links to its report · each % says of what
                 </span>
               </div>
               <ol
@@ -178,11 +178,7 @@ export default function ApDashboard() {
                     </span>
                     <span className="text-[13px] font-bold">
                       <a
-                        href={
-                          j.href.startsWith("#")
-                            ? j.href
-                            : `${ASSESSMENT_A}/${j.href.split("#")[0]}${query}${j.href.includes("#") ? `#${j.href.split("#")[1]}` : ""}`
-                        }
+                        href={`${ASSESSMENT_A}/${j.href.split("#")[0]}${query}${j.href.includes("#") ? `#${j.href.split("#")[1]}` : ""}`}
                         className="text-ap-ink no-underline after:absolute after:inset-0 after:rounded-[14px] after:content-['']"
                       >
                         {j.label}
@@ -204,7 +200,8 @@ export default function ApDashboard() {
                 ))}
               </ol>
               <p className="m-0 text-xs text-ap-muted">
-                Steps 4 to 7 follow the people who submitted in the range, up to today.
+                Steps 4 to {data.journey.length} follow the people who submitted in the range, up to
+                today.
                 {data.journeyNote ? ` ${data.journeyNote}` : ""}
               </p>
             </Card>
