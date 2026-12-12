@@ -14,6 +14,8 @@
     "not dead"
   ],
   "scripts": {
+    "mirror:capture": "NEXT_PUBLIC_SITE_URL=https://www.loveiq.org tsx scripts/production-mirror/emails.ts --out tmp/production-mirror && tsx scripts/production-mirror/capture.mjs --out tmp/production-mirror",
+    "mirror:check": "node scripts/production-mirror/check.mjs --out tmp/production-mirror --runtime tmp/production-mirror/dc-runtime.js",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
