@@ -134,7 +134,6 @@ describe("ux-review cron", () => {
 
     const kinds = mockNotifySlack.mock.calls.map((c) => (c[0] as { kind: string }).kind);
     expect(kinds).not.toContain("ux_review");
-    expect(kinds).toContain("ux_review_digest");
   });
 
   it("finalises a finding's claim without writing the claim to the brain", async () => {
@@ -332,5 +331,23 @@ describe("ux-review cron", () => {
     await GET(req());
     const kinds = mockNotifySlack.mock.calls.map((c) => (c[0] as { kind: string }).kind);
     expect(kinds).not.toContain("ux_review_digest");
+  });
+
+  it("posts the digest to #prod-alerts on a day with something to act on", async () => {
+    // No recordings reviewed at all reads as a silent scanner: worth a look.
+    mockFetchDailyStats.mockResolvedValue([]);
+    await GET(req());
+    const digest = mockNotifySlack.mock.calls
+      .map((c) => c[0] as { kind: string; channel: string })
+      .find((c) => c.kind === "ux_review_digest");
+    expect(digest?.channel).toBe("ops");
+  });
+
+  it("keeps a quiet day out of Slack and still closes the day's claim", async () => {
+    // The default day: recordings watched, nothing confirmed. That all-clear was the noise.
+    await GET(req());
+    const kinds = mockNotifySlack.mock.calls.map((c) => (c[0] as { kind: string }).kind);
+    expect(kinds).not.toContain("ux_review_digest");
+    expect(mockMarkDelivered).toHaveBeenCalledWith("ux_review_digest", "daily", "2026-09-14");
   });
 });
