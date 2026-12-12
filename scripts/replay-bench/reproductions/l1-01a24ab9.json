@@ -1,0 +1,18 @@
+{
+  "criterion": "L1",
+  "label": "loop back to an earlier screen",
+  "session_id": "01a24ab9-6f97-7822-82c4-a5cbb1ce2777",
+  "recording": "https://eu.posthog.com/project/244778/replay/01a24ab9-6f97-7822-82c4-a5cbb1ce2777",
+  "viewport": {
+    "min": 443,
+    "max": 979,
+    "os": "Linux"
+  },
+  "probes": [
+    {
+      "file": "survey-behaviour-log",
+      "output": "Our own survey log records the reader jumping back 5 questions (129 transitions) — the restart is independently confirmed"
+    }
+  ],
+  "reproduced": true
+}
