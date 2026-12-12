@@ -571,7 +571,7 @@ const TEST_SOURCES = new Set([
   "staging-e2e-check",
   "verify",
 ]);
-const AI_SOURCES = new Set([
+export const AI_SOURCES = new Set([
   "chatgpt.com",
   "chatgpt",
   "chat.openai.com",
