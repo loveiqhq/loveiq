@@ -107,7 +107,7 @@ export interface Survey2Readout {
 }
 
 /**
- * The surveys finished in the range from the switch-on on, and the expert question's answer of
+ * The surveys finished from the switch-on to the end of `to`, and the expert question's answer of
  * each Survey 2.0 one (only its option, never the phone number kept beside a Yes). Null parts
  * when unread; the page then says so.
  */
