@@ -683,8 +683,8 @@ export default function ApSources() {
                   confirm; edit them in place. PII fields read [masked] in the raw data explorer, as
                   in the team&rsquo;s copy of the data; free text keeps its words, so a name someone
                   typed can remain. Not listed: the company brain&rsquo;s own index, Mira&rsquo;s
-                  chats and labels (her numbers are on the Mira pages), job plumbing and the log of
-                  deletion requests.
+                  tables (her numbers are on the Mira pages), the switches (system_flags), job
+                  plumbing (cron runs, rate limits, Slack) and the log of deletion requests.
                 </p>
               </section>
             )}

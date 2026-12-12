@@ -864,11 +864,14 @@ function WizardSection({ data }: { data: ReportPayload }) {
         ? ` Skip Intro is recorded from ${skipsFrom}: before ${skipsFrom} a skip counts as an exit.`
         : "";
   // Wider than drawn: each heading also carries its info icon.
-  const gtc = "44px minmax(208px,2.6fr) 148px minmax(150px,1.2fr) 124px 140px 96px 96px";
+  // On a phone the slide's name, its median time and the share that reached it are in view (the
+  // name no wider than it needs, the share before its bar); the rest scrolls sideways.
+  const gtc =
+    "44px minmax(150px,2.6fr) minmax(80px,148px) minmax(150px,1.2fr) 124px 140px 96px 96px";
   const head = { sort, onSort };
   return (
     <Card id="wizard" labelledBy="h-rwiz">
-      <SectionHead id="h-rwiz" title="Intro wizard" />
+      <SectionHead id="h-rwiz" title="Report wizard" />
       <TileGrid min={200}>
         {w.tiles.map((t) => (
           <ReportKpiTile key={t.key} tile={t} range={data.range} />
@@ -882,7 +885,7 @@ function WizardSection({ data }: { data: ReportPayload }) {
             <AllTraffic note="Back and Median time are all traffic, as the slides' own events carry no funnel, source, device or tier: under any of these filters, Back is a count." />
           )}
           <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-            <div role="table" aria-label="Intro wizard slides" style={{ minWidth: 1040 }}>
+            <div role="table" aria-label="Report wizard slides" style={{ minWidth: 880 }}>
               <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
                 <Th label="#" />
                 <Th label="Slide" />
@@ -910,7 +913,7 @@ function WizardSection({ data }: { data: ReportPayload }) {
                     {fmt("mmss", s.medianMs)}
                   </span>
                   <span role="cell" className="flex items-center gap-2 px-3 py-2.5">
-                    <span className="flex-1">
+                    <span className="flex-1 max-sm:order-last">
                       <Bar pct={s.reachedShare} height={8} />
                     </span>
                     <span className="text-xs font-bold tabular-nums">
@@ -954,12 +957,14 @@ function WizardSection({ data }: { data: ReportPayload }) {
   );
 }
 
-const TOUR_GRID = "44px minmax(280px,2.6fr) 74px minmax(130px,1.2fr) 80px 80px 90px 80px";
+// As the wizard's: on a phone the stop, its time and the share that reached it are in view.
+const TOUR_GRID = "44px minmax(150px,2.6fr) 74px minmax(130px,1.2fr) 80px 80px 90px 80px";
 
 /**
- * The guided tour on a reader's first open (Marcus's "Guided tour" section): free readers' five
- * stops or paid readers' four, its four tiles, and per stop how its readers went on, back, skipped
- * or left. Drawn as the wizard above it is.
+ * The guided tour (Marcus's "Guided tour" section): the four stops before the pre-unlock page,
+ * and, in a range reaching 5 Dec 2026, free readers' five or paid readers' four on first opening
+ * the report; its four tiles, and per stop how its readers went on, back, skipped or left. Drawn
+ * as the wizard above it is.
  */
 function TourSection({ data }: { data: ReportPayload }) {
   const t = data.tour;
@@ -976,7 +981,7 @@ function TourSection({ data }: { data: ReportPayload }) {
       <SectionHead
         id="h-tour"
         title="Guided tour"
-        description="Runs once when a reader first opens the report. Free readers get 5 stops, paid readers 4, and readers the pre-unlock page stops get 4 before it, which they can't skip. Readers move with Next and Back, and can otherwise skip at any stop."
+        description="Runs before the pre-unlock page: 4 stops a reader moves through with Next and Back and can't skip. Until 5 Dec 2026 readers also got one on first opening the report, 5 stops for free readers and 4 for paid ones, which they could skip at any stop."
         align="end"
         right={
           <Pills
@@ -995,7 +1000,7 @@ function TourSection({ data }: { data: ReportPayload }) {
         ))}
       </TileGrid>
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Guided tour stops" style={{ minWidth: 980 }}>
+        <div role="table" aria-label="Guided tour stops" style={{ minWidth: 728 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: TOUR_GRID }}>
             <Th label="#" />
             <Th label="Stop" />
@@ -1025,7 +1030,7 @@ function TourSection({ data }: { data: ReportPayload }) {
                 {fmt("mmss", s.medianMs)}
               </span>
               <span role="cell" className="flex items-center gap-2 px-3 py-2.5">
-                <span className="flex-1">
+                <span className="flex-1 max-sm:order-last">
                   <Bar pct={s.reachedShare} height={8} />
                 </span>
                 <span className="text-xs font-bold tabular-nums">{fmt("pct", s.reachedShare)}</span>
@@ -1727,9 +1732,11 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
     onSort: (k: ChapterKey) => setSort((s) => nextSort(s, k, k === "name" ? 1 : -1)),
   };
   const maxVotes = Math.max(1, ...data.chapters.map((c) => c.up + c.down));
-  // Every column fits a 1440px screen (a card of about 1,060px); narrower ones scroll sideways.
+  // Every column fits a 1440px screen (a card of about 1,060px); narrower ones scroll sideways. The
+  // four CTR columns are wide enough for their heading, info icon and sort arrow (at 88px the
+  // arrows sat over "Paywall" and "Exercise").
   const gtc =
-    "36px minmax(150px,2fr) minmax(104px,1fr) 96px minmax(150px,1.5fr) repeat(4, minmax(88px,0.7fr))";
+    "36px minmax(150px,2fr) minmax(104px,1fr) 96px minmax(150px,1.5fr) repeat(4, minmax(112px,0.7fr))";
   const from = reading.from ? rangeLabel(reading.from, reading.from) : null;
   return (
     <Card id="chapters" labelledBy="h-ch">
@@ -1768,7 +1775,7 @@ function ChaptersSection({ data }: { data: ReportPayload }) {
       </p>
       {filters.choice}
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Chapters" style={{ minWidth: 900 }}>
+        <div role="table" aria-label="Chapters" style={{ minWidth: 984 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             <Th label="#" />
             <Th label="Chapter" col="name" filter={filters.funnel("name")} {...head} />

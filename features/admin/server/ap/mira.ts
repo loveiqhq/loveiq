@@ -1649,6 +1649,9 @@ export interface SettingsKpi {
   weeks: Array<{ week: string; theme: number; textSize: number; replyLanguage: number }>;
 }
 
+/** Settings reached production with the MVP (#861, live 2 Dec 2026 at 01:15 Berlin). */
+const SETTINGS_FROM = "2026-12-02";
+
 const CHANGES = new Map<string, "theme" | "textSize" | "replyLanguage">([
   ["theme_changed", "theme"],
   ["text_size_changed", "textSize"],
@@ -1719,7 +1722,13 @@ export function settingsKpi(prep: Prepared, to: string): SettingsKpi {
     ),
     // Only the languages someone chose, most chosen first.
     replyLanguage: [match!, ...languages.filter((l) => l.n > 0).sort((a, b) => b.n - a.n)],
-    weeks: weeks.filter((w) => prep.firstDay !== null && addDays(w.week, 6) >= prep.firstDay),
+    // From the week Settings reached production with the MVP (2 Dec 2026): earlier weeks read 0
+    // changes for a page nobody could open.
+    weeks: weeks.filter(
+      (w) =>
+        prep.firstDay !== null &&
+        addDays(w.week, 6) >= (prep.firstDay > SETTINGS_FROM ? prep.firstDay : SETTINGS_FROM)
+    ),
   };
 }
 
@@ -1812,6 +1821,22 @@ function guideFigures(
   w: Win
 ): GuideFigures | null {
   if (!rows) return null;
+  // A browser whose checkout is the team's (a test payment, or one from a team address) is the
+  // team's: its buy press and its checkout's opening are written within milliseconds of each
+  // other (11 Dec 2026's launch check: 2 to 5 ms apart).
+  // ponytail: matched by time, fine at the guide's volume; keep the browser on the checkout if
+  // two buyers ever press within the same second.
+  const teamOpened = (purchases ?? [])
+    .filter((p) => p.is_test || isStaffEmail(p.customer_email ?? ""))
+    .map((p) => Date.parse(p.created_at));
+  const teamBrowsers = new Set(
+    rows
+      .filter(
+        (r) => r.name === "guide_buy_click" && teamOpened.some((t) => Math.abs(t - r.at) < 1000)
+      )
+      .map((r) => prep.personOf(r))
+      .filter((p): p is string => p !== null)
+  );
   const people = new Map<string, Set<string>>();
   // Times per detail: buy buttons, the paywall's notices, a checkout's failures.
   const times = new Map(
@@ -1819,7 +1844,7 @@ function guideFigures(
   );
   for (const r of rows) {
     const who = prep.personOf(r);
-    if (who === null || !within(r.at, w)) continue;
+    if (who === null || teamBrowsers.has(who) || !within(r.at, w)) continue;
     const name = r.name.slice("guide_".length);
     const seen = people.get(name) ?? new Set<string>();
     people.set(name, seen.add(who));

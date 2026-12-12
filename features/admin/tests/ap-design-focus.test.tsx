@@ -513,7 +513,7 @@ describe("the page", () => {
     expect(tone(gate!).every((t) => t === "plain")).toBe(true);
     expect(within(full!).getAllByRole("cell")[3]).toHaveAttribute(
       "title",
-      "best of the running funnels"
+      "best of the funnels compared"
     );
     expect(card).toHaveTextContent(
       "The Funnel and paywall page's figures for this range, all traffic: the free survey step by step and week by week there. Green is the best of the funnels that ran in the range in a column, red the worst. Valid yet: enough paying customers for a 95% read against the free survey's row that ran."
@@ -568,6 +568,14 @@ describe("the page", () => {
     // Paying customers: 10 against 30, the off gate's 0 left out.
     expect(within(free!).getAllByRole("cell")[2]!.className).toContain("bg-ap-bad");
     expect(within(full!).getAllByRole("cell")[2]!.className).toContain("bg-ap-good");
+    // The off gate has no figures, so every one reads a dash, never 0 or €0.
+    const gate = within(table).getAllByRole("row")[3]!;
+    expect(
+      within(gate)
+        .getAllByRole("cell")
+        .slice(0, -1)
+        .map((c) => c.textContent)
+    ).toEqual(Array(8).fill("—"));
   });
 
   it("money tiles in whole euros, and an info icon on every figure", () => {

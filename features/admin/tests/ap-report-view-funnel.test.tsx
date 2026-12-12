@@ -153,8 +153,17 @@ describe("the Report view funnel", () => {
       initial_gift: { n: 1, paid: 1 },
       gift_unopened: { n: 0, paid: 0 },
     });
-    // Finished before the €1.99 page went on (27 Oct): not in the base.
-    expect(viewCounts([fin(10, { day: "2026-10-20" })], seen, rows, true).finished).toBe(0);
+    // Finished before the €1.99 page went on (27 Oct, 15:38 Berlin): not in the base, the same
+    // day's earlier finishers neither (4 of 8 that day on production never met the page).
+    expect(
+      viewCounts([fin(10, { day: "2026-10-20", at: "2026-10-20T10:00:00Z" })], seen, rows, true)
+        .finished
+    ).toBe(0);
+    const day27 = [
+      fin(11, { day: "2026-10-27", at: "2026-10-27T14:37:59Z" }),
+      fin(12, { day: "2026-10-27", at: "2026-10-27T14:38:00Z" }),
+    ];
+    expect(viewCounts(day27, seen, rows, true).finished).toBe(1);
     // The emails are not recorded for the range: no per-email counts, the totals stay.
     const blind = viewCounts(subs, seen, rows, false);
     expect(blind.byEmail).toBeNull();
@@ -189,6 +198,12 @@ describe("the Report view funnel", () => {
     ]);
     expect(v.tiles[2]!.parts).toEqual({ num: 4, den: 8 });
     expect(v.tiles.every((t) => t.foot === "")).toBe(true);
+    // Named as the page is: the pre-unlock page, not a paywall; the report's wizard as its table.
+    expect(v.steps.slice(0, 3).map((s) => s.label)).toEqual([
+      "Survey submitted",
+      "Report wizard",
+      "Met the pre-unlock page",
+    ]);
     expect(v.steps.map((s) => [s.key, s.count, s.paid])).toEqual([
       ["submitted", 8, null],
       ["wizard", 8, null],

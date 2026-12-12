@@ -1383,7 +1383,7 @@ function NudgesSection({ cfg, update }: Edit) {
     <Section
       id="nudges"
       title="Daily nudges by email"
-      intro="How Mira checks in between chats: only to people who switched nudges on, every day at the time they picked in Settings."
+      intro="How Mira checks in between chats: once a day, at the time each person picked in Settings, to everyone who hasn't switched nudges off (they're on for every new account). None go out while the server's daily send is off (MIRA_NUDGES_ENABLED)."
       right={
         <Toggle
           on={n.enabled}

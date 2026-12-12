@@ -37,7 +37,7 @@ const TONE_TEXT: Record<Tone, string> = {
   flat: "text-ap-muted",
 };
 
-/** A funnel's place on a line of a funnel table: the best of the running funnels, the worst. */
+/** A funnel's place on a line of a funnel table: the best of the funnels compared, the worst. */
 export type Standing = "plain" | "best" | "worst";
 export const STANDING: Record<Standing, string> = {
   plain: "text-ap-ink",
@@ -46,11 +46,11 @@ export const STANDING: Record<Standing, string> = {
 };
 /** What the colour says, for a screen reader and on hover (colour alone is no answer). */
 export const STANDING_WORD: Record<Exclude<Standing, "plain">, string> = {
-  best: "best of the running funnels",
-  worst: "worst of the running funnels",
+  best: "best of the funnels compared",
+  worst: "worst of the funnels compared",
 };
 
-/** Green for the best of the running funnels on a line, red for the worst; none for a tie. */
+/** Green for the best of the funnels compared on a line, red for the worst; none for a tie. */
 export function standingOf(
   values: Array<number | null>,
   v: number | null,
@@ -940,10 +940,12 @@ export function SectionNav({
     ready
   );
   return (
+    // One row that scrolls sideways on a phone; from 1024px the tabs wrap instead, so none of a
+    // long page's (Traffic has 13) sits off-screen with nothing to say it is there.
     <div className="max-w-full self-start overflow-x-auto">
       <nav
         aria-label={label}
-        className="flex w-max gap-1.5 rounded-full border border-ap-line bg-white p-1"
+        className="flex w-max gap-1.5 rounded-full border border-ap-line bg-white p-1 lg:w-auto lg:flex-wrap lg:rounded-[24px]"
       >
         {sections.map((s) => {
           const on = s.id === current;

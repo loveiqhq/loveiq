@@ -216,7 +216,7 @@ export default function ApSurvey() {
       <PageHeader
         crumbs={["Assessments", "Assessment A", "Survey"]}
         title="Survey"
-        description="Where people slow down, engage or leave: wizard cards first, then every question."
+        description="Where people slow down, engage or leave: every question and the sheets between them, then the short guide and the intro wizard that come before the first question."
         actions={
           <BlackButton
             disabled={!data}
@@ -901,7 +901,8 @@ function IntroRow({ card, grid, from }: { card: IntroRowData; grid: string; from
           </span>
         ) : (
           <>
-            <span className="flex-1">
+            {/* On a phone the share and the count before the bar, so they stay in view. */}
+            <span className="flex-1 max-sm:order-last">
               <Bar pct={card.reachedShare} height={8} />
             </span>
             <span className="text-xs font-bold tabular-nums">{fmt("pct", card.reachedShare)}</span>

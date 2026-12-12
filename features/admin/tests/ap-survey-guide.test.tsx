@@ -195,12 +195,13 @@ describe("the short guide on the Survey page", () => {
       fact("guide_skip_1", { day: PREV, n: 4 }),
       fact("consent_view", { day: PREV, n: 24, wentOn: 16, left: 0 }),
     ];
-    expect(page(guide, { prev: before }).guide!.tiles.map((t) => t.prev)).toEqual([
-      40,
-      16 / 40,
-      4 / 40,
-      10 / 40,
-    ]);
+    const compared = page(guide, { prev: before }).guide!.tiles;
+    expect(compared.map((t) => t.prev)).toEqual([40, 16 / 40, 4 / 40, 10 / 40]);
+    // The change is the guide's own against the period before, not against the intro beside it
+    // ("149 · +40.6% · Intro wizard … 141" read as a gap between the two): its line says so.
+    expect(compared[0]!.foot).toBe(
+      `vs the period before · Intro wizard, same dates: ${fmt("count", 10)}`
+    );
     // A period before the guide: no comparison, never a change from nothing.
     expect(page(guide, { prev: [] }).guide!.tiles.map((t) => t.prev)).toEqual([
       null,

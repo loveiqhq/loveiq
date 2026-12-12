@@ -160,7 +160,7 @@ const T = {
     source: "production",
     table: "funnel_event",
     columns:
-      "event_type = unique_visitor, day, utm_source, landing_variant (pay to start's pages, retired 27 Nov 2026, are left out: the Funnel and paywall page counts them)",
+      "event_type = unique_visitor, day, utm_source, landing_variant (pay to start's pages, retired 27 Nov 2026, are left out: the Landing page counts them, under Pay to start)",
     filters:
       "Source: Google Ads only (every Google Ads link tags utm_source; an untagged visit could be any other). Device, country tier and new or returning: none, so the figure is blank.",
     watch:
@@ -229,7 +229,7 @@ const FIRST_VIEWS = `SELECT $session_id AS sid, argMin(person_id, timestamp) AS 
      AND person_id NOT IN (SELECT person_id FROM events WHERE $session_id IN :team_visits)
    GROUP BY sid
    -- A visit that landed on a pay-to-start page (retired 27 Nov 2026) is that funnel's: the
-   -- Funnel and paywall page counts it.
+   -- Landing page counts it, under Pay to start.
   HAVING argMin(properties.$pathname, timestamp) NOT LIKE '/sexual-archetype%'`;
 
 /** What classifySource reads of a visit: its tags, click ids and (untagged only) referrer. */

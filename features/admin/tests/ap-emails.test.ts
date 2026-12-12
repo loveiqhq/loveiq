@@ -235,7 +235,10 @@ describe("what is live today (12 Dec 2026)", () => {
 
   it("marks the tests that are over: Survey done's and survey paused's A/B, and the unlock email's subject lines", () => {
     expect(def("report_ready").testEnded).toMatch(/ended 18 Nov 2026/);
-    expect(def("survey_paused").testEnded).toMatch(/ended 18 Nov 2026/);
+    // Survey paused's test had its own end: its last sends, B's on 28 Sep and A's on 18 Oct.
+    expect(def("survey_paused").testEnded).toBe(
+      "its A/B test's last emails went out on 28 Sep (B) and 18 Oct 2026 (A); the redesign (No version) replaced both on 18 Nov 2026"
+    );
     expect(def("unlock_feedback").testEnded).toMatch(/\(#8\) ended 23 Nov 2026 without a winner/);
   });
 });
@@ -667,6 +670,27 @@ describe("the page", () => {
     expect(row("h72").standing.click).toBe("best");
     expect(row("unlock_feedback").standing.click).toBe("worst");
     expect(row("stage:newsletter_dec").standing.click).toBe("thin");
+  });
+
+  // 12 Dec 2026, last 90 days: Survey done read "32.9% of submissions" though every finisher gets
+  // it, as its 340 sends (counted from 11 Nov 2026) were over every finisher since 13 Sep.
+  it("gives each email's sends as a share of the finishers over the days it is counted", () => {
+    const d = data();
+    d.finished = [...d.finished, { day: "2026-11-05", src: "google", med: "cpc", n: 30 }];
+    const page = buildEmailsPage({
+      data: d,
+      previous: null,
+      filters: range("2026-11-01", "2026-11-17"),
+      scope: "overall",
+      today: TODAY,
+      now: NOW,
+    });
+    const row = (k: string) => page.rows.find((r) => r.key === k && r.version === null)!;
+    // Every finisher of the range, our probes left out: 30 + 10.
+    expect(page.finished).toBe(40);
+    // Survey done is counted from 11 Nov 2026: of the 10 who finished from then.
+    expect(countedFrom(def("report_ready"))).toBe("2026-11-11");
+    expect(row("report_ready").finished).toBe(10);
   });
 
   it("counts finished surveys without our probes, and adds up the tiles", () => {

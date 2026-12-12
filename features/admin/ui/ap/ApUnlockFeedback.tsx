@@ -574,7 +574,7 @@ function Segments({ data }: { data: Data }) {
                   <span
                     key={cols[i]!.key}
                     role="cell"
-                    className={`m-[3px] rounded-lg p-2 text-center text-[13px] font-bold tabular-nums ${small || v === null ? "bg-ap-ground text-ap-quiet" : ""}`}
+                    className={`m-[3px] rounded-lg p-2 text-center text-[13px] font-bold tabular-nums ${small || v === null ? "bg-ap-ground text-ap-muted" : ""}`}
                     style={small || v === null ? undefined : heat(v)}
                   >
                     {fmt("pct", v)}

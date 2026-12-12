@@ -257,28 +257,31 @@ describe("report page", () => {
       foot: "of report openers rated at least one chapter (1 of 1 · 1 vote)",
     });
     // No earlier period: nothing compared, and no grey note either, but the pre-unlock's: over
-    // a range before the EUR 1.99 was on sale (23 Oct) it says when, never 0%.
+    // a range before the pre-unlock page (27 Oct) it says when, never 0%.
     for (const t of q.tiles) if (t.key !== "pre") expect(t.note).toBeUndefined();
     expect(q.tiles.find((t) => t.key === "pre")).toMatchObject({
       label: "Pre unlock rate",
       value: null,
-      note: "Counted from 23 Oct 2026",
+      note: "Counted from 27 Oct 2026",
     });
   });
 
   // The Initial plan (EUR 1.99, the initial report since 19.10): a reader whose first paid
   // plan is `initial` is a pre-unlock, and an upgrade after it is a full unlock too.
-  it("counts the openers who pre-unlocked (EUR 1.99 paid), as the full unlock's", () => {
-    const at = Date.parse("2026-10-26T12:00:00Z") / 1000;
+  // 12 Dec 2026, last 30 days: 30 of 76 openers (39.5%), though since 27 Oct 2026 every opener
+  // has paid, chosen €0 or had the gift at the pre-unlock page first. Of the 312 who met the
+  // page, 30 paid there: 9.6%.
+  it("counts who met the pre-unlock page and bought their Core Archetype there, not the openers", () => {
+    const at = Date.parse("2026-10-28T12:00:00Z") / 1000;
     const cur = factsFixture({
-      from: "2026-10-24",
-      to: "2026-10-30",
+      from: "2026-10-27",
+      to: "2026-11-02",
       subs: [
-        sub({ id: 1, ...day("2026-10-25"), pays: [[at, 1.99, "initial"]] }),
+        sub({ id: 1, ...day("2026-10-28"), pays: [[at, 1.99, "initial"]] }),
         sub({
           id: 2,
-          ...day("2026-10-26"),
-          paidAt: "2026-10-26T10:10:00Z",
+          ...day("2026-10-28"),
+          paidAt: "2026-10-28T10:10:00Z",
           full: true,
           pays: [
             [at, 1.99, "initial"],
@@ -286,52 +289,77 @@ describe("report page", () => {
           ],
         }),
         // E07's EUR 0 gift is no pre-unlock.
-        sub({ id: 3, ...day("2026-10-26"), pays: [[at, 0, "initial"]] }),
-        sub({ id: 4, ...day("2026-10-27") }),
+        sub({ id: 3, ...day("2026-10-29"), pays: [[at, 0, "initial"]] }),
+        // Met the page, left without paying: unopened, so the old rate never counted them.
+        sub({ id: 4, ...day("2026-10-29"), openedAt: null, visits: 0 }),
+        // Paid before the survey (pay to start): it never met the page, so not in the base.
+        sub({ id: 5, ...day("2026-10-30"), pts: true, pays: [[at, 1.99, "initial"]] }),
       ],
     });
+    const met = new Set([1, 2, 3, 4]);
     const tiles = page({
       facts: cur,
       benchmark: cur,
+      gateSeen: met,
       filters: parseFilters(
-        { period: "custom", from: "2026-10-24", to: "2026-10-30" },
-        "2026-10-31"
+        { period: "custom", from: "2026-10-27", to: "2026-11-02" },
+        "2026-11-03"
       ),
-      today: "2026-10-31",
-      now: new Date("2026-10-31T10:00:00Z"),
+      today: "2026-11-03",
+      now: new Date("2026-11-03T10:00:00Z"),
     }).tiles;
     expect(tiles.find((t) => t.key === "pre")).toMatchObject({
       value: 2 / 4,
-      foot: "Core Archetype purchases (over €0) ÷ report openers",
+      foot: "Core Archetype purchases (over €0) ÷ finishers who met the pre-unlock page",
       // What its card works the rate out of.
       parts: { num: 2, den: 4 },
     });
-    expect(tiles.find((t) => t.key === "full")?.value).toBe(1 / 4);
+    // Who met the page, unread: blank with why, never a rate over nobody.
+    const unread = page({
+      facts: cur,
+      benchmark: cur,
+      gateSeen: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-10-27", to: "2026-11-02" },
+        "2026-11-03"
+      ),
+      today: "2026-11-03",
+      now: new Date("2026-11-03T10:00:00Z"),
+    }).tiles.find((t) => t.key === "pre")!;
+    expect(unread.blocked).toBe(
+      "Who met the pre-unlock page could not be read just now. Try again in a minute."
+    );
     // "Free survey" sells it only through the report's gate: off, and none sold, blank with why;
     // one sold anyway is never hidden.
     const free = (subs: ReturnType<typeof sub>[], gateOn: boolean | null) =>
       page({
-        facts: factsFixture({ from: "2026-10-24", to: "2026-10-30", subs }),
+        facts: factsFixture({ from: "2026-10-27", to: "2026-11-02", subs }),
         benchmark: cur,
         gateOn,
+        gateSeen: met,
         filters: parseFilters(
-          { period: "custom", from: "2026-10-24", to: "2026-10-30", funnel: "free" },
-          "2026-10-31"
+          { period: "custom", from: "2026-10-27", to: "2026-11-02", funnel: "free" },
+          "2026-11-03"
         ),
-        today: "2026-10-31",
-        now: new Date("2026-10-31T10:00:00Z"),
+        today: "2026-11-03",
+        now: new Date("2026-11-03T10:00:00Z"),
       }).tiles.find((t) => t.key === "pre")!;
-    const none = [sub({ id: 4, ...day("2026-10-27") })];
+    const none = [sub({ id: 4, ...day("2026-10-29") })];
     expect(free(none, false)).toMatchObject({
       value: null,
       note: "Not sold in the free survey: the pre-unlock page is switched off.",
     });
     expect(free(none, null).note).toMatch(/pre-unlock page's switch couldn't be read/);
     expect(free(none, true).value).toBe(0);
-    expect(free(cur.subs, false).value).toBe(2 / 4);
+    expect(
+      free(
+        cur.subs.filter((s) => !s.pts),
+        false
+      ).value
+    ).toBe(2 / 4);
   });
 
-  it("Pre unlock rate before it went on sale: blank, its line from 23 Oct 2026 for its card", () => {
+  it("Pre unlock rate before the pre-unlock page: blank, its line from 27 Oct 2026 for its card", () => {
     const f = factsFixture({
       from: "2026-10-20",
       to: "2026-10-26",
@@ -354,9 +382,9 @@ describe("report page", () => {
       today: "2026-10-27",
       now: new Date("2026-10-27T10:00:00Z"),
     }).tiles.find((t) => t.key === "pre")!;
-    expect(pre).toMatchObject({ value: null, note: "Counted from 23 Oct 2026" });
-    // A day a line: none before it was on sale, then each day's readers.
-    expect(pre.spark).toEqual([null, null, null, null, 0.5, null, null]);
+    // Its base is who met the page, from 27 Oct 2026: before it, no figure, never 0%.
+    expect(pre).toMatchObject({ value: null, note: "Counted from 27 Oct 2026" });
+    expect(pre.spark).toEqual([null, null, null, null, null, null, null]);
   });
 
   it("leaves the headline rates' and the wizard's decimals to fmt: one, as every rate", () => {
@@ -1066,10 +1094,10 @@ describe("report page, on screen", () => {
     expect(screen.getByText("Left the wizard / bounced")).toBeInTheDocument();
     // The engagement column is gone from the table, as redrawn (the CSV keeps the map's figure).
     expect(screen.queryByText(/stepped through the deep dives$/)).toBeNull();
-    expect(rowNames("Intro wizard slides")[0]).toContain("A note before you explore");
+    expect(rowNames("Report wizard slides")[0]).toContain("A note before you explore");
     // Back: slide 2 lost 1 of its 3 readers, slide 3 both of its 2.
     fireEvent.click(screen.getByRole("button", { name: "Sort by Back" }));
-    expect(rowNames("Intro wizard slides").slice(0, 2)).toEqual([
+    expect(rowNames("Report wizard slides").slice(0, 2)).toEqual([
       expect.stringContaining("Unlocking your report is fully risk free"),
       expect.stringContaining("Report parts & chapters"),
     ]);
@@ -1152,7 +1180,7 @@ describe("report page, on screen", () => {
     expect(change("Invite rate").textContent).toBe("−50.0%");
     expect(change("Invite rate")).toHaveClass("text-ap-bad");
     // A range before the EUR 1.99 was on sale (23 Oct): no rate, the day it went on sale instead.
-    expect(change("Pre unlock rate").textContent).toBe("Counted from 23 Oct 2026");
+    expect(change("Pre unlock rate").textContent).toBe("Counted from 27 Oct 2026");
 
     const fb = within(document.getElementById("feedback")!);
     expect(fb.queryByRole("group", { name: "Filter feedback" })).toBeNull();
@@ -1192,7 +1220,7 @@ describe("report page, on screen", () => {
       },
     });
     render(createElement(ApReport));
-    const table = within(screen.getByRole("table", { name: "Intro wizard slides" }));
+    const table = within(screen.getByRole("table", { name: "Report wizard slides" }));
     // Slide 2: one of its 2,500 readers went back; none went on.
     const cells = within(table.getAllByRole("row")[2]!).getAllByRole("cell");
     expect(cells[5]!.textContent).toBe("<0.1%");
@@ -1388,7 +1416,7 @@ describe("report page, on screen", () => {
       },
     });
     render(createElement(ApReport));
-    const table = within(screen.getByRole("table", { name: "Intro wizard slides" }));
+    const table = within(screen.getByRole("table", { name: "Report wizard slides" }));
     expect(table.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       "#",
       "Slide",
@@ -1400,7 +1428,7 @@ describe("report page, on screen", () => {
       "Exit",
     ]);
     fireEvent.click(table.getByRole("button", { name: "Sort by Skip intro" }));
-    expect(rowNames("Intro wizard slides")[0]).toContain("Report parts & chapters");
+    expect(rowNames("Report wizard slides")[0]).toContain("Report parts & chapters");
     // To a tenth, as every rate; a skip of 11% or more in the design's red.
     const skip = within(table.getAllByRole("row")[1]!).getAllByRole("cell")[4]!;
     expect(skip.textContent).toBe("33.3%");
@@ -1543,6 +1571,27 @@ describe("report page, on screen", () => {
     expect(nav.getByRole("link", { name: "Report view funnel" })).not.toHaveAttribute(
       "aria-current"
     );
+  });
+
+  // 390px and 1440px, 12 Dec 2026: the wizard's and the tour's tables showed only names on a
+  // phone, and the chapters' sort arrows sat over "Paywall" and "Exercise" at 1440px.
+  it("keeps each table's first figures in view on a phone, and the chapters' headings clear", () => {
+    screenData.payload = payload;
+    render(createElement(ApReport));
+    const grid = (name: string) =>
+      (screen.getByRole("table", { name }).firstElementChild as HTMLElement).style
+        .gridTemplateColumns;
+    expect(grid("Report wizard slides")).toBe(
+      "44px minmax(150px,2.6fr) minmax(80px,148px) minmax(150px,1.2fr) 124px 140px 96px 96px"
+    );
+    expect(grid("Guided tour stops")).toBe(
+      "44px minmax(150px,2.6fr) 74px minmax(130px,1.2fr) 80px 80px 90px 80px"
+    );
+    expect(grid("Chapters")).toContain("repeat(4, minmax(112px,0.7fr))");
+    // The share before its bar on a phone.
+    const wizard = screen.getByRole("table", { name: "Report wizard slides" });
+    for (const bar of wizard.querySelectorAll(".flex-1"))
+      expect(bar).toHaveClass("max-sm:order-last");
   });
 
   it("keeps the section nav and the chapter sort in one row that scrolls, the current pill bold", () => {
@@ -1780,6 +1829,20 @@ describe("the guided tour", () => {
     p.tour.audiences.find((a) => a.key === key)!;
   const tileOf = (p: ReturnType<typeof page>, key: "free" | "paid" | "gate", k: string) =>
     audience(p, key).tiles.find((t) => t.key === k)!;
+
+  // The free and paid readers' own tours last started on 5 Dec 2026 (#934): a range after it
+  // shows only the tour before the pre-unlock page, never two tabs of zeros as if they ran.
+  it("shows the free and paid readers' tabs only in a range that reaches 5 Dec 2026", () => {
+    const keys = (from: string, to: string) =>
+      tourPage({
+        filters: parseFilters({ period: "custom", from, to }, "2026-12-12"),
+        today: "2026-12-12",
+        now: new Date("2026-12-12T10:00:00Z"),
+      }).tour.audiences.map((a) => a.key);
+    expect(keys("2026-12-06", "2026-12-11")).toEqual(["gate"]);
+    expect(keys("2026-12-05", "2026-12-11")).toEqual(["free", "paid", "gate"]);
+    expect(keys("2026-11-12", "2026-12-11")).toEqual(["free", "paid", "gate"]);
+  });
 
   it("shares in tenths add up to 100.0%, and a share that is not nothing never reads 0.0%", () => {
     expect(wholeShares([0, 0, 0])).toBeNull();
@@ -2137,7 +2200,7 @@ describe("the guided tour", () => {
         screen.getByRole("button", { name: "Before the pre-unlock page · 4 stops" })
       ).toHaveAttribute("aria-pressed", "true");
       expect(document.getElementById("tour")!.textContent).toContain(
-        "readers the pre-unlock page stops get 4 before it"
+        "Runs before the pre-unlock page: 4 stops a reader moves through with Next and Back and can't skip."
       );
     });
 

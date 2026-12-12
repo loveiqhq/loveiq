@@ -16,6 +16,7 @@ vi.mock("@features/admin/ui/ap/ApSidebar", () => ({
 }));
 vi.mock("@features/admin/ui/ap/status", () => ({
   ApStatusProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  StaleLine: () => <p role="status">AP may be out of date</p>,
 }));
 vi.mock("@features/admin/ui/ap/field-info", () => ({
   FieldInfoProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -60,6 +61,19 @@ it("names no period before the first day with data", () => {
     />
   );
   expect(screen.getByText(/Figures below/).textContent).toContain(" vs 21 Mar – 30 Jun 2026");
+});
+
+// 1440 × 900, 12 Dec 2026: above the whole shell the amber line pushed the sidebar's pinned Sign
+// out below the fold. It is the page's first line now.
+it("puts the 'AP may be out of date' line at the top of the page, not above the shell", () => {
+  render(
+    <ApShell>
+      <p>Figures</p>
+    </ApShell>
+  );
+  const line = screen.getByRole("status");
+  expect(screen.getByRole("main")).toContainElement(line);
+  expect(line.parentElement!.firstElementChild).toBe(line);
 });
 
 it("is where the site's Skip to main content link lands", () => {

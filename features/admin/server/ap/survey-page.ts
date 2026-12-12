@@ -902,9 +902,16 @@ function buildGuideTiles(
         )
       )
     ),
-    foot: compare
-      ? `${compare.label}: ${fmt(unit, compare.figures ? pick(compare.figures) : null)}`
-      : "",
+    // The change beside the value is against the guide's own period before, not the intro named
+    // after it: said so, as "+40.6% · Intro wizard … 141" read as a gap between the two.
+    foot: [
+      prev && pick(prev) !== null && pick(now) !== null ? "vs the period before" : null,
+      compare
+        ? `${compare.label}: ${fmt(unit, compare.figures ? pick(compare.figures) : null)}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     blocked: null,
     trend: "",
   });

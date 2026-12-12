@@ -194,6 +194,7 @@ const payload: TrafficPayload = {
   },
   trend: {
     grain: "week",
+    caption: "Weekly · 1 Sep – 21 Sep",
     points: [
       { label: "1 Sep", from: "2026-09-01", to: "2026-09-07", full: true },
       { label: "8 Sep", from: "2026-09-08", to: "2026-09-14", full: true },
@@ -638,6 +639,13 @@ describe("the Traffic page as drawn", () => {
       "Cost vs quality #quality",
     ]);
     expect(nav.getByRole("link", { name: "Scorecard" })).toHaveAttribute("aria-current", "true");
+    // Thirteen tabs: one row that scrolls on a phone, rows that wrap from 1024px, so none sits
+    // off-screen at 1440px with nothing to say it is there.
+    expect(screen.getByRole("navigation", { name: "Traffic sections" })).toHaveClass(
+      "w-max",
+      "lg:w-auto",
+      "lg:flex-wrap"
+    );
     // Attribution: under half the visitors with a source reads red; no purchases yet.
     expect(screen.getByText("Visitors with a source").nextSibling).toHaveTextContent("42.0%");
     expect(screen.getByText("Visitors with a source").nextSibling).toHaveClass("text-ap-bad");
@@ -877,6 +885,34 @@ describe("the Traffic page as drawn", () => {
     expect(pre("Gender one")).toHaveTextContent("2.0%");
     expect(pre("Gender one").style.color).toBe("rgb(31, 92, 66)");
     expect(pre("Gender two").style.color).toBe("rgb(166, 39, 0)");
+  });
+
+  // Traffic's channel trend dropped a part week at either end of the range with no word: it says
+  // what its points are, as every other trend on AP does.
+  it("says under the channel trend's key what its points are", () => {
+    render(<ApTraffic />);
+    expect(
+      within(document.getElementById("channel-trend")!).getByText("Weekly · 1 Sep – 21 Sep")
+    ).toBeTruthy();
+  });
+
+  it("puts each test's verdict before its money columns", () => {
+    render(<ApTraffic />);
+    expect(
+      headers(screen.getByRole("table", { name: "Experiments" })).map((h) => h!.trim())
+    ).toEqual([
+      "Test",
+      "Arm",
+      "Visitors",
+      "Start CVR",
+      "Submissions",
+      "Lift vs control",
+      "Chance to beat",
+      "Confidence",
+      "Payment CVR",
+      "Rev. / submission",
+      "Rev. / visitor",
+    ]);
   });
 
   it("switches the column set, the rank chart and the sort as the design does", () => {

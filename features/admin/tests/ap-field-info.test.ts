@@ -128,8 +128,9 @@ describe("the field info cards", () => {
   });
 });
 
-// Marcus, 9 Dec 2026: a picker's exit page has "Unlock for €0" (place exit_zero). The page
-// counts it on the exit page (any exit_ place); the card's query must say the same.
+// Marcus, 9 Dec 2026: a picker's exit page has "Unlock for €0" (place exit_zero), released with
+// the own-amount box on 11 Dec 2026 at 22:24 (its first press 22:50). The page counts it on the
+// exit page (any exit_ place); the card's query must say the same.
 describe("Pressed Unlock's card, with the exit page's €0 button", () => {
   it("counts “Unlock for €0” on the exit page's line, as the page does, and says so", () => {
     const card = FIELDS["pts.step-pressed"]!;
@@ -137,6 +138,8 @@ describe("Pressed Unlock's card, with the exit page's €0 button", () => {
       "a.metadata->>'place' IN ('exit_card', 'exit_sticky', 'exit_zero')) AS on_the_exit_page"
     );
     expect(card.what).toContain("“Unlock for €0”");
+    expect(card.what).toContain("since its release on 11 Dec 2026, 22:24");
+    expect(card.what).not.toContain("9 Dec 2026");
   });
 });
 

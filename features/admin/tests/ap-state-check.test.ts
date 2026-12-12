@@ -4,7 +4,7 @@
  * the switches, so a state change with no code change (a switch turned off, a test ended, a
  * decision date passed) shows on every AP page instead of leaving AP quietly wrong.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,7 +38,7 @@ import {
   type RegistryRow,
   type SwitchRow,
 } from "@features/admin/server/ap/state-check";
-import { ApStatusProvider } from "@features/admin/ui/ap/status";
+import { ApStatusProvider, StaleLine } from "@features/admin/ui/ap/status";
 import { GET as statusGet } from "@/app/api/admin/ap/status/route";
 import { EMAIL_SWITCHES } from "@features/email-journeys/logic/catalog";
 import { SERIES } from "@features/newsletter/logic/catalog";
@@ -209,19 +209,24 @@ describe("the line on every AP page", () => {
     error: null,
   });
 
-  it("shows the state check's line above the page, and nothing while AP matches", () => {
+  it("shows the state check's line at the top of the page, and nothing while AP matches", () => {
     mockAdminFetch.mockReturnValue(
       status("AP may be out of date: Survey 2.0 (#14) was switched off.")
     );
-    const { unmount } = render(
-      createElement(ApStatusProvider, null, createElement("main", null, "Page"))
-    );
-    expect(screen.getByRole("status").textContent).toBe(
+    const shell = () =>
+      createElement(
+        ApStatusProvider,
+        null,
+        createElement("main", null, createElement(StaleLine), "Page")
+      );
+    const { unmount } = render(shell());
+    // Inside the page, not above the shell: there it pushed the sidebar's Sign out below the fold.
+    expect(within(screen.getByRole("main")).getByRole("status").textContent).toBe(
       "AP may be out of date: Survey 2.0 (#14) was switched off."
     );
     unmount();
     mockAdminFetch.mockReturnValue(status(null));
-    render(createElement(ApStatusProvider, null, createElement("main", null, "Page")));
+    render(shell());
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("main").textContent).toBe("Page");
   });

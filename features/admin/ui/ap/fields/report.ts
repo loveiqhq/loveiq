@@ -679,16 +679,17 @@ const RETURNS: FieldTable = {
   watch:
     "One row per reader per Berlin day, recorded from 18 Nov 2026 only (a click in one of our emails, or the report link opened on a later day). via names the email: its link's utm_campaign or its stage tag.",
 };
-const VF_FROM = "2026-10-27";
+/** The pre-unlock page went on at 15:38 Berlin on 27 Oct 2026: who finished earlier never met it. */
+const VF_FROM = "2026-10-27 14:38:00+00";
 
 /** Each finished survey from the day the pre-unlock page went on, by how its report was first viewed. */
 const VIEW_KINDS = `WITH ${RANGE},
 ${FINISHED},
 ${READING},
--- Finished surveys from 27 Oct 2026, the day the pre-unlock page went on.
+-- Finished surveys from 27 Oct 2026, 15:38 Berlin, when the pre-unlock page went on.
 base AS (
   SELECT f.id AS sid, (f.created_date_time AT TIME ZONE 'Europe/Berlin')::date AS day
-    FROM finished f WHERE f.created_date_time >= TIMESTAMPTZ '${VF_FROM} 00:00 Europe/Berlin'
+    FROM finished f WHERE f.created_date_time >= TIMESTAMPTZ '${VF_FROM}'
 ),
 first_view AS (SELECT sid, min(started_at) AS at FROM sessions GROUP BY sid),
 paid AS (
@@ -724,7 +725,7 @@ k AS (
 
 const VF_TABLES = [SUBS, SESSIONS, GATE_SEEN, PAYMENTS];
 const VF_CAVEAT =
-  "Counted over the range's finished surveys from 27 Oct 2026, the day the pre-unlock page went on (a range ending earlier is blank, and one starting earlier says it counts from that day). Each survey counts once, under the first way its report was viewed: a view is a report session, and the pre-unlock page itself opens none. A first view on the survey's own Berlin day by a reader who paid, or chose €0, at the page is right after the survey; one on a later day by a reader who met the page is reactivation (the E07 gift, a code or their own link). A €0 choice is no sale: Of them, paid (over €0) tells the two apart. A report opened any other way (the page switched off, or pay to start's free reading) is not a view here. Two decimals, as Marcus asked for this section. Under 'All funnels' pay to start's readers (until it was retired on 27 Nov 2026), who paid before the survey, are right after the survey too. The earlier period is read at the same age.";
+  "Counted over the range's finished surveys from 27 Oct 2026, 15:38 (Berlin), when the pre-unlock page went on (a range ending earlier is blank, and one starting earlier says it counts from that day). Each survey counts once, under the first way its report was viewed: a view is a report session, and the pre-unlock page itself opens none. A first view on the survey's own Berlin day by a reader who paid, or chose €0, at the page is right after the survey; one on a later day by a reader who met the page is reactivation (the E07 gift, a code or their own link). A €0 choice is no sale: Of them, paid (over €0) tells the two apart. A report opened any other way (the page switched off, or pay to start's free reading) is not a view here. Two decimals, as Marcus asked for this section. Under 'All funnels' pay to start's readers (until it was retired on 27 Nov 2026), who paid before the survey, are right after the survey too. The earlier period is read at the same age.";
 const vfCard = (label: string, what: string, num: string, where: string): FieldDef => ({
   label,
   what,
@@ -831,12 +832,12 @@ const viewFields: FieldRegistry = {
   ),
   "report.vf-step-wizard": vfStep(
     "Report wizard",
-    "Finished surveys that reached the pre-report wizard. Everyone who finishes is taken to its first slide (as the Intro wizard table counts), and reaching it records nothing of its own, so this is every finished survey; leaving the page before it cannot be told.",
+    "Finished surveys that reached the pre-report wizard. Everyone who finishes is taken to its first slide (as the Report wizard table counts), and reaching it records nothing of its own, so this is every finished survey; leaving the page before it cannot be told.",
     "Finished surveys (each is taken to the wizard)",
     "true"
   ),
   "report.vf-step-paywall": vfStep(
-    "Paywall",
+    "Met the pre-unlock page",
     "Finished surveys whose report showed the pre-unlock page: initial_gate_seen_at is set on its first view.",
     "Finished surveys whose report showed the pre-unlock page",
     "k.saw_gate"
@@ -1087,25 +1088,42 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
   },
   "report.pre": {
     label: "Pre unlock rate",
-    what: "The share of readers who bought their Core Archetype before the full report (the Initial plan, the pre-unlock), at any time so far: at €1.99, or from 26 Nov 2026 at a price they chose.",
+    what: "Of the finishers who met the pre-unlock page, the share who bought their Core Archetype there (the Initial plan, the pre-unlock), at any time so far: at €1.99 until 9 Dec 2026, or at a price they chose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026).",
     good: "up",
     stat: "Share",
-    per: "per reader",
-    formula: { num: "Readers who bought the Initial plan", den: "Readers", mult: "× 100" },
+    per: "per finisher who met the pre-unlock page",
+    formula: {
+      num: "Finishers who met the pre-unlock page and bought the Initial plan",
+      den: "Finishers who met the pre-unlock page",
+      mult: "× 100",
+    },
     caveat:
-      "On sale from the evening of 22 Oct 2026 on pay to start's €1.99 page (retired on 27 Nov 2026), and from 27 Oct 2026 on the report's own pre-unlock page: the €1.99 page until 9 Dec 2026, Choose your price for half the readers from 26 Nov 2026 and for everyone since. Counted from 23 Oct 2026, its first whole day on sale: a range starting earlier is blank, never 0, and its card's line starts there. Real payments only (succeeded, not a test, over €0): a €0 choice and E07's €0 gift don't count." +
+      "Not of the report's readers: since 27 Oct 2026 the page comes before the report, so a reader has already paid, chosen €0 or had the gift. Counted from 27 Oct 2026, the page's first day: a range starting earlier is blank, never 0, and its card's line starts there. Real payments only (succeeded, not a test, over €0): a €0 choice and E07's €0 gift don't count." +
       SAME_AGE,
-    tables: [SUBS, PAYMENTS],
+    tables: [SUBS, PAYMENTS, GATE_SEEN],
     query: {
       lang: "SQL",
-      text: readers(
-        "pre_unlock",
-        `SELECT 1 FROM payment p JOIN personal_report pr ON pr.id = p.personal_report_id
-                   WHERE pr.survey_submission_id = readers.sid AND p.status = 'succeeded'
-                     AND NOT coalesce(p.is_test, false) AND p.amount > 0
-                     AND p.metadata->>'plan' = 'initial'`,
-        "2026-10-23"
-      ),
+      text: `WITH ${RANGE},
+${FINISHED},
+-- The range's finishers whose report showed them the pre-unlock page.
+met AS (
+  SELECT f.id AS sid FROM finished f
+    JOIN personal_report pr ON pr.survey_submission_id = f.id
+   WHERE pr.initial_gate_seen_at IS NOT NULL
+),
+k AS (
+  SELECT met.sid,
+         EXISTS (SELECT 1 FROM payment p JOIN personal_report pr ON pr.id = p.personal_report_id
+                  WHERE pr.survey_submission_id = met.sid AND p.status = 'succeeded'
+                    AND NOT coalesce(p.is_test, false) AND p.amount > 0
+                    AND p.metadata->>'plan' = 'initial') AS pre_unlock
+    FROM met
+)
+SELECT count(*) FILTER (WHERE pre_unlock) AS pre_unlock, count(*) AS met_the_page,
+       -- Blank for a range starting before 27 Oct 2026, the page's first day.
+       CASE WHEN :from >= DATE '2026-10-27'
+            THEN round(100.0 * count(*) FILTER (WHERE pre_unlock) / nullif(count(*), 0), 2) END AS pct
+  FROM k;`,
     },
     related: ["report.full"],
   },

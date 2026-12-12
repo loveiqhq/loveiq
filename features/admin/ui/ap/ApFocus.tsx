@@ -946,7 +946,8 @@ function Funnels({ f }: { f: FocusPayload["funnels"] }) {
                     title={tone === "plain" ? undefined : STANDING_WORD[tone]}
                     className={`flex flex-col justify-center px-3 py-2.5 text-right text-[13px] font-medium tabular-nums ${STANDING[tone]}`}
                   >
-                    {c.cell(r)}
+                    {/* A funnel that didn't run in the range has no figures: a dash, never 0. */}
+                    {r.live ? c.cell(r) : EMPTY}
                     {tone !== "plain" && <span className="sr-only"> ({STANDING_WORD[tone]})</span>}
                   </span>
                 );

@@ -1528,7 +1528,7 @@ export const fields: FieldRegistry = {
     { related: ["payment.pk-reached", "payment.pk-rate"] }
   ),
   "payment.pk-reached": gatePicker(
-    "Reached the paywall",
+    "Saw the page",
     "Of the half's free finishers, those whose report showed them the page. A reader who leaves during the report's tour, before the page, hasn't reached it.",
     { num: "Free finishers whose report has initial_gate_seen_at (so far)" },
     { related: ["payment.pk-rate"] }
@@ -1599,7 +1599,7 @@ export const fields: FieldRegistry = {
     { related: ["payment.gp-reached", "payment.gp-rate"] }
   ),
   "payment.gp-reached": gatePrice(
-    "Reached the paywall",
+    "Saw the page",
     "Of the half's free finishers, those whose report showed them the page. A reader who left during the report's tour, before the page, didn't reach it.",
     { num: "Free finishers whose report has initial_gate_seen_at (so far)" },
     { related: ["payment.gp-rate"] }

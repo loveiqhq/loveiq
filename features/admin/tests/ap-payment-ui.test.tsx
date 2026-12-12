@@ -854,6 +854,30 @@ describe("the Payment page as drawn", () => {
     expect(cvr(2).className).toContain("text-ap-good");
   });
 
+  // 1440px, 12 Dec 2026: the submissions line's boxed figures sat over the bars' counts.
+  it("leaves a bar's count to its read-out where the line's figure would sit on it", () => {
+    const one = (fullSales: number, submissions: number) => ({
+      ...payload,
+      overTime: {
+        ...payload.overTime,
+        rows: [{ ...payload.overTime.rows[0]!, fullSales, submissions }],
+      },
+    });
+    const counts = () =>
+      [...document.querySelectorAll("#over-time span.text-xs.font-bold.tabular-nums")].map(
+        (s) => s.textContent
+      );
+    // One point, both at the top of their axes: the two figures would sit on each other.
+    view.payload = one(37, 37);
+    const a = render(<ApPayment />);
+    expect(counts()).toEqual([]);
+    a.unmount();
+    // A short bar under a high line: both figures are drawn.
+    view.payload = one(2, 37);
+    render(<ApPayment />);
+    expect(counts()).toEqual(["2"]);
+  });
+
   it("never writes NaN, undefined or Infinity, with or without sales", () => {
     const { container, unmount } = render(<ApPayment />);
     expect(container.innerHTML).not.toMatch(/NaN|undefined|Infinity/);

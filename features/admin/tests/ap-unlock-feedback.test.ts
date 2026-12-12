@@ -618,6 +618,31 @@ describe("a range with no email in it", () => {
   });
 });
 
+describe("the range's own start", () => {
+  // 12 Dec 2026's Last 12 months reaches back before LoveIQ's records: the page says where it
+  // starts, as every AP page does (round 1 left the page without it).
+  it("says the range starts where LoveIQ's records do, and nothing on visits or sources", () => {
+    const page = buildUnlockFeedbackPage({
+      data: parseUnlockFeedback({
+        rows: [email({ day: "2026-10-27" })],
+        paid: [],
+        first_sent: "2026-10-27",
+      }),
+      previous: null,
+      filters: parseFilters({ period: "12m" }, "2026-12-12"),
+      state: OFF,
+      today: "2026-12-12",
+      now: new Date("2026-12-12T09:48:00Z"),
+    });
+    expect(page.notes).toContain(
+      "LoveIQ's records start on 21 Mar 2026, so this range starts there."
+    );
+    expect(page.notes.join(" ")).not.toMatch(
+      /visit log|source is recorded|Unfinished survey|cookies/
+    );
+  });
+});
+
 describe("staff and test", () => {
   it("leaves our own probes out, as every AP page does", () => {
     const page = build({

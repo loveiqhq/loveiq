@@ -19,7 +19,6 @@ import {
 } from "@features/admin/server/ap/posthog";
 import { cookieWindow, fetchCookieConsent } from "@features/admin/server/ap/cookie-consent";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
-import { readVercelOidcToken } from "@shared/http/google-oauth";
 import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
@@ -64,7 +63,7 @@ export async function GET(request: Request) {
         videoDays ? settle(fetchHeroVideo(videoDays.from, videoDays.to)) : Promise.resolve(null),
         // Pay to start's pages, for a range reaching back to its last day (it is history).
         filters.from <= PAY_TO_START_LAST_DAY
-          ? factsRead.then((f) => payToStartFor(filters, f, today, readVercelOidcToken(request)))
+          ? factsRead.then((f) => payToStartFor(filters, f, today))
           : Promise.resolve(null),
         // Our own cookie banner's answers, from its first day (null when they can't be read).
         cookieDays ? fetchCookieConsent(cookieDays.from, cookieDays.to) : Promise.resolve(null),

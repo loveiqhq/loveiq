@@ -677,7 +677,7 @@ const cards: FieldRegistry = {
   },
   "pts.step-pressed": {
     label: "Pressed Unlock",
-    what: "Finishers of the pre-unlock page's funnel who pressed “Unlock now” on the report's pre-unlock page: on its card, on the bar along the bottom, or (from 28 Oct 2026) on its exit page, where readers who choose their price also have “Unlock for €0” since its release (Marcus, 9 Dec 2026), which opens the same “Are you sure?”.",
+    what: "Finishers of the pre-unlock page's funnel who pressed “Unlock now” on the report's pre-unlock page: on its card, on the bar along the bottom, or (from 28 Oct 2026) on its exit page, where readers who choose their price also have “Unlock for €0” since its release on 11 Dec 2026, 22:24, which opens the same “Are you sure?”.",
     good: "up",
     stat: "Count",
     per: "per person",

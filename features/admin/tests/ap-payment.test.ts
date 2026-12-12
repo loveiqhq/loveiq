@@ -244,7 +244,7 @@ describe("Payment page builder", () => {
     expect(tile("sales")).toMatchObject({ value: 2, note: "+ 1 other free unlock" });
     expect(tile("full")).toMatchObject({ value: 2 });
     expect(tile("full-cvr").value).toBe(2 / 4);
-    expect(tile("pay-cvr")).toMatchObject({ value: 2 / 4, note: "2 of 4 finishers" });
+    expect(tile("pay-cvr")).toMatchObject({ value: 2 / 4, note: "2 of 4 people who finished" });
     expect(tile("aov").value).toBe(14.99);
     // The Initial plan went on sale on 23 Oct 2026: a range wholly before is blank, never 0.
     expect(tile("pre")).toMatchObject({

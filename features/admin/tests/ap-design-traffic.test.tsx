@@ -214,8 +214,10 @@ describe("the Traffic builder, as the design reads", () => {
     });
     expect(t.total!.counts).toEqual(p.breakdowns.channel.total!.counts);
     for (const r of t.rows.slice(1)) {
+      // Their visits and sales are on the Landing page now; the Funnel and paywall page shows
+      // pay to start no more, and its spend by offer is shown nowhere.
       expect(r.blocked).toBe(
-        "Retired on 27 Nov 2026; their visits, spend and sales by offer are on the Funnel and paywall page."
+        "Retired on 27 Nov 2026. Pay to start's visits and sales by landing page are on the Landing page, under Pay to start; its spend by offer isn't shown anywhere now."
       );
       expect(Object.values(rowValues(r, DEFAULT_ASSUMPTIONS)).every((x) => x === null)).toBe(true);
     }
@@ -386,7 +388,7 @@ describe("the Traffic builder, as the design reads", () => {
       "Pain-point page vs. video page: #10 · Paused 26 Nov 2026, not called: version C took its half",
       "Video page vs. question card: #6 · Ended 11 Nov 2026: the video page stayed, not a proven result",
       "Pricing 3.0: #5 · Ended 27 Oct 2026 without a winner",
-      "Email question: #7 · Ended 4 Nov 2026: the anonymous question for everyone",
+      "Email question: #7 · Ended 4 Nov 2026: the anonymous question for everyone · final read of the runs begun 9 Oct – 3 Nov 2026 (a run's arm is kept 30 days)",
     ]);
     for (const a of all.experiments.arms.filter((x) => x.ended))
       expect(`${a.note} ${a.why ?? ""}`).not.toMatch(/live|running|yet|day \d/i);
@@ -621,7 +623,7 @@ describe("the Traffic page, as drawn", () => {
     ).toEqual(new Set(["—"]));
     expect(
       within(document.getElementById("performance")!).getByText(
-        /^Pay to start · full and Pay to start · €1\.99 pre: retired on 27 Nov 2026; their visits, spend and sales by offer are on the Funnel and paywall page/
+        /^Pay to start · full and Pay to start · €1\.99 pre: retired on 27 Nov 2026\. Pay to start's visits and sales by landing page are on the Landing page, under Pay to start; its spend by offer isn't shown anywhere now/
       )
     ).toBeTruthy();
   });

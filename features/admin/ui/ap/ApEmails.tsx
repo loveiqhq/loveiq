@@ -198,7 +198,8 @@ function Cell({
 }) {
   const tone =
     standing === "thin"
-      ? "text-ap-quiet"
+      ? // Grey, yet 4.5:1 or more on white (the quieter grey read 2.9:1).
+        "text-ap-muted"
       : standing === "plain"
         ? "text-ap-ink"
         : STANDING[standing];
@@ -276,7 +277,7 @@ const TREND_TONE = {
   good: "text-ap-good",
   bad: "text-ap-bad",
   flat: "text-ap-muted",
-  none: "text-ap-quiet",
+  none: "text-ap-muted",
 } as const;
 
 function ClicksLine({
@@ -396,12 +397,17 @@ function EveryEmail({ data }: { data: Data }) {
         description={`One row per email, in the order a reader meets them; a test's versions sit under their email. Green is the best rate among emails with at least ${MIN_DELIVERED} delivered, red the worst; grey rates rest on fewer.`}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Pills
-          label={overall ? "Assessment" : "Funnel"}
-          options={tabs}
-          value={tab}
-          onChange={setTab}
-        />
+        {/* One row on a phone: the pills scroll sideways rather than wrap into a block. */}
+        <div className="min-w-0 max-w-full overflow-x-auto">
+          <div className="w-max">
+            <Pills
+              label={overall ? "Assessment" : "Funnel"}
+              options={tabs}
+              value={tab}
+              onChange={setTab}
+            />
+          </div>
+        </div>
         <label className="flex min-h-10 items-center gap-2 rounded-full border border-ap-line bg-white px-3">
           <svg
             viewBox="0 0 24 24"
@@ -522,7 +528,7 @@ function EveryEmail({ data }: { data: Data }) {
                   {r.version === null ? r.goal : ""}
                 </span>
                 {r.stat
-                  ? statCells(r, data.finished).map((c, i) => (
+                  ? statCells(r, r.finished).map((c, i) => (
                       <span role="cell" key={i}>
                         {c}
                       </span>
@@ -767,14 +773,18 @@ function ByAssessment({ data }: { data: Data }) {
               <div className="flex items-center justify-between gap-2">
                 <span className="font-serif text-lg font-semibold text-ap-ink">{a.name}</span>
                 <span className="rounded-full bg-ap-ground px-2.5 py-0.5 text-[11px] font-bold text-ap-muted">
-                  {a.status === "live" ? "Live" : a.status === "soon" ? "Soon" : "Nothing sent yet"}
+                  {a.status === "live"
+                    ? "Live"
+                    : a.status === "soon"
+                      ? "Soon"
+                      : "No newsletter issue yet"}
                 </span>
               </div>
               <p className={NOTE}>
                 {a.status === "soon"
                   ? "Its emails show here once it launches."
                   : a.status === "none"
-                    ? "Emails that stand on their own, like a newsletter: each shows here from its first send."
+                    ? "Emails that stand on their own: the newsletter’s issues show here from their first send. The Body Confidence Guide’s buyer email is counted in All emails by template."
                     : `${a.emails} ${a.emails === 1 ? "email" : "emails"} from its survey, report, payments and sharing.`}
               </p>
               <div className="grid grid-cols-3 gap-2">

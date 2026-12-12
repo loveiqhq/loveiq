@@ -69,28 +69,37 @@ const SPEND = String.raw`spend as (
 
 /** What each finisher did next, up to today. */
 const FOLLOWED = String.raw`followed as (
-  -- What each finisher did next, up to today.
-  select f.id,
-         -- a visit to their report (bots and the team left out)
-         exists (select 1 from personal_report pr
-                   join report_session rs on rs.personal_report_id = pr.id
-                  where pr.survey_submission_id = f.id
-                    and not exists (select 1 from ap_team_user t
-                                     where t.id = rs.user_id)
-                    and coalesce(rs.user_agent, '') !~* ${BOTS}) as visited,
-         -- the paywall seen or clicked, or a checkout opened
-         exists (select 1 from report_price_quote q
-                  where q.survey_submission_id = f.id
-                    and (q.paywall_reached_at is not null or q.checkout_started_at is not null))
-           or exists (select 1 from analytics_event a
-                       where a.survey_submission_id = f.id and a.event_type = 'paywall_initiated'
-                         and coalesce(a.metadata->>'source', '') <> 'offer_link') as at_paywall,
-         -- a payment for their report: paid, over €0, not a test payment
-         exists (select 1 from personal_report pr
-                   join payment p on p.personal_report_id = pr.id
-                  where pr.survey_submission_id = f.id and p.status = 'succeeded'
-                    and not coalesce(p.is_test, false) and p.amount > 0) as paid
-    from finishers f
+  -- What each finisher did next, up to today: the paywall clicked, a checkout opened, or the
+  -- paywall seen with a sign of a reader. Since 18 Sep 2026 every reader's visit is recorded, so
+  -- a paywall seen with no visit, click, checkout or payment is Google's ad crawler's (AdsBot
+  -- opens report links), as the page reads it.
+  select id, visited, paid,
+         clicked or checkout
+           or (seen and (visited or paid
+                         or finished_at < timestamptz '2026-09-18 00:00 Europe/Berlin')) as at_paywall
+    from (select f.id, f.finished_at,
+                 -- a visit to their report (bots and the team left out)
+                 exists (select 1 from personal_report pr
+                           join report_session rs on rs.personal_report_id = pr.id
+                          where pr.survey_submission_id = f.id
+                            and not exists (select 1 from ap_team_user t
+                                             where t.id = rs.user_id)
+                            and coalesce(rs.user_agent, '') !~* ${BOTS}) as visited,
+                 exists (select 1 from report_price_quote q
+                          where q.survey_submission_id = f.id
+                            and q.paywall_reached_at is not null) as seen,
+                 exists (select 1 from report_price_quote q
+                          where q.survey_submission_id = f.id
+                            and q.checkout_started_at is not null) as checkout,
+                 exists (select 1 from analytics_event a
+                          where a.survey_submission_id = f.id and a.event_type = 'paywall_initiated'
+                            and coalesce(a.metadata->>'source', '') <> 'offer_link') as clicked,
+                 -- a payment for their report: paid, over €0, not a test payment
+                 exists (select 1 from personal_report pr
+                           join payment p on p.personal_report_id = pr.id
+                          where pr.survey_submission_id = f.id and p.status = 'succeeded'
+                            and not coalesce(p.is_test, false) and p.amount > 0) as paid
+            from finishers f) x
 )`;
 
 /** Survey starts: the runs of the survey begun in the period that answered a question. */
@@ -659,7 +668,7 @@ const readers: FieldDef = {
     mult: "× 100",
   },
   caveat:
-    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. A view of the pre-unlock page is not an open: the report opens once the reader unlocks it there (paying, choosing €0 or with the gift). Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
+    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is Google's ad crawler's (it opens report links), so it is no sign. A view of the pre-unlock page is not an open: the report opens once the reader unlocks it there (paying, choosing €0 or with the gift). Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
   tables: [T_SUBS, T_SESSIONS, T_QUOTE, T_CLICKS, T_PAYMENT],
   query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
@@ -901,7 +910,7 @@ select count(*) filter (where visited or at_paywall or paid) as opened from foll
       num: "Finished surveys whose paywall was seen or clicked, or that went on to a checkout or a payment",
     },
     caveat:
-      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in). A payment counts as reaching it, also one made on the pre-unlock page, before the report.",
+      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in). A payment counts as reaching it, also one made on the pre-unlock page, before the report. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is Google's ad crawler's (it opens report links), and isn't counted.",
     tables: [T_SUBS, T_QUOTE, T_CLICKS, T_PAYMENT],
     query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}

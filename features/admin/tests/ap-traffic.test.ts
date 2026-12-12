@@ -321,9 +321,10 @@ describe("Traffic page builder", () => {
       }),
       today: "2026-11-20",
     });
-    // B was paused on 26 Nov 2026 for version C, not called: its test reads its own days, as
-    // ended. The day follows the constant, so a release on another day moves it too.
-    const paused = `#10 · Paused ${shortDate(LANDING_PAIN_POINT_LAST_DAY)} 2026, not called: version C took its half`;
+    // B was paused on 26 Nov 2026 for version C, not called: its test reads its own days (to its
+    // last whole day, the 25th), as ended, and says the day it was paused.
+    expect(LANDING_PAIN_POINT_LAST_DAY).toBe("2026-11-25");
+    const paused = "#10 · Paused 26 Nov 2026, not called: version C took its half";
     const t = p.experiments.arms.filter((a) => a.test === "Pain-point page vs. video page");
     expect(t.map((a) => [a.arm, a.control, a.visitors, a.note, a.ended ?? false])).toEqual([
       ["Video page (V3)", true, 40, paused, true],
@@ -640,12 +641,17 @@ describe("Traffic page builder", () => {
       }),
     });
     const email = p.experiments.arms.filter((a) => a.test === "Email question");
-    expect(email.map((a) => [a.submissions, a.lift, a.ended])).toEqual([
-      [0, null, true],
-      [1, null, true],
+    // In the table's own cells, as a live read would be (its long sentence in the confidence
+    // cell made each row about 190px tall at 1440px).
+    expect(email.map((a) => [a.submissions, a.metric, a.ended])).toEqual([
+      [0, "Finished after the email question (107 of 123)", true],
+      [1, "Finished after the email question (115 of 125)", true],
     ]);
-    expect(email[1]!.why).toBe(
-      "Starts per arm are kept only 30 days. Final read, 9 Oct – 3 Nov 2026: 92.0% (115 of 125) against 87.0% (107 of 123) finished after the question, +5.8%, 80% confidence"
+    expect(email[1]!.lift).toBeCloseTo(0.92 / (107 / 123) - 1, 6);
+    expect(email[1]!.confidence).toBeCloseTo(0.8, 2);
+    expect(email[1]!.why).toBeNull();
+    expect(email[0]!.note).toBe(
+      "#7 · Ended 4 Nov 2026: the anonymous question for everyone · final read of the runs begun 9 Oct – 3 Nov 2026 (a run's arm is kept 30 days)"
     );
   });
 
@@ -727,11 +733,16 @@ describe("Traffic page builder", () => {
               cost: 40,
               clicks: 10,
               impressions: 90,
+              ad: { headlines: ["Know Yourself"], descriptions: [], display: "www.loveiq.org" },
             },
           ],
         },
       },
     });
+    // Its ad as searchers saw it carries the same mark as its keyword and campaign rows.
+    expect(p.adsSeen.rows.map((r) => [r.keyword, r.campaign])).toEqual([
+      ["sexual personality test", "29.99 Full Report New Campaign · pay to start, retired"],
+    ]);
     expect(p.breakdowns.campaign.notes).toContain(
       "29.99 Full Report New Campaign: pay to start's campaigns (retired on 27 Nov 2026). Their ads led to its own pages, where people paid before the survey, so their clicks count no finishers here."
     );
@@ -935,6 +946,50 @@ describe("Traffic page builder", () => {
       ["google_ads", 50],
     ]);
     expect(row(ga, "campaign", "price_time_test")!.counts.visitors).toBe(38);
+  });
+
+  it("says what the channel trend's points are, and how its visitors are split", () => {
+    const withLog = factsFixture({
+      ...facts,
+      visits: [{ day: "2026-10-02", arm: "white_card", src: null, n: 100 }],
+    });
+    const sessions = {
+      ok: true as const,
+      value: [
+        {
+          bucket: "2026-10-02",
+          src: null,
+          med: null,
+          ads: false,
+          camp: null,
+          term: null,
+          sessions: 20,
+          fb: false,
+          ref: null,
+        },
+      ],
+    };
+    const p = traffic({ facts: withLog, sessions });
+    expect(p.trend.caption).toBe("Daily · 1 Oct – 7 Oct");
+    // Each day's stack is split by that day's own PostHog visits, Performance by the range's.
+    expect(p.trend.note).toContain(
+      "Visitors: each day's untagged visits are split by PostHog's own visits of that day, so a channel's days needn't add up to its row in Performance by channel, which splits the whole range's at once."
+    );
+    // No visitors drawn, no word about their split.
+    expect(traffic({ facts: withLog, sessions: null }).trend.note ?? "").not.toContain("Visitors:");
+    // A month's range draws its whole weeks only, and says so (12 Nov – 11 Dec 2026).
+    const today = "2026-12-12";
+    const month = traffic({
+      today,
+      filters: parseFilters({ period: "custom", from: "2026-11-12", to: "2026-12-11" }, today),
+      facts: factsFixture({ from: "2026-11-12", to: "2026-12-11", asOf: today }),
+    });
+    expect(month.trend.points.map((b) => b.from)).toEqual([
+      "2026-11-16",
+      "2026-11-23",
+      "2026-11-30",
+    ]);
+    expect(month.trend.caption).toBe("Weekly · 16 Nov – 6 Dec · partial weeks left out");
   });
 
   it("a filter the records can't follow blanks every table about people, never zeros", () => {
@@ -1278,6 +1333,15 @@ describe("AI influencers (Seedlane's pilot): the pilot's KPI table", () => {
     expect(late.byInfluencer.note).toContain(
       "Survey starts: an unfinished start keeps its source only while its draft does (30 days)"
     );
+  });
+
+  it("says the first links' set-up clicks are in the counts", () => {
+    // 11 of PostHog's first 14 influencer visits came on each link's own day, within minutes of
+    // its making (12 Dec 2026): the links tried out, not followers.
+    for (const t of [view().byInfluencer, view().byPlacement])
+      expect(t.note).toContain(
+        "Set-up clicks: each of the first four links (made 20–24 Nov 2026) was opened two to four times on the day it was made, as it was set up and tried out."
+      );
   });
 
   it("shows the costs only once spend is recorded, never as zeros", () => {

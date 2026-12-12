@@ -193,7 +193,7 @@ function Hidden({ id, title }: { id: string; title: string }) {
         id={`h-${id}`}
         level={3}
         title={title}
-        description={`${HIDDEN}: Mira shows only the chat, the sign-up and Settings, so there is nothing to count.`}
+        description={`${HIDDEN}: Mira shows only the chat, the sign-up and Settings (and since 11 Dec 2026 the paid body confidence guide), so there is nothing to count.`}
       />
     </Card>
   );
@@ -293,8 +293,9 @@ const PLACE_NAMES: Record<NavPlace, string> = {
 };
 
 /**
- * The sidebar and the phone menu (29 Nov 2026): whether signed-in people find Home and Mira's other
- * places through it, and go back into their chats.
+ * The sidebar and the phone menu (29 Nov 2026): whether signed-in people use it to go back into
+ * their chats, start a new one and reach Settings, the MVP's only places (Home and the rest are
+ * hidden since 2 Dec 2026).
  */
 function MenuCard({ data }: { data: Data }) {
   const m = data.menu;
@@ -302,7 +303,7 @@ function MenuCard({ data }: { data: Data }) {
     <FunnelCard
       id="menu"
       title="Sidebar & menu"
-      description="Whether signed-in people find Home and Mira’s other places through the sidebar (wide screens) and the menu (phones), and go back into their chats."
+      description="Whether signed-in people use the sidebar (wide screens) and the menu (phones) to go back into their chats, start a new one and reach Settings: the MVP’s only places since 2 Dec 2026, when Home and the rest were hidden."
       base={m.people}
       rows={[
         [
@@ -636,6 +637,9 @@ const tallyText = (t: Record<string, number>) =>
     .map(([k, n]) => `${GUIDE_WORDS[k] ?? k} ${count(n)}`)
     .join(" · ") || "none";
 
+/** The guide's launch check by the team (11 Dec 2026, 22:25 to 22:33 Berlin). */
+const LAUNCH_CHECK_DAY = "2026-12-11";
+
 /**
  * The body confidence guide (sold since 11 Dec 2026): its landing page, the buy buttons, the
  * checkouts and what became of them, the guide opened, and Mira inside it.
@@ -674,10 +678,16 @@ function GuideCard({ data }: { data: Data }) {
       note={[
         "People: an account, or a browser before it signs in; the team is left out as everywhere on this page. Shares are of the people who saw the landing page, each row counted on its own.",
         c
-          ? `Checkouts opened in the range: ${count(c.opened)} (paid ${count(c.paid)}, paid €0 with a code ${count(c.free)}, refunded ${count(c.refunded)}, expired unpaid ${count(c.expired)}, still open ${count(c.open)}). One from a team address is left out; an unpaid one has no address, so a team test that expired counts.`
+          ? `Checkouts opened in the range: ${count(c.opened)} (paid ${count(c.paid)}, paid €0 with a code ${count(c.free)}, refunded ${count(c.refunded)}, expired unpaid ${count(c.expired)}, still open ${count(c.open)}). One from a team address or marked as a test is left out, with the browser it was opened in; an unpaid one has no address, so a team test that expired counts.`
           : "The checkouts could not be read just now: the Paid row is missing, not zero.",
+        // The launch check: only a mark in the database can take its other checkouts out.
+        data.range.from <= LAUNCH_CHECK_DAY && data.range.to >= LAUNCH_CHECK_DAY
+          ? "11 Dec 2026, 22:25 to 22:33 (Berlin) was the team's launch check: the browser that made its test payment is left out, but its three checkouts that expired unpaid, and the visits around them, carry nothing that marks them as the team's, so they count here unless they are marked as tests in the database."
+          : null,
         `Checkouts that didn’t open: ${tallyText(g.failures)}. Back on the paywall: ${tallyText(g.notices)}.`,
-      ].join(" ")}
+      ]
+        .filter(Boolean)
+        .join(" ")}
     />
   );
 }

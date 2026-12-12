@@ -164,6 +164,32 @@ describe("AP › Mira › Body confidence guide", () => {
     });
   });
 
+  // 11 Dec 2026, 22:25–22:33 Berlin: the team's launch check bought the guide with a test
+  // payment, and that browser's landing view, buy press and opens counted as a reader's.
+  it("leaves out the browser whose checkout is the team's, matched by the moment it opened", () => {
+    const tester = [
+      guideEv("landing_view", { anon: "tester" }, "2026-12-11T21:35:55Z"),
+      // Its checkout (the test payment) opened 3 ms after this press.
+      guideEv("buy_click", { anon: "tester" }, "2026-12-11T21:35:59.997Z", "landing-link"),
+      guideEv("opened", { anon: "tester" }, "2026-12-11T21:36:30Z"),
+      // Another browser opened the guide from the team's email: it can't be told apart.
+      guideEv("opened", { anon: "unknown" }, "2026-12-11T21:38:00Z"),
+    ];
+    const counted = page({ ...GUIDE_DATA, guide: [...GUIDE, ...tester] }).guide!;
+    expect(counted).toMatchObject({
+      landing: 2,
+      pressedBuy: 2,
+      opened: 3,
+      clicks: { "landing-card": 1, "landing-link": 1, "unlock-sticky": 1 },
+    });
+    // A visitor's press a second away from a team checkout is a visitor's.
+    const near = page({
+      ...GUIDE_DATA,
+      guide: [...GUIDE, guideEv("buy_click", { anon: "near" }, "2026-12-11T21:36:01.5Z")],
+    }).guide!;
+    expect(near.pressedBuy).toBe(3);
+  });
+
   it("says when the guide's events or its checkouts can't be read, never zero", () => {
     expect(page({ ...GUIDE_DATA, guide: null }).guide).toBeNull();
     expect(page({ ...GUIDE_DATA, guidePurchases: null }).guide).toMatchObject({
@@ -283,6 +309,16 @@ describe("AP › Mira › Body confidence guide", () => {
         /Checkouts that didn’t open: no answer in 15 s 1\. Back on the paywall: a cancelled checkout 1 · a link that didn’t open 1\./
       )
     ).toBeTruthy();
+    // A range reaching 11 Dec 2026 says what of the team's launch check still counts, and that
+    // only a mark in the database takes it out.
+    expect(
+      card.getByText(
+        /11 Dec 2026, 22:25 to 22:33 \(Berlin\) was the team's launch check: the browser that made its test payment is left out, but its three checkouts that expired unpaid/
+      )
+    ).toBeTruthy();
+    cleanup();
+    show(GUIDE_DATA, "2026-12-01", "2026-12-10");
+    expect(region("Body confidence guide").queryByText(/launch check/)).toBeNull();
   });
 
   it("says so when the guide's events can't be read", () => {
@@ -308,8 +344,13 @@ describe("AP › Mira in the MVP (features/mira/server/config.ts MVP_ONLY)", () 
         region(name).getByText(/^Hidden in the MVP since 2 Dec 2026: Mira shows only the chat/)
       ).toBeTruthy();
     }
+    // Since 11 Dec 2026 the paid guide is among the MVP's few places.
+    expect(region("Journal").getByText(/the paid body confidence guide/)).toBeTruthy();
     // The sidebar opens only Settings in the MVP; key points and the body check say why.
     const menu = region("Sidebar & menu");
+    // Home is hidden in the MVP: the card asks only what the menu still holds.
+    expect(menu.queryByText(/find Home/)).toBeNull();
+    expect(menu.getByText(/reach Settings: the MVP’s only places since 2 Dec 2026/)).toBeTruthy();
     expect(menu.getByText("Opened Settings")).toBeTruthy();
     expect(menu.queryByText("Opened Home")).toBeNull();
     expect(
@@ -492,11 +533,8 @@ describe("AP › Mira before Mira existed (her first record: 20 Nov 2026)", () =
     // The weeks of 14 Sep to 9 Nov end before 20 Nov; 16 Nov's holds her first record.
     expect(spark.slice(0, 9)).toEqual(Array(9).fill(null));
     expect(spark.slice(9)).toEqual([0, 0, 0]);
-    expect(p.settings.weeks.map((w) => w.week)).toEqual([
-      "2026-11-16",
-      "2026-11-23",
-      "2026-11-30",
-      "2026-12-07",
-    ]);
+    // Settings reached production with the MVP on 2 Dec 2026: its weeks start at 30 Nov's, never
+    // two weeks of 0 changes for a page nobody could open.
+    expect(p.settings.weeks.map((w) => w.week)).toEqual(["2026-11-30", "2026-12-07"]);
   });
 });

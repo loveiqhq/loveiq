@@ -98,6 +98,30 @@ describe("the Survey 2.0 test's runs", () => {
     });
   });
 
+  // 12 Dec 2026: the readout's "Finished 83" against the guardrails' 84 finishers: one run's
+  // complete step was lost, so its steps said it left on the last question.
+  it("counts a run whose survey was submitted as finished, its last step lost or not", () => {
+    const lost = run("s-lost", s2);
+    const answered = ["n-next-q1", "s-next-q1"];
+    const read = (submitted?: string[]) =>
+      buildSurveyQuestions(
+        [...RUNS, lost],
+        {
+          ...steps(["n-buyer"], answered),
+          orders: [...RUNS, lost].map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
+          ...(submitted ? { submitted } : {}),
+        },
+        "2026-11-28",
+        "2026-11-29",
+        "All traffic",
+        null,
+        NOW
+      ).survey2Test!.variant;
+    expect(read(["s-lost"])).toEqual({ answered: 5, finished: 2 });
+    // Without the submissions, its steps alone decide: it left.
+    expect(read()).toEqual({ answered: 5, finished: 1 });
+  });
+
   it("leaves the test out, and says why, while who answered question 1 can't be read", () => {
     const blind = questionsWith(["n-buyer"], null);
     expect(blind.survey2Control).toBeNull();

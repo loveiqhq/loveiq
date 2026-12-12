@@ -318,6 +318,23 @@ describe("the cards since the pre-unlock page", () => {
     );
   });
 
+  // 12 Dec 2026, last 30 days: the cards gave 115 opened and 100 at the paywall against the
+  // page's 76 and 61, as Google's ad crawler's paywall stamps counted (parseFacts drops them).
+  it("count a paywall seen only with a sign of a reader, as the page does", () => {
+    for (const k of [
+      "assessment.open-rate",
+      "assessment.step-opened",
+      "assessment.step-paywall",
+      "assessment.score-virality",
+    ]) {
+      const q = sqlOnly(FIELDS[k]!.query.text).replace(/\s+/g, " ");
+      expect(q, k).toContain(
+        "clicked or checkout or (seen and (visited or paid or finished_at < timestamptz '2026-09-18 00:00 Europe/Berlin')) as at_paywall"
+      );
+      expect(q, k).not.toContain("q.paywall_reached_at is not null or q.checkout_started_at");
+    }
+  });
+
   it("give the prices table a query a read-only account can run", () => {
     // get_price_list_changes() is the service role's alone: its price lists are written in.
     const q = sqlOnly(FIELDS["assessment.price"]!.query.text);

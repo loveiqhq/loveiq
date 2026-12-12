@@ -310,7 +310,7 @@ export const DRAFTS: Record<string, TableDraft> = {
   // rows on 21 Oct 2026.
   admin_submission_facts: {
     table:
-      "One row per finished survey (survey_submission) with its score, the person's profile and whether it has a report and a paid unlock: a copy the database rebuilds every 5 minutes, so its last few minutes can be missing. The team's own and test surveys are in it (the dashboards leave staff out).",
+      "One row per finished survey (survey_submission) with its score, the person's profile and whether it has a report and a succeeded payment (€0 unlocks included): a copy the database rebuilds every 5 minutes, so its last few minutes can be missing. The team's own and test surveys are in it (the dashboards leave staff out).",
     fields: {
       submission_id: "The finished survey (survey_submission's id).",
       session_id: "The survey session.",
@@ -371,6 +371,8 @@ export const DRAFTS: Record<string, TableDraft> = {
     fields: {
       subject_arm:
         "Which subject line the email had (A to D, an equal split): test #8, 27 Oct – 23 Nov 2026, ended with no winner.",
+      sent_at:
+        "When the email service accepted the email; empty if the send failed. The sends of 22 Oct to 3 Nov 2026 (the tranches of 27 Oct and 3 Nov among them) went through Resend; any since 5 Dec 2026 goes through Amazon SES.",
     },
   },
   reader_return: {

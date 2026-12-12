@@ -402,25 +402,43 @@ describe("ApPayToStart", () => {
     expect(screen.getByRole("group", { name: /ROAS per week, per funnel/ })).toBeTruthy();
   });
 
-  it("exports both traffic views, the steps and the weeks as plain figures", () => {
+  it("says the pre-unlock page was a fixed €1.99 until 9 Dec 2026, Choose your price since", () => {
+    view.payload = payload;
+    render(<ApPayToStart />);
+    expect(
+      screen.getByText(
+        /^The free survey and its pre-unlock page \(a fixed €1\.99 until 9 Dec 2026, Choose your price for everyone since\)/
+      )
+    ).toBeTruthy();
+  });
+
+  it("exports both price tests, both traffic views, the steps and the weeks as plain figures", () => {
     view.payload = payload;
     render(<ApPayToStart />);
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    // The two price tests the page shows on top, as Payment's file has them (it had only #11).
     expect(exported.sections.map((x) => x.name)).toEqual([
+      "Choose your price test",
+      "Pre-unlock price test",
       "Funnel metrics, paid + organic",
       "Funnel metrics, paid traffic only",
       "Step by step",
       "Week by week (ads and organic)",
     ]);
-    const all = exported.sections[0]!.table;
+    expect(exported.sections[0]!.table.columns.map((c) => c.label).slice(0, 3)).toEqual([
+      "Arm · price",
+      "Free finishers",
+      "Saw the page",
+    ]);
+    const all = exported.sections[2]!.table;
     const cvr = all.rows.find((r) => r.label === "Conversion: Visit → paying customer (%)")!;
     // Four decimals: a small rate is never written as 0.
     expect(cvr.values).toEqual(["0.0333", "1.2", "5.5357", ""]);
-    const paid = exported.sections[1]!.table.rows.find((r) => r.label === "Conversion: Visits")!;
+    const paid = exported.sections[3]!.table.rows.find((r) => r.label === "Conversion: Visits")!;
     expect(paid.values).toEqual(["1200", "600", "640", ""]);
     // The gate is off: no steps of its own.
     expect(
-      exported.sections[2]!.table.rows.every((r) => r.label !== "€1.99 after the survey")
+      exported.sections[4]!.table.rows.every((r) => r.label !== "€1.99 after the survey")
     ).toBe(true);
   });
 
@@ -428,8 +446,9 @@ describe("ApPayToStart", () => {
     view.payload = payload;
     render(<ApPayToStart />);
     const [after, , pre] = within(row("Visit → paying customer")).getAllByRole("cell");
-    expect(after!.textContent).toBe("<0.1% (worst of the running funnels)");
-    expect(pre!.getAttribute("title")).toBe("best of the running funnels");
+    // Of the funnels compared: one of them is no longer running (before the paywall, 1–22 Oct).
+    expect(after!.textContent).toBe("<0.1% (worst of the funnels compared)");
+    expect(pre!.getAttribute("title")).toBe("best of the funnels compared");
     // Safari paints no box-shadow on a table row: the core accent is on its header cell.
     expect(row("ROAS").className).not.toContain("shadow");
     expect(within(row("ROAS")).getByRole("rowheader").className).toContain(
@@ -511,15 +530,16 @@ describe("ApPayToStart", () => {
 
   // At 390px the table showed the measures and no figure: 920px wide for the four funnels it no
   // longer shows. It is as wide as its measures and its funnels need.
-  it("is as wide as its funnels need, so a phone sees a figure beside each measure", () => {
+  // At 390px a forced 520px width put the running funnel's figures out of sight (12 Dec 2026):
+  // the table is as wide as the screen, its measures wrap beside their figures.
+  it("is as wide as the screen, so a phone sees each funnel's figure beside its measure", () => {
     view.payload = payload;
     render(<ApPayToStart />);
-    expect(table().style.minWidth).toBe(`${220 + 150 * payload.funnels.length}px`);
-    view.payload = { ...payload, funnels: payload.funnels.slice(0, 2) };
-    cleanup();
-    render(<ApPayToStart />);
-    expect(table().style.minWidth).toBe("520px");
-    expect(table().className).not.toContain("min-w-[920px]");
+    expect(table().style.minWidth).toBe("");
+    expect(table().className).not.toMatch(/min-w-/);
+    expect(table().className).toContain("w-full");
+    const label = within(row("Visit → paying customer")).getByRole("rowheader").firstElementChild!;
+    expect(label).toHaveClass("flex-wrap");
   });
 
   it("puts an info card on every figure: each row, each step, the cards' totals and the weekly chart", () => {
