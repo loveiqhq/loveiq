@@ -25,6 +25,16 @@ import ApShell from "@features/admin/ui/ap/ApShell";
 
 afterEach(cleanup);
 
+it("is where the site's Skip to main content link lands", () => {
+  render(
+    <ApShell>
+      <p>Figures</p>
+    </ApShell>
+  );
+  // app/layout.tsx's skip link points at #main-content on every page.
+  expect(screen.getByRole("main").id).toBe("main-content");
+});
+
 it("puts the page beside the sidebar with no width cap and no centring", () => {
   render(
     <ApShell>
