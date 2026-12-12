@@ -452,7 +452,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
       ]
     );
     expect(block.verdict).toMatch(
-      /^Choose your price earns €3\.83 per finisher against €[\d.]+, with a higher pay rate \(66\.7% vs 50\.0%\) and 1 free claim\. /
+      /^Called on 7 Dec 2026 on judgement \(Marcus and Fatih\): Choose your price for every reader, and the €1\.99 page retired\. In this range, Choose your price earned €3\.83 per finisher against €[\d.]+, with a higher pay rate \(66\.7% vs 50\.0%\) and 1 free claim\. /
     );
   });
 
@@ -461,7 +461,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     expect(reads("survey_submission")).toEqual([]);
     expect(reads("payment")).toEqual([]);
     expect(block.arms).toEqual([]);
-    expect(block.why).toMatch(/^Not running in this range/);
+    expect(block.why).toMatch(/^Not in this range: the test ran from 26 Nov 2026 until /);
   });
 
   // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps; its
