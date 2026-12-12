@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { Table } from "@features/admin/server/ap/common";
 import {
   CLICK_DAYS,
+  FUNNEL_LAST_DAY,
   FUNNEL_NAMES,
   MIN_DELIVERED,
   OTHER_NEWSLETTERS,
@@ -70,9 +71,9 @@ const FUNNEL_PILL: Record<Funnel, string> = {
 };
 const SHORT: Record<Funnel, string> = {
   after: "Pay after report",
-  full: "Pay to start €29.99",
-  pre: "Pay to start €1.99",
-  gate: "€1.99 after survey",
+  full: "Pay to start €29.99 (retired)",
+  pre: "Pay to start €1.99 (retired)",
+  gate: "Pre-unlock page",
   shared: "Sharing",
 };
 
@@ -158,8 +159,8 @@ const GRID =
 const rates = {
   conv: (s: Stat) => (s.conv === null ? null : ratio(s.conv, s.convSent)),
   click: (s: Stat) => ratio(s.clicked, s.delivered),
-  del: (s: Stat) => ratio(s.delivered, s.sent),
-  bnc: (s: Stat) => ratio(s.bounced, s.sent),
+  del: (s: Stat) => ratio(s.delivered, s.kept),
+  bnc: (s: Stat) => ratio(s.bounced, s.kept),
   open: (s: Stat) => ratio(s.opened, s.openBase),
   unsub: (s: Stat) => (s.unsub === null ? null : ratio(s.unsub, s.delivered)),
   /** A newsletter issue's click-through rates: clicks on its main call to action, or on its other links, ÷ delivered. */
@@ -307,7 +308,7 @@ function inTab(r: EmailRow, tab: string, overall: boolean): boolean {
 
 function EveryEmail({ data }: { data: Data }) {
   const overall = data.scope === "overall";
-  const [tab, setTab] = useState<string>("all");
+  const [picked, setTab] = useState<string>("all");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const cols = columns(data.scope);
@@ -321,11 +322,13 @@ function EveryEmail({ data }: { data: Data }) {
       ]
     : [
         { value: "all", label: "All funnels" },
-        ...(Object.keys(FUNNEL_NAMES) as Funnel[]).map((f) => ({
-          value: f,
-          label: FUNNEL_NAMES[f],
-        })),
+        // A retired funnel (pay to start) only in a range that reaches its last day.
+        ...(Object.keys(FUNNEL_NAMES) as Funnel[])
+          .filter((f) => !(FUNNEL_LAST_DAY[f] && data.range.from > FUNNEL_LAST_DAY[f]))
+          .map((f) => ({ value: f, label: FUNNEL_NAMES[f] })),
       ];
+  // A tab the range no longer has (pay to start's, after a later range is picked) reads as all.
+  const tab = tabs.some((t) => t.value === picked) ? picked : "all";
 
   // A newsletter's tab with none of its issues sent says so, whatever the search.
   const newsletterTab = NEWSLETTERS.find((n) => `nl:${n.key}` === tab);
@@ -367,6 +370,7 @@ function EveryEmail({ data }: { data: Data }) {
   const convRows = counted.filter((r) => r.stat!.conv !== null);
   const total: Stat = {
     sent: sum("sent"),
+    kept: sum("kept"),
     delivered: sum("delivered"),
     bounced: sum("bounced"),
     opened: sum("opened"),
@@ -497,7 +501,7 @@ function EveryEmail({ data }: { data: Data }) {
                   {r.version === null && group && (
                     <span
                       title={group.text}
-                      className={`block truncate rounded-full px-2.5 py-1 text-[11px] font-bold ${overall ? "text-center" : ""} ${group.cls}`}
+                      className={`block rounded-[10px] px-2.5 py-1 text-[11px] font-bold leading-tight ${overall ? "text-center" : ""} ${group.cls}`}
                     >
                       {group.text}
                     </span>
@@ -572,7 +576,8 @@ function EveryEmail({ data }: { data: Data }) {
                       unsub: "plain",
                     },
                   },
-                  data.finished
+                  // A total's emails per finished survey is no share of them: none shown.
+                  0
                 ).map((c, i) => (
                   <span role="cell" key={i}>
                     {c}
@@ -598,10 +603,24 @@ function EveryEmail({ data }: { data: Data }) {
         delivered, known from 16 Oct; clicked is clicks ÷ delivered. A click implies an open and an
         open a delivery, as on Unlock feedback. Conversions: readers who did the email’s goal within
         7 days of it, of the emails sent; read per reader only. Some email apps load images by
-        themselves, so an open can be counted without a read: trust clicks over opens.
+        themselves, so an open can be counted without a read: trust clicks over opens. Survey
+        paused’s emails sent before 5 Dec 2026 (20:23 Berlin) have no delivery, opens or clicks
+        kept: they count as sent, and in no share.
         {data.off
-          ? ` ${data.off} more emails, from Mark’s rework and the newsletter, are built and switched off; each is listed from its first send.`
+          ? ` ${data.off} more newsletter ${data.off === 1 ? "issue is" : "issues are"} built and switched off; each is listed from its first send.`
           : ""}
+        {overall && (
+          <>
+            {" "}
+            The Body Confidence Guide’s buyer email (sold from 11 Dec 2026) and Mira’s nudge emails
+            carry no reader this table can follow: the guide’s is counted in All emails by template
+            below, Mira’s on{" "}
+            <a href="/admin/ap/mira#nudges" className="font-semibold text-ap-violet">
+              Mira › Nudge emails
+            </a>
+            .
+          </>
+        )}
       </p>
     </Card>
   );
@@ -613,6 +632,7 @@ function ByTemplate({ data }: { data: Data }) {
       <SectionHead
         id="h-template"
         title="All emails by template"
+        info="emails.byTemplate"
         description="Every email we send, one row per template. An email counts on the day it was sent, with its delivery, opens and clicks whenever they came."
       />
       {data.templates ? (
@@ -624,8 +644,10 @@ function ByTemplate({ data }: { data: Data }) {
       )}
       <p className={NOTE}>
         Delivery rate is delivered ÷ sent. Open and click rates are of the delivered, and a click
-        counts as an open. Unlike Every email, this counts every send, the team’s own included; only
-        test addresses are left out. Emails sent before each send named its template aren’t in it.
+        counts as an open. Unlike Every email, this counts every send, the team’s own included
+        (marked “to the team” where the email itself goes to the team); only test addresses are left
+        out. Each send names its template from 5 Dec 2026 (20:23 Berlin): emails sent before aren’t
+        in it.
       </p>
     </Card>
   );
@@ -1067,7 +1089,10 @@ function ByNewsletter({ data }: { data: Data }) {
 function Weeks({ data }: { data: Data }) {
   const maxSent = Math.max(1, ...data.weeks.map((w) => w.sent));
   const top = Math.max(10, Math.ceil(maxSent / 10) * 10);
-  const rateOf = (w: Data["weeks"][number]) => ratio(w.clicked, w.sent);
+  const rateOf = (w: Data["weeks"][number]) => ratio(w.clicked, w.kept);
+  // Over many weeks (a year's 40) every label can't fit: every step-th is written, the rest
+  // are in each bar's title.
+  const step = Math.ceil(data.weeks.length / 13);
   const maxRate = Math.max(0.05, ...data.weeks.map((w) => rateOf(w) ?? 0));
   // Quarter lines on whole tenths of a point, so each reads exactly as written ("1.5%").
   const rateTop = quarterTop(maxRate, 0.001);
@@ -1125,9 +1150,11 @@ function Weeks({ data }: { data: Data }) {
               key={w.from}
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
             >
-              <span className="text-[11px] font-bold tabular-nums text-ap-ink">
-                {count(w.sent)}
-              </span>
+              {data.weeks.length <= 13 && (
+                <span className="text-[11px] font-bold tabular-nums text-ap-ink">
+                  {count(w.sent)}
+                </span>
+              )}
               <span
                 title={`${w.label}: ${count(w.sent)} sent, ${count(w.clicked)} clicked`}
                 className="w-1/2 max-w-12 rounded-t-md"
@@ -1155,12 +1182,16 @@ function Weeks({ data }: { data: Data }) {
         </svg>
       </div>
       <div className="flex pl-10 pr-10">
-        {data.weeks.map((w) => (
-          <span key={w.from} className="flex flex-1 flex-col items-center text-center">
-            <span className="text-[11px] text-ap-muted">{w.label}</span>
-            <span className="text-[11px] font-bold tabular-nums" style={{ color: ORANGE }}>
-              {pct1(rateOf(w))}
-            </span>
+        {data.weeks.map((w, i) => (
+          <span key={w.from} className="flex min-w-0 flex-1 flex-col items-center text-center">
+            {i % step === 0 && (
+              <>
+                <span className="whitespace-nowrap text-[11px] text-ap-muted">{w.label}</span>
+                <span className="text-[11px] font-bold tabular-nums" style={{ color: ORANGE }}>
+                  {pct1(rateOf(w))}
+                </span>
+              </>
+            )}
           </span>
         ))}
       </div>
@@ -1237,7 +1268,7 @@ function toCsv(d: Data): Array<{ name: string; table: Table }> {
         ],
         rows: d.weeks.map((w) => ({
           label: w.label,
-          values: [w.sent, w.clicked, ratio(w.clicked, w.sent)],
+          values: [w.sent, w.clicked, ratio(w.clicked, w.kept)],
         })),
       },
     },
@@ -1294,7 +1325,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
       <ApFilterBar
         scope={scope}
         fixed={["funnel", "source", "device", "tier", "visitor"]}
-        fixedNote="This page reads every email over all traffic, so the funnel, source, device, tier and visitor filters do not apply. Its funnel tabs split Assessment A's emails by the funnel that sends them."
+        fixedNote={`This page reads every email over all traffic, so the funnel, source, device, tier and visitor filters do not apply.${overall ? "" : " Its funnel tabs split Assessment A's emails by the funnel that sends them."}`}
       />
       {loading && !data && <Loading label="the emails page" />}
       {error && <Failed message={error} onRetry={refetch} />}
@@ -1309,8 +1340,9 @@ export default function ApEmails({ scope }: { scope: Scope }) {
           <Weeks data={data} />
           <p className={NOTE}>
             Staff, test entries and our own probes left out, as on every AP page, wherever an email
-            is counted per reader. Survey paused, share and invite are counted from the daily email
-            counts, where they can’t be.
+            is counted per reader. Where it can’t be, the team’s own tests are in: survey paused,
+            from its own send log (from its daily email counts until 18 Oct 2026), and share and
+            invite, from their daily email counts.
           </p>
         </Busy>
       )}
