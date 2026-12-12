@@ -475,11 +475,14 @@ export function tallyAxis(
 
 /**
  * Which arm a submission was in, for the axes whose arms are recorded: landing is stamped on
- * the submission, pricing on its quote. Nothing stamps a paywall arm since the forced paywall
- * was removed on 2026-08-31, nor a survey arm: the survey theme's stamp went with its test
- * (2026-08-25), and the Survey 2.0 test's halves (registry #14) are the version each run was
- * asked, which AP-Analytics reads from the runs themselves (ap/survey2-test.ts). Those axes
- * read nothing.
+ * the submission, pricing on its quote. The survey and paywall axes read nothing here. The
+ * survey theme's stamp went with its test (2026-08-25), and the Survey 2.0 test's halves
+ * (registry #14) are the version each run was asked, which AP-Analytics reads from the runs
+ * themselves (ap/survey2-test.ts). The forced paywall went on 2026-08-31; the registry's paywall
+ * axis now holds the pre-unlock page's tests (#11, #13, #1015), whose halves are stamped
+ * (`gate_reveal_arm`) but decided on what readers pay on that page, which `tallyAxis` doesn't
+ * count: AP-Analytics › Payment reads them (ap/gate-price-test.ts), and the brain's experiments
+ * tool sends them there.
  *
  * Pricing counts only readers who finished after the current price lists went live
  * (PRICE_TEST_START_AT: list B was lowered on 2026-10-08). A reader is read in the list
