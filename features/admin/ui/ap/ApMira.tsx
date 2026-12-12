@@ -6,7 +6,7 @@ import { shortDate } from "@features/admin/server/ap/days";
 import { EMPTY, fmt } from "@features/admin/server/ap/format";
 import type { CohortRow, MiraPayload } from "@features/admin/server/ap/mira";
 import { GUIDE_PRICE_CENTS, guideEuros } from "@features/guide-purchase/logic/journey";
-import { ANON_FREE_CHATS, NAV_PLACES, type NavPlace } from "@features/mira/server/config";
+import { ANON_FREE_CHATS, MVP_ONLY, NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { getCsrfToken } from "@shared/http/csrf-client";
@@ -56,6 +56,13 @@ const NOTE = "m-0 text-xs leading-relaxed text-ap-muted";
 const pct = (v: number | null) => fmt("pct", v);
 const count = (n: number) => fmt("count", n);
 const share = (a: number, b: number) => (b ? a / b : null);
+/** What the page says of a part of Mira the MVP hides (features/mira/server/config.ts MVP_ONLY). */
+const HIDDEN = "Hidden in the MVP since 2 Dec 2026";
+/**
+ * A card for a part the MVP hides shows when the range counted something there (never drop a
+ * figure); with nothing to count it is one line that says why.
+ */
+const shown = (...counted: number[]) => !MVP_ONLY || counted.some((n) => n > 0);
 
 export default function ApMira() {
   const { params } = useApFilters();
@@ -117,12 +124,12 @@ export default function ApMira() {
           </Board>
           <p className={NOTE}>
             The team is left out: accounts with a team address (ADMIN_TEST_EMAIL_REGEX, @loveiq.org
-            by default) and the browsers they signed in from, and, from 21 Nov 2026, team browsers
+            by default) and the browsers they signed in from, and, from 20 Nov 2026, team browsers
             (one signed in to AP, marked below, or one of our probes) with every account created or
-            signed in from them and all they did before. Anyone else&rsquo;s anonymous browser, and
-            a deleted account (its events lose both links), can&rsquo;t be told apart, so they are
-            counted; a deleted account&rsquo;s own messages belong to nobody any more, so they make
-            no conversation.
+            signed in from them and all they did before. A team member&rsquo;s browser that was
+            never marked can&rsquo;t be told from a visitor&rsquo;s, so it is counted. A deleted
+            account&rsquo;s events lose both links: they still count in the totals (thumbs, crises,
+            NPS answers) but no longer as a person, and its messages make no conversation.
           </p>
           <TeamBrowser />
         </Busy>
@@ -175,6 +182,20 @@ function TeamBrowser() {
           : "Its Mira chats and accounts stay out of these numbers. Every AP sign-in turns it on; turn it off on a browser someone outside the team uses."}
       </p>
     </div>
+  );
+}
+
+/** A card for a part of Mira the MVP hides, with nothing to count in the range. */
+function Hidden({ id, title }: { id: string; title: string }) {
+  return (
+    <Card id={id} labelledBy={`h-${id}`}>
+      <SectionHead
+        id={`h-${id}`}
+        level={3}
+        title={title}
+        description={`${HIDDEN}: Mira shows only the chat, the sign-up and Settings, so there is nothing to count.`}
+      />
+    </Card>
   );
 }
 
@@ -289,11 +310,14 @@ function MenuCard({ data }: { data: Data }) {
           m.used,
           "Opened a place or a chat from it, or started a new chat there",
         ],
-        ...NAV_PLACES.map((p): [string, number, string] => [
-          `Opened ${PLACE_NAMES[p]}`,
-          m.places[p],
-          "From the sidebar or the menu",
-        ]),
+        // The MVP's sidebar lists only the chats and Settings: no other place opens from it.
+        ...NAV_PLACES.filter((p) => p === "settings" || shown(m.places[p])).map(
+          (p): [string, number, string] => [
+            `Opened ${PLACE_NAMES[p]}`,
+            m.places[p],
+            "From the sidebar or the menu",
+          ]
+        ),
         ["Went back into a chat", m.chats, "Picked an earlier chat from the list"],
         ["Started a new chat", m.newChats, "With New chat in the sidebar or the menu"],
         ["Opened the phone menu", m.menu, "Phones and tablets, from the chat’s header"],
@@ -313,7 +337,7 @@ function MenuCard({ data }: { data: Data }) {
         ["Renamed a chat", m.renamed, "From the chat’s ⋯ in the list"],
         ["Had a chat named by Mira", m.titled, "Mira names a chat from its first words"],
       ]}
-      note="People: signed-in accounts that opened the chat or used the sidebar or menu in the range; each counts once per row. The two signed-out rows count browsers without an account (from 1 Dec 2026). Recorded from 29 Nov 2026 (staging) and the sidebar’s release in production."
+      note={`People: signed-in accounts that opened the chat or used the sidebar or menu in the range; each counts once per row. The two signed-out rows count browsers without an account. Recorded from 2 Dec 2026, the sidebar’s release.${MVP_ONLY ? ` ${HIDDEN}: the sidebar lists only the chats and Settings, so no other place opens from it.` : ""}`}
     />
   );
 }
@@ -346,7 +370,7 @@ function ToolsCard({ data }: { data: Data }) {
         ],
         ["Used a suggestion", t.followUsed, "Tapped one of them"],
       ]}
-      note="People: an account, or a browser before it signs in, that wrote to Mira in the range; each counts once per row. Recorded from 29 Nov 2026 (staging) and the tools' release in production."
+      note="People: an account, or a browser before it signs in, that wrote to Mira in the range; each counts once per row. Recorded from 2 Dec 2026, the tools’ release."
     />
   );
 }
@@ -369,7 +393,7 @@ function StyleTipCard({ data }: { data: Data }) {
           "Of those shown it, after the tip, by the range’s last day",
         ],
       ]}
-      note="The tip shows once per browser, after one of Mira’s replies. People: an account, or a browser before it signs in. Saved styles count from either the tip or the header button. Recorded from 21 Nov 2026."
+      note="The tip shows once per browser, after one of Mira’s replies. People: an account, or a browser before it signs in. Saved styles count from either the tip or the header button. Recorded from 2 Dec 2026."
     />
   );
 }
@@ -527,7 +551,7 @@ function FunnelCard({
 }
 
 function Sources({ data }: { data: Data }) {
-  const gtc = "minmax(200px,2fr) 110px 120px 140px 110px";
+  const gtc = "minmax(150px,2fr) 110px 120px 140px 110px";
   return (
     <Card id="sources" labelledBy="h-sources">
       <SectionHead
@@ -540,7 +564,7 @@ function Sources({ data }: { data: Data }) {
         <p className="m-0 text-sm text-ap-muted">Nobody opened Mira in the range.</p>
       ) : (
         <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-          <div role="table" aria-label="Where people came from" style={{ minWidth: 680 }}>
+          <div role="table" aria-label="Where people came from" style={{ minWidth: 630 }}>
             <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
               {[
                 "Source",
@@ -731,7 +755,8 @@ function Scorecard({ data }: { data: Data }) {
 }
 
 function Funnel({ data }: { data: Data }) {
-  const gtc = "minmax(200px,1.4fr) minmax(180px,2fr) 130px 100px";
+  // The numbers before the bar, as kit's DataTable has them, so a phone shows them first.
+  const gtc = "minmax(150px,1.4fr) 130px 100px minmax(180px,2fr)";
   const signups = data.tiles.signups?.value ?? 0;
   return (
     <Card id="funnel" labelledBy="h-funnel">
@@ -747,14 +772,14 @@ function Funnel({ data }: { data: Data }) {
             <span role="columnheader" className={HEAD}>
               Step
             </span>
-            <span role="columnheader" className={HEAD}>
-              Share of who opened Mira
-            </span>
             <span role="columnheader" className={`${HEAD} text-right`}>
               People
             </span>
             <span role="columnheader" className={`${HEAD} text-right`}>
               Of step before
+            </span>
+            <span role="columnheader" className={HEAD}>
+              Share of who opened Mira
             </span>
           </div>
           {data.funnel.map((s) => (
@@ -768,9 +793,6 @@ function Funnel({ data }: { data: Data }) {
                 <span className="text-sm font-bold">{s.label}</span>
                 <span className="text-xs leading-snug text-ap-muted">{s.note}</span>
               </span>
-              <span role="cell" className="px-3 py-2.5">
-                <Bar pct={s.ofFirst} color={PURPLE} />
-              </span>
               <span role="cell" className="px-3 py-2.5 text-right text-sm font-bold tabular-nums">
                 {s.n === null ? (
                   <span className="font-medium text-ap-muted">Not measured yet</span>
@@ -780,6 +802,9 @@ function Funnel({ data }: { data: Data }) {
               </span>
               <span role="cell" className="px-3 py-2.5 text-right text-[13px] tabular-nums">
                 {pct(s.ofPrev)}
+              </span>
+              <span role="cell" className="px-3 py-2.5">
+                <Bar pct={s.ofFirst} color={PURPLE} />
               </span>
             </div>
           ))}
@@ -831,6 +856,7 @@ function Funnel({ data }: { data: Data }) {
 function Engagement({ data }: { data: Data }) {
   const week4 = data.tiles.weekFour!;
   const fromNudges = data.tiles.reactivated!;
+  const { coaches: k, goals: g, journal: j, weeklySessions: s } = data;
   return (
     <Board
       id="engagement"
@@ -912,13 +938,37 @@ function Engagement({ data }: { data: Data }) {
           who wrote to Mira within 48 hours of it.
         </p>
       </Card>
-      <ApMiraCoaches k={data.coaches} />
-      <GoalsCard data={data} />
+      {shown(
+        k.roster.views,
+        k.finder.started,
+        k.picks.views,
+        k.emptySearches.home,
+        k.emptySearches.roster,
+        ...k.notify.map((r) => r.allTime)
+      ) ? (
+        <ApMiraCoaches k={k} />
+      ) : (
+        <Hidden id="coaches" title="Coaches & picks" />
+      )}
+      {/* A failed read still says so: it may be a fault, not just a hidden feature. */}
+      {!g || shown(g.people, g.viaMira, g.byHand, g.suggested, g.weekOld, g.weeklyLoggers) ? (
+        <GoalsCard data={data} />
+      ) : (
+        <Hidden id="challenges-goals" title="Challenges & goals" />
+      )}
       <VoiceCard data={data} />
       <VersionsCard data={data} />
       {/* The daily journal's card (features/admin/server/ap/mira-journal.ts). */}
-      <ApMiraJournal journal={data.journal} />
-      <WeeklySessions data={data} />
+      {!j || shown(j.journalers, j.reminders, j.sharing) ? (
+        <ApMiraJournal journal={j} />
+      ) : (
+        <Hidden id="journal" title="Journal" />
+      )}
+      {shown(s.scheduled, s.active, s.reminders, s.attended, s.cancelled) ? (
+        <WeeklySessions data={data} />
+      ) : (
+        <Hidden id="weekly-sessions" title="Weekly sessions" />
+      )}
     </Board>
   );
 }
@@ -958,8 +1008,12 @@ function VoiceCard({ data }: { data: Data }) {
           stat={{
             label: "Key points opened later",
             unit: "pct",
-            value: share(v.opened, v.withPoints),
-            note: `${count(v.opened)} of ${count(v.withPoints)} kept sessions with key points`,
+            ...(shown(v.withPoints)
+              ? {
+                  value: share(v.opened, v.withPoints),
+                  note: `${count(v.opened)} of ${count(v.withPoints)} kept sessions with key points`,
+                }
+              : { value: null, note: `${HIDDEN}: a voice session’s page doesn’t open` }),
           }}
         />
         <StatBox
@@ -979,7 +1033,7 @@ function VoiceCard({ data }: { data: Data }) {
         that ended in the range, the share whose page was opened by the range&rsquo;s last day.
         Speech on the device: Chrome turned speech into text on the device; otherwise the
         browser&rsquo;s own service did (Apple&rsquo;s or Google&rsquo;s). Never audio, never words:
-        ids and numbers only. Recorded from 22 Nov 2026.
+        ids and numbers only. Recorded from 2 Dec 2026, voice&rsquo;s release.
       </p>
     </Card>
   );
@@ -994,7 +1048,7 @@ function VersionsCard({ data }: { data: Data }) {
         id="h-versions"
         level={3}
         title="Replies by settings version"
-        description="Which published settings wrote Mira's replies, and how those replies were rated."
+        description="Which published settings wrote Mira’s replies that are still stored, and how those replies were rated."
       />
       {rows === null ? (
         <p className={NOTE}>Not measured: the replies could not be read.</p>
@@ -1010,7 +1064,7 @@ function VersionsCard({ data }: { data: Data }) {
                   Settings
                 </th>
                 <th scope="col" className={`${HEAD} text-right`}>
-                  Replies
+                  Stored replies
                 </th>
                 <th scope="col" className={`${HEAD} text-right`}>
                   Rated
@@ -1036,9 +1090,13 @@ function VersionsCard({ data }: { data: Data }) {
         </div>
       )}
       <p className={NOTE}>
-        Mira&rsquo;s replies written in the range, the team left out. Rated: replies with a thumb;
-        thumbs up: the share of those. &ldquo;In code&rdquo; is every reply the settings in code
-        wrote, which includes all of them before the coach studio. Recorded from 1 Dec 2026.
+        Mira&rsquo;s replies written in the range that are still stored, the team left out: a chat
+        she didn&rsquo;t keep (signed out before 2 Dec 2026, or with &ldquo;Remember our
+        conversations&rdquo; off) stores none, and deleting a chat or an account deletes its
+        replies, so this is fewer than the replies she gave. Rated: replies with a thumb; thumbs up:
+        the share of those. &ldquo;In code&rdquo; is every reply the settings in code wrote, which
+        includes all of them before the coach studio. Versions are recorded from 2 Dec 2026, the
+        coach studio&rsquo;s release.
       </p>
     </Card>
   );
@@ -1154,6 +1212,8 @@ function Cohorts({
 }
 
 function Outcomes({ data }: { data: Data }) {
+  const b = data.bodyCheck;
+  const { checks, supportShown, miraUse } = data.selfChecks;
   return (
     <Board
       id="outcomes"
@@ -1167,8 +1227,16 @@ function Outcomes({ data }: { data: Data }) {
       </p>
       <Chips data={data} />
       <Topics data={data} />
-      <Therapeutic data={data} />
-      <SelfChecks data={data} />
+      {shown(b.pairs, b.offered, b.started, b.baselines, b.followUps) ? (
+        <Therapeutic data={data} />
+      ) : (
+        <Hidden id="therapeutic" title="Therapeutic success" />
+      )}
+      {shown(...checks.flatMap((c) => [c.started, c.finished]), supportShown, miraUse.of) ? (
+        <SelfChecks data={data} />
+      ) : (
+        <Hidden id="self-checks" title="Self-checks" />
+      )}
       <Satisfaction data={data} />
       <RatingsCard data={data} />
       <ApMiraFeedback feedback={data.feedback ?? null} />
@@ -1180,7 +1248,7 @@ function Outcomes({ data }: { data: Data }) {
 }
 
 function Chips({ data }: { data: Data }) {
-  const gtc = "minmax(220px,2fr) 110px 140px 190px";
+  const gtc = "minmax(150px,2fr) 110px 140px 190px";
   return (
     <Card id="starter-chips" labelledBy="h-starter-chips">
       <SectionHead
@@ -1190,7 +1258,7 @@ function Chips({ data }: { data: Data }) {
         description="Which suggested prompts people tap to start a chat, and which lead to a real conversation."
       />
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Most used starter chips" style={{ minWidth: 660 }}>
+        <div role="table" aria-label="Most used starter chips" style={{ minWidth: 590 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {[
               "Starter chip",
@@ -1238,7 +1306,7 @@ function Chips({ data }: { data: Data }) {
 }
 
 function Topics({ data }: { data: Data }) {
-  const gtc = "minmax(240px,2.2fr) 100px 110px 90px";
+  const gtc = "minmax(150px,2.2fr) 100px 110px 90px";
   const arrow = (now: number | null, before: number | null) => {
     if (now === null || before === null) return { sign: EMPTY, label: "no earlier period" };
     const d = now - before;
@@ -1254,7 +1322,7 @@ function Topics({ data }: { data: Data }) {
         description="What people bring to Mira in their own words, grouped into topics."
       />
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Most common prompts" style={{ minWidth: 600 }}>
+        <div role="table" aria-label="Most common prompts" style={{ minWidth: 450 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {["Topic", "New chats", "Share", "Trend"].map((h, i) => (
               <span key={h} role="columnheader" className={`${HEAD} ${i ? "text-right" : ""}`}>
@@ -1521,44 +1589,47 @@ function SettingsCard({ data }: { data: Data }) {
           </div>
         ))}
       </div>
-      <div className="max-w-[860px] overflow-x-auto">
-        <table className="w-full min-w-[420px] border-collapse text-sm tabular-nums">
-          <caption className="pb-2 text-left text-sm font-bold">Changes per week</caption>
-          <thead>
-            <tr className="border-b border-ap-line text-left">
-              <th scope="col" className={HEAD}>
-                Week of
-              </th>
-              <th scope="col" className={`${HEAD} text-right`}>
-                Appearance
-              </th>
-              <th scope="col" className={`${HEAD} text-right`}>
-                Text size
-              </th>
-              <th scope="col" className={`${HEAD} text-right`}>
-                Reply language
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {weeks.map((w) => (
-              <tr key={w.week} className="border-b border-ap-line last:border-0">
-                <th scope="row" className="px-3 py-2 text-left font-medium">
-                  {shortDate(w.week)}
+      {weeks.length ? (
+        <div className="max-w-[860px] overflow-x-auto">
+          <table className="w-full min-w-[420px] border-collapse text-sm tabular-nums">
+            <caption className="pb-2 text-left text-sm font-bold">Changes per week</caption>
+            <thead>
+              <tr className="border-b border-ap-line text-left">
+                <th scope="col" className={HEAD}>
+                  Week of
                 </th>
-                <td className="px-3 py-2 text-right">{count(w.theme)}</td>
-                <td className="px-3 py-2 text-right">{count(w.textSize)}</td>
-                <td className="px-3 py-2 text-right">{count(w.replyLanguage)}</td>
+                <th scope="col" className={`${HEAD} text-right`}>
+                  Appearance
+                </th>
+                <th scope="col" className={`${HEAD} text-right`}>
+                  Text size
+                </th>
+                <th scope="col" className={`${HEAD} text-right`}>
+                  Reply language
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {weeks.map((w) => (
+                <tr key={w.week} className="border-b border-ap-line last:border-0">
+                  <th scope="row" className="px-3 py-2 text-left font-medium">
+                    {shortDate(w.week)}
+                  </th>
+                  <td className="px-3 py-2 text-right">{count(w.theme)}</td>
+                  <td className="px-3 py-2 text-right">{count(w.textSize)}</td>
+                  <td className="px-3 py-2 text-right">{count(w.replyLanguage)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
       <p className={NOTE}>
         Shares of today&rsquo;s {count(accounts)} signed-up accounts, whatever the range: an account
         keeps only its current choice, and one that never chose counts under the default. Changes
-        count every change made in Settings; the 8 weeks end with the range&rsquo;s last day.
-        Recorded from 22 Nov 2026.
+        count every change made in Settings; the 8 weeks end with the range&rsquo;s last day, and
+        none starts before Mira&rsquo;s first record. Recorded from 2 Dec 2026, Settings&rsquo;
+        release.
       </p>
     </Card>
   );
@@ -1572,7 +1643,9 @@ function Knows({ data }: { data: Data }) {
       rootCause,
       "Answered where it shows up and when it started (Mira’s intake questions)",
     ],
-    ["Baseline scales", baseline, "Did the first body check (Body Appreciation Scale-2)"],
+    MVP_ONLY && !baseline
+      ? ["Baseline scales", null, `${HIDDEN}: the chat offers no body check`]
+      : ["Baseline scales", baseline, "Did the first body check (Body Appreciation Scale-2)"],
     ["Goals", goals, "Said what they would do if it felt easier (the intake’s goal question)"],
     ["Preferences", style, "A coaching style saved"],
     [
@@ -1601,7 +1674,7 @@ function Knows({ data }: { data: Data }) {
               <span className="text-xs leading-snug text-ap-muted">{note}</span>
             </span>
             {n === null ? (
-              <span className="text-[13px] text-ap-muted">Not measured yet</span>
+              <span className="text-[13px] text-ap-muted">Nothing to count</span>
             ) : (
               <Bar pct={share(n, accounts)} />
             )}
@@ -1615,8 +1688,9 @@ function Knows({ data }: { data: Data }) {
         Of today&rsquo;s {count(accounts)} signed-up accounts, whatever the range: an account keeps
         no history of these. An intake answer counts whether it was tapped or typed, signed in or
         before signing up; only which question was answered is kept, never the answer. Profile depth
-        is the average share of the five areas Mira knows per account. Users can ask for a copy or
-        delete it anytime.
+        is the average share of the five areas Mira knows per account
+        {MVP_ONLY ? "; in the MVP the chat offers no body check, so it reaches 80% at most" : ""}.
+        Users can ask for a copy or delete it anytime.
       </p>
     </Card>
   );
@@ -1624,7 +1698,7 @@ function Knows({ data }: { data: Data }) {
 
 function NudgeTypes({ data }: { data: Data }) {
   const rate = (a: number, b: number) => (b ? fmt("pct", a / b) : EMPTY);
-  const gtc = "minmax(200px,2fr) 80px 100px 90px 120px 150px 120px";
+  const gtc = "minmax(150px,2fr) 80px 100px 90px 120px 150px 120px";
   return (
     <Card id="nudge-types" labelledBy="h-nudge-types">
       <SectionHead
@@ -1634,7 +1708,7 @@ function NudgeTypes({ data }: { data: Data }) {
         description="Which nudges people open, click and turn into a conversation, and which make them unsubscribe."
       />
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Performance by nudge type" style={{ minWidth: 880 }}>
+        <div role="table" aria-label="Performance by nudge type" style={{ minWidth: 810 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {[
               "Nudge type",
@@ -1700,7 +1774,7 @@ function Safety({ data }: { data: Data }) {
     ["Handed over", null, "Not measured yet: other coaches start after the beta"],
     ["Answers rated not helpful", notHelpful, "Sampled weekly to improve prompts and sources"],
   ];
-  const gtc = "minmax(170px,1.2fr) 90px 130px minmax(220px,2fr)";
+  const gtc = "minmax(150px,1.2fr) 90px 130px minmax(220px,2fr)";
   return (
     <Card id="safety" labelledBy="h-safety">
       <SectionHead
@@ -1710,7 +1784,7 @@ function Safety({ data }: { data: Data }) {
         description="Not a goal to grow, but checked every week alongside the goals."
       />
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Safety and quality" style={{ minWidth: 640 }}>
+        <div role="table" aria-label="Safety and quality" style={{ minWidth: 590 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {["Event", "Count", "Per 1,000 conversations", "What happens"].map((h, i) => (
               <span
@@ -1750,7 +1824,7 @@ function Safety({ data }: { data: Data }) {
         rail), each with the support lines. Support lines shown without a crisis (Mira&rsquo;s
         check-in after a mood check, a declined reply) are not counted as one. Declined replies:
         replies Mira declined, with the support lines shown instead; Under-18 stops: coaching
-        stopped because the person is under 18 (both recorded from 21 Nov 2026). Referred on:
+        stopped because the person is under 18 (both recorded from 20 Nov 2026). Referred on:
         Mira&rsquo;s replies that suggested a therapist, doctor or other professional, at most one
         per person and conversation, from 20 Nov 2026. Per 1,000 of the range&rsquo;s conversations
         (3 or more messages with no gap of more than 30 minutes).

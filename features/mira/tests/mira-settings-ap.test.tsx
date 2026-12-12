@@ -101,18 +101,10 @@ describe("AP › Mira › Settings", () => {
     expect(settings.theme[2]!.share).toBeCloseTo(1 / 3);
   });
 
-  it("counts the changes in each of the 8 weeks to the range's end", () => {
+  it("counts the changes in each of the 8 weeks to the range's end, none before Mira's first record", () => {
     const { weeks } = page().settings;
-    expect(weeks.map((w) => w.week)).toEqual([
-      "2026-09-28",
-      "2026-10-05",
-      "2026-10-12",
-      "2026-10-19",
-      "2026-10-26",
-      "2026-11-02",
-      "2026-11-09",
-      "2026-11-16",
-    ]);
+    // Her first record here is 10 Nov: a week that ends before it is no week of zeros.
+    expect(weeks.map((w) => w.week)).toEqual(["2026-11-09", "2026-11-16"]);
     expect(weeks.at(-2)).toEqual({ week: "2026-11-09", theme: 1, textSize: 0, replyLanguage: 0 });
     expect(weeks.at(-1)).toEqual({ week: "2026-11-16", theme: 1, textSize: 1, replyLanguage: 1 });
   });

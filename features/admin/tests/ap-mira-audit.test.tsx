@@ -293,6 +293,123 @@ describe("AP › Mira › Body confidence guide", () => {
   });
 });
 
+describe("AP › Mira in the MVP (features/mira/server/config.ts MVP_ONLY)", () => {
+  it("draws a part the MVP hides as one line when the range has nothing to count there", () => {
+    show(data());
+    for (const name of [
+      "Coaches & picks",
+      "Challenges & goals",
+      "Journal",
+      "Weekly sessions",
+      "Therapeutic success",
+      "Self-checks",
+    ]) {
+      expect(
+        region(name).getByText(/^Hidden in the MVP since 2 Dec 2026: Mira shows only the chat/)
+      ).toBeTruthy();
+    }
+    // The sidebar opens only Settings in the MVP; key points and the body check say why.
+    const menu = region("Sidebar & menu");
+    expect(menu.getByText("Opened Settings")).toBeTruthy();
+    expect(menu.queryByText("Opened Home")).toBeNull();
+    expect(
+      region("Voice").getByText(/Hidden in the MVP since 2 Dec 2026: a voice session’s page/)
+    ).toBeTruthy();
+    const knows = region("How well Mira knows each user");
+    expect(
+      knows.getByText("Hidden in the MVP since 2 Dec 2026: the chat offers no body check")
+    ).toBeTruthy();
+    expect(knows.getByText(/reaches 80% at most/)).toBeTruthy();
+    expect(
+      region("Guiding goals scorecard").getByText(/the chat offers no body check\./)
+    ).toBeTruthy();
+  });
+
+  it("still shows what the range counted there, so no figure is dropped", () => {
+    show(
+      data({
+        events: [
+          ev("chat_opened", { anon: "first" }, "2026-11-20T23:07:16Z"),
+          ev("session_scheduled", { user: "u1" }, "2026-12-06T10:00:00Z"),
+          ev("nav_place_journal", { user: "u1" }, "2026-12-06T10:01:00Z"),
+        ],
+        users: [account("u1", "u1@example.com")],
+      })
+    );
+    expect(region("Weekly sessions").getByText("Booked")).toBeTruthy();
+    expect(region("Sidebar & menu").getByText("Opened Daily journal")).toBeTruthy();
+  });
+});
+
+describe("AP › Mira's words", () => {
+  it("names the free conversations, the funnel's numbers first, and no retired card", () => {
+    show(data());
+    const funnel = region("From first message to subscriber");
+    expect(
+      funnel.getByText(
+        /with their 6 free conversations used up \(until 2 Dec 2026: 10 free messages\)/
+      )
+    ).toBeTruthy();
+    expect(funnel.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Step",
+      "People",
+      "Of step before",
+      "Share of who opened Mira",
+    ]);
+    expect(
+      funnel.getByText(/Chats with Mira from inside the body confidence guide record no opening/)
+    ).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /Keep this chat/ })).toBeNull();
+  });
+
+  it("dates each card by its release in production, and says what the team note means", () => {
+    show(data());
+    expect(
+      region("Reply tools").getByText(/Recorded from 2 Dec 2026, the tools’ release\./)
+    ).toBeTruthy();
+    expect(region("“Make Mira yours” tip").getByText(/Recorded from 2 Dec 2026\./)).toBeTruthy();
+    expect(
+      region("Sidebar & menu").getByText(/Recorded from 2 Dec 2026, the sidebar’s release\./)
+    ).toBeTruthy();
+    expect(
+      region("Settings").getByText(/Recorded from 2 Dec 2026, Settings’ release\./)
+    ).toBeTruthy();
+    expect(region("Voice").getByText(/Recorded from 2 Dec 2026, voice’s release\./)).toBeTruthy();
+    expect(
+      region("Ratings").getByText(/Recorded from 2 Dec 2026, the ratings’ release\./)
+    ).toBeTruthy();
+    expect(
+      region("Safety and quality").getByText(/\(both recorded from 20 Nov 2026\)/)
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /from 20 Nov 2026, team browsers .*A team member’s browser that was never marked can’t be told from a visitor’s, so it is counted\. A deleted account’s events lose both links: they still count in the totals \(thumbs, crises, NPS answers\) but no longer as a person/
+      )
+    ).toBeTruthy();
+    const versions = region("Replies by settings version");
+    expect(versions.getByText(/deleting a chat or an account deletes its replies/)).toBeTruthy();
+  });
+
+  it("calls the replies by settings version what they are: the ones still stored", () => {
+    show(
+      data({
+        replies: [
+          {
+            at: Date.parse("2026-12-06T10:00:00Z"),
+            user_id: null,
+            anon_id: "a",
+            version: null,
+            rating: 1,
+          },
+        ],
+      })
+    );
+    expect(
+      region("Replies by settings version").getByRole("columnheader", { name: "Stored replies" })
+    ).toBeTruthy();
+  });
+});
+
 describe("AP › Mira › Daily nudge emails, the switch", () => {
   const users = [
     account("on", "on@example.com", { nudges_on: true, remember_chats: true }),
@@ -364,5 +481,22 @@ describe("AP › Mira › Sign-in, the account moments", () => {
     expect(box("Sign-in codes emailed")).toHaveTextContent("2");
     expect(box("Chats deleted")).toHaveTextContent("1");
     expect(box("Accounts deleted")).toHaveTextContent("1");
+  });
+});
+
+describe("AP › Mira before Mira existed (her first record: 20 Nov 2026)", () => {
+  it("draws no trend point and no settings week from before her, instead of zeros", () => {
+    const p = page(data(), "2026-09-13", "2026-12-11");
+    const spark = p.tiles.conversations!.spark;
+    expect(p.tiles.conversations!.trend).toBe("Weekly · 14 Sep – 30 Nov");
+    // The weeks of 14 Sep to 9 Nov end before 20 Nov; 16 Nov's holds her first record.
+    expect(spark.slice(0, 9)).toEqual(Array(9).fill(null));
+    expect(spark.slice(9)).toEqual([0, 0, 0]);
+    expect(p.settings.weeks.map((w) => w.week)).toEqual([
+      "2026-11-16",
+      "2026-11-23",
+      "2026-11-30",
+      "2026-12-07",
+    ]);
   });
 });

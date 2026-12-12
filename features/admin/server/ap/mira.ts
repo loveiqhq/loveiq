@@ -6,11 +6,11 @@
  * Who is who: a person is their account (user_id) or, before signing in, their browser
  * (anon_id). A browser that signed in counts as that account throughout: signup_completed holds
  * both ids. The team is left out by its accounts' address (ADMIN_TEST_EMAIL_REGEX), with the
- * browsers they signed in from, and, from 21 Nov 2026, by its browsers (loveiq_team=1 or
+ * browsers they signed in from, and, from 20 Nov 2026 (#758), by its browsers (loveiq_team=1 or
  * loveiq_probe=1, shared/http/team-cookie.ts): an event from one carries props.team, an account
  * created or signed in from one is_team, and such an account or browser is left out with all it
- * did before. Anyone else's anonymous browser, and a deleted account's events (both links go
- * with the account) that no team browser sent, can't be told apart: they are counted.
+ * did before. A browser never marked can't be told from a visitor's, so it is counted; a deleted
+ * account's events (both links go with the account) still count in event totals, but as nobody.
  *
  * Where people came from (21 Nov 2026): chat_opened, chat_started and signup_completed carry the
  * visit's campaign tags or referring site (features/mira/server/attribution.ts); a person counts
@@ -36,6 +36,12 @@
  * is not the person's first of that check), the support lines the mood check's question 9 opened
  * (check_support_shown, a count) and, of today's accounts that finished one, the share that let
  * Mira use their results (mira_user.use_checks). Events carry no answers, scores or bands.
+ *
+ * The MVP (features/mira/server/config.ts MVP_ONLY, production since 2 Dec 2026) shows only the
+ * chat, the sign-up and Settings: what it hides has nothing to count, and the page says so.
+ *
+ * The body confidence guide (sold since 11 Dec 2026): its own events in mira_event (guide_…,
+ * features/guides/events.ts), read with their props, and its checkouts (guide_purchase).
  */
 import { BODY_CONFIDENCE_GUIDE } from "@features/guide-purchase/logic/journey";
 import { guideEventName } from "@features/guides/events";
@@ -49,7 +55,7 @@ import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { fetchAllRows, supabaseFetch } from "../supabase";
 import { COACH_KPI_EVENTS, coachesKpi, type CoachesKpi } from "./mira-coaches";
-import { NAV_PLACES, type NavPlace } from "@features/mira/server/config";
+import { MVP_ONLY, NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import type { PageHead, Tile } from "./common";
 import { addDays } from "./days";
 import {
@@ -245,7 +251,10 @@ export interface MiraNudgeRow {
   type: string;
   sent_at: string;
   clicked_at: string | null;
-  /** Resend's first delivery and first open (Apple Mail's privacy opens included). */
+  /**
+   * The email provider's first delivery and first open (Amazon SES since 5 Dec 2026, Resend
+   * before; Apple Mail's privacy opens included).
+   */
   delivered_at: string | null;
   opened_at: string | null;
 }
@@ -1633,7 +1642,10 @@ export interface SettingsKpi {
   theme: SettingsShare[];
   textSize: SettingsShare[];
   replyLanguage: SettingsShare[];
-  /** Changes per week (its Monday), the 8 weeks to the range's last day, oldest first. */
+  /**
+   * Changes per week (its Monday), oldest first: of the 8 weeks to the range's last day, those
+   * that reach Mira's first record (a week before her is no week of zeros).
+   */
   weeks: Array<{ week: string; theme: number; textSize: number; replyLanguage: number }>;
 }
 
@@ -1707,7 +1719,7 @@ export function settingsKpi(prep: Prepared, to: string): SettingsKpi {
     ),
     // Only the languages someone chose, most chosen first.
     replyLanguage: [match!, ...languages.filter((l) => l.n > 0).sort((a, b) => b.n - a.n)],
-    weeks,
+    weeks: weeks.filter((w) => prep.firstDay !== null && addDays(w.week, 6) >= prep.firstDay),
   };
 }
 
@@ -2005,7 +2017,10 @@ export function buildMiraPage(input: {
   const w = win(f.from, f.to);
   const cur = figures(prep, f.from, f.to, today);
   const prev = compared && cmp ? figures(prep, cmp.from, cmp.to, today) : null;
-  const points = trendBuckets(f.from, f.to).map((b) => figures(prep, b.from, b.to, today));
+  // A point that ends before Mira's first record has no figure: she wasn't there to count.
+  const points = trendBuckets(f.from, f.to).map((b) =>
+    first && b.to >= first ? figures(prep, b.from, b.to, today) : null
+  );
   const trend = bucketCaption(f.from, f.to);
   const n = (v: number) => v.toLocaleString("en-US");
   const of = (a: number, b: number, who: string) => `${n(a)} of ${n(b)} ${who}`;
@@ -2025,12 +2040,12 @@ export function buildMiraPage(input: {
     value: pick(cur),
     prev: prev ? pick(prev) : null,
     goodWhen,
-    spark: points.map(pick),
+    spark: points.map((x) => (x ? pick(x) : null)),
     foot,
     blocked: null,
     trend,
   });
-  const notYet = (key: string, label: string, why: string): Tile => ({
+  const blocked = (key: string, label: string, why: string): Tile => ({
     key,
     label,
     unit: "pct",
@@ -2039,9 +2054,11 @@ export function buildMiraPage(input: {
     goodWhen: "up",
     spark: [],
     foot: "",
-    blocked: `Not measured yet: ${why}`,
+    blocked: why,
     trend: "",
   });
+  const notYet = (key: string, label: string, why: string) =>
+    blocked(key, label, `Not measured yet: ${why}`);
   const afterBeta = "paid plans start after the beta.";
   const knows = knowsOf(prep);
   const { nps } = cur;
@@ -2107,15 +2124,22 @@ export function buildMiraPage(input: {
         // A score from −100 to +100: a change in it is points, never a percentage of it.
         prev: null,
       },
-      tile(
-        "bodyImage",
-        "Body image improvement",
-        "pct",
-        (x) => ratio(x.body.improved, x.body.pairs),
-        cur.body.pairs
-          ? of(cur.body.improved, cur.body.pairs, "four-week body checks improved")
-          : "no four-week body check in the range yet"
-      ),
+      // The MVP's chat offers no body check: with none in the range, there is nothing to count.
+      MVP_ONLY && !cur.body.pairs
+        ? blocked(
+            "bodyImage",
+            "Body image improvement",
+            "Hidden in the MVP since 2 Dec 2026: the chat offers no body check."
+          )
+        : tile(
+            "bodyImage",
+            "Body image improvement",
+            "pct",
+            (x) => ratio(x.body.improved, x.body.pairs),
+            cur.body.pairs
+              ? of(cur.body.improved, cur.body.pairs, "four-week body checks improved")
+              : "no four-week body check in the range yet"
+          ),
       {
         ...tile(
           "profileDepth",

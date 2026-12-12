@@ -641,11 +641,21 @@ describe("buildMiraPage", () => {
       "nudgeOpen",
       "nudgeMessages",
       "reactivated",
-      "bodyImage",
       "profileDepth",
     ]) {
       expect(p.tiles[k]!.blocked).toBeNull();
     }
+  });
+
+  // The MVP (features/mira/server/config.ts MVP_ONLY, production since 2 Dec 2026) offers no body
+  // check: with none in the range, body image says why instead of a figure. A four-week check in
+  // the range is still counted ("Mira's outcomes" below).
+  it("says body image is hidden in the MVP when the range has no four-week body check", () => {
+    expect(page(PEOPLE, "2026-11-02", "2026-11-15").tiles.bodyImage).toMatchObject({
+      value: null,
+      spark: [],
+      blocked: "Hidden in the MVP since 2 Dec 2026: the chat offers no body check.",
+    });
   });
 });
 
