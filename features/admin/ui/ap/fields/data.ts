@@ -1,5 +1,5 @@
 /**
- * The Data sources catalog's table facts (Key, Joins, Rows, Fresh, Fields) and the raw data
+ * The Data sources catalog's table facts (Key, Joins, Rows, Fresh) and the raw data
  * explorer's row count. Each query was run read-only on 21 Oct 2026 and gave the page's own
  * figure (scratchpad impl/data/checks.md).
  */
@@ -129,7 +129,7 @@ FROM survey_submission;
     per: "per table",
     formula: { num: "How the table is fed · the newest value of its main date field" },
     caveat:
-      'The main date field is the first in the explorer\'s Date field list (created_date_time, created_at, event_time… whichever the table has). "not in use": nothing writes the table now (a retired feature, or one built and never used), so its newest row is its last. "rebuilt every 5 minutes": admin_submission_facts, a copy of the finished surveys, can trail survey_submission by a few minutes. Berlin time; the year is left out when it is this one. Not shown for the audit log or for a personal date (a birthday).',
+      'The main date field is the first in the explorer\'s Date field list (created_date_time, created_at, event_time… whichever the table has). "not in use": nothing writes the table now (a retired feature, one switched off, or one built and never used), so its newest row is its last. "rebuilt every 5 minutes": admin_submission_facts, a copy of the finished surveys, can trail survey_submission by a few minutes. Berlin time; the year is left out when it is this one. Not shown for the audit log or for a personal date (a birthday).',
     tables: [
       { ...SUBMISSIONS, columns: "created_date_time, its main date field" },
       { ...EVENTS, columns: "timestamp" },
