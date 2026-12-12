@@ -478,8 +478,8 @@ export function tallyAxis(
  * the submission, pricing on its quote. The survey and paywall axes read nothing here. The
  * survey theme's stamp went with its test (2026-08-25), and the Survey 2.0 test's halves
  * (registry #14) are the version each run was asked, which AP-Analytics reads from the runs
- * themselves (ap/survey2-test.ts). The forced paywall went on 2026-08-31; the registry's paywall
- * axis now holds the pre-unlock page's tests (#11, #13, #1015), whose halves are stamped
+ * themselves (ap/survey2-test.ts). The forced paywall was removed on 2026-08-31; the registry's
+ * paywall axis now holds the pre-unlock page's tests (#11, #13, #1015), whose halves are stamped
  * (`gate_reveal_arm`) but decided on what readers pay on that page, which `tallyAxis` doesn't
  * count: AP-Analytics › Payment reads them (ap/gate-price-test.ts), and the brain's experiments
  * tool sends them there.

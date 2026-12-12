@@ -78,7 +78,8 @@ const dayAt = (iso: string) => dayOf(reportingDay(new Date(iso)));
  * did: a test AP reads as running that the registry has ended or paused, or whose decision date
  * has passed (`today`, a Berlin day); a running test AP doesn't read; a switch in the other state.
  * A switch with no row, or a test AP reads that the registry lacks, says nothing: neither has a
- * date to give.
+ * date to give. A switch's date is its `updated_at`, which the admin's switch API stamps; a change
+ * made by hand in SQL keeps the one before.
  */
 export function staleLine(
   tests: RegistryRow[],
