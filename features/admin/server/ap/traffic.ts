@@ -79,9 +79,26 @@ import {
   type Scope,
 } from "./metrics";
 import { assessmentScope } from "./assessment";
+import {
+  buildInfluencers,
+  type InfluencerLink,
+  type InfluencerSection,
+  type InfluencerSpend,
+} from "./influencers";
 import { LANDING_ARM_NAMES, LANDING_TESTS } from "./landing";
 import {
+  buildGlossary,
+  buildSearchAi,
+  gscQueries,
+  type GlossarySection,
+  type RobotFetch,
+  type SearchAiSection,
+  type VisitReferral,
+} from "./search-ai";
+import {
   POSTHOG_FROM,
+  type GlossaryRead,
+  type LandingGroup,
   type PostHogResult,
   type SessionGroup,
   type SessionTags,
@@ -315,6 +332,12 @@ export interface TrafficPayload extends PageHead {
   audience: { dims: AudienceDim[] };
   /** `note`: what the dots can't hold for this range (finishers without a campaign tag). */
   quality: { dots: QualityDot[]; why: string | null; note: string | null };
+  /** The AI influencer pilot, its KPI table (influencers.ts). */
+  influencers: InfluencerSection;
+  /** Search engines and AI assistants: visits, landing pages, robot fetches, searches. */
+  searchAi: SearchAiSection;
+  /** The glossary's term pages: visits per term and day, and how many start the survey. */
+  glossary: GlossarySection;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -694,6 +717,19 @@ export function buildTraffic(input: {
   adsBy?: AdsBy | null;
   /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
+  /** Every short link with its clicks (fetchInfluencerLinks); null when it couldn't be read. */
+  shortLinks?: InfluencerLink[] | null;
+  /** The influencers' spend over the range (fetchInfluencerSpend); null when it couldn't be read. */
+  influencerSpend?: InfluencerSpend[] | null;
+  /** The range's visit-log rows with a referrer, AI source or ai_ campaign; null when unread. */
+  visitLog?: VisitReferral[] | null;
+  /** AI robots' fetches (ai_robot_fetch); null when unread. */
+  robots?: RobotFetch[] | null;
+  /** PostHog's search and AI visits by landing page, and the glossary's pages. */
+  landings?: PostHogResult<LandingGroup[]> | null;
+  glossary?: PostHogResult<GlossaryRead> | null;
+  /** Search Console's rows (search_console_daily), or why they could not be read. */
+  searchConsole?: { rows: Array<Record<string, unknown>> } | { why: string };
 }): TrafficPayload {
   const { facts, previous, ad, filters: f, today, now } = input;
   const scope = assessmentScope(f);
@@ -1754,6 +1790,60 @@ export function buildTraffic(input: {
     );
   }
 
+  // ---- the AI influencer pilot (Seedlane, from 30 Oct 2026)
+  const influencers = buildInfluencers({
+    to: facts.to,
+    subs,
+    starts: facts.starts.filter((st) => st.day >= facts.from && st.day <= facts.to),
+    startsOf: (keep) => (sourceSplitOk ? startsWhere(facts, scope, keep) : null),
+    startsWhy:
+      startsBlocked(scope, facts.from, facts.asOf) ?? (sourceSplitOk ? null : STARTS_BY_SOURCE),
+    visitsOf: (platform) =>
+      facts.visits
+        .filter(
+          (v) =>
+            v.day >= facts.from &&
+            v.day <= facts.to &&
+            (v.src ?? "").trim().toLowerCase() === platform
+        )
+        .reduce((n, v) => n + v.n, 0),
+    sessions: groups,
+    visitorsWhy:
+      vB ??
+      splitBlocked(f) ??
+      (!input.sessions
+        ? "PostHog was not read for this range."
+        : !input.sessions.ok
+          ? input.sessions.error
+          : null),
+    visitLog: input.visitLog ?? null,
+    from: facts.from,
+    links: input.shortLinks ?? null,
+    spend: input.influencerSpend ?? null,
+    filtered: allTrafficBlocked(f) !== null,
+    blocked: tablet,
+  });
+
+  // ---- Search & AI, and the glossary: of all traffic, so a narrowing filter blanks them
+  const allBlocked = allTrafficBlocked(f);
+  const searchAi = buildSearchAi({
+    from: facts.from,
+    to: facts.to,
+    blocked: allBlocked,
+    referrals: input.visitLog ?? null,
+    starts: facts.starts.filter((st) => st.day >= facts.from && st.day <= facts.to),
+    startsOf: (keep) => startsWhere(facts, scope, keep),
+    startsWhy: startsBlocked(scope, facts.from, facts.asOf),
+    landings: input.landings ?? null,
+    robots: input.robots ?? null,
+    queries: input.searchConsole
+      ? "why" in input.searchConsole
+        ? input.searchConsole
+        : { rows: gscQueries(input.searchConsole.rows) }
+      : { why: "Search Console was not read for this range." },
+  });
+  const glossary = buildGlossary({ blocked: allBlocked, read: input.glossary ?? null });
+
   return {
     ...pageHead,
     launched: on,
@@ -1785,6 +1875,9 @@ export function buildTraffic(input: {
         (dots.length ? null : "No Google Ads campaign had clicks in this range."),
       note: qualityNote,
     },
+    influencers,
+    searchAi,
+    glossary,
   };
 }
 

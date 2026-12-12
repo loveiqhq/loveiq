@@ -76,6 +76,28 @@ once per page load before an answer) and the shares of them who answered it and 
 all (`consent_banner_answer`, its `choice`). Traffic shows each search ad
 as searchers see it, with its keywords' spend, cost per survey, payment rate and revenue per survey.
 
+Traffic's AI influencer section is the pilot's KPI table (Seedlane, from 30 Oct
+2026; [`influencers.ts`](../features/admin/server/ap/influencers.ts)): one row per influencer
+(utm_campaign `ai_<name>`), or one per platform and placement, which the link's code (utm_term)
+finds in `short_link`. Its short-link clicks are each link's running count, for the links made by
+the range's last day; its visitors are each platform's counted visits, split by PostHog's visits
+from that platform. The cost columns show only once `marketing_spend` holds spend for a channel
+`ai_<name>` in the range.
+
+Its counted visits column is the visit log's own count (`funnel_event`, `utm_campaign`), complete only
+from 4 Dec 2026, when the log began keeping the campaign and the referring site: a range that starts
+earlier leaves it blank.
+
+Traffic's Search & AI section ([`search-ai.ts`](../features/admin/server/ap/search-ai.ts)) shows AI
+visits (a `utm_source` of chatgpt.com or another AI name, or a referrer matching `AI_HOST`) and search
+visits (`SEARCH_HOST`) from the visit log by host, with the survey starts and finishes of the same
+hosts; the landing pages of those visits from PostHog (the log keeps no page); AI-robot fetches per
+page and robot per week from `ai_robot_fetch` (never a visit); Google searches from the Search Console
+reader (`search_console_daily`); and a KPI line of AI visits and robot fetches per week. An untagged
+ChatGPT visit with no referrer reads as Direct and is not guessed. The Glossary block beside it reads
+PostHog's `$pageview` on `/glossary/<term>` (the visit log keeps no page) for views and visits per
+term and day, and the share of visits that began on a term and started the survey in the same visit.
+
 Emails (Marcus's board, LoveIQ Sync 5 Nov 2026) lists every email we send with its test versions
 under it: sent, delivered, bounced, opened, clicked, unsubscribed and its goal reached within 7
 days. The registry in `features/admin/server/ap/email-registry.ts` says how each email is counted:

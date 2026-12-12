@@ -16,7 +16,7 @@ import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 
 import { windowOf } from "./filters";
-import { OWN_HOST } from "./referrers";
+import { AI_HOST, inHogql, OWN_HOST, SEARCH_HOST } from "./referrers";
 import { teamUserIds } from "./team";
 
 export const POSTHOG_FROM = "2026-08-23";
@@ -1166,4 +1166,114 @@ export async function fetchVisitAudience(
     }
   }
   return { ok: true, value: out };
+}
+
+/** A page path from a visit's first address: "/" for the home page. */
+const PATH_OF =
+  "if(extract(url, '^https?://[^/]+(/[^?#]*)') = '', '/', extract(url, '^https?://[^/]+(/[^?#]*)'))";
+
+/** Visits that carried the same tags and landed on the same page. */
+export interface LandingGroup extends SessionTags {
+  path: string;
+}
+
+/**
+ * The live site's visits that came from a search engine or an AI assistant (by tag or, on an
+ * untagged visit, referrer; `aiSources` are the utm_source names classifySource reads as AI),
+ * grouped by the page their first view landed on. Narrowed in the query, so a page that names a
+ * reader (a report's token) does not fill the row cap.
+ */
+export async function fetchSearchAiLandings(
+  from: string,
+  to: string,
+  aiSources: readonly string[]
+): Promise<PostHogResult<LandingGroup[]>> {
+  const names = aiSources.map((s) => `'${s.replaceAll("'", "")}'`).join(", ");
+  const q = `
+    SELECT src, med, ads, fb, ${REF}, path, count() AS n
+    FROM (
+      SELECT ${TAGS}, ${PATH_OF} AS path
+      FROM (${firstViews(from, to, await notStaff())})
+    )
+    WHERE match(r, '${inHogql(AI_HOST)}') OR match(r, '${inHogql(SEARCH_HOST)}')
+       OR src IN (${names}) OR med = 'organic'
+    GROUP BY src, med, ads, fb, r, path
+    ORDER BY n DESC
+    LIMIT 5000`;
+  const r = await rows(q, 5000);
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    value: r.value.map(([src, med, ads, fb, ref, path, n]) => ({
+      ...tagsOf(src, med, ads, fb, ref),
+      path: String(path),
+      sessions: Number(n) || 0,
+    })),
+  };
+}
+
+/** The glossary's pages, as PostHog reads them. */
+export interface GlossaryRead {
+  /** Page views and the visits that viewed the term, per Berlin day. */
+  views: Array<{ day: string; slug: string; views: number; visits: number }>;
+  /** Visits whose first page was the term, and those that started the survey in that visit. */
+  firsts: Array<{ day: string; slug: string; visits: number; started: number }>;
+}
+
+/**
+ * Glossary term pages (/glossary/<slug>) from PostHog's page views on the live site, the team's
+ * own people left out: views per term and day, and per term and day the visits that began on it
+ * and whether the survey was started (survey_started) in that same visit.
+ */
+export async function fetchGlossary(
+  from: string,
+  to: string
+): Promise<PostHogResult<GlossaryRead>> {
+  const { since, until } = windowOf({ from, to });
+  const range = `properties.$host = '${HOST}' AND timestamp >= ${at(since)} AND timestamp < ${at(until)}${await notStaff()}`;
+  const slug = "'^/glossary/([^/?#]+)'";
+  const viewsQ = `
+    SELECT toString(toDate(toTimeZone(timestamp, 'Europe/Berlin'))) AS d,
+           extract(properties.$pathname, ${slug}) AS slug,
+           count() AS views, uniqExact($session_id) AS visits
+    FROM events
+    WHERE event = '$pageview' AND properties.$pathname LIKE '/glossary/%' AND ${range}
+    GROUP BY d, slug
+    ORDER BY d, views DESC
+    LIMIT 5000`;
+  const firstsQ = `
+    SELECT d, slug, count() AS visits, countIf(started > 0) AS started
+    FROM (
+      SELECT $session_id AS sid,
+             toString(toDate(toTimeZone(minIf(timestamp, event = '$pageview'), 'Europe/Berlin'))) AS d,
+             extract(argMinIf(properties.$pathname, timestamp, event = '$pageview'), ${slug}) AS slug,
+             countIf(event = 'survey_started') AS started
+      FROM events
+      WHERE event IN ('$pageview', 'survey_started') AND $session_id != '' AND ${range}
+      GROUP BY sid
+      HAVING slug != ''
+    )
+    GROUP BY d, slug
+    ORDER BY d, visits DESC
+    LIMIT 5000`;
+  const [v, f] = await Promise.all([rows(viewsQ, 5000), rows(firstsQ, 5000)]);
+  if (!v.ok) return v;
+  if (!f.ok) return f;
+  return {
+    ok: true,
+    value: {
+      views: v.value.map(([day, s, views, visits]) => ({
+        day: String(day).slice(0, 10),
+        slug: String(s),
+        views: Number(views) || 0,
+        visits: Number(visits) || 0,
+      })),
+      firsts: f.value.map(([day, s, visits, started]) => ({
+        day: String(day).slice(0, 10),
+        slug: String(s),
+        visits: Number(visits) || 0,
+        started: Number(started) || 0,
+      })),
+    },
+  };
 }

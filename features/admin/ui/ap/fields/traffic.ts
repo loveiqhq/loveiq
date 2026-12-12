@@ -4,7 +4,7 @@
  * traffic. Every query was run read-only for 21 Sep – 20 Oct 2026 and matched the page's own
  * figure at "Last 30 days" (the checks are recorded with the change that wrote them).
  */
-import { inHogql, OWN_HOST } from "@features/admin/server/ap/referrers";
+import { AI_HOST, inHogql, OWN_HOST, SEARCH_HOST } from "@features/admin/server/ap/referrers";
 
 import type { FieldRegistry, FieldTable } from "./types";
 import { EMAIL_LINKS_TAGGED_FROM } from "@shared/emails/email-link";
@@ -528,6 +528,117 @@ SELECT lower(f.j->>'utm_campaign') AS campaign, lower(f.j->>'utm_term') AS keywo
 );
 
 // ---------------------------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------------------------
+// The AI influencer pilot (Seedlane, from 30 Oct 2026): what its table reads beyond the above.
+
+const AI_LINKS: FieldTable = {
+  source: "production",
+  table: "short_link",
+  columns: "code, influencer, platform, placement, clicks, created_at",
+  filters:
+    "None: clicks are of all traffic, so a source, device, tier or visitor filter leaves them blank.",
+  watch:
+    "Seedlane makes the links through /api/short-links (from 30 Oct 2026). Its notes on each link (meta) can name a person and are never read here.",
+};
+
+const AI_SPEND_TABLE: FieldTable = {
+  source: "production",
+  table: "marketing_spend",
+  columns: "date, channel, spend_eur",
+  filters:
+    "None: spend is an influencer's whole cost, so a source, device, tier or visitor filter hides it.",
+  watch:
+    "Empty until the team records the pilot's costs: one row per day, its channel ai_ and the influencer's name (ai_nora).",
+};
+
+const AI_FINISHERS = `ai AS (
+  -- The finishers an AI influencer's link brought: utm_campaign ai_ and the influencer's name.
+  SELECT f.id, substr(lower(trim(f.j->>'utm_campaign')), 4) AS influencer
+    FROM finishers f
+   WHERE lower(trim(f.j->>'utm_campaign')) ~ '^ai_[a-z0-9_]{2,30}$'
+)`;
+
+const AI_SPEND = `spend AS (
+  -- What the team recorded for each influencer on the range's days.
+  SELECT substr(lower(trim(channel)), 4) AS influencer, sum(spend_eur) AS spend
+    FROM marketing_spend
+   WHERE lower(trim(channel)) ~ '^ai_[a-z0-9_]{2,30}$' AND date BETWEEN :from AND :to
+   GROUP BY 1
+)`;
+
+/** Each platform's counted visits, then PostHog's split of them by campaign and link code. */
+const AI_VISITORS = `-- Part 1, production (SQL): each platform's visits in the range, counted by the visit log.
+SELECT lower(trim(utm_source)) AS platform, count(*) AS visits
+  FROM funnel_event
+ WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start'
+   AND day BETWEEN :from AND :to AND coalesce(trim(utm_source), '') <> ''
+ GROUP BY 1;
+
+-- Part 2, PostHog (HogQL): PostHog's visits by platform, campaign and link code (utm_term). An
+-- influencer's visitors on a platform are part 1's visits × its visits here ÷ all of the
+-- platform's visits here; short_link says where each code sits.
+SELECT src, camp, term, count() AS visits
+  FROM (SELECT lower(extract(url, '[?&]utm_source=([^&#]*)')) AS src,
+               lower(extract(url, '[?&]utm_campaign=([^&#]*)')) AS camp,
+               lower(extract(url, '[?&]utm_term=([^&#]*)')) AS term
+          FROM (${FIRST_VIEWS}))
+ WHERE src != ''
+ GROUP BY src, camp, term
+ ORDER BY visits DESC`;
+
+// ---------------------------------------------------------------------------------------------
+// Search & AI, and the glossary (Traffic): what their tables read.
+
+const SEARCH_AI_HOSTS = `-- The kinds (search engines: referrers.ts SEARCH_HOST; AI assistants: AI_HOST, plus utm_source
+-- chatgpt.com and the other AI names) are the page's rules; this reads the visit log's rows.
+v AS (
+  SELECT day, lower(trim(coalesce(utm_source, ''))) AS src, lower(coalesce(referrer_host, '')) AS ref, utm_campaign
+    FROM funnel_event
+   WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
+     AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+)`;
+
+// The page's own rules (referrers.ts), written into the queries: Postgres reads them as they are.
+const SEARCH_AI_SEARCH_RE = `'${SEARCH_HOST}'`;
+const SEARCH_AI_AI_RE = `'${AI_HOST}'`;
+
+const ROBOT_TABLE: FieldTable = {
+  source: "production",
+  table: "ai_robot_fetch",
+  columns: "day, robot, path, fetches",
+  filters:
+    "None: robot fetches are of all traffic, so a source, device, tier or visitor filter leaves them blank.",
+  watch:
+    "Counted from 4 Dec 2026, per Berlin day, robot and page. A page that names one reader (a report's token) counts under its prefix only (/report/*). A robot is never a visit.",
+};
+
+const GSC_TABLE: FieldTable = {
+  source: "gsc",
+  table: "search_console_daily",
+  columns: "date, query, clicks, impressions, position",
+  filters: "None: Search Console is of all of Google Search, so a filter leaves it blank.",
+  watch:
+    "Read live from Search Console; its days are Pacific time and its last two or three days still fill in. Rare searches are left out to protect searchers' privacy, so the rows add up to less than the site's totals.",
+};
+
+const GLOSSARY_FIRST = `-- Part 2, PostHog (HogQL): visits that began on a glossary term page, and whether the survey was
+-- started in that same visit.
+${HOGQL_WINDOW}
+SELECT slug, count() AS visits, countIf(started > 0) AS started, started / visits AS rate
+  FROM (
+    SELECT $session_id AS sid,
+           extract(argMinIf(properties.$pathname, timestamp, event = '$pageview'), '^/glossary/([^/?#]+)') AS slug,
+           countIf(event = 'survey_started') AS started
+      FROM events
+     WHERE event IN ('$pageview', 'survey_started') AND properties.$host = 'www.loveiq.org' AND $session_id != ''
+       AND timestamp >= toDateTime(':from', 'Europe/Berlin')
+       AND timestamp < toDateTime(':to', 'Europe/Berlin') + INTERVAL 1 DAY
+       AND person_id NOT IN (SELECT person_id FROM events WHERE $session_id IN :team_visits)
+     GROUP BY sid
+    HAVING slug != '')
+ GROUP BY slug
+ ORDER BY visits DESC`;
 
 const ratio = (num: string, den: string, mult?: string) => ({
   num,
@@ -1922,5 +2033,393 @@ SELECT lower(f.j->>'utm_campaign') AS campaign, count(DISTINCT f.id) AS finished
  GROUP BY 1 ORDER BY 2 DESC`
     ),
     related: ["traffic.qualityX", "traffic.cac", "traffic.clickToPaid"],
+  },
+  // ---- AI influencers (Seedlane's pilot): the table's own figures. Its survey starts, completes
+  // and revenue are the cards above, counted for each influencer.
+  "traffic.aiClicks": {
+    label: "Short-link clicks",
+    what: "How many times people opened an AI influencer's short links (loveiq.org and a seven-character code). It is the pilot's first step, before the visit.",
+    good: "up",
+    stat: "Count",
+    per: "per click on a short link",
+    formula: { num: "Clicks on the influencer's short links made by the range's last day" },
+    caveat:
+      "A link keeps a running count, not the day of each click, so this counts every click so far and doesn't follow the dates. Link previews, our own checks and requests without a browser aren't counted. A long tagged link has no count: its people show under Visitors. Blank under a source, device, tier or visitor filter.",
+    tables: [AI_LINKS],
+    query: {
+      lang: "SQL",
+      text: `-- Every short link made by the range's last day, with its clicks so far.
+SELECT influencer, platform, placement, count(*) AS links, sum(clicks) AS clicks
+  FROM short_link
+ WHERE created_at < (:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin'
+ GROUP BY 1, 2, 3
+ ORDER BY 1, 2, 3`,
+    },
+    related: ["traffic.aiVisitors"],
+  },
+  "traffic.aiVisitors": {
+    label: "Visitors",
+    what: "How many visitors an AI influencer's links brought in the range. Each platform's visits are counted, and PostHog's visits from that platform show which influencer and link they came through.",
+    good: "up",
+    stat: "Count (an estimated split)",
+    per: "per visitor (one per browser per day)",
+    formula: {
+      num: "The platform's counted visits × the influencer's share of PostHog's visits from that platform",
+    },
+    caveat:
+      "PostHog records only part of the visits, so the split is an estimate (\"Sample split\"); each platform's total is a count. A platform PostHog saw no visit from can't be split, so its rows are blank. Blank under a source, device, tier or visitor filter, and in ranges before 23 Aug 2026.",
+    tables: [
+      T.visits(),
+      T.posthog("$current_url (utm_source, utm_campaign and utm_term of each visit's first page)"),
+      AI_LINKS,
+    ],
+    query: { lang: "SQL", text: AI_VISITORS },
+    related: ["traffic.aiClicks", "traffic.visitors"],
+  },
+  "traffic.aiPayments": {
+    label: "Payments",
+    what: "How many purchases the people an influencer's links brought have made so far. Two purchases by one person count twice.",
+    good: "up",
+    stat: "Count",
+    per: "per purchase",
+    formula: { num: "Real sales on the reports of the influencer's finished surveys, so far" },
+    caveat: `${SO_FAR} Free reports (€0) and test payments aren't sales. ${STAFF}`,
+    tables: [T.subs(), T.pay()],
+    query: sql(
+      [FINISHERS, SALES, AI_FINISHERS],
+      `SELECT a.influencer, count(*) AS payments, sum(s.amount) AS revenue
+  FROM sales s
+  JOIN ai a ON a.id = s.sid
+ GROUP BY 1
+ ORDER BY 1`
+    ),
+    related: ["traffic.revenue", "traffic.aiCostPerPayment"],
+  },
+  "traffic.aiSpend": {
+    label: "Spend",
+    what: "What an AI influencer cost over the range, as the team recorded it (Seedlane's fee, a promoted post). The cost columns show only once some spend is recorded.",
+    stat: "Sum",
+    per: "per influencer, over the range",
+    formula: { num: "Spend recorded for the influencer on the range's days" },
+    caveat:
+      "Recorded by hand, one row per day and influencer: a fee recorded on one day counts only in ranges that hold that day. Hidden under a source, device, tier or visitor filter, as it is the influencer's whole cost.",
+    tables: [AI_SPEND_TABLE],
+    query: sql([AI_SPEND], "SELECT influencer, spend FROM spend ORDER BY 1"),
+    related: ["traffic.aiCostPerComplete", "traffic.aiCostPerPayment"],
+  },
+  "traffic.aiCostPerComplete": {
+    label: "Cost / complete",
+    what: "An influencer's spend for each finished survey their links brought.",
+    good: "down",
+    stat: "Average (ratio of sums)",
+    per: "per finished survey",
+    formula: ratio("The influencer's spend", "The influencer's finished surveys"),
+    caveat: `Blank for an influencer with no spend recorded or no finished survey. ${STAFF}`,
+    tables: [AI_SPEND_TABLE, T.subs()],
+    query: sql(
+      [FINISHERS, AI_FINISHERS, AI_SPEND],
+      `SELECT s.influencer, s.spend, count(a.id) AS completes,
+       round(s.spend / nullif(count(a.id), 0), 2) AS cost_per_complete
+  FROM spend s
+  LEFT JOIN ai a ON a.influencer = s.influencer
+ GROUP BY s.influencer, s.spend
+ ORDER BY 1`
+    ),
+    related: ["traffic.aiSpend", "traffic.completes"],
+  },
+  "traffic.aiCostPerPayment": {
+    label: "Cost / payment",
+    what: "An influencer's spend for each purchase made by the people their links brought.",
+    good: "down",
+    stat: "Average (ratio of sums)",
+    per: "per purchase",
+    formula: ratio("The influencer's spend", "Payments"),
+    caveat: `${SO_FAR} Blank for an influencer with no spend recorded or no purchase.`,
+    tables: [AI_SPEND_TABLE, T.subs(), T.pay()],
+    query: sql(
+      [FINISHERS, SALES, AI_FINISHERS, AI_SPEND],
+      `SELECT s.influencer, s.spend, count(x.sid) AS payments,
+       round(s.spend / nullif(count(x.sid), 0), 2) AS cost_per_payment
+  FROM spend s
+  LEFT JOIN (SELECT a.influencer, sa.sid FROM sales sa JOIN ai a ON a.id = sa.sid) x
+    ON x.influencer = s.influencer
+ GROUP BY s.influencer, s.spend
+ ORDER BY 1`
+    ),
+    related: ["traffic.aiSpend", "traffic.aiPayments"],
+  },
+
+  // ---- AI influencers: counted visits (from 4 Dec 2026)
+  "traffic.aiVisits": {
+    label: "Counted visits",
+    what: "How many visits an AI influencer's links brought, counted by our own visit log. It is exact, where Visitors is an estimate, but it covers only days from 4 Dec 2026.",
+    good: "up",
+    stat: "Count",
+    per: "per visit (one per browser per day)",
+    formula: { num: "Visit-log rows whose utm_campaign is ai_ and the influencer's name" },
+    caveat:
+      "The visit log keeps the link's campaign only from 4 Dec 2026, so a range that starts earlier leaves this blank rather than count part of it. One browser counts once a day. Pay to start's visits and our own probes are left out; the log names nobody, so the team's own visits can't be taken out of it. Blank under a source, device, tier or visitor filter.",
+    tables: [T.visits()],
+    query: {
+      lang: "SQL",
+      text: `-- Only complete for a range starting 4 Dec 2026 or later.
+SELECT substr(lower(trim(utm_campaign)), 4) AS influencer, count(*) AS visits
+  FROM funnel_event
+ WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
+   AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+   AND lower(trim(coalesce(utm_campaign, ''))) ~ '^ai_[a-z0-9_]{2,30}$'
+ GROUP BY 1
+ ORDER BY 1`,
+    },
+    related: ["traffic.aiVisitors", "traffic.aiClicks"],
+  },
+  // ---- Search & AI
+  "traffic.searchAi": {
+    label: "Search & AI",
+    what: "Where search engines and AI assistants send people to the site, which pages those people land on, which pages AI robots read, and what people search for on Google.",
+    stat: "Counts",
+    per: "per visit, per robot fetch and per search",
+    formula: {
+      num: "Visits from a search engine or an AI assistant, and robot fetches, each counted as its own table says",
+    },
+    caveat:
+      "AI is a visit tagged utm_source chatgpt.com (or another AI name) or arriving from an AI assistant's site; search is a visit arriving from a search engine's. An AI assistant's visit that arrives with no referrer and no tag (ChatGPT often does) reads as Direct: we can't tell it from any other, so it isn't guessed. The visit log keeps the referring site only from 4 Dec 2026: earlier days show these visits under their old channel. Robot fetches are not visits and are counted from 4 Dec 2026. Blank under a source, device, tier or visitor filter.",
+    tables: [T.visits(), ROBOT_TABLE, GSC_TABLE],
+    query: {
+      lang: "SQL",
+      text: `WITH ${SEARCH_AI_HOSTS}
+SELECT CASE WHEN src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexity', 'claude.ai')
+              OR (src = '' AND ref ~ ${SEARCH_AI_AI_RE}) THEN 'AI'
+            WHEN src = '' AND ref ~ ${SEARCH_AI_SEARCH_RE} THEN 'Search' END AS kind,
+       coalesce(nullif(src, ''), regexp_replace(ref, '^www\\.', '')) AS host, count(*) AS visits
+  FROM v
+ WHERE src <> '' OR ref <> ''
+ GROUP BY 1, 2
+ ORDER BY visits DESC`,
+    },
+    related: ["traffic.saVisits", "traffic.saLanding", "traffic.saRobotFetches"],
+  },
+  "traffic.aiVisitsWeek": {
+    label: "AI visits per week",
+    what: "How many visits a week come from an AI assistant: a link tagged utm_source chatgpt.com or another AI name, or a click from an AI assistant's own site.",
+    good: "up",
+    stat: "Count (average per week)",
+    per: "per visit (one per browser per day), per 7 days",
+    formula: { num: "AI visits in the range × 7", den: "Days in the range (from 4 Dec 2026)" },
+    caveat:
+      "Counted over the days of the range from 4 Dec 2026 on, when the visit log began keeping the referring site; a range that ends before then is blank. ChatGPT visits that arrive with no referrer and no tag read as Direct, so this is a floor.",
+    tables: [T.visits()],
+    query: {
+      lang: "SQL",
+      text: `WITH ${SEARCH_AI_HOSTS}
+SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-04') + 1), 1) AS ai_visits_per_week
+  FROM v
+ WHERE day >= DATE '2026-12-04'
+   AND (src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexity', 'claude.ai')
+        OR (src = '' AND ref ~ ${SEARCH_AI_AI_RE}))`,
+    },
+    related: ["traffic.searchAi", "traffic.robotFetchesWeek"],
+  },
+  "traffic.robotFetchesWeek": {
+    label: "AI-robot fetches per week",
+    what: "How many times a week AI robots (GPTBot, ClaudeBot, PerplexityBot and the others) fetched a page of ours. It shows how much the AI tools read the site, before anyone asks them about it.",
+    good: "up",
+    stat: "Count (average per week)",
+    per: "per fetch, per 7 days",
+    formula: { num: "Robot fetches in the range × 7", den: "Days in the range (from 4 Dec 2026)" },
+    caveat:
+      "A robot fetch is not a visit and is never counted as one. Counted from 4 Dec 2026; a range that ends before then is blank.",
+    tables: [ROBOT_TABLE],
+    query: {
+      lang: "SQL",
+      text: `SELECT round(sum(fetches) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-04') + 1), 1) AS fetches_per_week
+  FROM ai_robot_fetch
+ WHERE day BETWEEN greatest(:from::date, DATE '2026-12-04') AND :to`,
+    },
+    related: ["traffic.searchAi", "traffic.saRobotFetches"],
+  },
+  "traffic.saVisits": {
+    label: "Visits",
+    what: "How many visits came from this search engine or AI assistant.",
+    good: "up",
+    stat: "Count",
+    per: "per visit (one per browser per day)",
+    formula: { num: "Visit-log rows from the site, by its tag or (untagged) its referring site" },
+    caveat:
+      "From 4 Dec 2026 the visit log keeps the referring site; earlier days show these visits under their old channel, so a range that starts earlier undercounts. An untagged AI visit with no referrer reads as Direct. One browser counts once a day; our own probes and pay to start's visits are left out.",
+    tables: [T.visits()],
+    query: {
+      lang: "SQL",
+      text: `WITH ${SEARCH_AI_HOSTS}
+SELECT coalesce(nullif(src, ''), regexp_replace(ref, '^www\\.', '')) AS host, count(*) AS visits
+  FROM v
+ WHERE src <> '' OR ref <> ''
+ GROUP BY 1
+ ORDER BY visits DESC`,
+    },
+    related: ["traffic.saStarts", "traffic.saFinished"],
+  },
+  "traffic.saStarts": {
+    label: "Survey starts",
+    what: "How many surveys were started by people who came from this search engine or AI assistant (the survey keeps the referring site of the first page).",
+    good: "up",
+    stat: "Count",
+    per: "per survey start",
+    formula: { num: "Survey starts in the range from this site" },
+    caveat:
+      "Starts are matched to the site by the survey's own tracker, not to the visit, so the two columns are not a rate. An unfinished start keeps its source only while its draft does (30 days). The team's own runs are left out. Blank under the filters, as Survey starts is.",
+    tables: [T.starts(), T.subs()],
+    query: sql([STARTS], "SELECT count(*) AS survey_starts FROM starts"),
+    related: ["traffic.starts", "traffic.saFinished"],
+  },
+  "traffic.saFinished": {
+    label: "Finished",
+    what: "How many of those starts were finished surveys.",
+    good: "up",
+    stat: "Count",
+    per: "per finished survey",
+    formula: { num: "Survey starts in the range from this site that were finished" },
+    caveat:
+      "Of the starts in the range, so a survey started in the range and finished later is counted when it finishes. The team's own surveys are left out.",
+    tables: [T.starts(), T.subs()],
+    query: sql([STARTS], "SELECT count(*) FILTER (WHERE finished) AS finished FROM starts"),
+    related: ["traffic.saStarts", "traffic.completes"],
+  },
+  "traffic.saLanding": {
+    label: "Landing pages",
+    what: "Which pages people from a search engine or an AI assistant land on first, by PostHog's visits.",
+    good: "up",
+    stat: "Count and share",
+    per: "per visit",
+    formula: {
+      num: "PostHog's visits from the kind of source that began on the page",
+      den: "All of that kind's PostHog visits",
+    },
+    caveat:
+      "PostHog records only part of the visits (from 23 Aug 2026), so the counts are a sample; the share is what to read. The visit log keeps no page. A page that names a reader shows as its route (/report/*). The team's own people are left out.",
+    tables: [T.posthog("$session_id, $current_url, $referring_domain, $pathname, timestamp")],
+    query: {
+      lang: "HogQL",
+      text: `${HOGQL_WINDOW}
+SELECT if(extract(url, '^https?://[^/]+(/[^?#]*)') = '', '/', extract(url, '^https?://[^/]+(/[^?#]*)')) AS page,
+       count() AS visits
+  FROM (SELECT ${TAGS}, url FROM (${FIRST_VIEWS}))
+ WHERE match(if(src = '' AND med = '' AND ads = 0 AND fb = 0, ref, ''), '${inHogql(SEARCH_HOST)}')
+    OR match(if(src = '' AND med = '' AND ads = 0 AND fb = 0, ref, ''), '${inHogql(AI_HOST)}')
+    OR src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexity', 'claude.ai') OR med = 'organic'
+ GROUP BY page
+ ORDER BY visits DESC
+ LIMIT 10`,
+    },
+    related: ["traffic.searchAi", "traffic.saVisits"],
+  },
+  "traffic.saRobotFetches": {
+    label: "AI-robot fetches",
+    what: "How many times each AI robot fetched each page, per week: which of our pages the AI tools read.",
+    good: "up",
+    stat: "Count",
+    per: "per fetch",
+    formula: { num: "Robot fetches of the page (or by the robot) in the week" },
+    caveat:
+      "Counted from 4 Dec 2026, per Berlin day; weeks start on Monday and the first and last may be part weeks. A robot fetch is never a visit. A report link counts as /report/* so no reader's token is stored.",
+    tables: [ROBOT_TABLE],
+    query: {
+      lang: "SQL",
+      text: `SELECT date_trunc('week', day)::date AS week, robot, path, sum(fetches) AS fetches
+  FROM ai_robot_fetch
+ WHERE day BETWEEN :from AND :to
+ GROUP BY 1, 2, 3
+ ORDER BY week, fetches DESC`,
+    },
+    related: ["traffic.robotFetchesWeek", "traffic.searchAi"],
+  },
+  "traffic.saQueryClicks": {
+    label: "Google searches",
+    what: "What people searched on Google before clicking through to the site: the clicks, how often the site was shown, and its average position in the results (1 is the top).",
+    good: "up",
+    stat: "Sum (position: average weighted by times shown)",
+    per: "per search",
+    formula: { num: "Search Console clicks, shown count and position of each search in the range" },
+    caveat:
+      "From Search Console, not our visit log: these are clicks on Google, whether or not the visit was then counted. Rare searches are left out to protect searchers' privacy. Its days are Pacific time and the last two or three still fill in.",
+    tables: [GSC_TABLE],
+    query: {
+      lang: "SQL",
+      text: `-- Read live from Search Console (searchAnalytics.query), shown here as the catalog's table.
+SELECT query, sum(clicks) AS clicks, sum(impressions) AS impressions,
+       round(sum(position * impressions) / nullif(sum(impressions), 0), 1) AS position
+  FROM search_console_daily
+ WHERE date BETWEEN :from AND :to
+ GROUP BY query
+ ORDER BY clicks DESC, impressions DESC
+ LIMIT 10`,
+    },
+    related: ["traffic.searchAi"],
+  },
+  // ---- The glossary
+  "traffic.glossary": {
+    label: "Glossary",
+    what: "Visits to the glossary's term pages (/glossary/<term>), and how many of the people who began their visit on one went on to start the survey.",
+    stat: "Counts and shares",
+    per: "per page view and per visit",
+    formula: {
+      num: "Page views and visits of the term pages; visits that began on one and started the survey",
+    },
+    caveat:
+      "Read from PostHog, because the visit log keeps no page: it records only part of the visits (from 23 Aug 2026), so the counts are a sample and the rate is what to read. The team's own people are left out. Blank under a source, device, tier or visitor filter.",
+    tables: [T.posthog("$session_id, $pathname, $host, event (survey_started), timestamp")],
+    query: {
+      lang: "HogQL",
+      text: `${HOGQL_WINDOW}
+SELECT toDate(toTimeZone(timestamp, 'Europe/Berlin')) AS day, extract(properties.$pathname, '^/glossary/([^/?#]+)') AS term,
+       count() AS page_views, uniqExact($session_id) AS visits
+  FROM events
+ WHERE event = '$pageview' AND properties.$host = 'www.loveiq.org' AND properties.$pathname LIKE '/glossary/%'
+   AND timestamp >= toDateTime(':from', 'Europe/Berlin')
+   AND timestamp < toDateTime(':to', 'Europe/Berlin') + INTERVAL 1 DAY
+   AND person_id NOT IN (SELECT person_id FROM events WHERE $session_id IN :team_visits)
+ GROUP BY day, term
+ ORDER BY day, page_views DESC`,
+    },
+    related: ["traffic.glossaryViews", "traffic.glossaryStart"],
+  },
+  "traffic.glossaryViews": {
+    label: "Glossary views and visits",
+    what: "How many times a glossary term page was viewed, and how many visits viewed it (a visit that opens several terms counts once per term, and once in a day's total only if it viewed one).",
+    good: "up",
+    stat: "Count",
+    per: "per page view, and per visit",
+    formula: { num: "$pageview events on /glossary/<term>; distinct PostHog sessions among them" },
+    caveat:
+      "PostHog's sample of the visits. A day's visits add the terms' visits, so a visit that viewed two terms is in both rows.",
+    tables: [T.posthog("$session_id, $pathname, $host, timestamp")],
+    query: {
+      lang: "HogQL",
+      text: `${HOGQL_WINDOW}
+SELECT count() AS page_views, uniqExact($session_id) AS visits
+  FROM events
+ WHERE event = '$pageview' AND properties.$host = 'www.loveiq.org' AND properties.$pathname LIKE '/glossary/%'
+   AND timestamp >= toDateTime(':from', 'Europe/Berlin')
+   AND timestamp < toDateTime(':to', 'Europe/Berlin') + INTERVAL 1 DAY
+   AND person_id NOT IN (SELECT person_id FROM events WHERE $session_id IN :team_visits)`,
+    },
+    related: ["traffic.glossary", "traffic.glossaryStart"],
+  },
+  "traffic.glossaryStart": {
+    label: "Started the survey, by first page",
+    what: "Of the visits whose first page was a glossary term, the share that started the survey in that same visit. It shows whether the glossary brings people to the survey.",
+    good: "up",
+    stat: "Share",
+    per: "per visit that began on a term page",
+    formula: {
+      num: "Visits that began on the term and had a survey_started in the same visit",
+      den: "Visits that began on the term",
+      mult: "100",
+    },
+    caveat:
+      "PostHog's sample of the visits. A start on a later visit, or after the browser's session ended, isn't counted, so this is a floor. It is per visit (a PostHog session), not per person.",
+    tables: [T.posthog("$session_id, $pathname, $host, event (survey_started), timestamp")],
+    query: { lang: "HogQL", text: GLOSSARY_FIRST },
+    related: ["traffic.glossary", "traffic.glossaryViews"],
   },
 };

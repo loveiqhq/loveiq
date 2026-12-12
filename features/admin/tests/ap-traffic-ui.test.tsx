@@ -427,6 +427,96 @@ const payload: TrafficPayload = {
     ],
     why: null,
   },
+  influencers: {
+    byInfluencer: {
+      sample: true,
+      note: "Short-link clicks: every click so far on the links made by the last day of the range.",
+      columns: [
+        { label: "Influencer", unit: "text" },
+        { label: "Short-link clicks", unit: "count", info: "traffic.aiClicks" },
+        { label: "Visitors", unit: "count", info: "traffic.aiVisitors" },
+        { label: "Survey starts", unit: "count", info: "traffic.starts" },
+        { label: "Completes", unit: "count", info: "traffic.completes" },
+        { label: "Payments", unit: "count", info: "traffic.aiPayments" },
+        { label: "Revenue", unit: "eur", digits: 2, info: "traffic.revenue" },
+      ],
+      rows: [
+        { label: "Mila", values: [5, 4, 2, 1, 1, 1.99] },
+        { label: "Nora", values: [50, 15, 6, 3, 2, 31.98] },
+      ],
+    },
+    byPlacement: {
+      sample: true,
+      note: "Other link: a long tagged link, or a code we don't know.",
+      columns: [
+        { label: "Influencer, platform and placement", unit: "text" },
+        { label: "Short-link clicks", unit: "count", info: "traffic.aiClicks" },
+        { label: "Visitors", unit: "count", info: "traffic.aiVisitors" },
+        { label: "Survey starts", unit: "count", info: "traffic.starts" },
+        { label: "Completes", unit: "count", info: "traffic.completes" },
+        { label: "Payments", unit: "count", info: "traffic.aiPayments" },
+        { label: "Revenue", unit: "eur", digits: 2, info: "traffic.revenue" },
+      ],
+      rows: [
+        { label: "Mila · Instagram · Comment", values: [5, 4, 2, 1, 1, 1.99] },
+        { label: "Nora · Instagram · Bio", values: [40, 12, 6, 2, 2, 31.98] },
+        { label: "Nora · TikTok · DM", values: [10, 3, 0, 1, 0, 0] },
+      ],
+    },
+    empty: false,
+    blocked: null,
+  },
+  searchAi: {
+    blocked: null,
+    kpis: { aiVisitsPerWeek: 12.5, robotFetchesPerWeek: null },
+    kpiNote: "Counted over 4 Dec to 10 Dec.",
+    visits: {
+      why: null,
+      table: {
+        columns: [
+          { label: "Where from", unit: "text" },
+          { label: "Visits", unit: "count", info: "traffic.saVisits" },
+          { label: "Survey starts", unit: "count", info: "traffic.saStarts" },
+          { label: "Finished", unit: "count", info: "traffic.saFinished" },
+        ],
+        rows: [{ label: "google.com · Search", values: [40, 6, 3] }],
+        note: "From 4 Dec 2026 the visit log keeps the referring site.",
+      },
+    },
+    landingsAi: { table: null, why: "PostHog could not be read just now." },
+    landingsSearch: {
+      why: null,
+      table: {
+        columns: [
+          { label: "Landing page", unit: "text" },
+          { label: "Visits", unit: "count", info: "traffic.saLanding" },
+        ],
+        rows: [{ label: "/glossary/libido", values: [7] }],
+      },
+    },
+    robotPages: { table: null, why: "AI-robot fetches could not be read just now." },
+    robots: { table: null, why: "AI-robot fetches could not be read just now." },
+    queries: { table: null, why: "Search Console could not be read just now." },
+  },
+  glossary: {
+    blocked: null,
+    why: null,
+    byDay: {
+      columns: [
+        { label: "Day", unit: "text" },
+        { label: "Page views", unit: "count", info: "traffic.glossaryViews" },
+      ],
+      rows: [{ label: "5 Dec", values: [13] }],
+      note: "PostHog's visits.",
+    },
+    byTerm: {
+      columns: [
+        { label: "Term", unit: "text" },
+        { label: "Page views", unit: "count", info: "traffic.glossaryViews" },
+      ],
+      rows: [{ label: "libido", values: [9] }],
+    },
+  },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -506,6 +596,9 @@ describe("the Traffic page as drawn", () => {
       "Funnel leakage by channel",
       "Buyers vs curiosity clicks",
       "Ads as searchers see them",
+      "AI influencers",
+      "Search & AI",
+      "Glossary",
       "Cohorts by acquisition source",
       "Experiments",
       "Audience by source",
@@ -518,6 +611,9 @@ describe("the Traffic page as drawn", () => {
       "leakage",
       "intent",
       "ads-seen",
+      "influencers",
+      "search-ai",
+      "glossary",
       "cohorts",
       "experiments",
       "audience",
@@ -532,6 +628,9 @@ describe("the Traffic page as drawn", () => {
       "Funnel leakage #leakage",
       "Creatives & intent #intent",
       "Ads as seen #ads-seen",
+      "AI influencers #influencers",
+      "Search & AI #search-ai",
+      "Glossary #glossary",
       "Cohorts #cohorts",
       "Experiments #experiments",
       "Audience #audience",
@@ -620,7 +719,9 @@ describe("the Traffic page as drawn", () => {
       "Google Ads",
       "All channels",
     ]);
-    expect(screen.getByText("Sample split · totals are live")).toBeTruthy();
+    expect(
+      within(document.getElementById("performance")!).getByText("Sample split · totals are live")
+    ).toBeTruthy();
 
     breakDownBy("keyword");
     expect(screen.getByRole("heading", { name: "Performance by search term" })).toBeTruthy();
@@ -871,9 +972,85 @@ describe("the Traffic page as drawn", () => {
     render(<ApTraffic />);
     breakDownBy("keyword");
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-    expect(exported.sections.map((s) => s.name)).toEqual(["Performance by search term"]);
+    expect(exported.sections.map((s) => s.name)).toEqual([
+      "Performance by search term",
+      "AI influencers",
+      "AI influencers by platform and placement",
+    ]);
     expect(exported.sections[0]!.table.rows.map((r) => r.label)).toEqual(["love test", "brand"]);
     expect(exported.tiles.map((t) => t.label)).toEqual(TILES);
+  });
+
+  it("AI influencers: a row per influencer, per platform and placement on a tap", () => {
+    render(<ApTraffic />);
+    const section = within(document.getElementById("influencers")!);
+    expect(section.getByRole("heading", { name: "AI influencers" })).toBeTruthy();
+    // By influencer first, the estimated visitors marked as such.
+    expect(section.getByRole("button", { name: "By influencer" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(section.getByRole("rowheader", { name: "Nora" })).toBeTruthy();
+    expect(section.getByText("Sample split · totals are live")).toBeTruthy();
+    expect(section.getByText("€31.98")).toBeTruthy();
+    fireEvent.click(section.getByRole("button", { name: "By platform and placement" }));
+    expect(section.getByRole("rowheader", { name: "Nora · TikTok · DM" })).toBeTruthy();
+    expect(section.queryByRole("rowheader", { name: "Nora" })).toBeNull();
+  });
+
+  it("Search & AI: the weekly figures, each table, or the reason one is blank", () => {
+    render(<ApTraffic />);
+    const section = within(document.getElementById("search-ai")!);
+    expect(section.getByText("AI visits per week").closest("div")).toHaveTextContent("12.5");
+    // A figure that can't be counted reads as a dash, never 0.
+    expect(section.getByText("AI-robot fetches per week").closest("div")).toHaveTextContent("—");
+    expect(section.getByRole("rowheader", { name: "google.com · Search" })).toBeTruthy();
+    expect(section.getByRole("rowheader", { name: "/glossary/libido" })).toBeTruthy();
+    expect(section.getByText("PostHog could not be read just now.")).toBeTruthy();
+    expect(section.getByText("Search Console could not be read just now.")).toBeTruthy();
+    expect(section.getAllByText("AI-robot fetches could not be read just now.")).toHaveLength(2);
+    expect(section.getByText(/the visit log keeps the referring site/)).toBeTruthy();
+  });
+
+  it("Search & AI and Glossary: say why under a filter, in place of their tables", () => {
+    view.payload = {
+      ...payload,
+      searchAi: { ...payload.searchAi, blocked: "Of all traffic." },
+      glossary: { ...payload.glossary, blocked: "Of all traffic." },
+    };
+    render(<ApTraffic />);
+    expect(within(document.getElementById("search-ai")!).getByText("Of all traffic.")).toBeTruthy();
+    expect(within(document.getElementById("search-ai")!).queryByRole("table")).toBeNull();
+    expect(within(document.getElementById("glossary")!).getByText("Of all traffic.")).toBeTruthy();
+  });
+
+  it("Glossary: a table per day and per term", () => {
+    render(<ApTraffic />);
+    const section = within(document.getElementById("glossary")!);
+    expect(section.getByRole("rowheader", { name: "5 Dec" })).toBeTruthy();
+    expect(section.getByRole("rowheader", { name: "libido" })).toBeTruthy();
+    view.payload = {
+      ...payload,
+      glossary: { ...payload.glossary, byDay: null, byTerm: null, why: "PostHog down" },
+    };
+    cleanup();
+    render(<ApTraffic />);
+    expect(within(document.getElementById("glossary")!).getByText("PostHog down")).toBeTruthy();
+  });
+
+  it("AI influencers: says there is none yet, or why it is blank, in place of the table", () => {
+    view.payload = { ...payload, influencers: { ...payload.influencers, empty: true } };
+    render(<ApTraffic />);
+    const section = within(document.getElementById("influencers")!);
+    expect(section.getByText(/^No AI influencer traffic yet\./)).toBeTruthy();
+    expect(section.queryByRole("table")).toBeNull();
+    // Nothing to hand over: the CSV keeps the breakdown alone.
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    expect(exported.sections.map((s) => s.name)).toEqual(["Performance by channel"]);
+    cleanup();
+    view.payload = { ...payload, influencers: { ...payload.influencers, blocked: TABLET_WHY } };
+    render(<ApTraffic />);
+    expect(within(document.getElementById("influencers")!).getByText(TABLET_WHY)).toBeTruthy();
   });
 
   it("never writes NaN, Infinity or undefined, whatever is picked", () => {

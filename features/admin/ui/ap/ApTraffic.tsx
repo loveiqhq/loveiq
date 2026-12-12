@@ -45,6 +45,7 @@ import {
   BlackButton,
   Busy,
   Card,
+  DataTable,
   Eyebrow,
   Failed,
   headWidth,
@@ -110,6 +111,9 @@ const SECTIONS = [
   { id: "leakage", label: "Funnel leakage" },
   { id: "intent", label: "Creatives & intent" },
   { id: "ads-seen", label: "Ads as seen" },
+  { id: "influencers", label: "AI influencers" },
+  { id: "search-ai", label: "Search & AI" },
+  { id: "glossary", label: "Glossary" },
   { id: "cohorts", label: "Cohorts" },
   { id: "experiments", label: "Experiments" },
   { id: "audience", label: "Audience" },
@@ -178,6 +182,15 @@ export default function ApTraffic() {
                       name: `Performance by ${data.breakdowns[bd].label.toLowerCase()}`,
                       table: perfCsv(data.breakdowns[bd], a),
                     },
+                    ...(data.influencers.blocked || data.influencers.empty
+                      ? []
+                      : [
+                          { name: "AI influencers", table: data.influencers.byInfluencer },
+                          {
+                            name: "AI influencers by platform and placement",
+                            table: data.influencers.byPlacement,
+                          },
+                        ]),
                   ],
                   tiles.map((t) => t.tile)
                 )
@@ -231,6 +244,9 @@ export default function ApTraffic() {
           <Leakage table={data.breakdowns[bd]} a={a} />
           <Intent intent={data.intent} />
           <AdsSeen ads={data.adsSeen} />
+          <Influencers data={data.influencers} />
+          <SearchAi data={data.searchAi} />
+          <Glossary data={data.glossary} />
           <Cohorts cohorts={data.cohorts} />
           <Experiments experiments={data.experiments} survey2Href={survey2Href} />
           <Audience dims={data.audience.dims} />
@@ -1690,6 +1706,154 @@ function AdsSeen({ ads }: { ads: TrafficPayload["adsSeen"] }) {
             Ads&apos; own.
           </Note>
         </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The AI influencer pilot (Seedlane): its KPI table
+
+function Influencers({ data }: { data: TrafficPayload["influencers"] }) {
+  const [by, setBy] = useState<"influencer" | "placement">("influencer");
+  const table = by === "influencer" ? data.byInfluencer : data.byPlacement;
+  const shown = !data.blocked && !data.empty;
+  return (
+    <Card id="influencers" labelledBy="h-influencers">
+      <SectionHead
+        id="h-influencers"
+        title="AI influencers"
+        description="What each of Seedlane's AI influencers brought, from a click on their link to a payment."
+        right={
+          shown ? (
+            <Pills
+              label="Influencer table view"
+              value={by}
+              onChange={setBy}
+              options={[
+                { value: "influencer", label: "By influencer" },
+                { value: "placement", label: "By platform and placement" },
+              ]}
+            />
+          ) : undefined
+        }
+      />
+      {data.blocked ? (
+        <Why>{data.blocked}</Why>
+      ) : data.empty ? (
+        <Why>
+          No AI influencer traffic yet. Rows appear once people click an influencer&apos;s link.
+        </Why>
+      ) : (
+        <>
+          {table.sample && <NotTracked>Sample split · totals are live</NotTracked>}
+          <DataTable table={table} minWidth={760} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Search & AI, and the glossary
+
+/** A table of a section, or why there is none. */
+function PartTable({
+  title,
+  part,
+  info,
+  minWidth = 460,
+}: {
+  title: string;
+  part: TrafficPayload["searchAi"]["visits"];
+  info?: string;
+  minWidth?: number;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="m-0 text-sm font-bold text-ap-ink">
+        <InfoLabel label={title} info={info ? { k: info } : undefined} />
+      </h3>
+      {part.table ? (
+        part.table.rows.length ? (
+          <DataTable table={part.table} minWidth={minWidth} />
+        ) : (
+          <Why>Nothing to show in this range.</Why>
+        )
+      ) : (
+        <Why>{part.why}</Why>
+      )}
+    </div>
+  );
+}
+
+const perWeek = (n: number | null) =>
+  n === null ? EMPTY : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+
+function SearchAi({ data }: { data: TrafficPayload["searchAi"] }) {
+  return (
+    <Card id="search-ai" labelledBy="h-search-ai">
+      <SectionHead
+        id="h-search-ai"
+        title="Search & AI"
+        info="traffic.searchAi"
+        description="Where search engines and AI assistants send people, which pages they land on, and which pages AI robots read."
+      />
+      {data.blocked ? (
+        <Why>{data.blocked}</Why>
+      ) : (
+        <>
+          <dl className="m-0 flex flex-wrap gap-x-10 gap-y-3">
+            {[
+              ["AI visits per week", "traffic.aiVisitsWeek", data.kpis.aiVisitsPerWeek],
+              [
+                "AI-robot fetches per week",
+                "traffic.robotFetchesWeek",
+                data.kpis.robotFetchesPerWeek,
+              ],
+            ].map(([label, k, value]) => (
+              <div key={String(k)} className="flex flex-col gap-1">
+                <dt className="text-xs font-bold text-ap-muted">
+                  <InfoLabel label={String(label)} info={{ k: String(k) }} />
+                </dt>
+                <dd className="m-0 text-2xl font-bold text-ap-ink">
+                  {perWeek(value as number | null)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <Note>{data.kpiNote}</Note>
+          <PartTable title="Visits by where they came from" part={data.visits} />
+          <PartTable title="AI visits: landing pages" part={data.landingsAi} />
+          <PartTable title="Search visits: landing pages" part={data.landingsSearch} />
+          <PartTable title="AI-robot fetches per page" part={data.robotPages} minWidth={700} />
+          <PartTable title="AI-robot fetches per robot" part={data.robots} minWidth={700} />
+          <PartTable title="Google searches (Search Console)" part={data.queries} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Glossary({ data }: { data: TrafficPayload["glossary"] }) {
+  const shown = !data.blocked && !data.why;
+  return (
+    <Card id="glossary" labelledBy="h-glossary">
+      <SectionHead
+        id="h-glossary"
+        title="Glossary"
+        info="traffic.glossary"
+        description="Visits to the glossary's term pages, and how many of the people who began there started the survey."
+      />
+      {data.blocked || data.why ? (
+        <Why>{data.blocked ?? data.why}</Why>
+      ) : (
+        shown && (
+          <>
+            <PartTable title="By day" part={{ table: data.byDay, why: null }} />
+            <PartTable title="By term" part={{ table: data.byTerm, why: null }} />
+          </>
+        )
       )}
     </Card>
   );

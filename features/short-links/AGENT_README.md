@@ -35,4 +35,5 @@ activity 17.
 `answerShortLink` block in `proxy.ts` (the redirect).
 
 **Does NOT belong:** the pilot's long tracking links (they need no code: the builder page for
-Seedlane makes them), reporting on the pilot (AP-Analytics).
+Seedlane makes them), reporting on the pilot (AP-Analytics, the AI influencer section on Traffic:
+`features/admin/server/ap/influencers.ts`).
