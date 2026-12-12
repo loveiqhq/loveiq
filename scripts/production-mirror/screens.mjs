@@ -54,6 +54,8 @@ export const DEVICES = {
 
 const day = (iso) => (iso ? iso.slice(0, 10) : "");
 const now = () => new Date().toISOString();
+/** "Now" at page load, not when this file loads: a long run would make a "sent moments ago" submit stale. */
+const NOW = "@@NOW@@";
 const outArg = process.argv.indexOf("--out");
 const OUT = resolve(outArg > 0 ? process.argv[outArg + 1] : "tmp/production-mirror");
 
@@ -488,7 +490,7 @@ export const SCREENS = [
     id: "submit-processing",
     title: "Survey · Processing your answers",
     mode: "viewport",
-    ...atQuestion(V, 62, pending(V, now())),
+    ...atQuestion(V, 62, pending(V, NOW)),
     stubs: [{ ...SUBMIT_OK, delayMs: 60000 }],
     setup: async (page, h) => {
       await h.wait(4500);
@@ -515,7 +517,7 @@ export const SCREENS = [
     id: "submit-error-" + kind,
     title: "Survey · " + name,
     mode: "viewport",
-    ...atQuestion(V, 62, pending(V, now())),
+    ...atQuestion(V, 62, pending(V, NOW)),
     stubs: [
       { path: "/api/survey", method: "POST", status, json: { error: "Invalid input", ...json } },
     ],
@@ -541,7 +543,7 @@ export const SCREENS = [
     id: "wizard-" + n,
     title: "Survey · Wizard slide " + n,
     mode: "viewport",
-    ...atQuestion(V, 62, pending(V, now())),
+    ...atQuestion(V, 62, pending(V, NOW)),
     stubs: [SUBMIT_OK],
     expect: n === 1 ? /note before you explore/i : undefined,
     setup: async (page, h) => {
@@ -960,10 +962,24 @@ export const SCREENS = [
       await page
         .locator("#message")
         .fill("Hello! I'd like to know more about LoveIQ for our team.");
-      if (reply)
+      if (reply) {
+        // The tick is faked: on the real widget when it loads, else (a network without Google) a stand-in.
+        await page
+          .waitForFunction(() => window.grecaptcha && window.grecaptcha.render, null, {
+            timeout: 10000,
+          })
+          .catch(() => {});
         await page.evaluate(() => {
-          if (window.grecaptcha) window.grecaptcha.getResponse = () => "mirror-sample";
+          const g = window.grecaptcha;
+          if (g && g.render) g.getResponse = () => "mirror-sample";
+          else
+            window.grecaptcha = {
+              render: () => 0,
+              reset: () => {},
+              getResponse: () => "mirror-sample",
+            };
         });
+      }
       await page.locator("#contact button[type=submit]").click({ force: true });
       await h.wait(1500);
     },
