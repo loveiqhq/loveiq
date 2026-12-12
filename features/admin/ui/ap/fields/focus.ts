@@ -587,7 +587,7 @@ FROM spend, subs;`,
     per: "per finished survey",
     formula: { num: "Revenue", den: "Survey submissions" },
     caveat:
-      "Revenue is the payments made in the period by anyone, not what that period's own finishers paid (Paid CVR follows the same people). Test payments and the team's own are left out.",
+      "Revenue is the payments made in the period by anyone, not what that period's own finishers paid (Paid CVR follows the same people). Test payments and the team's own are left out. Report sales only: the body confidence guide's (from 11 Dec 2026) are in the Revenue tile but not here, as its buyers take no survey.",
     tables: [PAYMENTS, SUBMISSIONS, REPORTS, USERS],
     query: {
       lang: "SQL",

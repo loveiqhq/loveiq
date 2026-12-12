@@ -182,6 +182,15 @@ describe("AP Search & AI: the section", () => {
     expect(v.visits.table!.note).not.toContain("old channel");
   });
 
+  it("names the Google app on Android by name, not by its package's long id", () => {
+    const v = buildSearchAi({
+      ...base,
+      referrals: [visit({ ref: "com.google.android.googlequicksearchbox" })],
+      starts: [],
+    });
+    expect(rowsOf(v.visits.table)).toEqual([["Google app (Android) · Search", 1, 0, 0]]);
+  });
+
   it("puts robot fetches in a week-by-week table, per page and per robot, and not into visits", () => {
     const v = buildSearchAi({ ...base });
     // Weeks of 30 Nov and 7 Dec; the fetch before 4 Dec is cut out.

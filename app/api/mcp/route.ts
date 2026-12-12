@@ -2064,7 +2064,7 @@ export const TOOLS = [
       `toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), read in the project's Berlin time): ` +
       "compare the arms from then. Before it, 'pain_point' (the pain-point page as released, " +
       `asking question 01002 beside its film) ran against 'video' from ${LANDING_PAIN_POINT_START_DAY} ` +
-      `to ${LANDING_PAIN_POINT_LAST_DAY}, when it was paused for version C. ` +
+      `to ${LANDING_PAIN_POINT_LAST_DAY}, its last whole day: it was paused for version C early on 2026-11-26. ` +
       "Round 3 ('landing-hero-video-ab': 'white_card' question 1 " +
       `against 'white_video' the presenter video, read from ${LANDING_HERO_RESTART_DAY} to ` +
       `${LANDING_HERO_LAST_DAY}) ended with the video kept, and 'video' is that same page. ` +
@@ -2081,7 +2081,7 @@ export const TOOLS = [
       "complete carry it from that release), and hero_video_error with properties.reason for " +
       "a start that failed ('abandoned': the visitor left while it was starting). " +
       "Added 2026-10-13: landing_card_answer (a tap on question 1's card, properties.location " +
-      `'hero' or 'footer', properties.value the point picked, 1 to 7, and from ${LANDING_PAIN_POINT_LAST_DAY} ` +
+      "'hero' or 'footer', properties.value the point picked, 1 to 7, and from 2026-11-26 " +
       "properties.question the survey question it answers: '10003' on 'pain_point_c', '01002' " +
       "everywhere else and on every earlier event), cta_click with properties.element " +
       "'question_card' (that card's Continue; without it, the button beside it), " +

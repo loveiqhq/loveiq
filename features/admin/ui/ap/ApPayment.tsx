@@ -1004,7 +1004,7 @@ type PriceTestHead = Array<{ label: string; left?: boolean; info?: string }>;
 export const PICKER_TEST_HEAD: PriceTestHead = [
   { label: "Arm · price", left: true, info: "payment.pk-arm" },
   { label: "Free finishers", info: "payment.pk-finishers" },
-  { label: "Reached the paywall", info: "payment.pk-reached" },
+  { label: "Saw the page", info: "payment.pk-reached" },
   { label: "Paid", info: "payment.pk-paid" },
   { label: "Pay rate", info: "payment.pk-rate" },
   { label: "Avg. price paid", info: "payment.pk-avg" },
@@ -1016,7 +1016,7 @@ export const PICKER_TEST_HEAD: PriceTestHead = [
 export const PRICE_TEST_HEAD: PriceTestHead = [
   { label: "Arm · price", left: true, info: "payment.gp-arm" },
   { label: "Free finishers", info: "payment.gp-finishers" },
-  { label: "Reached the paywall", info: "payment.gp-reached" },
+  { label: "Saw the page", info: "payment.gp-reached" },
   { label: "Paid", info: "payment.gp-paid" },
   { label: "Pay rate", info: "payment.gp-rate" },
   { label: "Avg. price paid", info: "payment.gp-avg" },
@@ -1143,21 +1143,17 @@ export function PriceTestCard({
   );
 }
 
-/** The CSV: the tiles, then the tables as the page shows them (the chosen segment in full). */
-function toCsv(d: PaymentPayload, segKey: string): Array<{ name: string; table: Table }> {
+/**
+ * A price test as the page draws it, for a file: each half, then its own picks. Payment's file and
+ * Funnel and paywall's both carry the two tests their pages show.
+ */
+export function priceTestTable(t: PriceTestTable): Table {
   const col = (label: string, unit: Column["unit"]): Column => ({ label, unit });
-  const g = GRAIN_NAME[d.overTime.grain];
-  const pre = d.overTime.preOnSale;
-  const seg = d.segments.find((s) => s.key === segKey);
-  const segSales = (seg?.rows ?? []).reduce((n, r) => n + r.sales, 0);
-  const methodSales = d.checkout.methods.reduce((n, m) => n + m.sales, 0);
-  const typeRevenue = d.types.rows.reduce((n, r) => n + (r.live ? (r.revenue ?? 0) : 0), 0);
-  // A price test as the page draws it: each half, then its own picks.
-  const priceTestTable = (t: PriceTestTable): Table => ({
+  return {
     columns: [
       col("Arm · price", "text"),
       col("Free finishers", "count"),
-      col("Reached the paywall", "count"),
+      col("Saw the page", "count"),
       col("Paid", "count"),
       col("Pay rate", "pct"),
       col("Avg. price paid", "eur"),
@@ -1196,7 +1192,18 @@ function toCsv(d: PaymentPayload, segKey: string): Array<{ name: string; table: 
         ],
       })),
     ]),
-  });
+  };
+}
+
+/** The CSV: the tiles, then the tables as the page shows them (the chosen segment in full). */
+function toCsv(d: PaymentPayload, segKey: string): Array<{ name: string; table: Table }> {
+  const col = (label: string, unit: Column["unit"]): Column => ({ label, unit });
+  const g = GRAIN_NAME[d.overTime.grain];
+  const pre = d.overTime.preOnSale;
+  const seg = d.segments.find((s) => s.key === segKey);
+  const segSales = (seg?.rows ?? []).reduce((n, r) => n + r.sales, 0);
+  const methodSales = d.checkout.methods.reduce((n, m) => n + m.sales, 0);
+  const typeRevenue = d.types.rows.reduce((n, r) => n + (r.live ? (r.revenue ?? 0) : 0), 0);
   return [
     {
       name: "Payment types",

@@ -41,6 +41,7 @@ import {
   visitSource,
 } from "./facts";
 import {
+  bucketCaption,
   CHATGPT_GAP,
   FUNNELS,
   grainOf,
@@ -171,6 +172,8 @@ export interface ChannelTrend {
   costPerSub: Array<number | null>;
   /** The sources a referrer sorts (all but the ads), sorted differently before the tracking day. */
   note: string | null;
+  /** What the points are, and whether a part week or month at either end was left out. */
+  caption: string;
 }
 
 export type BreakdownKey =
@@ -891,6 +894,7 @@ export function buildTraffic(input: {
   }
   const trend: ChannelTrend = {
     grain,
+    caption: bucketCaption(facts.from, facts.to),
     points: points.map((b) => ({ label: b.label, from: b.from, to: b.to, full: b.full })),
     channels: CHANNELS.map(({ key, name, short }) => ({ key, name, short })),
     visitors: trendVisitors,
@@ -898,6 +902,9 @@ export function buildTraffic(input: {
     note:
       [
         lateSourceNote(facts.from),
+        trendVisitors
+          ? `Visitors: each ${grain}'s untagged visits are split by PostHog's own visits of that ${grain}, so a channel's ${grain}s needn't add up to its row in Performance by channel, which splits the whole range's at once.`
+          : null,
         unknownSubs.length
           ? `${unknownSubs.length.toLocaleString("en-US")} submission${unknownSubs.length === 1 ? " is" : "s are"} in no channel: their source wasn't recorded (before ${rangeLabel(SOURCE_FROM, SOURCE_FROM)}).`
           : null,
@@ -1116,9 +1123,9 @@ export function buildTraffic(input: {
   }
 
   // Funnel: the free survey, without the surveys bought before they were taken (pay to start,
-  // from 22 Oct 2026 until it was retired), and all funnels. Pay to start's own visits, spend
-  // and sales by offer are on the Funnel and paywall page: its rows, in a range that reaches its
-  // days, point there.
+  // from 22 Oct 2026 until it was retired), and all funnels. Pay to start's own visits and sales
+  // per landing page are on the Landing page (Pay to start); its spend by offer is shown nowhere
+  // now. Its rows, in a range that reaches its days, say so.
   const ptsDays = facts.from <= PAY_TO_START_LAST_DAY && facts.to >= PAY_TO_START_FROM;
   const free = subs.filter((x) => !x.pts);
   const freeStarts =
@@ -1140,14 +1147,14 @@ export function buildTraffic(input: {
           }
         : {
             ...perfRow(x.value, x.label, "", [], {}, false, true),
-            blocked: `Retired on ${PTS_RETIRED}; their visits, spend and sales by offer are on the Funnel and paywall page.`,
+            blocked: `Retired on ${PTS_RETIRED}. Pay to start's visits and sales by landing page are on the Landing page, under Pay to start; its spend by offer isn't shown anywhere now.`,
           }
     ),
     total: allRow("All funnels"),
     notes: [
       ...(wholeSpend === null && s.why ? [`Spend: ${s.why}`] : []),
       ptsDays
-        ? `Free survey: its spend is blank, the whole account's is under All funnels (pay to start's campaigns too, until it was retired on ${PTS_RETIRED}). Its visitors are the free landing pages' (pay to start's own are on the Funnel and paywall page).`
+        ? `Free survey: its spend is blank, the whole account's is under All funnels (pay to start's campaigns too, until it was retired on ${PTS_RETIRED}). Its visitors are the free landing pages' (pay to start's own are on the Landing page, under Pay to start).`
         : "Free survey: its spend is blank, the whole account's is under All funnels.",
     ],
   };
@@ -1694,7 +1701,9 @@ export function buildTraffic(input: {
     ? []
     : tables.keyword.rows.flatMap((r) => {
         const ad = adsOk?.keywords.find((l) => `${l.campaign}|${l.key}` === r.key)?.ad;
-        return ad ? [{ key: r.key, keyword: r.name, campaign: r.sub, ad, counts: r.counts }] : [];
+        // Pay to start's keywords marked as the Keywords table marks them.
+        const campaign = isPtsKeyword(r.key) ? `${r.sub} · pay to start, retired` : r.sub;
+        return ad ? [{ key: r.key, keyword: r.name, campaign, ad, counts: r.counts }] : [];
       });
   const adsUnread =
     !!adsOk && adsOk.keywords.length > 0 && adsOk.keywords.every((l) => l.ad === undefined);
@@ -1983,11 +1992,14 @@ export const EMAIL_TEST_LAST_DAY = "2026-11-03";
 
 /**
  * #7 was decided by finishing after the email question, of the runs that reached it, and a
- * run's arm is kept only while its draft is (30 days): its final read, as the registry records
- * it (runs begun 9 Oct to 3 Nov 2026, the team and pay to start left out).
+ * run's arm is kept only while its draft is (30 days): once they are gone, its final read as the
+ * registry records it (runs begun 9 Oct to 3 Nov 2026, the team and pay to start left out) is
+ * read in their place, through the same test as a live read.
  */
-const EMAIL_TEST_FINAL =
-  "Starts per arm are kept only 30 days. Final read, 9 Oct – 3 Nov 2026: 92.0% (115 of 125) against 87.0% (107 of 123) finished after the question, +5.8%, 80% confidence";
+const EMAIL_TEST_FINAL = {
+  control: { finished: 107, reached: 123 },
+  anonymous: { finished: 115, reached: 125 },
+} as const;
 
 /**
  * A running test's line under its name, as the Survey and the Funnel and paywall pages draw it:
@@ -2102,7 +2114,8 @@ function buildExperiments(
   // paused, not called (the registry), for version C.
   landingTest(
     landingTestName("pain-point"),
-    `#10 · Paused ${day(LANDING_PAIN_POINT_LAST_DAY)}, not called: version C took its half`,
+    // B's last whole day is the day before C went live (26 Nov 2026), the day it was paused.
+    `#10 · Paused ${day(addDays(LANDING_PAIN_POINT_LAST_DAY, 1))}, not called: version C took its half`,
     [
       ["video", landingVersionName("video")],
       ["pain_point", landingVersionName("pain_point")],
@@ -2175,6 +2188,8 @@ function buildExperiments(
     if (w) {
       const startsWhy = startsBlocked(scope, w.from, facts.asOf);
       const ok = startsSplit(w.from, today) && !startsWhy;
+      // The runs' arms are gone (30 days on): the final read, frozen at the test's end.
+      const final = !ok && !startsWhy;
       const rows = (
         [
           ["control", "Previous question"],
@@ -2183,7 +2198,10 @@ function buildExperiments(
       ).map(([arm, name]) => {
         const reached = ok
           ? (startsWhere(facts, scope, (st) => st.cq === arm && st.email, w.from, w.to) ?? 0)
-          : 0;
+          : final
+            ? // eslint-disable-next-line security/detect-object-injection -- arm is a closed union.
+              EMAIL_TEST_FINAL[arm].reached
+            : 0;
         const finished = ok
           ? (startsWhere(
               facts,
@@ -2192,18 +2210,22 @@ function buildExperiments(
               w.from,
               w.to
             ) ?? 0)
-          : 0;
+          : final
+            ? // eslint-disable-next-line security/detect-object-injection -- arm is a closed union.
+              EMAIL_TEST_FINAL[arm].finished
+            : 0;
         const xs = subsW(w).filter((x) => x.cq === arm);
         return { name, reached, finished, xs };
       });
       const [a, b] = rows;
-      const t = ok
-        ? proportionTest(a!.finished, a!.reached, b!.finished, b!.reached)
-        : { lift: null, chance: null, confidence: null, why: startsWhy ?? EMAIL_TEST_FINAL };
+      const t =
+        ok || final
+          ? proportionTest(a!.finished, a!.reached, b!.finished, b!.reached)
+          : { lift: null, chance: null, confidence: null, why: startsWhy };
       for (const [i, r] of rows.entries()) {
         arms.push({
           test: "Email question",
-          note: `#7 · Ended ${day(reportingDay(new Date(EMAIL_QUESTION_TEST_END)))}: the anonymous question for everyone`,
+          note: `#7 · Ended ${day(reportingDay(new Date(EMAIL_QUESTION_TEST_END)))}: the anonymous question for everyone${final ? " · final read of the runs begun 9 Oct – 3 Nov 2026 (a run's arm is kept 30 days)" : ""}`,
           arm: r.name,
           control: i === 0,
           visitors: null,
@@ -2212,9 +2234,10 @@ function buildExperiments(
           paymentCvr: ratio(payersOf(r.xs), r.xs.length),
           revPerSub: ratio(revOf(r.xs), r.xs.length),
           revPerVisitor: null,
-          metric: ok
-            ? `Finished after the email question (${r.finished} of ${r.reached})`
-            : "Finished after the email question",
+          metric:
+            ok || final
+              ? `Finished after the email question (${r.finished} of ${r.reached})`
+              : "Finished after the email question",
           ...(i === 0 ? { lift: null, chance: null, confidence: null, why: null } : t),
           ended: true,
         });

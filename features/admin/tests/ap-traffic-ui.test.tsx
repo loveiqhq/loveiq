@@ -638,6 +638,13 @@ describe("the Traffic page as drawn", () => {
       "Cost vs quality #quality",
     ]);
     expect(nav.getByRole("link", { name: "Scorecard" })).toHaveAttribute("aria-current", "true");
+    // Thirteen tabs: one row that scrolls on a phone, rows that wrap from 1024px, so none sits
+    // off-screen at 1440px with nothing to say it is there.
+    expect(screen.getByRole("navigation", { name: "Traffic sections" })).toHaveClass(
+      "w-max",
+      "lg:w-auto",
+      "lg:flex-wrap"
+    );
     // Attribution: under half the visitors with a source reads red; no purchases yet.
     expect(screen.getByText("Visitors with a source").nextSibling).toHaveTextContent("42.0%");
     expect(screen.getByText("Visitors with a source").nextSibling).toHaveClass("text-ap-bad");
@@ -877,6 +884,25 @@ describe("the Traffic page as drawn", () => {
     expect(pre("Gender one")).toHaveTextContent("2.0%");
     expect(pre("Gender one").style.color).toBe("rgb(31, 92, 66)");
     expect(pre("Gender two").style.color).toBe("rgb(166, 39, 0)");
+  });
+
+  it("puts each test's verdict before its money columns", () => {
+    render(<ApTraffic />);
+    expect(
+      headers(screen.getByRole("table", { name: "Experiments" })).map((h) => h!.trim())
+    ).toEqual([
+      "Test",
+      "Arm",
+      "Visitors",
+      "Start CVR",
+      "Submissions",
+      "Lift vs control",
+      "Chance to beat",
+      "Confidence",
+      "Payment CVR",
+      "Rev. / submission",
+      "Rev. / visitor",
+    ]);
   });
 
   it("switches the column set, the rank chart and the sort as the design does", () => {

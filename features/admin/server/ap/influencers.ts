@@ -128,6 +128,8 @@ const VISITORS_NOTE =
 const MONEY_NOTE =
   "Completes, payments and revenue: the range's finished surveys and what they bought so far.";
 const COUNTED_NOTE = `Counted visits: the visit log's own count of visits whose link carried this influencer's campaign. The log keeps the campaign from 10:57 on 4 Dec 2026, so a range starting before ${shortDate(REFERRER_WHOLE_FROM)} 2026 leaves it blank rather than count part of it.`;
+const SETUP_NOTE =
+  "Set-up clicks: each of the first four links (made 20–24 Nov 2026) was opened two to four times on the day it was made, as it was set up and tried out. Those clicks and visits can't be told apart from a follower's, so they are counted.";
 const OTHER_NOTE =
   "Other link: a long tagged link, or a code we don't know. Only a short link says where it sits, so these visitors and surveys get a row of their own.";
 
@@ -269,6 +271,7 @@ export function buildInfluencers(input: {
       input.visitorsWhy ? `Visitors: ${input.visitorsWhy}` : VISITORS_NOTE,
       input.startsWhy,
       MONEY_NOTE,
+      SETUP_NOTE,
       ...extra,
     ]
       .filter(Boolean)

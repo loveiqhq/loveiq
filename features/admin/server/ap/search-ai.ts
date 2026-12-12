@@ -120,6 +120,9 @@ function hostOf(t: { src: string | null; ref?: string | null }): string {
 
 const KIND_NAME: Partial<Record<SourceClass, string>> = { ai: "AI", organic_search: "Search" };
 
+/** A referrer that is an app, not a site, by the name people know it by. */
+const HOST_NAMES = new Map([["com.google.android.googlequicksearchbox", "Google app (Android)"]]);
+
 /** One part of the section: its table, or why there is none. */
 export interface Part {
   table: Table | null;
@@ -291,7 +294,7 @@ export function buildSearchAi(input: {
             COUNT("Finished", "traffic.saFinished"),
           ],
           rows: hosts.map((h) => ({
-            label: `${h} · ${KIND_NAME[kindOfHost.get(h)!]}`,
+            label: `${HOST_NAMES.get(h) ?? h} · ${KIND_NAME[kindOfHost.get(h)!]}`,
             values: [visitsOf.get(h) ?? 0, startsOf(h, false), startsOf(h, true)],
           })),
           note: [VISIT_NOTE, input.startsWhy].filter(Boolean).join(" "),

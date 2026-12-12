@@ -657,6 +657,7 @@ function ChannelTrendSection({ trend }: { trend: ChannelTrend }) {
             />
           </span>
         )}
+        {trend.caption && <span className="text-[11px] text-ap-muted">{trend.caption}</span>}
       </div>
       <div className="flex flex-col gap-9">
         {trend.visitors ? (
@@ -1958,12 +1959,13 @@ const EXP_HEADS: Array<{ label: string; info?: string }> = [
   { label: "Visitors", info: "traffic.expVisitors" },
   { label: "Start CVR", info: "traffic.expStartCvr" },
   { label: "Submissions", info: "traffic.expSubmissions" },
-  { label: "Payment CVR", info: "traffic.expPaymentCvr" },
-  { label: "Rev. / submission", info: "traffic.expRevPerSub" },
-  { label: "Rev. / visitor", info: "traffic.expRevPerVisitor" },
+  // The verdict before the money, so a narrower screen shows it without scrolling sideways.
   { label: "Lift vs control", info: "traffic.lift" },
   { label: "Chance to beat", info: "traffic.chance" },
   { label: "Confidence", info: "traffic.confidence" },
+  { label: "Payment CVR", info: "traffic.expPaymentCvr" },
+  { label: "Rev. / submission", info: "traffic.expRevPerSub" },
+  { label: "Rev. / visitor", info: "traffic.expRevPerVisitor" },
 ];
 // Each figure column wide enough for its heading with its info icon (two buttons' room), so the
 // icon never slides under the next heading; the test and arm keep the design's widths. The box
@@ -2032,9 +2034,6 @@ function Experiments({
                 <Cell text={fmt("count", x.visitors)} />
                 <Cell text={fmt("pct", x.startCvr)} />
                 <Cell text={fmt("count", x.submissions)} />
-                <Cell text={fmt("pct", x.paymentCvr)} />
-                <Cell text={fmt("eur", x.revPerSub, 2)} />
-                <Cell text={fmt("eur", x.revPerVisitor, 4)} />
                 <Cell
                   bold
                   text={
@@ -2060,6 +2059,9 @@ function Experiments({
                   }
                   shade={conf === null ? PLAIN : conf >= 0.95 ? GOOD : conf >= 0.8 ? PLAIN : BAD}
                 />
+                <Cell text={fmt("pct", x.paymentCvr)} />
+                <Cell text={fmt("eur", x.revPerSub, 2)} />
+                <Cell text={fmt("eur", x.revPerVisitor, 4)} />
               </div>
             );
           })}

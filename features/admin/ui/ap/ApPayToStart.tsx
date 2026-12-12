@@ -16,7 +16,7 @@ import type {
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 
 import ApFilterBar from "./ApFilterBar";
-import { PICKER_TEST_HEAD, PRICE_TEST_HEAD, PriceTestCard } from "./ApPayment";
+import { PICKER_TEST_HEAD, PRICE_TEST_HEAD, PriceTestCard, priceTestTable } from "./ApPayment";
 import { exportTables } from "./csv";
 import { Info } from "./field-info";
 import { IndexHover, periodTitle, type TipRow } from "./hover";
@@ -250,11 +250,9 @@ function MetricsTable({ funnels, traffic }: { funnels: PtsFunnel[]; traffic: Tra
     // `relative`: the cells' sr-only words are placed absolutely, and without a placed box to
     // hold them they widen the page on a phone (round 3: 756px on a 375px screen).
     <div className="relative overflow-x-auto rounded-[14px] border border-ap-line">
-      <table
-        className="w-full border-collapse text-[13px] tabular-nums"
-        // Wide enough for the measure and each funnel's figure; a phone scrolls the rest sideways.
-        style={{ minWidth: 220 + 150 * funnels.length }}
-      >
+      {/* As wide as the screen: at 390px a forced 520px put the running funnel's figures out of
+          sight and cut the other's. The measures wrap instead. */}
+      <table className="w-full border-collapse text-[13px] tabular-nums">
         <caption className="sr-only">
           Funnel metrics compared, {traffic === "ads" ? "paid traffic only" : "paid and organic"}
         </caption>
@@ -296,7 +294,7 @@ function MetricsTable({ funnels, traffic }: { funnels: PtsFunnel[]; traffic: Tra
                     // The accent on the cell: Safari paints no box-shadow on a table row.
                     className={`px-3 py-2.5 text-left ${r.core ? "text-[15px] font-bold shadow-[inset_4px_0_0_#795fc8]" : "font-medium"} text-ap-ink`}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>
                         <InfoLabel label={r.label} info={{ k: r.info }} />
                       </span>
@@ -989,6 +987,9 @@ function toCsv(d: FunnelPaywallPayload): Array<{ name: string; table: Table }> {
     })),
   };
   return [
+    // The two price tests on top, as on the page and in Payment's own file.
+    { name: "Choose your price test", table: priceTestTable(d.pickerTest) },
+    { name: "Pre-unlock price test", table: priceTestTable(d.priceTest) },
     ...(d.gateTest.arms.length
       ? [{ name: `Paywall test · ${d.gateTest.test} (ended)`, table: test }]
       : []),
@@ -1050,7 +1051,7 @@ export default function ApPayToStart() {
         <PageHeader
           crumbs={["Assessments", "Assessment A", "Funnel and paywall"]}
           title="Funnel and paywall"
-          description="The free survey and its pre-unlock page (the €1.99 page, Choose your price for everyone since 9 Dec 2026), from the ad click to the money, with the paywall tests on top. Pay to start was retired on 27 Nov 2026 and isn't shown here."
+          description="The free survey and its pre-unlock page (a fixed €1.99 until 9 Dec 2026, Choose your price for everyone since), from the ad click to the money, with the paywall tests on top. Pay to start was retired on 27 Nov 2026 and isn't shown here."
           actions={
             <BlackButton
               disabled={!data}

@@ -163,10 +163,11 @@ describe("landing test windows", () => {
       from: LANDING_TEST_START_DAY,
       to: null,
     });
+    // B's last whole day: C went live early on 26 Nov (B had 7 visits that day), in neither test.
     expect(test("pain-point")).toMatchObject({
       code: "#10",
       from: "2026-11-18",
-      to: "2026-11-26",
+      to: "2026-11-25",
     });
     expect(test("pain-point").winner).toBeUndefined();
     // Registry #6 ran 14 Oct – 11 Nov 2026, and the 10 Nov sync kept the video.
