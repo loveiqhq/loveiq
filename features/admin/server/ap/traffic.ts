@@ -694,15 +694,20 @@ const plain = (s: string) => norm(s.normalize("NFD").replace(/\p{M}/gu, ""));
  * The tier countries' English names (as Google Ads writes them, accents aside: all 28 checked
  * 21 Oct 2026), from the pricing code's own table, to their tier. Every other is "default".
  */
-const TIER_OF_NAME = new Map(
-  [...countryCodesByTier()].flatMap(([tier, codes]) =>
-    codes.map((c) => [plain(regionName.of(c) ?? c), tier] as const)
-  )
-);
+let tierOfName: Map<string, string> | null = null;
 
-/** The price tier of a country Google Ads names ("United States" -> "tier_1"). */
+/**
+ * The price tier of a country Google Ads names ("United States" -> "tier_1"). The table is built
+ * on first use, not at import: other code imports this file (Payment, the Slack journey's names)
+ * with the pricing module mocked in its tests.
+ */
 export function tierOfCountryName(name: string): string {
-  return TIER_OF_NAME.get(plain(name)) ?? "default";
+  tierOfName ??= new Map(
+    [...countryCodesByTier()].flatMap(([tier, codes]) =>
+      codes.map((c) => [plain(regionName.of(c) ?? c), tier] as const)
+    )
+  );
+  return tierOfName.get(plain(name)) ?? "default";
 }
 
 // ---------------------------------------------------------------------------------------------
