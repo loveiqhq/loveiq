@@ -18,8 +18,16 @@
  */
 import { chromium } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { redactReportToken } from "../lib/redact-report-token.mjs";
 import { pmFreeze } from "./freeze.mjs";
 import { CANVASES, DEVICES, SCREENS } from "./screens.mjs";
@@ -28,7 +36,13 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf("--" + name);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
-const ORIGIN = (arg("base") || "https://www.loveiq.org").replace(/\/$/, "");
+/** A staging sign-in (Playwright storage state): this run captures the staging-only screens, nothing else. */
+const STAGING = process.env.MIRROR_STAGING_STATE;
+const ORIGIN = (
+  arg("base") || (STAGING ? "https://staging.loveiq.org" : "https://www.loveiq.org")
+).replace(/\/$/, "");
+/** The staging boards' meta, committed, so a run without the sign-in still lays them out. */
+const KEPT = join(dirname(fileURLToPath(import.meta.url)), "kept");
 const OUT = resolve(arg("out", "tmp/production-mirror"));
 const ONLY = arg("only") ? new RegExp(arg("only")) : null;
 const RELEASE = arg("release", "");
@@ -211,7 +225,7 @@ async function settle(page, s) {
     window.scrollTo({ top: H(), behavior: "instant" });
     await new Promise((r) => setTimeout(r, 400));
   });
-  await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), s.scrollY || 0);
+  await page.evaluate(scrollBack, { y: s.scrollY || 0, sel: s.scrollTo || null });
   await page.waitForTimeout(800);
   await page
     .waitForFunction(() => Array.from(document.images).every((i) => i.complete), null, {
@@ -255,9 +269,16 @@ async function markStills(page, s) {
     await h.evaluate((el, v) => el.setAttribute("data-pm-shot", v), id);
     out[id] = await h.screenshot({ timeout: 15000 }).catch(() => null);
   }
-  if (i)
-    await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), s.scrollY || 0);
+  if (i) await page.evaluate(scrollBack, { y: s.scrollY || 0, sel: s.scrollTo || null });
   return out;
+}
+
+/** Where a viewport board looks: scrollY, or the element scrollTo names, centred on the screen. */
+function scrollBack({ y, sel }) {
+  const el = sel && document.querySelector(sel);
+  const r = el && el.getBoundingClientRect();
+  const top = r ? Math.max(0, r.top + window.scrollY - (innerHeight - r.height) / 2) : y;
+  window.scrollTo({ top, behavior: "instant" });
 }
 
 /**
@@ -361,6 +382,10 @@ async function saveAsset(ctx, url, dir, warnings) {
     buf = /;base64/i.test(m[2])
       ? Buffer.from(m[3], "base64")
       : Buffer.from(decodeURIComponent(m[3]), "utf8");
+  } else if (/^file:/i.test(url)) {
+    // A local page's own picture (the Stripe checkout still): read from disk.
+    buf = readFileSync(fileURLToPath(url));
+    type = /\.png$/i.test(url) ? "image/png" : /\.jpe?g$/i.test(url) ? "image/jpeg" : "";
   } else {
     const r = await ctx.request
       .get(url, { timeout: 30000, failOnStatusCode: false })
@@ -535,6 +560,9 @@ async function captureOne(browser, s, device, order) {
         if (!re.test(text))
           throw new Error("expected " + re + " on the page, not found (wrong state?)");
     }
+    // Scrolling through can start late requests (reviews, lazy images): let them land first, so the
+    // screenshot and the board are taken from the same page.
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     const stills = await markStills(page, s);
     // Stop JS-driven motion (rAF loops such as the archetype carousel) so the screenshot and the board hold the same frame.
     await page.evaluate(() => {
@@ -604,7 +632,9 @@ async function captureOne(browser, s, device, order) {
       // A report token is a credential: swap it for a fixed placeholder, leaving the markup around it intact
       // (redactReportToken is built for bare paths and eats an attribute's closing quote). Local email renders hold only the sample.
       let o = /^file:/.test(path) ? t : t.replace(/rpt_[A-Za-z0-9_-]+/g, "REPORT-TOKEN");
-      for (const x of s.scrub || []) if (x) o = o.split(x).join(s.scrubWith || "Alex");
+      for (const x of s.scrub || [])
+        if (x instanceof RegExp) o = o.replace(x, s.scrubWith || "Alex");
+        else if (x) o = o.split(x).join(s.scrubWith || "Alex");
       return o;
     };
     const cssNames = cssTexts.map((t) => {
@@ -676,9 +706,15 @@ async function captureOne(browser, s, device, order) {
 function buildCanvas(key) {
   const def = CANVASES[key];
   const dir = join(OUT, key);
-  const metas = readdirSync(join(dir, "meta"))
-    .filter((n) => n.endsWith(".json"))
-    .map((n) => JSON.parse(readFileSync(join(dir, "meta", n), "utf8")))
+  const jsons = (d) => (existsSync(d) ? readdirSync(d).filter((n) => n.endsWith(".json")) : []);
+  const own = jsons(join(dir, "meta"));
+  const metas = [
+    ...own.map((n) => join(dir, "meta", n)),
+    ...jsons(join(KEPT, key))
+      .filter((n) => !own.includes(n))
+      .map((n) => join(KEPT, key, n)),
+  ]
+    .map((f) => JSON.parse(readFileSync(f, "utf8")))
     .sort((a, b) => a.order - b.order);
   const known = new Set(SCREENS.map((s) => s.id));
   const live = metas.filter((m) => known.has(m.id));
@@ -749,7 +785,7 @@ function buildCanvas(key) {
 }
 
 const todo = SCREENS.map((s, i) => ({ s, i })).filter(
-  ({ s }) => !ONLY || ONLY.test(s.id) || ONLY.test(s.canvas)
+  ({ s }) => !!s.staging === !!STAGING && (!ONLY || ONLY.test(s.id) || ONLY.test(s.canvas))
 );
 if (!todo.length) {
   console.error("no screen matches --only " + arg("only"));
@@ -801,6 +837,13 @@ const worker = async () => {
 };
 await Promise.all(Array.from({ length: Number(arg("workers", "4")) }, worker));
 await browser.close();
+if (STAGING && !failed)
+  for (const { s } of todo)
+    for (const device of s.devices || ["phone", "desktop"]) {
+      const n = cap(device) + "-" + s.id + ".json";
+      mkdirSync(join(KEPT, s.canvas), { recursive: true });
+      copyFileSync(join(OUT, s.canvas, "meta", n), join(KEPT, s.canvas, n));
+    }
 for (const key of new Set(todo.map(({ s }) => s.canvas))) {
   const r = buildCanvas(key);
   console.log(

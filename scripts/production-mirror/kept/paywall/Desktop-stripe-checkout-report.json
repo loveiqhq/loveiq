@@ -1,0 +1,32 @@
+{
+  "id": "stripe-checkout-report",
+  "device": "desktop",
+  "canvas": "paywall",
+  "group": "Stripe checkout · copied from staging (Stripe test mode, buyer in Germany)",
+  "title": "Paywall · Stripe checkout · Core Archetype €1.99",
+  "note": "",
+  "order": 289,
+  "path": "file:///private/tmp/claude-501/s/046021083459/scratchpad/pm-out/_stripe/report-desktop.html",
+  "mode": "page",
+  "capturedAt": "2026-12-12T22:30:24.519Z",
+  "release": "e6c8a7c6e",
+  "width": 1440,
+  "viewportHeight": 900,
+  "fullHeight": 900,
+  "scrollY": 0,
+  "dpr": 1,
+  "parts": [
+    {
+      "file": "Desktop-stripe-checkout-report.dc.html",
+      "offset": 0,
+      "height": 900,
+      "title": "Paywall · Stripe checkout · Core Archetype €1.99 · Desktop"
+    }
+  ],
+  "css": [],
+  "warnings": [],
+  "writesStubbed": [],
+  "escaped": [],
+  "aborted": [],
+  "apiGets": []
+}
