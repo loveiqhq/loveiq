@@ -145,7 +145,7 @@ const T = {
     table: "survey_submission",
     columns,
     filters:
-      "Source: the link tags the finished survey kept (utm_tracker). Device: the price quote's, else the survey steps'. Country tier: the price quote's. New or returning: PostHog's visit (posthog_session_id). Funnel: all are the free survey's.",
+      "Source: the link tags the finished survey kept (utm_tracker). Device: the price quote's, else the survey steps'. Country tier: the price quote's, else that of the survey's country (15001), as the pricing code sets it. New or returning: PostHog's visit (posthog_session_id). Funnel: under Free survey, the surveys bought before they were taken (pay to start, retired 27 Nov 2026) are left out.",
     watch:
       "The team's own surveys (an @loveiq.org account, or one that used the team's test code) and our test runs are left out. Sources are recorded from 19 Jul 2026.",
   }),
@@ -160,7 +160,7 @@ const T = {
     source: "production",
     table: "funnel_event",
     columns:
-      "event_type = unique_visitor, day, utm_source, landing_variant (pay to start's pages are left out: its own page counts them)",
+      "event_type = unique_visitor, day, utm_source, landing_variant (pay to start's pages, retired 27 Nov 2026, are left out: the Funnel and paywall page counts them)",
     filters:
       "Source: Google Ads only (every Google Ads link tags utm_source; an untagged visit could be any other). Device, country tier and new or returning: none, so the figure is blank.",
     watch:
@@ -228,7 +228,8 @@ const FIRST_VIEWS = `SELECT $session_id AS sid, argMin(person_id, timestamp) AS 
      -- The team's own people: those seen in the visit of a team account's finished survey.
      AND person_id NOT IN (SELECT person_id FROM events WHERE $session_id IN :team_visits)
    GROUP BY sid
-   -- A visit that landed on a pay-to-start page is that funnel's (its own page counts it).
+   -- A visit that landed on a pay-to-start page (retired 27 Nov 2026) is that funnel's: the
+   -- Funnel and paywall page counts it.
   HAVING argMin(properties.$pathname, timestamp) NOT LIKE '/sexual-archetype%'`;
 
 /** What classifySource reads of a visit: its tags, click ids and (untagged only) referrer. */
@@ -341,9 +342,9 @@ reading AS (
 
 const FULL_PLANS = "('full_report', 'all_reports', 'core')";
 
-/** The Initial plan: the EUR 1.99 Core Archetype, counted from 23 Oct 2026 (pay to start). */
+/** The Initial plan: the Core Archetype unlocked first, counted from 23 Oct 2026. */
 const PRE_RULE =
-  "The Initial plan is the €1.99 Core Archetype, on sale from the evening of 22 Oct 2026 (counted from 23 Oct, its first whole day) on pay to start's €1.99 page (the report's own €1.99 gate is switched off): over a range starting earlier the pre-unlock columns are blank, never 0.";
+  "The Initial plan unlocks the Core Archetype before the full report. It went on sale on the evening of 22 Oct 2026 (counted from 23 Oct, its first whole day) on pay to start's €1.99 page (retired 27 Nov 2026), and from 27 Oct 2026 on the pre-unlock page readers meet after the survey: €1.99 there until 9 Dec 2026, with Choose your price for half of them from 26 Nov 2026 and for everyone since 9 Dec 2026 (a €0 choice is no sale). Over a range starting earlier than 23 Oct 2026 the pre-unlock columns are blank, never 0.";
 
 const BLENDED =
   "Blended where every source's finishers are counted: the All row and the scorecard set Google Ads' spend against everyone's finishers, and under All sources so do the device and country-tier rows, so they read cheaper than Google Ads' own row, which sets its spend against its own finishers. Channels that pay for no ads read —.";
@@ -356,7 +357,8 @@ const WEEK = "date_trunc(:grain, DAY)::date";
  * range's), to the range's end or yesterday, or the test's last whole day once it ended (the
  * email question on 4 Nov 2026: from then every free run is asked, and stamped, anonymous; the
  * video page vs. question card test, #6, on 11 Nov 2026, the registry's last day; the
- * pain-point page's B on 26 Nov 2026, when its version C took its half). The landing tests
+ * pain-point page's B on 26 Nov 2026, when its version C took its half; Pricing 3.0, #5, on
+ * 27 Oct 2026, when the pre-unlock page went on for every new finisher). The landing tests
  * carry the Landing page's names (server/ap/landing.ts, LANDING_TESTS) and are read by their
  * visits, starts and finishers.
  */
@@ -367,16 +369,19 @@ const EXP = `tests (test, arm, control, first_day, last_day) AS (VALUES
   ('Pain-point page vs. video page', 'pain_point', false, DATE '${LANDING_PAIN_POINT_START_DAY}', DATE '${LANDING_PAIN_POINT_LAST_DAY}'),
   ('Video page vs. question card', 'white_card', true, DATE '${LANDING_HERO_RESTART_DAY}', DATE '${LANDING_HERO_LAST_DAY}'),
   ('Video page vs. question card', 'white_video', false, DATE '${LANDING_HERO_RESTART_DAY}', DATE '${LANDING_HERO_LAST_DAY}'),
-  ('Pricing 3.0', 'A3', true, DATE '2026-10-08', NULL),
-  ('Pricing 3.0', 'B3', false, DATE '2026-10-08', NULL),
+  ('Pricing 3.0', 'A3', true, DATE '2026-10-08', DATE '2026-10-27'),
+  ('Pricing 3.0', 'B3', false, DATE '2026-10-08', DATE '2026-10-27'),
   ('Email question', 'control', true, DATE '2026-10-09', DATE '2026-11-03'),
   ('Email question', 'anonymous', false, DATE '2026-10-09', DATE '2026-11-03')
 ),
 win AS (
-  SELECT *, greatest(:from::date, first_day) AS from_day,
-         least(:to::date, (now() AT TIME ZONE 'Europe/Berlin')::date - 1,
-               coalesce(last_day, :to::date)) AS to_day
-    FROM tests
+  -- A test the range misses isn't listed, as on the page.
+  SELECT * FROM (
+    SELECT *, greatest(:from::date, first_day) AS from_day,
+           least(:to::date, (now() AT TIME ZONE 'Europe/Berlin')::date - 1,
+                 coalesce(last_day, :to::date)) AS to_day
+      FROM tests) t
+   WHERE from_day <= to_day
 ),
 price_arm AS (
   -- The Pricing 3.0 arm each finisher was dealt: their first price quote's, before any re-sync.
@@ -391,7 +396,7 @@ price_arm AS (
 ),
 arm_finishers AS (
   -- Each arm's finishers: the landing version and the email arm their link tags kept; the price
-  -- arm of those who finished after Pricing 3.0 restarted (8 Oct 2026, 17:23).
+  -- arm of those who finished while Pricing 3.0 ran (8 Oct 2026, 17:23 to 27 Oct 2026, 15:38).
   SELECT w.test, w.arm, f.id
     FROM win w
     JOIN finishers f ON (f.created_date_time AT TIME ZONE 'Europe/Berlin')::date BETWEEN w.from_day AND w.to_day
@@ -400,7 +405,8 @@ arm_finishers AS (
            WHEN w.test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page',
                            'Video page vs. question card') THEN f.j->>'landing_variant' = w.arm
            WHEN w.test = 'Email question' THEN f.j->>'contact_question_arm' = w.arm
-           ELSE pa.arm = w.arm AND f.created_date_time >= timestamptz '2026-10-08 15:23:00+00' END
+           ELSE pa.arm = w.arm AND f.created_date_time >= timestamptz '2026-10-08 15:23:00+00'
+                AND f.created_date_time < timestamptz '2026-10-27 14:38:00+00' END
      -- A survey bought before it was taken (pay to start): no arm decided its sale.
      AND NOT EXISTS (SELECT 1 FROM prepaid_report_access p2
                       WHERE p2.consumed_submission_id = f.id AND p2.offer IS NOT NULL
@@ -446,26 +452,30 @@ const EXP_TABLE = sql(
 /**
  * Each test's variant against its control on the test's primary metric: finished surveys per
  * visit (the pain-point page tests, #10 and #12, as the 19 Nov 2026 sync set), start CVR (#6),
- * payment CVR (pricing), finishing after the email question (email). Pooled two-proportion z;
- * the normal curve by Abramowitz and Stegun's formula, as the page works it out.
+ * finishing after the email question (#7). Pooled two-proportion z; the normal curve by
+ * Abramowitz and Stegun's formula, as the page works it out. Pricing 3.0 (#5) has no lift.
  */
 const EXP_STATS = sql(
   [FINISHERS, SALES, STARTS, EXP],
   `, rates AS (
+  -- Pricing 3.0 (#5) has none: it ended without a winner, too few sales to call its money per
+  -- finished survey.
   SELECT test, control,
          CASE WHEN test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page') THEN submissions
               WHEN test = 'Video page vs. question card' THEN starts
-              WHEN test = 'Pricing 3.0' THEN payers ELSE finished_after_email END AS k,
+              ELSE finished_after_email END AS k,
          CASE WHEN test IN ('Pain-point page C vs. video page', 'Pain-point page vs. video page',
                             'Video page vs. question card') THEN visitors
-              WHEN test = 'Pricing 3.0' THEN submissions ELSE reached_email END AS n
+              ELSE reached_email END AS n
     FROM arms
+   WHERE test <> 'Pricing 3.0'
 ), ab AS (
   SELECT a.test, a.k AS ka, a.n AS na, b.k AS kb, b.n AS nb,
          (b.k::numeric / nullif(b.n, 0)) / nullif(a.k::numeric / nullif(a.n, 0), 0) - 1 AS lift,
          (b.k::numeric / nullif(b.n, 0) - a.k::numeric / nullif(a.n, 0))
-           / nullif(sqrt(((a.k + b.k)::numeric / (a.n + b.n)) * (1 - (a.k + b.k)::numeric / (a.n + b.n))
-                         * (1.0 / a.n + 1.0 / b.n)), 0) AS z
+           / nullif(sqrt(((a.k + b.k)::numeric / nullif(a.n + b.n, 0))
+                         * (1 - (a.k + b.k)::numeric / nullif(a.n + b.n, 0))
+                         * (1.0 / nullif(a.n, 0) + 1.0 / nullif(b.n, 0))), 0) AS z
     FROM rates a JOIN rates b ON b.test = a.test AND a.control AND NOT b.control
 ), phi AS (
   -- Φ(x) = ½ (1 + erf(x / √2)), erf by Abramowitz and Stegun 7.1.26.
@@ -926,7 +936,7 @@ SELECT countIf(med = '' AND fb = 0 AND ref = '') AS direct,
   },
   "traffic.preRate": {
     label: "Pre-unlock rate",
-    what: "Of the finishers, the share who pre-unlocked their Core Archetype (the €1.99 Initial plan), so far.",
+    what: "Of the finishers, the share who paid to pre-unlock their Core Archetype (the Initial plan, at €1.99 or the price they chose), so far.",
     good: "up",
     stat: "Share",
     per: "per finished survey",
@@ -995,7 +1005,7 @@ SELECT countIf(med = '' AND fb = 0 AND ref = '') AS direct,
   },
   "traffic.costPerPre": {
     label: "Cost / pre-unlock",
-    what: "Google Ads spend for each finisher who pre-unlocked their Core Archetype (the €1.99 Initial plan).",
+    what: "Google Ads spend for each finisher who paid to pre-unlock their Core Archetype (the Initial plan).",
     good: "down",
     stat: "Average (ratio of sums)",
     per: "per pre-unlock buyer",
@@ -1563,7 +1573,7 @@ SELECT count(*) AS people_91_days_on,
     per: "per finished survey",
     formula: { num: "Finished surveys of the arm in the test's window" },
     caveat:
-      "The landing version and the email arm are the ones the finisher's link tags kept; the price arm is the one their first price quote was dealt, for those who finished after Pricing 3.0 restarted (8 Oct 2026, 17:23).",
+      "The landing version and the email arm are the ones the finisher's link tags kept; the price arm is the one their first price quote was dealt, for those who finished while Pricing 3.0 ran (8 Oct 2026, 17:23 to 27 Oct 2026, 15:38). Readers who paid before the survey (pay to start) are left out; those who paid on the pre-unlock page after it count.",
     tables: [
       T.subs(),
       {
@@ -1578,7 +1588,7 @@ SELECT count(*) AS people_91_days_on,
   },
   "traffic.expPaymentCvr": {
     label: "Payment CVR",
-    what: "Of an arm's finishers, the share who bought (so far): Pricing 3.0's primary metric.",
+    what: "Of an arm's finishers, the share who bought (so far), on the pre-unlock page after the survey or in the report.",
     good: "up",
     stat: "Share",
     per: "per finished survey",
@@ -1590,7 +1600,7 @@ SELECT count(*) AS people_91_days_on,
   },
   "traffic.expRevPerSub": {
     label: "Rev. / submission",
-    what: "What each of an arm's finishers paid on average so far, those who bought nothing included.",
+    what: "What each of an arm's finishers paid on average so far, those who bought nothing included: Pricing 3.0's primary metric (#5, money per finished survey).",
     good: "up",
     stat: "Average (ratio of sums)",
     per: "per finished survey",
@@ -1620,7 +1630,7 @@ SELECT count(*) AS people_91_days_on,
     per: "per arm, on the test's primary metric",
     formula: ratio("The arm's rate", "The control's rate", "− 1, × 100"),
     caveat:
-      "Primary metrics: finished surveys per visit (the pain-point page tests, #10 and #12, as the 19 Nov 2026 sync set), start CVR (#6, video page vs. question card), payment CVR (pricing), finishing after the email question (email, of the runs that reached it), finishing among the runs that answered question 1 (the Survey 2.0 test, #14, on the Survey page). A lift with low confidence can be chance.",
+      "Primary metrics: finished surveys per visit (the pain-point page tests, #10 and #12, as the 19 Nov 2026 sync set), start CVR (#6, video page vs. question card), money per finished survey (Pricing 3.0, #5, which ended with too few sales for a lift), finishing after the email question (#7, of the runs that reached it), finishing among the runs that answered question 1 (the Survey 2.0 test, #14, on the Survey page). A lift with low confidence can be chance.",
     tables: [T.starts(), T.subs(), T.visits()],
     query: EXP_STATS,
     related: ["traffic.chance", "traffic.confidence"],
@@ -1635,7 +1645,7 @@ SELECT count(*) AS people_91_days_on,
       num: "The normal curve at z = (arm's rate − control's) ÷ the pooled standard error",
     },
     caveat:
-      'A two-proportion test on the counts so far. Blank ("too few to call") while the two arms have fewer than 50 people together, or a cell has under 5 successes or failures, as Pricing 3.0 has.',
+      'A two-proportion test on the counts so far. Blank ("too few to call") while the two arms have fewer than 50 people together, or a cell has under 5 successes or failures.',
     tables: [T.starts(), T.subs(), T.visits()],
     query: EXP_STATS,
     related: ["traffic.lift", "traffic.confidence"],

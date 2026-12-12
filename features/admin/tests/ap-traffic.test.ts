@@ -6,6 +6,7 @@ import { parseFilters } from "@features/admin/server/ap/filters";
 import { addDays, shortDate } from "@features/admin/server/ap/days";
 import { buildTraffic, EMAIL_TEST_LAST_DAY } from "@features/admin/server/ap/traffic";
 import { fields } from "@features/admin/ui/ap/fields/traffic";
+import { buyerIndex } from "@features/admin/ui/ap/traffic-view";
 import { EMAIL_QUESTION_TEST_END } from "@shared/experiments/emailQuestionArm";
 import {
   LANDING_PAIN_POINT_LAST_DAY,
@@ -286,22 +287,18 @@ describe("Traffic page builder", () => {
     });
     const c = p.experiments.arms.filter((a) => a.test === "Pain-point page C vs. video page");
     expect(c.map((a) => [a.arm, a.control, a.visitors, a.note, a.ended ?? false])).toEqual([
-      ["Video page (V3)", true, 30, "Since 27 Nov 2026 · live", false],
-      ["Pain-point page C (V4 C)", false, 35, "Since 27 Nov 2026 · live", false],
+      ["Video page (V3)", true, 30, "#12 · Running since 27 Nov 2026", false],
+      ["Pain-point page C (V4 C)", false, 35, "#12 · Running since 27 Nov 2026", false],
     ]);
-    // B's test is over these days: nothing to read, and it says why.
-    const b = p.experiments.arms.filter((a) => a.test === "Pain-point page vs. video page");
-    expect(b.map((a) => [a.visitors, a.ended])).toEqual([
-      [null, true],
-      [null, true],
+    // B's test (#10) ended before these days, the others long before: a range that misses a
+    // test doesn't list it.
+    expect(p.experiments.arms.map((a) => a.test)).toEqual([
+      "Pain-point page C vs. video page",
+      "Pain-point page C vs. video page",
     ]);
-    // The day B was paused follows the constant, so a release on another day moves it too.
-    expect(b[1]!.why).toBe(
-      `Paused on ${shortDate(LANDING_PAIN_POINT_LAST_DAY)} 2026: version C of the pain-point page took its half`
-    );
   });
 
-  it("reads round 4's test from its first day, the video page its control, and says #6 ended", () => {
+  it("reads round 4's test from its first day, the video page its control, and says it was paused", () => {
     const p = traffic({
       filters: parseFilters(
         { period: "custom", from: "2026-11-18", to: "2026-11-19" },
@@ -322,21 +319,16 @@ describe("Traffic page builder", () => {
       }),
       today: "2026-11-20",
     });
-    // B was paused on 26 Nov 2026 for version C: its test reads its own days, as ended.
+    // B was paused on 26 Nov 2026 for version C, not called: its test reads its own days, as
+    // ended. The day follows the constant, so a release on another day moves it too.
+    const paused = `#10 · Paused ${shortDate(LANDING_PAIN_POINT_LAST_DAY)} 2026, not called: version C took its half`;
     const t = p.experiments.arms.filter((a) => a.test === "Pain-point page vs. video page");
     expect(t.map((a) => [a.arm, a.control, a.visitors, a.note, a.ended ?? false])).toEqual([
-      ["Video page (V3)", true, 40, "18 Nov – 26 Nov 2026 · ended", true],
-      ["Pain-point page (V4)", false, 50, "18 Nov – 26 Nov 2026 · ended", true],
+      ["Video page (V3)", true, 40, paused, true],
+      ["Pain-point page (V4)", false, 50, paused, true],
     ]);
-    const hero = p.experiments.arms.filter((a) => a.test === "Video page vs. question card");
-    expect(hero.map((a) => [a.note, a.visitors, a.ended])).toEqual([
-      ["14 Oct – 11 Nov 2026 · ended", null, true],
-      ["14 Oct – 11 Nov 2026 · ended", null, true],
-    ]);
-    expect(hero.map((a) => a.arm)).toEqual(["Question card (V2)", "Video page (V3)"]);
-    expect(hero[1]!.why).toBe(
-      "Ended on 11 Nov 2026: the video page stays, as the control of the pain-point page tests"
-    );
+    // #6 ended on 11 Nov 2026: these days miss it, so it isn't listed.
+    expect(p.experiments.arms.some((a) => a.test === "Video page vs. question card")).toBe(false);
   });
 
   it("decides the pain-point page tests by finished surveys per visit, as the registry does", () => {
@@ -403,6 +395,35 @@ describe("Traffic page builder", () => {
     )!;
     expect(video.metric).toBe("Start CVR");
     expect(video.lift).toBeCloseTo(1 / 3); // 40% against 30%
+    expect(video.note).toBe("#6 · Ended 11 Nov 2026: the video page stayed, not a proven result");
+  });
+
+  it("says why #6 has no lift once its starts are gone, and still counts its days' finishers", () => {
+    // Today, a range over its days: a start keeps its version only 30 days, the visits and the
+    // finishers for good.
+    const today = "2026-12-12";
+    const p = traffic({
+      today,
+      now: new Date("2026-12-12T10:00:00Z"),
+      filters: parseFilters({ period: "custom", from: "2026-10-20", to: "2026-10-21" }, today),
+      facts: factsFixture({
+        from: "2026-10-20",
+        to: "2026-10-21",
+        asOf: today,
+        visits: [
+          { day: "2026-10-20", arm: "white_card", src: null, n: 100 },
+          { day: "2026-10-20", arm: "white_video", src: null, n: 100 },
+        ],
+        starts: [],
+        subs: [sub({ id: 1, day: "2026-10-20", at: "2026-10-20T10:00:00Z", arm: "white_video" })],
+      }),
+    });
+    const hero = p.experiments.arms.filter((a) => a.test === "Video page vs. question card");
+    expect(hero.map((a) => [a.visitors, a.submissions, a.startCvr, a.lift, a.ended])).toEqual([
+      [100, 0, null, null, true],
+      [100, 1, null, null, true],
+    ]);
+    expect(hero[1]!.why).toBe("Decided by survey starts per version, which are kept only 30 days");
   });
 
   it("reads every landing test by its version in its query, and decides each as the page does", () => {
@@ -431,15 +452,16 @@ describe("Traffic page builder", () => {
     );
   });
 
-  it("reads the price test without readers who paid before the survey (pay to start)", () => {
-    // Pinned to A3 and paid with no report checkout: no arm's price decided that sale.
-    const w = parseFilters({ period: "custom", from: "2026-10-09", to: "2026-10-12" }, TODAY);
+  it("reads Pricing 3.0 over its own days, without readers who paid before the survey (pay to start)", () => {
+    const today = "2026-10-29";
+    const w = parseFilters({ period: "custom", from: "2026-10-09", to: "2026-10-28" }, today);
     const paid = { paidAt: "2026-10-10T11:00:00Z", sales: 1, revenue: 29.99, plan: "full_report" };
     const p = traffic({
       filters: w,
+      today,
       facts: factsFixture({
         from: "2026-10-09",
-        to: "2026-10-12",
+        to: "2026-10-28",
         // Finished after the test's restart (8 Oct 17:23), as its readers must be.
         subs: [
           sub({
@@ -451,6 +473,7 @@ describe("Traffic page builder", () => {
             checkoutAt: "2026-10-10T10:50:00Z",
           }),
           sub({ id: 2, day: "2026-10-10", at: "2026-10-10T10:40:00Z", priceArm: "A3" }),
+          // Bought before the survey (pay to start, its A3 pin): no arm's price decided that sale.
           sub({
             id: 3,
             day: "2026-10-10",
@@ -458,13 +481,90 @@ describe("Traffic page builder", () => {
             priceArm: "A3",
             ...paid,
             checkoutAt: null,
+            pts: true,
           }),
           sub({ id: 4, day: "2026-10-10", at: "2026-10-10T10:40:00Z", priceArm: "B3" }),
+          // Finished after the pre-unlock page went on (27 Oct 2026, 14:38 UTC), quoted A3 by
+          // its pin: in no test, though the range goes on.
+          sub({ id: 5, day: "2026-10-27", at: "2026-10-27T15:00:00Z", priceArm: "A3" }),
         ],
       }),
     });
-    const a3 = p.experiments.arms.find((a) => a.test === "Pricing 3.0" && a.control)!;
-    expect(a3).toMatchObject({ submissions: 2, paymentCvr: 0.5, revPerSub: 14.995 });
+    const price = p.experiments.arms.filter((a) => a.test === "Pricing 3.0");
+    expect(price[0]).toMatchObject({ submissions: 2, paymentCvr: 0.5, revPerSub: 14.995 });
+    // Ended without a winner: no lift on its money per finished survey, and nothing "live".
+    const note = "#5 · Ended 27 Oct 2026 without a winner";
+    expect(price.map((a) => [a.note, a.ended, a.lift, a.confidence, a.why])).toEqual([
+      [note, true, null, null, null],
+      [note, true, null, null, "Decided on money per finished survey: too few sales to call"],
+    ]);
+    expect(price[1]!.metric).toBe("Money per finished survey");
+    // A range after it doesn't list it, however many readers are quoted A3 now.
+    const later = "2026-12-12";
+    const after = traffic({
+      today: later,
+      filters: parseFilters({ period: "custom", from: "2026-11-12", to: "2026-12-11" }, later),
+      facts: factsFixture({
+        from: "2026-11-12",
+        to: "2026-12-11",
+        asOf: later,
+        subs: [sub({ id: 6, day: "2026-11-20", at: "2026-11-20T10:00:00Z", priceArm: "A3" })],
+      }),
+    });
+    expect(after.experiments.arms.some((a) => a.test === "Pricing 3.0")).toBe(false);
+  });
+
+  it("keeps the readers who paid on the pre-unlock page in the tests, and leaves pay to start's out", () => {
+    // Production, #12 over 27 Nov – 11 Dec 2026: version C's 6 payers all paid on the
+    // pre-unlock page, which opens no report checkout, and the tests dropped them: C read 0 of
+    // 79 finishers paid where 6 of 85 had.
+    const gate = {
+      paidAt: "2026-11-28T11:00:00Z",
+      sales: 1,
+      revenue: 1.99,
+      plan: "initial",
+      checkoutAt: null,
+    };
+    const finisher = (id: number, arm: string, over: Parameters<typeof sub>[0] = {}) =>
+      sub({ id, day: "2026-11-28", at: "2026-11-28T10:00:00Z", arm, ...over });
+    const p = traffic({
+      today: "2026-11-29",
+      filters: parseFilters(
+        { period: "custom", from: "2026-11-27", to: "2026-11-28" },
+        "2026-11-29"
+      ),
+      facts: factsFixture({
+        from: "2026-11-27",
+        to: "2026-11-28",
+        asOf: "2026-11-29",
+        visits: [
+          { day: "2026-11-27", arm: "video", src: null, n: 100 },
+          { day: "2026-11-27", arm: "pain_point_c", src: null, n: 100 },
+        ],
+        starts: [],
+        subs: [
+          finisher(1, "pain_point_c", gate),
+          finisher(2, "pain_point_c"),
+          finisher(3, "video", { ...gate, revenue: 6.99 }),
+          // Bought before the survey (pay to start): out of the test, sale and all.
+          finisher(4, "video", {
+            paidAt: "2026-11-27T09:00:00Z",
+            sales: 1,
+            revenue: 29.99,
+            plan: "full_report",
+            checkoutAt: null,
+            pts: true,
+          }),
+        ],
+      }),
+    });
+    const c = p.experiments.arms.filter((a) => a.test === "Pain-point page C vs. video page");
+    expect(c.map((a) => [a.arm, a.submissions, a.paymentCvr, a.revPerSub])).toEqual([
+      ["Video page (V3)", 1, 1, 6.99],
+      ["Pain-point page C (V4 C)", 2, 0.5, 0.995],
+    ]);
+    // The finished surveys per visit that decide it count them too.
+    expect(c[1]!.metric).toBe("Finished surveys per visit (2 of 100)");
   });
 
   it("reads the email question test only up to its last day, and says it ended", () => {
@@ -500,7 +600,7 @@ describe("Traffic page builder", () => {
       ["Previous question", "Finished after the email question (8 of 10)", 0],
       ["Anonymous email", "Finished after the email question (9 of 10)", 1],
     ]);
-    expect(email[0]!.note).toBe("9 Oct – 3 Nov 2026 · ended");
+    expect(email[0]!.note).toBe("#7 · Ended 4 Nov 2026: the anonymous question for everyone");
     // Its confidence is final, as #6's is; the running tests' isn't.
     expect(email.map((a) => a.ended)).toEqual([true, true]);
     expect(
@@ -508,29 +608,80 @@ describe("Traffic page builder", () => {
         .filter((a) => a.test !== "Email question")
         .map((a) => [a.test, a.ended ?? false])
     ).toEqual([
-      ["Pain-point page C vs. video page", false],
-      ["Pain-point page C vs. video page", false],
-      ["Pain-point page vs. video page", true],
-      ["Pain-point page vs. video page", true],
+      // #6 runs into these days; Pricing 3.0 ended before them, #10 and #12 began after.
       ["Video page vs. question card", true],
       ["Video page vs. question card", true],
-      ["Pricing 3.0", false],
-      ["Pricing 3.0", false],
     ]);
-    // A range wholly after the end has nothing to read, and says why.
+    // A range wholly after the end doesn't list it.
     const after = traffic({
       ...at,
       filters: parseFilters({ period: "custom", from: "2026-11-04", to: "2026-11-05" }, today),
       facts: factsFixture({ from: "2026-11-04", to: "2026-11-05", asOf: today }),
     });
-    const anonymous = after.experiments.arms.find(
-      (a) => a.test === "Email question" && !a.control
-    )!;
-    expect(anonymous).toMatchObject({
-      submissions: null,
-      lift: null,
-      why: "Ended on 4 Nov 2026: everyone gets the anonymous email now",
+    expect(after.experiments.arms.some((a) => a.test === "Email question")).toBe(false);
+  });
+
+  it("gives the email question test its final read once its starts are gone", () => {
+    // Today, over its days: a run keeps its arm only 30 days, so the registry's final read
+    // stands in for the figure that decided it.
+    const today = "2026-12-12";
+    const p = traffic({
+      today,
+      now: new Date("2026-12-12T10:00:00Z"),
+      filters: parseFilters({ period: "custom", from: "2026-10-09", to: "2026-11-03" }, today),
+      facts: factsFixture({
+        from: "2026-10-09",
+        to: "2026-11-03",
+        asOf: today,
+        starts: [],
+        subs: [sub({ id: 1, day: "2026-10-20", at: "2026-10-20T10:00:00Z", cq: "anonymous" })],
+      }),
     });
+    const email = p.experiments.arms.filter((a) => a.test === "Email question");
+    expect(email.map((a) => [a.submissions, a.lift, a.ended])).toEqual([
+      [0, null, true],
+      [1, null, true],
+    ]);
+    expect(email[1]!.why).toBe(
+      "Starts per arm are kept only 30 days. Final read, 9 Oct – 3 Nov 2026: 92.0% (115 of 125) against 87.0% (107 of 123) finished after the question, +5.8%, 80% confidence"
+    );
+  });
+
+  it("says why there are no tests over today alone", () => {
+    const p = traffic({
+      filters: parseFilters({ period: "today" }, TODAY),
+      facts: factsFixture({ from: TODAY, to: TODAY }),
+    });
+    expect(p.experiments.arms).toEqual([]);
+    expect(p.experiments.why).toBe(
+      "The tests are read by whole days, to yesterday: pick a range that reaches yesterday."
+    );
+  });
+
+  it("reads Pricing 3.0 in its query over its own days, with no lift, and lists only the tests a range reaches", () => {
+    const flat = (key: string) => fields[key]!.query.text.replace(/\s+/g, " ");
+    for (const key of ["traffic.expSubmissions", "traffic.lift"]) {
+      expect(flat(key)).toContain(
+        "('Pricing 3.0', 'A3', true, DATE '2026-10-08', DATE '2026-10-27'), ('Pricing 3.0', 'B3', false, DATE '2026-10-08', DATE '2026-10-27')"
+      );
+      expect(flat(key)).toContain(
+        "f.created_date_time >= timestamptz '2026-10-08 15:23:00+00' AND f.created_date_time < timestamptz '2026-10-27 14:38:00+00'"
+      );
+      expect(flat(key)).toContain("WHERE from_day <= to_day");
+    }
+    expect(flat("traffic.lift")).toContain("WHERE test <> 'Pricing 3.0'");
+    expect(flat("traffic.lift")).not.toContain("THEN payers");
+    // A pair with nobody in it reads blank, not a division by zero.
+    expect(flat("traffic.lift")).toContain("nullif(a.n + b.n, 0)");
+  });
+
+  it("writes the pre-unlock cards as the page reads today: the pre-unlock page is on, and readers choose", () => {
+    for (const key of ["traffic.preRate", "traffic.costPerPre"]) {
+      const card = `${fields[key]!.what} ${fields[key]!.caveat}`;
+      expect(card).not.toMatch(/switched off/);
+      expect(card).toMatch(/Choose your price/);
+      expect(card).toMatch(/retired 27 Nov 2026/);
+    }
   });
 
   it("ends the email test on the last whole day before the switch, here and in its query", () => {
@@ -544,6 +695,80 @@ describe("Traffic page builder", () => {
       }
       expect(text).toContain("coalesce(last_day, :to::date)) AS to_day");
     }
+  });
+
+  it("marks pay to start's campaigns and keeps their keywords out of the buyer index", () => {
+    // Pay to start's campaigns sent their clicks to its own pages, where people paid before the
+    // survey: read as a free-survey keyword they were all "Curiosity", and they pulled the
+    // average down for every other keyword.
+    const pts = "29_99_full_report_new_campaign";
+    const p = traffic({
+      ads: {
+        ok: true,
+        value: {
+          campaigns: [
+            ...(ads.ok ? ads.value.campaigns : []),
+            {
+              key: pts,
+              name: "29.99 Full Report New Campaign",
+              cost: 40,
+              clicks: 10,
+              impressions: 90,
+            },
+          ],
+          keywords: [
+            ...(ads.ok ? ads.value.keywords : []),
+            {
+              key: "sexual personality test",
+              name: "sexual personality test",
+              campaign: pts,
+              cost: 40,
+              clicks: 10,
+              impressions: 90,
+            },
+          ],
+        },
+      },
+    });
+    expect(p.breakdowns.campaign.notes).toContain(
+      "29.99 Full Report New Campaign: pay to start's campaigns (retired on 27 Nov 2026). Their ads led to its own pages, where people paid before the survey, so their clicks count no finishers here."
+    );
+    const rows = p.intent.keyword.rows;
+    expect(rows.map((r) => [r.name, r.sub, r.payToStart ?? false])).toEqual([
+      ["sexual personality test", "29.99 Full Report New Campaign · pay to start, retired", true],
+      ["love test", "Price + Time Test", false],
+    ]);
+    // love test: 1 payer of 10 clicks, the average of the free survey's keywords alone.
+    expect(buyerIndex(rows)).toEqual([null, 1]);
+    expect(p.quality.dots.map((d) => d.name)).toContain(
+      "29.99 Full Report New Campaign · pay to start, retired"
+    );
+    expect(p.intent.keyword.why).toBe(
+      "Pay to start's campaigns (retired on 27 Nov 2026) sent their clicks to its own pages, where people paid before the survey: their keywords get no buyer index, and the average leaves them out."
+    );
+  });
+
+  it("puts a finisher with no country tier in a row of their own, and says what it holds", () => {
+    // Every finisher has a tier from their price quote, else their survey's country (facts.ts):
+    // only one with neither is left without.
+    const p = traffic({
+      facts: factsFixture({
+        subs: [
+          sub({ id: 1, tier: "tier_1", country: "United States" }),
+          sub({ id: 2, tier: null, country: null }),
+        ],
+      }),
+    });
+    const none = p.breakdowns.tier.rows.find((r) => r.key === "none")!;
+    expect([none.name, none.sub, none.counts.completes]).toEqual([
+      "Not recorded",
+      "No country tier (no price quote and no country given)",
+      1,
+    ]);
+    expect(p.breakdowns.tier.notes).toContain(
+      "Not recorded: finishers with no country tier (no price quote, and no country given in the survey)."
+    );
+    expect(p.breakdowns.tier.notes.join(" ")).not.toMatch(/finished before/);
   });
 
   it("says exactly why survey starts are blank", () => {

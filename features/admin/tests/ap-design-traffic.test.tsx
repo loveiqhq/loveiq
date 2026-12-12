@@ -184,7 +184,20 @@ describe("the Traffic builder, as the design reads", () => {
   });
 
   it("has a Funnel breakdown: the free survey without pay to start's buyers, its offers on their page", () => {
-    const p = traffic();
+    // Before pay to start went live (22 Oct 2026), and after it was retired (27 Nov 2026): the
+    // free survey alone.
+    expect(traffic().breakdowns.funnel.rows.map((r) => r.name)).toEqual(["Free survey"]);
+    const range = (from: string, to: string, today: string) =>
+      traffic({
+        filters: parseFilters({ period: "custom", from, to }, today),
+        facts: { ...facts, from, to },
+        today,
+      });
+    expect(
+      range("2026-11-28", "2026-12-04", "2026-12-05").breakdowns.funnel.rows.map((r) => r.name)
+    ).toEqual(["Free survey"]);
+    // Over its days: its offers, blank, as history on the Funnel and paywall page.
+    const p = range("2026-11-21", "2026-11-27", "2026-11-28");
     const t = p.breakdowns.funnel;
     expect(t.rows.map((r) => [r.name, r.muted ?? false])).toEqual([
       ["Free survey", false],
@@ -202,7 +215,7 @@ describe("the Traffic builder, as the design reads", () => {
     expect(t.total!.counts).toEqual(p.breakdowns.channel.total!.counts);
     for (const r of t.rows.slice(1)) {
       expect(r.blocked).toBe(
-        "Pay to start's visits, spend and sales by offer are on the Pay to start page."
+        "Retired on 27 Nov 2026; their visits, spend and sales by offer are on the Funnel and paywall page."
       );
       expect(Object.values(rowValues(r, DEFAULT_ASSUMPTIONS)).every((x) => x === null)).toBe(true);
     }
@@ -359,16 +372,24 @@ describe("the Traffic builder, as the design reads", () => {
       "Organic search",
       "Direct / unattributed",
     ]);
-    expect([...new Set(p.experiments.arms.map((a) => `${a.test}: ${a.note}`))]).toEqual([
-      "Pain-point page C vs. video page: Since 27 Nov 2026 · live",
-      // B's days, paused on 26 Nov 2026 for version C.
-      "Pain-point page vs. video page: 18 Nov – 26 Nov 2026 · ended",
-      // Registry #6's days, written as an ended test is.
-      "Video page vs. question card: 14 Oct – 11 Nov 2026 · ended",
-      "Pricing 3.0: Since 8 Oct 2026, 17:23 · live",
-      // Ended on 4 Nov 2026, written as the Payment page writes an ended test.
-      "Email question: 9 Oct – 3 Nov 2026 · ended",
+    // Today, over every test's days: each by its registry number, the running one since its
+    // start, an ended one by its end and outcome, never "live".
+    const today = "2026-12-12";
+    const all = traffic({
+      filters: parseFilters({ period: "custom", from: "2026-10-12", to: "2026-12-11" }, today),
+      facts: { ...facts, from: "2026-10-12", to: "2026-12-11", asOf: today },
+      today,
+    });
+    const notes = [...new Set(all.experiments.arms.map((a) => `${a.test}: ${a.note}`))];
+    expect(notes).toEqual([
+      "Pain-point page C vs. video page: #12 · Running since 27 Nov 2026",
+      "Pain-point page vs. video page: #10 · Paused 26 Nov 2026, not called: version C took its half",
+      "Video page vs. question card: #6 · Ended 11 Nov 2026: the video page stayed, not a proven result",
+      "Pricing 3.0: #5 · Ended 27 Oct 2026 without a winner",
+      "Email question: #7 · Ended 4 Nov 2026: the anonymous question for everyone",
     ]);
+    for (const a of all.experiments.arms.filter((x) => x.ended))
+      expect(`${a.note} ${a.why ?? ""}`).not.toMatch(/live|running|yet|day \d/i);
   });
 
   it("folds the gender answers as drawn, and names a blank age Not shown", () => {
@@ -546,7 +567,15 @@ describe("the Traffic page, as drawn", () => {
   });
 
   it("breaks down by funnel, pay to start blank with the reason under the table", () => {
-    page();
+    // A range over pay to start's days (it was retired on 27 Nov 2026).
+    page({
+      filters: parseFilters(
+        { period: "custom", from: "2026-11-21", to: "2026-11-27" },
+        "2026-11-28"
+      ),
+      facts: { ...facts, from: "2026-11-21", to: "2026-11-27" },
+      today: "2026-11-28",
+    });
     const options = within(screen.getByLabelText("Break down by"))
       .getAllByRole("option")
       .map((o) => o.textContent);
@@ -556,7 +585,7 @@ describe("the Traffic page, as drawn", () => {
     const names = within(t)
       .getAllByRole("rowheader")
       .map((h) => h.textContent);
-    // The design's total row last: today the free survey's, as everyone came through it.
+    // The design's total row last: the free survey's, as everyone else came through it.
     expect(names).toEqual([
       "Free survey",
       "Pay to start · full",
@@ -573,7 +602,7 @@ describe("the Traffic page, as drawn", () => {
     ).toEqual(new Set(["—"]));
     expect(
       within(document.getElementById("performance")!).getByText(
-        /^Pay to start · full and Pay to start · €1\.99 pre: pay to start's visits, spend and sales by offer are on the Pay to start page/
+        /^Pay to start · full and Pay to start · €1\.99 pre: retired on 27 Nov 2026; their visits, spend and sales by offer are on the Funnel and paywall page/
       )
     ).toBeTruthy();
   });
