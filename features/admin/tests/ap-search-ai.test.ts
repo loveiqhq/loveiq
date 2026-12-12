@@ -444,4 +444,14 @@ describe("AP Search & AI: the info cards", () => {
     expect(text("traffic.glossary")).toContain("PostHog");
     expect(text("traffic.robotFetchesWeek")).toContain("never counted as one");
   });
+
+  it("date pay to start's retirement wherever the new cards name it", () => {
+    // Their own words (the shared table notes are dated where they are written).
+    const words = (k: string) => `${fields[k]!.what} ${fields[k]!.caveat ?? ""}`;
+    const named = Object.keys(fields).filter(
+      (k) => /^traffic\.(ai|sa|searchAi|robot|glossary)/.test(k) && /pay to start/i.test(words(k))
+    );
+    expect(named).toEqual(["traffic.aiVisits", "traffic.saVisits"]);
+    for (const k of named) expect(words(k), k).toMatch(/retired (on )?27 Nov 2026/);
+  });
 });

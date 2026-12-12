@@ -2168,7 +2168,7 @@ SELECT influencer, platform, placement, count(*) AS links, sum(clicks) AS clicks
     per: "per visit (one per browser per day)",
     formula: { num: "Visit-log rows whose utm_campaign is ai_ and the influencer's name" },
     caveat:
-      "The visit log keeps the link's campaign from 10:57 on 4 Dec 2026, so a range that starts before 5 Dec 2026 leaves this blank rather than count part of it. One browser counts once a day. Pay to start's visits and our own probes are left out; the log names nobody, so the team's own visits can't be taken out of it. Blank under a source, device, tier or visitor filter.",
+      "The visit log keeps the link's campaign from 10:57 on 4 Dec 2026, so a range that starts before 5 Dec 2026 leaves this blank rather than count part of it. One browser counts once a day. Pay to start's visits (its pages were retired on 27 Nov 2026) and our own probes are left out; the log names nobody, so the team's own visits can't be taken out of it. Blank under a source, device, tier or visitor filter.",
     tables: [T.visits()],
     query: {
       lang: "SQL",
@@ -2256,7 +2256,7 @@ SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-0
     per: "per visit (one per browser per day)",
     formula: { num: "Visit-log rows from the site, by its tag or (untagged) its referring site" },
     caveat:
-      "The visit log keeps the referring site from 10:57 on 4 Dec 2026, so a search engine's visit, or an AI's without a tag, is counted from then: a range that starts earlier holds fewer of them than came. An untagged AI visit with no referrer reads as Direct. One browser counts once a day; our own probes and pay to start's visits are left out.",
+      "The visit log keeps the referring site from 10:57 on 4 Dec 2026, so a search engine's visit, or an AI's without a tag, is counted from then: a range that starts earlier holds fewer of them than came. An untagged AI visit with no referrer reads as Direct. One browser counts once a day; our own probes and pay to start's visits (retired 27 Nov 2026) are left out.",
     tables: [T.visits()],
     query: {
       lang: "SQL",
