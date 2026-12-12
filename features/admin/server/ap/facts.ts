@@ -8,6 +8,7 @@
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { PAY_TO_START_JOURNEY } from "@features/pay-to-start/logic/journey";
 import { INITIAL_UNLOCK_PLAN } from "@features/report/logic/initialUnlock";
+import { countryTierOf } from "@features/pricing/logic/reportPricing";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import type { ApFilters, DeviceFilter, Source } from "./filters";
@@ -385,7 +386,10 @@ export function parseFacts(
       durationMs: numOrNull(r.durationMs),
       arm: str(r.arm),
       device: str(r.device),
-      tier: str(r.tier),
+      // The tier is the finisher's price quote's. Since the pre-unlock page (27 Oct 2026) most
+      // finishers never get a quote (it is made when the report opens), so without one the tier is
+      // their survey country's, from the same table the quotes use.
+      tier: str(r.tier) ?? (str(r.country) ? countryTierOf(str(r.country)) : null),
       priceArm: str(r.priceArm),
       quotedAt: str(r.quotedAt),
       country: str(r.country),

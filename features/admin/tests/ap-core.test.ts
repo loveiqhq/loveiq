@@ -720,6 +720,38 @@ describe("AP totals", () => {
     });
   });
 
+  it("gives a finisher with no price quote the tier of their survey country", () => {
+    const raw = {
+      visits: [],
+      starts: [],
+      subs: [
+        {
+          id: 1,
+          day: "2026-12-01",
+          at: "2026-12-01T10:00:00Z",
+          tier: null,
+          country: "United States",
+        },
+        {
+          id: 2,
+          day: "2026-12-01",
+          at: "2026-12-01T10:00:00Z",
+          tier: "tier_3",
+          country: "United States",
+        },
+        { id: 3, day: "2026-12-01", at: "2026-12-01T10:00:00Z", tier: null, country: null },
+      ],
+      money: [],
+      checkouts: [],
+      intro: [],
+      invites: [],
+      quotes: [],
+    };
+    const subs = parseFacts(raw, "2026-12-01", "2026-12-01").subs;
+    // The quote's tier wins; without a quote, the country's; without either, none.
+    expect(subs.map((s) => s.tier)).toEqual(["tier_1", "tier_3", null]);
+  });
+
   it("reads the facts as PostgREST and a SQL client both return them", () => {
     const raw = {
       visits: [{ day: "2026-10-01", arm: "white", src: null, n: "3" }],
