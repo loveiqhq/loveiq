@@ -51,12 +51,14 @@ const state = (over: Partial<StudioState> = {}): StudioState => ({
 
 type Call = { url: string; method: string; body: Record<string, unknown> | null };
 let calls: Call[];
+let getReply: () => StudioState;
 let postReply: (body: Record<string, unknown>) => { status: number; json: unknown };
 const json = (status: number, body: unknown) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
 
 beforeEach(() => {
   calls = [];
+  getReply = () => state();
   postReply = () => ({ status: 200, json: {} });
   vi.stubGlobal(
     "fetch",
@@ -64,7 +66,7 @@ beforeEach(() => {
       const method = init?.method ?? "GET";
       const body = init?.body ? (JSON.parse(init.body) as Record<string, unknown>) : null;
       calls.push({ url, method, body });
-      if (method === "GET") return json(200, state());
+      if (method === "GET") return json(200, getReply());
       const r = postReply(body!);
       return json(r.status, r.json);
     })
@@ -73,6 +75,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const posts = () => calls.filter((c) => c.method === "POST");
@@ -181,6 +184,172 @@ describe("AP › Mira › Coach studio screen", () => {
       coach: "mira",
       version: 1,
       expectedSavedAt: DRAFT_SAVED,
+    });
+  });
+  it("shows only what the app reads: no switches or fields that change nothing (12 Dec 2026)", async () => {
+    await open();
+    for (const name of [/^Use assessment results$/, /^Remember our conversations$/, /^Required: /])
+      expect(screen.queryAllByRole("switch", { name })).toHaveLength(0);
+    const who = screen.getByRole("region", { name: /^Who .+ is$/ });
+    expect(within(who).queryByLabelText("Area")).toBeNull();
+    expect(within(who).queryByLabelText("Promise on the coach card")).toBeNull();
+    expect(within(who).queryByText("Languages")).toBeNull();
+    // Each person's own choices decide what Mira may use; the studio says so.
+    expect(
+      screen.getByText(/Each person chooses in Settings; nothing here changes it\./)
+    ).toHaveTextContent("only if they tick it at sign-up");
+    // A new coach is a name and a challenge, nothing more.
+    postReply = () => ({ status: 200, json: { version: 1 } });
+    fireEvent.click(screen.getByRole("button", { name: "+ New coach" }));
+    const dialog = screen.getByRole("dialog", { name: "New coach" });
+    expect(within(dialog).queryByLabelText("Area")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Nora" } });
+    fireEvent.change(within(dialog).getByLabelText("Challenge"), { target: { value: "Shame" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Set up coach" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({
+      action: "new-coach",
+      coach: "nora",
+      name: "Nora",
+      challenge: "Shame",
+    });
+  });
+
+  it("says what is true of where data goes, the cards' words and what a test costs", async () => {
+    await open();
+    expect(screen.getByLabelText("Where data is processed")).toHaveDisplayValue(
+      "Stored in the USA (Anthropic)"
+    );
+    expect(screen.getByText(/USA, Europe, Asia or Australia/)).toBeInTheDocument();
+    expect(screen.queryByText(/open decision|EU and US/)).toBeNull();
+    expect(screen.getByText("words on active cards")).toBeInTheDocument();
+    expect(screen.queryByText("words Mira reads")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Test in chat" }));
+    const drawer = screen.getByRole("dialog", { name: /^Test / });
+    expect(drawer).toHaveTextContent(
+      "Nothing here is kept, but each reply counts toward Mira’s monthly AI budget."
+    );
+    expect(drawer).not.toHaveTextContent(/counted/);
+  });
+
+  it("calls a coach outside the app not set up, or ready, never Mira's settings or live", async () => {
+    const jonas = bundledCoachConfig();
+    jonas.identity = { ...jonas.identity, name: "Jonas", challenge: "Libido challenges" };
+    const coaches = [
+      ...state().coaches,
+      {
+        coach: "jonas",
+        name: "Jonas",
+        challenge: "Libido challenges",
+        live: false,
+        inApp: false,
+        draft: false,
+      },
+    ];
+    const base = { coaches, coach: "jonas", config: jonas, versions: [] };
+    getReply = () => state({ ...base, source: "code", draft: null, published: null });
+    await open();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Jonas · Libido challenges"
+    );
+    expect(screen.getByText("Not set up", { selector: "header span" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Not set up yet: starts from Mira’s live settings")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Mira uses the settings in code/)).toBeNull();
+    cleanup();
+
+    getReply = () =>
+      state({
+        ...base,
+        source: "published",
+        draft: null,
+        published: {
+          version: 1,
+          publishedAt: DRAFT_SAVED,
+          publishedBy: "ed@loveiq.org",
+          note: null,
+        },
+      });
+    await open();
+    expect(screen.getByText("Ready", { selector: "header span" })).toBeInTheDocument();
+    expect(screen.queryByText("Live", { selector: "header span" })).toBeNull();
+  });
+
+  it("asks before a link leaves unsaved changes, and dialogs close on Escape", async () => {
+    await open();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/admin/ap";
+    const prevented: boolean[] = [];
+    link.addEventListener("click", (e) => {
+      prevented.push(e.defaultPrevented);
+      e.preventDefault(); // jsdom can't navigate
+    });
+
+    // The publish dialog takes the focus, and Escape closes it.
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(screen.getByLabelText("What changed (optional)")).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(link);
+    expect(confirm).not.toHaveBeenCalled();
+    editName("Mira Two");
+    fireEvent.click(link);
+    expect(confirm).toHaveBeenCalledWith(
+      "Leave the coach studio? Your unsaved changes will be lost."
+    );
+    confirm.mockReturnValue(true);
+    fireEvent.click(link);
+    // The studio's own section links never ask.
+    fireEvent.click(screen.getByRole("link", { name: "Legal" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(prevented).toEqual([false, true, false]);
+    link.remove();
+  });
+
+  it("shows a sentence field whole: fitted to its words as they change, a question on one line", async () => {
+    // jsdom lays nothing out: a field's words stand in for its height, 20px a line of 30 characters.
+    const height = (words: string) => 20 * Math.max(1, Math.ceil(words.length / 30)) + 2 + "px";
+    Object.defineProperty(HTMLTextAreaElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLTextAreaElement) {
+        return parseInt(height(this.value), 10) - 2;
+      },
+    });
+    let question: HTMLElement;
+    try {
+      await open();
+      question = screen.getAllByLabelText("Question")[0]!;
+      expect(question.tagName).toBe("TEXTAREA");
+      expect(question.style.height).toBe(height("May I ask your age?"));
+      const positioning = bundledCoachConfig().legal[0]!.do;
+      expect(screen.getByLabelText("Do, Positioning").style.height).toBe(height(positioning));
+      // New words, a line break typed in: one line of words, fitted again.
+      fireEvent.change(question, {
+        target: { value: "May I ask\nyour age, and how long this has been on your mind?" },
+      });
+      expect(question).toHaveValue("May I ask your age, and how long this has been on your mind?");
+      expect(question.style.height).toBe(
+        height("May I ask your age, and how long this has been on your mind?")
+      );
+    } finally {
+      delete (HTMLTextAreaElement.prototype as { scrollHeight?: number }).scrollHeight;
+    }
+
+    postReply = () => ({ status: 200, json: { version: 2, savedAt: DRAFT_SAVED } });
+    fireEvent.change(question, { target: { value: "May I ask\nyour age?" } });
+    fireEvent.change(screen.getByLabelText("Answers for age"), {
+      target: { value: "18–24\n25–34 · 35+" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [age] = (posts()[0].body!.config as { questions: Array<Record<string, unknown>> })
+      .questions;
+    expect(age).toMatchObject({
+      question: "May I ask your age?",
+      options: ["18–24", "25–34", "35+"],
     });
   });
 });
