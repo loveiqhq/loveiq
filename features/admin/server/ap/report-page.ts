@@ -13,7 +13,7 @@ import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { assessmentScope } from "./assessment";
 import { FREE_GATE_ON_DAY } from "./payment";
-import { addDays, shortDate } from "./days";
+import { addDays } from "./days";
 import { EMAILS } from "./email-registry";
 import { PRE_ON_SALE_FROM, PRE_PLANS, preBuysOf, type Facts, type SubFact } from "./facts";
 import {
@@ -102,8 +102,9 @@ export interface ReportExtras {
   votes_total: number;
   /**
    * returned: of those sent, readers who came back through the email's link after it.
-   * opened, clicked: of those sent, readers whose email the Resend webhook saw opened, or a
-   * link in it clicked (email_message_event).
+   * opened, clicked: of those sent, readers whose email the email webhook saw opened, or a
+   * link in it clicked (email_message_event). The page no longer shows them (the nurture
+   * emails' table left Returns on 24 Nov 2026).
    */
   emails: Array<{
     stage: string;
@@ -540,42 +541,6 @@ const RETURN_SOURCES: Array<[posthog: string, label: string]> = [
 /** The classes that came through an email, campaign or not. */
 const EMAIL_RETURNS: ReadonlySet<string> = new Set(["Email campaign link", "Email link"]);
 
-/**
- * Every nurture email stage that has been sent, live first, with what it was and when it went
- * out (read off the quotes' send marks). Until Pricing 2.0 (3 Aug 2026) a ladder ran: 6 h if
- * the report wasn't opened, then 30 h and 54 h with codes, and in early June a 78 h call
- * invite. Since then one 72 h email.
- */
-const STAGES: Array<{ stage: string; status: "Live" | "Retired"; what: string }> = [
-  {
-    stage: "72h_no_unlock",
-    status: "Live",
-    what: "Sent 72 h after the report if not unlocked, with a 50% code · since 3 Aug 2026",
-  },
-  {
-    stage: "54h_no_unlock",
-    status: "Retired",
-    what: "54 h, a 75% code · 16 May – 3 Aug 2026, retired with Pricing 2.0",
-  },
-  {
-    stage: "30h_no_unlock",
-    status: "Retired",
-    what: "30 h, a 50% code · 16 May – 3 Aug 2026, retired with Pricing 2.0",
-  },
-  {
-    stage: "6h_no_view",
-    status: "Retired",
-    what: "6 h, if the report wasn't opened · 16 May – 3 Aug 2026, retired with Pricing 2.0",
-  },
-  {
-    stage: "78h_no_unlock",
-    status: "Retired",
-    what: "78 h, an invite to a 20-minute call · 2–15 Jun 2026, paused since",
-  },
-];
-/** The chapter-nudge emails' last day: switched off with Pricing 2.0 (system flag). */
-const CHAPTER_NUDGES_UNTIL = "2026-08-03";
-
 /** "1 share", "12 shares". */
 const plural = (n: number, one: string) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : `${one}s`}`;
@@ -735,8 +700,8 @@ export interface ReportPayload extends PageHead {
   /** The Report view funnel: from finished survey to a viewed report, and what brought the view. */
   viewFunnel: ViewFunnel;
   /**
-   * Why the sections about readers (slides, time in report, returns but its ways back and the
-   * campaigns, which are all traffic) are blank under these filters (peopleBlocked), or null.
+   * Why the sections about readers (slides, time in report, returns but its ways back, which are
+   * all traffic) are blank under these filters (peopleBlocked), or null.
    */
   blocked: string | null;
   tiles: ReportTile[];
@@ -812,40 +777,6 @@ export interface ReportPayload extends PageHead {
     boxes: ChangeBox[];
     days: Array<{ label: string; share: number; cumulative: number | null }>;
     sources: PostHogResult<Array<{ source: string; share: number; sessions: number }>> | null;
-    campaigns: Array<{
-      stage: string;
-      status: "Live" | "Retired";
-      /** What the email was, and when it ran. */
-      what: string;
-      /** Its send times are estimated (report time + the stage's delay): no code dated them. */
-      estimated: boolean;
-      /** Reported delivered: what Clicked is a share of, and what Opened is (since opens). */
-      delivered: number | null;
-      deliveredOpens: number | null;
-      /**
-       * Sent and purchased are counts, 0 included, as drawn; a retired stage that sent and sold
-       * nothing in the range has no other figure.
-       */
-      sent: number;
-      /** Of those sent, readers whose email was opened; null when the range is not all counted. */
-      opened: number | null;
-      /** opened ÷ sent. */
-      openRate: number | null;
-      /** Of those sent, readers who clicked a link in the email; null as opened. */
-      clicked: number | null;
-      /** clicked ÷ sent. */
-      clickRate: number | null;
-      /** Of those sent, readers who came back through the email's link after it was sent. */
-      returned: number | null;
-      /** returned ÷ sent. */
-      returnRate: number | null;
-      purchased: number;
-      revenue: number;
-    }>;
-    /** Since when opens and clicks are counted, for the note under the campaigns. */
-    emailEvents: string;
-    /** What the table can't list for this range (the chapter nudges), or null. */
-    campaignNote: string | null;
     /**
      * Came back within 7 days, any way (pingReturns): the #incoming-surveys "Came back"
      * replies' record. Null when it could not be read.
@@ -1783,47 +1714,6 @@ export function buildReportPage(input: {
   }
   const viaEmailParts = posthogWhole ? emailParts(input.returns) : null;
   const viaEmail = viaEmailParts ? viaEmailParts.num / viaEmailParts.den : null;
-  // Opens and clicks are of the emails the webhook reported delivered: clicks once it kept any
-  // event, opens of those delivered after open tracking was switched on (later than the rest).
-  // So a range reaching back before tracking still counts right, out of the emails it saw. A
-  // range that ends before either began has nothing of it to count: blank, not 0.
-  const opensFrom = extras.email_opens_from;
-  const clicksFrom = extras.email_events_from;
-  const opensCounted = opensFrom !== null && opensFrom <= f.to;
-  const clicksCounted = clicksFrom !== null && clicksFrom <= f.to;
-  const campaigns = STAGES.map(({ stage, status, what }) => {
-    const e = extras.emails.find((x) => x.stage === stage);
-    // A retired stage that sent and sold nothing in the range: 0 sent and 0 bought, as drawn,
-    // and no other figure ("—"), as nothing it sent can have been opened or brought anyone back.
-    const idle = status === "Retired" && !e?.sent && !e?.bought;
-    // Sends dated by the report's time, not by a code: who came back "after" one can't be told.
-    const estimated = e?.estimated === true;
-    // No row: nothing was sent (or bought) for the stage, so nobody came back from it.
-    const returned = idle || estimated ? null : e ? e.returned : 0;
-    const sent = e?.sent ?? 0;
-    // Of the stage's emails the webhook saw delivered: a stage sent only before tracking began
-    // has none, so its opens and clicks are unknown ("—"), not 0.
-    const opened = idle || !opensCounted || !e?.delivered_opens ? null : e.opened;
-    const clicked = idle || !clicksCounted || !e?.delivered ? null : e.clicked;
-    return {
-      stage,
-      status,
-      what,
-      estimated,
-      delivered: idle ? null : (e?.delivered ?? null),
-      deliveredOpens: idle ? null : (e?.delivered_opens ?? null),
-      sent,
-      opened,
-      openRate: ratio(opened, e?.delivered_opens ?? null),
-      clicked,
-      clickRate: ratio(clicked, e?.delivered ?? null),
-      returned,
-      returnRate: ratio(returned, sent),
-      purchased: e?.bought ?? 0,
-      revenue: e?.revenue ?? 0,
-    };
-  });
-
   // Every vote since voting began, all traffic: the design's "live, all time". Null: they could
   // not be read, which the page says (no column of zeros).
   const votesError =
@@ -2099,12 +1989,6 @@ export function buildReportPage(input: {
       boxes: returnBoxes.map(readerBox),
       days: tablet ? [] : days,
       sources,
-      campaigns,
-      emailEvents: emailEventsNote(opensFrom, clicksFrom),
-      campaignNote:
-        f.from <= CHAPTER_NUDGES_UNTIL
-          ? `The chapter nudges (a locked chapter emailed every other day, switched off on ${rangeLabel(CHAPTER_NUDGES_UNTIL, CHAPTER_NUDGES_UNTIL)}) aren't listed: only each reader's last one was dated, so they can't be put in a range.`
-          : null,
       pings: pingReturns(subs, input.pings, now),
     },
     wizardNote:
@@ -2146,19 +2030,4 @@ export function buildReportPage(input: {
         })),
     },
   };
-}
-
-/**
- * The note under the campaigns: what opens and clicks are out of, and since when. Clicks count
- * from the first event of any kind, so they never start after opens.
- */
-function emailEventsNote(opens: string | null, clicks: string | null): string {
-  const day = (d: string) => `${shortDate(d)} ${d.slice(0, 4)}`;
-  if (!clicks) return "Opens and clicks are not recorded yet.";
-  if (!opens) {
-    return `Clicks are of the emails delivered since ${day(clicks)}, when recording began; opens are not recorded yet.`;
-  }
-  return opens === clicks
-    ? `Opens and clicks are of the emails delivered since ${day(clicks)}, when recording began.`
-    : `Clicks are of the emails delivered since ${day(clicks)}, and opens of those delivered since ${day(opens)}, when open tracking began.`;
 }

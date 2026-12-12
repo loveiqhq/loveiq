@@ -732,179 +732,23 @@ describe("report page", () => {
     expect(early.returns.viaEmail).toBeNull();
   });
 
-  it("an email stage with no code to date its sends: listed, its returns blank", () => {
-    const c = page({
-      extras: {
-        ...extras,
-        emails: [
-          {
-            stage: "6h_no_view",
-            sent: 476,
-            opened: null,
-            clicked: null,
-            returned: 12,
-            bought: 0,
-            revenue: 0,
-            estimated: true,
-          },
-        ],
-      },
-    }).returns.campaigns.find((x) => x.stage === "6h_no_view")!;
-    // Sends dated from the report's time: who came back "after" one can't be told.
-    expect(c).toMatchObject({
-      status: "Retired",
-      sent: 476,
-      returned: null,
-      purchased: 0,
-      estimated: true,
-    });
-    expect(c.what).toMatch(/^6 h, if the report wasn't opened/);
-  });
-
-  it("an email's return rate is its returners over its sends, from our own records", () => {
-    const campaigns = (emails: ReportExtras["emails"]) =>
-      page({
-        extras: { ...extras, emails },
-        // PostHog's own count of people from the link no longer feeds the table.
-        returns: {
-          ok: true,
-          value: {
-            sources: [],
-            campaigns: [{ campaign: "72h_no_unlock", people: 99 }],
-            wizardSkips: 0,
-          },
-        },
-      }).returns.campaigns;
-    const c = campaigns([
-      {
-        stage: "72h_no_unlock",
-        sent: 40,
-        opened: null,
-        clicked: null,
-        returned: 10,
-        bought: 2,
-        revenue: 7,
-      },
+  it("lists no nurture email table: Marcus's board took it out of Returns on 24 Nov 2026", () => {
+    const p = page();
+    expect(Object.keys(p.returns).sort()).toEqual([
+      "boxes",
+      "cameBack",
+      "days",
+      "medianDays",
+      "pings",
+      "sessionsPerReader",
+      "sources",
+      "viaEmail",
     ]);
-    // Every stage that was ever sent: the live one, then the retired ladder.
-    expect(c.map((x) => x.stage)).toEqual([
-      "72h_no_unlock",
-      "54h_no_unlock",
-      "30h_no_unlock",
-      "6h_no_view",
-      "78h_no_unlock",
-    ]);
-    expect(c[0]).toMatchObject({ sent: 40, returned: 10, returnRate: 0.25, purchased: 2 });
-    // A retired stage that sent and sold nothing: 0 sent and 0 bought, as drawn; the rest blank.
-    expect(c[1]).toMatchObject({
-      status: "Retired",
-      sent: 0,
-      opened: null,
-      clicked: null,
-      returned: null,
-      returnRate: null,
-      purchased: 0,
-    });
-    // The live one in a range it sent nothing in: real zeros.
-    expect(campaigns([])[0]).toMatchObject({ sent: 0, returned: 0, purchased: 0 });
-    // A retired stage that still sold in the range keeps its figures.
-    expect(
-      campaigns([
-        {
-          stage: "54h_no_unlock",
-          sent: 0,
-          opened: null,
-          clicked: null,
-          returned: 0,
-          bought: 1,
-          revenue: 3,
-        },
-      ])[1]
-    ).toMatchObject({ sent: 0, returned: 0, purchased: 1 });
-    // An older database function has no returns: blank, not zero.
-    expect(
-      campaigns([
-        {
-          stage: "72h_no_unlock",
-          sent: 40,
-          opened: null,
-          clicked: null,
-          returned: null,
-          bought: 2,
-          revenue: 7,
-        },
-      ])[0]
-    ).toMatchObject({ returned: null, returnRate: null });
-  });
-
-  it("opens and clicks count from the day each was kept, out of the emails delivered since", () => {
-    // 40 sent in the range, 16 of them reported delivered (tracking began part way), 12 of
-    // those after open tracking was switched on.
-    const row = {
-      stage: "72h_no_unlock",
-      sent: 40,
-      delivered: 16,
-      delivered_opens: 12,
-      opened: 6,
-      clicked: 4,
-      returned: 10,
-      bought: 2,
-      revenue: 7,
-    };
-    const returns = (events: string | null, opens: string | null) =>
-      page({
-        extras: { ...extras, emails: [row], email_events_from: events, email_opens_from: opens },
-      }).returns;
-
-    // Recording began after the range's first day: the range still counts, out of what was seen.
-    const both = returns("2026-10-03", "2026-10-04");
-    expect(both.campaigns[0]).toMatchObject({
-      sent: 40,
-      opened: 6,
-      openRate: 0.5,
-      clicked: 4,
-      clickRate: 0.25,
-    });
-    // A retired stage sent nothing: no figures, and no share of nothing.
-    expect(both.campaigns[1]).toMatchObject({ opened: null, openRate: null, clicked: null });
-    expect(both.emailEvents).toBe(
-      "Clicks are of the emails delivered since 3 Oct 2026, and opens of those delivered since 4 Oct 2026, when open tracking began."
-    );
-    expect(returns("2026-10-03", "2026-10-03").emailEvents).toBe(
-      "Opens and clicks are of the emails delivered since 3 Oct 2026, when recording began."
-    );
-
-    // Opens are switched on later than the rest: until one is kept, opens stay blank.
-    const clicksOnly = returns("2026-10-03", null);
-    expect(clicksOnly.campaigns[0]).toMatchObject({ opened: null, openRate: null, clicked: 4 });
-    expect(clicksOnly.emailEvents).toBe(
-      "Clicks are of the emails delivered since 3 Oct 2026, when recording began; opens are not recorded yet."
-    );
-
-    const none = returns(null, null);
-    expect(none.campaigns[0]).toMatchObject({ opened: null, clicked: null });
-    expect(none.emailEvents).toBe("Opens and clicks are not recorded yet.");
-
-    // A range (1 to 7 Oct) that ends before recording began: those emails carried no tracking,
-    // so blank, not 0, and the note says since when they are counted.
-    const before = returns("2026-10-14", "2026-10-14");
-    expect(before.campaigns[0]).toMatchObject({
-      sent: 40,
-      opened: null,
-      openRate: null,
-      clicked: null,
-      clickRate: null,
-    });
-    expect(before.emailEvents).toBe(
-      "Opens and clicks are of the emails delivered since 14 Oct 2026, when recording began."
-    );
-    // Clicks counted from within the range, opens only from after it.
-    expect(returns("2026-10-07", "2026-10-08").campaigns[0]).toMatchObject({
-      opened: null,
-      openRate: null,
-      clicked: 4,
-      clickRate: 0.25,
-    });
+    // Nor their info cards, nor the read-time card the Report view rate took the place of.
+    for (const k of ["sent", "opened", "clicked", "returned", "rate", "purchased"]) {
+      expect(FIELDS[`report.campaign_${k}`], k).toBeUndefined();
+    }
+    expect(FIELDS["report.read"]).toBeUndefined();
   });
 });
 

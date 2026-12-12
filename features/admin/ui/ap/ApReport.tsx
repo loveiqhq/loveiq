@@ -606,43 +606,6 @@ export default function ApReport() {
                         ]
                       : []),
                     {
-                      name: "Email campaigns",
-                      table: {
-                        columns: [
-                          { label: "Campaign", unit: "text" },
-                          { label: "Status", unit: "text" },
-                          { label: "Sent", unit: "count" },
-                          { label: "Send times estimated", unit: "text" },
-                          { label: "Delivered (since opens)", unit: "count" },
-                          { label: "Opened", unit: "count" },
-                          { label: "Open rate", unit: "pct" },
-                          { label: "Delivered", unit: "count" },
-                          { label: "Clicked", unit: "count" },
-                          { label: "Click rate", unit: "pct" },
-                          { label: "Returned", unit: "count" },
-                          { label: "Return rate", unit: "pct" },
-                          { label: "Purchased", unit: "count" },
-                        ],
-                        rows: data.returns.campaigns.map((c) => ({
-                          label: c.stage,
-                          values: [
-                            c.status,
-                            c.sent,
-                            c.estimated ? "yes" : "no",
-                            c.deliveredOpens,
-                            c.opened,
-                            c.openRate,
-                            c.delivered,
-                            c.clicked,
-                            c.clickRate,
-                            c.returned,
-                            c.returnRate,
-                            c.purchased,
-                          ],
-                        })),
-                      },
-                    },
-                    {
                       name: "Feedback reasons (bad votes, all time)",
                       table: {
                         columns: [

@@ -366,72 +366,6 @@ SELECT age, count(*) AS readers,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY read_ms) AS median_ms, round(avg(read_ms)) AS avg_ms
   FROM who GROUP BY age ORDER BY age;`;
 
-/** Every nurture email stage's sends in the range, and what they led to. */
-const CAMPAIGNS = `WITH ${RANGE},
--- Each reader's nurture emails, whenever sent: dated by the email's promo code (made 24 hours
--- before it expires), else estimated from the report's time and the stage's delay.
-all_sends AS (
-  SELECT st.stage, q.survey_submission_id AS sid,
-         min(coalesce((q.metadata->'nurturePromoCodes'->st.stage->>'expiresAt')::timestamptz - interval '24 hours',
-                      pr.created_date_time + CASE st.stage WHEN '6h_no_view' THEN interval '6 hours'
-                                                           WHEN '6h_no_unlock' THEN interval '6 hours'
-                                                           WHEN '30h_no_unlock' THEN interval '30 hours'
-                                                           WHEN '54h_no_unlock' THEN interval '54 hours'
-                                                           WHEN '72h_no_unlock' THEN interval '72 hours'
-                                                           WHEN '78h_no_unlock' THEN interval '78 hours' END)) AS sent_at
-    FROM report_price_quote q
-    JOIN personal_report pr ON pr.id = q.personal_report_id
-    CROSS JOIN LATERAL jsonb_array_elements_text(
-      CASE WHEN jsonb_typeof(q.metadata->'nurtureEmailsSent') = 'array'
-           THEN q.metadata->'nurtureEmailsSent' ELSE '[]'::jsonb END) AS st(stage)
-   GROUP BY 1, 2
-),
--- Sent in the range; with the reader's next email that had a report link (the 78h call invite
--- linked only to the booking page).
-sends AS (
-  SELECT x.*, (SELECT min(y.sent_at) FROM all_sends y
-                WHERE y.sid = x.sid AND y.sent_at > x.sent_at AND y.stage <> '78h_no_unlock') AS next_at
-    FROM all_sends x, b
-   WHERE x.sent_at >= b.since_ts AND x.sent_at < b.until_ts
-     AND NOT EXISTS (SELECT 1 FROM survey_submission s JOIN staff ON staff.id = s.user_id WHERE s.id = x.sid)
-),
--- The email events for each email, by the stage and survey it was sent for (opens and clicks
--- only of emails reported delivered).
-events AS (
-  SELECT se.stage, se.sid, m.event_type, m.first_at,
-         EXISTS (SELECT 1 FROM email_message_event d WHERE d.resend_id = m.resend_id AND d.event_type = 'delivered') AS delivered
-    FROM sends se
-    JOIN email_message_event m ON m.survey_submission_id = se.sid AND m.stage = se.stage AND m.first_at >= se.sent_at
-),
-bought AS (
-  SELECT coalesce(p.metadata->>'promoStage',
-                  CASE p.metadata->>'couponName' WHEN 'Nurture 50% off (30h reminder)' THEN '30h_no_unlock'
-                                                 WHEN 'Nurture 75% off (54h reminder)' THEN '54h_no_unlock' END) AS stage,
-         count(*) AS n
-    FROM payment p
-    JOIN personal_report pr ON pr.id = p.personal_report_id
-    JOIN survey_submission s ON s.id = pr.survey_submission_id, b
-   WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
-     AND coalesce(p.payment_date_time, p.created_date_time) >= b.since_ts
-     AND coalesce(p.payment_date_time, p.created_date_time) < b.until_ts
-     AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)
-   GROUP BY 1
-)
-SELECT st.stage,
-       (SELECT count(DISTINCT sid) FROM sends WHERE stage = st.stage) AS sent,
-       (SELECT count(DISTINCT sid) FROM events WHERE stage = st.stage AND event_type = 'delivered') AS delivered,
-       (SELECT count(DISTINCT sid) FROM events WHERE stage = st.stage AND event_type = 'opened' AND delivered) AS opened,
-       (SELECT count(DISTINCT sid) FROM events WHERE stage = st.stage AND event_type = 'clicked' AND delivered) AS clicked,
-       -- Came back through the email's offer link after it was sent, before their next email.
-       (SELECT count(DISTINCT se.sid) FROM sends se
-         WHERE se.stage = st.stage AND EXISTS (
-           SELECT 1 FROM analytics_event a
-            WHERE a.survey_submission_id = se.sid AND a.event_type = 'paywall_initiated'
-              AND a.metadata->>'source' = 'offer_link' AND a.event_time >= se.sent_at
-              AND (se.next_at IS NULL OR a.event_time < se.next_at))) AS returned,
-       coalesce((SELECT n FROM bought WHERE bought.stage = st.stage), 0) AS purchased
-  FROM (VALUES ('72h_no_unlock'), ('54h_no_unlock'), ('30h_no_unlock'), ('6h_no_view'), ('78h_no_unlock')) AS st(stage);`;
-
 /** Every chapter vote of all time, the team's own left out. */
 const VOTES = `WITH staff AS (SELECT id FROM ap_team_user),
 votes AS (
@@ -555,22 +489,6 @@ const VOTES_T: FieldTable = {
   filters: "None: every vote since voting began (all time, all traffic), whatever the filters.",
   watch:
     "Votes on the team's own surveys are left out. One vote per reader and chapter; a changed vote keeps its first time.",
-};
-const NURTURE_T: FieldTable = {
-  source: "production",
-  table: "report_price_quote",
-  columns:
-    "survey_submission_id, personal_report_id, metadata.nurtureEmailsSent, metadata.nurturePromoCodes",
-  filters: "None (all traffic): the sends carry no source, device or tier.",
-  watch:
-    "A send is marked just before sending, so a failed one still counts. The 6 h and 78 h stages had no promo code to date them: their send times are estimated.",
-};
-const RESEND_T: FieldTable = {
-  source: "production",
-  table: "email_message_event",
-  columns: "resend_id, survey_submission_id, stage, event_type, first_at",
-  filters: "None (all traffic).",
-  watch: "Kept from 16 Oct 2026, opens once open tracking was switched on.",
 };
 const PH_VIEWS: FieldTable = {
   source: "posthog",
@@ -1027,24 +945,6 @@ export const fields: FieldRegistry = {
 
   "report.opened": opened,
   ...viewFields,
-  "report.read": {
-    label: "Avg. read time",
-    what: "The average total time a reader spent reading their report, over all their visits. Read it beside the median: a few very long reads pull the average up.",
-    good: "up",
-    stat: "Average",
-    per: "per reader (whose reading time was recorded)",
-    formula: {
-      num: "Total reading time of the readers whose time was recorded",
-      den: "Readers whose reading time was recorded",
-    },
-    caveat: `${READ_TIME_RULES} A range before 18 Sep 2026 is not compared.`,
-    tables: [SUBS, SESSIONS, REPORTS],
-    query: {
-      lang: "SQL",
-      text: `${READERS}\nSELECT round(avg(read_ms)) AS avg_ms, sum(read_ms) AS total_ms, count(*) AS readers\n  FROM readers WHERE closed > 0;`,
-    },
-    related: ["report.median", "report.time_avg", "report.time_session"],
-  },
   "report.median": {
     label: "Median read time",
     what: "The total reading time of the middle reader: half read longer, half shorter. Steadier than the average, as a few very long reads don't move it.",
@@ -1058,7 +958,7 @@ export const fields: FieldRegistry = {
       lang: "SQL",
       text: `${READERS}\nSELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY read_ms) AS median_ms, count(*) AS readers\n  FROM readers WHERE closed > 0;`,
     },
-    related: ["report.read", "report.time_median", "report.time_buckets"],
+    related: ["report.time_avg", "report.time_median", "report.time_buckets"],
   },
   "report.returned": {
     label: "Returned",
@@ -1441,7 +1341,7 @@ SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = 
   // Time in report
   "report.time_avg": {
     label: "Avg. total time",
-    what: "The average total time a reader spent reading their report, over all their visits (the same figure as the Avg. read time tile).",
+    what: "The average total time a reader spent reading their report, over all their visits. Read it beside the median: a few very long reads pull the average up.",
     good: "up",
     stat: "Average",
     per: "per reader (whose reading time was recorded)",
@@ -1455,7 +1355,7 @@ SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = 
       lang: "SQL",
       text: `${READERS}\nSELECT round(avg(read_ms)) AS avg_ms, sum(read_ms) AS total_ms, count(*) AS readers\n  FROM readers WHERE closed > 0;`,
     },
-    related: ["report.read", "report.time_median"],
+    related: ["report.median", "report.time_median"],
   },
   "report.time_median": {
     label: "Median total time",
@@ -1624,7 +1524,7 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
     caveat: POSTHOG_RETURNS + " Compared with PostHog's own reading of the period before.",
     tables: [PH_VIEWS],
     query: { lang: "HogQL", text: RETURN_WAYS },
-    related: ["report.return_sources", "report.campaign_returned"],
+    related: ["report.return_sources", "report.ping_returns"],
   },
   "report.sessions_per_reader": {
     label: "Sessions per reader",
@@ -1733,96 +1633,6 @@ SELECT coalesce(via, source) AS way, count(*) AS came_back,
     tables: [PH_VIEWS],
     query: { lang: "HogQL", text: RETURN_WAYS },
     related: ["report.via_email", "report.came_back"],
-  },
-
-  // Email campaigns
-  "report.campaign_sent": {
-    label: "Sent",
-    what: "How many readers were sent the email in the range.",
-    stat: "Count",
-    per: "per reader (one email each)",
-    formula: { num: "Readers sent the email in the range" },
-    caveat:
-      "Dated by its promo code; the 6 h and 78 h stages had none, so their send times are estimated from the report's time. A retired stage reads 0 in a range it sent nothing in. All traffic.",
-    tables: [NURTURE_T, REPORTS],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_returned", "report.campaign_purchased"],
-  },
-  "report.campaign_opened": {
-    label: "Opened",
-    what: "Of the readers sent it, those whose email was opened, with their share of the emails reported delivered.",
-    stat: "Count, and a Share",
-    per: "per email delivered",
-    formula: {
-      num: "Readers whose email was opened",
-      den: "Emails reported delivered since open tracking began",
-      mult: "× 100",
-    },
-    caveat:
-      "Email events are kept from 16 Oct 2026 (opens once open tracking was on): a range ending before reads —. Apple Mail loads images for privacy, which counts as an open, so opens run high; clicks are the surer signal.",
-    tables: [NURTURE_T, RESEND_T],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_clicked", "report.campaign_sent"],
-  },
-  "report.campaign_clicked": {
-    label: "Clicked",
-    what: "Of the readers sent it, those who clicked a link in the email, with their share of the emails reported delivered.",
-    good: "up",
-    stat: "Count, and a Share",
-    per: "per email delivered",
-    formula: {
-      num: "Readers who clicked a link in the email",
-      den: "Emails reported delivered",
-      mult: "× 100",
-    },
-    caveat: "Email events are kept from 16 Oct 2026: a range ending before reads —.",
-    tables: [NURTURE_T, RESEND_T],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_opened", "report.campaign_returned"],
-  },
-  "report.campaign_returned": {
-    label: "Returned",
-    what: "Of the readers sent it, those who came back to their report through the email's link after it was sent.",
-    good: "up",
-    stat: "Count",
-    per: "per reader sent the email",
-    formula: { num: "Readers who arrived through the email's offer link after it was sent" },
-    caveat:
-      "From our own records of every arrival through the link (from 18 Sep 2026), not PostHog's, which saw about a quarter of the visits. A return counts for the reader's latest email before it. Blank for the stages whose send times are estimated (6 h, 78 h): who came back after one can't be told.",
-    tables: [
-      NURTURE_T,
-      {
-        ...PAYWALL_CLICKS,
-        watch: "An arrival through an email's offer link has source offer_link.",
-      },
-    ],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_rate", "report.via_email"],
-  },
-  "report.campaign_rate": {
-    label: "Return rate",
-    what: "The share of the readers sent the email who came back through it.",
-    good: "up",
-    stat: "Share",
-    per: "per reader sent the email",
-    formula: { num: "Returned", den: "Sent", mult: "× 100" },
-    caveat: "Blank where Returned is blank.",
-    tables: [NURTURE_T, PAYWALL_CLICKS],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_returned", "report.campaign_sent"],
-  },
-  "report.campaign_purchased": {
-    label: "Purchased",
-    what: "Sales in the range that used the email's discount code.",
-    good: "up",
-    stat: "Count",
-    per: "per payment",
-    formula: { num: "Sales made with the email's code" },
-    caveat:
-      "Real payments only. A sale is tied to the email by its stamped stage, before 5 Jul 2026 by its coupon. A sale counts in the range it was made in, which may not be the range the email was sent in.",
-    tables: [PAYMENTS],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_sent", "report.full"],
   },
 
   // Chapters
