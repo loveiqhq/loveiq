@@ -156,6 +156,12 @@ interface Steps {
    * theirs was recorded. Null when they couldn't be read; absent from a reader that doesn't say.
    */
   answeredQ1?: string[] | null;
+  /**
+   * The runs with a completed submission, from the Survey 2.0 test's switch-on: finished, even
+   * when the step that says so was lost (1 of the test's first 84 finishers). Null when they
+   * couldn't be read; absent from a reader that doesn't say.
+   */
+  submitted?: string[] | null;
 }
 
 /**
@@ -327,7 +333,7 @@ export function furthestAlong(
 async function fetchSteps(from: string, to: string): Promise<Steps> {
   const { since, until } = windowOf({ from, to });
   const s2From = Math.max(since.getTime(), Date.parse(SURVEY_2_TEST_START));
-  const [res, questions, buyers, answeredQ1] = await Promise.all([
+  const [res, questions, buyers, answeredQ1, submitted] = await Promise.all([
     supabaseFetch("/rest/v1/rpc/ap_survey_steps", {
       method: "POST",
       body: JSON.stringify({ p_from: from, p_to: to }),
@@ -370,6 +376,21 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
             return null;
           }
         ),
+    // Who finished, for the same test: unread, a run is finished by its own steps.
+    s2From >= until.getTime()
+      ? Promise.resolve([])
+      : fetchAllRows<{ session_id: string }>(
+          "/rest/v1/survey_submission?status=eq.completed&session_id=not.is.null" +
+            `&created_date_time=gte.${encodeURIComponent(new Date(s2From).toISOString())}` +
+            `&created_date_time=lt.${encodeURIComponent(until.toISOString())}` +
+            "&select=session_id&order=id.asc"
+        ).then(
+          (rows) => rows?.map((r) => r.session_id) ?? null,
+          (err: unknown) => {
+            logger.warn({ err }, "AP: the Survey 2.0 test's finished runs could not be read");
+            return null;
+          }
+        ),
   ]);
   if (!res.ok) throw new Error(`ap_survey_steps failed (${res.status})`);
   const raw = (await res.json()) as Partial<Steps> | null;
@@ -380,6 +401,7 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
     texts: Object.fromEntries(questions.map((q) => [q.frontend_qid, q.question])),
     buyers,
     answeredQ1,
+    submitted,
   };
 }
 
@@ -548,6 +570,7 @@ export function buildSurveyQuestions(
   const buyers = steps.buyers === null ? null : new Set(steps.buyers ?? []);
   const answeredQ1 = steps.answeredQ1 === null ? null : new Set(steps.answeredQ1 ?? []);
   const inTest2 = (r: DropoffRun) => r.startedAt >= testFrom && !buyers?.has(r.sessionId);
+  const submitted = new Set(steps.submitted ?? []);
   const until = windowOf({ from, to }).until.getTime();
   const half = (arm: QuestionOrderArm): Survey2TestCounts => {
     // eslint-disable-next-line security/detect-object-injection -- arm is a closed union.
@@ -557,8 +580,9 @@ export function buildSurveyQuestions(
     for (const r of kept) {
       if (armOf.get(r.sessionId) !== arm || !inTest2(r) || !segmentsOf(r).includes(segment))
         continue;
-      // Finished, or gone from its last step half an hour ago; one still on a question waits.
-      const done = r.leftAt === null && (r.lastAt ?? 0) < until;
+      // Finished (its survey submitted, even if the step that says so was lost), or gone from its
+      // last step half an hour ago; one still on a question waits.
+      const done = submitted.has(r.sessionId) || (r.leftAt === null && (r.lastAt ?? 0) < until);
       if (!done && !(r.leftAt !== null && gone(r))) continue;
       // Answered question 1: Next pressed on it, a later one reached (an answer on the landing
       // card passed it too), or finished.

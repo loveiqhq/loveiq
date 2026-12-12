@@ -267,7 +267,7 @@ describe("the Survey page as drawn", () => {
     render(<ApSurvey />);
     expect(
       screen.getByText(
-        "Where people slow down, engage or leave: wizard cards first, then every question."
+        "Where people slow down, engage or leave: every question and the sheets between them, then the short guide and the intro wizard that come before the first question."
       )
     ).toBeTruthy();
     expect(screen.getByText("This survey · 2 completed")).toBeTruthy();
@@ -291,6 +291,15 @@ describe("the Survey page as drawn", () => {
     // Four began; three went through to the last question (the third left on question 1).
     expect(screen.getByText("First step").nextSibling!.textContent).toBe("4");
     expect(screen.getByText("Reached last step").nextSibling!.textContent).toBe("75.0% · 3");
+  });
+
+  // 390px, 12 Dec 2026: the intro wizard's and the short guide's tables cut the Reached share.
+  it("puts each card's reached share and count before its bar on a phone", () => {
+    render(<ApSurvey />);
+    const table = screen.getByRole("table", { name: "Intro wizard cards" });
+    const bars = table.querySelectorAll("[role=cell] .flex-1");
+    expect(bars.length).toBeGreaterThan(0);
+    for (const bar of bars) expect(bar).toHaveClass("max-sm:order-last");
   });
 
   it("funnel: a question first asked in the range is orange as drawn, with its note; sorts; searches", () => {

@@ -557,8 +557,11 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
 
   it("reads the intro wizard's days just before the switch-on, once the range reaches it", async () => {
     const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
-    // The range is the switch-on's day, so the intro wizard's figures are the day before's.
-    expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, the day before 7 Dec 2026: /);
+    // The range is the switch-on's day, so the intro wizard's figures are the day before's; the
+    // change beside the value is against the guide's own day before, and says so.
+    expect(guide?.tiles[0]?.foot).toMatch(
+      /^vs the period before · Intro wizard, the day before 7 Dec 2026: /
+    );
     const bodies = mockSupabaseFetch.mock.calls
       .filter(([path]) => path === "/rest/v1/rpc/ap_facts")
       .map(([, init]) => JSON.parse(String((init as RequestInit | undefined)?.body ?? "{}")));
@@ -594,7 +597,7 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
       const guide = await guideOf(flag);
       expect(guide).not.toBeNull();
       expect(guide?.allSince).toBeNull();
-      expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, same dates: /);
+      expect(guide?.tiles[0]?.foot).toMatch(/^vs the period before · Intro wizard, same dates: /);
     }
   });
 });

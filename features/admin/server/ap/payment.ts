@@ -231,7 +231,7 @@ export const CHECKOUT_FROM = "2026-05-01";
  * docs/runbooks/PRE_UNLOCK.md): only surveys submitted after it ever met the page, so the fixed
  * pre-unlock's base counts from then.
  */
-const FREE_GATE_ON_MS = Date.parse("2026-10-27T14:38:00Z");
+export const FREE_GATE_ON_MS = Date.parse("2026-10-27T14:38:00Z");
 export const FREE_GATE_ON_DAY = "2026-10-27";
 
 /**
