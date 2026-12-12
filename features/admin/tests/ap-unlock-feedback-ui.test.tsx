@@ -151,10 +151,11 @@ describe("the Unlock feedback page", () => {
     const cells = within(row).getAllByRole("cell");
     // Mobile: 22 answers, 21 of them this reason, in the heat's purple.
     expect(cells[0]!.textContent).toBe("95.5%");
-    expect(cells[0]!.className).not.toMatch(/text-ap-quiet/);
-    // Desktop: one answer, greyed.
+    expect(cells[0]!.className).not.toMatch(/text-ap-muted/);
+    // Desktop: one answer, greyed, yet readable (4.5:1; the quieter grey read 2.9:1).
     expect(cells[1]!.textContent).toBe("0.0%");
-    expect(cells[1]!.className).toMatch(/text-ap-quiet/);
+    expect(cells[1]!.className).toMatch(/text-ap-muted/);
+    expect(cells[1]!.className).not.toMatch(/text-ap-quiet/);
   });
 
   it("searches the written answers, newest first", () => {

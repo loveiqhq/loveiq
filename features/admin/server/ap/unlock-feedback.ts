@@ -597,12 +597,15 @@ export function buildUnlockFeedbackPage(input: {
   now: Date;
 }): UnlockFeedbackPayload {
   const { data, filters: f, state, today, now } = input;
-  // Every email, over all traffic, so the head describes no filter a shared link carried in. Its
-  // notes are about the visit log, sources and survey drafts, which this page doesn't read: the
-  // page writes its own.
+  // Every email, over all traffic, so the head describes no filter a shared link carried in. Of its
+  // notes only the range's start is this page's (the rest are about the visit log, sources and
+  // survey drafts, which it doesn't read, and comparisons it makes by its own rule): it writes
+  // the others itself.
   const all: ApFilters = { ...f, source: "all", device: "all", tier: "all", visitor: "all" };
   const pageHead = head(all, today, now);
-  const notes: string[] = [];
+  const notes: string[] = pageHead.notes.filter((n) =>
+    /^(Nothing to show for these days|LoveIQ's records start on)/.test(n)
+  );
   const day = (d: string) => rangeLabel(d, d);
   const firstSent = data.firstSent;
   if (!firstSent) {

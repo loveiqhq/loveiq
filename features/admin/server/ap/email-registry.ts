@@ -153,7 +153,10 @@ export const EMAILS: EmailDef[] = [
     goalNote: "It goes to an unfinished survey, before there is a reader to follow.",
     unsub: ["survey_paused"],
     live: true,
-    testEnded: "its A/B test ended 18 Nov 2026: the new design (No version) replaced both",
+    // Its test's last sends: B on 28 Sep, A on 18 Oct 2026 (email_experiment_event); none went
+    // out from 19 Oct, and the redesign took over with the email journeys on 18 Nov 2026.
+    testEnded:
+      "its A/B test's last emails went out on 28 Sep (B) and 18 Oct 2026 (A); the redesign (No version) replaced both on 18 Nov 2026",
   },
   {
     key: "survey_paused_2",

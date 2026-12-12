@@ -266,6 +266,14 @@ function SubHead({ title, info, children }: { title: string; info?: string; chil
 const pointTitle = (p: { label: string; from?: string; to?: string; partial: boolean }) =>
   p.from && p.to ? periodTitle({ from: p.from, to: p.to }, p.partial) : p.label;
 
+/**
+ * Whether a bar's count (just above its bar, about 16px tall) and the line's boxed figure (from
+ * 8px above its point) would sit on each other: then the bar's count is left to its read-out.
+ * Both heights are px from the plot's floor.
+ */
+export const labelsClash = (barPx: number, linePx: number) =>
+  barPx > linePx - 20 && barPx < linePx + 16;
+
 /** Paid sales stacked by unlock (bars, left axis) under the survey submissions (dotted, right). */
 function SalesChart({ rows, preOnSale }: { rows: OverTimeRow[]; preOnSale: boolean }) {
   const n = rows.length;
@@ -308,9 +316,14 @@ function SalesChart({ rows, preOnSale }: { rows: OverTimeRow[]; preOnSale: boole
                 key={r.label}
                 className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 px-[9px]"
               >
-                <span className="text-xs font-bold tabular-nums text-ap-ink">
-                  {fmt("count", r.preSales + r.fullSales)}
-                </span>
+                {!labelsClash(
+                  ((r.preSales + r.fullSales) / sTop) * H,
+                  (fy(r.submissions) / 100) * H
+                ) && (
+                  <span className="text-xs font-bold tabular-nums text-ap-ink">
+                    {fmt("count", r.preSales + r.fullSales)}
+                  </span>
+                )}
                 <div className="flex w-full max-w-[56px] flex-col overflow-hidden rounded-b-[2px] rounded-t-md">
                   <span style={{ height: (r.preSales / sTop) * H, background: PRE }} />
                   <span style={{ height: (r.fullSales / sTop) * H, background: FULL }} />

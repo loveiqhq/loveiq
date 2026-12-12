@@ -108,7 +108,8 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
     const p = payment("2026-09-21", "2026-10-20", { subs: twice, money: [money({})] });
     expect(people(twice)).toHaveLength(3);
     const tile = (k: string) => p.tiles.find((t) => t.key === k)!;
-    expect(tile("pay-cvr")).toMatchObject({ value: 1 / 3, note: "1 of 3 finishers" });
+    // People, not surveys: the line beside "of 3 submissions" on the other tiles says so.
+    expect(tile("pay-cvr")).toMatchObject({ value: 1 / 3, note: "1 of 3 people who finished" });
     expect(tile("full-cvr")).toMatchObject({ value: 1 / 5, note: "1 of 5 submissions so far" });
     expect(p.counts).toEqual({ submissions: 5, fullSubmissions: 1, finishers: 3, payers: 1 });
     const week = p.overTime.rows.find((r) => r.label === "5 Oct")!;

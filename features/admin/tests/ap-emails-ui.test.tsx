@@ -443,6 +443,38 @@ describe("what the page says about today's emails", () => {
     expect(rows.some((r) => /of submissions/.test(r.textContent ?? ""))).toBe(true);
   });
 
+  it("keeps the tabs in one row that scrolls sideways on a phone", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const pills = screen.getByRole("group", { name: "Assessment" });
+    expect(pills.parentElement).toHaveClass("w-max");
+    expect(pills.parentElement!.parentElement).toHaveClass("overflow-x-auto", "max-w-full");
+  });
+
+  it("greys a rate on fewer than 20 delivered in a grey that still reads at 4.5:1", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const table = screen.getByRole("table", { name: "Every email" });
+    const thin = within(table).getAllByText(/\(fewer than 20 delivered\)/);
+    expect(thin.length).toBeGreaterThan(0);
+    for (const word of thin) {
+      const cell = word.parentElement!.parentElement!;
+      expect(cell).toHaveClass("text-ap-muted");
+      expect(cell).not.toHaveClass("text-ap-quiet");
+    }
+  });
+
+  it("says the newsletter has no issue yet, and where the guide's email is counted", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "By assessment" }).closest("section")!;
+    expect(card.textContent).toContain("No newsletter issue yet");
+    expect(card.textContent).not.toContain("Nothing sent yet");
+    expect(card.textContent).toContain(
+      "Emails that stand on their own: the newsletter’s issues show here from their first send. The Body Confidence Guide’s buyer email is counted in All emails by template."
+    );
+  });
+
   it("writes one week label in four over a year, the rest in each bar's title", () => {
     const base = payload("overall") as ReturnType<typeof buildEmailsPage>;
     view.payload = {

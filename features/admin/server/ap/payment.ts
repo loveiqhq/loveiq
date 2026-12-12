@@ -501,7 +501,7 @@ export function buildPayment(input: {
       "Payment CVR",
       "pct",
       ratio(payers, persons.length),
-      `${count(payers)} of ${count(persons.length)} finishers`,
+      `${count(payers)} of ${count(persons.length)} people who finished`,
       sparkOf((a, b) => {
         const ps = people(subsBetween(a, b));
         return ratio(payingPeople(ps), ps.length);

@@ -633,6 +633,8 @@ export interface EmailRow {
   goalNote: string | null;
   /** Null: nothing counted for this email in the range, and `note` says why. */
   stat: Stat | null;
+  /** The finishers over the days this email is counted in the range: its sends' share is of them. */
+  finished: number;
   note: string | null;
   /** Best and worst among the emails with 20 or more delivered, per rate. */
   standing: Record<"conv" | "click" | "open" | "bounce" | "unsub", Standing>;
@@ -969,6 +971,12 @@ export function buildEmailsPage(input: {
     (d) => scope === "overall" || d.assessment === "A"
   );
 
+  /** The finishers of [from, to] (our probes left out): what a row's sends are a share of. */
+  const finishedIn = (from: string) =>
+    data.finished
+      .filter((x) => within(x.day, from, f.to) && !isProbe(x))
+      .reduce((a, x) => a + x.n, 0);
+
   const rows: EmailRow[] = [];
   let off = 0;
   for (const d of defs) {
@@ -1005,6 +1013,9 @@ export function buildEmailsPage(input: {
     rows.push({
       key: d.key,
       name: d.name,
+      // Over the days the email is counted, so one counted from mid-range isn't a share of
+      // finishers who could never have had it.
+      finished: finishedIn(from && from > f.from ? from : f.from),
       version: null,
       kind: d.kind,
       newsletter: d.newsletter ?? null,
@@ -1140,9 +1151,7 @@ export function buildEmailsPage(input: {
     ),
   ];
 
-  const finished = data.finished
-    .filter((x) => within(x.day, f.from, f.to) && !isProbe(x))
-    .reduce((a, x) => a + x.n, 0);
+  const finished = finishedIn(f.from);
 
   // Where the emails go: the four sent most, and the rest.
   const bySent = [...sentRows].sort((a, b) => b.stat!.sent - a.stat!.sent);
