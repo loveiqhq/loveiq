@@ -22,11 +22,15 @@ vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
 
 import ApMira from "@features/admin/ui/ap/ApMira";
 
-/** AP › Mira › Settings (21 Nov 2026): the choices of today's accounts, and changes per week. */
+/**
+ * AP › Mira › Settings (21 Nov 2026): the choices of today's accounts, and changes per week. Its
+ * weeks start with the one Settings reached production in (the MVP, 2 Dec 2026), so the changes
+ * here fall from then on.
+ */
 
 afterEach(cleanup);
 
-const TODAY = "2026-11-21";
+const TODAY = "2026-12-12";
 const ev = (name: string, who: { anon?: string; user?: string }, at: string): MiraEventRow => ({
   name,
   anon_id: who.anon ?? null,
@@ -56,23 +60,23 @@ const DATA: MiraData = {
     }),
   ],
   events: [
-    ev("theme_changed", { user: "lea" }, "2026-11-10T10:00:00Z"),
-    ev("theme_changed", { user: "ben" }, "2026-11-17T10:00:00Z"),
-    ev("text_size_changed", { user: "lea" }, "2026-11-17T11:00:00Z"),
-    ev("reply_language_changed", { user: "ben" }, "2026-11-18T12:00:00Z"),
-    ev("theme_changed", { user: "staff" }, "2026-11-17T10:00:00Z"),
+    ev("theme_changed", { user: "lea" }, "2026-12-02T10:00:00Z"),
+    ev("theme_changed", { user: "ben" }, "2026-12-08T10:00:00Z"),
+    ev("text_size_changed", { user: "lea" }, "2026-12-08T11:00:00Z"),
+    ev("reply_language_changed", { user: "ben" }, "2026-12-09T12:00:00Z"),
+    ev("theme_changed", { user: "staff" }, "2026-12-08T10:00:00Z"),
     // After the range's last day: not counted.
-    ev("theme_changed", { user: "lea" }, "2026-11-21T10:00:00Z"),
+    ev("theme_changed", { user: "lea" }, "2026-12-12T10:00:00Z"),
   ],
   nudges: [],
   bodyChecks: [],
   withResult: new Set(),
 };
 
-function page(): MiraPayload {
+function page(data: MiraData = DATA): MiraPayload {
   return buildMiraPage({
-    data: DATA,
-    filters: parseFilters({ period: "custom", from: "2026-11-14", to: "2026-11-20" }, TODAY),
+    data,
+    filters: parseFilters({ period: "custom", from: "2026-12-05", to: "2026-12-11" }, TODAY),
     today: TODAY,
     now: new Date(`${TODAY}T12:00:00Z`),
   });
@@ -103,10 +107,16 @@ describe("AP › Mira › Settings", () => {
 
   it("counts the changes in each of the 8 weeks to the range's end, none before Mira's first record", () => {
     const { weeks } = page().settings;
-    // Her first record here is 10 Nov: a week that ends before it is no week of zeros.
-    expect(weeks.map((w) => w.week)).toEqual(["2026-11-09", "2026-11-16"]);
-    expect(weeks.at(-2)).toEqual({ week: "2026-11-09", theme: 1, textSize: 0, replyLanguage: 0 });
-    expect(weeks.at(-1)).toEqual({ week: "2026-11-16", theme: 1, textSize: 1, replyLanguage: 1 });
+    // Her first record here is 2 Dec: a week that ends before it is no week of zeros.
+    expect(weeks.map((w) => w.week)).toEqual(["2026-11-30", "2026-12-07"]);
+    expect(weeks.at(-2)).toEqual({ week: "2026-11-30", theme: 1, textSize: 0, replyLanguage: 0 });
+    expect(weeks.at(-1)).toEqual({ week: "2026-12-07", theme: 1, textSize: 1, replyLanguage: 1 });
+    // A first record after Settings' first week starts the weeks at its own (8 Dec here).
+    const later = page({
+      ...DATA,
+      events: DATA.events.filter((e) => e.at >= Date.parse("2026-12-07")),
+    });
+    expect(later.settings.weeks.map((w) => w.week)).toEqual(["2026-12-07"]);
   });
 
   it("shows the card on the page", () => {
