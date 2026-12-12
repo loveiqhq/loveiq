@@ -718,7 +718,8 @@ function Assessments({ a, from }: { a: FocusPayload["assessments"]; from: string
         aria-label="Assessments, scrolls sideways"
         className="overflow-x-auto rounded-[14px] border border-ap-line"
       >
-        <div role="table" aria-label="Assessments" className="min-w-[1150px]">
+        {/* Its columns' least width: it fits a 1440px screen beside the menu, as the funnels do. */}
+        <div role="table" aria-label="Assessments" className="min-w-[1030px]">
           <div
             role="row"
             className="grid bg-ap-ground"
@@ -788,12 +789,15 @@ const FC_COLUMNS = "minmax(190px, 1.6fr) repeat(8, minmax(88px, 1fr)) minmax(124
 const times = (v: number | null) => (v === null ? EMPTY : `${fmt("ratio", v, 2)}×`);
 
 /**
- * The design's funnel comparison: the free survey against pay to start, per visitor and per
- * euro of ad spend, with the Pay to start page's own figures (so the two pages agree). The
- * column cards work out the free survey's row, the reference.
+ * The design's funnel comparison: every way into the report that ran in the range, per visitor
+ * and per euro of ad spend, with the Funnel and paywall page's own figures (so the two pages
+ * agree). The column cards work out the free survey's row before its pre-unlock page.
  */
 function Funnels({ f }: { f: FocusPayload["funnels"] }) {
-  const live = f.rows.find((r) => r.key === "after");
+  // The reference: the free survey's row that ran, pay after the report, else the pre-unlock page's.
+  const live =
+    f.rows.find((r) => r.key === "after" && r.live) ??
+    f.rows.find((r) => r.key === "gate" && r.live);
   const n = (v: number | null) => fmt("count", v);
   const eur = (v: number | null, digits: number) => fmt("eur", v, digits);
   // As drawn: the running funnels' best green and worst red, where higher (or lower) is better.
@@ -850,7 +854,7 @@ function Funnels({ f }: { f: FocusPayload["funnels"] }) {
     },
   ];
   const running = f.rows.filter((r) => r.live);
-  // Each column's card shows the free survey's figures, the one live row.
+  // Each column's card shows the reference's figures.
   const parts: Record<string, [string, string] | undefined> = live
     ? {
         "focus.fc-v2p": [n(live.paying), n(live.visitors)],
@@ -873,8 +877,10 @@ function Funnels({ f }: { f: FocusPayload["funnels"] }) {
           Funnel comparison
         </h2>
         <p className="m-0 text-sm text-ap-muted">
-          Free survey vs pay to start, compared per visitor and per euro of ad spend. Step rates are
-          not comparable because payment happens at a different point.
+          Each way into the report that ran in the range, compared per visitor and per euro of ad
+          spend: the free survey with pay after the report (until 27 Oct 2026), pay to start
+          (retired 27 Nov 2026) and the free survey with its pre-unlock page (since 27 Oct 2026).
+          Step rates are not comparable because payment happens at a different point.
         </p>
       </div>
       {/* `relative`: the cells' sr-only words are placed absolutely, and without a placed box
@@ -957,9 +963,10 @@ function Funnels({ f }: { f: FocusPayload["funnels"] }) {
       </div>
       <div className="flex flex-col gap-1">
         <p className="m-0 text-xs leading-relaxed text-ap-muted">
-          The Pay to start page&apos;s figures for this range, all traffic: step by step and week by
-          week there. Green is the best of the running funnels in a column, red the worst. Valid
-          yet: enough paying customers for a 95% read against the free survey.
+          The Funnel and paywall page&apos;s figures for this range, all traffic: the free survey
+          step by step and week by week there. Green is the best of the funnels that ran in the
+          range in a column, red the worst. Valid yet: enough paying customers for a 95% read
+          against the free survey&apos;s row that ran.
         </p>
         {f.notes.map((x) => (
           <p key={x} className="m-0 text-xs leading-relaxed text-ap-muted">

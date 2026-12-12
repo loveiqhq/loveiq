@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Table } from "@features/admin/server/ap/common";
+import type { PriceTestBlock } from "@features/admin/server/ap/gate-price-test";
 import type { GateTestBlock } from "@features/admin/server/ap/gate-reveal-test";
 import {
   measuresOf,
@@ -20,7 +21,9 @@ const view = vi.hoisted(() => ({ payload: null as unknown }));
 vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
   useAdminFetch: () => ({ data: view.payload, loading: false, error: null, refetch: () => {} }),
 }));
-vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
+vi.mock("@features/admin/ui/ap/useApFilters", () => ({
+  useApFilters: () => ({ params: {}, query: "?period=30d" }),
+}));
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
 const exported = vi.hoisted(() => ({ sections: [] as Array<{ name: string; table: Table }> }));
 vi.mock("@features/admin/ui/ap/csv", () => ({
@@ -57,18 +60,27 @@ const s = (label: string, n: number | null, pays = false): PtsStep => ({ label, 
 
 /** #11 outside the fixture's range: its section says why, and the funnels below still show. */
 const noTest: GateTestBlock = {
-  test: "#11 · New €1.99 page",
-  note: "Since 17 Nov 2026 · not in this range",
+  test: "#11 · Core Archetype shown before paying",
+  note: "Ended 26 Nov 2026, 20:23 · no call · not in this range",
   arms: [],
-  lift: null,
-  confidence: null,
-  liftWhy: null,
   verdict: "",
-  why: "Not running in this range: the test began on 17 Nov 2026 at 10:01. Pick a range that reaches it.",
+  why: "Not running in this range: the test ran from 17 Nov 2026, 10:01 until 26 Nov 2026, 20:23. Pick a range that reaches it.",
 };
+
+/** The price tests outside the fixture's range, as AP › Payment's builder gives them. */
+const noPicker: PriceTestBlock = {
+  test: "Choose your price test: €1.99 vs €3.99",
+  arms: [],
+  verdict: "",
+  why: "Not counting in this range: it counts from 11 Dec 2026, 22:24. Pick a range that reaches it.",
+  note: null,
+};
+const noPrice: PriceTestBlock = { ...noPicker, test: "Pre-unlock price test", why: "Not running." };
 
 const payload: FunnelPaywallPayload = {
   gateTest: noTest,
+  pickerTest: noPicker,
+  priceTest: noPrice,
   range: { from: "2026-10-12", to: "2026-10-22" },
   funnels: [
     funnel(
@@ -129,7 +141,19 @@ const payload: FunnelPaywallPayload = {
       0,
       { visits: 0, finished: 0, paid: 0, revenue: 0, revenueFinished: 0 },
       { visits: 0, finished: 0, paid: 0, revenue: 0, revenueFinished: 0 },
-      [s("Visits", 0), s("Paid €1.99", 0, true)]
+      // Its steps as the builder names them over a range across the €1.99 page and Choose your
+      // price: each one has its info card.
+      [
+        s("Visits", 0),
+        s("Survey started", 0),
+        s("Survey finished", 0),
+        s("Saw the pre-unlock page", 0),
+        s("Pressed Unlock", 0),
+        s("Paid", 0, true),
+        s("Unlocked for €0", 0),
+        s("Report opened", 0),
+        s("Bought the full report", 0, true),
+      ]
     ),
   ],
   weeks: [
@@ -156,7 +180,7 @@ const payload: FunnelPaywallPayload = {
       },
     },
   ],
-  notes: ["No ad in this range lands on a pay-to-start page yet."],
+  notes: ["No ad in this range landed on a pay-to-start page."],
 };
 
 afterEach(cleanup);
@@ -261,7 +285,7 @@ describe("ApPayToStart", () => {
       "Visits\u00a0560 100.0%",
       "Checkout started\u00a070 12.5%",
       // Mark, 23 Oct: the market's figure beside ours, on the same base.
-      "Paid €1.99\u00a031 5.5%Market 51% of checkouts · here 44.3%Market 1.4% of visits",
+      "Paid €1.99\u00a031 5.5%Market 46% of checkouts · here 44.3%Market 1.4% of visits",
       "Survey finished\u00a029 5.2%",
       "Report opened\u00a028 5.0%",
       "Bought the full report\u00a03 0.5%",
@@ -485,6 +509,19 @@ describe("ApPayToStart", () => {
     expect(box.className).toContain("relative");
   });
 
+  // At 390px the table showed the measures and no figure: 920px wide for the four funnels it no
+  // longer shows. It is as wide as its measures and its funnels need.
+  it("is as wide as its funnels need, so a phone sees a figure beside each measure", () => {
+    view.payload = payload;
+    render(<ApPayToStart />);
+    expect(table().style.minWidth).toBe(`${220 + 150 * payload.funnels.length}px`);
+    view.payload = { ...payload, funnels: payload.funnels.slice(0, 2) };
+    cleanup();
+    render(<ApPayToStart />);
+    expect(table().style.minWidth).toBe("520px");
+    expect(table().className).not.toContain("min-w-[920px]");
+  });
+
   it("puts an info card on every figure: each row, each step, the cards' totals and the weekly chart", () => {
     view.payload = payload;
     render(<ApPayToStart />);
@@ -536,6 +573,10 @@ describe("ApPayToStart", () => {
   it("links the market figures' sources, drawn as links", () => {
     view.payload = payload;
     render(<ApPayToStart />);
+    // Littledata moved its page (the old address answers 301) and published new medians.
+    expect(screen.getByRole("link", { name: "Littledata" }).getAttribute("href")).toBe(
+      "https://www.littledata.io/benchmarks/checkout-completion-rate"
+    );
     for (const name of ["Riddle, State of Interactive Content 2026", "Littledata"]) {
       const link = screen.getByRole("link", { name });
       expect(link.getAttribute("target")).toBe("_blank");
@@ -549,21 +590,22 @@ describe("ApPayToStart", () => {
   it("shows the notes under the page", () => {
     view.payload = payload;
     render(<ApPayToStart />);
-    expect(screen.getByText("No ad in this range lands on a pay-to-start page yet.")).toBeTruthy();
+    expect(screen.getByText("No ad in this range landed on a pay-to-start page.")).toBeTruthy();
   });
 });
 
 describe("Funnel and paywall (Marcus, 19 Nov 2026)", () => {
-  const running: GateTestBlock = {
+  // #11 ended without a call on 26 Nov 2026 (registry #11): its figures are frozen at its end.
+  const ended: GateTestBlock = {
     ...noTest,
-    note: "Since 17 Nov 2026 · live",
+    note: "Ended 26 Nov 2026, 20:23 · no call",
     why: null,
     verdict:
-      "Not enough data to call this yet: the smallest group has 40 finishers. Treat any difference as noise for now.",
+      "Ended without a call: the smaller half had 40 finishers, too few to tell the halves apart.",
     arms: [
       {
         arm: "control",
-        name: "Today's €1.99 page",
+        name: "The €1.99 page",
         control: true,
         finishers: 40,
         reached: 38,
@@ -573,7 +615,7 @@ describe("Funnel and paywall (Marcus, 19 Nov 2026)", () => {
       },
       {
         arm: "reveal",
-        name: "New page: Core Archetype shown",
+        name: "Core Archetype shown",
         control: false,
         finishers: 42,
         reached: 40,
@@ -583,9 +625,18 @@ describe("Funnel and paywall (Marcus, 19 Nov 2026)", () => {
       },
     ],
   };
+  // The running test, #1015, as AP › Payment's builder words it.
+  const picker: PriceTestBlock = {
+    ...noPicker,
+    why: null,
+    verdict:
+      "The €3.99 version earns €0.40 per finisher against €0.30, with a higher pay rate (12.0% vs 10.0%) and 3 free claims against 2.",
+    note: "Counted from 11 Dec 2026, 22:24, the release of the €0 card and the new own-amount box: readers who finished before it met the earlier pages and are left out.",
+  };
   const withPeriods: FunnelPaywallPayload = {
     ...payload,
-    gateTest: running,
+    gateTest: ended,
+    pickerTest: picker,
     funnels: payload.funnels.map((f) =>
       f.key === "after"
         ? { ...f, label: "Before the paywall", period: "Free report · 1 Oct – 22 Oct 2026" }
@@ -593,49 +644,85 @@ describe("Funnel and paywall (Marcus, 19 Nov 2026)", () => {
     ),
   };
 
-  it("is named as Marcus renamed it, with the paywall test first", () => {
+  it("is named as Marcus renamed it, with the paywall tests first", () => {
     view.payload = payload;
     render(<ApPayToStart />);
     expect(screen.getByRole("heading", { level: 1, name: "Funnel and paywall" })).toBeTruthy();
     const nav = screen.getByRole("navigation", { name: "Funnel and paywall sections" });
-    expect(within(nav).getAllByRole("link")[0]!.textContent).toBe("Paywall test");
+    expect(within(nav).getAllByRole("link")[0]!.textContent).toBe("Paywall tests");
     const order = [...document.querySelectorAll("section[id]")].map((s) => s.id);
-    expect(order.indexOf("paywall-test")).toBeLessThan(order.indexOf("funnels"));
-    // A range before the test: its section says why, and the funnels still show.
+    expect(order.indexOf("paywall-test")).toBeLessThan(order.indexOf("core-archetype-test"));
+    expect(order.indexOf("core-archetype-test")).toBeLessThan(order.indexOf("funnels"));
+    // A range before #11: its section says why, and the funnels still show.
     expect(
-      within(document.getElementById("paywall-test")!).getByText(/^Not running in this range/)
+      within(document.getElementById("core-archetype-test")!).getByText(
+        /^Not running in this range/
+      )
     ).toBeTruthy();
+    // Pay to start is retired, never "paused".
+    expect(document.body.textContent).toContain("Pay to start was retired on 27 Nov 2026");
+    expect(document.body.textContent).not.toMatch(/paused/i);
   });
 
-  it("draws a card per half: saw the page, paid, the pay rate and the sample so far", () => {
+  // Eman, 12 Dec 2026: the running test on top, with the same builder as AP › Payment.
+  it("puts the running Choose your price test on top: since when, its decision day, its readout, and #13's outcome", () => {
     view.payload = withPeriods;
     render(<ApPayToStart />);
-    const test = within(document.getElementById("paywall-test")!);
-    const a = within(test.getByRole("region", { name: "Today's €1.99 page" }));
-    expect(a.getByText("A · Today's €1.99 page")).toBeTruthy();
+    const top = within(document.getElementById("paywall-test")!);
+    expect(
+      top.getByRole("heading", { name: "#1015 · Choose your price: €1.99 vs €3.99 picker" })
+    ).toBeTruthy();
+    expect(top.getByText("Running since 9 Dec 2026 · decision due 22 Dec 2026")).toBeTruthy();
+    expect(top.getByText(picker.verdict)).toBeTruthy();
+    expect(top.getByText(picker.note!)).toBeTruthy();
+    // #13 ended with its outcome, never as running.
+    expect(
+      top.getByText(
+        /ended 7 Dec 2026, Choose your price won\. Every free finisher has chosen their price since 9 Dec 2026, 03:30\./
+      )
+    ).toBeTruthy();
+    // Their halves and picks are AP › Payment's cards, with this page's range.
+    expect(top.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "/admin/ap/assessment-a/payment?period=30d#picker-test",
+      "/admin/ap/assessment-a/payment?period=30d#gate-test",
+    ]);
+  });
+
+  it("shows #11 as ended: frozen figures per half, no sample bars, nothing needed to call it", () => {
+    view.payload = withPeriods;
+    render(<ApPayToStart />);
+    const card = document.getElementById("core-archetype-test")!;
+    const test = within(card);
+    expect(
+      test.getByRole("heading", { name: "#11 · Core Archetype shown before paying" })
+    ).toBeTruthy();
+    expect(test.getByText("Ended 26 Nov 2026, 20:23 · no call")).toBeTruthy();
+    const a = within(test.getByRole("region", { name: "The €1.99 page" }));
+    expect(a.getByText("A · The €1.99 page")).toBeTruthy();
     expect(a.getByText("38")).toBeTruthy();
     expect(a.getByText("of 40 finishers")).toBeTruthy();
     expect(a.getByText("10.0%")).toBeTruthy();
-    // Counted as the test is sized: free finishers (40), not page views (38).
-    expect(a.getByText("40 of ~170 finishers")).toBeTruthy();
-    const b = within(test.getByRole("region", { name: "New page: Core Archetype shown" }));
+    const b = within(test.getByRole("region", { name: "Core Archetype shown" }));
     expect(b.getByText("14.3%")).toBeTruthy();
+    expect(test.getByText("Paid €1.99 during the test")).toBeTruthy();
     expect(test.getByText("10 readers")).toBeTruthy();
     expect(test.getByText("Full report bought: A 1 · B 2")).toBeTruthy();
-    expect(test.getByText(running.verdict)).toBeTruthy();
+    expect(test.getByText(ended.verdict)).toBeTruthy();
+    // Nothing that reads as a running test.
+    expect(card.textContent).not.toMatch(
+      /Running|\blive\b|day \d|\byet\b|Needed to call it|Sample so far|of ~170|since switch-on/
+    );
     // Every figure carries its info card, the same as AP › Payment's.
     for (const name of ["Saw €1.99 page", "Paid €1.99", "Pay rate"])
       expect(a.getByRole("button", { name: `About ${name}` })).toBeTruthy();
   });
 
-  it("says 'in this range', never 'since switch-on', when the range starts after it", () => {
-    view.payload = { ...withPeriods, gateTest: { ...running, startsLater: true } };
+  it("says 'in this range', never 'during the test', when the range starts after it", () => {
+    view.payload = { ...withPeriods, gateTest: { ...ended, startsLater: true } };
     render(<ApPayToStart />);
-    const test = within(document.getElementById("paywall-test")!);
+    const test = within(document.getElementById("core-archetype-test")!);
     expect(test.getByText("Paid €1.99 in this range")).toBeTruthy();
-    expect(test.queryByText("Paid €1.99 since switch-on")).toBeNull();
-    expect(test.getAllByText("Sample in this range")).toHaveLength(2);
-    expect(test.queryByText("Sample so far")).toBeNull();
+    expect(test.queryByText("Paid €1.99 during the test")).toBeNull();
   });
 
   it("says which stretch each funnel is read over, and exports the test", () => {
@@ -654,10 +741,12 @@ describe("Funnel and paywall (Marcus, 19 Nov 2026)", () => {
         (r) => r.label === "Before the paywall (Free report · 1 Oct – 22 Oct 2026)"
       )
     ).toBe(true);
-    const t = exported.sections.find((x) => x.name === "Paywall test · #11 · New €1.99 page")!;
+    const t = exported.sections.find(
+      (x) => x.name === "Paywall test · #11 · Core Archetype shown before paying (ended)"
+    )!;
     expect(t.table.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["Today's €1.99 page", 40, 38, 4, 0.1, 1],
-      ["New page: Core Archetype shown", 42, 40, 6, 6 / 42, 2],
+      ["The €1.99 page", 40, 38, 4, 0.1, 1],
+      ["Core Archetype shown", 42, 40, 6, 6 / 42, 2],
     ]);
   });
 });

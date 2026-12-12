@@ -51,7 +51,8 @@ describe("Completion → pre-unlock", () => {
   });
 
   it("counts two paid Core Archetypes in forty finished surveys: 5.0%, at EUR 1.99 each", () => {
-    const [rate, revenue] = chart.views.day.series;
+    const named = (name: string) => chart.views.day.series.find((s) => s.name === name);
+    const [rate, revenue] = [named("Paid pre-unlock rate"), named("Revenue per pre-unlock")];
     expect(rate!.total).toBeCloseTo(0.05);
     expect(revenue!.total).toBeCloseTo(1.99);
     // The day the surveys fall on.
@@ -74,5 +75,73 @@ describe("Completion → pre-unlock", () => {
       /Pre-unlock figures start on 23 Oct 2026, its first whole day on sale/
     );
     expect(early.views.day.series.every((s) => s.values.every((v) => v === null))).toBe(true);
+  });
+});
+
+/**
+ * A EUR 0 choice is no sale (Eman, 12 Dec 2026): since Choose your price (half the readers from
+ * 26 Nov 2026, everyone since 9 Dec 2026) a reader can take the pre-unlock for EUR 0, and the
+ * Dashboard shows it on its own, beside the paid rate, never inside it.
+ */
+describe("Completion → pre-unlock: who chose €0", () => {
+  const facts = factsFixture({
+    from: "2026-11-20",
+    to: "2026-12-11",
+    subs: [
+      ...Array.from({ length: 20 }, (_, i) =>
+        sub({ id: i + 1, day: "2026-11-21", at: "2026-11-21T10:00:00Z" })
+      ),
+      ...Array.from({ length: 40 }, (_, i) =>
+        sub({
+          id: 100 + i,
+          day: "2026-12-04",
+          at: "2026-12-04T10:00:00Z",
+          // One paid, two chose EUR 0 (a EUR 0 row is in no sale).
+          ...(i === 0 ? { pays: pays(3.99, "initial") } : {}),
+          ...(i === 1 || i === 2 ? { gifted: true } : {}),
+        })
+      ),
+    ],
+    money: [],
+  });
+  const focus = (zeroChoices?: ReadonlySet<number> | null) =>
+    buildFocus({
+      facts,
+      previous: null,
+      ad,
+      filters: parseFilters(
+        { period: "custom", from: "2026-11-20", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      today: "2026-12-12",
+      now: new Date("2026-12-12T10:00:00Z"),
+      ratings: null,
+      zeroChoices,
+    }).charts.find((c) => c.key === "pre-unlock")!;
+
+  it("draws the €0 choices beside the paid rate, from Choose your price's first day", () => {
+    const chart = focus(new Set([101, 102]));
+    expect(chart.views.day.series.map((s) => s.name)).toEqual([
+      "Paid pre-unlock rate",
+      "Chose €0",
+      "Revenue per pre-unlock",
+    ]);
+    const [paid, zero] = chart.views.day.series;
+    // 1 paid and 2 chose €0 of 60 finishers: a €0 choice is never a sale.
+    expect(paid!.total).toBeCloseTo(1 / 60);
+    expect(zero!.total).toBeCloseTo(2 / 60);
+    const day = (d: string) => chart.views.day.periods.findIndex((p) => p.from === d);
+    expect(zero!.values[day("2026-12-04")]).toBeCloseTo(2 / 40);
+    // Before 26 Nov 2026 nobody could choose €0: blank, never 0%.
+    expect(zero!.values[day("2026-11-21")]).toBeNull();
+    expect(paid!.values[day("2026-11-21")]).toBe(0);
+    expect(chart.sub.day).toContain("chose €0");
+  });
+
+  it("says so, and draws no €0 line, when the choices couldn't be read", () => {
+    const chart = focus(null);
+    const zero = chart.views.day.series.find((s) => s.name === "Chose €0")!;
+    expect(zero.values.every((v) => v === null)).toBe(true);
+    expect(chart.note).toBe("Who chose €0 on the pre-unlock page could not be read just now.");
   });
 });
