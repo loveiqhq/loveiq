@@ -263,6 +263,7 @@ export default function ApUnlockFeedback() {
                 tile={t}
                 foot
                 titles={bucketTitles(data.range.from, data.range.to)}
+                info={{ k: `unlock.${t.key}` }}
               />
             ))}
           </TileGrid>
