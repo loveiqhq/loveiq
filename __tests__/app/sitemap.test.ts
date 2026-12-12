@@ -65,6 +65,20 @@ describe("lastmod", () => {
     expect(second).toEqual(first);
   });
 
+  // Page basics (12 Dec 2026) changed what four pages print: the home, Mira and Trust Zone
+  // descriptions, and the About and Trust Zone headings' HTML text. Their dates move with it, so
+  // IndexNow and Google's lastmod send crawlers back to the fixed pages.
+  it("dates the pages page basics changed no earlier than that change", async () => {
+    const lastmod = new Map(
+      (await loadSitemap())().map(({ url, lastModified }) => [url, String(lastModified ?? "")])
+    );
+    const stale = ["", "/about", "/trust-zone", "/mira"]
+      .map((path) => `https://www.loveiq.org${path}`)
+      .filter((url) => !((lastmod.get(url) ?? "") >= "2026-12-12"))
+      .map((url) => `${url}: ${lastmod.get(url) ?? "missing"}`);
+    expect(stale).toEqual([]);
+  });
+
   it("dates every page with a calendar day, never the future", async () => {
     const today = new Date().toISOString().slice(0, 10);
     const notADay = (await loadSitemap())()
