@@ -427,6 +427,10 @@ function Figure({
   const { cols } = chart;
   const n = cols.length;
   const xs = cols.map((_, i) => ((i + 0.5) / n) * 100);
+  // A bar's label is wider than its column: one right after a drawn one would overlap it ("6.9%6.9%"
+  // on 12 Dec 2026), so it is left to the bar's card.
+  const labelled: boolean[] = [];
+  cols.forEach((c, i) => labelled.push(Boolean(bar(c)?.label) && !labelled[i - 1]));
   // The scales' columns, as drawn: 48px left, 60px right, the plot between.
   const grid = "grid grid-cols-[48px_minmax(0,1fr)_60px] gap-x-1.5";
   return (
@@ -483,7 +487,7 @@ function Figure({
                   />
                 ))}
                 <div aria-hidden="true" className="absolute inset-0 flex items-stretch gap-0.5">
-                  {cols.map((c) => {
+                  {cols.map((c, i) => {
                     const b = bar(c);
                     return (
                       <span
@@ -506,7 +510,7 @@ function Figure({
                             </span>
                           </span>
                         ))}
-                        {b?.label && (
+                        {b?.label && labelled[i] && (
                           // Wider than its column: drawn over the next bars, haloed so it reads.
                           <span className="relative z-[1] mb-0.5 whitespace-nowrap text-center text-[9px] font-bold text-ap-ink [text-shadow:0_0_2px_#fff,0_0_2px_#fff]">
                             {b.label}

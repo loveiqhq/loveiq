@@ -62,6 +62,7 @@ import {
   type SurveyOrder,
 } from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
+import { SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
 
 /** The design's three colours, one per group (at most three). */
 const SEGMENT_COLORS = ["#4000b6", "#fe6839", "#9d8ad7"];
@@ -201,7 +202,9 @@ export default function ApSurvey() {
   ])
     shownBoth.set(r.id, (shownBoth.get(r.id) ?? 0) + r.shownAll);
   // Opens on the countable question most people leave on (a free-text one has no answers to show).
-  const countableRows = rows.filter((r) => ["scale", "single", "multiple"].includes(r.type));
+  const countableRows = rows.filter(
+    (r) => ["scale", "single", "multiple"].includes(r.type) && !KEPT_ELSEWHERE.has(r.id)
+  );
   const current =
     rows.find((r) => r.id === selected) ??
     [...countableRows].sort((a, b) => b.exits - a.exits)[0] ??
@@ -934,6 +937,27 @@ function IntroRow({ card, grid, from }: { card: IntroRowData; grid: string; from
   );
 }
 
+/** Answer types whose answers can be counted and split. */
+const COUNTABLE = ["scale", "single", "multiple", "country"];
+
+/**
+ * Survey 2.0's screens that keep no answer under their own id, and where their answers are: the
+ * question detail says so in place of an answer chart it can't draw.
+ */
+const KEPT_ELSEWHERE = new Map([
+  [
+    SURVEY_2_AREAS_QID,
+    "Survey 2.0's areas screen keeps no answer of its own: the topics on its next screen (16016) say which areas were picked.",
+  ],
+  [
+    SURVEY_2_DETAILS_QID,
+    "Survey 2.0's details page keeps its answers under their own questions: the name (00001), the email (00000), the country (15001), the postal code (15002) and the hints opt-in (16015).",
+  ],
+]);
+
+/** A question whose answers the detail can count, by its type and id. */
+const countable = (r: QuestionRow) => COUNTABLE.includes(r.type) && !KEPT_ELSEWHERE.has(r.id);
+
 function QuestionDetail({
   q,
   total,
@@ -961,20 +985,18 @@ function QuestionDetail({
   const { params } = useApFilters();
   const [dim, setDim] = useState<Dimension>("none");
   const answerTip = useRowTip();
-  const countable = rows.filter(
-    (r) => r.id !== q.id && ["scale", "single", "multiple", "country"].includes(r.type)
-  );
-  const [other, setOther] = useState<string>(countable[0]?.id ?? "");
+  const others = rows.filter((r) => r.id !== q.id && countable(r));
+  const [other, setOther] = useState<string>(others[0]?.id ?? "");
   // A new question starts unsplit, as when this block was rebuilt per question. The block itself
   // stays, so the Question dropdown in it keeps focus while it is used (review, 22 Nov 2026).
   const [shown, setShown] = useState(q.id);
   if (shown !== q.id) {
     setShown(q.id);
     setDim("none");
-    setOther(countable[0]?.id ?? "");
+    setOther(others[0]?.id ?? "");
     answerTip.close();
   }
-  const canSplit = ["scale", "single", "multiple", "country"].includes(q.type);
+  const canSplit = countable(q);
   const query = useMemo(
     () => ({ ...params, q: q.id, dim, ...(dim === "question" && other ? { other } : {}) }),
     [params, q.id, dim, other]
@@ -1066,7 +1088,8 @@ function QuestionDetail({
       </div>
       {!canSplit ? (
         <p className="m-0 text-sm text-ap-muted">
-          This is an open question: its answers are free text and are not counted here.
+          {KEPT_ELSEWHERE.get(q.id) ??
+            "This is an open question: its answers are free text and are not counted here."}
         </p>
       ) : (
         <>
@@ -1094,7 +1117,7 @@ function QuestionDetail({
                   onChange={(e) => setOther(e.target.value)}
                   className="min-h-11 rounded-lg border border-ap-ink/[0.18] bg-white px-3 text-sm text-ap-ink"
                 >
-                  {countable.map((c) => (
+                  {others.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.id} · {c.text.length > 80 ? `${c.text.slice(0, 79)}…` : c.text}
                     </option>
@@ -1224,8 +1247,14 @@ export function questionGroups(rows: QuestionRow[]): Array<{ label: string; rows
   return groups;
 }
 
+/**
+ * The funnel's columns, and the table only as wide as they need (898px): every column fits a
+ * card on a 1280px screen and up, where the old 1,228px floor hid Median time and the exits line
+ * behind a scroll at 1440 (Eman's audit, 12 Dec 2026).
+ */
 const FUNNEL_GRID =
-  "44px minmax(260px,3fr) 72px minmax(110px,1.2fr) 76px 76px 64px 84px 112px minmax(110px,1fr)";
+  "44px minmax(200px,3fr) 72px minmax(80px,1.2fr) 76px 76px 64px 84px 112px minmax(90px,1fr)";
+const FUNNEL_MIN = 898;
 
 /**
  * The design's "Question funnel" (16 Oct 2026): the funnel and the questions table in one.
@@ -1465,7 +1494,7 @@ function FunnelSection({
         </div>
       </div>
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Survey question funnel" style={{ minWidth: 1228 }}>
+        <div role="table" aria-label="Survey question funnel" style={{ minWidth: FUNNEL_MIN }}>
           <div
             role="row"
             className="grid bg-ap-ground"

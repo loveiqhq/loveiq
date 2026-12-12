@@ -15,6 +15,7 @@ import type { DropoffRun } from "@features/admin/server/dropoff-report";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
 import { fields } from "@features/admin/ui/ap/fields/survey";
 import { chapterBand } from "@features/admin/ui/ap/SurveyTimeDrop";
+import { DETAILS_ANSWER_QIDS } from "@features/survey/survey2/order";
 import { QUESTION_ORDER_TEST_END } from "@shared/experiments/questionOrderArm";
 
 import { factsFixture } from "./ap-fixtures";
@@ -372,6 +373,32 @@ describe("the Survey page with Survey 2.0 runs", () => {
       "aria-pressed",
       "true"
     );
+  });
+
+  it("says where the answers of 2.0's areas screen and details page are, never a failed load", () => {
+    render(<ApSurvey />);
+    fireEvent.click(funnelOrder().getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" }));
+    const pick = screen.getByRole("combobox", { name: "Question" });
+    fireEvent.change(pick, { target: { value: "16016a" } });
+    const detail = within(document.getElementById("question-detail")!);
+    expect(
+      detail.getByText(/^Survey 2.0's areas screen keeps no answer of its own/)
+    ).toBeInTheDocument();
+    expect(detail.queryByText(/Could not load the answers/)).toBeNull();
+    fireEvent.change(pick, { target: { value: "00010" } });
+    const note = detail.getByText(/^Survey 2.0's details page keeps its answers/).textContent!;
+    for (const id of DETAILS_ANSWER_QIDS) expect(note).toContain(id);
+    expect(detail.queryByText(/This is an open question/)).toBeNull();
+    // Nor is the areas screen offered as the other question to split by.
+    fireEvent.change(pick, { target: { value: "10003" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Compare answers by" }), {
+      target: { value: "question" },
+    });
+    const others = within(screen.getByRole("combobox", { name: "Other question" }))
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value);
+    expect(others).not.toContain("16016a");
+    expect(others).not.toContain("00010");
   });
 
   it("exports Survey 2.0's funnel as its own table", () => {
