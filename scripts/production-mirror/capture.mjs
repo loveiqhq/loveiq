@@ -535,10 +535,12 @@ async function captureOne(browser, s, device, order) {
       await ctx.addInitScript(
         ({ local, session }) => {
           try {
-            for (const [k, v] of Object.entries(local || {}))
-              localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
-            for (const [k, v] of Object.entries(session || {}))
-              sessionStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+            // "@@NOW@@" (screens.mjs NOW) is this page load's time.
+            const at = new Date().toISOString();
+            const put = (v) =>
+              (typeof v === "string" ? v : JSON.stringify(v)).split("@@NOW@@").join(at);
+            for (const [k, v] of Object.entries(local || {})) localStorage.setItem(k, put(v));
+            for (const [k, v] of Object.entries(session || {})) sessionStorage.setItem(k, put(v));
           } catch (e) {
             /* storage blocked */
           }
