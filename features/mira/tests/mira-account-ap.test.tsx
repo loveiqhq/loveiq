@@ -113,6 +113,9 @@ describe("AP › Mira › Sign-in", () => {
       offer: { shown: 3, accepted: 1 },
       signedOutEverywhere: 1,
       emailChanges: 1,
+      codesSent: 0,
+      chatsDeleted: 0,
+      accountsDeleted: 0,
     });
   });
 
