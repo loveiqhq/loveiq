@@ -3,7 +3,7 @@ import { siteUrl } from "@shared/seo/site-url";
 
 export const MIRA_TITLE = "Mira, your AI coach for body confidence in sex | LoveIQ";
 export const MIRA_DESCRIPTION =
-  "Talk privately with Mira, LoveIQ's AI coach for body confidence in sex. Free beta, no account needed to start.";
+  "Talk privately with Mira, LoveIQ's AI coach for body confidence in sex, grounded in published sex research. Free beta, no account needed to start.";
 export const MIRA_IMAGE_ALT = "Mira, your AI coach for body confidence in sex, by LoveIQ";
 
 /**

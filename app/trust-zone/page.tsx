@@ -5,7 +5,7 @@ import { siteUrl } from "@shared/seo/site-url";
 export const metadata: Metadata = {
   title: "Trust Zone | LoveIQ — Privacy, Security & Ethics",
   description:
-    "Learn how LoveIQ protects your privacy with encryption, anonymity, and ethical data practices. Your most intimate reflections deserve the highest level of security.",
+    "See how LoveIQ protects your privacy: encryption, anonymity and ethical data practices. Your most intimate answers deserve the highest level of security.",
   alternates: {
     canonical: `${siteUrl}/trust-zone`,
   },
