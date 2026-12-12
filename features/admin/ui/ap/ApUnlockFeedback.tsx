@@ -548,7 +548,8 @@ function Segments({ data }: { data: Data }) {
                 role="columnheader"
                 className={`${HEAD} flex flex-col gap-0.5 text-center ${c.small ? "opacity-60" : ""}`}
               >
-                <span>{c.name}</span>
+                {/* Word joiners round the dash: a narrow column wraps "Age" over "18–24", never at it. */}
+                <span>{c.name.replace(/–/g, "\u2060–\u2060")}</span>
                 <span className="font-semibold normal-case tracking-normal">n = {count(c.n)}</span>
               </span>
             ))}

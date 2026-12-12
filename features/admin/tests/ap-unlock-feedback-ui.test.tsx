@@ -215,6 +215,11 @@ describe("the Unlock feedback page", () => {
     render(<ApUnlockFeedback />);
     const table = screen.getByRole("table", { name: "Reasons by segment" });
     expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(1040);
+    // Narrower (1366 px), an age band wraps whole under "Age", never at its dash.
+    const heads = within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent);
+    expect(heads).toContain("Age 18\u2060–\u206024n = 0");
   });
 
   it("says so before the first email", () => {
