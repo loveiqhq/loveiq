@@ -194,6 +194,7 @@ const payload: TrafficPayload = {
   },
   trend: {
     grain: "week",
+    caption: "Weekly · 1 Sep – 21 Sep",
     points: [
       { label: "1 Sep", from: "2026-09-01", to: "2026-09-07", full: true },
       { label: "8 Sep", from: "2026-09-08", to: "2026-09-14", full: true },
@@ -884,6 +885,15 @@ describe("the Traffic page as drawn", () => {
     expect(pre("Gender one")).toHaveTextContent("2.0%");
     expect(pre("Gender one").style.color).toBe("rgb(31, 92, 66)");
     expect(pre("Gender two").style.color).toBe("rgb(166, 39, 0)");
+  });
+
+  // Traffic's channel trend dropped a part week at either end of the range with no word: it says
+  // what its points are, as every other trend on AP does.
+  it("says under the channel trend's key what its points are", () => {
+    render(<ApTraffic />);
+    expect(
+      within(document.getElementById("channel-trend")!).getByText("Weekly · 1 Sep – 21 Sep")
+    ).toBeTruthy();
   });
 
   it("puts each test's verdict before its money columns", () => {
