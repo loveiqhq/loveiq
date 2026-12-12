@@ -21,7 +21,6 @@ import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { buildTraffic, type AdsBy } from "@features/admin/server/ap/traffic";
 import { freeAdsOnly } from "@features/admin/server/ap/pay-to-start";
 import { adCostByDay } from "@features/brain/server/ingest/analytics";
-import { readVercelOidcToken } from "@shared/http/google-oauth";
 import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
@@ -45,8 +44,7 @@ export async function GET(request: Request) {
   const adsByOn =
     spendBlocked({ ...filters, funnel: "all" }) === null &&
     (filters.source === "all" || filters.source === "google_ads");
-  const oidc = readVercelOidcToken(request);
-  // "Free survey" sells the EUR 1.99 only through the report's gate: its switch, for the
+  // "Free survey" sells the Initial plan only through the pre-unlock page: its switch, for the
   // pre-unlock columns (null when it can't be read, and the tables say so).
   const gateRead =
     filters.funnel === "free"
@@ -62,7 +60,7 @@ export async function GET(request: Request) {
       Promise.all([
         adCostByDay(),
         filters.funnel === "free"
-          ? freeAdsOnly(cmp && cmp.from < filters.from ? cmp.from : filters.from, filters.to, oidc)
+          ? freeAdsOnly(cmp && cmp.from < filters.from ? cmp.from : filters.from, filters.to)
           : null,
       ]).then(([cost, freeAds]) => ({ ...cost, freeAds })),
       posthogOff
@@ -73,12 +71,11 @@ export async function GET(request: Request) {
       posthogOff
         ? Promise.resolve(null)
         : fetchVisitAudience(filters.from, filters.to).catch(postHogFailed),
-      // The identity token is a request header, read here and handed down (see brain-fast).
-      fetchAdsSplit(filters.from, filters.to, oidc),
+      fetchAdsSplit(filters.from, filters.to),
       adsByOn
         ? Promise.all([
-            liveRows("device_daily", filters.from, filters.to, oidc)!,
-            liveRows("geo_daily", filters.from, filters.to, oidc)!,
+            liveRows("device_daily", filters.from, filters.to)!,
+            liveRows("geo_daily", filters.from, filters.to)!,
           ]).then(
             ([device, geo]): AdsBy => ({ ok: true, device, geo }),
             (err: unknown): AdsBy => {

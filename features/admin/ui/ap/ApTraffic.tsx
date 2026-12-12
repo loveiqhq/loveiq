@@ -32,6 +32,7 @@ import {
   type Assumptions,
 } from "@features/admin/server/ap/traffic-math";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
+import { GATE_PICKER_COUNT_FROM_AT } from "@shared/experiments/gatePriceArm";
 import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -102,10 +103,13 @@ import { useApFilters } from "./useApFilters";
 
 /** The Berlin day the Survey 2.0 test went on: a range ending earlier has no readout to link to. */
 const SURVEY_2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
+/** The Berlin day the picker test's readout counts from (#1015), as the Payment page reads it. */
+const PICKER_DAY = reportingDay(new Date(GATE_PICKER_COUNT_FROM_AT));
 
 /** In the order the design draws the sections: Cost vs quality last. */
 const SECTIONS = [
   { id: "scorecard", label: "Scorecard" },
+  { id: "channel-trend", label: "Channel trend" },
   { id: "performance", label: "Performance" },
   { id: "leakage", label: "Funnel leakage" },
   { id: "intent", label: "Creatives & intent" },
@@ -157,6 +161,11 @@ export default function ApTraffic() {
   const survey2Href =
     data && data.range.to >= SURVEY_2_DAY
       ? `${ASSESSMENT_A}/survey${range ? `?${range}` : ""}#survey2-test`
+      : null;
+  // The Choose your price picker test's readout (#1015) is on the Payment page.
+  const pickerHref =
+    data && data.range.to >= PICKER_DAY
+      ? `${ASSESSMENT_A}/payment${range ? `?${range}` : ""}#picker-test`
       : null;
 
   return (
@@ -232,7 +241,11 @@ export default function ApTraffic() {
           <Intent intent={data.intent} />
           <AdsSeen ads={data.adsSeen} />
           <Cohorts cohorts={data.cohorts} />
-          <Experiments experiments={data.experiments} survey2Href={survey2Href} />
+          <Experiments
+            experiments={data.experiments}
+            survey2Href={survey2Href}
+            pickerHref={pickerHref}
+          />
           <Audience dims={data.audience.dims} />
           {/* Last, as the design draws it. */}
           <Quality quality={data.quality} />
@@ -372,8 +385,8 @@ function Attribution({ attr }: { attr: TrafficPayload["attribution"] }) {
           Attribution coverage
         </span>
         <span className="text-[13px] leading-normal text-ap-muted">
-          Share of visitors and purchases we can tie to a source. Paid clicks that arrive without
-          UTM or gclid land in Direct, so every number below depends on this.
+          Share of visitors we can tie to a source. Paid clicks that arrive without UTM or gclid
+          land in Direct, so every number below depends on this.
         </span>
       </div>
       <dl className="m-0 flex flex-wrap gap-6">
@@ -1710,10 +1723,8 @@ const COH_HEADS: Array<{ label: string; info?: string }> = [
   { label: "Refund rate", info: "traffic.cohortRefund" },
 ];
 // As the experiments' columns: room for each heading with its icon ("Repeat assessment").
-const COH_GTC = [
-  "minmax(180px, 1.6fr)",
-  ...COH_HEADS.slice(1).map((h) => `minmax(${Math.max(90, headWidth(h.label, 2))}px, 1fr)`),
-].join(" ");
+const COH_W = COH_HEADS.slice(1).map((h) => Math.max(90, headWidth(h.label, 2)));
+const COH_GTC = ["minmax(180px, 1.6fr)", ...COH_W.map((w) => `minmax(${w}px, 1fr)`)].join(" ");
 
 function Cohorts({ cohorts }: { cohorts: TrafficPayload["cohorts"] }) {
   const rows = cohorts.rows;
@@ -1733,7 +1744,7 @@ function Cohorts({ cohorts }: { cohorts: TrafficPayload["cohorts"] }) {
       ) : rows.length === 0 ? (
         <Why>No new users in this range.</Why>
       ) : (
-        <Wide label="Cohorts by acquisition source" min={980}>
+        <Wide label="Cohorts by acquisition source" min={COH_W.reduce((a, w) => a + w, 180)}>
           <HeadRow gtc={COH_GTC} labels={COH_HEADS} />
           {rows.map((r) => (
             <div
@@ -1791,20 +1802,25 @@ const EXP_HEADS: Array<{ label: string; info?: string }> = [
   { label: "Confidence", info: "traffic.confidence" },
 ];
 // Each figure column wide enough for its heading with its info icon (two buttons' room), so the
-// icon never slides under the next heading; the test and arm keep the design's widths.
+// icon never slides under the next heading; the test and arm keep the design's widths. The box
+// scrolls sideways from their least widths together, so no column runs past its rows' lines.
+const EXP_W = EXP_HEADS.slice(2).map((h) => Math.max(86, headWidth(h.label, 2)));
 const EXP_GTC = [
   "minmax(190px, 1.7fr)",
   "minmax(130px, 1.2fr)",
-  ...EXP_HEADS.slice(2).map((h) => `minmax(${Math.max(86, headWidth(h.label, 2))}px, 1fr)`),
+  ...EXP_W.map((w) => `minmax(${w}px, 1fr)`),
 ].join(" ");
 
 function Experiments({
   experiments,
   survey2Href,
+  pickerHref,
 }: {
   experiments: TrafficPayload["experiments"];
   /** The Survey 2.0 test's readout (registry #14), on the Survey page; null before it began. */
   survey2Href: string | null;
+  /** The picker test's readout (registry #1015), on the Payment page; null before it counts. */
+  pickerHref: string | null;
 }) {
   const arms = experiments.arms;
   return (
@@ -1817,7 +1833,7 @@ function Experiments({
       {arms.length === 0 ? (
         <Why>{experiments.why ?? "No test ran in this range."}</Why>
       ) : (
-        <Wide label="Experiments" min={1260}>
+        <Wide label="Experiments" min={EXP_W.reduce((a, w) => a + w, 190 + 130)}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: EXP_GTC }}>
             {EXP_HEADS.map((h, i) => (
               <span
@@ -1897,6 +1913,19 @@ function Experiments({
           </a>
           , beside its question funnel: its halves are told apart by the questions each run was
           asked.
+        </p>
+      )}
+      {pickerHref && (
+        <p className="m-0 text-[13px] leading-relaxed text-ap-body">
+          The Choose your price test (#1015) is read on the{" "}
+          <a
+            href={pickerHref}
+            className="font-semibold text-ap-violet underline-offset-2 hover:underline"
+          >
+            Payment page
+          </a>
+          , beside the pre-unlock figures: its halves are the two pickers readers meet after the
+          survey.
         </p>
       )}
     </Card>
