@@ -155,7 +155,7 @@ const GA4_PARAMS: Array<[string, string]> = [
   ["customEvent:traffic_source", "Traffic source"],
   ["customEvent:variant", "Variant"],
   ["customUser:contact_question_arm", "Email question arm (user)"],
-  ["customUser:forced_paywall_arm", "Pay pop-up arm (user)"],
+  ["customUser:forced_paywall_arm", "Forced paywall arm (user, retired 31 Aug 2026)"],
   ["customUser:landing_variant", "Landing version (user)"],
 ];
 
