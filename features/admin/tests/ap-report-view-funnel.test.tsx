@@ -18,13 +18,18 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
 }));
 vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
-const exported = vi.hoisted(() => ({ names: [] as string[] }));
+const exported = vi.hoisted(() => ({
+  names: [] as string[],
+  sections: [] as Array<{ name: string; table: Table }>,
+}));
 vi.mock("@features/admin/ui/ap/csv", () => ({
-  exportTables: (_file: string, sections: Array<{ name: string }>) => {
+  exportTables: (_file: string, sections: Array<{ name: string; table: Table }>) => {
     exported.names = sections.map((s) => s.name);
+    exported.sections = sections;
   },
 }));
 
+import type { Table } from "@features/admin/server/ap/common";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import {
   buildReportPage,
@@ -342,6 +347,52 @@ describe("the Report view funnel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
       expect(exported.names).toContain("Report view funnel");
       expect(exported.names).not.toContain("Email campaigns");
+    });
+
+    // Round 4, 13 Dec 2026: the funnel's table had no column for the step's name, so every figure
+    // sat one column left of its heading ("Survey submitted, 28100, 1": 281 read as a share).
+    it("exports each table with a heading over every cell, the funnel's counts as counts", async () => {
+      screenData.payload = build();
+      render(createElement(ApReport));
+      fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+      const { tablesToCsv } = await vi.importActual<typeof import("@features/admin/ui/ap/csv")>(
+        "@features/admin/ui/ap/csv"
+      );
+      // A CSV line's cells, quotes and all.
+      const cells = (line: string) => {
+        const out: string[] = [];
+        let cur = "";
+        let quoted = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i]!;
+          if (quoted && ch === '"' && line[i + 1] === '"') ((cur += '"'), i++);
+          else if (ch === '"') quoted = !quoted;
+          else if (ch === "," && !quoted) (out.push(cur), (cur = ""));
+          else cur += ch;
+        }
+        return [...out, cur];
+      };
+      expect(exported.sections.length).toBeGreaterThan(5);
+      for (const s of exported.sections) {
+        const [, head, ...rows] = tablesToCsv([s]).split("\n").filter(Boolean);
+        for (const row of rows)
+          expect(cells(row).length, `${s.name}: ${row}`).toBe(cells(head!).length);
+      }
+      const funnel = exported.sections.find((s) => s.name === "Report view funnel")!;
+      const lines = tablesToCsv([funnel]).split("\n");
+      expect(cells(lines[1]!)).toEqual([
+        "Step",
+        "Finished surveys",
+        "Share of finished surveys (%)",
+        "Of them, paid (over €0)",
+      ]);
+      const first = build().viewFunnel.steps[0]!;
+      expect(cells(lines[2]!)).toEqual([
+        first.label,
+        String(first.count),
+        String(Math.round(first.share! * 10000) / 100),
+        String(first.paid ?? ""),
+      ]);
     });
 
     it("keeps every bar on one width: an email's row is indented in its name, not in its bar", () => {
