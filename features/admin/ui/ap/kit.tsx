@@ -754,7 +754,11 @@ export function DataTable({
     if (!sort) return shown;
     const live = shown.filter((r) => !r.muted);
     const muted = shown.filter((r) => r.muted);
-    const key = (r: (typeof live)[number]) => (sort.col === 0 ? r.label : r.values[sort.col - 1]);
+    // A Day, Week or Month column comes in date order ("1 Dec", "Oct (to 14th)"): sorted by that
+    // order, not as text, which put 10 Dec before 2 Dec (round 4, 13 Dec 2026).
+    const dated = sort.col === 0 && /^(Day|Week|Month)$/.test(table.columns[0]?.label ?? "");
+    const key = (r: (typeof live)[number]) =>
+      dated ? table.rows.indexOf(r) : sort.col === 0 ? r.label : r.values[sort.col - 1];
     live.sort((a, b) => {
       const x = key(a);
       const y = key(b);
@@ -764,7 +768,7 @@ export function DataTable({
       return String(x).localeCompare(String(y)) * sort.dir;
     });
     return [...live, ...muted];
-  }, [table.rows, sort, filter]);
+  }, [table.rows, table.columns, sort, filter]);
   const first = table.columns[0]?.label ?? "";
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
