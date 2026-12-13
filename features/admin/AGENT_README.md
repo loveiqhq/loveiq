@@ -7,12 +7,12 @@
 - `ui/` — `ap/` (AP-Analytics: shell, sidebar, filter bar and one component per page), `AdminLoginForm.tsx`, `DashboardErrorBoundary.tsx`, `hooks/useAdminFetch.ts`.
 - `server/` — `ap/` (AP's figures), sign-in, roles and audit, GDPR export and erasure, and the modules the digest crons and the brain import.
 - `server/sign-in.ts` — the team account, the auth client and what every sign-in does (audit, cookies).
-- `tests/` — 123 admin test files, 81 of them AP-Analytics' (pages and routes), the rest sign-in, GDPR and the digests.
+- `tests/` — 132 admin test files, 90 of them AP-Analytics' (pages and routes), the rest sign-in, GDPR and the digests.
 
 **Entry points:**
 
 - `app/admin/ap/**/page.tsx` — the AP pages (UI from `features/admin/ui/ap/`).
-- `app/api/admin/**/route.ts` (and the one `route.tsx`, the digest images) — the 29 admin API routes, 23 of them AP-Analytics'; they import their server logic from `features/admin/server/`.
+- `app/api/admin/**/route.ts` (and the one `route.tsx`, the digest images) — the 30 admin API routes, 24 of them AP-Analytics'; they import their server logic from `features/admin/server/`.
 
 **Belongs:** internal-only operator tooling, admin-specific helpers, admin emails, admin tests.
 

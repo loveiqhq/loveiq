@@ -1,7 +1,7 @@
 # Admin Pages and Shell
 
 > Owner: CODEOWNERS default
-> Last verified: 2026-12-12
+> Last verified: 2026-12-13
 > Verified against: `app/admin/**`, `features/admin/ui/**`, `next.config.js`, `proxy.ts`, `features/admin/server/auth.ts`, `features/admin/server/roles.ts`
 > Canonical source: Product-surface reference for the `/admin` pages and their shell; route contracts live in [admin-api.md](admin-api.md).
 
@@ -38,6 +38,7 @@ For fastest cross-root lookup, start with [docs/admin/AGENT_README.md](admin/AGE
 | ---------------------- | ---------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Dashboard              | `/admin/ap`                              | [`ApFocus.tsx`](../features/admin/ui/ap/ApFocus.tsx)                   | `GET /api/admin/ap/focus`                                                            |
 | Emails (every email)   | `/admin/ap/emails`                       | [`ApEmails.tsx`](../features/admin/ui/ap/ApEmails.tsx)                 | `GET /api/admin/ap/emails?scope=overall`                                             |
+| User opt-ins           | `/admin/ap/opt-ins`                      | [`ApOptIns.tsx`](../features/admin/ui/ap/ApOptIns.tsx)                 | `GET /api/admin/ap/opt-ins`                                                          |
 | Assessment A dashboard | `/admin/ap/assessment-a`                 | [`ApDashboard.tsx`](../features/admin/ui/ap/ApDashboard.tsx)           | `GET /api/admin/ap/assessment`                                                       |
 | Traffic                | `/admin/ap/assessment-a/traffic`         | [`ApTraffic.tsx`](../features/admin/ui/ap/ApTraffic.tsx)               | `GET /api/admin/ap/traffic`                                                          |
 | Landing page           | `/admin/ap/assessment-a/landing`         | [`ApLanding.tsx`](../features/admin/ui/ap/ApLanding.tsx)               | `GET /api/admin/ap/landing` (the sidebar's "Assessment page" is a section of it)     |
@@ -120,6 +121,17 @@ from 5 Dec 2026. An untagged ChatGPT visit with no referrer reads as Direct and 
 Glossary block beside it reads PostHog's `$pageview` on `/glossary/<term>` (the visit log keeps no
 page) for views and visits per day (a visit once) and per term, and the share of visits that began
 on a term and started the survey in the same visit.
+
+User opt-ins (Marcus's board of 8 Dec 2026, under Reports) shows how many finished surveys let
+us reach the person again, per channel, as a share of the range's finished surveys: the team and
+our probes are left out and every filter applies, as on every page's finishers. Email is the
+survey's last question (16015, `survey_submission.marketing_opt_in`), counted from 22 May 2026,
+the first whole day it was asked. A call is a Yes to Survey 2.0's expert question (17004), which
+comes with a phone number, counted from 29 Nov 2026, the first whole day of Survey 2.0; only its
+half of the surveys is asked while test #14 runs, so the card also gives the share of those asked.
+WhatsApp is not asked anywhere yet, and Mira's sign-up asks for none of the three. Three cards, the
+rate per day, week or month, and the same as a table with a total. The page reads the expert
+question's option only, never the phone number a Yes leaves.
 
 Emails (Marcus's board, LoveIQ Sync 5 Nov 2026) lists every email we send with its test versions
 under it: sent, delivered, bounced, opened, clicked, unsubscribed and its goal reached within 7

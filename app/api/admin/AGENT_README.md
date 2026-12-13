@@ -19,7 +19,7 @@ Use the domain docs in [`docs/admin/domains/AGENT_README.md`](../../../docs/admi
 
 | Domain                           | Route files to start with                                       | Canonical lookup doc                                                              |
 | -------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| AP-Analytics                     | `ap/**` (23 routes)                                             | [`docs/admin-dashboard.md`](../../../docs/admin-dashboard.md)                     |
+| AP-Analytics                     | `ap/**` (24 routes)                                             | [`docs/admin-dashboard.md`](../../../docs/admin-dashboard.md)                     |
 | One submission and GDPR requests | `submissions/[id]/route.ts`, `data-subject/route.ts` (API only) | [`docs/admin/domains/submissions.md`](../../../docs/admin/domains/submissions.md) |
 
 ## Key entry files
