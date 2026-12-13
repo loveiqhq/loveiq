@@ -37,7 +37,8 @@ function stamp(value: string): string | null {
   return berlinTime(value, ", ")?.replace(` ${reportingDay(new Date()).slice(0, 4)}`, "") ?? null;
 }
 
-const FACT = "rounded-full bg-ap-ground px-2.5 py-1.5 text-xs text-ap-body";
+// rounded-2xl, not rounded-full: the same pill on one line, and no oval when Joins wraps.
+const FACT = "rounded-2xl bg-ap-ground px-2.5 py-1.5 text-xs text-ap-body";
 const FIELD_COLUMNS =
   "minmax(170px,1.2fr) minmax(100px,0.7fr) minmax(260px,2.4fr) minmax(104px,0.6fr)";
 const HEAD =

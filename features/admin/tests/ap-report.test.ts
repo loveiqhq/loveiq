@@ -1720,7 +1720,10 @@ describe("report page, on screen", () => {
     };
     render(createElement(ApReport));
     // The figures sit above the bar and, where the benchmark is higher, above its line too.
-    const figure = (bench: string) => screen.getByText(`· ${bench}`).parentElement!;
+    // The "· " is its own span (hidden under 640px), so match the benchmark span by its whole text.
+    const figure = (bench: string) =>
+      screen.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === `· ${bench}`)
+        .parentElement!;
     expect(parseFloat(figure("30.0%").style.marginBottom)).toBe(110 - 37);
     expect(parseFloat(figure("10.0%").style.marginBottom || "0")).toBe(0);
   });

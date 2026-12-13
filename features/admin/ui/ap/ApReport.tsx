@@ -1154,8 +1154,11 @@ function TimeSection({ data }: { data: ReportPayload }) {
                     style={{ marginBottom: Math.max(0, bench - bar) }}
                   >
                     {fmt("pct", b.share)}{" "}
-                    <span className="whitespace-nowrap font-medium text-ap-muted">
-                      · {fmt("pct", b.bench)}
+                    {/* Under 640px the benchmark takes its own line: "· 10.1%" kept on one line ran a
+                        320px phone's page sideways (round 3, 13 Dec 2026). */}
+                    <span className="block font-medium text-ap-muted sm:inline sm:whitespace-nowrap">
+                      <span className="hidden sm:inline">· </span>
+                      {fmt("pct", b.bench)}
                     </span>
                   </span>
                   <span
