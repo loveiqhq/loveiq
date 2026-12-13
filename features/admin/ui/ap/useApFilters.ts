@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import {
@@ -23,9 +23,15 @@ export function useApFilters() {
   const searchParams = useSearchParams();
   const today = reportingDay(new Date());
   const filters = useMemo(() => parseFilters(searchParams, today), [searchParams, today]);
+  // The URL changes a server round trip after a write (about 0.4 s), so a change made before
+  // it lands builds on the one written, not on the URL: Device then Source 50 ms apart kept only
+  // Source (round 4, 13 Dec 2026). Only while the URL is still the one the write started from.
+  const pending = useRef<{ from: string; next: ApFilters } | null>(null);
+  const here = `${pathname}?${searchParams.toString()}`;
 
   const write = useCallback(
     (next: ApFilters) => {
+      pending.current = { from: here, next };
       const params = new URLSearchParams(searchParams.toString());
       for (const k of [
         "period",
@@ -44,18 +50,19 @@ export function useApFilters() {
       const q = params.toString();
       router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
     },
-    [pathname, router, searchParams]
+    [here, pathname, router, searchParams]
   );
 
   const update = useCallback(
     (patch: Partial<ApFilters>) => {
-      const next: ApFilters = { ...filters, ...patch };
+      const now = pending.current?.from === here ? pending.current.next : filters;
+      const next: ApFilters = { ...now, ...patch };
       if (patch.period && patch.period !== "custom")
         Object.assign(next, periodRange(patch.period, today));
       if ((patch.from || patch.to) && !patch.period) next.period = "custom";
       write(parseFilters(filterParams(next), today));
     },
-    [filters, today, write]
+    [filters, here, today, write]
   );
 
   const reset = useCallback(() => write(defaultFilters(today)), [today, write]);
