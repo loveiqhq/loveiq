@@ -8,6 +8,7 @@ import {
   AI_HOST,
   EMAIL_HOST,
   inHogql,
+  notRedirected,
   OWN_HOST,
   SEARCH_HOST,
   SOCIAL_HOST,
@@ -42,6 +43,7 @@ const VISITORS = String.raw`visitors as (
     from funnel_event
    where event_type = 'unique_visitor' and coalesce(landing_variant, '') <> 'pay_to_start' and day between :from and :to
      and coalesce(lower(trim(utm_source)), '') not in (${PROBES})
+     and ${notRedirected()}
 )`;
 
 const SALES = String.raw`sales as (
@@ -180,6 +182,7 @@ tagged as (
     from funnel_event
    where event_type = 'unique_visitor' and coalesce(landing_variant, '') <> 'pay_to_start' and day between :from and :to
      and coalesce(lower(trim(utm_source)), '') not in (${PROBES})
+     and ${notRedirected()}
    group by 1
 ),
 people as (

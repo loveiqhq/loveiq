@@ -682,7 +682,7 @@ export function buildPayment(input: {
     age: `${each} by their age band (question 15003), and what they bought so far.`,
     relationship: `${each} by their relationship answer, and what they bought so far.`,
     country: `${each} by the country they gave in the survey, and what they bought so far.`,
-    device: `${each} by the device of their own price quotes (made when the report first loads), else the one the survey's steps recorded (from ${rangeLabel(STEP_DEVICE_FROM, STEP_DEVICE_FROM)}). Not recorded: neither saw one.`,
+    device: `${each} by the device of their own price quotes (made when the report first loads), else the one the survey's steps recorded (from ${rangeLabel(STEP_DEVICE_FROM, STEP_DEVICE_FROM)}). From 13 Dec 2026 a quote Google's ad crawler made isn't theirs: it opens report links as a computer. Not recorded: neither saw one.`,
     tier: `${each} by the price tier of their price quote, else of the country they gave in the survey, as the pricing code sets it (a reader the pre-unlock page stops, from 27 Oct 2026, gets no quote). Country not stated: neither.`,
     source: `${each} by where their first page came from (the survey's tracker). Not recorded: before 19 Jul 2026 an untagged visit's source wasn't kept.${
       f.from < SURVEY_TRACKING_FROM

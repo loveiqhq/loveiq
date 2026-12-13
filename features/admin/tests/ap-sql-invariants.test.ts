@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { stageConfig } from "@/infra/lib/config";
+import { REDIRECT_HOSTS } from "@features/admin/server/ap/referrers";
+import { FIELDS } from "@features/admin/ui/ap/fields";
 import { TOUR_STEP_IDS } from "@features/report/logic/guidedTour";
 
 // The AP readers' rules that only the SQL text holds: a test against a database would need
@@ -33,6 +36,8 @@ const ORIGIN: Record<string, string> = {
 };
 
 const count = (s: string, re: RegExp) => s.match(new RegExp(re, "g"))?.length ?? 0;
+// The crawlers and scripts AP never counts as a reader (the readers' report sessions).
+const CRAWLERS = String.raw`'(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)'`;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const signatures = (s: string) =>
   [...s.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(([^)]*)\)/g)]
@@ -379,5 +384,164 @@ describe("the guided tour's SQL (ap_report_tour)", () => {
       /GRANT EXECUTE ON FUNCTION public\.ap_report_tour\(date, date\) TO service_role;/
     );
     expect(TOUR_DOWN).toMatch(/DROP FUNCTION IF EXISTS public\.ap_report_tour\(date, date\);/);
+  });
+});
+
+// 20261213003000 replaces ap_facts and ap_emails again (AP audit, 12-13 Dec 2026): production's
+// bodies with four readings fixed, each run read-only on production first.
+describe("AP readers' SQL, as 20261213003000 reads", () => {
+  const SQL = readFileSync(
+    "supabase/migrations/20261213003000_ap_crawler_disputes_redirects.sql",
+    "utf8"
+  );
+  const DOWN = readFileSync(
+    "supabase/rollbacks/20261213003000_ap_crawler_disputes_redirects_down.sql",
+    "utf8"
+  );
+  const NEWSLETTER = readFileSync("supabase/migrations/20261204150000_newsletter.sql", "utf8");
+  const body = (s: string, fn: string) => {
+    const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
+    const open = s.indexOf("$function$", start) + "$function$".length;
+    return s.slice(open, s.indexOf("$function$", open));
+  };
+  const facts = body(SQL, "ap_facts");
+  const emails = body(SQL, "ap_emails");
+  // The lines of a that b no longer has (each line once, trimmed): what the migration took out.
+  const removed = (a: string, b: string) => {
+    const left = b.split("\n").map((l) => l.trim());
+    return a
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => {
+        const i = left.indexOf(l);
+        if (i >= 0) left.splice(i, 1);
+        return l !== "" && i < 0;
+      });
+  };
+
+  it("changes production's bodies only where it means to, and the rollback puts them back", () => {
+    expect(body(DOWN, "ap_facts")).toBe(body(LATEST, "ap_facts"));
+    expect(body(DOWN, "ap_emails")).toBe(body(NEWSLETTER, "ap_emails"));
+    expect(removed(body(LATEST, "ap_facts"), facts).sort()).toEqual(
+      [
+        "WHERE p.status = 'succeeded' AND coalesce(p.is_test, false) = false",
+        "'refunded', (p.status = 'refunded' OR coalesce(p.refund_amount, 0) > 0),",
+        "WHERE p.status IN ('succeeded', 'refunded') AND coalesce(p.is_test, false) = false AND p.amount > 0",
+        "AND e.amount > 0 AND e.status IN ('succeeded', 'refunded')",
+        "WHERE p.status = 'succeeded' AND coalesce(p.is_test, false) = false",
+        "p.metadata->>'plan' AS plan, p.amount, p.refund_amount, (p.status = 'refunded') AS full_refund,",
+        "AND e.amount > 0 AND e.status IN ('succeeded', 'refunded')",
+        "WHERE (p.status = 'refunded' OR (p.status = 'succeeded' AND coalesce(p.refund_amount, 0) > 0))",
+        "WHERE p.status = 'succeeded' AND coalesce(p.is_test, false) = false AND p.amount > 0",
+      ].sort()
+    );
+    expect(removed(body(NEWSLETTER, "ap_emails"), emails)).toEqual([
+      "AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = rs.user_id))",
+    ]);
+  });
+
+  it("never reads a quote Google's ad crawler made as the reader's device", () => {
+    // Its quotes join the reminder job's (cron_q), which every device reading leaves out.
+    const cron = facts.slice(facts.indexOf("cron_q AS ("), facts.indexOf("visits AS ("));
+    expect(cron).toMatch(
+      /UNION\s+SELECT q\.id\s+FROM report_price_quote q\s+JOIN report_session rs ON rs\.personal_report_id = q\.personal_report_id/
+    );
+    expect(cron).toContain(`WHERE coalesce(rs.user_agent, '') ~* ${CRAWLERS}`);
+    expect(cron).toContain(
+      "q.created_date_time BETWEEN rs.started_at - interval '1 minute' AND rs.started_at + interval '1 minute'"
+    );
+    // The same crawlers the reading leaves out of a reader's sessions.
+    expect(facts).toContain(`coalesce(rs.user_agent, '') !~* ${CRAWLERS}`);
+  });
+
+  it("counts a disputed payment as paid until the dispute is lost, then as a refund in full", () => {
+    expect(facts).toMatch(
+      /lost AS \(\s+SELECT w\.payment_id AS id FROM payment_webhook_event w\s+WHERE w\.event_type = 'charge\.dispute\.closed' AND w\.payment_id IS NOT NULL\s+AND coalesce\(w\.event_data->>'status', ''\) <> 'won'\s+\)/
+    );
+    // A finisher's sales, the range's sales and the quotes' sales.
+    const sale =
+      /WHERE \(p\.status = 'succeeded' OR \(p\.status = 'disputed' AND p\.id NOT IN \(SELECT id FROM lost\)\)\)\s+AND coalesce\(p\.is_test, false\) = false/;
+    expect(count(facts, sale)).toBe(3);
+    // The refunds: a dispute lost is one in full, of the whole amount.
+    expect(facts).toMatch(/OR \(p\.status = 'disputed' AND p\.id IN \(SELECT id FROM lost\)\)\)/);
+    expect(facts).toMatch(
+      /coalesce\(p\.refund_amount, p\.amount\) AS refund_amount, \(p\.status <> 'succeeded'\) AS full_refund/
+    );
+    // A person's sales, flagged once refunded or lost; an earlier pre-unlock still makes an upgrade.
+    expect(facts).toMatch(
+      /'refunded', \(p\.status = 'refunded' OR coalesce\(p\.refund_amount, 0\) > 0 OR p\.id IN \(SELECT id FROM lost\)\)/
+    );
+    expect(count(facts, /status IN \('succeeded', 'refunded', 'disputed'\)/)).toBe(3);
+  });
+
+  it("leaves out the visits our own redirect domains referred: infra's list, and the cards'", () => {
+    const visits = facts.slice(facts.indexOf("visits AS ("), facts.indexOf("cand AS ("));
+    const hosts = [...visits.match(/NOT IN \(([^)]*)\)/)![1]!.matchAll(/'([^']+)'/g)].map(
+      (m) => m[1]
+    );
+    expect(hosts).toEqual(REDIRECT_HOSTS);
+    expect([...REDIRECT_HOSTS].sort()).toEqual(
+      [...stageConfig("prod", "000000000000").redirectDomains].sort()
+    );
+  });
+
+  it("counts an email's report as opened only by a person's report session", () => {
+    const open = emails.slice(
+      emails.indexOf("WHEN 'open_report'"),
+      emails.indexOf("WHEN 'buy_full'")
+    );
+    expect(open).toContain(`AND coalesce(rs.user_agent, '') !~* ${CRAWLERS})`);
+  });
+});
+
+describe("the info cards read as 20261213003000's readers do", () => {
+  const cards = Object.entries(FIELDS);
+  const keys = (bad: (text: string) => boolean) =>
+    cards.filter(([, d]) => bad(d.query.text)).map(([k]) => k);
+
+  it("leave our redirect domains' visits out wherever they count the free funnel's visits", () => {
+    // Search & AI and the AI influencers read their own visits by host or tag (search-ai.ts,
+    // influencers.ts), never a redirect domain's.
+    const own = /^traffic\.(aiVisitors|aiVisits|searchAi|aiVisitsWeek|saVisits)$/;
+    const list = REDIRECT_HOSTS.map((h) => `'${h}'`).join(", ");
+    const short = cards
+      .filter(([k, d]) => !own.test(k) && d.query.text.includes("<> 'pay_to_start'"))
+      .filter(
+        ([, d]) => count(d.query.text, /'unique_visitor'/) > d.query.text.split(list).length - 1
+      )
+      .map(([k]) => k);
+    expect(short).toEqual([]);
+  });
+
+  it("leave Google's ad crawler's quotes out of every device they read", () => {
+    const reminder =
+      /q\.device_type = 'Desktop' (AND|and) q\.created_date_time > [fs]\.created_date_time \+ interval '1 hour'/;
+    expect(keys((t) => reminder.test(t)).length).toBeGreaterThan(10);
+    expect(
+      keys((t) => reminder.test(t) && !t.includes(`coalesce(rs.user_agent, '') ~* ${CRAWLERS}`))
+    ).toEqual([]);
+  });
+
+  it("count an email's report as opened only by a person's report session", () => {
+    const open = /when 'open_report' then \(select min\(rs\.started_at\)/;
+    expect(keys((t) => open.test(t)).length).toBeGreaterThan(5);
+    expect(
+      keys((t) => open.test(t) && !t.includes(`coalesce(rs.user_agent, '') !~* ${CRAWLERS}`))
+    ).toEqual([]);
+  });
+
+  it("count a disputed payment as a sale on the Payment page until the dispute is lost", () => {
+    const payment = cards.filter(([k]) => k.startsWith("payment."));
+    expect(
+      payment
+        .filter(([, d]) =>
+          /p\.status = 'succeeded' and not coalesce\(p\.is_test/.test(d.query.text)
+        )
+        .map(([k]) => k)
+    ).toEqual([]);
+    const sales = payment.filter(([, d]) =>
+      d.query.text.includes("(p.status = 'disputed' and not exists")
+    );
+    expect(sales.length).toBeGreaterThan(10);
   });
 });

@@ -4,7 +4,13 @@
  * traffic. Every query was run read-only for 21 Sep – 20 Oct 2026 and matched the page's own
  * figure at "Last 30 days" (the checks are recorded with the change that wrote them).
  */
-import { AI_HOST, inHogql, OWN_HOST, SEARCH_HOST } from "@features/admin/server/ap/referrers";
+import {
+  AI_HOST,
+  inHogql,
+  notRedirected,
+  OWN_HOST,
+  SEARCH_HOST,
+} from "@features/admin/server/ap/referrers";
 
 import type { FieldRegistry, FieldTable } from "./types";
 import { EMAIL_LINKS_TAGGED_FROM } from "@shared/emails/email-link";
@@ -51,6 +57,7 @@ const VISITS = `visits AS (
     FROM funnel_event
    WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
      AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+     AND ${notRedirected()}
 )`;
 
 const ADS = `ads AS (
@@ -298,6 +305,13 @@ const DEVICE = `devices AS (
                                          WHERE o.survey_submission_id = q.survey_submission_id AND o.id <> q.id
                                            AND o.created_date_time BETWEEN q.created_date_time - interval '5 minutes'
                                                                        AND q.created_date_time + interval '5 minutes'))
+               -- Nor one Google's ad crawler made (it opens report links as a computer), by the
+               -- request that records its report session.
+               AND NOT EXISTS (SELECT 1 FROM report_session rs
+                                WHERE rs.personal_report_id = q.personal_report_id
+                                  AND coalesce(rs.user_agent, '') ~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)'
+                                  AND q.created_date_time BETWEEN rs.started_at - interval '1 minute'
+                                                              AND rs.started_at + interval '1 minute')
              ORDER BY q.created_date_time DESC LIMIT 1),
            (SELECT e.device_type FROM survey_behavior_event e
              WHERE e.session_id = f.session_id AND e.device_type IS NOT NULL
@@ -420,7 +434,8 @@ arms AS (
                             'Video page vs. question card') AND fe.event_type = 'unique_visitor'
              AND fe.landing_variant = w.arm
              AND fe.day BETWEEN w.from_day AND w.to_day
-             AND lower(trim(coalesce(fe.utm_source, ''))) NOT IN ${TEST_SOURCES}) AS visitors,
+             AND lower(trim(coalesce(fe.utm_source, ''))) NOT IN ${TEST_SOURCES}
+             AND ${notRedirected("fe.referrer_host")}) AS visitors,
          (SELECT count(*) FROM starts st
            WHERE (st.started_at AT TIME ZONE 'Europe/Berlin')::date BETWEEN w.from_day AND w.to_day
              AND pg_input_is_valid(st.tracker, 'jsonb') AND st.tracker::jsonb->>'landing_variant' = w.arm) AS starts,
@@ -697,7 +712,8 @@ SELECT countIf(med = '' AND fb = 0 AND ref = '') AS direct,
 -- 2 · Production (SQL): the visit log's untagged visits, which that share splits.
 --   SELECT count(*) FILTER (WHERE coalesce(utm_source, '') = '') AS untagged, count(*) AS visitors
 --     FROM funnel_event WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
---      AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES};
+--      AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+--      AND ${notRedirected()};
 -- Direct visitors = untagged × direct_share; visitors with a source = 1 − Direct ÷ visitors.`,
     },
     related: ["traffic.unattributed", "traffic.visitors"],
@@ -720,7 +736,8 @@ SELECT countIf(med = '' AND fb = 0 AND ref = '') AS direct,
 SELECT count(*) FILTER (WHERE coalesce(utm_source, '') = '') AS untagged, count(*) AS visitors
   FROM funnel_event
  WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
-   AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES};
+   AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+   AND ${notRedirected()};
 
 -- Part 2, PostHog (HogQL): Direct's share of its untagged visits (no utm_source, no Google
 -- click id): no medium, no Meta click id and no referring site, as Visitors with a source reads it.
@@ -1305,6 +1322,7 @@ SELECT ${WEEK.replace("DAY", "day")} AS period, count(*) AS visitors,
   FROM funnel_event
  WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
    AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+   AND ${notRedirected()}
  GROUP BY 1 ORDER BY 1`,
     },
     related: ["traffic.visitors", "traffic.withSource", "traffic.chartLast"],
@@ -1381,10 +1399,11 @@ SELECT s.period, round(s.spend, 2) AS spend, count(f.id) AS submissions,
 )
 SELECT (SELECT count(*) FROM funnel_event, last_point
          WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN first_day AND last_day
-           AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}) AS visitors,
+           AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+           AND ${notRedirected()}) AS visitors,
        (SELECT count(*) FROM funnel_event, last_point
          WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN first_day AND last_day
-           AND lower(utm_source) = 'google') AS google_ads_visitors,
+           AND lower(utm_source) = 'google' AND ${notRedirected()}) AS google_ads_visitors,
        (SELECT count(*) FROM finishers, last_point
          WHERE (created_date_time AT TIME ZONE 'Europe/Berlin')::date BETWEEN first_day AND last_day) AS submissions,
        (SELECT count(*) FROM finishers, last_point

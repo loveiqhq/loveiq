@@ -408,7 +408,8 @@ own AS (
    WHERE a.survey_submission_id IN (SELECT id FROM subs)
    GROUP BY 1
 ),
--- Quotes a reminder job made (no browser, so the pricing code wrote "Desktop"): not the reader's.
+-- Quotes a reminder job made (no browser, so the pricing code wrote "Desktop") or Google's ad
+-- crawler made (it opens report links as a computer): not the reader's.
 cron_quote AS (
   SELECT q.id FROM report_price_quote q JOIN survey_submission s ON s.id = q.survey_submission_id
    WHERE q.device_type = 'Desktop' AND q.created_date_time > s.created_date_time + interval '1 hour'
@@ -417,6 +418,12 @@ cron_quote AS (
                       WHERE o.survey_submission_id = q.survey_submission_id AND o.id <> q.id
                         AND o.created_date_time BETWEEN q.created_date_time - interval '5 minutes'
                                                     AND q.created_date_time + interval '5 minutes')
+  UNION
+  -- The crawler's: made by the request that records its report session.
+  SELECT q.id FROM report_price_quote q
+    JOIN report_session rs ON rs.personal_report_id = q.personal_report_id
+   WHERE coalesce(rs.user_agent, '') ~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)'
+     AND q.created_date_time BETWEEN rs.started_at - interval '1 minute' AND rs.started_at + interval '1 minute'
 ),
 who AS (
   SELECT s.in_range, s.in_benchmark,
@@ -1990,13 +1997,14 @@ SELECT key, enabled, updated_at
     per: "per finished survey",
     formula: { num: "Finished surveys on the device", den: "Finished surveys", mult: "× 100" },
     caveat:
-      "The device of the reader's latest price quote (not one a reminder job made), else the survey's latest step. Tablets are told apart only in ranges from 17 Oct 2026; before, a tablet counts as Mobile or Desktop. Unknown: neither recorded one.",
+      "The device of the reader's latest price quote (not one a reminder job made, nor, from 13 Dec 2026, one Google's ad crawler made: it opens report links as a computer), else the survey's latest step. Tablets are told apart only in ranges from 17 Oct 2026; before, a tablet counts as Mobile or Desktop. Unknown: neither recorded one.",
     tables: [
       {
         source: "production",
         table: "report_price_quote",
         columns: "survey_submission_id, device_type, created_date_time",
-        filters: "The finished surveys of the period and filters.",
+        filters:
+          "The finished surveys of the period and filters. Not a quote Google's ad crawler made: a report session (report_session) with its user_agent within a minute of it.",
       },
       {
         source: "production",

@@ -90,7 +90,9 @@ export const PER_READER = `with
             join report_session rs on rs.personal_report_id = pr.id
            where pr.survey_submission_id = p.sid and rs.started_at >= p.sent_at
              and rs.started_at < p.sent_at + interval '${GOAL_DAYS} days'
-             and not exists (select 1 from staff where staff.id = rs.user_id))
+             and not exists (select 1 from staff where staff.id = rs.user_id)
+             -- A person's visit, not Google's ad crawler's (it opens report links too).
+             and coalesce(rs.user_agent, '') !~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)')
         when 'buy_full' then (select min(coalesce(pm.payment_date_time, pm.created_date_time)) from personal_report pr
             join payment pm on pm.personal_report_id = pr.id
            where pr.survey_submission_id = p.sid and pm.status = 'succeeded' and coalesce(pm.is_test, false) = false
@@ -397,10 +399,14 @@ select stage, reader_from as counted_from, goal
       mult: "× 100",
     },
     caveat:
-      "Read per reader only, and only for emails whose 7 days are over: a younger email can't have missed its goal yet. A report already open when the email arrives counts only if it is opened again. A goal reached for another reason (the reader came back by themselves) counts too: it is what happened after the email, not proof the email caused it. Emails of the last 7 days are still inside their window. A report opened means a report session (not the team's own look); a purchase is a paid one (gifts and €0 codes are not).",
+      "Read per reader only, and only for emails whose 7 days are over: a younger email can't have missed its goal yet. A report already open when the email arrives counts only if it is opened again. A goal reached for another reason (the reader came back by themselves) counts too: it is what happened after the email, not proof the email caused it. Emails of the last 7 days are still inside their window. A report opened means a person's report session: not the team's own look, nor, from 13 Dec 2026, Google's ad crawler's (it opens report links too, and was 43 of the 62 gift emails counted as opened from 12 Nov to 11 Dec 2026). A purchase is a paid one (gifts and €0 codes are not).",
     tables: [
       T_MSG,
-      PROD("report_session", "personal_report_id, user_id, started_at", "After each send, 7 days"),
+      PROD(
+        "report_session",
+        "personal_report_id, user_id, user_agent, started_at",
+        "After each send, 7 days; not Google's ad crawler's (user_agent)"
+      ),
       PROD(
         "payment",
         "personal_report_id, status, amount, is_test, metadata->>'plan', payment_date_time",

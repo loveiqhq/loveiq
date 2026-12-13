@@ -30,5 +30,26 @@ export const SOCIAL_HOST = String.raw`(^|\.)(facebook|instagram|telegram|whatsap
 /** Our own sites: a visit from one of them has no referrer of its own. */
 export const OWN_HOST = String.raw`(^|\.)(loveiq\.org|stripe\.com)$`;
 
+/**
+ * Our redirect domains (infra/lib/config.ts redirectDomains, production's). A visit-log row one of
+ * them referred is a hop through it, not a person's visit: 764 on 4-11 Dec 2026, none followed by
+ * a survey step. ap_facts leaves them out (20261213003000), and so does every card's query.
+ */
+export const REDIRECT_HOSTS = [
+  "loveiq.org",
+  "loveiq.de",
+  "www.loveiq.de",
+  "myloveiq.org",
+  "www.myloveiq.org",
+  "tryloveiq.com",
+  "www.tryloveiq.com",
+  "loveiqreport.com",
+  "www.loveiqreport.com",
+];
+
+/** A visit-log row no redirect domain referred, in SQL (`col`: its referrer_host, as the query names it). */
+export const notRedirected = (col = "referrer_host") =>
+  `coalesce(${col}, '') NOT IN (${REDIRECT_HOSTS.map((h) => `'${h}'`).join(", ")})`;
+
 /** A rule as it is written inside a HogQL string, where a backslash escapes. */
 export const inHogql = (re: string) => re.replaceAll("\\", "\\\\");

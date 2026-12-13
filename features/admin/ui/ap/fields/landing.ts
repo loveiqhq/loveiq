@@ -7,6 +7,7 @@
  * database, HogQL PostHog; `:from` and `:to` are the first and last Berlin day.
  */
 import { addDays } from "@features/admin/server/ap/days";
+import { notRedirected } from "@features/admin/server/ap/referrers";
 import { BOTS_WIDENED_FROM } from "@shared/http/bot-user-agent";
 import {
   LANDING_HERO_LAST_DAY,
@@ -97,6 +98,7 @@ const VISITS = `visits AS (                -- our visit log: one row per browser
    WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start'
      AND day BETWEEN :from AND :to
      AND coalesce(lower(trim(utm_source)), '') NOT IN ${PROBES}
+     AND ${notRedirected()}
 )`;
 
 const PAID = `paid AS (                  -- each finished survey's sales so far, on any day
@@ -219,6 +221,7 @@ day_visits AS (            -- our visit log: one row per browser per day, on any
     FROM funnel_event
    WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start'
      AND coalesce(lower(trim(utm_source)), '') NOT IN ${PROBES}
+     AND ${notRedirected()}
 )
 SELECT r.run, r.r_from AS first_day, r.r_to AS last_day, r.version,
        v.n AS visits,
