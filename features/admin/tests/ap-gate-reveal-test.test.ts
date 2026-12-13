@@ -20,6 +20,7 @@ import {
 import { FIELDS } from "@features/admin/ui/ap/fields";
 import {
   assignGateRevealArm,
+  GATE_REVEAL_END_AT,
   GATE_REVEAL_START_AT,
   type GateRevealArm,
 } from "@shared/experiments/gateRevealArm";
@@ -27,8 +28,8 @@ import {
 import { sub } from "./ap-fixtures";
 
 const START = Date.parse(GATE_REVEAL_START_AT);
+const END = Date.parse(GATE_REVEAL_END_AT);
 const DAY = "2026-11-17";
-const TODAY = "2026-11-18";
 const at = (ms: number) => new Date(ms).toISOString();
 
 /** The nth session id the report's server deals `arm` (each drawn once, then kept). */
@@ -72,7 +73,6 @@ const build = (
     blocked: null,
     from: DAY,
     to: DAY,
-    today: TODAY,
     ...over,
   });
 
@@ -96,7 +96,7 @@ function test2(c: [n: number, paid: number], r: [n: number, paid: number]) {
 
 beforeEach(() => mockFetchAllRows.mockReset());
 
-describe("AP Payment · #11, the €1.99 page test", () => {
+describe("AP Funnel and paywall · #11, the €1.99 page test (ended 26 Nov 2026)", () => {
   // 24 Nov 2026: the price test that replaced #11 stamps its own halves under the same key.
   // Its finishers are in neither of #11's halves, whatever their session's hash would say.
   it("leaves the price test's finishers out of both halves", () => {
@@ -105,6 +105,19 @@ describe("AP Payment · #11, the €1.99 page test", () => {
       row(1, "control"),
       { ...row(2, "reveal"), utm_tracker: JSON.stringify({ gate_reveal_arm: "choose" }) },
       { ...row(3, "control"), utm_tracker: JSON.stringify({ gate_reveal_arm: "fixed" }) },
+    ];
+    const b = build(subs, rows);
+    expect(half(b, "control").finishers).toBe(1);
+    expect(half(b, "reveal").finishers).toBe(0);
+  });
+
+  // 7 Dec 2026: the picker test that replaced the price test stamps its own halves too.
+  it("leaves the picker test's finishers out of both halves", () => {
+    const subs = [finisher(1), finisher(2), finisher(3)];
+    const rows = [
+      row(1, "control"),
+      { ...row(2, "reveal"), utm_tracker: JSON.stringify({ gate_reveal_arm: "choose_399" }) },
+      { ...row(3, "control"), utm_tracker: JSON.stringify({ gate_reveal_arm: "choose_199" }) },
     ];
     const b = build(subs, rows);
     expect(half(b, "control").finishers).toBe(1);
@@ -168,13 +181,11 @@ describe("AP Payment · #11, the €1.99 page test", () => {
     );
   });
 
-  it("is too early to compare while a half has under 30 finishers, whatever the z-test says", () => {
+  it("calls nothing while a half has under 30 finishers, whatever the z-test says", () => {
     // 10 of 200 against 8 of 25: the z-test alone would call the new page well ahead.
-    const b = test2([200, 10], [25, 8]);
-    expect(b.verdict).toBe(
-      "Too early to compare: New page: Core Archetype shown has only 25 finishers so far. Ignore the difference until that grows."
+    expect(test2([200, 10], [25, 8]).verdict).toBe(
+      "Ended without a call: Core Archetype shown had only 25 finishers, too few to compare."
     );
-    expect(b).toMatchObject({ lift: null, confidence: null, liftWhy: "Too early to compare" });
   });
 
   it("counts reached, paid, paid among those who reached, and full unlocks per half", () => {
@@ -191,7 +202,7 @@ describe("AP Payment · #11, the €1.99 page test", () => {
     const b = build(subs, rows, { gateSeen: new Set([1, 2, 3, 5, 77]) });
     expect(half(b, "reveal")).toEqual({
       arm: "reveal",
-      name: "New page: Core Archetype shown",
+      name: "Core Archetype shown",
       control: false,
       finishers: 5,
       reached: 4,
@@ -199,7 +210,7 @@ describe("AP Payment · #11, the €1.99 page test", () => {
       paidReached: 1,
       full: 2,
     });
-    expect(half(b, "control")).toMatchObject({ name: "Today's €1.99 page", control: true });
+    expect(half(b, "control")).toMatchObject({ name: "The €1.99 page", control: true });
     // Who saw the page unread: those two blank, never 0.
     expect(half(build(subs, rows, { gateSeen: null }), "reveal")).toMatchObject({
       reached: null,
@@ -208,83 +219,109 @@ describe("AP Payment · #11, the €1.99 page test", () => {
     });
   });
 
-  it("words the readout as the shared readouts do, and calls a winner only when the test supports it", () => {
-    expect(test2([0, 0], [0, 0]).verdict).toBe("No data yet.");
+  it("words the readout as the shared readouts do, in the past tense, and calls a winner only when the test supports it", () => {
+    expect(test2([0, 0], [0, 0]).verdict).toBe("No finisher of the test in this range.");
     expect(test2([3, 1], [0, 0]).verdict).toBe(
-      "Only Today's €1.99 page has data, so there is nothing to compare against."
+      "Only The €1.99 page had finishers in this range, so there was nothing to compare against."
     );
     expect(test2([20, 2], [24, 5]).verdict).toBe(
-      "Not enough data to call this yet: the smallest group has 20 finishers. Treat any difference as noise for now."
+      "Ended without a call: the smaller half had 20 finishers, too few to tell the halves apart."
     );
-    const few = test2([60, 3], [62, 4]);
-    expect(few.verdict).toBe(
-      "Not enough €1.99 payments yet to compare: 7 finishers have paid across both groups. Each side needs at least 5."
+    expect(test2([60, 3], [62, 4]).verdict).toBe(
+      "Ended without a call: 7 finishers paid the €1.99 across both halves, too few to compare. Each half needed at least 5 who paid and 5 who didn't."
     );
-    expect(few).toMatchObject({
-      lift: null,
-      confidence: null,
-      liftWhy: "Too few payments to call",
-    });
-
-    const close = test2([100, 10], [100, 13]);
-    expect(close.verdict).toBe(
-      "No clear winner yet. New page: Core Archetype shown is ahead (13.0% vs 10.0%) but the gap could still be chance."
+    expect(test2([100, 10], [100, 13]).verdict).toBe(
+      "Ended without a call: Core Archetype shown was ahead (13.0% vs 10.0%), but the gap could be chance."
     );
-    expect(close.lift).toBeCloseTo(0.3, 10);
-    expect(close.confidence).toBeLessThan(0.95);
-    expect(close.liftWhy).toBeNull();
-    expect(test2([100, 10], [100, 10]).verdict).toBe("No clear winner yet: both are at 10.0%.");
-
-    const clear = test2([200, 10], [200, 40]);
-    expect(clear.verdict).toMatch(
-      /^New page: Core Archetype shown is genuinely ahead: 20\.0% vs 5\.0% \(\+15pp · 95% CI \+[\d.]+ to \+[\d.]+pp\)\.$/
+    expect(test2([100, 10], [100, 10]).verdict).toBe(
+      "Ended without a call: both halves were at 10.0%."
     );
-    expect(clear.lift).toBeCloseTo(3, 10);
-    expect(clear.confidence).toBeGreaterThanOrEqual(0.95);
-    // Today's page can win too, and is named when it does.
-    expect(test2([200, 40], [200, 10]).verdict).toMatch(/^Today's €1\.99 page is genuinely ahead/);
-    expect(test2([200, 40], [200, 10]).lift).toBeCloseTo(-0.75, 10);
+    expect(test2([200, 10], [200, 40]).verdict).toMatch(
+      /^Core Archetype shown was genuinely ahead: 20\.0% vs 5\.0% \(\+15pp · 95% CI \+[\d.]+ to \+[\d.]+pp\)\.$/
+    );
+    // The €1.99 page can win too, and is named when it does.
+    expect(test2([200, 40], [200, 10]).verdict).toMatch(/^The €1\.99 page was genuinely ahead/);
   });
 
-  it("says why it is blank: a filter, a range before the test, a failed read", () => {
+  // Registry #11: ended without a call on 26 Nov 2026 at 20:23 Berlin, when Choose your price took
+  // over the same split. Nothing it shows may read as a running test (Eman, 12 Dec 2026).
+  it("reads as ended: never running, live, a day count, yet or watch", () => {
+    expect(GATE_REVEAL_END_AT).toBe("2026-11-26T19:23:31Z");
+    const shown = [
+      test2([0, 0], [0, 0]),
+      test2([3, 1], [0, 0]),
+      test2([20, 2], [24, 5]),
+      test2([200, 10], [25, 8]),
+      test2([60, 3], [62, 4]),
+      test2([100, 10], [100, 13]),
+      test2([100, 10], [100, 10]),
+      test2([200, 10], [200, 40]),
+      build([], null, { from: "2026-10-18", to: "2026-11-16" }),
+      build([], null, { from: "2026-11-27", to: "2026-12-11" }),
+      build([], [], { from: "2026-11-12", to: "2026-12-11" }),
+    ].flatMap((b) => [b.note, b.verdict, b.why ?? ""]);
+    // "Not running in this range" is AP's words for a range that misses a test, ended ones too.
+    for (const s of shown)
+      expect(s).not.toMatch(/(?<!Not )running|\blive\b|day \d|\byet\b|\bwatch|so far/i);
+  });
+
+  it("counts the finishers of its window only, and what they paid before it ended", () => {
+    const after = (ms: number) => Math.floor((END + ms) / 1000);
+    const subs = [
+      // Paid the EUR 1.99 an hour after the test ended: not the test's sale.
+      finisher(1, { pays: [[after(3_600_000), 1.99, "initial"]] }),
+      // Bought the full report after it ended: not counted either.
+      finisher(2, { pays: [[after(60_000), 29.99, "full_report"]], full: true }),
+      // Finished as it ended, or after: met the next test's page.
+      finisher(3, { at: GATE_REVEAL_END_AT }),
+      finisher(4, { at: at(END + 3_600_000), pays: [EUR_199] }),
+      // Paid during the test: counted.
+      finisher(5, { pays: [EUR_199] }),
+    ];
+    const b = build(
+      subs,
+      [1, 2, 3, 4, 5].map((id) => row(id, "control")),
+      { from: "2026-11-12", to: "2026-12-11" }
+    );
+    expect(half(b, "control")).toMatchObject({ finishers: 3, paid: 1, full: 0 });
+  });
+
+  it("says why it is blank: a filter, a range before or after the test, a failed read", () => {
     const blank = (b: GateTestBlock) => ({ arms: b.arms, why: b.why, verdict: b.verdict });
     expect(blank(build([], [], { blocked: "The filters hide the people." }))).toEqual({
       arms: [],
       why: "The filters hide the people.",
       verdict: "",
     });
+    const outside =
+      "Not running in this range: the test ran from 17 Nov 2026, 10:01 until 26 Nov 2026, 20:23. Pick a range that reaches it.";
     const before = build([], null, { from: "2026-10-18", to: "2026-11-16" });
-    expect(before.why).toBe(
-      "Not running in this range: the test began on 17 Nov 2026 at 10:01. Pick a range that reaches it."
-    );
-    expect(before.note).toBe("Since 17 Nov 2026 · live · not in this range");
+    expect(before.why).toBe(outside);
+    expect(before.note).toBe("Ended 26 Nov 2026, 20:23 · no call · not in this range");
+    // A range from the day after it ended misses it too.
+    expect(build([], null, { from: "2026-11-27", to: "2026-12-11" }).why).toBe(outside);
     expect(build([], null).why).toBe("Who is in which half could not be read just now.");
   });
 
-  it("names the test and its days as the page writes a live test, cut where the range cuts it", () => {
-    const b = build([], []);
-    expect(b).toMatchObject({ test: GATE_TEST_NAME, note: "Since 17 Nov 2026 · live", why: null });
-    expect(GATE_TEST_NAME).toBe("#11 · New €1.99 page");
-    // Starting after the switch-on, or ending before yesterday, the last whole day.
-    expect(build([], [], { from: "2026-11-18", to: "2026-11-24", today: "2026-11-25" }).note).toBe(
-      "Since 17 Nov 2026 · live · cut to this range"
+  it("names the test and its days as the page writes an ended test, cut where the range cuts it", () => {
+    const whole = build([], [], { from: "2026-11-12", to: "2026-12-11" });
+    expect(whole).toMatchObject({
+      test: GATE_TEST_NAME,
+      note: "Ended 26 Nov 2026, 20:23 · no call",
+      why: null,
+    });
+    expect(GATE_TEST_NAME).toBe("#11 · Core Archetype shown before paying");
+    // Starting after the switch-on, or ending before it ended, cuts it.
+    expect(build([], [], { from: "2026-11-18", to: "2026-12-11" }).note).toBe(
+      "Ended 26 Nov 2026, 20:23 · no call · cut to this range"
     );
-    expect(build([], [], { from: DAY, to: "2026-11-20", today: "2026-11-25" }).note).toBe(
-      "Since 17 Nov 2026 · live · cut to this range"
-    );
-    expect(build([], [], { from: "2026-10-27", to: "2026-11-24", today: "2026-11-25" }).note).toBe(
-      "Since 17 Nov 2026 · live"
+    expect(build([], [], { from: DAY, to: "2026-11-20" }).note).toBe(
+      "Ended 26 Nov 2026, 20:23 · no call · cut to this range"
     );
     // Only a range starting after the switch-on makes its figures the range's, not the test's.
-    expect(
-      build([], [], { from: "2026-11-18", to: "2026-11-24", today: "2026-11-25" }).startsLater
-    ).toBe(true);
-    expect(build([], [], { from: DAY, to: "2026-11-20", today: "2026-11-25" }).startsLater).toBe(
-      false
-    );
-    expect(
-      build([], [], { from: "2026-10-27", to: "2026-11-24", today: "2026-11-25" }).startsLater
-    ).toBe(false);
+    expect(build([], [], { from: "2026-11-18", to: "2026-12-11" }).startsLater).toBe(true);
+    expect(build([], [], { from: DAY, to: "2026-11-20" }).startsLater).toBe(false);
+    expect(whole.startsLater).toBe(false);
   });
 
   it("writes no long dash in anything it shows", () => {
@@ -297,29 +334,26 @@ describe("AP Payment · #11, the €1.99 page test", () => {
       test2([100, 10], [100, 13]),
       test2([200, 10], [200, 40]),
       build([], null, { from: "2026-10-18", to: "2026-11-16" }),
-    ].flatMap((b) => [
-      b.test,
-      b.note,
-      b.verdict,
-      b.why ?? "",
-      b.liftWhy ?? "",
-      ...b.arms.map((a) => a.name),
-    ]);
+    ].flatMap((b) => [b.test, b.note, b.verdict, b.why ?? "", ...b.arms.map((a) => a.name)]);
     for (const s of shown) expect(s).not.toMatch(/[—–]/);
     for (const [k, f] of Object.entries(FIELDS).filter(([k]) => k.startsWith("payment.gt-")))
       expect([f.label, f.what, f.caveat ?? ""].join(" "), k).not.toMatch(/[—–]/);
   });
 
-  it("reads the surveys from the switch-on, or the range's first day when later; null when it can't", async () => {
+  it("reads the surveys from the switch-on, or the range's first day when later, to its end; null when it can't", async () => {
     mockFetchAllRows.mockResolvedValue([row(1, "reveal")]);
     expect(await readGateTestRows("2026-10-20")).toEqual([row(1, "reveal")]);
     expect(await readGateTestRows("2026-11-20")).toEqual([row(1, "reveal")]);
+    // Never past its end: the surveys after it are the next test's.
+    const until = "&created_date_time=lt." + encodeURIComponent("2026-11-26T19:23:31.000Z");
     expect(mockFetchAllRows.mock.calls.map(([p]) => p)).toEqual([
       "/rest/v1/survey_submission?status=eq.completed&created_date_time=gte." +
         encodeURIComponent("2026-11-17T09:01:50.000Z") +
+        until +
         "&select=id,session_id,utm_tracker&order=id.asc",
       "/rest/v1/survey_submission?status=eq.completed&created_date_time=gte." +
         encodeURIComponent("2026-11-19T23:00:00.000Z") +
+        until +
         "&select=id,session_id,utm_tracker&order=id.asc",
     ]);
     mockFetchAllRows.mockResolvedValueOnce(null);

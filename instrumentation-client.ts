@@ -1,10 +1,17 @@
 import posthog from "posthog-js";
+import { config as zodConfig } from "zod";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import { POSTHOG_PROXY_PATH, POSTHOG_UI_HOST } from "@shared/analytics/posthog-proxy";
 import { scrollState } from "@shared/ui/body-scroll-lock";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import { isLandingVariant, LANDING_VARIANT_COOKIE } from "@shared/experiments/landingVariant";
 import { readCookie } from "@shared/observability/cookie";
+
+// zod 4 probes `new Function` when it builds its first object schema, to compile a faster parse.
+// Our CSP has no 'unsafe-eval', so Firefox logged the probe as a blocked eval on AP's Survey and
+// Coach studio (round 4, 13 Dec 2026). Jitless skips the probe and that fast path only: every
+// schema accepts and rejects exactly what it did. Here, so it is set before any schema is built.
+zodConfig({ jitless: true });
 
 const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
 const host = process.env.NEXT_PUBLIC_POSTHOG_HOST;

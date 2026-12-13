@@ -3,7 +3,8 @@
  * 4 Dec 2026, artifact "LoveIQ Weekly Newsletter – Concept & Issue #1", page "Newsletter
  * Issues"): one entry each, with its Resend stage tag, its switch in system_flags and what it is
  * sent for. A stage is also the email's email_journey_send key, its links' utm_campaign and its
- * unsubscribe campaign.
+ * unsubscribe campaign. Email 4 is no longer a step of the series: it goes once, apart, to the
+ * readers it fits (Mark, 8 Dec 2026), and the series goes from email 3 to email 5.
  */
 
 import type { SystemFlagKey } from "@shared/flags/system-flags";
@@ -28,6 +29,11 @@ export interface SeriesEmail {
   /** The email's name in AP-Analytics ("Email 2 · What 2,000+ people told us"). */
   name: string;
   goal: SeriesGoal;
+  /**
+   * Sent once, apart from the series, to the readers it fits (email 4: server/one-off.ts, Mark
+   * 8 Dec 2026). The series never waits at it.
+   */
+  oneOff?: true;
 }
 
 export const SERIES: readonly SeriesEmail[] = [
@@ -52,6 +58,7 @@ export const SERIES: readonly SeriesEmail[] = [
     flag: "email_nl_4",
     name: "Email 4 · Body Confidence Guide",
     goal: null,
+    oneOff: true,
   },
   {
     step: 5,
@@ -82,11 +89,26 @@ export const BACKLOG_PER_RUN = 40;
  */
 export const STATE_OF_DESIRE_URL: string | null = null;
 
-/** The Body Confidence Guide's page (email 4). Its switch goes on once the paid guide is live. */
-export const GUIDE_PATH = "/mira/guide";
-
 export function seriesEmail(step: number): SeriesEmail | undefined {
   return SERIES.find((s) => s.step === step);
+}
+
+/** The series' emails in the order they go: 1, 2, 3, 5 and 6 (email 4 goes once, apart). */
+export const SERIES_ORDER: readonly SeriesStep[] = SERIES.filter((s) => !s.oneOff).map(
+  (s) => s.step
+);
+
+/** The series email after the last a reader got (0 = none yet), or null after the last. */
+export function nextStep(step: number): SeriesStep | null {
+  return SERIES_ORDER.find((n) => n > step) ?? null;
+}
+
+/**
+ * The series_step values of the readers whose next email is `step`: email 5's are 3 and 4, a
+ * reader who got email 4 in the series before 8 Dec 2026. None for email 4 itself.
+ */
+export function waitingFor(step: number): number[] {
+  return Array.from({ length: step }, (_, s) => s).filter((s) => nextStep(s) === step);
 }
 
 /** Whether a Resend stage tag is one of the newsletter's (nl_<newsletter>_<n>). */

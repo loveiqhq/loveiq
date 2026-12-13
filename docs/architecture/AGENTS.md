@@ -51,7 +51,8 @@ OPERATING RULES:
 
 SEO RULES:
 - When creating a new page, ALWAYS add metadata export with title, description, and Open Graph tags. Read app/layout.tsx for the existing metadata pattern.
-- Update app/sitemap.ts with the new route.
+- Update app/sitemap.ts with the new route, dated the day its content went in (YYYY-MM-DD).
+- When a page's own text, links, structured data, title or description changes, change its date in app/sitemap.ts in the same PR. Never use the build time. For a glossary term, set its `updated` day in data/glossary-data.ts instead. The next production deploy tells IndexNow.
 - Open Graph images should reference existing assets in public/.
 - Schema.org structured data (JSON-LD) goes in layout.tsx or the page's metadata export.
 - Build its nodes with shared/seo/structured-data.ts and point at that file's fixed @ids (LoveIQ, the company behind it, the glossary); never write an @id by hand. Mark up only what the page shows.
@@ -71,7 +72,7 @@ CHECKLIST (every time):
 - [ ] Responsive: works at mobile (375px), tablet (768px), desktop (1280px)
 - [ ] No hardcoded colors or magic numbers
 - [ ] New pages have metadata export with title, description, Open Graph
-- [ ] Sitemap updated for new pages
+- [ ] Sitemap updated for new pages, and the date of every page whose content changed
 - [ ] npm run lint passes
 - [ ] npm run build succeeds
 

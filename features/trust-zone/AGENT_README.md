@@ -6,4 +6,4 @@
 
 **Belongs:** trust-zone UI.
 
-**Does NOT belong:** general legal copy (→ `features/legal/`).
+**Does NOT belong:** general legal copy (→ the legal pages under `app/`, e.g. `app/privacy-policy/`).

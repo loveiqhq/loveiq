@@ -1,0 +1,32 @@
+{
+  "id": "mira-in-chat",
+  "device": "desktop",
+  "canvas": "mira",
+  "group": "Signed in · copied from staging (same code as live)",
+  "title": "Mira · Signed in · A chat",
+  "note": "",
+  "order": 417,
+  "path": "/mira?chat=c7b8bae8-3197-454d-a5f2-fa252d3cca23",
+  "mode": "viewport",
+  "capturedAt": "2026-12-12T22:18:03.778Z",
+  "release": "e6c8a7c6e",
+  "width": 1440,
+  "viewportHeight": 900,
+  "fullHeight": 1048,
+  "scrollY": 0,
+  "dpr": 1,
+  "parts": [
+    {
+      "file": "Desktop-mira-in-chat.dc.html",
+      "offset": 0,
+      "height": 900,
+      "title": "Mira · Signed in · A chat · Desktop"
+    }
+  ],
+  "css": ["aff5fd734bbccc75.css", "08e7fffbff7b1835.css"],
+  "warnings": ["shadow root in <next-route-announcer> (light DOM kept)"],
+  "writesStubbed": ["POST /api/mira/event"],
+  "escaped": [],
+  "aborted": [],
+  "apiGets": ["/api/mira/chats/c7b8bae8-3197-454d-a5f2-fa252d3cca23", "/api/mira/me"]
+}

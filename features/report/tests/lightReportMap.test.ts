@@ -104,13 +104,14 @@ describe("the report menu's offer during the tour", () => {
     expect(tourMenuOffer(false, "nonsense")).toBe("today");
   });
 
-  // The price test that replaced the 50/50 (24 Nov 2026): today's page's half is told its
-  // EUR 1.99, as its survey's sheets told it; the half that chooses its price is told none.
-  it("in the price test: EUR 1.99 for today's page's half, no price for the half that chooses", () => {
-    expect(tourMenuOffer(false, undefined, "fixed")).toBe("price");
-    expect(tourMenuOffer(false, undefined, "choose")).toBe("today");
-    // It retired the reveal: its half wins over a reveal or a 50/50 half.
-    expect(tourMenuOffer(true, "reveal", "choose")).toBe("today");
+  // The picker test (7 Dec 2026): both halves choose their price, so neither is told one, as
+  // neither half's survey showed the sheets that name EUR 1.99.
+  it("in the picker test: no price for either half", () => {
+    expect(tourMenuOffer(false, undefined, "choose_199")).toBe("today");
+    expect(tourMenuOffer(false, undefined, "choose_399")).toBe("today");
+    // Choose your price retired the reveal: a picker wins over a reveal or a 50/50 half.
+    expect(tourMenuOffer(true, "reveal", "choose_399")).toBe("today");
+    expect(tourMenuOffer(false, "control", "choose_199")).toBe("today");
     expect(tourMenuOffer(false, "control", "nonsense")).toBe("price");
   });
 });

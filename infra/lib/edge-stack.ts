@@ -42,6 +42,13 @@ export class EdgeStack extends Stack {
       // Mira chat can take 75 s. Above 60 s needs the "response timeout per origin" quota raised.
       readTimeout: Duration.seconds(120),
       keepaliveTimeout: Duration.seconds(60),
+      // At our traffic, an edge far from the host (the US) usually has no open connection to it,
+      // and opening one costs two or three transatlantic round trips (+170-340 ms, measured Dec
+      // 2026). Origin Shield sends every edge through one layer next to the host, which keeps its
+      // own connections busy. It covers every behavior on this origin: pages, API and media.
+      // To turn it off, set originShieldEnabled: false and deploy. Deleting this line is not
+      // enough: see originShieldEnabled in the CDK docs.
+      originShieldRegion: cfg.region,
       customHeaders: { "X-Origin-Verify": originVerify },
     });
 

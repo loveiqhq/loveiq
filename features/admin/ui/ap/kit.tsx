@@ -19,6 +19,7 @@ import {
   type Unit,
   pctDigits,
 } from "@features/admin/server/ap/format";
+import { DATA_START } from "@features/admin/server/ap/filters";
 
 import { Info, type TrendSource, type Worked } from "./field-info";
 import { IndexHover } from "./hover";
@@ -36,7 +37,7 @@ const TONE_TEXT: Record<Tone, string> = {
   flat: "text-ap-muted",
 };
 
-/** A funnel's place on a line of a funnel table: the best of the running funnels, the worst. */
+/** A funnel's place on a line of a funnel table: the best of the funnels compared, the worst. */
 export type Standing = "plain" | "best" | "worst";
 export const STANDING: Record<Standing, string> = {
   plain: "text-ap-ink",
@@ -45,11 +46,11 @@ export const STANDING: Record<Standing, string> = {
 };
 /** What the colour says, for a screen reader and on hover (colour alone is no answer). */
 export const STANDING_WORD: Record<Exclude<Standing, "plain">, string> = {
-  best: "best of the running funnels",
-  worst: "worst of the running funnels",
+  best: "best of the funnels compared",
+  worst: "worst of the funnels compared",
 };
 
-/** Green for the best of the running funnels on a line, red for the worst; none for a tie. */
+/** Green for the best of the funnels compared on a line, red for the worst; none for a tie. */
 export function standingOf(
   values: Array<number | null>,
   v: number | null,
@@ -753,7 +754,11 @@ export function DataTable({
     if (!sort) return shown;
     const live = shown.filter((r) => !r.muted);
     const muted = shown.filter((r) => r.muted);
-    const key = (r: (typeof live)[number]) => (sort.col === 0 ? r.label : r.values[sort.col - 1]);
+    // A Day, Week or Month column comes in date order ("1 Dec", "Oct (to 14th)"): sorted by that
+    // order, not as text, which put 10 Dec before 2 Dec (round 4, 13 Dec 2026).
+    const dated = sort.col === 0 && /^(Day|Week|Month)$/.test(table.columns[0]?.label ?? "");
+    const key = (r: (typeof live)[number]) =>
+      dated ? table.rows.indexOf(r) : sort.col === 0 ? r.label : r.values[sort.col - 1];
     live.sort((a, b) => {
       const x = key(a);
       const y = key(b);
@@ -763,7 +768,7 @@ export function DataTable({
       return String(x).localeCompare(String(y)) * sort.dir;
     });
     return [...live, ...muted];
-  }, [table.rows, sort, filter]);
+  }, [table.rows, table.columns, sort, filter]);
   const first = table.columns[0]?.label ?? "";
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
@@ -939,10 +944,12 @@ export function SectionNav({
     ready
   );
   return (
+    // One row that scrolls sideways on a phone; from 1024px the tabs wrap instead, so none of a
+    // long page's (Traffic has 13) sits off-screen with nothing to say it is there.
     <div className="max-w-full self-start overflow-x-auto">
       <nav
         aria-label={label}
-        className="flex w-max gap-1.5 rounded-full border border-ap-line bg-white p-1"
+        className="flex w-max gap-1.5 rounded-full border border-ap-line bg-white p-1 lg:w-auto lg:flex-wrap lg:rounded-[24px]"
       >
         {sections.map((s) => {
           const on = s.id === current;
@@ -1129,7 +1136,10 @@ export function RangeLine({
         {withRange && <LiveBadge dot />}
         <span>
           {withRange &&
-            `Figures below: ${data.range.label}${data.compare ? ` vs ${data.compare.label}` : ""} · `}
+            `Figures below: ${data.range.label}${
+              // A comparison that ends before the first day with data compares with nothing.
+              data.compare && data.compare.to >= DATA_START ? ` vs ${data.compare.label}` : ""
+            } · `}
           {sources} · updated {at}
           {trend ? ` · trend lines: ${lowerFirst(trend)}` : ""}
         </span>

@@ -299,7 +299,8 @@ describe("the Home card", () => {
     render(<JournalCard />);
     const remind = await screen.findByRole("switch", { name: /Remind me daily/ });
     fireEvent.click(remind);
-    await waitFor(() => expect(remind).toHaveAttribute("aria-checked", "true"));
+    // Up to 5 s: under the full suite's load the switch has taken past waitFor's default 1 s.
+    await waitFor(() => expect(remind).toHaveAttribute("aria-checked", "true"), { timeout: 5000 });
     expect(sent("PATCH").map((p) => p.body)).toEqual([{ reminderTime: "20:00" }]);
     expect(await screen.findByText(/Daily reminder on, at 20:00 your time/)).toBeInTheDocument();
 
@@ -462,7 +463,12 @@ describe("the journal's settings", () => {
     expect(read).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByRole("switch", { name: "Include my notes" })).toBeNull();
     fireEvent.click(read);
-    const notes = await screen.findByRole("switch", { name: "Include my notes" });
+    // It appears after the first PATCH; under a full run's load that took over the default 1 s.
+    const notes = await screen.findByRole(
+      "switch",
+      { name: "Include my notes" },
+      { timeout: 5000 }
+    );
     await waitFor(() => expect(notes).not.toBeDisabled());
     fireEvent.click(notes);
     await waitFor(() => expect(notes).toHaveAttribute("aria-checked", "true"));

@@ -12,7 +12,8 @@ the team is told.
 - `server/review.ts` — reads observations (`fetchFindings`), refuses claims our
   own events contradict (`contradiction`), reads the reader's own screen and the
   element they tapped (`sessionViewport`, `sessionClickTarget`), builds the daily
-  summary (`fetchDailyStats`, `buildDigestMessage`), and compares the live
+  summary (`fetchDailyStats`, `buildDigestMessage`; #prod-alerts, only on a day with something to
+  act on), and compares the live
   scanners against the ones pinned in git (`fetchScannerDrift`,
   `compareScanners`).
 - `server/digest-audit.ts` — re-asks each claim of the last digest that was

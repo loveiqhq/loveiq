@@ -8,12 +8,26 @@
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { PAY_TO_START_JOURNEY } from "@features/pay-to-start/logic/journey";
 import { INITIAL_UNLOCK_PLAN } from "@features/report/logic/initialUnlock";
+import { countryTierOf } from "@features/pricing/logic/reportPricing";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import type { ApFilters, DeviceFilter, Source } from "./filters";
 
 import { markVisitors } from "./posthog";
-import { AI_HOST, EMAIL_HOST, SEARCH_HOST, SOCIAL_HOST } from "./referrers";
+import {
+  AI_HOST,
+  AI_SOURCES,
+  EMAIL_HOST,
+  META_PAID_MEDIA,
+  META_SOURCES,
+  PAID_MEDIA,
+  SEARCH_HOST,
+  SEARCH_SOURCES,
+  SOCIAL_HOST,
+  TEST_SOURCES,
+} from "./referrers";
+
+export { AI_SOURCES };
 
 export interface VisitFact {
   day: string;
@@ -210,16 +224,17 @@ export interface CheckoutFact extends Tagged {
 export const FULL_PLANS: ReadonlySet<string> = new Set(["full_report", "all_reports", "core"]);
 
 /**
- * The plans that pre-unlock a report (Marcus's "Initial plan", EUR 1.99): the initial unlock
- * (features/report/logic/initialUnlock.ts), on sale on /sexual-archetype/initial (PRE_ON_SALE_FROM).
- * With none here, every pre-unlock figure says it is not on sale.
+ * The plans that pre-unlock a report (Marcus's "Initial plan"): the initial unlock
+ * (features/report/logic/initialUnlock.ts). Sold on pay to start's EUR 1.99 page from 22 Oct to
+ * 27 Nov 2026, and on the report's pre-unlock page since 27 Oct 2026: at EUR 1.99 until Choose
+ * your price (half from 26 Nov, everyone from 9 Dec 2026), where a EUR 0 choice is no sale.
  */
 export const PRE_PLANS: ReadonlySet<string> = new Set<string>([INITIAL_UNLOCK_PLAN]);
 
 /**
  * The first whole day the pre-unlock was on sale on the live site: pay to start's EUR 1.99 page
- * went live 22 Oct 2026 18:48 Berlin (#631; the report's own gate is still off). Before it nobody
- * could pre-unlock, so a pre-unlock rate over earlier days is blank, never 0%.
+ * went live 22 Oct 2026 18:48 Berlin (#631), the report's own pre-unlock page on 27 Oct. Before
+ * it nobody could pre-unlock, so a pre-unlock rate over earlier days is blank, never 0%.
  */
 export const PRE_ON_SALE_FROM = "2026-10-23";
 
@@ -231,8 +246,8 @@ export const PRE_ON_SALE_FROM = "2026-10-23";
 export const PAY_TO_START_FROM = "2026-10-22";
 
 /**
- * A finisher's paid pre-unlocks, from their sales ([time, amount, plan]): the EUR 1.99 from
- * the report's gate or from pay to start. E07's day-1 gift is a EUR 0 row and never one.
+ * A finisher's paid pre-unlocks, from their sales ([time, amount, plan]): bought on the report's
+ * pre-unlock page or on pay to start. E07's day-1 gift and a EUR 0 choice are EUR 0 rows, never one.
  */
 export function preBuysOf(s: Pick<SubFact, "pays">): Array<[number, number, string | null]> {
   return (s.pays ?? []).filter(([, amount, plan]) => amount > 0 && PRE_PLANS.has(plan ?? ""));
@@ -278,7 +293,7 @@ export interface RefundFact {
   plan: string | null;
   amount: number;
   refund: number;
-  /** In full: the payment left the sales (status 'refunded'). */
+  /** In full: the payment left the sales (status 'refunded', or a dispute lost: ap_facts reads it as one). */
   full: boolean;
   /** As on MoneyFact. */
   journey?: string | null;
@@ -314,6 +329,35 @@ const rows = (v: unknown, key: string): Record<string, unknown>[] => {
   if (!Array.isArray(v)) throw new Error(`ap_facts: ${key} is missing`);
   return v as Record<string, unknown>[];
 };
+
+/**
+ * Survey steps and the report's own events are written without cookie consent from this
+ * day (60924b5a). Earlier, everyone who declined the banner is missing from them.
+ */
+export const EVENTS_COMPLETE_FROM = "2026-09-18";
+
+/**
+ * Google's ad crawler (AdsBot-Google) opens report links days later, and its visit marks the
+ * paywall seen; ap_facts leaves the crawler's visit out but keeps that stamp, which then dated an
+ * opening. Since every reader's visit is recorded (EVENTS_COMPLETE_FROM), a paywall seen with no
+ * visit and no other sign of a reader is the crawler's: neither an opening nor a paywall reached
+ * (56 finishers from 18 Sep to 11 Dec 2026, every one of them so).
+ */
+function withoutCrawlerSigns<
+  T extends Pick<
+    SubFact,
+    "day" | "visits" | "paywallAt" | "clickedAt" | "checkoutAt" | "paidAt" | "openedAt"
+  >,
+>(s: T): T {
+  const crawled =
+    s.visits === 0 &&
+    s.day >= EVENTS_COMPLETE_FROM &&
+    Boolean(s.paywallAt) &&
+    !s.clickedAt &&
+    !s.checkoutAt &&
+    !s.paidAt;
+  return crawled ? ({ ...s, openedAt: null, paywallAt: null } as T) : s;
+}
 
 /** The function's JSON, checked: a part that is missing stops the page, it never reads as zero. */
 export function parseFacts(
@@ -375,79 +419,89 @@ export function parseFacts(
       email: r.email === true,
       n: num(r.n),
     })),
-    subs: rows(o.subs, "subs").map((r) => ({
-      ...tagged(r),
-      ...adTags(r),
-      id: num(r.id),
-      day: String(r.day),
-      at: String(r.at),
-      startAt: str(r.startAt),
-      durationMs: numOrNull(r.durationMs),
-      arm: str(r.arm),
-      device: str(r.device),
-      tier: str(r.tier),
-      priceArm: str(r.priceArm),
-      quotedAt: str(r.quotedAt),
-      country: str(r.country),
-      gender: str(r.gender),
-      relationship: str(r.relationship),
-      age: str(r.age),
-      openedAt: str(r.openedAt),
-      visits: num(r.visits),
-      returnedAt: str(r.returnedAt),
-      readMs: num(r.readMs),
-      closed: num(r.closed),
-      sessions: Array.isArray(r.sessions)
-        ? (r.sessions as unknown[]).map((x) => {
-            const a = Array.isArray(x) ? x : [];
-            return [num(a[0]), num(a[1]), num(a[2]), num(a[3])] as [number, number, number, number];
-          })
-        : null,
-      paywallAt: str(r.paywallAt),
-      clickedAt: str(r.clickedAt),
-      checkoutAt: str(r.checkoutAt),
-      paidAt: str(r.paidAt),
-      sales: num(r.sales),
-      revenue: num(r.revenue),
-      gifted: r.gifted === true,
-      plan: str(r.plan),
-      // An ap_facts from before the flag: the first plan, as it was read then.
-      full: typeof r.full === "boolean" ? r.full : FULL_PLANS.has(str(r.plan) ?? ""),
-      // A reader of the facts without them: its first plan, when that was a full unlock.
-      fullSales:
-        r.fullSales !== undefined
-          ? num(r.fullSales)
-          : FULL_PLANS.has(str(r.plan) ?? "")
-            ? num(r.sales)
-            : 0,
-      pays: Array.isArray(r.pays)
-        ? (r.pays as unknown[]).map((x) => {
-            const a = Array.isArray(x) ? x : [];
-            return [num(a[0]), num(a[1]), str(a[2])] as [number, number, string | null];
-          })
-        : null,
-      fullRevenue:
-        r.fullRevenue !== undefined
-          ? num(r.fullRevenue)
-          : FULL_PLANS.has(str(r.plan) ?? "")
-            ? num(r.revenue)
-            : 0,
-      shared: r.shared === true,
-      sharedAt: str(r.sharedAt),
-      votes: num(r.votes),
-      votedAt: str(r.votedAt),
-      invited: r.invited === true,
-      invitedAt: str(r.invitedAt),
-      wizardSlide: numOrNull(r.wizardSlide),
-      ph: str(r.ph),
-      net: str(r.net),
-      cq: str(r.cq),
-      archetype: str(r.archetype),
-      uid: numOrNull(r.uid),
-      userFirstAt: str(r.userFirstAt),
-      userSubs: num(r.userSubs),
-      userPays: pays(r.userPays),
-    })),
+    subs: rows(o.subs, "subs").map((r) =>
+      withoutCrawlerSigns({
+        ...tagged(r),
+        ...adTags(r),
+        id: num(r.id),
+        day: String(r.day),
+        at: String(r.at),
+        startAt: str(r.startAt),
+        durationMs: numOrNull(r.durationMs),
+        arm: str(r.arm),
+        device: str(r.device),
+        // The tier is the finisher's price quote's. Since the pre-unlock page (27 Oct 2026) most
+        // finishers never get a quote (it is made when the report opens), so without one the tier is
+        // their survey country's, from the same table the quotes use.
+        tier: str(r.tier) ?? (str(r.country) ? countryTierOf(str(r.country)) : null),
+        priceArm: str(r.priceArm),
+        quotedAt: str(r.quotedAt),
+        country: str(r.country),
+        gender: str(r.gender),
+        relationship: str(r.relationship),
+        age: str(r.age),
+        openedAt: str(r.openedAt),
+        visits: num(r.visits),
+        returnedAt: str(r.returnedAt),
+        readMs: num(r.readMs),
+        closed: num(r.closed),
+        sessions: Array.isArray(r.sessions)
+          ? (r.sessions as unknown[]).map((x) => {
+              const a = Array.isArray(x) ? x : [];
+              return [num(a[0]), num(a[1]), num(a[2]), num(a[3])] as [
+                number,
+                number,
+                number,
+                number,
+              ];
+            })
+          : null,
+        paywallAt: str(r.paywallAt),
+        clickedAt: str(r.clickedAt),
+        checkoutAt: str(r.checkoutAt),
+        paidAt: str(r.paidAt),
+        sales: num(r.sales),
+        revenue: num(r.revenue),
+        gifted: r.gifted === true,
+        plan: str(r.plan),
+        // An ap_facts from before the flag: the first plan, as it was read then.
+        full: typeof r.full === "boolean" ? r.full : FULL_PLANS.has(str(r.plan) ?? ""),
+        // A reader of the facts without them: its first plan, when that was a full unlock.
+        fullSales:
+          r.fullSales !== undefined
+            ? num(r.fullSales)
+            : FULL_PLANS.has(str(r.plan) ?? "")
+              ? num(r.sales)
+              : 0,
+        pays: Array.isArray(r.pays)
+          ? (r.pays as unknown[]).map((x) => {
+              const a = Array.isArray(x) ? x : [];
+              return [num(a[0]), num(a[1]), str(a[2])] as [number, number, string | null];
+            })
+          : null,
+        fullRevenue:
+          r.fullRevenue !== undefined
+            ? num(r.fullRevenue)
+            : FULL_PLANS.has(str(r.plan) ?? "")
+              ? num(r.revenue)
+              : 0,
+        shared: r.shared === true,
+        sharedAt: str(r.sharedAt),
+        votes: num(r.votes),
+        votedAt: str(r.votedAt),
+        invited: r.invited === true,
+        invitedAt: str(r.invitedAt),
+        wizardSlide: numOrNull(r.wizardSlide),
+        ph: str(r.ph),
+        net: str(r.net),
+        cq: str(r.cq),
+        archetype: str(r.archetype),
+        uid: numOrNull(r.uid),
+        userFirstAt: str(r.userFirstAt),
+        userSubs: num(r.userSubs),
+        userPays: pays(r.userPays),
+      })
+    ),
     money: rows(o.money, "money").map((r) => ({
       ...tagged(r),
       ...adTags(r),
@@ -523,27 +577,6 @@ export function parseFacts(
   };
 }
 
-/** Our own test traffic: probes and verification runs tag themselves. */
-const TEST_SOURCES = new Set([
-  "prod-verification",
-  "prod-e2e-check",
-  "staging-e2e-check",
-  "verify",
-]);
-const AI_SOURCES = new Set([
-  "chatgpt.com",
-  "chatgpt",
-  "chat.openai.com",
-  "openai",
-  "perplexity",
-  "perplexity.ai",
-  "gemini",
-  "gemini.google.com",
-  "copilot",
-  "copilot.com",
-  "copilot.microsoft.com",
-  "claude.ai",
-]);
 const SOCIAL_SOURCES = new Set([
   "ig",
   "instagram",
@@ -559,31 +592,6 @@ const SOCIAL_SOURCES = new Set([
   "reddit",
   "youtube",
   "threads",
-]);
-const PAID_MEDIA = new Set(["cpc", "ppc", "paid", "ads"]);
-/** Meta's names for itself, its {{site_source_name}} values (fb, ig, msg, an) among them. */
-const META_SOURCES = new Set([
-  "facebook",
-  "instagram",
-  "meta",
-  "fb",
-  "ig",
-  "messenger",
-  "msg",
-  "an",
-  "audience_network",
-  "audiencenetwork",
-  "audience-network",
-]);
-const META_PAID_MEDIA = new Set([...PAID_MEDIA, "paid_social", "paidsocial", "cpm"]);
-const SEARCH_SOURCES = new Set([
-  "google",
-  "bing",
-  "duckduckgo",
-  "yahoo",
-  "ecosia",
-  "yandex",
-  "brave",
 ]);
 const SEARCH_RE = new RegExp(SEARCH_HOST);
 const AI_RE = new RegExp(AI_HOST);
@@ -636,6 +644,9 @@ export function classifySource(t: Tagged, known = true): SourceClass {
 export function visitSource(src: string | null): SourceClass | null {
   const s = (src ?? "").trim().toLowerCase();
   if (!s) return null;
+  // Our own emails' links (refer-a-friend, test links) say utm_source=loveiq_email, and the
+  // visit log keeps no medium to tell them apart.
+  if (s === "loveiq_email") return "email";
   return classifySource({ src: s, med: s === "google" ? "cpc" : null, ads: false });
 }
 

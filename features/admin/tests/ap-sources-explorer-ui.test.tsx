@@ -344,6 +344,16 @@ describe("the data sources page as drawn", () => {
     );
   });
 
+  it("names the tables it leaves out, Mira's among them", () => {
+    state.path = "/admin/ap/sources";
+    render(<ApSources />);
+    // The team copy's exclusions (isExported): the brain, Mira, the plumbing, the deletion log.
+    // Every Mira table, not only her chats and labels; the switches named.
+    expect(screen.getByText(/Not listed:/).textContent).toContain(
+      "Not listed: the company brain’s own index, Mira’s tables (her numbers are on the Mira pages), the switches (system_flags), job plumbing (cron runs, rate limits, Slack) and the log of deletion requests."
+    );
+  });
+
   it("lists the design's tables first, and keeps a closed table's buttons off", () => {
     state.path = "/admin/ap/sources";
     render(<ApSources />);
@@ -361,5 +371,33 @@ describe("the data sources page as drawn", () => {
     render(<ApSources />);
     expect(screen.queryByRole("link", { name: "Open raw data" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
+  });
+});
+
+// Round 4, 13 Dec 2026: the survey's "Sheets in the survey" card linked to system_flags, which the
+// catalog leaves out; the explorer opened admin_submission_facts and the catalog survey_submission,
+// without a word. Each now says it can't, and what it shows instead.
+describe("a link to a table the catalog doesn't list", () => {
+  it("says so in the explorer, and what it shows instead", () => {
+    state.search = "source=production&table=system_flags";
+    render(<ApExplorer />);
+    expect(screen.getByText(/system_flags isn’t in the catalog/).textContent).toBe(
+      "system_flags isn’t in the catalog, so the explorer can’t open it. It shows admin_submission_facts instead."
+    );
+  });
+
+  it("says so on the data sources page, and what it shows instead", () => {
+    state.path = "/admin/ap/sources";
+    state.search = "source=production&table=system_flags";
+    render(<ApSources />);
+    expect(screen.getByText(/system_flags isn’t in the catalog/).textContent).toBe(
+      "system_flags isn’t in the catalog. It shows survey_submission instead."
+    );
+  });
+
+  it("says nothing for a table it has", () => {
+    state.search = "source=production&table=funnel_event";
+    render(<ApExplorer />);
+    expect(screen.queryByText(/isn’t in the catalog/)).toBeNull();
   });
 });

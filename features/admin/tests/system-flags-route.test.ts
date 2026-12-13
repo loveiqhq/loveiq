@@ -79,3 +79,17 @@ describe("the switches of the tests that went live on 26 Nov", () => {
     }
   );
 });
+
+/**
+ * The short guide for every survey run (Mark, 8 Dec 2026): it changes what every survey taker sees
+ * first, so it is turned on and off with an admin session once its row exists (20261208150000).
+ */
+describe("the short guide's switch", () => {
+  it("survey_guide_all can be switched on (and off) by an admin", async () => {
+    const on = await toggle("survey_guide_all", true);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ ok: true, flag: { key: "survey_guide_all" } });
+    const off = await toggle("survey_guide_all", false);
+    expect(off.status).toBe(200);
+  });
+});

@@ -400,6 +400,24 @@ describe("buildDigestMessage", () => {
     expect(JSON.stringify(blocks)).toContain("Nothing needs your attention today");
   });
 
+  it("says whether the day needs anyone, so a quiet day can stay out of Slack", () => {
+    const stats = [{ scanner: "LoveIQ survey UX", observed: 9, yes: 3 }];
+    const quiet = buildDigestMessage(stats, verified({ clear: 3, total: 3 }), covered());
+    const reproduced = buildDigestMessage(
+      stats,
+      verified({
+        reproduced: 1,
+        total: 1,
+        reproducedItems: [{ criterion: "L1", urlPath: "/survey", delivered: true }],
+      }),
+      covered()
+    );
+    const silent = buildDigestMessage([], verified(), covered());
+    expect(quiet.needsAttention).toBe(false);
+    expect(reproduced.needsAttention).toBe(true);
+    expect(silent.needsAttention).toBe(true);
+  });
+
   it("groups two people hitting the same problem into one line", () => {
     // Ungrouped, an identical pair printed the same sentence twice and read
     // like a copy-paste mistake rather than two affected people.

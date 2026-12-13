@@ -83,6 +83,7 @@ iamcredentials
 IBAN
 Idxy
 inapp
+IndexNow
 ingester
 journalctl
 JSYR
@@ -119,6 +120,7 @@ phqscreeners
 Pitchbook
 PITR
 Playwright
+Pocock
 PostgREST
 PostHog
 prefs

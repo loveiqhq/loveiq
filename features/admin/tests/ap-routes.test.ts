@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockVerifyAdminSession = vi.fn();
@@ -819,6 +822,7 @@ describe("GET /api/admin/ap/catalog", () => {
     ]);
     expect(body.tables.filter((t) => t.source === "gsc").map((t) => t.name)).toEqual([
       "search_console_daily",
+      "search_console_query_daily",
     ]);
     expect(google.slice(0, 2).map(({ key, group }) => ({ key, group }))).toEqual([
       { key: ["date", "channel"], group: "Traffic" },
@@ -944,6 +948,23 @@ describe("GET /api/admin/ap/catalog/rows", () => {
       newest: "2026-10-14T08:52:00.500Z",
     });
     expect(mockHogql.mock.calls[0]![0]).toContain("max(timestamp)");
+    // AP's own page views are no sign the site is fresh, as in the sidebar's line.
+    expect(mockHogql.mock.calls[0]![0]).toContain(
+      "AND coalesce(properties.$pathname, '') NOT LIKE '/admin%'"
+    );
+  });
+
+  // On AWS the Google token comes from the host's file: a request's header is never read for it.
+  it("never reads a Google token from the request, on any AP route", () => {
+    const dir = join(process.cwd(), "app/api/admin/ap");
+    const routes = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) =>
+      f.endsWith("route.ts")
+    );
+    expect(routes.length).toBeGreaterThan(10);
+    for (const f of routes)
+      expect(readFileSync(join(dir, f), "utf8"), f).not.toMatch(
+        /readVercelOidcToken|x-vercel-oidc/
+      );
   });
 
   it("counts a Google table's rows, a row per channel or campaign per day", async () => {

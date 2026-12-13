@@ -109,7 +109,9 @@ test.describe("What crawlers read", () => {
     const paths = locs.map((loc) => new URL(loc).pathname);
     const problems: string[] = [];
 
-    for (const path of ["/", "/about", "/privacy-policy", "/imprint", "/mira/guide"]) {
+    // Mira's chat, not its guide: the guide opens only for buyers (Mark, 8 Dec 2026), so it left
+    // the sitemap, and everyone else, a crawler too, is redirected to its noindex landing page.
+    for (const path of ["/", "/about", "/privacy-policy", "/imprint", "/mira"]) {
       if (!paths.includes(path)) problems.push(`${path} is missing from the sitemap`);
     }
     if (!paths.includes("/glossary/aftercare")) problems.push("/glossary/aftercare is missing");

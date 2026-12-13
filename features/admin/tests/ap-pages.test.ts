@@ -1147,11 +1147,11 @@ describe("blanks say why, and notes say what the numbers are", () => {
     const step = (n: number) => d.journey.find((j) => j.n === n)!;
     expect(step(3)).toMatchObject({ value: null, step: "— of visits" });
     expect(step(4).step).toBe("— of starts");
-    expect(step(6)).toMatchObject({ value: null, step: "recorded from 6 Sep 2026" });
-    expect(step(7).step).toBe("— of paywall");
+    expect(step(8)).toMatchObject({ value: null, step: "recorded from 6 Sep 2026" });
+    expect(step(9).step).toBe("— of paywall");
     // The incomplete starts themselves are blank too, as the Start CVR tile and the Survey page.
     expect(d.journeyNote).toMatch(/^Step 3 is blank and steps 3 and 4 have no share: /);
-    expect(d.journeyNote).toMatch(/Step 6 is blank: /);
+    expect(d.journeyNote).toMatch(/Step 8 is blank: /);
     expect(d.scorecard.find((r) => r.label === "Start CVR")!.value).toBeNull();
     // A range the records hold whole: every share, and no note.
     expect(dashboard().journeyNote).toBeNull();
@@ -1271,7 +1271,7 @@ describe("blanks say why, and notes say what the numbers are", () => {
     const d = dashboard({ filters: tablets });
     for (const key of ["pay-cvr", "rev-sub", "revenue", "aov", "open-rate"])
       expect(tile(d, key).blocked).toBe(reason);
-    expect(d.journey.slice(3).map((j) => j.value)).toEqual([null, null, null, null]);
+    expect(d.journey.slice(3).map((j) => j.value)).toEqual([null, null, null, null, null, null]);
     expect(d.sources.rows.every((r) => r.values[2] === null)).toBe(true);
     expect(d.pricesBlocked).toBe(reason);
     // Phones are told apart all along: counted as before.

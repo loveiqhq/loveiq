@@ -103,7 +103,7 @@ describe("the cookie banner's answers, as ap_cookie_consent sends them", () => {
 });
 
 describe("the Cookie banner section", () => {
-  it("counts loveiq.org's first answers, each choice and what they allowed as shares of them, and the later changes apart", () => {
+  it("counts loveiq.org's first answers, each choice and what they allowed as shares of them, and the later answers apart", () => {
     const c = cookieBanner(
       [
         day("2026-12-04", {
@@ -143,7 +143,8 @@ describe("the Cookie banner section", () => {
       ["Own choice", 0.1],
       ["Analytics allowed", 0.55],
       ["Ads allowed", 0.5],
-      ["Later changes", 2],
+      // Saved again in Cookie settings: a change, or the same choice again (7 Dec 2026's only one).
+      ["Later answers", 2],
     ]);
     expect(c.stats.map((s) => s.note)).toEqual([
       "one per browser",
@@ -188,7 +189,7 @@ describe("the Cookie banner section", () => {
       "Own choice",
       "Analytics allowed",
       "Ads allowed",
-      "Later changes",
+      "Later answers",
     ]);
     expect(c.table.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["4 Dec", null, null, null, 0, null, null, null, null, null, 0],

@@ -7,8 +7,12 @@
  * - `after`  pay after the report: the free survey, its report, then a purchase.
  * - `full`   pay to start, the full report on /sexual-archetype: the payment, then the survey.
  * - `pre`    pay to start, the EUR 1.99 initial report on /sexual-archetype/initial.
- * - `gate`   EUR 1.99 after the survey (docs/runbooks/PRE_UNLOCK.md): the free survey, then the
- *            EUR 1.99 page instead of the report. Off until it is switched on.
+ * - `gate`   the pre-unlock page after the survey (docs/runbooks/PRE_UNLOCK.md): the free survey,
+ *            then the pre-unlock page instead of the report, from 27 Oct 2026 (the EUR 1.99 page,
+ *            Choose your price for half from 26 Nov 2026 and for everyone since 9 Dec 2026).
+ *
+ * `after` ran until the gate went on (27 Oct 2026) and pay to start from 22 Oct until it was
+ * retired (27 Nov 2026): a range outside their days has them off, never as running funnels.
  *
  * Each funnel's ads are those landing on its page (Google Ads' landing_page_view): the two
  * pay-to-start pages, and every other page for the free survey. `after` and `gate` share the
@@ -48,7 +52,9 @@ import {
   type SubFact,
 } from "./facts";
 import { buckets, rangeLabel, windowOf, type ApFilters } from "./filters";
+import { GATE_PICKER_FROM, GATE_PRICE_FROM, type PriceTestBlock } from "./gate-price-test";
 import { VISITS_FROM, type FreeAds } from "./metrics";
+import { FREE_GATE_ON_DAY } from "./payment";
 import { teamUserIds } from "./team";
 import type { GateTestBlock } from "./gate-reveal-test";
 import { contribution, DEFAULT_ASSUMPTIONS } from "./traffic-math";
@@ -62,6 +68,26 @@ export type PtsOffer = "full" | "pre";
  */
 export const SURVEY_STARTED_FROM = "2026-10-28";
 export type FunnelKey = "after" | PtsOffer | "gate";
+
+/**
+ * Pay to start's last day: `pay_to_start_checkout` went off at 05:59 Berlin on 27 Nov 2026 and its
+ * pages redirect to the survey since. A range from the day after has it off, never running.
+ */
+export const PAY_TO_START_LAST_DAY = "2026-11-27";
+
+/**
+ * The page the gate's finishers met after the survey, named for the range (Eman, 12 Dec 2026):
+ * the EUR 1.99 page until Choose your price took half the split (26 Nov 2026, 20:23 Berlin),
+ * Choose your price for a range from the day after every reader began to choose (9 Dec 2026, 03:30
+ * Berlin), and "the pre-unlock page" for a range across them. `label` is the funnel's name, as the
+ * Slack journey names a survey's (features/attribution/server/slack-journey.ts).
+ */
+export function gatePageOf(from: string, to: string): { page: string; label: string } {
+  if (to < GATE_PRICE_FROM) return { page: "the €1.99 page", label: "€1.99 after the survey" };
+  if (from > GATE_PICKER_FROM)
+    return { page: "Choose your price", label: "Choose your price after the survey" };
+  return { page: "the pre-unlock page", label: "Pre-unlock page after the survey" };
+}
 
 export interface EntitlementRow {
   id: number;
@@ -231,7 +257,10 @@ export interface PtsStep {
 export interface PtsFunnel {
   key: FunnelKey;
   label: string;
-  /** False only for the gate while it is switched off and met nobody in the range. */
+  /**
+   * Whether it ran in the range: pay after the report until 27 Oct 2026, pay to start from 22 Oct
+   * until it was retired (27 Nov 2026), the gate while it is switched on or met someone.
+   */
   live: boolean;
   /** Ad spend (EUR) and clicks on the funnel's pages; null when Google Ads is unreadable. */
   spend: number | null;
@@ -244,7 +273,7 @@ export interface PtsFunnel {
    * in full or in part: the Dashboard's refund rate. Absent when refunds weren't read.
    */
   refunds?: { payers: number; refunded: number };
-  /** Pay to start: its paying buyers (the "Paid" step) who then finished the survey. */
+  /** Pay to start: its paying buyers (the "Paid ..." step) who then finished the survey. */
   paidFinished?: number;
   /**
    * Pay to start: its paying buyers who started the survey (a saved answer, or a finished
@@ -278,25 +307,31 @@ export interface PtsPayload {
  */
 export const BEFORE_PAYWALL = { from: "2026-10-01", to: "2026-10-22" } as const;
 
-/** Marcus's "Funnel and paywall": the free funnel before and since the paywall, and #11 on top. */
+/**
+ * Marcus's "Funnel and paywall": the paywall tests on top (the running Choose your price test,
+ * #1015, and #13 before it, as AP › Payment builds them; #11, ended), then the free funnel before
+ * and since the paywall.
+ */
 export interface FunnelPaywallPayload extends PtsPayload {
   gateTest: GateTestBlock;
+  pickerTest: PriceTestBlock;
+  priceTest: PriceTestBlock;
 }
 
 /** The notes about pay to start's own pages, and about the funnel now read over a past stretch. */
 const PAY_TO_START_NOTE = /pay[- ]to[- ]start|Pay after the report/i;
 
 /**
- * Marcus's Pay to start copy board (19 Nov 2026), renamed "Funnel and paywall": pay to start is
- * paused, so its two funnels leave the page; the free funnel before the paywall is read over
- * BEFORE_PAYWALL whatever the range (`before`), beside the EUR 1.99 page's funnel over the range
- * (`current`), and the running paywall test sits on top. The week chart keeps the range's own
- * weeks, the free funnel's line ending where the EUR 1.99 page's begins.
+ * Marcus's Pay to start copy board (19 Nov 2026), renamed "Funnel and paywall": pay to start was
+ * retired (27 Nov 2026), so its two funnels leave the page; the free funnel before the paywall is
+ * read over BEFORE_PAYWALL whatever the range (`before`), beside the pre-unlock page's funnel
+ * over the range (`current`), and the paywall tests sit on top. The week chart keeps the range's
+ * own weeks, the free funnel's line ending where the pre-unlock page's begins.
  */
 export function funnelAndPaywall(
   current: PtsPayload,
   before: PtsPayload,
-  gateTest: GateTestBlock
+  tests: Pick<FunnelPaywallPayload, "gateTest" | "pickerTest" | "priceTest">
 ): FunnelPaywallPayload {
   const free = before.funnels.find((f) => f.key === "after");
   const gate = current.funnels.find((f) => f.key === "gate");
@@ -314,14 +349,18 @@ export function funnelAndPaywall(
       ? [
           {
             ...gate,
+            // From its first day: a range reaching back further didn't have it before then.
             period: gate.live
-              ? `Live · ${rangeLabel(current.range.from, current.range.to)}`
+              ? `Live · ${rangeLabel(
+                  current.range.from > FREE_GATE_ON_DAY ? current.range.from : FREE_GATE_ON_DAY,
+                  current.range.to
+                )}`
               : undefined,
           },
         ]
       : []),
   ];
-  // The free funnel's line ends where the EUR 1.99 page's begins: from the first week the page has
+  // The free funnel's line ends where the pre-unlock page's begins: from the first week the page has
   // a figure, a finisher outside its cohort is not "before the paywall", so the line stops there
   // (review, 22 Nov 2026: such weeks were drawn and exported under that name).
   const has = (v: Record<string, number | null> | undefined) =>
@@ -341,7 +380,7 @@ export function funnelAndPaywall(
   const beforeNotes = kept(before.notes)
     .filter((n) => !current.notes.includes(n))
     .map((n) => `Before the paywall (${rangeLabel(BEFORE_PAYWALL.from, BEFORE_PAYWALL.to)}): ${n}`);
-  return { ...current, funnels, weeks, notes: [...kept(current.notes), ...beforeNotes], gateTest };
+  return { ...current, funnels, weeks, notes: [...kept(current.notes), ...beforeNotes], ...tests };
 }
 
 /** Which offer an ad's landing page sells, from its path; null for every other page. */
@@ -531,6 +570,9 @@ const sumBy = <T>(xs: T[], f: (x: T) => number) => xs.reduce((sum, x) => sum + f
 export function buildPayToStart(input: PtsInput): PtsPayload {
   const { from, to } = input;
   const days = daysOf(from, to);
+  const gate = gatePageOf(from, to);
+  // Pay to start ran from its launch until it was retired.
+  const ptsRan = to >= PAY_TO_START_FROM && from <= PAY_TO_START_LAST_DAY;
   const inRange = (iso: string | null) => {
     if (!iso) return false;
     const day = dayOf(iso);
@@ -569,13 +611,16 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
   const seenAt = new Map(input.gateMembers.map((g) => [g.sid, g.seenAt]));
   const tapsOf = new Map(input.gateMembers.map((g) => [g.sid, g.taps]));
   const armOf = new Map(input.gateMembers.map((g) => [g.sid, g.giftArm]));
-  /** Who went on to buy the full report, by E07's draw: the gift's effect, read side by side. */
+  /**
+   * Who went on to buy the full report, by E07's draw: the gift's effect, read side by side. The
+   * holdout ended on 7 Dec 2026 (registry #9): every reader the page stopped gets the gift since.
+   */
   const giftSplit = (subs: SubFact[]) => {
     const gift = subs.filter((s) => armOf.get(s.id) === "gift");
     const held = subs.filter((s) => armOf.get(s.id) === "holdout");
     if (gift.length + held.length === 0) return null;
     const bought = (xs: SubFact[]) => xs.filter((s) => s.full).length;
-    return `E07 gift email: ${bought(gift)} of ${gift.length} gifted bought it · ${bought(held)} of ${held.length} held out`;
+    return `E07's gift: ${bought(gift)} of ${gift.length} gifted bought it${held.length ? ` · held out until 7 Dec 2026: ${bought(held)} of ${held.length}` : ""}`;
   };
   const subsOf: Record<"after" | "gate", SubFact[]> = {
     after: free.filter((s) => !gateIds.has(s.id)),
@@ -701,8 +746,10 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
     const subs = subsOf[key];
     const ads = adsOf(key);
     const adSubs = subs.filter(isAd);
-    // The visit log is whole from VISITS_FROM: before, the free landing's visits are blank.
-    const visits = from < VISITS_FROM ? null : Math.round(freePart(freeVisits, key));
+    // The visit log is whole from VISITS_FROM: before, pay after the report's visits are blank.
+    // The gate's days all come later (27 Oct 2026), so its share is whole whatever the range.
+    const visits =
+      key === "after" && from < VISITS_FROM ? null : Math.round(freePart(freeVisits, key));
     const paid = subs.filter(paidSub);
     const all = view(
       visits,
@@ -721,6 +768,9 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
       sumBy(adSubs, (s) => s.sales)
     );
     const started = Math.round(freePart(freeStarts, key));
+    const paidPre = (s: SubFact) => preBuysOf(s).length > 0;
+    // Into the report for EUR 0 without paying: a EUR 0 choice on Choose your price, or E07's gift.
+    const zero = subs.filter((s) => s.gifted && !paidPre(s));
     const steps: PtsStep[] =
       key === "after"
         ? [
@@ -736,7 +786,7 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
             { label: "Survey started", n: started, pays: false },
             { label: "Survey finished", n: subs.length, pays: false },
             {
-              label: `Saw the ${euros(input.prices.gate)} page`,
+              label: `Saw ${gate.page}`,
               n: subs.filter((s) => seenAt.get(s.id)).length,
               pays: false,
               // Since 28.10 "Not ready to unlock yet" opens the exit page, where readers can still
@@ -755,11 +805,19 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
               detail: `on the card ${subs.filter((s) => tapsOf.get(s.id)?.card).length} · on the bar ${subs.filter((s) => tapsOf.get(s.id)?.bar).length} · on the exit page ${subs.filter((s) => tapsOf.get(s.id)?.exit).length}`,
             },
             {
-              label: `Paid ${euros(input.prices.gate)}`,
-              n: subs.filter((s) => preBuysOf(s).length > 0).length,
+              label: gate.page === "the €1.99 page" ? `Paid ${euros(input.prices.gate)}` : "Paid",
+              n: subs.filter(paidPre).length,
               pays: true,
             },
-            // A view of the gate is no report session (PRE_UNLOCK.md): a session is the report.
+            // A EUR 0 choice is no sale (Eman, 12 Dec 2026): its own step, beside E07's gift.
+            {
+              label: "Unlocked for €0",
+              n: zero.length,
+              pays: false,
+              detail: `${zero.filter((s) => armOf.get(s.id) !== "gift").length} chose €0 on the page · ${zero.filter((s) => armOf.get(s.id) === "gift").length} got E07's gift a day later`,
+            },
+            // A view of the gate is no report session (PRE_UNLOCK.md): a session is the report,
+            // opened by those who paid or got in for EUR 0.
             { label: "Report opened", n: subs.filter((s) => s.visits > 0).length, pays: false },
             {
               label: "Bought the full report",
@@ -771,9 +829,9 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
     const refunded = input.refundedSubs;
     return {
       key,
-      label:
-        key === "after" ? "Pay after the report" : `${euros(input.prices.gate)} after the survey`,
-      live: key === "after" || gateLive,
+      label: key === "after" ? "Pay after the report" : gate.label,
+      // Pay after the report ran until the gate took every free finisher (27 Oct 2026).
+      live: key === "after" ? from <= FREE_GATE_ON_DAY : gateLive,
       spend: ads ? ads.cost : null,
       clicks: ads ? ads.clicks : null,
       ...views(ads, all, paidView),
@@ -856,8 +914,9 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
     return {
       key: offer,
       label: `Pay to start · ${price}`,
-      // Its pages went live on PAY_TO_START_FROM: a range ending before has none, "off", not 0.
-      live: to >= PAY_TO_START_FROM,
+      // Its pages were live from PAY_TO_START_FROM until it was retired: a range outside those
+      // days has none, "off", never 0 and never running.
+      live: ptsRan,
       spend: ads ? ads.cost : null,
       clicks: ads ? ads.clicks : null,
       ...views(ads, all, paidView),
@@ -932,14 +991,16 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
 
   const notes: string[] = [];
   if (!input.ads.ok) notes.push(input.ads.error);
-  else if (adsDay.full.size + adsDay.pre.size === 0)
-    notes.push("No ad in this range lands on a pay-to-start page yet.");
+  else if (ptsRan && adsDay.full.size + adsDay.pre.size === 0)
+    notes.push("No ad in this range landed on a pay-to-start page.");
   if (from < VISITS_FROM)
     notes.push(
-      `The visit log counts every visitor from ${rangeLabel(VISITS_FROM, VISITS_FROM)}: the free survey's visits, and the rates over them, are blank for this range.`
+      `The visit log counts every visitor from ${rangeLabel(VISITS_FROM, VISITS_FROM)}: the free survey's visits before its pre-unlock page (pay after the report), and the rates over them, are blank for this range.`
     );
-  if (input.ptsVisits === null) notes.push("Pay to start's visits could not be read just now.");
-  else {
+  // Pay to start's own visits, only for a range it ran in (retired 27 Nov 2026).
+  if (ptsRan && input.ptsVisits === null)
+    notes.push("Pay to start's visits could not be read just now.");
+  else if (ptsRan && input.ptsVisits !== null) {
     const unsplit = sumBy(
       input.ptsVisits.filter(
         (v) =>
@@ -961,12 +1022,13 @@ export function buildPayToStart(input: PtsInput): PtsPayload {
   }
   if (days.some((d) => (share.get(d) ?? 0) > 0 && (share.get(d) ?? 0) < 1))
     notes.push(
-      `The ${euros(input.prices.gate)} page after the survey was on for part of a day here: that day's free-landing visits, ads and survey starts are split by its share of the day's finished surveys.`
+      `The pre-unlock page after the survey was on for part of a day here (it went on on ${rangeLabel(FREE_GATE_ON_DAY, FREE_GATE_ON_DAY)}): that day's free-landing visits, ads and survey starts are split by its share of the day's finished surveys.`
     );
   if (to >= input.today)
     notes.push("Today is still running: its figures are so far, and the ads lag a few hours.");
-  // Since June, 9 in 10 of pay after the report's customers paid within 4 days of their survey.
-  if (to >= addDays(input.today, -4))
+  // Since June, 9 in 10 of pay after the report's customers paid within 4 days of their survey:
+  // only its own last days in the range can still grow, and it ran until the gate's first day.
+  if ((to < FREE_GATE_ON_DAY ? to : FREE_GATE_ON_DAY) >= addDays(input.today, -4))
     notes.push(
       "Pay after the report is paid after the survey, sometimes days later (the 72-hour email): its last few days here will still grow."
     );
@@ -1038,7 +1100,7 @@ export async function freeAdsOnly(
   return ads.value.some((a) => a.cost > 0 && offerOfLanding(a.url) !== null)
     ? {
         ok: false,
-        why: "Some ads in the days these figures cover landed on pay to start's pages, and the account's spend isn't split by funnel here: pick All funnels, or see the Pay to start page for each funnel's own spend.",
+        why: "Some ads in the days these figures cover landed on pay to start's pages, and the account's spend isn't split by funnel here: pick All funnels, or see the Dashboard's funnel comparison for each funnel's own spend.",
       }
     : { ok: true };
 }
@@ -1242,7 +1304,8 @@ export async function fetchPayToStartRecords(
   // The €1.99 page's buttons and its ways out, one row a press: pressed "Unlock now" on the card
   // or the bar, pressed "Not ready to unlock yet" (stored since 27 Oct 2026), Unlock on the exit
   // page that opens since 28.10 (`exit_card` / `exit_sticky`), or the browser's own Back, which
-  // opens that exit page too (stored once a page since #700).
+  // opens that exit page too (stored once a page since #700). The "Are you sure?" sheet's buttons
+  // (`zero_sheet`) follow a press on the card or the bar that opened it, counted there.
   const taps = new Map<number, NonNullable<GateMember["taps"]>>();
   for (const ids of chunks(cohort.map((c) => c.survey_submission_id))) {
     const rows = await must<{
@@ -1267,7 +1330,7 @@ export async function fetchPayToStartRecords(
       else if (r.event_type === "initial_gate_browser_back") t.browserBack = true;
       else if (r.place?.startsWith("exit_")) t.exit = true;
       else if (r.place === "sticky") t.bar = true;
-      else t.card = true;
+      else if (r.place !== "zero_sheet") t.card = true;
       taps.set(r.survey_submission_id, t);
     }
   }
@@ -1304,9 +1367,10 @@ export function payToStartPrices(): PtsInput["prices"] {
 }
 
 /**
- * The Pay to start page's figures for a range, read as its route reads them, for the pages that
- * show them too (the Dashboard's funnel comparison, the Landing page's pay-to-start table), so
- * every page gives the same numbers. Null when its records could not be read.
+ * Every funnel's figures for a range, read as the Funnel and paywall route reads them (the Pay to
+ * start page until 19 Nov 2026), for the pages that show them too (the Dashboard's funnel
+ * comparison, the Landing page's pay-to-start table), so every page gives the same numbers. Null
+ * when its records could not be read.
  */
 export async function payToStartFor(
   range: Pick<ApFilters, "from" | "to">,

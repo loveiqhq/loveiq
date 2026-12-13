@@ -530,8 +530,9 @@ describe("the sheets in Mark's 50/50 of the new EUR 1.99 page", () => {
 });
 
 // Fatih, 24 Nov 2026: in the price test that replaced the 50/50, the half that chooses its price
-// meets neither sheet that tells what EUR 1.99 opens: nothing in them is true of its page.
-describe("the sheets in the EUR 1.99 page's price test", () => {
+// meets neither sheet that tells what EUR 1.99 opens: nothing in them is true of its page. In
+// the picker test (Marcus, 7 Dec 2026) both halves choose, so neither half meets them.
+describe("the sheets while Choose your price runs", () => {
   it("the half that chooses its price: no halfway sheet after 11003", () => {
     onQuestion(at("11003"));
     engine(SURVEY_SHEET_IDS, false, "reveal", true);
@@ -547,19 +548,30 @@ describe("the sheets in the EUR 1.99 page's price test", () => {
     expect(dialog(/Only 3 questions left/)).toBeNull();
   });
 
-  it("today's page's half keeps both, in their EUR 1.99 words", () => {
+  it("the half that met the EUR 1.99 page chooses too: neither sheet", () => {
     onQuestion(at("11003"));
     engine(SURVEY_SHEET_IDS, false, "control", true);
     fireEvent.click(next());
-    expect(dialog(/You’re already halfway/)).toHaveTextContent(
-      "Unlock your Core Archetype for €1.99"
-    );
+    expect(dialog(/You’re already halfway/)).toBeNull();
+    expect(heading(at("11003") + 1)).toBeInTheDocument();
+    cleanup();
+    localStorage.clear();
+    onQuestion(ORDER.length - 4);
+    engine(SURVEY_SHEET_IDS, false, "control", true);
+    fireEvent.click(next());
+    expect(dialog(/Only 3 questions left/)).toBeNull();
   });
 
-  it("keeps every other sheet for the half that chooses", () => {
-    onQuestion(at("02004"));
-    engine(SURVEY_SHEET_IDS, false, "reveal", true);
-    fireEvent.click(next());
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  it("keeps every other sheet for both halves", () => {
+    for (const arm of ["reveal", "control"] as const) {
+      onQuestion(at("02004"));
+      engine(SURVEY_SHEET_IDS, false, arm, true);
+      fireEvent.click(next());
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      // Each half's own run: a sheet seen is remembered for the run.
+      cleanup();
+      localStorage.clear();
+      sessionStorage.clear();
+    }
   });
 });

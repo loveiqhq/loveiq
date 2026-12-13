@@ -262,6 +262,60 @@ describe("Survey 2.0's details screen", () => {
     expect(await screen.findByRole("combobox", COUNTRY)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  /**
+   * Next looked ready on the empty details page, so readers tapped it first: 88 refused Nexts
+   * from 48 readers, 28 Nov to 8 Dec (PostHog's survey_form_error on 00010). It is drawn as on
+   * every other screen now: faint until the open field is filled.
+   */
+  it("draws Next faint until the open field is filled", async () => {
+    onDetails({});
+    const user = userEvent.setup();
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    const nextButton = () => screen.getByRole("button", { name: /^next/i });
+
+    await screen.findByLabelText("Name or nickname");
+    expect(nextButton()).toHaveAttribute("aria-disabled", "true");
+    expect(nextButton()).toHaveAccessibleDescription("Add a name or nickname to continue.");
+    await user.type(screen.getByLabelText("Name or nickname"), "Sam");
+    expect(nextButton()).not.toHaveAttribute("aria-disabled");
+    expect(nextButton()).toHaveAccessibleDescription("");
+
+    await next(user);
+    await screen.findByText("Where should we send your report?");
+    expect(nextButton()).toHaveAttribute("aria-disabled", "true");
+    await user.type(screen.getByLabelText("Email"), "sam.private@example");
+    expect(nextButton()).toHaveAttribute("aria-disabled", "true"); // not an address yet
+    await user.type(screen.getByLabelText("Email"), ".com");
+    expect(nextButton()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("still says at the field what is missing when the faint Next is tapped", async () => {
+    const { trackSurveyFormError } = await import("@features/analytics/client");
+    vi.mocked(trackSurveyFormError).mockClear();
+    onDetails({});
+    const user = userEvent.setup();
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    await screen.findByLabelText("Name or nickname");
+    await next(user);
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Add a name or nickname to continue."
+    );
+    expect(screen.queryByText("Answer this question to continue.")).toBeNull();
+    expect(vi.mocked(trackSurveyFormError)).toHaveBeenCalledWith({
+      question_id: "00010",
+      error_kind: "required",
+    });
+  });
+
+  it("takes Enter in a filled box as Next", async () => {
+    onDetails({});
+    const user = userEvent.setup();
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    await user.type(await screen.findByLabelText("Name or nickname"), "Sam{Enter}");
+    expect(await screen.findByText("Where should we send your report?")).toBeTruthy();
+  });
 });
 
 /**

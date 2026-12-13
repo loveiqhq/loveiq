@@ -69,8 +69,9 @@ function orderArmFor(draft: Draft, freshArm: QuestionOrderArm): QuestionOrderArm
 
 /**
  * The order arm the questions open on now, decided as `useSurveyState` decides it: the page reads
- * it to show the guide and consent of that version (Survey 2.0's or today's), so a run is never
- * asked to agree to one version's words and then answer the other's questions. Server: `freshArm`.
+ * it to show the consent of that version (Survey 2.0's or today's), and the guide unless
+ * survey_guide_all shows it to every run, so a run is never asked to agree to one version's words
+ * and then answer the other's questions. Server: `freshArm`.
  */
 export function runOrderArm(freshArm: QuestionOrderArm): QuestionOrderArm {
   return orderArmFor(loadDraft(), freshArm);

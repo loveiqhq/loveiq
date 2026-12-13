@@ -70,6 +70,7 @@ import {
 import { __resetSurveyStatusCacheForTests } from "@features/survey/server/server";
 import { flushAfterResponse } from "@shared/http/after-response";
 import { checkCooldown, checkRateLimit } from "@shared/http/ratelimit";
+import { isFeatureEnabled } from "@shared/flags/system-flags";
 
 const TOKEN = `rpp_${"g".repeat(32)}`;
 const SESSION = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -192,6 +193,40 @@ describe("a survey submitted without the cookie", () => {
       ]);
     } finally {
       mockSwitchOn.mockImplementation(async () => false);
+    }
+  });
+
+  // Choose your price (report_gate_choose_price, every switch on here): the gate sells no
+  // EUR 1.99, so I1 names none; off, it names the EUR 1.99 the gate sells.
+  it.each([
+    [true, "You choose what your Core Archetype costs, paid once."],
+    [
+      false,
+      'Your Core Archetype opens for <strong style="color:#161021;">€1.99</strong>, paid once.',
+    ],
+  ] as const)("I1 follows the gate's Choose your price switch (on: %s)", async (on, line) => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "i1");
+    vi.mocked(isFeatureEnabled).mockImplementation(
+      async (key) => on || key !== "report_gate_choose_price"
+    );
+    try {
+      routeSupabase();
+      await submit();
+      await flushAfterResponse();
+      const payload = mockEmailsSend.mock.calls[0]?.[0] as {
+        subject: string;
+        html: string;
+        text: string;
+      };
+      expect(payload.html).toContain(line);
+      if (on) {
+        for (const part of [payload.subject, payload.html, payload.text]) {
+          expect(part).not.toContain("1.99");
+        }
+      }
+    } finally {
+      mockSwitchOn.mockImplementation(async () => false);
+      vi.mocked(isFeatureEnabled).mockImplementation(async () => true);
     }
   });
 });

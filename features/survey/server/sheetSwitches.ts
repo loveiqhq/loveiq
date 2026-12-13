@@ -33,10 +33,12 @@ export const SURVEY_SHEET_SWITCHES = {
 
 /**
  * The sheets whose switch is on, in Mark's order. The two that tell what EUR 1.99 opens
- * (GATE_TEST_SHEETS) are the EUR 1.99 page's tests', so they also need one of their switches,
- * `report_gate_archetype_reveal` (Mark's 50/50) or `report_gate_choose_price` (the price test
- * that replaced it), whatever their own say: they run with a test, never alone. In the price
- * test only today's page's half meets them (SurveyEngine, Fatih 24 Nov).
+ * (GATE_TEST_SHEETS) are Mark's 50/50's, so they also need its switch,
+ * `report_gate_archetype_reveal`, whatever their own say: they run with a test, never alone.
+ * And never while `report_gate_choose_price` is on: Choose your price retired that test, and
+ * every reader then chooses their price, so nothing in them is true of their page (Fatih 24 Nov
+ * for the half that chose then; both halves in the picker test, Marcus 7 Dec). SurveyEngine
+ * leaves them out too, whatever a preview asks.
  */
 export async function enabledSurveySheets(): Promise<SurveySheetId[]> {
   // One read for the eight switches, not eight (areFeaturesEnabled).
@@ -48,17 +50,17 @@ export async function enabledSurveySheets(): Promise<SurveySheetId[]> {
     ],
     false
   );
-  const testOn = on[SURVEY_SHEET_IDS.length] === true || on[SURVEY_SHEET_IDS.length + 1] === true;
+  const testOn = on[SURVEY_SHEET_IDS.length] === true && on[SURVEY_SHEET_IDS.length + 1] !== true;
   return SURVEY_SHEET_IDS.filter(
     (id, i) => on[i] === true && (testOn || !GATE_TEST_SHEETS.has(id))
   );
 }
 
 /**
- * Whether this visit's survey runs in the EUR 1.99 page's price test (gatePriceArm.ts): its
+ * Whether this visit's reader will choose their price (Choose your price, gatePriceArm.ts): its
  * switch, or a `?price=1` preview on dev, previews and staging, never production. The engine
- * then skips the two sheets that tell what EUR 1.99 opens for the half that chooses its price:
- * nothing in them is true of that page (Fatih, 24 Nov 2026). Off on any failure.
+ * then skips the two sheets that tell what EUR 1.99 opens, for every reader: nothing in them is
+ * true of the picker (Fatih, 24 Nov 2026). Off on any failure.
  */
 export async function gatePriceTestForVisit(
   preview: string | string[] | undefined
