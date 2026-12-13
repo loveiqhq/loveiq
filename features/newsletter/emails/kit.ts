@@ -113,7 +113,7 @@ export function pill(
   opts: { width?: number; full?: boolean; gradient?: string; family?: string } = {}
 ): string {
   const url = e(href);
-  const text = `${e(label)}&nbsp;&rarr;`;
+  const text = `${e(label)}&nbsp;<span style="padding-left:6px;">&rarr;</span>`;
   const width = opts.width ?? buttonWidth(label);
   const gradient = opts.gradient ?? GRADIENT;
   const td = opts.full ? 'width="100%"' : "";
@@ -750,7 +750,7 @@ function cardHead(siteUrl: string, readingMinutes: number | null): string {
   return `${CARD_TOP}
         <tr><td class="px" style="padding:28px 40px 0;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-            <td style="vertical-align:middle; padding-right:10px;">${img(siteUrl, "mark", 32, 28, "")}</td>
+            <td width="42" style="vertical-align:middle; width:32px; padding-right:10px;">${img(siteUrl, "mark", 32, 28, "")}</td>
             <td style="vertical-align:middle; font-family:${SERIF}; font-size:20px; font-weight:700; line-height:20px;">${wordmark(TEXT_GRADIENT)}</td>
             <td align="right" style="vertical-align:middle; white-space:nowrap; font-family:${JAKARTA}; font-size:12px; line-height:12px; color:${C.muted};"><span style="font-weight:300;">Reading Time: </span><span style="font-weight:700;">~${readingMinutes} MIN.</span></td>
           </tr></table>
