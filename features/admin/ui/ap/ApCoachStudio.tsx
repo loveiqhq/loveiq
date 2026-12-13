@@ -570,7 +570,8 @@ export default function ApCoachStudio() {
           >
             <ul className="m-0 flex list-none gap-2 overflow-x-auto p-1">
               {SECTIONS.map(([id]) => (
-                <li key={id} className="shrink-0">
+                // last:pr-1: room for the last link's focus ring once the row is scrolled to its end
+                <li key={id} className="shrink-0 last:pr-1">
                   <a href={"#" + id} className={cx(PILL, "whitespace-nowrap")}>
                     {sectionName(id, cfg)}
                   </a>
