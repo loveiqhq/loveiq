@@ -537,3 +537,41 @@ describe("AP › Mira before Mira existed (her first record: 20 Nov 2026)", () =
     expect(p.settings.weeks.map((w) => w.week)).toEqual(["2026-11-30", "2026-12-07"]);
   });
 });
+
+// Round 4, 13 Dec 2026: "Signed out: tried a part that needs an account 2 (200.0%)": the signed-out
+// browsers were read as a share of the signed-in people.
+describe("the Sidebar & menu card's signed-out rows", () => {
+  const signedOut = () =>
+    data({
+      users: [account("u1", "u1@example.com")],
+      events: [
+        ev("chat_opened", { user: "u1" }, "2026-12-08T10:00:00Z"),
+        ev("nav_locked_opened", { anon: "a" }, "2026-12-08T10:00:00Z"),
+        ev("nav_locked_opened", { anon: "b" }, "2026-12-08T11:00:00Z"),
+        ev("chat_opened", { anon: "c" }, "2026-12-08T12:00:00Z"),
+      ],
+    });
+
+  it("read as a share of the signed-out browsers that used Mira", () => {
+    show(signedOut());
+    const card = region("Sidebar & menu");
+    const row = card.getByText("Signed out: tried a part that needs an account").closest(".grid")!;
+    expect(row.textContent).toContain("2 (66.7%)");
+    expect(card.getByText(/The two signed-out rows count browsers/).textContent).toContain(
+      "of the 3 that opened the chat or used the sidebar or menu in the range"
+    );
+  });
+
+  // Round 4 (axe at 390px): ten tables scrolled sideways with nothing in them to take focus.
+  it("lets a keyboard scroll every table that scrolls sideways", () => {
+    show(signedOut());
+    const boxes = [...document.querySelectorAll<HTMLElement>(".overflow-x-auto")];
+    expect(boxes.length).toBeGreaterThanOrEqual(5);
+    for (const box of boxes) {
+      if (box.querySelector("button, a[href], input, select, textarea, [tabindex]")) continue;
+      expect(box.tabIndex, box.textContent!.slice(0, 40)).toBe(0);
+      expect(box.getAttribute("role")).toBe("region");
+      expect(box.getAttribute("aria-label")).toMatch(/, scrolls sideways$/);
+    }
+  });
+});
