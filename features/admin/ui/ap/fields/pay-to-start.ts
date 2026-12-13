@@ -405,7 +405,7 @@ const cards: FieldRegistry = {
     stat: "Count",
     per: "per finished survey",
     formula: { num: "Surveys finished" },
-    caveat: `A survey counts on the day it was finished. One a completed purchase on a pay-to-start page claimed is left out, and so are the team's own and our probes. ${PAID_VIEW} Market (step cards): ≈59.1% of starts, Riddle's median completion of quizzes with 16+ questions.`,
+    caveat: `A survey counts on the day it was finished. One a completed purchase on a pay-to-start page claimed is left out, and so are the team's own and our probes. ${PAID_VIEW} Market (step cards): ≈59.1% of starts, Riddle's median completion of Riddles with 16+ questions, every format together.`,
     tables: [T_SUBS, T_PREPAID, USERS],
     query: SQL(METRICS),
     related: ["pts.finish-rate", "pts.rpf", "pts.cpf"],
@@ -602,7 +602,7 @@ const cards: FieldRegistry = {
       num: "Survey starts each day, less those of people who paid to start first, times the funnel's share of that day's finishers",
     },
     caveat:
-      "As the Survey page counts starts: the team's runs and our probes are left out. A survey bought first on a pay-to-start page (retired 27 Nov 2026) is that purchase's, so its start comes off here; an unfinished one can't be tied to its purchase and stays. Each day's starts go to the pre-unlock page's funnel by its share of that day's finished surveys (all of them from 28 Oct 2026, none before 27 Oct). Market: ≈52.7% of visits, Riddle's median view → start of personality quizzes.",
+      "As the Survey page counts starts: the team's runs and our probes are left out. A survey bought first on a pay-to-start page (retired 27 Nov 2026) is that purchase's, so its start comes off here; an unfinished one can't be tied to its purchase and stays. Each day's starts go to the pre-unlock page's funnel by its share of that day's finished surveys (all of them from 28 Oct 2026, none before 27 Oct). Market: ≈52.7% of visits, Riddle's view-to-start rate of personality tests.",
     tables: [
       {
         source: "production",

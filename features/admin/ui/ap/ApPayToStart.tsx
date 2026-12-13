@@ -358,7 +358,8 @@ const STEP = "#c0b4e6";
 /**
  * Industry references for a step (Mark, 23 Oct: "Reference Conversion % that are market
  * standards"), each read from its source on 25 Oct 2026 (Littledata's re-read on 12 Dec 2026, when
- * its page had moved and published December's figures). Only sources that state their sample and
+ * its page had moved and published December's figures; Riddle's wording re-read on 13 Dec 2026:
+ * only its completion figures are medians). Only sources that state their sample and
  * definition; `of` is the step it is a share of ("visits": the funnel's visits). A rough frame:
  * none is a paid assessment like ours.
  */
@@ -377,7 +378,7 @@ const MARKET: Array<{
     of: "visits",
     ofLabel: "of visits",
     source:
-      "Riddle, State of Interactive Content 2026: personality tests, view → start (median). Short quizzes on publishers' pages.",
+      "Riddle, State of Interactive Content 2026: personality tests' view-to-start rate. Short tests on publishers' and brands' pages.",
     rough: true,
   },
   {
@@ -386,7 +387,7 @@ const MARKET: Array<{
     of: "Survey started",
     ofLabel: "of starts",
     source:
-      "Riddle, State of Interactive Content 2026: median completion of quizzes with 16+ questions. Ours has over 60.",
+      "Riddle, State of Interactive Content 2026: median completion of Riddles with 16+ questions, every format together (quizzes, polls, personality tests, forms, mini-games). Ours has over 60.",
     rough: true,
   },
   {
@@ -575,7 +576,7 @@ function StepCards({ funnels }: { funnels: PtsFunnel[] }) {
       <p className="m-0 text-xs leading-relaxed text-ap-muted">
         Each band narrows with the step&apos;s share of the funnel&apos;s visits, on a log scale
         (each tenfold drop narrows it by the same step), so the small steps stay visible; the
-        numbers beside it are exact. Market: industry medians, a rough frame only (≈: sources
+        numbers beside it are exact. Market: industry figures, a rough frame only (≈: sources
         further from a paid assessment like ours). Survey started and finished:{" "}
         <a
           href="https://www.riddle.com/blog/wp-content/uploads/2026/08/State-of-Interactive-Content-2026-by-Riddle.pdf"
@@ -585,7 +586,8 @@ function StepCards({ funnels }: { funnels: PtsFunnel[] }) {
         >
           Riddle, State of Interactive Content 2026
         </a>{" "}
-        (short quizzes on publishers&apos; pages). Paid:{" "}
+        (its view-to-start rate of personality tests, and its median completion of every format with
+        16+ questions, on publishers&apos; and brands&apos; pages). Paid:{" "}
         <a
           href="https://www.littledata.io/benchmarks/checkout-completion-rate"
           target="_blank"
