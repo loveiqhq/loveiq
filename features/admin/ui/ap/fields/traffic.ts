@@ -8,7 +8,7 @@ import { AI_HOST, inHogql, OWN_HOST, SEARCH_HOST } from "@features/admin/server/
 
 import type { FieldRegistry, FieldTable } from "./types";
 import { EMAIL_LINKS_TAGGED_FROM } from "@shared/emails/email-link";
-import { BOTS_WIDENED_FROM } from "@shared/http/bot-user-agent";
+import { BOTS_WIDENED_FROM, REAL_PAGE_LOADS_NOTE } from "@shared/http/bot-user-agent";
 import {
   LANDING_HERO_LAST_DAY,
   LANDING_HERO_RESTART_DAY,
@@ -662,7 +662,8 @@ const STAFF =
   "The team's own surveys (an @loveiq.org account, or one that used the team's test code) and our test runs are left out.";
 const VISITOR_NOTE =
   "Visitors are the visit log's: one per browser per day, counted by our server for everyone (cookie banner or not), from 15 Jun 2026." +
-  ` From ${BOTS_WIDENED_FROM} four more tools count as robots, not visitors: Google's URL inspection and research crawlers, Lighthouse and Claude-User. Visitors read slightly lower from that day; no person is left out.`;
+  ` From ${BOTS_WIDENED_FROM} four more tools count as robots, not visitors: Google's URL inspection and research crawlers, Lighthouse and Claude-User. Visitors read slightly lower from that day; no person is left out.` +
+  ` ${REAL_PAGE_LOADS_NOTE}`;
 const SPEND_NOTE =
   "Spend is Google Ads' only (Meta's isn't read), as Google Analytics imports it; the last day or two can still move.";
 const CONTRIB_NOTE =

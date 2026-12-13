@@ -18,3 +18,11 @@ export const BOT_UA_REGEX =
  * the deploy day: set it to the day the change reaches production.
  */
 export const BOTS_WIDENED_FROM = "4 Dec 2026";
+
+/**
+ * The day visits began to count only real page loads (proxy.ts, shouldCountVisit), and the line
+ * AP-Analytics writes under its visitor counts from then on. The deploy day, as above. Visits
+ * from before it that name one of our redirect domains as their referrer are left out in ap_facts.
+ */
+export const REAL_PAGE_LOADS_FROM = "13 Dec 2026";
+export const REAL_PAGE_LOADS_NOTE = `From ${REAL_PAGE_LOADS_FROM} only real page loads count as visits. Scanners, file fetches and fetches that claim to come from our redirect domains (loveiq.de and others) don't, so visitors read lower from that day. Earlier visits that claim one of those domains are left out too.`;
