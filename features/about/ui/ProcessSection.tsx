@@ -240,7 +240,11 @@ const OrbitalDiagram: FC = () => {
   ];
 
   return (
-    <div className="relative mx-auto h-[400px] w-[568px] max-w-full">
+    // The spinning pills reach 226px from the centre, so on phones the whole diagram shrinks to stay on screen.
+    <div
+      data-testid="orbit-diagram"
+      className="relative mx-auto h-[400px] w-[568px] max-w-full max-[480px]:h-[355px] max-[480px]:scale-[0.78] max-[375px]:h-[300px] max-[375px]:scale-[0.67]"
+    >
       {/* Gradient blur background with pulse */}
       <div
         className="pointer-events-none absolute left-1/2 top-1/2 h-[400px] w-[400px] -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full blur-[100px]"
@@ -452,7 +456,8 @@ const ProcessSection: FC = () => {
   ];
 
   return (
-    <section id="process" className="bg-white px-6 py-16 md:py-24">
+    // overflow-x-clip: the spinning squares' corners are invisible but would still widen the page.
+    <section id="process" className="overflow-x-clip bg-white px-6 py-16 md:py-24">
       <div className="content-shell flex flex-col gap-16 lg:flex-row lg:items-start lg:gap-24">
         {/* Left side - Heading + Orbital */}
         <div className="flex flex-col gap-14 lg:w-[568px]">
