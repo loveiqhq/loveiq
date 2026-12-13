@@ -250,12 +250,15 @@ export function shouldCountSurveyView(request: NextRequest): boolean {
 }
 
 /**
- * Safari before 16.4, on a Mac or an iPhone: the one browser still met that sends no fetch
- * metadata (`sec-fetch-dest`), so its page load is read from its Accept header instead and
- * old iPhones still count (8 of PostHog's 3,126 sessions in the 30 days to 13 Dec 2026).
- * Chrome, Edge and Firefox, on any phone, are never this Safari.
+ * WebKit before 16.4: the one engine still met that sends no fetch metadata (`sec-fetch-dest`),
+ * so its page load is read from its Accept header instead and old iPhones still count (8 of
+ * PostHog's 3,126 sessions in the 30 days to 13 Dec 2026). On an iPhone or iPad every browser is
+ * WebKit, whatever it calls itself (Chrome, Edge, Firefox, and the apps' own views: Instagram,
+ * Facebook, TikTok, which name no Safari), so its iOS version decides. Elsewhere only Safari is.
  */
-function isSafariBefore164(ua: string): boolean {
+function isWebKitBefore164(ua: string): boolean {
+  const ios = /\((?:iPhone|iPad|iPod)\b[^)]*\bOS (\d+)(?:_(\d+))?/.exec(ua);
+  if (ios) return Number(ios[1]) * 100 + Number(ios[2] ?? 0) < 1604;
   if (/Chrome|CriOS|FxiOS|EdgiOS|Edg/.test(ua)) return false;
   const v = /Version\/(\d+)\.?(\d*).*Safari/.exec(ua);
   return v !== null && Number(v[1]) * 100 + Number(v[2]) < 1604;
@@ -320,12 +323,12 @@ export function shouldCountVisit(request: NextRequest): boolean {
   if (request.headers.get("sec-purpose")?.includes("prefetch")) return false;
   const ua = request.headers.get("user-agent") || "";
   const dest = request.headers.get("sec-fetch-dest");
-  // A browser names its own page load (sec-fetch-dest: document); only Safari before 16.4
+  // A browser names its own page load (sec-fetch-dest: document); only WebKit before 16.4
   // can't, so its Accept header stands in. A script that merely asks for HTML is no visitor.
   const isDocument =
     dest === "document" ||
     (dest === null &&
-      isSafariBefore164(ua) &&
+      isWebKitBefore164(ua) &&
       (request.headers.get("accept") || "").includes("text/html"));
   if (!isDocument) return false;
   // Our own site checks are not visitors (shared/http/probe-cookie.ts): they open the

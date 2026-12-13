@@ -1098,6 +1098,30 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     );
   });
 
+  it("reads Accept: text/html for any browser on an iPhone or iPad before iOS 16.4: all are WebKit", () => {
+    // Apps' own views name no Safari (Instagram, Facebook, TikTok); Chrome and Edge on an iPhone
+    // are WebKit too. None sends fetch metadata before iOS 16.4 (round 4, 13 Dec 2026).
+    for (const ua of [
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 15_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 243.1.0.14.111 (iPhone13,3; iOS 15_5; en_US; en-US; scale=3.00; 1170x2532; 382468104)",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_1_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/20B110 [FBAN/FBIOS;FBDV/iPhone12,1;FBMD/iPhone;FBSN/iOS;FBSV/16.1.2;FBSS/2;FBID/phone;FBLC/de_DE;FBOP/5]",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 15_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_25.1.1 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/en Region/US",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/120.0.2210.150 Version/16.0 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/112.0.5615.46 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPad; CPU OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(true);
+    // From 16.4 they name their page load, so a bare Accept is a script's.
+    expect(
+      shouldCountVisit(
+        makeVisitRequest({
+          dest: null,
+          accept: HTML,
+          ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/112.0.5615.46 Mobile/15E148 Safari/604.1",
+        })
+      )
+    ).toBe(false);
+  });
+
   it("does not count a script that only asks for HTML, whatever browser it names", () => {
     for (const ua of [
       "TestAgent/1.0",
@@ -1105,9 +1129,10 @@ describe("proxy — consent-independent daily unique-visit count", () => {
       "Go-http-client/1.1",
       CHROME,
       "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Mobile/15E148 Safari/604.1",
-      // Android's web view writes Version/4.0, but it is Chrome; Edge on an iPhone is not Safari.
+      // Android's web view writes Version/4.0, but it is Chrome.
       "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36",
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/120.0.2210.150 Version/16.0 Mobile/15E148 Safari/604.1",
+      // An app's own view on iOS 16.4 or later sends fetch metadata, as Safari does.
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21C62 Instagram 312.0.0.32.112 (iPhone14,5; iOS 17_2; en_US; en; scale=3.00; 1170x2532; 556079525)",
     ])
       expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(false);
     // The same browser counts when it names its page load.
