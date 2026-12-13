@@ -275,6 +275,22 @@ describe("get_business_numbers counts as the AP-Analytics dashboard does", () =>
     expect(text).toContain("Survey 2.0's last guide card");
   });
 
+  it("prints the scorecard as the dashboard's scorecard writes it: ROAS to two decimals", async () => {
+    const { text } = await call({ since: "2026-10-13", until: "2026-10-15" });
+    const link = /https:\/\/www\.loveiq\.org\/admin\/ap\/assessment-a\?\S+/.exec(text)![0];
+    const res = await dashboardGet(
+      new Request(`http://localhost/api/admin/ap/assessment${new URL(link).search}`)
+    );
+    const { scorecard } = (await res.json()) as {
+      scorecard: Array<{ label: string; unit: "ratio"; value: number | null }>;
+    };
+    // The sale's €29.99 over the €40 of spend: the page shows 0.75, never 0.7.
+    const roas = scorecard.find((r) => r.label === "ROAS")!;
+    expect(roas.value).toBeCloseTo(29.99 / 40, 6);
+    expect(text).toContain(`ROAS ${fmt("ratio", roas.value, 2)}: `);
+    expect(text).toContain("ROAS 0.75: ");
+  });
+
   it("prints every headline figure as the dashboard's own route returns it for the link", async () => {
     const { text } = await call({ since: "2026-10-13", until: "2026-10-15" });
     const link = /https:\/\/www\.loveiq\.org\/admin\/ap\/assessment-a\?\S+/.exec(text)![0];
