@@ -309,6 +309,22 @@ describe("ApPayToStart", () => {
       .map((li) => li.textContent);
     expect(freeItems[1]).toBe("Survey started\u00a0500 8.3%Market ≈52.7% of visits");
     expect(freeItems[2]).toBe("Survey finished\u00a0300 5.0%Market ≈59.1% of starts · here 60.0%");
+    // As Riddle words them (round 4, 13 Dec 2026): its view-to-start rate is no median, and its
+    // 59.1% is every format with 16+ questions, not quizzes only.
+    const source = (re: RegExp) => within(free).getByText(re).getAttribute("title") ?? "";
+    expect(source(/≈52\.7% of visits/)).toBe(
+      "Riddle, State of Interactive Content 2026: personality tests' view-to-start rate. Short tests on publishers' and brands' pages."
+    );
+    expect(source(/≈59\.1% of starts/)).toContain(
+      "median completion of Riddles with 16+ questions, every format together"
+    );
+    expect(FIELDS["pts.step-started"]!.caveat).toContain(
+      "≈52.7% of visits, Riddle's view-to-start rate of personality tests."
+    );
+    expect(FIELDS["pts.completions"]!.caveat).toContain(
+      "≈59.1% of starts, Riddle's median completion of Riddles with 16+ questions, every format together."
+    );
+    expect(screen.getByText(/Market: industry figures, a rough frame only/)).toBeTruthy();
     expect(within(card).getByText("€121.66")).toBeTruthy();
     expect(within(card).getByText("€0.217")).toBeTruthy();
     // Only the funnel's name on the card (Marcus, 23 Oct): off is dimmed, dashed and named.

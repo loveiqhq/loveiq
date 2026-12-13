@@ -480,6 +480,46 @@ describe("one email over a range", () => {
     expect(statOf(def("survey_paused"), read(data), "2026-10-10", "2026-10-20", "b").sent).toBe(1);
   });
 
+  it("caps a version's opens, clicks and complaints from its daily counts at the emails it delivered", () => {
+    // Invite's version B (round 4, 13 Dec 2026): 1 delivered and 2 opens read "Opened 200.0%".
+    // A daily count counts events, so one reader opening twice counts twice.
+    const data = empty();
+    const t = (arm: string, event: string, n: number) => ({
+      experiment: "invite",
+      arm,
+      day: "2026-12-01",
+      event,
+      n,
+    });
+    data.tallies = [
+      t("a", "sent", 4),
+      t("a", "delivered", 4),
+      t("a", "opened", 1),
+      t("b", "sent", 1),
+      t("b", "delivered", 1),
+      t("b", "opened", 2),
+      t("b", "clicked", 3),
+      t("b", "complained", 2),
+    ];
+    const r = read(data);
+    expect(statOf(def("invite"), r, "2026-11-20", "2026-12-12", "b")).toMatchObject({
+      delivered: 1,
+      openBase: 1,
+      opened: 1,
+      clicked: 1,
+      complained: 1,
+    });
+    // The email as a whole: each version capped, then added, so B's second open is no A reader's.
+    expect(statOf(def("invite"), r, "2026-11-20", "2026-12-12")).toMatchObject({
+      sent: 5,
+      delivered: 5,
+      openBase: 5,
+      opened: 2,
+      clicked: 1,
+      complained: 1,
+    });
+  });
+
   it("counts survey paused from its daily counts to 18 Oct 2026, then each send from its log, one kept without events in no share", () => {
     const data = empty();
     const t = (day: string, event: string, n: number) => ({

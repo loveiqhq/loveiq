@@ -29,6 +29,12 @@ describe("signInUrl: a signed-out admin page opens the sign-in page, then comes 
   it("does nothing off the admin", () => {
     expect(signInUrl("Unauthorized.", { pathname: "/report/x", search: "" })).toBeNull();
   });
+  // Round 4, 13 Dec 2026: the page's #section went missing through the sign-in.
+  it("keeps the page's section on the sign-in page, which carries it on", () => {
+    expect(signInUrl("Unauthorized.", { ...here, hash: "#returns" })).toBe(
+      "/admin/login?next=%2Fadmin%2Fap%2Fassessment-a%2Freport%3Fperiod%3D7d#returns"
+    );
+  });
 });
 
 describe("useAdminFetch", () => {

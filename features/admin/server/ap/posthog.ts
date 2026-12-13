@@ -10,14 +10,25 @@
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
-import { SURVEY_SHEET_IDS, type SurveySheetId } from "@features/survey/surveySheets";
 import { hogqlTable } from "@features/ux-review/server/review";
 import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 
 import { windowOf } from "./filters";
 import { AI_HOST, inHogql, OWN_HOST, SEARCH_HOST } from "./referrers";
+import { AP_SHEET_IDS, MISS_OUT_SHEET, type ApSheetId } from "./sheet-days";
 import { teamUserIds } from "./team";
+
+// The sheets' ids and days live in sheet-days.ts, where the browser reads them without this file's
+// server code; this file's readers still find them here.
+export {
+  AP_SHEET_IDS,
+  MISS_OUT_SHEET,
+  SHEET_FIRST_DAYS,
+  SHEET_LAST_DAYS,
+  SHEETS_FROM,
+  type ApSheetId,
+} from "./sheet-days";
 
 export const POSTHOG_FROM = "2026-08-23";
 const HOST = "www.loveiq.org";
@@ -469,48 +480,6 @@ export async function fetchSurveyIntroClicks(
   };
 }
 
-/**
- * The first day a sheet between the survey's questions opened on the live site: the opt-in's
- * miss-out sheet on 16 Nov 2026 (Mark's six followed on 17 Nov, the expert's and State of
- * Desire's on 18 Nov).
- */
-export const SHEETS_FROM = "2026-11-16";
-
-/**
- * The opt-in's "Sure you want to miss out?" sheet (features/survey/optInSheet.ts): AP's seventh
- * sheet. It has no switch (always on) and its own events, survey_optin_sheet_shown and
- * survey_optin_sheet_closed, whose `outcome` "yes" is its tap.
- */
-export const MISS_OUT_SHEET = "missOut";
-
-/** The sheets AP reads: Mark's six (features/survey/surveySheets.ts) and the miss-out sheet. */
-export type ApSheetId = SurveySheetId | typeof MISS_OUT_SHEET;
-export const AP_SHEET_IDS: readonly ApSheetId[] = [...SURVEY_SHEET_IDS, MISS_OUT_SHEET];
-
-/**
- * Each sheet's first day on the live site (Berlin), from its switch's switch-on in system_flags
- * (the miss-out sheet has no switch: its release). A range that starts earlier counts it from then.
- */
-export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
-  science: "2026-11-17",
-  trustpilot: "2026-11-17",
-  expert: "2026-11-18",
-  halfway: "2026-11-17",
-  desire: "2026-11-18",
-  reportMap: "2026-11-17",
-  [MISS_OUT_SHEET]: SHEETS_FROM,
-};
-
-/**
- * The last day (Berlin) each sheet that opens for nobody now opened on the live site, from
- * PostHog's last survey_sheet_shown: the halfway sheet, taken out for everyone on 26 Nov 2026
- * (RETIRED_SHEETS), and the report map, which tells what €1.99 opens and stopped when every reader
- * began to choose a price (#967, 9 Dec 2026). A range from the next day has nothing of them.
- */
-export const SHEET_LAST_DAYS: Readonly<Partial<Record<ApSheetId, string>>> = {
-  halfway: "2026-11-26",
-  reportMap: "2026-12-09",
-};
 const isApSheetId = (value: unknown): value is ApSheetId =>
   typeof value === "string" && (AP_SHEET_IDS as readonly string[]).includes(value);
 

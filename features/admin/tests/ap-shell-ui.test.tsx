@@ -6,7 +6,8 @@
  * The design's boards still draw a centred 1160px column, so a design sync must not bring the
  * cap back.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import postcss from "postcss";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -23,6 +24,7 @@ vi.mock("@features/admin/ui/ap/field-info", () => ({
 }));
 
 import ApShell from "@features/admin/ui/ap/ApShell";
+import { readAppCss } from "@shared/testing/read-app-css";
 import { RangeLine } from "@features/admin/ui/ap/kit";
 import { activeKey, NAV } from "@features/admin/ui/ap/nav";
 
@@ -100,4 +102,66 @@ it("puts the page beside the sidebar with no width cap and no centring", () => {
   for (const cls of [...between, main.className]) {
     expect(cls).not.toMatch(/(^|\s)(mx-auto|max-w-\S+)/);
   }
+});
+
+// Round 4, 13 Dec 2026: the phone menu stayed open on Escape.
+it("closes the phone menu on Escape, from inside it or from its button, and goes back to the button", () => {
+  render(
+    <ApShell>
+      <p>Figures</p>
+    </ApShell>
+  );
+  const button = screen.getByRole("button", { name: "Menu" });
+  fireEvent.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  fireEvent.keyDown(screen.getByRole("navigation", { name: "AP-Analytics" }), { key: "Escape" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(button).toHaveTextContent("Menu");
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+  fireEvent.keyDown(button, { key: "Escape" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+});
+
+/** The declarations of `selector` in the app's CSS, inside `media` or at the top level. */
+function declsOf(selector: string, media?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  postcss.parse(readAppCss()).walkRules((rule) => {
+    const parent = rule.parent as postcss.AtRule | undefined;
+    const inMedia = parent?.type === "atrule" ? parent.params : undefined;
+    if (rule.selector !== selector || inMedia !== media) return;
+    rule.walkDecls((d) => {
+      out[d.prop] = d.value;
+    });
+  });
+  return out;
+}
+
+// Round 4, 13 Dec 2026, every AP page: fields at 12-15px on phones (iOS zooms into them), the
+// sidebar search's placeholder at 2.3:1, Safari's selects half the date fields' height, and the
+// site's smooth scrolling kept for readers who ask for less motion.
+it("gives AP's fields 16px on phones, a readable placeholder and a select at its fields' height", () => {
+  render(
+    <ApShell>
+      <p>Figures</p>
+    </ApShell>
+  );
+  expect(screen.getByRole("main").closest(".ap-shell")).not.toBeNull();
+  expect(declsOf(".ap-shell :is(input, select, textarea)", "(max-width: 639px)")).toEqual({
+    "font-size": "16px",
+  });
+  expect(declsOf(".ap-shell ::placeholder")).toEqual({
+    color: "rgb(var(--ap-muted))",
+    opacity: "1",
+  });
+  expect(declsOf(".ap-shell select")).toMatchObject({
+    appearance: "none",
+    "padding-right": "34px",
+  });
+  expect(declsOf(":where(.ap-shell) :is(input, select, textarea)")).toEqual({
+    "max-width": "100%",
+  });
+  expect(declsOf("html", "(prefers-reduced-motion: reduce)")).toEqual({
+    "scroll-behavior": "auto",
+  });
 });

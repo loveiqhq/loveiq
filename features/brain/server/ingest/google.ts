@@ -208,20 +208,26 @@ async function adsCampaignsByDay(
   return byDay;
 }
 
-/** A day chunk's two breakdowns, as stored. */
-type Breakdowns = { channels?: unknown; ads_campaigns?: unknown };
+/** A day chunk's two breakdowns and its ad figures, as stored. */
+type Breakdowns = {
+  channels?: unknown;
+  ads_campaigns?: unknown;
+  ad_cost?: unknown;
+  ad_clicks?: unknown;
+  ad_impressions?: unknown;
+};
 
 /**
- * The breakdowns the day chunks already hold, from `fromDay` on, for a run that could not read
- * one of them. Empty when they cannot be read: the day then goes without, which reads as
- * unknown, never as zero.
+ * The breakdowns and ad figures the day chunks already hold, from `fromDay` on, for the days a
+ * run's answers leave out. Empty when they cannot be read: the day then goes without, which
+ * reads as unknown, never as zero.
  */
 async function storedBreakdowns(fromDay: string | undefined): Promise<Map<string, Breakdowns>> {
   const kept = new Map<string, Breakdowns>();
   if (!fromDay) return kept;
   try {
     const res = await supabaseFetch(
-      `/rest/v1/brain_chunk?select=day:meta->>day,channels:meta->channels,ads_campaigns:meta->ads_campaigns&source=eq.ga4&meta->>grain=eq.day&period_end=gte.${fromDay}&order=period_end.asc&limit=1000`
+      `/rest/v1/brain_chunk?select=day:meta->>day,channels:meta->channels,ads_campaigns:meta->ads_campaigns,ad_cost:meta->ad_cost,ad_clicks:meta->ad_clicks,ad_impressions:meta->ad_impressions&source=eq.ga4&meta->>grain=eq.day&period_end=gte.${fromDay}&order=period_end.asc&limit=1000`
     );
     const rows = res.ok ? ((await res.json()) as Array<Breakdowns & { day?: unknown }>) : null;
     if (!Array.isArray(rows)) throw new Error(`status ${res.status}`);
@@ -821,26 +827,41 @@ export async function ingestGa4(
         (r.metricValues ?? []).map((m) => num(m.value))
       );
   }
-  const allDays = [...new Set([...trafficByDay.keys(), ...ads.keys()])].sort();
-
   /**
-   * A BREAKDOWN THIS RUN COULD NOT READ KEEPS WHAT THE DAY ALREADY HOLDS.
+   * WHAT GOOGLE'S ANSWERS LEAVE OUT KEEPS WHAT THE DAY ALREADY HOLDS.
    *
-   * `meta` is replaced whole on every write, so one failed request would strip the channel or
-   * campaign table from every day in the window, and for good from a day that leaves the
-   * window while the failure lasts. Read back only when something failed.
+   * `meta` is replaced whole on every write. A request that failed would strip its breakdown
+   * from every day in the window; one that came back empty or short without failing strips the
+   * days it left out (13 Dec 2026, 17:22 UTC: every day's ad spend gone for one 15-minute cycle,
+   * the run logged as a success), and a covered day without its spend reads as EUR 0. So every
+   * run reads the stored copy, and a day an answer left out keeps its spend and breakdowns, with
+   * a warning. ponytail: a day whose spend Google later takes back keeps its last figure until it
+   * leaves the window; read Google Ads' own cost beside GA4's if that ever matters.
    */
   const campaignDays = await adsRead;
-  const kept =
-    channelDays && campaignDays
-      ? new Map<string, Breakdowns>()
-      : await storedBreakdowns(allDays[0]);
+  const kept = await storedBreakdowns(windowFrom);
+  const keptDays: Record<"ad_cost" | "channels" | "ads_campaigns", string[]> = {
+    ad_cost: [],
+    channels: [],
+    ads_campaigns: [],
+  };
+  for (const [day, s] of kept) {
+    const [cost, clicks, impressions] = [s.ad_cost, s.ad_clicks, s.ad_impressions].map(
+      (v) => Number(v) || 0
+    );
+    if (ads.has(day) || !(cost || clicks || impressions)) continue;
+    ads.set(day, { cost: cost!, clicks: clicks!, impressions: impressions!, campaigns: new Map() });
+    keptDays.ad_cost.push(day);
+  }
+  const allDays = [...new Set([...trafficByDay.keys(), ...ads.keys()])].sort();
 
   for (const day of allDays) {
     const metrics = trafficByDay.get(day) ?? [];
     const [sessions = 0, users = 0, newUsers = 0, , engaged = 0] = metrics;
-    const channels = channelDays ? channelDays.get(day) : kept.get(day)?.channels;
-    const campaigns = campaignDays ? campaignDays.get(day) : kept.get(day)?.ads_campaigns;
+    const channels = channelDays?.get(day) ?? kept.get(day)?.channels;
+    const campaigns = campaignDays?.get(day) ?? kept.get(day)?.ads_campaigns;
+    if (channelDays && !channelDays.has(day) && channels) keptDays.channels.push(day);
+    if (campaignDays && !campaignDays.has(day) && campaigns) keptDays.ads_campaigns.push(day);
     const ad = ads.get(day);
     // Skip only a day that is empty on BOTH counts — no traffic and no spend.
     if (!sessions && !users && !ad) continue;
@@ -886,6 +907,13 @@ export async function ingestGa4(
       updated_at: stampedAt,
       period_end: day,
     });
+  }
+
+  if (Object.values(keptDays).some((d) => d.length > 0)) {
+    logger.warn(
+      keptDays,
+      "brain-ingest ga4: Google's answers left out days the stored copy holds; those days keep it"
+    );
   }
 
   const windowStart = isoDaysAgo(windowDays);

@@ -84,7 +84,7 @@ export async function GET(request: Request) {
         }),
         fetchSearchAiLandings(filters.from, filters.to, [...AI_SOURCES]).catch(postHogFailed),
         fetchGlossary(filters.from, filters.to).catch(postHogFailed),
-        Promise.resolve(liveRows("search_console_daily", filters.from, filters.to))
+        Promise.resolve(liveRows("search_console_query_daily", filters.from, filters.to))
           .then((rows) => (rows ? { rows } : { why: "Search Console could not be read." }))
           .catch((err: unknown) => {
             logger.warn({ err }, "AP traffic: Search Console unavailable");

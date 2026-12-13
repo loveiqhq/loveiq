@@ -63,7 +63,10 @@ export default function AdminLoginForm() {
         next?: string;
       } | null;
       if (res.ok && body?.next) {
-        window.location.assign(body.next);
+        // The page's #section too: a link to one came through the sign-in without it (round 4).
+        window.location.assign(
+          body.next.includes("#") ? body.next : `${body.next}${window.location.hash}`
+        );
         return;
       }
       setStatus("error");
@@ -106,7 +109,7 @@ export default function AdminLoginForm() {
               autoComplete="current-password"
               // 16px on phones: iOS Safari zooms into a focused field under 16px, and this one
               // is focused on load, so the page opened zoomed with the card cut off.
-              className="min-h-11 w-full rounded-lg border border-ap-ink/[0.18] bg-white px-3 font-sans text-base font-normal text-ap-ink placeholder:text-ap-quiet sm:text-sm"
+              className="min-h-11 w-full rounded-lg border border-ap-ink/[0.18] bg-white px-3 font-sans text-base font-normal text-ap-ink placeholder:text-ap-muted sm:text-sm"
             />
           </label>
 

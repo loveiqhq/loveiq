@@ -2,7 +2,7 @@
 
 import type { Table } from "@features/admin/server/ap/common";
 import { fmt, lowerFirst } from "@features/admin/server/ap/format";
-import { AP_SHEET_IDS } from "@features/admin/server/ap/posthog";
+import { AP_SHEET_IDS } from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
 

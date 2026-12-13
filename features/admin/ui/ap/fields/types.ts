@@ -17,6 +17,11 @@ export interface FieldTable {
   filters: string;
   /** What to know about this table for this figure. */
   watch?: string;
+  /**
+   * Why the catalog and the explorer don't have it, where they don't (the switches: the team's
+   * copy leaves system_flags out). The card then links to neither, and says this instead.
+   */
+  unlisted?: string;
 }
 
 export interface FieldDef {
@@ -40,9 +45,10 @@ export interface FieldDef {
   /**
    * The query behind it, checked against the page's own figure: SQL on the production database,
    * HogQL on PostHog, GAQL on Google Ads, or the GA4 Data API request. `:from` and `:to` are the
-   * range's first and last Berlin days (bare, or inside quotes), `:grain` its day/week/month and
-   * `:team_visits` the team's own PostHog visits (`IN :team_visits`): the card writes them in
-   * (fillRange), so a copied query runs as it is.
+   * range's first and last Berlin days (bare, or inside quotes), `:grain` its day/week/month,
+   * `:team_visits` the team's own PostHog visits (`IN :team_visits`) and `:question` the
+   * question the page shows (Info's `question`): the card writes them in (fillRange), so a copied
+   * query runs as it is.
    */
   query: { lang: "SQL" | "HogQL" | "GAQL" | "GA4"; text: string };
   /** Other fields' keys, opened in the same card. */

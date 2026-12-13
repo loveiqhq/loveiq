@@ -30,6 +30,7 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
 vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
 
+import { addDays } from "@features/admin/server/ap/days";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import type { PtsPayload } from "@features/admin/server/ap/pay-to-start";
 import {
@@ -1300,5 +1301,32 @@ describe("the landing cards' words", () => {
     expect(block.textContent).not.toMatch(/Version B's/);
     expect(LANDING_FIELDS["landing.hero-video"]!.what).toContain("the control, A, of #10 and #12");
     cleanup();
+  });
+});
+
+// Round 4's numbers check (13 Dec 2026): the #10 cards still counted 26 Nov 2026, a day the
+// page reads in neither test (C took B's half early that morning).
+describe("the landing cards' PostHog runs", () => {
+  it("give each day the test the page reads it in, and 26 Nov 2026 none", () => {
+    const pageRun = (day: string) =>
+      LANDING_TESTS.find((t) => day >= t.from && day <= (t.to ?? "9999-12-31"))?.code.replace(
+        " · ",
+        " "
+      ) ?? "";
+    const cards = Object.entries(LANDING_FIELDS).filter(([, d]) =>
+      /toDateTime\('\d{4}-\d{2}-\d{2}', 'Europe\/Berlin'\), '#10'/.test(d.query.text)
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    for (const [k, d] of cards) {
+      const branches = [
+        ...d.query.text.matchAll(
+          />= toDateTime\('(\d{4}-\d{2}-\d{2})', 'Europe\/Berlin'\), '([^']*)'/g
+        ),
+      ].map(([, from, run]) => [from!, run!] as const);
+      const cardRun = (day: string) => branches.find(([from]) => day >= from)?.[1] ?? "";
+      for (let day = "2026-10-01"; day <= "2026-12-31"; day = addDays(day, 1))
+        expect(cardRun(day), `${k} on ${day}`).toBe(pageRun(day));
+      expect(cardRun("2026-11-26"), k).toBe("");
+    }
   });
 });

@@ -13,7 +13,8 @@
  *   team's own tests in (fetchNoReader).
  * - Resend's daily tallies (email_experiment_event, per test version), for an email no reader can
  *   be named for (share, invite; survey paused until 18 Oct 2026): an event counts on its own
- *   day, the team's own tests are in, and a reader clicking twice counts twice.
+ *   day, the team's own tests are in, and a reader clicking twice counts twice, so each
+ *   version's opens, clicks and complaints are capped at the emails it delivered.
  * The tallies of Survey done, the receipts, share and invite also hold staging's test emails
  * (staging sends through the same Resend account: on 3 Nov, 22 sent = 10 here + 12 on staging),
  * so those emails are counted from EMAIL_TAGS_FROM, per reader, and not before.
@@ -493,19 +494,41 @@ export function statOf(d: EmailDef, r: Reading, from: string, to: string, versio
   }
   const td = tallyDays(d, from, to);
   if (td) {
+    // A tally counts events, not emails: a reader's second open or click counts again. Each
+    // version's are at most the emails it delivered (Invite's B read 2 opens of 1): a ceiling,
+    // as the tallies name no email to count once.
+    const arms = new Map<
+      string,
+      Record<"delivered" | "openBase" | "opened" | "clicked" | "complained", number>
+    >();
     for (const t of r.data.tallies) {
       if (t.experiment !== d.tally!.experiment || !within(t.day, td.from, td.to)) continue;
       if (version !== undefined && t.arm !== version) continue;
+      const a = arms.get(t.arm) ?? {
+        delivered: 0,
+        openBase: 0,
+        opened: 0,
+        clicked: 0,
+        complained: 0,
+      };
+      arms.set(t.arm, a);
       if (t.event === "sent") {
         s.sent += t.n;
         s.kept += t.n;
       } else if (t.event === "delivered") {
-        s.delivered += t.n;
-        if (t.day >= OPENS_FROM) s.openBase += t.n;
+        a.delivered += t.n;
+        if (t.day >= OPENS_FROM) a.openBase += t.n;
       } else if (t.event === "bounced") s.bounced += t.n;
-      else if (t.event === "opened") s.opened += t.n;
-      else if (t.event === "clicked") s.clicked += t.n;
-      else if (t.event === "complained") s.complained += t.n;
+      else if (t.event === "opened") a.opened += t.n;
+      else if (t.event === "clicked") a.clicked += t.n;
+      else if (t.event === "complained") a.complained += t.n;
+    }
+    for (const a of arms.values()) {
+      s.delivered += a.delivered;
+      s.openBase += a.openBase;
+      s.opened += Math.min(a.opened, a.openBase);
+      s.clicked += Math.min(a.clicked, a.delivered);
+      s.complained += Math.min(a.complained, a.delivered);
     }
   }
   // Unsubscribes by the campaign of the link, on the days the email itself is counted.

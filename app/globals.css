@@ -73,6 +73,13 @@ html {
   text-size-adjust: 100%;
 }
 
+/* An anchor jump glides, except for anyone who asks for less motion (round 4, 13 Dec 2026). */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 body {
   margin: 0;
   min-height: 100%;
@@ -4152,4 +4159,33 @@ body {
   html:has([data-survey-footer]) {
     scroll-padding-bottom: calc(var(--liq-consent-h, 0px) + 112px);
   }
+}
+
+/* AP-Analytics' form fields (features/admin/ui/ap/ApShell.tsx), every page's in one place
+   (round 4, 13 Dec 2026). Under 640px a field is 16px: iOS Safari zooms into a focused field under
+   16px, and the filter bar's, the tables' filters, the explorer's and Coach studio's were 12-15px.
+   A placeholder reads 4.5:1 (the browser's grey read 2.3:1 on the sidebar's search). A select
+   draws its own chevron: Safari draws a native one about 22px tall whatever its min-height, so the
+   filter bar's selects sat half the height of the 44px date fields beside them. */
+@media (max-width: 639px) {
+  .ap-shell :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}
+.ap-shell ::placeholder {
+  color: rgb(var(--ap-muted));
+  opacity: 1;
+}
+/* No field wider than its box (the 16px text and the chevron's room took a few past it at 320px);
+   :where() keeps a field's own max-width class in charge. */
+:where(.ap-shell) :is(input, select, textarea) {
+  max-width: 100%;
+}
+.ap-shell select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%236b6678' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 12px center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  padding-right: 34px;
 }

@@ -427,5 +427,16 @@ describe("the Survey 2.0 test's info cards", () => {
     expect(finishing).toMatch(
       /q1\.direction = 'forward' AND q1\.answered\s+AND q1\.question_index = 0/
     );
+    // Finished as the page counts it (round 4, 13 Dec 2026: page 93, card 92): its survey
+    // submitted, even if the step that says so was lost, as fetchSteps reads the submissions.
+    expect(finishing.replace(/\s+/g, " ")).toContain(
+      "(so.finished AND so.last_at < b.until_ts) OR sub.done AS finished"
+    );
+    expect(finishing.replace(/\s+/g, " ")).toContain(
+      "x.session_id::text = a.session_id::text AND x.status = 'completed' AND x.created_date_time >= greatest(TIMESTAMPTZ"
+    );
+    expect(finishing.replace(/\s+/g, " ")).toContain(
+      "AND ((so.finished AND so.last_at < b.until_ts) OR sub.done OR (a.left_at IS NOT NULL"
+    );
   });
 });

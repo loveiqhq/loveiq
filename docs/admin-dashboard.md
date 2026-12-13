@@ -115,7 +115,9 @@ visits (a `utm_source` of chatgpt.com or another AI name, or a referrer matching
 visits (`SEARCH_HOST`) from the visit log by host, with the survey starts and finishes of the same
 hosts; the landing pages of those visits from PostHog (the log keeps no page); AI-robot fetches per
 page and robot per week from `ai_robot_fetch` (never a visit); Google searches from the Search Console
-reader (`search_console_daily`); and a KPI line of AI visits and robot fetches per week. Referrers and
+reader per day and search (`search_console_query_daily`: a search that showed several of our pages
+counts once, as Search Console counts it; `search_console_daily` keeps the page too); and a KPI line
+of AI visits and robot fetches per week. Referrers and
 robot fetches are counted from 10:57 on 4 Dec 2026, so the KPI line's two rates are over whole days
 from 5 Dec 2026. An untagged ChatGPT visit with no referrer reads as Direct and is not guessed. The
 Glossary block beside it reads PostHog's `$pageview` on `/glossary/<term>` (the visit log keeps no

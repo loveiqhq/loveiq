@@ -11,16 +11,17 @@ interface UseAdminFetchResult<T> {
 
 /**
  * Where a signed-out admin page goes: the sign-in page, saying so when the session went idle, and
- * back to this page after. Null off the admin.
+ * back to this page after, to its #section too (the sign-in page carries it on). Null off the
+ * admin.
  */
 export function signInUrl(
   error: string | undefined,
-  here: { pathname: string; search: string }
+  here: { pathname: string; search: string; hash?: string }
 ): string | null {
   if (!here.pathname.startsWith("/admin")) return null;
   const idle = /idle/i.test(error ?? "");
   const next = encodeURIComponent(`${here.pathname}${here.search}`);
-  return `/admin/login?${idle ? "error=idle_timeout&" : ""}next=${next}`;
+  return `/admin/login?${idle ? "error=idle_timeout&" : ""}next=${next}${here.hash ?? ""}`;
 }
 
 export function useAdminFetch<T>(
