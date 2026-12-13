@@ -102,6 +102,7 @@ import {
   isPayToStartPage,
   payToStartOfferOf,
   proxy,
+  REDIRECT_DOMAINS,
   shouldCountSurveyView,
   shouldCountVisit,
 } from "@/proxy";
@@ -109,6 +110,7 @@ import { renderBrandHeader } from "@shared/emails/shared";
 import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 import logger from "@shared/observability/logger";
 import { reportingDay } from "@shared/time/reporting-day";
+import { stageConfig } from "@/infra/lib/config";
 
 function makeNextRequest(
   url = "http://localhost:3000/",
@@ -1044,6 +1046,7 @@ describe("proxy — consent-independent daily unique-visit count", () => {
       liqDv?: string;
       liqDs?: string;
       cookie?: string;
+      referer?: string;
     } = {}
   ) {
     const url = `http://localhost:3000${opts.path ?? "/"}`;
@@ -1053,6 +1056,7 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     if (opts.accept) headers.set("accept", opts.accept);
     if (opts.secPurpose) headers.set("sec-purpose", opts.secPurpose);
     if (opts.cookie) headers.set("cookie", opts.cookie);
+    if (opts.referer) headers.set("referer", opts.referer);
     return {
       method: opts.method ?? "GET",
       headers,
@@ -1076,10 +1080,91 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     expect(shouldCountVisit(makeVisitRequest({ dest: "document" }))).toBe(true);
   });
 
-  it("falls back to Accept: text/html when sec-fetch-dest is absent", () => {
+  // Real page loads only (13 Dec 2026): about half of the visits counted in the 30 days to
+  // 11 Dec were scanners, file fetches and scripts, not people.
+  const HTML = "text/html,application/xhtml+xml";
+  const SAFARI_16_3 =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.3 Mobile/15E148 Safari/604.1";
+  const CHROME =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
+
+  it("reads Accept: text/html only for Safari before 16.4, which sends no sec-fetch-dest", () => {
+    const oldMac =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15";
+    for (const ua of [SAFARI_16_3, oldMac])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(true);
+    expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: "*/*", ua: SAFARI_16_3 }))).toBe(
+      false
+    );
+  });
+
+  it("does not count a script that only asks for HTML, whatever browser it names", () => {
+    for (const ua of [
+      "TestAgent/1.0",
+      "python-requests/2.32.3",
+      "Go-http-client/1.1",
+      CHROME,
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Mobile/15E148 Safari/604.1",
+      // Android's web view writes Version/4.0, but it is Chrome; Edge on an iPhone is not Safari.
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/120.0.2210.150 Version/16.0 Mobile/15E148 Safari/604.1",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(false);
+    // The same browser counts when it names its page load.
+    expect(shouldCountVisit(makeVisitRequest({ ua: CHROME }))).toBe(true);
     expect(
-      shouldCountVisit(makeVisitRequest({ dest: null, accept: "text/html,application/xhtml+xml" }))
-    ).toBe(true);
+      shouldCountSurveyView(makeVisitRequest({ path: "/survey", dest: null, accept: HTML }))
+    ).toBe(false);
+  });
+
+  it("does not count a file: no page's path holds a dot", () => {
+    for (const path of [
+      "/.env",
+      "/wp-login.php",
+      "/favicon.ico",
+      "/sitemap.xml",
+      "/llms.txt",
+      "/.git/config",
+      "/.well-known/security.txt",
+      "/wp-content/plugins/x.y/readme",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(false);
+    for (const path of [
+      "/",
+      "/glossary/aftercare",
+      "/report/rpt_abcdefghij0123456789",
+      "/mira/guide",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(true);
+  });
+
+  it("does not count a fetch that names one of our redirect domains as its referrer", () => {
+    // No browser does: those domains only answer with a redirect to www (infra/lib/config.ts).
+    const domains = stageConfig("prod", "000000000000").redirectDomains;
+    expect(domains).toContain("loveiq.de");
+    // The proxy's copy is infra's list, all of it (the app's build can't import infra).
+    expect([...REDIRECT_DOMAINS].sort()).toEqual([...domains].sort());
+    for (const d of domains)
+      for (const referer of [`https://${d}/`, `http://${d.toUpperCase()}`])
+        expect(shouldCountVisit(makeVisitRequest({ referer })), referer).toBe(false);
+    // The fetch seen on 12 Dec 2026: an old iPhone's name, no fetch metadata, a domain of ours.
+    expect(
+      shouldCountVisit(
+        makeVisitRequest({
+          dest: null,
+          accept: HTML,
+          referer: "http://tryloveiq.com",
+          ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1",
+        })
+      )
+    ).toBe(false);
+    for (const referer of [
+      "https://www.google.com/",
+      "https://www.loveiq.org/glossary",
+      "https://chatgpt.com/",
+      "not an address",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ referer })), referer).toBe(true);
   });
 
   it("ignores non-GET / api / admin / jarvis / login / _next / bots / prefetch / non-document", () => {
