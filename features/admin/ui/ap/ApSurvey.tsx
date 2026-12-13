@@ -1138,7 +1138,7 @@ function QuestionDetail({
             <>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <span className="text-[15px] font-bold text-ap-ink">
-                  Answers <Info k="survey.answers" />
+                  Answers <Info k="survey.answers" question={q.id} />
                 </span>
                 {data.segments.map((s, i) => (
                   <span
@@ -1151,7 +1151,11 @@ function QuestionDetail({
                       style={{ background: SEGMENT_COLORS[i] }}
                     />
                     {s.name} <span className="text-ap-muted">· n={fmt("count", s.n)}</span>
-                    <Info k="survey.answersN" worked={{ value: fmt("count", s.n) }} />
+                    <Info
+                      k="survey.answersN"
+                      worked={{ value: fmt("count", s.n) }}
+                      question={q.id}
+                    />
                   </span>
                 ))}
               </div>

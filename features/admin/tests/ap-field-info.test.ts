@@ -114,6 +114,12 @@ describe("the field info cards", () => {
     expect(fill("toDateTime(':from 00:00:00', 'Europe/Berlin')", "HogQL")).toBe(
       "toDateTime('2026-09-21 00:00:00', 'Europe/Berlin')"
     );
+    // The question the page shows; an id that isn't one is never written into a query.
+    const ask = (q: string) =>
+      fillRange("sq.frontend_qid = :question", "2026-09-21", "2026-10-20", "SQL", [], undefined, q);
+    expect(ask("01002")).toBe("sq.frontend_qid = '01002'");
+    expect(ask("16016a")).toBe("sq.frontend_qid = '16016a'");
+    expect(ask("1' or '1")).toBe("sq.frontend_qid = :question");
     // A query in parts fills each in its own language; no team visits is an empty list.
     expect(
       fillRange(
@@ -128,9 +134,16 @@ describe("the field info cards", () => {
 
   it("leave nothing in a query for the reader to fill in, but part 1's result", () => {
     for (const [k, d] of Object.entries(FIELDS)) {
-      const left = fillRange(d.query.text, "2026-09-21", "2026-10-20", d.query.lang).match(
-        /(?<![:\w]):[a-z_]{2,}\b/g
-      );
+      // A card that counts the question the page shows is opened with it (Info's question).
+      const left = fillRange(
+        d.query.text,
+        "2026-09-21",
+        "2026-10-20",
+        d.query.lang,
+        [],
+        undefined,
+        "01002"
+      ).match(/(?<![:\w]):[a-z_]{2,}\b/g);
       // Its part 2 reads the visits part 1 returns (production's, which PostHog can't read).
       expect([...new Set(left)], k).toEqual(k === "assessment.nr-per-visit" ? [":visits"] : []);
     }

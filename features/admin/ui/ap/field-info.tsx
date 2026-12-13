@@ -52,6 +52,8 @@ interface Open {
   label: string;
   worked?: Worked;
   trend?: TrendSource;
+  /** The question the figure is of, where the card's query names one (`:question`). */
+  question?: string;
   from: HTMLElement | null;
 }
 
@@ -92,18 +94,21 @@ function Glyph() {
 /**
  * The info icon. `k` names the field in the registry; `label` is the page's own words, used when
  * the registry has none. `worked` fills the card's "This period" line and result preview;
- * `trend` lets it fetch the last 12 weeks.
+ * `trend` lets it fetch the last 12 weeks; `question` is the question the page shows, which the
+ * card's query counts.
  */
 export function Info({
   k,
   label,
   worked,
   trend,
+  question,
 }: {
   k: string;
   label?: string;
   worked?: Worked;
   trend?: TrendSource;
+  question?: string;
 }) {
   const open = useContext(Ctx);
   const ref = useRef<HTMLButtonElement>(null);
@@ -120,7 +125,7 @@ export function Info({
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        open?.({ k, label: name, worked, trend, from: ref.current });
+        open?.({ k, label: name, worked, trend, question, from: ref.current });
       }}
       className={`-mx-[3px] -my-[6px] inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 align-middle normal-case tracking-normal ${
         def ? "text-[#b8b2c4] hover:text-ap-purple data-[open]:text-ap-purple" : "text-ap-line"
@@ -335,13 +340,16 @@ export function fillRange(
   lang: FieldDef["query"]["lang"] = "SQL",
   team: readonly string[] = [],
   /** The chart window's first day, where the figure's own days give it (a legend's span). */
-  windowStart?: string
+  windowStart?: string,
+  /** The question the page shows, for a query that counts one (`:question`). */
+  question?: string
 ): string {
   const day: Record<string, string> = { from, to, window_from: windowStart ?? windowFrom(from) };
   const fill = (part: string, l: string) =>
     part
       .replace(/:grain\b/g, `'${grainOf(from, to)}'`)
       .replace(/:team_visits\b/g, `(${team.map((id) => `'${id}'`).join(", ") || "''"})`)
+      .replace(/:question\b/g, (m) => (question && /^\w+$/.test(question) ? `'${question}'` : m))
       .replace(
         /\b(date\s+):(window_from|from|to)\b/gi,
         (_m, d: string, k: string) => `${d}'${day[k]}'`
@@ -361,11 +369,13 @@ function QueryBox({
   worked,
   label,
   applied,
+  question,
 }: {
   def: FieldDef;
   worked?: Worked;
   label: string;
   applied: string;
+  question?: string;
 }) {
   const { filters } = useApFilters();
   const { status } = useApStatus();
@@ -378,11 +388,12 @@ function QueryBox({
     days.to,
     def.query.lang,
     status?.teamVisits ?? [],
-    worked?.span?.from
+    worked?.span?.from,
+    question
   );
   const first =
     !worked?.span && /:window_from\b/.test(def.query.text) ? windowFrom(days.from) : days.from;
-  const written = `${worked?.span || first !== days.from ? "these days" : "this range"}, ${rangeLabel(first, days.to)}`;
+  const written = `${worked?.span || first !== days.from ? "these days" : "this range"}, ${rangeLabel(first, days.to)}${question && /:question\b/.test(def.query.text) ? `, and question ${question}` : ""}`;
   const [tab, setTab] = useState<"sql" | "res">("sql");
   const [copied, setCopied] = useState(false);
   const t = def.tables[0];
@@ -692,7 +703,13 @@ function CardBody({
           </Box>
         </div>
         <div className="flex flex-col gap-4">
-          <QueryBox def={def} worked={open.worked} label={open.label} applied={applied} />
+          <QueryBox
+            def={def}
+            worked={open.worked}
+            label={open.label}
+            applied={applied}
+            question={open.question}
+          />
           <TablesBox def={def} />
         </div>
       </div>
@@ -751,7 +768,9 @@ export function FieldInfoProvider({ children }: { children: ReactNode }) {
             open={open}
             close={close}
             applied={applied}
-            go={(k) => setOpen({ k, label: FIELDS[k]?.label ?? k, from: open.from })}
+            go={(k) =>
+              setOpen({ k, label: FIELDS[k]?.label ?? k, question: open.question, from: open.from })
+            }
           />
         )}
       </dialog>

@@ -459,9 +459,10 @@ who AS (
 `;
 
 /** Shared by the queries below. */
-const ANSWERS_CTES = `-- One question's answers (here 01005) among the range's finished surveys: per answer, the
--- share of the people who answered it. A scale answer is its step (1 to 7); a multiple-choice
--- person counts once for each option picked, so those shares add up to more than 100%.
+const ANSWERS_CTES = `-- The answers to the question the page shows, :question, among the range's finished surveys:
+-- per answer, the share of the people who answered it. A scale answer is its step (1 to 7); a
+-- multiple-choice person counts once for each option picked, so those shares add up to more than
+-- 100%.
 WITH b AS (
   SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
@@ -481,7 +482,7 @@ subs AS (
 answers AS (
   SELECT a.survey_submission_id AS sid, v.answer
     FROM survey_submission_answer a
-    JOIN survey_question sq ON sq.id = a.survey_question_id AND sq.frontend_qid = '01005'
+    JOIN survey_question sq ON sq.id = a.survey_question_id AND sq.frontend_qid = :question
    CROSS JOIN LATERAL (
      SELECT trim(to_char(a.normalized_value, 'FM999990')) AS answer WHERE sq.type = 'scale'
      UNION ALL

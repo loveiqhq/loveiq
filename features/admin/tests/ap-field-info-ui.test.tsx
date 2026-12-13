@@ -77,3 +77,23 @@ describe("a card on a table the catalog doesn't list", () => {
     expect(dialog.getByRole("link", { name: "Open in catalog" })).toBeTruthy();
   });
 });
+
+// Round 4's numbers check (13 Dec 2026): the Question detail's answers card was written for 01005
+// whatever question the page showed (it opens on the one most people leave on, 01002 then).
+describe("the answers card", () => {
+  it("counts the question the page shows, and keeps it on the related card", () => {
+    render(
+      <FieldInfoProvider>
+        <Info k="survey.answers" label="Answers" question="01002" />
+      </FieldInfoProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "About Answers" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const query = () => dialog.getByRole("region", { name: "Query, scrolls" }).textContent ?? "";
+    expect(query()).toContain("sq.frontend_qid = '01002'");
+    expect(query()).not.toContain("01005");
+    expect(dialog.getByText(/^Written for this range, .*, and question 01002:/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: /^n\b/ }));
+    expect(query()).toContain("sq.frontend_qid = '01002'");
+  });
+});
