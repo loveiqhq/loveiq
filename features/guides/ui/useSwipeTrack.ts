@@ -130,6 +130,7 @@ export function useSwipeTrack(
     // otherwise clear a guard that is then set, and the reading would stop for good).
     let queued = false;
     let quiet = 0;
+    let lift = 0;
 
     const read = () => {
       queued = false;
@@ -169,7 +170,12 @@ export function useSwipeTrack(
       fit();
       if (shown.current === rested.current) return;
       rested.current = shown.current;
-      toTop();
+      // A frame later, not now: when the strip's scrollend came before the frame that read its
+      // last move, Playwright's WebKit dropped a page scroll started here and the page stayed at
+      // the foot of the part left (13 Dec 2026: 14 of 100 Mobile Safari test runs, 0 after).
+      // iOS 18.7 Safari in the Simulator kept it either way, even with the Mac's CPU saturated.
+      cancelAnimationFrame(lift);
+      lift = requestAnimationFrame(toTop);
     };
 
     const onScroll = () => {
@@ -211,6 +217,7 @@ export function useSwipeTrack(
       window.removeEventListener("resize", onResize);
       cancelAnimationFrame(frame);
       cancelAnimationFrame(first);
+      cancelAnimationFrame(lift);
       window.clearTimeout(quiet);
     };
   }, [anchor, fit]);
