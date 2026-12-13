@@ -6,14 +6,20 @@
  */
 import {
   AI_HOST,
+  AI_SOURCES,
   inHogql,
+  META_PAID_MEDIA,
+  META_SOURCES,
   notRedirected,
   OWN_HOST,
+  PAID_MEDIA,
   SEARCH_HOST,
+  SEARCH_SOURCES,
 } from "@features/admin/server/ap/referrers";
 
 import type { FieldRegistry, FieldTable } from "./types";
 import { EMAIL_LINKS_TAGGED_FROM } from "@shared/emails/email-link";
+import { PRIVATE_PREFIXES } from "@shared/http/ai-robot";
 import { BOTS_WIDENED_FROM, REAL_PAGE_LOADS_NOTE } from "@shared/http/bot-user-agent";
 import {
   LANDING_HERO_LAST_DAY,
@@ -627,6 +633,71 @@ v AS (
 // The page's own rules (referrers.ts), written into the queries: Postgres reads them as they are.
 const SEARCH_AI_SEARCH_RE = `'${SEARCH_HOST}'`;
 const SEARCH_AI_AI_RE = `'${AI_HOST}'`;
+
+/** A set's names as a list a query reads: 'a', 'b'. */
+const names = (s: ReadonlySet<string>) => [...s].map((n) => `'${n}'`).join(", ");
+
+/**
+ * Search or AI, as classifySource sorts a visit: our probes, Google Ads and Meta Ads first, then
+ * organic search before AI; '' for any other kind (HogQL, over TAGS's src, med, ads, fb and ref).
+ */
+const SA_KIND_HOGQL = `multiIf(med = 'probe' OR src IN ${TEST_SOURCES}, '',
+               ads = 1 OR (src = 'google' AND med IN (${names(PAID_MEDIA)})), '',
+               src IN (${names(META_SOURCES)}) AND med IN (${names(META_PAID_MEDIA)}), '',
+               fb = 0 AND if(med = 'organic', src IN (${names(SEARCH_SOURCES)}),
+                             match(ref, '${inHogql(SEARCH_HOST)}')), 'Search',
+               src IN (${names(AI_SOURCES)}) OR match(ref, '${inHogql(AI_HOST)}'), 'AI', '')`;
+
+/** The same, in SQL, over a start's src, med, ads, fb and ref: NULL for any other kind. */
+const SA_KIND_SQL = `CASE WHEN med = 'probe' OR src IN ${TEST_SOURCES} THEN NULL
+              WHEN ads OR (src = 'google' AND med IN (${names(PAID_MEDIA)})) THEN NULL
+              WHEN src IN (${names(META_SOURCES)}) AND med IN (${names(META_PAID_MEDIA)}) THEN NULL
+              WHEN NOT fb AND CASE WHEN med = 'organic' THEN src IN (${names(SEARCH_SOURCES)})
+                                   ELSE ref ~ ${SEARCH_AI_SEARCH_RE} END THEN 'Search'
+              WHEN src IN (${names(AI_SOURCES)}) OR ref ~ ${SEARCH_AI_AI_RE} THEN 'AI' END`;
+
+/** A page as the page writes it (aiRobotPath): one that names a reader as its route, /report/*. */
+const PRIVATE = `^(${PRIVATE_PREFIXES.join("|")})`;
+const SA_PAGE = (p: string) => `multiIf(match(${p}, '${PRIVATE}$'), ${p},
+               match(${p}, '${PRIVATE}'), concat(extract(${p}, '${PRIVATE}'), '/*'),
+               match(${p}, '^/[A-Za-z0-9._~/-]{0,119}$') AND ${p} NOT LIKE '%..%'
+                 AND ${p} NOT LIKE '%//%', ${p}, '(other)')`;
+
+/** Survey starts and the finished among them per search engine and AI assistant, as Where from. */
+const STARTS_BY_SITE = sql(
+  [
+    STARTS,
+    `tagged AS (
+  -- Each start's tags as the survey kept them (the submission's, else the latest draft's), and
+  -- its site as the page names it: its tag, or untagged, the referring site. A tag counts from
+  -- 19 Jul 2026, when the tracker began keeping it: an untagged start before is unknown.
+  SELECT s.finished, g.src, g.med, g.ads, g.fb, g.ref,
+         regexp_replace(lower(trim(coalesce(nullif(trim(t.j->>'utm_source'), ''), t.j->>'referrer_host', ''))),
+                        '^www\\.', '') AS host,
+         t.j IS NOT NULL
+           AND (s.started_at >= TIMESTAMPTZ '2026-07-19 00:00 Europe/Berlin'
+                OR concat(t.j->>'utm_source', t.j->>'utm_medium', t.j->>'gclid', t.j->>'gbraid',
+                          t.j->>'wbraid', t.j->>'fbclid', t.j->>'referrer_host') <> '') AS known
+    FROM starts s,
+         LATERAL (SELECT CASE WHEN pg_input_is_valid(s.tracker, 'jsonb')
+                                   AND jsonb_typeof(s.tracker::jsonb) = 'object'
+                              THEN s.tracker::jsonb END AS j) t,
+         LATERAL (SELECT lower(trim(coalesce(t.j->>'utm_source', ''))) AS src,
+                         lower(trim(coalesce(t.j->>'utm_medium', ''))) AS med,
+                         concat(t.j->>'gclid', t.j->>'gbraid', t.j->>'wbraid') <> '' AS ads,
+                         coalesce(t.j->>'fbclid', '') <> '' AS fb) g0,
+         -- The referring site counts only on a start with no tags and no Meta click.
+         LATERAL (SELECT g0.*, CASE WHEN g0.src = '' AND g0.med = '' AND NOT g0.fb
+                                    THEN lower(trim(coalesce(t.j->>'referrer_host', ''))) ELSE '' END AS ref) g
+)`,
+  ],
+  `-- Per site, as the page's Where from rows: the survey's own tracker, so not a share of the visits.
+SELECT host, kind, count(*) AS survey_starts, count(*) FILTER (WHERE finished) AS finished
+  FROM (SELECT host, finished, CASE WHEN known THEN ${SA_KIND_SQL} END AS kind FROM tagged) k
+ WHERE kind IS NOT NULL AND host <> ''
+ GROUP BY host, kind
+ ORDER BY survey_starts DESC, host`
+);
 
 const ROBOT_TABLE: FieldTable = {
   source: "production",
@@ -2218,7 +2289,7 @@ SELECT substr(lower(trim(utm_campaign)), 4) AS influencer, count(*) AS visits
     query: {
       lang: "SQL",
       text: `WITH ${SEARCH_AI_HOSTS}
-SELECT CASE WHEN src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexity', 'claude.ai')
+SELECT CASE WHEN src IN (${names(AI_SOURCES)})
               OR (src = '' AND ref ~ ${SEARCH_AI_AI_RE}) THEN 'AI'
             WHEN src = '' AND ref ~ ${SEARCH_AI_SEARCH_RE} THEN 'Search' END AS kind,
        coalesce(nullif(src, ''), regexp_replace(ref, '^www\\.', '')) AS host, count(*) AS visits
@@ -2245,7 +2316,7 @@ SELECT CASE WHEN src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexit
 SELECT round(count(*) * 7.0 / (:to::date - greatest(:from::date, DATE '2026-12-05') + 1), 1) AS ai_visits_per_week
   FROM v
  WHERE day >= DATE '2026-12-05'
-   AND (src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexity', 'claude.ai')
+   AND (src IN (${names(AI_SOURCES)})
         OR (src = '' AND ref ~ ${SEARCH_AI_AI_RE}))`,
     },
     related: ["traffic.searchAi", "traffic.robotFetchesWeek"],
@@ -2302,7 +2373,7 @@ SELECT coalesce(nullif(src, ''), regexp_replace(ref, '^www\\.', '')) AS host, co
     caveat:
       "Starts are matched to the site by the survey's own tracker, not to the visit, so the two columns are not a rate. An unfinished start keeps its source only while its draft does (30 days). The team's own runs are left out. Blank under the filters, as Survey starts is.",
     tables: [T.starts(), T.subs()],
-    query: sql([STARTS], "SELECT count(*) AS survey_starts FROM starts"),
+    query: STARTS_BY_SITE,
     related: ["traffic.starts", "traffic.saFinished"],
   },
   "traffic.saFinished": {
@@ -2315,7 +2386,7 @@ SELECT coalesce(nullif(src, ''), regexp_replace(ref, '^www\\.', '')) AS host, co
     caveat:
       "Of the starts in the range, so a survey started in the range and finished later is counted when it finishes. The team's own surveys are left out.",
     tables: [T.starts(), T.subs()],
-    query: sql([STARTS], "SELECT count(*) FILTER (WHERE finished) AS finished FROM starts"),
+    query: STARTS_BY_SITE,
     related: ["traffic.saStarts", "traffic.completes"],
   },
   "traffic.saLanding": {
@@ -2334,15 +2405,21 @@ SELECT coalesce(nullif(src, ''), regexp_replace(ref, '^www\\.', '')) AS host, co
     query: {
       lang: "HogQL",
       text: `${HOGQL_WINDOW}
-SELECT if(extract(url, '^https?://[^/]+(/[^?#]*)') = '', '/', extract(url, '^https?://[^/]+(/[^?#]*)')) AS page,
-       count() AS visits
-  FROM (SELECT ${TAGS}, url FROM (${FIRST_VIEWS}))
- WHERE match(if(src = '' AND med = '' AND ads = 0 AND fb = 0, ref, ''), '${inHogql(SEARCH_HOST)}')
-    OR match(if(src = '' AND med = '' AND ads = 0 AND fb = 0, ref, ''), '${inHogql(AI_HOST)}')
-    OR src IN ('chatgpt.com', 'chatgpt', 'chat.openai.com', 'perplexity', 'claude.ai') OR med = 'organic'
- GROUP BY page
- ORDER BY visits DESC
- LIMIT 10`,
+-- As the page's two tables: each kind's first pages (classifySource: Search, then AI), a page that
+-- names a reader written as its route (/report/*), the ten busiest of each and their share.
+SELECT kind, page, visits, round(100 * visits / sum(visits) OVER (PARTITION BY kind), 1) AS share_pct
+  FROM (
+    SELECT ${SA_KIND_HOGQL} AS kind,
+           ${SA_PAGE("path")} AS page,
+           count() AS visits
+      FROM (SELECT ${TAGS},
+                   if(extract(url, '^https?://[^/]+(/[^?#]*)') = '', '/', extract(url, '^https?://[^/]+(/[^?#]*)')) AS path
+              FROM (${FIRST_VIEWS}))
+     GROUP BY kind, page
+  )
+ WHERE kind != ''
+ ORDER BY kind, visits DESC, page
+ LIMIT 10 BY kind`,
     },
     related: ["traffic.searchAi", "traffic.saVisits"],
   },

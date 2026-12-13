@@ -27,6 +27,57 @@ export const EMAIL_HOST = String.raw`^com\.google\.android\.gm$|^(mail|email|web
 /** Social sites and messengers, on the web or as their Android apps (com.facebook.katana). */
 export const SOCIAL_HOST = String.raw`(^|\.)(facebook|instagram|telegram|whatsapp|linkedin|reddit|tiktok|pinterest|youtube|threads|twitter)\.|^(t\.co|x\.com|t\.me|lnkd\.in)$`;
 
+/**
+ * The tags' names, as classifySource reads utm_source (and utm_medium): our own probes, AI
+ * assistants, paid media, Meta's names for itself, and search engines tagged organic.
+ */
+/** Our own test traffic: probes and verification runs tag themselves. */
+export const TEST_SOURCES = new Set([
+  "prod-verification",
+  "prod-e2e-check",
+  "staging-e2e-check",
+  "verify",
+]);
+export const AI_SOURCES = new Set([
+  "chatgpt.com",
+  "chatgpt",
+  "chat.openai.com",
+  "openai",
+  "perplexity",
+  "perplexity.ai",
+  "gemini",
+  "gemini.google.com",
+  "copilot",
+  "copilot.com",
+  "copilot.microsoft.com",
+  "claude.ai",
+]);
+export const PAID_MEDIA = new Set(["cpc", "ppc", "paid", "ads"]);
+/** Meta's names for itself, its {{site_source_name}} values (fb, ig, msg, an) among them. */
+export const META_SOURCES = new Set([
+  "facebook",
+  "instagram",
+  "meta",
+  "fb",
+  "ig",
+  "messenger",
+  "msg",
+  "an",
+  "audience_network",
+  "audiencenetwork",
+  "audience-network",
+]);
+export const META_PAID_MEDIA = new Set([...PAID_MEDIA, "paid_social", "paidsocial", "cpm"]);
+export const SEARCH_SOURCES = new Set([
+  "google",
+  "bing",
+  "duckduckgo",
+  "yahoo",
+  "ecosia",
+  "yandex",
+  "brave",
+]);
+
 /** Our own sites: a visit from one of them has no referrer of its own. */
 export const OWN_HOST = String.raw`(^|\.)(loveiq\.org|stripe\.com)$`;
 
