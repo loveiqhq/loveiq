@@ -5,6 +5,8 @@
  * comparison's, rewritten for both free survey rows, and "Chose €0" were run for 12 Nov – 11 Dec
  * 2026 (12 Dec 2026).
  */
+import { notRedirected } from "@features/admin/server/ap/referrers";
+
 import type { FieldRegistry, FieldTable } from "./types";
 
 const SUBMISSIONS: FieldTable = {
@@ -172,6 +174,7 @@ visits AS (
     FROM funnel_event f
    WHERE f.event_type = 'unique_visitor' AND f.day BETWEEN :from AND :to
      AND coalesce(f.landing_variant, '') <> 'pay_to_start'
+     AND ${notRedirected("f.referrer_host")}
      AND lower(btrim(coalesce(f.utm_source, ''))) NOT IN
          ('prod-verification', 'prod-e2e-check', 'staging-e2e-check', 'verify')
    GROUP BY 1
@@ -681,6 +684,7 @@ starts AS (
   WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start'
     AND lower(btrim(coalesce(utm_source, ''))) NOT IN
         ('prod-verification', 'prod-e2e-check', 'staging-e2e-check', 'verify')
+    AND ${notRedirected()}
   GROUP BY day
 )
 SELECT v.day, (SELECT count(*) FROM starts s WHERE s.day = v.day) AS survey_starts,
@@ -761,6 +765,7 @@ starts AS (
   WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start' AND day BETWEEN :from AND :to
     AND lower(btrim(coalesce(utm_source, ''))) NOT IN
         ('prod-verification', 'prod-e2e-check', 'staging-e2e-check', 'verify')
+    AND ${notRedirected()}
 )
 SELECT (SELECT count(*) FROM starts WHERE day BETWEEN :from AND :to) AS survey_starts,
        visitors.n AS visitors,

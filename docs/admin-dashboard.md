@@ -58,6 +58,16 @@ tier or visitor filter, since the guide's buyers take no survey. When the guide'
 read, Revenue leaves them out and a note under the page says so. Its funnel comparison sets only
 the funnels that ran in the range against each other.
 
+From 13 Dec 2026 (`20261213003000`) AP reads four things differently, for every range. A reader's
+device leaves out the price quotes Google's ad crawler made (it opens report links as a computer),
+on the Survey page's answers too, and the prices table leaves those quotes out unless the reader
+came back after one.
+A disputed payment is a sale on the day it was paid until the dispute is lost, then a refund in
+full. The visit log's rows referred by our own redirect domains (`REDIRECT_HOSTS` in
+[`referrers.ts`](../features/admin/server/ap/referrers.ts), as `infra/lib/config.ts` lists them)
+are not visits. An email's "opened the report" goal counts a person's report session only, not the
+crawler's.
+
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
 the running Choose your price test (#1015, from 9 Dec 2026, decision 22 Dec 2026), then #13 (Choose

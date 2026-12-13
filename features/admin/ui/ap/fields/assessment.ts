@@ -8,6 +8,7 @@ import {
   AI_HOST,
   EMAIL_HOST,
   inHogql,
+  notRedirected,
   OWN_HOST,
   SEARCH_HOST,
   SOCIAL_HOST,
@@ -42,6 +43,7 @@ const VISITORS = String.raw`visitors as (
     from funnel_event
    where event_type = 'unique_visitor' and coalesce(landing_variant, '') <> 'pay_to_start' and day between :from and :to
      and coalesce(lower(trim(utm_source)), '') not in (${PROBES})
+     and ${notRedirected()}
 )`;
 
 const SALES = String.raw`sales as (
@@ -180,6 +182,7 @@ tagged as (
     from funnel_event
    where event_type = 'unique_visitor' and coalesce(landing_variant, '') <> 'pay_to_start' and day between :from and :to
      and coalesce(lower(trim(utm_source)), '') not in (${PROBES})
+     and ${notRedirected()}
    group by 1
 ),
 people as (
@@ -365,6 +368,15 @@ quotes as (
      and coalesce(lower(trim(s.utm_tracker::jsonb->>'utm_medium')), '') <> 'probe'
      and not (q.plan = 'essentials' and q.created_date_time >= timestamptz '2026-08-03 20:09:45+00')
      and not (q.plan = 'core' and q.created_date_time >= timestamptz '2026-10-06 18:18:28.684862+00')
+     -- nor one Google's ad crawler made (in the request that records its report session), unless a
+     -- person's report session came after it: no one else saw its price
+     and not (exists (select 1 from report_session rs
+                       where rs.personal_report_id = q.personal_report_id and coalesce(rs.user_agent, '') ~* ${BOTS}
+                         and q.created_date_time between rs.started_at - interval '1 minute'
+                                                     and rs.started_at + interval '1 minute')
+              and not exists (select 1 from report_session h
+                               where h.personal_report_id = q.personal_report_id and h.started_at > q.created_date_time
+                                 and coalesce(h.user_agent, '') !~* ${BOTS}))
 ),
 priced as (
   select q.*,
@@ -542,7 +554,7 @@ const T_QUOTES: FieldTable = {
   filters:
     "Period: created_date_time (the quote's day). Source: the finisher's utm_tracker. Device: device_type. Tier: country_tier. New or returning: can't split (the table is blank under it).",
   watch:
-    "A reader is quoted every plan on sale at once. The arm is the one the quote was dealt (report_price_quote_arm_history): later re-syncs moved unpaid quotes to newer lists.",
+    "A reader is quoted every plan on sale at once. The arm is the one the quote was dealt (report_price_quote_arm_history): later re-syncs moved unpaid quotes to newer lists. From 13 Dec 2026 a quote Google's ad crawler made (it opens report links) is left out unless the reader came back after it: 59 of 136 people quoted from 12 Nov to 11 Dec 2026 had only the crawler's.",
 };
 const T_QUOTE_SALES: FieldTable = {
   source: "production",

@@ -13,7 +13,15 @@ import type { FieldDef, FieldRegistry, FieldTable } from "./types";
 
 /** The team's own surveys and payments (ap_team_user: @loveiq.org or the team's test code) are never counted. */
 const NOT_STAFF = "not exists (select 1 from ap_team_user t where t.id = s.user_id)";
-const REAL_SALE = "p.status = 'succeeded' and not coalesce(p.is_test, false) and p.amount > 0";
+/**
+ * A disputed payment (a chargeback) is a sale until the dispute is lost, then a refund in full, as
+ * ap_facts reads it from 13 Dec 2026: 'disputed' stays on an open dispute and a lost one alike, and
+ * the webhook keeps the closing event with its outcome.
+ */
+const LOST =
+  "exists (select 1 from payment_webhook_event w where w.payment_id = p.id and w.event_type = 'charge.dispute.closed' and coalesce(w.event_data->>'status', '') <> 'won')";
+const SOLD = `(p.status = 'succeeded' or (p.status = 'disputed' and not ${LOST}))`;
+const REAL_SALE = `${SOLD} and not coalesce(p.is_test, false) and p.amount > 0`;
 const FULL_PLAN = "p.metadata->>'plan' in ('full_report', 'all_reports', 'core')";
 /** The Initial plan: the Core Archetype before the full report (the pre-unlock). */
 const PRE_PLAN = "p.metadata->>'plan' = 'initial'";
@@ -42,7 +50,7 @@ const SALES_Q = `-- The range's sales by payment day: real ones (succeeded, not 
 with report as (
   select p.amount, p.metadata->>'plan' as plan, p.metadata->>'priceOption' as pick
     ${SALES_JOIN}
-   where p.status = 'succeeded' and not coalesce(p.is_test, false)
+   where ${SOLD} and not coalesce(p.is_test, false)
      and ${PAID_DAY} between :from and :to
      and ${NOT_STAFF}
 ), sales as (
@@ -147,7 +155,7 @@ select count(*) as reached_payment_page,
 
 const TYPES_Q = `-- The range's real sales by payment type (payment day), each sale in one row, with those
 -- refunded since: a full refund turns a payment to refunded, a part refund keeps it with
--- refund_amount. A pre-unlock is at a chosen price when the "Choose your price" page sold it
+-- refund_amount, and a dispute lost reads as refunded in full (an open one is still a sale). A pre-unlock is at a chosen price when the "Choose your price" page sold it
 -- (its checkout names the pick: metadata->>'priceOption'), whichever half its survey was in;
 -- an upgrade is a full report bought on a report whose pre-unlock was paid before it. Pay to
 -- start is retired (27 Nov 2026): its own purchases and everything its readers bought on the
@@ -165,14 +173,15 @@ with sold as (
               when ${FULL_PLAN} and exists (
                      select 1 from payment e
                       where e.personal_report_id = p.personal_report_id and e.metadata->>'plan' = 'initial'
-                        and e.amount > 0 and e.status in ('succeeded', 'refunded')
+                        and e.amount > 0 and e.status in ('succeeded', 'refunded', 'disputed')
                         and not coalesce(e.is_test, false) and coalesce(e.payment_date_time, e.created_date_time) < coalesce(p.payment_date_time, p.created_date_time))
                 then 'Full report after a pre-unlock'
               when ${FULL_PLAN} then 'Full report on the report'
               else coalesce(p.metadata->>'plan', 'Plan not recorded') end as payment_type,
-         p.status, p.amount, coalesce(p.refund_amount, 0) as refunded
+         case when p.status = 'disputed' then case when ${LOST} then 'refunded' else 'succeeded' end
+              else p.status end as status, p.amount, coalesce(p.refund_amount, 0) as refunded
     ${SALES_JOIN}
-   where p.status in ('succeeded', 'refunded') and not coalesce(p.is_test, false) and p.amount > 0
+   where p.status in ('succeeded', 'refunded', 'disputed') and not coalesce(p.is_test, false) and p.amount > 0
      and ${PAID_DAY} between :from and :to
      and ${NOT_STAFF}
   union all
@@ -336,7 +345,8 @@ const SEG_Q = `-- Who pays by one segment: the range's finishers as people, each
 -- surveys' reports sold, so far. Gender here, 'device' in pick for Device / OS; age,
 -- relationship and country swap the answer for the survey's own (15003, 15004, 15001).
 with pick as (select 'gender'::text as dim),  -- or 'device'
--- Quotes a reminder job made (no browser, so the pricing code wrote "Desktop"): not the reader's.
+-- Quotes a reminder job made (no browser, so the pricing code wrote "Desktop") or Google's ad
+-- crawler made (it opens report links as a computer): not the reader's.
 cron_quote as (
   select q.id from report_price_quote q join survey_submission s on s.id = q.survey_submission_id
    where q.device_type = 'Desktop' and q.created_date_time > s.created_date_time + interval '1 hour'
@@ -345,6 +355,12 @@ cron_quote as (
                       where o.survey_submission_id = q.survey_submission_id and o.id <> q.id
                         and o.created_date_time between q.created_date_time - interval '5 minutes'
                                                     and q.created_date_time + interval '5 minutes')
+  union
+  -- The crawler's: made by the request that records its report session.
+  select q.id from report_price_quote q
+    join report_session rs on rs.personal_report_id = q.personal_report_id
+   where coalesce(rs.user_agent, '') ~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)'
+     and q.created_date_time between rs.started_at - interval '1 minute' and rs.started_at + interval '1 minute'
 ), f as (
   select ${PERSON} as person,
          case when (select dim from pick) = 'device' then
@@ -629,7 +645,7 @@ const PAYMENT: FieldTable = {
   filters:
     "Period: the Berlin day it was paid (payment_date_time, else the row's created_date_time: a pay-to-start purchase's row is written when its survey claims it). Source, device, tier, new or returning: the buyer's survey and price quote.",
   watch:
-    "A sale is status succeeded, not is_test, over €0. A full refund turns it to refunded; a part refund keeps succeeded with refund_amount.",
+    "A sale is status succeeded, not is_test, over €0. A full refund turns it to refunded; a part refund keeps succeeded with refund_amount. A disputed one (a chargeback) stays a sale until the dispute is lost (payment_webhook_event: charge.dispute.closed, not won), then counts as refunded in full.",
 };
 const COHORT_PAYMENT: FieldTable = {
   ...PAYMENT,
@@ -665,7 +681,7 @@ const QUOTE: FieldTable = {
   table: "report_price_quote",
   columns: "device_type, country_tier, created_date_time",
   filters:
-    "Device: device_type of the reader's own quotes (not a reminder job's), else the survey steps'. Tier: country_tier.",
+    "Device: device_type of the reader's own quotes (not a reminder job's, nor, from 13 Dec 2026, one Google's ad crawler made: a report session of its user_agent within a minute of the quote), else the survey steps'. Tier: country_tier.",
 };
 const STAFF: FieldTable = {
   source: "production",
@@ -842,7 +858,7 @@ export const fields: FieldRegistry = {
     stat: "Sum",
     per: "per payment, in euros (whole on the tile)",
     formula: { num: "Sum of real sales (succeeded, not a test, over €0)" },
-    caveat: `${BY_PAYMENT_DAY} A sale refunded in full drops out; a part refund is not taken off. The guide's buyers take no survey, so Free survey and the source, device, tier and visitor filters leave its sales out. ${LEFT_OUT}`,
+    caveat: `${BY_PAYMENT_DAY} A sale refunded in full drops out, as does one whose dispute was lost; a part refund is not taken off. The guide's buyers take no survey, so Free survey and the source, device, tier and visitor filters leave its sales out. ${LEFT_OUT}`,
     tables: MONEY_TABLES,
     query: { lang: "SQL", text: SALES_Q },
     related: ["payment.sales", "payment.aov", "payment.type-revenue"],
@@ -968,7 +984,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per payment",
     formula: { num: "Real sales of the type" },
-    caveat: `The rows add up to the Paid sales tile. A sale refunded in full has left the sales. ${TYPES_RULE} ${BY_PAYMENT_DAY}`,
+    caveat: `The rows add up to the Paid sales tile. A sale refunded in full, or whose dispute was lost, has left the sales. ${TYPES_RULE} ${BY_PAYMENT_DAY}`,
     tables: MONEY_TABLES,
     query: { lang: "SQL", text: TYPES_Q },
     related: ["payment.sales", "payment.type-revenue", "payment.type-refund-rate"],
@@ -1043,7 +1059,7 @@ export const fields: FieldRegistry = {
     per: "per payment",
     formula: { num: "Sales refunded in full or in part" },
     caveat:
-      "From the payment records: a full refund turns the payment to refunded (it leaves the sales), a part refund keeps it with the amount refunded; a body confidence guide refund is always in full. Refunds carry no source, device, tier or visitor, so a filter leaves them blank; so does a range they weren't read for. None so far.",
+      "From the payment records: a full refund turns the payment to refunded (it leaves the sales), a part refund keeps it with the amount refunded, and a dispute lost counts as a refund in full (an open one is still a sale); a body confidence guide refund is always in full. Refunds carry no source, device, tier or visitor, so a filter leaves them blank; so does a range they weren't read for. None so far.",
     tables: [
       {
         ...PAYMENT,

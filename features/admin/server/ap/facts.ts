@@ -280,7 +280,7 @@ export interface RefundFact {
   plan: string | null;
   amount: number;
   refund: number;
-  /** In full: the payment left the sales (status 'refunded'). */
+  /** In full: the payment left the sales (status 'refunded', or a dispute lost: ap_facts reads it as one). */
   full: boolean;
   /** As on MoneyFact. */
   journey?: string | null;
