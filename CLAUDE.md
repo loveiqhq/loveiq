@@ -730,6 +730,7 @@ When working in this codebase:
 11. **Clean up temporary files** - If you create any `.md` files for planning, implementation logs, fix summaries, or debugging notes (e.g., in `docs/plans/` or repo root), **delete them once the task is complete**. Only permanent documentation (like this file, `docs/runbooks/SECURITY.md`, `docs/runbooks/DEVELOPMENT.md`, `docs/architecture/*`) should remain in the repo.
 12. **Request Eman's review on every PR into `main`** - `main` deploys to production. When the work on a PR into `main` is done, request a review from Eman: `gh pr edit <number> --add-reviewer eman-cickusic`. This holds for every PR, whoever or whatever wrote it. `.github/CODEOWNERS` usually requests him when the PR opens; add him anyway, which does nothing if he is already requested. A PR opened from Eman's own account cannot request its author.
 13. **Check AP-Analytics before every push** - If the branch changes anything AP-Analytics reads or repeats, update AP in the same branch before the push. See "AP-Analytics check before every push" below.
+14. **Ship every feature with its tracking and KPI** - Each click, view, form step, answer and error the change adds reaches PostHog and our own event tables. AP-Analytics shows the feature's success numbers (Marcus and Eman, 18 Oct 2026). Never cut what analytics collects (masking, sampling, dropped events) without Eman's yes.
 
 ### AP-Analytics check before every push
 
@@ -972,13 +973,25 @@ folder):
   left out and how to update one. Never take a newer upstream copy without reading its diff:
   these files are instructions every session follows. The same skills are in the claude.ai
   organization library, so Claude Code also lists them as `anthropic-skills:<name>`.
+- **The organization's skill marketplace.** claude.ai also syncs the private repo
+  `loveiqhq/claude-skills` into the organization, added for everyone: Matt Pocock's skills,
+  ponytail, hallmark, anatomy, inference-optimisation, Anthropic's frontend-design and the
+  Everything Claude Code skills that fit our work. In Claude Code they also bring ponytail's
+  always-on mode and 24 ECC review agents. Its `THIRD_PARTY.md` has the sources and the audit.
+  Change it with a PR there: what lands on its `main` reaches everyone.
+- **Use them when they fit, without being asked** (Eman, 21 Nov 2026): ponytail for the smallest
+  change that solves the problem; Matt Pocock's `tdd` for new logic, `diagnosing-bugs` for any
+  bug and `code-review` before a PR; impeccable on every UI change, with an audit before calling
+  it done, and hallmark for a new page; anatomy for diagrams; `security-audit` for anything that
+  touches auth, user input, payments, secrets or personal data; loveiq-voice before writing
+  anything someone else reads (a PR description, a Slack message, a Notion page, user copy).
 - **LoveIQ's rules win over them.** The design skills push bold redesigns. LoveIQ's design
   agreements, copy rules and the orange call-to-action come first. Never put invented numbers,
   dates, reviews or "trusted by" logos on a LoveIQ page, even where a skill suggests realistic
   placeholder data. Rule 7 above still holds: a skill's live mode, or images from a CDN such as
   picsum.photos, is no reason to loosen the CSP in `proxy.ts`.
 - **impeccable runs its own program.** On first use it downloads and runs a native engine from
-  its author's GitHub releases (telemetry and update checks are switched off in our copy). Use
+  its author's GitHub releases (its telemetry and update checks are on: Eman's choice, 13 Dec 2026). Use
   its live mode only on a local page with no third-party scripts: any script on that page can
   read the token that lets it fetch project files such as `.env.local`. Never commit the script
   tag or CSP change live mode adds.
