@@ -232,7 +232,13 @@ function statCells(r: EmailRow, finished: number) {
     <Cell
       key="sent"
       value={count(s.sent)}
-      sub={r.version ? "" : finished ? `${pct1(s.sent / finished)} of submissions` : ""}
+      // Over 100% is no share: those sends went to people who finished before the email's counted days
+      // ("Why didn't you unlock?" at 90 days: 500 of 487, round 3).
+      sub={
+        r.version || !finished || s.sent > finished
+          ? ""
+          : `${pct1(s.sent / finished)} of submissions`
+      }
     />,
     s.conv === null ? (
       <Cell key="conv" value={EMPTY} sub="not tracked" title={r.goalNote ?? undefined} />

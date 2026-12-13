@@ -309,11 +309,10 @@ describe("AP › Mira › Body confidence guide", () => {
         /Checkouts that didn’t open: no answer in 15 s 1\. Back on the paywall: a cancelled checkout 1 · a link that didn’t open 1\./
       )
     ).toBeTruthy();
-    // A range reaching 11 Dec 2026 says what of the team's launch check still counts, and that
-    // only a mark in the database takes it out.
+    // A range reaching 11 Dec 2026 names the team's launch check, marked as the team's on 13 Dec.
     expect(
       card.getByText(
-        /11 Dec 2026, 22:25 to 22:33 \(Berlin\) was the team's launch check: the browser that made its test payment is left out, but its three checkouts that expired unpaid/
+        /11 Dec 2026, 22:25 to 22:33 \(Berlin\) was the team's launch check: its checkouts and page views are marked as the team's and left out\./
       )
     ).toBeTruthy();
     cleanup();

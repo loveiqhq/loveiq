@@ -680,9 +680,9 @@ function GuideCard({ data }: { data: Data }) {
         c
           ? `Checkouts opened in the range: ${count(c.opened)} (paid ${count(c.paid)}, paid €0 with a code ${count(c.free)}, refunded ${count(c.refunded)}, expired unpaid ${count(c.expired)}, still open ${count(c.open)}). One from a team address or marked as a test is left out, with the browser it was opened in; an unpaid one has no address, so a team test that expired counts.`
           : "The checkouts could not be read just now: the Paid row is missing, not zero.",
-        // The launch check: only a mark in the database can take its other checkouts out.
+        // The launch check: its checkouts and page views were marked as the team's on 13 Dec 2026.
         data.range.from <= LAUNCH_CHECK_DAY && data.range.to >= LAUNCH_CHECK_DAY
-          ? "11 Dec 2026, 22:25 to 22:33 (Berlin) was the team's launch check: the browser that made its test payment is left out, but its three checkouts that expired unpaid, and the visits around them, carry nothing that marks them as the team's, so they count here unless they are marked as tests in the database."
+          ? "11 Dec 2026, 22:25 to 22:33 (Berlin) was the team's launch check: its checkouts and page views are marked as the team's and left out."
           : null,
         `Checkouts that didn’t open: ${tallyText(g.failures)}. Back on the paywall: ${tallyText(g.notices)}.`,
       ]

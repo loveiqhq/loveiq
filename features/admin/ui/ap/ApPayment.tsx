@@ -557,7 +557,7 @@ function PaymentTypes({ d }: { d: PaymentPayload }) {
                 { v: fmt("count", r.sales), shade: r.live ? band(sales, r.sales) : "plain" },
                 {
                   v: fmt("pct", cvr(r)),
-                  sub: r.base !== null && r.baseOf ? `of ${fmt("count", r.base)} ${r.baseOf}` : "",
+                  sub: r.base && r.baseOf ? `of ${fmt("count", r.base)} ${r.baseOf}` : "",
                   shade: r.live ? band(cvrs, shadedCvr(r)) : "plain",
                 },
                 { v: fmt("eur", ratio(r.revenue, r.sales), 2) },
