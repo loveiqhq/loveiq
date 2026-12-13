@@ -15,6 +15,7 @@ import { parseFilters } from "@features/admin/server/ap/filters";
 import { fmt } from "@features/admin/server/ap/format";
 import { parseGuideFacts } from "@features/admin/server/ap/guide";
 import { buildSurveyPage, guideCompareRange } from "@features/admin/server/ap/survey-page";
+import { FIELDS } from "@features/admin/ui/ap/fields";
 
 import { factsFixture } from "./ap-fixtures";
 
@@ -457,5 +458,30 @@ describe("the Survey page's short guide section", () => {
       "3 · Card 3 · Your Privacy Matters",
       "4 · Consent · Before we begin",
     ]);
+  });
+});
+
+// Round 4's numbers check (13 Dec 2026): the intro tiles' card dropped every visitor who saw the
+// intro and a guide card that day (card 804 / 78.9% / 6.5% / 21.2%); the page keeps their intro
+// cards and gives their consent and question 1 to the guide (withoutGuide). Run read-only for
+// 13 Nov - 12 Dec 2026, the card below gives the page's 810 / 78.7% / 6.4% / 21.4%.
+describe("the intro wizard tiles' card", () => {
+  it("counts a visitor on the intro and a guide card that day as withoutGuide does", () => {
+    for (const k of [
+      "survey.introSaw",
+      "survey.introAgreed",
+      "survey.introSkipped",
+      "survey.introLeft",
+    ]) {
+      const sql = FIELDS[k]!.query.text.replace(/\s+/g, " ");
+      expect(sql, k).not.toContain("HAVING NOT bool_or(f.event_type IN ('guide_card_1'");
+      expect(sql, k).toContain(
+        "greatest(0, count(*) FILTER (WHERE consent AND NOT saw AND NOT guided) - count(*) FILTER (WHERE consent AND saw AND guided)) AS direct"
+      );
+      expect(sql, k).toContain("count(*) FILTER (WHERE agreed AND NOT guided) AS agreed");
+      expect(sql, k).toContain(
+        "count(*) FILTER (WHERE furthest <= 5 OR (furthest = 6 AND NOT guided)) AS left_q1"
+      );
+    }
   });
 });

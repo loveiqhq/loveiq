@@ -1101,6 +1101,8 @@ describe("Sidebar & menu (29 Nov 2026)", () => {
       pinned: 0,
       renamed: 1,
       titled: 1,
+      // The browser that isn't signed in: the base of the signed-out rows only.
+      guests: 1,
       guestLocked: 0,
       guestSignup: 0,
     });
@@ -1117,10 +1119,14 @@ describe("Sidebar & menu (29 Nov 2026)", () => {
       // Not in these rows: a signed-in account, and a browser before the range.
       ev("nav_signup_opened", { user: "u1" }, "2026-12-10T11:00:00Z"),
       ev("nav_signup_opened", { anon: "browser-c" }, "2026-11-20T10:00:00Z"),
+      // Opened the chat signed out and touched neither: in the rows' base only.
+      ev("chat_opened", { anon: "browser-d" }, "2026-12-12T09:00:00Z"),
     ]);
     const menu = page(d, "2026-12-08", "2026-12-14").menu;
     expect(menu.guestLocked).toBe(2);
     expect(menu.guestSignup).toBe(1);
+    // Their base (round 4, 13 Dec 2026: they were shown as a share of the signed-in people, 200%).
+    expect(menu.guests).toBe(3);
   });
 });
 

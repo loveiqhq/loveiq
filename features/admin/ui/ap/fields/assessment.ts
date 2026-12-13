@@ -177,7 +177,8 @@ tagged as (
   select case when coalesce(trim(utm_source), '') = '' then 'untagged'
               when lower(trim(utm_source)) = 'google' then 'Google Ads'
               when lower(trim(utm_source)) in (${AI}) then 'AI assistants'
-              when lower(trim(utm_source)) in ('email', 'newsletter', 'nurture', 'resend') then 'Email'
+              -- our own emails' links say loveiq_email (visitSource)
+              when lower(trim(utm_source)) in ('email', 'newsletter', 'nurture', 'resend', 'loveiq_email') then 'Email'
               when lower(trim(utm_source)) in (${SOCIAL}) then 'Social'
               else 'Referral' end as source,
          count(*) as visits

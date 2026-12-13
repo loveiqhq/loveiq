@@ -946,13 +946,11 @@ describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
     expect(run(ap, "/legal")).toEqual({ status: 308, location: "/imprint" });
     expect(run(ap, "/datenschutz")).toEqual({ status: 308, location: "/privacy" });
     expect(run(ap, "/privacy-policy")).toEqual({ status: 308, location: "/privacy" });
-    expect(run(novu, "/imprint")).toEqual({
-      status: 307,
-      location: "https://appliedpsychometrics.org/imprint",
-    });
+    // novutalent.com's own imprint since 13 Dec 2026 (appliedpsychometrics.org's before).
+    expect(run(novu, "/imprint")).toEqual({ uri: "/imprint.html" });
     expect(run(novu, "/impressum", novu.domain, { x: "1" })).toEqual({
-      status: 307,
-      location: "https://appliedpsychometrics.org/imprint?x=1",
+      status: 308,
+      location: "/imprint?x=1",
     });
     expect(run(novu, "/datenschutz")).toEqual({ status: 307, location: "/privacy" });
     expect(run(novu, "/legal")).toEqual({ uri: "/legal.html" }); // no such redirect there: 404

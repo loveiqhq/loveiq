@@ -55,8 +55,7 @@ export const COMPANY_SITES: readonly StaticSite[] = [
     githubSubject: deploySubject("novutalent-website", 1452812479),
     csp: "default-src 'none'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; connect-src https://www.loveiq.org https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     redirects: {
-      "/imprint": { to: "https://appliedpsychometrics.org/imprint", status: 307 },
-      "/impressum": { to: "https://appliedpsychometrics.org/imprint", status: 307 },
+      "/impressum": { to: "/imprint", status: 308 },
       "/datenschutz": { to: "/privacy", status: 307 },
     },
   },

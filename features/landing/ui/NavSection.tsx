@@ -214,7 +214,8 @@ const NavSection: FC = () => {
                 }}
               >
                 <LoveIQMark className="h-7 w-8 shrink-0" width={32} height={28} priority />
-                <LoveIQWordmark className="text-xl" />
+                {/* Below 360px the bar has no room for the word beside its button: the mark alone shows. */}
+                <LoveIQWordmark className="text-xl max-[360px]:sr-only" />
               </Link>
             </div>
 
@@ -261,7 +262,7 @@ const NavSection: FC = () => {
                 </span>
                 <svg
                   aria-hidden
-                  className="relative z-10 h-4 w-4 sm:h-5 sm:w-5 transition-colors duration-500 group-hover:text-black"
+                  className="relative z-10 h-4 w-4 sm:h-5 sm:w-5 transition-colors duration-500 group-hover:text-black max-[375px]:hidden"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"

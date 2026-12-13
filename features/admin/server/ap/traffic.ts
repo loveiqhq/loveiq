@@ -746,7 +746,7 @@ export function buildTraffic(input: {
   /** PostHog's search and AI visits by landing page, and the glossary's pages. */
   landings?: PostHogResult<LandingGroup[]> | null;
   glossary?: PostHogResult<GlossaryRead> | null;
-  /** Search Console's rows (search_console_daily), or why they could not be read. */
+  /** Search Console's rows per day and search (search_console_query_daily), or why they could not be read. */
   searchConsole?: { rows: Array<Record<string, unknown>> } | { why: string };
 }): TrafficPayload {
   const { facts, previous, ad, filters: f, today, now } = input;

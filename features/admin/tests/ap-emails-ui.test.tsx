@@ -365,7 +365,7 @@ describe("Every email's type", () => {
     view.payload = nlPayload();
     render(<ApEmails scope="overall" />);
     const table = screen.getByRole("table", { name: "Every email" });
-    const sortBy = within(table).getByRole("button", { name: "Sort by Assessment and type" });
+    const sortBy = within(table).getByRole("button", { name: "Sort by Assessment & Type" });
     expect(sortBy.closest('[role="columnheader"]')!.getAttribute("title")).toBe(
       "Assessment, and the type of email under it: Systemic (sent by a reader’s journey) or Newsletter."
     );
@@ -387,6 +387,31 @@ describe("Every email's type", () => {
     const value = (label: string) => every.rows.find((r) => r.label === label)!.values[type - 1];
     expect(value("Email 2 · What 2,000+ people told us")).toBe("Newsletter");
     expect(value("Still locked after 72 hours")).toBe("Systemic");
+  });
+
+  // Round 4, 13 Dec 2026 (axe): "Sort by Conversions" and "Sort by Assessment and type" left out
+  // the words the buttons show (a soft hyphen, an ampersand): WCAG 2.5.3, label in name.
+  it("names every sort button with the words it shows", () => {
+    view.payload = nlPayload();
+    render(<ApEmails scope="overall" />);
+    const table = screen.getByRole("table", { name: "Every email" });
+    const buttons = within(table).getAllByRole("button", { name: /^Sort by / });
+    expect(buttons.length).toBeGreaterThan(8);
+    for (const b of buttons) {
+      expect(b.getAttribute("aria-label")).toContain(b.textContent);
+      // A 24px target (WCAG 2.2, axe at 390px): 5px more above and below, pulled back in.
+      expect(b).toHaveClass("py-[5px]", "-my-[5px]");
+    }
+    expect(within(table).getByRole("button", { name: "Sort by Conver\u00adsions" })).toBeTruthy();
+  });
+
+  // Round 4 (axe): the "Soon" and "No newsletter issue yet" cards were faded to 3.1:1, and an
+  // email with no figures in the range faded its grey note to 3.6:1.
+  it("draws what hasn't started yet dashed or with dashes, never faded", () => {
+    view.payload = nlPayload();
+    render(<ApEmails scope="overall" />);
+    expect(document.querySelectorAll(".border-dashed").length).toBeGreaterThan(1);
+    expect(document.querySelectorAll(".opacity-75, .opacity-80")).toHaveLength(0);
   });
 
   it("filters to a newsletter's issues, and says when none has been sent", () => {
@@ -494,6 +519,41 @@ describe("what the page says about today's emails", () => {
     expect(within(card).getByText("W4")).toBeTruthy();
     expect(within(card).queryByText("W1")).toBeNull();
     expect(within(card).getByTitle("W1: 10 sent, 1 clicked")).toBeTruthy();
+    // A phone writes about four of them (round 4: they ran together at 320px).
+    expect(within(card).getByText("W4").className).toContain("max-sm:hidden");
+    expect(within(card).getByText("W12").className).not.toContain("max-sm:hidden");
+  });
+
+  // Round 4, 13 Dec 2026: 13 weeks' labels and counts ran together on a 320px phone.
+  it("writes every week's label and count on a wide screen, about four of 13 on a phone", () => {
+    const base = payload("overall") as ReturnType<typeof buildEmailsPage>;
+    view.payload = {
+      ...base,
+      weeks: Array.from({ length: 13 }, (_, i) => ({
+        label: `W${i}`,
+        from: `2026-01-${String(i + 1).padStart(2, "0")}`,
+        to: `2026-01-${String(i + 1).padStart(2, "0")}`,
+        sent: 100 + i,
+        kept: 10,
+        clicked: 1,
+      })),
+    };
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "Week by week" }).closest("section")!;
+    const onPhone = (text: string) =>
+      !within(card).getByText(text).className.includes("max-sm:hidden");
+    expect(Array.from({ length: 13 }, (_, i) => onPhone(`W${i}`))).toEqual(
+      Array.from({ length: 13 }, (_, i) => i % 4 === 0)
+    );
+    expect(Array.from({ length: 13 }, (_, i) => onPhone(String(100 + i)))).toEqual(
+      Array.from({ length: 13 }, (_, i) => i % 4 === 0)
+    );
+    // Its clicks per email in a darker orange than the line: #c2650a read 4.1:1 (axe, round 4).
+    const rates = [...card.querySelectorAll<HTMLElement>("span.tabular-nums")].filter(
+      (s) => s.style.color
+    );
+    expect(rates).toHaveLength(13);
+    for (const r of rates) expect(r.style.color).toBe("rgb(166, 85, 8)");
   });
 
   it("speaks of funnel tabs only on Assessment A's page", () => {
@@ -538,9 +598,9 @@ describe("what the page says about today's emails", () => {
 describe("the sidebar", () => {
   it("lists Emails under Reports and under Assessment A, and Promotional emails as soon", () => {
     const reports = NAV.find((g) => g.title === "Reports")!.items;
-    expect(reports.map((x) => x.key)).toEqual(["focus", "emails", "promo"]);
+    expect(reports.map((x) => x.key)).toEqual(["focus", "emails", "optins", "promo"]);
     expect(reports[1]).toMatchObject({ label: "Emails", href: "/admin/ap/emails", level: 1 });
-    expect(reports[2]).toMatchObject({ label: "Promotional emails", href: "", badge: "soon" });
+    expect(reports[3]).toMatchObject({ label: "Promotional emails", href: "", badge: "soon" });
     const items = NAV.flatMap((g) => g.items);
     const i = items.findIndex((x) => x.key === "a-unlock");
     expect(items[i + 1]).toMatchObject({

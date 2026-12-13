@@ -1382,6 +1382,12 @@ export interface MenuFigures {
   renamed: number;
   /** Had a chat named by Mira from its first words. */
   titled: number;
+  /**
+   * Signed out: browsers without an account that opened the chat or used the sidebar or menu in
+   * the range, the base of the two rows below (round 4, 13 Dec 2026: they were shown as a share of
+   * the signed-in people, "2 (200.0%)").
+   */
+  guests: number;
   /** Signed out: browsers that tried a part that needs an account (Search chats, Your chats). */
   guestLocked: number;
   /** Signed out: browsers that went on to sign up from the sidebar, the menu or its prompt. */
@@ -1402,20 +1408,24 @@ function menuFigures(prep: Prepared, w: Win): MenuFigures {
     pinned: 0,
     renamed: 0,
     titled: 0,
+    guests: 0,
     guestLocked: 0,
     guestSignup: 0,
   };
   for (const p of prep.people.values()) {
     const any = (times: number[]) => times.some((at) => within(at, w));
-    // Signed out (1 Dec 2026): the same sidebar, with search and the chats behind an account.
-    if (!p.account) {
-      if (any(p.navLocked)) out.guestLocked++;
-      if (any(p.navSignup)) out.guestSignup++;
-      continue;
-    }
     const opened = p.navPlaces.filter((e) => within(e.at, w));
     const used = opened.length > 0 || any(p.navChats) || any(p.navNew);
     const touched = [p.opens, p.navMenu, p.navClosed, p.navSearch, p.renamed, p.titled].some(any);
+    // Signed out (1 Dec 2026): the same sidebar, with search and the chats behind an account.
+    if (!p.account) {
+      const locked = any(p.navLocked);
+      const signup = any(p.navSignup);
+      if (used || touched || locked || signup) out.guests++;
+      if (locked) out.guestLocked++;
+      if (signup) out.guestSignup++;
+      continue;
+    }
     if (!used && !touched) continue;
     out.people++;
     if (used) out.used++;

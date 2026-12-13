@@ -917,6 +917,26 @@ export const LIVE_TABLES: Record<string, LiveTable> = {
       }));
     },
   },
+  // Per day and search alone, no page: what the Search & AI section's Google searches table counts.
+  // Search Console counts a search with several of our pages once for the site, at the highest of
+  // them, where search_console_daily counts it once per page.
+  search_console_query_daily: {
+    source: "gsc",
+    query:
+      "Search Console searchAnalytics.query · dimensions: date, query · clicks, impressions, position · dataState all",
+    read: async (from, to, oidc) =>
+      (await gsc(from, to, ["date", "query"], oidc)).map(
+        ({ keys, clicks, impressions, position }) => ({
+          date: keys[0] ?? null,
+          query: keys[1] ?? null,
+          clicks,
+          impressions,
+          ctr: impressions ? Math.round((clicks / impressions) * 10_000) / 10_000 : null,
+          // Two places, so a range's position weighted by times shown stays Search Console's.
+          position: impressions ? Math.round(position * 100) / 100 : null,
+        })
+      ),
+  },
 };
 
 const cache = new Map<string, { at: number; rows: Promise<Row[]> }>();

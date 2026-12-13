@@ -112,7 +112,12 @@ function Table({
     .map(() => "120px")
     .join(" ")}`;
   return (
-    <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={`${label}, scrolls sideways`}
+      className="overflow-x-auto rounded-[14px] border border-ap-line"
+    >
       <div role="table" aria-label={label} style={{ minWidth: 440 }}>
         <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
           {columns.map((h, i) => (

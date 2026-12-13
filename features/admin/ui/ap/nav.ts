@@ -27,6 +27,8 @@ export const NAV: NavGroup[] = [
     items: [
       { key: "focus", label: "Dashboard", href: AP_BASE, level: 1 },
       { key: "emails", label: "Emails", href: `${AP_BASE}/emails`, level: 1 },
+      // Marcus's board "Reports › User opt-ins" (8 Dec 2026): who lets us reach them again.
+      { key: "optins", label: "User opt-ins", href: `${AP_BASE}/opt-ins`, level: 1 },
       // Marcus's board for one-off campaigns and newsletters: none has been sent yet. Until one is,
       // a send under its own stage tag shows on Emails, under "Not tied to an assessment".
       { key: "promo", label: "Promotional emails", href: "", level: 1, badge: "soon" },
@@ -129,6 +131,7 @@ export function activeKey(pathname: string, source?: string | null): string {
   const p = pathname.replace(/\/+$/, "");
   if (p === AP_BASE) return "focus";
   if (p === `${AP_BASE}/emails`) return "emails";
+  if (p === `${AP_BASE}/opt-ins`) return "optins";
   if (p === `${ASSESSMENT_A}/emails`) return "a-emails";
   if (p === ASSESSMENT_A) return "a-dashboard";
   if (p === `${ASSESSMENT_A}/traffic`) return "a-traffic";

@@ -74,13 +74,14 @@ function waitText(ms: number | null): string {
   return fmt("days", hours / 24);
 }
 
-/** The design's heat: a share of 42% or more is the full purple, white figures from half way. */
-function heat(v: number): { background: string; color: string } {
+/**
+ * The design's heat: a share of 42% or more is the darkest purple. The figures stay ink, on a
+ * purple no darker than 85%: white read under 4.5:1 from half way up (2.1:1 there), and between
+ * 90% and 96% neither white nor ink reached it (round 4, 13 Dec 2026). Ink on the darkest: 5.0:1.
+ */
+export function heat(v: number): { background: string; color: string } {
   const a = Math.min(1, (v * 100) / 42);
-  return {
-    background: `rgba(121,95,200,${(0.06 + a * 0.9).toFixed(2)})`,
-    color: a > 0.5 ? "#ffffff" : "#161021",
-  };
+  return { background: `rgba(121,95,200,${(0.06 + a * 0.79).toFixed(2)})`, color: "#161021" };
 }
 
 function toCsv(d: Data): Array<{ name: string; table: Table }> {
@@ -306,7 +307,12 @@ function Funnel({ data }: { data: Data }) {
         title="From send to answer"
         description="Every step as % of the step before and % of delivered. An answer counts only when the page loads in a real browser."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="From send to answer, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="From send to answer" style={{ minWidth: 760 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             <span role="columnheader" className={HEAD}>
@@ -533,7 +539,12 @@ function Segments({ data }: { data: Data }) {
         title="Reasons by segment"
         description="Each column adds up to 100%. Darker means a bigger share of that group."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Reasons by segment, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div
           role="table"
           aria-label="Reasons by segment"
@@ -547,7 +558,7 @@ function Segments({ data }: { data: Data }) {
               <span
                 key={c.key}
                 role="columnheader"
-                className={`${HEAD} flex flex-col gap-0.5 text-center ${c.small ? "opacity-60" : ""}`}
+                className={`${HEAD} flex flex-col gap-0.5 text-center`}
               >
                 {/* Word joiners round the dash: a narrow column wraps "Age" over "18–24", never at it. */}
                 <span>{c.name.replace(/–/g, "\u2060–\u2060")}</span>
@@ -684,7 +695,12 @@ function Subjects({ data }: { data: Data }) {
         title="Subject test"
         description="Ended 23 Nov 2026 with no winner (test #8): too few answers to tell the four subject lines apart. If the email goes out again, it uses C. Below, each line's answer rate, of the emails delivered, with its 90% interval."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Subject test, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="Subject test" style={{ minWidth: 720 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             <span role="columnheader" className={HEAD}>
@@ -846,7 +862,7 @@ function Written({ data }: { data: Data }) {
         description="Newest first. Masked like the raw data explorer: no email addresses or phone numbers."
         align="end"
         right={
-          <label className="flex flex-[0_1_280px] flex-col gap-1 text-xs font-bold text-ap-muted">
+          <label className="flex min-w-0 flex-[0_1_280px] flex-col gap-1 text-xs font-bold text-ap-muted">
             Search answers
             <input
               type="search"
@@ -856,12 +872,17 @@ function Written({ data }: { data: Data }) {
                 setAll(false);
               }}
               placeholder="e.g. partner, price, chapter"
-              className="min-h-11 rounded-lg border border-ap-ink/[0.18] bg-white px-3 font-sans text-sm text-ap-ink"
+              className="min-h-11 w-full rounded-lg border border-ap-ink/[0.18] bg-white px-3 font-sans text-sm text-ap-ink"
             />
           </label>
         }
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Written answers, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="Written answers" style={{ minWidth: 860 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {["When", "Reason", "Answer", "Archetype", "Device"].map((h) => (

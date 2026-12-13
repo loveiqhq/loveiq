@@ -402,7 +402,8 @@ export function apView(read: ApRead, rollup: RollupDay[], ad: AdCost): ApView {
   const tiled = new Set(dash.tiles.map((x) => `${x.unit}:${x.value}`));
   const scorecard = dash.scorecard
     .filter((r) => r.value !== null && !tiled.has(`${r.unit}:${r.value}`))
-    .map((r) => `${r.label} ${fmt(r.unit, r.value)}: ${r.note}`)
+    // As the dashboard's scorecard writes them (ApDashboard): a ratio to two decimals.
+    .map((r) => `${r.label} ${fmt(r.unit, r.value, r.unit === "ratio" ? 2 : undefined)}: ${r.note}`)
     .join(" · ");
   const spent =
     s.eur === null

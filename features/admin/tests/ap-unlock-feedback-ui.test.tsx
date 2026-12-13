@@ -156,6 +156,25 @@ describe("the Unlock feedback page", () => {
     expect(cells[1]!.textContent).toBe("0.0%");
     expect(cells[1]!.className).toMatch(/text-ap-muted/);
     expect(cells[1]!.className).not.toMatch(/text-ap-quiet/);
+    // Its heading at full strength too: faded to 60% it read 2.4:1 (round 4, 13 Dec 2026).
+    const heads = within(table).getAllByRole("columnheader");
+    expect(heads.filter((h) => /opacity-/.test(h.className))).toEqual([]);
+  });
+
+  // Round 4 (axe at 390px): four tables scrolled sideways with nothing in them to take focus, so a
+  // keyboard couldn't reach their right-hand columns.
+  it("lets a keyboard scroll every table that scrolls sideways", () => {
+    view.payload = payload();
+    render(<ApUnlockFeedback />);
+    const boxes = [...document.querySelectorAll<HTMLElement>(".overflow-x-auto")];
+    expect(boxes.length).toBeGreaterThanOrEqual(4);
+    for (const box of boxes) {
+      const focusable = box.querySelector("button, a[href], input, select, textarea, [tabindex]");
+      if (focusable) continue;
+      expect(box.tabIndex, box.textContent!.slice(0, 40)).toBe(0);
+      expect(box.getAttribute("role")).toBe("region");
+      expect(box.getAttribute("aria-label")).toMatch(/, scrolls sideways$/);
+    }
   });
 
   it("searches the written answers, newest first", () => {

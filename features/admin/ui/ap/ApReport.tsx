@@ -381,6 +381,7 @@ export default function ApReport() {
                       name: "Report view funnel",
                       table: {
                         columns: [
+                          { label: "Step", unit: "text" },
                           { label: "Finished surveys", unit: "count" },
                           { label: "Share of finished surveys", unit: "pct" },
                           { label: "Of them, paid (over €0)", unit: "count" },
@@ -1488,8 +1489,15 @@ function TimeSplit({
   );
 }
 
-/** Days until first return's columns; its two figures' headings each carry an info icon. */
-const DAYS_GTC = "110px minmax(0,1fr) 72px 96px";
+/**
+ * Days until first return's columns; its two figures' headings each carry an info icon. Under
+ * 640px the band's name takes a line of its own above its bar: the four columns need 308px, a
+ * 320px phone's card has 246 (the last column and its info icon sat off the screen, round 4, 13
+ * Dec 2026) and a 390px one left the bar 8px.
+ */
+const DAYS_GRID =
+  "grid grid-cols-[minmax(0,1fr)_64px_88px] sm:grid-cols-[110px_minmax(0,1fr)_72px_96px]";
+const DAYS_NAME = "col-span-3 sm:col-span-1";
 
 /** The design's colours for the ways back; bookmarks and direct visits keep the purple. */
 const SOURCE_COLOURS: Record<string, string> = {
@@ -1594,10 +1602,9 @@ function ReturnsSection({ data }: { data: ReportPayload }) {
               </span>
             </span>
             <div
-              className="grid items-end gap-2.5 text-[11px] font-bold uppercase tracking-[0.06em] text-ap-muted"
-              style={{ gridTemplateColumns: DAYS_GTC }}
+              className={`${DAYS_GRID} items-end gap-2.5 text-[11px] font-bold uppercase tracking-[0.06em] text-ap-muted`}
             >
-              <span>Time to return</span>
+              <span className={DAYS_NAME}>Time to return</span>
               <span />
               <span className="text-right">
                 In this band <Info k="report.return_band" label="In this band" />
@@ -1609,10 +1616,9 @@ function ReturnsSection({ data }: { data: ReportPayload }) {
             {r.days.map((d) => (
               <div
                 key={d.label}
-                className={`grid items-center gap-2.5 py-0.5 text-[13px] ${ROW_HOVER}`}
-                style={{ gridTemplateColumns: DAYS_GTC }}
+                className={`${DAYS_GRID} items-center gap-x-2.5 gap-y-1 py-0.5 text-[13px] ${ROW_HOVER}`}
               >
-                <span>{d.label}</span>
+                <span className={DAYS_NAME}>{d.label}</span>
                 <Bar
                   pct={d.share / maxBand}
                   color={d.cumulative === null ? "#d6cff0" : "#795fc8"}
@@ -1649,10 +1655,11 @@ function ReturnsSection({ data }: { data: ReportPayload }) {
             </p>
           ) : (
             r.sources.value.map((s) => (
+              // Under 640px the way back takes a line of its own above its bar: the three columns
+              // need 256px and a 320px phone's card has 246 (round 4, 13 Dec 2026).
               <div
                 key={s.source}
-                className={`grid items-center gap-2.5 py-0.5 text-[13px] ${ROW_HOVER}`}
-                style={{ gridTemplateColumns: "180px minmax(0,1fr) 56px" }}
+                className={`grid grid-cols-[minmax(0,1fr)_56px] items-center gap-x-2.5 gap-y-1 py-0.5 text-[13px] sm:grid-cols-[180px_minmax(0,1fr)_56px] ${ROW_HOVER}`}
                 {...sourceTip.bind(() => ({
                   title: s.source,
                   sub: "Return visits PostHog saw",
@@ -1667,7 +1674,7 @@ function ReturnsSection({ data }: { data: ReportPayload }) {
                   ],
                 }))}
               >
-                <span>
+                <span className="col-span-2 sm:col-span-1">
                   {s.source}
                   <span className="sr-only">, {fmt("count", s.sessions)} return visits</span>
                 </span>

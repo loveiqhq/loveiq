@@ -1439,7 +1439,9 @@ function NudgesSection({ cfg, update }: Edit) {
         </Field>
       </div>
       <p className={LABEL}>Nudge types</p>
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* One shrinkable column under 768px, and a name field that gives way to its switch: a
+          320px phone's cards ran 28px past the section (round 4, 13 Dec 2026). */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {n.types.map((t, i) => (
           <div key={t.id} className="rounded-2xl border border-ap-line p-4">
             <div className="flex items-start justify-between gap-3">
@@ -1447,7 +1449,10 @@ function NudgesSection({ cfg, update }: Edit) {
                 aria-label="Type name"
                 value={t.title}
                 onChange={(e) => update((c) => void (c.nudges.types[i]!.title = e.target.value))}
-                className={cx(INPUT, "border-transparent px-0 py-0 text-[16px] font-semibold")}
+                className={cx(
+                  INPUT,
+                  "min-w-0 border-transparent px-0 py-0 text-[16px] font-semibold"
+                )}
               />
               <Toggle
                 on={t.on}

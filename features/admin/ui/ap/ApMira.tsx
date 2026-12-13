@@ -328,17 +328,19 @@ function MenuCard({ data }: { data: Data }) {
           "Signed out: tried a part that needs an account",
           m.guestLocked,
           "Search chats or Your chats, in the sidebar or the menu",
+          m.guests,
         ],
         [
           "Signed out: went on to sign up",
           m.guestSignup,
           "Sign up free or Sign in, in the sidebar, the menu or its prompt",
+          m.guests,
         ],
         ["Pinned a chat", m.pinned, "From the chat’s ⋯ in the list"],
         ["Renamed a chat", m.renamed, "From the chat’s ⋯ in the list"],
         ["Had a chat named by Mira", m.titled, "Mira names a chat from its first words"],
       ]}
-      note={`People: signed-in accounts that opened the chat or used the sidebar or menu in the range; each counts once per row. The two signed-out rows count browsers without an account. Recorded from 2 Dec 2026, the sidebar’s release.${MVP_ONLY ? ` ${HIDDEN}: the sidebar lists only the chats and Settings, so no other place opens from it.` : ""}`}
+      note={`People: signed-in accounts that opened the chat or used the sidebar or menu in the range; each counts once per row. The two signed-out rows count browsers without an account, of the ${count(m.guests)} that opened the chat or used the sidebar or menu in the range. Recorded from 2 Dec 2026, the sidebar’s release.${MVP_ONLY ? ` ${HIDDEN}: the sidebar lists only the chats and Settings, so no other place opens from it.` : ""}`}
     />
   );
 }
@@ -510,6 +512,15 @@ function SignInCard({ data }: { data: Data }) {
 }
 
 /** One funnel as bars: each row's count and its share of `base`. */
+/**
+ * A row of a label, its bar and its figure. Under 640px the label takes a line of its own above
+ * the bar: the three columns need 284px and a 320px phone's card has 246, so the figures ran past
+ * it (round 4, 13 Dec 2026).
+ */
+const BAR_ROW =
+  "grid grid-cols-[minmax(0,1fr)_110px] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(150px,220px)_minmax(0,1fr)_110px]";
+const BAR_LABEL = "col-span-2 sm:col-span-1";
+
 function FunnelCard({
   id,
   title,
@@ -522,26 +533,26 @@ function FunnelCard({
   title: string;
   description: string;
   base: number;
-  rows: Array<[label: string, n: number, note: string]>;
+  /** A row's own base, where it isn't the card's (the signed-out rows' browsers). */
+  rows: Array<[label: string, n: number, note: string, base?: number]>;
   note: string;
 }) {
   return (
     <Card id={id} labelledBy={`h-${id}`}>
       <SectionHead id={`h-${id}`} level={3} title={title} description={description} />
       <div className="flex max-w-[860px] flex-col gap-3">
-        {rows.map(([label, n, rowNote]) => (
+        {rows.map(([label, n, rowNote, of = base]) => (
           <div
             key={label}
-            className="grid items-center gap-3"
-            style={{ gridTemplateColumns: "minmax(150px,240px) minmax(0,1fr) 110px" }}
+            className="grid grid-cols-[minmax(0,1fr)_110px] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(150px,240px)_minmax(0,1fr)_110px]"
           >
-            <span className="flex flex-col">
+            <span className={`${BAR_LABEL} flex flex-col`}>
               <span className="text-sm font-semibold">{label}</span>
               <span className="text-xs leading-snug text-ap-muted">{rowNote}</span>
             </span>
-            <Bar pct={share(n, base)} color={PURPLE} />
+            <Bar pct={share(n, of)} color={PURPLE} />
             <span className="text-right text-sm font-bold tabular-nums">
-              {count(n)} <span className="font-medium text-ap-muted">({pct(share(n, base))})</span>
+              {count(n)} <span className="font-medium text-ap-muted">({pct(share(n, of))})</span>
             </span>
           </div>
         ))}
@@ -564,7 +575,12 @@ function Sources({ data }: { data: Data }) {
       {data.sources.length === 0 ? (
         <p className="m-0 text-sm text-ap-muted">Nobody opened Mira in the range.</p>
       ) : (
-        <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Where people came from, scrolls sideways"
+          className="overflow-x-auto rounded-[14px] border border-ap-line"
+        >
           <div role="table" aria-label="Where people came from" style={{ minWidth: 630 }}>
             <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
               {[
@@ -776,7 +792,12 @@ function Funnel({ data }: { data: Data }) {
         title="From first message to subscriber"
         description="Where people drop off between opening Mira and paying. Bars show the share of everyone who opened her."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="From first message to subscriber, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="From first message to subscriber" style={{ minWidth: 640 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             <span role="columnheader" className={HEAD}>
@@ -1065,7 +1086,12 @@ function VersionsCard({ data }: { data: Data }) {
       ) : rows.length === 0 ? (
         <p className={NOTE}>No replies in this range.</p>
       ) : (
-        <div className="max-w-[860px] overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Replies by settings version, scrolls sideways"
+          className="max-w-[860px] overflow-x-auto"
+        >
           <table className="w-full min-w-[420px] border-collapse text-sm tabular-nums">
             <caption className="sr-only">Replies by settings version</caption>
             <thead>
@@ -1125,10 +1151,9 @@ function PerUser({ data }: { data: Data }) {
         {data.perUser.map((b) => (
           <div
             key={b.label}
-            className="grid items-center gap-3"
-            style={{ gridTemplateColumns: "110px minmax(0,1fr) 110px" }}
+            className="grid grid-cols-[minmax(0,1fr)_110px] items-center gap-x-3 gap-y-1.5 sm:grid-cols-[110px_minmax(0,1fr)_110px]"
           >
-            <span className="text-sm font-semibold">{b.label}</span>
+            <span className={`${BAR_LABEL} text-sm font-semibold`}>{b.label}</span>
             <Bar pct={b.share} color={b.pastTen ? VIOLET : LAVENDER} height={12} />
             <span className="text-right text-sm font-bold tabular-nums">
               {pct(b.share)} <span className="font-medium text-ap-muted">({count(b.n)})</span>
@@ -1141,13 +1166,13 @@ function PerUser({ data }: { data: Data }) {
   );
 }
 
-/** A share 0..1 as the cell's purple, white figures from half way. */
-function heat(v: number): { background: string; color: string } {
+/**
+ * A share 0..1 as the cell's purple. The figures stay ink: white read 3.4:1 even on the darkest
+ * cell (#947fd3), ink 5.5:1 there (round 4, 13 Dec 2026).
+ */
+export function heat(v: number): { background: string; color: string } {
   const a = Math.max(0, Math.min(1, v));
-  return {
-    background: `rgba(121,95,200,${(0.08 + a * 0.72).toFixed(2)})`,
-    color: a > 0.55 ? "#ffffff" : "#161021",
-  };
+  return { background: `rgba(121,95,200,${(0.08 + a * 0.72).toFixed(2)})`, color: "#161021" };
 }
 
 function Cohorts({
@@ -1175,7 +1200,12 @@ function Cohorts({
       {rows.length === 0 ? (
         <p className="m-0 text-sm text-ap-muted">No sign-ups by the range&rsquo;s last day yet.</p>
       ) : (
-        <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={`${title}, scrolls sideways`}
+          className="overflow-x-auto rounded-[14px] border border-ap-line"
+        >
           <table className="w-full min-w-[720px] border-collapse text-sm">
             <thead className="bg-ap-ground">
               <tr>
@@ -1267,7 +1297,12 @@ function Chips({ data }: { data: Data }) {
         title="Most used starter chips"
         description="Which suggested prompts people tap to start a chat, and which lead to a real conversation."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Most used starter chips, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="Most used starter chips" style={{ minWidth: 590 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {[
@@ -1331,7 +1366,12 @@ function Topics({ data }: { data: Data }) {
         title="Most common prompts"
         description="What people bring to Mira in their own words, grouped into topics."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Most common prompts, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="Most common prompts" style={{ minWidth: 450 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {["Topic", "New chats", "Share", "Trend"].map((h, i) => (
@@ -1416,12 +1456,8 @@ function Therapeutic({ data }: { data: Data }) {
       />
       <div className="flex max-w-[860px] flex-col gap-3">
         {rows.map(([label, k, note]) => (
-          <div
-            key={label}
-            className="grid items-center gap-3"
-            style={{ gridTemplateColumns: "minmax(150px,220px) minmax(0,1fr) 110px" }}
-          >
-            <span className="flex flex-col">
+          <div key={label} className={BAR_ROW}>
+            <span className={`${BAR_LABEL} flex flex-col`}>
               <span className="text-sm font-semibold">{label}</span>
               <span className="text-xs leading-snug text-ap-muted">{note}</span>
             </span>
@@ -1458,7 +1494,12 @@ function SelfChecks({ data }: { data: Data }) {
         title="Self-checks"
         description="The anxiety (GAD-7), mood (PHQ-9) and loneliness checks: how many are started, finished and taken again."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Self-checks, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="Self-checks" style={{ minWidth: 560 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {["Check", "Started", "Finished", "Completion", "Retakes"].map((h, i) => (
@@ -1536,12 +1577,8 @@ function Satisfaction({ data }: { data: Data }) {
       />
       <div className="flex max-w-[860px] flex-col gap-3">
         {rows.map(([label, k]) => (
-          <div
-            key={label}
-            className="grid items-center gap-3"
-            style={{ gridTemplateColumns: "minmax(150px,220px) minmax(0,1fr) 110px" }}
-          >
-            <span className="text-sm font-semibold">{label}</span>
+          <div key={label} className={BAR_ROW}>
+            <span className={`${BAR_LABEL} text-sm font-semibold`}>{label}</span>
             <Bar pct={share(k, answers)} />
             <span className="text-right text-sm font-bold tabular-nums">
               {pct(share(k, answers))} ({count(k)})
@@ -1600,7 +1637,12 @@ function SettingsCard({ data }: { data: Data }) {
         ))}
       </div>
       {weeks.length ? (
-        <div className="max-w-[860px] overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Changes per week, scrolls sideways"
+          className="max-w-[860px] overflow-x-auto"
+        >
           <table className="w-full min-w-[420px] border-collapse text-sm tabular-nums">
             <caption className="pb-2 text-left text-sm font-bold">Changes per week</caption>
             <thead>
@@ -1674,12 +1716,8 @@ function Knows({ data }: { data: Data }) {
       />
       <div className="flex max-w-[860px] flex-col gap-3">
         {rows.map(([area, n, note]) => (
-          <div
-            key={area}
-            className="grid items-center gap-3"
-            style={{ gridTemplateColumns: "minmax(150px,220px) minmax(0,1fr) 110px" }}
-          >
-            <span className="flex flex-col">
+          <div key={area} className={BAR_ROW}>
+            <span className={`${BAR_LABEL} flex flex-col`}>
               <span className="text-sm font-semibold">{area}</span>
               <span className="text-xs leading-snug text-ap-muted">{note}</span>
             </span>
@@ -1717,7 +1755,12 @@ function NudgeTypes({ data }: { data: Data }) {
         title="Performance by nudge type"
         description="Which nudges people open, click and turn into a conversation, and which make them unsubscribe."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Performance by nudge type, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="Performance by nudge type" style={{ minWidth: 810 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {[
@@ -1793,7 +1836,12 @@ function Safety({ data }: { data: Data }) {
         title="Safety and quality"
         description="Not a goal to grow, but checked every week alongside the goals."
       />
-      <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Safety and quality, scrolls sideways"
+        className="overflow-x-auto rounded-[14px] border border-ap-line"
+      >
         <div role="table" aria-label="Safety and quality" style={{ minWidth: 590 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
             {["Event", "Count", "Per 1,000 conversations", "What happens"].map((h, i) => (

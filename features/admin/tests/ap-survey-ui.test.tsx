@@ -302,6 +302,21 @@ describe("the Survey page as drawn", () => {
     for (const bar of bars) expect(bar).toHaveClass("max-sm:order-last");
   });
 
+  // Round 4, 13 Dec 2026: at 320px a demographic row's four columns needed 252px of about 218, so
+  // its "vs benchmark" pills spilled 34px past the card. Under 640px the label takes its own line.
+  it("gives each demographic row's label its own line on a phone", () => {
+    render(<ApSurvey />);
+    const labels = document.querySelectorAll<HTMLElement>("#demographics span.truncate[title]");
+    expect(labels.length).toBeGreaterThan(3);
+    for (const label of labels) {
+      expect(label).toHaveClass("col-span-3", "sm:col-span-1");
+      expect(label.parentElement).toHaveClass(
+        "grid-cols-[minmax(0,1fr)_46px_58px]",
+        "sm:grid-cols-[minmax(70px,120px)_minmax(48px,1fr)_46px_58px]"
+      );
+    }
+  });
+
   it("funnel: a question first asked in the range is orange as drawn, with its note; sorts; searches", () => {
     render(<ApSurvey />);
     const funnel = "Survey question funnel";

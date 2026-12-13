@@ -30,6 +30,7 @@ import {
 } from "@features/admin/server/ap/search-ai";
 import { fetchGlossary } from "@features/admin/server/ap/posthog";
 import { fields } from "@features/admin/ui/ap/fields/traffic";
+import { aiRobotPath } from "@shared/http/ai-robot";
 
 const visit = (over: Partial<VisitReferral> = {}): VisitReferral => ({
   day: "2026-12-05",
@@ -462,5 +463,53 @@ describe("AP Search & AI: the info cards", () => {
     );
     expect(named).toEqual(["traffic.aiVisits", "traffic.saVisits"]);
     for (const k of named) expect(words(k), k).toMatch(/retired (on )?27 Nov 2026/);
+  });
+});
+
+// Round 4's numbers check (13 Dec 2026): the landing pages card mixed search and AI visits and
+// wrote each report link apart; the starts and finished cards gave one total for every source.
+describe("the Search & AI section's cards", () => {
+  it("split the landing pages by kind and write a reader's page as its route, as the page does", () => {
+    const text = fields["traffic.saLanding"]!.query.text;
+    expect(text).toContain("LIMIT 10 BY kind");
+    expect(text).toContain(
+      "round(100 * visits / sum(visits) OVER (PARTITION BY kind), 1) AS share_pct"
+    );
+    // The page's rules, from the same names classifySource reads.
+    expect(text).toContain(
+      `src IN (${[...AI_SOURCES].map((n) => `'${n}'`).join(", ")}) OR match(ref,`
+    );
+    // A page as aiRobotPath writes it, from the card's own patterns.
+    const prefix = /match\(path, '(\^\([^']+\))\$'\), path,/.exec(text)![1]!;
+    const page = /match\(path, '(\^\/\[[^']+\$)'\) AND path NOT LIKE '%\.\.%'/.exec(text)![1]!;
+    const route = (p: string) => {
+      if (new RegExp(`${prefix}$`).test(p)) return p;
+      const m = new RegExp(prefix).exec(p);
+      if (m) return `${m[1]}/*`;
+      return new RegExp(page).test(p) && !p.includes("..") && !p.includes("//") ? p : "(other)";
+    };
+    for (const p of [
+      "/",
+      "/report",
+      "/report/rpt_abcdefghij0123456789",
+      "/reports/x",
+      "/survey/2",
+      "/glossary/aftercare",
+      "/a..b",
+      "/a//b",
+      "/%7E",
+    ])
+      expect(route(p), p).toBe(aiRobotPath(p));
+  });
+
+  it("count each search engine's and AI assistant's starts and finished surveys per site", () => {
+    for (const k of ["traffic.saStarts", "traffic.saFinished"]) {
+      const text = fields[k]!.query.text.replace(/\s+/g, " ");
+      expect(text, k).toContain(
+        "SELECT host, kind, count(*) AS survey_starts, count(*) FILTER (WHERE finished) AS finished"
+      );
+      expect(text, k).toContain("GROUP BY host, kind");
+      expect(text, k).toContain("THEN 'Search' WHEN src IN (");
+    }
   });
 });

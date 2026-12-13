@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { instantScroll } from "./fixtures/instant-scroll";
+import { pageOverflow } from "./fixtures/page-width";
 
 /**
  * The body confidence guide on a phone, as Mark's review of 3 Dec asked for it: the standard
@@ -175,8 +176,6 @@ test.describe("The body confidence guide on a phone (Mark's review, 3 Dec)", () 
     await expect(strips).toHaveCount(2);
     expect(await strips.nth(1).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-    ).toBe(true);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   });
 });

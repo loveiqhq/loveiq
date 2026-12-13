@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { pageOverflow } from "./fixtures/page-width";
 
 /**
  * The EUR 1.99 page's price test (Marcus's RFD, 24 Nov 2026; board "Paygate · €1,99 (Figma
@@ -47,10 +48,7 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await expect(card(page)).not.toContainText("Paying nothing is fair");
 
     // The page never scrolls sideways at phone width.
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   });
 
   test("the card's button and the bar follow the pick, the own amount included", async ({

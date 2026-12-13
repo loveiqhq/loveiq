@@ -97,7 +97,8 @@ export function Hero({ copy }: { copy: typeof HERO }) {
               </div>
             ))}
           </div>
-          <div className="font-serif font-semibold text-[44px] leading-[1.1] tracking-[-0.01em] text-ap-ink">
+          {/* 36px below 360px: "Almost half" can't wrap, and at 44px it is wider than a 320px phone's card. */}
+          <div className="font-serif font-semibold text-[44px] leading-[1.1] tracking-[-0.01em] text-ap-ink max-[360px]:text-[36px]">
             <span className={`whitespace-nowrap ${GRAD_TEXT}`}>{copy.stat}</span>
             {copy.statTail}
           </div>

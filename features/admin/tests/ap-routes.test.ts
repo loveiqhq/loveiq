@@ -822,6 +822,7 @@ describe("GET /api/admin/ap/catalog", () => {
     ]);
     expect(body.tables.filter((t) => t.source === "gsc").map((t) => t.name)).toEqual([
       "search_console_daily",
+      "search_console_query_daily",
     ]);
     expect(google.slice(0, 2).map(({ key, group }) => ({ key, group }))).toEqual([
       { key: ["date", "channel"], group: "Traffic" },

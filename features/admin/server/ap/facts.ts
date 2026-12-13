@@ -14,7 +14,20 @@ import { reportingDay } from "@shared/time/reporting-day";
 import type { ApFilters, DeviceFilter, Source } from "./filters";
 
 import { markVisitors } from "./posthog";
-import { AI_HOST, EMAIL_HOST, SEARCH_HOST, SOCIAL_HOST } from "./referrers";
+import {
+  AI_HOST,
+  AI_SOURCES,
+  EMAIL_HOST,
+  META_PAID_MEDIA,
+  META_SOURCES,
+  PAID_MEDIA,
+  SEARCH_HOST,
+  SEARCH_SOURCES,
+  SOCIAL_HOST,
+  TEST_SOURCES,
+} from "./referrers";
+
+export { AI_SOURCES };
 
 export interface VisitFact {
   day: string;
@@ -564,27 +577,6 @@ export function parseFacts(
   };
 }
 
-/** Our own test traffic: probes and verification runs tag themselves. */
-const TEST_SOURCES = new Set([
-  "prod-verification",
-  "prod-e2e-check",
-  "staging-e2e-check",
-  "verify",
-]);
-export const AI_SOURCES = new Set([
-  "chatgpt.com",
-  "chatgpt",
-  "chat.openai.com",
-  "openai",
-  "perplexity",
-  "perplexity.ai",
-  "gemini",
-  "gemini.google.com",
-  "copilot",
-  "copilot.com",
-  "copilot.microsoft.com",
-  "claude.ai",
-]);
 const SOCIAL_SOURCES = new Set([
   "ig",
   "instagram",
@@ -600,31 +592,6 @@ const SOCIAL_SOURCES = new Set([
   "reddit",
   "youtube",
   "threads",
-]);
-const PAID_MEDIA = new Set(["cpc", "ppc", "paid", "ads"]);
-/** Meta's names for itself, its {{site_source_name}} values (fb, ig, msg, an) among them. */
-const META_SOURCES = new Set([
-  "facebook",
-  "instagram",
-  "meta",
-  "fb",
-  "ig",
-  "messenger",
-  "msg",
-  "an",
-  "audience_network",
-  "audiencenetwork",
-  "audience-network",
-]);
-const META_PAID_MEDIA = new Set([...PAID_MEDIA, "paid_social", "paidsocial", "cpm"]);
-const SEARCH_SOURCES = new Set([
-  "google",
-  "bing",
-  "duckduckgo",
-  "yahoo",
-  "ecosia",
-  "yandex",
-  "brave",
 ]);
 const SEARCH_RE = new RegExp(SEARCH_HOST);
 const AI_RE = new RegExp(AI_HOST);

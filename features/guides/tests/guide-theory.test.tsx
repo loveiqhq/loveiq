@@ -318,6 +318,10 @@ describe("the parts on phones", () => {
     expect(into).not.toHaveBeenCalled();
     scrollStrip(strip, 300);
     rests(strip);
+    // On the next frame, never in the turn the strip comes to rest: Playwright's WebKit dropped
+    // a page scroll started there, and the page stayed at the foot of the part left.
+    expect(into).not.toHaveBeenCalled();
+    vi.advanceTimersToNextFrame();
     expect(into).toHaveBeenCalledTimes(1);
     expect(into).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
     // Resting again on the same part moves nothing; nor does a part whose top shows.
@@ -325,6 +329,7 @@ describe("the parts on phones", () => {
     top.mockReturnValue({ top: 120 } as DOMRect);
     scrollStrip(strip, 600);
     rests(strip);
+    vi.advanceTimersToNextFrame();
     expect(into).toHaveBeenCalledTimes(1);
   });
 
