@@ -1663,7 +1663,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
 
   "survey.sheets": {
     label: "Sheets",
-    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. Two open for nobody now and show only in a range that reaches their days: the halfway card, taken out on 26 Nov 2026, and the report map, shown to nobody since 9 Dec 2026 (it says what €1.99 opens, and every reader now chooses a price).",
+    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo, the report map (\"How to read your report\", for readers who choose their price) and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. One opens for nobody now and shows only in a range that reaches its days: the halfway card, taken out on 26 Nov 2026. The report map opened for nobody from 9 Dec 2026, when every reader began to choose a price, until its redesign for them went live.",
     stat: "Count",
     per: "per person a sheet opened for",
     formula: {

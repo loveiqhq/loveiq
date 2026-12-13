@@ -504,12 +504,12 @@ export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
 /**
  * The last day (Berlin) each sheet that opens for nobody now opened on the live site, from
  * PostHog's last survey_sheet_shown: the halfway sheet, taken out for everyone on 26 Nov 2026
- * (RETIRED_SHEETS), and the report map, which tells what €1.99 opens and stopped when every reader
- * began to choose a price (#967, 9 Dec 2026). A range from the next day has nothing of them.
+ * (RETIRED_SHEETS). A range from the next day has nothing of it. The report map has none: it
+ * opened for nobody from 9 Dec 2026, when every reader began to choose a price (#967) and it still
+ * told what €1.99 opens, until "How to read your report" made it the sheet of those who choose (#973).
  */
 export const SHEET_LAST_DAYS: Readonly<Partial<Record<ApSheetId, string>>> = {
   halfway: "2026-11-26",
-  reportMap: "2026-12-09",
 };
 const isApSheetId = (value: unknown): value is ApSheetId =>
   typeof value === "string" && (AP_SHEET_IDS as readonly string[]).includes(value);
