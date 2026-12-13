@@ -317,8 +317,9 @@ describe("the voice sessions page", () => {
     expect(screen.queryByText("Older sessions didn't load.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Show older sessions" })).toBeNull();
     // Round-3 R3-CHAT-7: the button went with the last page and the focus fell to the page; it
-    // goes to the first of the sessions that came, which is read from there.
-    expect(rows()[2]).toHaveFocus();
+    // goes to the first of the sessions that came, which is read from there. The page moves it in
+    // an effect after the rows render, so under load it can land a moment after them.
+    await waitFor(() => expect(rows()[2]).toHaveFocus());
   });
 });
 
