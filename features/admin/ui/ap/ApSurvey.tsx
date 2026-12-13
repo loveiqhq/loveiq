@@ -533,10 +533,11 @@ function DemographicCard({ card }: { card: DemoCard }) {
         const d = r.bench === null ? null : (r.share - r.bench) * 100;
         const big = d !== null && Math.abs(d) >= 2;
         return (
+          // Under 640px the label takes a line of its own above its bar: the four columns need 252px
+          // and a 320px phone's card has about 218 (the pills spilled 34px past it, round 4).
           <div
             key={r.label}
-            className="-mx-2 grid items-center gap-2.5 rounded-lg px-2 py-0.5 text-[13px] hover:bg-white"
-            style={{ gridTemplateColumns: "minmax(70px,120px) minmax(48px,1fr) 46px 58px" }}
+            className="-mx-2 grid grid-cols-[minmax(0,1fr)_46px_58px] items-center gap-x-2.5 gap-y-1 rounded-lg px-2 py-0.5 text-[13px] hover:bg-white sm:grid-cols-[minmax(70px,120px)_minmax(48px,1fr)_46px_58px]"
             {...(r.pending
               ? {}
               : rowTip.bind(() => ({
@@ -564,7 +565,7 @@ function DemographicCard({ card }: { card: DemoCard }) {
                   ],
                 })))}
           >
-            <span className="truncate font-semibold" title={r.label}>
+            <span className="col-span-3 truncate font-semibold sm:col-span-1" title={r.label}>
               {r.label}
               {r.bench !== null && !r.pending && (
                 <span className="sr-only">, benchmark {fmt("pct", r.bench)}</span>
@@ -1418,8 +1419,12 @@ function FunnelSection({
             className="min-h-11 w-full rounded-full border border-ap-ink/[0.18] bg-white pl-[38px] pr-4 text-sm text-ap-ink"
           />
         </label>
-        <div role="group" aria-label="Sort questions" className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
+        <div
+          role="group"
+          aria-label="Sort questions"
+          className="flex min-w-0 max-w-full flex-wrap items-end gap-3"
+        >
+          <label className="flex min-w-0 flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
             Sort by
             <select
               value={first ?? "order"}
@@ -1438,7 +1443,7 @@ function FunnelSection({
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
+          <label className="flex min-w-0 flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
             Then by
             <select
               value={second ?? "none"}
