@@ -137,7 +137,10 @@ describe("Home's weekly session card", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Book Tuesdays at 19:00" }));
     const done = await screen.findByRole("dialog", { name: "Weekly session booked" });
     expect(within(done).getByRole("heading", { name: "You’re booked" })).toBeInTheDocument();
-    expect(within(done).getByRole("status")).toHaveTextContent("on its way to your inbox");
+    // The sheet fills its status line just after the dialog appears.
+    await waitFor(() =>
+      expect(within(done).getByRole("status")).toHaveTextContent("on its way to your inbox")
+    );
     expect(within(done).getByRole("link", { name: "Google Calendar" })).toHaveAttribute(
       "href",
       SLOT.googleUrl

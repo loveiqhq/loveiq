@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
  *   { action: "save", coach, config, expectedSavedAt }    the draft (409: someone saved since)
  *   { action: "publish", coach, note?, expectedSavedAt }   the draft becomes the version Mira uses
  *   { action: "restore", coach, version, expectedSavedAt } an older version back into the draft
- *   { action: "new-coach", coach, name, challenge, area }  a new coach's first draft
+ *   { action: "new-coach", coach, name, challenge }        a new coach's first draft
  *
  * expectedSavedAt: the draft's saved_at the editor opened, or null when there was no draft.
  */
@@ -62,7 +62,6 @@ const BODY = z.discriminatedUnion("action", [
     coach,
     name: z.string().trim().min(1).max(40),
     challenge: z.string().trim().min(1).max(80),
-    area: z.enum(["body", "desire", "talk"]),
   }),
 ]);
 
@@ -130,7 +129,7 @@ export async function POST(request: Request) {
     }
     const out = await newCoach(
       body.coach,
-      { name: body.name, challenge: body.challenge, area: body.area },
+      { name: body.name, challenge: body.challenge },
       admin.email
     );
     if (!out.ok) {

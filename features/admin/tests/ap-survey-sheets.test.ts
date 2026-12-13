@@ -119,7 +119,8 @@ describe("what PostHog saw of the sheets", () => {
     expect(Object.keys(r.value.survey.bySheet)).toEqual(["halfway"]);
     expect(r.value.test.all.saw).toBe(54);
     expect(r.value.survey.all.saw).toBe(29);
-    const [query, cap] = mockHogql.mock.calls[0]!;
+    // The first read of a run also asks which visits opened AP-Analytics (the team): skip it.
+    const [query, cap] = mockHogql.mock.calls.find(([q]) => !String(q).includes("/admin/ap%"))!;
     // Runs begun in the range (a person's first survey event, 30 days back), Berlin days; the
     // sheets' closes read a day past it; the team's people left out of both.
     expect(query).toContain("toDateTime('2026-11-16 23:00:00', 'UTC') - INTERVAL 30 DAY");

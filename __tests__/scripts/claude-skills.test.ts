@@ -128,10 +128,11 @@ describe("the tool names the pack relies on", () => {
 });
 
 describe("the claude.ai skills upload", () => {
-  it("has the five skills, each one claude.ai would accept", () => {
+  it("has the six skills, each one claude.ai would accept", () => {
     expect(skillDirs()).toEqual([
       "loveiq-chapter-writer",
       "loveiq-copy-gate",
+      "loveiq-design-artifacts",
       "loveiq-numbers",
       "loveiq-research",
       "loveiq-voice",

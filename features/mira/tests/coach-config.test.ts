@@ -12,9 +12,12 @@ const compose = (cfg = bundledCoachConfig()) => composeStable(cfg, { goalOffer: 
 describe("Mira's instructions from the coach settings (coach studio, 1 Dec 2026)", () => {
   it("are today's instructions word for word with the settings in code", () => {
     // Captured on 1 Dec 2026 from server/prompt.ts STABLE_INSTRUCTIONS, before the coach studio.
+    // Recaptured 2 Dec 2026 when the guide's practices took Mark's MVP v2 copy: main's
+    // STABLE_INSTRUCTIONS with that change is this same text.
+    // Recaptured 13 Dec 2026: the guide is sold (€3.99), no longer free.
     const text = compose();
-    expect(text.length).toBe(96238);
-    expect(sha(text)).toBe("5d29100415edc6cd01e5ca9f04039b597b60af2af8c08e484ce42b4135dc7f9f");
+    expect(text.length).toBe(94519);
+    expect(sha(text)).toBe("d79b8c9eafc74b0cd4b8fa656995af1fa692230547a96b5f3634c12ca7c9919b");
   });
 
   it("are settings the studio accepts as they are", () => {

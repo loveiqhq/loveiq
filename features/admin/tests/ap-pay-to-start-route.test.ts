@@ -31,6 +31,13 @@ vi.mock("@shared/observability/logger", () => ({
 
 import { GET } from "@/app/api/admin/ap/pay-to-start/route";
 import { clearFactsCache, fetchFacts } from "@features/admin/server/ap/facts";
+import {
+  buildPriceTest,
+  PICKER_TEST,
+  PRICE_TEST,
+  readPriceTestChoices,
+} from "@features/admin/server/ap/gate-price-test";
+import { ALL, subsIn } from "@features/admin/server/ap/metrics";
 import { clearTeamCache } from "@features/admin/server/ap/team";
 import {
   freeAdsOnly,
@@ -529,6 +536,28 @@ describe("GET /api/admin/ap/pay-to-start", () => {
     );
   });
 
+  // Marcus, 9 Dec 2026: a picker's exit page has "Unlock for €0" (place exit_zero), a press on
+  // the exit page that opens the gate's "Are you sure?" sheet.
+  it("counts the exit page's €0 button as a press on the exit page, never the card", async () => {
+    mockGateOn.mockResolvedValue(true);
+    rows["/rest/v1/personal_report?initial_gate_cohort_at"] = [
+      {
+        survey_submission_id: 1,
+        initial_gate_cohort_at: "2026-10-20T10:00:04Z",
+        initial_gate_seen_at: "2026-10-20T10:01:00Z",
+      },
+    ];
+    rows["/rest/v1/analytics_event?survey_submission_id"] = [
+      { survey_submission_id: 1, event_type: "initial_gate_cta_click", place: "exit_zero" },
+    ];
+    const body = await figures();
+    const step = body.funnels
+      .find((f) => f.key === "gate")!
+      .steps.find((s) => s.label === "Pressed Unlock")!;
+    expect(step.n).toBe(1);
+    expect(step.detail).toBe("on the card 0 · on the bar 0 · on the exit page 1");
+  });
+
   // Before #700 is live, or on a range nobody pressed it in, there are no rows: a 0, not a gap.
   it("says nobody pressed the browser's Back where none is stored", async () => {
     mockGateOn.mockResolvedValue(true);
@@ -549,13 +578,20 @@ describe("GET /api/admin/ap/pay-to-start", () => {
     );
   });
 
-  it("still answers when only the visits can't be read, and says so", async () => {
+  it("still answers when only the visits can't be read, and says so where pay to start ran", async () => {
     mockFetchAllRows.mockImplementation(async (path: string) =>
       path.startsWith("/rest/v1/funnel_event?") ? null : respond(path)
     );
     const body = await figures();
-    expect(body.notes).toContain("Pay to start's visits could not be read just now.");
     expect(body.funnels.find((f) => f.key === "full")!.all.visits).toBeNull();
+    // 20 Oct 2026 was before its launch (22 Oct): its visits say nothing about that range.
+    expect(body.notes).not.toContain("Pay to start's visits could not be read just now.");
+    const ran = await payToStartFor(
+      { from: "2026-10-23", to: "2026-10-23" },
+      await fetchFacts("2026-10-23", "2026-10-23"),
+      reportingDay(new Date())
+    );
+    expect(ran!.notes).toContain("Pay to start's visits could not be read just now.");
   });
 
   it("answers a failed read with a generic 500, never a page of zeros", async () => {
@@ -569,7 +605,7 @@ describe("GET /api/admin/ap/pay-to-start", () => {
       );
       const res = await GET(req());
       expect(res.status, failing).toBe(500);
-      expect(await res.json()).toEqual({ error: "Unable to load the pay-to-start page." });
+      expect(await res.json()).toEqual({ error: "Unable to load the funnel and paywall page." });
     }
     clearFactsCache();
     mockFetchAllRows.mockImplementation(async (path: string) => respond(path));
@@ -697,7 +733,74 @@ describe("GET: Marcus's Funnel and paywall (19 Nov 2026)", () => {
       ["control", 1, 0],
       ["reveal", 1, 1],
     ]);
-    expect(body.gateTest.verdict).toMatch(/^Not enough data to call this yet/);
+    // Ended without a call on 26 Nov 2026: its readout is in the past tense.
+    expect(body.gateTest.verdict).toMatch(/^Ended without a call/);
+    expect(body.gateTest.note).toBe("Ended 26 Nov 2026, 20:23 · no call · cut to this range");
+  });
+
+  // Eman, 12 Dec 2026: the running Choose your price test on top, read as AP › Payment reads it.
+  it("builds the Choose your price tests with AP › Payment's own builder, and #11 only where it ran", async () => {
+    const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+    const subs = [
+      sub({ id: 901, day: "2026-12-11", at: "2026-12-11T22:00:00Z" }),
+      sub({
+        id: 902,
+        day: "2026-12-11",
+        at: "2026-12-11T22:30:00Z",
+        pays: [[at("2026-12-11T22:40:00Z"), 3.99, "initial"]],
+      }),
+    ];
+    mockSupabaseFetch.mockImplementation(async (path: string) =>
+      path === "/rest/v1/rpc/ap_facts"
+        ? json(facts({ subs }))
+        : path.startsWith("/rest/v1/ap_team_user?")
+          ? json(respond(path))
+          : json(null, { status: 404 })
+    );
+    rows["/rest/v1/survey_submission?status=eq.completed"] = [
+      { id: 901, utm_tracker: JSON.stringify({ gate_reveal_arm: "choose_199" }) },
+      { id: 902, utm_tracker: JSON.stringify({ gate_reveal_arm: "choose_399" }) },
+    ];
+    rows["/rest/v1/payment?status=eq.succeeded&is_test=is.false&metadata->>gifted=is.null"] = [
+      {
+        option: "free",
+        paid: "2026-12-11T22:10:00Z",
+        at: "2026-12-11T22:10:00Z",
+        personal_report: { survey_submission_id: 901 },
+      },
+    ];
+    rows["/rest/v1/personal_report?initial_gate_seen_at"] = [
+      { survey_submission_id: 901 },
+      { survey_submission_id: 902 },
+    ];
+    const res = await GET(
+      new Request(
+        "http://localhost/api/admin/ap/pay-to-start?period=custom&from=2026-12-05&to=2026-12-11"
+      )
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as FunnelPaywallPayload;
+    const same = {
+      subs: subsIn(await fetchFacts("2026-12-05", "2026-12-11"), ALL),
+      rows: rows["/rest/v1/survey_submission?status=eq.completed"] as Array<{
+        id: number;
+        utm_tracker: string | null;
+      }>,
+      choices: await readPriceTestChoices("2026-12-05"),
+      gateSeen: new Set([901, 902]),
+      blocked: null,
+      from: "2026-12-05",
+      to: "2026-12-11",
+    };
+    expect(body.pickerTest).toEqual(buildPriceTest(PICKER_TEST, same));
+    expect(body.pickerTest.arms.map((a) => [a.arm, a.finishers, a.paid, a.free])).toEqual([
+      ["choose_199", 1, 0, 1],
+      ["choose_399", 1, 1, 0],
+    ]);
+    expect(body.priceTest).toEqual(buildPriceTest(PRICE_TEST, same));
+    // #11 ended on 26 Nov 2026: a range after it reads none of its halves.
+    expect(paths().some((p) => p.includes("select=id,session_id,utm_tracker"))).toBe(false);
+    expect(body.gateTest.why).toMatch(/^Not running in this range: the test ran from 17 Nov 2026/);
   });
 
   it("still loads the page when #11's halves can't be read, and says so in its section", async () => {
@@ -716,7 +819,14 @@ describe("GET: Marcus's Funnel and paywall (19 Nov 2026)", () => {
   });
 });
 
-describe("funnelAndPaywall: the week chart's free line ends where the €1.99 page's begins", () => {
+/** The tests' sections, blank: what funnelAndPaywall puts on top, untouched. */
+const TESTS = {
+  gateTest: { test: "#11", note: "", arms: [], verdict: "", why: "x" },
+  pickerTest: { test: "#1015", arms: [], verdict: "", why: "x", note: null },
+  priceTest: { test: "#13", arms: [], verdict: "", why: "x", note: null },
+};
+
+describe("funnelAndPaywall: the week chart's free line ends where the pre-unlock page's begins", () => {
   it("blanks the free funnel from the gate's first week, keeping the weeks before it", () => {
     const fig = (cac: number | null, cvr: number | null, roas: number | null) => ({
       cac,
@@ -741,27 +851,36 @@ describe("funnelAndPaywall: the week chart's free line ends where the €1.99 pa
       ],
       notes: [],
     };
-    const out = funnelAndPaywall(
-      current,
-      { ...current, weeks: [] },
-      {
-        test: "#11",
-        note: "",
-        arms: [],
-        lift: null,
-        confidence: null,
-        liftWhy: null,
-        verdict: "",
-        why: "x",
-      }
-    );
+    const out = funnelAndPaywall(current, { ...current, weeks: [] }, TESTS);
     expect(out.weeks.map((w) => w.funnels.after)).toEqual([fig(20, 0.05, 0.2), none, none]);
     expect(out.weeks.map((w) => w.funnels.gate)).toEqual(current.weeks.map((w) => w.funnels.gate));
     // A range wholly before the page keeps every free week.
     const early = { ...current, weeks: [current.weeks[0]!] };
-    expect(funnelAndPaywall(early, early, out.gateTest).weeks[0]!.funnels.after).toEqual(
+    expect(funnelAndPaywall(early, early, TESTS).weeks[0]!.funnels.after).toEqual(
       fig(20, 0.05, 0.2)
     );
+  });
+});
+
+describe("funnelAndPaywall: the pre-unlock page's stretch (12 Dec 2026)", () => {
+  it("starts it on the page's first day, never before the page existed", () => {
+    const gate = {
+      key: "gate",
+      label: "Pre-unlock page after the survey",
+      live: true,
+      spend: null,
+      clicks: null,
+      steps: [],
+    } as unknown as PtsPayload["funnels"][number];
+    const stretch = (from: string) =>
+      funnelAndPaywall(
+        { range: { from, to: "2026-12-11" }, funnels: [gate], weeks: [], notes: [] },
+        { range: { from, to: "2026-12-11" }, funnels: [], weeks: [], notes: [] },
+        TESTS
+      ).funnels.find((f) => f.key === "gate")!.period;
+    // Twelve months reach back to 21 Mar 2026: the page went on on 27 Oct 2026.
+    expect(stretch("2026-03-21")).toBe("Live · 27 Oct – 11 Dec 2026");
+    expect(stretch("2026-11-12")).toBe("Live · 12 Nov – 11 Dec 2026");
   });
 });
 
@@ -777,18 +896,9 @@ describe("funnelAndPaywall: the notes of both stretches", () => {
       shell(["Today is still running: its figures are so far, and the ads lag a few hours."]),
       shell([
         "Google Ads could not be read just now.",
-        "No ad in this range lands on a pay-to-start page yet.",
+        "No ad in this range landed on a pay-to-start page.",
       ]),
-      {
-        test: "#11",
-        note: "",
-        arms: [],
-        lift: null,
-        confidence: null,
-        liftWhy: null,
-        verdict: "",
-        why: "x",
-      }
+      TESTS
     );
     expect(out.notes).toEqual([
       "Today is still running: its figures are so far, and the ads lag a few hours.",

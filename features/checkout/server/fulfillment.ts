@@ -51,6 +51,13 @@ import {
   voidEntitlementByPaymentIntent,
   type Entitlement,
 } from "@features/pay-to-start/server/entitlement";
+import { GUIDE_JOURNEY } from "@features/guide-purchase/logic/journey";
+import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
+import {
+  findPurchaseByPaymentIntent,
+  restorePurchaseByPaymentIntent,
+  voidPurchaseByPaymentIntent,
+} from "@features/guide-purchase/server/purchase";
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
@@ -1264,6 +1271,12 @@ async function syncCheckoutSessionPayment({
     return;
   }
 
+  // The body confidence guide: no account and no report, settled on its own purchase row.
+  if (session.metadata?.journey === GUIDE_JOURNEY) {
+    await syncGuideCheckoutSession({ event, eventStatus, session, stripe });
+    return;
+  }
+
   // Legacy white "pay-first" prepaid sessions (feature removed 2026-06-16) keep
   // emitting lifecycle webhooks as the in-flight ones expire. They carry a
   // `prepaidToken` + `plan` but were created BEFORE any survey/report exists, so
@@ -2065,6 +2078,8 @@ async function syncRefundEvent({ charge, event }: { charge: Stripe.Charge; event
   if (!existingPayment?.id) {
     // A pay-to-start payment whose survey has not claimed it has no payment row yet.
     if (await syncPayToStartRefundBeforeClaim({ charge, event })) return;
+    // The body confidence guide never writes a payment row either.
+    if (await syncGuideRefund({ charge, event })) return;
     await upsertWebhookEventRecord({
       event,
       processed: false,
@@ -2177,6 +2192,7 @@ async function syncDisputeEvent({
     if (await syncPayToStartDisputeBeforeClaim({ dispute, event, outcome, paymentIntentId })) {
       return;
     }
+    if (await syncGuideDispute({ dispute, event, outcome, paymentIntentId })) return;
     await upsertWebhookEventRecord({
       event,
       processed: false,
@@ -2678,6 +2694,121 @@ async function syncPayToStartDisputeBeforeClaim({
         : `Dispute resolved (${won ? ":trophy: WON" : `:no_entry: ${escapeSlack(dispute.status)}`}) on pay to start, entitlement #${entitlement.id}: ${won ? "it unlocks the report again." : "it stays void."}`,
     username: "ops_alerts",
   });
+  return true;
+}
+
+/**
+ * A body confidence guide session (journey "guide"). Confirming it does everything: it flips the
+ * purchase to paid (or expired, or refunded) and runs the one-time effects once. A throw goes on
+ * to the caller, so Stripe sends the event again.
+ */
+async function syncGuideCheckoutSession({
+  event,
+  eventStatus,
+  session,
+  stripe,
+}: {
+  event: Stripe.Event;
+  eventStatus: PaymentStatus;
+  session: Stripe.Checkout.Session;
+  stripe: Stripe;
+}) {
+  const outcome = await confirmGuideSession({ sessionId: session.id, source: "webhook", stripe });
+  const purchase = outcome.purchase;
+
+  if (eventStatus === "failed" && purchase && outcome.state !== "paid") {
+    await notifySlack({
+      channel: "ops",
+      kind: "guide_async_payment_failed",
+      text: `:credit_card: Body confidence guide: a delayed payment failed for purchase #${purchase.id}, so the guide stays locked.`,
+      username: "ops_alerts",
+    }).catch(() => undefined);
+  }
+
+  logger.info(
+    { eventId: event.id, purchaseId: purchase?.id ?? null, state: outcome.state },
+    "guide purchase: webhook settled"
+  );
+  await upsertWebhookEventRecord({
+    event,
+    processed: true,
+    processingError: null,
+    stripePaymentIntentId: purchase?.stripe_payment_intent_id ?? null,
+  });
+}
+
+/**
+ * A refund on a body confidence guide purchase. A full refund locks the guide again; a partial
+ * one keeps it open, as a partial refund keeps a report open. False when it is not a guide's.
+ */
+async function syncGuideRefund({
+  charge,
+  event,
+}: {
+  charge: Stripe.Charge;
+  event: Stripe.Event;
+}): Promise<boolean> {
+  const paymentIntentId = paymentIntentIdOf(charge.payment_intent);
+  const purchase = paymentIntentId ? await findPurchaseByPaymentIntent(paymentIntentId) : null;
+  if (!purchase) return false;
+
+  const captured = charge.amount_captured ?? charge.amount ?? 0;
+  const refunded = charge.amount_refunded ?? 0;
+  const isPartialRefund = refunded > 0 && refunded < captured;
+  if (!isPartialRefund) await voidPurchaseByPaymentIntent(paymentIntentId);
+
+  await upsertWebhookEventRecord({
+    event,
+    processed: true,
+    processingError: null,
+    stripePaymentIntentId: paymentIntentId,
+  });
+  const amount = toAmount(refunded);
+  await notifySlack({
+    channel: "ops",
+    kind: "guide_refund",
+    text: `:money_with_wings: ${isPartialRefund ? "Partial refund" : "Refund"} on the body confidence guide, purchase #${purchase.id}, ${(charge.currency ?? "eur").toUpperCase()} ${amount?.toFixed(2) ?? "?"}: ${
+      isPartialRefund ? "it still opens the guide." : "it no longer opens the guide."
+    }`,
+    username: "ops_alerts",
+  }).catch(() => undefined);
+  return true;
+}
+
+/** A dispute on a body confidence guide purchase. False when it is not a guide's. */
+async function syncGuideDispute({
+  dispute,
+  event,
+  outcome,
+  paymentIntentId,
+}: {
+  dispute: Stripe.Dispute;
+  event: Stripe.Event;
+  outcome: "opened" | "closed";
+  paymentIntentId: string | null;
+}): Promise<boolean> {
+  const purchase = paymentIntentId ? await findPurchaseByPaymentIntent(paymentIntentId) : null;
+  if (!purchase) return false;
+
+  const won = outcome === "closed" && dispute.status === "won";
+  if (outcome === "opened") await voidPurchaseByPaymentIntent(paymentIntentId);
+  else if (won) await restorePurchaseByPaymentIntent(paymentIntentId);
+
+  await upsertWebhookEventRecord({
+    event,
+    processed: true,
+    processingError: null,
+    stripePaymentIntentId: paymentIntentId,
+  });
+  await notifySlack({
+    channel: "ops",
+    kind: outcome === "opened" ? "stripe_dispute_opened" : "stripe_dispute_resolved",
+    text:
+      outcome === "opened"
+        ? `:rotating_light: Dispute opened on the body confidence guide, purchase #${purchase.id}; it no longer opens the guide. Reason: ${escapeSlack(dispute.reason ?? "unknown")}`
+        : `Dispute resolved (${won ? ":trophy: WON" : `:no_entry: ${escapeSlack(dispute.status)}`}) on the body confidence guide, purchase #${purchase.id}: ${won ? "it opens the guide again." : "it stays locked."}`,
+    username: "ops_alerts",
+  }).catch(() => undefined);
   return true;
 }
 

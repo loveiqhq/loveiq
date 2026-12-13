@@ -376,7 +376,7 @@ describe("Every email's type", () => {
           .getAllByRole("row")
           .find((r) => r.textContent?.startsWith(name))!
       ).getAllByRole("cell")[1]!.textContent;
-    expect(group("Email 2 · What 2,000+ people told us")).toBe("Assessment ANewsletter");
+    expect(group("Email 2 · What 2,000+ people told us")).toBe("No assessmentNewsletter");
     expect(group("Still locked after 72 hours")).toBe("Assessment ASystemic");
 
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
@@ -404,6 +404,134 @@ describe("Every email's type", () => {
     expect(screen.getByRole("table", { name: "Every email" }).textContent).toContain(
       "No LoveIQ newsletter issue is in this table yet. Each issue shows here once it is sent."
     );
+  });
+});
+
+describe("what the page says about today's emails", () => {
+  it("names the pre-unlock page, and pay to start's tabs only as retired, in a range they reach", () => {
+    view.payload = payload("assessment");
+    render(<ApEmails scope="assessment" />);
+    const names = (screen.getByRole("group", { name: "Funnel" }).textContent ?? "").trim();
+    expect(names).toContain("Pre-unlock page");
+    expect(names).toContain("Pay to start · €29.99 (retired 27 Nov 2026)");
+    expect(names).not.toMatch(/€1\.99 after the survey/);
+    cleanup();
+    // A December range starts after pay to start's last day: its tabs are gone.
+    const dec = buildEmailsPage({
+      data: { msgs: [], tallies: [], unsubs: [], finished: [] },
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-05", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      scope: "assessment",
+      today: "2026-12-12",
+      now: new Date("2026-12-12T09:00:00Z"),
+    });
+    view.payload = dec;
+    render(<ApEmails scope="assessment" />);
+    expect(screen.getByRole("group", { name: "Funnel" }).textContent).not.toMatch(/Pay to start/);
+  });
+
+  it("gives the total row no share of submissions: a total isn't one email per survey", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const rows = within(screen.getByRole("table", { name: "Every email" })).getAllByRole("row");
+    const total = rows.at(-1)!;
+    expect(total.textContent).toMatch(/^All emails/);
+    expect(total.textContent).not.toMatch(/of submissions/);
+    expect(rows.some((r) => /of submissions/.test(r.textContent ?? ""))).toBe(true);
+  });
+
+  it("keeps the tabs in one row that scrolls sideways on a phone", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const pills = screen.getByRole("group", { name: "Assessment" });
+    expect(pills.parentElement).toHaveClass("w-max");
+    expect(pills.parentElement!.parentElement).toHaveClass("overflow-x-auto", "max-w-full");
+  });
+
+  it("greys a rate on fewer than 20 delivered in a grey that still reads at 4.5:1", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const table = screen.getByRole("table", { name: "Every email" });
+    const thin = within(table).getAllByText(/\(fewer than 20 delivered\)/);
+    expect(thin.length).toBeGreaterThan(0);
+    for (const word of thin) {
+      const cell = word.parentElement!.parentElement!;
+      expect(cell).toHaveClass("text-ap-muted");
+      expect(cell).not.toHaveClass("text-ap-quiet");
+    }
+  });
+
+  it("says the newsletter has no issue yet, and where the guide's email is counted", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "By assessment" }).closest("section")!;
+    expect(card.textContent).toContain("No newsletter issue yet");
+    expect(card.textContent).not.toContain("Nothing sent yet");
+    expect(card.textContent).toContain(
+      "Emails that stand on their own: the newsletter’s issues show here from their first send. The Body Confidence Guide’s buyer email is counted in All emails by template."
+    );
+  });
+
+  it("writes one week label in four over a year, the rest in each bar's title", () => {
+    const base = payload("overall") as ReturnType<typeof buildEmailsPage>;
+    view.payload = {
+      ...base,
+      weeks: Array.from({ length: 40 }, (_, i) => ({
+        label: `W${i}`,
+        from: `2026-01-${String(i + 1).padStart(2, "0")}`,
+        to: `2026-01-${String(i + 1).padStart(2, "0")}`,
+        sent: 10,
+        kept: 10,
+        clicked: 1,
+      })),
+    };
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "Week by week" }).closest("section")!;
+    expect(within(card).getByText("W0")).toBeTruthy();
+    expect(within(card).getByText("W4")).toBeTruthy();
+    expect(within(card).queryByText("W1")).toBeNull();
+    expect(within(card).getByTitle("W1: 10 sent, 1 clicked")).toBeTruthy();
+  });
+
+  it("speaks of funnel tabs only on Assessment A's page", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    expect((view.bar as { fixedNote: string }).fixedNote).not.toMatch(/funnel tabs/);
+    cleanup();
+    view.payload = payload("assessment");
+    render(<ApEmails scope="assessment" />);
+    expect((view.bar as { fixedNote: string }).fixedNote).toMatch(/Its funnel tabs split/);
+  });
+
+  it("points to where the guide's buyer email and Mira's nudges are counted, and calls only the newsletter switched off", () => {
+    view.payload = payload("overall");
+    render(<ApEmails scope="overall" />);
+    const card = screen.getByRole("heading", { name: "Every email" }).closest("section")!;
+    expect(card.textContent).toMatch(/6 more newsletter issues are built and switched off/);
+    expect(card.textContent).not.toMatch(/Mark’s rework/);
+    expect(card.textContent).toMatch(
+      /Body Confidence Guide’s buyer email \(sold from 11 Dec 2026\)/
+    );
+    expect(
+      within(card).getByRole("link", { name: "Mira › Nudge emails" }).getAttribute("href")
+    ).toBe("/admin/ap/mira#nudges");
+    cleanup();
+    view.payload = payload("assessment");
+    render(<ApEmails scope="assessment" />);
+    expect(screen.queryByRole("link", { name: "Mira › Nudge emails" })).toBeNull();
+  });
+
+  it("says from when the by-template table counts, with its info card", () => {
+    view.payload = payload("overall", []);
+    render(<ApEmails scope="overall" />);
+    const card = screen
+      .getByRole("heading", { name: "All emails by template" })
+      .closest("section")!;
+    expect(card.textContent).toMatch(/from 5 Dec 2026 \(20:23 Berlin\)/);
+    expect(within(card).getByRole("button", { name: "About All emails by template" })).toBeTruthy();
   });
 });
 

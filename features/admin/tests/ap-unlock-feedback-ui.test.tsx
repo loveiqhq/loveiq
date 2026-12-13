@@ -6,6 +6,7 @@ import { parseFilters } from "@features/admin/server/ap/filters";
 import {
   buildUnlockFeedbackPage,
   parseUnlockFeedback,
+  type SendState,
 } from "@features/admin/server/ap/unlock-feedback";
 
 const view = vi.hoisted(() => ({ payload: null as unknown, bar: null as unknown }));
@@ -63,11 +64,14 @@ const rows = [
   }),
 ];
 
-function payload(firstSent: string | null = "2026-10-19") {
+const ON: SendState = { on: true, changed: "2026-10-19", lastSent: "2026-10-25" };
+
+function payload(firstSent: string | null = "2026-10-19", state: SendState = ON) {
   return buildUnlockFeedbackPage({
     data: parseUnlockFeedback({ rows: firstSent ? rows : [], paid: [], first_sent: firstSent }),
     previous: null,
     filters: parseFilters({ period: "custom", from: "2026-10-19", to: "2026-10-25" }, "2026-10-26"),
+    state,
     today: "2026-10-26",
     now: new Date("2026-10-26T10:00:00Z"),
   });
@@ -99,7 +103,8 @@ describe("the Unlock feedback page", () => {
     ).toBeTruthy();
     // The tile's own line, as the design writes it under the value.
     expect(screen.getByText("100.0% of 23 sent")).toBeTruthy();
-    expect(screen.getByText("No reminder in this version")).toBeTruthy();
+    // No placeholder for the reminder this email never had.
+    expect(screen.queryByText("From reminder")).toBeNull();
     expect(screen.getByText("One tap, and your full LoveIQ report is yours, free")).toBeTruthy();
     // Bots are taken off the raw clicks, with the real minus sign only when there are any.
     expect(screen.queryByText(/^−/)).toBeNull();
@@ -146,10 +151,11 @@ describe("the Unlock feedback page", () => {
     const cells = within(row).getAllByRole("cell");
     // Mobile: 22 answers, 21 of them this reason, in the heat's purple.
     expect(cells[0]!.textContent).toBe("95.5%");
-    expect(cells[0]!.className).not.toMatch(/text-ap-quiet/);
-    // Desktop: one answer, greyed.
+    expect(cells[0]!.className).not.toMatch(/text-ap-muted/);
+    // Desktop: one answer, greyed, yet readable (4.5:1; the quieter grey read 2.9:1).
     expect(cells[1]!.textContent).toBe("0.0%");
-    expect(cells[1]!.className).toMatch(/text-ap-quiet/);
+    expect(cells[1]!.className).toMatch(/text-ap-muted/);
+    expect(cells[1]!.className).not.toMatch(/text-ap-quiet/);
   });
 
   it("searches the written answers, newest first", () => {
@@ -169,6 +175,69 @@ describe("the Unlock feedback page", () => {
     expect(texts()).toEqual(["Didn’t want it on our bank statement. Text me on [masked]"]);
     fireEvent.change(screen.getByLabelText("Search answers"), { target: { value: "partner" } });
     expect(within(table).getByText("No answer matches the search.")).toBeTruthy();
+  });
+
+  it("greys the pill out while the hourly send is off, with the last send", () => {
+    view.payload = payload("2026-10-19", {
+      on: false,
+      changed: "2026-10-22",
+      lastSent: "2026-11-03",
+    });
+    render(<ApUnlockFeedback />);
+    const pill = screen.getByText("Off · last sent 3 Nov 2026");
+    expect(pill.className).toMatch(/text-ap-muted/);
+    expect(screen.queryByText(/Epic running/)).toBeNull();
+  });
+
+  it("tells the subject test as ended, in the past tense", () => {
+    view.payload = payload();
+    render(<ApUnlockFeedback />);
+    const card = screen.getByRole("region", { name: "Subject test" });
+    expect(card.textContent).toMatch(/Ended 23 Nov 2026 with no winner \(test #8\)/);
+    expect(card.textContent).toMatch(/If the email goes out again, it uses C\./);
+    expect(card.textContent).toMatch(/Emails sent after 23 Nov 2026 are not counted here\./);
+    expect(card.textContent).not.toMatch(/draws one|differ by|names the reader/);
+  });
+
+  it("names pay to start only as history, in the paid group's rule", () => {
+    view.payload = payload();
+    render(<ApUnlockFeedback />);
+    const card = screen.getByRole("region", { name: "After the free unlock" });
+    expect(
+      within(card).getByText(
+        "What the 23 people did with their full report, against readers who paid to unlock theirs in the same period."
+      )
+    ).toBeTruthy();
+    expect(card.textContent).toMatch(/on pay to start \(retired 27 Nov 2026\)/);
+  });
+
+  it("fits the segments table in the card at 1440 px (about 1,060 px inside it)", () => {
+    view.payload = payload();
+    render(<ApUnlockFeedback />);
+    const table = screen.getByRole("table", { name: "Reasons by segment" });
+    expect(parseFloat(table.style.minWidth)).toBeLessThanOrEqual(1040);
+    // Narrower (1366 px), an age band wraps whole under "Age", never at its dash.
+    const heads = within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent);
+    expect(heads).toContain("Age 18\u2060–\u206024n = 0");
+  });
+
+  it("gives each of the six tiles its info card", () => {
+    view.payload = payload();
+    render(<ApUnlockFeedback />);
+    for (const label of [
+      "Delivered",
+      "Answers",
+      "Added detail",
+      "Free unlocks",
+      "Opened report",
+      "Unsubscribed",
+    ]) {
+      // A key the registry lacks draws a grey icon titled "Not defined yet.".
+      const button = screen.getByRole("button", { name: `About ${label}` });
+      expect(button.getAttribute("title"), label).not.toBe("Not defined yet.");
+    }
   });
 
   it("says so before the first email", () => {

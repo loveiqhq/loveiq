@@ -36,11 +36,16 @@ export const GateHero: FC<{
    */
   headline?: boolean;
   /**
-   * The headline's first words: the price test's "Choose your price" page reads "Unlock Your"
-   * where today's reads "Find Out Your" (gateChoosePriceContent.ts).
+   * The headline's first words: a picker reads "Unlock Your" or "Choose a Price" where the
+   * EUR 1.99 page reads "Find Out Your" (gateChoosePriceContent.ts).
    */
   lead?: string;
-}> = ({ headline = true, lead = GATE_COPY.headline.lead }) => {
+  /**
+   * Its second line, in the brand gradient: "Sexual Archetypes", or Marcus's EUR 3.99 picker's
+   * "Fair to You" (gateChoosePriceContent.ts).
+   */
+  emph?: string;
+}> = ({ headline = true, lead = GATE_COPY.headline.lead, emph = GATE_COPY.headline.emph }) => {
   const [reducedMotion] = useState(prefersReducedMotion);
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -94,7 +99,7 @@ export const GateHero: FC<{
         {headline ? (
           <h1 className="iug-hero__title">
             <span className="iug-hero__lead">{lead}</span>{" "}
-            <em className="iug-hero__emph">{GATE_COPY.headline.emph}</em>
+            <em className="iug-hero__emph">{emph}</em>
           </h1>
         ) : null}
       </div>

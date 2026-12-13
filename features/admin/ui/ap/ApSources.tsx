@@ -37,7 +37,8 @@ function stamp(value: string): string | null {
   return berlinTime(value, ", ")?.replace(` ${reportingDay(new Date()).slice(0, 4)}`, "") ?? null;
 }
 
-const FACT = "rounded-full bg-ap-ground px-2.5 py-1.5 text-xs text-ap-body";
+// rounded-2xl, not rounded-full: the same pill on one line, and no oval when Joins wraps.
+const FACT = "rounded-2xl bg-ap-ground px-2.5 py-1.5 text-xs text-ap-body";
 const FIELD_COLUMNS =
   "minmax(170px,1.2fr) minmax(100px,0.7fr) minmax(260px,2.4fr) minmax(104px,0.6fr)";
 const HEAD =
@@ -188,8 +189,8 @@ function Description({
 }
 
 /**
- * The table's facts, in the design's order (Key, Joins, Rows, Fresh) and then its field count,
- * each with its info card. Rows and the newest row are read for the table picked.
+ * The table's facts, in the design's order (Key, Joins, Rows, Fresh), each with its info card.
+ * Rows and the newest row are read for the table picked.
  */
 function TableFacts({ table }: { table: CatalogTable }) {
   const params = useMemo(
@@ -682,8 +683,9 @@ export default function ApSources() {
                   Field names come from the live schema. Descriptions are drafts for the team to
                   confirm; edit them in place. PII fields read [masked] in the raw data explorer, as
                   in the team&rsquo;s copy of the data; free text keeps its words, so a name someone
-                  typed can remain. Not listed: the company brain&rsquo;s own index, job plumbing
-                  and the log of deletion requests.
+                  typed can remain. Not listed: the company brain&rsquo;s own index, Mira&rsquo;s
+                  tables (her numbers are on the Mira pages), the switches (system_flags), job
+                  plumbing (cron runs, rate limits, Slack) and the log of deletion requests.
                 </p>
               </section>
             )}

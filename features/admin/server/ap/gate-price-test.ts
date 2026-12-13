@@ -1,4 +1,5 @@
 import {
+  countDeltaSignal,
   formatSignalSummary,
   MIN_CELL_COUNT,
   TINY_ARM,
@@ -17,6 +18,7 @@ import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlock
 import { tileNote } from "@features/report/ui/gate/gateChoosePriceContent";
 import { GATE_REVEAL_ARM_KEY } from "@shared/experiments/gateRevealArm";
 import {
+  GATE_PICKER_COUNT_FROM_AT,
   GATE_PICKER_START_AT,
   isGatePickerArm,
   isGatePriceArm,
@@ -35,18 +37,22 @@ import { fmt } from "./format";
  * AP-Analytics, Payment · the pre-unlock price tests (shared/experiments/gatePriceArm.ts), one
  * section each, the running one first.
  *
- * The price test (Marcus's board "Assessment A · Payment copy", 24 Nov 2026): half the free
- * finishers met today's EUR 1.99 page, half the "Choose your price" page, where they pick EUR
- * 1.99 (since 27 Nov, in the EUR 0 tile's place), 6.99, 19.99 or their own amount for the same
- * pre-unlock; EUR 0 is still theirs, as an own amount of 0 they confirm. It replaced #11 (the
- * Core Archetype shown), and its section took #11's place on the page. It ended when the picker
+ * The price test (#13; Marcus's board "Assessment A · Payment copy", 24 Nov 2026): half the free
+ * finishers met the EUR 1.99 page, half the "Choose your price" page, where they picked EUR
+ * 1.99 (from 27 Nov, in the EUR 0 tile's place), 6.99, 19.99 or their own amount for the same
+ * pre-unlock; EUR 0 was theirs too, as an own amount of 0 they confirmed. It replaced #11 (the
+ * Core Archetype shown), and its section took #11's place on the page. Called on 7 Dec 2026 for
+ * Choose your price (the registry's outcome, which its readout leads with). It ended when the picker
  * test began (GATE_PICKER_START_AT): from then on its `fixed` half meets a picker too, so nothing
  * paid or taken for EUR 0 after it is counted in it.
  *
  * The picker test that replaced it (Marcus, 7 Dec 2026, board "Paygate · €1,99 (Figma
  * recreation) copy 4"): every free finisher chooses, the half that met the EUR 1.99 page now
  * with EUR 3.99 in its EUR 1.99's place and EUR 6.99 first; the other half keeps today's picker
- * and is the control. Both halves have picks and EUR 0 claims.
+ * and is the control. Both halves have picks and EUR 0 claims. Its count restarted with the
+ * release of Marcus's changes of 9 Dec 2026 (GATE_PICKER_COUNT_FROM_AT: the €0 card on the exit
+ * page, the own amount drawn as a price tile, the EUR 3.99 picker's own headline), which reached
+ * both halves' pages; a reader who finished before it met another test and is left out.
  *
  * Read as #11 was, from the page's own finishers (ap_facts: the range under its filters, the
  * team and our probes left out), less those who paid before the survey. A finisher is in a test
@@ -84,6 +90,10 @@ export const GATE_PICKER_FROM = reportingDay(new Date(PICKER_START));
 
 /** When it began, as the page names it: "8 Dec 2026, 10:00". */
 export const GATE_PICKER_WHEN = whenOf(new Date(PICKER_START));
+
+/** When its readout's count restarted (ms), with the release of Marcus's 9 Dec 2026 changes. */
+const PICKER_COUNT_FROM = Date.parse(GATE_PICKER_COUNT_FROM_AT);
+const PICKER_RESTART_WHY = "the release of the €0 card and the new own-amount box";
 
 const euros = (cents: number) => fmt("eur", cents / 100);
 
@@ -179,6 +189,10 @@ export function pickerArmOf(row: Pick<PriceTestRow, "utm_tracker">): GatePickerA
 export interface PriceTestDef {
   /** The section's title. */
   name: string;
+  /** Its registry number and where it stands: "#13 · Ended 9 Dec 2026". */
+  status: string;
+  /** What was decided when it ended, in the registry's words; null while it runs. */
+  outcome: string | null;
   /** Who the readout's first sentence is about: the half that isn't the control. */
   challenger: string;
   /** The first Berlin day a survey can carry its stamps. */
@@ -187,6 +201,12 @@ export interface PriceTestDef {
   notYet: string;
   /** When it ended (ms): nothing paid or taken for EUR 0 from then on is its. Null while it runs. */
   endsAt: number | null;
+  /**
+   * When its count restarted (ms), and why: a reader who finished before it met other pages and
+   * is left out, to the minute (the same day's earlier readers carry its stamps too). Null when
+   * it counts from its first day.
+   */
+  restart: { at: number; why: string } | null;
   /** A survey's half in it, from its stamp. */
   armOf: (row: Pick<PriceTestRow, "utm_tracker">) => PriceTestArmKey | null;
   /** The control, then the half it is tested against. */
@@ -196,14 +216,24 @@ export interface PriceTestDef {
 /** EUR 1.99 against Choose your price, as the board names it; ended when the picker test began. */
 export const PRICE_TEST: PriceTestDef = {
   name: "Pre-unlock price test: €1.99 vs choose your price",
+  status: `#13 · Ended ${rangeLabel(GATE_PICKER_FROM, GATE_PICKER_FROM)}`,
+  // The registry's outcome (#13): called at the LoveIQ Sync, ahead of the 50/50's end.
+  outcome:
+    "Called on 7 Dec 2026 on judgement (Marcus and Fatih): Choose your price for every reader, and the €1.99 page retired.",
   challenger: "Choose your price",
   from: GATE_PRICE_FROM,
-  notYet:
-    "Not running in this range: the test starts with its switch, from 26 Nov 2026. Pick a range that reaches it.",
+  notYet: `Not in this range: the test ran from 26 Nov 2026 until ${GATE_PICKER_WHEN}. Pick a range that reaches it.`,
   endsAt: PICKER_START,
+  restart: null,
   armOf: priceArmOf,
   arms: [
-    { arm: "fixed", letter: "A", name: "A · Fixed €1.99", sub: "Control: today’s page", picks: [] },
+    {
+      arm: "fixed",
+      letter: "A",
+      name: "A · Fixed €1.99",
+      sub: "Control: the €1.99 page",
+      picks: [],
+    },
     {
       arm: "choose",
       letter: "B",
@@ -218,10 +248,14 @@ export const PRICE_TEST: PriceTestDef = {
 /** Today's picker against Marcus's, where EUR 3.99 takes EUR 1.99's place. */
 export const PICKER_TEST: PriceTestDef = {
   name: `Choose your price test: ${euros(tileCents("tight"))} vs ${euros(tileCents("tight399"))}`,
+  // The registry's start and decision date (#1015).
+  status: `#1015 · Running since ${rangeLabel(GATE_PICKER_FROM, GATE_PICKER_FROM)} · decision 22 Dec 2026`,
+  outcome: null,
   challenger: `The ${euros(tileCents("tight399"))} version`,
-  from: GATE_PICKER_FROM,
-  notYet: `Not running in this range: the test starts with its release, on ${GATE_PICKER_WHEN}. Pick a range that reaches it.`,
+  from: reportingDay(new Date(PICKER_COUNT_FROM)),
+  notYet: `Not counting in this range: it counts from ${whenOf(new Date(PICKER_COUNT_FROM))}, ${PICKER_RESTART_WHY}. Pick a range that reaches it.`,
   endsAt: null,
+  restart: { at: PICKER_COUNT_FROM, why: PICKER_RESTART_WHY },
   armOf: pickerArmOf,
   arms: [
     {
@@ -277,6 +311,8 @@ export interface PriceTestOption {
 
 export interface PriceTestBlock {
   test: string;
+  /** Its registry number and where it stands (PriceTestDef.status). */
+  status: string;
   /** The control, then the half tested against it; empty when the section is blank (why). */
   arms: PriceTestArm[];
   /** The readout in plain words. */
@@ -348,17 +384,24 @@ export async function readPriceTestChoices(
 /**
  * The readout in the board's words: the challenger's revenue per free finisher against the
  * control's, the pay rates and the free claims (against the control's own when it can claim one
- * too); whether the pay rates can be compared yet, by the shared A/B readouts' rules (too few in
- * all, a half under TINY_ARM, too few payments, no clear winner, or a gap the test supports); what
- * to watch; and, until it is met, the board's bar for calling the test: at least MIN_CELL_COUNT
- * paying readers on every price in both halves (each pick on a half that chooses, the one price
- * on one that doesn't).
+ * too); whether the pay rates can be compared, by the shared A/B readouts' rules (too few in all,
+ * a half under TINY_ARM, too few payments, no clear winner, or a gap the test supports); whether
+ * the halves are as even as a 50/50 split leaves them (countDeltaSignal: a gap it calls real means
+ * the split, not the price, may differ); and, while it runs, what to watch and, until it is met,
+ * the board's bar for calling the test: at least MIN_CELL_COUNT paying readers on every price in
+ * both halves (each pick on a half that chooses, the one price on one that doesn't). An ended test
+ * reads in the past, after the registry's outcome.
  */
 function readout(def: PriceTestDef, a: PriceTestArm, b: PriceTestArm): string {
-  if (a.finishers === 0 && b.finishers === 0) return "No data yet.";
+  const ended = def.endsAt !== null;
+  const outcome = def.outcome ? `${def.outcome} ` : "";
+  if (a.finishers === 0 && b.finishers === 0)
+    return ended ? `${outcome}No data in this range.` : "No data yet.";
   if (a.finishers === 0 || b.finishers === 0) {
     const only = a.finishers > 0 ? a : b;
-    return `Only ${only.name} has data, so there is nothing to compare against.`;
+    return ended
+      ? `${outcome}Only ${only.name} had data in this range, so there was nothing to compare against.`
+      : `Only ${only.name} has data, so there is nothing to compare against.`;
   }
   const perFinisher = (h: PriceTestArm) => fmt("eur", h.revenue / h.finishers, 2);
   const rate = (h: PriceTestArm) => h.paid / h.finishers;
@@ -366,32 +409,45 @@ function readout(def: PriceTestDef, a: PriceTestArm, b: PriceTestArm): string {
   const claimsOf = (n: number) => `${fmt("count", n)} free ${n === 1 ? "claim" : "claims"}`;
   const claims =
     a.options.length > 0 ? `${claimsOf(b.free)} against ${fmt("count", a.free)}` : claimsOf(b.free);
-  const lead = `${def.challenger} earns ${perFinisher(b)} per finisher against ${perFinisher(a)}, with ${than} pay rate (${fmt("pct", rate(b))} vs ${fmt("pct", rate(a))}) and ${claims}.`;
-  const watch =
-    " Watch the free claims and the share choosing the lowest amounts: if they grow, the average price falls.";
+  const lead = `${outcome}${ended ? "In this range, " : ""}${def.challenger} ${ended ? "earned" : "earns"} ${perFinisher(b)} per finisher against ${perFinisher(a)}, with ${than} pay rate (${fmt("pct", rate(b))} vs ${fmt("pct", rate(a))}) and ${claims}.`;
+  const split = countDeltaSignal(a.finishers, b.finishers).significance;
+  const uneven =
+    split === "significant-lift" || split === "significant-regression"
+      ? ` The halves ${ended ? "were" : "are"} uneven (${fmt("count", a.finishers)} vs ${fmt("count", b.finishers)} free finishers), more than a 50/50 split leaves by chance: check the split before trusting the comparison.`
+      : "";
+  const watch = ended
+    ? ""
+    : " Watch the free claims and the share choosing the lowest amounts: if they grow, the average price falls.";
   const cells = [a, b].flatMap((h) =>
     h.options.length > 0 ? h.options.filter((o) => o.option !== null).map((o) => o.n) : [h.paid]
   );
   const bar =
-    Math.min(...cells) < MIN_CELL_COUNT
+    !ended && Math.min(...cells) < MIN_CELL_COUNT
       ? ` To call it, each arm needs at least ${MIN_CELL_COUNT} paying readers per price option.`
       : "";
 
   const smallest = Math.min(a.finishers, b.finishers);
+  const halfOf = `${fmt("count", smallest)} free ${smallest === 1 ? "finisher" : "finishers"}`;
   if (a.finishers + b.finishers < 50 || smallest < TINY_ARM) {
-    return `${lead} Too early to call: the smaller half has ${fmt("count", smallest)} free ${smallest === 1 ? "finisher" : "finishers"}, so treat any gap as noise for now.${watch}${bar}`;
+    return ended
+      ? `${lead} The smaller half had ${halfOf}, too few to compare.${uneven}`
+      : `${lead} Too early to call: the smaller half has ${halfOf}, so treat any gap as noise for now.${uneven}${watch}${bar}`;
   }
   const signal = twoProportionSignal(a.finishers, a.paid, b.finishers, b.paid);
   const pays =
     signal.significance === "inconclusive"
-      ? " The pay rates could still differ by chance."
+      ? ended
+        ? " The gap in pay rates was within chance."
+        : " The pay rates could still differ by chance."
       : signal.significance !== "insufficient-data"
-        ? ` The pay-rate gap is real (${formatSignalSummary(signal)}).`
-        : // Under five payers in a half, the bar below says so; this covers five who didn't.
-          bar
-          ? ""
-          : ` The pay rates can't be compared yet: each half needs at least ${MIN_CELL_COUNT} who paid and ${MIN_CELL_COUNT} who didn't.`;
-  return `${lead}${pays}${watch}${bar}`;
+        ? ` The pay-rate gap ${ended ? "was" : "is"} real (${formatSignalSummary(signal)}).`
+        : ended
+          ? ` Too few paid, or didn't, in a half to compare the pay rates (${MIN_CELL_COUNT} of each needed).`
+          : // Under five payers in a half, the bar below says so; this covers five who didn't.
+            bar
+            ? ""
+            : ` The pay rates can't be compared yet: each half needs at least ${MIN_CELL_COUNT} who paid and ${MIN_CELL_COUNT} who didn't.`;
+  return `${lead}${pays}${uneven}${watch}${bar}`;
 }
 
 export function buildPriceTest(
@@ -415,21 +471,17 @@ export function buildPriceTest(
 ): PriceTestBlock {
   const blank = (why: string): PriceTestBlock => ({
     test: def.name,
+    status: def.status,
     arms: [],
     verdict: "",
     why,
     note: null,
   });
   if (input.blocked) return blank(input.blocked);
-  if (input.to < def.from) return blank(def.notYet);
   const ended = def.endsAt === null ? null : new Date(def.endsAt);
   const endDay = ended ? reportingDay(ended) : null;
   const endWhen = ended ? whenOf(ended) : "";
-  if (endDay && input.from > endDay) {
-    return blank(
-      `Not running in this range: the test ran from ${rangeLabel(def.from, def.from)} until ${endWhen}. Pick a range that reaches it.`
-    );
-  }
+  if (input.to < def.from || (endDay && input.from > endDay)) return blank(def.notYet);
   if (!input.rows || !input.choices) {
     return blank("Who is in which half could not be read just now.");
   }
@@ -445,9 +497,12 @@ export function buildPriceTest(
   const choices = input.choices;
   // After its end its halves met the next test's pages: what they paid or claimed then isn't its.
   const inTest = (ms: number) => def.endsAt === null || ms < def.endsAt;
+  // Before its restart they met its earlier pages: only readers who finished from then on count.
+  const restart = def.restart;
+  const counted = (s: SubFact) => restart === null || Date.parse(s.at) >= restart.at;
   const arms = def.arms.map((d): PriceTestArm => {
     // Claimed by a completed purchase before the survey (pts): never on a pre-unlock page.
-    const xs = input.subs.filter((s) => !s.pts && armOf.get(s.id) === d.arm);
+    const xs = input.subs.filter((s) => !s.pts && armOf.get(s.id) === d.arm && counted(s));
     const options = d.picks.map((o): PriceTestOption => ({ ...o, n: 0, revenue: 0 }));
     const noPick: PriceTestOption = { ...NO_PICK, n: 0, revenue: 0 };
     let paid = 0;
@@ -490,13 +545,19 @@ export function buildPriceTest(
   const [a, b] = arms as [PriceTestArm, PriceTestArm];
   const reachesPast =
     def.endsAt !== null && reportingDayStart(addDays(input.to, 1)).getTime() > def.endsAt;
+  // A range that starts before its restart says who it leaves out.
+  const restartNote =
+    restart !== null && reportingDayStart(input.from).getTime() < restart.at
+      ? `Counted from ${whenOf(new Date(restart.at))}, ${restart.why}: readers who finished before it met the earlier pages and are left out.`
+      : null;
   return {
     test: def.name,
+    status: def.status,
     arms,
     verdict: readout(def, a, b),
     why: null,
     note: reachesPast
       ? `Ended ${endWhen}: from then on both halves choose a price (the test above), so sales and €0 claims after it aren't counted here.`
-      : null,
+      : restartNote,
   };
 }

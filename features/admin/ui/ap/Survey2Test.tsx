@@ -26,7 +26,7 @@ export default function Survey2Test({ t }: { t: Survey2Readout }) {
         id="h-survey2-test"
         eyebrow={t.since}
         title="Survey 2.0 test"
-        description="Half of the new survey runs get Survey 2.0, half today's survey. It's decided by the share of runs that answered question 1 and went on to finish. Each run counts in the version it was asked, read from its questions, not in the half its session was dealt. Counted from the switch-on, without the team or anyone who paid before the survey."
+        description="Half of the new survey runs get Survey 2.0, half today's survey. It's decided by the share of runs that answered question 1 and went on to finish. Each run counts in the version it was asked, read from its questions, not in the half its session was dealt. Read from the switch-on to the range's last day, whatever the range's first, without the team or anyone who paid before the survey."
       />
       {t.readoutWhy ? (
         <p className="m-0 text-sm leading-relaxed text-ap-muted">{t.readoutWhy}</p>
@@ -42,7 +42,7 @@ export default function Survey2Test({ t }: { t: Survey2Readout }) {
         id="h-survey2-beside"
         level={3}
         title="Read beside it"
-        description="Per half, the surveys finished from runs begun since the switch-on: their opt-in rate, median time and expert-talk requests, then what they paid for the pre-unlock in each half of the price test."
+        description="Per half, the surveys finished from runs begun since the switch-on, to the range's last day: their opt-in rate, median time and expert-talk requests, then what they paid for the pre-unlock in each half of the price tests that ran meanwhile."
       />
       {t.guardsWhy ? (
         <p className="m-0 text-sm leading-relaxed text-ap-muted">{t.guardsWhy}</p>

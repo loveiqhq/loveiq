@@ -3,11 +3,12 @@ import { NextResponse } from "next/server";
 import { fetchFactsFor } from "@features/admin/server/ap/facts";
 import { beforeData, comparisonRange, parseFilters } from "@features/admin/server/ap/filters";
 import { buildFocus, chartWindows } from "@features/admin/server/ap/focus";
+import { GATE_PRICE_FROM, readPriceTestChoices } from "@features/admin/server/ap/gate-price-test";
+import { GUIDE_ON_SALE_FROM, readGuideSales } from "@features/admin/server/ap/guide-sales";
 import { freeAdsOnly, payToStartFor } from "@features/admin/server/ap/pay-to-start";
 import { fetchReportExtras } from "@features/admin/server/ap/report-page";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { adCostByDay } from "@features/brain/server/ingest/analytics";
-import { readVercelOidcToken } from "@shared/http/google-oauth";
 import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
@@ -38,6 +39,33 @@ export async function GET(request: Request) {
     filters.funnel === "free"
       ? readInitialUnlockGateSwitch().catch(() => null)
       : Promise.resolve(null);
+  // Who chose EUR 0 on the pre-unlock page, for the pre-unlock chart's "Chose €0": from the
+  // widest window's first day (never before Choose your price could stamp one), as AP › Payment
+  // reads the picks. Null when unreadable, and the chart says so.
+  const zeroRead =
+    filters.to >= GATE_PRICE_FROM
+      ? readPriceTestChoices(wideFrom < filters.from ? wideFrom : filters.from)
+          .then((picks) =>
+            picks
+              ? new Set([...picks].filter(([, p]) => p.option === "free").map(([sid]) => sid))
+              : null
+          )
+          .catch((err: unknown) => {
+            logger.warn({ err }, "AP dashboard: the EUR 0 choices could not be read");
+            return null;
+          })
+      : Promise.resolve(new Set<number>());
+  // The body confidence guide's sales, for the Revenue tile, from its first day on sale: from the
+  // period before's first day when it is compared. Null when unreadable, and the page says so.
+  const guideRead =
+    filters.to < GUIDE_ON_SALE_FROM
+      ? Promise.resolve(null)
+      : readGuideSales(cmp && cmp.from < filters.from ? cmp.from : filters.from, filters.to).catch(
+          (err: unknown) => {
+            logger.warn({ err }, "AP dashboard: the guide's sales could not be read");
+            return null;
+          }
+        );
   try {
     const factsRead = fetchFactsFor(filters.from, filters.to, filters);
     const [facts, wide, previous, ad, extras, pts] = await Promise.all([
@@ -51,11 +79,7 @@ export async function GET(request: Request) {
       Promise.all([
         adCostByDay(),
         filters.funnel === "free"
-          ? freeAdsOnly(
-              [filters.from, wideFrom, ...(cmp ? [cmp.from] : [])].sort()[0]!,
-              filters.to,
-              readVercelOidcToken(request)
-            )
+          ? freeAdsOnly([filters.from, wideFrom, ...(cmp ? [cmp.from] : [])].sort()[0]!, filters.to)
           : null,
       ]).then(([cost, freeAds]) => ({ ...cost, freeAds })),
       // Only the NPS tile's line reads the chapter ratings: their failure blanks that line.
@@ -63,9 +87,9 @@ export async function GET(request: Request) {
         logger.warn({ err }, "AP dashboard: chapter ratings unavailable");
         return null;
       }),
-      // The funnel comparison: the Pay to start page's figures for the range (null when not
-      // read: the comparison says so, the rest of the page doesn't wait on it).
-      factsRead.then((f) => payToStartFor(filters, f, today, readVercelOidcToken(request))),
+      // The funnel comparison: the Funnel and paywall page's figures for the range (null when
+      // not read: the comparison says so, the rest of the page doesn't wait on it).
+      factsRead.then((f) => payToStartFor(filters, f, today)),
     ]);
     const ratings = extras
       ? extras.chapters.reduce(
@@ -85,6 +109,8 @@ export async function GET(request: Request) {
         ratings,
         pts,
         gateOn: await gateRead,
+        zeroChoices: await zeroRead,
+        guide: await guideRead,
       }),
       { headers: NO_STORE }
     );

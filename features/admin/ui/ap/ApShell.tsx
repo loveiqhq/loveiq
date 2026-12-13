@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import ApSidebar, { Mark } from "./ApSidebar";
 import { FieldInfoProvider } from "./field-info";
-import { ApStatusProvider } from "./status";
+import { ApStatusProvider, StaleLine } from "./status";
 
 /**
  * The light frame of AP-Analytics: the sidebar on the left from 1024px, behind a menu button
@@ -55,8 +55,12 @@ export default function ApShell({ children }: { children: ReactNode }) {
             <ApSidebar onNavigate={() => setOpen(false)} />
           </Suspense>
         </div>
-        <main className="min-w-0 flex-1 px-4 pb-[72px] pt-7 sm:px-[clamp(16px,3vw,40px)]">
+        <main
+          id="main-content"
+          className="min-w-0 flex-1 px-4 pb-[72px] pt-7 sm:px-[clamp(16px,3vw,40px)]"
+        >
           <div className="flex flex-col gap-6">
+            <StaleLine />
             <Suspense fallback={null}>
               <FieldInfoProvider>{children}</FieldInfoProvider>
             </Suspense>

@@ -11,7 +11,7 @@ import type { PriceTestChoice } from "@features/admin/server/ap/gate-price-test"
 import { buildPayment, people, type PaymentPayload } from "@features/admin/server/ap/payment";
 import { FIELDS } from "@features/admin/ui/ap/fields";
 
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT } from "@shared/experiments/gatePriceArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import { factsFixture, sub } from "./ap-fixtures";
@@ -108,7 +108,8 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
     const p = payment("2026-09-21", "2026-10-20", { subs: twice, money: [money({})] });
     expect(people(twice)).toHaveLength(3);
     const tile = (k: string) => p.tiles.find((t) => t.key === k)!;
-    expect(tile("pay-cvr")).toMatchObject({ value: 1 / 3, note: "1 of 3 finishers" });
+    // People, not surveys: the line beside "of 3 submissions" on the other tiles says so.
+    expect(tile("pay-cvr")).toMatchObject({ value: 1 / 3, note: "1 of 3 people who finished" });
     expect(tile("full-cvr")).toMatchObject({ value: 1 / 5, note: "1 of 5 submissions so far" });
     expect(p.counts).toEqual({ submissions: 5, fullSubmissions: 1, finishers: 3, payers: 1 });
     const week = p.overTime.rows.find((r) => r.label === "5 Oct")!;
@@ -383,9 +384,10 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
   });
 
   // Marcus, 7 Dec 2026: from the picker test every reader picks a price. Its two halves are the
-  // choosing row's readers, and the fixed EUR 1.99 page is off while the switch stays on.
+  // choosing row's readers, and the fixed EUR 1.99 page is off while the switch stays on. Its
+  // readers finish after its readout's restart (Marcus's 9 Dec 2026 changes), so they count there.
   it("payment types: from the picker test both halves choose, and the fixed €1.99 row is off", () => {
-    const START = Date.parse(GATE_PICKER_START_AT);
+    const START = Date.parse(GATE_PICKER_COUNT_FROM_AT);
     const day = reportingDay(new Date(START));
     const next = addDays(day, 1);
     const iso = (minute: number) => new Date(START + minute * 60_000).toISOString();
@@ -627,14 +629,14 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     const off = at(false);
     expect(tile(off, "pre")).toMatchObject({
       value: null,
-      note: "Not sold in the free survey: the report's €1.99 gate is switched off.",
+      note: "Not sold in the free survey: the pre-unlock page is switched off.",
       spark: [],
     });
     expect(tile(off, "pre-cvr")).toMatchObject({ value: null, spark: [] });
     expect(off.overTime.preOnSale).toBe(false);
-    expect(off.overTime.preWhy).toMatch(/gate is switched off/);
+    expect(off.overTime.preWhy).toMatch(/pre-unlock page is switched off/);
     // A switch that couldn't be read is said so, never read as off.
-    expect(tile(at(null), "pre").note).toMatch(/switch couldn't be read/);
+    expect(tile(at(null), "pre").note).toMatch(/pre-unlock page's switch couldn't be read/);
     // With the gate on, the free survey's 0 is a real 0.
     expect(tile(at(true), "pre").value).toBe(0);
     // All funnels: pay to start's €1.99 sale counts, as before.
@@ -687,7 +689,7 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     ]);
     expect(
       screen.getByText(
-        "Refunds come from the payment records (refunded in full or in part). The free survey's €1.99 page is on from 27 Oct 2026, the Choose your price page with the price test from 26 Nov 2026. CVR is of the range's finishers who could buy the type, or of the pre-unlock buyers for the full report after one. Pay to start is retired (27 Nov 2026): its sales keep a row only in a range that has them."
+        "Refunds come from the payment records (refunded in full or in part). The €1.99 page met the free survey's readers from 27 Oct to 9 Dec 2026; Choose your price met half of them from 26 Nov 2026 and everyone since 9 Dec 2026. CVR is of the range's finishers who could buy the type, of the pre-unlock buyers for the full report after one, and of the checkouts opened for the guide, whose buyers take no survey. Pay to start (retired 27 Nov 2026) keeps a row only in a range that has its sales."
       )
     ).toBeTruthy();
     // The Revenue tile in whole euros.

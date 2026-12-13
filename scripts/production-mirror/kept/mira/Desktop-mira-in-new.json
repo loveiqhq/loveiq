@@ -1,0 +1,32 @@
+{
+  "id": "mira-in-new",
+  "device": "desktop",
+  "canvas": "mira",
+  "group": "Signed in · copied from staging (same code as live)",
+  "title": "Mira · Signed in · New chat",
+  "note": "",
+  "order": 413,
+  "path": "/mira",
+  "mode": "viewport",
+  "capturedAt": "2026-12-12T22:17:56.904Z",
+  "release": "e6c8a7c6e",
+  "width": 1440,
+  "viewportHeight": 900,
+  "fullHeight": 1048,
+  "scrollY": 0,
+  "dpr": 1,
+  "parts": [
+    {
+      "file": "Desktop-mira-in-new.dc.html",
+      "offset": 0,
+      "height": 900,
+      "title": "Mira · Signed in · New chat · Desktop"
+    }
+  ],
+  "css": ["aff5fd734bbccc75.css", "08e7fffbff7b1835.css"],
+  "warnings": ["shadow root in <next-route-announcer> (light DOM kept)"],
+  "writesStubbed": ["POST /api/mira/event"],
+  "escaped": [],
+  "aborted": [],
+  "apiGets": ["/api/mira/me", "/api/mira/reviews"]
+}

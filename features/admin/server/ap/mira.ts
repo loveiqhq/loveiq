@@ -6,11 +6,11 @@
  * Who is who: a person is their account (user_id) or, before signing in, their browser
  * (anon_id). A browser that signed in counts as that account throughout: signup_completed holds
  * both ids. The team is left out by its accounts' address (ADMIN_TEST_EMAIL_REGEX), with the
- * browsers they signed in from, and, from 21 Nov 2026, by its browsers (loveiq_team=1 or
+ * browsers they signed in from, and, from 20 Nov 2026 (#758), by its browsers (loveiq_team=1 or
  * loveiq_probe=1, shared/http/team-cookie.ts): an event from one carries props.team, an account
  * created or signed in from one is_team, and such an account or browser is left out with all it
- * did before. Anyone else's anonymous browser, and a deleted account's events (both links go
- * with the account) that no team browser sent, can't be told apart: they are counted.
+ * did before. A browser never marked can't be told from a visitor's, so it is counted; a deleted
+ * account's events (both links go with the account) still count in event totals, but as nobody.
  *
  * Where people came from (21 Nov 2026): chat_opened, chat_started and signup_completed carry the
  * visit's campaign tags or referring site (features/mira/server/attribution.ts); a person counts
@@ -36,7 +36,15 @@
  * is not the person's first of that check), the support lines the mood check's question 9 opened
  * (check_support_shown, a count) and, of today's accounts that finished one, the share that let
  * Mira use their results (mira_user.use_checks). Events carry no answers, scores or bands.
+ *
+ * The MVP (features/mira/server/config.ts MVP_ONLY, production since 2 Dec 2026) shows only the
+ * chat, the sign-up and Settings: what it hides has nothing to count, and the page says so.
+ *
+ * The body confidence guide (sold since 11 Dec 2026): its own events in mira_event (guide_…,
+ * features/guides/events.ts), read with their props, and its checkouts (guide_purchase).
  */
+import { BODY_CONFIDENCE_GUIDE } from "@features/guide-purchase/logic/journey";
+import { guideEventName } from "@features/guides/events";
 import miraConfig from "@features/mira/content/mira-config.json";
 import { CHECKS } from "@features/mira/content/checks";
 import nudgeConfig from "@features/mira/content/nudges.json";
@@ -47,7 +55,7 @@ import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { fetchAllRows, supabaseFetch } from "../supabase";
 import { COACH_KPI_EVENTS, coachesKpi, type CoachesKpi } from "./mira-coaches";
-import { NAV_PLACES, type NavPlace } from "@features/mira/server/config";
+import { MVP_ONLY, NAV_PLACES, type NavPlace } from "@features/mira/server/config";
 import type { PageHead, Tile } from "./common";
 import { addDays } from "./days";
 import {
@@ -116,14 +124,11 @@ const EVENT_NAMES = [
   "referred",
   "body_check_offered",
   "body_check_started",
-  // Logged by other streams from 21 Nov 2026: the "Keep this chat" card, and two safety stops.
-  "keep_card_shown",
-  "keep_card_keep",
-  "keep_card_not_now",
   // The coaching-style tip on the chat's header button, and styles saved there (21 Nov 2026).
   "style_tip_shown",
   "style_tip_opened",
   "style_saved",
+  // Two safety stops, logged from 20 Nov 2026 (#758).
   "reply_declined",
   "minor_stop",
   // Coaches & picks: Notify me, the coaches page, the finder, Home's picks and search, the
@@ -155,9 +160,11 @@ const EVENT_NAMES = [
   "session_cancelled",
   "session_reminder_sent",
   "session_attended",
-  // One chat deleted from the chat list (22 Nov 2026, DELETE /api/mira/chats/[id]): no id, no
-  // words. Read so a card can count it; none does yet.
+  // The Sign-in card's account moments: a sign-in code emailed, one chat deleted (signed in or
+  // out: no id, no words) and an account deleted (no link to the person at all).
+  "signup_code_sent",
   "chat_deleted",
+  "account_deleted",
   // The sidebar and the phone menu (29 Nov 2026, features/mira/ui/MiraSidebar.tsx): the "Sidebar &
   // menu" card. The place is in the name (nav_place_home…), so mira_ap_events needs no new detail.
   ...NAV_PLACES.map((p) => `nav_place_${p}`),
@@ -205,6 +212,12 @@ export interface MiraUserRow {
   reply_language?: string | null;
   /** "Mira may use my check results" (20261122090000_mira_checks.sql). */
   use_checks?: boolean;
+  /** Who the nudge cron may write to (features/mira/server/nudges.ts nudgeCandidates). */
+  nudges_on?: boolean;
+  nudges_stopped_at?: string | null;
+  nudges_paused_until?: string | null;
+  remember_chats?: boolean;
+  minor_at?: string | null;
 }
 
 /** An event's source when the visit had neither campaign tags nor a referring site. */
@@ -238,7 +251,10 @@ export interface MiraNudgeRow {
   type: string;
   sent_at: string;
   clicked_at: string | null;
-  /** Resend's first delivery and first open (Apple Mail's privacy opens included). */
+  /**
+   * The email provider's first delivery and first open (Amazon SES since 5 Dec 2026, Resend
+   * before; Apple Mail's privacy opens included).
+   */
   delivered_at: string | null;
   opened_at: string | null;
 }
@@ -299,7 +315,45 @@ export interface MiraData {
   feedback?: MiraFeedbackRow[] | null;
   /** Mira's stored replies, for the settings-versions card; null when they can't be read. */
   replies?: MiraReplyRow[] | null;
+  /** The guide card's events (GUIDE_READ), oldest first; null when they can't be read. */
+  guide?: MiraGuideRow[] | null;
+  /** The guide's checkouts (guide_purchase); null when they can't be read. */
+  guidePurchases?: GuidePurchaseRow[] | null;
+  /** MIRA_NUDGES_ENABLED on this server: without it the nudge cron sends nothing. */
+  nudgesOn?: boolean;
 }
+
+/** One of the guide's events, with its one prop the card reads (MiraGuideRow.detail). */
+export interface MiraGuideRow {
+  name: string;
+  anon_id: string | null;
+  user_id: string | null;
+  /** created_at, in milliseconds. */
+  at: number;
+  /** buy_click's place, unlock_view's notice, checkout_failed's reason; null on the rest. */
+  detail: string | null;
+  team?: true;
+}
+
+/** One checkout of the guide (guide_purchase); its address only tells the team's apart. */
+export interface GuidePurchaseRow {
+  status: "pending" | "paid" | "refunded" | "expired";
+  amount_cents: number | null;
+  is_test: boolean;
+  customer_email: string | null;
+  created_at: string;
+}
+
+/** The guide's events the card reads (features/guides/events.ts). */
+const GUIDE_READ = [
+  "landing_view",
+  "buy_click",
+  "unlock_view",
+  "checkout_failed",
+  "opened",
+  "mira_chip",
+  "mira_message",
+] as const;
 
 /**
  * Every Mira account and every counted event since the beta began.
@@ -307,10 +361,25 @@ export interface MiraData {
  * answer (every event's time) nears tens of megabytes.
  */
 export async function fetchMira(): Promise<MiraData> {
+  // Only the guide's card: unreadable, that card says so and the page stays.
+  const guideReads = Promise.all([
+    fetchAllRows<{
+      name: string;
+      anon_id: string | null;
+      user_id: string | null;
+      created_at: string;
+      props: Record<string, unknown> | null;
+    }>(
+      `/rest/v1/mira_event?name=in.(${GUIDE_READ.map(guideEventName).join(",")})&select=name,anon_id,user_id,created_at,props&order=id.asc`
+    ).catch(() => null),
+    fetchAllRows<GuidePurchaseRow>(
+      `/rest/v1/guide_purchase?guide=eq.${BODY_CONFIDENCE_GUIDE}&select=status,amount_cents,is_test,customer_email,created_at&order=id.asc`
+    ).catch(() => null),
+  ]);
   const [users, events, nudges, bodyChecks, goals, reviews, voice, passkeys, feedback, replies] =
     await Promise.all([
       fetchAllRows<MiraUserRow>(
-        "/rest/v1/mira_user?select=id,email,created_at,style,use_assessment,is_team,theme,text_size,reply_language,use_checks&order=id.asc"
+        "/rest/v1/mira_user?select=id,email,created_at,style,use_assessment,is_team,theme,text_size,reply_language,use_checks,nudges_on,nudges_stopped_at,nudges_paused_until,remember_chats,minor_at&order=id.asc"
       ),
       fetchEvents(),
       fetchAllRows<MiraNudgeRow>(
@@ -353,6 +422,7 @@ export async function fetchMira(): Promise<MiraData> {
     throw new Error("Mira's tables could not be read");
   }
   const asked = users.filter((u) => u.use_assessment && !isStaffEmail(u.email) && !u.is_team);
+  const [guide, guidePurchases] = await guideReads;
   return {
     users,
     events,
@@ -386,6 +456,18 @@ export async function fetchMira(): Promise<MiraData> {
         version: r.config_version,
         rating: r.rating,
       })) ?? null,
+    guide:
+      guide?.map(({ props: p, created_at, ...row }) => {
+        const detail = p?.place ?? p?.notice ?? p?.reason;
+        return {
+          ...row,
+          at: Date.parse(created_at),
+          detail: typeof detail === "string" ? detail : null,
+          ...(p?.team === true ? { team: true as const } : {}),
+        };
+      }) ?? null,
+    guidePurchases,
+    nudgesOn: process.env.MIRA_NUDGES_ENABLED === "true",
   };
 }
 
@@ -473,10 +555,6 @@ interface Person {
   /** When the body check was offered to them, and when they started it. */
   bodyOffers: number[];
   bodyStarts: number[];
-  /** When the "Keep this chat" card was shown to them, and when they tapped Keep or Not now. */
-  keepShown: number[];
-  keepKept: number[];
-  keepNotNow: number[];
   /** When the "Make Mira yours" tip was shown to them, opened, and when they saved a style. */
   tipShown: number[];
   tipOpened: number[];
@@ -646,9 +724,6 @@ export function prepare(data: MiraData): Prepared {
         refers: [],
         bodyOffers: [],
         bodyStarts: [],
-        keepShown: [],
-        keepKept: [],
-        keepNotNow: [],
         tipShown: [],
         tipOpened: [],
         styleSaved: [],
@@ -691,9 +766,6 @@ export function prepare(data: MiraData): Prepared {
     else if (e.name === "referred") p.refers.push(at);
     else if (e.name === "body_check_offered") p.bodyOffers.push(at);
     else if (e.name === "body_check_started") p.bodyStarts.push(at);
-    else if (e.name === "keep_card_shown") p.keepShown.push(at);
-    else if (e.name === "keep_card_keep") p.keepKept.push(at);
-    else if (e.name === "keep_card_not_now") p.keepNotNow.push(at);
     else if (e.name === "style_tip_shown") p.tipShown.push(at);
     else if (e.name === "style_tip_opened") p.tipOpened.push(at);
     else if (e.name === "style_saved") p.styleSaved.push(at);
@@ -1111,22 +1183,48 @@ export interface ChipRow {
 }
 
 /**
- * Which starter chip opened the range's new chats, most used first, the person's own words last.
- * ponytail: a chat records its chip's index in today's starterChips, so reordering the chips in
- * mira-config.json relabels the chats before it; record the chip's text if they ever move.
+ * The starter chips before Hana's design (#861, live from 2026-12-02T00:15:31Z): a chat records
+ * its chip's index in the list it was started from, and from 20 Nov 2026 (#750) to then it was
+ * this one (mira-config.json at #750).
+ */
+const OLD_CHIPS_UNTIL = Date.parse("2026-12-02T00:15:31Z");
+const OLD_CHIPS = [
+  "What are body confidence root causes?",
+  "How to solve body confidence issues?",
+  "I avoid mirrors",
+  "I hide during sex",
+  "Compliments feel fake",
+  "I compare myself a lot",
+  "I don’t know where to start",
+  "I’m not sure how to put it",
+];
+
+/**
+ * Which starter chip opened the range's new chats, most used first, the person's own words last;
+ * a chip of the list before 2 Dec 2026 only where it opened one of them.
+ * ponytail: a chat records its chip's index, not its text, so a coach-studio version that changes
+ * the chips (none is published yet) relabels the chats after it; log the chip's text to end this.
  */
 function chips(prep: Prepared, w: Win): ChipRow[] {
-  const rows = [...miraConfig.starterChips, "Their own words"].map((label) => ({
-    label,
-    chats: 0,
-    real: 0,
-  }));
+  const today = miraConfig.starterChips;
+  const rows = [
+    ...today,
+    ...OLD_CHIPS.map((c) => `${c} (until 2 Dec 2026)`),
+    "Their own words",
+  ].map((label) => ({ label, chats: 0, real: 0 }));
   const own = rows.at(-1)!;
   let all = 0;
   for (const p of prep.people.values()) {
     for (const s of p.starts) {
       if (s.chip === null || !within(s.at, w)) continue;
-      const row = s.chip === -1 ? own : s.chip < rows.length - 1 ? rows[s.chip] : undefined;
+      const old = s.at < OLD_CHIPS_UNTIL;
+      const list = old ? OLD_CHIPS : today;
+      const row =
+        s.chip === -1
+          ? own
+          : s.chip < list.length
+            ? rows[(old ? today.length : 0) + s.chip]
+            : undefined;
       if (!row) continue;
       all++;
       row.chats++;
@@ -1140,7 +1238,8 @@ function chips(prep: Prepared, w: Win): ChipRow[] {
     share: ratio(r.chats, all),
     real: ratio(r.real, r.chats),
   }));
-  return [...out.slice(0, -1).sort((a, b) => b.chats - a.chats), out.at(-1)!];
+  const chipRows = out.slice(0, -1).filter((r, i) => i < today.length || r.chats > 0);
+  return [...chipRows.sort((a, b) => b.chats - a.chats), out.at(-1)!];
 }
 
 /** What Mira knows of today's accounts: the five areas of Marcus's "Profile depth". */
@@ -1229,26 +1328,6 @@ function bodyFunnel(prep: Prepared, w: Win) {
     });
   }
   return { offered, started, baselines, followUps };
-}
-
-/**
- * The "Keep this chat" card in the range: the people shown it; of them, those who tapped Keep,
- * and of those, the ones whose account was created after their first tap, by the range's end
- * (signing in to an older account is no new one); and those shown it who tapped Not now.
- */
-function keepCardFunnel(prep: Prepared, w: Win) {
-  const out = { shown: 0, kept: 0, accounts: 0, notNow: 0 };
-  for (const p of prep.people.values()) {
-    if (!p.keepShown.some((at) => within(at, w))) continue;
-    out.shown++;
-    if (p.keepNotNow.some((at) => within(at, w))) out.notNow++;
-    const kept = p.keepKept.filter((at) => within(at, w));
-    if (!kept.length) continue;
-    out.kept++;
-    const created = p.account ? Date.parse(p.account.created_at) : NaN;
-    if (created > Math.min(...kept) && created < w.until) out.accounts++;
-  }
-  return out;
 }
 
 /**
@@ -1563,9 +1642,15 @@ export interface SettingsKpi {
   theme: SettingsShare[];
   textSize: SettingsShare[];
   replyLanguage: SettingsShare[];
-  /** Changes per week (its Monday), the 8 weeks to the range's last day, oldest first. */
+  /**
+   * Changes per week (its Monday), oldest first: of the 8 weeks to the range's last day, those
+   * that reach Mira's first record (a week before her is no week of zeros).
+   */
   weeks: Array<{ week: string; theme: number; textSize: number; replyLanguage: number }>;
 }
+
+/** Settings reached production with the MVP (#861, live 2 Dec 2026 at 01:15 Berlin). */
+const SETTINGS_FROM = "2026-12-02";
 
 const CHANGES = new Map<string, "theme" | "textSize" | "replyLanguage">([
   ["theme_changed", "theme"],
@@ -1637,7 +1722,13 @@ export function settingsKpi(prep: Prepared, to: string): SettingsKpi {
     ),
     // Only the languages someone chose, most chosen first.
     replyLanguage: [match!, ...languages.filter((l) => l.n > 0).sort((a, b) => b.n - a.n)],
-    weeks,
+    // From the week Settings reached production with the MVP (2 Dec 2026): earlier weeks read 0
+    // changes for a page nobody could open.
+    weeks: weeks.filter(
+      (w) =>
+        prep.firstDay !== null &&
+        addDays(w.week, 6) >= (prep.firstDay > SETTINGS_FROM ? prep.firstDay : SETTINGS_FROM)
+    ),
   };
 }
 
@@ -1696,11 +1787,109 @@ export function versionFigures(prep: Prepared, rows: MiraReplyRow[], w: Win): Ve
   return [...by.values()].sort((a, b) => (b.version ?? 0) - (a.version ?? 0));
 }
 
+/** The body confidence guide's card: from its landing page to the guide, in the range. */
+export interface GuideFigures {
+  /** People (an account, or a browser before it signs in), the team left out. */
+  landing: number;
+  pressedBuy: number;
+  opened: number;
+  /** Sent Mira a message or a suggestion from her card inside the guide. */
+  wroteToMira: number;
+  /** Times: buy buttons pressed by place, the paywall's notices, why a checkout didn't open. */
+  clicks: Record<string, number>;
+  notices: Record<string, number>;
+  failures: Record<string, number>;
+  /**
+   * Checkouts opened in the range (guide_purchase), not the team's, by how they stand now: paid
+   * (a real amount), paid €0 (a code), refunded, expired unpaid, still open. Null: unreadable.
+   */
+  checkouts: {
+    opened: number;
+    paid: number;
+    free: number;
+    refunded: number;
+    expired: number;
+    open: number;
+  } | null;
+}
+
+/** The guide's card for the range; null when its events can't be read. */
+function guideFigures(
+  prep: Prepared,
+  rows: MiraGuideRow[] | null,
+  purchases: GuidePurchaseRow[] | null,
+  w: Win
+): GuideFigures | null {
+  if (!rows) return null;
+  // A browser whose checkout is the team's (a test payment, or one from a team address) is the
+  // team's: its buy press and its checkout's opening are written within milliseconds of each
+  // other (11 Dec 2026's launch check: 2 to 5 ms apart).
+  // ponytail: matched by time, fine at the guide's volume; keep the browser on the checkout if
+  // two buyers ever press within the same second.
+  const teamOpened = (purchases ?? [])
+    .filter((p) => p.is_test || isStaffEmail(p.customer_email ?? ""))
+    .map((p) => Date.parse(p.created_at));
+  const teamBrowsers = new Set(
+    rows
+      .filter(
+        (r) => r.name === "guide_buy_click" && teamOpened.some((t) => Math.abs(t - r.at) < 1000)
+      )
+      .map((r) => prep.personOf(r))
+      .filter((p): p is string => p !== null)
+  );
+  const people = new Map<string, Set<string>>();
+  // Times per detail: buy buttons, the paywall's notices, a checkout's failures.
+  const times = new Map(
+    ["buy_click", "unlock_view", "checkout_failed"].map((k) => [k, new Map<string, number>()])
+  );
+  for (const r of rows) {
+    const who = prep.personOf(r);
+    if (who === null || teamBrowsers.has(who) || !within(r.at, w)) continue;
+    const name = r.name.slice("guide_".length);
+    const seen = people.get(name) ?? new Set<string>();
+    people.set(name, seen.add(who));
+    const tally = times.get(name);
+    if (tally && r.detail) tally.set(r.detail, (tally.get(r.detail) ?? 0) + 1);
+  }
+  const n = (name: string) => people.get(name)?.size ?? 0;
+  const theirs = purchases?.filter(
+    (p) =>
+      !p.is_test && !isStaffEmail(p.customer_email ?? "") && within(Date.parse(p.created_at), w)
+  );
+  const status = (s: GuidePurchaseRow["status"], paid?: boolean) =>
+    theirs!.filter(
+      (p) => p.status === s && (paid === undefined || paid === (p.amount_cents ?? 0) > 0)
+    ).length;
+  return {
+    landing: n("landing_view"),
+    pressedBuy: n("buy_click"),
+    opened: n("opened"),
+    wroteToMira: new Set([
+      ...(people.get("mira_chip") ?? []),
+      ...(people.get("mira_message") ?? []),
+    ]).size,
+    clicks: Object.fromEntries(times.get("buy_click")!),
+    notices: Object.fromEntries(times.get("unlock_view")!),
+    failures: Object.fromEntries(times.get("checkout_failed")!),
+    checkouts: theirs
+      ? {
+          opened: theirs.length,
+          paid: status("paid", true),
+          free: status("paid", false),
+          refunded: status("refunded"),
+          expired: status("expired"),
+          open: status("pending"),
+        }
+      : null,
+  };
+}
+
 /**
  * The "Sign-in" card (22 Nov 2026), the team left out: sign-ins in the range by method (every
  * sign-in logs signup_completed with its method), today's accounts with a passkey, the "Use Face
  * ID next time?" offer shown and accepted in the range (times: it shows once per browser), and in
- * the range how often people signed out everywhere and changed their email.
+ * the range how often people signed out everywhere and changed their email, sign-in codes were
+ * emailed, and chats and accounts were deleted.
  */
 export interface SignInFigures {
   byMethod: { email: number; google: number; passkey: number };
@@ -1709,6 +1898,10 @@ export interface SignInFigures {
   offer: { shown: number; accepted: number };
   signedOutEverywhere: number;
   emailChanges: number;
+  /** Sign-in codes emailed (to sign up or in), one chat deleted, an account deleted: times. */
+  codesSent: number;
+  chatsDeleted: number;
+  accountsDeleted: number;
 }
 
 function signInFigures(prep: Prepared, w: Win, passkeyUsers: string[] | null): SignInFigures {
@@ -1718,6 +1911,9 @@ function signInFigures(prep: Prepared, w: Win, passkeyUsers: string[] | null): S
     offer: { shown: 0, accepted: 0 },
     signedOutEverywhere: 0,
     emailChanges: 0,
+    codesSent: 0,
+    chatsDeleted: 0,
+    accountsDeleted: 0,
   };
   for (const e of prep.events) {
     if (!within(e.at, w)) continue;
@@ -1729,6 +1925,9 @@ function signInFigures(prep: Prepared, w: Win, passkeyUsers: string[] | null): S
     else if (e.name === "passkey_offer_accepted") out.offer.accepted++;
     else if (e.name === "signed_out_everywhere") out.signedOutEverywhere++;
     else if (e.name === "email_changed") out.emailChanges++;
+    else if (e.name === "signup_code_sent") out.codesSent++;
+    else if (e.name === "chat_deleted") out.chatsDeleted++;
+    else if (e.name === "account_deleted") out.accountsDeleted++;
   }
   if (passkeyUsers) {
     const withKey = new Set(passkeyUsers);
@@ -1763,8 +1962,6 @@ export interface MiraPayload extends PageHead {
     notHelpful: number;
     referred: number;
   };
-  /** The "Keep this chat" card in the range (keepCardFunnel). */
-  keepCard: { shown: number; kept: number; accounts: number; notNow: number };
   /** The "Make Mira yours" tip in the range (styleTipFunnel). */
   styleTip: { shown: number; opened: number; saved: number };
   /** The sidebar and the phone menu in the range (menuFigures). */
@@ -1812,6 +2009,13 @@ export interface MiraPayload extends PageHead {
   journal: JournalFigures;
   /** Beta feedback in the range, newest first (mira-feedback.ts); null when it can't be read. */
   feedback: FeedbackItem[] | null;
+  /** The body confidence guide's card (guideFigures); null when its events can't be read. */
+  guide: GuideFigures | null;
+  /**
+   * The daily nudges today: switched on on this server (MIRA_NUDGES_ENABLED), and the accounts
+   * the cron may write to now (nudges on, chats remembered, not stopped, paused or under 18).
+   */
+  nudgeStatus: { on: boolean; accounts: number };
 }
 
 export function buildMiraPage(input: {
@@ -1838,7 +2042,10 @@ export function buildMiraPage(input: {
   const w = win(f.from, f.to);
   const cur = figures(prep, f.from, f.to, today);
   const prev = compared && cmp ? figures(prep, cmp.from, cmp.to, today) : null;
-  const points = trendBuckets(f.from, f.to).map((b) => figures(prep, b.from, b.to, today));
+  // A point that ends before Mira's first record has no figure: she wasn't there to count.
+  const points = trendBuckets(f.from, f.to).map((b) =>
+    first && b.to >= first ? figures(prep, b.from, b.to, today) : null
+  );
   const trend = bucketCaption(f.from, f.to);
   const n = (v: number) => v.toLocaleString("en-US");
   const of = (a: number, b: number, who: string) => `${n(a)} of ${n(b)} ${who}`;
@@ -1858,12 +2065,12 @@ export function buildMiraPage(input: {
     value: pick(cur),
     prev: prev ? pick(prev) : null,
     goodWhen,
-    spark: points.map(pick),
+    spark: points.map((x) => (x ? pick(x) : null)),
     foot,
     blocked: null,
     trend,
   });
-  const notYet = (key: string, label: string, why: string): Tile => ({
+  const blocked = (key: string, label: string, why: string): Tile => ({
     key,
     label,
     unit: "pct",
@@ -1872,9 +2079,11 @@ export function buildMiraPage(input: {
     goodWhen: "up",
     spark: [],
     foot: "",
-    blocked: `Not measured yet: ${why}`,
+    blocked: why,
     trend: "",
   });
+  const notYet = (key: string, label: string, why: string) =>
+    blocked(key, label, `Not measured yet: ${why}`);
   const afterBeta = "paid plans start after the beta.";
   const knows = knowsOf(prep);
   const { nps } = cur;
@@ -1940,15 +2149,22 @@ export function buildMiraPage(input: {
         // A score from −100 to +100: a change in it is points, never a percentage of it.
         prev: null,
       },
-      tile(
-        "bodyImage",
-        "Body image improvement",
-        "pct",
-        (x) => ratio(x.body.improved, x.body.pairs),
-        cur.body.pairs
-          ? of(cur.body.improved, cur.body.pairs, "four-week body checks improved")
-          : "no four-week body check in the range yet"
-      ),
+      // The MVP's chat offers no body check: with none in the range, there is nothing to count.
+      MVP_ONLY && !cur.body.pairs
+        ? blocked(
+            "bodyImage",
+            "Body image improvement",
+            "Hidden in the MVP since 2 Dec 2026: the chat offers no body check."
+          )
+        : tile(
+            "bodyImage",
+            "Body image improvement",
+            "pct",
+            (x) => ratio(x.body.improved, x.body.pairs),
+            cur.body.pairs
+              ? of(cur.body.improved, cur.body.pairs, "four-week body checks improved")
+              : "no four-week body check in the range yet"
+          ),
       {
         ...tile(
           "profileDepth",
@@ -2065,7 +2281,6 @@ export function buildMiraPage(input: {
       declined: cur.declined,
       minorStops: cur.minorStops,
     },
-    keepCard: keepCardFunnel(prep, w),
     styleTip: styleTipFunnel(prep, w),
     menu: menuFigures(prep, w),
     tools: toolFigures(prep, w),
@@ -2102,5 +2317,23 @@ export function buildMiraPage(input: {
       f.to
     ),
     feedback: feedbackOf(input.data.feedback, prep, w.since, w.until),
+    // Data from before the guide (a fixture) has none; null is a failed read.
+    guide: guideFigures(
+      prep,
+      input.data.guide === undefined ? [] : input.data.guide,
+      input.data.guidePurchases === undefined ? [] : input.data.guidePurchases,
+      w
+    ),
+    nudgeStatus: {
+      on: input.data.nudgesOn === true,
+      accounts: prep.accounts.filter(
+        (a) =>
+          a.nudges_on &&
+          a.remember_chats &&
+          !a.nudges_stopped_at &&
+          !a.minor_at &&
+          !(a.nudges_paused_until && Date.parse(a.nudges_paused_until) > now.getTime())
+      ).length,
+    },
   };
 }

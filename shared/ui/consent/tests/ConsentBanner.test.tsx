@@ -10,6 +10,8 @@ vi.mock("@features/analytics/client", () => ({
   trackConsentBannerShown: analytics.shown,
   trackConsentAnswer: analytics.answer,
 }));
+const nav = vi.hoisted(() => ({ path: "/" as string | null }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.path }));
 
 type Win = Window & { dataLayer?: unknown[]; clarity?: unknown; google_tag_manager?: unknown };
 const win = window as Win;
@@ -41,6 +43,7 @@ beforeEach(() => {
   document.documentElement.style.removeProperty("--liq-consent-h");
   analytics.shown.mockClear();
   analytics.answer.mockClear();
+  nav.path = "/";
   fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -58,6 +61,14 @@ describe("ConsentBanner", () => {
       "/cookies"
     );
     expect(consentH()).toMatch(/^\d+px$/);
+  });
+
+  it("never comes up on AP-Analytics, and counts no reach there", () => {
+    nav.path = "/admin/ap/assessment-a/report";
+    render(<ConsentBanner offerReviews={false} />);
+    expect(screen.queryByRole("region", { name: "Cookie choices" })).toBeNull();
+    expect(consentH()).toBe("");
+    expect(analytics.shown).not.toHaveBeenCalled();
   });
 
   it("stays away once the visitor has answered, CookieYes's answers included", () => {

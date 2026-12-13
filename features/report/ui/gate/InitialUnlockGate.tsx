@@ -30,12 +30,17 @@ import {
   isFreeChoice,
   type PriceChoice,
 } from "./GateChoosePrice";
-import { GATE_CHOOSE_COPY, GATE_PICK_PRICE_EVENT } from "./gateChoosePriceContent";
+import {
+  GATE_CHOOSE_COPY,
+  GATE_PICK_PRICE_EVENT,
+  GATE_ZERO_SHEET_EVENT,
+} from "./gateChoosePriceContent";
 import { GateHero } from "./GateHero";
 import { GateReveal } from "./GateReveal";
 import { GATE_REVEAL_COPY } from "./gateRevealContent";
 import { GatePayments, GatePriceCard } from "./GatePriceCard";
 import { GateStickyBar } from "./GateStickyBar";
+import { TrustpilotBadge } from "./TrustpilotBadge";
 import { GateReviews, GateWhyUnlock } from "./GateWhyUnlock";
 import { useInitialUnlockCheckout, type GateCtaPlace } from "./useInitialUnlockCheckout";
 import "../paygate.css";
@@ -97,7 +102,8 @@ export default function InitialUnlockGate({
 
   // The "Are you sure?" sheet (GateZeroConfirm, Marcus's hotfix of 27 Nov): open from the button
   // that asked for the result with an own amount of EUR 0, which takes the focus back when it
-  // closes.
+  // closes, or from the exit page's "Unlock for €0" (`exit_zero`), whose focus goes to the card's
+  // button.
   const [zeroFrom, setZeroFrom] = useState<GateCtaPlace | null>(null);
   const refocus = useRef<GateCtaPlace | null>(null);
   const closeZero = useCallback(() => {
@@ -184,6 +190,27 @@ export default function InitialUnlockGate({
     window.addEventListener(GATE_PICK_PRICE_EVENT, onPick);
     return () => window.removeEventListener(GATE_PICK_PRICE_EVENT, onPick);
   }, [choosing, toPicker]);
+  // The exit page's "Unlock for €0" (GATE_ZERO_SHEET_EVENT): the sheet opens over the picker,
+  // brought into view under it so it is there as the sheet closes. The pick stays the reader's;
+  // shielded, as the sheet opens under the finger that pressed.
+  useEffect(() => {
+    if (!choosing) return;
+    const onZero = () => {
+      // Instantly, or the page glides (html { scroll-behavior: smooth }, on every engine) and the
+      // sheet's scroll lock pins it where the glide began, the picker out of view as the sheet
+      // closes. An inline `scroll-behavior: auto` outranks the stylesheet for the one call, as in
+      // shared/ui/restore-scroll.ts.
+      const html = document.documentElement;
+      const previous = html.style.scrollBehavior;
+      html.style.scrollBehavior = "auto";
+      pricingRef.current?.scrollIntoView({ block: "center", behavior: "instant" });
+      html.style.scrollBehavior = previous;
+      shieldTaps();
+      setZeroFrom("exit_zero");
+    };
+    window.addEventListener(GATE_ZERO_SHEET_EVENT, onZero);
+    return () => window.removeEventListener(GATE_ZERO_SHEET_EVENT, onZero);
+  }, [choosing]);
 
   // Both buttons: an own amount of EUR 0 asks "Are you sure?" first, and one that can't be
   // charged sends the reader to its field instead, named with why.
@@ -220,7 +247,11 @@ export default function InitialUnlockGate({
     <div className="iug-shell">
       <main ref={mainRef} className="iug-page" tabIndex={-1} inert={zeroFrom !== null}>
         <ScrollAnimator />
-        <GateHero headline={!reveal} lead={choosing ? GATE_CHOOSE_COPY.headlineLead : undefined} />
+        <GateHero
+          headline={!reveal}
+          lead={priceArm ? GATE_CHOOSE_COPY.head[priceArm].headline.lead : undefined}
+          emph={priceArm ? GATE_CHOOSE_COPY.head[priceArm].headline.emph : undefined}
+        />
         {reveal ? <GateReveal reveal={reveal} onLocked={toPricing} /> : null}
         <section
           ref={pricingRef}
@@ -238,6 +269,8 @@ export default function InitialUnlockGate({
                 state={state}
                 amountRef={amountRef}
               />
+              {/* Marcus's boards "copy 3" and "copy 4" (9 Dec 2026): Trustpilot under the card. */}
+              <TrustpilotBadge />
               <GateWhyChoose arm={priceArm} />
             </>
           ) : (

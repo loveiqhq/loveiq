@@ -1337,6 +1337,23 @@ describe("GET /api/report — the EUR 1.99 gate", () => {
     expect(mockStampGateSeen.mock.calls).toEqual([[99]]);
   });
 
+  // Marcus's rail (9 Dec 2026): "Paywall hit" turns green the moment the price page is served,
+  // and the redraw reads the stamp, so it waits for the stamp to land.
+  it("advances the Slack journey to the price page after stamping it", async () => {
+    let redrawnBeforeTheStampLanded = false;
+    mockStampGateSeen.mockImplementation(async () => {
+      await Promise.resolve();
+      redrawnBeforeTheStampLanded = vi.mocked(refreshJourneyMessage).mock.calls.length > 0;
+    });
+    await meetGet();
+    await flushAfterResponse();
+    expect(vi.mocked(refreshJourneyMessage).mock.calls).toEqual([[55, "paywall"]]);
+    expect(mockStampGateSeen.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(refreshJourneyMessage).mock.invocationCallOrder[0]!
+    );
+    expect(redrawnBeforeTheStampLanded).toBe(false);
+  });
+
   // Tour first, then the gate (sync 30.10): a first open is the report under the tour, with who
   // the reader is left out (server/tourFirstReport.ts), and the gate's payload beside it.
   it("answers a first open with the report to tour, the archetype left out, the gate beside it", async () => {
@@ -1358,9 +1375,10 @@ describe("GET /api/report — the EUR 1.99 gate", () => {
     expect(body.typicalBeliefs?.sunShadowTitle).toBe("Sun and Shadow Beliefs");
     expect(JSON.stringify(body)).not.toMatch(/Emotional Voyeur|Spark Seeker/);
     expect(res.headers.get("Cache-Control")).toBe("no-store, no-cache, must-revalidate");
-    // Not seen yet: the gate is stamped when the page meets it.
+    // Not seen yet: the gate is stamped when the page meets it, and the journey moves then.
     await flushAfterResponse();
     expect(mockStampGateSeen).not.toHaveBeenCalled();
+    expect(refreshJourneyMessage).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1389,6 +1407,8 @@ describe("GET /api/report — the EUR 1.99 gate", () => {
     expect((await res.json()).gate).toBe("initial_unlock");
     await flushAfterResponse();
     expect(mockStampGateSeen).not.toHaveBeenCalled();
+    // A reload of the price page: its first view already moved the journey.
+    expect(refreshJourneyMessage).not.toHaveBeenCalled();
   });
 
   it.each([

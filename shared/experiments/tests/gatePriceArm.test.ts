@@ -3,6 +3,7 @@ import { assignGateRevealArm } from "@shared/experiments/gateRevealArm";
 import {
   assignGatePickerArm,
   assignGatePriceArm,
+  GATE_PICKER_COUNT_FROM_AT,
   GATE_PICKER_EXPERIMENT,
   GATE_PICKER_START_AT,
   GATE_PRICE_EXPERIMENT,
@@ -75,6 +76,13 @@ describe("assignGatePickerArm", () => {
     expect(Date.parse(GATE_PICKER_START_AT)).toBeGreaterThanOrEqual(
       Date.parse("2026-12-07T00:00:00Z")
     );
+  });
+
+  // Fatih, 9 Dec 2026: the readout restarts with the release of Marcus's 9 Dec changes, which
+  // changed both halves' pages.
+  it("restarts its readout's count at a later exact UTC moment, the release of Marcus's 9 Dec changes", () => {
+    expect(GATE_PICKER_COUNT_FROM_AT).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    expect(Date.parse(GATE_PICKER_COUNT_FROM_AT)).toBeGreaterThan(Date.parse(GATE_PICKER_START_AT));
   });
 });
 

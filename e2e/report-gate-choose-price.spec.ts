@@ -65,7 +65,7 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
 
     const amount = page.getByLabel("Your own amount in euros");
     await amount.fill("4,50");
-    await expect(page.getByRole("radio", { name: "Your own amount" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Or set your own" })).toBeChecked();
     await expect(cardCta(page)).toContainText("Unlock for €4.50");
     await amount.fill("0,20");
     await expect(cardCta(page)).toContainText("Enter your amount");
@@ -164,6 +164,108 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
     await expect(page.getByRole("radio", { name: /€6\.99/ })).toBeFocused();
   });
 
+  // Marcus, 9 Dec 2026 (board "Main-c07s"): the exit page's €0 card, on both halves. Its button
+  // takes nothing itself: back on the gate, "Are you sure?" opens, and only its "Yes, continue
+  // for free" takes EUR 0.
+  for (const [half, url, prices] of [
+    ["today's picker", URL, ["€1.99", "€6.99", "€19.99"]],
+    ["the EUR 3.99 picker", URL_399, ["€3.99", "€6.99", "€19.99"]],
+  ] as const) {
+    test(`its exit page's €0 card opens “Are you sure?” on the gate, which takes EUR 0 (${half})`, async ({
+      page,
+    }) => {
+      await page.goto(url);
+      await page.getByRole("link", { name: /not ready to unlock yet/i }).click();
+      await expect(page).toHaveURL(/leave=pre/);
+      const zero = page.locator(".pge-zero");
+      await expect(zero.getByRole("heading", { name: "Can’t afford it right now?" })).toBeVisible();
+      // Under the guarantee, over the box about the results, as drawn.
+      const [safe, box, results] = await Promise.all(
+        [page.locator(".pge-safe"), zero, page.locator(".pge-credit")].map(
+          async (l) => (await l.boundingBox())!
+        )
+      );
+      expect(box!.y).toBeGreaterThan(safe!.y + safe!.height);
+      expect(results!.y).toBeGreaterThan(box!.y + box!.height);
+
+      await zero.getByRole("button", { name: "Unlock for €0" }).click();
+      await expect(page).not.toHaveURL(/leave=pre/);
+      const sheet = zeroSheet(page);
+      await expect(sheet).toBeVisible();
+      await expect(sheet.getByRole("button", { name: /^€\d/ })).toHaveText([...prices]);
+      await sheet.getByRole("button", { name: "Yes, continue for free" }).click();
+      // A preview has nothing to buy: it opens the preview of the report after the unlock.
+      await expect(page).toHaveURL(/plan=initial/);
+    });
+  }
+
+  test("closing the sheet the exit page's €0 card opened leaves the reader at the card's button", async ({
+    page,
+  }) => {
+    await page.goto(URL);
+    await page.getByRole("link", { name: /not ready to unlock yet/i }).click();
+    await page.getByRole("button", { name: "Unlock for €0" }).click();
+    await expect(zeroSheet(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(zeroSheet(page)).toBeHidden();
+    await expect(cardCta(page)).toBeFocused();
+    await expect(cardCta(page)).toBeInViewport();
+    await expect(page.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
+    await expect(page).toHaveURL(/price=1/);
+  });
+
+  // A reader who read on and pressed Back, which opens the exit page (gate/useGateBack.ts), comes
+  // back further down than the card. On a phone Lenis is off and the page glides, and the sheet's
+  // scroll lock must not stop the glide where it began (reviewer, 9 Dec 2026). The desktops jump
+  // under Lenis.
+  test("closing the sheet the exit page's €0 card opened, after Back from further down, leaves the reader at the card's button", async ({
+    page,
+  }) => {
+    await page.goto(URL);
+    await expect(card(page)).toBeVisible();
+    // The Back catch's entry is on top, or Back would step past the page.
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Boolean((window.history.state as { __loveiqOverlay?: boolean } | null)?.__loveiqOverlay)
+        )
+      )
+      .toBe(true);
+    await page.evaluate(() =>
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+    );
+    await expect(cardCta(page)).not.toBeInViewport();
+    await page.goBack();
+    await expect(page).toHaveURL(/leave=pre/);
+    await page.getByRole("button", { name: "Unlock for €0" }).click();
+    await expect(zeroSheet(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(zeroSheet(page)).toBeHidden();
+    await expect(cardCta(page)).toBeFocused();
+    await expect(cardCta(page)).toBeInViewport();
+  });
+
+  test("passes axe on its exit page's €0 card", async ({ page }) => {
+    await page.goto(URL);
+    await page.getByRole("link", { name: /not ready to unlock yet/i }).click();
+    await expect(page.locator(".pge-zero")).toBeVisible();
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => undefined))
+      )
+    );
+    const results = await new AxeBuilder({ page }).include(".pge-zero").analyze();
+    const serious = results.violations.filter(
+      (v) => v.impact === "serious" || v.impact === "critical"
+    );
+    expect(
+      serious.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)
+    ).toEqual([]);
+  });
+
   test("passes axe on the card and the box", async ({ page }) => {
     await page.goto(URL);
     await expect(card(page)).toBeVisible();
@@ -212,10 +314,17 @@ test.describe("The EUR 1.99 page's Choose your price half", () => {
 });
 
 test.describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page", () => {
-  test("draws his board: EUR 6.99 “Most fair” top left and picked, EUR 3.99 top right", async ({
+  // His board "copy 4" of 9 Dec 2026: this half's headline, badge and card title say up front
+  // that the reader sets the price.
+  test("draws his board: its own headline and card title, EUR 6.99 “Most fair” top left and picked, EUR 3.99 top right", async ({
     page,
   }) => {
     await page.goto(URL_399);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Choose a Price Fair to You");
+    await expect(
+      card(page).getByRole("heading", { level: 2, name: "Pick Any Price or Set One" })
+    ).toBeVisible();
+    await expect(card(page).locator(".iug-card__badge")).toHaveText("Unlock your report");
     await expect(tiles(page)).toHaveCount(4);
     await expect(tiles(page).nth(0)).toContainText("€6.99");
     await expect(tiles(page).nth(0)).toContainText("Most fair");
@@ -223,7 +332,7 @@ test.describe("Marcus's EUR 3.99 picker, for the half that met the EUR 1.99 page
     await expect(tiles(page).nth(1)).toContainText("If the money is tight");
     await expect(tiles(page).nth(2)).toContainText("€19.99");
     await expect(tiles(page).nth(2)).toContainText("Support our research");
-    await expect(tiles(page).nth(3)).toContainText("Your own amount");
+    await expect(tiles(page).nth(3)).toContainText("Or set your own");
     // Two rows of two, as drawn: EUR 6.99 and 3.99 on top, 19.99 and the own amount below.
     const [a, b, c, d] = await Promise.all(
       [0, 1, 2, 3].map(async (i) => (await tiles(page).nth(i).boundingBox())!)

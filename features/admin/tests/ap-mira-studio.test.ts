@@ -110,6 +110,7 @@ import { GET, POST } from "@/app/api/admin/ap/mira/studio/route";
 import { POST as TEST } from "@/app/api/admin/ap/mira/studio/test/route";
 import { bundledCoachConfig } from "@features/mira/coach-config/defaults";
 import type { StudioState } from "@features/admin/server/ap/mira-studio";
+import type { CoachConfig } from "@features/mira/coach-config/schema";
 import { resetCoachConfigCache } from "@features/mira/server/coach-config";
 
 const URL_BASE = "http://localhost/api/admin/ap/mira/studio";
@@ -258,7 +259,6 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
       coach: "nora",
       name: "Nora",
       challenge: "Shame after sex",
-      area: "body",
     });
     expect(res.status).toBe(200);
     const nora = (await get("nora")).body;
@@ -276,9 +276,62 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
       coach: "nora",
       name: "Nora",
       challenge: "x",
-      area: "body",
     });
     expect(again.status).toBe(409);
+  });
+
+  it("opens a roster coach with nothing saved under its own name, never as Mira (12 Dec 2026)", async () => {
+    const jonas = (await get("jonas")).body;
+    expect(jonas.source).toBe("code");
+    expect(jonas.config.identity).toMatchObject({
+      name: "Jonas",
+      challenge: "Libido challenges",
+      promise: "",
+      character: "",
+    });
+    // Nothing else of the roster's card rides along into the settings.
+    expect(Object.keys(jonas.config.identity).sort()).toEqual(
+      Object.keys(bundledCoachConfig().identity).sort()
+    );
+    expect(jonas.coaches.find((c) => c.coach === "jonas")).toMatchObject({
+      name: "Jonas",
+      challenge: "Libido challenges",
+    });
+    const saved = await post({
+      action: "save",
+      coach: "jonas",
+      config: jonas.config,
+      expectedSavedAt: null,
+    });
+    expect(saved.status).toBe(200);
+    const row = db.rows.find((r) => r.coach === "jonas")!;
+    expect((row.config as CoachConfig).identity.name).toBe("Jonas");
+    expect((await get("jonas")).body.coaches.find((c) => c.coach === "jonas")?.name).toBe("Jonas");
+  });
+
+  it("names each coach in the list as the studio opens it", async () => {
+    // Nothing saved: Mira's settings in code, in the list as in the heading.
+    const start = (await get()).body;
+    expect(start.coaches.find((c) => c.coach === "mira")).toMatchObject({
+      name: start.config.identity.name,
+      challenge: start.config.identity.challenge,
+    });
+    // A draft beside a published version: the list follows the draft, as the studio opens it.
+    await post({
+      action: "save",
+      coach: "mira",
+      config: bundledCoachConfig(),
+      expectedSavedAt: null,
+    });
+    await post({ action: "publish", coach: "mira", expectedSavedAt: null });
+    const renamed = bundledCoachConfig();
+    renamed.identity.challenge = "Feeling at home in your body";
+    await post({ action: "save", coach: "mira", config: renamed, expectedSavedAt: null });
+    const state = (await get()).body;
+    expect(state.config.identity.challenge).toBe("Feeling at home in your body");
+    expect(state.coaches.find((c) => c.coach === "mira")?.challenge).toBe(
+      "Feeling at home in your body"
+    );
   });
 
   it("tests a reply from the settings on screen, and stores nothing", async () => {
@@ -300,5 +353,19 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
     expect(turns).toEqual([{ role: "user", content: "Hi" }]);
     expect(models).toEqual({ main: "claude-sonnet-5-5", fallback: "claude-haiku-5-5" });
     expect(db.rows).toEqual([]);
+  });
+
+  it("opens the test chat's conversation with the person, as the chat does", async () => {
+    askModel.mockResolvedValue({ ok: true, text: "Reply" });
+    // Eight exchanges and a ninth message: the screen sends the last 16 turns, which open with Mira.
+    const turns = Array.from({ length: 16 }, (_, i) => ({
+      role: i % 2 ? "user" : "assistant",
+      content: `turn ${i}`,
+    }));
+    const res = await post({ config: bundledCoachConfig(), turns }, `${URL_BASE}/test`, TEST);
+    expect(res.status).toBe(200);
+    const sent = askModel.mock.calls[0]![2] as Array<{ role: string; content: string }>;
+    expect(sent[0]).toEqual({ role: "user", content: "turn 1" });
+    expect(sent).toHaveLength(15);
   });
 });

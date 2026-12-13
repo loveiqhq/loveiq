@@ -7,7 +7,8 @@
  * database, HogQL PostHog; `:from` and `:to` are the first and last Berlin day.
  */
 import { addDays } from "@features/admin/server/ap/days";
-import { BOTS_WIDENED_FROM } from "@shared/http/bot-user-agent";
+import { notRedirected } from "@features/admin/server/ap/referrers";
+import { BOTS_WIDENED_FROM, REAL_PAGE_LOADS_NOTE } from "@shared/http/bot-user-agent";
 import {
   LANDING_HERO_LAST_DAY,
   LANDING_HERO_RESTART_DAY,
@@ -97,13 +98,14 @@ const VISITS = `visits AS (                -- our visit log: one row per browser
    WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start'
      AND day BETWEEN :from AND :to
      AND coalesce(lower(trim(utm_source)), '') NOT IN ${PROBES}
+     AND ${notRedirected()}
 )`;
 
 const PAID = `paid AS (                  -- each finished survey's sales so far, on any day
   SELECT pr.survey_submission_id AS id, sum(p.amount) AS eur,
          -- a full unlock: Full, Full All or Core
          bool_or(p.metadata->>'plan' IN ('full_report', 'all_reports', 'core')) AS full_unlock,
-         -- a pre-unlock: the EUR 1.99 Core Archetype (plan 'initial')
+         -- a pre-unlock: the Core Archetype (plan 'initial'), paid above EUR 0
          bool_or(p.metadata->>'plan' = 'initial') AS pre_unlock
     FROM payment p
     JOIN personal_report pr ON pr.id = p.personal_report_id
@@ -140,8 +142,9 @@ SELECT f.n AS finished_surveys, s.n AS survey_starts,
   FROM (SELECT count(*) AS n FROM finished WHERE day BETWEEN :from AND :to) f,
        (SELECT count(*) AS n FROM starts WHERE day BETWEEN :from AND :to) s;`;
 
-const Q_PRE_CVR = `-- Pre-unlock CVR: the range's finished surveys whose Core Archetype was pre-unlocked (EUR 1.99
--- paid, plan 'initial') so far ÷ all of them. Blank before 23 Oct 2026, its first whole day on sale.
+const Q_PRE_CVR = `-- Pre-unlock CVR: the range's finished surveys whose Core Archetype was pre-unlocked (plan
+-- 'initial', paid above EUR 0: EUR 1.99, or the price picked on Choose your price) so far ÷ all
+-- of them. Blank before 23 Oct 2026, its first whole day on sale.
 WITH ${STAFF},
 ${FINISHED},
 pre AS (
@@ -218,6 +221,7 @@ day_visits AS (            -- our visit log: one row per browser per day, on any
     FROM funnel_event
    WHERE event_type = 'unique_visitor' AND coalesce(landing_variant, '') <> 'pay_to_start'
      AND coalesce(lower(trim(utm_source)), '') NOT IN ${PROBES}
+     AND ${notRedirected()}
 )
 SELECT r.run, r.r_from AS first_day, r.r_to AS last_day, r.version,
        v.n AS visits,
@@ -225,7 +229,7 @@ SELECT r.run, r.r_from AS first_day, r.r_to AS last_day, r.version,
        round(100.0 * s.n / nullif(v.n, 0), 1) AS start_cvr_pct,
        f.n AS finished_surveys,
        round(100.0 * f.n / nullif(v.n, 0), 1) AS submit_cvr_pct,
-       -- blank for a run whose days here reach back before 23 Oct 2026 (the EUR 1.99 on sale)
+       -- blank for a run whose days here reach back before 23 Oct 2026 (the pre-unlock on sale)
        CASE WHEN r.r_from >= DATE '2026-10-23' THEN f.pre_unlocks END AS pre_unlocks,
        CASE WHEN r.r_from >= DATE '2026-10-23'
             THEN round(100.0 * f.pre_unlocks / nullif(v.n, 0), 2) END AS pre_unlock_cvr_pct,
@@ -246,11 +250,11 @@ SELECT r.run, r.r_from AS first_day, r.r_to AS last_day, r.version,
  WHERE r.r_from <= r.r_to
  ORDER BY r.r_from DESC, r.version;`;
 
-/** The pay-to-start pages' steps, as the Pay to start page counts them (its Step by step card). */
-const Q_PAY_FIRST = `-- Each pay-to-start page's steps over the range, as the Pay to start page counts them, a row
--- each: 'full' (/sexual-archetype, €29.99) and 'pre' (/sexual-archetype/initial, €1.99). Test
--- purchases, the team's and our own probes are left out. The pages went live on 22 Oct 2026: a
--- range ending before has no row.
+/** Pay to start's two pages, step by step (switched off on 27 Nov 2026). */
+const Q_PAY_FIRST = `-- Each pay-to-start page's steps over the range, a row each: 'full' (/sexual-archetype,
+-- €29.99) and 'pre' (/sexual-archetype/initial, €1.99). Test purchases, the team's and our own
+-- probes are left out. The pages ran from 22 Oct 2026 until pay to start was switched off on
+-- 27 Nov 2026 (05:59 Berlin): a range ending before 22 Oct has no row.
 WITH b AS (
   SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
@@ -407,8 +411,8 @@ const PH_NOT_FORCED = `person_id NOT IN (SELECT person_id FROM events
                             AND match(toString(properties.$current_url), '[?&]variant='))`;
 
 /** The hero video block's query: run read-only for 14 – 28 Oct 2026 on 29 Oct, 8 of 364 started. */
-const Q_PH_VIDEO = `-- The video page's presenter video (#6's version B, white_video; #10's version A, video),
--- step by step: the people
+const Q_PH_VIDEO = `-- The video page's presenter video (#6's version B, white_video; the control, A, of #10 and
+-- #12, video), step by step: the people
 -- PostHog recorded at each step in the range, and each step's share of the people who saw it
 -- (half of its box on screen). Read from 13 Oct 2026, the first whole day PostHog recorded who
 -- saw it. The team's own people are left out, and so is anyone who ever forced a version with
@@ -423,7 +427,7 @@ SELECT saw,
        failed_start, round(100 * failed_start / nullIf(saw, 0), 1) AS failed_start_pct
 FROM (
   SELECT uniqExactIf(person_id, event = 'cta_seen' AND properties.cta = 'hero_video') AS saw,
-         -- recorded only since its release: none on the days before
+         -- recorded from 5 Nov 2026: none on the days before
          uniqExactIf(person_id, event = 'hero_video_tap') AS tapped_play,
          uniqExactIf(person_id, event = 'hero_video_play') AS started,
          uniqExactIf(person_id, event = 'hero_video_progress' AND properties.percent = 25) AS reached_25,
@@ -440,7 +444,8 @@ FROM (
                   'hero_video_complete', 'hero_video_error')
     AND ${PH_RANGE}
     AND timestamp >= toDateTime('2026-10-13 00:00:00', 'Europe/Berlin')
-    -- the video page's hero alone: the new page (pain_point) plays the same film in a card
+    -- the video page's hero alone: the pain-point pages (pain_point, pain_point_c) play the same
+    -- film in a card
     AND properties.landing_variant IN ('white_video', 'video')
     AND ${PH_NOT_FORCED}
 )`;
@@ -531,7 +536,7 @@ const T_PH_VIDEO: FieldTable = {
   filters:
     "Period, by timestamp (Berlin days), from 13 Oct 2026 at the earliest, and the video page's versions (white_video, video). Nothing else: source, device, tier and visitor are fixed on this page, and the Funnel filter doesn't reach it.",
   watch:
-    "The video page has the film in its hero: #6's version B (white_video), #10's version A (video). The new page (pain_point) plays the same film in a card lower down, with the same events: left out here. A person counts once in the range, however often they came back.",
+    "The video page has the film in its hero: #6's version B (white_video), then the control, A, of #10 and #12 (video). The pain-point pages (pain_point, pain_point_c) play the same film in a card lower down, with the same events: left out here. A person counts once in the range, however often they came back.",
 };
 
 const PER_VISIT = "per visit (a browser counts once a day)";
@@ -541,8 +546,8 @@ const UNDER_30 = "A version shows no figure where PostHog saw fewer than 30 of i
 const STARTS_GAP =
   "Survey starts before 18 Sep 2026 are incomplete once their drafts are cleared (30 days on): blank for a range that starts earlier, and “No comparison: earlier starts incomplete” while the period before does.";
 const LEFT_OUT = "The team's own surveys and our test runs are left out.";
-const PF_SAME =
-  "The Pay to start page's own Step by step figure for the page, all traffic, so the two pages agree; the query gives a row for each page. Test purchases, the team's and our probes are left out. The pages went live on 22 Oct 2026: a range ending before is blank, and so is the Free survey filter, which leaves pay to start out.";
+const PF_RULES =
+  "The page's own figure, all traffic; the query gives a row for each page. Test purchases, the team's and our probes are left out. The pages ran from 22 Oct 2026 until pay to start was switched off on 27 Nov 2026: a range ending before 22 Oct is blank, a range starting after 27 Nov has no section, and the Free survey filter leaves pay to start out.";
 const SALES_RULES =
   "A fully refunded sale drops out, a partial refund isn't taken off; test payments and €0 unlocks are never revenue.";
 
@@ -630,11 +635,11 @@ const T_COOKIES: FieldTable = {
 };
 
 const COOKIE_RULES =
-  "Counted from 4 Dec 2026, when our own banner replaced CookieYes. CookieYes's answers weren't brought over, and a visitor who answered it keeps that answer and isn't asked again: they count only if they change it in Cookie settings, and that change is then their first answer. Our probes aren't recorded; the team's own answers can't be told apart, so they're in. loveiq.org only: novutalent.com's banner writes to the same table.";
+  "Counted from 4 Dec 2026, when our own banner replaced CookieYes. CookieYes's answers weren't brought over, and a visitor who answered it keeps that answer and isn't asked again: they count only if they answer again in Cookie settings, and that answer is then their first. Our probes aren't recorded; the team's own answers can't be told apart, so they're in. loveiq.org only: novutalent.com's banner writes to the same table.";
 
 const Q_COOKIES = `-- The cookie banner on loveiq.org: first answers, their choices and what they allowed, and the
--- later changes (Cookie settings). A browser's first answer is its first row (consent_id), so
--- its changes count apart and the shares are of browsers, not of clicks.
+-- later answers (Cookie settings). A browser's first answer is its first row (consent_id), so
+-- its later answers count apart and the shares are of browsers, not of clicks.
 WITH ranked AS (
   SELECT choice, analytics, advertisement,
          (created_at AT TIME ZONE 'Europe/Berlin')::date AS day,
@@ -677,7 +682,8 @@ const T_PH_COOKIE: FieldTable = {
 };
 
 const Q_PH_COOKIE = `-- The cookie banner's reach on loveiq.org: the people who saw it, and of them who answered it
--- and who chose Accept all, by the Berlin day they first saw it.
+-- and who chose Accept all, by the Berlin day they first saw it. The team's own people are left
+-- out.
 SELECT toDate(toTimeZone(first_shown, 'Europe/Berlin')) AS day,
        count() AS shown, countIf(answered) AS answered, countIf(accepted) AS accepted
 FROM (
@@ -688,7 +694,7 @@ FROM (
          countIf(event = 'consent_banner_answer' AND properties.choice = 'accept_all') > 0 AS accepted
   FROM events
   WHERE event IN ('consent_banner_shown', 'consent_banner_answer')
-    AND properties.$host = 'www.loveiq.org' AND timestamp >= {from} AND timestamp < {to}
+    AND ${PH_RANGE}
   GROUP BY person_id
 )
 WHERE saw
@@ -703,7 +709,7 @@ const COOKIE_REACH_SOURCE: Pick<FieldDef, "tables" | "query"> = {
 const COOKIE_REACH_PER = "per person PostHog recorded";
 
 const COOKIE_REACH_RULES =
-  "Recorded since the afternoon of 4 Dec 2026, when the banner began telling PostHog it came up and how it was answered, so that day is only part of one. The team's own people are left out. A visitor who answered CookieYes before isn't asked again, so isn't counted here.";
+  "Recorded from 20:20 on 4 Dec 2026 (Berlin), when the banner began telling PostHog it came up and how it was answered, so that day is only part of one. The team's own people are left out. A visitor who answered CookieYes before isn't asked again, so isn't counted here.";
 
 /** One of the section's shares of the first answers. */
 function cookieShare(label: string, what: string, num: string, related: string[]): FieldDef {
@@ -750,7 +756,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per visitor-day (a visitor counts once a day)",
     formula: { num: "The page's visitors each day, added up over the range" },
-    caveat: `${PF_SAME} Counted apart by page from 24 Oct 2026.`,
+    caveat: `${PF_RULES} Counted apart by page from 24 Oct 2026.`,
     tables: [T_PTS_VISITS],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-v2p", "landing.pf-checkout"],
@@ -761,7 +767,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per checkout",
     formula: { num: "The page's checkouts opened, or paid, in the range" },
-    caveat: `${PF_SAME} A checkout reopened later keeps its first day, so one paid in the range counts too.`,
+    caveat: `${PF_RULES} A checkout reopened later keeps its first day, so one paid in the range counts too.`,
     tables: [T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-visitors"],
@@ -773,7 +779,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per purchase",
     formula: { num: "Purchases paid in the range, above €0, not refunded" },
-    caveat: `${PF_SAME} A 100% code's €0 purchase is no sale here.`,
+    caveat: `${PF_RULES} A 100% code's €0 purchase is no sale here.`,
     tables: [T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-v2p", "landing.pf-p2c"],
@@ -785,7 +791,7 @@ export const fields: FieldRegistry = {
     stat: "Share",
     per: "per visitor-day",
     formula: { num: "Paid", den: "Visitors", mult: "× 100" },
-    caveat: `${PF_SAME} Blank when the page sold on a day its visitors weren't counted apart yet.`,
+    caveat: `${PF_RULES} Blank when the page sold on a day its visitors weren't counted apart yet.`,
     tables: [T_PTS_VISITS, T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-visitors"],
@@ -797,7 +803,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per purchase",
     formula: { num: "Paid purchases whose survey saved an answer, or was finished" },
-    caveat: `${PF_SAME} A buyer's first saved answer stamps the purchase from 28 Oct 2026 (survey_started_at); before then only a finished survey shows a start, so a range with a paying buyer from before who hasn't finished is blank.`,
+    caveat: `${PF_RULES} A buyer's first saved answer stamps the purchase from 28 Oct 2026 (survey_started_at); before then only a finished survey shows a start, so a range with a paying buyer from before who hasn't finished is blank.`,
     tables: [T_PREPAID],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-p2c"],
@@ -809,14 +815,14 @@ export const fields: FieldRegistry = {
     stat: "Share",
     per: "per purchase",
     formula: { num: "Paid purchases whose survey was finished", den: "Paid", mult: "× 100" },
-    caveat: `${PF_SAME} Paid purchases only (above €0, not refunded), so it is a share of Paid: a 100% code's €0 buyer isn't in it. A buyer who hasn't taken the survey yet may still finish it, so a recent range reads low.`,
+    caveat: `${PF_RULES} Paid purchases only (above €0, not refunded), so it is a share of Paid: a 100% code's €0 buyer isn't in it. A buyer who hasn't taken the survey yet may still finish it, so a recent range reads low.`,
     tables: [T_PREPAID, T_SUBS],
     query: { lang: "SQL", text: Q_PAY_FIRST },
     related: ["landing.pf-paid", "landing.pf-checkout"],
   },
   "landing.pre-cvr": {
     label: "Pre-unlock CVR",
-    what: "The share of the range's finished surveys whose Core Archetype was pre-unlocked (the €1.99 Initial plan), so far.",
+    what: "The share of the range's finished surveys whose Core Archetype was pre-unlocked (the Initial plan, paid above €0), so far.",
     good: "up",
     stat: "Share",
     per: "per finished survey",
@@ -825,7 +831,7 @@ export const fields: FieldRegistry = {
       den: "Finished surveys",
       mult: "× 100",
     },
-    caveat: `On sale from the evening of 22 Oct 2026, counted from 23 Oct, its first whole day (pay to start's €1.99 page; the report's own €1.99 gate is switched off): a range starting earlier is blank, never 0%. It counts the range's own finishers, whenever they bought. ${LEFT_OUT}`,
+    caveat: `Sold from the evening of 22 Oct 2026, so counted from 23 Oct, its first whole day. Pay to start's €1.99 page sold it until pay to start was switched off on 27 Nov 2026. After the survey, the pre-unlock page has sold it since 27 Oct 2026: the €1.99 page at first, then Choose your price (for half the readers from 26 Nov 2026, for everyone from 9 Dec 2026), where the reader picks the price. A €0 choice and the €0 gift are no pre-unlock. A range starting before 23 Oct is blank, never 0%, and a period before that starts earlier gives no comparison. It counts the range's own finishers, whenever they bought. ${LEFT_OUT}`,
     tables: [T_SUBS, T_PAYMENTS, T_USERS],
     query: { lang: "SQL", text: Q_PRE_CVR },
     related: ["landing.full-cvr", "landing.arm-pre-cvr"],
@@ -878,7 +884,8 @@ export const fields: FieldRegistry = {
     formula: { num: "Visits of this version" },
     caveat:
       "Our own visit log: one per browser per day on any page, in the version its cookie holds, so a visitor who comes back on another day counts again. Only the test's days inside the range are read; a running test's last day is yesterday (today too in a range that runs through today). Our test runs are left out." +
-      ` From ${BOTS_WIDENED_FROM} four more tools count as robots, not visitors: Google's URL inspection and research crawlers, Lighthouse and Claude-User. Each version's visits read slightly lower from that day, by about as much: those tools were given a version at random.`,
+      ` From ${BOTS_WIDENED_FROM} four more tools count as robots, not visitors: Google's URL inspection and research crawlers, Lighthouse and Claude-User. Each version's visits read slightly lower from that day, by about as much: those tools were given a version at random.` +
+      ` ${REAL_PAGE_LOADS_NOTE}`,
     tables: [T_VISITS_ARM],
     query: { lang: "SQL", text: Q_ARMS },
     related: ["landing.arm-start-cvr", "landing.arm-submit-cvr", "landing.arm-rev-visit"],
@@ -918,7 +925,7 @@ export const fields: FieldRegistry = {
   },
   "landing.arm-pre-cvr": {
     label: "Pre-unlock CVR",
-    what: "The share of this version's visits whose finished survey pre-unlocked its Core Archetype (the €1.99 Initial plan), so far.",
+    what: "The share of this version's visits whose finished survey pre-unlocked its Core Archetype (the Initial plan, paid above €0), so far.",
     good: "up",
     stat: "Share",
     per: PER_VISIT,
@@ -928,7 +935,7 @@ export const fields: FieldRegistry = {
       mult: "× 100",
     },
     caveat:
-      "Per visit here; the Pre-unlock CVR tile is per finished survey. Blank for a test run whose days in the range reach back before 23 Oct 2026, the €1.99's first whole day on sale.",
+      "Per visit here; the Pre-unlock CVR tile is per finished survey. Blank for a test run whose days in the range reach back before 23 Oct 2026, the pre-unlock's first whole day on sale.",
     tables: [T_SUBS, T_VISITS_ARM, T_PAYMENTS],
     query: { lang: "SQL", text: Q_ARMS },
     related: ["landing.pre-cvr", "landing.arm-full-cvr"],
@@ -988,7 +995,7 @@ export const fields: FieldRegistry = {
     stat: "Median",
     per: "per view of the landing page",
     formula: { num: "The middle value of the views' seconds on the landing page" },
-    caveat: `A median, not an average: a few tabs left open for a long time pull the average far up (about 14 times the median lately), so the average is in the export only, each view counted up to 30 minutes. ${POSTHOG_PART} ${UNDER_30} The All landing pages row is the median of every view in the range, not an average of the versions.`,
+    caveat: `A median, not an average: a few tabs left open for a long time pull the average far up (about 7 times the median from 12 Nov to 11 Dec 2026), so the average is in the export only, each view counted up to 30 minutes. ${POSTHOG_PART} ${UNDER_30} The All landing pages row is the median of every view in the range, not an average of the versions.`,
     tables: [T_PH_VIEWS],
     query: { lang: "HogQL", text: Q_PH_VIEWS },
     related: ["landing.bounce", "landing.cta", "landing.scroll-50"],
@@ -1011,14 +1018,14 @@ export const fields: FieldRegistry = {
   },
   "landing.tests": {
     label: "Tests and variants",
-    what: "Every landing test running in the range, its versions side by side: how many visits each got and how many of them started, finished and paid. It shows which version of the page brings more people through.",
+    what: "Every landing test that ran in the range, its versions side by side: how many visits each got and how many of them started, finished and paid. It shows which version of the page brings more people through.",
     stat: "Count",
     per: "per visit (a browser counts once a day), per version of the page; its rates are shares of those visits",
     formula: {
       num: "Each version's visits, starts, finished surveys and sales",
       den: "That version's visits",
     },
-    caveat: `Each test is read over its own days inside the range; a version's visits are those the visit log tagged with it. ${LEFT_OUT} Bounce, CTA clicks, time and scroll are PostHog's, which sees only part of the visits.`,
+    caveat: `Each test is read over its own days inside the range, and its versions are shaded against each other, never against another test's. A version's visits are those the visit log tagged with it. Under the table, each test's registry number and its state, dated: running since its first day, or ended or paused, with what became of it. ${LEFT_OUT} Bounce, CTA clicks, time and scroll are PostHog's, which sees only part of the visits.`,
     tables: [T_VISITS_ARM, T_STEPS, T_DRAFTS, T_SUBS, T_PAYMENTS],
     query: { lang: "SQL", text: Q_ARMS },
     related: ["landing.arm-start-cvr", "landing.engagement"],
@@ -1048,7 +1055,7 @@ export const fields: FieldRegistry = {
   "landing.scroll-100": scroll(100, "to the bottom (99% or more)", "99%"),
   "landing.hero-video": {
     label: "Hero video",
-    what: "How far the people who saw the video page's presenter video (#6's version B, #10's version A) got with it: how many tapped play, saw it start, reached each quarter and watched it to the end, and whose start failed. Each step is a share of the people who saw it.",
+    what: "How far the people who saw the video page's presenter video (#6's version B; the control, A, of #10 and #12) got with it: how many tapped play, saw it start, reached each quarter and watched it to the end, and whose start failed. Each step is a share of the people who saw it.",
     stat: "Share",
     per: "per person PostHog recorded",
     formula: { num: "People at the step", den: "People who saw the video", mult: "× 100" },
@@ -1062,7 +1069,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: "per person PostHog recorded",
     formula: { num: "People with half of the video's box on screen (cta_seen 'hero_video')" },
-    caveat: `Sent once a page, the first time half of the box is in view: a page view alone isn't enough, as the video can sit below a small phone's first screen and a visitor can leave before it shows. Only the video page's hero counts, not the new page's film card. ${VIDEO_WATCH}`,
+    caveat: `Sent once a page, the first time half of the box is in view: a page view alone isn't enough, as the video can sit below a small phone's first screen and a visitor can leave before it shows. Only the video page's hero counts, not the pain-point pages' film card. ${VIDEO_WATCH}`,
     ...VIDEO_SOURCE,
     related: ["landing.video-tapped", "landing.video-started", "landing.hero-video"],
   },
@@ -1077,7 +1084,7 @@ export const fields: FieldRegistry = {
       den: "People who saw the video",
       mult: "× 100",
     },
-    caveat: `New: it is recorded only since the release that added it, so a range before then reads 0, and one reaching back before it reads low. Until then Started is the closest measure: a tap whose film began. A tap counts at once, whether or not the film then starts. ${VIDEO_WATCH}`,
+    caveat: `Recorded from 5 Nov 2026, the release that added it, so a range before then reads 0, and one reaching back before it reads low. Until then Started is the closest measure: a tap whose film began. A tap counts at once, whether or not the film then starts. ${VIDEO_WATCH}`,
     ...VIDEO_SOURCE,
     related: ["landing.video-started", "landing.video-saw", "landing.video-failed"],
   },
@@ -1125,13 +1132,13 @@ export const fields: FieldRegistry = {
       den: "People who saw the video",
       mult: "× 100",
     },
-    caveat: `Its reason says why: the browser's own error name, media-error-N (the file or its codec), paused-before-playing, timeout, or abandoned, the visitor leaving while it was still starting. abandoned is new, recorded only since the release that added Tapped play, so before then a visitor who left mid-start isn't counted here. The muted loop the page used to have sent its own errors (video 'preview'): no tap started it, so they are left out. ${VIDEO_WATCH}`,
+    caveat: `Its reason says why: the browser's own error name, media-error-N (the file or its codec), paused-before-playing, timeout, or abandoned, the visitor leaving while it was still starting. abandoned is recorded from 5 Nov 2026, the release that added Tapped play, so before then a visitor who left mid-start isn't counted here. The muted loop the page used to have sent its own errors (video 'preview'): no tap started it, so they are left out. ${VIDEO_WATCH}`,
     ...VIDEO_SOURCE,
     related: ["landing.video-started", "landing.video-tapped"],
   },
   "landing.cookie-banner": {
     label: "Cookie banner",
-    what: "What visitors answer on our own cookie banner: how many answered, how many chose Accept all, Reject all or their own choice, what they allowed, and how often they changed it later.",
+    what: "What visitors answer on our own cookie banner: how many answered, how many chose Accept all, Reject all or their own choice, what they allowed, and how often they answered again later.",
     stat: "Share",
     per: COOKIE_PER,
     formula: {
@@ -1196,7 +1203,7 @@ export const fields: FieldRegistry = {
     stat: "Count",
     per: COOKIE_PER,
     formula: { num: "First answers in the range: each browser's first row in cookie_consent_log" },
-    caveat: `A browser counts once, on the day of its first answer; a change after it is under Later changes. A browser isn't a person: someone on a phone and a laptop answers twice, and someone who clears their cookies is asked again. ${COOKIE_RULES}`,
+    caveat: `A browser counts once, on the day of its first answer; an answer after it is under Later answers. A browser isn't a person: someone on a phone and a laptop answers twice, and someone who clears their cookies is asked again. ${COOKIE_RULES}`,
     ...COOKIE_SOURCE,
     related: ["landing.cookie-accept-all", "landing.cookie-changes"],
   },
@@ -1231,12 +1238,12 @@ export const fields: FieldRegistry = {
     ["landing.cookie-analytics", "landing.cookie-accept-all"]
   ),
   "landing.cookie-changes": {
-    label: "Later changes",
-    what: "Answers changed after the first one, in Cookie settings (in every footer and on the cookie policy). It shows how often people come back to their choice.",
+    label: "Later answers",
+    what: "Answers saved after a browser's first one, in Cookie settings (in every footer and on the cookie policy), whether the choice changed or stayed the same. It shows how often people come back to their choice.",
     stat: "Count",
-    per: "per change",
+    per: "per answer",
     formula: { num: "Answers in the range that weren't their browser's first" },
-    caveat: `Every change counts, so one browser can count more than once, and a change in the range by a browser that first answered before it counts too. ${COOKIE_RULES}`,
+    caveat: `Every later answer counts, the same choice saved again too, so one browser can count more than once; one in the range from a browser that first answered before it counts too. ${COOKIE_RULES}`,
     ...COOKIE_SOURCE,
     related: ["landing.cookie-answers"],
   },

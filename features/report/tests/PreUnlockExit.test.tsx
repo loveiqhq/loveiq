@@ -150,5 +150,43 @@ describe("PreUnlockExit — Choose your price", () => {
     );
     expect(text()).toContain("€1.99");
     expect(screen.queryByRole("button", { name: /^Choose your price/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unlock for €0" })).toBeNull();
   });
+
+  // Marcus, 9 Dec 2026 (board "Main-c07s"): a €0 card under the guarantee on both halves. Its
+  // button takes nothing itself: back on the gate, the gate opens its "Are you sure?" sheet, so
+  // EUR 0 is still taken only by the sheet's "Yes, continue for free".
+  it.each(["choose_199", "choose_399"] as const)(
+    "offers €0 (%s): counted as pressed here, back to the gate, which is asked for “Are you sure?”, with no checkout",
+    (priceArm) => {
+      vi.mocked(trackInitialGateCta).mockClear();
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      vi.stubGlobal(
+        "requestAnimationFrame",
+        vi.fn((cb: FrameRequestCallback) => {
+          cb(0);
+          return 1;
+        })
+      );
+      const zeroSheet = vi.fn();
+      const picker = vi.fn();
+      window.addEventListener("iug:zero-sheet", zeroSheet);
+      window.addEventListener("iug:pick-price", picker);
+      const onBack = renderChoose(vi.fn(), priceArm);
+      expect(
+        screen.getByRole("heading", { level: 2, name: "Can’t afford it right now?" })
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Unlock for €0" }));
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(trackInitialGateCta).mock.calls).toEqual([[{ place: "exit_zero" }]]);
+      expect(fetchMock).not.toHaveBeenCalled();
+      // Once the page goes (the gate's back on screen), the gate is asked for its sheet.
+      cleanup();
+      expect(zeroSheet).toHaveBeenCalledTimes(1);
+      expect(picker).not.toHaveBeenCalled();
+      window.removeEventListener("iug:zero-sheet", zeroSheet);
+      window.removeEventListener("iug:pick-price", picker);
+    }
+  );
 });

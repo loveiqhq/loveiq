@@ -49,7 +49,8 @@ const BUDGET_MS = 40_000;
 const PAGE = 50;
 
 const BODY = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("test"), arm: z.enum(SUBJECT_ARMS).default("A") }),
+  // The subject test (#8) ended on 23 Nov 2026: if the email goes out again, it uses C.
+  z.object({ mode: z.literal("test"), arm: z.enum(SUBJECT_ARMS).default("C") }),
   z.object({
     mode: z.literal("tranche"),
     batch: z.string().regex(/^[a-z0-9_-]{1,40}$/),

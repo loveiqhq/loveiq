@@ -5,12 +5,15 @@
  * what the email is sent for, per email and per version.
  *
  * Two sources, never both for one email on one day (EMAILS says which):
- * - Per reader (email_message_event, kept by the Resend webhook from the stage and sub tags): an
+ * - Per email (email_message_event, kept by the email webhook from the stage and sub tags): an
  *   email belongs to the day it was sent and every later event of it counts; the team and our
- *   own probes are left out; the goal is read per reader, within 7 days of the send.
+ *   own probes are left out; the goal is read per reader, within 7 days of the send. Survey
+ *   paused goes to an unfinished survey, before there is a reader: its sends come from their own
+ *   log (email_journey_send) and their events by the email's id (resend_webhook_event), the
+ *   team's own tests in (fetchNoReader).
  * - Resend's daily tallies (email_experiment_event, per test version), for an email no reader can
- *   be named for (survey paused goes to an unfinished survey): an event counts on its own day,
- *   the team's own tests are in, and a reader clicking twice counts twice.
+ *   be named for (share, invite; survey paused until 18 Oct 2026): an event counts on its own
+ *   day, the team's own tests are in, and a reader clicking twice counts twice.
  * The tallies of Survey done, the receipts, share and invite also hold staging's test emails
  * (staging sends through the same Resend account: on 3 Nov, 22 sent = 10 here + 12 on staging),
  * so those emails are counted from EMAIL_TAGS_FROM, per reader, and not before.
@@ -22,13 +25,14 @@
  */
 import { isNewsletterStage, NEWSLETTERS } from "@features/newsletter/logic/catalog";
 import { isUnlockReason } from "@features/unlock-feedback/logic/reasons";
-import { supabaseFetch } from "@features/admin/server/supabase";
-import { reportingDay } from "@shared/time/reporting-day";
+import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
+import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { head, type PageHead, type Table, type Tile } from "./common";
 import { addDays } from "./days";
 import { classifySource } from "./facts";
 import {
+  beforeData,
   bucketCaption,
   buckets,
   comparisonRange,
@@ -41,12 +45,15 @@ import { BOT_MS } from "./unlock-feedback";
 
 import {
   CLICK_DAYS,
+  COUNTED_FROM,
   EMAIL_TAGS_FROM,
   EMAILS,
   GOAL_DAYS,
   MIN_DELIVERED,
   OPENS_FROM,
+  NO_READER,
   OTHER_NEWSLETTERS,
+  countedFrom,
   goalsByStage,
   type EmailDef,
   type EmailKind,
@@ -76,6 +83,11 @@ export interface Msg {
   med: string | null;
   goalAt: string | null;
   goalReason: string | null;
+  /**
+   * False for a send whose delivery, opens and clicks were never kept (survey paused's before
+   * 5 Dec 2026, 20:23 Berlin): it counts as sent, and in no share.
+   */
+  kept?: boolean;
 }
 
 export interface TallyRow {
@@ -150,13 +162,69 @@ export function parseEmails(raw: unknown): EmailsData {
 }
 
 export async function fetchEmails(from: string, to: string): Promise<EmailsData> {
-  const res = await supabaseFetch("/rest/v1/rpc/ap_emails", {
-    method: "POST",
-    body: JSON.stringify({ p_from: from, p_to: to, p_goals: goalsByStage() }),
-    timeoutMs: 30_000,
-  });
+  const [res, noReader] = await Promise.all([
+    supabaseFetch("/rest/v1/rpc/ap_emails", {
+      method: "POST",
+      body: JSON.stringify({ p_from: from, p_to: to, p_goals: goalsByStage() }),
+      timeoutMs: 30_000,
+    }),
+    fetchNoReader(from, to),
+  ]);
   if (!res.ok) throw new Error(`ap_emails failed (${res.status})`);
-  return parseEmails(await res.json());
+  const data = parseEmails(await res.json());
+  return { ...data, msgs: [...data.msgs, ...noReader] };
+}
+
+/**
+ * Survey paused's sends in [from, to] (Berlin days), from their own log: ap_emails keeps an
+ * email by its reader, and these go to an unfinished survey. Each send's delivery, opens, clicks,
+ * bounce and complaint are the email service's first events with its id; ids are kept from
+ * 5 Dec 2026 (20:23 Berlin), so a send before has none (kept false). A read that fails stops the
+ * page.
+ */
+export async function fetchNoReader(from: string, to: string): Promise<Msg[]> {
+  const keys = NO_READER.join(",");
+  const since = reportingDayStart(from);
+  const until = reportingDayStart(addDays(to, 1)).toISOString();
+  // A day earlier for the events: they aren't kept in order, so a delivery can come first.
+  const eventsSince = new Date(since.getTime() - 86_400_000).toISOString();
+  const [sends, events] = await Promise.all([
+    fetchAllRows<{ email_key: string; sent_at: string; resend_id: string | null }>(
+      `/rest/v1/email_journey_send?email_key=in.(${keys})&status=eq.sent&sent_at=gte.${since.toISOString()}&sent_at=lt.${until}&select=email_key,sent_at,resend_id&order=id.asc`
+    ),
+    fetchAllRows<{ message_id: string | null; event_type: string; received_at: string }>(
+      `/rest/v1/resend_webhook_event?template=in.(${keys})&received_at=gte.${eventsSince}&select=message_id,event_type,received_at&order=id.asc`
+    ),
+  ]);
+  if (!sends || !events) throw new Error("survey paused's sends: unreadable");
+  const first = new Map<string, string>();
+  for (const e of events) {
+    const k = `${e.message_id} ${e.event_type}`;
+    const seen = first.get(k);
+    if (!seen || Date.parse(e.received_at) < Date.parse(seen)) first.set(k, e.received_at);
+  }
+  const ids = new Set(events.map((e) => e.message_id));
+  return sends.map((x) => {
+    const at = (type: string) =>
+      x.resend_id ? (first.get(`${x.resend_id} email.${type}`) ?? null) : null;
+    return {
+      stage: x.email_key,
+      variant: null,
+      sentAt: x.sent_at,
+      deliveredAt: at("delivered"),
+      openedAt: at("opened"),
+      clickedAt: at("clicked"),
+      clickedMainAt: null,
+      clickedOtherAt: null,
+      bouncedAt: at("bounced"),
+      complainedAt: at("complained"),
+      src: null,
+      med: null,
+      goalAt: null,
+      goalReason: null,
+      kept: x.resend_id !== null && ids.has(x.resend_id),
+    };
+  });
 }
 
 /** The newsletters' readers (ap_newsletter), the team left out. */
@@ -260,6 +328,11 @@ const within = (day: string, from: string, to: string) => day >= from && day <= 
 /** One email's or version's figures over a range. */
 export interface Stat {
   sent: number;
+  /**
+   * The sent emails whose delivery, opens and clicks were kept: the base of the delivered and
+   * bounced shares (all but survey paused's sent before 5 Dec 2026, 20:23 Berlin).
+   */
+  kept: number;
   delivered: number;
   bounced: number;
   opened: number;
@@ -283,6 +356,7 @@ export interface Stat {
 
 const ZERO: Stat = {
   sent: 0,
+  kept: 0,
   delivered: 0,
   bounced: 0,
   opened: 0,
@@ -299,6 +373,7 @@ const ZERO: Stat = {
 export function addStats(a: Stat, b: Stat): Stat {
   return {
     sent: a.sent + b.sent,
+    kept: a.kept + b.kept,
     delivered: a.delivered + b.delivered,
     bounced: a.bounced + b.bounced,
     opened: a.opened + b.opened,
@@ -400,6 +475,7 @@ export function statOf(d: EmailDef, r: Reading, from: string, to: string, versio
       if (!within(day, rd.from, rd.to)) continue;
       const c = countMsg(m, d.goalKind, r.cut);
       s.sent += 1;
+      s.kept += m.kept === false ? 0 : 1;
       s.delivered += c.delivered ? 1 : 0;
       s.bounced += c.bounced ? 1 : 0;
       s.opened += c.opened ? 1 : 0;
@@ -420,8 +496,10 @@ export function statOf(d: EmailDef, r: Reading, from: string, to: string, versio
     for (const t of r.data.tallies) {
       if (t.experiment !== d.tally!.experiment || !within(t.day, td.from, td.to)) continue;
       if (version !== undefined && t.arm !== version) continue;
-      if (t.event === "sent") s.sent += t.n;
-      else if (t.event === "delivered") {
+      if (t.event === "sent") {
+        s.sent += t.n;
+        s.kept += t.n;
+      } else if (t.event === "delivered") {
         s.delivered += t.n;
         if (t.day >= OPENS_FROM) s.openBase += t.n;
       } else if (t.event === "bounced") s.bounced += t.n;
@@ -555,6 +633,8 @@ export interface EmailRow {
   goalNote: string | null;
   /** Null: nothing counted for this email in the range, and `note` says why. */
   stat: Stat | null;
+  /** The finishers over the days this email is counted in the range: its sends' share is of them. */
+  finished: number;
   note: string | null;
   /** Best and worst among the emails with 20 or more delivered, per rate. */
   standing: Record<"conv" | "click" | "open" | "bounce" | "unsub", Standing>;
@@ -663,9 +743,17 @@ export interface EmailsPayload extends PageHead {
     clicks: number[];
     clickTrend: EmailRow["clickTrend"];
   };
-  weeks: Array<{ label: string; from: string; to: string; sent: number; clicked: number }>;
+  /** Each week's sent, of them those whose delivery was kept (the clicks' base), and clicked. */
+  weeks: Array<{
+    label: string;
+    from: string;
+    to: string;
+    sent: number;
+    kept: number;
+    clicked: number;
+  }>;
   clicksFrom: string;
-  /** Built and switched off: listed from their first send. */
+  /** The newsletter's issues built and switched off: each is listed from its first send. */
   off: number;
 }
 
@@ -694,7 +782,7 @@ function unknownDefs(data: EmailsData): EmailDef[] {
       stages: [s],
       readerFrom: "2026-01-01",
       assessment: null,
-      funnel: "shared",
+      funnel: null,
       goal: "—",
       goalNote: "Not set for this email yet.",
       unsub: [s],
@@ -710,7 +798,7 @@ function unknownDefs(data: EmailsData): EmailDef[] {
       stages: [],
       tally: { experiment: e, from: "2026-01-01" },
       assessment: null,
-      funnel: "shared",
+      funnel: null,
       goal: "—",
       goalNote: "Not set for this email yet.",
       unsub: [],
@@ -720,11 +808,18 @@ function unknownDefs(data: EmailsData): EmailDef[] {
   return out;
 }
 
+/** The emails whose A/B test is over: their versions are shown, never ranked. */
+const ENDED_TESTS = new Set(EMAILS.filter((d) => d.testEnded).map((d) => d.key));
+
+/** Templates of emails to the team, not to readers (and every trial send). */
+const TEAM_TEMPLATES = new Set(["contact_team", "funding_radar", "jarvis_connect"]);
+const toTeam = (template: string) => TEAM_TEMPLATES.has(template) || /(^|_)trial$/.test(template);
+
 const rate = {
   conv: (s: Stat) => (s.conv === null ? null : ratio(s.conv, s.convSent)),
   click: (s: Stat) => ratio(s.clicked, s.delivered),
   open: (s: Stat) => ratio(s.opened, s.openBase),
-  bounce: (s: Stat) => ratio(s.bounced, s.sent),
+  bounce: (s: Stat) => ratio(s.bounced, s.kept),
   unsub: (s: Stat) => (s.unsub === null ? null : ratio(s.unsub, s.delivered)),
 };
 const LOWER_IS_BETTER = new Set(["bounce", "unsub"]);
@@ -750,11 +845,12 @@ function standings(rows: EmailRow[]): void {
     }
   }
   // A version is ranked against its email's other versions, best only (as the design marks a
-  // test's winner), on conversions and clicks.
+  // test's winner), on conversions and clicks; never once its test is over.
   const groups = new Map<string, EmailRow[]>();
   for (const r of rows)
     if (r.version !== null && r.stat) groups.set(r.key, [...(groups.get(r.key) ?? []), r]);
-  for (const vs of groups.values()) {
+  for (const [key, vs] of groups) {
+    if (ENDED_TESTS.has(key)) continue;
     for (const k of ["conv", "click"] as const) {
       const rated = vs.filter(
         (r) => r.stat!.delivered >= MIN_DELIVERED && rate[k](r.stat!) !== null
@@ -825,7 +921,7 @@ function templatesTable(groups: TemplateGroup[]): Table {
     rows: [...by]
       .sort(([a, x], [b, y]) => y.sent - x.sent || a.localeCompare(b))
       .map(([template, c]) => ({
-        label: template,
+        label: toTeam(template) ? `${template} (to the team)` : template,
         values: [
           c.sent,
           c.delivered,
@@ -858,7 +954,9 @@ export function buildEmailsPage(input: {
   // Every email, over all traffic: the bar shows the narrowing filters fixed.
   const all: ApFilters = { ...f, source: "all", device: "all", tier: "all", visitor: "all" };
   const pageHead = head(all, today, now);
-  const notes = [...pageHead.notes];
+  // Only the notes on LoveIQ's records apply: the others are on visits, sources, survey steps
+  // and drafts, none of which this page reads.
+  const notes = pageHead.notes.filter((x) => x.includes("LoveIQ's records"));
   const cur: Reading = { data, cut: null, asOf: now.getTime() };
   const cmp = comparisonRange(f);
   const prev: Reading | null =
@@ -873,6 +971,12 @@ export function buildEmailsPage(input: {
     (d) => scope === "overall" || d.assessment === "A"
   );
 
+  /** The finishers of [from, to] (our probes left out): what a row's sends are a share of. */
+  const finishedIn = (from: string) =>
+    data.finished
+      .filter((x) => within(x.day, from, f.to) && !isProbe(x))
+      .reduce((a, x) => a + x.n, 0);
+
   const rows: EmailRow[] = [];
   let off = 0;
   for (const d of defs) {
@@ -883,24 +987,35 @@ export function buildEmailsPage(input: {
       continue;
     }
     // Counted from a day after the range, or inside it: the row says from when.
-    const from = d.readerFrom ?? d.tally?.from ?? null;
-    const note = d.untracked
-      ? "not counted"
-      : !counted
-        ? from && from > f.to
-          ? `counted from ${rangeLabel(from, from)}`
-          : "not counted"
-        : from && from > f.from
-          ? `from ${rangeLabel(from, from)}`
-          : stat!.sent === 0
-            ? "none sent"
-            : null;
+    const from = countedFrom(d);
+    const versions = stat && !d.untracked ? versionsOf(d, cur, f.from, f.to) : [];
+    const note =
+      [
+        d.untracked
+          ? "not counted"
+          : !counted
+            ? from && from > f.to
+              ? `counted from ${rangeLabel(from, from)}`
+              : "not counted"
+            : from && from > f.from
+              ? `from ${rangeLabel(from, from)}`
+              : stat!.sent === 0
+                ? "none sent"
+                : null,
+        d.ended,
+        versions.length ? d.testEnded : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || null;
     const rd = readerDays(d, f.from, f.to);
     const td = tallyDays(d, f.from, f.to);
     const clicks = clicksByDay(d, cur, f.to);
     rows.push({
       key: d.key,
       name: d.name,
+      // Over the days the email is counted, so one counted from mid-range isn't a share of
+      // finishers who could never have had it.
+      finished: finishedIn(from && from > f.from ? from : f.from),
       version: null,
       kind: d.kind,
       newsletter: d.newsletter ?? null,
@@ -916,19 +1031,17 @@ export function buildEmailsPage(input: {
       clicks,
       clickTrend: clickTrend(clicks),
     });
-    if (stat && !d.untracked) {
-      for (const v of versionsOf(d, cur, f.from, f.to)) {
-        rows.push({
-          ...rows[rows.length - 1]!,
-          version: v,
-          name: v ? `Version ${v.toUpperCase()}` : "No version",
-          stat: statOf(d, cur, f.from, f.to, v),
-          note: null,
-          standing: PLAIN(),
-          clicks: [],
-          clickTrend: { text: "", tone: "none" },
-        });
-      }
+    for (const v of versions) {
+      rows.push({
+        ...rows[rows.length - 1]!,
+        version: v,
+        name: v ? `Version ${v.toUpperCase()}` : "No version",
+        stat: statOf(d, cur, f.from, f.to, v),
+        note: null,
+        standing: PLAIN(),
+        clicks: [],
+        clickTrend: { text: "", tone: "none" },
+      });
     }
   }
   standings(rows);
@@ -951,23 +1064,29 @@ export function buildEmailsPage(input: {
     });
     return s;
   };
-  const points = trendBuckets(f.from, f.to);
-  const caption = bucketCaption(f.from, f.to);
+  // No email is counted before COUNTED_FROM: the lines start there rather than read as none sent.
+  const shownFrom = f.from < COUNTED_FROM ? COUNTED_FROM : f.from;
+  const points = trendBuckets(shownFrom, f.to);
+  const caption = bucketCaption(shownFrom, f.to);
   // Compared only when each email counted now was counted over the whole period before: an
   // email whose counting began later would read as growth.
-  const late = scopeDefs.filter((d) => (d.readerFrom ?? d.tally?.from ?? "") > (cmp?.from ?? ""));
+  const late = scopeDefs.filter((d) => (countedFrom(d) ?? "") > (cmp?.from ?? ""));
   const prevStat = prev && cmp && !late.length ? statIn(prev, cmp.from, cmp.to) : null;
-  if (cmp && late.length) {
-    const first = late
-      .map((d) => d.readerFrom ?? d.tally!.from)
-      .sort()
-      .at(-1)!;
+  // Not when the period before is before LoveIQ's records: the page already says so.
+  if (cmp && !beforeData(cmp) && late.length) {
+    const froms = late.map((d) => countedFrom(d)!).sort();
+    const [a, z] = [froms[0]!, froms.at(-1)!];
     notes.push(
-      `Not compared with the period before: ${late.length === 1 ? `${late[0]!.name} is` : `${late.length} of these emails are`} counted only from ${rangeLabel(first, first)}.`
+      `Not compared with the period before: ${late.length === 1 ? `${late[0]!.name} is` : `${late.length} of these emails are`} counted only from ${a === z ? rangeLabel(a, a) : `days between ${rangeLabel(a, a)} and ${rangeLabel(z, z)}`}.`
     );
   }
   const pointStats = points.map((b) => statIn(cur, b.from, b.to));
   const n = (v: number) => v.toLocaleString("en-US");
+  // The emails sent in the range; the delivered and bounced shares are of those whose delivery
+  // was kept, and the tiles say how many weren't.
+  const sentRows = counted.filter((r) => r.stat!.sent > 0);
+  const unkept = totalStat.sent - totalStat.kept;
+  const ofKept = `${n(totalStat.kept)} sent${unkept ? ` (${n(unkept)} unknown)` : ""}`;
   const tile = (
     key: string,
     label: string,
@@ -988,21 +1107,21 @@ export function buildEmailsPage(input: {
     trend: caption,
   });
   const tiles: Tile[] = [
-    tile("sent", "Emails sent", "count", (s) => s.sent, `${counted.length} email types`, "either"),
+    tile("sent", "Emails sent", "count", (s) => s.sent, `${sentRows.length} email types`, "either"),
     tile(
       "delivered",
       "Delivered",
       "pct",
-      (s) => ratio(s.delivered, s.sent),
-      `${n(totalStat.delivered)} of ${n(totalStat.sent)} sent`,
+      (s) => ratio(s.delivered, s.kept),
+      `${n(totalStat.delivered)} of ${ofKept}`,
       "up"
     ),
     tile(
       "bounced",
       "Bounced",
       "pct",
-      (s) => ratio(s.bounced, s.sent),
-      `${n(totalStat.bounced)} of ${n(totalStat.sent)} sent`,
+      (s) => ratio(s.bounced, s.kept),
+      `${n(totalStat.bounced)} of ${ofKept}`,
       "down"
     ),
     tile(
@@ -1032,14 +1151,10 @@ export function buildEmailsPage(input: {
     ),
   ];
 
-  const finished = data.finished
-    .filter((x) => within(x.day, f.from, f.to) && !isProbe(x))
-    .reduce((a, x) => a + x.n, 0);
+  const finished = finishedIn(f.from);
 
   // Where the emails go: the four sent most, and the rest.
-  const bySent = counted
-    .filter((r) => r.stat!.sent > 0)
-    .sort((a, b) => b.stat!.sent - a.stat!.sent);
+  const bySent = [...sentRows].sort((a, b) => b.stat!.sent - a.stat!.sent);
   const mix = bySent.slice(0, 4).map((r) => ({ label: r.name, n: r.stat!.sent }));
   const rest = bySent.slice(4).reduce((a, r) => a + r.stat!.sent, 0);
   if (rest) mix.push({ label: "Everything else", n: rest });
@@ -1053,7 +1168,7 @@ export function buildEmailsPage(input: {
             name: "Assessment A",
             status: "live",
             stat: aRows.length ? sumOf(aRows) : null,
-            emails: aRows.length,
+            emails: aRows.filter((r) => r.stat!.sent > 0).length,
           },
           { name: "Assessment B", status: "soon", stat: null, emails: 0 },
           { name: "Assessment C", status: "soon", stat: null, emails: 0 },
@@ -1105,14 +1220,26 @@ export function buildEmailsPage(input: {
 
   // Week by week: each Monday-to-Sunday week of the range (cut at its ends), the emails sent in
   // it and their clicks.
-  const weeks = buckets(f.from, f.to, "week").map((b) => {
+  const weeks = buckets(shownFrom, f.to, "week").map((b) => {
     const s = statIn(cur, b.from, b.to);
-    return { label: b.label, from: b.from, to: b.to, sent: s.sent, clicked: s.clicked };
+    return {
+      label: b.label,
+      from: b.from,
+      to: b.to,
+      sent: s.sent,
+      kept: s.kept,
+      clicked: s.clicked,
+    };
   });
 
+  if (f.from < COUNTED_FROM) {
+    notes.push(
+      `No email is counted before ${rangeLabel(COUNTED_FROM, COUNTED_FROM)}: the weeks and lines start there.`
+    );
+  }
   if (f.from < EMAIL_TAGS_FROM) {
     notes.push(
-      `Survey done, the receipts, the pay-to-start report emails, share and invite are counted from ${rangeLabel(EMAIL_TAGS_FROM, EMAIL_TAGS_FROM)}: before, the daily email counts of them also held staging's test emails.`
+      `Survey done, the receipts, share and invite are counted from ${rangeLabel(EMAIL_TAGS_FROM, EMAIL_TAGS_FROM)}: before, the daily email counts of them also held staging's test emails.`
     );
   }
   if (f.from < OPENS_FROM) {
