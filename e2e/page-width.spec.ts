@@ -121,13 +121,29 @@ test.describe("Mira's sign-in code screen on a 1024px screen", () => {
 });
 
 test.describe("the body confidence guide on a small phone", () => {
-  // "Almost half" can't wrap; at 44px it made the hero card wider than the screen below 340px.
+  // The guide itself (?preview=1 opens it outside production, sold or not): "Almost half" can't
+  // wrap, and at 44px its card was wider than the screen below 340px.
   for (const width of [320, 340, 360]) {
     test(`fits a ${width}px screen`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      await page.goto("/guides/body-confidence");
+      await page.goto("/mira/guide?preview=1");
       await expect(page.getByText("Almost half").first()).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  // The page that sells it: its money-back line was 334px wide, past a 320px phone's column.
+  for (const width of [320, 340]) {
+    test(`its sales page's guarantee stays in its column at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/guides/body-confidence");
+      const line = page.locator(".glp-hero__guarantee");
+      test.skip(!(await line.count()), "this server doesn't sell the guide, so it shows the guide");
+      const { right, column } = await line.evaluate((el) => ({
+        right: el.getBoundingClientRect().right,
+        column: el.parentElement!.getBoundingClientRect().right,
+      }));
+      expect(right, "the guarantee's right edge").toBeLessThanOrEqual(column + 0.5);
     });
   }
 });
