@@ -866,28 +866,43 @@ const INTRO_TILES = `-- Part 1, production (SQL): a range from 17 Oct 2026 reads
 -- row per visitor, day and step), as the page does; a range starting earlier gets no row here.
 -- Began: on the intro, or on the consent from the landing page's question card (no intro that
 -- day). Left: the furthest card that day was before question 1 (card 7). A visitor on a short
--- guide card that day is the guide's (survey.guideSaw), left out here as the page leaves them out.
+-- guide card that day keeps the intro's cards; their consent and question 1 are the guide's
+-- (survey.guideSaw), as the page counts them.
 WITH cards (step, card) AS (VALUES ('intro_view', 1), ('intro_slide_1', 2), ('intro_slide_2', 3),
   ('intro_slide_3', 4), ('intro_slide_4', 5), ('consent_view', 6), ('survey_engine_mount', 7)),
 per AS (
   SELECT f.visitor_id, f.day,
          bool_or(f.event_type = 'intro_view') AS saw,
-         bool_or(f.event_type IN ('intro_view', 'consent_view')) AS began,
+         bool_or(f.event_type = 'consent_view') AS consent,
          bool_or(f.event_type = 'consent_view') AND bool_or(f.event_type = 'survey_engine_mount') AS agreed,
+         bool_or(f.event_type IN ('guide_card_1', 'guide_card_2', 'guide_card_3')) AS guided,
          count(*) FILTER (WHERE f.event_type IN ('intro_skip_1', 'intro_skip_2', 'intro_skip_3', 'intro_skip_4')) AS skips,
          max(c.card) AS furthest
     FROM funnel_event f
     LEFT JOIN cards c ON c.step = f.event_type
    WHERE f.day BETWEEN :from::date AND :to::date
    GROUP BY 1, 2
-  HAVING NOT bool_or(f.event_type IN ('guide_card_1', 'guide_card_2', 'guide_card_3'))
+),
+-- As the page counts (withoutGuide): a visitor who saw the intro and a short guide card that day
+-- keeps the intro's cards, while the consent and question 1 are the guide's (survey.guideSaw),
+-- taken off day by day: off the landing card's starters too, at most all of them.
+days AS (
+  SELECT day,
+         count(*) FILTER (WHERE saw) AS saw,
+         greatest(0, count(*) FILTER (WHERE consent AND NOT saw AND NOT guided)
+                     - count(*) FILTER (WHERE consent AND saw AND guided)) AS direct,
+         count(*) FILTER (WHERE agreed AND NOT guided) AS agreed,
+         sum(skips) AS skips,
+         count(*) FILTER (WHERE furthest <= 5 OR (furthest = 6 AND NOT guided)) AS left_q1
+    FROM per
+   GROUP BY day
 )
-SELECT count(*) FILTER (WHERE saw) AS saw_the_intro,
-       count(*) FILTER (WHERE began) AS began,
-       round(100.0 * count(*) FILTER (WHERE agreed) / nullif(count(*) FILTER (WHERE began), 0), 1) AS agreed_pct,
-       round(100.0 * sum(skips) / nullif(count(*) FILTER (WHERE saw), 0), 1) AS skipped_pct,
-       round(100.0 * count(*) FILTER (WHERE furthest <= 6) / nullif(count(*) FILTER (WHERE began), 0), 1) AS left_pct
-  FROM per
+SELECT sum(saw) AS saw_the_intro,
+       sum(saw + direct) AS began,
+       round(100.0 * sum(agreed) / nullif(sum(saw + direct), 0), 1) AS agreed_pct,
+       round(100.0 * sum(skips) / nullif(sum(saw), 0), 1) AS skipped_pct,
+       round(100.0 * sum(left_q1) / nullif(sum(saw + direct), 0), 1) AS left_pct
+  FROM days
 HAVING :from::date >= DATE '2026-10-17';
 
 ${INTRO_CLICKS.replace(
