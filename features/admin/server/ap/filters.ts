@@ -90,10 +90,10 @@ export type VisitorFilter = (typeof VISITORS)[number]["value"];
 
 /**
  * The funnel a reader came through (design, 21 Oct 2026): the free survey, or paying before it
- * (pay to start, in full or €1.99 first; live since 22 Oct 2026, #631). All funnels counts every
- * finisher and payment, pay to start's buyers too (their visits are on its own page); Free survey
- * leaves out the surveys bought before they were taken, with their money. Pay to start's two
- * offers are compared on their own page (Pay to start), so they aren't picked here.
+ * (pay to start, in full or €1.99 first; 22 Oct to 27 Nov 2026, #631, retired by #795). All funnels
+ * counts every finisher and payment, pay to start's buyers too; Free survey leaves out the surveys
+ * bought before they were taken, with their money. Pay to start's two offers aren't picked here:
+ * their figures are history, on the Landing page.
  */
 export const FUNNELS = [
   { value: "all", label: "All funnels" },
@@ -104,7 +104,7 @@ export const FUNNELS = [
 export type FunnelFilter = (typeof FUNNELS)[number]["value"];
 /** What the Funnel filter says, on hover. */
 export const FUNNEL_NOTE =
-  "All funnels counts everyone who finished a survey or paid, pay to start's buyers too; Free survey leaves out those who paid before the survey. Pay to start's two offers are compared on the Pay to start page.";
+  "All funnels counts everyone who finished a survey or paid, pay to start's buyers too; Free survey leaves out those who paid before the survey. Pay to start (paying before the survey) ran from 22 Oct to 27 Nov 2026 and is retired.";
 
 /** The country price tiers the pricing code assigns (report_price_quote.country_tier). */
 export const TIERS = [
@@ -417,12 +417,24 @@ export function trendBuckets(from: string, to: string): Bucket[] {
   return full.length >= 2 ? full : all;
 }
 
-/** "Weekly · 14 Sep – 5 Oct": what a trend line's points are. */
+/**
+ * "Weekly · 16 Nov – 6 Dec · partial weeks left out": what a trend line's points are, from the
+ * first point's first day to the last one's last (a week is named by its Monday, so the caption
+ * ends on its Sunday), and whether trendBuckets left a week or month cut short by the range out.
+ */
 export function bucketCaption(from: string, to: string): string {
   const b = trendBuckets(from, to);
   if (!b.length) return "";
-  const kind = { day: "Daily", week: "Weekly", month: "Monthly" }[grainOf(from, to)];
-  return b.length === 1
-    ? `${kind} · ${b[0]!.label}`
-    : `${kind} · ${b[0]!.label} – ${b[b.length - 1]!.label}`;
+  const grain = grainOf(from, to);
+  const kind = { day: "Daily", week: "Weekly", month: "Monthly" }[grain];
+  const first = b[0]!;
+  const last = b[b.length - 1]!;
+  const span =
+    b.length === 1
+      ? first.label
+      : grain === "week"
+        ? `${shortDate(first.from)} – ${shortDate(last.to)}`
+        : `${first.label} – ${last.label}`;
+  const cut = b.length < buckets(from, to).length ? ` · partial ${grain}s left out` : "";
+  return `${kind} · ${span}${cut}`;
 }

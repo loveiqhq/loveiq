@@ -1,10 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 import type { StudioState } from "@features/admin/server/ap/mira-studio";
 import {
-  AREAS,
   MODEL_CHOICES,
   type CoachConfig,
   type CoachExample,
@@ -109,6 +118,23 @@ const slug = (name: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 32);
 
+/** Sizes a text field to its words (nothing to measure while it is hidden). */
+const fit = (el: HTMLTextAreaElement | null) => {
+  if (!el?.scrollHeight) return;
+  el.style.height = "auto";
+  el.style.height = el.scrollHeight + 2 + "px";
+};
+
+/**
+ * A text field as tall as its words, so nothing is cut: fitted again whenever its words change
+ * (typing, a load, a restored version). ponytail: not on a window resize; typing fits it again.
+ */
+function FitText(props: ComponentProps<"textarea">) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => fit(ref.current), [props.value]);
+  return <textarea ref={ref} {...props} />;
+}
+
 async function post(body: Record<string, unknown>, url = API) {
   const res = await fetch(url, {
     method: "POST",
@@ -154,12 +180,24 @@ export default function ApCoachStudio() {
     void load("mira");
   }, [load]);
 
-  // Unsaved changes: the browser asks before the page goes.
+  // Unsaved changes: the browser asks before the page goes, and the studio before a link opens
+  // another AP page (the sidebar's links never unload the page).
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const leave = (e: MouseEvent) => {
+      const href = (e.target as Element).closest?.("a[href]")?.getAttribute("href");
+      if (!href || href.startsWith("#") || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (!window.confirm("Leave the coach studio? Your unsaved changes will be lost.")) {
+        e.preventDefault();
+      }
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    document.addEventListener("click", leave, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", leave, true);
+    };
   }, [dirty]);
 
   const update = (fn: (c: Cfg) => void) => {
@@ -262,7 +300,7 @@ export default function ApCoachStudio() {
     await load(next);
   }
 
-  async function create(form: { name: string; challenge: string; area: string }) {
+  async function create(form: { name: string; challenge: string }) {
     const id = slug(form.name);
     if (!/^[a-z][a-z0-9-]{1,31}$/.test(id)) {
       setMsg({ tone: "bad", text: "Give the coach a name that starts with a letter." });
@@ -287,8 +325,8 @@ export default function ApCoachStudio() {
     : data.draft
       ? { label: "Draft", tone: "bg-ap-ground text-ap-body" }
       : data.published
-        ? { label: "Live", tone: "bg-[#e3f6ea] text-[#1d6b3a]" }
-        : { label: "Settings in code", tone: "bg-ap-ground text-ap-body" };
+        ? { label: inApp ? "Live" : "Ready", tone: "bg-[#e3f6ea] text-[#1d6b3a]" }
+        : { label: inApp ? "Settings in code" : "Not set up", tone: "bg-ap-ground text-ap-body" };
   const versionLine = data.draft
     ? "Draft of version " +
       data.draft.version +
@@ -302,7 +340,9 @@ export default function ApCoachStudio() {
         " · published " +
         when(data.published.publishedAt) +
         (data.published.publishedBy ? " by " + data.published.publishedBy : "")
-      : "Not published yet: Mira uses the settings in code";
+      : inApp
+        ? "Not published yet: Mira uses the settings in code"
+        : "Not set up yet: starts from Mira’s live settings";
 
   return (
     <div className="flex min-h-full flex-col lg:flex-row">
@@ -638,7 +678,7 @@ function WhoSection({ cfg, update }: Edit) {
   const [chip, setChip] = useState("");
   return (
     <Section id="who" title={"Who " + id.name + " is"}>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name">
           {(f) => (
             <input
@@ -659,41 +699,13 @@ function WhoSection({ cfg, update }: Edit) {
             />
           )}
         </Field>
-        <Field label="Area">
-          {(f) => (
-            <select
-              id={f}
-              value={id.area}
-              onChange={(e) =>
-                update((c) => void (c.identity.area = e.target.value as Cfg["identity"]["area"]))
-              }
-              className={INPUT}
-            >
-              {AREAS.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
       </div>
-      <Field label="Promise on the coach card">
-        {(f) => (
-          <input
-            id={f}
-            value={id.promise}
-            onChange={(e) => update((c) => void (c.identity.promise = e.target.value))}
-            className={INPUT}
-          />
-        )}
-      </Field>
       <Field
         label="Character and backstory"
         hint="The team's short description of the character. Mira reads the full text under “What Mira reads”."
       >
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.character}
             onChange={(e) => update((c) => void (c.identity.character = e.target.value))}
@@ -754,7 +766,7 @@ function WhoSection({ cfg, update }: Edit) {
         hint="Not shown in the app yet: a new chat opens with the starter chips."
       >
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.openingMessage}
             onChange={(e) => update((c) => void (c.identity.openingMessage = e.target.value))}
@@ -767,7 +779,7 @@ function WhoSection({ cfg, update }: Edit) {
         hint="Sent right after Mira’s first reply, with the two reply buttons."
       >
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.intakeInvitation}
             onChange={(e) => update((c) => void (c.identity.intakeInvitation = e.target.value))}
@@ -793,7 +805,7 @@ function WhoSection({ cfg, update }: Edit) {
       </div>
       <Field label="Disclaimer shown under the chat">
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={id.disclaimer}
             onChange={(e) => update((c) => void (c.identity.disclaimer = e.target.value))}
@@ -801,39 +813,6 @@ function WhoSection({ cfg, update }: Edit) {
           />
         )}
       </Field>
-      <div>
-        <p className={LABEL}>Languages</p>
-        <div className="flex flex-wrap gap-4 text-[14px] text-ap-body">
-          {(
-            [
-              ["en", "English"],
-              ["de", "Deutsch"],
-            ] as const
-          ).map(([code, name]) => (
-            <label key={code} className="inline-flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={id.languages.includes(code)}
-                onChange={(e) =>
-                  update((c) => {
-                    const keep = c.identity.languages.filter((l) => l !== code);
-                    c.identity.languages = e.target.checked
-                      ? [...keep, code]
-                      : keep.length
-                        ? keep
-                        : ["en"];
-                  })
-                }
-                className="h-[18px] w-[18px] accent-ap-purple"
-              />
-              {name}
-            </label>
-          ))}
-        </div>
-        <p className={HINT}>
-          Mira replies in the person’s language either way; this is the coach card’s list.
-        </p>
-      </div>
       <Instructions cfg={cfg} update={update} place="who" />
     </Section>
   );
@@ -899,11 +878,11 @@ function ModelSection({ cfg, update }: Edit) {
         </Field>
         <Field
           label="Where data is processed"
-          hint="EU only needs another provider (Google Cloud or Amazon Bedrock in the EU): an open decision."
+          hint="Anthropic may process it in the USA, Europe, Asia or Australia, as Mira’s privacy notice says. Its API was chosen on 19 Nov 2026, to revisit before Mira leaves the beta."
         >
           {(f) => (
             <select id={f} value="eu-us" disabled className={INPUT}>
-              <option value="eu-us">EU and US (Anthropic)</option>
+              <option value="eu-us">Stored in the USA (Anthropic)</option>
             </select>
           )}
         </Field>
@@ -940,7 +919,6 @@ function QuestionsSection({ cfg, update }: Edit) {
                 question: "New question",
                 answerType: "open",
                 instruction: "",
-                required: true,
               });
             })
           }
@@ -976,11 +954,17 @@ function QuestionsSection({ cfg, update }: Edit) {
               </button>
             </div>
             <div className="min-w-0">
-              <input
+              <FitText
                 aria-label="Question"
                 value={q.question}
-                onChange={(e) => update((c) => void (c.questions[i]!.question = e.target.value))}
-                className={cx(INPUT, "font-semibold")}
+                rows={1}
+                onChange={(e) =>
+                  update(
+                    (c) =>
+                      void (c.questions[i]!.question = e.target.value.replace(/\s*\n\s*/g, " "))
+                  )
+                }
+                className={cx(INPUT, "resize-none font-semibold")}
               />
               <p className={HINT}>Marker: {q.id}</p>
             </div>
@@ -1004,45 +988,39 @@ function QuestionsSection({ cfg, update }: Edit) {
                 ))}
               </select>
               {q.answerType === "single" || q.answerType === "multi" || q.answerType === "slots" ? (
-                <input
+                <FitText
                   aria-label={"Answers for " + q.id}
                   value={(q.options ?? []).join(" · ")}
+                  rows={1}
                   onChange={(e) =>
                     update(
                       (c) =>
                         void (c.questions[i]!.options = e.target.value
-                          .split("·")
+                          .split(/[·\n]/)
                           .map((s) => s.trim())
                           .filter(Boolean))
                     )
                   }
                   placeholder="Answers, split by ·"
-                  className={cx(INPUT, "mt-2 text-[13px]")}
+                  className={cx(INPUT, "mt-2 resize-none text-[13px]")}
                 />
               ) : null}
             </div>
-            <textarea
+            <FitText
               aria-label={"Instruction for " + q.id}
               value={q.instruction ?? ""}
               onChange={(e) => update((c) => void (c.questions[i]!.instruction = e.target.value))}
               placeholder="e.g. Only ask if it came up"
               className={cx(AREA, "min-h-[64px] text-[13px]")}
             />
-            <div className="flex items-center gap-2">
-              <Toggle
-                on={q.required !== false}
-                label={"Required: " + q.question}
-                onChange={(v) => update((c) => void (c.questions[i]!.required = v))}
-              />
-              <button
-                type="button"
-                aria-label={"Remove: " + q.question}
-                onClick={() => update((c) => void c.questions.splice(i, 1))}
-                className={BTN_QUIET}
-              >
-                ×
-              </button>
-            </div>
+            <button
+              type="button"
+              aria-label={"Remove: " + q.question}
+              onClick={() => update((c) => void c.questions.splice(i, 1))}
+              className={cx(BTN_QUIET, "justify-self-start")}
+            >
+              ×
+            </button>
           </li>
         ))}
       </ol>
@@ -1124,7 +1102,7 @@ function KnowledgeSection({ cfg, update }: Edit) {
         {[
           [cfg.sources.length, "sources"],
           [cfg.sources.filter((s) => s.active).length, "active"],
-          [words.toLocaleString("en-GB"), "words Mira reads"],
+          [words.toLocaleString("en-GB"), "words on active cards"],
         ].map(([n, l]) => (
           <div key={String(l)} className="rounded-2xl border border-ap-line px-4 py-3">
             <p className="font-serif text-[26px] text-ap-ink">{n}</p>
@@ -1133,7 +1111,7 @@ function KnowledgeSection({ cfg, update }: Edit) {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-ap-purple/50 bg-[#faf8ff] px-4 py-4">
-        <p className="min-w-0 flex-1 text-[14px] text-ap-body">
+        <p className="grow basis-60 text-[14px] text-ap-body">
           <span className="block font-semibold text-ap-ink">Add a source</span>
           From a text file (TXT or Markdown: its words become the card), or by hand. A PDF: paste
           its summary for now.
@@ -1405,7 +1383,7 @@ function NudgesSection({ cfg, update }: Edit) {
     <Section
       id="nudges"
       title="Daily nudges by email"
-      intro="How Mira checks in between chats: only to people who switched nudges on, every day at the time they picked in Settings."
+      intro="How Mira checks in between chats: once a day, at the time each person picked in Settings, to everyone who hasn't switched nudges off (they're on for every new account). None go out while the server's daily send is off (MIRA_NUDGES_ENABLED)."
       right={
         <Toggle
           on={n.enabled}
@@ -1416,7 +1394,7 @@ function NudgesSection({ cfg, update }: Edit) {
     >
       <Field label="Instructions for writing nudge emails">
         {(f) => (
-          <textarea
+          <FitText
             id={f}
             value={n.instructions}
             onChange={(e) => update((c) => void (c.nudges.instructions = e.target.value))}
@@ -1493,7 +1471,7 @@ function NudgesSection({ cfg, update }: Edit) {
                   <span className="text-[12px] text-ap-muted">{subject("")}</span>
                 ) : null}
               </div>
-              <textarea
+              <FitText
                 aria-label={"Example for " + t.title}
                 value={t.example}
                 onChange={(e) => update((c) => void (c.nudges.types[i]!.example = e.target.value))}
@@ -1547,11 +1525,12 @@ function ListEditor({
             <span aria-hidden="true" className="mt-2.5 text-[13px] text-ap-muted">
               {tone === "do" ? "✓" : "✕"}
             </span>
-            <input
+            <FitText
               aria-label={title + " " + (i + 1)}
               value={it}
+              rows={1}
               onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))}
-              className={INPUT}
+              className={cx(INPUT, "resize-none")}
             />
             <button
               type="button"
@@ -1603,11 +1582,12 @@ function SafetySection({ cfg, update }: Edit) {
               key={i}
               className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)_auto] sm:items-center"
             >
-              <input
+              <FitText
                 aria-label="If the user talks about"
                 value={r.topic}
+                rows={1}
                 onChange={(e) => update((c) => void (c.safety.rules[i]!.topic = e.target.value))}
-                className={cx(INPUT, "font-semibold")}
+                className={cx(INPUT, "resize-none font-semibold")}
               />
               <select
                 aria-label={"Mira, for " + r.topic}
@@ -1623,11 +1603,12 @@ function SafetySection({ cfg, update }: Edit) {
                   </option>
                 ))}
               </select>
-              <input
+              <FitText
                 aria-label={"Then Mira, for " + r.topic}
                 value={r.action}
+                rows={1}
                 onChange={(e) => update((c) => void (c.safety.rules[i]!.action = e.target.value))}
-                className={INPUT}
+                className={cx(INPUT, "resize-none")}
               />
               <button
                 type="button"
@@ -1679,7 +1660,7 @@ function LegalSection({ cfg, update }: Edit) {
         {cfg.legal.map((l, i) => (
           <li
             key={i}
-            className="grid gap-2 px-4 py-3 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_auto] md:items-start"
+            className="grid gap-2 px-4 py-3 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start"
           >
             <input
               aria-label="Area"
@@ -1687,13 +1668,13 @@ function LegalSection({ cfg, update }: Edit) {
               onChange={(e) => update((c) => void (c.legal[i]!.area = e.target.value))}
               className={cx(INPUT, "font-semibold")}
             />
-            <textarea
+            <FitText
               aria-label={"Do, " + l.area}
               value={l.do}
               onChange={(e) => update((c) => void (c.legal[i]!.do = e.target.value))}
               className={cx(AREA, "min-h-[72px] text-[13px] text-[#276749]")}
             />
-            <textarea
+            <FitText
               aria-label={"Don’t, " + l.area}
               value={l.dont}
               onChange={(e) => update((c) => void (c.legal[i]!.dont = e.target.value))}
@@ -1743,7 +1724,7 @@ function StyleSection({ cfg, update }: Edit) {
                     }
                     className={cx(INPUT, "text-[13px]")}
                   />
-                  <textarea
+                  <FitText
                     aria-label={"What Mira does at the " + side + " end of " + s.label}
                     value={side === "left" ? s.leftInstruction : s.rightInstruction}
                     onChange={(e) =>
@@ -1761,35 +1742,14 @@ function StyleSection({ cfg, update }: Edit) {
         ))}
       </div>
       <div className="rounded-2xl border border-ap-line p-4">
-        <p className={LABEL}>What Mira may use, for new accounts</p>
-        {(
-          [
-            [
-              "rememberChats",
-              "Remember our conversations",
-              "Mira keeps past chats, so people don’t have to start over",
-            ],
-            ["useResults", "Use assessment results", "The LoveIQ result tailors the coaching"],
-          ] as const
-        ).map(([k, title, note]) => (
-          <div
-            key={k}
-            className="flex items-center gap-4 border-t border-ap-line py-3 first:border-t-0"
-          >
-            <Toggle
-              on={st.memory[k]}
-              label={title}
-              onChange={(v) => update((c) => void (c.style.memory[k] = v))}
-            />
-            <span>
-              <span className="block text-[14px] font-semibold text-ap-ink">{title}</span>
-              <span className="block text-[13px] text-ap-muted">{note}</span>
-            </span>
-          </div>
-        ))}
+        <p className={LABEL}>What Mira may use</p>
+        <p className="text-[14px] leading-relaxed text-ap-body">
+          Each person chooses in Settings; nothing here changes it. Mira remembers past chats unless
+          they switch it off. She uses their LoveIQ result only if they tick it at sign-up or turn
+          it on later.
+        </p>
         <p className={HINT}>
-          Each person can change these in Settings. Chats are kept 12 months after the last message
-          (the daily clean-up).
+          Chats are kept 12 months after the last message (the daily clean-up).
         </p>
       </div>
       <Instructions cfg={cfg} update={update} place="style" />
@@ -1822,7 +1782,7 @@ function ExamplesSection({ cfg, update }: Edit) {
       intro="Model chats Mira uses as reference points for tone, pacing and tricky moments. Active ones become her lessons, a negative one as “Never do this”."
     >
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-ap-purple/50 bg-[#faf8ff] px-4 py-4">
-        <p className="min-w-0 flex-1 text-[14px] text-ap-body">
+        <p className="grow basis-60 text-[14px] text-ap-body">
           <span className="block font-semibold text-ap-ink">Add a conversation</span>
           TXT or JSONL, one chat per file, with “User:” and “Mira:” lines. It is kept with the
           example for the team; Mira reads the lesson you write.
@@ -1927,17 +1887,18 @@ function ExampleRow({
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         <Field label="The situation, as Mira reads it">
           {(f) => (
-            <input
+            <FitText
               id={f}
               value={ex.lead}
-              onChange={(e) => set((x) => void (x.lead = e.target.value))}
-              className={INPUT}
+              rows={1}
+              onChange={(e) => set((x) => void (x.lead = e.target.value.replace(/\s*\n\s*/g, " ")))}
+              className={cx(INPUT, "resize-none")}
             />
           )}
         </Field>
         <Field label="Instruction">
           {(f) => (
-            <textarea
+            <FitText
               id={f}
               value={ex.instruction}
               onChange={(e) => set((x) => void (x.instruction = e.target.value))}
@@ -1947,7 +1908,7 @@ function ExampleRow({
         </Field>
         <Field label="Rationale">
           {(f) => (
-            <textarea
+            <FitText
               id={f}
               value={ex.rationale}
               onChange={(e) => set((x) => void (x.rationale = e.target.value))}
@@ -2035,8 +1996,8 @@ function TestChat({ cfg, dirty }: { cfg: Cfg; dirty: boolean }) {
   return (
     <div className="flex h-full flex-col">
       <p className="text-[13px] leading-snug text-ap-muted">
-        {dirty ? "With your unsaved changes. " : ""}Nothing here is kept or counted: it is the team
-        trying the settings out.
+        {dirty ? "With your unsaved changes. " : ""}Nothing here is kept, but each reply counts
+        toward Mira’s monthly AI budget.
       </p>
       <ol
         aria-live="polite"
@@ -2092,6 +2053,15 @@ function TestChat({ cfg, dirty }: { cfg: Cfg; dirty: boolean }) {
   );
 }
 
+/** Escape closes the drawer or dialog on top. */
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+}
+
 function Drawer({
   title,
   onClose,
@@ -2102,11 +2072,7 @@ function Drawer({
   children: ReactNode;
 }) {
   const head = useId();
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  useEscape(onClose);
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-ap-ink/30" onClick={onClose}>
       <div
@@ -2140,6 +2106,7 @@ function Dialog({
   children: ReactNode;
 }) {
   const head = useId();
+  useEscape(onClose);
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-ap-ink/30 px-4"
@@ -2187,6 +2154,7 @@ function PublishDialog({
           <input
             id={f}
             value={note}
+            autoFocus
             maxLength={500}
             onChange={(e) => setNote(e.target.value)}
             className={cx(INPUT, "mt-1")}
@@ -2216,12 +2184,11 @@ function NewCoachDialog({
   onClose,
 }: {
   busy: boolean;
-  onCreate: (f: { name: string; challenge: string; area: string }) => void;
+  onCreate: (f: { name: string; challenge: string }) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const [challenge, setChallenge] = useState("");
-  const [area, setArea] = useState<string>("body");
   return (
     <Dialog title="New coach" onClose={onClose}>
       <p className="mt-2 text-[14px] leading-relaxed text-ap-body">
@@ -2233,7 +2200,7 @@ function NewCoachDialog({
         onSubmit={(e) => {
           e.preventDefault();
           if (name.trim() && challenge.trim())
-            onCreate({ name: name.trim(), challenge: challenge.trim(), area });
+            onCreate({ name: name.trim(), challenge: challenge.trim() });
         }}
       >
         <Field label="Name">
@@ -2241,6 +2208,7 @@ function NewCoachDialog({
             <input
               id={f}
               value={name}
+              autoFocus
               maxLength={40}
               onChange={(e) => setName(e.target.value)}
               className={INPUT}
@@ -2256,17 +2224,6 @@ function NewCoachDialog({
               onChange={(e) => setChallenge(e.target.value)}
               className={INPUT}
             />
-          )}
-        </Field>
-        <Field label="Area">
-          {(f) => (
-            <select id={f} value={area} onChange={(e) => setArea(e.target.value)} className={INPUT}>
-              {AREAS.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.label}
-                </option>
-              ))}
-            </select>
           )}
         </Field>
         <div className="flex justify-end gap-2">

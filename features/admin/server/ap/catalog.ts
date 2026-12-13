@@ -190,14 +190,17 @@ export function productionSchema(): Promise<SchemaTable[]> {
 /** The catalog's groups, first match wins. */
 const GROUPS: Array<[RegExp, string]> = [
   [
-    /^(payment|payment_item|payment_webhook_event|report_price_quote|report_price_quote_arm_history|prepaid_report_access)$/,
+    /^(payment|payment_item|payment_webhook_event|report_price_quote|report_price_quote_arm_history|prepaid_report_access|guide_purchase)$/,
     "Revenue",
   ],
   [/^(survey|survey_.*|answer_option|scoring_result)$/, "Survey"],
-  [/^(report|report_.*|personal_report.*)$/, "Report"],
-  [/^(funnel_event|analytics_event|user_interactions|ai_robot_fetch)$/, "Traffic"],
+  [/^(report|report_.*|personal_report.*|reader_return)$/, "Report"],
   [
-    /^(app_user|ap_team_user|user_profile|waitlist_.*|invite_event|booking_event|email_.*|resend_webhook_event|unlock_feedback)$/,
+    /^(funnel_event|analytics_event|user_interactions|ai_robot_fetch|cookie_consent_log|short_link)$/,
+    "Traffic",
+  ],
+  [
+    /^(app_user|ap_team_user|user_profile|waitlist_.*|invite_event|booking_event|email_.*|resend_webhook_event|unlock_feedback|newsletter_.*)$/,
     "People & email",
   ],
   [/^marketing_spend$/, "Spend"],
@@ -229,12 +232,12 @@ const placeOf = (t: { name: string; group: string }) =>
 
 /**
  * How a production table is fed where "live" (written as people use the site) would mislead,
- * checked against the code and each table's newest row on 21 Oct 2026.
+ * checked against the code and each table's newest row on 21 Oct 2026, again on 12 Dec 2026.
  */
 const STRIPE = "live · Stripe webhooks";
 const EMAIL = "live · Email webhooks";
 const BY_HAND = "by hand";
-/** Nothing writes it now: a retired feature, or one built and never used. */
+/** Nothing writes it now: a retired feature, one switched off, or one built and never used. */
 const UNUSED = "not in use";
 const FEEDS: Record<string, string> = {
   payment: STRIPE,
@@ -244,8 +247,19 @@ const FEEDS: Record<string, string> = {
   email_experiment_event: EMAIL,
   resend_webhook_event: EMAIL,
   admin_submission_facts: "rebuilt every 5 minutes",
-  ux_finding: "scheduled jobs",
-  ux_walk_record: "scheduled jobs",
+  ...Object.fromEntries(
+    [
+      "ux_finding",
+      "ux_walk_record",
+      // The Funding Radar: its nightly scout and hourly sync.
+      "funding_cell",
+      "funding_manual",
+      "funding_opportunity",
+      "funding_run",
+      "funding_source",
+      "funding_watch",
+    ].map((t) => [t, "scheduled jobs"])
+  ),
   ...Object.fromEntries(
     ["survey", "survey_question", "survey_question_mapping", "answer_option", "admin_users"].map(
       (t) => [t, BY_HAND]
@@ -259,6 +273,14 @@ const FEEDS: Record<string, string> = {
       "marketing_spend",
       "booking_event",
       "prepaid_report_access",
+      // The "Why didn't you unlock?" email (off since 22 Oct 2026, last sends 3 Nov), the price
+      // lists of quotes (unchanged since 8 Oct 2026), the waitlist's last table, and the
+      // newsletter, whose switches are off: nothing has been enrolled or sent.
+      "unlock_feedback",
+      "report_price_quote_arm_history",
+      "waitlist_mapping",
+      "newsletter_subscriber",
+      "newsletter_preference_event",
       "waitlist_signups",
       "waitlist_user",
       "user_interactions",
@@ -407,7 +429,7 @@ const GA4_LIVE: OutsideTable[] = [
     source: "ga4",
     name: "site_daily",
     group: "Traffic",
-    description: `The whole site per day: sessions, users, page views, engagement, events. ${GA4_WHO} Purchases are GA4's: it has about half of the real sales and counts tests and free unlocks too (35 on 7-8 Sep 2026), so the payment ledger is the truth.`,
+    description: `The whole site per day: sessions, users, page views, engagement, events. ${GA4_WHO} Purchases are GA4's. Until 8 Sep 2026 they included the team's test purchases; from 9 Sep they are paid sales only: 35 of the 41 the payment ledger has up to 4 Dec, and every one since 5 Dec 2026. The ledger is the truth.`,
     key: ["date"],
     fields: [
       day,
@@ -440,7 +462,8 @@ const GA4_LIVE: OutsideTable[] = [
       {
         name: "purchases",
         type: "int",
-        description: "GA4's purchase events (lossy: cookies, blockers).",
+        description:
+          "GA4's purchase events: paid sales only from 9 Sep 2026, all of them from 5 Dec.",
       },
     ],
   },
@@ -935,7 +958,7 @@ const OUTSIDE: OutsideTable[] = [
     source: "posthog",
     name: "events",
     group: "Product events",
-    description: `Every event PostHog captured on www.loveiq.org since ${rangeLabel(POSTHOG_FROM, POSTHOG_FROM)}: page views, clicks (autocapture) and our own events, plus the purchase events the server sends after a payment (no host; mostly €0 test or free unlocks, a few real sales). PostHog sees part of the visitors (blockers, bots it drops). Read through HogQL.`,
+    description: `Every event PostHog captured on www.loveiq.org since ${rangeLabel(POSTHOG_FROM, POSTHOG_FROM)}: page views, clicks (autocapture) and our own events, plus the purchase event our server sends after each completed Stripe checkout (no host): one for each paid sale, the team's test purchases (tagged is_test from 14 Sep 2026) and the rare €0 checkout with a 100% code. A free unlock (the day-1 gift, a €0 choice) sends none. PostHog sees part of the visitors (blockers, bots it drops). Read through HogQL.`,
     key: ["uuid"],
     fields: [
       { name: "uuid", type: "uuid", description: "Event id." },

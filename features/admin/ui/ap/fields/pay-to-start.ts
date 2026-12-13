@@ -1,9 +1,10 @@
 /**
  * The Funnel and paywall page's fields (Pay to start until Marcus's rename of 19 Nov 2026): each
- * measure of "Funnel metrics compared", each step of the
- * step cards and the week-by-week chart (Eman, 25 Oct 2026: the rows had only a hover hint).
- * Each query was run read-only on production for 10–24 Oct and 1 May – 24 Oct 2026 and gave the
- * page's own figures.
+ * measure of "Funnel metrics compared", each step of the step cards and the week-by-week chart
+ * (Eman, 25 Oct 2026: the rows had only a hover hint). Each query was run read-only on production
+ * for 10–24 Oct and 1 May – 24 Oct 2026 and gave the page's own figures; the queries rewritten
+ * for the two free funnels the page shows (12 Dec 2026) were run for 1–22 Oct and 12 Nov – 11 Dec
+ * 2026.
  */
 import { ADS_LANDING, FC_FREE, REPORTS, USERS } from "./focus";
 import { STARTS_CTES } from "./survey";
@@ -13,11 +14,11 @@ import type { FieldRegistry, FieldTable } from "./types";
 const WHOLE =
   "Each funnel is read whole: the Funnel filter, source, device, country tier and visitor type don't narrow this page.";
 /**
- * Said on every card (added at the export below): the queries still give the four funnels the
- * page had before Marcus's rename of 19 Nov 2026, so each card maps them to the two it shows.
+ * Said on every card (added at the export below): the queries name the free survey's two funnels
+ * by their own names, so each card maps them to the page's.
  */
 const NAMES =
-  "Where the query names Pay after the report, that is Before the paywall here, read over 1–22 Oct 2026 whatever the range; €1.99 after the survey is the gate's, over the range; pay to start's rows are the paused funnels, no longer shown.";
+  "Where the query names Pay after the report, that is Before the paywall here, read over 1–22 Oct 2026 whatever the range; Pre-unlock page after the survey is the funnel since the report's pre-unlock page went on (27 Oct 2026), over the range, named €1.99 or Choose your price after the survey for a range with only that page. Pay to start (retired 27 Nov 2026) isn't on this page.";
 /** The table's second view, said once. */
 const PAID_VIEW =
   "With Paid traffic only, it counts those whose survey came through a Google Ads click.";
@@ -29,10 +30,10 @@ const T_VISITS: FieldTable = {
   source: "production",
   table: "funnel_event",
   columns:
-    "event_type ('unique_visitor'), day, landing_variant ('pay_to_start' on its two pages), offer ('full', 'pre'), utm_source",
+    "event_type ('unique_visitor'), day, landing_variant ('pay_to_start' on pay to start's two pages, left out), utm_source",
   filters: `Period (day). ${NOT_SPLIT}`,
   watch:
-    "One row per visitor per day, written by the server for every visitor. The free survey's visitors are every other landing page's. Pay to start's two pages are counted apart from 24 Oct 2026 (offer): earlier visits to them are in neither offer. Our own probe visits are left out.",
+    "One row per visitor per day, written by the server for every visitor of every public page. The free survey's visitors are all of them but pay to start's two pages (retired 27 Nov 2026). Our own probe visits are left out.",
 };
 const T_SUBS: FieldTable = {
   source: "production",
@@ -40,7 +41,7 @@ const T_SUBS: FieldTable = {
   columns: "id, status ('completed'), created_date_time, user_id, utm_tracker",
   filters: `Period (created_date_time, Berlin day): the free survey's finishers. ${NOT_SPLIT}`,
   watch:
-    "A survey a completed pay-to-start purchase claimed is pay to start's. The team's own and our probes are left out.",
+    "A survey a completed purchase on a pay-to-start page claimed (retired 27 Nov 2026) is left out of the free survey's funnels, and so are the team's own and our probes.",
 };
 const T_GATE_EVENTS: FieldTable = {
   source: "production",
@@ -49,16 +50,16 @@ const T_GATE_EVENTS: FieldTable = {
     "survey_submission_id, event_type ('initial_gate_cta_click', 'initial_gate_back', 'initial_gate_browser_back'), metadata->>'place' ('card', 'sticky', and from 28 Oct 2026 'exit_card', 'exit_sticky'; from the Choose your price test 'zero_sheet', the “Are you sure?” sheet's buttons, after the press that opened it; from Marcus's €0 card, 'exit_zero', the exit page's “Unlock for €0”, which opens that sheet)",
   filters: `Period: through the finishers it belongs to (their survey's day). ${NOT_SPLIT}`,
   watch:
-    "One row a press on the report's €1.99 page, written by the page. “Not ready to unlock yet” (initial_gate_back) is stored from 27 Oct 2026; from 28 Oct 2026 it opens the page's exit page, whose Unlock presses are the 'exit_' places. The browser's or phone's own Back on the page opens that exit page too, and is stored (initial_gate_browser_back, once a page load) from 5 Nov 2026; before, it left the report unrecorded.",
+    "One row a press on the report's pre-unlock page, written by the page. “Not ready to unlock yet” (initial_gate_back) is stored from 27 Oct 2026; from 28 Oct 2026 it opens the page's exit page, whose Unlock presses are the 'exit_' places. The browser's or phone's own Back on the page opens that exit page too, and is stored (initial_gate_browser_back, once a page load) from 5 Nov 2026; before, it left the report unrecorded.",
 };
 const T_PREPAID: FieldTable = {
   source: "production",
   table: "prepaid_report_access",
   columns:
     "offer ('full', 'pre'), status, amount_cents, paid_at, created_at, consumed_submission_id, is_test, customer_email, utm_tracker",
-  filters: `Period (paid_at, Berlin day): the purchases of the range. ${NOT_SPLIT}`,
+  filters: `None of its own: a survey a completed purchase on a pay-to-start page claimed is left out of the free survey's funnels. ${NOT_SPLIT}`,
   watch:
-    "A purchase counts once its checkout completed, a 100% code's €0 one too. Test purchases, the team's addresses (@loveiq.org), our own probes and a purchase whose survey the team took are left out.",
+    "Pay to start was retired on 27 Nov 2026. A purchase counts once its checkout completed, a 100% code's €0 one too.",
 };
 const T_PAYMENTS: FieldTable = {
   source: "production",
@@ -66,7 +67,7 @@ const T_PAYMENTS: FieldTable = {
   columns: "amount, status ('succeeded'), is_test, personal_report_id, metadata (plan, journey)",
   filters: "None: everything the funnel's customers paid, whenever",
   watch:
-    "Test payments and €0 unlocks are left out; a payment refunded in full is no longer 'succeeded'. Pay to start's purchase is also written on the report at the claim, labelled with its journey, and is counted once.",
+    "Test payments are left out, and €0 unlocks are no payment (the pre-unlock page's “Unlocked for €0” counts them); a payment refunded in full is no longer 'succeeded'.",
 };
 const T_SESSIONS: FieldTable = {
   source: "production",
@@ -103,8 +104,8 @@ const PURCHASE_COUNTS = `NOT coalesce(e.is_test, false)
                         AND (EXISTS (SELECT 1 FROM ap_team_user tu WHERE tu.id = s.user_id)
                              OR ${ours("u.j")}))`;
 
-/** Pay to start's buyers and visits, after the free survey's row (FC_FREE). */
-const PTS = `,
+/** The free survey's ad finishers and each finisher's payments, after its row (FC_FREE). */
+const FREE_PARTS = `,
 -- The free survey's finishers whose link was a Google Ads click (the Paid traffic only view).
 free_ad AS (
   SELECT f.id FROM free f JOIN survey_submission s ON s.id = f.id
@@ -117,61 +118,15 @@ free_sales AS (
    WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
      AND pr.survey_submission_id IN (SELECT id FROM free)
    GROUP BY 1
-),
--- Pay to start's buyers: purchases on its two pages whose checkout completed in the range (a
--- 100% code's EUR 0 one too), refunded since or not.
-pts AS (
-  SELECT e.id, e.offer, e.status, e.amount_cents, e.paid_at, e.consumed_submission_id AS sid, t.j
-    FROM prepaid_report_access e, b, LATERAL (SELECT ${json("e.utm_tracker")} AS j) t
-   WHERE e.offer IN ('full', 'pre') AND e.status IN ('succeeded', 'refunded')
-     AND e.paid_at >= b.since_ts AND e.paid_at < b.until_ts
-     AND ${PURCHASE_COUNTS}
-),
--- What each bought on the report after the purchase (the purchase's own row there carries its
--- journey and is counted once, above).
-later AS (
-  SELECT pr.survey_submission_id AS sid, sum(p.amount) AS eur, count(*) AS n,
-         bool_or(p.metadata->>'plan' IN ('full_report', 'all_reports', 'core')) AS full
-    FROM payment p JOIN personal_report pr ON pr.id = p.personal_report_id
-   WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
-     AND coalesce(p.metadata->>'journey', '') = ''
-     AND pr.survey_submission_id IN (SELECT sid FROM pts)
-   GROUP BY 1
-),
-buyers AS (
-  SELECT x.id, x.offer, x.sid, x.paid_at, ${ad("x.j")} AS ad,
-         (x.status = 'succeeded' AND coalesce(x.amount_cents, 0) > 0) AS paid_kept,
-         CASE WHEN x.status = 'succeeded' THEN coalesce(x.amount_cents, 0) / 100.0 ELSE 0 END
-           + coalesce(l.eur, 0) AS money,
-         CASE WHEN x.status = 'succeeded' AND coalesce(x.amount_cents, 0) > 0 THEN 1 ELSE 0 END
-           + coalesce(l.n, 0) AS sales,
-         coalesce(l.full, false) AS bought_full
-    FROM pts x LEFT JOIN later l ON l.sid = x.sid
-),
--- Each page's visitors. Days before the two pages were counted apart have visits with no offer:
--- an offer that sold on one of them has no visits (blank), its buyers' own being missing.
-pts_visit_rows AS (
-  SELECT f.day, f.offer FROM funnel_event f
-   WHERE f.event_type = 'unique_visitor' AND f.landing_variant = 'pay_to_start'
-     AND f.day BETWEEN :from AND :to
-     AND lower(btrim(coalesce(f.utm_source, ''))) NOT IN
-         ('prod-verification', 'prod-e2e-check', 'staging-e2e-check', 'verify')
-),
-pts_visits AS (
-  SELECT o.offer,
-         CASE WHEN EXISTS (SELECT 1 FROM buyers x
-                            WHERE x.offer = o.offer AND x.money > 0
-                              AND (x.paid_at AT TIME ZONE 'Europe/Berlin')::date IN
-                                  (SELECT day FROM pts_visit_rows WHERE offer IS NULL))
-              THEN NULL
-              ELSE (SELECT count(*) FROM pts_visit_rows r WHERE r.offer = o.offer) END AS n
-    FROM (VALUES ('full'), ('pre')) o(offer)
 )`;
 
-/** Every funnel's counts, both views: what the table's measures are worked out from. */
+/** The pre-unlock page's funnel as the queries name it (gatePageOf names it by the range). */
+const GATE = "Pre-unlock page after the survey";
+
+/** Both funnels' counts, both views: what the table's measures are worked out from. */
 const METRICS =
   FC_FREE +
-  PTS +
+  FREE_PARTS +
   `
 -- Each funnel's counts, all traffic, then (ad_) those who came through a Google Ads click. With
 -- the Ad spend and Ad clicks rows they give every measure of the table.
@@ -191,23 +146,8 @@ SELECT funnel, visits, survey_completions, paying_customers, revenue, finishers_
     LEFT JOIN free_ad a ON a.id = f.id
    WHERE NOT f.gate
   UNION ALL
-  SELECT CASE v.offer WHEN 'full' THEN 2 ELSE 3 END,
-         CASE v.offer WHEN 'full' THEN 'Pay to start · €29.99' ELSE 'Pay to start · €1.99' END,
-         max(v.n),
-         count(x.id) FILTER (WHERE x.sid IS NOT NULL),
-         count(x.id) FILTER (WHERE x.money > 0),
-         round(coalesce(sum(x.money), 0), 2),
-         round(coalesce(sum(x.money) FILTER (WHERE x.sid IS NOT NULL), 0), 2),
-         coalesce(sum(x.sales), 0),
-         coalesce(sum(x.sales) FILTER (WHERE x.sid IS NOT NULL), 0),
-         count(x.id) FILTER (WHERE x.ad AND x.sid IS NOT NULL),
-         count(x.id) FILTER (WHERE x.ad AND x.money > 0),
-         round(coalesce(sum(x.money) FILTER (WHERE x.ad), 0), 2)
-    FROM pts_visits v LEFT JOIN buyers x ON x.offer = v.offer
-   GROUP BY v.offer
-  UNION ALL
-  -- The report's own EUR 1.99 page, while it runs: its daily share of the free survey.
-  SELECT 4, '€1.99 after the survey',
+  -- The report's own pre-unlock page, while it runs: its daily share of the free survey.
+  SELECT 2, '${GATE}',
          (SELECT round(sum(v.n * coalesce(sh.gate, 0))) FROM visits v LEFT JOIN share sh ON sh.day = v.day),
          count(*), count(*) FILTER (WHERE p.eur > 0),
          round(coalesce(sum(p.eur), 0), 2), round(coalesce(sum(p.eur), 0), 2),
@@ -221,73 +161,72 @@ SELECT funnel, visits, survey_completions, paying_customers, revenue, finishers_
  ORDER BY o;
 `;
 
-/** The step cards' counts, besides the starts (their own query). */
+/** A finisher's real payments (succeeded, not a test) matching `cond`, on their report. */
+const pays = (
+  cond: string
+) => `EXISTS (SELECT 1 FROM payment x JOIN personal_report pr ON pr.id = x.personal_report_id
+                   WHERE pr.survey_submission_id = f.id AND x.status = 'succeeded'
+                     AND NOT coalesce(x.is_test, false) AND ${cond})`;
+
+/** The step cards' counts, besides the starts (their own query) and the page's own presses. */
 const STEPS =
   FC_FREE +
-  PTS +
   `,
 -- Opened: a reading session (the team's and robots' left out) or, where none was recorded,
--- another sign the report was open: the paywall reached or clicked, a checkout or a payment.
+-- another sign the report was open: the paywall reached or clicked, a checkout or a payment. On
+-- the pre-unlock page's funnel only a reading session counts: a view of the page is none.
 free_steps AS (
   SELECT f.id, f.gate,
          EXISTS (SELECT 1 FROM personal_report pr JOIN report_session rs ON rs.personal_report_id = pr.id
                   WHERE pr.survey_submission_id = f.id
                     AND NOT EXISTS (SELECT 1 FROM ap_team_user tu WHERE tu.id = rs.user_id)
-                    AND coalesce(rs.user_agent, '') !~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)')
-           OR EXISTS (SELECT 1 FROM report_price_quote q
-                       WHERE q.survey_submission_id = f.id
-                         AND (q.paywall_reached_at IS NOT NULL OR q.checkout_started_at IS NOT NULL))
+                    AND coalesce(rs.user_agent, '') !~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)') AS session,
+         EXISTS (SELECT 1 FROM report_price_quote q
+                  WHERE q.survey_submission_id = f.id
+                    AND (q.paywall_reached_at IS NOT NULL OR q.checkout_started_at IS NOT NULL))
            OR EXISTS (SELECT 1 FROM analytics_event a
                        WHERE a.survey_submission_id = f.id AND a.event_type = 'paywall_initiated'
                          AND coalesce(a.metadata->>'source', '') <> 'offer_link')
-           OR coalesce(p.eur, 0) > 0 AS opened,
+           OR coalesce(p.eur, 0) > 0 AS other_sign,
          EXISTS (SELECT 1 FROM report_price_quote q
                   WHERE q.survey_submission_id = f.id AND q.checkout_started_at IS NOT NULL) AS checkout,
-         coalesce(p.eur, 0) > 0 AS paid
+         coalesce(p.eur, 0) > 0 AS paid,
+         -- The pre-unlock bought (the Initial plan, above EUR 0); into the report for EUR 0 (a EUR 0
+         -- choice, E07's gift); a full unlock.
+         ${pays("x.amount > 0 AND x.metadata->>'plan' = 'initial'")} AS paid_pre,
+         ${pays("coalesce(x.amount, 0) = 0")} AS zero,
+         ${pays("x.amount > 0 AND x.metadata->>'plan' IN ('full_report', 'all_reports', 'core')")} AS bought_full
     FROM free f LEFT JOIN paid p ON p.sid = f.id
-),
--- Pay to start's checkouts: every checkout opened or paid in the range, paid or not.
-pts_checkouts AS (
-  SELECT e.offer, count(*) AS n
-    FROM prepaid_report_access e, b, LATERAL (SELECT ${json("e.utm_tracker")} AS j) t
-   WHERE e.offer IN ('full', 'pre')
-     AND ((e.created_at >= b.since_ts AND e.created_at < b.until_ts)
-          OR (e.paid_at >= b.since_ts AND e.paid_at < b.until_ts))
-     AND ${PURCHASE_COUNTS}
-   GROUP BY 1
 )
 SELECT funnel, step, n FROM (
   SELECT 1 AS o, 'Pay after the report' AS funnel, 'Visits' AS step, (SELECT visitors FROM after) AS n
   UNION ALL SELECT 3, 'Pay after the report', 'Survey finished', count(*) FROM free_steps WHERE NOT gate
-  UNION ALL SELECT 4, 'Pay after the report', 'Report opened', count(*) FILTER (WHERE opened) FROM free_steps WHERE NOT gate
+  UNION ALL SELECT 4, 'Pay after the report', 'Report opened', count(*) FILTER (WHERE session OR other_sign) FROM free_steps WHERE NOT gate
   UNION ALL SELECT 5, 'Pay after the report', 'Checkout started', count(*) FILTER (WHERE checkout) FROM free_steps WHERE NOT gate
   UNION ALL SELECT 6, 'Pay after the report', 'Paid', count(*) FILTER (WHERE paid) FROM free_steps WHERE NOT gate
-  UNION ALL SELECT 10 + (v.offer = 'pre')::int * 10, CASE v.offer WHEN 'full' THEN 'Pay to start · €29.99' ELSE 'Pay to start · €1.99' END, 'Visits', v.n FROM pts_visits v
-  UNION ALL SELECT 11 + (v.offer = 'pre')::int * 10, CASE v.offer WHEN 'full' THEN 'Pay to start · €29.99' ELSE 'Pay to start · €1.99' END, 'Checkout started', coalesce(c.n, 0)
-    FROM pts_visits v LEFT JOIN pts_checkouts c ON c.offer = v.offer
-  UNION ALL SELECT 12 + (v.offer = 'pre')::int * 10, CASE v.offer WHEN 'full' THEN 'Pay to start · €29.99' ELSE 'Pay to start · €1.99' END, 'Paid', count(x.id) FILTER (WHERE x.paid_kept)
-    FROM pts_visits v LEFT JOIN buyers x ON x.offer = v.offer GROUP BY v.offer
-  UNION ALL SELECT 13 + (v.offer = 'pre')::int * 10, CASE v.offer WHEN 'full' THEN 'Pay to start · €29.99' ELSE 'Pay to start · €1.99' END, 'Survey finished', count(x.id) FILTER (WHERE x.sid IS NOT NULL)
-    FROM pts_visits v LEFT JOIN buyers x ON x.offer = v.offer GROUP BY v.offer
-  UNION ALL SELECT 14 + (v.offer = 'pre')::int * 10, CASE v.offer WHEN 'full' THEN 'Pay to start · €29.99' ELSE 'Pay to start · €1.99' END, 'Report opened',
-         count(x.id) FILTER (WHERE x.sid IS NOT NULL AND EXISTS (
-           SELECT 1 FROM personal_report pr JOIN report_session rs ON rs.personal_report_id = pr.id
-            WHERE pr.survey_submission_id = x.sid))
-    FROM pts_visits v LEFT JOIN buyers x ON x.offer = v.offer GROUP BY v.offer
-  UNION ALL SELECT 25, 'Pay to start · €1.99', 'Bought the full report', count(*) FILTER (WHERE bought_full)
-    FROM buyers WHERE offer = 'pre'
+  -- The pre-unlock page's funnel (who saw the page and what they pressed: their own cards).
+  UNION ALL SELECT 10, '${GATE}', 'Visits', (SELECT round(sum(v.n * coalesce(sh.gate, 0))) FROM visits v LEFT JOIN share sh ON sh.day = v.day)
+  UNION ALL SELECT 12, '${GATE}', 'Survey finished', count(*) FROM free_steps WHERE gate
+  UNION ALL SELECT 13, '${GATE}', 'Paid', count(*) FILTER (WHERE paid_pre) FROM free_steps WHERE gate
+  UNION ALL SELECT 14, '${GATE}', 'Unlocked for €0', count(*) FILTER (WHERE zero AND NOT paid_pre) FROM free_steps WHERE gate
+  UNION ALL SELECT 15, '${GATE}', 'Report opened', count(*) FILTER (WHERE session) FROM free_steps WHERE gate
+  UNION ALL SELECT 16, '${GATE}', 'Bought the full report', count(*) FILTER (WHERE bought_full) FROM free_steps WHERE gate
 ) s
  ORDER BY o;
 `;
 
-/** The free survey's starts: the Survey page's, less those of people who paid to start first. */
+/**
+ * The free survey's starts, the Survey page's less those of people who paid to start first, each
+ * day split between the two funnels by the pre-unlock page's share of that day's finishers.
+ */
 const STARTED =
   STARTS_CTES +
   `,
 -- Pay to start's buyers' starts: the start of a finished survey a completed purchase claimed.
--- They are pay to start's, so they come off the free survey's starts here.
+-- They are pay to start's, so they come off the free survey's starts here, day by day.
 buyer_starts AS (
-  SELECT count(*) AS n
+  SELECT (coalesce(s.start_date_time, s.created_date_time) AT TIME ZONE 'Europe/Berlin')::date AS day,
+         count(*) AS n
     FROM survey_submission s, b, LATERAL (SELECT ${json("s.utm_tracker")} AS j) t
    WHERE s.status = 'completed'
      AND coalesce(s.start_date_time, s.created_date_time) >= b.since_ts
@@ -297,18 +236,46 @@ buyer_starts AS (
                      AND paid_at IS NOT NULL AND status IN ('succeeded', 'refunded'))
      AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)
      AND NOT ${ours("t.j")}
+   GROUP BY 1
+),
+-- Each day's share of the free survey's finishers who met the pre-unlock page (its cohort,
+-- stamped at their submit), as the visits are split (FC_FREE's share).
+gate_share AS (
+  SELECT (s.created_date_time AT TIME ZONE 'Europe/Berlin')::date AS day,
+         avg(CASE WHEN EXISTS (SELECT 1 FROM personal_report pr
+                                WHERE pr.survey_submission_id = s.id
+                                  AND pr.initial_gate_cohort_at >= s.created_date_time - interval '1 minute'
+                                  AND pr.initial_gate_cohort_at < s.created_date_time + interval '1 hour')
+                  THEN 1.0 ELSE 0.0 END) AS gate
+    FROM survey_submission s, b, LATERAL (SELECT ${json("s.utm_tracker")} AS j) t
+   WHERE s.status = 'completed'
+     AND s.created_date_time >= b.since_ts AND s.created_date_time < b.until_ts
+     AND s.id NOT IN (SELECT consumed_submission_id FROM prepaid_report_access
+                       WHERE offer IS NOT NULL AND consumed_submission_id IS NOT NULL
+                         AND paid_at IS NOT NULL AND status IN ('succeeded', 'refunded'))
+     AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)
+     AND NOT ${ours("t.j")}
+   GROUP BY 1
+),
+free_starts AS (
+  SELECT (started_at AT TIME ZONE 'Europe/Berlin')::date AS day, count(*) AS n
+    FROM starts, b
+   WHERE started_at >= b.since_ts AND started_at < b.until_ts
+     AND NOT (known AND ${ours("tag")})
+   GROUP BY 1
 )
-SELECT (SELECT count(*) FROM starts, b
-         WHERE started_at >= b.since_ts AND started_at < b.until_ts
-           AND NOT (known AND ${ours("tag")}))
-       - (SELECT n FROM buyer_starts) AS survey_started;
+SELECT round(sum(greatest(d.n - coalesce(x.n, 0), 0) * (1 - coalesce(g.gate, 0)))) AS before_the_paywall,
+       round(sum(greatest(d.n - coalesce(x.n, 0), 0) * coalesce(g.gate, 0))) AS pre_unlock_page
+  FROM free_starts d
+  LEFT JOIN buyer_starts x ON x.day = d.day
+  LEFT JOIN gate_share g ON g.day = d.day;
 `;
 
-/** The €1.99 page's funnel: who of its finishers saw the page, and the line under it. */
+/** The pre-unlock page's funnel: who of its finishers saw the page, and the line under it. */
 const GATE_SEEN =
   FC_FREE +
   `
--- The report's own EUR 1.99 page, while it is switched on: its finishers (the cohort stamped at
+-- The report's own pre-unlock page, while it is switched on: its finishers (the cohort stamped at
 -- their survey's submit), and those whose view of the page was recorded. The line under it,
 -- from the page's own events: who pressed "Not ready to unlock yet" (stored since 27 Oct 2026)
 -- and who the browser's or phone's own Back on it (from 5 Nov 2026), each once.
@@ -321,11 +288,11 @@ SELECT count(*) AS finished, count(*) FILTER (WHERE pr.initial_gate_seen_at IS N
  WHERE f.gate;
 `;
 
-/** The €1.99 page's buttons and its way out: who of its finishers pressed what. */
+/** The pre-unlock page's buttons and its way out: who of its finishers pressed what. */
 const GATE_PRESSED =
   FC_FREE +
   `
--- What the report's EUR 1.99 page's finishers did on it, from its own events (one row a press):
+-- What the report's pre-unlock page's finishers did on it, from its own events (one row a press):
 -- pressed "Unlock now" on the card or on the bar, pressed "Not ready to unlock yet" (stored
 -- since 27 Oct 2026), or, on the exit page it opens from 28 Oct 2026, pressed Unlock there
 -- (and, for a reader who chooses the price, "Unlock for EUR 0" there: 'exit_zero', Marcus,
@@ -345,43 +312,35 @@ SELECT count(DISTINCT f.id) FILTER (WHERE a.event_type = 'initial_gate_cta_click
 /** Week by week: each funnel's counts per week (Monday to Sunday, clipped to the range). */
 const WEEKS =
   FC_FREE +
-  PTS +
   `
--- Each customer in the week they came in: the week their free survey was finished, or the week
--- they paid to start. With each week's Ad spend (the Ad spend row's query, by week) these give
--- cost per paying customer, visit -> paying customer and ROAS.
+-- Each customer in the week they came in: the week their free survey was finished. With each
+-- week's Ad spend (the Ad spend row's query, by week) these give cost per paying customer,
+-- visit -> paying customer and ROAS. The visits split by the pre-unlock page's daily share.
 SELECT funnel, week, visits, paying_customers, revenue FROM (
-  SELECT 1 AS o, 'Pay after the report' AS funnel, w.week,
-         (SELECT round(sum(v.n * (1 - coalesce(sh.gate, 0)))) FROM visits v LEFT JOIN share sh ON sh.day = v.day
+  SELECT CASE WHEN g.gate THEN 2 ELSE 1 END AS o,
+         CASE WHEN g.gate THEN '${GATE}' ELSE 'Pay after the report' END AS funnel, w.week,
+         (SELECT round(sum(v.n * CASE WHEN g.gate THEN coalesce(sh.gate, 0) ELSE 1 - coalesce(sh.gate, 0) END))
+            FROM visits v LEFT JOIN share sh ON sh.day = v.day
            WHERE date_trunc('week', v.day)::date = w.week) AS visits,
-         count(*) FILTER (WHERE p.eur > 0) AS paying_customers,
+         count(f.id) FILTER (WHERE p.eur > 0) AS paying_customers,
          round(coalesce(sum(p.eur), 0), 2) AS revenue
     FROM (SELECT DISTINCT date_trunc('week', d)::date AS week
             FROM generate_series(:from::date, :to::date, interval '1 day') d) w
-    LEFT JOIN free f ON date_trunc('week', f.day)::date = w.week AND NOT f.gate
+    CROSS JOIN (VALUES (false), (true)) g(gate)
+    LEFT JOIN free f ON date_trunc('week', f.day)::date = w.week AND f.gate = g.gate
     LEFT JOIN paid p ON p.sid = f.id
-   GROUP BY w.week
-  UNION ALL
-  SELECT 2, CASE o.offer WHEN 'full' THEN 'Pay to start · €29.99' ELSE 'Pay to start · €1.99' END, w.week,
-         (SELECT count(*) FROM pts_visit_rows r WHERE r.offer = o.offer AND date_trunc('week', r.day)::date = w.week),
-         count(x.id) FILTER (WHERE x.money > 0),
-         round(coalesce(sum(x.money), 0), 2)
-    FROM (VALUES ('full'), ('pre')) o(offer)
-    CROSS JOIN (SELECT DISTINCT date_trunc('week', d)::date AS week
-                  FROM generate_series(:from::date, :to::date, interval '1 day') d) w
-    LEFT JOIN buyers x ON x.offer = o.offer
-     AND date_trunc('week', (x.paid_at AT TIME ZONE 'Europe/Berlin')::date)::date = w.week
-   GROUP BY o.offer, w.week
+   GROUP BY g.gate, w.week
 ) s
- ORDER BY o, funnel, week;
+ ORDER BY o, week;
 `;
 
 /** Google Ads by landing page: the free survey's every page but the two pay-to-start pages. */
 const ADS = {
   lang: "GAQL" as const,
-  text: `-- Google Ads cost and clicks per landing page and day: the pay-to-start pages are
--- /sexual-archetype (EUR 29.99) and /sexual-archetype/initial (EUR 1.99); every other page is
--- the free survey's (pay after the report, and while it runs the EUR 1.99 page's daily share).
+  text: `-- Google Ads cost and clicks per landing page and day: the pay-to-start pages (retired 27 Nov
+-- 2026) are /sexual-archetype (EUR 29.99) and /sexual-archetype/initial (EUR 1.99); every other
+-- page is the free survey's (pay after the report until 27 Oct 2026, then the pre-unlock page's
+-- daily share).
 SELECT landing_page_view.unexpanded_final_url, segments.date, metrics.cost_micros, metrics.clicks
 FROM landing_page_view
 WHERE segments.date BETWEEN :from AND :to`,
@@ -394,11 +353,11 @@ const cards: FieldRegistry = {
   // ---- Ads
   "pts.spend": {
     label: "Ad spend",
-    what: "What Google Ads cost for each funnel's pages, by the page the ad lands on: the free survey's landing pages (both funnels on this page are the free survey, before and since its €1.99 page).",
+    what: "What Google Ads cost for each funnel's pages, by the page the ad lands on: the free survey's pages (both funnels on this page are the free survey, before and since its pre-unlock page).",
     stat: "Sum",
     per: "per euro",
     formula: { num: "Google Ads cost of the ads that land on the funnel's pages" },
-    caveat: `Google's cost by landing page adds up to the whole account's to the cent. While the report's €1.99 page runs, it takes its daily share of the free survey's spend. The same in both traffic views. ${WHOLE}`,
+    caveat: `Google's cost by landing page comes close to the whole account's (Google Analytics' ad cost) but not to the cent: over 12 Nov – 11 Dec 2026 it was €1.68 short of €1,319.49. Since the report's pre-unlock page went on (27 Oct 2026), it takes its daily share of the free survey's spend. The same in both traffic views. ${WHOLE}`,
     tables: [ADS_LANDING],
     query: ADS,
     related: ["pts.clicks", "pts.cpp", "pts.roas"],
@@ -430,23 +389,23 @@ const cards: FieldRegistry = {
   // ---- Conversion
   "pts.visits": {
     label: "Visits",
-    what: "Visitors to the free survey's landing pages, each counted once a day, over each funnel's stretch. Every measure per visit divides by it.",
+    what: "Visitors to the free survey's pages (every public page but pay to start's), each counted once a day, over each funnel's stretch. Every measure per visit divides by it.",
     stat: "Count",
     per: "per visitor-day (a visitor counts once a day)",
     formula: { num: "Visitors each day, added up over the range" },
-    caveat: `From every source (ads, search, direct, email, shares), so there are usually more visits than ad clicks. With Paid traffic only, Visits is the ad clicks. While the report's €1.99 page runs, it takes its daily share of the free survey's visitors, which are blank for a range starting before 15 Jun 2026 (the visit log is whole from then). Pay to start's two pages are counted apart from 24 Oct 2026: earlier visits to them are in neither offer, and an offer that sold on such a day has no visits (blank, never 0). ${WHOLE}`,
+    caveat: `From every source (ads, search, direct, email, shares), so there are usually more visits than ad clicks. With Paid traffic only, Visits is the ad clicks. Since the report's pre-unlock page went on (27 Oct 2026), it takes its daily share of the free survey's visitors. Before the paywall's visitors are blank for a range starting before 15 Jun 2026 (the visit log is whole from then). ${WHOLE}`,
     tables: [T_VISITS],
     query: SQL(METRICS),
     related: ["pts.cvr", "pts.rpv", "pts.clicks"],
   },
   "pts.completions": {
     label: "Survey completions",
-    what: "Surveys finished in each funnel: the free survey's finishers over its stretch (1–22 Oct 2026 before the paywall, the range for the €1.99 page).",
+    what: "Surveys finished in each funnel: the free survey's finishers over its stretch (1–22 Oct 2026 before the paywall, the range for the pre-unlock page).",
     good: "up",
     stat: "Count",
     per: "per finished survey",
-    formula: { num: "Surveys finished (pay to start: its buyers of the range who finished)" },
-    caveat: `Pay after the report counts a survey on the day it was finished; pay to start counts its buyers of the range who have finished so far, so a recent range still rises. The team's own and our probes are left out. ${PAID_VIEW} Market (step cards): ≈59.1% of starts, Riddle's median completion of quizzes with 16+ questions.`,
+    formula: { num: "Surveys finished" },
+    caveat: `A survey counts on the day it was finished. One a completed purchase on a pay-to-start page claimed is left out, and so are the team's own and our probes. ${PAID_VIEW} Market (step cards): ≈59.1% of starts, Riddle's median completion of quizzes with 16+ questions.`,
     tables: [T_SUBS, T_PREPAID, USERS],
     query: SQL(METRICS),
     related: ["pts.finish-rate", "pts.rpf", "pts.cpf"],
@@ -470,10 +429,8 @@ const cards: FieldRegistry = {
     good: "up",
     stat: "Count",
     per: "per person",
-    formula: {
-      num: "The funnel's finishers (pay to start: buyers) who paid more than €0 so far",
-    },
-    caveat: `${COHORT} A purchase refunded in full no longer counts; a 100% code's €0 purchase counts once something is paid after it. Test payments and the team's own are left out. ${PAID_VIEW}`,
+    formula: { num: "The funnel's finishers who paid more than €0 so far" },
+    caveat: `${COHORT} A purchase refunded in full no longer counts, and a €0 unlock (a €0 choice, E07's gift) is no payment. Test payments and the team's own are left out. ${PAID_VIEW}`,
     tables: MONEY_TABLES,
     query: SQL(METRICS),
     related: ["pts.cvr", "pts.cpp", "pts.ppc"],
@@ -498,7 +455,7 @@ const cards: FieldRegistry = {
     stat: "Share",
     per: "per click",
     formula: {
-      num: "Paying customers whose survey or purchase came through a Google Ads click",
+      num: "Paying customers whose survey came through a Google Ads click",
       den: "Ad clicks",
       mult: "× 100",
     },
@@ -516,9 +473,7 @@ const cards: FieldRegistry = {
     good: "up",
     stat: "Sum",
     per: "per euro",
-    formula: {
-      num: "Real payments of the funnel's finishers (pay to start: buyers) so far, upgrades included",
-    },
+    formula: { num: "Real payments of the funnel's finishers so far, upgrades included" },
     caveat: `${COHORT} Refunded payments, test payments and €0 unlocks are left out. ${PAID_VIEW}`,
     tables: MONEY_TABLES,
     query: SQL(METRICS),
@@ -640,12 +595,14 @@ const cards: FieldRegistry = {
   // the table's cards above)
   "pts.step-started": {
     label: "Survey started",
-    what: "Survey runs begun from the free survey's landing pages that answered at least the first question.",
+    what: "Survey runs begun on the site that answered at least the first question, in each funnel.",
     stat: "Count",
     per: "per survey run",
-    formula: { num: "Survey starts in the range, less those of people who paid to start first" },
+    formula: {
+      num: "Survey starts each day, less those of people who paid to start first, times the funnel's share of that day's finishers",
+    },
     caveat:
-      "As the Survey page counts starts: the team's runs and our probes are left out. A buyer's finished survey is pay to start's, so its start comes off here; an unfinished one can't be tied to its purchase and stays. While the report's €1.99 page runs, it takes its daily share. Pay to start's own cards have no such step: its buyers start after paying (Landing's Started survey counts them). Market: ≈52.7% of visits, Riddle's median view → start of personality quizzes.",
+      "As the Survey page counts starts: the team's runs and our probes are left out. A survey bought first on a pay-to-start page (retired 27 Nov 2026) is that purchase's, so its start comes off here; an unfinished one can't be tied to its purchase and stays. Each day's starts go to the pre-unlock page's funnel by its share of that day's finished surveys (all of them from 28 Oct 2026, none before 27 Oct). Market: ≈52.7% of visits, Riddle's median view → start of personality quizzes.",
     tables: [
       {
         source: "production",
@@ -667,52 +624,49 @@ const cards: FieldRegistry = {
   },
   "pts.step-opened": {
     label: "Report opened",
-    what: "Finishers whose report was opened.",
+    what: "Finishers whose report was opened. On the pre-unlock page's funnel, those who got into their report: by paying, or for €0.",
     stat: "Count",
     per: "per finished survey",
     formula: { num: "Finishers whose report has a reading session" },
     caveat:
-      "Pay after the report also counts a report the paywall, a checkout or a payment shows was open where no session was recorded (before 18 Sep 2026 only with cookie consent). Pay to start counts its buyers' reports with a session. On the €1.99 page's funnel, the €1.99 page itself is no reading session.",
+      "The team's sessions and robots' are left out. Before the paywall also counts a report the paywall, a checkout or a payment shows was open where no session was recorded (before 18 Sep 2026 only with cookie consent). On the pre-unlock page's funnel the page itself is no reading session, so the report is opened only after paying or unlocking for €0.",
     tables: [T_SESSIONS, T_QUOTES, T_SUBS, T_PREPAID],
     query: SQL(STEPS),
     related: ["pts.completions", "pts.step-checkout"],
   },
   "pts.step-checkout": {
     label: "Checkout started",
-    what: "Pay after the report: finishers who opened a checkout. Pay to start: the checkouts opened on the page.",
+    what: "Before the paywall: finishers who opened a checkout on their report.",
     stat: "Count",
-    per: "per finished survey (pay to start: per checkout)",
-    formula: {
-      num: "Finishers with a checkout started (pay to start: the page's checkouts opened or paid in the range)",
-    },
-    caveat:
-      "Pay to start counts every checkout, paid or not; one reopened later keeps its first day, so one paid in the range counts too. The team's own and our probes are left out.",
+    per: "per finished survey",
+    formula: { num: "Finishers with a checkout started" },
+    caveat: "The team's own and our probes are left out.",
     tables: [T_QUOTES, T_SUBS, T_PREPAID],
     query: SQL(STEPS),
     related: ["pts.step-paid", "pts.step-opened"],
   },
   "pts.step-paid": {
     label: "Paid",
-    what: "Pay after the report: finishers who paid. Pay to start: purchases on the page paid in the range and kept. The €1.99 page's funnel: its finishers who paid the €1.99.",
+    what: "Before the paywall: finishers who paid. The pre-unlock page's funnel: its finishers who paid for the pre-unlock (€1.99 until Choose your price, then the price they chose).",
     stat: "Count",
-    per: "per person (pay to start: per purchase)",
+    per: "per person",
     formula: {
-      num: "Finishers who paid more than €0 (pay to start: purchases above €0, not refunded)",
+      num: "Finishers who paid more than €0 (the pre-unlock page's funnel: for the pre-unlock, the Initial plan)",
     },
     caveat:
-      "Pay to start's step counts the purchase itself; Paying customers also counts a 100% code's buyer who paid for something later. Market: 51% of checkouts and 1.4% of visits, Littledata's medians of 433 Shopify stores, 20 Jul – 17 Oct 2026.",
+      "A €0 choice or E07's gift is no payment: Unlocked for €0 counts them. Market: 46% of checkouts and 1.4% of visits, Littledata's medians of about 457 Shopify stores, 7 Sep – 5 Dec 2026.",
     tables: [T_PAYMENTS, REPORTS, T_SUBS, T_PREPAID],
     query: SQL(STEPS),
     related: ["pts.paying", "pts.step-checkout"],
   },
   "pts.step-gate": {
-    label: "Saw the €1.99 page",
-    what: "Finishers of the €1.99-after-the-survey funnel who saw the report's €1.99 page.",
+    label: "Saw the pre-unlock page",
+    what: "Finishers of the pre-unlock page's funnel who saw the report's pre-unlock page: the €1.99 page, Choose your price for half from 26 Nov 2026 and for everyone since 9 Dec 2026.",
     stat: "Count",
     per: "per finished survey",
-    formula: { num: "Finishers in the €1.99 page's cohort whose view of the page was recorded" },
+    formula: { num: "Finishers in the page's cohort whose view of the page was recorded" },
     caveat:
-      "Only while the report's €1.99 page is switched on: its cohort is stamped when the survey is submitted. Blank while it is off. The line under it: who pressed “Not ready to unlock yet” (stored since 27 Oct 2026) and who pressed the browser's or phone's own Back on the page (stored from 5 Nov 2026), each reader once a side. From 28 Oct 2026 “Not ready” opens the page's exit page, where readers can still unlock, so it no longer means they left; the browser's Back opens the same page since it is stored (before, it left the report unrecorded).",
+      "Only while the report's pre-unlock page is switched on (since 27 Oct 2026): its cohort is stamped when the survey is submitted. Blank while it is off. The line under it: who pressed “Not ready to unlock yet” (stored since 27 Oct 2026) and who pressed the browser's or phone's own Back on the page (stored from 5 Nov 2026), each reader once a side. From 28 Oct 2026 “Not ready” opens the page's exit page, where readers can still unlock, so it no longer means they left; the browser's Back opens the same page since it is stored (before, it left the report unrecorded).",
     tables: [
       { ...REPORTS, columns: "survey_submission_id, initial_gate_cohort_at, initial_gate_seen_at" },
       T_GATE_EVENTS,
@@ -723,12 +677,12 @@ const cards: FieldRegistry = {
   },
   "pts.step-pressed": {
     label: "Pressed Unlock",
-    what: "Finishers of the €1.99-after-the-survey funnel who pressed “Unlock now” on the report's €1.99 page: on its card, on the bar along the bottom, or (from 28 Oct 2026) on its exit page, where readers who choose their price also have “Unlock for €0” since its release (Marcus, 9 Dec 2026), which opens the same “Are you sure?”.",
+    what: "Finishers of the pre-unlock page's funnel who pressed “Unlock now” on the report's pre-unlock page: on its card, on the bar along the bottom, or (from 28 Oct 2026) on its exit page, where readers who choose their price also have “Unlock for €0” since its release on 11 Dec 2026, 22:24, which opens the same “Are you sure?”.",
     good: "up",
     stat: "Count",
     per: "per person",
     formula: {
-      num: "Finishers in the €1.99 page's cohort with an Unlock press recorded (initial_gate_cta_click)",
+      num: "Finishers in the pre-unlock page's cohort with an Unlock press recorded (initial_gate_cta_click)",
     },
     caveat:
       "The page's own events, so a press with the browser's storage refused can be missing. A reader who pressed more than one button counts once here and on each line under it. Blank while the page is off.",
@@ -742,16 +696,37 @@ const cards: FieldRegistry = {
   },
   "pts.step-full": {
     label: "Bought the full report",
-    what: "Buyers who went on to buy the full report: after the report's €1.99 page.",
+    what: "Finishers of the pre-unlock page's funnel who went on to buy the full report.",
     good: "up",
     stat: "Count",
     per: "per person",
-    formula: { num: "Of the funnel's buyers, those who bought a full report later" },
+    formula: { num: "Of the funnel's finishers, those who bought a full report so far" },
     caveat:
-      "The full report: the Full, Full All or Core plan. Refunded buys are left out. Under the €1.99 page's funnel, from 28 Oct 2026, the line beneath splits it by E07: a day after the page, readers who haven't paid get their Core Archetype free with the gift email. Until 7 Dec 2026, 2 in 10 were held out to compare (personal_report.initial_gift_arm); since then everyone gets it. Read the two shares side by side; they grow for days after the gift.",
-    tables: [T_PAYMENTS, REPORTS, T_PREPAID],
+      "The full report: the Full, Full All or Core plan. Refunded buys are left out. From 28 Oct 2026 the line beneath splits it by E07: a day after the page, readers who haven't paid get their Core Archetype free with the gift email. Until 7 Dec 2026, 2 in 10 were held out to compare (personal_report.initial_gift_arm); since then everyone gets it. Read the shares side by side; they grow for days after the gift.",
+    tables: [T_PAYMENTS, REPORTS, T_SUBS],
     query: SQL(STEPS),
     related: ["pts.revenue", "pts.step-paid"],
+  },
+  "pts.step-free": {
+    label: "Unlocked for €0",
+    what: "Finishers of the pre-unlock page's funnel who got into their report for €0 without paying: a €0 choice on Choose your price (from 26 Nov 2026), or E07's gift a day after the page.",
+    stat: "Count",
+    per: "per person",
+    formula: {
+      num: "Finishers with a €0 unlock (a succeeded €0 payment) and no paid pre-unlock",
+    },
+    caveat:
+      "A €0 choice is no sale, so Paid leaves it out and this step counts it. The line under it splits a €0 choice on the page from E07's gift (personal_report.initial_gift_arm 'gift'), which every reader the page stopped gets since 7 Dec 2026 (before, 2 in 10 were held out). A reader who paid for the pre-unlock is in Paid only.",
+    tables: [
+      {
+        ...T_PAYMENTS,
+        columns: "amount (0), status ('succeeded'), is_test, personal_report_id, metadata (plan)",
+      },
+      { ...REPORTS, columns: "survey_submission_id, initial_gift_arm" },
+      T_SUBS,
+    ],
+    query: SQL(STEPS),
+    related: ["pts.step-paid", "pts.step-opened"],
   },
 
   // ---- Week by week
@@ -762,7 +737,7 @@ const cards: FieldRegistry = {
     per: "per week (Monday to Sunday; the range's first and last week only its own days)",
     formula: { num: "The week's figure, worked out as the table works it out, over that week" },
     caveat:
-      "Ads and organic. Each customer in the week their survey was finished, so a funnel that is paid later is not undercounted. Before the paywall's line stops at the €1.99 page's first week: from then on, a finisher outside the page's cohort is not before the paywall. A week with no figure breaks the line, and a funnel with no week in the range says so in the key. The spend is the Ad spend row's, by week; the query gives the visits, customers and revenue.",
+      "Ads and organic. Each customer in the week their survey was finished, so a funnel that is paid later is not undercounted. Before the paywall's line stops at the pre-unlock page's first week: from then on, a finisher outside the page's cohort is not before the paywall. A week with no figure breaks the line, and a funnel with no week in the range says so in the key. The spend is the Ad spend row's, by week; the query gives the visits, customers and revenue.",
     tables: [T_VISITS, ADS_LANDING, ...MONEY_TABLES],
     query: SQL(WEEKS),
     related: ["pts.cpp", "pts.cvr", "pts.roas"],
@@ -774,7 +749,7 @@ const cards: FieldRegistry = {
  * maps the names its own way (review, 23 Nov 2026).
  */
 const WEEK_NAMES =
-  "Where the query names Pay after the report, that is Before the paywall here, over the range's own weeks up to the €1.99 page's first; €1.99 after the survey is the gate's; pay to start's rows are the paused funnels, no longer shown.";
+  "Where the query names Pay after the report, that is Before the paywall here, over the range's own weeks up to the pre-unlock page's first; Pre-unlock page after the survey is the funnel since that page went on (27 Oct 2026), named €1.99 or Choose your price after the survey for a range with only that page.";
 
 /** Every card, with the funnels' names mapped (review, 23 Nov 2026: three of 26 had it). */
 export const fields: FieldRegistry = Object.fromEntries(

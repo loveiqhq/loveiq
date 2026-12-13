@@ -452,7 +452,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
       ]
     );
     expect(block.verdict).toMatch(
-      /^Choose your price earns €3\.83 per finisher against €[\d.]+, with a higher pay rate \(66\.7% vs 50\.0%\) and 1 free claim\. /
+      /^Called on 7 Dec 2026 on judgement \(Marcus and Fatih\): Choose your price for every reader, and the €1\.99 page retired\. In this range, Choose your price earned €3\.83 per finisher against €[\d.]+, with a higher pay rate \(66\.7% vs 50\.0%\) and 1 free claim\. /
     );
   });
 
@@ -461,7 +461,7 @@ describe("GET /api/admin/ap/payment: the pre-unlock price test", () => {
     expect(reads("survey_submission")).toEqual([]);
     expect(reads("payment")).toEqual([]);
     expect(block.arms).toEqual([]);
-    expect(block.why).toMatch(/^Not running in this range/);
+    expect(block.why).toMatch(/^Not in this range: the test ran from 26 Nov 2026 until /);
   });
 
   // Marcus, 7 Dec 2026: the picker test reads the same halves and picks, by its own stamps; its
@@ -557,8 +557,11 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
 
   it("reads the intro wizard's days just before the switch-on, once the range reaches it", async () => {
     const guide = await guideOf([{ enabled: true, updated_at: "2026-12-07T08:15:00+00:00" }]);
-    // The range is the switch-on's day, so the intro wizard's figures are the day before's.
-    expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, the day before 7 Dec 2026: /);
+    // The range is the switch-on's day, so the intro wizard's figures are the day before's; the
+    // change beside the value is against the guide's own day before, and says so.
+    expect(guide?.tiles[0]?.foot).toMatch(
+      /^vs the period before · Intro wizard, the day before 7 Dec 2026: /
+    );
     const bodies = mockSupabaseFetch.mock.calls
       .filter(([path]) => path === "/rest/v1/rpc/ap_facts")
       .map(([, init]) => JSON.parse(String((init as RequestInit | undefined)?.body ?? "{}")));
@@ -594,7 +597,7 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
       const guide = await guideOf(flag);
       expect(guide).not.toBeNull();
       expect(guide?.allSince).toBeNull();
-      expect(guide?.tiles[0]?.foot).toMatch(/^Intro wizard, same dates: /);
+      expect(guide?.tiles[0]?.foot).toMatch(/^vs the period before · Intro wizard, same dates: /);
     }
   });
 });

@@ -18,6 +18,7 @@ import {
   readPriceTestChoices,
   readPriceTestRows,
   type PriceTestChoice,
+  type PriceTestDef,
   type PriceTestRow,
 } from "@features/admin/server/ap/gate-price-test";
 import type { ChoosePriceOption } from "@features/report/logic/choosePrice";
@@ -48,13 +49,16 @@ const picks = (
   when = at(30).getTime()
 ): Map<number, PriceTestChoice> =>
   new Map(entries.map(([id, option]) => [id, { option, at: when }]));
+/** The price test's readout rules while a test runs: #13 itself ended on 9 Dec 2026. */
+const RUNNING: PriceTestDef = { ...PRICE_TEST, endsAt: null, outcome: null };
 const build = (
   subs: SubFact[],
   rows: PriceTestRow[] | null,
   choices: Map<number, PriceTestChoice> | null = new Map(),
-  over: Partial<Parameters<typeof buildPriceTest>[1]> = {}
+  over: Partial<Parameters<typeof buildPriceTest>[1]> = {},
+  def: PriceTestDef = PRICE_TEST
 ) =>
-  buildPriceTest(PRICE_TEST, {
+  buildPriceTest(def, {
     subs,
     rows,
     choices,
@@ -129,8 +133,9 @@ describe("AP Payment · the pre-unlock price test", () => {
       ["Own amount · from €0.50", "avg. of what they typed"],
       ["No pick · €1.99", "the €1.99 page, Choose your price off"],
     ]);
+    // The €1.99 page is no longer today's page (Choose your price for everyone since 9 Dec 2026).
     expect(block.arms.map((x) => [x.name, x.sub])).toEqual([
-      ["A · Fixed €1.99", "Control: today’s page"],
+      ["A · Fixed €1.99", "Control: the €1.99 page"],
       ["B · Choose your price", "Suggested €6.99"],
     ]);
   });
@@ -138,7 +143,10 @@ describe("AP Payment · the pre-unlock price test", () => {
   it("says too early under 50 finishers, in the board's words", () => {
     const block = build(
       [finisher(1, { pays: [paid(1.99)] }), finisher(2, { pays: [paid(6.99)] })],
-      [row(1, "fixed"), row(2, "choose")]
+      [row(1, "fixed"), row(2, "choose")],
+      new Map(),
+      {},
+      RUNNING
     );
     expect(block.verdict).toBe(
       "Choose your price earns €6.99 per finisher against €1.99, with the same pay rate (100.0% vs 100.0%) and 0 free claims. Too early to call: the smaller half has 1 free finisher, so treat any gap as noise for now. Watch the free claims and the share choosing the lowest amounts: if they grow, the average price falls. To call it, each arm needs at least 5 paying readers per price option."
@@ -155,7 +163,7 @@ describe("AP Payment · the pre-unlock price test", () => {
       subs.push(finisher(i, { pays }));
       rows.push(row(i, choose ? "choose" : "fixed"));
     }
-    const block = build(subs, rows);
+    const block = build(subs, rows, new Map(), {}, RUNNING);
     expect(block.verdict).toMatch(
       /^Choose your price earns €2\.33 per finisher against €0\.20, with a higher pay rate \(33\.3% vs 10\.0%\) and 0 free claims\. The pay-rate gap is real \(/
     );
@@ -197,7 +205,7 @@ describe("AP Payment · the pre-unlock price test", () => {
       rows.push(row(i, choose ? "choose" : "fixed"));
       if (pick) choices.set(i, { option: pick, at: at(30).getTime() });
     }
-    const block = build(subs, rows, choices);
+    const block = build(subs, rows, choices, {}, RUNNING);
     expect(block.arms[1]!.options.map((o) => o.n)).toEqual([5, 5, 5, 5, 1]);
     expect(block.verdict).toMatch(/ and 3 free claims\. /);
     expect(block.verdict).toMatch(/the average price falls\.$/);
@@ -214,22 +222,25 @@ describe("AP Payment · the pre-unlock price test", () => {
       subs.push(finisher(i, { pays }));
       rows.push(row(i, choose ? "choose" : "fixed"));
     }
-    expect(build(subs, rows).verdict).toBe(
+    expect(build(subs, rows, new Map(), {}, RUNNING).verdict).toBe(
       "Choose your price earns €0.52 per finisher against €0.40, with a lower pay rate (7.5% vs 20.0%) and 0 free claims. Watch the free claims and the share choosing the lowest amounts: if they grow, the average price falls. To call it, each arm needs at least 5 paying readers per price option."
     );
   });
 
   it("says why it is blank: before the test, a filter it can't follow, or a failed read", () => {
-    // Up to the day before its switch-on.
-    expect(build([], [], new Map(), { to: "2026-11-25" }).why).toMatch(
-      /^Not running in this range: the test starts with its switch, from 26 Nov 2026/
+    // Up to the day before its switch-on: an ended test, so in the past.
+    expect(build([], [], new Map(), { to: "2026-11-25" }).why).toBe(
+      "Not in this range: the test ran from 26 Nov 2026 until 9 Dec 2026, 03:30. Pick a range that reaches it."
     );
     expect(build([], [], new Map(), { blocked: "Tablets aren't recorded" }).why).toBe(
       "Tablets aren't recorded"
     );
     expect(build([], null).why).toBe("Who is in which half could not be read just now.");
     expect(build([], [], null).why).toBe("Who is in which half could not be read just now.");
-    expect(build([], []).verdict).toBe("No data yet.");
+    expect(build([], []).verdict).toBe(
+      "Called on 7 Dec 2026 on judgement (Marcus and Fatih): Choose your price for every reader, and the €1.99 page retired. No data in this range."
+    );
+    expect(build([], [], new Map(), {}, RUNNING).verdict).toBe("No data yet.");
     expect(build([], []).test).toBe(PRICE_TEST.name);
   });
 
@@ -261,9 +272,59 @@ describe("AP Payment · the pre-unlock price test", () => {
 
   it("says it is not in a range that starts after it ended", () => {
     const after = reportingDay(new Date(Date.parse(GATE_PICKER_START_AT) + 86_400_000));
-    expect(build([], [], new Map(), { from: after, to: after }).why).toMatch(
-      /^Not running in this range: the test ran from 26 Nov 2026 until /
+    expect(build([], [], new Map(), { from: after, to: after }).why).toBe(PRICE_TEST.notYet);
+    expect(PRICE_TEST.notYet).not.toMatch(/running|starts/);
+  });
+
+  // Decided (registry #13): an ended test says Ended, leads with its outcome and reads in the
+  // past, with nothing left to watch or to reach.
+  it("reads #13 as ended: its status, its outcome first, the past tense, no watch, bar or 'yet'", () => {
+    expect(PRICE_TEST.status).toBe("#13 · Ended 9 Dec 2026");
+    const small = build(
+      [finisher(1, { pays: [paid(1.99)] }), finisher(2, { pays: [paid(6.99)] })],
+      [row(1, "fixed"), row(2, "choose")]
     );
+    expect(small.status).toBe("#13 · Ended 9 Dec 2026");
+    expect(small.verdict).toBe(
+      "Called on 7 Dec 2026 on judgement (Marcus and Fatih): Choose your price for every reader, and the €1.99 page retired. In this range, Choose your price earned €6.99 per finisher against €1.99, with the same pay rate (100.0% vs 100.0%) and 0 free claims. The smaller half had 1 free finisher, too few to compare."
+    );
+    const subs: SubFact[] = [];
+    const rows: PriceTestRow[] = [];
+    for (let i = 1; i <= 120; i += 1) {
+      const choose = i > 60;
+      const pays = choose ? (i <= 66 ? [paid(6.99)] : []) : i <= 6 ? [paid(1.99)] : [];
+      subs.push(finisher(i, { pays }));
+      rows.push(row(i, choose ? "choose" : "fixed"));
+    }
+    const big = build(subs, rows);
+    expect(big.verdict).toMatch(
+      /^Called on 7 Dec 2026 on judgement \(Marcus and Fatih\): Choose your price for every reader, and the €1\.99 page retired\. In this range, Choose your price earned €0\.70 per finisher against €0\.20, with the same pay rate \(10\.0% vs 10\.0%\) and 0 free claims\. The gap in pay rates was within chance\.$/
+    );
+    for (const v of [small.verdict, big.verdict]) {
+      expect(v).not.toMatch(/Watch|To call it|yet|running|earns|\bis\b/);
+    }
+    // A blank section keeps its status.
+    expect(build([], [], new Map(), { to: "2026-11-25" }).status).toBe("#13 · Ended 9 Dec 2026");
+  });
+
+  // A 50/50 split by session leaves the halves close: a gap the count test calls real means the
+  // split, not the price, may differ (the picker test's first days ran 6 against 20).
+  it("says when the halves are more uneven than a 50/50 split leaves by chance", () => {
+    const halves = (a: number, b: number) => {
+      const subs: SubFact[] = [];
+      const rows: PriceTestRow[] = [];
+      for (let i = 1; i <= a + b; i += 1) {
+        subs.push(finisher(i));
+        rows.push(row(i, i <= a ? "fixed" : "choose"));
+      }
+      return build(subs, rows, new Map(), {}, RUNNING).verdict;
+    };
+    expect(halves(12, 25)).toContain(
+      "The halves are uneven (12 vs 25 free finishers), more than a 50/50 split leaves by chance: check the split before trusting the comparison."
+    );
+    expect(halves(30, 34)).not.toContain("uneven");
+    // Under 30 in all, the count test can't tell: nothing said.
+    expect(halves(6, 20)).not.toContain("uneven");
   });
 
   it("reads from the range's first day, never before the test could stamp anyone", async () => {
@@ -396,6 +457,8 @@ describe("AP Payment · the Choose your price test (EUR 1.99 vs EUR 3.99)", () =
   it("names its halves and each half's picks in its page's order, Marcus's with EUR 3.99", () => {
     const block = build2([], []);
     expect(block.test).toBe("Choose your price test: €1.99 vs €3.99");
+    // Running (registry #1015): its start and its decision date, never "Ended".
+    expect(block.status).toBe("#1015 · Running since 9 Dec 2026 · decision 22 Dec 2026");
     expect(block.arms.map((x) => [x.name, x.sub, x.control])).toEqual([
       ["A · €1.99 version", "Control: today’s picker", true],
       ["B · €3.99 version", "€6.99 first, €3.99 if the money is tight", false],

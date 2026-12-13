@@ -206,8 +206,8 @@ describe("experiments: the registry, read", () => {
     expect(text).not.toContain("- None. No test is being randomised");
   });
 
-  it("counts a paused test as running, and reads a pricing test from the arm on its quote", async () => {
-    rows = [row({ id: 6, status: "paused", axis: "pricing", start_date: "2026-09-22" })];
+  it("reads a running pricing test from the arm on its quote", async () => {
+    rows = [row({ id: 6, axis: "pricing", start_date: "2026-09-22" })];
     // Pricing 3.0's arm, on readers who finished once it was live.
     const priced: ArmOutcomes = {
       submissions: [1, 2, 3].map((id) => ({
@@ -226,8 +226,59 @@ describe("experiments: the registry, read", () => {
       NOW,
       vi.fn(async () => priced)
     );
-    expect(text).toMatch(/RUNNING NOW\n- #6 .*\(paused, Report pricing, 2026-09-22 onwards\)/);
+    expect(text).toMatch(/RUNNING NOW\n- #6 .*\(active, Report pricing, 2026-09-22 onwards\)/);
     expect(text).toMatch(/ {2}So far: .*Pricing 3\.0 lower 1 of 3 bought \(33\.3%\)/);
+  });
+
+  // Registry #10, paused on 26 Nov 2026 when version C took B's half: it was listed as running and
+  // read from 18 Nov to the day asked, in today's arms (the video page and version C).
+  it("lists a paused test apart, read over its own days only, in its own arms", async () => {
+    rows = [
+      row({
+        id: 10,
+        status: "paused",
+        name: "Pain-point page vs video page",
+        start_date: "2026-11-18",
+        decision_date: "2026-11-26",
+      }),
+    ];
+    const load = vi.fn(async () =>
+      outcomes([
+        ["video", true],
+        ["video", false],
+        ["pain_point", false],
+        // Version C's first readers, on #10's last day: #12's, not #10's.
+        ["pain_point_c", true],
+      ])
+    );
+    const text = await listExperiments(Date.parse("2026-12-12T09:00:00Z"), load);
+    // From its first day's Berlin midnight to its decision date's end, never to today.
+    expect(load).toHaveBeenCalledWith("2026-11-17T23:00:00.000Z", "2026-11-26T23:00:00.000Z");
+    expect(load).not.toHaveBeenCalledWith("2026-11-17T23:00:00.000Z");
+    expect(text).toContain(
+      "RUNNING NOW\n- Landing page design: being randomised with no hypothesis"
+    );
+    expect(text).toMatch(
+      /\n\nPAUSED\n- #10 Pain-point page vs video page \(paused, Landing page design, 2026-11-18 to 2026-11-26\)/
+    );
+    const line = text.slice(text.indexOf("PAUSED"));
+    expect(line).toContain(
+      "  Over its own days, 2026-11-18 to 2026-11-26: Landing Page V3 (Video in Hero) 1 of 2 bought (50%); Landing Page V4 (Pain Points) 0 of 1 bought (0%)."
+    );
+    expect(line).not.toContain("V4 C");
+    expect(line).not.toContain("Needed, for a difference");
+  });
+
+  it("says a paused test with no decision date has no days of its own to read", async () => {
+    rows = [row({ id: 10, status: "paused", decision_date: null })];
+    const load = vi.fn(async () => nobody());
+    const text = await listExperiments(NOW, load);
+    expect(text).toContain(
+      "PAUSED\n- #10 Guarantee badge on the paywall (paused, Landing page design, 2026-09-20 onwards)."
+    );
+    expect(text).toContain(
+      "  Paused with no decision date recorded, so there are no days of its own to read it over."
+    );
   });
 
   /** Readers dealt `arm`, `bought` of them buying: what `load` returns for one stretch. */
@@ -363,14 +414,25 @@ describe("experiments: the registry, read", () => {
     });
   });
 
-  it("says why a running test has no live numbers when it has no axis, or one nothing stamps", async () => {
-    rows = [row({ id: 4, axis: null }), row({ id: 5, axis: "paywall" })];
+  // Registry #1015, the picker test: it was "Nothing stamps an arm for Paywall style any more",
+  // named after the forced paywall that ended on 31 Aug 2026.
+  it("says why a running test has no live numbers here: no axis, or the pre-unlock page's, read on AP", async () => {
+    rows = [
+      row({ id: 4, axis: null }),
+      row({ id: 1015, axis: "paywall", start_date: "2026-12-09", decision_date: "2026-12-22" }),
+    ];
     const text = await listExperiments(
       NOW,
       vi.fn(async () => outcomes([]))
     );
     expect(text).toContain("  No axis is recorded for it, so there are no stamped arms to read");
-    expect(text).toContain("  Nothing stamps an arm for Paywall style any more");
+    expect(text).toContain(
+      "- #1015 Guarantee badge on the paywall (active, Pre-unlock page, 2026-12-09 to 2026-12-22)."
+    );
+    expect(text).toContain(
+      "  Not readable here: it is decided on what readers pay on the pre-unlock page, and this readout counts only full-report purchases. Its readout is on AP-Analytics › Payment."
+    );
+    expect(text).not.toContain("Paywall style any more");
   });
 
   // Registry #14: decided on finishing, and a run that stops before the end has no submission to

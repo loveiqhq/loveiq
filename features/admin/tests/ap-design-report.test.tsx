@@ -353,7 +353,11 @@ describe("the report page on screen", () => {
     ]);
     const tour = within(document.getElementById("tour")!);
     expect(tour.getByRole("heading", { name: "Guided tour" })).toBeInTheDocument();
-    expect(tour.getByText(/Free readers get 5 stops, paid readers 4/)).toBeInTheDocument();
+    // The free and paid readers' own tours ran until 5 Dec 2026: said in the past.
+    expect(
+      tour.getByText(/Until 5 Dec 2026 readers also got one on first opening the report/)
+    ).toBeInTheDocument();
+    expect(tour.queryByText(/Free readers get 5 stops/)).toBeNull();
     // A range before it was recorded (23 Oct): no figures, and the day it starts.
     expect(
       tour.getAllByText(/Recorded from 23 Oct 2026: pick a range from that day on/).length

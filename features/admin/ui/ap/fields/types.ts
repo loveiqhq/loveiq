@@ -51,16 +51,15 @@ export interface FieldDef {
 
 export type FieldRegistry = Record<string, FieldDef>;
 
-/** Who answers for the definitions, and when they were written. */
+/** Who answers for the definitions. */
 export const DEFINITIONS_OWNER = "Eman Cickusic";
-export const DEFINITIONS_WRITTEN = "21 Oct 2026";
 
 /** The catalog's names for a source, as its cards and the explorer write them. */
 export const SOURCE_PATH: Record<SourceKey, { catalog: string; schema: string; fed: string }> = {
   production: {
     catalog: "Production",
-    schema: "Supabase · public",
-    fed: "Production database (Supabase): live, written as people use the site",
+    schema: "Postgres · public",
+    fed: "Production database (Postgres on AWS): live, written as people use the site",
   },
   posthog: {
     catalog: "PostHog",

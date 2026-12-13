@@ -12,6 +12,7 @@ import { fields as payToStart } from "./pay-to-start";
 import { fields as report } from "./report";
 import { fields as survey } from "./survey";
 import { fields as traffic } from "./traffic";
+import { fields as unlockFeedback } from "./unlock-feedback";
 import type { FieldRegistry } from "./types";
 
 export const FIELDS: FieldRegistry = {
@@ -24,5 +25,6 @@ export const FIELDS: FieldRegistry = {
   ...payment,
   ...payToStart,
   ...emails,
+  ...unlockFeedback,
   ...data,
 };

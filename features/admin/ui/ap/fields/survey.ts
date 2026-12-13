@@ -4,7 +4,7 @@
  * production for 21 Sep – 20 Oct 2026 and gave the page's own figures for "Last 30 days"
  * (the intro's skip, back and exit columns, recorded from 17 Oct 2026, for 17 – 20 Oct).
  */
-import { GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
+import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
 import { QUESTION_ORDER_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -29,6 +29,19 @@ const ORDER_TEST_END_DAY = new Date(QUESTION_ORDER_TEST_END).toLocaleDateString(
   timeZone: "Europe/Berlin",
 });
 
+/** A moment as the cards write it, in Berlin time: "28 Nov 2026, 18:01". */
+const berlinWhen = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Berlin",
+  });
+/** The Survey 2.0 test's switch-on, as the cards write it (also the short guide's start). */
+const S2_SWITCH = berlinWhen(SURVEY_2_TEST_START);
+
 /**
  * The order the page opens on, in SQL: the new one for a range reaching the Berlin day the test
  * ended, the old one before it (ApSurvey's ORDER_TEST_END_DAY). The cards' queries read it, so
@@ -48,7 +61,8 @@ WITH b AS (
   SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
 ),
--- The two orders the questions are asked in (the survey code's; stored nowhere else).
+-- The orders the questions are asked in: C13's two and Survey 2.0's (the survey code's; stored
+-- nowhere else).
 ${ORDERS},
 -- The team's runs: its own finished surveys, and unfinished runs from the networks they came from.
 staff_sessions AS (
@@ -394,7 +408,8 @@ own AS (
    WHERE a.survey_submission_id IN (SELECT id FROM subs)
    GROUP BY 1
 ),
--- Quotes a reminder job made (no browser, so the pricing code wrote "Desktop"): not the reader's.
+-- Quotes a reminder job made (no browser, so the pricing code wrote "Desktop") or Google's ad
+-- crawler made (it opens report links as a computer): not the reader's.
 cron_quote AS (
   SELECT q.id FROM report_price_quote q JOIN survey_submission s ON s.id = q.survey_submission_id
    WHERE q.device_type = 'Desktop' AND q.created_date_time > s.created_date_time + interval '1 hour'
@@ -403,6 +418,12 @@ cron_quote AS (
                       WHERE o.survey_submission_id = q.survey_submission_id AND o.id <> q.id
                         AND o.created_date_time BETWEEN q.created_date_time - interval '5 minutes'
                                                     AND q.created_date_time + interval '5 minutes')
+  UNION
+  -- The crawler's: made by the request that records its report session.
+  SELECT q.id FROM report_price_quote q
+    JOIN report_session rs ON rs.personal_report_id = q.personal_report_id
+   WHERE coalesce(rs.user_agent, '') ~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)'
+     AND q.created_date_time BETWEEN rs.started_at - interval '1 minute' AND rs.started_at + interval '1 minute'
 ),
 who AS (
   SELECT s.in_range, s.in_benchmark,
@@ -812,8 +833,11 @@ SELECT card,
  ORDER BY card;
 `;
 
-const INTRO_CLICKS = `-- PostHog's visits (sessions) to the survey page and what they clicked before question 1.
--- The team's own people are left out by the PostHog visits of their finished surveys
+const INTRO_CLICKS = `-- PostHog's visits (sessions) to the survey page and what they clicked before question 1, up to
+-- the short guide's start (${S2_SWITCH} Berlin, Survey 2.0's switch-on): from then the guide took
+-- the intro's place for 2.0's runs (for every run from 11 Dec 2026), with its own Skip Intro,
+-- Trust Zone link and consent on the same page, and PostHog can't tell its visits from the
+-- intro's. The team's own people are left out by the PostHog visits of their finished surveys
 -- (survey_submission.posthog_session_id of staff accounts).
 SELECT uniqExact($session_id) AS opened,
        uniqExactIf($session_id, properties.$el_text = 'Skip Intro'
@@ -829,7 +853,8 @@ SELECT uniqExact($session_id) AS opened,
   FROM events
  WHERE properties.$host = 'www.loveiq.org' AND properties.$pathname = '/survey'
    AND timestamp >= toDateTime(:from, 'Europe/Berlin')
-   AND timestamp < toDateTime(:to, 'Europe/Berlin') + INTERVAL 1 DAY
+   AND timestamp < least(toDateTime(:to, 'Europe/Berlin') + INTERVAL 1 DAY,
+                         toDateTime('${SURVEY_2_TEST_START.slice(0, 19).replace("T", " ")}', 'UTC'))
    AND person_id NOT IN (SELECT person_id FROM events
                           WHERE $session_id IN :team_visits
                             AND timestamp >= toDateTime('2026-08-23', 'Europe/Berlin'))
@@ -945,7 +970,7 @@ const FUNNEL_TABLES: FieldDef["tables"] = [
 ];
 
 const FUNNEL_CAVEAT =
-  "Counts survey runs (one browser's go at the survey) begun in the range, not people: someone who restarts in another browser counts twice. A run begun earlier and carried on in the range (a saved draft picked up again, or a survey that ran past midnight into it) belongs to the period it began in, as Survey starts counts it, so it is left out. Since 6 Oct 2026 half of the new runs are asked the opening questions in a different order (the C13 test); each order has its own funnel (the toggle), and so has Survey 2.0 (its own screens, in its own order and words) while its switch is on. A run counts as reaching every question up to the furthest it got to, in its order (a step lost while the tab was in the background, an answer given on the landing page's card, steps recorded only from part-way before 18 Sep 2026), so no question has more runs than the one before it. The email question asked first (by a run begun before 17 Aug 2026) is not how far a run got. A run that leaves by walking back through the questions with the browser's Back (a fraction of a second on each) left where that walk began, and its Backs aren't Went back. The drop-out rate and Skipped are shares of the runs a question was put to. A question first asked during the range (marked) was put only to the runs begun after; one first asked after the range isn't listed. The team's runs are left out. Under a device filter the survey's steps class Android tablets as phones and iPads as computers.";
+  "Counts survey runs (one browser's go at the survey) begun in the range, not people: someone who restarts in another browser counts twice. A run begun earlier and carried on in the range (a saved draft picked up again, or a survey that ran past midnight into it) belongs to the period it began in, as Survey starts counts it, so it is left out. From 6 Oct to 21 Nov 2026 half of the new runs were asked the opening questions in a different order (the C13 test, #4); the new order won, and every run begun since is asked it. Each order has its own funnel (the pills), and so has Survey 2.0 (its own screens, in its own order and words) while its switch is on. A run counts as reaching every question up to the furthest it got to, in its order (a step lost while the tab was in the background, an answer given on the landing page's card, steps recorded only from part-way before 18 Sep 2026), so no question has more runs than the one before it. The email question asked first (by a run begun before 17 Aug 2026) is not how far a run got. A run that leaves by walking back through the questions with the browser's Back (a fraction of a second on each) left where that walk began, and its Backs aren't Went back. The drop-out rate and Skipped are shares of the runs a question was put to. A question first asked during the range (marked) was put only to the runs begun after; one first asked after the range isn't listed. The team's runs are left out. Under a device filter the survey's steps class Android tablets as phones and iPads as computers.";
 
 /**
  * The sheets between the questions (Mark's Sheets section, 17 Nov 2026, and the opt-in's
@@ -961,16 +986,16 @@ const SHEETS = `-- The sheets between the survey's questions, for the runs begun
 -- ms) and its taps (the State of Desire sheet's box ticked, the miss-out sheet's Yes). The
 -- opt-in's miss-out sheet is 'missOut': its own events; its time open is its ms_open from 25 Nov
 -- 2026, before then the time between its two events. A run's order: it answered 03011 before
--- 01005 (new) or 01005 first (old); Survey 2.0's answered 10003 before the name question
--- (00001), which every classic run answers first and 2.0 never sends (its details page answers as
--- 00010), so it is told apart before the classic orders. The rows with an empty sheet are every
--- sheet together. The team's people are left out.
+-- 01005 (new) or 01005 first (old); Survey 2.0's answered 10003 (11003, when the landing page's
+-- card answered 10003) before the name question (00001), which every classic run answers first
+-- and 2.0 never sends (its details page answers as 00010), so it is told apart before the classic
+-- orders. The rows with an empty sheet are every sheet together. The team's people are left out.
 WITH runs AS (
   SELECT person_id,
          minIf(timestamp, event IN ('survey_started', 'survey_answer')) AS began,
          minIf(timestamp, event = 'survey_answer' AND properties.question_id = '03011') AS at_new,
          minIf(timestamp, event = 'survey_answer' AND properties.question_id = '01005') AS at_old,
-         minIf(timestamp, event = 'survey_answer' AND properties.question_id = '10003') AS at_s2,
+         minIf(timestamp, event = 'survey_answer' AND properties.question_id IN ('10003', '11003')) AS at_s2,
          minIf(timestamp, event = 'survey_answer' AND properties.question_id = '00001') AS at_name,
          maxIf(timestamp, event = 'survey_answer') AS last_answer,
          maxIf(timestamp, event = 'survey_completed') AS completed
@@ -1041,7 +1066,7 @@ const SHEET_EVENTS: FieldDef["tables"] = [
     columns:
       "event (survey_sheet_shown, survey_sheet_closed, survey_optin_sheet_shown, survey_optin_sheet_closed, survey_started, survey_answer, survey_completed), properties.sheet, properties.ms_open, properties.ticked, properties.outcome, properties.question_id, person_id, timestamp, properties.$host",
     filters:
-      "Period, by when the run began (Berlin days), as the question funnel counts; the order picked above, from whether the run answered 03011 or 01005 first. Nothing else: the sheets are read from PostHog, while the page's other filters narrow the survey runs in our database.",
+      "Period, by when the run began (Berlin days), as the question funnel counts; the order picked above: Survey 2.0 when the run answered 10003 or 11003 before the name question (00001), else the new order when it answered 03011 before 01005, the old one when 01005 came first. Nothing else: the sheets are read from PostHog, while the page's other filters narrow the survey runs in our database.",
     watch:
       "PostHog is not consent-gated on the site, so it sees nearly every survey run; a browser that blocks it is missing. The miss-out sheet went live on 16 Nov 2026, Mark's six on 17 Nov (the expert's and State of Desire's on 18 Nov).",
   },
@@ -1050,23 +1075,21 @@ const SHEET_EVENTS: FieldDef["tables"] = [
 const SHEET_PEOPLE =
   "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
 
-/** The Survey 2.0 test's switch-on, as the cards write it ("28 Nov 2026, 18:01") and in SQL. */
-const S2_SWITCH = new Date(SURVEY_2_TEST_START).toLocaleString("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "Europe/Berlin",
-});
+/** The Survey 2.0 test's switch-on in SQL. */
 const S2_FROM = `TIMESTAMPTZ '${SURVEY_2_TEST_START}'`;
+/** Its Berlin day: the readout's first day, whatever the range's. */
+const S2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
 
 /**
  * The Survey 2.0 test's runs (registry #14), as survey.ts counts them per half: begun from the
  * switch-on, in the order each was asked, buyers out, finished or gone from their last step.
  */
 const S2_FINISHING =
-  FUNNEL +
+  // From the switch-on's day, whatever the range's first: the page reads the test so.
+  FUNNEL.replace(
+    "SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts",
+    `SELECT (DATE '${S2_DAY}'::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts`
+  ) +
   `,
 -- Pay to start's buyers: the survey drafts their purchases claimed. A buyer is in no survey test.
 buyers AS (
@@ -1108,17 +1131,17 @@ SELECT CASE arm WHEN 'survey2' THEN 'Variant · Survey 2.0' ELSE 'Control · tod
  * was asked by its consent stamp (Survey 2.0's terms_version; ap-survey2-test.test.ts holds it to
  * the survey's own).
  */
-const S2_FINISHERS = `-- The Survey 2.0 test's finishers: surveys finished in the range (Berlin days) from runs begun
--- from its switch-on (${SURVEY_2_TEST_START}). Each in the half it was asked: Survey 2.0's consent
+const S2_FINISHERS = `-- The Survey 2.0 test's finishers: surveys finished up to the range's last day (Berlin) from runs
+-- begun from its switch-on (${SURVEY_2_TEST_START}), whatever the range's first day. Each in the
+-- half it was asked: Survey 2.0's consent
 -- stamps terms_version '2026-11-23'; a survey whose stamp failed can't be placed, so it is out.
 -- The team's accounts, our test probes and pay to start's buyers are left out.
 WITH finishers AS (
-  SELECT s.id, s.duration_ms, s.marketing_opt_in, t.tag,
+  SELECT s.id, s.duration_ms, s.marketing_opt_in, t.tag, s.created_date_time AS finished_at,
          CASE WHEN s.terms_version = '2026-11-23' THEN 'Survey 2.0' ELSE 'Today''s survey' END AS half
     FROM survey_submission s,
          LATERAL (SELECT CASE WHEN pg_input_is_valid(s.utm_tracker, 'jsonb') THEN s.utm_tracker::jsonb END AS tag) t
    WHERE s.status = 'completed' AND s.terms_version IS NOT NULL
-     AND s.created_date_time >= (:from::date::timestamp AT TIME ZONE 'Europe/Berlin')
      AND s.created_date_time < ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin')
      AND s.start_date_time >= ${S2_FROM}
      AND NOT EXISTS (SELECT 1 FROM ap_team_user u WHERE u.id = s.user_id)
@@ -1132,7 +1155,7 @@ WITH finishers AS (
 )
 `;
 
-const S2_CAVEAT = `Each finisher is in the half it was asked, by its consent stamp: Survey 2.0's consent records its own terms version (2026-11-23), and a survey whose stamp failed can't be placed, so it is left out. Its run began from the switch-on (${S2_SWITCH} Berlin), by the start the survey recorded: before it every run was asked today's survey, in no test. The team's accounts, our test probes and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the page's finishers; the query reads all traffic.`;
+const S2_CAVEAT = `Each finisher is in the half it was asked, by its consent stamp: Survey 2.0's consent records its own terms version (2026-11-23), and a survey whose stamp failed can't be placed, so it is left out. Its run began from the switch-on (${S2_SWITCH} Berlin), by the start the survey recorded: before it every run was asked today's survey, in no test. Read from the switch-on to the range's last day, whatever the range's first day. The team's accounts, our test probes and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the page's finishers; the query reads all traffic.`;
 
 const S2_TABLES: FieldDef["tables"] = [
   {
@@ -1141,7 +1164,7 @@ const S2_TABLES: FieldDef["tables"] = [
     columns:
       "id, status, created_date_time, start_date_time, terms_version, marketing_opt_in, duration_ms, utm_tracker, user_id",
     filters:
-      "Period (created_date_time), begun from the switch-on (start_date_time). Source, device, tier and new or returning as the page's finishers.",
+      "Up to the range's last day (created_date_time), begun from the switch-on (start_date_time), whatever the range's first day. Source, device, tier and new or returning as the page's finishers.",
   },
   {
     source: "production",
@@ -1154,7 +1177,7 @@ const S2_TABLES: FieldDef["tables"] = [
 export const fields: FieldRegistry = {
   "survey.s2Finishing": {
     label: "Finishing rate (Survey 2.0 test)",
-    what: "What decides the Survey 2.0 test (registry #14): of the runs that answered question 1, the share that went on to finish, per half. Survey 2.0 against today's survey, counted from the switch-on.",
+    what: "What decides the Survey 2.0 test (registry #14): of the runs that answered question 1, the share that went on to finish, per half. Survey 2.0 against today's survey, read from the switch-on to the range's last day, whatever the range's first.",
     good: "up",
     stat: "Share",
     per: "per survey run (one browser's go at the survey)",
@@ -1163,7 +1186,7 @@ export const fields: FieldRegistry = {
       den: "Runs of the half that answered question 1",
       mult: "× 100",
     },
-    caveat: `Each half is the version a run was actually asked, read from its first questions (Survey 2.0 opens on 10003 and asks the name last; today's survey opens on the name), never the half its session id drew: the survey's server stamps the order only into a tracker that already exists, so most runs carry none. Counted from the switch-on (${S2_SWITCH} Berlin): runs begun before it were all asked today's survey, in no test. A run answered question 1 once it pressed Next on it with an answer, went past it (a later question reached, or an answer on the landing page's card) or finished, so one whose next step was never recorded still counts. One that typed an answer and closed the tab without pressing Next didn't answer it. A run still on a question (a step in the last half hour) waits until it finishes or leaves. The team's runs and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the question funnel; the query reads all traffic.`,
+    caveat: `Each half is the version a run was actually asked, read from its first questions (Survey 2.0 opens on 10003 and asks the name last; today's survey opens on the name), never the half its session id drew: the survey's server stamps the order only into a tracker that already exists, so most runs carry none. Read from the switch-on (${S2_SWITCH} Berlin) to the range's last day, whatever the range's first: runs begun before it were all asked today's survey, in no test. A run answered question 1 once it pressed Next on it with an answer, went past it (a later question reached, or an answer on the landing page's card) or finished, so one whose next step was never recorded still counts. One that typed an answer and closed the tab without pressing Next didn't answer it. A run still on a question (a step in the last half hour) waits until it finishes or leaves. The team's runs and pay to start's buyers (in no survey test) are left out. The filters narrow it as they narrow the question funnel; the query reads all traffic.`,
     tables: [
       // The steps' answered flag too: Next pressed on question 1 with an answer.
       ...FUNNEL_TABLES.map((t) =>
@@ -1181,11 +1204,11 @@ export const fields: FieldRegistry = {
   },
   "survey.s2Finishers": {
     label: "Finishers (Survey 2.0 test)",
-    what: "The surveys finished in the range from runs begun since the Survey 2.0 switch-on, per half: the people the figures beside the test are read over.",
+    what: "The surveys finished from runs begun since the Survey 2.0 switch-on, up to the range's last day, per half: the people the figures beside the test are read over.",
     stat: "Count",
     per: "per finished survey",
     formula: {
-      num: "Surveys finished in the range, begun from the switch-on, in the half they were asked",
+      num: "Surveys finished up to the range's last day, begun from the switch-on, in the half they were asked",
     },
     caveat: S2_CAVEAT,
     tables: S2_TABLES,
@@ -1291,7 +1314,7 @@ SELECT count(*) AS survey_2_finishers,
   },
   "survey.s2Pre": {
     label: "Pre-unlock (Survey 2.0 test)",
-    what: "What each half's finishers paid for the pre-unlock, in each half of the price tests (#13: a fixed €1.99, or choose your price; then the Choose your price test: today's picker, or Marcus's with €3.99 in the €1.99's place): how many paid, the pay rate, and the money per finisher.",
+    what: "What each half's finishers paid for the pre-unlock, in each half of the price tests (#13, ended 9 Dec 2026: the €1.99 page, or Choose your price; then #1015, running: today's picker, or Marcus's with €3.99 in the €1.99's place): how many paid, the pay rate, and the money per finisher.",
     good: "up",
     stat: "Share; average (ratio of sums)",
     per: "per finished survey",
@@ -1300,7 +1323,7 @@ SELECT count(*) AS survey_2_finishers,
       den: "The half's finishers in that half of the price test",
       mult: "× 100 for the pay rate",
     },
-    caveat: `${S2_CAVEAT} A finisher is in a half of a price test by the stamp the survey's server writes while the switch is on (gate_reveal_arm: fixed or choose; from the Choose your price test, choose_199 or choose_399); one without it is in neither row. Each test's halves show only in a range that reaches it: the price test's up to the day the Choose your price test began, that test's from that day. A sale is a paid pre-unlock above €0 (plan initial), counted once, at what was first paid; a €0 choice is no sale. So far: a later payment still counts, but the price test's halves (fixed, choose) count none paid from the Choose your price test's start, as its own section does.`,
+    caveat: `${S2_CAVEAT} A finisher is in a half of a price test by the stamp the survey's server writes while the switch is on (gate_reveal_arm: fixed or choose; from the Choose your price test, choose_199 or choose_399); one without it is in neither row. #13's halves (fixed, choose) count nothing paid from #1015's start (9 Dec 2026, 03:30 Berlin), as its own section on Payment does. #1015's halves count only the readers who finished from its count's start (${berlinWhen(GATE_PICKER_COUNT_FROM_AT)} Berlin, the release of the €0 card and the new own-amount box), as Payment counts them, and show once the range reaches that day. A sale is a paid pre-unlock above €0 (plan initial), counted once, at what was first paid; a €0 choice is no sale. So far: a later payment still counts.`,
     tables: [
       ...S2_TABLES,
       {
@@ -1330,8 +1353,9 @@ first_pre AS (
      AND p.metadata->>'plan' = 'initial'
    ORDER BY f.id, coalesce(p.payment_date_time, p.created_date_time), p.id
 )
--- Per half, and per half of the price tests (gate_reveal_arm: fixed €1.99 or choose, whose
--- payments count until the Choose your price test began; then choose_199 or choose_399, its own).
+-- Per half, and per half of the price tests (gate_reveal_arm: #13's fixed €1.99 or choose, whose
+-- payments count until #1015 began; then #1015's choose_199 or choose_399, whose readers count
+-- from its count's start, as Payment counts them).
 SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishers,
        count(fp.id) AS paid, round(100.0 * count(fp.id) / count(*), 1) AS pay_rate_pct,
        round(coalesce(sum(fp.amount), 0) / count(*), 2) AS pre_unlock_eur_per_finisher
@@ -1339,6 +1363,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   LEFT JOIN first_pre fp ON fp.id = f.id
    AND (f.tag->>'gate_reveal_arm' IN ('choose_199', 'choose_399') OR fp.paid_at < '${GATE_PICKER_START_AT}')
  WHERE f.tag->>'gate_reveal_arm' IN ('fixed', 'choose', 'choose_199', 'choose_399')
+   AND (f.tag->>'gate_reveal_arm' IN ('fixed', 'choose') OR f.finished_at >= '${GATE_PICKER_COUNT_FROM_AT}')
  GROUP BY 1, 2
  ORDER BY 1 DESC, 2 DESC;
 `,
@@ -1444,7 +1469,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   },
   "survey.order": {
     label: "The question order test and the Survey 2.0 test",
-    what: `Two tests, one stacked on the other (Mark, 25 Nov 2026). The question order test (C13): from 6 Oct 2026 half of the new survey runs were asked five later questions first. Its Variant, the new order, won, and every run begun since ${ORDER_TEST_END_DAY} is asked it. The Survey 2.0 test: while its switch is on, half of the new runs are asked Survey 2.0 (its Variant: Mark's survey review, its own screens, order and words) and half the new order, the first test's winner and this test's Control. Each order has its own funnel; the number beside it is how many runs were asked that way. The Survey 2.0 test counts from its switch-on (${S2_SWITCH} Berlin): its Control pill is the new order's runs begun since, without pay to start's buyers, so it holds fewer runs than the question order test's Variant pill. Its readout is in the Survey 2.0 test section.`,
+    what: `Two tests, one stacked on the other (Mark, 25 Nov 2026). The question order test (C13): from 6 Oct 2026 half of the new survey runs were asked five later questions first. Its Variant, the new order, won, and every run begun since ${ORDER_TEST_END_DAY} is asked it. The Survey 2.0 test: while its switch is on, half of the new runs are asked Survey 2.0 (its Variant: Mark's survey review, its own screens, order and words) and half the new order, the first test's winner and this test's Control. Each order has its own funnel; the number beside it is how many runs were asked that way. The Survey 2.0 test counts from its switch-on (${S2_SWITCH} Berlin): its Control pill is the new order's runs begun since, without pay to start's buyers, so it holds fewer runs than the question order test's Variant pill. Its readout is in the Survey 2.0 test section. In a range from 22 Nov 2026 on, nobody was in the question order test: its pills are just the orders, the old one only while a draft begun in it is resumed.`,
     stat: "Count",
     per: "per survey run",
     formula: { num: "Survey runs begun in the range, by the order they were asked in" },
@@ -1455,12 +1480,12 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   },
   "survey.firstStep": {
     label: "First step",
-    what: "Survey runs begun in the range that reached a question: the top of the question funnel. Each got at least as far as the first question (the name question).",
+    what: "Survey runs begun in the range that reached a question: the top of the question funnel. Each got at least as far as the first question (the name question in today's survey, 10003 in Survey 2.0).",
     stat: "Count",
     per: "per survey run",
     formula: { num: "Survey runs begun in the range with a step on a question" },
     caveat:
-      "In the order picked above; Survey starts counts both orders. Starts are the runs begun in the range that answered a question, so they leave out runs that opened the first question and left without answering, and they leave out our test probes: the two orders' first steps together differ from Survey starts by about that many.",
+      "In the order picked above; Survey starts counts every order and version. Starts are the runs begun in the range that answered a question, so they leave out runs that opened the first question and left without answering, and they leave out our test probes: the orders' first steps together differ from Survey starts by about that many.",
     tables: FUNNEL_TABLES,
     query: { lang: "SQL", text: FUNNEL_ROWS },
     related: ["survey.lastStep", "survey.starts", "survey.order"],
@@ -1477,7 +1502,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
       mult: "× 100",
     },
     caveat:
-      "The last question is the hints opt-in (16015), after the email question. Reaching it is not quite finishing: Submissions counts the finished surveys.",
+      "The last question is the hints opt-in (16015), after the email question, in today's survey; in Survey 2.0 it is the details page (00010), which asks for the email and the opt-in among the reader's details. Reaching it is not quite finishing: Submissions counts the finished surveys.",
     tables: FUNNEL_TABLES,
     query: { lang: "SQL", text: FUNNEL_ROWS },
     related: ["survey.firstStep", "survey.ofStart", "survey.completion"],
@@ -1581,7 +1606,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     per: "per stay on the question's screen (someone who comes back to it counts again)",
     formula: { num: "Time on the question's screen, until moving on" },
     caveat:
-      "Stays of 30 minutes or more (a tab left open) are left out. All traffic and both question orders, whatever the filters: the steps don't record a run's source or order. The team's runs are left out. In whole seconds.",
+      "Stays of 30 minutes or more (a tab left open) are left out. All traffic and every question order and version together (the old order, the new order, Survey 2.0), whatever the filters and the pill picked: the steps don't record a run's source, order or version, so where the range has runs in more than one, the column, the chart and the question detail say all versions. The team's runs are left out. In whole seconds.",
     tables: [
       {
         source: "production",
@@ -1600,7 +1625,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     per: "per question, in the order picked",
     formula: { num: "The median times of the first question to this one, added up" },
     caveat:
-      "A sum of each question's median, not the median of people's own times: nobody need have taken exactly this long. It runs shorter than a whole survey's time from start to finish: medians leave out the slow stays, and the intro wizard before question 1 is not in it. Each median is all traffic's and both question orders', whatever the filters; a question with no time recorded in the range adds nothing. The team's runs are left out.",
+      "A sum of each question's median, not the median of people's own times: nobody need have taken exactly this long. It runs shorter than a whole survey's time from start to finish: medians leave out the slow stays, and the cards before question 1 (the short guide, before it the intro wizard) are not in it. Each median is all traffic's and every order's and version's together, whatever the filters; a question with no time recorded in the range adds nothing. The team's runs are left out.",
     tables: [
       {
         source: "production",
@@ -1638,13 +1663,13 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
 
   "survey.sheets": {
     label: "Sheets",
-    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the halfway card, the State of Desire promo, the report map and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch.",
+    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. Two open for nobody now and show only in a range that reaches their days: the halfway card, taken out on 26 Nov 2026, and the report map, shown to nobody since 9 Dec 2026 (it says what €1.99 opens, and every reader now chooses a price).",
     stat: "Count",
     per: "per person a sheet opened for",
     formula: {
       num: "People each sheet opened for, those who left with it open, its median time open, and its taps",
     },
-    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the last question (the miss-out sheet).`,
+    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the last question (the miss-out sheet). A sheet that opens for nobody now sits there only in a range that reaches its days.`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: [
@@ -1657,14 +1682,14 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   },
   "survey.sheetsOn": {
     label: "Sheets in the survey",
-    what: "How many of the seven sheets are on now, so a survey run meets them: Mark's six by their switches, and the miss-out sheet, which has no switch and is always on.",
+    what: "How many of the seven sheets are on now, so a survey run meets them: Mark's six by their switches (the halfway card never: it was taken out), and the miss-out sheet, which has no switch and is always on.",
     stat: "Count",
     per: "per sheet, now",
     formula: {
-      num: "Sheets whose switch is on, plus the miss-out sheet; the halfway sheet and the report map only while a €1.99 page test's switch is on too",
+      num: "Sheets whose switch is on, plus the miss-out sheet; never the halfway sheet (taken out on 26 Nov 2026), and the report map only while Mark's €1.99 page test is on (report_gate_archetype_reveal) and Choose your price is off (report_gate_choose_price)",
     },
     caveat:
-      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map) never opens for someone who paid before the survey. In the price test (report_gate_choose_price, from 24 Nov 2026) the half that chooses its price meets neither the halfway sheet nor the report map. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
+      "Now, whatever the range. A sheet with a price (State of Desire, and the report map when it opens) never opens for someone who paid before the survey. The halfway sheet was taken out for everyone on 26 Nov 2026, whatever its switch. The report map runs only with Mark's €1.99 page test (report_gate_archetype_reveal, off since 26 Nov 2026) and never while readers choose their price (report_gate_choose_price, on since 26 Nov 2026): the half that met the €1.99 page still saw it until every reader began to choose, on 9 Dec 2026, so it opens for nobody now, though its own switch is on. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
     tables: [
       {
         source: "production",
@@ -1675,9 +1700,9 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     ],
     query: {
       lang: "SQL",
-      text: `-- The sheets' switches now. The halfway sheet and the report map also need a EUR 1.99 page
--- test's switch (report_gate_archetype_reveal, or report_gate_choose_price, the price test that
--- replaced it): they run with a test, never alone.
+      text: `-- The sheets' switches now. The halfway sheet is taken out whatever its switch (26 Nov 2026).
+-- The report map also needs Mark's EUR 1.99 page test's switch (report_gate_archetype_reveal) on
+-- and Choose your price's (report_gate_choose_price) off: it runs with that test, never alone.
 SELECT key, enabled, updated_at
   FROM system_flags
  WHERE key IN ('survey_sheet_science', 'survey_sheet_trustpilot', 'survey_sheet_expert',
@@ -1753,11 +1778,11 @@ SELECT key, enabled, updated_at
     per: "per survey run the question was put to",
     formula: {
       num: "Runs that went on without answering",
-      den: "Runs it was put to, in both question orders",
+      den: "Runs it was put to, in every order and version",
       mult: "× 100",
     },
     caveat:
-      "All traffic and both question orders: the steps don't record a run's source or order, so it is a share of every run the question was put to.",
+      "All traffic and every order and version together: the steps don't record a run's source, order or version, so it is a share of every run the question was put to.",
     tables: [
       {
         source: "production",
@@ -1972,13 +1997,14 @@ SELECT key, enabled, updated_at
     per: "per finished survey",
     formula: { num: "Finished surveys on the device", den: "Finished surveys", mult: "× 100" },
     caveat:
-      "The device of the reader's latest price quote (not one a reminder job made), else the survey's latest step. Tablets are told apart only in ranges from 17 Oct 2026; before, a tablet counts as Mobile or Desktop. Unknown: neither recorded one.",
+      "The device of the reader's latest price quote (not one a reminder job made, nor, from 13 Dec 2026, one Google's ad crawler made: it opens report links as a computer), else the survey's latest step. Tablets are told apart only in ranges from 17 Oct 2026; before, a tablet counts as Mobile or Desktop. Unknown: neither recorded one.",
     tables: [
       {
         source: "production",
         table: "report_price_quote",
         columns: "survey_submission_id, device_type, created_date_time",
-        filters: "The finished surveys of the period and filters.",
+        filters:
+          "The finished surveys of the period and filters. Not a quote Google's ad crawler made: a report session (report_session) with its user_agent within a minute of it.",
       },
       {
         source: "production",
@@ -1993,12 +2019,12 @@ SELECT key, enabled, updated_at
 
   "survey.wizard": {
     label: "Intro wizard",
-    what: "The cards people see before question 1 (the intro, four slides and the consent) and how many go on, skip, go back or leave on each.",
+    what: "The cards people saw before question 1 (the intro, four slides and the consent) until the short guide took their place for every run on 11 Dec 2026, and how many went on, skipped, went back or left on each. Since then only the visitors who start from the landing page's question card reach the consent this way.",
     stat: "Count and share",
     per: "per visitor and day",
     formula: { num: "Visitors who reached each card that day" },
     caveat:
-      "Our own visit log: every visitor from 17 Oct 2026, before it only visitors who accepted cookies; the intro and consent cards, Skip intro, Back and Exit are recorded from 17 Oct 2026. A visitor is one browser on one day. The four boxes come from PostHog for a range starting before 17 Oct 2026. None of it follows the filters.",
+      "Our own visit log: every visitor from 17 Oct 2026, before it only visitors who accepted cookies; the intro and consent cards, Skip intro, Back and Exit are recorded from 17 Oct 2026. A visitor is one browser on one day. The four boxes come from PostHog for a range starting before 17 Oct 2026, and the engagement column always: PostHog's clicks are read up to 28 Nov 2026, 18:01, when the short guide began to take the intro's place for Survey 2.0's runs, as it can't tell the two apart. None of it follows the filters.",
     tables: [
       {
         source: "production",
@@ -2117,8 +2143,7 @@ SELECT x->>'day' AS day, x->>'step' AS step, (x->>'n')::int AS visitors,
     formula: {
       num: "Visitors on the intro card (before 17 Oct 2026: PostHog's visits to the survey page)",
     },
-    caveat:
-      "From 17 Oct 2026 our own log's visitors on the intro card (the wizard's first row): someone back on another day counts again. For a range starting earlier, PostHog's visits to the survey page (it sees most of them, not people with a blocker). Compared with the period before only when both come from the same records.",
+    caveat: `From 17 Oct 2026 our own log's visitors on the intro card (the wizard's first row): someone back on another day counts again. For a range starting earlier, PostHog's visits to the survey page up to ${S2_SWITCH}, when the short guide began to take the intro's place (it sees most of them, not people with a blocker). Compared with the period before only when both come from the same records, and the whole range.`,
     tables: [
       INTRO_LOG,
       {
@@ -2348,7 +2373,8 @@ SELECT x->>'day' AS day, x->>'step' AS step, (x->>'n')::int AS visitors,
       den: "Visits to the survey page",
       mult: "× 100",
     },
-    caveat: "PostHog's clicks for every range: it sees most visits, not people with a blocker.",
+    caveat:
+      "PostHog's clicks, up to 28 Nov 2026, 18:01: from then the short guide took the intro's place for Survey 2.0's runs (for every run from 11 Dec 2026), with its own Trust Zone link and consent on the same page, and PostHog can't tell its visits from the intro's. A range from then on has none. PostHog sees most visits, not people with a blocker.",
     tables: [
       {
         source: "posthog",

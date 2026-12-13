@@ -42,8 +42,13 @@ import {
   type SurveySheetsByOrder,
 } from "./posthog";
 import type { SurveyQuestions } from "./survey";
-import { buildSurvey2Test, type Survey2Readout, type Survey2Row } from "./survey2-test";
-import type { SurveySheetId } from "@features/survey/surveySheets";
+import {
+  buildSurvey2Test,
+  SURVEY_2_DAY,
+  type Survey2Read,
+  type Survey2Readout,
+} from "./survey2-test";
+import { isRetiredSheet, type SurveySheetId } from "@features/survey/surveySheets";
 import { reportingDay } from "@shared/time/reporting-day";
 
 export type Benchmark = "all" | "same" | "prev";
@@ -111,6 +116,11 @@ export interface SurveyPayload extends PageHead {
     /** The day Skip, Back, Exit and the intro's and consent's cards start, when the range starts earlier. */
     recordedFrom: string | null;
     /**
+     * The day every run began to see the short guide in the intro's place (survey_guide_all's
+     * switch-on, "11 Dec 2026"), once the range reaches it; null before it, or while it is off.
+     */
+    replacedOn: string | null;
+    /**
      * The design's four boxes as headline tiles (16 Oct 2026): saw the intro, agreed to the
      * consent, skipped slides, left before question 1, each against the period before.
      */
@@ -125,7 +135,10 @@ export interface SurveyPayload extends PageHead {
   guide: { cards: IntroCard[]; tiles: Tile[]; allSince: string | null } | null;
   questions: SurveyQuestions | null;
   questionsError: string | null;
-  /** The Survey 2.0 test's readout and what it is read beside, once the range reaches its switch-on. */
+  /**
+   * The Survey 2.0 test's readout and what it is read beside, once the range reaches its switch-on:
+   * from that day to the range's last, whatever the range's first.
+   */
   survey2Readout: Survey2Readout | null;
   /**
    * The sheets between the questions (Mark's Survey copy board, 17 Nov 2026): which are
@@ -243,7 +256,7 @@ function deviceCard(mine: SubFact[], bench: SubFact[], from: string, benchFrom: 
     "Device",
     mine.map((s) => deviceLabel(s.device)),
     bench.map((s) => deviceLabel(s.device)),
-    `Mobile is iPhone and Android${iphone === null ? "" : ` (here ${fmt("pct", iphone)} iPhone, ${fmt("pct", 1 - iphone)} Android)`}, from the reader's price quote, else the survey's own steps (recorded from ${rangeLabel(STEP_DEVICE_FROM, STEP_DEVICE_FROM)}). Tablet from the survey's steps, told apart in ranges from ${launch}; in one starting earlier, tablets count as Mobile or Desktop. Unknown: neither has one.`,
+    `Mobile is iPhone and Android${iphone === null ? "" : ` (here ${fmt("pct", iphone)} iPhone, ${fmt("pct", 1 - iphone)} Android)`}, from the reader's price quote, else the survey's own steps (recorded from ${rangeLabel(STEP_DEVICE_FROM, STEP_DEVICE_FROM)}). From 13 Dec 2026 a quote Google's ad crawler made isn't the reader's: it opens report links as a computer, and had put 25 phone readers of 12 Nov to 11 Dec 2026 under Desktop. Tablet from the survey's steps, told apart in ranges from ${launch}; in one starting earlier, tablets count as Mobile or Desktop. Unknown: neither has one.`,
     ["Mobile", "Desktop", "Tablet", "Unknown"]
   );
   const rows = ["Mobile", "Desktop", "Tablet"].map(
@@ -275,7 +288,7 @@ const CARDS: CardDef[] = [
   {
     step: "intro_view",
     name: "Intro · Let’s prepare you to discover your sexual archetypes",
-    purpose: "Short guide; start with Continue or a tap on the silhouette",
+    purpose: "Opening card; start with Continue or a tap on the silhouette",
   },
   {
     step: "intro_slide_1",
@@ -423,8 +436,8 @@ export function buildSurveyPage(input: {
    * before every run saw the guide (null: not needed, or not read).
    */
   beforeAll?: { intro: IntroFact[]; guide: IntroFact[] | null } | null;
-  /** The Survey 2.0 test's finishers and their expert answers (readSurvey2); null parts: unread. */
-  survey2?: { rows: Survey2Row[] | null; expert: Map<number, string> | null } | null;
+  /** The Survey 2.0 test's reads from its switch-on's day (readSurvey2Test); null parts: unread. */
+  survey2?: Survey2Read | null;
 }): SurveyPayload {
   const { filters: f, today, now } = input;
   // The intro's rows are the intro's visitors' (and the landing card's): ap_facts counts every
@@ -597,6 +610,11 @@ export function buildSurveyPage(input: {
         allSince: berlinDayLabel(input.guideAllSince ?? null),
       }
     : null;
+  // The day every run began to see the guide (survey_guide_all), while it is on.
+  const guideDay =
+    input.guideAllSince && Number.isFinite(Date.parse(input.guideAllSince))
+      ? reportingDay(new Date(input.guideAllSince))
+      : null;
   const introTiles = buildIntroTiles(
     facts,
     introPrevious,
@@ -622,24 +640,28 @@ export function buildSurveyPage(input: {
             }
           : input.introClicks,
       recordedFrom: on && !tracked ? rangeLabel(SURVEY_TRACKING_FROM, SURVEY_TRACKING_FROM) : null,
+      replacedOn: guideDay !== null && guideDay <= f.to ? rangeLabel(guideDay, guideDay) : null,
       tiles: introTiles,
     },
     guide,
     questions: input.questions,
     questionsError: input.questionsError,
     survey2Readout: buildSurvey2Test({
-      questions: input.questions,
-      questionsError: input.questionsError,
-      subs: mine,
-      rows: input.survey2?.rows ?? null,
+      questions: input.survey2?.questions ?? null,
+      questionsError: input.survey2?.questions ? null : "The questions could not be read.",
+      subs: input.survey2?.facts ? subsIn(input.survey2.facts, scope) : [],
+      // Without the finishers' facts nobody can be placed: blank, never noughts.
+      rows: input.survey2?.facts ? input.survey2.rows : null,
       expert: input.survey2?.expert ?? null,
-      blocked: demoBlocked,
-      from: f.from,
+      blocked: peopleBlocked(scope, SURVEY_2_DAY),
       to: f.to,
       now: now.getTime(),
     }),
     sheets: {
-      on: input.sheetsOn ? [...input.sheetsOn, MISS_OUT_SHEET] : null,
+      // A sheet taken out opens for nobody, whatever its switch says (surveySheetsForVisit).
+      on: input.sheetsOn
+        ? [...input.sheetsOn.filter((id) => !isRetiredSheet(id)), MISS_OUT_SHEET]
+        : null,
       seen: f.to < SHEETS_FROM ? null : (input.sheetsSeen ?? null),
       from:
         f.to >= SHEETS_FROM && f.from < SHEETS_FROM ? rangeLabel(SHEETS_FROM, SHEETS_FROM) : null,
@@ -778,12 +800,15 @@ function buildIntroTiles(
   const own = facts.from >= SURVEY_TRACKING_FROM;
   // PostHog's clicks are whole only from POSTHOG_FROM: a period starting earlier is partial.
   const complete = (x: Facts) => x.from >= POSTHOG_FROM;
-  // Compared only like with like: both periods from our records, or both from PostHog.
+  // PostHog's clicks stop at the short guide's start (posthog.ts GUIDE_FROM): said under each tile.
+  const cut = !own && clicks?.ok ? (clicks.value.until ?? null) : null;
+  // Compared only like with like: both periods from our records, or both from PostHog, whole.
   const prev =
     previous !== null &&
     previous.from >= SURVEY_TRACKING_FROM === own &&
     complete(previous) &&
-    complete(facts)
+    complete(facts) &&
+    !cut
       ? introFigures(previous, prevClicks)
       : null;
   // Our own records give a line per week; PostHog's clicks are read for the whole range only.
@@ -830,6 +855,8 @@ function buildIntroTiles(
     foot: "",
     blocked: why,
     trend: "",
+    // In the change's place, grey: the comparison is off for a cut period.
+    ...(cut ? { note: `PostHog's visits to ${cut}` } : {}),
   });
   return [
     tile("intro-saw", "Saw the intro", "count", (x) => x.saw, "up"),
@@ -875,9 +902,16 @@ function buildGuideTiles(
         )
       )
     ),
-    foot: compare
-      ? `${compare.label}: ${fmt(unit, compare.figures ? pick(compare.figures) : null)}`
-      : "",
+    // The change beside the value is against the guide's own period before, not the intro named
+    // after it: said so, as "+40.6% · Intro wizard … 141" read as a gap between the two.
+    foot: [
+      prev && pick(prev) !== null && pick(now) !== null ? "vs the period before" : null,
+      compare
+        ? `${compare.label}: ${fmt(unit, compare.figures ? pick(compare.figures) : null)}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     blocked: null,
     trend: "",
   });

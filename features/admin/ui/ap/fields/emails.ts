@@ -4,7 +4,15 @@
  * goal and its unsubscribe campaigns can't drift apart; each was run read-only on production and
  * gave the page's own figures (scripts in the PR).
  */
-import { EMAILS, GOAL_DAYS, OPENS_FROM } from "@features/admin/server/ap/email-registry";
+import { shortDate } from "@features/admin/server/ap/days";
+import {
+  COUNTED_FROM,
+  countedFrom,
+  EMAILS,
+  GOAL_DAYS,
+  NO_READER,
+  OPENS_FROM,
+} from "@features/admin/server/ap/email-registry";
 import { UNLOCK_REASONS } from "@features/unlock-feedback/logic/reasons";
 
 import type { FieldRegistry, FieldTable } from "./types";
@@ -17,19 +25,25 @@ const STAGES = reader
   )
   .join(",\n    ");
 const TALLIES = EMAILS.filter((d) => d.tally)
-  .map((d) => `(${q(d.tally!.experiment)}, date ${q(d.tally!.from)})`)
+  .map(
+    (d) =>
+      `(${q(d.tally!.experiment)}, date ${q(d.tally!.from)}, ${d.tally!.to ? `date ${q(d.tally!.to)}` : "null::date"})`
+  )
   .join(", ");
 const CAMPAIGNS = EMAILS.flatMap((d) => {
-  const from = d.readerFrom ?? d.tally?.from;
+  const from = countedFrom(d);
   return from ? d.unsub.map((c) => `(${q(c)}, date ${q(from)})`) : [];
 }).join(", ");
+const NO_READER_KEYS = NO_READER.map(q).join(", ");
 const REASONS = UNLOCK_REASONS.map(q).join(", ");
 
 /**
  * The emails the page counts per reader, by the day they were sent: the team and our probes left
  * out, a click implying an open and an open a delivery, and the goal reached within 7 days (an
  * answer to the unlock question only with a reason and not within 2 s of the delivery). A
- * newsletter issue's click is also kept by its link (clicked_main, clicked_other): either is a click.
+ * newsletter issue's click is also kept by its link (clicked_main, clicked_other): either is a
+ * click. Survey paused's emails, sent before there is a reader, come from their send log, with
+ * their events by the email's id (kept: false before 5 Dec 2026, 20:23 Berlin, when no id was kept).
  */
 export const PER_READER = `with
   emails(stage, reader_from, goal) as (values
@@ -76,7 +90,9 @@ export const PER_READER = `with
             join report_session rs on rs.personal_report_id = pr.id
            where pr.survey_submission_id = p.sid and rs.started_at >= p.sent_at
              and rs.started_at < p.sent_at + interval '${GOAL_DAYS} days'
-             and not exists (select 1 from staff where staff.id = rs.user_id))
+             and not exists (select 1 from staff where staff.id = rs.user_id)
+             -- A person's visit, not Google's ad crawler's (it opens report links too).
+             and coalesce(rs.user_agent, '') !~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)')
         when 'buy_full' then (select min(coalesce(pm.payment_date_time, pm.created_date_time)) from personal_report pr
             join payment pm on pm.personal_report_id = pr.id
            where pr.survey_submission_id = p.sid and pm.status = 'succeeded' and coalesce(pm.is_test, false) = false
@@ -103,18 +119,45 @@ export const PER_READER = `with
              and x.created_at < p.sent_at + interval '${GOAL_DAYS} days')
       end as goal_at
       from per_reader p),
+  no_reader as (
+    select g.resend_id, g.email_key as stage, g.sent_at,
+           (g.sent_at at time zone 'Europe/Berlin')::date as day,
+           exists (select 1 from resend_webhook_event w where w.message_id = g.resend_id) as kept,
+           (select min(w.received_at) from resend_webhook_event w
+             where w.message_id = g.resend_id and w.event_type = 'email.delivered') as delivered_at,
+           (select min(w.received_at) from resend_webhook_event w
+             where w.message_id = g.resend_id and w.event_type = 'email.opened') as opened_at,
+           (select min(w.received_at) from resend_webhook_event w
+             where w.message_id = g.resend_id and w.event_type = 'email.clicked') as clicked_at,
+           (select min(w.received_at) from resend_webhook_event w
+             where w.message_id = g.resend_id and w.event_type = 'email.bounced') as bounced_at,
+           (select min(w.received_at) from resend_webhook_event w
+             where w.message_id = g.resend_id and w.event_type = 'email.complained') as complained_at
+      from email_journey_send g
+      join emails x on x.stage = g.email_key
+     where g.email_key in (${NO_READER_KEYS}) and g.status = 'sent'
+       and (g.sent_at at time zone 'Europe/Berlin')::date between greatest(:from::date, x.reader_from) and :to::date),
   counted as (
-    select g.*,
+    select g.resend_id, g.stage, g.sid, g.sent_at, g.day, g.goal, g.goal_at, true as kept,
+           g.delivered_at, g.opened_at, g.clicked_at, g.clicked_main_at, g.clicked_other_at,
+           g.bounced_at, g.complained_at,
            (g.clicked_at is not null or (g.goal = 'answer' and g.goal_at is not null)) as clicked,
            (g.opened_at is not null or g.clicked_at is not null or (g.goal = 'answer' and g.goal_at is not null)) as opened,
            (g.delivered_at is not null or g.opened_at is not null or g.clicked_at is not null
              or (g.goal = 'answer' and g.goal_at is not null)) as delivered
-      from goals g),
+      from goals g
+    union all
+    select n.resend_id, n.stage, null, n.sent_at, n.day, '', null, n.kept,
+           n.delivered_at, n.opened_at, n.clicked_at, null, null, n.bounced_at, n.complained_at,
+           n.clicked_at is not null,
+           coalesce(n.opened_at, n.clicked_at) is not null,
+           coalesce(n.delivered_at, n.opened_at, n.clicked_at) is not null
+      from no_reader n),
   tallies as (
     select t.experiment, t.event_type, t.day, sum(t.n) as n
       from email_experiment_event t
-      join (values ${TALLIES}) x(experiment, t_from) on x.experiment = t.experiment
-     where t.day between greatest(:from::date, x.t_from) and :to::date
+      join (values ${TALLIES}) x(experiment, t_from, t_to) on x.experiment = t.experiment
+     where t.day between greatest(:from::date, x.t_from) and least(:to::date, coalesce(x.t_to, :to::date))
      group by 1, 2, 3)`;
 
 const PROD = (table: string, columns: string, filters: string, watch?: string): FieldTable => ({
@@ -134,7 +177,19 @@ const T_TALLY = PROD(
   "email_experiment_event",
   "day, experiment, arm, event_type, n",
   "Period: by the day each event happened.",
-  "Daily email counts per test version, for the emails no reader can be named for (survey paused, share, invite). The team's own tests are in them, and every click counts, so one reader clicking twice counts twice."
+  "Daily email counts per test version, for the emails no reader can be named for (share, invite; survey paused until 18 Oct 2026). The team's own tests are in them, and every click counts, so one reader clicking twice counts twice."
+);
+const T_JOURNEY = PROD(
+  "email_journey_send",
+  "email_key ('survey_paused', 'survey_paused_2'), status ('sent'), sent_at, resend_id",
+  "Period: by the Berlin day each email was sent",
+  "Survey paused's send log (from 19 Oct 2026; its second email from its start on 18 Nov 2026): it goes to an unfinished survey, so no reader is kept with it, and the team's own tests are in."
+);
+const T_HOOK = PROD(
+  "resend_webhook_event",
+  "message_id, event_type ('email.sent', 'email.delivered', 'email.opened', 'email.clicked', 'email.bounced', 'email.complained'), received_at",
+  "Joined to survey paused's sends by the email's id",
+  "The email service's events, with the email's id from 5 Dec 2026 (20:23 Berlin): survey paused's emails sent before have no delivery, opens or clicks, and count as sent only."
 );
 const T_UF = PROD(
   "unlock_feedback",
@@ -175,7 +230,7 @@ const T_NL_EVENT = PROD(
 const NL_TEAM = "The team's own accounts are left out (ap_team_user).";
 
 const CAVEAT_SOURCES =
-  "Survey done, the receipts, the pay-to-start report emails, share and invite are counted from 11 Nov 2026: before, the daily email counts of them also held staging's test emails (staging sent through the same account). Emails no registry entry names (a future newsletter) show on the overall page only.";
+  "Survey done, the receipts, share and invite are counted from 11 Nov 2026: before, the daily email counts of them also held staging's test emails (staging sent through the same account). An email no registry entry names shows on the overall page only, once an email of it is kept for a reader (a newsletter on another topic, say); one with no reader and no entry (the Body Confidence Guide's) is in All emails by template only.";
 
 export const fields: FieldRegistry = {
   "emails.sent": {
@@ -185,7 +240,7 @@ export const fields: FieldRegistry = {
     per: "per email sent",
     formula: { num: "Emails sent in the range" },
     caveat: CAVEAT_SOURCES,
-    tables: [T_MSG, T_TALLY, T_UF],
+    tables: [T_MSG, T_TALLY, T_UF, T_JOURNEY],
     query: {
       lang: "SQL",
       text: `${PER_READER}
@@ -200,16 +255,16 @@ select (select count(*) from counted)
     good: "up",
     stat: "Share",
     per: "per email sent",
-    formula: { num: "Delivered", den: "Sent", mult: "× 100" },
-    caveat: `An email opened or clicked counts as delivered even if its delivery event was lost. Delivered means accepted by the receiving server: it can still land in spam. ${CAVEAT_SOURCES}`,
-    tables: [T_MSG, T_TALLY],
+    formula: { num: "Delivered", den: "Sent, its delivery kept", mult: "× 100" },
+    caveat: `An email opened or clicked counts as delivered even if its delivery event was lost. Delivered means accepted by the receiving server: it can still land in spam. Survey paused's emails sent before 5 Dec 2026 (20:23 Berlin) have no delivery, opens or clicks kept: they count as sent, and in no share. ${CAVEAT_SOURCES}`,
+    tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `${PER_READER}
 select (select count(*) filter (where delivered) from counted)
          + coalesce((select sum(n) from tallies where event_type = 'delivered'), 0) as delivered,
-       (select count(*) from counted)
-         + coalesce((select sum(n) from tallies where event_type = 'sent'), 0) as sent;`,
+       (select count(*) filter (where kept) from counted)
+         + coalesce((select sum(n) from tallies where event_type = 'sent'), 0) as sent_kept;`,
     },
     related: ["emails.sent", "emails.bounced"],
   },
@@ -219,17 +274,17 @@ select (select count(*) filter (where delivered) from counted)
     good: "down",
     stat: "Share",
     per: "per email sent",
-    formula: { num: "Bounced", den: "Sent", mult: "× 100" },
+    formula: { num: "Bounced", den: "Sent, its delivery kept", mult: "× 100" },
     caveat:
-      "A bounced address goes on our suppression list and is never mailed again. Sends the email service refused itself (an address on its own list) are sent, not bounced.",
-    tables: [T_MSG, T_TALLY],
+      "A bounced address goes on our suppression list and is never mailed again. Sends the email service refused itself (an address on its own list) are sent, not bounced. Survey paused's emails sent before 5 Dec 2026 (20:23 Berlin) have no delivery, opens or clicks kept: they count as sent, and in no share.",
+    tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `${PER_READER}
 select (select count(*) filter (where bounced_at is not null) from counted)
          + coalesce((select sum(n) from tallies where event_type = 'bounced'), 0) as bounced,
-       (select count(*) from counted)
-         + coalesce((select sum(n) from tallies where event_type = 'sent'), 0) as sent;`,
+       (select count(*) filter (where kept) from counted)
+         + coalesce((select sum(n) from tallies where event_type = 'sent'), 0) as sent_kept;`,
     },
     related: ["emails.sent", "emails.delivered"],
   },
@@ -241,7 +296,7 @@ select (select count(*) filter (where bounced_at is not null) from counted)
     per: "per email delivered",
     formula: { num: "Opened", den: "Delivered (sent from 16 Oct 2026)", mult: "× 100" },
     caveat: `Open tracking went on on 16 Oct 2026: earlier emails are left out of both counts. Apple Mail and some others open every email by themselves, so read it as a ceiling, and trust clicks over opens. A click implies an open.`,
-    tables: [T_MSG, T_TALLY],
+    tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `${PER_READER}
@@ -260,8 +315,8 @@ select (select count(*) filter (where opened) from counted)
     per: "per email delivered",
     formula: { num: "Clicked", den: "Delivered", mult: "× 100" },
     caveat:
-      "Counted once per email, however many links were clicked; an answer to the unlock question is a click on it. Survey paused, share and invite count each click (the daily email counts). Link scanners in company inboxes can click too.",
-    tables: [T_MSG, T_TALLY],
+      "Counted once per email, however many links were clicked; an answer to the unlock question is a click on it. Share and invite count each click (their daily email counts, as survey paused's did until 18 Oct 2026). Link scanners in company inboxes can click too.",
+    tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `${PER_READER}
@@ -281,7 +336,7 @@ select (select count(*) filter (where clicked) from counted)
     formula: { num: "Marked as spam" },
     caveat:
       "Only providers that report complaints back are counted (Gmail and Outlook do). Kept per reader from 11 Nov 2026; a complaint also puts the address on our suppression list.",
-    tables: [T_MSG, T_TALLY],
+    tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `${PER_READER}
@@ -297,7 +352,7 @@ select (select count(*) filter (where complained_at is not null) from counted)
     per: "per email delivered",
     formula: { num: "Unsubscribes", den: "Delivered", mult: "× 100" },
     caveat:
-      "Kept by the campaign the unsubscribe link carried, on the days its email is counted, so not by version. The purchase emails of pay to start share the receipts' campaign: their unsubscribes show on the receipts' rows.",
+      "Kept by the campaign the unsubscribe link carried, on the days its email is counted, so not by version. Some emails share one: Core Archetype unlocked carries the €1.99 receipt's it replaced on 18 Nov 2026, and both show on Core Archetype unlocked's row; Full report unlocked and Purchase · all reports carry the full-report receipt's, and theirs show on Purchase · full report's row.",
     tables: [T_SUPPR, T_MSG],
     query: {
       lang: "SQL",
@@ -320,7 +375,7 @@ select count(*) as unsubscribes
     per: "per email",
     formula: { num: "One goal per email, set in the email registry" },
     caveat:
-      "An email sent before its reader has a survey (survey paused, pay to start's confirmation) or to someone else (share, invite) has no reader to follow: its goal reads “not tracked”.",
+      "An email sent before its reader has a survey (survey paused) or to someone else (share, invite) has no reader to follow: its goal reads “not tracked”.",
     tables: [T_MSG],
     query: {
       lang: "SQL",
@@ -344,10 +399,14 @@ select stage, reader_from as counted_from, goal
       mult: "× 100",
     },
     caveat:
-      "Read per reader only, and only for emails whose 7 days are over: a younger email can't have missed its goal yet. A report already open when the email arrives counts only if it is opened again. A goal reached for another reason (the reader came back by themselves) counts too: it is what happened after the email, not proof the email caused it. Emails of the last 7 days are still inside their window. A report opened means a report session (not the team's own look); a purchase is a paid one (gifts and €0 codes are not).",
+      "Read per reader only, and only for emails whose 7 days are over: a younger email can't have missed its goal yet. A report already open when the email arrives counts only if it is opened again. A goal reached for another reason (the reader came back by themselves) counts too: it is what happened after the email, not proof the email caused it. Emails of the last 7 days are still inside their window. A report opened means a person's report session: not the team's own look, nor, from 13 Dec 2026, Google's ad crawler's (it opens report links too, and was 43 of the 62 gift emails counted as opened from 12 Nov to 11 Dec 2026). A purchase is a paid one (gifts and €0 codes are not).",
     tables: [
       T_MSG,
-      PROD("report_session", "personal_report_id, user_id, started_at", "After each send, 7 days"),
+      PROD(
+        "report_session",
+        "personal_report_id, user_id, user_agent, started_at",
+        "After each send, 7 days; not Google's ad crawler's (user_agent)"
+      ),
       PROD(
         "payment",
         "personal_report_id, status, amount, is_test, metadata->>'plan', payment_date_time",
@@ -374,12 +433,12 @@ select count(*) filter (where goal_at is not null) as conversions,
     per: "per day",
     formula: { num: "Clicks per day", den: "", mult: "trend: least squares, per week" },
     caveat:
-      "By the day of the click, whichever day the email went out. Survey paused, share and invite count every click (the daily email counts).",
-    tables: [T_MSG, T_TALLY],
+      "By the day of the click, whichever day the email went out. Share and invite count every click (their daily email counts, as survey paused's did until 18 Oct 2026).",
+    tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `-- Run with :from = the range's last day minus 29 days.
-${PER_READER.replace(
+${PER_READER.replaceAll(
   "between greatest(:from::date, x.reader_from) and :to::date)",
   "<= :to::date and (g.sent_at at time zone 'Europe/Berlin')::date >= x.reader_from)"
 )}
@@ -398,21 +457,77 @@ select coalesce(c.day, t.day) as day, coalesce(c.n, 0) + coalesce(t.n, 0) as cli
     good: "up",
     stat: "Count and share",
     per: "per week",
-    formula: { num: "Clicked", den: "Sent that week", mult: "× 100" },
-    caveat:
-      "A week's emails are still being clicked for a few days after it, so the latest week reads low at first.",
-    tables: [T_MSG, T_TALLY],
+    formula: { num: "Clicked", den: "Sent that week, its delivery kept", mult: "× 100" },
+    caveat: `A week's emails are still being clicked for a few days after it, so the latest week reads low at first. The weeks start on ${shortDate(COUNTED_FROM)} ${COUNTED_FROM.slice(0, 4)}, the first day any email is counted. Survey paused's emails sent before 5 Dec 2026 (20:23 Berlin) have no delivery, opens or clicks kept: they count as sent, and in no share.`,
+    tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `${PER_READER}
-select date_trunc('week', d)::date as week, sum(sent) as sent, sum(clicked) as clicked
-  from (select day as d, 1 as sent, case when clicked then 1 else 0 end as clicked from counted
+select date_trunc('week', d)::date as week, sum(sent) as sent, sum(kept) as sent_kept, sum(clicked) as clicked
+  from (select day as d, 1 as sent, case when kept then 1 else 0 end as kept,
+               case when clicked then 1 else 0 end as clicked from counted
         union all
-        select day, case when event_type = 'sent' then n else 0 end, case when event_type = 'clicked' then n else 0 end
+        select day, case when event_type = 'sent' then n else 0 end,
+               case when event_type = 'sent' then n else 0 end,
+               case when event_type = 'clicked' then n else 0 end
           from tallies) x
  group by 1 order by 1;`,
     },
     related: ["emails.sent", "emails.clicked"],
+  },
+  "emails.byTemplate": {
+    label: "All emails by template",
+    what: "Every email we send, one row per template: how many went out, and the share delivered, opened and clicked. An email with no reader to follow shows only here (the Body Confidence Guide's buyer email, say).",
+    stat: "Count and share",
+    per: "per email sent",
+    formula: {
+      num: "Sent; delivered ÷ sent; opened and clicked ÷ delivered",
+      mult: "× 100 for the shares",
+    },
+    caveat:
+      "Each send names its template from 5 Dec 2026 (20:23 Berlin): an email sent before isn't here. Every send counts, the team's own included, and an email that goes to the team itself (the funding radar, a trial send) is marked “to the team”; only test addresses are left out. A click counts as an open, and an open as a delivery.",
+    tables: [
+      PROD(
+        "resend_webhook_event",
+        "message_id, template, event_type, received_at",
+        "Period: by the Berlin day each email's send event arrived; its later events count too",
+        "The email service's events, one row each, with the email's id and its template tag from 5 Dec 2026 (20:23 Berlin)."
+      ),
+    ],
+    query: {
+      lang: "SQL",
+      text: `with b as (
+    select (:from::date::timestamp at time zone 'Europe/Berlin') as since_ts,
+           ((:to::date + 1)::timestamp at time zone 'Europe/Berlin') as until_ts),
+  sent as (
+    select w.message_id, max(w.template) as template
+      from resend_webhook_event w, b
+     where w.event_type = 'email.sent' and w.message_id is not null and w.template is not null
+       and w.received_at >= b.since_ts and w.received_at < b.until_ts
+     group by w.message_id),
+  msg as (
+    select s.template,
+           bool_or(w.event_type = 'email.delivered') as delivered,
+           bool_or(w.event_type = 'email.opened') as opened,
+           bool_or(w.event_type = 'email.clicked') as clicked,
+           bool_or(w.event_type = 'email.bounced') as bounced,
+           bool_or(w.event_type = 'email.complained') as complained
+      from sent s
+      join resend_webhook_event w on w.message_id = s.message_id
+      cross join b
+     where w.received_at >= b.since_ts - interval '1 day'
+     group by s.message_id, s.template)
+select template, count(*) as sent,
+       count(*) filter (where delivered or opened or clicked) as delivered,
+       count(*) filter (where opened or clicked) as opened,
+       count(*) filter (where clicked) as clicked,
+       count(*) filter (where bounced) as bounced,
+       count(*) filter (where complained) as complaints
+  from msg
+ group by template
+ order by sent desc, template;`,
+    },
+    related: ["emails.sent", "emails.delivered", "emails.clicked"],
   },
   "emails.byNewsletter": {
     label: "By newsletter",
@@ -494,7 +609,7 @@ select stage, count(*) filter (where clicked_other_at is not null) as other_link
     stat: "Count",
     per: "per reader",
     formula: { num: "Enrolled readers who have not left, now" },
-    caveat: `Read as it stands now, whatever the range. A reader has left once they unsubscribe on the preferences page or their address is on our suppression list (an unsubscribe from any email, a bounce or a spam complaint). ${NL_TEAM}`,
+    caveat: `Read as it stands now, whatever the range. A reader has left once they unsubscribe on the preferences page, their address is on our suppression list (an unsubscribe from any email, a bounce or a spam complaint), or they take the survey again and their latest answer to the hints-and-insights question is no. ${NL_TEAM}`,
     tables: [
       NL_SUBSCRIBER("None: read as it stands now"),
       PROD(
@@ -503,14 +618,27 @@ select stage, count(*) filter (where clicked_other_at is not null) as other_link
         "None: read as it stands now",
         "Any entry for the reader's address means they left: an unsubscribe, a bounce or a complaint."
       ),
+      PROD(
+        "survey_submission",
+        "user_id, marketing_opt_in, created_date_time",
+        "None: read as it stands now",
+        "The reader's latest answer to the hints-and-insights question: a no on a retake means they left."
+      ),
     ],
     query: {
       lang: "SQL",
       text: `with staff as (select id from ap_team_user),
   subs as (
     select s.newsletter, s.paused_until,
-           coalesce(s.unsubscribed_at, (select min(es.created_at) from email_suppression es
-                                         where es.email = lower(btrim(u.email)))) as left_at
+           coalesce(s.unsubscribed_at,
+                    (select min(es.created_at) from email_suppression es
+                      where es.email = lower(btrim(u.email))),
+                    (select case when not ss.marketing_opt_in
+                                 then coalesce(ss.created_date_time, s.enrolled_at) end
+                       from survey_submission ss
+                      where ss.user_id = s.user_id and ss.marketing_opt_in is not null
+                      order by ss.id desc
+                      limit 1)) as left_at
       from newsletter_subscriber s
       join app_user u on u.id = s.user_id
      where not exists (select 1 from staff where staff.id = s.user_id))

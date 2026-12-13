@@ -24,13 +24,7 @@ import { filterParams, grainOf, rangeLabel, trendBuckets } from "@features/admin
 import { fmt, type Unit } from "@features/admin/server/ap/format";
 
 import { FIELDS } from "./fields";
-import {
-  DEFINITIONS_OWNER,
-  DEFINITIONS_WRITTEN,
-  SOURCE_OWNER,
-  SOURCE_PATH,
-  type FieldDef,
-} from "./fields/types";
+import { DEFINITIONS_OWNER, SOURCE_OWNER, SOURCE_PATH, type FieldDef } from "./fields/types";
 import { useApStatus } from "./status";
 import { useApFilters } from "./useApFilters";
 
@@ -634,9 +628,7 @@ function CardBody({ open, go, close }: { open: Open; go: (k: string) => void; cl
             ) : (
               <span className="text-[13px] text-ap-muted">None.</span>
             )}
-            <span className="text-xs text-ap-muted">
-              Definition owner: {DEFINITIONS_OWNER} · written {DEFINITIONS_WRITTEN}
-            </span>
+            <span className="text-xs text-ap-muted">Definition owner: {DEFINITIONS_OWNER}</span>
           </Box>
         </div>
         <div className="flex flex-col gap-4">

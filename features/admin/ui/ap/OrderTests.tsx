@@ -12,17 +12,20 @@ import { orderTests, type SurveyOrder } from "./surveyOrders";
 export function OrderTests({
   label,
   q,
+  from,
   value,
   onChange,
 }: {
   label: string;
   q: SurveyQuestions;
+  /** The range's first day: after the question order test, its pills are just the orders. */
+  from: string;
   value: SurveyOrder;
   onChange: (order: SurveyOrder) => void;
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-col gap-2">
-      {orderTests(q).map((t) => (
+      {orderTests(q, from).map((t) => (
         <div key={t.name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="min-w-[190px] text-[13px] font-bold text-ap-ink">
             {t.name} <span className="font-normal text-ap-muted">· {t.when}</span>

@@ -41,7 +41,7 @@ const SKIP_WORDS: Record<string, string> = {
   emailed_before: "had it already",
   paid: "bought",
   not_opened: "never opened the report",
-  gate_cohort: "behind the €1.99 gate",
+  gate_cohort: "met the pre-unlock page",
   test: "staff or test",
   suppressed: "unsubscribed or bounced",
   unknown: "unsubscribe list not readable",
@@ -76,11 +76,13 @@ function day(at: string | null): string {
 }
 
 export default function UnlockFeedbackSend() {
-  const [arm, setArm] = useState<SubjectArm>("A");
+  // Test #8 ended with no winner (23 Nov 2026): if the email goes out again, it uses C.
+  const [arm, setArm] = useState<SubjectArm>("C");
   const [testState, setTestState] = useState<string | null>(null);
   const [testBusy, setTestBusy] = useState(false);
 
-  const [batch, setBatch] = useState("first-250");
+  // No default: first-250 and second-250 are spent, and a used name only resumes its tranche.
+  const [batch, setBatch] = useState("");
   const [size, setSize] = useState(250);
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState<"dry" | "send" | null>(null);
@@ -216,7 +218,7 @@ export default function UnlockFeedbackSend() {
         id="h-send"
         eyebrow="Admins"
         title="Send the email"
-        description="The hourly sends are off. A test goes to your own address; a tranche goes to the newest readers whose report is three hours old or more, who opened it, didn’t buy and never had this email: the hourly send’s own rules."
+        description="A test goes to your own address, with the subject you pick. A tranche goes to the newest readers whose report is three hours old or more, who opened it, didn’t buy, never had this email and didn’t meet the pre-unlock page (the hourly send’s own rules). Tranches use subject C, as decided when the subject test ended on 23 Nov 2026."
       />
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -252,6 +254,7 @@ export default function UnlockFeedbackSend() {
               value={batch}
               onChange={(e) => setBatch(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
               maxLength={40}
+              placeholder="a new name"
             />
           </label>
           <label className="flex flex-col gap-1 text-sm text-ap-ink">

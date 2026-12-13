@@ -1,19 +1,18 @@
 /**
  * AP › Mira, "Coaches & picks" (22 Nov 2026, features/mira/content/coaches.ts): who people want
  * to talk to next (Notify me per coming-soon coach, the demand signal), the coaches page and
- * "Find my challenge" with its outcomes, Home's picks and their clicks, the guide's "Ask Mira
- * about this" per practice and whether a chat followed, and searches that found nothing. Read
- * from mira.ts's prepared events, so the team is left out exactly as everywhere on the page.
- * Every detail is an id or a number (the events never carry words).
+ * "Find my challenge" with its outcomes, Home's picks and their clicks, and searches that found
+ * nothing. Read from mira.ts's prepared events, so the team is left out exactly as everywhere on
+ * the page. Every detail is an id or a number (the events never carry words).
  */
 import { COACH_EVENTS, COACHES, coachIdFor } from "@features/mira/content/coaches";
-import { GUIDE_PRACTICES } from "@features/mira/content/guide";
 
-/** The events this card reads, which mira.ts asks mira_ap_events for (EVENT_NAMES). */
-export const COACH_KPI_EVENTS = ["notify_me", ...COACH_EVENTS];
-
-/** A chat started this soon after opening it from the guide counts as started from there. */
-const GUIDE_START_MS = 30 * 60_000;
+/**
+ * The events this card reads, which mira.ts asks mira_ap_events for (EVENT_NAMES). Not the guide's
+ * "Ask Mira about this" (guide_ask): the guide rebuilt on 2 Dec 2026 has no such link, and
+ * production never logged one.
+ */
+export const COACH_KPI_EVENTS = ["notify_me", ...COACH_EVENTS.filter((e) => e !== "guide_ask")];
 
 /** One counted event (mira.ts `Counted`): `who` is the account, or `anon:` and the browser id. */
 interface Ev {
@@ -41,8 +40,6 @@ export interface CoachesKpi {
     practiceClicks: number;
     coachClicks: number;
   };
-  /** Per practice: people who opened the chat from it, and of them who then started a chat. */
-  guide: Array<{ practice: number; name: string; opened: number; started: number }>;
   emptySearches: { home: number; roster: number };
 }
 
@@ -73,14 +70,6 @@ export function coachesKpi(events: Ev[], w: { since: number; until: number }): C
 
   const shown = named("picks_shown");
   const clicks = named("pick_clicked");
-  const starts = named("chat_started", events);
-  const guide = GUIDE_PRACTICES.map((p) => {
-    const opens = named("guide_ask").filter((e) => e.detail === String(p.number));
-    const followed = opens.filter((o) =>
-      starts.some((s) => s.who === o.who && s.at >= o.at && s.at - o.at <= GUIDE_START_MS)
-    );
-    return { practice: p.number, name: p.name, opened: people(opens), started: people(followed) };
-  });
   const empty = named("search_empty");
 
   return {
@@ -94,7 +83,6 @@ export function coachesKpi(events: Ev[], w: { since: number; until: number }): C
       practiceClicks: clicks.filter((e) => e.detail?.startsWith("practice-")).length,
       coachClicks: clicks.filter((e) => e.detail?.startsWith("coach-")).length,
     },
-    guide,
     emptySearches: {
       home: empty.filter((e) => e.detail === "home").length,
       roster: empty.filter((e) => e.detail === "roster").length,

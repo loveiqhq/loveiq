@@ -104,13 +104,28 @@ export const NAV: NavGroup[] = [
       { key: "s-ph", label: "PostHog", href: `${AP_BASE}/sources?source=posthog`, level: 2 },
       { key: "s-ga", label: "Google Analytics", href: `${AP_BASE}/sources?source=ga4`, level: 2 },
       { key: "s-ads", label: "Google Ads", href: `${AP_BASE}/sources?source=ads`, level: 2 },
+      {
+        key: "s-gsc",
+        label: "Search Console",
+        href: `${AP_BASE}/sources?source=gsc`,
+        level: 2,
+      },
       { key: "explorer", label: "Raw data explorer", href: `${AP_BASE}/explorer`, level: 1 },
     ],
   },
 ];
 
-/** Which page a path is, for the sidebar's highlight. */
-export function activeKey(pathname: string): string {
+/** A data source's own item under Data sources (`?source=`). */
+const SOURCE_KEYS: Record<string, string> = {
+  production: "s-prod",
+  posthog: "s-ph",
+  ga4: "s-ga",
+  ads: "s-ads",
+  gsc: "s-gsc",
+};
+
+/** Which page a path is, for the sidebar's highlight; on the catalog, which source it shows. */
+export function activeKey(pathname: string, source?: string | null): string {
   const p = pathname.replace(/\/+$/, "");
   if (p === AP_BASE) return "focus";
   if (p === `${AP_BASE}/emails`) return "emails";
@@ -125,7 +140,7 @@ export function activeKey(pathname: string): string {
   if (p === `${ASSESSMENT_A}/report`) return "a-report";
   if (p === MIRA) return "mira";
   if (p === `${MIRA}/studio`) return "mira-studio";
-  if (p === `${AP_BASE}/sources`) return "sources";
+  if (p === `${AP_BASE}/sources`) return (source && SOURCE_KEYS[source]) || "sources";
   if (p === `${AP_BASE}/explorer`) return "explorer";
   return "";
 }

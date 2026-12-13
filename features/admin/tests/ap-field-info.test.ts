@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { buildCatalog } from "@features/admin/server/ap/catalog";
 import { fillRange } from "@features/admin/ui/ap/field-info";
 import { FIELDS } from "@features/admin/ui/ap/fields";
 import { fields as PTS_FIELDS } from "@features/admin/ui/ap/fields/pay-to-start";
@@ -62,6 +63,19 @@ describe("the field info cards", () => {
     }
   });
 
+  // AP audit, 12 Dec 2026: 14 cards named Google Ads' landing_page_view, which neither the catalog
+  // nor the explorer has, so their "Open in catalog" and "Run in explorer" went nowhere. Every
+  // table a card names outside the production database is one the catalog lists.
+  it("name only tables the catalog lists, outside the production database too", () => {
+    const listed = new Set(buildCatalog([], []).map((t) => `${t.source}.${t.name}`));
+    const unlisted = Object.entries(FIELDS).flatMap(([k, d]) =>
+      d.tables
+        .filter((t) => t.source !== "production" && !listed.has(`${t.source}.${t.table}`))
+        .map((t) => `${k}: ${t.source}.${t.table}`)
+    );
+    expect(unlisted).toEqual([]);
+  });
+
   it("name each table once", () => {
     for (const [k, d] of Object.entries(FIELDS)) {
       const names = d.tables.map((t) => `${t.source}.${t.table}`);
@@ -114,8 +128,9 @@ describe("the field info cards", () => {
   });
 });
 
-// Marcus, 9 Dec 2026: a picker's exit page has "Unlock for €0" (place exit_zero). The page
-// counts it on the exit page (any exit_ place); the card's query must say the same.
+// Marcus, 9 Dec 2026: a picker's exit page has "Unlock for €0" (place exit_zero), released with
+// the own-amount box on 11 Dec 2026 at 22:24 (its first press 22:50). The page counts it on the
+// exit page (any exit_ place); the card's query must say the same.
 describe("Pressed Unlock's card, with the exit page's €0 button", () => {
   it("counts “Unlock for €0” on the exit page's line, as the page does, and says so", () => {
     const card = FIELDS["pts.step-pressed"]!;
@@ -123,6 +138,8 @@ describe("Pressed Unlock's card, with the exit page's €0 button", () => {
       "a.metadata->>'place' IN ('exit_card', 'exit_sticky', 'exit_zero')) AS on_the_exit_page"
     );
     expect(card.what).toContain("“Unlock for €0”");
+    expect(card.what).toContain("since its release on 11 Dec 2026, 22:24");
+    expect(card.what).not.toContain("9 Dec 2026");
   });
 });
 

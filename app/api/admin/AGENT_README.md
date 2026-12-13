@@ -19,7 +19,7 @@ Use the domain docs in [`docs/admin/domains/AGENT_README.md`](../../../docs/admi
 
 | Domain                           | Route files to start with                                       | Canonical lookup doc                                                              |
 | -------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| AP-Analytics                     | `ap/**` (14 routes)                                             | [`docs/admin-dashboard.md`](../../../docs/admin-dashboard.md)                     |
+| AP-Analytics                     | `ap/**` (23 routes)                                             | [`docs/admin-dashboard.md`](../../../docs/admin-dashboard.md)                     |
 | One submission and GDPR requests | `submissions/[id]/route.ts`, `data-subject/route.ts` (API only) | [`docs/admin/domains/submissions.md`](../../../docs/admin/domains/submissions.md) |
 
 ## Key entry files
@@ -28,4 +28,4 @@ Use the domain docs in [`docs/admin/domains/AGENT_README.md`](../../../docs/admi
 - `logout/route.ts`: session teardown
 - `ap/**`: AP-Analytics feeds, all behind `apGuard` (see [`docs/admin-api.md`](../../../docs/admin-api.md))
 - `system-flags/route.ts`: the incident kill switches (API only)
-- `digest-image/[kind]/route.tsx`: the Slack digests' chart images, authorized by a signed URL instead of a session
+- `digest-image/[kind]/route.tsx`: chart images (the Notion drop-off page's picture, Jarvis's charts), authorized by a signed URL instead of a session; the Slack number digests that also drew them are unscheduled since 29 Nov 2026 (#821)

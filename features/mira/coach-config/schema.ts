@@ -16,14 +16,6 @@ export const MODEL_CHOICES = [
 export type ModelId = (typeof MODEL_CHOICES)[number]["id"];
 const MODEL_IDS = MODEL_CHOICES.map((m) => m.id) as [ModelId, ...ModelId[]];
 
-/** Board 09's areas for a coach. */
-export const AREAS = [
-  { id: "body", label: "Body & self-image" },
-  { id: "desire", label: "Desire & libido" },
-  { id: "talk", label: "Communication" },
-] as const;
-export type AreaId = (typeof AREAS)[number]["id"];
-
 export const STYLE_KEYS = ["guidance", "challenge", "depth", "practical", "tone"] as const;
 export const NUDGE_TYPE_IDS = [
   "agreement",
@@ -136,7 +128,10 @@ export const CoachConfigSchema = z.object({
     fallback: z.enum(MODEL_IDS),
     creativity: z.enum(["low", "balanced", "high"]),
     longestReply: z.union([z.literal(150), z.literal(250), z.literal(400)]),
-    /** Anthropic's own API runs in the US and the EU; EU only needs another provider (open). */
+    /**
+     * Anthropic's own API (chosen 19 Nov 2026): stored in the USA, processed in the USA, Europe,
+     * Asia or Australia, as Mira's privacy notice says. EU only would need another provider.
+     */
     dataRegion: z.literal("eu-us"),
   }),
   instructions: z.object({

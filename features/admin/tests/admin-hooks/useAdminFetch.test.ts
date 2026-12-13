@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
+import { signInUrl, useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 
 let mockFetch: ReturnType<typeof vi.fn>;
 
@@ -12,6 +12,23 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("signInUrl: a signed-out admin page opens the sign-in page, then comes back", () => {
+  const here = { pathname: "/admin/ap/assessment-a/report", search: "?period=7d" };
+  it("says the session went idle when it did", () => {
+    expect(signInUrl("Session idle — please re-authenticate.", here)).toBe(
+      "/admin/login?error=idle_timeout&next=%2Fadmin%2Fap%2Fassessment-a%2Freport%3Fperiod%3D7d"
+    );
+  });
+  it("opens the plain sign-in page for any other sign-out", () => {
+    expect(signInUrl("Unauthorized.", here)).toBe(
+      "/admin/login?next=%2Fadmin%2Fap%2Fassessment-a%2Freport%3Fperiod%3D7d"
+    );
+  });
+  it("does nothing off the admin", () => {
+    expect(signInUrl("Unauthorized.", { pathname: "/report/x", search: "" })).toBeNull();
+  });
 });
 
 describe("useAdminFetch", () => {

@@ -9,7 +9,6 @@ import {
   type MiraEventRow,
   type MiraPayload,
 } from "@features/admin/server/ap/mira";
-import miraConfig from "@features/mira/content/mira-config.json";
 
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -157,8 +156,9 @@ describe("the Mira staff page", () => {
 
     const chips = screen.getByRole("region", { name: "Most used starter chips" });
     expect(within(chips).queryByText(/Not measured yet/)).toBeNull();
+    // A chat from before 2 Dec 2026 records its chip in the list Mira offered until then.
     const first = within(chips).getByRole("rowheader", {
-      name: miraConfig.starterChips[0],
+      name: "What are body confidence root causes? (until 2 Dec 2026)",
     }).parentElement!;
     expect(
       within(first)
