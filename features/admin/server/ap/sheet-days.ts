@@ -14,13 +14,13 @@ import { SURVEY_SHEET_IDS, type SurveySheetId } from "@features/survey/surveyShe
 export const SHEETS_FROM = "2026-11-16";
 
 /**
- * The opt-in's "Sure you want to miss out?" sheet (features/survey/optInSheet.ts): AP's seventh
- * sheet. It has no switch (always on) and its own events, survey_optin_sheet_shown and
- * survey_optin_sheet_closed, whose `outcome` "yes" is its tap.
+ * The opt-in's "Sure you want to miss out?" sheet (features/survey/optInSheet.ts): AP's last
+ * sheet, after the survey's own. It has no switch (always on) and its own events,
+ * survey_optin_sheet_shown and survey_optin_sheet_closed, whose `outcome` "yes" is its tap.
  */
 export const MISS_OUT_SHEET = "missOut";
 
-/** The sheets AP reads: Mark's six (features/survey/surveySheets.ts) and the miss-out sheet. */
+/** The sheets AP reads: the survey's (features/survey/surveySheets.ts) and the miss-out sheet. */
 export type ApSheetId = SurveySheetId | typeof MISS_OUT_SHEET;
 export const AP_SHEET_IDS: readonly ApSheetId[] = [...SURVEY_SHEET_IDS, MISS_OUT_SHEET];
 
@@ -35,6 +35,9 @@ export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
   halfway: "2026-11-17",
   desire: "2026-11-18",
   reportMap: "2026-11-17",
+  // The premium survey upsell: the earliest day it can go live (its PR into main, 16 Dec). Set it
+  // to the day its switch went on if that is later.
+  upsell: "2026-12-16",
   [MISS_OUT_SHEET]: SHEETS_FROM,
 };
 

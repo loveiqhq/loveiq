@@ -199,3 +199,41 @@ export const REPORT_MAP_COPY = {
   previous: "Previous",
   next: "Next",
 } as const;
+
+/**
+ * Sheet 7, the premium survey upsell after 11001 (question 31 of 62; Survey 2.0: after 14021):
+ * Mark's board "Halfway · Premium upsell · free first · A" (Survey – Proposal 10.11.2026), word
+ * for word, for his card "Upsell Survey Instruments" (9 Dec 2026). Nothing is sold: no premium
+ * survey exists yet, nobody is charged, and either pick carries on to the same next question
+ * (his card's Out of scope). The 18 questions are the two tests his earlier board named: 8 from
+ * the ECR-RS (attachment) and 10 from the SESII-W/M (arousal).
+ *
+ * The quote box quotes Dr. Galijašević's approved line from sheet 3 (EXPERT_SHEET_COPY), not the
+ * line the board put in her name about a premium survey (Fatih, 12 Dec 2026). Before this goes
+ * live: her OK, through Marcus, to that line beside this offer.
+ */
+export const UPSELL_SHEET_COPY = {
+  titleLead: "Want a ",
+  titleEmphasis: "deeper survey",
+  titleEnd: " and a more complete report?",
+  helper: "Select one option.",
+  /** What a screen reader hears for the two options together. */
+  group: "Choose your survey",
+  premium: {
+    title: "Upgrade to premium survey",
+    price: "€1.99",
+    points: [
+      { lead: "+18 questions", rest: " from 2 validated scientific tests" },
+      { lead: "2 extra results:", rest: " your attachment style and arousal triggers" },
+      { lead: "One-time €1.99,", rest: " paid only after the survey" },
+    ],
+  },
+  standard: {
+    title: "Continue with standard",
+    price: "Free",
+  },
+  /** The quote's credit, on one line as the board has it. */
+  role: `${EXPERT_SHEET_COPY.discipline} · ${EXPERT_SHEET_COPY.affiliation}`,
+  /** What the screen's Esc does, as the map's: back to the question on screen. */
+  previous: "Previous",
+} as const;

@@ -6,6 +6,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { CountUpPercent } from "@features/survey/ui/sheets/parts";
 import { ExpertSheet, ScienceSheet, TrustpilotSheet } from "@features/survey/ui/sheets/InfoSheets";
 import ReportMapScreen from "@features/survey/ui/sheets/ReportMapScreen";
+import UpsellScreen from "@features/survey/ui/sheets/UpsellScreen";
 
 /**
  * The sheets' motion rules, held as a contract (as gateMotion2310 holds the EUR 1.99 gate's):
@@ -156,6 +157,38 @@ describe("Mark's third review of the sheets (15 Nov)", () => {
     expect(dialog?.className).toContain(
       "motion-safe:animate-[survey-fade-in_0.45s_ease-out_backwards]"
     );
+  });
+
+  // The premium survey upsell (Mark's card, 9 Dec 2026) arrives as the map does. Its options carry
+  // prices, and nothing holding a price or a button moves (sheets-motion.css): they stay still.
+  it("brings the upsell's heading, helper and quote in turn, and keeps its priced options still", () => {
+    render(
+      <UpsellScreen
+        open
+        progressIndex={30}
+        total={62}
+        autoAdvance={false}
+        onToggleAutoAdvance={() => {}}
+        onPause={() => {}}
+        paused={false}
+        onNext={() => {}}
+        onPrevious={() => {}}
+        onDismiss={() => {}}
+      />
+    );
+    const sheet = document.querySelector('[data-survey-sheet="upsell"]')!;
+    expect(sheet.querySelector('[role="dialog"]')!.className).toContain(
+      "motion-safe:animate-[survey-fade-in_0.45s_ease-out_backwards]"
+    );
+    const arriving = [...sheet.querySelectorAll<HTMLElement>(".sheet-in")];
+    expect(arriving.map((el) => el.tagName)).toEqual(["H1", "P", "FIGURE"]);
+    const turns = arriving.map((el) => Number(el.style.getPropertyValue("--sheet-i")));
+    expect(turns).toEqual([...turns].sort((a, b) => a - b));
+    const options = sheet.querySelector('[role="radiogroup"]')!;
+    expect(options.closest(".sheet-in, .sheet-settle, .sheet-step, .sheet-rise")).toBeNull();
+    expect(
+      options.querySelectorAll(".sheet-in, .sheet-settle, .sheet-step, .sheet-rise")
+    ).toHaveLength(0);
   });
 
   // "After Q14: can we have the quote appear a bit later and fade in slower".
