@@ -56,6 +56,8 @@ type Data = EmailsPayload;
 const NOTE = "m-0 text-xs leading-relaxed text-ap-muted";
 const HEAD = "text-[11px] font-bold uppercase tracking-[0.06em] text-ap-muted";
 const ORANGE = "#c2650a";
+/** The line's orange, darkened for its figures: #c2650a read 4.1:1 on white (round 4). */
+const ORANGE_TEXT = "#a65508";
 
 const pct1 = (v: number | null) => fmt("pct", v);
 const count = (n: number | null) => fmt("count", n);
@@ -103,8 +105,6 @@ interface Column {
   label: string;
   /** As the narrow header writes it: a soft hyphen where a long word may break. */
   display?: string;
-  /** Its sort button's name, where the label reads badly aloud. */
-  sortLabel?: string;
   /** The header's tooltip. */
   title?: string;
   info?: string;
@@ -118,7 +118,6 @@ function columns(scope: Scope): Column[] {
       ? {
           key: "group",
           label: "Assessment & Type",
-          sortLabel: "Assessment and type",
           title:
             "Assessment, and the type of email under it: Systemic (sent by a reader’s journey) or Newsletter.",
         }
@@ -414,7 +413,7 @@ function EveryEmail({ data }: { data: Data }) {
             />
           </div>
         </div>
-        <label className="flex min-h-10 items-center gap-2 rounded-full border border-ap-line bg-white px-3">
+        <label className="flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-full border border-ap-line bg-white px-3">
           <svg
             viewBox="0 0 24 24"
             width="15"
@@ -453,7 +452,9 @@ function EveryEmail({ data }: { data: Data }) {
                   role="columnheader"
                   title={c.title}
                   aria-sort={on ? (sort!.dir === 1 ? "ascending" : "descending") : "none"}
-                  className={`flex min-w-0 flex-wrap items-start gap-x-1 gap-y-0.5 px-1 ${c.right ? "justify-end text-right" : ""} text-xs font-bold leading-tight text-ap-ink`}
+                  // gap-y-3: an info icon that wraps under its sort button keeps clear of the
+                  // button's 24px target (axe, WCAG 2.2, round 4).
+                  className={`flex min-w-0 flex-wrap items-start gap-x-1 gap-y-3 px-1 ${c.right ? "justify-end text-right" : ""} text-xs font-bold leading-tight text-ap-ink`}
                 >
                   <button
                     type="button"
@@ -462,8 +463,12 @@ function EveryEmail({ data }: { data: Data }) {
                         on && sort!.dir === -1 ? { key: c.key, dir: 1 } : { key: c.key, dir: -1 }
                       )
                     }
-                    className={`inline-flex min-w-0 max-w-full cursor-pointer items-start gap-[3px] whitespace-normal border-0 bg-transparent p-0 text-xs font-bold leading-tight text-ap-ink ${c.right ? "text-right" : "text-left"}`}
-                    aria-label={`Sort by ${c.sortLabel ?? c.label}`}
+                    // 5px more above and below, pulled back in: a 24px target (WCAG 2.2) at the
+                    // heading's own height.
+                    className={`-my-[5px] inline-flex min-w-0 max-w-full cursor-pointer items-start gap-[3px] whitespace-normal border-0 bg-transparent px-0 py-[5px] text-xs font-bold leading-tight text-ap-ink ${c.right ? "text-right" : "text-left"}`}
+                    // The words it shows, soft hyphen and all, are in its name: "Sort by
+                    // Conversions" and "… Assessment and type" failed WCAG 2.5.3 (round 4).
+                    aria-label={`Sort by ${c.display ?? c.label}`}
                   >
                     {c.display ?? c.label}
                     <span className={on ? "text-ap-violet" : "text-ap-quiet"}>
@@ -492,7 +497,9 @@ function EveryEmail({ data }: { data: Data }) {
               <div
                 key={`${r.key}:${r.version ?? ""}`}
                 role="row"
-                className={`grid items-center gap-x-1 border-t px-3 py-2 ${r.version !== null ? "border-[#f0eef4] bg-[#faf9fc]" : "border-ap-line"} ${r.stat ? "" : "opacity-80"}`}
+                // An email with no figures in the range shows its dashes, unfaded: faded, its grey
+                // note read 3.6:1 (round 4, 13 Dec 2026).
+                className={`grid items-center gap-x-1 border-t px-3 py-2 ${r.version !== null ? "border-[#f0eef4] bg-[#faf9fc]" : "border-ap-line"}`}
                 style={{ gridTemplateColumns: GRID }}
               >
                 <span
@@ -774,7 +781,7 @@ function ByAssessment({ data }: { data: Data }) {
           return (
             <div
               key={a.name}
-              className={`flex flex-col gap-3 rounded-[16px] border p-4 ${a.status === "live" ? "border-ap-line" : "border-dashed border-ap-line opacity-75"}`}
+              className={`flex flex-col gap-3 rounded-[16px] border p-4 ${a.status === "live" ? "border-ap-line" : "border-dashed border-ap-line"}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-serif text-lg font-semibold text-ap-ink">{a.name}</span>
@@ -1029,7 +1036,7 @@ function ByNewsletter({ data }: { data: Data }) {
               className={`flex cursor-pointer flex-col gap-3 rounded-[16px] text-left ${
                 on
                   ? "border-2 border-ap-purple bg-[#faf7ff] p-[15px]"
-                  : `border bg-white p-4 ${other ? "border-dashed border-ap-line opacity-75" : "border-ap-line"}`
+                  : `border bg-white p-4 ${other ? "border-dashed border-ap-line" : "border-ap-line"}`
               }`}
             >
               <span className="font-serif text-lg font-semibold text-ap-ink">{n.name}</span>
@@ -1107,8 +1114,11 @@ function Weeks({ data }: { data: Data }) {
   const top = Math.max(10, Math.ceil(maxSent / 10) * 10);
   const rateOf = (w: Data["weeks"][number]) => ratio(w.clicked, w.kept);
   // Over many weeks (a year's 40) every label can't fit: every step-th is written, the rest
-  // are in each bar's title.
+  // are in each bar's title. Under 640px only about four are, each with its bar's count: 13 weeks'
+  // labels ran together on a 320px phone (round 4, 13 Dec 2026).
   const step = Math.ceil(data.weeks.length / 13);
+  const phoneStep = step * Math.ceil(data.weeks.length / step / 4);
+  const onPhone = (i: number) => (i % phoneStep === 0 ? "" : "max-sm:hidden");
   const maxRate = Math.max(0.05, ...data.weeks.map((w) => rateOf(w) ?? 0));
   // Quarter lines on whole tenths of a point, so each reads exactly as written ("1.5%").
   const rateTop = quarterTop(maxRate, 0.001);
@@ -1161,13 +1171,13 @@ function Weeks({ data }: { data: Data }) {
           </span>
         ))}
         <div className="absolute inset-y-0 left-10 right-10 flex items-end">
-          {data.weeks.map((w) => (
+          {data.weeks.map((w, i) => (
             <span
               key={w.from}
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
             >
               {data.weeks.length <= 13 && (
-                <span className="text-[11px] font-bold tabular-nums text-ap-ink">
+                <span className={`${onPhone(i)} text-[11px] font-bold tabular-nums text-ap-ink`}>
                   {count(w.sent)}
                 </span>
               )}
@@ -1202,8 +1212,13 @@ function Weeks({ data }: { data: Data }) {
           <span key={w.from} className="flex min-w-0 flex-1 flex-col items-center text-center">
             {i % step === 0 && (
               <>
-                <span className="whitespace-nowrap text-[11px] text-ap-muted">{w.label}</span>
-                <span className="text-[11px] font-bold tabular-nums" style={{ color: ORANGE }}>
+                <span className={`${onPhone(i)} whitespace-nowrap text-[11px] text-ap-muted`}>
+                  {w.label}
+                </span>
+                <span
+                  className={`${onPhone(i)} text-[11px] font-bold tabular-nums`}
+                  style={{ color: ORANGE_TEXT }}
+                >
                   {pct1(rateOf(w))}
                 </span>
               </>
