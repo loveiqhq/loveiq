@@ -175,7 +175,7 @@ export function welcomeEmail(c: Common): KitEmail {
       favour(c.siteUrl),
       checklist(c.siteUrl, "How we build our tests", tests.map(e)),
       paras([
-        `<span style="display:block; margin:0 0 14px; font-family:Lora, Georgia, 'Times New Roman', serif; font-size:24px; line-height:30px; color:#161021;">Why we started with sex</span>In a large US study of adults, a struggle with sexuality was one of the things most closely linked to being unhappy.`,
+        `<span style="display:block; margin:0 0 14px; font-family:Lora, Georgia, 'Times New Roman', serif; font-size:24px; line-height:30px; font-weight:500; letter-spacing:-0.24px; color:#161021;">Why we started with sex</span>In a large US study of adults, a struggle with sexuality was one of the things most closely linked to being unhappy.`,
       ]),
       statCard(
         "2×",
@@ -376,7 +376,7 @@ export function pedalsEmail(
       ),
       banner("means"),
       paras([
-        `Researchers John Bancroft and Erick Janssen say desire has two pedals${note(2)}.<br>The <b>accelerator</b> reacts to your turn-ons. The <b>brake</b> reacts to turn-offs.<br>So when desire fades, the brake is often pressed hard. Easing the brake often helps more than pushing the gas.`,
+        `Researchers John Bancroft and Erick Janssen say desire has two pedals${note(2)}.<br>The ${bold("accelerator")} reacts to your turn-ons. The ${bold("brake")} reacts to turn-offs.<br>So when desire fades, the brake is often pressed hard. Easing the brake often helps more than pushing the gas.`,
       ]),
       paras([
         "One strong brake sits in your own head.<br>Instead of feeling the moment, your attention moves to how you’re perceived. For many women, it’s about how their body looks. For many men, it’s about how well they perform.",

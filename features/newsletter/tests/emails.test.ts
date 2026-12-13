@@ -453,3 +453,28 @@ describe("email 4, the guide's promotional email", () => {
     expect(at(null, "Europe/Berlin")).toContain("When you took the LoveIQ test, you told us");
   });
 });
+
+describe("Mark's last touches (#all-loveiq, 9 Dec 2026)", () => {
+  it.each(every(named))(
+    "%s: the header's logo is the white mark, as on his boards and the site",
+    (_name, email) => {
+      expect(email.html).toContain("/images/email/newsletter/loveiq-mark.png");
+      expect(email.html).not.toContain("/images/loveiq-mark-512.png");
+    }
+  );
+
+  it.each(every(named))(
+    "%s: loads Plus Jakarta Sans for the labels his boards set in it",
+    (_name, email) => {
+      expect(email.html).toMatch(
+        /font-family: "Plus Jakarta Sans";[^}]*plus-jakarta-sans-latin\.cd8db90c\.woff2/
+      );
+    }
+  );
+
+  it("email 1's \"Why we started with sex\" is medium, and email 3's two pedals are ink", () => {
+    expect(named[1].email.html).toMatch(/font-weight:500;[^"]*">Why we started with sex</);
+    expect(named[3].email.html).toContain('<b style="color:#161021;">accelerator</b>');
+    expect(named[3].email.html).toContain('<b style="color:#161021;">brake</b>');
+  });
+});
