@@ -57,6 +57,22 @@ interface Open {
 
 const Ctx = createContext<((o: Open) => void) | null>(null);
 
+/**
+ * The narrowing filters the page's own bar applies, by name ("Mobile · Email"): a card's query
+ * carries the dates only, so it says it leaves them out (round 4, 13 Dec 2026). ApFilterBar sets
+ * them; a page without the bar applies none.
+ */
+const AppliedCtx = createContext<(names: string) => void>(() => {});
+
+/** ApFilterBar's hand-off of the filters its page applies ("" when none narrows). */
+export function useAppliedFilters(names: string) {
+  const set = useContext(AppliedCtx);
+  useEffect(() => {
+    set(names);
+    return () => set("");
+  }, [names, set]);
+}
+
 function firstSentence(s: string): string {
   const m = /^.*?[.!?](\s|$)/.exec(s);
   return (m ? m[0] : s).trim();
@@ -340,7 +356,17 @@ export function fillRange(
     .join("");
 }
 
-function QueryBox({ def, worked, label }: { def: FieldDef; worked?: Worked; label: string }) {
+function QueryBox({
+  def,
+  worked,
+  label,
+  applied,
+}: {
+  def: FieldDef;
+  worked?: Worked;
+  label: string;
+  applied: string;
+}) {
   const { filters } = useApFilters();
   const { status } = useApStatus();
   // The days the figure covers: a chart's window where it isn't the range's own.
@@ -360,14 +386,16 @@ function QueryBox({ def, worked, label }: { def: FieldDef; worked?: Worked; labe
   const [tab, setTab] = useState<"sql" | "res">("sql");
   const [copied, setCopied] = useState(false);
   const t = def.tables[0];
-  const explorer = t
-    ? `/admin/ap/explorer?${new URLSearchParams({
-        source: t.source,
-        table: t.table,
-        from: filters.from,
-        to: filters.to,
-      }).toString()}`
-    : "/admin/ap/explorer";
+  const explorer = t?.unlisted
+    ? null
+    : t
+      ? `/admin/ap/explorer?${new URLSearchParams({
+          source: t.source,
+          table: t.table,
+          from: filters.from,
+          to: filters.to,
+        }).toString()}`
+      : "/admin/ap/explorer";
   const res: Array<[string, string]> = worked
     ? [
         ...(worked.num !== undefined ? [[def.formula.num, worked.num] as [string, string]] : []),
@@ -391,12 +419,14 @@ function QueryBox({ def, worked, label }: { def: FieldDef; worked?: Worked; labe
           >
             {copied ? "Copied" : "Copy query"}
           </button>
-          <a
-            href={explorer}
-            className="inline-flex min-h-8 items-center rounded-full bg-ap-ink px-3.5 text-xs font-bold text-white no-underline"
-          >
-            Run in explorer
-          </a>
+          {explorer && (
+            <a
+              href={explorer}
+              className="inline-flex min-h-8 items-center rounded-full bg-ap-ink px-3.5 text-xs font-bold text-white no-underline"
+            >
+              Run in explorer
+            </a>
+          )}
         </span>
       }
     >
@@ -426,7 +456,13 @@ function QueryBox({ def, worked, label }: { def: FieldDef; worked?: Worked; labe
       </div>
       {tab === "sql" ? (
         <>
-          <pre className="m-0 max-h-[300px] overflow-auto whitespace-pre rounded-[10px] bg-ap-ink px-3.5 py-3 font-mono text-xs leading-relaxed text-[#ece8f6]">
+          {/* A tab stop and a name, so a keyboard can scroll a long query (round 4). */}
+          <pre
+            tabIndex={0}
+            role="region"
+            aria-label="Query, scrolls"
+            className="m-0 max-h-[300px] overflow-auto whitespace-pre rounded-[10px] bg-ap-ink px-3.5 py-3 font-mono text-xs leading-relaxed text-[#ece8f6]"
+          >
             {text}
           </pre>
           <span className="text-xs text-ap-muted">
@@ -435,10 +471,21 @@ function QueryBox({ def, worked, label }: { def: FieldDef; worked?: Worked; labe
               ? " The team's own visits couldn't be read just now, so a copy counts them in."
               : ""}
           </span>
+          {applied && (
+            <span className="text-xs font-semibold text-ap-body">
+              It counts all traffic: the page&rsquo;s figures are narrowed to {applied}, which{" "}
+              {explorer ? "this query and Run in explorer leave out" : "this query leaves out"}.
+            </span>
+          )}
         </>
       ) : res.length ? (
         <>
-          <div className="overflow-x-auto rounded-[10px] border border-ap-line">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Result preview, scrolls sideways"
+            className="overflow-x-auto rounded-[10px] border border-ap-line"
+          >
             <div
               className="grid min-w-max"
               style={{ gridTemplateColumns: `repeat(${res.length}, minmax(120px, 1fr))` }}
@@ -518,10 +565,13 @@ function TablesBox({ def }: { def: FieldDef }) {
       </div>
       <div className="flex items-center justify-between gap-2.5 border-t border-[#f0eef4] pt-1">
         <span className="text-sm font-bold">About {t.table}</span>
-        <a href={catalogHref(t.source, t.table)} className="text-xs font-bold text-ap-plum">
-          Open in catalog
-        </a>
+        {!t.unlisted && (
+          <a href={catalogHref(t.source, t.table)} className="text-xs font-bold text-ap-plum">
+            Open in catalog
+          </a>
+        )}
       </div>
+      {t.unlisted && <span className="text-xs text-ap-muted">{t.unlisted}</span>}
       <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-2 text-[13px] leading-normal">
         {meta.map(([k, v]) => (
           <div key={k} className="contents">
@@ -534,7 +584,17 @@ function TablesBox({ def }: { def: FieldDef }) {
   );
 }
 
-function CardBody({ open, go, close }: { open: Open; go: (k: string) => void; close: () => void }) {
+function CardBody({
+  open,
+  go,
+  close,
+  applied,
+}: {
+  open: Open;
+  go: (k: string) => void;
+  close: () => void;
+  applied: string;
+}) {
   const def = FIELDS[open.k];
   const head = (
     // Sticky, so the ✕ stays in reach while a phone scrolls the card.
@@ -632,7 +692,7 @@ function CardBody({ open, go, close }: { open: Open; go: (k: string) => void; cl
           </Box>
         </div>
         <div className="flex flex-col gap-4">
-          <QueryBox def={def} worked={open.worked} label={open.label} />
+          <QueryBox def={def} worked={open.worked} label={open.label} applied={applied} />
           <TablesBox def={def} />
         </div>
       </div>
@@ -645,6 +705,7 @@ export function FieldInfoProvider({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const show = useCallback((o: Open) => setOpen(o), []);
+  const [applied, setApplied] = useState("");
   // The open card's icon stays violet (the design: "violet only when its card is open").
   const from = open?.from ?? null;
   useEffect(() => {
@@ -670,7 +731,7 @@ export function FieldInfoProvider({ children }: { children: ReactNode }) {
   }, []);
   return (
     <Ctx.Provider value={show}>
-      {children}
+      <AppliedCtx.Provider value={setApplied}>{children}</AppliedCtx.Provider>
       <dialog
         ref={ref}
         aria-labelledby="field-info-title"
@@ -689,6 +750,7 @@ export function FieldInfoProvider({ children }: { children: ReactNode }) {
             key={open.k}
             open={open}
             close={close}
+            applied={applied}
             go={(k) => setOpen({ k, label: FIELDS[k]?.label ?? k, from: open.from })}
           />
         )}

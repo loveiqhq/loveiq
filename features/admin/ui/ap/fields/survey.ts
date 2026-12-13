@@ -1696,6 +1696,8 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
         table: "system_flags",
         columns: "key, enabled, updated_at",
         filters: "None: the switches as they stand now.",
+        unlisted:
+          "Not in the catalog or the raw data explorer: the team's copy of the data leaves the switches out.",
       },
     ],
     query: {

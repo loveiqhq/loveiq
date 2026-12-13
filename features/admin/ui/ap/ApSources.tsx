@@ -73,6 +73,10 @@ function useCatalogState(payload: CatalogPayload | null) {
     tables.find((t) => t.name === "survey_submission") ??
     tables[0] ??
     null;
+  // A link to a table the catalog doesn't list says so, rather than show another one without a
+  // word (round 4, 13 Dec 2026: the switches' card, system_flags, opened survey_submission).
+  const asked = params.get("table");
+  const missing = asked && payload && table?.name !== asked ? asked : null;
   const set = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params.toString());
     for (const [k, v] of Object.entries(patch)) {
@@ -81,7 +85,7 @@ function useCatalogState(payload: CatalogPayload | null) {
     }
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
   };
-  return { source, tables, table, q: params.get("q") ?? "", set };
+  return { source, tables, table, missing, q: params.get("q") ?? "", set };
 }
 
 function Description({
@@ -468,7 +472,7 @@ function SearchResults({
 
 export default function ApSources() {
   const { data, loading, error, refetch } = useAdminFetch<CatalogPayload>("/api/admin/ap/catalog");
-  const { source, tables, table, q, set } = useCatalogState(data);
+  const { source, tables, table, missing, q, set } = useCatalogState(data);
   const [search, setSearch] = useState(q);
   const { status: live, error: liveError } = useApStatus();
   const router = useRouter();
@@ -573,6 +577,14 @@ export default function ApSources() {
                 set({ source: t.source, table: t.name, q: null });
               }}
             />
+          )}
+          {missing && (
+            <p
+              role="status"
+              className="m-0 rounded-[14px] bg-ap-lilac px-3.5 py-2.5 text-[13px] text-ap-body"
+            >
+              {missing} isn&rsquo;t in the catalog.{table ? ` It shows ${table.name} instead.` : ""}
+            </p>
           )}
 
           <div className="flex flex-wrap items-start gap-5">

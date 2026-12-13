@@ -293,7 +293,14 @@ export function filterSummary(f: ApFilters, today: string): string {
       (f.to >= today ? " (today so far)" : ""),
     comparisonRange(f) ? "vs previous period" : "no comparison while today runs",
   ];
-  const narrowing = [
+  const narrowing = narrowingLabels(f);
+  parts.push(narrowing.length ? narrowing.join(" · ") : "all assessments, sources and devices");
+  return parts.join(" · ");
+}
+
+/** The filters that narrow, by the names the bar gives them ("Email", "Mobile"), in its order. */
+export function narrowingLabels(f: ApFilters): string[] {
+  return [
     f.assessment !== "all" ? labelOf(ASSESSMENTS, f.assessment) : null,
     f.funnel && f.funnel !== "all" ? labelOf(FUNNELS, f.funnel) : null,
     f.source !== "all" ? labelOf(SOURCES, f.source) : null,
@@ -301,8 +308,6 @@ export function filterSummary(f: ApFilters, today: string): string {
     f.tier !== "all" ? labelOf(TIERS, f.tier) : null,
     f.visitor !== "all" ? labelOf(VISITORS, f.visitor) : null,
   ].filter((x): x is string => x !== null);
-  parts.push(narrowing.length ? narrowing.join(" · ") : "all assessments, sources and devices");
-  return parts.join(" · ");
 }
 
 /** The narrowing filters that are on, by name, for "this figure ignores …" notes. */

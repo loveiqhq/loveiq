@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buildCatalog } from "@features/admin/server/ap/catalog";
+import { isExported } from "@features/admin/server/team-export";
 import { fillRange } from "@features/admin/ui/ap/field-info";
 import { FIELDS } from "@features/admin/ui/ap/fields";
 import { fields as PTS_FIELDS } from "@features/admin/ui/ap/fields/pay-to-start";
@@ -74,6 +75,20 @@ describe("the field info cards", () => {
         .map((t) => `${k}: ${t.source}.${t.table}`)
     );
     expect(unlisted).toEqual([]);
+  });
+
+  // Round 4, 13 Dec 2026: the survey's "Sheets in the survey" card named system_flags, which the
+  // team copy (and so the catalog) leaves out; its links opened other tables without a word. A
+  // production table a card names is one the catalog lists, or the card says it isn't.
+  it("name only production tables the catalog lists, or say a table isn't there", () => {
+    const unlisted = Object.entries(FIELDS).flatMap(([k, d]) =>
+      d.tables
+        .filter((t) => t.source === "production" && !isExported(t.table) && !t.unlisted)
+        .map((t) => `${k}: ${t.table}`)
+    );
+    expect(unlisted).toEqual([]);
+    const said = Object.values(FIELDS).flatMap((d) => d.tables.filter((t) => t.unlisted));
+    expect(said.map((t) => t.table)).toEqual(["system_flags"]);
   });
 
   it("name each table once", () => {

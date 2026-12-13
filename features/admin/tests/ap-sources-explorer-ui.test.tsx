@@ -373,3 +373,31 @@ describe("the data sources page as drawn", () => {
     expect(screen.queryByRole("button", { name: /Export CSV/ })).toBeNull();
   });
 });
+
+// Round 4, 13 Dec 2026: the survey's "Sheets in the survey" card linked to system_flags, which the
+// catalog leaves out; the explorer opened admin_submission_facts and the catalog survey_submission,
+// without a word. Each now says it can't, and what it shows instead.
+describe("a link to a table the catalog doesn't list", () => {
+  it("says so in the explorer, and what it shows instead", () => {
+    state.search = "source=production&table=system_flags";
+    render(<ApExplorer />);
+    expect(screen.getByText(/system_flags isn’t in the catalog/).textContent).toBe(
+      "system_flags isn’t in the catalog, so the explorer can’t open it. It shows admin_submission_facts instead."
+    );
+  });
+
+  it("says so on the data sources page, and what it shows instead", () => {
+    state.path = "/admin/ap/sources";
+    state.search = "source=production&table=system_flags";
+    render(<ApSources />);
+    expect(screen.getByText(/system_flags isn’t in the catalog/).textContent).toBe(
+      "system_flags isn’t in the catalog. It shows survey_submission instead."
+    );
+  });
+
+  it("says nothing for a table it has", () => {
+    state.search = "source=production&table=funnel_event";
+    render(<ApExplorer />);
+    expect(screen.queryByText(/isn’t in the catalog/)).toBeNull();
+  });
+});

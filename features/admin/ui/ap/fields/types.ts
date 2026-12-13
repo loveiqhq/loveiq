@@ -17,6 +17,11 @@ export interface FieldTable {
   filters: string;
   /** What to know about this table for this figure. */
   watch?: string;
+  /**
+   * Why the catalog and the explorer don't have it, where they don't (the switches: the team's
+   * copy leaves system_flags out). The card then links to neither, and says this instead.
+   */
+  unlisted?: string;
 }
 
 export interface FieldDef {
