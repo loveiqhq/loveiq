@@ -1097,9 +1097,10 @@ buyers AS (
    WHERE paid_at IS NOT NULL AND survey_session_id IS NOT NULL
 ),
 -- The test's runs: begun from its switch-on, each in the order it was asked (its half), buyers
--- out. Finished, or gone from its last step over half an hour ago; a run still answering waits.
+-- out. Finished (its survey submitted, even if the step that says so was lost), or gone from its
+-- last step over half an hour ago; a run still answering waits.
 test_runs AS (
-  SELECT a.arm, (so.finished AND so.last_at < b.until_ts) AS finished, coalesce(s.hi, 0) AS hi,
+  SELECT a.arm, (so.finished AND so.last_at < b.until_ts) OR sub.done AS finished, coalesce(s.hi, 0) AS hi,
          -- Next pressed on question 1 with an answer: a forward step on the run's first screen.
          EXISTS (SELECT 1 FROM survey_behavior_event q1
                   WHERE q1.session_id = a.session_id AND q1.direction = 'forward' AND q1.answered
@@ -1108,10 +1109,16 @@ test_runs AS (
     JOIN steps_of so ON so.session_id = a.session_id
     LEFT JOIN span s ON s.session_id = a.session_id
    CROSS JOIN b
+   -- Its survey submitted, read as the page reads it: from the switch-on or the range's first day.
+   CROSS JOIN LATERAL (SELECT EXISTS (
+            SELECT 1 FROM survey_submission x
+             WHERE x.session_id::text = a.session_id::text AND x.status = 'completed'
+               AND x.created_date_time >= greatest(${S2_FROM}, :from::date::timestamp AT TIME ZONE 'Europe/Berlin')
+               AND x.created_date_time < b.until_ts) AS done) sub
    WHERE a.arm IN ('variant', 'survey2')
      AND a.started_at >= ${S2_FROM}
      AND a.session_id::text NOT IN (SELECT session_id FROM buyers)
-     AND ((so.finished AND so.last_at < b.until_ts)
+     AND ((so.finished AND so.last_at < b.until_ts) OR sub.done
           OR (a.left_at IS NOT NULL AND a.last_at < now() - interval '30 minutes'))
 )
 -- Answered question 1: Next pressed on it, a later question reached (places count from 1), or
