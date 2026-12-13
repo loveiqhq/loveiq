@@ -154,11 +154,11 @@ export const PER_READER = `with
            coalesce(n.delivered_at, n.opened_at, n.clicked_at) is not null
       from no_reader n),
   tallies as (
-    select t.experiment, t.event_type, t.day, sum(t.n) as n
+    select t.experiment, t.arm, t.event_type, t.day, sum(t.n) as n
       from email_experiment_event t
       join (values ${TALLIES}) x(experiment, t_from, t_to) on x.experiment = t.experiment
      where t.day between greatest(:from::date, x.t_from) and least(:to::date, coalesce(x.t_to, :to::date))
-     group by 1, 2, 3)`;
+     group by 1, 2, 3, 4)`;
 
 const PROD = (table: string, columns: string, filters: string, watch?: string): FieldTable => ({
   source: "production",
@@ -177,7 +177,7 @@ const T_TALLY = PROD(
   "email_experiment_event",
   "day, experiment, arm, event_type, n",
   "Period: by the day each event happened.",
-  "Daily email counts per test version, for the emails no reader can be named for (share, invite; survey paused until 18 Oct 2026). The team's own tests are in them, and every click counts, so one reader clicking twice counts twice."
+  "Daily email counts per test version, for the emails no reader can be named for (share, invite; survey paused until 18 Oct 2026). The team's own tests are in them, and every open and click counts, so one reader clicking twice counts twice: each version's opens, clicks and complaints are capped at the emails it delivered."
 );
 const T_JOURNEY = PROD(
   "email_journey_send",
@@ -301,7 +301,11 @@ select (select count(*) filter (where bounced_at is not null) from counted)
       lang: "SQL",
       text: `${PER_READER}
 select (select count(*) filter (where opened) from counted)
-         + coalesce((select sum(n) from tallies where event_type = 'opened'), 0) as opened,
+         -- a tally counts every open: each version's at most the emails it delivered, as the page caps it
+         + coalesce((select sum(least(o, d)) from (
+             select coalesce(sum(n) filter (where event_type = 'opened'), 0) as o,
+                    coalesce(sum(n) filter (where event_type = 'delivered' and day >= date '${OPENS_FROM}'), 0) as d
+               from tallies group by experiment, arm) x), 0) as opened,
        (select count(*) filter (where delivered and day >= date '${OPENS_FROM}') from counted)
          + coalesce((select sum(n) from tallies where event_type = 'delivered' and day >= date '${OPENS_FROM}'), 0) as delivered;`,
     },
@@ -315,13 +319,17 @@ select (select count(*) filter (where opened) from counted)
     per: "per email delivered",
     formula: { num: "Clicked", den: "Delivered", mult: "× 100" },
     caveat:
-      "Counted once per email, however many links were clicked; an answer to the unlock question is a click on it. Share and invite count each click (their daily email counts, as survey paused's did until 18 Oct 2026). Link scanners in company inboxes can click too.",
+      "Counted once per email, however many links were clicked; an answer to the unlock question is a click on it. Share and invite count each click (their daily email counts, as survey paused's did until 18 Oct 2026), up to the emails they delivered. Link scanners in company inboxes can click too.",
     tables: [T_MSG, T_TALLY, T_JOURNEY, T_HOOK],
     query: {
       lang: "SQL",
       text: `${PER_READER}
 select (select count(*) filter (where clicked) from counted)
-         + coalesce((select sum(n) from tallies where event_type = 'clicked'), 0) as clicked,
+         -- a tally counts every click: each version's at most the emails it delivered, as the page caps it
+         + coalesce((select sum(least(c, d)) from (
+             select coalesce(sum(n) filter (where event_type = 'clicked'), 0) as c,
+                    coalesce(sum(n) filter (where event_type = 'delivered'), 0) as d
+               from tallies group by experiment, arm) x), 0) as clicked,
        (select count(*) filter (where delivered) from counted)
          + coalesce((select sum(n) from tallies where event_type = 'delivered'), 0) as delivered;`,
     },
@@ -341,7 +349,10 @@ select (select count(*) filter (where clicked) from counted)
       lang: "SQL",
       text: `${PER_READER}
 select (select count(*) filter (where complained_at is not null) from counted)
-     + coalesce((select sum(n) from tallies where event_type = 'complained'), 0) as complaints;`,
+     + coalesce((select sum(least(c, d)) from (
+         select coalesce(sum(n) filter (where event_type = 'complained'), 0) as c,
+                coalesce(sum(n) filter (where event_type = 'delivered'), 0) as d
+           from tallies group by experiment, arm) x), 0) as complaints;`,
     },
   },
   "emails.unsubscribed": {
