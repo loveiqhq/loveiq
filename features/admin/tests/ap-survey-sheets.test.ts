@@ -132,7 +132,9 @@ describe("what PostHog saw of the sheets", () => {
     expect(query).toContain("properties.question_id = '03011'");
     expect(query).toContain("properties.question_id = '01005'");
     expect(query).toMatch(/SELECT \* FROM \(\s+SELECT run_order, sheet/);
-    expect(cap).toBe(40);
+    // Four orders, a row per sheet and one for all: 36 rows with eight sheets, room to spare.
+    expect(cap).toBe(60);
+    expect(query).toMatch(/LIMIT 60$/);
     // Someone who answered on after the sheet opened (a reload drops the open sheet, no close is
     // sent) never counts as left with it open; the tick is read however PostHog types it.
     // Finishing goes on too: the miss-out sheet opens on the last question.
@@ -185,7 +187,7 @@ describe("what PostHog saw of the sheets", () => {
     expect(sheetConversion(undefined)).toBeNull();
   });
 
-  it("reads the Conversion tile over both sheets with something to tap", () => {
+  it("reads the Conversion tile over the State of Desire and miss-out sheets", () => {
     const fig = (saw: number, ticked: number) => ({
       saw,
       settled: saw,
@@ -194,10 +196,17 @@ describe("what PostHog saw of the sheets", () => {
       medianMs: 3000,
       ticked,
     });
-    // The halfway sheet has nothing to tap: its people don't count.
-    expect(tapConversion({ desire: fig(36, 1), missOut: fig(20, 2), halfway: fig(40, 0) })).toEqual(
-      { rate: 3 / 56, taps: 3 }
-    );
+    // The halfway sheet has nothing to tap: its people don't count. The upsell's picks are its
+    // own row's conversion, kept out of the tile (`ownRate`).
+    expect(
+      tapConversion({
+        desire: fig(36, 1),
+        missOut: fig(20, 2),
+        halfway: fig(40, 0),
+        upsell: fig(50, 10),
+      })
+    ).toEqual({ rate: 3 / 56, taps: 3 });
+    expect(sheetConversion(fig(50, 10))).toBeCloseTo(10 / 50);
     expect(tapConversion({ desire: fig(36, 1) })).toEqual({ rate: 1 / 36, taps: 1 });
     expect(tapConversion({})).toEqual({ rate: null, taps: 0 });
     expect(tapConversion(undefined)).toEqual({ rate: null, taps: 0 });
@@ -226,9 +235,11 @@ describe("where the sheets sit", () => {
     // Three questions left: after the fourth from the end (16017 in today's survey).
     expect(spots.get("reportMap")).toMatchObject({ n: 6, after: newOrder.length - 4 });
     expect(newOrder[newOrder.length - 4]).toBe("16017");
+    // The premium survey upsell (Mark's card, 9 Dec 2026): halfway, after question 31.
+    expect(spots.get("upsell")).toMatchObject({ n: 7, after: at("11001"), where: "After #31" });
     // The miss-out sheet: after the opt-in, the last question.
     expect(spots.get("missOut")).toMatchObject({
-      n: 7,
+      n: 8,
       after: newOrder.length - 1,
       where: `After #${newOrder.length}`,
     });
@@ -245,7 +256,15 @@ describe("where the sheets sit", () => {
   it("gives the expert's no place in the old order, which asks its question third", () => {
     const ids = sheetSpots(rowsOf(oldOrder)).map((s) => s.id);
     expect(oldOrder.indexOf("01005")).toBeLessThan(10);
-    expect(ids).toEqual(["science", "trustpilot", "halfway", "desire", "reportMap", "missOut"]);
+    expect(ids).toEqual([
+      "science",
+      "trustpilot",
+      "halfway",
+      "desire",
+      "reportMap",
+      "upsell",
+      "missOut",
+    ]);
   });
 
   it("counts only the questions asked now", () => {
@@ -296,6 +315,7 @@ describe("the pins on the charts", () => {
       ["02004", "science"],
       ["03008", "trustpilot"],
       [newOrder[newOrder.indexOf("01005") - 1], "expert"],
+      ["11001", "upsell"],
       ["11003", "halfway"],
       ["16005", "desire"],
       ["16017", "reportMap"],
@@ -321,10 +341,19 @@ describe("the pins on the charts", () => {
     const missOut = sheetSpots(rowsOf(newOrder)).find((s) => s.id === "missOut")!;
     const m = { saw: 20, settled: 20, leftOpen: 0, closed: 20, medianMs: 2840, ticked: 2 };
     expect(sheetTipRows(missOut, m).map((r) => [r.label, r.value])).toEqual([
-      ["Then sheet 7 · Opt-in · Sure you want to miss out?", "20 saw it"],
+      ["Then sheet 8 · Opt-in · Sure you want to miss out?", "20 saw it"],
       ["Bounce rate", "0.0%"],
       ["Median time open", "3 s"],
       ["Conversion", "10.0% · 2 clicks"],
+    ]);
+    // The upsell's click-through: premium picked when Next was pressed, over everyone it opened for.
+    const upsell = sheetSpots(rowsOf(newOrder)).find((s) => s.id === "upsell")!;
+    const u = { saw: 120, settled: 118, leftOpen: 6, closed: 112, medianMs: 9100, ticked: 18 };
+    expect(sheetTipRows(upsell, u).map((r) => [r.label, r.value])).toEqual([
+      ["Then sheet 7 · Premium survey upsell", "120 saw it"],
+      ["Bounce rate", "5.1%"],
+      ["Median time open", "9 s"],
+      ["Conversion", "15.0% · 18 clicks"],
     ]);
   });
 });
@@ -398,6 +427,8 @@ describe("the sheets in Survey 2.0's runs", () => {
       "14021",
       "16005",
       "17002",
+      // The upsell, where the halfway sheet was until it was taken out (25 Nov 2026).
+      "14021",
     ]);
     // The classic funnels keep their own spots.
     expect(sheetSpots(rowsOf(newOrder))).toEqual(sheetSpots(rowsOf(newOrder), "test"));
@@ -411,7 +442,9 @@ describe("the sheets in Survey 2.0's runs", () => {
       ["03013", "trustpilot"],
       ["02004", "science"],
       ["03012", "expert"],
+      // Both at screen 31: halfway until 25 Nov 2026, the upsell from its switch-on.
       ["14021", "halfway"],
+      ["14021", "upsell"],
       ["16005", "desire"],
       ["17002", "reportMap"],
       // The opt-in's miss-out sheet opens on the details page, 2.0's last screen.

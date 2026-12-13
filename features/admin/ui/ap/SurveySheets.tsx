@@ -27,7 +27,7 @@ const GRID = "minmax(220px,2fr) minmax(220px,2fr) 88px 104px 104px 120px";
 /**
  * Mark's Sheets section (Survey copy board, 17–18 Nov 2026), above the core demographics: the
  * sheets between the questions, each with how many it opened for, how many left the survey on
- * it, how long it stays open and, for the one with something to tap, its conversion. From the
+ * it, how long it stays open and, for those with something to tap, their conversion. From the
  * sheets' own events in PostHog; where each sits is the order picked above.
  */
 export default function SheetsSection({
@@ -256,7 +256,8 @@ export function sheetsCsvTable(
           ],
         };
       }),
-      // The section's tiles: every sheet together, and the Conversion tile (both sheets to tap).
+      // The section's tiles: every sheet together, and the Conversion tile (the State of Desire
+      // and miss-out sheets' taps; the upsell's conversion is its own row's).
       {
         label: "All sheets",
         values: [

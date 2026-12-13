@@ -56,12 +56,13 @@ function walk(arm: "control" | "variant", ctx: SheetContext = all) {
 }
 
 describe("where the sheets open", () => {
-  it("in the C13 test order (Mark's numbers), all six, at his placements", () => {
+  it("in the C13 test order (Mark's numbers), all seven, at his placements", () => {
     const { order, opened } = walk("variant");
     expect(opened.map((o) => o.sheet)).toEqual([
       "science",
       "trustpilot",
       "expert",
+      "upsell",
       "halfway",
       "desire",
       "reportMap",
@@ -70,10 +71,19 @@ describe("where the sheets open", () => {
     expect(byId.science!.qId).toBe("02004");
     expect(byId.trustpilot!.qId).toBe("03008");
     expect(byId.expert).toMatchObject({ qId: "01005", kind: "before" });
+    expect(byId.upsell).toMatchObject({ qId: "11001", kind: "after" });
     expect(byId.halfway!.qId).toBe("11003");
     expect(byId.desire!.qId).toBe("16005");
     // "Only 3 questions left": three questions follow the one it opens after.
     expect(order.length - 1 - byId.reportMap!.at).toBe(3);
+  });
+
+  // Mark's card "Upsell Survey Instruments" (9 Dec 2026): halfway, where the counter says 31/62.
+  it("opens the premium survey upsell after question 31 of 62, in the order every new run gets", () => {
+    const { order, opened } = walk("variant");
+    expect(order).toHaveLength(62);
+    const upsell = opened.find((o) => o.sheet === "upsell")!;
+    expect(upsell.at + 1).toBe(31);
   });
 
   it("in today's control order the expert's question comes too early, so it stays shut", () => {
@@ -83,10 +93,13 @@ describe("where the sheets open", () => {
     expect(opened.map((o) => o.sheet)).toEqual([
       "science",
       "trustpilot",
+      "upsell",
       "halfway",
       "desire",
       "reportMap",
     ]);
+    // The old order, kept only for drafts begun in it, asks 11001 one question earlier.
+    expect(opened.find((o) => o.sheet === "upsell")).toMatchObject({ qId: "11001", at: 29 });
   });
 
   it("opens each once per run", () => {
@@ -123,6 +136,20 @@ describe("the sheets tied to a price page", () => {
   it("are all priced, so a reader who paid before the survey never meets one", () => {
     for (const id of [...GATE_TEST_SHEETS, ...CHOOSE_PRICE_SHEETS])
       expect(SURVEY_SHEETS.find((s) => s.id === id)!.priced, id).toBe(true);
+  });
+
+  // The upsell names EUR 1.99 but sells nothing and goes with no price page: it runs on its own
+  // switch alone, and never for a reader who paid before the survey.
+  it("leaves the premium survey upsell to its own switch, priced, a full screen", () => {
+    expect(GATE_TEST_SHEETS.has("upsell")).toBe(false);
+    expect(CHOOSE_PRICE_SHEETS.has("upsell")).toBe(false);
+    expect(RETIRED_SHEETS.has("upsell")).toBe(false);
+    expect(SURVEY_SHEETS.find((s) => s.id === "upsell")).toMatchObject({
+      priced: true,
+      layout: "screen",
+    });
+    // Last in the list, so AP keeps numbering Mark's six as he does.
+    expect(SURVEY_SHEET_IDS.at(-1)).toBe("upsell");
   });
 });
 
@@ -218,6 +245,8 @@ describe("sheet 1's words", () => {
  * Survey 2.0's spots (Mark's Survey Review, the Working-order board's SHEETS): Trustpilot after
  * 03013, science after 02004, the expert after 03012, halfway after 14021, State of Desire after
  * 16005, and the report map after 17002, just before the price question and the details page.
+ * The upsell (Mark's card, 9 Dec 2026) opens after 14021 too, where halfway was until it was taken
+ * out: with both on, halfway comes first, and one sheet opens per spot.
  */
 describe("Survey 2.0's sheet spots", () => {
   const screens2 = orderAskedQuestions(surveyQuestions, "survey2");
@@ -251,12 +280,35 @@ describe("Survey 2.0's sheet spots", () => {
     expect(screens2).toHaveLength(62);
   });
 
+  // In production halfway is out of the survey whatever its switch says (RETIRED_SHEETS), so the
+  // upsell is the one that opens there.
+  it("opens the upsell after screen 31 of 62 when halfway is off, as in production", () => {
+    const noHalfway: SheetContext = {
+      ...ctx2,
+      enabled: SURVEY_SHEET_IDS.filter((id) => !RETIRED_SHEETS.has(id)),
+    };
+    expect(sheetAfterQuestion("14021", index("14021"), screens2.length, noHalfway)).toBe("upsell");
+    expect(sheetAfterQuestion("11001", index("11001"), screens2.length, noHalfway)).toBeNull();
+  });
+
+  // Keep going moves on through the same check, so without the rule a preview naming both
+  // (?sheets=all,halfway) would open the upsell straight after halfway, two sheets in one move.
+  it("opens one sheet per spot: none after a sheet there has been seen", () => {
+    const at = index("14021");
+    const seen = (shown: SurveySheetId[]): SheetContext => ({ ...ctx2, shown: new Set(shown) });
+    expect(sheetAfterQuestion("14021", at, screens2.length, seen(["halfway"]))).toBeNull();
+    expect(sheetAfterQuestion("14021", at, screens2.length, seen(["upsell"]))).toBeNull();
+    // A sheet seen elsewhere changes nothing here.
+    expect(sheetAfterQuestion("14021", at, screens2.length, seen(["science"]))).toBe("halfway");
+  });
+
   it("leaves the classic spots as they were", () => {
     const variant = orderAskedQuestions(surveyQuestions, "variant").filter((q) => !isHidden(q.qId));
     const at = (qId: string) => variant.findIndex((q) => q.qId === qId);
     const classic = (qId: string) => sheetAfterQuestion(qId, at(qId), variant.length, all);
     expect(classic("02004")).toBe("science");
     expect(classic("03008")).toBe("trustpilot");
+    expect(classic("11001")).toBe("upsell");
     expect(classic("11003")).toBe("halfway");
     expect(classic("03013")).toBeNull();
     expect(sheetBeforeQuestion("01005", at("01005"), all)).toBe("expert");

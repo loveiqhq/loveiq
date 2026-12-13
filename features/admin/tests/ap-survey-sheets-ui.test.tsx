@@ -68,6 +68,8 @@ const seen: SurveySheetsSeen = {
     halfway: fig(40, 3, 5679),
     desire: fig(36, 0, 3405, 1),
     reportMap: fig(49, 2, 4874),
+    // The premium survey upsell: 18 of 120 picked premium and pressed Next.
+    upsell: fig(120, 6, 9100, 18),
     missOut: fig(20, 0, 2840, 2),
   },
   all: fig(331, 7, 4129, 3),
@@ -98,7 +100,7 @@ const page = (
     questions,
     questionsError: null,
     introClicks: null,
-    sheetsOn: ["science", "trustpilot", "expert", "halfway", "desire", "reportMap"],
+    sheetsOn: ["science", "trustpilot", "expert", "halfway", "desire", "reportMap", "upsell"],
     sheetsSeen,
     ...over,
   });
@@ -168,7 +170,7 @@ describe("the Sheets section (Mark, 17 Nov 2026)", () => {
     const sheets = document.getElementById("sheets")!;
     const demo = document.getElementById("demographics")!;
     expect(sheets.compareDocumentPosition(demo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(sheetsTable()).getAllByRole("row")).toHaveLength(8);
+    expect(within(sheetsTable()).getAllByRole("row")).toHaveLength(9);
     const halfway = within(sheetsRow("Halfway · profile filling in")).getAllByRole("cell");
     // Where it sits in the new order (the page opens on it): after 11003, its number in that order.
     expect(halfway[0]!.textContent).toContain(`After #${newOrder.indexOf("11003") + 1}`);
@@ -186,7 +188,14 @@ describe("the Sheets section (Mark, 17 Nov 2026)", () => {
     expect(desire[4]!.textContent).toBe("2.8%1 click");
     const expert = within(sheetsRow("Expert quote")).getAllByRole("cell");
     expect(expert[0]!.textContent).toContain(`Before #${newOrder.indexOf("01005") + 1}`);
-    // Row 7: the opt-in's miss-out sheet, after the last question, with its Yes as conversion.
+    // Row 7: the premium survey upsell after question 31, its click-through as conversion.
+    const upsell = within(sheetsRow("Premium survey upsell")).getAllByRole("cell");
+    expect(upsell[0]!.textContent).toContain("After #31");
+    expect(upsell[0]!.textContent).toContain("11001");
+    expect(upsell[1]!.textContent).toBe("120");
+    expect(upsell[2]!.textContent).toBe("5.0%");
+    expect(upsell[4]!.textContent).toBe("15.0%18 clicks");
+    // Row 8: the opt-in's miss-out sheet, after the last question, with its Yes as conversion.
     const missOut = within(sheetsRow("Opt-in · Sure you want to miss out?")).getAllByRole("cell");
     expect(missOut[0]!.textContent).toContain(`After #${newOrder.length}`);
     expect(missOut[0]!.textContent).toContain("16015");
@@ -199,10 +208,11 @@ describe("the Sheets section (Mark, 17 Nov 2026)", () => {
     render(<ApSurvey />);
     const sheets = within(document.getElementById("sheets")!);
     const tile = (label: string) => sheets.getAllByText(label)[0]!.closest("div")!.textContent!;
-    expect(tile("Sheets in the survey")).toContain("7");
+    expect(tile("Sheets in the survey")).toContain("8");
     expect(tile("Bounce rate")).toContain("2.1%");
     expect(tile("Median time")).toContain("4 s");
-    // Both sheets with something to tap: 1 tick of 36 and 2 Yeses of 20.
+    // The State of Desire and miss-out sheets: 1 tick of 36 and 2 Yeses of 20. The upsell's 18
+    // picks of 120 are its own row's.
     expect(tile("Conversion")).toContain("5.4%");
     expect(tile("Conversion")).toContain("3 clicks");
   });
@@ -234,6 +244,10 @@ describe("the sheets in the question funnel", () => {
     expect(neighbours("science").before).toContain("02004");
     expect(neighbours("trustpilot").before).toContain("03008");
     expect(neighbours("halfway").before).toContain("11003");
+    // The upsell: after 11001, question 31, before 11002.
+    expect(neighbours("upsell").before).toContain("11001");
+    expect(neighbours("upsell").after).toContain("11002");
+    expect(sheetRow("upsell")!.textContent).toContain("Conversion 15.0%");
     expect(neighbours("desire").before).toContain("16005");
     expect(neighbours("reportMap").before).toContain("16017");
     // The miss-out sheet: after the opt-in, the funnel's last row.
@@ -275,10 +289,11 @@ describe("the sheets in the question funnel", () => {
     const pins = [...charts.querySelectorAll("[data-sheet]")].map((p) =>
       p.getAttribute("data-sheet")
     );
-    expect(pins).toEqual([
-      ...["science", "trustpilot", "expert", "halfway", "desire", "reportMap", "missOut"],
-      ...["science", "trustpilot", "expert", "halfway", "desire", "reportMap", "missOut"],
-    ]);
+    const inOrder = [
+      ...["science", "trustpilot", "expert", "upsell", "halfway", "desire", "reportMap"],
+      "missOut",
+    ];
+    expect(pins).toEqual([...inOrder, ...inOrder]);
     // Mark's board: the section says where the sheets are, and the key names them as between
     // questions (the expert's opens before its question, so not "after").
     expect(charts.textContent).toContain(
@@ -310,7 +325,7 @@ describe("the sheets where the figures around them can't follow (review, 21 Nov 
       )
     ).toBeTruthy();
     // The Sheets section still has them.
-    expect(within(sheetsTable()).getAllByRole("row")).toHaveLength(8);
+    expect(within(sheetsTable()).getAllByRole("row")).toHaveLength(9);
   });
 
   it("says which order's runs the Sheets section counts, and follows the funnel's pick", () => {
@@ -590,7 +605,8 @@ describe("the CSV (every table on the page is in it)", () => {
       "4 · Halfway · profile filling in (taken out on 26 Nov)",
       "5 · State of Desire report promo",
       "6 · How to read your report",
-      "7 · Opt-in · Sure you want to miss out?",
+      "7 · Premium survey upsell",
+      "8 · Opt-in · Sure you want to miss out?",
       "All sheets",
     ]);
     expect(fresh.rows[3]!.values).toEqual([
@@ -601,9 +617,11 @@ describe("the CSV (every table on the page is in it)", () => {
       null,
       null,
     ]);
-    // Only the State of Desire sheet has something to tap: its conversion and clicks.
+    // The State of Desire sheet's tick: its conversion and clicks.
     expect(fresh.rows[4]!.values.slice(4)).toEqual([1 / 36, 1]);
-    expect(fresh.rows[6]!.values).toEqual([
+    // The upsell's click-through: premium picked when Next was pressed.
+    expect(fresh.rows[6]!.values).toEqual([`After #31 · 11001`, 120, 6 / 120, 9100, 18 / 120, 18]);
+    expect(fresh.rows[7]!.values).toEqual([
       `After #${newOrder.length} · 16015`,
       20,
       0,
@@ -612,15 +630,24 @@ describe("the CSV (every table on the page is in it)", () => {
       2,
     ]);
     // The tiles: every sheet together.
-    expect(fresh.rows[7]).toEqual({
+    expect(fresh.rows[8]).toEqual({
       label: "All sheets",
-      // The Conversion tile too: 1 tick of 36 and 2 Yeses of 20.
+      // The Conversion tile too: 1 tick of 36 and 2 Yeses of 20, not the upsell's picks.
       values: [null, 331, 7 / 331, 4129, 3 / 56, 3],
     });
     expect(fresh.rows[2]!.values[0]).toBe(`Before #${newOrder.indexOf("01005") + 1} · 01005`);
 
     const old = csvTable("Sheets · old order")!;
-    expect(old.rows[6]!.values.slice(1)).toEqual([21, 0, 2088, 3 / 21, 3]);
+    expect(old.rows[7]!.values.slice(1)).toEqual([21, 0, 2088, 3 / 21, 3]);
+    // The old order asks 11001 one question earlier; its runs here never met the upsell.
+    expect(old.rows[6]!.values).toEqual([
+      `After #${oldOrder.indexOf("11001") + 1} · 11001`,
+      0,
+      null,
+      null,
+      null,
+      0,
+    ]);
     // The old order asks 01005 too early for the expert's sheet, and its runs never met it.
     expect(old.rows[2]!.values).toEqual(["Not in this order", 0, null, null, null, null]);
     expect(old.rows[3]!.values.slice(0, 4)).toEqual([

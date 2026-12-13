@@ -57,7 +57,8 @@ vi.mock("@features/survey/ui/hooks/useUtmCapture", () => ({
 
 import { surveyQuestions } from "@/data/survey-data";
 import SurveyEngine from "@features/survey/ui/SurveyEngine";
-import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import { askedScreens, orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import { trackSurveySheetClosed } from "@features/analytics/client";
 import { SURVEY_SESSION_KEY } from "@features/survey/ui/hooks/surveySession";
 import { optInLabels } from "@features/survey/survey2/details";
 
@@ -401,6 +402,65 @@ describe("Survey 2.0's report map", () => {
       await screen.findByRole("heading", { name: SCREENS[at("17002") + 1]!.question })
     ).toBeTruthy();
     expect(screen.queryByText(/3 questions left/)).toBeNull();
+  });
+});
+
+// Mark's card "Upsell Survey Instruments" (9 Dec 2026): the premium survey upsell halfway, where
+// the counter reads 31/62, with each survey's own minutes: after 14021 in Survey 2.0, after 11001
+// in the classic survey's new order.
+describe("the premium survey upsell at question 31 of 62", () => {
+  const CLASSIC = askedScreens(surveyQuestions, "variant", []);
+  const PREMIUM = { name: "Upgrade to premium survey €1.99" };
+  const resumeOn = (index: number, answers: Record<string, unknown>, orderArm: string) =>
+    localStorage.setItem(
+      "loveiq-survey-answers",
+      JSON.stringify({
+        answers,
+        currentIndex: index,
+        startedAt: new Date().toISOString(),
+        prefilled: [],
+        orderArm,
+      })
+    );
+  const upsell = () =>
+    screen.findByRole("dialog", { name: "Want a deeper survey and a more complete report?" });
+  /** Past the screen's guard against taps that land as it opens. */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+  const engine = () =>
+    render(
+      <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["upsell"]} />
+    );
+
+  it("opens after 14021 in Survey 2.0 at 31/62, ~5 min left; premium and Next carry on", async () => {
+    vi.mocked(trackSurveySheetClosed).mockClear();
+    resumeOn(at("14021"), { "14021": 4 }, "survey2");
+    engine();
+    fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
+    const sheet = await upsell();
+    expect(within(sheet).getByText("31/62")).toBeTruthy();
+    expect(within(sheet).getByText("~5 min")).toBeTruthy();
+
+    await settle();
+    fireEvent.click(within(sheet).getByRole("radio", PREMIUM));
+    fireEvent.click(within(sheet).getByRole("button", { name: /^next$/i }));
+    expect(
+      await screen.findByRole("heading", { name: SCREENS[at("14021") + 1]!.question })
+    ).toBeTruthy();
+    expect(vi.mocked(trackSurveySheetClosed)).toHaveBeenCalledWith(
+      { sheet: "upsell", question_id: "14021" },
+      expect.objectContaining({ via: "keep_going", ticked: true })
+    );
+  });
+
+  it("opens after 11001 in the classic survey's new order at 31/62, ~8 min left", async () => {
+    const index = CLASSIC.findIndex((q) => q.qId === "11001");
+    expect(index + 1).toBe(31);
+    resumeOn(index, { "11001": CLASSIC[index]!.options[0] }, "variant");
+    engine();
+    fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
+    const sheet = await upsell();
+    expect(within(sheet).getByText("31/62")).toBeTruthy();
+    expect(within(sheet).getByText("~8 min")).toBeTruthy();
   });
 });
 

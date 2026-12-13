@@ -1007,8 +1007,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
    * saved, with "Continue where I left off" and "Go back to main page" (the page a
    * pay-to-start buyer paid on, else the homepage). Back from Marcus's review of 20.10.
    */
-  const handlePause = useCallback(() => {
-    if (openSheetRef.current) return; // the sheet covers Pause
+  const pauseRun = useCallback(() => {
     cancelBackFallback(); // it would move the question under the dialog
     cancelAutoAdvance();
     savePartial();
@@ -1026,6 +1025,14 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     cancelBackFallback,
     cancelAutoAdvance,
   ]);
+  const handlePause = useCallback(() => {
+    if (openSheetRef.current) return; // the sheet covers the question's Pause
+    pauseRun();
+  }, [pauseRun]);
+  // The upsell's own Pause: the dialog opens over the screen, which stays open under it, and no
+  // close is sent. "Continue where I left off" is the screen again; leaving from the dialog
+  // leaves the sheet open, which AP counts as a bounce, as it does any reader who goes from it.
+  const handleSheetPause = pauseRun;
 
   const handleResumeFromPause = useCallback(() => {
     setShowPauseModal(false);
@@ -1615,6 +1622,11 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
             minutesLeft={minutesLeft(currentIndex + 1, totalQuestions, totalMinutes)}
             progressIndex={currentIndex}
             total={totalQuestions}
+            totalMinutes={totalMinutes}
+            autoAdvance={autoAdvance}
+            onToggleAutoAdvance={toggleAutoAdvance}
+            onSheetPause={handleSheetPause}
+            paused={showPauseModal}
             onKeepGoing={handleSheetKeepGoing}
             onDismiss={handleSheetDismiss}
             onMapPrevious={handleSheetPrevious}

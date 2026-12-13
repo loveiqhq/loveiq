@@ -953,7 +953,8 @@ const SHEETS = `-- The sheets between the survey's questions, for the runs begun
 -- the old one; 'survey2' Survey 2.0's screens, behind its switch): per sheet, the people it
 -- opened for, those who left the survey with it open (never closed it, answered or finished
 -- nothing after it opened, 30 minutes since), those who closed it, how long it was open (median,
--- ms) and its taps (the State of Desire sheet's box ticked, the miss-out sheet's Yes). The
+-- ms) and its taps (the State of Desire sheet's box ticked, the upsell's premium survey picked
+-- when Next was pressed, the miss-out sheet's Yes). The
 -- opt-in's miss-out sheet is 'missOut': its own events; its time open is its ms_open from 25 Nov
 -- 2026, before then the time between its two events. A run's order: it answered 03011 before
 -- 01005 (new) or 01005 first (old); Survey 2.0's answered 10003 before the name question
@@ -1027,7 +1028,7 @@ SELECT * FROM (
          countIf(ticked = 1) AS ticked
   FROM seen WHERE run_order != '' GROUP BY run_order
 )
-LIMIT 30`;
+LIMIT 60`;
 
 const SHEET_EVENTS: FieldDef["tables"] = [
   {
@@ -1038,12 +1039,12 @@ const SHEET_EVENTS: FieldDef["tables"] = [
     filters:
       "Period, by when the run began (Berlin days), as the question funnel counts; the order picked above, from whether the run answered 03011 or 01005 first. Nothing else: the sheets are read from PostHog, while the page's other filters narrow the survey runs in our database.",
     watch:
-      "PostHog is not consent-gated on the site, so it sees nearly every survey run; a browser that blocks it is missing. The miss-out sheet went live on 16 Nov 2026, Mark's six on 17 Nov (the expert's and State of Desire's on 18 Nov).",
+      "PostHog is not consent-gated on the site, so it sees nearly every survey run; a browser that blocks it is missing. The miss-out sheet went live on 16 Nov 2026, Mark's six on 17 Nov (the expert's and State of Desire's on 18 Nov). The premium survey upsell goes live at its switch-on, planned for 15 Dec 2026.",
   },
 ];
 
 const SHEET_PEOPLE =
-  "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
+  "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the premium survey upsell's, planned for 15 Dec; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
 
 /** The Survey 2.0 test's switch-on, as the cards write it ("28 Nov 2026, 18:01") and in SQL. */
 const S2_SWITCH = new Date(SURVEY_2_TEST_START).toLocaleString("en-GB", {
@@ -1633,7 +1634,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
 
   "survey.sheets": {
     label: "Sheets",
-    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the halfway card, the State of Desire promo, the report map and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch.",
+    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the halfway card, the State of Desire promo, the report map, the premium survey upsell and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch.",
     stat: "Count",
     per: "per person a sheet opened for",
     formula: {
@@ -1652,14 +1653,14 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
   },
   "survey.sheetsOn": {
     label: "Sheets in the survey",
-    what: "How many of the seven sheets are on now, so a survey run meets them: Mark's six by their switches, and the miss-out sheet, which has no switch and is always on.",
+    what: "How many of the eight sheets are on now, so a survey run meets them: the survey's seven by their switches, and the miss-out sheet, which has no switch and is always on.",
     stat: "Count",
     per: "per sheet, now",
     formula: {
       num: "Sheets whose switch is on, plus the miss-out sheet; the halfway sheet only while Mark's €1.99 page test's switch is on and Choose your price's is off, the report map only while Choose your price's switch is on",
     },
     caveat:
-      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map) never opens for someone who paid before the survey. The halfway sheet has been out of the survey since 25 Nov 2026, whatever its switch says. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells the reader they choose their price, so it opens only while Choose your price is on, for every reader. Before it, the map named €1.99 and only readers of the €1.99 page met it. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
+      "Now, whatever the range. A sheet with a price (halfway, State of Desire, report map, premium survey upsell) never opens for someone who paid before the survey. The halfway sheet has been out of the survey since 25 Nov 2026, whatever its switch says. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells the reader they choose their price, so it opens only while Choose your price is on, for every reader. Before it, the map named €1.99 and only readers of the €1.99 page met it. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
     tables: [
       {
         source: "production",
@@ -1677,7 +1678,8 @@ SELECT key, enabled, updated_at
   FROM system_flags
  WHERE key IN ('survey_sheet_science', 'survey_sheet_trustpilot', 'survey_sheet_expert',
                'survey_sheet_halfway', 'survey_sheet_desire', 'survey_sheet_report_map',
-               'report_gate_archetype_reveal', 'report_gate_choose_price')
+               'survey_sheet_upsell', 'report_gate_archetype_reveal',
+               'report_gate_choose_price')
  ORDER BY key;`,
     },
     related: ["survey.sheets"],
@@ -1727,16 +1729,16 @@ SELECT key, enabled, updated_at
   },
   "survey.sheetConversion": {
     label: "Conversion",
-    what: "For a sheet with something to tap, the share of the people it opened for who tapped it, with how many did. Two have one: the State of Desire sheet's “Email me a 5€ off code” box and the miss-out sheet's “Yes, I want to keep learning”. The tile is both together.",
+    what: "For a sheet with something to tap, the share of the people it opened for who tapped it, with how many did. Three have one: the State of Desire sheet's “Email me a 5€ off code” box, the premium survey upsell's “Upgrade to premium survey” (its click-through: picked, then Next) and the miss-out sheet's “Yes, I want to keep learning”. The tile is the State of Desire and miss-out sheets together. The upsell's conversion is on its own row: nothing is sold there, and with its readers in it the tile would mostly show the upsell.",
     good: "up",
     stat: "Share",
     per: "per person the sheet opened for",
     formula: {
-      num: "Closed it with its box ticked, or tapped Yes on the miss-out sheet",
-      den: "People it opened for (the tile: both sheets' people)",
+      num: "Closed it with its box ticked, pressed Next with the premium survey picked, or tapped Yes on the miss-out sheet",
+      den: "People it opened for (the tile: the State of Desire and miss-out sheets' people)",
       mult: "× 100",
     },
-    caveat: `The tick is read when the sheet closes; someone who ticked it and left with it open isn't counted. A Yes given on the opt-in after closing the miss-out sheet another way is filed under the sheet's consent version in our database, but isn't a tap on the sheet. ${SHEET_PEOPLE}`,
+    caveat: `The tick is read when the sheet closes; someone who ticked it and left with it open isn't counted. The upsell's pick is read when Next is pressed: a pick left by Previous, Back or leaving the survey isn't counted. A Yes given on the opt-in after closing the miss-out sheet another way is filed under the sheet's consent version in our database, but isn't a tap on the sheet. ${SHEET_PEOPLE}`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: ["survey.sheetSaw", "survey.sheets"],
