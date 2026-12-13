@@ -69,6 +69,13 @@ const BODY = z.discriminatedUnion("action", [
 const MAX_BODY_BYTES = 2_000_000;
 const STALE =
   "Someone saved or published this coach since you opened it. Reload to see their changes first.";
+/** Any other failure, in the words of what the editor did. */
+const FAILED = {
+  save: "Unable to save. Try again.",
+  publish: "Unable to publish. Try again.",
+  restore: "Unable to restore. Try again.",
+  "new-coach": "Unable to set up the coach. Try again.",
+} as const;
 
 export async function POST(request: Request) {
   if (!(await verifyCsrfToken(request))) {
@@ -142,6 +149,6 @@ export async function POST(request: Request) {
     return NextResponse.json(out, { headers: NO_STORE });
   } catch (err) {
     logger.error({ err, action: body.action }, "AP coach studio write failed");
-    return NextResponse.json({ error: "Unable to save. Try again." }, { status: 500 });
+    return NextResponse.json({ error: FAILED[body.action] }, { status: 500 });
   }
 }

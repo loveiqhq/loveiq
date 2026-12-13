@@ -11,6 +11,13 @@ import logger from "@shared/observability/logger";
 export const dynamic = "force-dynamic";
 
 /**
+ * The database AP reads, by the stage whose settings this server runs with: DEPLOY_ENV sits with
+ * the database's address in each stage's settings (/loveiq/<stage>/app/). Without one (a laptop)
+ * it isn't named, rather than called production (13 Dec 2026: staging's data read as "Production").
+ */
+const DATABASES: Record<string, string> = { production: "Production", staging: "Staging" };
+
+/**
  * The sidebar's footer: who is signed in, and how fresh Google Analytics and PostHog are; the
  * team's own PostHog visits, which the info cards write into their PostHog queries; and the line
  * every page shows when the registry or a switch no longer matches what AP's pages assume.
@@ -39,7 +46,10 @@ export async function GET(request: Request) {
       {
         email: admin.email,
         role: admin.role,
-        production: { ok: db },
+        database: {
+          name: DATABASES[process.env.DEPLOY_ENV?.trim().toLowerCase() ?? ""] ?? "Database",
+          ok: db,
+        },
         ga4: { lastDay: gaDay },
         // Reachable but quiet (no event in two days) is not the same as unreachable.
         posthog: ph.ok

@@ -197,10 +197,10 @@ export default function ApSidebar({ onNavigate }: { onNavigate?: () => void }) {
       <div className="mt-auto flex flex-col gap-2.5 border-t border-ap-line bg-white px-2.5 pt-3.5 text-xs text-ap-body lg:sticky lg:bottom-0 lg:pb-3">
         {statusError && <span className="text-ap-bad-ink">Status unavailable: {statusError}</span>}
         <span className="flex items-center gap-2">
-          <Dot health={status ? (status.production.ok ? "ok" : "down") : null} />
-          Production ·{" "}
+          <Dot health={status ? (status.database.ok ? "ok" : "down") : null} />
+          {status?.database.name ?? "Database"} ·{" "}
           {status
-            ? status.production.ok
+            ? status.database.ok
               ? "live"
               : "not reachable"
             : statusError

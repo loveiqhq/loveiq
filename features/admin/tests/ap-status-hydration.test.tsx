@@ -14,7 +14,8 @@ const mode = vi.hoisted(() => ({ server: true }));
 const STATUS = {
   email: "mb@loveiq.org",
   role: "admin",
-  production: { ok: true },
+  // What the server reads (staging's database here): never assumed to be production.
+  database: { name: "Staging", ok: true },
   ga4: { lastDay: "2026-12-12" },
   posthog: { ok: true, lastEvent: null },
   stale: "AP may be out of date: a switch changed.",
@@ -68,6 +69,7 @@ it("hydrates the sidebar and the stale line as the server drew them, then shows 
   });
   expect(errors).toEqual([]);
   expect(box.textContent).toContain("Signed in as mb@loveiq.org · Admin");
-  expect(box.textContent).toContain("Production · live");
+  expect(box.textContent).toContain("Staging · live");
+  expect(box.textContent).not.toContain("Production · live");
   expect(box.textContent).toContain("AP may be out of date: a switch changed.");
 });

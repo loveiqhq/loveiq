@@ -8,7 +8,8 @@ import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 export interface ApStatus {
   email: string;
   role: string;
-  production: { ok: boolean };
+  /** The database AP reads ("Production", "Staging", or "Database" when the server can't say). */
+  database: { name: string; ok: boolean };
   ga4: { lastDay: string | null };
   posthog: { ok: boolean; lastEvent: string | null };
   /**

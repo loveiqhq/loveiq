@@ -1,10 +1,15 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * AP › AI coach › Coach studio (board 09): editors save a coach's settings as a draft, publish it
  * as the version Mira reads, and bring older versions back. Against a stand-in for the
- * mira_coach_config table and its two functions (migration 20261201090000), which refuse a save
- * or publish from a screen that is out of date (40001) or a publish with no draft (P0002).
+ * mira_coach_config table and its two functions (migrations 20261201090000 and 20261213224500),
+ * answered as PostgREST answers them: a save or publish from a screen that is out of date is
+ * refused with PT409 (HTTP 409), and a publish with no draft from a screen that had none with
+ * P0002 (HTTP 500).
  */
 type Row = {
   coach: string;
@@ -17,15 +22,17 @@ type Row = {
   published_by: string | null;
   published_at: string | null;
 };
-const db = vi.hoisted(() => ({ rows: [] as Row[], tick: 0 }));
+const db = vi.hoisted(() => ({ rows: [] as Row[], tick: 0, down: false }));
 const stamp = () => new Date(Date.UTC(2026, 11, 1, 10, 0, db.tick++)).toISOString();
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
+/** The screen's draft (its saved time; null: it opened none) must still be the coach's draft. */
+const outOfDate = (draft: Row | undefined, expected: unknown) =>
+  draft ? draft.saved_at !== expected : expected != null;
+
 function saveDraft(b: Record<string, unknown>) {
   const draft = db.rows.find((r) => r.coach === b.p_coach && r.status === "draft");
-  if (b.p_expected_saved_at && draft?.saved_at !== b.p_expected_saved_at) {
-    return reply({ code: "40001" }, 400);
-  }
+  if (outOfDate(draft, b.p_expected_saved_at)) return reply({ code: "PT409" }, 409);
   if (draft) {
     Object.assign(draft, { config: b.p_config, saved_by: b.p_by, saved_at: stamp() });
     return reply({ version: draft.version, saved_at: draft.saved_at });
@@ -48,10 +55,8 @@ function saveDraft(b: Record<string, unknown>) {
 
 function publish(b: Record<string, unknown>) {
   const draft = db.rows.find((r) => r.coach === b.p_coach && r.status === "draft");
-  if (!draft) return reply({ code: "P0002" }, 400);
-  if (b.p_expected_saved_at && draft.saved_at !== b.p_expected_saved_at) {
-    return reply({ code: "40001" }, 400);
-  }
+  if (outOfDate(draft, b.p_expected_saved_at)) return reply({ code: "PT409" }, 409);
+  if (!draft) return reply({ code: "P0002" }, 500);
   for (const r of db.rows)
     if (r.coach === b.p_coach && r.status === "published") r.status = "archived";
   Object.assign(draft, {
@@ -91,6 +96,7 @@ vi.mock("@features/admin/server/auth", () => ({
 }));
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: vi.fn(async (path: string, init: { method?: string; body?: string } = {}) => {
+    if (db.down) return reply({ code: "XX000", message: "the database is down" }, 500);
     if (path === "/rest/v1/rpc/mira_save_coach_draft") return saveDraft(JSON.parse(init.body!));
     if (path === "/rest/v1/rpc/mira_publish_coach_config") return publish(JSON.parse(init.body!));
     return table(path);
@@ -114,6 +120,8 @@ import type { CoachConfig } from "@features/mira/coach-config/schema";
 import { resetCoachConfigCache } from "@features/mira/server/coach-config";
 
 const URL_BASE = "http://localhost/api/admin/ap/mira/studio";
+const STALE =
+  "Someone saved or published this coach since you opened it. Reload to see their changes first.";
 const get = async (coach = "mira") => {
   const res = await GET(new Request(`${URL_BASE}?coach=${coach}`));
   return { status: res.status, body: (await res.json()) as StudioState };
@@ -132,6 +140,7 @@ const post = async (body: unknown, url = URL_BASE, handler = POST) => {
 beforeEach(() => {
   db.rows = [];
   db.tick = 0;
+  db.down = false;
   resetCoachConfigCache();
   askModel.mockReset();
   mockVerifyAdminSession.mockResolvedValue({ email: "staff@loveiq.org", role: "editor" });
@@ -214,18 +223,99 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
     expect(nothing.status).toBe(409);
   });
 
-  it("publishes each version as the next number and brings an older one back as the draft", async () => {
+  it("refuses a save from a screen opened with no draft once someone saved one (13 Dec 2026)", async () => {
+    // Two editors open the coach with nothing saved. The second to save must not overwrite the
+    // first one's draft, which the screen never showed.
     const first = bundledCoachConfig();
-    first.model.longestReply = 150;
-    await post({ action: "save", coach: "mira", config: first, expectedSavedAt: null });
-    await post({ action: "publish", coach: "mira", expectedSavedAt: null });
-    await post({
+    first.identity.openingMessage = "The first editor's opening";
+    const saved = await post({
+      action: "save",
+      coach: "mira",
+      config: first,
+      expectedSavedAt: null,
+    });
+    expect(saved.status).toBe(200);
+    const late = await post({
       action: "save",
       coach: "mira",
       config: bundledCoachConfig(),
       expectedSavedAt: null,
     });
-    const second = await post({ action: "publish", coach: "mira", expectedSavedAt: null });
+    expect(late).toEqual({ status: 409, body: { error: STALE } });
+    expect((await get()).body.config.identity.openingMessage).toBe("The first editor's opening");
+  });
+
+  it("refuses a publish from a screen that is out of date, in the same words (13 Dec 2026)", async () => {
+    const saved = await post({
+      action: "save",
+      coach: "mira",
+      config: bundledCoachConfig(),
+      expectedSavedAt: null,
+    });
+    const opened = String(saved.body.savedAt);
+    // Someone saves over the draft this screen opened: its publish is refused, nothing goes live.
+    await post({
+      action: "save",
+      coach: "mira",
+      config: bundledCoachConfig(),
+      expectedSavedAt: opened,
+    });
+    const stale = await post({ action: "publish", coach: "mira", expectedSavedAt: opened });
+    expect(stale).toEqual({ status: 409, body: { error: STALE } });
+    expect((await get()).body.published).toBeNull();
+    // Someone publishes the draft this screen opened: out of date too, not "no changes".
+    const now = (await get()).body.draft!.savedAt;
+    expect((await post({ action: "publish", coach: "mira", expectedSavedAt: now })).status).toBe(
+      200
+    );
+    const again = await post({ action: "publish", coach: "mira", expectedSavedAt: now });
+    expect(again).toEqual({ status: 409, body: { error: STALE } });
+    // A screen that opened no draft, with none there: nothing to publish.
+    const none = await post({ action: "publish", coach: "mira", expectedSavedAt: null });
+    expect(none).toEqual({ status: 409, body: { error: "There are no changes to publish." } });
+  });
+
+  it("names what failed when the database can't do a write (13 Dec 2026)", async () => {
+    db.down = true;
+    const tries = [
+      [
+        { action: "save", coach: "mira", config: bundledCoachConfig(), expectedSavedAt: null },
+        "Unable to save. Try again.",
+      ],
+      [
+        { action: "publish", coach: "mira", expectedSavedAt: null },
+        "Unable to publish. Try again.",
+      ],
+      [
+        { action: "restore", coach: "mira", version: 1, expectedSavedAt: null },
+        "Unable to restore. Try again.",
+      ],
+      [
+        { action: "new-coach", coach: "nora", name: "Nora", challenge: "Shame" },
+        "Unable to set up the coach. Try again.",
+      ],
+    ] as const;
+    for (const [body, error] of tries) {
+      expect(await post(body)).toEqual({ status: 500, body: { error } });
+    }
+  });
+
+  it("publishes each version as the next number and brings an older one back as the draft", async () => {
+    const first = bundledCoachConfig();
+    first.model.longestReply = 150;
+    const one = await post({ action: "save", coach: "mira", config: first, expectedSavedAt: null });
+    await post({ action: "publish", coach: "mira", expectedSavedAt: one.body.savedAt });
+    const two = await post({
+      action: "save",
+      coach: "mira",
+      config: bundledCoachConfig(),
+      expectedSavedAt: null,
+    });
+    const second = await post({
+      action: "publish",
+      coach: "mira",
+      expectedSavedAt: two.body.savedAt,
+    });
     expect(second.body).toMatchObject({ version: 2 });
     expect((await get()).body.versions.map((v) => [v.version, v.status])).toEqual([
       [2, "published"],
@@ -317,13 +407,13 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
       challenge: start.config.identity.challenge,
     });
     // A draft beside a published version: the list follows the draft, as the studio opens it.
-    await post({
+    const saved = await post({
       action: "save",
       coach: "mira",
       config: bundledCoachConfig(),
       expectedSavedAt: null,
     });
-    await post({ action: "publish", coach: "mira", expectedSavedAt: null });
+    await post({ action: "publish", coach: "mira", expectedSavedAt: saved.body.savedAt });
     const renamed = bundledCoachConfig();
     renamed.identity.challenge = "Feeling at home in your body";
     await post({ action: "save", coach: "mira", config: renamed, expectedSavedAt: null });
@@ -367,5 +457,35 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
     const sent = askModel.mock.calls[0]![2] as Array<{ role: string; content: string }>;
     expect(sent[0]).toEqual({ role: "user", content: "turn 1" });
     expect(sent).toHaveLength(15);
+  });
+});
+
+/** A function's text, without its comments, in the last migration that defines it. */
+function latestDefinition(fn: string): string {
+  const re = new RegExp(
+    `CREATE OR REPLACE FUNCTION public\\.${fn}\\([\\s\\S]*?\\$\\$[\\s\\S]*?\\$\\$;`
+  );
+  const dir = "supabase/migrations";
+  const file = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .reverse()
+    .find((f) => re.test(readFileSync(join(dir, f), "utf8")));
+  expect(file, fn).toBeDefined();
+  return re.exec(readFileSync(join(dir, file!), "utf8"))![0].replace(/--[^\n]*/g, "");
+}
+
+describe("the studio's two database functions (13 Dec 2026)", () => {
+  it("go on only while the draft is the one the screen opened, a screen with none included", () => {
+    for (const fn of ["mira_save_coach_draft", "mira_publish_coach_config"]) {
+      const sql = latestDefinition(fn);
+      // A NULL saved time skipped the check: an editor who opened no draft overwrote one.
+      expect(sql, fn).not.toMatch(/p_expected_saved_at\s+IS\s+NOT\s+NULL\s+AND/i);
+      expect(sql, fn).toMatch(/d\.saved_at\s+IS\s+DISTINCT\s+FROM\s+p_expected_saved_at/i);
+    }
+    // The screen had a draft, and there is none: someone published it, so it is out of date.
+    expect(latestDefinition("mira_publish_coach_config")).toMatch(
+      /IF NOT FOUND THEN\s+IF p_expected_saved_at IS NOT NULL THEN\s+RAISE EXCEPTION '[^']+' USING ERRCODE = 'PT409';/
+    );
   });
 });

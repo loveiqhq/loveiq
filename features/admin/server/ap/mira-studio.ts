@@ -3,7 +3,8 @@
  * team edits a coach's settings as a draft, publishes the draft as the version Mira reads
  * (features/mira/server/coach-config.ts), and can bring an older version back into the draft.
  * One row per version in mira_coach_config (migration 20261201090000); saving and publishing go
- * through its two functions, which refuse to overwrite what someone else saved in between.
+ * through its two functions, which refuse to overwrite what someone else saved in between
+ * (PT409, which PostgREST answers with 409 at once; migration 20261213224500).
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { COACHES } from "@features/mira/content/coaches";
@@ -219,7 +220,7 @@ export async function saveDraft(
   });
   if (out.ok)
     return { ok: true, version: Number(out.data.version), savedAt: String(out.data.saved_at) };
-  if (out.code === "40001") return { ok: false, reason: "stale" };
+  if (out.code === "PT409") return { ok: false, reason: "stale" };
   throw new Error(`coach studio save failed (${out.status} ${out.code})`);
 }
 
@@ -244,7 +245,7 @@ export async function publishDraft(
       publishedAt: String(out.data.published_at),
     };
   }
-  if (out.code === "40001") return { ok: false, reason: "stale" };
+  if (out.code === "PT409") return { ok: false, reason: "stale" };
   if (out.code === "P0002") return { ok: false, reason: "no-draft" };
   throw new Error(`coach studio publish failed (${out.status} ${out.code})`);
 }
