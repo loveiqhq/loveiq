@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buildCatalog } from "@features/admin/server/ap/catalog";
+import { visitSource } from "@features/admin/server/ap/facts";
 import { isExported } from "@features/admin/server/team-export";
 import { fillRange } from "@features/admin/ui/ap/field-info";
 import { FIELDS } from "@features/admin/ui/ap/fields";
@@ -170,5 +171,28 @@ describe("Funnel and paywall's cards (review, 23 Nov 2026)", () => {
       if (key === "pts.weeks") expect(card.caveat).not.toContain("1–22 Oct");
       else expect(card.caveat, key).toContain("read over 1–22 Oct 2026 whatever the range");
     }
+  });
+});
+
+// Round 4's numbers check (13 Dec 2026): the card filed utm_source=loveiq_email under Referral.
+describe("Visitors per source's card (assessment.src-visitors)", () => {
+  it("sorts each tagged visit as the page's visitSource does, loveiq_email under Email", () => {
+    const text = FIELDS["assessment.src-visitors"]!.query.text;
+    const tagged = /tagged as \(([\s\S]*?)\n\),/.exec(text)![1]!;
+    const lists = [...tagged.matchAll(/in \(([^)]*)\) then '([^']+)'/g)].map(
+      ([, names, label]) => ({
+        label: label!,
+        names: names!.split(",").map((s) => s.trim().replace(/^'|'$/g, "")),
+      })
+    );
+    const want: Record<string, string> = {
+      "AI assistants": "ai",
+      Email: "email",
+      Social: "social",
+    };
+    expect(lists.map((l) => l.label)).toEqual(["AI assistants", "Email", "Social"]);
+    for (const { label, names } of lists)
+      for (const n of names) expect(visitSource(n), `${label}: ${n}`).toBe(want[label]);
+    expect(lists.find((l) => l.label === "Email")!.names).toContain("loveiq_email");
   });
 });
