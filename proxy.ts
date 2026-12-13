@@ -257,8 +257,10 @@ export function shouldCountSurveyView(request: NextRequest): boolean {
  * Facebook, TikTok, which name no Safari), so its iOS version decides. Elsewhere only Safari is.
  */
 function isWebKitBefore164(ua: string): boolean {
-  const ios = /\((?:iPhone|iPad|iPod)\b[^)]*\bOS (\d+)(?:_(\d+))?/.exec(ua);
-  if (ios) return Number(ios[1]) * 100 + Number(ios[2] ?? 0) < 1604;
+  if (/\((?:iPhone|iPad|iPod);/.test(ua)) {
+    const ios = / OS (\d+)_(\d+)/.exec(ua);
+    return ios !== null && Number(ios[1]) * 100 + Number(ios[2]) < 1604;
+  }
   if (/Chrome|CriOS|FxiOS|EdgiOS|Edg/.test(ua)) return false;
   const v = /Version\/(\d+)\.?(\d*).*Safari/.exec(ua);
   return v !== null && Number(v[1]) * 100 + Number(v[2]) < 1604;
