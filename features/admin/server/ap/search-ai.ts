@@ -415,7 +415,11 @@ export function buildSearchAi(input: {
   };
 }
 
-/** The Search Console rows (search_console_daily) summed per search, position weighted. */
+/**
+ * Search Console's rows per day and search (search_console_query_daily) summed per search, the
+ * position weighted by times shown. Never the rows per page (search_console_daily): a search that
+ * showed two of our pages is counted once per page there, its position each page's own.
+ */
 export function gscQueries(rows: Array<Record<string, unknown>>): GscQueryRow[] {
   const by = new Map<string, { clicks: number; impressions: number; at: number }>();
   for (const r of rows) {

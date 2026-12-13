@@ -640,7 +640,7 @@ const ROBOT_TABLE: FieldTable = {
 
 const GSC_TABLE: FieldTable = {
   source: "gsc",
-  table: "search_console_daily",
+  table: "search_console_query_daily",
   columns: "date, query, clicks, impressions, position",
   filters: "None: Search Console is of all of Google Search, so a filter leaves it blank.",
   watch:
@@ -2378,10 +2378,11 @@ SELECT if(extract(url, '^https?://[^/]+(/[^?#]*)') = '', '/', extract(url, '^htt
     tables: [GSC_TABLE],
     query: {
       lang: "SQL",
-      text: `-- Read live from Search Console (searchAnalytics.query), shown here as the catalog's table.
+      text: `-- Read live from Search Console (searchAnalytics.query), shown here as the catalog's table:
+-- per day and search, not per page, so a search that showed two of our pages counts once.
 SELECT query, sum(clicks) AS clicks, sum(impressions) AS impressions,
        round(sum(position * impressions) / nullif(sum(impressions), 0), 1) AS position
-  FROM search_console_daily
+  FROM search_console_query_daily
  WHERE date BETWEEN :from AND :to
  GROUP BY query
  ORDER BY clicks DESC, impressions DESC
