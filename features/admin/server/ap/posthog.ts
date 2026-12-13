@@ -430,13 +430,13 @@ export async function fetchSurveyIntroClicks(
 export const SHEETS_FROM = "2026-11-16";
 
 /**
- * The opt-in's "Sure you want to miss out?" sheet (features/survey/optInSheet.ts): AP's seventh
- * sheet. It has no switch (always on) and its own events, survey_optin_sheet_shown and
- * survey_optin_sheet_closed, whose `outcome` "yes" is its tap.
+ * The opt-in's "Sure you want to miss out?" sheet (features/survey/optInSheet.ts): AP's last
+ * sheet, after the survey's own. It has no switch (always on) and its own events,
+ * survey_optin_sheet_shown and survey_optin_sheet_closed, whose `outcome` "yes" is its tap.
  */
 export const MISS_OUT_SHEET = "missOut";
 
-/** The sheets AP reads: Mark's six (features/survey/surveySheets.ts) and the miss-out sheet. */
+/** The sheets AP reads: the survey's (features/survey/surveySheets.ts) and the miss-out sheet. */
 export type ApSheetId = SurveySheetId | typeof MISS_OUT_SHEET;
 export const AP_SHEET_IDS: readonly ApSheetId[] = [...SURVEY_SHEET_IDS, MISS_OUT_SHEET];
 
@@ -451,6 +451,9 @@ export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
   halfway: "2026-11-17",
   desire: "2026-11-18",
   reportMap: "2026-11-17",
+  // The premium survey upsell: the day it is planned to go live (Tuesday's deploy). Set to the
+  // day its switch went on if that day moves.
+  upsell: "2026-12-15",
   [MISS_OUT_SHEET]: SHEETS_FROM,
 };
 const isApSheetId = (value: unknown): value is ApSheetId =>
@@ -464,13 +467,14 @@ export interface SheetFigures {
   settled: number;
   /** Opened it, never closed it, and 30 minutes have passed: they left the survey on it. */
   leftOpen: number;
-  /** Closed it, by "Keep going", the scrim, a swipe, Esc, Back or the map's Previous. */
+  /** Closed it, by "Keep going", the scrim, a swipe, Esc, Back or a full screen's Previous. */
   closed: number;
   /** How long it stayed open before it was closed, the median over those who closed it. */
   medianMs: number | null;
   /**
-   * Tapped what the sheet offers: the State of Desire sheet's "Email me a 5€ off code" ticked, or
-   * the miss-out sheet's "Yes, I want to keep learning".
+   * Tapped what the sheet offers: the State of Desire sheet's "Email me a 5€ off code" ticked,
+   * the upsell's premium survey picked when Next was pressed, or the miss-out sheet's "Yes, I
+   * want to keep learning".
    */
   ticked: number;
 }
@@ -503,7 +507,8 @@ const NO_SHEET: SheetFigures = {
 /**
  * The sheets between the survey's questions (features/survey/surveySheets.ts), from their own
  * events: survey_sheet_shown when one opens (once per run), survey_sheet_closed when it goes,
- * with how long it was open and, for the State of Desire sheet, whether its box was ticked. The
+ * with how long it was open and `ticked`: for the State of Desire sheet whether its box was
+ * ticked, for the upsell whether premium was picked when Next was pressed. The
  * opt-in's miss-out sheet sends survey_optin_sheet_shown and survey_optin_sheet_closed (with its
  * outcome, "yes" its tap, and its ms_open from 25 Nov 2026; before then its time open is read
  * from the two events' times).
@@ -598,8 +603,10 @@ export async function fetchSurveySheets(
       UNION ALL
       SELECT 'control2', '' AS sheet, ${figures} FROM seen WHERE ${test2}
     )
-    LIMIT 40`;
-  const r = await rows(q, 40);
+    LIMIT 60`;
+  // Four orders, each with a row per sheet and one for all of them: 36 rows with eight sheets.
+  // More than the cap fails the read rather than cutting it short.
+  const r = await rows(q, 60);
   if (!r.ok) return r;
   const empty = (): { bySheet: Array<[ApSheetId, SheetFigures]>; all: SheetFigures } => ({
     bySheet: [],

@@ -24,7 +24,9 @@
  *   email_*                    — the email journeys' switches, one per new or redesigned email
  *                              (20261108230000; read default OFF: features/email-journeys)
  *   survey_sheet_*             — the sheets between survey questions, one per sheet (read
- *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts)
+ *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts;
+ *                              survey_sheet_upsell's row is seeded off, 20261213010000, for the
+ *                              admin switch API)
  *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
  *                              features/survey/server/survey2Switch.ts)
  *   survey_guide_all           — the short guide for every run, each keeping its own consent and
@@ -80,6 +82,8 @@ export type SystemFlagKey =
   | "survey_sheet_halfway"
   | "survey_sheet_desire"
   | "survey_sheet_report_map"
+  // The premium survey upsell at question 31 (Mark's card, 9 Dec 2026): nothing is sold. Off.
+  | "survey_sheet_upsell"
   // Mark's redesigned EUR 1.99 page (12 Nov 2026): the Core Archetype shown on the gate. Off.
   | "report_gate_archetype_reveal"
   // The EUR 1.99 page's price test (24 Nov 2026): half the readers choose their price. Off.

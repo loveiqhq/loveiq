@@ -203,8 +203,11 @@ const SurveyControls: FC<SurveyControlsProps> = ({ onPause, autoAdvance, onToggl
       }
     };
 
+    // Esc closes the tip and nothing else: on the upsell's screen it would also reach the
+    // screen's own Esc (window), which goes back to the question.
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.stopPropagation();
         setIsHelpTooltipOpen(false);
       }
     };
