@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import ContactSection from "@features/about/ui/ContactSection";
 import { track } from "@features/analytics/client";
@@ -151,7 +151,9 @@ describe("Contact form: what happens once it is sent", () => {
     // jsdom lays nothing out, so the message reads as being at the top: above the nav's line.
     await sendMessage();
     const sent = screen.getByRole("status");
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    // The scroll runs in an effect after the message renders: wait for it (CI's slower runner lost
+    // this race, 13 Dec 2026).
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
     expect(scrollIntoView.mock.contexts[0]).toBe(sent);
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
     // Its scroll margin clears the 65 px sticky nav (scroll-mt-20 = 80 px).
@@ -164,7 +166,7 @@ describe("Contact form: what happens once it is sent", () => {
       .spyOn(Element.prototype, "getBoundingClientRect")
       .mockReturnValue({ top: 300, bottom: 600 } as DOMRect);
     await sendMessage();
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" }));
     rect.mockRestore();
   });
 
