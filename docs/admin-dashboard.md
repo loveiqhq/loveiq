@@ -59,7 +59,9 @@ read, Revenue leaves them out and a note under the page says so. Its funnel comp
 the funnels that ran in the range against each other.
 
 From 13 Dec 2026 (`20261213003000`) AP reads four things differently, for every range. A reader's
-device leaves out the price quotes Google's ad crawler made (it opens report links as a computer).
+device leaves out the price quotes Google's ad crawler made (it opens report links as a computer),
+on the Survey page's answers too, and the prices table leaves those quotes out unless the reader
+came back after one.
 A disputed payment is a sale on the day it was paid until the dispute is lost, then a refund in
 full. The visit log's rows referred by our own redirect domains (`REDIRECT_HOSTS` in
 [`referrers.ts`](../features/admin/server/ap/referrers.ts), as `infra/lib/config.ts` lists them)

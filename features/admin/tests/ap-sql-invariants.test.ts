@@ -405,7 +405,11 @@ describe("AP readers' SQL, as 20261213003000 reads", () => {
     return s.slice(open, s.indexOf("$function$", open));
   };
   const facts = body(SQL, "ap_facts");
+  const answers = body(SQL, "ap_question_answers");
   const emails = body(SQL, "ap_emails");
+  // How the crawler's quotes are told: made by the request that records its report session.
+  const MADE_IN_ITS_SESSION =
+    "q.created_date_time BETWEEN rs.started_at - interval '1 minute' AND rs.started_at + interval '1 minute'";
   // The lines of a that b no longer has (each line once, trimmed): what the migration took out.
   const removed = (a: string, b: string) => {
     const left = b.split("\n").map((l) => l.trim());
@@ -421,7 +425,9 @@ describe("AP readers' SQL, as 20261213003000 reads", () => {
 
   it("changes production's bodies only where it means to, and the rollback puts them back", () => {
     expect(body(DOWN, "ap_facts")).toBe(body(LATEST, "ap_facts"));
+    expect(body(DOWN, "ap_question_answers")).toBe(body(LATEST, "ap_question_answers"));
     expect(body(DOWN, "ap_emails")).toBe(body(NEWSLETTER, "ap_emails"));
+    expect(removed(body(LATEST, "ap_question_answers"), answers)).toEqual([]);
     expect(removed(body(LATEST, "ap_facts"), facts).sort()).toEqual(
       [
         "WHERE p.status = 'succeeded' AND coalesce(p.is_test, false) = false",
@@ -441,17 +447,36 @@ describe("AP readers' SQL, as 20261213003000 reads", () => {
   });
 
   it("never reads a quote Google's ad crawler made as the reader's device", () => {
-    // Its quotes join the reminder job's (cron_q), which every device reading leaves out.
+    // Its quotes (crawler_q) join the reminder job's (cron_q), which every device reading leaves out.
+    const crawler = facts.slice(facts.indexOf("crawler_q AS ("), facts.indexOf("cron_q AS ("));
+    expect(crawler).toMatch(
+      /SELECT q\.id\s+FROM report_price_quote q\s+JOIN report_session rs ON rs\.personal_report_id = q\.personal_report_id/
+    );
+    expect(crawler).toContain(`WHERE coalesce(rs.user_agent, '') ~* ${CRAWLERS}`);
+    expect(crawler).toContain(MADE_IN_ITS_SESSION);
     const cron = facts.slice(facts.indexOf("cron_q AS ("), facts.indexOf("visits AS ("));
-    expect(cron).toMatch(
-      /UNION\s+SELECT q\.id\s+FROM report_price_quote q\s+JOIN report_session rs ON rs\.personal_report_id = q\.personal_report_id/
+    expect(cron).toMatch(/UNION\s+SELECT id FROM crawler_q\s+\),\s*$/);
+    // The Survey page's answers read the device the same way.
+    const answersCron = answers.slice(
+      answers.indexOf("cron_q AS ("),
+      answers.indexOf("SELECT json_build_object(")
     );
-    expect(cron).toContain(`WHERE coalesce(rs.user_agent, '') ~* ${CRAWLERS}`);
-    expect(cron).toContain(
-      "q.created_date_time BETWEEN rs.started_at - interval '1 minute' AND rs.started_at + interval '1 minute'"
-    );
+    expect(answersCron).toContain(`AND coalesce(rs.user_agent, '') ~* ${CRAWLERS}`);
+    expect(answersCron).toContain(MADE_IN_ITS_SESSION);
+    expect(answers).toContain("AND q2.id NOT IN (SELECT id FROM cron_q)");
     // The same crawlers the reading leaves out of a reader's sessions.
     expect(facts).toContain(`coalesce(rs.user_agent, '') !~* ${CRAWLERS}`);
+  });
+
+  it("leaves the crawler's quotes out of the prices table, unless a person came back after one", () => {
+    const quotes = facts.slice(
+      facts.indexOf("  quotes AS ("),
+      facts.indexOf("intro_cards (step, card)")
+    );
+    expect(quotes).toMatch(
+      /AND NOT \(q\.id IN \(SELECT id FROM crawler_q\)\s+AND NOT EXISTS \(SELECT 1 FROM report_session h\s+WHERE h\.personal_report_id = q\.personal_report_id AND h\.started_at > q\.created_date_time/
+    );
+    expect(quotes).toContain(`AND coalesce(h.user_agent, '') !~* ${CRAWLERS}))`);
   });
 
   it("counts a disputed payment as paid until the dispute is lost, then as a refund in full", () => {
@@ -519,6 +544,23 @@ describe("the info cards read as 20261213003000's readers do", () => {
     expect(keys((t) => reminder.test(t)).length).toBeGreaterThan(10);
     expect(
       keys((t) => reminder.test(t) && !t.includes(`coalesce(rs.user_agent, '') ~* ${CRAWLERS}`))
+    ).toEqual([]);
+  });
+
+  it("leave the crawler's quotes out of the prices card, unless a person came back after one", () => {
+    const prices = keys((t) =>
+      t.includes("-- Readers, not quotes: a reader is quoted every plan on sale at once.")
+    );
+    expect(prices.length).toBeGreaterThan(0);
+    expect(
+      keys(
+        (t) =>
+          t.includes("-- Readers, not quotes: a reader is quoted every plan on sale at once.") &&
+          !(
+            t.includes(`and coalesce(rs.user_agent, '') ~* ${CRAWLERS}`) &&
+            t.includes(`and coalesce(h.user_agent, '') !~* ${CRAWLERS}))`)
+          )
+      )
     ).toEqual([]);
   });
 

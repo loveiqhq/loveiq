@@ -1,5 +1,6 @@
--- Rollback of 20261213003000_ap_crawler_disputes_redirects.sql: ap_facts as 20261024160000 left it and ap_emails as
--- 20261204150000 left it, the bodies production ran before.
+-- Rollback of 20261213003000_ap_crawler_disputes_redirects.sql: ap_facts and ap_question_answers as
+-- 20261024160000 left them and ap_emails as 20261204150000 left it, the bodies production ran
+-- before.
 
 BEGIN;
 
@@ -746,6 +747,122 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.ap_facts(date, date) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ap_facts(date, date) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.ap_question_answers(p_from date, p_to date, p_qid text, p_other text DEFAULT NULL)
+ RETURNS json
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  WITH
+  b AS (
+    SELECT (p_from::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
+           ((p_to + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
+  ),
+  subs AS (
+    SELECT s.id, s.user_id, s.utm_tracker, s.session_id, s.posthog_session_id
+      FROM survey_submission s, b
+     WHERE s.status = 'completed'
+       AND s.created_date_time >= b.since_ts AND s.created_date_time < b.until_ts
+       AND NOT EXISTS (SELECT 1 FROM ap_team_user t WHERE t.id = s.user_id)
+  ),
+  -- As ap_facts: a survey bought before it was taken (pay to start), for the Funnel filter.
+  pts_subs AS (
+    SELECT DISTINCT p.consumed_submission_id AS sid
+      FROM prepaid_report_access p
+     WHERE p.consumed_submission_id IS NOT NULL AND p.offer IS NOT NULL
+       AND p.paid_at IS NOT NULL AND p.status IN ('succeeded', 'refunded')
+  ),
+  q AS (
+    SELECT sq.id, sq.frontend_qid, sq.type
+      FROM survey_question sq
+     WHERE sq.frontend_qid IN (p_qid, p_other)
+       AND (sq.type IN ('scale', 'single', 'multiple') OR sq.frontend_qid = '15001')
+  ),
+  answers AS (
+    SELECT a.survey_submission_id AS sid, q.frontend_qid AS qid,
+           CASE
+             WHEN q.type = 'scale' THEN array[trim(to_char(a.normalized_value, 'FM999990'))]
+             WHEN q.type = 'multiple' THEN (
+               SELECT array_agg(ao.option_text ORDER BY ao.display_order, ao.id)
+                 FROM survey_submission_answer_options o
+                 JOIN answer_option ao ON ao.id = o.answer_option_id
+                WHERE o.survey_submission_answer_id = a.id)
+             WHEN a.answer_option_id IS NOT NULL THEN (SELECT array[ao.option_text] FROM answer_option ao WHERE ao.id = a.answer_option_id)
+             WHEN q.frontend_qid = '15001' THEN array[a.answer_text]
+           END AS vals
+      FROM survey_submission_answer a
+      JOIN q ON q.id = a.survey_question_id
+     WHERE a.survey_submission_id IN (SELECT id FROM subs)
+       AND coalesce(a.was_skipped, false) = false
+  ),
+  own_who AS (
+    SELECT a.survey_submission_id AS sid,
+           max(CASE WHEN sq.frontend_qid = '15010' THEN ao.option_text END) AS gender,
+           max(CASE WHEN sq.frontend_qid = '15004' THEN ao.option_text END) AS relationship
+      FROM survey_submission_answer a
+      JOIN survey_question sq ON sq.id = a.survey_question_id AND sq.frontend_qid IN ('15010', '15004')
+      LEFT JOIN answer_option ao ON ao.id = a.answer_option_id
+     WHERE a.survey_submission_id IN (SELECT id FROM subs)
+     GROUP BY 1
+  ),
+  -- As ap_facts: quotes a reminder job made (no browser, so "Desktop"): one plan alone, over an
+  -- hour after the survey.
+  cron_q AS (
+    SELECT q.id
+      FROM report_price_quote q
+      JOIN survey_submission s ON s.id = q.survey_submission_id
+     WHERE q.device_type = 'Desktop' AND s.id IN (SELECT id FROM subs)
+       AND q.created_date_time > s.created_date_time + interval '1 hour'
+       -- A quote someone used (the paywall seen, a checkout opened) was a person's.
+       AND q.paywall_reached_at IS NULL AND q.checkout_started_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM report_price_quote o
+                        WHERE o.survey_submission_id = q.survey_submission_id AND o.id <> q.id
+                          AND o.created_date_time BETWEEN q.created_date_time - interval '5 minutes'
+                                                      AND q.created_date_time + interval '5 minutes')
+  )
+  SELECT json_build_object(
+    'rows', (
+      SELECT coalesce(json_agg(json_build_object(
+               'answer', mine.vals,
+               'other', other.vals,
+               'src', t.j->>'utm_source', 'med', t.j->>'utm_medium',
+               'ads', (coalesce(t.j->>'gclid', '') <> '' OR coalesce(t.j->>'gbraid', '') <> '' OR coalesce(t.j->>'wbraid', '') <> ''),
+               -- As ap_facts: the site a visit came from and Meta's click id (from 15 Oct 2026).
+               'ref', t.j->>'referrer_host', 'fb', coalesce(t.j->>'fbclid', '') <> '',
+               -- As ap_facts: the survey's own answers, the profile (a person's latest) only
+               -- where it recorded none.
+               'gender', coalesce(own.gender, up.gender), 'relationship', coalesce(own.relationship, up.relationship_status),
+               -- As ap_facts: a tablet the survey steps flagged (told apart in ranges from 17 Oct
+               -- 2026), else the reader's own price quotes' device (not a reminder job's), else
+               -- the survey steps' (from 12 Oct 2026).
+               'device', CASE WHEN p_from >= DATE '2026-10-17' AND EXISTS (SELECT 1 FROM survey_behavior_event e WHERE e.session_id = s.session_id AND e.is_tablet) THEN 'Tablet'
+                 ELSE coalesce(
+                   (SELECT q2.device_type FROM report_price_quote q2 WHERE q2.survey_submission_id = s.id AND q2.device_type IS NOT NULL
+                       AND q2.id NOT IN (SELECT id FROM cron_q) ORDER BY q2.created_date_time DESC LIMIT 1),
+                   (SELECT e.device_type FROM survey_behavior_event e WHERE e.session_id = s.session_id AND e.device_type IS NOT NULL ORDER BY e.created_at DESC LIMIT 1)) END,
+               'tier', (SELECT q2.country_tier FROM report_price_quote q2 WHERE q2.survey_submission_id = s.id AND q2.country_tier IS NOT NULL ORDER BY q2.created_date_time DESC LIMIT 1),
+               -- As ap_facts: the visit the survey was finished in, for the new/returning filter.
+               'ph', s.posthog_session_id,
+               'pts', s.id IN (SELECT sid FROM pts_subs)
+             )), '[]'::json)
+        FROM subs s
+        JOIN answers mine ON mine.sid = s.id AND mine.qid = p_qid
+        LEFT JOIN answers other ON other.sid = s.id AND other.qid = p_other
+        LEFT JOIN own_who own ON own.sid = s.id
+        LEFT JOIN app_user u ON u.id = s.user_id
+        LEFT JOIN user_profile up ON up.id = u.user_profile_id,
+        LATERAL (SELECT CASE WHEN s.utm_tracker IS NOT NULL AND pg_input_is_valid(s.utm_tracker, 'jsonb')
+                              AND jsonb_typeof(s.utm_tracker::jsonb) = 'object'
+                         THEN s.utm_tracker::jsonb END AS j) t
+       WHERE mine.vals IS NOT NULL
+    ),
+    'finished', (SELECT count(*) FROM subs)
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION public.ap_question_answers(date, date, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ap_question_answers(date, date, text, text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.ap_emails(p_from date, p_to date, p_goals jsonb DEFAULT '{}'::jsonb)
  RETURNS json
