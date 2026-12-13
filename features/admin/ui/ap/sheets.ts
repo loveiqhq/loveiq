@@ -5,14 +5,14 @@
  * (features/survey/surveySheets.ts), so the page follows the live survey when they move.
  */
 import { rangeLabel } from "@features/admin/server/ap/filters";
+import type { SheetFigures } from "@features/admin/server/ap/posthog";
 import {
   AP_SHEET_IDS,
   MISS_OUT_SHEET,
   SHEET_FIRST_DAYS,
   SHEET_LAST_DAYS,
   type ApSheetId,
-  type SheetFigures,
-} from "@features/admin/server/ap/posthog";
+} from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
 import { SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
