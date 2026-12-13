@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { instantScroll } from "./fixtures/instant-scroll";
+import { pageOverflow } from "./fixtures/page-width";
 
 /**
  * Round 4's version C (`pain_point_c`, LoveIQ Sync 24 Nov 2026): the pain-point page asking
@@ -100,10 +101,7 @@ test.describe("Landing version C (round 4) — Q10003, the privacy line under th
     await openPage(page);
     for (const width of [320, 360, 390, 414, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
-      const over = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-      );
-      expect(over, `${width}px`).toBeLessThanOrEqual(0);
+      expect(await pageOverflow(page), `${width}px`).toBeLessThanOrEqual(0);
     }
   });
 });

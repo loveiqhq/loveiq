@@ -424,12 +424,14 @@ const ContactSection: FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex w-full max-w-[400px] flex-col items-center gap-4 md:max-w-none md:flex-row md:items-center md:justify-start md:gap-6">
+                  {/* Side by side from 1280px: in the half-width column below that, the 304px captcha and the
+                      button didn't fit, and Submit landed off the card (off the screen on an iPad). */}
+                  <div className="flex w-full max-w-[400px] flex-col items-center gap-4 md:max-w-none xl:flex-row xl:items-center xl:justify-start xl:gap-6">
                     <div className="flex justify-center md:justify-start">
                       <div
                         ref={recaptchaContainerRef}
-                        className="g-recaptcha min-h-[78px]"
-                        style={{ transform: "scale(0.85)", transformOrigin: "center top" }}
+                        // Google draws the box 304px wide: 85% fits a phone's card, 77% a 320px one's.
+                        className="g-recaptcha min-h-[78px] origin-top scale-[0.85] max-[360px]:scale-[0.77]"
                         data-theme="light"
                         data-sitekey={siteKey}
                       />
