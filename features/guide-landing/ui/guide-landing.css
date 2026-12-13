@@ -1688,6 +1688,8 @@
   }
   .glp-hero__guarantee {
     width: 334px;
+    /* The board's 334px, but never wider than the column: on a 320px phone it ran 54px past it. */
+    max-width: 100%;
     align-items: flex-start;
   }
   .glp-hero__guarantee svg {
