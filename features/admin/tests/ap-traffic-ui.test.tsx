@@ -1112,7 +1112,9 @@ describe("the Traffic page as drawn", () => {
     expect(within(document.getElementById("influencers")!).getByText(TABLET_WHY)).toBeTruthy();
   });
 
-  it("never writes NaN, Infinity or undefined, whatever is picked", () => {
+  // It draws the page once for every scale, breakdown, column set and tab: 18.4 s alone on a
+  // Windows laptop (13 Dec 2026), past the suite's 15 s, while every check in it passes.
+  it("never writes NaN, Infinity or undefined, whatever is picked", { timeout: 45_000 }, () => {
     render(<ApTraffic />);
     const pick = (group: string, label: string) =>
       fireEvent.click(within(screen.getByRole("group", { name: group })).getByText(label));
