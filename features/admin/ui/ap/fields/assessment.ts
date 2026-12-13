@@ -14,6 +14,8 @@ import {
   SOCIAL_HOST,
 } from "@features/admin/server/ap/referrers";
 
+import { REAL_PAGE_LOADS_NOTE } from "@shared/http/bot-user-agent";
+
 import type { FieldDef, FieldRegistry, FieldTable } from "./types";
 
 // ---------------------------------------------------------------------------------------------
@@ -757,7 +759,8 @@ export const fields: FieldRegistry = {
     per: "per visitor per day (a browser back on another day counts again)",
     formula: { num: "Browsers that loaded a page, each once a day" },
     caveat:
-      "A visitor who comes back on three days counts three times, so it is daily visits rather than people. Complete from 15 Jun 2026 (from 23 May only visitors who accepted cookies). Only the Google Ads source filter can split it; the device, tier and new-or-returning filters leave it blank.",
+      "A visitor who comes back on three days counts three times, so it is daily visits rather than people. Complete from 15 Jun 2026 (from 23 May only visitors who accepted cookies). Only the Google Ads source filter can split it; the device, tier and new-or-returning filters leave it blank. " +
+      REAL_PAGE_LOADS_NOTE,
     tables: [T_VISITS],
     query: sql(String.raw`with ${VISITORS}
 select n as visitors from visitors;`),

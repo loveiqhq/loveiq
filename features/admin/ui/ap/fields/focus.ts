@@ -6,6 +6,7 @@
  * 2026 (12 Dec 2026).
  */
 import { notRedirected } from "@features/admin/server/ap/referrers";
+import { REAL_PAGE_LOADS_NOTE } from "@shared/http/bot-user-agent";
 
 import type { FieldRegistry, FieldTable } from "./types";
 
@@ -345,7 +346,7 @@ WHERE (first_at AT TIME ZONE 'Europe/Berlin')::date BETWEEN :from AND :to;`,
     stat: "Count",
     per: "per visitor-day (a visitor counts once a day)",
     formula: { num: "Visitors each day, added up over the range" },
-    caveat: `${FC_SAME} The free survey's visitors are every visitor of the site's public pages, not only its landing pages; since the report's pre-unlock page went on (27 Oct 2026), its share of each day's finished surveys goes to its row. Pay to start's pages are counted apart from 24 Oct 2026: earlier visits to them are in neither offer.`,
+    caveat: `${FC_SAME} The free survey's visitors are every visitor of the site's public pages, not only its landing pages; since the report's pre-unlock page went on (27 Oct 2026), its share of each day's finished surveys goes to its row. Pay to start's pages are counted apart from 24 Oct 2026: earlier visits to them are in neither offer. ${REAL_PAGE_LOADS_NOTE}`,
     tables: [VISITS],
     query: { lang: "SQL", text: FC_FREE + FC_FREE_VISITS },
     related: ["focus.fc-v2p", "focus.fc-rpv", "focus.fc-paying"],

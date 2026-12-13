@@ -8,7 +8,7 @@
  */
 import { addDays } from "@features/admin/server/ap/days";
 import { notRedirected } from "@features/admin/server/ap/referrers";
-import { BOTS_WIDENED_FROM } from "@shared/http/bot-user-agent";
+import { BOTS_WIDENED_FROM, REAL_PAGE_LOADS_NOTE } from "@shared/http/bot-user-agent";
 import {
   LANDING_HERO_LAST_DAY,
   LANDING_HERO_RESTART_DAY,
@@ -884,7 +884,8 @@ export const fields: FieldRegistry = {
     formula: { num: "Visits of this version" },
     caveat:
       "Our own visit log: one per browser per day on any page, in the version its cookie holds, so a visitor who comes back on another day counts again. Only the test's days inside the range are read; a running test's last day is yesterday (today too in a range that runs through today). Our test runs are left out." +
-      ` From ${BOTS_WIDENED_FROM} four more tools count as robots, not visitors: Google's URL inspection and research crawlers, Lighthouse and Claude-User. Each version's visits read slightly lower from that day, by about as much: those tools were given a version at random.`,
+      ` From ${BOTS_WIDENED_FROM} four more tools count as robots, not visitors: Google's URL inspection and research crawlers, Lighthouse and Claude-User. Each version's visits read slightly lower from that day, by about as much: those tools were given a version at random.` +
+      ` ${REAL_PAGE_LOADS_NOTE}`,
     tables: [T_VISITS_ARM],
     query: { lang: "SQL", text: Q_ARMS },
     related: ["landing.arm-start-cvr", "landing.arm-submit-cvr", "landing.arm-rev-visit"],
