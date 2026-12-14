@@ -63,7 +63,10 @@ export async function GET(request: Request) {
       (run.oneOff.error
         ? "stopped by an error"
         : `sent ${run.oneOff.sent}, failed ${run.oneOff.failed}` +
-          (run.oneOff.retried ? `, ${run.oneOff.retried} put off to the next run` : "")) +
+          (run.oneOff.retried ? `, ${run.oneOff.retried} put off to the next run` : "") +
+          (run.oneOff.waiting
+            ? `, ${run.oneOff.waiting} waiting for 10:00 or 20:00 where they live`
+            : "")) +
       `${run.stoppedEarly ? ", stopped at the budget" : ""}`;
     if (run.oneOff.error) {
       // Never a quiet "sent 0", which reads as done (features/newsletter/AGENT_README.md).

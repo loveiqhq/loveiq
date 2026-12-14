@@ -105,6 +105,8 @@ async function fakeFetch(path: string, opts: { method?: string; body?: string } 
     const row = JSON.parse(opts.body!) as Row;
     const key = UNIQUE[table];
     if (!key) throw new Error(`fake db: POST ${table}`);
+    if ([...broken].some((b) => opts.body!.includes(b)))
+      return json({ message: "unavailable" }, 503);
     const rows = (db[table] ??= []);
     // resolution=ignore-duplicates, return=representation: a taken key inserts nothing.
     if (rows.some((r) => key.every((k) => r[k] === row[k]))) return json([], 201);
@@ -740,9 +742,18 @@ describe("runNewsletter: more readers than one read holds", () => {
   });
 });
 
+/** The series' reader, for email 4's block to place in its own zone. */
+const seriesReader = reader;
+
 describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
-  /** Thursday 10 Dec 2026, 09:00 in Berlin: the day Mark named for email 4. */
-  const THU = Date.parse("2026-12-10T08:00:00.000Z");
+  /**
+   * Thursday 10 Dec 2026, 10:00 in Chicago, the zone of anyone whose test gave none: the send hour
+   * of who took the test in the morning (person() says yes at 06:00 there). Readers here live in
+   * Chicago too, at the series' 10:00.
+   */
+  const THU = Date.parse("2026-12-10T16:00:00.000Z");
+  const reader = (n: number, over: Row = {}) =>
+    seriesReader(n, { time_zone: "America/Chicago", ...over });
   const BODY = "Feeling more confident in my own body";
   const SUBJECT = "You said you want more body confidence. So we built you a guide.";
   /**
@@ -807,6 +818,62 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     expect(db.newsletter_subscriber).toHaveLength(1);
   });
 
+  /** Person n's country and ZIP or postal code (15001, 15002), as the survey keeps them. */
+  const livesIn = (n: number, country: string, postal?: string) => {
+    db.survey_submission_answer!.push({
+      survey_submission_id: 1000 + n,
+      answer_text: null,
+      survey_question: { frontend_qid: "15001" },
+      answer_option: { option_text: country },
+    });
+    if (postal)
+      db.survey_submission_answer!.push({
+        survey_submission_id: 1000 + n,
+        answer_text: postal,
+        survey_question: { frontend_qid: "15002" },
+        answer_option: null,
+      });
+  };
+
+  it("goes at each person's own hour where they live: 10:00 after a morning test, 20:00 after an evening one, each US zone in turn", async () => {
+    switches.add("email_nl_4");
+    const at = (iso: string) => Date.parse(iso);
+    person(1, { optedInAt: at("2026-12-04T12:00:00Z") }); // 07:00 in New York
+    livesIn(1, "United States", "10001");
+    picked(1);
+    person(2, { optedInAt: at("2026-12-04T12:00:00Z") }); // 04:00 in Los Angeles: still a morning
+    livesIn(2, "United States", "90012");
+    picked(2);
+    person(3, { optedInAt: at("2026-12-04T03:00:00Z") }); // 21:00 in Chicago, the zone without a country
+    picked(3);
+    person(4, { optedInAt: at("2026-12-04T12:00:00Z") }); // 13:00 in Berlin
+    livesIn(4, "Germany");
+    picked(4);
+    const to = () => sent.map((s) => s.to.replace("@example.com", ""));
+    // Monday 14 Dec 2026, 08:45 UTC: before anyone's hour.
+    expect((await run(at("2026-12-14T08:45:00Z"))).oneOff).toEqual({
+      sent: 0,
+      failed: 0,
+      error: false,
+      waiting: 4,
+    });
+    await run(at("2026-12-14T09:00:00Z")); // 10:00 in Berlin
+    expect(to()).toEqual(["reader4"]);
+    await run(at("2026-12-14T14:45:00Z")); // 09:45 in New York: not yet
+    await run(at("2026-12-14T15:00:00Z")); // 10:00 in New York
+    expect(to()).toEqual(["reader4", "reader1"]);
+    await run(at("2026-12-14T16:00:00Z")); // 10:00 in Chicago, but person 3 took the test at night
+    await run(at("2026-12-14T18:00:00Z")); // 10:00 in Los Angeles
+    expect(to()).toEqual(["reader4", "reader1", "reader2"]);
+    await run(at("2026-12-15T02:00:00Z")); // 20:00 in Chicago
+    expect(to()).toEqual(["reader4", "reader1", "reader2", "reader3"]);
+    expect((await run(at("2026-12-15T09:00:00Z"))).oneOff).toEqual({
+      sent: 0,
+      failed: 0,
+      error: false,
+    });
+  });
+
   it("finds the pick however the survey kept it: an older single answer, or a label the option list didn't match", async () => {
     switches.add("email_nl_4");
     const answer = (n: number, row: Record<string, unknown>) =>
@@ -848,7 +915,9 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
     picked(2);
     reader(3);
     picked(3);
-    await run(THU);
+    await run(THU); // reader 3: 10:00 in Chicago
+    await run(THU + 3 * H); // person 1 said yes at 00:30 in Berlin: 20:00 there
+    await run(THU + 10 * H); // person 2 at 17:30 in Chicago: 20:00 there
     const to = (n: number) => sent.find((s) => s.to === `reader${n}@example.com`)!;
     expect(to(1).html).toContain("On 4 November you took the LoveIQ test");
     expect(to(1).text).toContain("On 4 November you took the LoveIQ test");
@@ -979,8 +1048,8 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
       person(n);
       picked(n);
     }
-    // Person 2's time zone can't be read just now.
-    broken.add("survey_submission_id=eq.1002");
+    // Person 2's send can't be claimed just now.
+    broken.add('"target":"sub:1002"');
     expect((await run(THU)).oneOff).toEqual({ sent: 2, failed: 1, error: false });
     expect(sent.map((s) => s.to)).toEqual(["reader3@example.com", "reader1@example.com"]);
     broken.clear();
@@ -994,9 +1063,12 @@ describe("runNewsletter: email 4, sent once (Mark, 8 Dec 2026)", () => {
 
   it("waits a day after a newsletter email, so a new reader's welcome and email 4 never arrive together", async () => {
     switches.add("email_nl_1").add("email_nl_4");
+    // The series' 10:00 arm, so email 4's own hour comes the same morning as the welcome.
+    vi.spyOn(Math, "random").mockReturnValueOnce(0.2);
     person(1, { optedInAt: THU - H });
     picked(1);
     await run(THU);
+    expect(db.newsletter_subscriber![0]).toMatchObject({ send_hour: 10 });
     await run(THU + 15 * MIN);
     expect(sent.map(stageOf)).toEqual(["nl_loveiq_1"]);
     await run(THU + DAY + 15 * MIN);
