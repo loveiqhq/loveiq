@@ -16,7 +16,7 @@ const pageUrl = (path: string) => (path === "/" ? siteUrl : `${siteUrl}${path}`)
 // IndexNow which dates moved (scripts/indexnow.mjs).
 type Page = { path: string; lastModified: string };
 
-const corePages: Page[] = [{ path: "/", lastModified: "2026-12-12" }];
+const corePages: Page[] = [{ path: "/", lastModified: "2026-12-14" }];
 
 // A term's lastmod is its own `updated` day, or the glossary's last full revision.
 const termLastModified = (term: { updated?: string }) => term.updated ?? GLOSSARY_REVISED;
