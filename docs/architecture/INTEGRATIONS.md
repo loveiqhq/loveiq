@@ -136,7 +136,7 @@
   - Checks: `ci.yml` (lint, test, integration, migration drift, browser tests, build, docs impact; a smoke test runs after a push to main; the migration drift and PostgREST column checks read production's schema, so they run only on main and on PRs into main), `security.yml`, `codeql.yml`, `docs-truth.yml`, `lighthouse.yml`, `load-test.yml`, `visual-regression.yml`, `health-monitor.yml`, `probe-guard.yml`, `cloud-setup-smoke.yml`
   - Company brain: `brain-ingest.yml`, `brain-embed.yml`, `brain-daily.yml`
   - UX review and fix proofs: `persona-walkers.yml`, `ux-review-verify.yml`, `ux-digest-audit.yml`, `generate-fix.yml`, `prove-fix.yml`, `sync-vision-scanners.yml`
-  - Release and housekeeping: `release.yml`, `slack-commits.yml`, `survey-db-sync.yml`
+  - Release and housekeeping: `release.yml`, `slack-commits.yml` (posts each push to main to the commits channel, and the first sentence of each "For Marcus:" line to #release-notes once `SLACK_RELEASE_NOTES_WEBHOOK_URL` is set; skips cleanly without it), `survey-db-sync.yml`
 
 ## Environment Configuration
 
