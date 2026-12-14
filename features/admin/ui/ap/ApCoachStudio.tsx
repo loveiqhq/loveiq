@@ -69,6 +69,146 @@ const SECTIONS: Array<[string, string]> = [
   ["examples", "Examples"],
 ];
 
+/** A section's name as its link in the studio's menu reads. */
+const sectionName = (id: string, cfg: Cfg) =>
+  id === "who" && cfg.identity.name.trim()
+    ? "Who " + cfg.identity.name.trim() + " is"
+    : (SECTIONS.find(([s]) => s === id)?.[1] ?? "Who");
+
+/** The part of the studio that edits each part of the settings (Mira's own sections: PLACE). */
+const SECTION_OF: Record<string, string> = {
+  identity: "who",
+  model: "model",
+  questions: "questions",
+  sources: "knowledge",
+  nudges: "nudges",
+  safety: "safety",
+  legal: "legal",
+  style: "style",
+  examples: "examples",
+};
+
+/**
+ * Each setting's label on screen, by its key ("types.title": a key under another one). Empty: a
+ * group the screen shows no label for. A key not here is shown as it is.
+ */
+const LABELS: Record<string, string> = {
+  name: "Name",
+  challenge: "Challenge",
+  character: "Character and backstory",
+  starterChips: "Starter chips",
+  openingMessage: "Opening message",
+  intakeInvitation: "Invitation to the intake questions",
+  intakeReplyButtons: "",
+  "intakeReplyButtons.0": "Reply button: yes",
+  "intakeReplyButtons.1": "Reply button: later",
+  disclaimer: "Disclaimer shown under the chat",
+  question: "Question",
+  options: "Answers",
+  instruction: "Instruction",
+  title: "Title",
+  authors: "Authors",
+  year: "Year",
+  link: "Link",
+  citation: "Citation",
+  card: "The card Mira reads",
+  labels: "",
+  type: "Type",
+  evidence: "Evidence level",
+  priority: "Priority",
+  copyright: "Copyright",
+  usedFor: "Used for",
+  tags: "Tags",
+  studiedIn: "Studied in",
+  instructions: "Instructions for writing nudge emails",
+  senderName: "Sender name",
+  preheader: "Preview line",
+  subjectSuffix: "Subject line suffix",
+  types: "Nudge types",
+  "types.title": "Type name",
+  teaser: "Subject",
+  button: "Button",
+  example: "Example",
+  do: "Do",
+  dont: "Don’t",
+  rules: "Stop or hand over",
+  topic: "If the user talks about",
+  action: "Then Mira",
+  area: "Area",
+  scales: "",
+  label: "Scale name",
+  left: "Left end",
+  right: "Right end",
+  leftInstruction: "What Mira does at the left end",
+  rightInstruction: "What Mira does at the right end",
+  tag: "Situation",
+  source: "Source",
+  lead: "The situation, as Mira reads it",
+  rationale: "Rationale",
+};
+/** What names a row on screen: a question's words, a source's title, a rule's topic, … */
+const ROW_NAMES = ["question", "title", "name", "label", "topic", "area", "heading"];
+
+/**
+ * Where a setting the server refused sits, in the studio's words: "config.safety.rules.8.action"
+ * is "Safety › Stop or hand over › row 9 › Then Mira" (the row's topic instead, once it has one).
+ */
+function fieldName(path: string, cfg: Cfg): string {
+  const [root, top = "", ...rest] = path.split(".");
+  if (root !== "config") return path;
+  if (top === "instructions") {
+    const heading = cfg.instructions.sections[Number(rest[1])]?.heading ?? "";
+    return [sectionName(PLACE[heading] ?? "who", cfg), "What Mira reads", heading]
+      .filter(Boolean)
+      .join(" › ");
+  }
+  const words = [sectionName(SECTION_OF[top] ?? "who", cfg)];
+  let at: unknown = cfg[top as keyof Cfg];
+  let parent = top;
+  for (const key of rest) {
+    if (/^\d+$/.test(key)) {
+      const item = Array.isArray(at) ? (at as unknown[])[Number(key)] : undefined;
+      const own =
+        item && typeof item === "object"
+          ? ROW_NAMES.map((k) => (item as Record<string, unknown>)[k]).find(
+              (v): v is string => typeof v === "string" && v.trim() !== ""
+            )
+          : undefined;
+      words.push(
+        LABELS[parent + "." + key] ??
+          (own
+            ? "“" + own.trim() + "”"
+            : (typeof item === "string" ? "item " : "row ") + (Number(key) + 1))
+      );
+      at = item;
+    } else {
+      const label = LABELS[parent + "." + key] ?? LABELS[key] ?? key;
+      if (label) words.push(label);
+      at = at && typeof at === "object" ? (at as Record<string, unknown>)[key] : undefined;
+      parent = key;
+    }
+  }
+  return words.join(" › ");
+}
+
+/**
+ * "+ Add" starts an empty row to fill in. One still empty when the settings are saved or tested
+ * holds nothing, so it is left out rather than refused.
+ */
+function withoutEmptyRows(c: Cfg): Cfg {
+  const some = (...xs: string[]) => xs.some((x) => x.trim() !== "");
+  return {
+    ...c,
+    safety: {
+      ...c.safety,
+      do: c.safety.do.filter((x) => some(x)),
+      dont: c.safety.dont.filter((x) => some(x)),
+      rules: c.safety.rules.filter((r) => some(r.topic, r.action)),
+    },
+    legal: c.legal.filter((l) => some(l.area, l.do, l.dont)),
+  };
+}
+
 /** Where each of Mira's instruction sections is edited (by its heading); the rest go under "Who". */
 const PLACE: Record<string, string> = {
   "Who you are": "who",
@@ -223,14 +363,19 @@ export default function ApCoachStudio() {
 
   async function save(): Promise<string | null> {
     if (!cfg) return null;
+    // Off the screen too, so a refused row's number is the one the editor sees.
+    const sent = withoutEmptyRows(cfg);
+    setCfg(sent);
     setBusy("save");
-    const r = await post({ action: "save", coach, config: cfg, expectedSavedAt: savedAt });
+    const r = await post({ action: "save", coach, config: sent, expectedSavedAt: savedAt });
     setBusy(null);
     if (!r.ok) {
       setMsg({
         tone: "bad",
         text: String(r.out.error ?? "Unable to save. Try again."),
-        fields: Array.isArray(r.out.fields) ? (r.out.fields as string[]) : undefined,
+        fields: Array.isArray(r.out.fields)
+          ? (r.out.fields as string[]).map((f) => fieldName(f, sent))
+          : undefined,
       });
       return null;
     }
@@ -310,7 +455,10 @@ export default function ApCoachStudio() {
     const r = await post({ action: "new-coach", coach: id, ...form });
     setBusy(null);
     if (!r.ok) {
-      setMsg({ tone: "bad", text: String(r.out.error ?? "Unable to create the coach.") });
+      setMsg({
+        tone: "bad",
+        text: String(r.out.error ?? "Unable to set up the coach. Try again."),
+      });
       return;
     }
     setPanel(null);
@@ -408,20 +556,24 @@ export default function ApCoachStudio() {
             >
               {msg.text}
               {msg.fields?.length ? (
-                <span className="mt-1 block text-[12px]">Check: {msg.fields.join(", ")}</span>
+                <span className="mt-1 block text-[12px]">Check: {msg.fields.join("; ")}</span>
               ) : null}
             </div>
           ) : null}
 
+          {/* Held just under AP's top bar on phones (--ap-bar, ApShell), and one row high at every
+              width, sideways when it doesn't fit: wrapped, it grew to three rows at 390px and hid
+              under the bar, and the headings jumped to landed under both (13 Dec 2026). */}
           <nav
             aria-label="Coach settings"
-            className="sticky top-0 z-10 -mx-1 mt-6 bg-white/95 py-2 backdrop-blur"
+            className="sticky top-[var(--ap-bar,0px)] z-10 -mx-1 mt-6 bg-white/95 py-2 backdrop-blur"
           >
-            <ul className="m-0 flex list-none flex-wrap gap-2 p-1">
-              {SECTIONS.map(([id, label]) => (
-                <li key={id}>
-                  <a href={"#" + id} className={PILL}>
-                    {id === "who" ? "Who " + cfg.identity.name + " is" : label}
+            <ul className="m-0 flex list-none gap-2 overflow-x-auto p-1">
+              {SECTIONS.map(([id]) => (
+                // last:pr-1: room for the last link's focus ring once the row is scrolled to its end
+                <li key={id} className="shrink-0 last:pr-1">
+                  <a href={"#" + id} className={cx(PILL, "whitespace-nowrap")}>
+                    {sectionName(id, cfg)}
                   </a>
                 </li>
               ))}
@@ -453,6 +605,7 @@ export default function ApCoachStudio() {
       {panel === "publish" ? (
         <PublishDialog
           inApp={inApp}
+          first={!data.published}
           name={cfg.identity.name}
           busy={busy === "publish" || busy === "save"}
           onPublish={(note) => void publish(note)}
@@ -559,7 +712,13 @@ function Section({
 }) {
   const head = useId();
   return (
-    <section id={id} aria-labelledby={head} className="scroll-mt-20 pt-12">
+    // A jump puts the section's top 3rem under AP's bar, and its heading 3rem lower (pt-12): clear of
+    // the menu (3.75rem, more with a scrollbar the system draws).
+    <section
+      id={id}
+      aria-labelledby={head}
+      className="scroll-mt-[calc(var(--ap-bar,0px)_+_3rem)] pt-12"
+    >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 id={head} className="font-serif text-[30px] font-medium leading-tight text-ap-ink">
           {title}
@@ -1990,7 +2149,7 @@ function TestChat({ cfg, dirty }: { cfg: Cfg; dirty: boolean }) {
     setText("");
     setBusy(true);
     setError(null);
-    const r = await post({ config: cfg, turns: next.slice(-16) }, API + "/test");
+    const r = await post({ config: withoutEmptyRows(cfg), turns: next.slice(-16) }, API + "/test");
     setBusy(false);
     if (!r.ok) {
       setError(String(r.out.error ?? "Mira couldn’t answer. Try again."));
@@ -2135,12 +2294,15 @@ function Dialog({
 
 function PublishDialog({
   inApp,
+  first,
   name,
   busy,
   onPublish,
   onClose,
 }: {
   inApp: boolean;
+  /** Nothing is published yet: Mira runs on the settings in code until this. */
+  first: boolean;
   name: string;
   busy: boolean;
   onPublish: (note: string) => void;
@@ -2150,9 +2312,11 @@ function PublishDialog({
   return (
     <Dialog title={"Publish " + name + "?"} onClose={onClose}>
       <p className="mt-2 text-[15px] leading-relaxed text-ap-body">
-        {inApp
-          ? "Mira uses these settings from her next reply, everywhere within a minute. The last version stays in Versions, ready to restore."
-          : "This coach isn’t in the app yet, so publishing changes nothing people see."}
+        {!inApp
+          ? "This coach isn’t in the app yet, so publishing changes nothing people see."
+          : first
+            ? "Mira uses these settings from her next reply, everywhere within a minute. It’s her first published version, so Versions holds nothing earlier, and the studio can’t go back to the settings in code."
+            : "Mira uses these settings from her next reply, everywhere within a minute. The last version stays in Versions, ready to restore."}
       </p>
       <Field label="What changed (optional)">
         {(f) => (

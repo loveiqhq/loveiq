@@ -37,8 +37,10 @@ export default function ApShell({ children }: { children: ReactNode }) {
     <ApStatusProvider>
       {/* The design's keyboard focus: a 2px purple ring, 2px out. ap-shell: its fields' rules in
           app/globals.css (16px on phones, a readable placeholder, Safari's selects). */}
-      <div className="ap-shell min-h-screen bg-ap-ground font-sans text-ap-ink lg:flex [&_:focus-visible]:outline [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-ap-purple">
-        <div className="sticky top-0 z-30 flex items-center justify-between border-b border-ap-line bg-white px-4 py-2 lg:hidden">
+      {/* --ap-bar: the phone bar's height (its 2.75rem button, 0.5rem above and below, 1px line),
+          0 once the sidebar shows; what sticks under it reads it (the coach studio's menu). */}
+      <div className="ap-shell min-h-screen bg-ap-ground font-sans text-ap-ink [--ap-bar:calc(3.75rem_+_1px)] lg:flex lg:[--ap-bar:0px] [&_:focus-visible]:outline [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-ap-purple">
+        <div className="sticky top-0 z-30 flex h-[var(--ap-bar)] items-center justify-between border-b border-ap-line bg-white px-4 py-2 lg:hidden">
           <span className="flex items-center gap-2">
             <Mark />
             <span className="font-serif text-base font-bold">AP-Analytics</span>

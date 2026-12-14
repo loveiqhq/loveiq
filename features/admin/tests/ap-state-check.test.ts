@@ -201,7 +201,7 @@ describe("the line on every AP page", () => {
     data: {
       email: "mb@loveiq.org",
       role: "viewer",
-      production: { ok: true },
+      database: { name: "Production", ok: true },
       ga4: { lastDay: "2026-12-11" },
       posthog: { ok: true, lastEvent: null },
       stale,

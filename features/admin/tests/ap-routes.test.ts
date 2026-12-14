@@ -133,6 +133,26 @@ describe("AP route guard", () => {
   });
 });
 
+describe("GET /api/admin/ap/status", () => {
+  it("names the database AP reads by the stage it runs for, never assuming production (13 Dec 2026)", async () => {
+    database();
+    mockHogql.mockResolvedValue({ ok: true, rows: [] });
+    const read = async () =>
+      (
+        (await (await statusGet(new Request("http://localhost/api/admin/ap/status"))).json()) as {
+          database: { name: string; ok: boolean };
+        }
+      ).database;
+    vi.stubEnv("DEPLOY_ENV", "staging");
+    expect(await read()).toEqual({ name: "Staging", ok: true });
+    vi.stubEnv("DEPLOY_ENV", "production");
+    expect(await read()).toEqual({ name: "Production", ok: true });
+    // A laptop pointed at any database: not named, rather than called production.
+    vi.stubEnv("DEPLOY_ENV", "");
+    expect(await read()).toEqual({ name: "Database", ok: true });
+  });
+});
+
 describe("GET /api/admin/ap/explorer", () => {
   it("masks by default", async () => {
     database([{ id: 1, email: "ana@example.com" }]);

@@ -126,7 +126,7 @@ const ROWS = { rows: 3, newest: null };
 const STATUS = {
   email: "mb@loveiq.org",
   role: "admin",
-  production: { ok: true },
+  database: { name: "Production", ok: true },
   ga4: { lastDay: null },
   posthog: { ok: true, lastEvent: null },
 };

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -358,5 +360,93 @@ describe("AP › Mira › Coach studio screen", () => {
       question: "May I ask your age?",
       options: ["18–24", "25–34", "35+"],
     });
+  });
+  it("says on a first publish that nothing earlier is kept, and the last version otherwise (13 Dec 2026)", async () => {
+    getReply = () => state({ published: null, versions: state().versions.slice(0, 1) });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const first = screen.getByRole("dialog", { name: "Publish Mira?" });
+    expect(first).toHaveTextContent(
+      "It’s her first published version, so Versions holds nothing earlier, and the studio can’t go back to the settings in code."
+    );
+    expect(first).not.toHaveTextContent("ready to restore");
+    cleanup();
+    getReply = () => state();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(screen.getByRole("dialog", { name: "Publish Mira?" })).toHaveTextContent(
+      "The last version stays in Versions, ready to restore."
+    );
+  });
+
+  it("names a refused setting by its section and label, never its path in the settings (13 Dec 2026)", async () => {
+    postReply = () => ({
+      status: 400,
+      json: {
+        error: "Some settings aren't valid.",
+        fields: [
+          "config.identity.name",
+          "config.safety.rules.0.action",
+          "config.safety.do.2",
+          "config.legal.1.area",
+          "config.instructions.sections.6.body",
+          "config.nudges.types.0.title",
+        ],
+      },
+    });
+    await open();
+    editName("Mira Two");
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Check: Who Mira Two is › Name; " +
+        "Safety › Stop or hand over › “Signs of an eating disorder” › Then Mira; " +
+        "Safety › Do › item 3; " +
+        "Legal › “Claims” › Area; " +
+        "Safety › What Mira reads › Safety rails; " +
+        "Nudge emails › Nudge types › “Follow up on the agreement” › Type name"
+    );
+    expect(alert).not.toHaveTextContent("config.");
+  });
+
+  it("leaves out rows “+ Add” started and nobody filled in, so they can't block a save (13 Dec 2026)", async () => {
+    postReply = () => ({ status: 200, json: { version: 2, savedAt: DRAFT_SAVED } });
+    const cfg = bundledCoachConfig();
+    await open();
+    const safety = screen.getByRole("region", { name: "Safety and boundaries" });
+    // Do and Don't, then a stop rule, then a legal row: four empty rows.
+    for (const add of within(safety).getAllByRole("button", { name: "+ Add" }))
+      fireEvent.click(add);
+    fireEvent.click(within(safety).getByRole("button", { name: "+ Add a rule" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add rule" }));
+    // One of them filled in: that one is kept.
+    fireEvent.change(screen.getByLabelText("Do " + (cfg.safety.do.length + 1)), {
+      target: { value: "Say what you can't help with" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const sent = posts()[0]!.body!.config as typeof cfg;
+    expect(sent.safety.do).toEqual([...cfg.safety.do, "Say what you can't help with"]);
+    expect(sent.safety.dont).toEqual(cfg.safety.dont);
+    expect(sent.safety.rules).toEqual(cfg.safety.rules);
+    expect(sent.legal).toEqual(cfg.legal);
+  });
+
+  it("keeps the section menu one row high, under AP's bar on phones, and lands jumps below both (13 Dec 2026)", async () => {
+    await open();
+    // jsdom lays nothing out, so this holds the rules a browser measured (390px: the menu hid
+    // under the 61px bar and a jump's heading under both).
+    const nav = screen.getByRole("navigation", { name: "Coach settings" });
+    expect(nav).toHaveClass("sticky", "top-[var(--ap-bar,0px)]");
+    expect(within(nav).getByRole("list")).toHaveClass("overflow-x-auto");
+    expect(within(nav).getByRole("list")).not.toHaveClass("flex-wrap");
+    expect(screen.getByRole("region", { name: "Safety and boundaries" })).toHaveClass(
+      "scroll-mt-[calc(var(--ap-bar,0px)_+_3rem)]",
+      "pt-12"
+    );
+    // The bar sets the height it is drawn at, and 0 where the sidebar shows instead.
+    const shell = readFileSync("features/admin/ui/ap/ApShell.tsx", "utf8");
+    expect(shell).toContain("[--ap-bar:calc(3.75rem_+_1px)] lg:flex lg:[--ap-bar:0px]");
+    expect(shell).toMatch(/className="sticky top-0 z-30 flex h-\[var\(--ap-bar\)\][^"]*lg:hidden"/);
   });
 });
