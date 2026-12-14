@@ -196,7 +196,7 @@ const GROUPS: Array<[RegExp, string]> = [
   [/^(survey|survey_.*|answer_option|scoring_result)$/, "Survey"],
   [/^(report|report_.*|personal_report.*|reader_return)$/, "Report"],
   [
-    /^(funnel_event|analytics_event|user_interactions|ai_robot_fetch|cookie_consent_log|short_link)$/,
+    /^(funnel_event|analytics_event|user_interactions|ai_robot_fetch|cookie_consent_log|short_link|short_link_click)$/,
     "Traffic",
   ],
   [

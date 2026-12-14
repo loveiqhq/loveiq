@@ -6,7 +6,8 @@ import { isProbeRequest } from "./probe-cookie";
  * The team tests Mira from personal Gmail accounts and anonymous browsers, which counted as real
  * people until 21 Nov 2026. Set by an AP sign-in (app/admin/auth/callback) and by AP › Mira's
  * "This browser counts as team" (app/api/admin/ap/team-browser); read by Mira's routes
- * (features/mira/server/attribution.ts), which flag the browser's events and accounts as team.
+ * (features/mira/server/attribution.ts), which flag the browser's events and accounts as team,
+ * and by proxy.ts, which marks the browser's short-link clicks as the team's.
  * Our own probes' `loveiq_probe=1` counts the same. httpOnly: the page asks the server.
  * Nothing about access reads it, so a visitor who forged it would only leave our numbers.
  */

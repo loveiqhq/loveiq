@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import { fetchAdsSplit } from "@features/admin/server/ap/ads";
 import { allTrafficBlocked, splitBlocked } from "@features/admin/server/ap/common";
 import { AI_SOURCES, fetchFactsFor } from "@features/admin/server/ap/facts";
-import { fetchInfluencerLinks, fetchInfluencerSpend } from "@features/admin/server/ap/influencers";
+import {
+  fetchInfluencerClicks,
+  fetchInfluencerLinks,
+  fetchInfluencerSpend,
+} from "@features/admin/server/ap/influencers";
 import { liveRows } from "@features/admin/server/ap/google-live";
 import {
   beforeData,
@@ -64,6 +68,10 @@ export async function GET(request: Request) {
     }),
     fetchInfluencerSpend(filters.from, filters.to).catch((err: unknown) => {
       logger.warn({ err }, "AP traffic: influencer spend unavailable");
+      return null;
+    }),
+    fetchInfluencerClicks(filters.from, filters.to).catch((err: unknown) => {
+      logger.warn({ err }, "AP traffic: short-link clicks by day unavailable");
       return null;
     }),
   ]);
@@ -132,7 +140,7 @@ export async function GET(request: Request) {
     });
     // The earlier period at the same age, so "so far" purchases compare like with like.
     const previous = previousRaw ? ageMatched(previousRaw, sameAge(facts, previousRaw, now)) : null;
-    const [shortLinks, influencerSpend] = await influencerReads;
+    const [shortLinks, influencerSpend, influencerClicks] = await influencerReads;
     const [visitLog, robots, landings, glossary, searchConsole] = (await searchAiReads) ?? [];
     return NextResponse.json(
       buildTraffic({
@@ -149,6 +157,7 @@ export async function GET(request: Request) {
         gateOn: await gateRead,
         shortLinks,
         influencerSpend,
+        influencerClicks,
         visitLog,
         robots,
         landings,

@@ -39,17 +39,20 @@ function rest(path: string, timeoutMs: number, init: RequestInit = {}): Promise<
 }
 
 /**
- * The link a code names, counting the click when `count`; null for a code nobody created.
- * Throws when the database cannot answer.
+ * The link a code names, counting the click when `count` (and recording it with its time,
+ * marked as the team's when `team`); null for a code nobody created. Throws when the database
+ * cannot answer. A person's click keeps the call it always made (`p_code` alone), so this and
+ * the database's change can ship in either order.
  */
 export async function followShortLink(
   code: string,
-  count: boolean
+  count: boolean,
+  team = false
 ): Promise<ShortLinkFields | null> {
   const res = count
     ? await rest("rpc/short_link_click", REDIRECT_TIMEOUT_MS, {
         method: "POST",
-        body: JSON.stringify({ p_code: code }),
+        body: JSON.stringify(team ? { p_code: code, p_team: true } : { p_code: code }),
       })
     : await rest(
         `short_link?code=eq.${encodeURIComponent(code)}&select=influencer,platform,placement`,

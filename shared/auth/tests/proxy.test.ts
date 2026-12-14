@@ -1543,7 +1543,7 @@ describe("short links", () => {
 
   it("redirects a person's click to the tagged landing page and counts it", async () => {
     await proxy(shortLinkRequest("/K3X9P2A"));
-    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true);
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, false);
     expect(mockRedirect).toHaveBeenCalledTimes(1);
     const [target, init] = mockRedirect.mock.calls[0] as unknown as [
       URL,
@@ -1565,13 +1565,19 @@ describe("short links", () => {
     await proxy(shortLinkRequest("/k3x9p2a", { cookie: "loveiq_probe=1" }));
     await proxy(shortLinkRequest("/k3x9p2a", { purpose: "prefetch;prerender" }));
     expect(mockFollowShortLink.mock.calls).toEqual([
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
     ]);
     expect(mockRedirect).toHaveBeenCalledTimes(5);
+  });
+
+  it("counts a teammate's click, marked as the team's, so AP can leave it out", async () => {
+    await proxy(shortLinkRequest("/k3x9p2a", { cookie: "a=1; loveiq_team=1" }));
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, true);
+    expect(mockRedirect).toHaveBeenCalledTimes(1);
   });
 
   it("counts a click from TikTok's in-app browser", async () => {
@@ -1580,7 +1586,7 @@ describe("short links", () => {
         ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_37.4.0 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/en Region/US",
       })
     );
-    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true);
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, false);
   });
 
   it("lets a code nobody created fall through to the page, like any unknown path", async () => {
