@@ -573,6 +573,16 @@ const AI_LINKS: FieldTable = {
     "Seedlane makes the links through /api/short-links (from 30 Oct 2026). Its notes on each link (meta) can name a person and are never read here.",
 };
 
+const AI_CLICKS: FieldTable = {
+  source: "production",
+  table: "short_link_click",
+  columns: "code, clicked_at, team",
+  filters:
+    "Period (clicked_at). None of the other filters: clicks are of all traffic, so a source, device, tier or visitor filter leaves them blank.",
+  watch:
+    "One row per counted click, from the release that began them (short_link.clicks_logged_from). team marks a teammate's browser (loveiq_team).",
+};
+
 const AI_SPEND_TABLE: FieldTable = {
   source: "production",
   table: "marketing_spend",
@@ -2139,13 +2149,40 @@ SELECT lower(f.j->>'utm_campaign') AS campaign, count(DISTINCT f.id) AS finished
   // and revenue are the cards above, counted for each influencer.
   "traffic.aiClicks": {
     label: "Short-link clicks",
-    what: "How many times people opened an AI influencer's short links (loveiq.org and a seven-character code). It is the pilot's first step, before the visit.",
+    what: "How many times people opened an AI influencer's short links (loveiq.org and a seven-character code) in the range, each click on its own day. It is the pilot's first step, before the visit.",
     good: "up",
     stat: "Count",
     per: "per click on a short link",
-    formula: { num: "Clicks on the influencer's short links made by the range's last day" },
+    formula: {
+      num: "Clicks in the range on the influencer's short links, a teammate's browser's left out",
+    },
     caveat:
-      "A link keeps a running count, not the day of each click, so this counts every click so far and doesn't follow the dates. Link previews, our own checks and requests without a browser aren't counted. A long tagged link has no count: its people show under Visitors. Blank under a source, device, tier or visitor filter.",
+      "Each click is kept with its day from the release that began it (short_link.clicks_logged_from): a range starting before the first full day after it is blank, and All-time clicks has every click. Link previews, our own checks and requests without a browser aren't counted. A long tagged link has no count: its people show under Visitors. Blank under a source, device, tier or visitor filter.",
+    tables: [AI_CLICKS, AI_LINKS],
+    query: {
+      lang: "SQL",
+      text: `-- The range's clicks on each short link, each on its own day; a teammate's browser's left out.
+-- Whole from the first full day after the latest short_link.clicks_logged_from.
+SELECT l.influencer, l.platform, l.placement, count(*) AS clicks
+  FROM short_link_click c
+  JOIN short_link l ON l.code = c.code
+ WHERE NOT c.team
+   AND c.clicked_at >= (:from::date::timestamp AT TIME ZONE 'Europe/Berlin')
+   AND c.clicked_at < ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin')
+ GROUP BY 1, 2, 3
+ ORDER BY 1, 2, 3`,
+    },
+    related: ["traffic.aiClicksAll", "traffic.aiVisitors"],
+  },
+  "traffic.aiClicksAll": {
+    label: "All-time clicks",
+    what: "How many times people have opened an AI influencer's short links so far, whatever the range: each link's running count.",
+    good: "up",
+    stat: "Count",
+    per: "per click on a short link",
+    formula: { num: "Clicks so far on the influencer's short links made by the range's last day" },
+    caveat:
+      "Every click since the link was made, not only the range's: the count Seedlane's API gives too. Link previews, our own checks and requests without a browser aren't counted. A teammate's clicks are, like the set-up clicks on the first four links. A long tagged link has no count. Blank under a source, device, tier or visitor filter.",
     tables: [AI_LINKS],
     query: {
       lang: "SQL",
@@ -2156,7 +2193,7 @@ SELECT influencer, platform, placement, count(*) AS links, sum(clicks) AS clicks
  GROUP BY 1, 2, 3
  ORDER BY 1, 2, 3`,
     },
-    related: ["traffic.aiVisitors"],
+    related: ["traffic.aiClicks"],
   },
   "traffic.aiVisitors": {
     label: "Visitors",

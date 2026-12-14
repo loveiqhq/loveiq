@@ -186,6 +186,7 @@ describe("data catalog", () => {
     expect(groupOf("reader_return")).toBe("Report");
     expect(groupOf("cookie_consent_log")).toBe("Traffic");
     expect(groupOf("short_link")).toBe("Traffic");
+    expect(groupOf("short_link_click")).toBe("Traffic");
     expect(groupOf("newsletter_subscriber")).toBe("People & email");
     expect(groupOf("newsletter_preference_event")).toBe("People & email");
     // The Funding Radar is the company's own tool, not the product.

@@ -110,6 +110,28 @@ export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
   return tests.filter((t) => t.options.length > 0);
 }
 
+/**
+ * What the picked funnel's time, went back and skipped are read over beyond its own runs, or null
+ * (SurveyQuestions.pooled): "both orders" holds for the old and new orders' funnels only.
+ */
+export function pooledFor(q: SurveyQuestions | null, order: SurveyOrder): string | null {
+  if (!q?.pooled) return null;
+  return q.pooled === "both orders" && (order === "survey2" || order === "control2")
+    ? null
+    : q.pooled;
+}
+
+/** The funnels whose runs the picked funnel's Skipped counts: their runs it was put to are its base. */
+export function skipFunnels(
+  q: SurveyQuestions,
+  order: SurveyOrder
+): Array<{ rows: QuestionRow[] } | null> {
+  if (q.pooled === "all versions") return [q, q.test, q.survey2];
+  if (order === "survey2") return [q.survey2];
+  if (order === "control2") return [q.survey2Control];
+  return [q, q.test];
+}
+
 /** The orders the pills offer, for a range from `from`: a pick no longer offered falls back. */
 export const offeredOrders = (q: SurveyQuestions | null, from: string): SurveyOrder[] =>
   q ? orderTests(q, from).flatMap((t) => t.options.map((o) => o.value)) : [];

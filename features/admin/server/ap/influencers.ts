@@ -10,11 +10,12 @@
  */
 import { reportingDay } from "@shared/time/reporting-day";
 
-import { shortDate } from "./days";
+import { addDays, shortDate } from "./days";
 
 import { fetchAllRows } from "../supabase";
 import type { Column, Table } from "./common";
 import type { StartFact, SubFact } from "./facts";
+import { rangeLabel, windowOf } from "./filters";
 import type { SessionGroup } from "./posthog";
 import { countedVisits, REFERRER_WHOLE_FROM, type VisitReferral } from "./search-ai";
 
@@ -26,6 +27,17 @@ export interface InfluencerLink {
   placement: string;
   clicks: number;
   created_at: string;
+}
+
+/**
+ * The range's short-link clicks per link, by the day of each click (short_link_click, recorded
+ * from 20261214220100), a teammate's browser's left out. `from`: from when every click is
+ * recorded, the latest time a link made before the recording has its clicks recorded from
+ * (short_link.clicks_logged_from); null when every link's always were.
+ */
+export interface InfluencerClicks {
+  from: string | null;
+  byCode: Map<string, number>;
 }
 
 /** A day's spend on one influencer, typed into marketing_spend as channel "ai_<name>". */
@@ -58,6 +70,29 @@ export function fetchInfluencerLinks(): Promise<InfluencerLink[] | null> {
   return fetchAllRows<InfluencerLink>(
     "/rest/v1/short_link?select=code,influencer,platform,placement,clicks,created_at&order=code.asc"
   );
+}
+
+/** The range's clicks per link, or null when they can't be read (and before they were recorded). */
+export async function fetchInfluencerClicks(
+  from: string,
+  to: string
+): Promise<InfluencerClicks | null> {
+  const { since, until } = windowOf({ from, to });
+  const [logged, rows] = await Promise.all([
+    fetchAllRows<{ clicks_logged_from: string }>(
+      "/rest/v1/short_link?select=clicks_logged_from&clicks_logged_from=not.is.null&order=clicks_logged_from.desc",
+      { maxRows: 1 }
+    ),
+    fetchAllRows<{ code: string }>(
+      "/rest/v1/short_link_click?select=code&team=is.false" +
+        `&clicked_at=gte.${encodeURIComponent(since.toISOString())}` +
+        `&clicked_at=lt.${encodeURIComponent(until.toISOString())}&order=id.asc`
+    ),
+  ]);
+  if (!logged || !rows) return null;
+  const byCode = new Map<string, number>();
+  for (const r of rows) byCode.set(r.code, (byCode.get(r.code) ?? 0) + 1);
+  return { from: logged[0]?.clicks_logged_from ?? null, byCode };
 }
 
 /** The spend typed in for the influencers over [from, to], or null when it can't be read. */
@@ -103,6 +138,7 @@ const keyOf = (p: Place) => `${p.persona}|${p.platform}|${p.placement}`;
 
 const COLUMNS: Column[] = [
   { label: "Short-link clicks", unit: "count", info: "traffic.aiClicks" },
+  { label: "All-time clicks", unit: "count", info: "traffic.aiClicksAll" },
   { label: "Visitors", unit: "count", info: "traffic.aiVisitors" },
   { label: "Survey starts", unit: "count", info: "traffic.starts" },
   { label: "Completes", unit: "count", info: "traffic.completes" },
@@ -119,17 +155,19 @@ const COST_COLUMNS: Column[] = [
 ];
 
 const FILTERED_NOTE =
-  "Short-link clicks and spend are of all an influencer's traffic, so a source, device, tier or visitor filter leaves them out.";
+  "Short-link clicks, in the range and all-time, and spend are of all an influencer's traffic, so a source, device, tier or visitor filter leaves them out.";
 const CLICKS_UNREAD = "Short-link clicks could not be read just now.";
-const CLICKS_NOTE =
-  "Short-link clicks: every click so far on the links made by the last day of the range. A link keeps a running count, not the day of each click, so clicks don't follow the dates.";
+const ALL_TIME_NOTE =
+  "All-time clicks: every click so far on the links made by the range's last day, a teammate's included.";
+const CLICKS_NOTE = `Short-link clicks: the range's clicks, each on its own day, a teammate's browser's left out. ${ALL_TIME_NOTE}`;
+const BY_DAY_UNREAD = `Short-link clicks by day could not be read just now. ${ALL_TIME_NOTE}`;
 const VISITORS_NOTE =
   "Visitors: each platform's visits are counted, and PostHog's own visits from that platform split them by influencer and link, so the split is an estimate.";
 const MONEY_NOTE =
   "Completes, payments and revenue: the range's finished surveys and what they bought so far.";
 const COUNTED_NOTE = `Counted visits: the visit log's own count of visits whose link carried this influencer's campaign. The log keeps the campaign from 10:57 on 4 Dec 2026, so a range starting before ${shortDate(REFERRER_WHOLE_FROM)} 2026 leaves it blank rather than count part of it.`;
 const SETUP_NOTE =
-  "Set-up clicks: each of the first four links (made 20–24 Nov 2026) was opened two to four times on the day it was made, as it was set up and tried out. Those clicks and visits can't be told apart from a follower's, so they are counted.";
+  "Set-up clicks: each of the first four links (made 20–24 Nov 2026) was opened two to four times on the day it was made, as it was set up and tried out. All-time clicks and Visitors count them: they can't be told apart from a follower's.";
 const OTHER_NOTE =
   "Other link: a long tagged link, or a code we don't know. Only a short link says where it sits, so these visitors and surveys get a row of their own.";
 
@@ -155,6 +193,8 @@ export function buildInfluencers(input: {
   from?: string;
   /** Every short link, or null when they couldn't be read. */
   links: InfluencerLink[] | null;
+  /** The range's clicks by day (fetchInfluencerClicks); null when unread. */
+  clicks?: InfluencerClicks | null;
   /** The influencers' spend over the range, or null when it couldn't be read. */
   spend: InfluencerSpend[] | null;
   /** A narrowing filter is on: clicks and spend, of all the traffic, are left out. */
@@ -233,13 +273,14 @@ export function buildInfluencers(input: {
     if (persona) countedBy.set(persona, (countedBy.get(persona) ?? 0) + 1);
   }
 
-  const values = (is: (p: Place) => boolean, clicks: number | null) => {
+  const values = (is: (p: Place) => boolean, clicks: number | null, allTime: number | null) => {
     const mine = input.subs.filter((s) => {
       const p = placeOf(s);
       return p !== null && is(p);
     });
     return [
       clicks,
+      allTime,
       visitorsOf(is),
       input.startsOf((s) => {
         const p = s.known ? placeOf(s) : null;
@@ -250,10 +291,32 @@ export function buildInfluencers(input: {
       round2(mine.reduce((n, s) => n + s.revenue, 0)),
     ];
   };
-  const clicksOf = (is: (l: InfluencerLink) => boolean) =>
+  const allTimeOf = (is: (l: InfluencerLink) => boolean) =>
     input.links === null || input.filtered
       ? null
       : shown.filter(is).reduce((n, l) => n + l.clicks, 0);
+  // The range's clicks, each on its own day: whole from the first full day after every link's
+  // clicks began to be recorded with their time; a range starting before has none to read.
+  const byDayFrom = input.clicks?.from
+    ? addDays(reportingDay(new Date(input.clicks.from)), 1)
+    : null;
+  const byDay =
+    input.clicks && input.from !== undefined && (byDayFrom === null || input.from >= byDayFrom)
+      ? input.clicks.byCode
+      : null;
+  const clicksOf = (is: (l: InfluencerLink) => boolean) =>
+    input.links === null || input.filtered || byDay === null
+      ? null
+      : shown.filter(is).reduce((n, l) => n + (byDay.get(l.code) ?? 0), 0);
+  const clicksNote = input.filtered
+    ? FILTERED_NOTE
+    : input.links === null
+      ? CLICKS_UNREAD
+      : !input.clicks
+        ? BY_DAY_UNREAD
+        : byDay
+          ? CLICKS_NOTE
+          : `Short-link clicks: each click is kept with its day from ${rangeLabel(byDayFrom!, byDayFrom!)} on, so a range starting earlier leaves them blank. ${ALL_TIME_NOTE}`;
 
   // The costs show once spend is recorded, never as a column of zeros (a fee isn't split by
   // platform or placement, so only the influencer rows have them).
@@ -267,7 +330,7 @@ export function buildInfluencers(input: {
 
   const notes = (extra: Array<string | null>) =>
     [
-      input.filtered ? FILTERED_NOTE : input.links === null ? CLICKS_UNREAD : CLICKS_NOTE,
+      clicksNote,
       input.visitorsWhy ? `Visitors: ${input.visitorsWhy}` : VISITORS_NOTE,
       input.startsWhy,
       MONEY_NOTE,
@@ -298,19 +361,17 @@ export function buildInfluencers(input: {
     ]),
     columns: [
       { label: "Influencer", unit: "text" },
-      ...COLUMNS.slice(0, 2),
+      ...COLUMNS.slice(0, 3),
       COUNTED,
-      ...COLUMNS.slice(2),
+      ...COLUMNS.slice(3),
       ...(costs ? COST_COLUMNS : []),
     ],
     rows: personas.map((persona) => {
-      const v = values(
-        (p) => p.persona === persona,
-        clicksOf((l) => l.influencer === persona)
-      );
+      const mine = (l: InfluencerLink) => l.influencer === persona;
+      const v = values((p) => p.persona === persona, clicksOf(mine), allTimeOf(mine));
       const eur = spendOf.get(persona) ?? null;
-      const [completes, payments] = [v[3] as number, v[4] as number];
-      const row = [...v.slice(0, 2), counted ? (countedBy.get(persona) ?? 0) : null, ...v.slice(2)];
+      const [completes, payments] = [v[4] as number, v[5] as number];
+      const row = [...v.slice(0, 3), counted ? (countedBy.get(persona) ?? 0) : null, ...v.slice(3)];
       return {
         label: capital(persona),
         values: costs ? [...row, eur, ratio(eur, completes), ratio(eur, payments)] : row,
@@ -337,17 +398,17 @@ export function buildInfluencers(input: {
         platformName(place.platform),
         placementName(place.placement),
       ].join(" · "),
-      values: values(
-        (p) => keyOf(p) === keyOf(place),
+      values: (() => {
         // A long link has no click count of its own.
-        place.placement
-          ? clicksOf(
-              (l) =>
-                keyOf({ persona: l.influencer, platform: l.platform, placement: l.placement }) ===
-                keyOf(place)
-            )
-          : null
-      ),
+        const here = (l: InfluencerLink) =>
+          keyOf({ persona: l.influencer, platform: l.platform, placement: l.placement }) ===
+          keyOf(place);
+        return values(
+          (p) => keyOf(p) === keyOf(place),
+          place.placement ? clicksOf(here) : null,
+          place.placement ? allTimeOf(here) : null
+        );
+      })(),
     })),
   };
 

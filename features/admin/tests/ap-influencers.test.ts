@@ -8,7 +8,11 @@ vi.mock("@features/admin/server/supabase", () => ({
   POSTGREST_MAX_ROWS: 1000,
 }));
 
-import { fetchInfluencerLinks, fetchInfluencerSpend } from "@features/admin/server/ap/influencers";
+import {
+  fetchInfluencerClicks,
+  fetchInfluencerLinks,
+  fetchInfluencerSpend,
+} from "@features/admin/server/ap/influencers";
 
 describe("AP: what the AI influencer table reads", () => {
   beforeEach(() => {
@@ -23,6 +27,32 @@ describe("AP: what the AI influencer table reads", () => {
       "/rest/v1/short_link?select=code,influencer,platform,placement,clicks,created_at&order=code.asc"
     );
     expect(path).not.toContain("meta");
+  });
+
+  it("reads the range's clicks per link, the team's left out, and from when they are whole", async () => {
+    mockFetchAllRows
+      .mockResolvedValueOnce([{ clicks_logged_from: "2026-12-15T09:30:00Z" }])
+      .mockResolvedValueOnce([{ code: "k3x9p2a" }, { code: "m4n5p6q" }, { code: "k3x9p2a" }]);
+    expect(await fetchInfluencerClicks("2026-12-16", "2026-12-22")).toEqual({
+      from: "2026-12-15T09:30:00Z",
+      byCode: new Map([
+        ["k3x9p2a", 2],
+        ["m4n5p6q", 1],
+      ]),
+    });
+    expect(mockFetchAllRows.mock.calls.map((c) => [String(c[0]), c[1]])).toEqual([
+      [
+        "/rest/v1/short_link?select=clicks_logged_from&clicks_logged_from=not.is.null&order=clicks_logged_from.desc",
+        { maxRows: 1 },
+      ],
+      [
+        "/rest/v1/short_link_click?select=code&team=is.false&clicked_at=gte.2026-12-15T23%3A00%3A00.000Z&clicked_at=lt.2026-12-22T23%3A00%3A00.000Z&order=id.asc",
+        undefined,
+      ],
+    ]);
+    // Before the change reached the database, neither can be read: null, never 0.
+    mockFetchAllRows.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    expect(await fetchInfluencerClicks("2026-12-16", "2026-12-22")).toBeNull();
   });
 
   it("reads the spend recorded as ai_<name> over the range; null when it can't be read", async () => {

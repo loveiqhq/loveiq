@@ -69,6 +69,14 @@ full. The visit log's rows referred by our own redirect domains (`REDIRECT_HOSTS
 are not visits. An email's "opened the report" goal counts a person's report session only, not the
 crawler's.
 
+From 14 Dec 2026 (`20261214220000`) a "paywall reached" mark the crawler made is no reader's: a
+mark within two minutes after its report session began, on its own quotes and on a person's own
+(it opened 5 people's reports in 30 days after they had read them, and counted them as reaching
+the paywall). The funnel's paywall step and the prices table leave those marks out. The Survey
+page's median time, went back and skipped are each version's own (`ap_survey_steps` gives
+`versions`): Survey 2.0's, the Survey 2.0 test's Control's and the classic survey's, whose two
+orders count together in a range that reaches back into the question order test.
+
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
 the running Choose your price test (#1015, from 9 Dec 2026, decision 22 Dec 2026), then #13 (Choose
@@ -101,9 +109,11 @@ as searchers see it, with its keywords' spend, cost per survey, payment rate and
 Traffic's AI influencer section is the pilot's KPI table (Seedlane, from 30 Oct
 2026; [`influencers.ts`](../features/admin/server/ap/influencers.ts)): one row per influencer
 (utm_campaign `ai_<name>`), or one per platform and placement, which the link's code (utm_term)
-finds in `short_link`. Its short-link clicks are each link's running count, for the links made by
-the range's last day; its visitors are each platform's counted visits, split by PostHog's visits
-from that platform. The cost columns show only once `marketing_spend` holds spend for a channel
+finds in `short_link`. Its short-link clicks are the range's, each on its own day
+(`short_link_click`, from `20261214220100`; a teammate's browser's left out), blank for a range
+that starts before the first full day of them; its all-time clicks are each link's running count,
+for the links made by the range's last day. Its visitors are each platform's counted visits, split
+by PostHog's visits from that platform. The cost columns show only once `marketing_spend` holds spend for a channel
 `ai_<name>` in the range.
 
 Its counted visits column is the visit log's own count (`funnel_event`, `utm_campaign`). The log

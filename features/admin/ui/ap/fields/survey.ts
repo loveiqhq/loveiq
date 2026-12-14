@@ -523,21 +523,34 @@ const ORDER_RUNS =
 
 const SKIPPED =
   FUNNEL +
-  `-- Skipped: runs that went on from the question without answering it, over every run it was
--- put to in either order (the steps don't record the order).
-SELECT f.q_id AS question, sk.skipped, sum(f.shown) AS shown_both_orders,
+  `-- Skipped: runs that went on from the question without answering it, over the runs of the same
+-- version it was put to: Survey 2.0's, or the classic survey's with both its orders together (a
+-- step doesn't record which). The Survey 2.0 test's Control reads its own: the classic runs begun
+-- from ${S2_SWITCH} Berlin, not a pay to start buyer's.
+SELECT f.version, f.q_id AS question, sk.skipped, sum(f.shown) AS shown,
        round(100.0 * sk.skipped / nullif(sum(f.shown), 0), 1) AS skipped_pct
-  FROM funnel f
-  JOIN (SELECT e.q_id, count(DISTINCT e.session_id) AS skipped
-          FROM survey_behavior_event e, b
+  FROM (SELECT CASE WHEN arm = 'survey2' THEN 'survey2' ELSE 'classic' END AS version, q_id, shown
+          FROM funnel) f
+  JOIN (SELECT CASE WHEN a.arm = 'survey2' THEN 'survey2' ELSE 'classic' END AS version,
+               e.q_id, count(DISTINCT e.session_id) AS skipped
+          FROM survey_behavior_event e
+          -- The range's runs: begun in it, the team's left out.
+          JOIN arms a ON a.session_id = e.session_id
+          CROSS JOIN b
          WHERE e.created_at >= b.since_ts AND e.created_at < b.until_ts
-           -- The range's runs: begun in it, the team's left out.
-           AND e.session_id IN (SELECT session_id FROM runs)
            AND e.answered IS FALSE AND e.direction = 'forward'
-         GROUP BY e.q_id) sk ON sk.q_id = f.q_id
- GROUP BY f.q_id, sk.skipped
- ORDER BY f.q_id;
+         GROUP BY 1, 2) sk ON sk.version = f.version AND sk.q_id = f.q_id
+ GROUP BY f.version, f.q_id, sk.skipped
+ ORDER BY 1, 2;
 `;
+
+/** Pay to start's buyers, whom the Survey 2.0 test's Control leaves out (the versions above). */
+const T_BUYERS_OUT: FieldTable = {
+  source: "production",
+  table: "prepaid_report_access",
+  columns: "survey_session_id, paid_at",
+  filters: "A paid buyer's survey run: in no survey test, so not in the Survey 2.0 test's Control.",
+};
 
 /** Median time's steps: the team's runs, earlier runs and walks back out of the questions left out. */
 const MEDIAN_CTES =
@@ -571,10 +584,30 @@ walk AS (
                         AND o.direction IN ('forward', 'complete')
                         AND (o.created_at, o.id) > (e.created_at, e.id))
    ORDER BY e.session_id, e.created_at, e.id
+),
+-- Each run's version, as ap_survey_steps reads it: a Survey 2.0 run began from its switch-on
+-- (${S2_SWITCH} Berlin) and has no step on the name question (00001), which the classic survey
+-- opens on; every other run is the classic survey's, both its orders together (a step doesn't
+-- record which). A classic run begun from the switch-on, not a pay to start buyer's, is also the
+-- Survey 2.0 test's Control ('control2').
+versions AS (
+  SELECT r.session_id, v.version
+    FROM (SELECT e.session_id, min(e.created_at) AS began, bool_or(e.q_id = '00001') AS named
+            FROM survey_behavior_event e
+           WHERE e.session_id IN (SELECT x.session_id FROM survey_behavior_event x, b
+                                   WHERE x.created_at >= b.since_ts AND x.created_at < b.until_ts)
+           GROUP BY 1) r
+   CROSS JOIN LATERAL unnest(
+     CASE WHEN r.began < TIMESTAMPTZ '${SURVEY_2_TEST_START}' THEN ARRAY['classic']
+          WHEN NOT r.named THEN ARRAY['survey2']
+          WHEN EXISTS (SELECT 1 FROM prepaid_report_access p
+                        WHERE p.survey_session_id = r.session_id AND p.paid_at IS NOT NULL)
+          THEN ARRAY['classic']
+          ELSE ARRAY['classic', 'control2'] END) AS v (version)
 )`;
 
-/** Each question's median time and Went back, over the steps MEDIAN_CTES keeps. */
-const MEDIAN_BY_QUESTION = `SELECT e.q_id AS question,
+/** Each question's median time and Went back per version, over the steps MEDIAN_CTES keeps. */
+const MEDIAN_BY_QUESTION = `SELECT v.version, e.q_id AS question,
        round(percentile_cont(0.5) WITHIN GROUP (ORDER BY e.time_spent_ms)
                FILTER (WHERE e.time_spent_ms >= 0 AND e.time_spent_ms < 1800000 AND NOT e.after_walk)) AS median_ms,
        count(DISTINCT e.session_id) FILTER (WHERE e.direction = 'back' AND NOT e.walking_out) AS went_back
@@ -588,7 +621,8 @@ const MEDIAN_BY_QUESTION = `SELECT e.q_id AS question,
            AND e.session_id IS NOT NULL AND e.q_id IS NOT NULL
            AND e.session_id NOT IN (SELECT session_id FROM team)
            AND e.session_id NOT IN (SELECT session_id FROM earlier)) e
- GROUP BY e.q_id`;
+  JOIN versions v ON v.session_id = e.session_id
+ GROUP BY v.version, e.q_id`;
 
 const MEDIAN_TIME =
   `-- Each question's median time: half of the steps on it were quicker, half slower. A step is
@@ -600,7 +634,7 @@ const MEDIAN_TIME =
   "\n" +
   MEDIAN_BY_QUESTION +
   `
- ORDER BY e.q_id;
+ ORDER BY 1, 2;
 `;
 
 const TIME_SO_FAR =
@@ -623,6 +657,8 @@ SELECT u.k AS n, u.q AS question, m.median_ms,
        round((sum(coalesce(m.median_ms, 0)) OVER (ORDER BY u.k) / 60000.0)::numeric, 1) AS minutes_so_far
   FROM orders o CROSS JOIN unnest(o.qs) WITH ORDINALITY AS u (q, k)
   LEFT JOIN medians m ON m.question = u.q
+   -- the order's version: 'control2' instead for the Survey 2.0 test's Control
+   AND m.version = CASE o.arm WHEN 'survey2' THEN 'survey2' ELSE 'classic' END
  WHERE o.arm = ${ORDER_SHOWN}  -- the order the page opens on; 'control' (old), 'variant' (new) or 'survey2' (Survey 2.0) for another
  ORDER BY u.k;
 `;
@@ -1628,8 +1664,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     stat: "Median",
     per: "per stay on the question's screen (someone who comes back to it counts again)",
     formula: { num: "Time on the question's screen, until moving on" },
-    caveat:
-      "Stays of 30 minutes or more (a tab left open) are left out. All traffic and every question order and version together (the old order, the new order, Survey 2.0), whatever the filters and the pill picked: the steps don't record a run's source, order or version, so where the range has runs in more than one, the column, the chart and the question detail say all versions. The team's runs are left out. In whole seconds.",
+    caveat: `Stays of 30 minutes or more (a tab left open) are left out. All traffic, whatever the filters: a step doesn't record a run's source. Each pill reads its own version's runs: Survey 2.0's, the Survey 2.0 test's Control's, or the classic survey's for the old and new orders. A step doesn't record a run's classic order either, so in a range that reaches back into the question order test (to ${ORDER_TEST_END_DAY}) the two orders read their runs together, and the column, the chart and the question detail say both orders. The team's runs are left out. In whole seconds.`,
     tables: [
       {
         source: "production",
@@ -1637,6 +1672,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
         columns: "session_id, q_id, time_spent_ms, direction, created_at",
         filters: "Period (created_at). Not split by the other filters.",
       },
+      T_BUYERS_OUT,
     ],
     query: { lang: "SQL", text: MEDIAN_TIME },
     related: ["survey.skipped", "survey.reached"],
@@ -1648,7 +1684,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     per: "per question, in the order picked",
     formula: { num: "The median times of the first question to this one, added up" },
     caveat:
-      "A sum of each question's median, not the median of people's own times: nobody need have taken exactly this long. It runs shorter than a whole survey's time from start to finish: medians leave out the slow stays, and the cards before question 1 (the short guide, before it the intro wizard) are not in it. Each median is all traffic's and every order's and version's together, whatever the filters; a question with no time recorded in the range adds nothing. The team's runs are left out.",
+      "A sum of each question's median, not the median of people's own times: nobody need have taken exactly this long. It runs shorter than a whole survey's time from start to finish: medians leave out the slow stays, and the cards before question 1 (the short guide, before it the intro wizard) are not in it. Each median is all traffic's, whatever the filters, and the picked version's (the old and new orders' together in a range that reaches back into the question order test); a question with no time recorded in the range adds nothing. The team's runs are left out.",
     tables: [
       {
         source: "production",
@@ -1656,6 +1692,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
         columns: "session_id, q_id, time_spent_ms, direction, created_at",
         filters: "Period (created_at). Not split by the other filters.",
       },
+      T_BUYERS_OUT,
     ],
     query: { lang: "SQL", text: TIME_SO_FAR },
     related: ["survey.medianTime"],
@@ -1803,11 +1840,11 @@ SELECT key, enabled, updated_at
     per: "per survey run the question was put to",
     formula: {
       num: "Runs that went on without answering",
-      den: "Runs it was put to, in every order and version",
+      den: "Runs of the picked version it was put to",
       mult: "× 100",
     },
     caveat:
-      "All traffic and every order and version together: the steps don't record a run's source, order or version, so it is a share of every run the question was put to.",
+      "All traffic, whatever the filters: a step doesn't record a run's source. The picked version's runs: Survey 2.0's, the Survey 2.0 test's Control's, or the classic survey's, whose two orders count together (a step doesn't record which).",
     tables: [
       {
         source: "production",

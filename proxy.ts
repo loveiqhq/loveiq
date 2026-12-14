@@ -16,6 +16,7 @@ import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
 import { CONSENT_COOKIE, readConsent } from "@shared/consent/consent";
 import { isProbeRequest } from "@shared/http/probe-cookie";
+import { isTeamBrowser } from "@shared/http/team-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
 import { aiRobotOf, aiRobotPath } from "@shared/http/ai-robot";
 import { recordAiRobotFetch } from "@shared/observability/recordAiRobotFetch";
@@ -445,7 +446,8 @@ export function stripTrailingSlash(request: NextRequest): NextResponse | null {
  * The redirect for a short link's code, or null for a code nobody created (the 404 page, as
  * for any unknown path). A click is counted only for a person: a link preview (TikTok's,
  * Instagram's, iMessage's), a prefetch and our own probes follow it uncounted, as does a HEAD.
- * When the database cannot answer, the visitor still reaches the landing page, untagged.
+ * A counted click is also recorded with its time, marked as the team's from a teammate's
+ * browser. When the database cannot answer, the visitor still reaches the landing page, untagged.
  *
  * ponytail: every path of seven characters with a digit costs one indexed lookup, unthrottled,
  * like the visit write any page costs; add a fail-open checkRateLimit here if scanners show up.
@@ -459,7 +461,11 @@ async function answerShortLink(request: NextRequest, code: string): Promise<Next
     !isProbeRequest(request.headers.get("cookie"));
   let target: URL;
   try {
-    const link = await followShortLink(code, count);
+    const link = await followShortLink(
+      code,
+      count,
+      count && isTeamBrowser(request.headers.get("cookie"))
+    );
     if (!link) return null;
     target = shortLinkTarget(link, code, publicUrl(request).href, request.nextUrl.searchParams);
   } catch (err) {

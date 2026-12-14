@@ -83,6 +83,7 @@ import {
 import { assessmentScope } from "./assessment";
 import {
   buildInfluencers,
+  type InfluencerClicks,
   type InfluencerLink,
   type InfluencerSection,
   type InfluencerSpend,
@@ -737,6 +738,8 @@ export function buildTraffic(input: {
   gateOn?: boolean | null;
   /** Every short link with its clicks (fetchInfluencerLinks); null when it couldn't be read. */
   shortLinks?: InfluencerLink[] | null;
+  /** The range's short-link clicks by day (fetchInfluencerClicks); null when unread. */
+  influencerClicks?: InfluencerClicks | null;
   /** The influencers' spend over the range (fetchInfluencerSpend); null when it couldn't be read. */
   influencerSpend?: InfluencerSpend[] | null;
   /** The range's visit-log rows with a referrer, AI source or ai_ campaign; null when unread. */
@@ -1864,6 +1867,7 @@ export function buildTraffic(input: {
     visitLog: input.visitLog ?? null,
     from: facts.from,
     links: input.shortLinks ?? null,
+    clicks: input.influencerClicks ?? null,
     spend: input.influencerSpend ?? null,
     filtered: allTrafficBlocked(f) !== null,
     blocked: tablet,
