@@ -101,11 +101,11 @@ function classifyVisit(v: Pick<VisitReferral, "src" | "med" | "ref">): SourceCla
 }
 
 /** The counted visits (pay to start's and our own probes left out), with their kind. */
-export function countedVisits(
-  visits: VisitReferral[],
+export function countedVisits<V extends VisitReferral>(
+  visits: V[],
   from: string,
   to: string
-): Array<VisitReferral & { kind: SourceClass }> {
+): Array<V & { kind: SourceClass }> {
   return visits
     .filter((v) => v.day >= from && v.day <= to && v.arm !== "pay_to_start")
     .map((v) => ({ ...v, kind: classifyVisit(v) }))

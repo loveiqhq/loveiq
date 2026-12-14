@@ -89,6 +89,7 @@ import {
   type InfluencerSpend,
 } from "./influencers";
 import { LANDING_ARM_NAMES, LANDING_TESTS } from "./landing";
+import { buildNetworks, type NetworkRead, type NetworkSection } from "./networks";
 import {
   buildGlossary,
   buildSearchAi,
@@ -352,6 +353,8 @@ export interface TrafficPayload extends PageHead {
   searchAi: SearchAiSection;
   /** The glossary's term pages: visits per term and day, and how many start the survey. */
   glossary: GlossarySection;
+  /** The visit log's visits per network (AS number), beside PostHog's visits. */
+  networks: NetworkSection;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -751,6 +754,8 @@ export function buildTraffic(input: {
   glossary?: PostHogResult<GlossaryRead> | null;
   /** Search Console's rows per day and search (search_console_query_daily), or why they could not be read. */
   searchConsole?: { rows: Array<Record<string, unknown>> } | { why: string };
+  /** The visit log's networks (fetchVisitNetworks); null when unread. */
+  networks?: NetworkRead | null;
 }): TrafficPayload {
   const { facts, previous, ad, filters: f, today, now } = input;
   const scope = assessmentScope(f);
@@ -1892,6 +1897,13 @@ export function buildTraffic(input: {
       : { why: "Search Console was not read for this range." },
   });
   const glossary = buildGlossary({ blocked: allBlocked, read: input.glossary ?? null });
+  const networks = buildNetworks({
+    from: facts.from,
+    to: facts.to,
+    blocked: allBlocked,
+    read: input.networks ?? null,
+    sessions: input.sessions,
+  });
 
   return {
     ...pageHead,
@@ -1935,6 +1947,7 @@ export function buildTraffic(input: {
     influencers,
     searchAi,
     glossary,
+    networks,
   };
 }
 
