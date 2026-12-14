@@ -533,6 +533,7 @@ colors: {
 - **Sans:** Manrope (`--font-sans`, class `font-sans`)
 - **Serif:** Lora (`--font-serif`, class `font-serif`)
 - Headings default to serif, body to sans
+- Eyebrow text (the small label above a heading or a section) is never in capitals: write it in sentence case and never set `text-transform: uppercase` on it (Mark, 14 Dec 2026). This holds for every new page, email and design; existing designs keep theirs until they are redrawn.
 - Both are self-hosted from `public/fonts` through `app/fonts.css`, not `next/font/google`: a build must never depend on downloading fonts (it failed CI more than once). To change a font, add new content-hashed files rather than overwriting, because `/fonts` is cached as immutable.
 
 ### Utility Classes

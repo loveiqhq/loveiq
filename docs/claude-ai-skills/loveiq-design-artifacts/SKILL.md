@@ -68,3 +68,7 @@ Mira signed in and Stripe's checkout page can't be captured from `www.loveiq.org
 1. With the staging password in `STAGING_PASSWORD`, run `npx tsx scripts/production-mirror/staging.mjs mira tmp/stg`, and put the code Mira emails to `ec+mira-sample@loveiq.org` in `tmp/stg/code.txt`. Then run `npx tsx scripts/production-mirror/staging.mjs stripe`.
 2. Run `MIRROR_STAGING_STATE=tmp/stg/state.json MIRROR_STAGING_CHAT=<the chat id it printed> npx tsx scripts/production-mirror/capture.mjs --release <live sha>`, then `npm run mirror:check`, and publish the Mira and Paywall canvases as above.
 3. Commit `scripts/production-mirror/kept/`, so the automatic refresh keeps these boards on their canvases.
+
+## House rules for what you design
+
+- Eyebrow text (the small label above a heading or a section) is never in capitals: write it in sentence case and never set `text-transform: uppercase` on it (Mark, 14 Dec 2026). This holds for every new page, email and design; existing designs keep theirs until they are redrawn.
