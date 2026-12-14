@@ -31,7 +31,7 @@ Notion › **Design Links**: one row per artifact. Name = the artifact's title, 
 
 - When you share a new artifact, add its row in the same step.
 - Share it with the organization (Share › Loveiq), not one person at a time.
-- New designs use the organization's default design system, "Applied Psychometrics".
+- New designs use the organization's default design system, "Applied Psychometrics - Final" (since 14 Dec 2026). Never pick an older LoveIQ or Applied Psychometrics design system, even one with a similar name.
 
 ## 3. The production mirror
 
