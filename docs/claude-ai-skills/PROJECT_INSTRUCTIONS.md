@@ -25,6 +25,8 @@ live numbers.
   Design files, or what a page looks like live: loveiq-design-artifacts. Engineering: Matt
   Pocock's skills (grilling a plan, TDD, a bug, code review). The simplest change that works:
   ponytail.
+- Eyebrow text (the small label above a heading or a section) is never in capitals: use
+  sentence case (Mark, 14 Dec 2026). Existing designs keep theirs until they are redrawn.
 - Check before you call something done: test each claim against Jarvis or its source, and
   say what you checked.
 - Never change LoveIQ's live data or settings to try something out.
