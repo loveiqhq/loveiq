@@ -54,10 +54,11 @@ check the branch against it.
 - Spreads `...PRIVATE_PAGE_METADATA` from `shared/seo/private-page.ts` into metadata that has its
   own title.
 - Stays out of `app/sitemap.ts`.
-- Isn't added to `app/robots.ts`: the noindex keeps it out of search, and Google and Bing must
-  fetch the page to read it. The shared disallow list is only for whole private sections such as
-  `/report`. A path added there must also be in the "Not for crawling" part of
-  `app/llms.txt/route.ts`, and never in the search engines' list.
+- Isn't added to `app/robots.ts`: the noindex is what keeps it out of search. The shared disallow
+  list (it applies to every crawler but Google and Bing) is only for whole private sections such
+  as `/report`, and a path added there must also be in the "Not for crawling" part of
+  `app/llms.txt/route.ts`. The search engines' own list never gets a private page: Google and
+  Bing must fetch it to read its noindex.
 
 ## Changed page
 
@@ -68,7 +69,7 @@ check the branch against it.
 ## Run the guards
 
 ```bash
-npx vitest run __tests__/app/seo-indexability.test.ts __tests__/app/private-pages.test.ts __tests__/app/sitemap.test.ts __tests__/app/seo-descriptions.test.ts __tests__/app/robots.test.ts shared/seo features/landing/tests/llms-txt.test.ts
+npx vitest run __tests__/app/seo-indexability.test.ts __tests__/app/private-pages.test.ts __tests__/app/sitemap.test.ts __tests__/app/seo-descriptions.test.ts __tests__/app/robots.test.ts shared/seo features/landing/tests/llms-txt.test.ts __tests__/e2e
 ```
 
 Don't build or start a server. The crawler test (`e2e/crawler-tags.spec.ts`) runs on a build in
@@ -76,8 +77,11 @@ CI; it fails a page with no link to it or a muddled `h1`, so name any page you e
 
 ## Report
 
-1. First line: **Clean**, or the number of findings.
-2. One line per finding: the rule, `file:line`, what is wrong, the fix.
-3. The guard tests' result.
+Exactly these parts, in this order:
+
+1. **Clean**, or **N findings**. A finding is a rule the branch breaks; N counts only those.
+2. The findings, one line each: the rule, `file:line`, what is wrong, the fix.
+3. **Checked and fine:** one line naming the rules that hold.
+4. **Guard tests:** the command's result, or why it could not run.
 
 Copy quality, accessibility and code style are other reviewers' work: leave them out.
