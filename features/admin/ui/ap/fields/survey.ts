@@ -1686,7 +1686,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
 
   "survey.sheets": {
     label: "Sheets",
-    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. Two open for nobody now and show only in a range that reaches their days: the halfway card, taken out on 26 Nov 2026, and the report map, shown to nobody since 9 Dec 2026 (it says what €1.99 opens, and every reader now chooses a price).",
+    what: "The short cards that open between the survey's questions: a research note, a Trustpilot review, an expert's quote, the State of Desire promo, the report map (\"How to read your report\", for readers who choose their price) and, after a No to the hints emails on the last question, the miss-out sheet. Each opens once per run; all but the miss-out sheet have their own switch. One opens for nobody now and shows only in a range that reaches its days: the halfway card, taken out on 26 Nov 2026. The report map opened for nobody from 9 Dec 2026, when every reader began to choose a price, until its redesign for them went live.",
     stat: "Count",
     per: "per person a sheet opened for",
     formula: {
@@ -1709,10 +1709,10 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     stat: "Count",
     per: "per sheet, now",
     formula: {
-      num: "Sheets whose switch is on, plus the miss-out sheet; never the halfway sheet (taken out on 26 Nov 2026), and the report map only while Mark's €1.99 page test is on (report_gate_archetype_reveal) and Choose your price is off (report_gate_choose_price)",
+      num: "Sheets whose switch is on, plus the miss-out sheet; never the halfway sheet (taken out on 26 Nov 2026), and the report map only while Choose your price is on (report_gate_choose_price)",
     },
     caveat:
-      "Now, whatever the range. A sheet with a price (State of Desire, and the report map when it opens) never opens for someone who paid before the survey. The halfway sheet was taken out for everyone on 26 Nov 2026, whatever its switch. The report map runs only with Mark's €1.99 page test (report_gate_archetype_reveal, off since 26 Nov 2026) and never while readers choose their price (report_gate_choose_price, on since 26 Nov 2026): the half that met the €1.99 page still saw it until every reader began to choose, on 9 Dec 2026, so it opens for nobody now, though its own switch is on. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
+      "Now, whatever the range. A sheet with a price (State of Desire, report map) never opens for someone who paid before the survey. The halfway sheet was taken out for everyone on 26 Nov 2026, whatever its switch. The report map is Mark's redesign of 8 Dec 2026, \"How to read your report\": it tells readers they choose their price, so it opens only for those who do, while Choose your price is on (report_gate_choose_price), which is every reader since 9 Dec 2026. The map before it named €1.99 and opened only for readers who met the €1.99 page (Mark's test until 26 Nov 2026, then the half of Choose your price that didn't choose), until every reader began to choose on 9 Dec 2026; from then nobody met a map until the redesign went live. A switch can also be forced on in a deployment's settings (SYSTEM_FLAG_…), which the table doesn't show.",
     tables: [
       {
         source: "production",
@@ -1726,8 +1726,8 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     query: {
       lang: "SQL",
       text: `-- The sheets' switches now. The halfway sheet is taken out whatever its switch (26 Nov 2026).
--- The report map also needs Mark's EUR 1.99 page test's switch (report_gate_archetype_reveal) on
--- and Choose your price's (report_gate_choose_price) off: it runs with that test, never alone.
+-- The report map also needs Choose your price's switch (report_gate_choose_price): it tells the
+-- reader they choose their price, so it runs with that page, never alone.
 SELECT key, enabled, updated_at
   FROM system_flags
  WHERE key IN ('survey_sheet_science', 'survey_sheet_trustpilot', 'survey_sheet_expert',

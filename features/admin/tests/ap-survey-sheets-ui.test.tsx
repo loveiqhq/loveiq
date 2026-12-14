@@ -664,8 +664,9 @@ describe("the CSV (every table on the page is in it)", () => {
 });
 
 describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () => {
-  // As on production since 9 Dec 2026: the report map's switch is on, the gate test's is not.
-  const on = ["science", "trustpilot", "expert", "desire", "missOut"] as const;
+  // As on production once the report map is "How to read your report" (#973): it opens for every
+  // reader who chooses a price, which is every reader since 9 Dec 2026.
+  const on = ["science", "trustpilot", "expert", "desire", "reportMap", "missOut"] as const;
   const range = (from: string, to: string, sheetsOn: readonly string[] | null = on) =>
     ({ range: { from, to }, sheets: { on: sheetsOn } }) as unknown as Parameters<
       typeof sheetsShown
@@ -675,31 +676,34 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
     const shownIn = (r: Parameters<typeof sheetsShown>[0]) => AP_SHEET_IDS.filter(sheetsShown(r));
     // The week the halfway sheet was taken out in: every sheet.
     expect(shownIn(range("2026-11-20", "2026-11-26"))).toEqual([...AP_SHEET_IDS]);
-    // A week the report map still opened in (to 9 Dec), after the halfway sheet's last day.
+    // After the halfway sheet's last day: every sheet but it.
     expect(shownIn(range("2026-12-05", "2026-12-11"))).not.toContain("halfway");
     expect(shownIn(range("2026-12-05", "2026-12-11"))).toContain("reportMap");
-    // From the day after its last: neither.
     expect(shownIn(range("2026-12-12", "2026-12-12"))).toEqual([
       "science",
       "trustpilot",
       "expert",
       "desire",
+      "reportMap",
       "missOut",
     ]);
-    // Switched back on, the report map shows again in any range.
-    expect(shownIn(range("2026-12-12", "2026-12-12", [...on, "reportMap"]))).toContain("reportMap");
+    // The report map's pause (from 9 Dec 2026 until its redesign) was no last day: switched off,
+    // it shows in any range, as every switched-off sheet does.
+    const off = on.filter((id) => id !== "reportMap");
+    expect(shownIn(range("2026-12-12", "2026-12-12", off))).toContain("reportMap");
     // A range before a sheet's first day has none of it.
     expect(shownIn(range("2026-11-01", "2026-11-16"))).toEqual(["missOut"]);
   });
 
-  it("says why one doesn't open now: taken out, shown to nobody since its last day, or switched off", () => {
+  it("says why one doesn't open now: taken out, or switched off", () => {
     expect(sheetStatus("halfway", [...on])).toBe("Taken out on 26 Nov 2026");
-    // Its own switch is on: "switched off" would be wrong.
-    expect(sheetStatus("reportMap", [...on])).toBe("Shown to nobody since 9 Dec 2026");
+    // The report map opens again: no line. Switched off, it says so, not "Shown to nobody since".
+    expect(sheetStatus("reportMap", [...on])).toBeNull();
+    expect(sheetStatus("reportMap", ["science"])).toBe("Switched off now");
     expect(sheetStatus("desire", ["science"])).toBe("Switched off now");
     expect(sheetStatus("science", [...on])).toBeNull();
     // Unreadable switches: only what is known for sure.
-    expect(sheetStatus("reportMap", null)).toBe("Shown to nobody since 9 Dec 2026");
+    expect(sheetStatus("reportMap", null)).toBeNull();
     expect(sheetStatus("desire", null)).toBeNull();
   });
 
@@ -719,8 +723,8 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
       questions,
       questionsError: null,
       introClicks: null,
-      // As production's switches read since 9 Dec 2026: the report map's needs the gate test's too.
-      sheetsOn: ["science", "trustpilot", "expert", "halfway", "desire"],
+      // As production's switches read once #973 is live: the report map's needs Choose your price's.
+      sheetsOn: ["science", "trustpilot", "expert", "desire", "reportMap"],
       sheetsSeen: { ok: true, value: byOrder },
     });
     view.payload = december;
@@ -732,9 +736,11 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
       .slice(1)
       .map((r) => r.textContent!);
     expect(names.some((t) => t.includes("Halfway"))).toBe(false);
-    expect(names.find((t) => t.includes("How to read your report"))).toContain(
-      "Shown to nobody since 9 Dec 2026"
-    );
+    // It opens again: no line under it.
+    const map = names.find((t) => t.includes("How to read your report"));
+    expect(map).toBeTruthy();
+    expect(map).not.toContain("Shown to nobody");
+    expect(map).not.toMatch(/switched off/i);
     expect(document.querySelector('#time-drop [data-sheet="halfway"]')).toBeNull();
   });
 });

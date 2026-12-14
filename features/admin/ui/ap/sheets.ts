@@ -151,7 +151,8 @@ function lastDay(id: ApSheetId, on: readonly ApSheetId[] | null): string | null 
 /**
  * The sheets the page draws for its range: those the range reaches, from each one's first day to
  * its last, when it opens for nobody now. A sheet taken out (the halfway sheet) or shown to nobody
- * (the report map) is drawn only in a range that reaches its days, never pinned in every one.
+ * while its own switch is on is drawn only in a range that reaches its days, never pinned in every
+ * one.
  */
 export const sheetsShown =
   (data: Pick<SurveyPayload, "sheets" | "range">) =>
@@ -162,7 +163,8 @@ export const sheetsShown =
 
 /**
  * What the Sheets table says under a sheet that doesn't open now: taken out (the halfway sheet),
- * shown to nobody since its last day (the report map: its own switch is on), or switched off.
+ * shown to nobody since its last day (its own switch on, as the report map's was from 9 Dec 2026
+ * until #973), or switched off.
  */
 export function sheetStatus(id: ApSheetId, on: readonly ApSheetId[] | null): string | null {
   const last = lastDay(id, on);

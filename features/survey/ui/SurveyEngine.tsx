@@ -68,6 +68,7 @@ import {
   type OptInSheetDismissVia,
 } from "@features/survey/optInSheet";
 import {
+  CHOOSE_PRICE_SHEETS,
   forgetSheetsShown,
   GATE_TEST_SHEETS,
   rememberSheetShown,
@@ -139,9 +140,11 @@ interface SurveyEngineProps {
   sheets?: readonly SurveySheetId[];
   /**
    * Choose your price runs (shared/experiments/gatePriceArm.ts): every reader will choose their
-   * price, so nobody meets the sheets that tell what EUR 1.99 opens (GATE_TEST_SHEETS), as
-   * nothing in either is true of their page (Fatih, 24 Nov 2026, for the half that chose then;
-   * both halves in the picker test, Marcus, 7 Dec 2026).
+   * price, so nobody meets the sheet that tells what EUR 1.99 opens (GATE_TEST_SHEETS), as
+   * nothing in it is true of their page (Fatih, 24 Nov 2026, for the half that chose then; both
+   * halves in the picker test, Marcus, 7 Dec 2026), and every reader meets the one that tells
+   * them they choose (CHOOSE_PRICE_SHEETS, Mark's "How to read your report", 8 Dec 2026), which
+   * nobody meets otherwise.
    */
   gatePrice?: boolean;
   /**
@@ -207,12 +210,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   gatePrice = false,
   survey2 = "off",
 }) => {
-  // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): every reader
-  // meets every sheet, and the halfway sheet and the report map tell the EUR 1.99 offer in the
-  // words of the page that follows, the archetype free before his new page and in the EUR 1.99
-  // before today's. The arm comes from this run's session id, the one the report's server reads
-  // off the submission when it builds the gate, so both agree; `?reveal=1` or `0` picks one on
-  // staging. Read once, in the browser, as the run's session id itself is (surveySession.ts).
+  // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): the halfway
+  // sheet tells the EUR 1.99 offer in the words of the page that follows, the archetype free
+  // before his new page and in the EUR 1.99 before today's. The arm comes from this run's session
+  // id, the one the report's server reads off the submission when it builds the gate, so both
+  // agree; `?reveal=1` or `0` picks one on staging. Read once, in the browser, as the run's
+  // session id itself is (surveySession.ts).
   const [revealArm] = useState<GateRevealArm>(() =>
     typeof window === "undefined"
       ? "control"
@@ -223,13 +226,14 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // Both halves of the picker test choose their price (gatePriceArm.ts).
   const choosesPrice = gatePrice;
   // A sheet that would draw nothing is never opened, or it would hold the move with nothing
-  // on screen: the Trustpilot sheet needs the site's Trustpilot switch and its numbers.
+  // on screen: the Trustpilot sheet needs the site's Trustpilot switch and its numbers. And a
+  // sheet that speaks of one price page only opens before that page, whatever a preview asks.
   const sheets = useMemo(
     () =>
       sheetsOffered.filter(
         (id) =>
           (id !== "trustpilot" || trustpilotSheetReady()) &&
-          !(choosesPrice && GATE_TEST_SHEETS.has(id))
+          (choosesPrice ? !GATE_TEST_SHEETS.has(id) : !CHOOSE_PRICE_SHEETS.has(id))
       ),
     [sheetsOffered, choosesPrice]
   );
