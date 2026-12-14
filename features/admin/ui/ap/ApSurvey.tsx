@@ -59,6 +59,8 @@ import {
   offeredOrders,
   orderFunnel,
   ORDER_NAMES,
+  pooledFor,
+  skipFunnels,
   type SurveyOrder,
 } from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
@@ -116,24 +118,22 @@ function completionWorked(tiles: Tile[], t: Tile): Worked | undefined {
     : value;
 }
 
-/**
- * What a question's median time, went back and skipped say while they are every order's and
- * version's together (SurveyQuestions.pooled): the steps don't record which a run was asked.
- */
-const ALL_VERSIONS = " (all versions)";
+/** A column's name, with what its figures are read over beyond the funnel's runs (pooledFor). */
+const pooledLabel = (label: string, pooled: string | null) =>
+  pooled ? `${label} (${pooled})` : label;
 
 /**
- * One order's funnel for the CSV, its questions in that order. `pooled`: its median time and
- * went back are every order's and version's together (SurveyQuestions.pooled), and say so.
+ * One order's funnel for the CSV, its questions in that order. `pooled`: what its median time
+ * and went back are read over beyond its own runs (pooledFor), said in their names.
  */
-const questionTable = (list: QuestionRow[], pooled = false): Table => ({
+const questionTable = (list: QuestionRow[], pooled: string | null = null): Table => ({
   columns: [
     { label: "Question", unit: "text" },
     { label: "Reached", unit: "count" },
     { label: "Exits", unit: "count" },
     { label: "Drop-out rate", unit: "pct" },
-    { label: `Median time${pooled ? ALL_VERSIONS : ""}`, unit: "mmss" },
-    { label: `Went back${pooled ? ALL_VERSIONS : ""}`, unit: "count" },
+    { label: pooledLabel("Median time", pooled), unit: "mmss" },
+    { label: pooledLabel("Went back", pooled), unit: "count" },
   ],
   rows: list.map((r) => ({
     label: `${r.id} · ${r.text}`,
@@ -193,14 +193,11 @@ export default function ApSurvey() {
   // The Sheets section's runs: the funnel's order; without the questions, the order the range
   // opens on. The CSV's single Sheets table follows it too.
   const sheetOrder: Order = hasOrderChoice(questions) ? order : questions ? "survey" : order;
-  // Everyone a question was put to, in any order: what its skips (every order's) are a share of.
-  const shownBoth = new Map<string, number>();
-  for (const r of [
-    ...(questions?.rows ?? []),
-    ...(questions?.test?.rows ?? []),
-    ...(questions?.survey2?.rows ?? []),
-  ])
-    shownBoth.set(r.id, (shownBoth.get(r.id) ?? 0) + r.shownAll);
+  // Everyone a question was put to in the runs its skips are counted over (skipFunnels): what
+  // Skipped is a share of.
+  const putTo = new Map<string, number>();
+  for (const f of questions ? skipFunnels(questions, order) : [])
+    for (const r of f?.rows ?? []) putTo.set(r.id, (putTo.get(r.id) ?? 0) + r.shownAll);
   // Opens on the countable question most people leave on (a free-text one has no answers to show).
   const countableRows = rows.filter(
     (r) => ["scale", "single", "multiple"].includes(r.type) && !KEPT_ELSEWHERE.has(r.id)
@@ -244,13 +241,16 @@ export default function ApSurvey() {
                     ? [
                         {
                           name: "Questions · old order",
-                          table: questionTable(questions.rows, questions.pooled),
+                          table: questionTable(questions.rows, pooledFor(questions, "survey")),
                         },
                         ...(questions.test
                           ? [
                               {
                                 name: "Questions · new order (C13)",
-                                table: questionTable(questions.test.rows, questions.pooled),
+                                table: questionTable(
+                                  questions.test.rows,
+                                  pooledFor(questions, "test")
+                                ),
                               },
                             ]
                           : []),
@@ -258,7 +258,10 @@ export default function ApSurvey() {
                           ? [
                               {
                                 name: `Questions · ${ORDER_NAMES.survey2}`,
-                                table: questionTable(questions.survey2.rows, questions.pooled),
+                                table: questionTable(
+                                  questions.survey2.rows,
+                                  pooledFor(questions, "survey2")
+                                ),
                               },
                             ]
                           : []),
@@ -268,7 +271,7 @@ export default function ApSurvey() {
                                 name: `Questions · ${ORDER_NAMES.control2}`,
                                 table: questionTable(
                                   questions.survey2Control.rows,
-                                  questions.pooled
+                                  pooledFor(questions, "control2")
                                 ),
                               },
                             ]
@@ -440,10 +443,10 @@ export default function ApSurvey() {
               q={current}
               total={rows.filter((r) => r.n > 0).length}
               rows={rows}
-              shownBoth={shownBoth.get(current.id) ?? 0}
+              putTo={putTo.get(current.id) ?? 0}
               segmented={questions.segment !== "All traffic"}
               unfiltered={questions.blocked !== null}
-              pooled={questions.pooled}
+              pooled={pooledFor(questions, order)}
               onSelect={setSelected}
             />
           )}
@@ -964,7 +967,7 @@ function QuestionDetail({
   q,
   total,
   rows,
-  shownBoth,
+  putTo,
   segmented,
   unfiltered,
   pooled,
@@ -973,14 +976,14 @@ function QuestionDetail({
   q: QuestionRow;
   total: number;
   rows: QuestionRow[];
-  /** Reached it in either order, all traffic: what Skipped is a share of. */
-  shownBoth: number;
+  /** Put to it in the runs Skipped counts (skipFunnels), all traffic: what Skipped is a share of. */
+  putTo: number;
   /** A source or device segment is on: Skipped, time and back stay all traffic's. */
   segmented: boolean;
   /** A filter is on that the funnel can't follow: it shows all traffic. */
   unfiltered: boolean;
-  /** Skipped, time and back are every order's and version's together (SurveyQuestions.pooled). */
-  pooled: boolean;
+  /** What skipped, time and back are read over beyond the funnel's own runs (pooledFor), or null. */
+  pooled: string | null;
   /** Picks another question (Mark's dropdown, 16–17 Nov 2026). */
   onSelect: (id: string) => void;
 }) {
@@ -1011,10 +1014,10 @@ function QuestionDetail({
   // The last answers stay in the hook until the next arrive: another question's are not these
   // (review, 22 Nov 2026: the block no longer rebuilds per question, which used to clear them).
   const data = fetched && fetched.qid === q.id ? fetched : null;
-  // Skips are all traffic's in both orders (the steps carry neither): a share of all it was put to.
-  const skipShare = shownBoth ? q.skipped / shownBoth : null;
+  // Skips are all traffic's (the steps carry no source): a share of all it was put to in their runs.
+  const skipShare = putTo ? q.skipped / putTo : null;
   // Under a filter the funnel can't follow, every figure here is all traffic's too.
-  const allTraffic = `${segmented || unfiltered ? " · all traffic" : ""}${pooled ? " · all versions" : ""}`;
+  const allTraffic = `${segmented || unfiltered ? " · all traffic" : ""}${pooled ? ` · ${pooled}` : ""}`;
   return (
     <section
       id="question-detail"
@@ -1073,7 +1076,7 @@ function QuestionDetail({
             k: "survey.skipped",
             worked: {
               num: fmt("count", q.skipped),
-              den: fmt("count", shownBoth),
+              den: fmt("count", putTo),
               value: fmt("pct", skipShare),
             },
           }}
@@ -1559,7 +1562,7 @@ function FunnelSection({
               right
             />
             <FunnelTh
-              label={`Median time${q?.pooled ? ALL_VERSIONS : ""}`}
+              label={pooledLabel("Median time", pooledFor(q, order ?? "survey"))}
               info="survey.medianTime"
               k="time"
               first={first}

@@ -9,7 +9,7 @@ import { Info } from "./field-info";
 import { IndexHover, type Tip } from "./hover";
 import { AllTraffic, Card, SectionHead } from "./kit";
 import { OrderTests } from "./OrderTests";
-import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
+import { hasOrderChoice, ORDER_IN_WORDS, pooledFor, type SurveyOrder } from "./surveyOrders";
 import {
   SHEET_BADGE_BG,
   SHEET_NAMES,
@@ -34,6 +34,14 @@ const LINE = "#161021";
 const OVER_BAR = "#fe6839";
 /** A sheet's pin and its dashed line between two questions (Mark, 17 Nov 2026). */
 const PIN = "#bf66d9";
+
+/** What the time chart says while its medians are read over more than the picked funnel's runs (pooledFor). */
+const POOLED_TIMES: Record<string, string> = {
+  "both orders":
+    "The old and new orders together, whichever is picked: a step doesn't record which order a run was asked. ",
+  "all versions":
+    "Every order and version together, whichever is picked: the steps don't record which a run was asked. ",
+};
 
 /** "Well above average", as drawn: a median at least this many times the questions' average. */
 const SLOW = 1.6;
@@ -230,7 +238,7 @@ export default function TimeDropSection({
           <Figure
             title="Median time per question"
             info="survey.medianTime"
-            description={`${q?.pooled ? "Every order and version together, whichever is picked: the steps don't record which a run was asked. " : ""}Seconds on the left; running survey time in minutes on the right.`}
+            description={`${POOLED_TIMES[pooledFor(q, order ?? "survey") ?? ""] ?? ""}Seconds on the left; running survey time in minutes on the right.`}
             keys={[
               { label: "Median time", color: BAR },
               { label: "Well above average", color: SLOW_BAR },

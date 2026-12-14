@@ -327,6 +327,72 @@ describe("the Survey page with Survey 2.0 runs", () => {
     );
   });
 
+  it("reads each version's own time, went back and skipped once the reader gives them", () => {
+    // 20261214220000: Survey 2.0 and its test's Control read their own steps, not every version's.
+    const step = (v: string, q_id: string, median_ms: number, skipped: number) => ({
+      v,
+      q_id,
+      went_back: 1,
+      skipped,
+      median_ms,
+      timed: 4,
+    });
+    const versioned = buildSurveyQuestions(
+      [
+        run("s1", orders.survey2.slice(0, 6)),
+        run("s2", orders.survey2.slice(0, 3)),
+        run("v1", orders.variant.slice(0, 6)),
+        run("v0", orders.variant.slice(0, 6), BEFORE_SWITCH),
+      ],
+      {
+        steps: [{ q_id: "10003", went_back: 3, skipped: 2, median_ms: 8000, timed: 12 }],
+        exits: [],
+        orders: [
+          { s: "s1", q: orders.survey2.slice(0, 6) },
+          { s: "s2", q: orders.survey2.slice(0, 3) },
+          { s: "v1", q: orders.variant.slice(0, 6) },
+          { s: "v0", q: orders.variant.slice(0, 6) },
+        ],
+        versions: [
+          step("survey2", "10003", 12000, 2),
+          step("classic", "10003", 6000, 0),
+          step("control2", "10003", 9000, 0),
+        ],
+      },
+      "2026-11-23",
+      "2026-11-29",
+      "All traffic",
+      null
+    );
+    const at = (rows: Array<{ id: string; medianMs: number | null }>) =>
+      rows.find((r) => r.id === "10003")!.medianMs;
+    expect(at(versioned.survey2!.rows)).toBe(12000);
+    expect(at(versioned.survey2Control!.rows)).toBe(9000);
+    expect(at(versioned.test!.rows)).toBe(6000);
+    expect(versioned.pooled).toBeNull();
+
+    view.payload = { ...payload, questions: versioned };
+    render(<ApSurvey />);
+    const head = () =>
+      within(screen.getByRole("table", { name: "Survey question funnel" })).getAllByRole("row")[0]!;
+    expect(within(head()).getByRole("button", { name: "Sort by Median time" })).toBeTruthy();
+    fireEvent.click(funnelOrder().getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" }));
+    const detail = within(document.getElementById("question-detail")!);
+    fireEvent.change(detail.getByLabelText("Question"), { target: { value: "10003" } });
+    expect(detail.getByText("12 s")).toBeInTheDocument();
+    // Skipped is a share of the runs of its own version it was put to: 2 of Survey 2.0's 2.
+    expect(detail.getByText(/^2 passed without an answer$/)).toBeInTheDocument();
+    expect(detail.getByText("100.0%")).toBeInTheDocument();
+    fireEvent.click(funnelOrder().getByRole("button", { name: "Control · New order · 1 runs" }));
+    expect(detail.getByText("9 s")).toBeInTheDocument();
+    expect(screen.queryByText(/all versions/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    for (const name of ["Questions · Survey 2.0", "Questions · New order (Survey 2.0 test)"])
+      expect(
+        exported.sections.find((s) => s.name === name)!.table.columns.map((c) => c.label)
+      ).toEqual(expect.arrayContaining(["Median time", "Went back"]));
+  });
+
   it("falls back to the range's own orders when a pill picked before is gone", () => {
     // A week the question order test reached: the old order has its pill there.
     const c = orders.control.slice(0, 6);

@@ -69,6 +69,14 @@ full. The visit log's rows referred by our own redirect domains (`REDIRECT_HOSTS
 are not visits. An email's "opened the report" goal counts a person's report session only, not the
 crawler's.
 
+From 14 Dec 2026 (`20261214220000`) a "paywall reached" mark the crawler made is no reader's: a
+mark within two minutes after its report session began, on its own quotes and on a person's own
+(it opened 5 people's reports in 30 days after they had read them, and counted them as reaching
+the paywall). The funnel's paywall step and the prices table leave those marks out. The Survey
+page's median time, went back and skipped are each version's own (`ap_survey_steps` gives
+`versions`): Survey 2.0's, the Survey 2.0 test's Control's and the classic survey's, whose two
+orders count together in a range that reaches back into the question order test.
+
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
 the running Choose your price test (#1015, from 9 Dec 2026, decision 22 Dec 2026), then #13 (Choose

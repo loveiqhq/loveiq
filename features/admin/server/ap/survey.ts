@@ -102,11 +102,13 @@ export interface SurveyQuestions {
    */
   survey2Test: Record<"control" | "variant", Survey2TestCounts> | null;
   /**
-   * The range has runs in more than one order or version: each question's median time, went back
-   * and skipped (ap_survey_steps, by question only: the steps don't record a run's order) are
-   * theirs together, under every pill, and the page says so.
+   * What each question's median time, went back and skipped are read over beyond a funnel's own
+   * runs (ap_survey_steps reads them per version, never per run), or null. "both orders": the old
+   * and new orders' funnels in a range with runs in both, as a step doesn't record which order a
+   * run was asked; Survey 2.0's funnel and its test's Control always read their own. "all
+   * versions": every funnel, from a reader that gives no versions (before 20261214220000).
    */
-  pooled: boolean;
+  pooled: "all versions" | "both orders" | null;
   segment: Segment;
   /** Why the filters could not be applied to the questions, if they could not. */
   blocked: string | null;
@@ -145,6 +147,19 @@ interface Steps {
    * to when one was asked lists it by name, never by a bare id.
    */
   texts?: Record<string, string>;
+  /**
+   * Each question's time, went back and skipped per version (20261214220000): "survey2", "classic"
+   * (both classic orders) and "control2" (the Survey 2.0 test's Control). Absent from an older
+   * reader: then only `steps`, every version's together.
+   */
+  versions?: Array<{
+    v: string;
+    q_id: string;
+    went_back: number;
+    skipped: number;
+    median_ms: number | null;
+    timed: number;
+  }>;
   /**
    * Pay to start's buyers' survey drafts (prepaid_report_access.survey_session_id): in no survey
    * test. Null when they couldn't be read; absent from a reader that doesn't say.
@@ -209,6 +224,18 @@ export function runOrder(
   if (control !== null && variant !== null && control !== variant)
     return control < variant ? "control" : "variant";
   return questionOrderArmAt(sessionId, startedAt);
+}
+
+/**
+ * What a range's question steps are read over beyond each funnel's own runs (SurveyQuestions.pooled):
+ * with versions, only the classic orders share theirs; without, every order and version does.
+ */
+export function pooledOver(
+  arms: ReadonlySet<QuestionOrderArm>,
+  versioned: boolean
+): SurveyQuestions["pooled"] {
+  if (!versioned) return arms.size > 1 ? "all versions" : null;
+  return arms.has("control") && arms.has("variant") ? "both orders" : null;
 }
 
 /**
@@ -427,6 +454,11 @@ export function buildSurveyQuestions(
   for (const q of orderAskedQuestions(surveyQuestions, SURVEY_2_ARM))
     if (!meta.has(q.qId)) meta.set(q.qId, q);
   const stepOf = new Map(steps.steps.map((s) => [s.q_id, s]));
+  // Each version's own steps, when the reader gives them: a funnel reads its version's.
+  const versionOf = (v: string) =>
+    steps.versions
+      ? new Map(steps.versions.filter((s) => s.v === v).map((s) => [s.q_id, s]))
+      : stepOf;
   const points = trendBuckets(from, to);
   // When each question was first asked: one first asked after the range wasn't asked in it,
   // one first asked during it was asked only of the runs begun since.
@@ -510,6 +542,9 @@ export function buildSurveyQuestions(
         }
       return { ...r, reached: [...reached], leftAt: exitOf(r) };
     });
+    // The time, went back and skipped of this funnel's version: Survey 2.0's, the Survey 2.0
+    // test's Control's (its runs, `only`), or the classic survey's.
+    const own = versionOf(arm === SURVEY_2_ARM ? "survey2" : only ? "control2" : "classic");
     const tallies = tallyRuns(passed);
     const tally = tallies.get(segment) ?? { people: 0, byQuestion: new Map() };
     const shownTallies = tallyRuns(shown);
@@ -533,7 +568,7 @@ export function buildSurveyQuestions(
       .map(({ id, n }) => {
         const t = tally.byQuestion.get(id) ?? { reached: 0, left: 0 };
         const shownTo = put.byQuestion.get(id)?.reached ?? 0;
-        const s = stepOf.get(id);
+        const s = own.get(id);
         const day = firstDay(id);
         return {
           id,
@@ -619,7 +654,7 @@ export function buildSurveyQuestions(
     survey2Test: test2
       ? { control: half(QUESTION_ORDER_WINNER), variant: half(SURVEY_2_ARM) }
       : null,
-    pooled: new Set(armOf.values()).size > 1,
+    pooled: pooledOver(new Set(armOf.values()), Boolean(steps.versions)),
     segment,
     blocked,
     notes,

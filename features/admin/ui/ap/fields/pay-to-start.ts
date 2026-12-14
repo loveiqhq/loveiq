@@ -183,7 +183,15 @@ free_steps AS (
                     AND coalesce(rs.user_agent, '') !~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)') AS session,
          EXISTS (SELECT 1 FROM report_price_quote q
                   WHERE q.survey_submission_id = f.id
-                    AND (q.paywall_reached_at IS NOT NULL OR q.checkout_started_at IS NOT NULL))
+                    AND (q.checkout_started_at IS NOT NULL
+                         -- the paywall seen, unless Google's ad crawler stamped it: within two
+                         -- minutes after its own report session began
+                         OR (q.paywall_reached_at IS NOT NULL
+                             AND NOT EXISTS (SELECT 1 FROM report_session rs
+                                              WHERE rs.personal_report_id = q.personal_report_id
+                                                AND coalesce(rs.user_agent, '') ~* '(adsbot|headless|bot[/;) ]|crawler|spider|^curl/|^wget/|python-requests|go-http-client|okhttp|node-fetch|axios/)'
+                                                AND q.paywall_reached_at BETWEEN rs.started_at
+                                                    AND rs.started_at + interval '2 minutes'))))
            OR EXISTS (SELECT 1 FROM analytics_event a
                        WHERE a.survey_submission_id = f.id AND a.event_type = 'paywall_initiated'
                          AND coalesce(a.metadata->>'source', '') <> 'offer_link')

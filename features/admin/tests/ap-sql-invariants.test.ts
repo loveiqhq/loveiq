@@ -587,3 +587,145 @@ describe("the info cards read as 20261213003000's readers do", () => {
     expect(sales.length).toBeGreaterThan(10);
   });
 });
+
+describe("AP readers' SQL, as 20261214220000 reads", () => {
+  const SQL = readFileSync(
+    "supabase/migrations/20261214220000_ap_survey_versions_crawler_paywall.sql",
+    "utf8"
+  );
+  const DOWN = readFileSync(
+    "supabase/rollbacks/20261214220000_ap_survey_versions_crawler_paywall_down.sql",
+    "utf8"
+  );
+  const PRIOR = readFileSync(
+    "supabase/migrations/20261213003000_ap_crawler_disputes_redirects.sql",
+    "utf8"
+  );
+  const body = (s: string, fn: string) => {
+    const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
+    const open = s.indexOf("$function$", start) + "$function$".length;
+    return s.slice(open, s.indexOf("$function$", open));
+  };
+  const facts = body(SQL, "ap_facts");
+  const steps = body(SQL, "ap_survey_steps");
+  // The lines of a that b no longer has, trimmed: what the migration took out.
+  const removed = (a: string, b: string) => {
+    const left = b.split("\n").map((l) => l.trim());
+    return a
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => {
+        const i = left.indexOf(l);
+        if (i >= 0) left.splice(i, 1);
+        return l !== "" && i < 0;
+      });
+  };
+  // A paywall stamp the crawler made: within two minutes after its report session began.
+  const ITS_STAMP =
+    "q.paywall_reached_at BETWEEN rs.started_at AND rs.started_at + interval '2 minutes'";
+
+  it("changes production's bodies only where it means to, and the rollback puts them back", () => {
+    expect(signatures(SQL)).toEqual(signatures(DOWN));
+    expect(body(DOWN, "ap_facts")).toBe(body(PRIOR, "ap_facts"));
+    expect(body(DOWN, "ap_survey_steps")).toBe(body(LATEST, "ap_survey_steps"));
+    expect(removed(body(PRIOR, "ap_facts"), facts).sort()).toEqual(
+      [
+        "min(q.paywall_reached_at) AS paywall_at,",
+        "q.checkout_started_at, q.paywall_reached_at,",
+      ].sort()
+    );
+    expect(removed(body(LATEST, "ap_survey_steps"), steps)).toEqual([
+      "'first_asked', (SELECT coalesce(json_object_agg(f.q_id, f.at), '{}'::json) FROM first_asked f)",
+    ]);
+    // Same grants as before.
+    for (const fn of ["ap_facts", "ap_survey_steps"]) {
+      expect(SQL).toContain(
+        `REVOKE ALL ON FUNCTION public.${fn}(date, date) FROM PUBLIC, anon, authenticated;`
+      );
+      expect(SQL).toContain(`GRANT EXECUTE ON FUNCTION public.${fn}(date, date) TO service_role;`);
+    }
+  });
+
+  it("never reads a paywall stamp Google's ad crawler made as a reader's, on its quotes or theirs", () => {
+    const crawler = facts.slice(facts.indexOf("crawler_pw AS ("), facts.indexOf("cron_q AS ("));
+    expect(crawler).toContain(`WHERE coalesce(rs.user_agent, '') ~* ${CRAWLERS}`);
+    expect(crawler).toContain(ITS_STAMP);
+    // The funnel's paywall step (each finisher's first stamp) and the prices table's.
+    expect(facts).toContain(
+      "min(q.paywall_reached_at) FILTER (WHERE q.id NOT IN (SELECT id FROM crawler_pw)) AS paywall_at,"
+    );
+    const quotes = facts.slice(
+      facts.indexOf("  quotes AS ("),
+      facts.indexOf("intro_cards (step, card)")
+    );
+    expect(quotes).toContain(
+      "CASE WHEN q.id NOT IN (SELECT id FROM crawler_pw) THEN q.paywall_reached_at END AS paywall_reached_at,"
+    );
+    expect(count(facts, /q\.paywall_reached_at/g)).toBe(
+      count(body(PRIOR, "ap_facts"), /q\.paywall_reached_at/g) + 1
+    );
+  });
+
+  it("reads each question's steps per version: Survey 2.0's, the classic survey's and the test's Control", () => {
+    const versions = steps.slice(steps.indexOf("runs_v AS ("), steps.indexOf("steps_v AS ("));
+    // A 2.0 run began from the switch-on and was never on the name question, which classic runs open on.
+    expect(versions).toContain(
+      "WHEN r.began < TIMESTAMPTZ '2026-11-28 17:01:45+00' THEN ARRAY['classic']"
+    );
+    expect(versions).toContain("WHEN NOT r.named THEN ARRAY['survey2']");
+    expect(versions).toContain("bool_or(e.q_id = '00001') AS named");
+    // The test's Control leaves pay to start's buyers out, as survey.ts does.
+    expect(versions).toMatch(
+      /p\.survey_session_id = r\.session_id AND p\.paid_at IS NOT NULL\)\s+THEN ARRAY\['classic'\]\s+ELSE ARRAY\['classic', 'control2'\]/
+    );
+    // Each version's figures by the same rules as every version's together.
+    const perVersion = steps.slice(steps.indexOf("steps_v AS ("), steps.indexOf("last_step AS ("));
+    expect(perVersion).toContain(
+      "FILTER (WHERE ev.direction = 'back' AND NOT ev.walking_out) AS went_back"
+    );
+    expect(perVersion).toContain(
+      "FILTER (WHERE ev.ms IS NOT NULL AND NOT ev.after_walk) AS median_ms"
+    );
+    expect(perVersion).toContain(
+      "FILTER (WHERE ev.answered IS FALSE AND ev.direction = 'forward') AS skipped"
+    );
+    expect(steps).toContain(
+      "'v', s.version, 'q_id', s.q_id, 'went_back', s.went_back, 'skipped', s.skipped,"
+    );
+    // Every key the deployed page reads stays.
+    for (const key of ["steps", "exits", "staff", "earlier", "orders", "first_asked"])
+      expect(steps).toContain(`'${key}', (SELECT`);
+  });
+});
+
+describe("the info cards read as 20261214220000's readers do", () => {
+  const cards = Object.entries(FIELDS);
+
+  it("never count a paywall stamp Google's ad crawler made as a reader's", () => {
+    // A stamp is a sign of a reader only where the crawler's are told apart; before 18 Sep 2026 a
+    // report visit (the crawler's too) was recorded only with cookie consent, so none can be.
+    const stamp =
+      /paywall_reached_at (is not null|IS NOT NULL)(?!\s+AND f\.created_date_time < TIMESTAMPTZ '2026-09-18)/;
+    const reading = cards.filter(([, d]) => stamp.test(d.query.text)).map(([k]) => k);
+    expect(reading.length).toBeGreaterThan(2);
+    expect(
+      reading.filter(
+        (k) =>
+          !/paywall_reached_at (between|BETWEEN) rs\.started_at\s+(and|AND) rs\.started_at \+ interval '2 minutes'/.test(
+            FIELDS[k]!.query.text
+          )
+      )
+    ).toEqual([]);
+  });
+
+  it("read each question's time per version, as ap_survey_steps does", () => {
+    for (const k of ["survey.medianTime", "survey.timeSoFar"]) {
+      const text = FIELDS[k]!.query.text;
+      expect(text).toContain("WHEN NOT r.named THEN ARRAY['survey2']");
+      expect(text).toContain("GROUP BY v.version, e.q_id");
+    }
+    expect(FIELDS["survey.skipped"]!.query.text).toContain(
+      "sk.version = f.version AND sk.q_id = f.q_id"
+    );
+  });
+});
