@@ -3369,6 +3369,32 @@ describe("ReportPage", () => {
     // Eman, 04.11 (card "€1.99 page: replace the browser Back with Marcus's exit page"): the
     // page's own Back opens its exit page, as "Not ready to unlock yet" does. It used to leave
     // for /survey's "already finished", whose "Open my report" came straight back here.
+    it("keeps a newsletter email's chapter while the EUR 1.99 page is up", () => {
+      const before = `${window.location.pathname}${window.location.search}`;
+      const key = "loveiq-chapter-after-gate:/report/rpt_abcdefghij0123456789";
+      window.history.replaceState(
+        null,
+        "",
+        "/report/rpt_abcdefghij0123456789?chapter=typical_beliefs"
+      );
+      mockSearchParams.mockImplementation(() => new URLSearchParams("chapter=typical_beliefs"));
+      mockUseReportData.mockReturnValue({
+        status: "gated",
+        error: null,
+        challenge: null,
+        gate: GATE,
+        retry: vi.fn(),
+      });
+      try {
+        render(<ReportPage />);
+        expect(sessionStorage.getItem(key)).toBe("typical_beliefs");
+      } finally {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", before);
+        mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+      }
+    });
+
     it("answers the browser's Back with its exit page, and records it", async () => {
       const before = `${window.location.pathname}${window.location.search}`;
       window.history.replaceState(null, "", "/report/rpt_abcdefghij0123456789");
@@ -3463,6 +3489,56 @@ describe("ReportPage", () => {
         again.unmount();
         await waitFor(() => expect(window.history.scrollRestoration).toBe("auto"));
       } finally {
+        mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+      }
+    });
+
+    it("opens the chapter a newsletter email linked to after the EUR 1.99 page, not the top", async () => {
+      const before = `${window.location.pathname}${window.location.search}`;
+      const key = "loveiq-chapter-after-gate:/report/rpt_abcdefghij0123456789";
+      window.history.replaceState(
+        null,
+        "",
+        "/report/rpt_abcdefghij0123456789?v4=1&unlocked=initial"
+      );
+      sessionStorage.setItem(key, "pedals");
+      mockSearchParams.mockImplementation(() => new URLSearchParams("v4=1&unlocked=initial"));
+      mockUseReportData.mockReturnValue(buildSuccessResponse());
+      mockScrollTo.mockClear();
+      try {
+        render(<ReportPage />);
+        await waitFor(() => expect(window.location.search).toBe("?v4=1"));
+        // Read once, and the page does not jump to its top over the chapter.
+        expect(sessionStorage.getItem(key)).toBeNull();
+        expect(mockScrollTo).not.toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" });
+      } finally {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", before);
+        mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+      }
+    });
+
+    it("opens the chapter a newsletter email linked to after the EUR 1.99 page, not the top", async () => {
+      const before = `${window.location.pathname}${window.location.search}`;
+      const key = "loveiq-chapter-after-gate:/report/rpt_abcdefghij0123456789";
+      window.history.replaceState(
+        null,
+        "",
+        "/report/rpt_abcdefghij0123456789?v4=1&unlocked=initial"
+      );
+      sessionStorage.setItem(key, "pedals");
+      mockSearchParams.mockImplementation(() => new URLSearchParams("v4=1&unlocked=initial"));
+      mockUseReportData.mockReturnValue(buildSuccessResponse());
+      mockScrollTo.mockClear();
+      try {
+        render(<ReportPage />);
+        await waitFor(() => expect(window.location.search).toBe("?v4=1"));
+        // Read once, and the page does not jump to its top over the chapter.
+        expect(sessionStorage.getItem(key)).toBeNull();
+        expect(mockScrollTo).not.toHaveBeenCalledWith({ top: 0, left: 0, behavior: "instant" });
+      } finally {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", before);
         mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
       }
     });

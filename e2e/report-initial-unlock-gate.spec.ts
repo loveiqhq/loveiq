@@ -105,6 +105,48 @@ test.describe("The EUR 1.99 gate", () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 
+  // Newsletter emails 2, 3 and 5 link to one chapter (?chapter=): a gated reader meets the EUR 1.99
+  // page first, and comes back from paying to that chapter, not the top (Eman, 14 Dec 2026).
+  test("comes back from the EUR 1.99 to the chapter a newsletter email linked to", async ({
+    page,
+  }) => {
+    let paid = false;
+    await mockGate(page, () => paid);
+    await page.route("**/api/stripe/initial-unlock", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          enabled: true,
+          url: `/checkout/return?plan=initial&session_id=cs_test_e2e&token=${TOKEN}`,
+        }),
+      });
+    });
+    await page.route("**/api/stripe/checkout-session-status**", async (route) => {
+      paid = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          enabled: true,
+          paymentStatus: "paid",
+          sessionStatus: "complete",
+          accessPlan: null,
+          initialUnlock: true,
+        }),
+      });
+    });
+
+    await page.goto(`/report/${TOKEN}?chapter=typical_beliefs`);
+    await page.locator(".iug-card .rpg-card__cta").click();
+
+    await expect(page.locator(".rv4")).toBeVisible({ timeout: 30_000 });
+    // Both parameters are gone, and the report is at the chapter, not its top.
+    await expect(page).toHaveURL(new RegExp(`/report/${TOKEN}$`));
+    await expect(page.locator("#typical_beliefs")).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+
   test("under reduced motion, shows the badge with no progress bar", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mockGate(page);

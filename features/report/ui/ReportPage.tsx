@@ -40,6 +40,7 @@ import {
 import ReportMobileNav from "./ReportMobileNav";
 import { V3ModeProvider, V4ModeProvider } from "./v3/V3Chapter";
 import { goToV4Chapter, holdV4Chapter } from "./v3/v4OpenChapter";
+import { rememberChapterAfterGate, takeChapterAfterGate } from "./chapterAfterGate";
 import { V4ChapterCardsProvider } from "./v3/V4ChapterCards";
 import { V4ReadingTimesProvider } from "./v3/V4ChapterHead";
 import { V4ChapterLockProvider } from "./v3/V4ChapterLock";
@@ -3377,8 +3378,13 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
   const chapterFromUrl = searchParams.get("chapter");
   const chapterOpenedRef = useRef(false);
   useEffect(() => {
-    if (chapterOpenedRef.current || !chapterFromUrl || status !== "success") return;
-    if (!isV4 || data?.initialGate || tour.running) return;
+    if (chapterOpenedRef.current || !chapterFromUrl) return;
+    // Behind the EUR 1.99 gate (its own page, or the report under the tour before it): the
+    // chapter waits for the reader's return from unlocking it.
+    if (status === "gated" || (status === "success" && data?.initialGate)) {
+      rememberChapterAfterGate(window.location.pathname, chapterFromUrl);
+    }
+    if (status !== "success" || !isV4 || data?.initialGate || tour.running) return;
     chapterOpenedRef.current = true;
     const url = new URL(window.location.href);
     url.searchParams.delete("chapter");
@@ -3395,7 +3401,8 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
 
   // Back from the EUR 1.99 checkout with `?unlocked=initial`: the reader's first look at the
   // report, so it opens at its top rather than where the browser left off, with no guided tour
-  // (it came before the gate; `arrivedFromCheckout`). The parameter goes once it is read.
+  // (it came before the gate; `arrivedFromCheckout`), or at the chapter a newsletter email
+  // linked to when that link met the gate (chapterAfterGate.ts). The parameter goes once read.
   const unlockedFromUrl = searchParams.get("unlocked");
   const unlockedHandledRef = useRef(false);
   useEffect(() => {
@@ -3410,8 +3417,14 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       "",
       `${url.pathname}${url.search}${url.hash}`
     );
+    const chapter = isV4 ? takeChapterAfterGate(url.pathname) : null;
+    if (chapter) {
+      goToV4Chapter(chapter);
+      holdV4Chapter(chapter);
+      return;
+    }
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  }, [status, unlockedFromUrl]);
+  }, [status, unlockedFromUrl, isV4]);
 
   useEffect(() => {
     if (!data) return;
