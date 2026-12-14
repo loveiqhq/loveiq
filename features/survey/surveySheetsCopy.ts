@@ -208,9 +208,10 @@ export const REPORT_MAP_COPY = {
  * (his card's Out of scope). The 18 questions are the two tests his earlier board named: 8 from
  * the ECR-RS (attachment) and 10 from the SESII-W/M (arousal).
  *
- * The quote box quotes Dr. Galijašević's approved line from sheet 3 (EXPERT_SHEET_COPY), not the
- * line the board put in her name about a premium survey (Fatih, 12 Dec 2026). Before this goes
- * live: her OK, through Marcus, to that line beside this offer.
+ * The quote box is the board's, reworded so it is true: the board's line had Dr. Galijašević
+ * saying she took the premium survey, which nobody can yet, so here she gives her view as a
+ * researcher (Fatih, 14 Dec 2026). The gradient stays on the board's "worth every cent". Her
+ * portrait, name and credit are sheet 3's (EXPERT_SHEET_COPY).
  */
 export const UPSELL_SHEET_COPY = {
   titleLead: "Want a ",
@@ -232,6 +233,10 @@ export const UPSELL_SHEET_COPY = {
     title: "Continue with standard",
     price: "Free",
   },
+  /** Before production: her written OK to these exact words. */
+  quoteLead: "Extra tests are ",
+  quoteEmphasis: "worth every cent",
+  quoteEnd: ". They make a report far more complete.",
   /** The quote's credit, on one line as the board has it. */
   role: `${EXPERT_SHEET_COPY.discipline} · ${EXPERT_SHEET_COPY.affiliation}`,
   /** What the screen's Esc does, as the map's: back to the question on screen. */

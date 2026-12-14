@@ -43,7 +43,7 @@ const gone = () => act(() => new Promise((resolve) => setTimeout(resolve, 300)))
 afterEach(() => cleanup());
 
 describe("the premium survey upsell's screen", () => {
-  it("says what Mark's board says, with Dr. Galijašević's approved line in the quote", () => {
+  it("says what Mark's board says, with its quote reworded so it is true", () => {
     setup();
     const dialog = upsell();
     expect(within(dialog).getByRole("heading", { level: 1 })).toHaveTextContent(
@@ -53,9 +53,15 @@ describe("the premium survey upsell's screen", () => {
     expect(dialog).toHaveTextContent("+18 questions from 2 validated scientific tests");
     expect(dialog).toHaveTextContent("2 extra results: your attachment style and arousal triggers");
     expect(dialog).toHaveTextContent("One-time €1.99, paid only after the survey");
-    expect(dialog.querySelector("blockquote")).toHaveTextContent(
-      "“Not every question made sense to me at first, but in the end all the dots connected.”"
+    const quote = dialog.querySelector("blockquote")!;
+    // Her view as a researcher: the board's line had her saying she took the premium survey,
+    // which nobody can yet.
+    expect(quote).toHaveTextContent(
+      "“Extra tests are worth every cent. They make a report far more complete.”"
     );
+    expect(quote).not.toHaveTextContent(/premium survey|my report/i);
+    // The gradient stays where the board has it.
+    expect(within(quote).getByText("worth every cent")).toHaveClass("text-transparent");
     const credit = dialog.querySelector("figcaption")!;
     expect(credit).toHaveTextContent("Dr. Dijana Galijašević");
     expect(credit).toHaveTextContent("Business Ethics & Social Science · HHL & ESADE");
