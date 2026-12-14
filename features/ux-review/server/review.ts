@@ -1862,6 +1862,8 @@ export function biggestIndexDrop(
  * A page change with no tap in the window before it is Back, not a control. Except Stripe's
  * return to /checkout/return: checkout leaves with the paywall still open and a buyer comes back
  * there, so it is a purchase (all 5 of this lane's findings in the 30 days to 14 Dec 2026).
+ * Back cannot land there: the return page replaces its own history entry with the report. The
+ * path decides, not `checkout_started`: 4 of the 37 returns in those 30 days had no such event.
  *
  * Rows are `[session, epoch ms, event, pathname]` sorted by session, then time.
  * One exit per session: the first is the finding.
