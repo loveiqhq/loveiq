@@ -14,22 +14,30 @@
  * A deleted case is a guard that silently stops guarding, which is why the
  * count is asserted to go UP and the regression case is pinned by name.
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 const corpus = JSON.parse(
   readFileSync(resolve(process.cwd(), "scripts/probes/_known-good.json"), "utf8")
-) as { cases: Array<{ probe: string; why: string; env?: Record<string, string> }> };
+) as {
+  cases: Array<{
+    probe: string;
+    why: string;
+    env?: Record<string, string>;
+    fixture?: string;
+    mutateFails?: boolean;
+  }>;
+};
 
 const SRC = readFileSync(resolve(process.cwd(), "scripts/probes/precision-check.mjs"), "utf8");
 const WORKFLOW = readFileSync(resolve(process.cwd(), ".github/workflows/probe-guard.yml"), "utf8");
 
 describe("the known-good corpus", () => {
   it("has not shrunk", () => {
-    // Six on 2026-09-19, eight on 2026-12-14. Raise this when cases are added; never lower it.
-    expect(corpus.cases.length).toBeGreaterThanOrEqual(8);
+    // Six on 2026-09-19, eleven on 2026-12-14. Raise this when cases are added; never lower it.
+    expect(corpus.cases.length).toBeGreaterThanOrEqual(11);
   });
 
   it("still pins the consent gate, the case that was actually wrong", () => {
@@ -38,6 +46,33 @@ describe("the known-good corpus", () => {
         c.probe === "verify-dead-click-target.mjs" && c.env?.TARGET_SELECTOR === "button.flex-1"
     );
     expect(consent, "the regression this corpus exists for is no longer covered").toBeTruthy();
+  });
+
+  it("pins each carousel's end arrow, and asks each to fail with the defect injected", () => {
+    // 13 draft PRs (14 Dec 2026) were readers tapping a carousel's dimmed end arrow. The probe
+    // now excuses it, so each carousel keeps a case that must pass clean and fail mutated.
+    for (const selector of [
+      "button.rv3-deck__arrow",
+      "button.rv3-sci__arrow",
+      "button.iugr-carousel__arrow",
+    ]) {
+      const c = corpus.cases.find((k) => k.env?.TARGET_SELECTOR === selector);
+      expect(c, `no precision case for ${selector}`).toBeTruthy();
+      expect(c?.mutateFails, `${selector} is not asked to fail with MUTATE=1`).toBe(true);
+    }
+  });
+
+  it("keeps every fixture a case reads, and the stylesheet it links", () => {
+    // A fixture that lost its stylesheet would no longer show the arrow as the page ships it.
+    for (const c of corpus.cases.filter((k) => k.fixture)) {
+      const path = resolve(process.cwd(), "scripts/probes", c.fixture!);
+      expect(existsSync(path), `${c.fixture} is missing`).toBe(true);
+      const links = [...readFileSync(path, "utf8").matchAll(/<link[^>]+href="([^"]+)"/g)];
+      expect(links.length, `${c.fixture} links no stylesheet`).toBeGreaterThan(0);
+      for (const [, href] of links) {
+        expect(existsSync(resolve(dirname(path), href!)), `${c.fixture} links ${href}`).toBe(true);
+      }
+    }
   });
 
   it("gives every case a reason, so a later reader can judge it", () => {
@@ -52,6 +87,15 @@ describe("the known-good corpus", () => {
     // check fail on an unreachable page and be turned off within a week.
     expect(SRC).toMatch(/if \(code === 1\) \{\s*\n\s*falsePositives \+= 1;/);
     expect(SRC).toContain("unmeasured += 1");
+  });
+
+  it("fails a case that passes with its defect injected, asking only measured cases", () => {
+    // An excuse for one disabled control must never blind the probe to a dead one.
+    expect(SRC).toContain('run(c, { MUTATE: "1" })');
+    expect(SRC).toMatch(/if \(mutated === 0\) \{\s*\n\s*blind \+= 1;/);
+    const at = SRC.indexOf("if (blind > 0) {");
+    expect(at, "nothing fails the run on a blind case").toBeGreaterThan(-1);
+    expect(SRC.slice(at, at + 300)).toContain("process.exit(1)");
   });
 
   it("refuses to report clean when nothing could be measured", () => {

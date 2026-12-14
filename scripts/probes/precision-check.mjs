@@ -28,8 +28,13 @@
  *   node scripts/probes/precision-check.mjs
  *   REPORT_ORIGIN=http://localhost:3000 node scripts/probes/precision-check.mjs
  *
- * Exit 0 every case clean · 1 a probe claimed a defect that is not one ·
- * 2 could not measure (cases unreadable).
+ * A case may also say `"mutateFails": true`: the same input with the probe's
+ * defect injected (MUTATE=1) must then still fail. An excuse for one disabled
+ * control, such as a carousel's dimmed end arrow, must never blind the probe to
+ * a dead control on the same page.
+ *
+ * Exit 0 every case clean · 1 a probe claimed a defect that is not one, or did
+ * not see the one injected · 2 could not measure (cases unreadable).
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -55,20 +60,31 @@ console.log(`probe precision — ${cases.length} inputs that are NOT defects, ag
 
 let falsePositives = 0;
 let unmeasured = 0;
+let blind = 0;
 
-for (const c of cases) {
-  let code = 0;
-  let out = "";
+/**
+ * One run of a case's probe. A case with a `fixture` reads that page from this
+ * folder instead of the site: the EUR 1.99 page's carousel no longer ships, so
+ * its case keeps the markup and stylesheet it shipped with (fixtures/).
+ */
+const run = (c, extra = {}) => {
+  const where = c.fixture
+    ? { REPORT_ORIGIN: "file://", URL_PATH: join(HERE, c.fixture) }
+    : { REPORT_ORIGIN: ORIGIN };
   try {
-    out = execFileSync("node", [join(HERE, c.probe)], {
+    const out = execFileSync("node", [join(HERE, c.probe)], {
       encoding: "utf8",
       timeout: 10 * 60_000,
-      env: { ...process.env, REPORT_ORIGIN: ORIGIN, ...c.env },
+      env: { ...process.env, ...where, ...c.env, ...extra },
     });
+    return { code: 0, out };
   } catch (err) {
-    code = err.status ?? 1;
-    out = `${err.stdout ?? ""}${err.stderr ?? ""}`;
+    return { code: err.status ?? 1, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
   }
+};
+
+for (const c of cases) {
+  const { code, out } = run(c);
   const target = c.env?.TARGET_SELECTOR ? ` ${c.env.TARGET_SELECTOR}` : "";
   const label = `${c.probe}${target}`;
   if (code === 1) {
@@ -81,6 +97,17 @@ for (const c of cases) {
     console.log(`inconclusive    ${label}`);
   } else if (code === 0) {
     console.log(`ok              ${label}`);
+    // Only a measured case is asked: exit 0 with the defect injected is blind, while
+    // 3 could not measure, as above.
+    if (c.mutateFails) {
+      const mutated = run(c, { MUTATE: "1" }).code;
+      if (mutated === 0) {
+        blind += 1;
+        console.log(`BLIND           ${label}: MUTATE=1 exited 0, a dead control here goes unseen`);
+      } else if (mutated !== 1) {
+        console.log(`inconclusive    ${label} with MUTATE=1`);
+      }
+    }
   } else {
     // Any other code is the probe itself breaking, which is not a precision
     // result and must not be counted as one.
@@ -99,6 +126,13 @@ if (falsePositives > 0) {
   console.log(
     `\nA probe claimed a defect on an input that is not one. Until it is fixed, ` +
       `a verdict from it is a claim nobody should act on unreviewed.`
+  );
+  process.exit(1);
+}
+if (blind > 0) {
+  console.log(
+    `\n${blind} case(s) passed with the defect injected. The rule that excuses their ` +
+      `controls is too wide: it hides dead ones too.`
   );
   process.exit(1);
 }
