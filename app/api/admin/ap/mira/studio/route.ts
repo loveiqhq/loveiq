@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { logAdminAction } from "@features/admin/server/audit";
 import {
+  backToCode,
   COACH_ID,
   newCoach,
   publishDraft,
@@ -25,6 +27,9 @@ export const dynamic = "force-dynamic";
  *   { action: "publish", coach, note?, expectedSavedAt }   the draft becomes the version Mira uses
  *   { action: "restore", coach, version, expectedSavedAt } an older version back into the draft
  *   { action: "new-coach", coach, name, challenge }        a new coach's first draft
+ *   { action: "back-to-code", coach, version }             the published version off: Mira reads
+ *                                                          the settings in code (409: version is
+ *                                                          no longer the published one)
  *
  * expectedSavedAt: the draft's saved_at the editor opened, or null when there was no draft.
  */
@@ -63,6 +68,8 @@ const BODY = z.discriminatedUnion("action", [
     name: z.string().trim().min(1).max(40),
     challenge: z.string().trim().min(1).max(80),
   }),
+  // The published version the screen saw.
+  z.object({ action: z.literal("back-to-code"), coach, version: z.number().int().positive() }),
 ]);
 
 /** A saved version stays far below this; a bigger body is not a studio's. */
@@ -75,7 +82,10 @@ const FAILED = {
   publish: "Unable to publish. Try again.",
   restore: "Unable to restore. Try again.",
   "new-coach": "Unable to set up the coach. Try again.",
+  "back-to-code": "Unable to go back to the settings in code. Try again.",
 } as const;
+const BACK_STALE =
+  "Someone changed which version Mira uses since you opened the studio. Reload to see it first.";
 
 export async function POST(request: Request) {
   if (!(await verifyCsrfToken(request))) {
@@ -132,6 +142,23 @@ export async function POST(request: Request) {
           { status: missing ? 404 : 409 }
         );
       }
+      return NextResponse.json(out, { headers: NO_STORE });
+    }
+    if (body.action === "back-to-code") {
+      const out = await backToCode(body.coach, body.version);
+      if (!out.ok) return NextResponse.json({ error: BACK_STALE }, { status: 409 });
+      // Who did it, as a publish's row records who published.
+      logger.info(
+        { coach: body.coach, version: out.version, by: admin.email },
+        "coach studio: back to settings in code"
+      );
+      await logAdminAction({
+        admin_email: admin.email,
+        action: "coach_studio_back_to_code",
+        resource_type: "mira_coach_config",
+        resource_id: body.coach,
+        metadata: { version: out.version },
+      });
       return NextResponse.json(out, { headers: NO_STORE });
     }
     const out = await newCoach(

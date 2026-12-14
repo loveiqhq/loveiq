@@ -289,11 +289,13 @@ export default function ApCoachStudio() {
   const [data, setData] = useState<StudioState | null>(null);
   const [cfg, setCfg] = useState<Cfg | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState<null | "load" | "save" | "publish" | "restore" | "new">("load");
+  const [busy, setBusy] = useState<null | "load" | "save" | "publish" | "restore" | "new" | "code">(
+    "load"
+  );
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string; fields?: string[] } | null>(
     null
   );
-  const [panel, setPanel] = useState<null | "versions" | "test" | "new" | "publish">(null);
+  const [panel, setPanel] = useState<null | "versions" | "test" | "new" | "publish" | "code">(null);
 
   const load = useCallback(async (coach: string, after?: { tone: "ok" | "bad"; text: string }) => {
     setBusy("load");
@@ -436,6 +438,28 @@ export default function ApCoachStudio() {
     });
   }
 
+  /** Back to the settings in code: the published version the screen shows comes off. */
+  async function backToCode(version: number) {
+    setBusy("code");
+    const r = await post({ action: "back-to-code", coach, version });
+    setBusy(null);
+    setPanel(null);
+    if (!r.ok) {
+      setMsg({
+        tone: "bad",
+        text: String(r.out.error ?? "Unable to go back to the settings in code. Try again."),
+      });
+      return;
+    }
+    await load(coach, {
+      tone: "ok",
+      text:
+        "Mira is back on the settings in code from her next reply, everywhere within a minute. Version " +
+        version +
+        " stays in Versions, ready to restore.",
+    });
+  }
+
   async function open(next: string) {
     if (next === coach) return;
     if (dirty) {
@@ -475,22 +499,34 @@ export default function ApCoachStudio() {
       : data.published
         ? { label: inApp ? "Live" : "Ready", tone: "bg-[#e3f6ea] text-[#1d6b3a]" }
         : { label: inApp ? "Settings in code" : "Not set up", tone: "bg-ap-ground text-ap-body" };
-  const versionLine = data.draft
+  const live = data.published;
+  const draftLine = data.draft
     ? "Draft of version " +
       data.draft.version +
       " · saved " +
       when(data.draft.savedAt) +
       " by " +
       data.draft.savedBy
-    : data.published
-      ? "Version " +
-        data.published.version +
-        " · published " +
-        when(data.published.publishedAt) +
-        (data.published.publishedBy ? " by " + data.published.publishedBy : "")
-      : inApp
-        ? "Not published yet: Mira uses the settings in code"
-        : "Not set up yet: starts from Mira’s live settings";
+    : null;
+  // In the app: always which settings Mira uses now, after the draft if there is one.
+  const versionLine = inApp
+    ? [
+        draftLine,
+        "Mira uses: " +
+          (live
+            ? "Version " + live.version + " (published " + when(live.publishedAt) + ")"
+            : "Settings in code"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : (draftLine ??
+      (live
+        ? "Version " +
+          live.version +
+          " · published " +
+          when(live.publishedAt) +
+          (live.publishedBy ? " by " + live.publishedBy : "")
+        : "Not set up yet: starts from Mira’s live settings"));
 
   return (
     <div className="flex min-h-full flex-col lg:flex-row">
@@ -594,7 +630,27 @@ export default function ApCoachStudio() {
 
       {panel === "versions" ? (
         <Drawer title="Versions" onClose={() => setPanel(null)}>
-          <VersionList data={data} busy={busy === "restore"} onRestore={(v) => void restore(v)} />
+          <VersionList
+            data={data}
+            busy={busy === "restore"}
+            onRestore={(v) => void restore(v)}
+            onBackToCode={
+              inApp
+                ? () => {
+                    // Going back reloads the studio, which would drop the edits.
+                    if (dirty) {
+                      setPanel(null);
+                      setMsg({
+                        tone: "bad",
+                        text: "Save your changes first, or reload to drop them.",
+                      });
+                      return;
+                    }
+                    setPanel("code");
+                  }
+                : undefined
+            }
+          />
         </Drawer>
       ) : null}
       {panel === "test" ? (
@@ -609,6 +665,14 @@ export default function ApCoachStudio() {
           name={cfg.identity.name}
           busy={busy === "publish" || busy === "save"}
           onPublish={(note) => void publish(note)}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+      {panel === "code" && live ? (
+        <BackToCodeDialog
+          version={live.version}
+          busy={busy === "code"}
+          onConfirm={() => void backToCode(live.version)}
           onClose={() => setPanel(null)}
         />
       ) : null}
@@ -2093,46 +2157,62 @@ function VersionList({
   data,
   busy,
   onRestore,
+  onBackToCode,
 }: {
   data: StudioState;
   busy: boolean;
   onRestore: (v: number) => void;
+  /** For the coach in the app; shown while a version is published. */
+  onBackToCode?: () => void;
 }) {
   if (!data.versions.length)
     return (
       <p className="text-[14px] text-ap-muted">No versions yet: Mira uses the settings in code.</p>
     );
   return (
-    <ol className="m-0 flex list-none flex-col gap-3 p-0">
-      {data.versions.map((v) => (
-        <li key={v.version} className="rounded-2xl border border-ap-line px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[15px] font-semibold text-ap-ink">
-              Version {v.version}{" "}
-              <span className="ml-1 rounded-full bg-ap-ground px-2 py-0.5 text-[12px] font-semibold text-ap-body">
-                {v.status === "published" ? "Live" : v.status === "draft" ? "Draft" : "Earlier"}
-              </span>
-            </p>
-            {v.status !== "draft" ? (
-              <button
-                type="button"
-                className={BTN_LINE}
-                disabled={busy}
-                onClick={() => onRestore(v.version)}
-              >
-                Restore as draft
-              </button>
-            ) : null}
-          </div>
-          <p className="mt-1 text-[13px] text-ap-muted">
-            {v.publishedAt
-              ? "Published " + when(v.publishedAt) + (v.publishedBy ? " by " + v.publishedBy : "")
-              : "Saved " + when(v.savedAt) + " by " + v.savedBy}
+    <>
+      {data.published && onBackToCode ? (
+        <div className="mb-4 rounded-2xl bg-ap-ground px-4 py-3">
+          <p className="text-[14px] leading-relaxed text-ap-body">
+            Mira uses version {data.published.version} as it was published, so changes in our code,
+            like prices, don’t reach her.
           </p>
-          {v.note ? <p className="mt-1 text-[13px] text-ap-body">{v.note}</p> : null}
-        </li>
-      ))}
-    </ol>
+          <button type="button" className={cx(BTN_LINE, "mt-3")} onClick={onBackToCode}>
+            Back to settings in code
+          </button>
+        </div>
+      ) : null}
+      <ol className="m-0 flex list-none flex-col gap-3 p-0">
+        {data.versions.map((v) => (
+          <li key={v.version} className="rounded-2xl border border-ap-line px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[15px] font-semibold text-ap-ink">
+                Version {v.version}{" "}
+                <span className="ml-1 rounded-full bg-ap-ground px-2 py-0.5 text-[12px] font-semibold text-ap-body">
+                  {v.status === "published" ? "Live" : v.status === "draft" ? "Draft" : "Earlier"}
+                </span>
+              </p>
+              {v.status !== "draft" ? (
+                <button
+                  type="button"
+                  className={BTN_LINE}
+                  disabled={busy}
+                  onClick={() => onRestore(v.version)}
+                >
+                  Restore as draft
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-1 text-[13px] text-ap-muted">
+              {v.publishedAt
+                ? "Published " + when(v.publishedAt) + (v.publishedBy ? " by " + v.publishedBy : "")
+                : "Saved " + when(v.savedAt) + " by " + v.savedBy}
+            </p>
+            {v.note ? <p className="mt-1 text-[13px] text-ap-body">{v.note}</p> : null}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -2301,7 +2381,7 @@ function PublishDialog({
   onClose,
 }: {
   inApp: boolean;
-  /** Nothing is published yet: Mira runs on the settings in code until this. */
+  /** Nothing is published now: Mira runs on the settings in code until this. */
   first: boolean;
   name: string;
   busy: boolean;
@@ -2314,9 +2394,8 @@ function PublishDialog({
       <p className="mt-2 text-[15px] leading-relaxed text-ap-body">
         {!inApp
           ? "This coach isn’t in the app yet, so publishing changes nothing people see."
-          : first
-            ? "Mira uses these settings from her next reply, everywhere within a minute. It’s her first published version, so Versions holds nothing earlier, and the studio can’t go back to the settings in code."
-            : "Mira uses these settings from her next reply, everywhere within a minute. The last version stays in Versions, ready to restore."}
+          : "Mira uses these settings from her next reply, everywhere within a minute. Publishing freezes her instructions as they are now, so later changes in our code, like prices, won’t reach her until someone goes back to the settings in code." +
+            (first ? "" : " The last version stays in Versions, ready to restore.")}
       </p>
       <Field label="What changed (optional)">
         {(f) => (
@@ -2341,6 +2420,36 @@ function PublishDialog({
           onClick={() => onPublish(note.trim())}
         >
           {busy ? "Publishing…" : "Publish"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Asks before Mira goes back to the settings in code. */
+function BackToCodeDialog({
+  version,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  version: number;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog title="Back to the settings in code?" onClose={onClose}>
+      <p className="mt-2 text-[15px] leading-relaxed text-ap-body">
+        From her next reply, Mira goes back to the instructions in our code, everywhere within a
+        minute. Version {version} stays in Versions, so you can restore it later.
+      </p>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button" className={BTN_QUIET} autoFocus onClick={onClose}>
+          Not now
+        </button>
+        <button type="button" className={BTN_DARK} disabled={busy} onClick={onConfirm}>
+          {busy ? "Going back…" : "Back to settings in code"}
         </button>
       </div>
     </Dialog>
