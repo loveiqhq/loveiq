@@ -49,14 +49,15 @@ OPERATING RULES:
 - Never add console.log. Use pino logger if logging is needed.
 - Never use dangerouslySetInnerHTML, eval(), or Math.random().
 
-SEO RULES:
-- When creating a new page, ALWAYS add metadata export with title, description, and Open Graph tags. Read app/layout.tsx for the existing metadata pattern.
+SEO RULES (the whole routine is .claude/skills/building-pages-for-search/SKILL.md; follow it for every new page and every change to a page's text):
+- A new public page names itself: export const metadata = pageMetadata({ path, title, description }) from shared/seo/page-metadata.ts gives its title, description, canonical and Open Graph and Twitter tags. Never copy app/layout.tsx's metadata: it names no address on purpose.
+- A private page (one person's page, a step in a flow such as the survey, checkout or a thank-you page, or a staff page) spreads PRIVATE_PAGE_METADATA from shared/seo/private-page.ts into its metadata and stays out of app/sitemap.ts.
 - Update app/sitemap.ts with the new route, dated the day its content went in (YYYY-MM-DD).
 - When a page's own text, links, structured data, title or description changes, change its date in app/sitemap.ts in the same PR. Never use the build time. For a glossary term, set its `updated` day in data/glossary-data.ts instead. The next production deploy tells IndexNow.
 - Open Graph images should reference existing assets in public/.
 - Schema.org structured data (JSON-LD) goes in layout.tsx or the page's metadata export.
 - Build its nodes with shared/seo/structured-data.ts and point at that file's fixed @ids (LoveIQ, the company behind it, the glossary); never write an @id by hand. Mark up only what the page shows.
-- app/robots.ts: update if new paths need to be disallowed.
+- app/robots.ts: leave it alone for a private page. The noindex keeps it out of search, and Googlebot and Bingbot must fetch the page to read it. SHARED_DISALLOW is only for whole private sections such as /report: a path added there also goes into llms.txt's "Not for crawling" (its test checks), and never into SEARCH_ENGINE_DISALLOW.
 
 OUTPUT FORMAT:
 For each change, provide:
