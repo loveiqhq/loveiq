@@ -11,6 +11,7 @@ import {
   welcomeEmail,
   type Common,
 } from "../emails/series";
+import { CTA_GRADIENT, pill } from "../emails/kit";
 import { MAIN_LINK, newsletterLink } from "../logic/links";
 import { LIBRARY, PAPERS } from "@features/guides/content/body-confidence-lists";
 
@@ -476,5 +477,26 @@ describe("Mark's last touches (#all-loveiq, 9 Dec 2026)", () => {
     expect(named[1].email.html).toMatch(/font-weight:500;[^"]*">Why we started with sex</);
     expect(named[3].email.html).toContain('<b style="color:#161021;">accelerator</b>');
     expect(named[3].email.html).toContain('<b style="color:#161021;">brake</b>');
+  });
+});
+
+describe("the buttons' contrast (Eman, 14 Dec 2026)", () => {
+  /** WCAG's relative luminance of a #rrggbb colour. */
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+
+  it("keeps the buttons' white text at 4.5:1 or more at every stop of their gradient", () => {
+    const stops = CTA_GRADIENT.match(/#[0-9a-f]{6}/gi)!;
+    expect(stops).toHaveLength(3);
+    for (const stop of stops)
+      expect(1.05 / (luminance(stop) + 0.05), stop).toBeGreaterThanOrEqual(4.5);
+    expect(pill("https://www.loveiq.org/", "Read it")).toContain(
+      `background-image:${CTA_GRADIENT}`
+    );
   });
 });
