@@ -101,7 +101,8 @@ async function crawl(request: APIRequestContext, userAgent: string) {
 
 /**
  * Pages that can't pass a check below yet, by path, each with its reason. A listed page that
- * passes fails the test until it comes off the list, so the lists only shrink.
+ * passes, or that the sitemap no longer lists, fails the test until it comes off its list. Nothing
+ * here stops an entry being added, so a new one is a review finding: new pages pass these checks.
  */
 const HEADING_EXCEPTIONS = new Map<string, string>([
   [
@@ -117,6 +118,12 @@ const LINK_EXCEPTIONS = new Map<string, string>([
       "from the menu or the footer is a visible change, so it waits for the design (14 Dec 2026).",
   ],
 ]);
+
+/** Listed paths the crawl never reached: an entry outlives its page and would excuse a new one. */
+const notCrawled = (exceptions: Map<string, string>, pages: { loc: string }[]) => {
+  const crawled = new Set(pages.map(({ loc }) => pathOf(loc)));
+  return [...exceptions.keys()].filter((path) => !crawled.has(path));
+};
 
 test.describe("What crawlers read", () => {
   test.beforeEach(({ baseURL }, testInfo) => {
@@ -238,6 +245,8 @@ test.describe("What crawlers read", () => {
   test("every page has one main heading, and it reads as words", async ({ request }) => {
     // Search engines and AI answers take a page's topic from its <h1>. A crawler drops the tags
     // without putting a space in their place, so "your<br/>desire" reaches it as "yourdesire".
+    // This reads the HTML, not the CSS: words parted only by spans and a gap or margin pass here,
+    // so the skill and the reviewer agent check those in the code.
     test.setTimeout(300_000);
     const pages = await crawl(request, GPTBOT_UA);
     const problems: string[] = [];
@@ -254,6 +263,9 @@ test.describe("What crawlers read", () => {
         continue;
       }
       problems.push(...found.map((problem) => `${loc}: ${problem}`));
+    }
+    for (const path of notCrawled(HEADING_EXCEPTIONS, pages)) {
+      problems.push(`${path} is not in the sitemap: take it off HEADING_EXCEPTIONS`);
     }
 
     expect(problems).toEqual([]);
@@ -275,6 +287,9 @@ test.describe("What crawlers read", () => {
         continue;
       }
       if (!linked.has(path)) problems.push(`${loc}: no other page in the sitemap links to it`);
+    }
+    for (const path of notCrawled(LINK_EXCEPTIONS, pages)) {
+      problems.push(`${path} is not in the sitemap: take it off LINK_EXCEPTIONS`);
     }
 
     expect(problems).toEqual([]);

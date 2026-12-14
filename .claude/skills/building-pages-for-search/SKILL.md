@@ -38,15 +38,15 @@ A private page needs only its title. Count characters, never estimate them.
 3. Add it to `app/sitemap.ts` beside its neighbours (a content page goes with the main pages),
    with `lastModified` set to today (YYYY-MM-DD).
 4. **Link to it from an existing public page**, the one the brief names. If the brief names none,
-   add it to the links list in `features/landing/ui/white/WFooterSection.tsx` and say so in the
+   add it to `exploreLinks` in `features/landing/ui/white/WFooterSection.tsx` and say so in the
    PR, so the designer can move it. A sitemap entry is not a link, and a link from its own
    thank-you page doesn't count.
 5. Structured data only for what the page shows: no FAQ markup without a visible FAQ, no price
    without a visible price. None is fine. Reuse the builders in `shared/seo/structured-data.ts`
    and serialise with `jsonLdString`, as `app/glossary/page.tsx` does.
 6. Prices and "free" come from `features/landing/logic/freeClaims.ts` (SURVEY_FREE_LINE,
-   ENTRY_PRICE), in the title and description as much as on the page: leave the claim out of
-   them, or build them from those constants.
+   ENTRY_PRICE; in markup, ENTRY_PRICE_SCHEMA, the bare "1.99"), in the title and description as
+   much as on the page: leave the claim out of them, or build them from those constants.
 7. It reads without JavaScript: text in the server HTML, and the survey button is a link to
    `/survey`. For animation, follow `.claude/skills/animating-loveiq-pages/SKILL.md`.
 8. A page the footer or menu links to is a main page: add it to the list in
@@ -62,9 +62,10 @@ A private page needs only its title. Count characters, never estimate them.
   into llms.txt's "Not for crawling", or its test fails. Google and Bing are never blocked from
   a private page, so they can read its noindex.
 
-**A change to what a page says** moves its `lastModified` in `app/sitemap.ts` to today (a
-glossary term: its `updated` field). A change to code alone doesn't. IndexNow runs after every
-production deploy: never send it by hand.
+**A change to what a page says or links to** moves its `lastModified` in `app/sitemap.ts` to
+today (a glossary term: its `updated` field). A change to code alone doesn't, and neither does
+one to the parts every page shares (header, footer, cookie banner): a new footer link moves no
+page's date. IndexNow runs after every production deploy: never send it by hand.
 
 ## 3. Before the PR
 
@@ -76,19 +77,21 @@ The page is ready for its PR when both hold:
    npx vitest run __tests__/app/seo-indexability.test.ts __tests__/app/private-pages.test.ts __tests__/app/sitemap.test.ts __tests__/app/seo-descriptions.test.ts __tests__/app/robots.test.ts shared/seo features/landing/tests/llms-txt.test.ts __tests__/e2e
    ```
 
-2. The `seo-reviewer` agent reports **Clean** on the branch. Fix what it finds, then run it
-   again.
+2. The `seo-reviewer` agent reports **Clean** on the branch (tell it the branch the PR goes
+   into). Fix what it finds, then run it again.
 
 The crawler test (`e2e/crawler-tags.spec.ts`) runs on a build in CI and blocks the release. It
 fails a page in the sitemap that no other page links to, and a page whose main heading is
-missing, doubled or glued.
+missing, doubled or glued at a line break or block. It reads HTML, not CSS: words parted only by
+spaced spans are yours and the agent's to catch.
 
 ## Common mistakes
 
-| Mistake                                                  | Fix                                           |
-| -------------------------------------------------------- | --------------------------------------------- |
-| The page is in the sitemap, but nothing links to it      | Link it from an existing public page (step 4) |
-| A private page added to `app/robots.ts`                  | Take it out: the noindex is enough            |
-| Only the tests next to the change were run               | Run the whole set above                       |
-| A price or "free" typed into the copy or the description | Read it from `freeClaims.ts`, or leave it out |
-| A page's text changed, its sitemap date didn't           | Move `lastModified` to today                  |
+| Mistake                                                  | Fix                                             |
+| -------------------------------------------------------- | ----------------------------------------------- |
+| The page is in the sitemap, but nothing links to it      | Link it from an existing public page (step 4)   |
+| A private page added to `app/robots.ts`                  | Take it out: the noindex is enough              |
+| Only the tests next to the change were run               | Run the whole set above                         |
+| A price or "free" typed into the copy or the description | Read it from `freeClaims.ts`, or leave it out   |
+| A page's text changed, its sitemap date didn't           | Move `lastModified` to today                    |
+| A failing page added to the crawler test's exceptions    | Fix the page: new pages never go on those lists |

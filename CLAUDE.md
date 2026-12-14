@@ -1290,7 +1290,7 @@ editing it. The content is kept here instead.
 | Find any file by task    | `FILE_INDEX.md`                                                           |
 | Add landing section      | `features/landing/ui/white/LandingPageWhite.tsx`, existing `white/W*.tsx` |
 | Modify navigation        | `features/landing/ui/white/WNavSection.tsx`                               |
-| Modify footer            | `features/landing/ui/FooterSection.tsx`                                   |
+| Modify footer            | `features/landing/ui/white/WFooterSection.tsx`                            |
 | Add API endpoint         | `app/api/contact/route.ts` (reference)                                    |
 | Change email template    | `features/invite/emails/invite.ts`                                        |
 | Add analytics event      | `features/analytics/client.ts`                                            |
