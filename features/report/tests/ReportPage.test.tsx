@@ -3369,6 +3369,32 @@ describe("ReportPage", () => {
     // Eman, 04.11 (card "€1.99 page: replace the browser Back with Marcus's exit page"): the
     // page's own Back opens its exit page, as "Not ready to unlock yet" does. It used to leave
     // for /survey's "already finished", whose "Open my report" came straight back here.
+    it("keeps a newsletter email's chapter while the EUR 1.99 page is up", () => {
+      const before = `${window.location.pathname}${window.location.search}`;
+      const key = "loveiq-chapter-after-gate:/report/rpt_abcdefghij0123456789";
+      window.history.replaceState(
+        null,
+        "",
+        "/report/rpt_abcdefghij0123456789?chapter=typical_beliefs"
+      );
+      mockSearchParams.mockImplementation(() => new URLSearchParams("chapter=typical_beliefs"));
+      mockUseReportData.mockReturnValue({
+        status: "gated",
+        error: null,
+        challenge: null,
+        gate: GATE,
+        retry: vi.fn(),
+      });
+      try {
+        render(<ReportPage />);
+        expect(sessionStorage.getItem(key)).toBe("typical_beliefs");
+      } finally {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", before);
+        mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+      }
+    });
+
     it("answers the browser's Back with its exit page, and records it", async () => {
       const before = `${window.location.pathname}${window.location.search}`;
       window.history.replaceState(null, "", "/report/rpt_abcdefghij0123456789");

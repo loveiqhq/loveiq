@@ -3378,10 +3378,13 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
   const chapterFromUrl = searchParams.get("chapter");
   const chapterOpenedRef = useRef(false);
   useEffect(() => {
-    if (chapterOpenedRef.current || !chapterFromUrl || status !== "success") return;
-    // Behind the EUR 1.99 gate: the chapter waits for the reader's return from unlocking it.
-    if (data?.initialGate) rememberChapterAfterGate(window.location.pathname, chapterFromUrl);
-    if (!isV4 || data?.initialGate || tour.running) return;
+    if (chapterOpenedRef.current || !chapterFromUrl) return;
+    // Behind the EUR 1.99 gate (its own page, or the report under the tour before it): the
+    // chapter waits for the reader's return from unlocking it.
+    if (status === "gated" || (status === "success" && data?.initialGate)) {
+      rememberChapterAfterGate(window.location.pathname, chapterFromUrl);
+    }
+    if (status !== "success" || !isV4 || data?.initialGate || tour.running) return;
     chapterOpenedRef.current = true;
     const url = new URL(window.location.href);
     url.searchParams.delete("chapter");
