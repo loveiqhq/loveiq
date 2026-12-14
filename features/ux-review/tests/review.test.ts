@@ -140,8 +140,8 @@ describe("a confirmation the replay made alone", () => {
       "Only our automatic replay could make it happen again, so nothing was posted: it needs a person to check."
     );
     // The held one is its own line, so the posted one still says it was posted.
-    expect(text).toContain("Posted in that person's thread.");
-    expect(text).not.toContain("had no survey entry to post under");
+    expect(text).toContain("Posted in #prod-alerts.");
+    expect(text).not.toContain("no survey entry");
   });
 });
 
@@ -321,7 +321,56 @@ describe("buildDigestMessage", () => {
     // Two of eight verdicts were printed to a CI log and discarded because the
     // session had no submission thread. Silence made that invisible.
     const { blocks } = buildDigestMessage([], verified({ clear: 3, undelivered: 2, total: 3 }));
-    expect(JSON.stringify(blocks)).toContain("2 of these had no survey entry to post under");
+    expect(JSON.stringify(blocks)).toContain("Not posted for 2 of these: no survey entry.");
+  });
+
+  it("says confirmed problems go to #prod-alerts, and never promises a reader's thread", () => {
+    // 14 Dec 2026: verdicts left the readers' threads in #incoming-surveys for #prod-alerts,
+    // where this summary already posts. A digest still saying "posted in that person's
+    // thread" sends people to look somewhere nothing arrives any more.
+    const { text, blocks } = buildDigestMessage(
+      [{ scanner: "LoveIQ report UX", observed: 9, yes: 3 }],
+      verified({
+        reproduced: 5,
+        total: 5,
+        reproducedItems: [
+          { criterion: "D1", urlPath: "/survey", delivered: true, fromOwnRecords: true },
+          { criterion: "D1", urlPath: "/survey", delivered: true, fromOwnRecords: true },
+          { criterion: "L1", urlPath: "/report", delivered: false, fromOwnRecords: false },
+          { criterion: "L1", urlPath: "/survey", delivered: true, fromOwnRecords: false },
+          { criterion: "L1", urlPath: "/survey", delivered: false, fromOwnRecords: false },
+        ],
+      }),
+      covered()
+    );
+    const all = `${text} ${JSON.stringify(blocks)}`;
+    expect(all).toContain("Posted in #prod-alerts.");
+    expect(all).toContain("Not posted: no survey entry.");
+    expect(all).toContain("Posted in #prod-alerts, except for 1 with no survey entry.");
+    expect(all).not.toMatch(/thread/i);
+  });
+
+  it("reads right for a count of one", () => {
+    // "1 of them had no survey entry, so were not posted" is the kind of line that makes a
+    // reader trust the rest less, and one is the commonest count there is.
+    const { text, blocks } = buildDigestMessage(
+      [{ scanner: "LoveIQ report UX", observed: 9, yes: 3 }],
+      verified({
+        reproduced: 2,
+        clear: 1,
+        undelivered: 1,
+        total: 3,
+        reproducedItems: [
+          { criterion: "L1", urlPath: "/survey", delivered: true, fromOwnRecords: false },
+          { criterion: "L1", urlPath: "/survey", delivered: false, fromOwnRecords: false },
+        ],
+      }),
+      covered()
+    );
+    const all = `${text} ${JSON.stringify(blocks)}`;
+    expect(all).toContain("except for 1 with no survey entry.");
+    expect(all).toContain("Not posted for 1 of these: no survey entry.");
+    expect(all).not.toMatch(/\b1 of (them|these)\b[^.]*\bwere\b/);
   });
 
   it("says how many readers were actually watched", () => {

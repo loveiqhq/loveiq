@@ -1,8 +1,10 @@
 name: UX review — verify findings
 
 # Turns a scanner's claim into evidence. PostHog Replay Vision watches recordings
-# and posts findings to Slack; this runs the probe that covers each finding
-# against production and replies in the same thread with what actually happened.
+# and reports findings; this runs the probe that covers each finding against
+# production and posts what actually happened in #prod-alerts, beside the daily
+# summary, with a link to the reader's survey entry (since 14 Dec 2026; before, it
+# replied in their thread in #incoming-surveys).
 #
 # No model is involved. A probe cannot hallucinate, which is the whole reason
 # this is the verification step rather than another LLM pass.
@@ -84,7 +86,7 @@ jobs:
       - name: Check required secrets are present
         run: |
           missing=""
-          for name in POSTHOG_API_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY SLACK_BOT_TOKEN SLACK_JOURNEY_CHANNEL_ID; do
+          for name in POSTHOG_API_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY SLACK_BOT_TOKEN SLACK_OPS_WEBHOOK_URL; do
             eval "value=\${$name}"
             if [ -z "$value" ]; then missing="$missing $name"; fi
           done
@@ -98,7 +100,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_JOURNEY_CHANNEL_ID: ${{ secrets.SLACK_JOURNEY_CHANNEL_ID }}
+          SLACK_OPS_WEBHOOK_URL: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
 
       # Roughly half of eligible recordings are never opened by the scanner
       # whose query they matched — measured 2026-09-19 over the period since
@@ -271,8 +273,11 @@ jobs:
           POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # The bot token only finds the link to the reader's message, in the channel
+          # that message was posted in; the verdict itself goes to #prod-alerts through
+          # the ops webhook (the same URL as the app's SLACK_OPS_WEBHOOK_URL).
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_JOURNEY_CHANNEL_ID: ${{ secrets.SLACK_JOURNEY_CHANNEL_ID }}
+          SLACK_OPS_WEBHOOK_URL: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
 
       # For the stall watchdog (features/cron/server/cron-stall.ts): a job that
       # never starts cannot say so. Only the clock's runs count, so a hand-started
