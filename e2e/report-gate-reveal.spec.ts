@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { pageOverflow } from "./fixtures/page-width";
 
 /**
  * Mark's redesigned EUR 1.99 page (Claude Design HcHeTUFfEgmg62qqktHSMU, 12 Nov 2026): the
@@ -22,10 +23,7 @@ test.describe("The EUR 1.99 page with the archetype on it", () => {
     await expect(carousel.getByText("Pleasure & Play")).toBeVisible();
 
     // The page itself never scrolls sideways; only the carousel does.
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   });
 
   test("moves one card per step with its arrow", async ({ page }) => {

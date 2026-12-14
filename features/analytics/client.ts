@@ -3,6 +3,7 @@ import posthog, { type CaptureOptions } from "posthog-js";
 import type { PayToStartWizard } from "@features/pay-to-start/logic/journey";
 import type { OptInSheetDismissVia, OptInSheetOutcome } from "@features/survey/optInSheet";
 import type { SurveySheetCloseVia, SurveySheetId } from "@features/survey/surveySheets";
+import type { ChoosePriceOption } from "@features/report/logic/choosePrice";
 import type { PricingExperimentGroup } from "@features/pricing/logic/reportPricing";
 import type {
   TourAudience,
@@ -25,7 +26,9 @@ import {
   EMAIL_QUESTION_ARM_KEY,
   type EmailQuestionArm,
 } from "@shared/experiments/emailQuestionArm";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import { gaSessionId } from "@features/analytics/ga-session-id";
+import { isPosthogSessionId } from "@features/analytics/posthog-session-id";
 
 type GTag = {
   (command: "event", eventName: string, params?: Record<string, unknown>): void;
@@ -122,6 +125,12 @@ const PERSISTED_EVENTS = new Set([
   "initial_gate_cta_click",
   "initial_gate_back",
   "initial_gate_browser_back",
+  // Its own amount that can't be charged, its "Are you sure?" sheet's prices and how the sheet
+  // went, and a checkout it could not open
+  "initial_gate_amount_invalid",
+  "initial_gate_zero_sheet_price",
+  "initial_gate_zero_sheet_closed",
+  "initial_gate_checkout_failed",
   // The paygate's exit pages (features/report/ui/gate/exit): seen, the reason, the sentence,
   // Unlock pressed, and left
   "paygate_exit_viewed",
@@ -463,6 +472,23 @@ export const setEmailQuestionArm = (arm: EmailQuestionArm) => {
   if (isProductionSite()) {
     gtagSend("set", "user_properties", { [EMAIL_QUESTION_ARM_KEY]: arm });
   }
+};
+
+/** The picker the reader met, as a PostHog super property (setGatePickerArm). */
+const GATE_PICKER_ARM_KEY = "gate_picker_arm";
+
+/**
+ * The picker test's half (shared/experiments/gatePriceArm.ts), set as the gate opens on a picker:
+ * PostHog carries it on every later event, autocapture's taps on the tiles, the buttons, the
+ * checkout and the exit page included. Its own key, not the survey's `gate_reveal_arm` stamp
+ * the server's purchase events carry: a reader stamped before the picker test (`fixed`, say)
+ * meets a picker all the same, so the two can differ. The EUR 1.99 page (`null`) drops it, so
+ * an earlier page's half rides on no later event.
+ */
+export const setGatePickerArm = (arm: GatePickerArm | null) => {
+  if (typeof window === "undefined") return;
+  if (arm) posthog.register({ [GATE_PICKER_ARM_KEY]: arm });
+  else posthog.unregister(GATE_PICKER_ARM_KEY);
 };
 
 export const track = (
@@ -816,14 +842,16 @@ export const trackPriceShown = (params: PriceShownParams) => {
  * counted but worth nothing, and GA4's ecommerce reports stayed empty for the step
  * just before purchase. `price` is kept alongside it because the admin submission
  * timeline renders `metadata.price`, and the durable row deliberately keeps its
- * original three keys: `items[]` in Postgres would be duplicated bloat, so the
- * ecommerce shape goes to GA4/PostHog only.
+ * original three keys (and the pre-unlock gate's pick, when it has one): `items[]` in
+ * Postgres would be duplicated bloat, so the ecommerce shape goes to GA4/PostHog only.
  */
 export const trackBeginCheckout = (
   // `initial`: the EUR 1.99 Core Archetype from the pre-unlock gate.
   plan: "essentials" | "full_report" | "core" | "all_reports" | "initial",
   price: number | null,
-  currency: string | null
+  currency: string | null,
+  /** The pre-unlock gate's pick (`initial`): its option on a picker, and its price in cents. */
+  pick?: InitialGatePick
 ) => {
   // `price` is nullable, and that is the point. Every call site used to read
   //     const quote = quotes?.[plan];
@@ -838,7 +866,10 @@ export const trackBeginCheckout = (
   // and only the monetary fields drop out.
   const priced = typeof price === "number" && Number.isFinite(price);
   const cur = currency ?? "EUR";
-  const params = priced ? { plan, price, currency: cur } : { plan, currency: cur };
+  const params = {
+    ...(priced ? { plan, price, currency: cur } : { plan, currency: cur }),
+    ...pick,
+  };
   track("begin_checkout", {
     ...params,
     ...(priced
@@ -895,13 +926,75 @@ export const trackInitialGateViewed = (params: { submission_id: number | null })
 /**
  * One of the EUR 1.99 buttons: the gate's price card or sticky bar, or (from 28.10) the same
  * two on the gate's exit page, `exit_card` / `exit_sticky`, so AP's "Pressed Unlock" keeps
- * every press and can tell where it came from.
+ * every press and can tell where it came from; (from the picker test) the two buttons of the
+ * "Are you sure?" sheet, `zero_sheet`, so its sales are told from the card's; and (from 9 Dec
+ * 2026) a picker's exit page's "Unlock for €0", `exit_zero`, which opens that sheet on the gate.
  */
-export type InitialGateCtaPlace = "card" | "sticky" | "exit_card" | "exit_sticky";
+export type InitialGateCtaPlace =
+  "card" | "sticky" | "exit_card" | "exit_sticky" | "zero_sheet" | "exit_zero";
 
-export const trackInitialGateCta = (params: { place: InitialGateCtaPlace }) => {
+/**
+ * A press's pick on "Choose your price" (features/report/logic/choosePrice.ts): its option (a
+ * tile, `custom` for an own amount, `free`) and what it charges in cents. The EUR 1.99 page
+ * sends its price only.
+ */
+export type InitialGatePick = {
+  price_option?: ChoosePriceOption;
+  amount_cents?: number;
+};
+
+export const trackInitialGateCta = (params: { place: InitialGateCtaPlace } & InitialGatePick) => {
   track("initial_gate_cta_click", params);
   persistAnalyticsEvent("initial_gate_cta_click", params);
+};
+
+/** Why an own amount can't be charged: nothing typed, no amount, or outside its limits. */
+export type InitialGateAmountInvalidReason = "empty" | "unreadable" | "below_min" | "above_max";
+
+/** Unlock pressed with an own amount that can't be charged: nothing sent, its field focused. */
+export const trackInitialGateAmountInvalid = (params: {
+  place: InitialGateCtaPlace;
+  reason: InitialGateAmountInvalidReason;
+}) => {
+  track("initial_gate_amount_invalid", params);
+  persistAnalyticsEvent("initial_gate_amount_invalid", params);
+};
+
+/** A price tapped in the "Are you sure?" sheet (GateZeroConfirm): picked, not yet sent. */
+export const trackInitialGateZeroSheetPrice = (params: InitialGatePick) => {
+  track("initial_gate_zero_sheet_price", params);
+  persistAnalyticsEvent("initial_gate_zero_sheet_price", params);
+};
+
+/**
+ * How the "Are you sure?" sheet closed: its handle, the page behind it, Escape, or a phone's or a
+ * browser's Back. Once per open. Its two buttons are no close: the sheet stays up through the
+ * redirect, a failure or a Back from Stripe, so each is only the press it is
+ * (`initial_gate_cta_click`, `zero_sheet`).
+ */
+export type InitialGateZeroSheetVia = "handle" | "backdrop" | "escape" | "browser_back";
+
+export const trackInitialGateZeroSheetClosed = (params: { via: InitialGateZeroSheetVia }) => {
+  track("initial_gate_zero_sheet_closed", params);
+  persistAnalyticsEvent("initial_gate_zero_sheet_closed", params);
+};
+
+/**
+ * Why a checkout the gate started did not open: the server refused it (`http_error`, with its
+ * `status`), checkout is off, no address came back, or the server could not be reached.
+ */
+export type InitialGateCheckoutFailReason =
+  "http_error" | "checkout_disabled" | "no_url" | "unreachable";
+
+export const trackInitialGateCheckoutFailed = (
+  params: {
+    place: InitialGateCtaPlace;
+    reason: InitialGateCheckoutFailReason;
+    status?: number;
+  } & InitialGatePick
+) => {
+  track("initial_gate_checkout_failed", params);
+  persistAnalyticsEvent("initial_gate_checkout_failed", params);
 };
 
 /** Set by a way out of the gate, read once by the landing page (consumeLeftInitialGate). */
@@ -1091,15 +1184,30 @@ export const pageEmailVia = (search: string): string | null => {
 };
 
 /**
+ * The PostHog session this page is recorded in, or null. `get_session_id()` throws when PostHog
+ * never started (no project token, an ad blocker), as at the survey's submit (useSubmitSurvey).
+ */
+function recordedSessionId(): string | null {
+  try {
+    const id: unknown = posthog.get_session_id();
+    return isPosthogSessionId(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A minute of active reading: on screen, with a touch, click, wheel or key press in the last 30
  * seconds (useReportEngagementTimers). Our own table only, no GA4 or PostHog event:
  * #report-reactivations posts a returning reader once it arrives
- * (features/attribution/server/reactivation-post.ts).
+ * (features/attribution/server/reactivation-post.ts), with the recording of this visit when
+ * PostHog records it (`session`).
  */
 export const trackReportActiveMinute = (reportType: ReportEngagementType, via: string | null) => {
+  const session = recordedSessionId();
   persistAnalyticsEvent(
     "report_active_1min",
-    { active_seconds: 60, report_type: reportType, via },
+    { active_seconds: 60, report_type: reportType, via, ...(session ? { session } : {}) },
     60_000
   );
 };

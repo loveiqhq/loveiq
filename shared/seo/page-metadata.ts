@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { siteUrl } from "@shared/seo/site-url";
 
-/** The home page's title and description, and the defaults for any page that sets none. */
+/**
+ * The home page's title and description, and the defaults for any page that sets none. The
+ * description runs 140 to 160 characters, as the main pages' do (__tests__/app/seo-descriptions).
+ */
 export const SITE_TITLE = "LoveIQ | Science-backed sexual psychology assessment";
 export const SITE_DESCRIPTION =
-  "Take LoveIQ's science-backed sexual psychology assessment to understand your desires, attachment patterns, and intimacy styles.";
+  "Decode your sexual personality in 15 minutes. LoveIQ's survey is based on science. It looks at your desires, attachment and intimacy patterns. Free to take.";
 
 /** The picture every link preview shows, unless a page has one of its own. */
 export const SITE_IMAGE = {

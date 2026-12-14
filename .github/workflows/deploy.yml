@@ -7,6 +7,7 @@
 #
 # Two jobs: `build` (no AWS access at all; it may build code from the staging branch) hands an image tarball
 # to `deploy` (the only job that can assume the deploy role). Order matters: static files reach S3 BEFORE the host switches, so new pages find their chunks.
+# On production, two more jobs with no AWS access tell IndexNow which URLs the release changed (`sitemap-before`, `indexnow`).
 # Each environment needs these variables (non-secret; values from the CDK outputs, and the
 # public NEXT_PUBLIC_* values): AWS_DEPLOY_ROLE_ARN,
 # ECR_REPOSITORY_URI, STATIC_BUCKET, HOST_INSTANCE_ID, and every NEXT_PUBLIC_* below.
@@ -227,3 +228,67 @@ jobs:
             curl -gfsS -m 20 "$SITE_URL/" | grep -q 'googletagmanager' || { echo "::error::no analytics tag on production"; exit 1; }
           fi
           echo "Deployed $BUILD_SHA to $STAGE."
+
+  # IndexNow (scripts/indexnow.mjs): after a production deploy, tell Bing and the other IndexNow
+  # engines which sitemap URLs the release added, removed or re-dated. Neither job has an
+  # environment, an id-token or any AWS access. Both have continue-on-error and nothing waits on
+  # them, so a failed announcement never fails a deploy. If `indexnow` failed, re-run it while the
+  # saved sitemap lasts (a day); never send by hand.
+  #
+  # Saves the live sitemap as the run starts. The switch comes later, after the build and the
+  # approval, and the concurrency group holds any other production run until this one ends. If the
+  # fetch fails, a placeholder with no URLs tells `indexnow` there is nothing to compare against.
+  sitemap-before:
+    name: Save the live sitemap (production)
+    if: github.ref == 'refs/heads/main' && inputs.stage == 'production'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions: {}
+    steps:
+      - name: Fetch the live sitemap
+        run: |
+          curl -gfsS -m 30 -A "LoveIQIndexNowBot/1.0 (+https://www.loveiq.org)" \
+            https://www.loveiq.org/sitemap.xml -o "$RUNNER_TEMP/sitemap-before.xml" || {
+            echo "::warning::Couldn't fetch the live sitemap, so IndexNow hears nothing about this release."
+            echo "no sitemap: the fetch failed" > "$RUNNER_TEMP/sitemap-before.xml"
+          }
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sitemap-before
+          path: ${{ runner.temp }}/sitemap-before.xml
+          retention-days: 1
+
+  # Runs after the deploy and its smoke test passed, with the script as it is in the commit just
+  # deployed. Only that file and the key file are checked out.
+  indexnow:
+    name: Tell IndexNow what changed (production)
+    needs: [build, deploy, sitemap-before]
+    if: inputs.stage == 'production'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            scripts/indexnow.mjs
+            public/*.txt
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sitemap-before
+          path: ${{ runner.temp }}
+
+      - name: Send the changed URLs
+        run: node scripts/indexnow.mjs --before "$RUNNER_TEMP/sitemap-before.xml" --send

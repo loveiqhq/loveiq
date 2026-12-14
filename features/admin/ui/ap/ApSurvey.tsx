@@ -47,14 +47,22 @@ import {
   sheetConversion,
   sheetCountedFrom,
   sheetSpots,
+  sheetsShown,
   type SheetSpot,
 } from "./sheets";
 import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheets";
 import Survey2Test, { survey2CsvTables } from "./Survey2Test";
 import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
 import { OrderTests } from "./OrderTests";
-import { hasOrderChoice, orderFunnel, ORDER_NAMES, type SurveyOrder } from "./surveyOrders";
+import {
+  hasOrderChoice,
+  offeredOrders,
+  orderFunnel,
+  ORDER_NAMES,
+  type SurveyOrder,
+} from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
+import { SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
 
 /** The design's three colours, one per group (at most three). */
 const SEGMENT_COLORS = ["#4000b6", "#fe6839", "#9d8ad7"];
@@ -68,6 +76,10 @@ const TILE_INFO: Array<{ tile: string; k: string }> = [
   { tile: "intro-agreed", k: "survey.introAgreed" },
   { tile: "intro-skipped", k: "survey.introSkipped" },
   { tile: "intro-left", k: "survey.introLeft" },
+  { tile: "guide-saw", k: "survey.guideSaw" },
+  { tile: "guide-agreed", k: "survey.guideAgreed" },
+  { tile: "guide-skipped", k: "survey.guideSkipped" },
+  { tile: "guide-left", k: "survey.guideLeft" },
 ];
 
 /** Each demographic card's info card. */
@@ -104,15 +116,24 @@ function completionWorked(tiles: Tile[], t: Tile): Worked | undefined {
     : value;
 }
 
-/** One order's funnel for the CSV, its questions in that order. */
-const questionTable = (list: QuestionRow[]): Table => ({
+/**
+ * What a question's median time, went back and skipped say while they are every order's and
+ * version's together (SurveyQuestions.pooled): the steps don't record which a run was asked.
+ */
+const ALL_VERSIONS = " (all versions)";
+
+/**
+ * One order's funnel for the CSV, its questions in that order. `pooled`: its median time and
+ * went back are every order's and version's together (SurveyQuestions.pooled), and say so.
+ */
+const questionTable = (list: QuestionRow[], pooled = false): Table => ({
   columns: [
     { label: "Question", unit: "text" },
     { label: "Reached", unit: "count" },
     { label: "Exits", unit: "count" },
     { label: "Drop-out rate", unit: "pct" },
-    { label: "Median time", unit: "mmss" },
-    { label: "Went back", unit: "count" },
+    { label: `Median time${pooled ? ALL_VERSIONS : ""}`, unit: "mmss" },
+    { label: `Went back${pooled ? ALL_VERSIONS : ""}`, unit: "count" },
   ],
   rows: list.map((r) => ({
     label: `${r.id} · ${r.text}`,
@@ -159,8 +180,14 @@ export default function ApSurvey() {
   // away (its pill) while it runs beside them, and the default when the range has no runs in the
   // new order (staging with its switch on; every range once 2.0 is everyone's survey).
   const classic: Order = data && data.range.to >= ORDER_TEST_END_DAY ? "test" : "survey";
+  // A pick the range's pills no longer offer (the old order, in a range it has no runs in) falls back.
+  const offered = data ? offeredOrders(questions, data.range.from) : [];
   const order: Order =
-    picked ?? (classic === "test" && questions?.survey2 && !questions.test ? "survey2" : classic);
+    picked && offered.includes(picked)
+      ? picked
+      : classic === "test" && questions?.survey2 && !questions.test
+        ? "survey2"
+        : classic;
   // The funnel in the order picked: the test's or Survey 2.0's only while the range has runs in it.
   const rows = orderFunnel(questions, order)?.rows ?? [];
   // The Sheets section's runs: the funnel's order; without the questions, the order the range
@@ -175,7 +202,9 @@ export default function ApSurvey() {
   ])
     shownBoth.set(r.id, (shownBoth.get(r.id) ?? 0) + r.shownAll);
   // Opens on the countable question most people leave on (a free-text one has no answers to show).
-  const countableRows = rows.filter((r) => ["scale", "single", "multiple"].includes(r.type));
+  const countableRows = rows.filter(
+    (r) => ["scale", "single", "multiple"].includes(r.type) && !KEPT_ELSEWHERE.has(r.id)
+  );
   const current =
     rows.find((r) => r.id === selected) ??
     [...countableRows].sort((a, b) => b.exits - a.exits)[0] ??
@@ -187,7 +216,7 @@ export default function ApSurvey() {
       <PageHeader
         crumbs={["Assessments", "Assessment A", "Survey"]}
         title="Survey"
-        description="Where people slow down, engage or leave: wizard cards first, then every question."
+        description="Where people slow down, engage or leave: every question and the sheets between them, then the short guide and the intro wizard that come before the first question."
         actions={
           <BlackButton
             disabled={!data}
@@ -213,12 +242,15 @@ export default function ApSurvey() {
                   // Every order's funnel when the range has runs in more than one, each in its own.
                   ...(questions && hasOrderChoice(questions)
                     ? [
-                        { name: "Questions · old order", table: questionTable(questions.rows) },
+                        {
+                          name: "Questions · old order",
+                          table: questionTable(questions.rows, questions.pooled),
+                        },
                         ...(questions.test
                           ? [
                               {
                                 name: "Questions · new order (C13)",
-                                table: questionTable(questions.test.rows),
+                                table: questionTable(questions.test.rows, questions.pooled),
                               },
                             ]
                           : []),
@@ -226,7 +258,7 @@ export default function ApSurvey() {
                           ? [
                               {
                                 name: `Questions · ${ORDER_NAMES.survey2}`,
-                                table: questionTable(questions.survey2.rows),
+                                table: questionTable(questions.survey2.rows, questions.pooled),
                               },
                             ]
                           : []),
@@ -234,7 +266,10 @@ export default function ApSurvey() {
                           ? [
                               {
                                 name: `Questions · ${ORDER_NAMES.control2}`,
-                                table: questionTable(questions.survey2Control.rows),
+                                table: questionTable(
+                                  questions.survey2Control.rows,
+                                  questions.pooled
+                                ),
                               },
                             ]
                           : []),
@@ -271,7 +306,7 @@ export default function ApSurvey() {
                   ...(data.guide
                     ? [
                         {
-                          name: "Short guide (Survey 2.0)",
+                          name: "Short guide",
                           table: {
                             columns: [
                               { label: "Card", unit: "text" as const },
@@ -408,6 +443,7 @@ export default function ApSurvey() {
               shownBoth={shownBoth.get(current.id) ?? 0}
               segmented={questions.segment !== "All traffic"}
               unfiltered={questions.blocked !== null}
+              pooled={questions.pooled}
               onSelect={setSelected}
             />
           )}
@@ -469,8 +505,11 @@ export default function ApSurvey() {
             )}
           </Card>
 
+          {/* While every run sees the guide, it comes first: the intro then has only the landing
+              card's visitors. */}
+          {data.guide?.allSince && <GuideSection data={data} guide={data.guide} />}
           <IntroSection data={data} />
-          {data.guide && <GuideSection data={data} cards={data.guide.cards} />}
+          {data.guide && !data.guide.allSince && <GuideSection data={data} guide={data.guide} />}
         </Busy>
       )}
     </>
@@ -494,10 +533,11 @@ function DemographicCard({ card }: { card: DemoCard }) {
         const d = r.bench === null ? null : (r.share - r.bench) * 100;
         const big = d !== null && Math.abs(d) >= 2;
         return (
+          // Under 640px the label takes a line of its own above its bar: the four columns need 252px
+          // and a 320px phone's card has about 218 (the pills spilled 34px past it, round 4).
           <div
             key={r.label}
-            className="-mx-2 grid items-center gap-2.5 rounded-lg px-2 py-0.5 text-[13px] hover:bg-white"
-            style={{ gridTemplateColumns: "minmax(70px,120px) minmax(48px,1fr) 46px 58px" }}
+            className="-mx-2 grid grid-cols-[minmax(0,1fr)_46px_58px] items-center gap-x-2.5 gap-y-1 rounded-lg px-2 py-0.5 text-[13px] hover:bg-white sm:grid-cols-[minmax(70px,120px)_minmax(48px,1fr)_46px_58px]"
             {...(r.pending
               ? {}
               : rowTip.bind(() => ({
@@ -525,7 +565,7 @@ function DemographicCard({ card }: { card: DemoCard }) {
                   ],
                 })))}
           >
-            <span className="truncate font-semibold" title={r.label}>
+            <span className="col-span-3 truncate font-semibold sm:col-span-1" title={r.label}>
               {r.label}
               {r.bench !== null && !r.pending && (
                 <span className="sr-only">, benchmark {fmt("pct", r.bench)}</span>
@@ -572,10 +612,16 @@ function DemographicCard({ card }: { card: DemoCard }) {
   );
 }
 
-type IntroRowData = IntroCard & { n: number; time: number | null; eng: string };
+/** A card's row; `eng` only in the intro's table (the guide has no PostHog clicks to read). */
+type IntroRowData = IntroCard & { n: number; time: number | null; eng?: string };
 
-const INTRO_GRID =
-  "44px minmax(200px,2fr) 72px minmax(150px,1.1fr) 84px 84px 72px 72px minmax(160px,1.2fr)";
+/**
+ * The cards' columns, narrow enough that a phone shows the time and the reach beside the card,
+ * and the tables only as wide as their columns need (the intro's minus its last for the guide).
+ */
+const CARD_COLS = "44px minmax(150px,2fr) 72px minmax(120px,1.1fr) 84px 84px 72px 72px";
+const CARD_MIN = 698;
+const INTRO_GRID = `${CARD_COLS} minmax(160px,1.2fr)`;
 
 function IntroSection({ data }: { data: SurveyPayload }) {
   const [sort, setSort] =
@@ -610,9 +656,20 @@ function IntroSection({ data }: { data: SurveyPayload }) {
         "intro-left": [ph.opened - ph.reachedQ1, ph.opened],
       }
     : {};
+  const replaced = data.intro.replacedOn;
   return (
     <Card id="wizard" labelledBy="h-wiz">
-      <SectionHead id="h-wiz" title="Intro wizard" info="survey.wizard" />
+      <SectionHead
+        id="h-wiz"
+        title="Intro wizard"
+        info="survey.wizard"
+        eyebrow={replaced ? `Replaced by the short guide on ${replaced}` : undefined}
+        description={
+          replaced
+            ? `Every run sees the short guide (above) in its place since ${replaced}: these figures are from the days before, and after it only the visitors who start from the landing page's question card reach the consent this way.`
+            : undefined
+        }
+      />
       <AllTraffic note={data.narrowed} />
       <TileGrid min={200}>
         {data.intro.tiles.map((t) => {
@@ -637,6 +694,12 @@ function IntroSection({ data }: { data: SurveyPayload }) {
       {c && !c.ok && (
         <p className="m-0 text-sm text-ap-bad-ink">The engagement column is blank: {c.error}</p>
       )}
+      {ok?.until && (
+        <p className="m-0 text-xs leading-relaxed text-ap-muted">
+          Engagement on card is PostHog&apos;s clicks to {ok.until}, when the short guide began to
+          take the intro&apos;s place: PostHog can&apos;t tell the two apart.
+        </p>
+      )}
       {data.intro.recordedFrom && (
         <NotTracked>
           Skip intro, Back, Exit, the intro and consent rows and the tiles&apos; trend lines are
@@ -644,7 +707,7 @@ function IntroSection({ data }: { data: SurveyPayload }) {
         </NotTracked>
       )}
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Intro wizard cards" style={{ minWidth: 1040 }}>
+        <div role="table" aria-label="Intro wizard cards" style={{ minWidth: CARD_MIN + 160 }}>
           <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: INTRO_GRID }}>
             <Th label="#" />
             <Th label="Card" />
@@ -699,7 +762,7 @@ function IntroSection({ data }: { data: SurveyPayload }) {
             <Th label="Engagement on card" info="survey.wizEngagement" />
           </div>
           {sortRows(cards, sort).map((card) => (
-            <IntroRow key={card.n} card={card} from={data.intro.recordedFrom} />
+            <IntroRow key={card.n} card={card} grid={INTRO_GRID} from={data.intro.recordedFrom} />
           ))}
         </div>
       </div>
@@ -708,31 +771,54 @@ function IntroSection({ data }: { data: SurveyPayload }) {
 }
 
 /**
- * Survey 2.0's short guide (Mark's Pre Survey Wizard): its three cards and its consent, as the
- * intro's table shows the intro's, for the runs that saw it. Recorded from its first day, so no
- * PostHog fallback and no engagement column.
+ * The short guide (Mark's Pre Survey Wizard): its four headline figures, each over the intro
+ * wizard's (the same dates, or once every run sees the guide, as many days just before that: Mark,
+ * 8 Dec 2026, "compare with the previous wizard"), then its three cards and its consent, as the
+ * intro's table shows the intro's, for the runs that saw it: Survey 2.0's, and every run while
+ * survey_guide_all is on. Recorded from its first day, so no PostHog fallback, and no engagement
+ * column: PostHog's clicks are the intro's, up to the guide's start.
  */
-function GuideSection({ data, cards }: { data: SurveyPayload; cards: IntroCard[] }) {
+function GuideSection({
+  data,
+  guide,
+}: {
+  data: SurveyPayload;
+  guide: NonNullable<SurveyPayload["guide"]>;
+}) {
   const [sort, setSort] =
     useState<Sort<"time" | "reachedShare" | "cont" | "skip" | "back" | "exit">>(null);
-  const rows: IntroRowData[] = cards.map((card, i) => ({
+  const rows: IntroRowData[] = guide.cards.map((card, i) => ({
     ...card,
     n: i + 1,
     time: card.medianMs,
-    eng: "—",
   }));
   return (
     <Card id="guide" labelledBy="h-guide">
       <SectionHead
         id="h-guide"
-        title="Short guide (Survey 2.0)"
+        title="Short guide"
         info="survey.guide"
-        description="The cards Survey 2.0 shows in the intro's place, for the runs that saw them. Their consent row is theirs alone; the intro's leaves them out."
+        description={`The cards shown in the intro's place: to Survey 2.0's runs${guide.allSince ? `, and to every run since ${guide.allSince}` : ""}. Under each figure, the intro wizard's for the same dates (its own records begin on 17 Oct 2026)${guide.allSince ? `, or, once the range reaches ${guide.allSince}, for as many days just before it` : ""}. The consent row counts only these runs; the intro's leaves them out.`}
       />
       <AllTraffic note={data.narrowed} />
+      <TileGrid min={200}>
+        {guide.tiles.map((t) => (
+          <KpiTileV2
+            key={t.key}
+            tile={t}
+            // The change, then the intro's figure for the same range (the tile's foot).
+            foot
+            titles={bucketTitles(data.range.from, data.range.to)}
+            info={{
+              k: TILE_INFO.find((x) => x.tile === t.key)?.k ?? `survey.${t.key}`,
+              worked: workedOf(t) && { value: fmt(t.unit, t.value) },
+            }}
+          />
+        ))}
+      </TileGrid>
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Short guide cards" style={{ minWidth: 1040 }}>
-          <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: INTRO_GRID }}>
+        <div role="table" aria-label="Short guide cards" style={{ minWidth: CARD_MIN }}>
+          <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: CARD_COLS }}>
             <Th label="#" />
             <Th label="Card" />
             <Th
@@ -782,10 +868,9 @@ function GuideSection({ data, cards }: { data: SurveyPayload; cards: IntroCard[]
               onSort={setSort}
               right
             />
-            <Th label="Engagement on card" />
           </div>
           {sortRows(rows, sort).map((card) => (
-            <IntroRow key={card.n} card={card} from={null} />
+            <IntroRow key={card.n} card={card} grid={CARD_COLS} from={null} />
           ))}
         </div>
       </div>
@@ -793,12 +878,12 @@ function GuideSection({ data, cards }: { data: SurveyPayload; cards: IntroCard[]
   );
 }
 
-function IntroRow({ card, from }: { card: IntroRowData; from: string | null }) {
+function IntroRow({ card, grid, from }: { card: IntroRowData; grid: string; from: string | null }) {
   return (
     <div
       role="row"
       className="grid items-center border-t border-ap-line"
-      style={{ gridTemplateColumns: INTRO_GRID }}
+      style={{ gridTemplateColumns: grid }}
     >
       <span role="cell" className="px-3 py-2.5 text-xs tabular-nums text-ap-muted">
         {card.n}
@@ -817,7 +902,8 @@ function IntroRow({ card, from }: { card: IntroRowData; from: string | null }) {
           </span>
         ) : (
           <>
-            <span className="flex-1">
+            {/* On a phone the share and the count before the bar, so they stay in view. */}
+            <span className="flex-1 max-sm:order-last">
               <Bar pct={card.reachedShare} height={8} />
             </span>
             <span className="text-xs font-bold tabular-nums">{fmt("pct", card.reachedShare)}</span>
@@ -844,12 +930,35 @@ function IntroRow({ card, from }: { card: IntroRowData; from: string | null }) {
           {fmt("pct", v)}
         </span>
       ))}
-      <span role="cell" className="px-3 py-2.5 text-xs leading-snug text-ap-body">
-        {card.eng}
-      </span>
+      {card.eng !== undefined && (
+        <span role="cell" className="px-3 py-2.5 text-xs leading-snug text-ap-body">
+          {card.eng}
+        </span>
+      )}
     </div>
   );
 }
+
+/** Answer types whose answers can be counted and split. */
+const COUNTABLE = ["scale", "single", "multiple", "country"];
+
+/**
+ * Survey 2.0's screens that keep no answer under their own id, and where their answers are: the
+ * question detail says so in place of an answer chart it can't draw.
+ */
+const KEPT_ELSEWHERE = new Map([
+  [
+    SURVEY_2_AREAS_QID,
+    "Survey 2.0's areas screen keeps no answer of its own: the topics on its next screen (16016) say which areas were picked.",
+  ],
+  [
+    SURVEY_2_DETAILS_QID,
+    "Survey 2.0's details page keeps its answers under their own questions: the name (00001), the email (00000), the country (15001), the postal code (15002) and the hints opt-in (16015).",
+  ],
+]);
+
+/** A question whose answers the detail can count, by its type and id. */
+const countable = (r: QuestionRow) => COUNTABLE.includes(r.type) && !KEPT_ELSEWHERE.has(r.id);
 
 function QuestionDetail({
   q,
@@ -858,6 +967,7 @@ function QuestionDetail({
   shownBoth,
   segmented,
   unfiltered,
+  pooled,
   onSelect,
 }: {
   q: QuestionRow;
@@ -869,26 +979,26 @@ function QuestionDetail({
   segmented: boolean;
   /** A filter is on that the funnel can't follow: it shows all traffic. */
   unfiltered: boolean;
+  /** Skipped, time and back are every order's and version's together (SurveyQuestions.pooled). */
+  pooled: boolean;
   /** Picks another question (Mark's dropdown, 16–17 Nov 2026). */
   onSelect: (id: string) => void;
 }) {
   const { params } = useApFilters();
   const [dim, setDim] = useState<Dimension>("none");
   const answerTip = useRowTip();
-  const countable = rows.filter(
-    (r) => r.id !== q.id && ["scale", "single", "multiple", "country"].includes(r.type)
-  );
-  const [other, setOther] = useState<string>(countable[0]?.id ?? "");
+  const others = rows.filter((r) => r.id !== q.id && countable(r));
+  const [other, setOther] = useState<string>(others[0]?.id ?? "");
   // A new question starts unsplit, as when this block was rebuilt per question. The block itself
   // stays, so the Question dropdown in it keeps focus while it is used (review, 22 Nov 2026).
   const [shown, setShown] = useState(q.id);
   if (shown !== q.id) {
     setShown(q.id);
     setDim("none");
-    setOther(countable[0]?.id ?? "");
+    setOther(others[0]?.id ?? "");
     answerTip.close();
   }
-  const canSplit = ["scale", "single", "multiple", "country"].includes(q.type);
+  const canSplit = countable(q);
   const query = useMemo(
     () => ({ ...params, q: q.id, dim, ...(dim === "question" && other ? { other } : {}) }),
     [params, q.id, dim, other]
@@ -904,7 +1014,7 @@ function QuestionDetail({
   // Skips are all traffic's in both orders (the steps carry neither): a share of all it was put to.
   const skipShare = shownBoth ? q.skipped / shownBoth : null;
   // Under a filter the funnel can't follow, every figure here is all traffic's too.
-  const allTraffic = segmented || unfiltered ? " · all traffic" : "";
+  const allTraffic = `${segmented || unfiltered ? " · all traffic" : ""}${pooled ? " · all versions" : ""}`;
   return (
     <section
       id="question-detail"
@@ -980,7 +1090,8 @@ function QuestionDetail({
       </div>
       {!canSplit ? (
         <p className="m-0 text-sm text-ap-muted">
-          This is an open question: its answers are free text and are not counted here.
+          {KEPT_ELSEWHERE.get(q.id) ??
+            "This is an open question: its answers are free text and are not counted here."}
         </p>
       ) : (
         <>
@@ -1008,7 +1119,7 @@ function QuestionDetail({
                   onChange={(e) => setOther(e.target.value)}
                   className="min-h-11 rounded-lg border border-ap-ink/[0.18] bg-white px-3 text-sm text-ap-ink"
                 >
-                  {countable.map((c) => (
+                  {others.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.id} · {c.text.length > 80 ? `${c.text.slice(0, 79)}…` : c.text}
                     </option>
@@ -1027,7 +1138,7 @@ function QuestionDetail({
             <>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <span className="text-[15px] font-bold text-ap-ink">
-                  Answers <Info k="survey.answers" />
+                  Answers <Info k="survey.answers" question={q.id} />
                 </span>
                 {data.segments.map((s, i) => (
                   <span
@@ -1040,7 +1151,11 @@ function QuestionDetail({
                       style={{ background: SEGMENT_COLORS[i] }}
                     />
                     {s.name} <span className="text-ap-muted">· n={fmt("count", s.n)}</span>
-                    <Info k="survey.answersN" worked={{ value: fmt("count", s.n) }} />
+                    <Info
+                      k="survey.answersN"
+                      worked={{ value: fmt("count", s.n) }}
+                      question={q.id}
+                    />
                   </span>
                 ))}
               </div>
@@ -1138,8 +1253,14 @@ export function questionGroups(rows: QuestionRow[]): Array<{ label: string; rows
   return groups;
 }
 
+/**
+ * The funnel's columns, and the table only as wide as they need (898px): every column fits a
+ * card on a 1280px screen and up, where the old 1,228px floor hid Median time and the exits line
+ * behind a scroll at 1440 (Eman's audit, 12 Dec 2026).
+ */
 const FUNNEL_GRID =
-  "44px minmax(260px,3fr) 72px minmax(110px,1.2fr) 76px 76px 64px 84px 112px minmax(110px,1fr)";
+  "44px minmax(200px,3fr) 72px minmax(80px,1.2fr) 76px 76px 64px 84px 112px minmax(90px,1fr)";
+const FUNNEL_MIN = 898;
 
 /**
  * The design's "Question funnel" (16 Oct 2026): the funnel and the questions table in one.
@@ -1222,7 +1343,7 @@ function FunnelSection({
   // questions would read as theirs.
   const allTraffic = !q || q.segment === "All traffic";
   if (!first && !term && data.sheets.seen && allTraffic)
-    for (const spot of sheetSpots(rows, order ?? "survey")) {
+    for (const spot of sheetSpots(rows, order ?? "survey", sheetsShown(data))) {
       const id = asked0[spot.after]!.id;
       sheetsAfter.set(id, [...(sheetsAfter.get(id) ?? []), spot]);
     }
@@ -1266,7 +1387,13 @@ function FunnelSection({
       {/* No note under it (Marcus, 10 Nov 2026): its info card explains the two orders. */}
       {order && q && hasOrderChoice(q) && (
         <div className="flex flex-wrap items-center gap-2">
-          <OrderTests label="Question order" q={q} value={order} onChange={onOrder} />
+          <OrderTests
+            label="Question order"
+            q={q}
+            from={data.range.from}
+            value={order}
+            onChange={onOrder}
+          />
           <Info k="survey.order" />
         </div>
       )}
@@ -1296,8 +1423,12 @@ function FunnelSection({
             className="min-h-11 w-full rounded-full border border-ap-ink/[0.18] bg-white pl-[38px] pr-4 text-sm text-ap-ink"
           />
         </label>
-        <div role="group" aria-label="Sort questions" className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
+        <div
+          role="group"
+          aria-label="Sort questions"
+          className="flex min-w-0 max-w-full flex-wrap items-end gap-3"
+        >
+          <label className="flex min-w-0 flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
             Sort by
             <select
               value={first ?? "order"}
@@ -1316,7 +1447,7 @@ function FunnelSection({
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
+          <label className="flex min-w-0 flex-col gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-label">
             Then by
             <select
               value={second ?? "none"}
@@ -1373,7 +1504,7 @@ function FunnelSection({
         </div>
       </div>
       <div className="overflow-x-auto rounded-[14px] border border-ap-line">
-        <div role="table" aria-label="Survey question funnel" style={{ minWidth: 1228 }}>
+        <div role="table" aria-label="Survey question funnel" style={{ minWidth: FUNNEL_MIN }}>
           <div
             role="row"
             className="grid bg-ap-ground"
@@ -1428,7 +1559,7 @@ function FunnelSection({
               right
             />
             <FunnelTh
-              label="Median time"
+              label={`Median time${q?.pooled ? ALL_VERSIONS : ""}`}
               info="survey.medianTime"
               k="time"
               first={first}

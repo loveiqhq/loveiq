@@ -1465,6 +1465,8 @@ export function buildDigestMessage(
 ): {
   text: string;
   blocks: SlackBlock[];
+  /** Worth a post: a problem we reproduced, or no recordings reviewed at all (a silent scanner). */
+  needsAttention: boolean;
 } {
   const observed = stats.reduce((n, s) => n + s.observed, 0);
   const yes = stats.reduce((n, s) => n + s.yes, 0);
@@ -1504,7 +1506,11 @@ export function buildDigestMessage(
       : verification?.reproduced
         ? `${verification.reproduced} confirmed on a real phone`
         : `nothing confirmed, ${yes} suspected of ${observed} watched`;
-  return { text: `UX review — last 24 hours. ${summary}.`, blocks };
+  return {
+    text: `UX review — last 24 hours. ${summary}.`,
+    blocks,
+    needsAttention: observed === 0 || Boolean(confirmed),
+  };
 }
 
 export async function fetchFindings(): Promise<UxFinding[]> {

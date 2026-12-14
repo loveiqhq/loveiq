@@ -477,7 +477,7 @@ interface ReportExperienceProps {
    * which shows the archetype, so the chapter menu names that offer as the survey's report map
    * does (logic/lightReportMap.ts, Mark 13 Nov); `price` is today's page in the other half of
    * his 50/50, whose map put the Core Archetype in the EUR 1.99 (16 Nov); `today` keeps what
-   * the page under it opens while no test runs.
+   * the page under it opens, while no test runs and on Choose your price, which names no price.
    */
   tourOffer?: "today" | LightMapOffer;
   /** `?v4=1` — V2's report with the Report 3.0 components swapped in. */
@@ -2943,13 +2943,10 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
     previewGift: isPreview && searchParams.get("gift") === "1",
     // `&reveal=1` with a gate: Mark's redesigned EUR 1.99 page (logic/gateReveal.ts).
     previewReveal: isPreview && searchParams.get("reveal") === "1",
-    // `&price=1` with a gate: the price test's "Choose your price" page; `&price=0` its other half.
+    // `&price=` with a gate: the picker test's halves, 1 today's picker and 2 Marcus's EUR 3.99
+    // one, or 0 the EUR 1.99 page (app/api/report/preview/route.ts).
     previewPrice: isPreview
-      ? searchParams.get("price") === "1"
-        ? "1"
-        : searchParams.get("price") === "0"
-          ? "0"
-          : null
+      ? ((["0", "1", "2"] as const).find((half) => half === searchParams.get("price")) ?? null)
       : null,
     // Only the V4 page asks for V4's chapters: no other version draws them, and a
     // locked reader's copy of them is the real one under the blur (final review 26.09).

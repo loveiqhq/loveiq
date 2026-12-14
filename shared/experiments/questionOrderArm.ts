@@ -196,8 +196,9 @@ export type Survey2Visit = "off" | "test" | "forced";
 /**
  * The order a fresh run is asked: Survey 2.0 on a preview that asks for it, its half of the
  * Survey 2.0 test while that test runs, the new order otherwise. A buyer who paid before the
- * survey is in no survey test: the caller passes `off` for them. The survey page (its guide and
- * consent) and the questions (useSurveyState) both read it, so they always agree.
+ * survey is in no survey test: the caller passes `off` for them. The survey page (its consent,
+ * and its guide unless survey_guide_all shows the guide to every run) and the questions
+ * (useSurveyState) both read it, so the consent and the questions always agree.
  */
 export function freshQuestionOrderArm(
   visit: Survey2Visit,

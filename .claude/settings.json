@@ -23,6 +23,35 @@
             "command": "echo \"$TOOL_INPUT_FILE_PATH\" | grep -qE '\\.(env|env\\.local|env\\.production)' && echo 'BLOCK: Cannot edit environment files' && exit 1 || exit 0"
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git push*)",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/ap-push-check.mjs",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "Bash(git -C *)",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/ap-push-check.mjs",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(git push*)",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/ap-push-check.mjs",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(git -C *)",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/ap-push-check.mjs",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "SessionStart": [

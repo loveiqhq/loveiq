@@ -15,6 +15,7 @@ import {
   visitSource,
   type Facts,
   type SubFact,
+  EVENTS_COMPLETE_FROM,
 } from "./facts";
 import {
   rangeLabel,
@@ -46,8 +47,10 @@ export const SOURCE_FROM = "2026-07-19";
 /** Finished surveys keep the PostHog visit they were finished in from this day (whole days). */
 export const VISITOR_FROM = "2026-08-28";
 /**
- * Every finisher has a price quote, and so a country tier, from this day: 94 earlier ones (the
- * last on 14 May 2026) have none.
+ * Price quotes, and so their country tier, cover every finisher from this day (94 earlier ones,
+ * the last on 14 May 2026, have none) until the pre-unlock page (27 Oct 2026), since when a quote
+ * is made only once the report opens: a finisher without one takes their survey country's tier
+ * (facts.ts, parseFacts).
  */
 export const QUOTED_FROM = "2026-05-15";
 /**
@@ -56,11 +59,8 @@ export const QUOTED_FROM = "2026-05-15";
  * payment shows a reader got there.
  */
 export const PAYWALL_SEEN_FROM = "2026-09-06";
-/**
- * Survey steps and the report's own events are written without cookie consent from this
- * day (60924b5a). Earlier, everyone who declined the banner is missing from them.
- */
-export const EVENTS_COMPLETE_FROM = "2026-09-18";
+// Survey steps and the report's own events are whole from this day (defined with the facts).
+export { EVENTS_COMPLETE_FROM };
 /** Drafts of people who never finish are cleared after about this many days. */
 export const DRAFT_DAYS = 30;
 
@@ -192,7 +192,7 @@ export function spendBlocked(scope: Scope, freeAds?: FreeAds | null): string | n
   if (scope.funnel === "free" && !freeAds?.ok)
     return freeAds && !freeAds.ok
       ? freeAds.why
-      : "Ad spend here is the whole Google Ads account's, pay to start's campaigns too: pick All funnels, or see the Pay to start page for each funnel's own spend.";
+      : "Ad spend here is the whole Google Ads account's, pay to start's campaigns too (pay to start ran 22 Oct to 27 Nov 2026): pick All funnels.";
   if (scope.source === "meta_ads") return "Meta's ad spend isn't read: only Google Ads spend is.";
   // "—", never a €0 that would rank a source with no ads as the cheapest.
   if (scope.source !== "all" && scope.source !== "google_ads")

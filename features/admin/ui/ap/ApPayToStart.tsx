@@ -13,12 +13,10 @@ import type {
   PtsView,
   PtsWeek,
 } from "@features/admin/server/ap/pay-to-start";
-import { dayCount } from "@features/admin/server/ap/filters";
-import { GATE_REVEAL_START_AT } from "@shared/experiments/gateRevealArm";
-import { reportingDay } from "@shared/time/reporting-day";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 
 import ApFilterBar from "./ApFilterBar";
+import { PICKER_TEST_HEAD, PRICE_TEST_HEAD, PriceTestCard, priceTestTable } from "./ApPayment";
 import { exportTables } from "./csv";
 import { Info } from "./field-info";
 import { IndexHover, periodTitle, type TipRow } from "./hover";
@@ -42,17 +40,18 @@ import { useApFilters } from "./useApFilters";
 
 /**
  * AP-Analytics, Assessment A · Funnel and paywall (the Pay to start page, renamed by Marcus on
- * 19 Nov 2026 when pay to start was paused): the running paywall test (#11) on top, then the free
- * funnel before the paywall beside the EUR 1.99 page's, as he drew them on 23.10 ("Funnel metrics
- * compared"): the hard KPIs first (visit → paying customer, revenue per visit, ROAS), then each
- * funnel step by step and week by week.
+ * 19 Nov 2026; pay to start was retired on 27 Nov 2026): the paywall tests on top (the running
+ * Choose your price test, #1015, and #13 before it, ended, as AP › Payment's own cards; #11,
+ * ended), then the free funnel before the paywall beside the pre-unlock page's, as he drew them
+ * on 23.10 ("Funnel metrics compared"): the hard KPIs first (visit → paying customer, revenue
+ * per visit, ROAS), then each funnel step by step and week by week.
  */
 
 const FIXED_NOTE =
   "Each funnel is read whole here: the Funnel filter, source, device, country tier and visitor type don't narrow this page.";
 
 const SECTIONS = [
-  { id: "paywall-test", label: "Paywall test" },
+  { id: "paywall-test", label: "Paywall tests" },
   { id: "funnels", label: "Funnel metrics" },
   { id: "steps", label: "Step by step" },
   { id: "weeks", label: "Week by week" },
@@ -251,7 +250,9 @@ function MetricsTable({ funnels, traffic }: { funnels: PtsFunnel[]; traffic: Tra
     // `relative`: the cells' sr-only words are placed absolutely, and without a placed box to
     // hold them they widen the page on a phone (round 3: 756px on a 375px screen).
     <div className="relative overflow-x-auto rounded-[14px] border border-ap-line">
-      <table className="w-full min-w-[920px] border-collapse text-[13px] tabular-nums">
+      {/* As wide as the screen: at 390px a forced 520px put the running funnel's figures out of
+          sight and cut the other's. The measures wrap instead. */}
+      <table className="w-full border-collapse text-[13px] tabular-nums">
         <caption className="sr-only">
           Funnel metrics compared, {traffic === "ads" ? "paid traffic only" : "paid and organic"}
         </caption>
@@ -293,7 +294,7 @@ function MetricsTable({ funnels, traffic }: { funnels: PtsFunnel[]; traffic: Tra
                     // The accent on the cell: Safari paints no box-shadow on a table row.
                     className={`px-3 py-2.5 text-left ${r.core ? "text-[15px] font-bold shadow-[inset_4px_0_0_#795fc8]" : "font-medium"} text-ap-ink`}
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>
                         <InfoLabel label={r.label} info={{ k: r.info }} />
                       </span>
@@ -344,8 +345,9 @@ const STEP_INFO: Array<{ step: RegExp; info: string }> = [
   { step: /^Report opened$/, info: "pts.step-opened" },
   { step: /^Checkout started$/, info: "pts.step-checkout" },
   { step: /^Paid( €[\d.]+)?$/, info: "pts.step-paid" },
-  { step: /^Saw the €[\d.]+ page$/, info: "pts.step-gate" },
+  { step: /^Saw /, info: "pts.step-gate" },
   { step: /^Pressed Unlock$/, info: "pts.step-pressed" },
+  { step: /^Unlocked for €0$/, info: "pts.step-free" },
   { step: /^Bought the full report$/, info: "pts.step-full" },
 ];
 const stepInfo = (label: string) => STEP_INFO.find((x) => x.step.test(label))?.info;
@@ -355,9 +357,11 @@ const STEP = "#c0b4e6";
 
 /**
  * Industry references for a step (Mark, 23 Oct: "Reference Conversion % that are market
- * standards"), each read from its source on 25 Oct 2026. Only sources that state their sample
- * and definition; `of` is the step it is a share of ("visits": the funnel's visits). A rough
- * frame: none is a paid assessment like ours.
+ * standards"), each read from its source on 25 Oct 2026 (Littledata's re-read on 12 Dec 2026, when
+ * its page had moved and published December's figures; Riddle's wording re-read on 13 Dec 2026:
+ * only its completion figures are medians). Only sources that state their sample and
+ * definition; `of` is the step it is a share of ("visits": the funnel's visits). A rough frame:
+ * none is a paid assessment like ours.
  */
 const MARKET: Array<{
   step: RegExp;
@@ -374,7 +378,7 @@ const MARKET: Array<{
     of: "visits",
     ofLabel: "of visits",
     source:
-      "Riddle, State of Interactive Content 2026: personality tests, view → start (median). Short quizzes on publishers' pages.",
+      "Riddle, State of Interactive Content 2026: personality tests' view-to-start rate. Short tests on publishers' and brands' pages.",
     rough: true,
   },
   {
@@ -383,16 +387,16 @@ const MARKET: Array<{
     of: "Survey started",
     ofLabel: "of starts",
     source:
-      "Riddle, State of Interactive Content 2026: median completion of quizzes with 16+ questions. Ours has over 60.",
+      "Riddle, State of Interactive Content 2026: median completion of Riddles with 16+ questions, every format together (quizzes, polls, personality tests, forms, mini-games). Ours has over 60.",
     rough: true,
   },
   {
     step: /^Paid( €[\d.]+)?$/,
-    shown: "51%",
+    shown: "46%",
     of: "Checkout started",
     ofLabel: "of checkouts",
     source:
-      "Littledata, 433 Shopify stores, 20 Jul – 17 Oct 2026: checkout completion (median), sessions that started checkout and went on to buy.",
+      "Littledata, 456 Shopify stores, 7 Sep – 5 Dec 2026: checkout completion (median), sessions that started checkout and went on to buy.",
   },
   {
     step: /^Paid( €[\d.]+)?$/,
@@ -400,7 +404,7 @@ const MARKET: Array<{
     of: "visits",
     ofLabel: "of visits",
     source:
-      "Littledata, 433 Shopify stores, 20 Jul – 17 Oct 2026: sessions with a purchase (median ecommerce conversion rate).",
+      "Littledata, 457 Shopify stores, 7 Sep – 5 Dec 2026: sessions with a purchase (median ecommerce conversion rate).",
   },
 ];
 
@@ -572,7 +576,7 @@ function StepCards({ funnels }: { funnels: PtsFunnel[] }) {
       <p className="m-0 text-xs leading-relaxed text-ap-muted">
         Each band narrows with the step&apos;s share of the funnel&apos;s visits, on a log scale
         (each tenfold drop narrows it by the same step), so the small steps stay visible; the
-        numbers beside it are exact. Market: industry medians, a rough frame only (≈: sources
+        numbers beside it are exact. Market: industry figures, a rough frame only (≈: sources
         further from a paid assessment like ours). Survey started and finished:{" "}
         <a
           href="https://www.riddle.com/blog/wp-content/uploads/2026/08/State-of-Interactive-Content-2026-by-Riddle.pdf"
@@ -582,16 +586,17 @@ function StepCards({ funnels }: { funnels: PtsFunnel[] }) {
         >
           Riddle, State of Interactive Content 2026
         </a>{" "}
-        (short quizzes on publishers&apos; pages). Paid:{" "}
+        (its view-to-start rate of personality tests, and its median completion of every format with
+        16+ questions, on publishers&apos; and brands&apos; pages). Paid:{" "}
         <a
-          href="https://www.littledata.io/average/checkout-completion-rate"
+          href="https://www.littledata.io/benchmarks/checkout-completion-rate"
           target="_blank"
           rel="noopener noreferrer"
           className="font-bold text-ap-plum underline"
         >
           Littledata
         </a>
-        &apos;s medians of 433 Shopify stores, 20 Jul – 17 Oct 2026 (stores that ship goods).
+        &apos;s medians of about 457 Shopify stores, 7 Sep – 5 Dec 2026 (stores that ship goods).
       </p>
     </>
   );
@@ -829,34 +834,23 @@ const isWholeWeek = (w: { from: string; to: string }) =>
   (Date.parse(`${w.to}T12:00:00Z`) - Date.parse(`${w.from}T12:00:00Z`)) / 86_400_000 === 6;
 
 /**
- * What the test needs to be called, in free finishers per half: its Test Repository row ("Core
- * Archetype on the €1.99 paywall page vs. today's", signed off at the 19 Nov sync) puts a doubling
- * from the baseline (19 of 185 finishers paid, 10.3%, 27 Oct–17 Nov) at about 155–185 per half,
- * about 5 weeks at ~35 a week; 170 is its middle.
+ * Marcus's "Paywall test: Core Archetype before paying" (19 Nov 2026), #11, ended without a call on
+ * 26 Nov 2026: a card per half with who saw the EUR 1.99 page, who paid and the pay rate (paid over
+ * free finishers, what it was to be decided on), all frozen at its end, then the facts to read it
+ * by and the verdict in plain words.
  */
-const NEEDED_PER_HALF = 170;
-
-/**
- * Marcus's "Paywall test: Core Archetype before paying" (19 Nov 2026), the running #11: a card per
- * half with who saw the EUR 1.99 page, who paid and the pay rate (the decider: paid over free
- * finishers), how far the half is towards the finishers it needs, then the facts to read it by and
- * the verdict in plain words. The same readout as AP › Payment's.
- */
-function PaywallTest({ t, to }: { t: FunnelPaywallPayload["gateTest"]; to: string }) {
-  // The test's day as of the range's last day: the day it began is day 1.
-  const start = reportingDay(new Date(GATE_REVEAL_START_AT));
-  const status = to < start ? t.note : `Running · day ${dayCount(start, to)} · ${t.note}`;
+function CoreArchetypeTest({ t }: { t: FunnelPaywallPayload["gateTest"] }) {
   const paid = t.arms.reduce((n, a) => n + a.paid, 0);
   const full = (i: number) => t.arms[i]?.full ?? 0;
   return (
-    <Card id="paywall-test" labelledBy="h-pw">
+    <Card id="core-archetype-test" labelledBy="h-ca">
       <SectionHead
-        id="h-pw"
-        title="Paywall test: Core Archetype before paying"
-        description="Free finishers are split 50/50 by survey session. A keeps today’s €1.99 page; B shows the Core Archetype, its match and five aspect cards before the €1.99 step. Price, guarantee and what €1.99 opens are the same. Decided by the share of finishers who pay €1.99."
+        id="h-ca"
+        title={t.test}
+        description="Free finishers were split 50/50 by survey session from 17 Nov 2026. A kept the €1.99 page; B showed the Core Archetype, its match and five aspect cards before the €1.99 step. Price, guarantee and what €1.99 opened were the same. It was to be decided by the share of finishers who paid €1.99, and ended without a call when Choose your price (#13) took over the same split."
         right={
-          <span className="self-start rounded-full bg-ap-good/[0.12] px-2.5 py-1 text-xs font-bold text-ap-good-ink">
-            {status}
+          <span className="self-start rounded-full bg-ap-track px-2.5 py-1 text-xs font-bold text-ap-muted">
+            {t.note}
           </span>
         }
       />
@@ -865,94 +859,61 @@ function PaywallTest({ t, to }: { t: FunnelPaywallPayload["gateTest"]; to: strin
       ) : (
         <>
           <div className="grid gap-4 md:grid-cols-2">
-            {t.arms.map((a, i) => {
-              // The sample is counted as the test is sized: free finishers (review, 22 Nov 2026).
-              const sample = a.finishers;
-              return (
-                <section
-                  key={a.arm}
-                  aria-label={a.name}
-                  className="flex flex-col gap-4 rounded-[14px] border border-ap-line p-4"
-                >
-                  <span className="flex flex-col gap-0.5">
-                    <span className="text-[15px] font-bold text-ap-ink">
-                      {i === 0 ? "A" : "B"} · {a.name}
-                    </span>
-                    <span className="text-xs text-ap-muted">
-                      {a.control
-                        ? "Control: the archetype stays locked until €1.99"
-                        : "Archetype, match and five aspect cards, then €1.99"}
-                    </span>
+            {t.arms.map((a, i) => (
+              <section
+                key={a.arm}
+                aria-label={a.name}
+                className="flex flex-col gap-4 rounded-[14px] border border-ap-line p-4"
+              >
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-[15px] font-bold text-ap-ink">
+                    {i === 0 ? "A" : "B"} · {a.name}
                   </span>
-                  {/* Three rows shared by the three figures (subgrid): a label that wraps on a
-                      phone moves every figure's number down together, so they stay level. */}
-                  <div className="grid grid-cols-3 gap-x-3 gap-y-0.5">
-                    <Figure
-                      label="Saw €1.99 page"
-                      info="payment.gt-reached"
-                      value={a.reached === null ? EMPTY : fmt("count", a.reached)}
-                      sub={
-                        a.reached === null
-                          ? "could not be read"
-                          : `of ${fmt("count", a.finishers)} finishers`
-                      }
-                    />
-                    <Figure
-                      label="Paid €1.99"
-                      info="payment.gt-paid"
-                      value={fmt("count", a.paid)}
-                    />
-                    <Figure
-                      label="Pay rate"
-                      info="payment.gt-rate"
-                      value={fmt("pct", a.finishers ? a.paid / a.finishers : null)}
-                      sub="baseline 10.3%"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="flex justify-between text-xs text-ap-body">
-                      <span>{t.startsLater ? "Sample in this range" : "Sample so far"}</span>
-                      <span className="tabular-nums">
-                        {fmt("count", sample)} of ~{NEEDED_PER_HALF} finishers
-                      </span>
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      className="block h-1.5 overflow-hidden rounded-full bg-ap-track"
-                    >
-                      <span
-                        className="block h-full rounded-full"
-                        style={{
-                          width: `${Math.min(100, (sample / NEEDED_PER_HALF) * 100).toFixed(1)}%`,
-                          background: a.control ? "#9c95a3" : "#5a42a6",
-                        }}
-                      />
-                    </span>
-                  </div>
-                </section>
-              );
-            })}
+                  <span className="text-xs text-ap-muted">
+                    {a.control
+                      ? "Control: the archetype stayed locked until €1.99"
+                      : "Archetype, match and five aspect cards, then €1.99"}
+                  </span>
+                </span>
+                {/* Three rows shared by the three figures (subgrid): a label that wraps on a
+                    phone moves every figure's number down together, so they stay level. */}
+                <div className="grid grid-cols-3 gap-x-3 gap-y-0.5">
+                  <Figure
+                    label="Saw €1.99 page"
+                    info="payment.gt-reached"
+                    value={a.reached === null ? EMPTY : fmt("count", a.reached)}
+                    sub={
+                      a.reached === null
+                        ? "could not be read"
+                        : `of ${fmt("count", a.finishers)} finishers`
+                    }
+                  />
+                  <Figure label="Paid €1.99" info="payment.gt-paid" value={fmt("count", a.paid)} />
+                  <Figure
+                    label="Pay rate"
+                    info="payment.gt-rate"
+                    value={fmt("pct", a.finishers ? a.paid / a.finishers : null)}
+                    sub="baseline 10.3%"
+                  />
+                </div>
+              </section>
+            ))}
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Fact
-              label={t.startsLater ? "Paid €1.99 in this range" : "Paid €1.99 since switch-on"}
+              label={t.startsLater ? "Paid €1.99 in this range" : "Paid €1.99 during the test"}
               value={`${fmt("count", paid)} ${paid === 1 ? "reader" : "readers"}`}
-              sub="Both halves together. Gift unlocks (€0) left out."
+              sub="Both halves together, before it ended. Gift unlocks (€0) left out."
             />
             <Fact
               label="Baseline before the test"
-              value="10.3% pay €1.99"
+              value="10.3% paid €1.99"
               sub="19 of 185 finishers, 27 Oct–17 Nov (173 saw the page)."
-            />
-            <Fact
-              label="Needed to call it"
-              value="~155–185 per half"
-              sub="To see a doubling (10.3% → 20.6%): about 5 weeks at ~35 finishers per half a week."
             />
             <Fact
               label="Read alongside"
               value={`Full report bought: A ${fmt("count", full(0))} · B ${fmt("count", full(1))}`}
-              sub="And the halfway sheet's exits, on AP › Survey's Sheets."
+              sub="Before it ended. The halfway sheet's exits (shown until 26 Nov 2026) are on AP › Survey's Sheets."
             />
           </div>
           <p className="m-0 text-[13px] leading-relaxed text-ap-ink">{t.verdict}</p>
@@ -1012,6 +973,7 @@ function toCsv(d: FunnelPaywallPayload): Array<{ name: string; table: Table }> {
       }))
     ),
   });
+  // #11, frozen at its end.
   const test: Table = {
     columns: [
       { label: "Half", unit: "text" },
@@ -1027,7 +989,12 @@ function toCsv(d: FunnelPaywallPayload): Array<{ name: string; table: Table }> {
     })),
   };
   return [
-    ...(d.gateTest.arms.length ? [{ name: `Paywall test · ${d.gateTest.test}`, table: test }] : []),
+    // The two price tests on top, as on the page and in Payment's own file.
+    { name: "Choose your price test", table: priceTestTable(d.pickerTest) },
+    { name: "Pre-unlock price test", table: priceTestTable(d.priceTest) },
+    ...(d.gateTest.arms.length
+      ? [{ name: `Paywall test · ${d.gateTest.test} (ended)`, table: test }]
+      : []),
     { name: "Funnel metrics, paid + organic", table: metrics("all") },
     { name: "Funnel metrics, paid traffic only", table: metrics("ads") },
     {
@@ -1086,7 +1053,7 @@ export default function ApPayToStart() {
         <PageHeader
           crumbs={["Assessments", "Assessment A", "Funnel and paywall"]}
           title="Funnel and paywall"
-          description="The free survey and its €1.99 paywall, from the ad click to the money, with the running paywall test on top. Pay to start is paused and no longer shown."
+          description="The free survey and its pre-unlock page (a fixed €1.99 until 9 Dec 2026, Choose your price for everyone since), from the ad click to the money, with the paywall tests on top. Pay to start was retired on 27 Nov 2026 and isn't shown here."
           actions={
             <BlackButton
               disabled={!data}
@@ -1113,12 +1080,14 @@ export default function ApPayToStart() {
       {error && <Failed message={error} onRetry={refetch} />}
       {data && (
         <Busy busy={loading}>
-          <PaywallTest t={data.gateTest} to={data.range.to} />
+          <PriceTestCard t={data.pickerTest} id="paywall-test" head={PICKER_TEST_HEAD} />
+          <PriceTestCard t={data.priceTest} id="gate-test" head={PRICE_TEST_HEAD} />
+          <CoreArchetypeTest t={data.gateTest} />
           <Card id="funnels" labelledBy="pts-funnels">
             <SectionHead
               id="pts-funnels"
               title="Funnel metrics compared"
-              description="Ads, conversion and money for the free survey before and since the €1.99 paywall. Green is the better of the two on that line, red the worse."
+              description="Ads, conversion and money for the free survey before and since its pre-unlock page. Green is the better of the two on that line, red the worse."
               align="end"
               right={
                 <Pills

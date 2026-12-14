@@ -22,10 +22,11 @@ const mockHogql = vi.fn();
 vi.mock("@features/ux-review/server/review", () => ({
   hogqlTable: (...args: unknown[]) => mockHogql(...args),
 }));
-// Pay to start's figures are its own page's, tested with its route: none here.
+// Pay to start's figures are tested with its own reader: here, only whether the page asks.
+const mockPayToStartFor = vi.fn(async () => null);
 vi.mock("@features/admin/server/ap/pay-to-start", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@features/admin/server/ap/pay-to-start")>()),
-  payToStartFor: vi.fn(async () => null),
+  payToStartFor: () => mockPayToStartFor(),
 }));
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -133,6 +134,21 @@ describe("GET /api/admin/ap/landing, the hero video", () => {
       error: "PostHog could not be read just now. Try again in a minute.",
     });
     expect(body.tiles).toHaveLength(6);
+  });
+});
+
+describe("GET /api/admin/ap/landing, pay to start (retired 27 Nov 2026)", () => {
+  it("reads it for a range reaching back to its last day, and not at all after it", async () => {
+    // Ranges before the cookie banner's first day: PostHog's answers are cached by query, and
+    // the banner's test below reads its own.
+    await get("2026-11-27", "2026-11-30");
+    expect(mockPayToStartFor).toHaveBeenCalledTimes(1);
+    mockPayToStartFor.mockClear();
+    const after = await get("2026-11-28", "2026-11-30");
+    expect(mockPayToStartFor).not.toHaveBeenCalled();
+    // No section rather than a retired funnel at zero.
+    expect(after).not.toHaveProperty("payFirst");
+    expect(after.tiles).toHaveLength(6);
   });
 });
 

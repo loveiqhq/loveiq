@@ -266,12 +266,31 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
       );
       expect(sent.html).toContain("Why unlock your");
       expect(sent.html).toContain("Or paste this link into your browser");
+      expect(sent.text).toContain("for free (worth €1.99), including your Core Archetype");
       expect(sent.text).toContain(`utm_campaign=initial_gift`);
       expect(sent.tags).toEqual([
         { name: "template", value: "initial_gift" },
         { name: "stage", value: "initial_gift" },
         { name: "sub", value: String(GIFT_ID + 1000) },
       ]);
+    } finally {
+      mockSwitchOn.mockImplementation(async () => false);
+    }
+  });
+
+  it("says the redesigned I3 is worth no €1.99 while Choose your price is on", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "i3");
+    __resetSystemFlagsCacheForTests({
+      initial_unlock_gift_email: true,
+      report_gate_choose_price: true,
+    });
+    try {
+      routeFetches({ candidates: [candidate(GIFT_ID)] });
+      const body = await (await GET(makeRequest("test-cron-secret"))).json();
+      expect(body.summary).toEqual(expect.objectContaining({ gifted: 1, failed: 0 }));
+      const sent = mockResendSend.mock.calls[0]![0];
+      expect(sent.text).toContain("for free, including your Core Archetype. No payment, no catch.");
+      for (const part of [sent.subject, sent.html, sent.text]) expect(part).not.toContain("1.99");
     } finally {
       mockSwitchOn.mockImplementation(async () => false);
     }

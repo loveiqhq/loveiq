@@ -109,7 +109,8 @@ export function RatingsCard({ data }: { data: MiraPayload }) {
         counts as a withdrawal. A person rates once, and only after three messages of their own to
         Mira; the ask shows at most once in 30 days per browser, never near a crisis, an under-18
         stop, a referral or the body check. Mira&rsquo;s pages count every rating, high or low,
-        except the team&rsquo;s and those of anyone under 18. Recorded from 22 Nov 2026.
+        except the team&rsquo;s and those of anyone under 18. Recorded from 2 Dec 2026, the
+        ratings&rsquo; release.
       </p>
     </Card>
   );

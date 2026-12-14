@@ -45,7 +45,7 @@ export function aiRobotOf(userAgent: string | null): string | null {
  * step of a flow: an AI robot's fetch of one is counted under the prefix only, so the table
  * never stores a token. Rules are prefixes, as in robots.txt: /report covers the preview pages.
  */
-const PRIVATE_PREFIXES = [
+export const PRIVATE_PREFIXES = [
   "/report",
   "/why",
   "/survey",

@@ -12,6 +12,8 @@ import { parseFilters } from "@features/admin/server/ap/filters";
 import type { SurveySheetsByOrder, SurveySheetsSeen } from "@features/admin/server/ap/posthog";
 import { buildSurveyQuestions, type QuestionRow } from "@features/admin/server/ap/survey";
 import { buildSurveyPage } from "@features/admin/server/ap/survey-page";
+import { AP_SHEET_IDS } from "@features/admin/server/ap/posthog";
+import { sheetsShown, sheetStatus } from "@features/admin/ui/ap/sheets";
 import type { DropoffRun } from "@features/admin/server/dropoff-report";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
 
@@ -199,7 +201,8 @@ describe("the Sheets section (Mark, 17 Nov 2026)", () => {
     render(<ApSurvey />);
     const sheets = within(document.getElementById("sheets")!);
     const tile = (label: string) => sheets.getAllByText(label)[0]!.closest("div")!.textContent!;
-    expect(tile("Sheets in the survey")).toContain("7");
+    // Six: the halfway sheet's switch is on here, but it was taken out, so no run meets it.
+    expect(tile("Sheets in the survey")).toContain("6");
     expect(tile("Bounce rate")).toContain("2.1%");
     expect(tile("Median time")).toContain("4 s");
     // Both sheets with something to tap: 1 tick of 36 and 2 Yeses of 20.
@@ -390,16 +393,20 @@ describe("sorting the funnel by two columns (Mark, 17 Nov 2026)", () => {
     fireEvent.click(head.getByRole("button", { name: "Sort by Drop-out rate" }));
     expect(banner()!.parentElement!.textContent).toContain("Sorted by Drop-out rate.");
     expect(funnelRows().some((r) => r.hasAttribute("data-sheet"))).toBe(false);
-    fireEvent.click(head.getByRole("button", { name: "Sort by Median time" }));
+    fireEvent.click(head.getByRole("button", { name: "Sort by Median time (all versions)" }));
     expect(banner()!.parentElement!.textContent).toContain(
       "Sorted by Median time, then Drop-out rate."
     );
-    expect(head.getByRole("button", { name: "Sort by Median time, now sort 1" })).toBeTruthy();
+    expect(
+      head.getByRole("button", { name: "Sort by Median time (all versions), now sort 1" })
+    ).toBeTruthy();
     expect(head.getByRole("button", { name: "Sort by Drop-out rate, now sort 2" })).toBeTruthy();
     // The slowest question first: 02004's 9 s, then 03008's 4 s.
     expect(funnelRows()[0]!.textContent).toContain("02004");
     expect(funnelRows()[1]!.textContent).toContain("03008");
-    fireEvent.click(head.getByRole("button", { name: "Sort by Median time, now sort 1" }));
+    fireEvent.click(
+      head.getByRole("button", { name: "Sort by Median time (all versions), now sort 1" })
+    );
     expect(banner()).toBeNull();
     expect(sheetRow("science")).toBeTruthy();
   });
@@ -587,7 +594,7 @@ describe("the CSV (every table on the page is in it)", () => {
       "1 · Science · responsive desire",
       "2 · Trustpilot testimonial",
       "3 · Expert quote",
-      "4 · Halfway · profile filling in (taken out on 26 Nov)",
+      "4 · Halfway · profile filling in (taken out on 26 Nov 2026)",
       "5 · State of Desire report promo",
       "6 · How to read your report",
       "7 · Opt-in · Sure you want to miss out?",
@@ -653,5 +660,87 @@ describe("the CSV (every table on the page is in it)", () => {
     const labels = csvTable("Sheets · new order (C13)")!.rows.map((r) => r.label);
     expect(labels[4]).toBe("5 · State of Desire report promo (switched off now)");
     expect(labels[0]).toBe("1 · Science · responsive desire");
+  });
+});
+
+describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () => {
+  // As on production once the report map is "How to read your report" (#973): it opens for every
+  // reader who chooses a price, which is every reader since 9 Dec 2026.
+  const on = ["science", "trustpilot", "expert", "desire", "reportMap", "missOut"] as const;
+  const range = (from: string, to: string, sheetsOn: readonly string[] | null = on) =>
+    ({ range: { from, to }, sheets: { on: sheetsOn } }) as unknown as Parameters<
+      typeof sheetsShown
+    >[0];
+
+  it("draws each only in a range that reaches its days", () => {
+    const shownIn = (r: Parameters<typeof sheetsShown>[0]) => AP_SHEET_IDS.filter(sheetsShown(r));
+    // The week the halfway sheet was taken out in: every sheet.
+    expect(shownIn(range("2026-11-20", "2026-11-26"))).toEqual([...AP_SHEET_IDS]);
+    // After the halfway sheet's last day: every sheet but it.
+    expect(shownIn(range("2026-12-05", "2026-12-11"))).not.toContain("halfway");
+    expect(shownIn(range("2026-12-05", "2026-12-11"))).toContain("reportMap");
+    expect(shownIn(range("2026-12-12", "2026-12-12"))).toEqual([
+      "science",
+      "trustpilot",
+      "expert",
+      "desire",
+      "reportMap",
+      "missOut",
+    ]);
+    // The report map's pause (from 9 Dec 2026 until its redesign) was no last day: switched off,
+    // it shows in any range, as every switched-off sheet does.
+    const off = on.filter((id) => id !== "reportMap");
+    expect(shownIn(range("2026-12-12", "2026-12-12", off))).toContain("reportMap");
+    // A range before a sheet's first day has none of it.
+    expect(shownIn(range("2026-11-01", "2026-11-16"))).toEqual(["missOut"]);
+  });
+
+  it("says why one doesn't open now: taken out, or switched off", () => {
+    expect(sheetStatus("halfway", [...on])).toBe("Taken out on 26 Nov 2026");
+    // The report map opens again: no line. Switched off, it says so, not "Shown to nobody since".
+    expect(sheetStatus("reportMap", [...on])).toBeNull();
+    expect(sheetStatus("reportMap", ["science"])).toBe("Switched off now");
+    expect(sheetStatus("desire", ["science"])).toBe("Switched off now");
+    expect(sheetStatus("science", [...on])).toBeNull();
+    // Unreadable switches: only what is known for sure.
+    expect(sheetStatus("reportMap", null)).toBeNull();
+    expect(sheetStatus("desire", null)).toBeNull();
+  });
+
+  it("keeps a sheet a range doesn't reach off the funnel, the charts and the Sheets table", () => {
+    const december = buildSurveyPage({
+      facts: factsFixture({ from: "2026-12-05", to: "2026-12-11" }),
+      previous: null,
+      benchmark: factsFixture(),
+      benchmarkKind: "all",
+      // A week the report map still opened in (to 9 Dec), well after the halfway sheet's last day.
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-05", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      today: "2026-12-12",
+      now: new Date("2026-12-12T10:00:00Z"),
+      questions,
+      questionsError: null,
+      introClicks: null,
+      // As production's switches read once #973 is live: the report map's needs Choose your price's.
+      sheetsOn: ["science", "trustpilot", "expert", "desire", "reportMap"],
+      sheetsSeen: { ok: true, value: byOrder },
+    });
+    view.payload = december;
+    render(<ApSurvey />);
+    expect(sheetRow("halfway")).toBeUndefined();
+    expect(sheetRow("reportMap")).toBeTruthy();
+    const names = within(sheetsTable())
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => r.textContent!);
+    expect(names.some((t) => t.includes("Halfway"))).toBe(false);
+    // It opens again: no line under it.
+    const map = names.find((t) => t.includes("How to read your report"));
+    expect(map).toBeTruthy();
+    expect(map).not.toContain("Shown to nobody");
+    expect(map).not.toMatch(/switched off/i);
+    expect(document.querySelector('#time-drop [data-sheet="halfway"]')).toBeNull();
   });
 });

@@ -509,6 +509,7 @@ describe("buildPayToStart", () => {
       ["Saw the €1.99 page", 4, false],
       ["Pressed Unlock", 4, false],
       ["Paid €1.99", 2, true],
+      ["Unlocked for €0", 0, false],
       ["Report opened", 2, false],
       ["Bought the full report", 1, true],
     ]);
@@ -623,7 +624,7 @@ describe("buildPayToStart", () => {
     // Recorded before the pages were counted apart: in neither offer.
     expect(funnel(p, "full").all.visits).toBe(0);
     expect(funnel(p, "pre").all.visits).toBe(3);
-    expect(p.notes).toContain("No ad in this range lands on a pay-to-start page yet.");
+    expect(p.notes).toContain("No ad in this range landed on a pay-to-start page.");
     expect(p.notes.find((n) => n.startsWith("4 visits"))).toBeDefined();
     expect(p.notes).toContain(
       "Today is still running: its figures are so far, and the ads lag a few hours."
@@ -681,7 +682,14 @@ describe("E07, the gift a day after the €1.99 page", () => {
       member(24),
     ]);
     expect(step?.n).toBe(1);
-    expect(step?.detail).toBe("E07 gift email: 1 of 2 gifted bought it · 0 of 1 held out");
+    // The holdout ended on 7 Dec 2026 (registry #9): said as history, never as a running split.
+    expect(step?.detail).toBe(
+      "E07's gift: 1 of 2 gifted bought it · held out until 7 Dec 2026: 0 of 1"
+    );
+    // Once nobody is held out, only the gift's line.
+    expect(fullStep([member(21, "gift"), member(22, "gift")])?.detail).toBe(
+      "E07's gift: 1 of 2 gifted bought it"
+    );
   });
 
   it("says nothing before anyone is drawn", () => {
@@ -1130,5 +1138,140 @@ describe("taggedOf", () => {
       fb: false,
     });
     expect(taggedOf(null).ads).toBe(false);
+  });
+});
+
+/**
+ * AP's audit (Eman, 12 Dec 2026): AP shows only what is live today. Pay after the report ran until
+ * the pre-unlock page took every free finisher (27 Oct 2026), pay to start until it was retired
+ * (27 Nov 2026), and the page after the survey is named for what the range's readers met.
+ */
+describe("buildPayToStart, what ran when (12 Dec 2026)", () => {
+  const range = (from: string, to: string, today = "2026-12-12") =>
+    buildPayToStart(input({ from, to, today }));
+
+  it("names the pre-unlock page's funnel for what the range's readers met, as Slack names it", () => {
+    expect(funnel(range("2026-11-02", "2026-11-08"), "gate").label).toBe("€1.99 after the survey");
+    expect(funnel(range("2026-11-12", "2026-12-11"), "gate").label).toBe(
+      "Pre-unlock page after the survey"
+    );
+    expect(funnel(range("2026-12-10", "2026-12-11"), "gate").label).toBe(
+      "Choose your price after the survey"
+    );
+    // Its page steps follow: the €1.99 page's price only where it was the page.
+    const labels = (p: PtsPayload) => funnel(p, "gate").steps.map((s) => s.label);
+    expect(labels(range("2026-11-02", "2026-11-08"))).toContain("Paid €1.99");
+    expect(labels(range("2026-11-12", "2026-12-11"))).toEqual([
+      "Visits",
+      "Survey started",
+      "Survey finished",
+      "Saw the pre-unlock page",
+      "Pressed Unlock",
+      "Paid",
+      "Unlocked for €0",
+      "Report opened",
+      "Bought the full report",
+    ]);
+  });
+
+  it("has pay to start running only from its launch to its retirement, and pay after the report until 27 Oct 2026", () => {
+    const live = (p: PtsPayload) => p.funnels.map((f) => [f.key, f.live]);
+    expect(live(range("2026-12-05", "2026-12-11"))).toEqual([
+      ["after", false],
+      ["full", false],
+      ["pre", false],
+      ["gate", false],
+    ]);
+    expect(live(range("2026-11-12", "2026-12-11"))).toEqual([
+      ["after", false],
+      ["full", true],
+      ["pre", true],
+      ["gate", false],
+    ]);
+    expect(live(range("2026-11-27", "2026-11-27"))).toEqual([
+      ["after", false],
+      ["full", true],
+      ["pre", true],
+      ["gate", false],
+    ]);
+    expect(live(range("2026-10-27", "2026-11-28")).slice(0, 3)).toEqual([
+      ["after", true],
+      ["full", true],
+      ["pre", true],
+    ]);
+    // Neither a retired funnel's visits nor its missing ads say anything about a later range.
+    const late = buildPayToStart(
+      input({ from: "2026-12-05", to: "2026-12-11", today: "2026-12-12", ptsVisits: null })
+    );
+    expect(late.notes.filter((n) => /pay[- ]to[- ]start/i.test(n))).toEqual([]);
+  });
+
+  it("keeps the pre-unlock page's visits over a range reaching back before the visit log", () => {
+    // 12 months from 21 Mar 2026: pay after the report's visits are blank (the log is whole from
+    // 15 Jun 2026), but every one of the page's days (from 27 Oct 2026) is in the log.
+    const p = buildPayToStart(
+      input({
+        from: "2026-03-21",
+        to: "2026-12-11",
+        today: "2026-12-12",
+        gateOn: true,
+        facts: {
+          visits: [visit("2026-12-01", 300)],
+          starts: [],
+          subs: [sub({ id: 1, day: "2026-12-01", at: "2026-12-01T10:00:00Z" })],
+        },
+        gateMembers: [{ sid: 1, cohortAt: "2026-12-01T10:00:05Z", seenAt: null }],
+      })
+    );
+    expect(funnel(p, "gate").all.visits).toBe(300);
+    expect(funnel(p, "after").all.visits).toBeNull();
+    expect(p.notes).toContain(
+      "The visit log counts every visitor from 15 Jun 2026: the free survey's visits before its pre-unlock page (pay after the report), and the rates over them, are blank for this range."
+    );
+  });
+
+  it("counts who got in for €0 on its own: a €0 choice, or E07's gift, never a sale", () => {
+    const subs = [
+      // Paid for the pre-unlock: a sale, never a €0 unlock.
+      sub({ id: 1, day: "2026-12-01", at: "2026-12-01T10:00:00Z", pays: [[1, 3.99, "initial"]] }),
+      // Chose €0 on the page.
+      sub({ id: 2, day: "2026-12-01", at: "2026-12-01T11:00:00Z", gifted: true, visits: 1 }),
+      // Got E07's gift a day later.
+      sub({ id: 3, day: "2026-12-01", at: "2026-12-01T12:00:00Z", gifted: true }),
+      sub({ id: 4, day: "2026-12-01", at: "2026-12-01T13:00:00Z" }),
+    ];
+    const p = buildPayToStart(
+      input({
+        from: "2026-12-01",
+        to: "2026-12-01",
+        today: "2026-12-12",
+        gateOn: true,
+        facts: { visits: [visit("2026-12-01", 100)], starts: [], subs },
+        gateMembers: subs.map((s) => ({
+          sid: s.id,
+          cohortAt: new Date(Date.parse(s.at) + 5_000).toISOString(),
+          seenAt: null,
+          ...(s.id === 3 && { giftArm: "gift" as const }),
+        })),
+      })
+    );
+    const zero = funnel(p, "gate").steps.find((s) => s.label === "Unlocked for €0");
+    expect(zero).toMatchObject({
+      n: 2,
+      pays: false,
+      detail: "1 chose €0 on the page · 1 got E07's gift a day later",
+    });
+    expect(step(p, "gate", "Paid")).toBe(1);
+  });
+
+  it("says pay after the report's last days still grow only while it ran", () => {
+    const note = (from: string, to: string, today: string) =>
+      buildPayToStart(input({ from, to, today })).notes.some((n) =>
+        n.startsWith("Pay after the report is paid after the survey")
+      );
+    // Its last day was 27 Oct 2026: from 1 Nov nothing of it can still grow.
+    expect(note("2026-10-20", "2026-10-30", "2026-10-31")).toBe(true);
+    expect(note("2026-10-20", "2026-10-30", "2026-11-01")).toBe(false);
+    expect(note("2026-11-12", "2026-12-11", "2026-12-12")).toBe(false);
   });
 });

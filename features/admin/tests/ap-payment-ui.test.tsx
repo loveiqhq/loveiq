@@ -218,6 +218,7 @@ const payload: PaymentPayload = {
   ],
   priceTest: {
     test: "Pre-unlock price test: €1.99 vs choose your price",
+    status: "#13 · Ended 9 Dec 2026",
     arms: [
       {
         arm: "fixed",
@@ -230,6 +231,8 @@ const payload: PaymentPayload = {
         revenue: 39.8,
         free: 0,
         full: 2,
+        letter: "A",
+        options: [],
       },
       {
         arm: "choose",
@@ -242,22 +245,103 @@ const payload: PaymentPayload = {
         revenue: 209.7,
         free: 12,
         full: 3,
-      },
-    ],
-    options: [
-      { option: "fair", name: "Fair price · €6.99", sub: "recommended", n: 20, revenue: 139.8 },
-      { option: "support", name: "Support our research · €19.99", sub: "", n: 2, revenue: 39.98 },
-      {
-        option: "custom",
-        name: "Own amount · from €0.50",
-        sub: "avg. of what they typed",
-        n: 8,
-        revenue: 29.92,
+        letter: "B",
+        options: [
+          { option: "fair", name: "Fair price · €6.99", sub: "recommended", n: 20, revenue: 139.8 },
+          {
+            option: "support",
+            name: "Support our research · €19.99",
+            sub: "",
+            n: 2,
+            revenue: 39.98,
+          },
+          {
+            option: "custom",
+            name: "Own amount · from €0.50",
+            sub: "avg. of what they typed",
+            n: 8,
+            revenue: 29.92,
+          },
+        ],
       },
     ],
     verdict:
       "Choose your price earns €1.05 per finisher against €0.20, with a higher pay rate (15.0% vs 10.0%) and 12 free claims. The pay rates could still differ by chance. Watch the free claims and the share choosing the lowest amounts: if they grow, the average price falls. To call it, each arm needs at least 5 paying readers per price option.",
     why: null,
+    note: null,
+  },
+  // Marcus, 7 Dec 2026: both halves choose, his with EUR 3.99 in EUR 1.99's place.
+  pickerTest: {
+    test: "Choose your price test: €1.99 vs €3.99",
+    status: "#1015 · Running since 9 Dec 2026 · decision 22 Dec 2026",
+    arms: [
+      {
+        arm: "choose_199",
+        letter: "A",
+        name: "A · €1.99 version",
+        sub: "Control: today’s picker",
+        control: true,
+        finishers: 100,
+        reached: 90,
+        paid: 30,
+        revenue: 120,
+        free: 5,
+        full: 1,
+        options: [
+          { option: "tight", name: "If money is tight · €1.99", sub: "", n: 10, revenue: 19.9 },
+          { option: "fair", name: "Fair price · €6.99", sub: "recommended", n: 14, revenue: 97.86 },
+          { option: "support", name: "Support our research · €19.99", sub: "", n: 0, revenue: 0 },
+          {
+            option: "custom",
+            name: "Own amount · from €0.50",
+            sub: "avg. of what they typed",
+            n: 6,
+            revenue: 2.24,
+          },
+        ],
+      },
+      {
+        arm: "choose_399",
+        letter: "B",
+        name: "B · €3.99 version",
+        sub: "€6.99 first, €3.99 if the money is tight",
+        control: false,
+        finishers: 100,
+        reached: 92,
+        paid: 25,
+        revenue: 161.76,
+        free: 7,
+        full: 2,
+        options: [
+          { option: "fair", name: "Fair price · €6.99", sub: "most fair", n: 15, revenue: 104.85 },
+          {
+            option: "tight399",
+            name: "If the money is tight · €3.99",
+            sub: "",
+            n: 8,
+            revenue: 31.92,
+          },
+          {
+            option: "support",
+            name: "Support our research · €19.99",
+            sub: "",
+            n: 1,
+            revenue: 19.99,
+          },
+          {
+            option: "custom",
+            name: "Own amount · from €0.50",
+            sub: "avg. of what they typed",
+            n: 1,
+            revenue: 5,
+          },
+        ],
+      },
+    ],
+    verdict:
+      "The €3.99 version earns €1.62 per finisher against €1.20, with a lower pay rate (25.0% vs 30.0%) and 7 free claims against 5. The pay rates could still differ by chance. Watch the free claims and the share choosing the lowest amounts: if they grow, the average price falls. To call it, each arm needs at least 5 paying readers per price option.",
+    why: null,
+    note: null,
   },
 };
 
@@ -283,6 +367,7 @@ describe("the Payment page as drawn", () => {
     expect(screen.getAllByRole("heading").map((h) => h.textContent?.trim())).toEqual([
       "Payment",
       "Payment types",
+      "Choose your price test: €1.99 vs €3.99",
       "Pre-unlock price test: €1.99 vs choose your price",
       "Pre-unlock and full-unlock payments over time",
       "Who pays",
@@ -294,12 +379,14 @@ describe("the Payment page as drawn", () => {
       "link"
     );
     expect(texts(pills)).toEqual([
+      "Choose your price test",
       "Pre-unlock price test",
       "Over time",
       "Segments",
       "Checkout & methods",
     ]);
     expect(pills.map((p) => p.getAttribute("href"))).toEqual([
+      "#picker-test",
       "#gate-test",
       "#over-time",
       "#segments",
@@ -307,6 +394,33 @@ describe("the Payment page as drawn", () => {
     ]);
     expect(pills[0]!.getAttribute("aria-current")).toBe("true");
     expect(pills[1]!.getAttribute("aria-current")).toBeNull();
+  });
+
+  // Registry numbers name the tests: the running one heads the page, each section says where its
+  // test stands, and the payment types say which page sold what, when.
+  it("names the running test in the header and each price test's number and standing", () => {
+    render(<ApPayment />);
+    expect(
+      screen.getByText(
+        "Who pays, how and at what price, and how the Choose your price test (#1015) is doing."
+      )
+    ).toBeTruthy();
+    expect(
+      within(region("Choose your price test: €1.99 vs €3.99")).getByText(
+        "#1015 · Running since 9 Dec 2026 · decision 22 Dec 2026"
+      )
+    ).toBeTruthy();
+    expect(
+      within(region("Pre-unlock price test: €1.99 vs choose your price")).getByText(
+        "#13 · Ended 9 Dec 2026"
+      )
+    ).toBeTruthy();
+    const types = region("Payment types").textContent ?? "";
+    expect(types).toContain(
+      "the pre-unlock on the €1.99 page (27 Oct to 9 Dec 2026) or at a price they choose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026)"
+    );
+    expect(types).toContain("and the body confidence guide (from 11 Dec 2026)");
+    expect(types).not.toMatch(/is on from 27 Oct|after the free survey/);
   });
 
   it("nine tiles with the design's lines in place of a change", () => {
@@ -531,7 +645,6 @@ describe("the Payment page as drawn", () => {
       priceTest: {
         ...payload.priceTest,
         arms: [],
-        options: [],
         verdict: "",
         why: "Who is in which half could not be read just now.",
       },
@@ -559,6 +672,61 @@ describe("the Payment page as drawn", () => {
       screen.getByRole("table", { name: "Pre-unlock price test: €1.99 vs choose your price" })
     )[0]!;
     expect(within(first).getAllByRole("cell")[2]!.textContent).toBe("—could not be read");
+  });
+
+  it("pre-unlock price test: says when it ended, under its title", () => {
+    const note =
+      "Ended 8 Dec 2026, 10:00: from then on both halves choose a price (the test above), so sales and €0 claims after it aren't counted here.";
+    view.payload = { ...payload, priceTest: { ...payload.priceTest, note } };
+    render(<ApPayment />);
+    expect(
+      within(region("Pre-unlock price test: €1.99 vs choose your price")).getByText(note)
+    ).toBeTruthy();
+    expect(within(region("Choose your price test: €1.99 vs €3.99")).queryByText(note)).toBeNull();
+  });
+
+  it("Choose your price test: each half, then its own picks and free claims, and the verdict", () => {
+    render(<ApPayment />);
+    const table = screen.getByRole("table", { name: "Choose your price test: €1.99 vs €3.99" });
+    const all = rows(table).map((x) => texts(within(x).getAllByRole("cell")));
+    expect(all.map((r) => r[0])).toEqual([
+      "A · €1.99 versionControl: today’s picker",
+      "If money is tight · €1.99",
+      "Fair price · €6.99recommended",
+      "Support our research · €19.99",
+      "Own amount · from €0.50avg. of what they typed",
+      "Took it free · €05 readers · 5.0% of finishers",
+      "B · €3.99 version€6.99 first, €3.99 if the money is tight",
+      "Fair price · €6.99most fair",
+      "If the money is tight · €3.99",
+      "Support our research · €19.99",
+      "Own amount · from €0.50avg. of what they typed",
+      "Took it free · €07 readers · 7.0% of finishers",
+    ]);
+    // A pick's share and money are of its own half's finishers.
+    expect(all[8]).toEqual([
+      "If the money is tight · €3.99",
+      "",
+      "",
+      "8",
+      "8.0%",
+      "€3.99",
+      "€0.32€31.92 in total",
+      "",
+    ]);
+    const cell = (row: number, col: number) =>
+      within(rows(table)[row]!).getAllByRole("cell")[col]!.className;
+    // Green on the half ahead: A on the pay rate, B on revenue per finisher.
+    expect(cell(0, 4)).toContain("text-ap-good-ink");
+    expect(cell(6, 4)).not.toContain("text-ap-good-ink");
+    expect(cell(6, 6)).toContain("text-ap-good-ink");
+    expect(cell(0, 6)).not.toContain("text-ap-good-ink");
+    const rowClass = (row: number) => rows(table)[row]!.className;
+    for (const r of [1, 2, 3, 4, 5, 7, 8, 9, 10, 11]) expect(rowClass(r)).toContain("bg-[#faf9fc]");
+    for (const r of [0, 6]) expect(rowClass(r)).not.toContain("bg-[#faf9fc]");
+    expect(
+      within(region("Choose your price test: €1.99 vs €3.99")).getByText(payload.pickerTest.verdict)
+    ).toBeTruthy();
   });
 
   it("says when a payment type's Paywall shown could not be read, and leaves an uncounted paywall blank", () => {
@@ -596,6 +764,7 @@ describe("the Payment page as drawn", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     expect(exported.sections.map((s) => s.name)).toEqual([
       "Payment types",
+      "Choose your price test",
       "Pre-unlock price test",
       "Payments over time",
       "Who pays · Country",
@@ -632,6 +801,32 @@ describe("the Payment page as drawn", () => {
         values: [null, null, 8, near(0.04), near(3.74), near(0.1496), 29.92, null, null],
       },
     ]);
+    // Each half, then its own picks, as the page draws them; both halves can take it free.
+    const picker = section("Choose your price test").rows;
+    expect(picker.map((r) => r.label)).toEqual([
+      "A · €1.99 version (control)",
+      "A · If money is tight · €1.99",
+      "A · Fair price · €6.99",
+      "A · Support our research · €19.99",
+      "A · Own amount · from €0.50",
+      "B · €3.99 version",
+      "B · Fair price · €6.99",
+      "B · If the money is tight · €3.99",
+      "B · Support our research · €19.99",
+      "B · Own amount · from €0.50",
+    ]);
+    expect(picker[0]!.values).toEqual([100, 90, 30, near(0.3), near(4), near(1.2), 120, 5, 1]);
+    expect(picker[7]!.values).toEqual([
+      null,
+      null,
+      8,
+      near(0.08),
+      near(3.99),
+      near(0.3192),
+      31.92,
+      null,
+      null,
+    ]);
     // The segment in full, every country.
     expect(section("Who pays · Country").rows).toHaveLength(14);
   });
@@ -657,6 +852,30 @@ describe("the Payment page as drawn", () => {
     expect(cvr(0).className).not.toContain("text-ap-good");
     expect(cvr(1).className).toContain("text-ap-bad");
     expect(cvr(2).className).toContain("text-ap-good");
+  });
+
+  // 1440px, 12 Dec 2026: the submissions line's boxed figures sat over the bars' counts.
+  it("leaves a bar's count to its read-out where the line's figure would sit on it", () => {
+    const one = (fullSales: number, submissions: number) => ({
+      ...payload,
+      overTime: {
+        ...payload.overTime,
+        rows: [{ ...payload.overTime.rows[0]!, fullSales, submissions }],
+      },
+    });
+    const counts = () =>
+      [...document.querySelectorAll("#over-time span.text-xs.font-bold.tabular-nums")].map(
+        (s) => s.textContent
+      );
+    // One point, both at the top of their axes: the two figures would sit on each other.
+    view.payload = one(37, 37);
+    const a = render(<ApPayment />);
+    expect(counts()).toEqual([]);
+    a.unmount();
+    // A short bar under a high line: both figures are drawn.
+    view.payload = one(2, 37);
+    render(<ApPayment />);
+    expect(counts()).toEqual(["2"]);
   });
 
   it("never writes NaN, undefined or Infinity, with or without sales", () => {

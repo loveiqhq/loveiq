@@ -87,13 +87,17 @@ interface WizardReportMapProps {
   gatePriceCents?: number | null;
   /**
    * Which EUR 1.99 page follows. Before Mark's new one (`light`, the archetype shown before
-   * payment) the drawer and the pitch name that offer as the survey's report map does (Mark,
-   * 13 Nov): the Core Archetype free, the Light Report at its price, the full report locked.
+   * payment) the drawer and the pitch name that offer as the survey's report map did in his 50/50
+   * (Mark, 13 Nov; since 8 Dec 2026 that map is "How to read your report"): the Core Archetype
+   * free, the Light Report at its price, the full report locked.
    */
   mapOffer?: WizardMapOffer;
 }
 
-/** The survey report map's two pills (ReportMapScreen.tsx), drawn at the drawer's scale. */
+/**
+ * The two pills the survey's report map had in Mark's 50/50 (until 8 Dec 2026), drawn at the
+ * drawer's scale.
+ */
 const PILL_COLOURS = {
   free_pill: { background: "#e3f3ea", color: "#2e7d5b" },
   price_pill: { background: "#f1ebfd", color: "#6b5b95" },
@@ -482,7 +486,8 @@ const WizardReportMap: FC<WizardReportMapProps> = ({
   mapOffer = "today",
 }) => {
   const overview = step === 0;
-  // The survey's report map legend, in the words of the page that follows (Mark's 50/50).
+  // The legend the survey's report map had in Mark's 50/50 (until 8 Dec 2026), in the words of
+  // the page that follows.
   const light = mapOffer !== "today" && variant === "standard";
   const archetypeFree = mapOffer === "light";
   const priceLabel = gatePriceCents ? formatOfferPrice(gatePriceCents) : REPORT_MAP_COPY.price;
@@ -568,9 +573,9 @@ const WizardReportMap: FC<WizardReportMapProps> = ({
               <span className="wz-pitch-small text-[20px]">{WIZARD_CHAPTER_COUNT} Chapters</span>
             </h2>
             {light ? (
-              // The survey's report map legend, word for word (surveySheetsCopy.ts). Before
-              // today's EUR 1.99 page (Mark's 50/50, 16 Nov) it has no Free entry, and the
-              // EUR 1.99 opens the Core Archetype; his three reasons stay on the survey's map.
+              // The legend the survey's report map had in Mark's 50/50, word for word
+              // (surveySheetsCopy.ts). Before today's EUR 1.99 page (16 Nov) it has no Free
+              // entry, and the EUR 1.99 opens the Core Archetype.
               <>
                 {archetypeFree ? (
                   <Pitch icon="free_pill" pill={map.free} top={20}>

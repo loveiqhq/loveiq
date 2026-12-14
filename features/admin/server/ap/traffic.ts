@@ -19,8 +19,9 @@ import {
   LANDING_PAIN_POINT_START_DAY,
   LANDING_TEST_START_DAY,
 } from "@shared/experiments/landingVariant";
-import { PRICE_TEST_START_AT } from "@features/checkout/server/reportPurchase";
+import { PRICE_TEST_END_AT, PRICE_TEST_START_AT } from "@features/checkout/server/reportPurchase";
 import { countryCodesByTier } from "@features/pricing/logic/reportPricing";
+import { EMAIL_QUESTION_TEST_END } from "@shared/experiments/emailQuestionArm";
 import { reportingDay } from "@shared/time/reporting-day";
 import { COUNTRIES, COUNTRY_CODE_MAP } from "@/data/countries";
 
@@ -31,6 +32,7 @@ import {
   classifySource,
   deviceClass,
   type Facts,
+  PAY_TO_START_FROM,
   PRE_ON_SALE_FROM,
   preBuysOf,
   type SourceClass,
@@ -39,6 +41,7 @@ import {
   visitSource,
 } from "./facts";
 import {
+  bucketCaption,
   CHATGPT_GAP,
   FUNNELS,
   grainOf,
@@ -60,7 +63,6 @@ import {
   launched,
   median,
   peopleBlocked,
-  QUOTED_FROM,
   ratio,
   SOURCE_FROM,
   spend,
@@ -79,9 +81,26 @@ import {
   type Scope,
 } from "./metrics";
 import { assessmentScope } from "./assessment";
+import {
+  buildInfluencers,
+  type InfluencerLink,
+  type InfluencerSection,
+  type InfluencerSpend,
+} from "./influencers";
 import { LANDING_ARM_NAMES, LANDING_TESTS } from "./landing";
 import {
+  buildGlossary,
+  buildSearchAi,
+  gscQueries,
+  type GlossarySection,
+  type RobotFetch,
+  type SearchAiSection,
+  type VisitReferral,
+} from "./search-ai";
+import {
   POSTHOG_FROM,
+  type GlossaryRead,
+  type LandingGroup,
   type PostHogResult,
   type SessionGroup,
   type SessionTags,
@@ -98,6 +117,13 @@ import {
   type KpiKey,
   type Needs,
 } from "./traffic-math";
+
+/**
+ * Pay to start's last day: it was retired on 27 Nov 2026 (its switch off at 05:59 Berlin; its
+ * pages have sent visitors to the free survey since).
+ */
+const PAY_TO_START_LAST_DAY = "2026-11-27";
+const PTS_RETIRED = rangeLabel(PAY_TO_START_LAST_DAY, PAY_TO_START_LAST_DAY);
 
 /** Why the pre-unlock figures are blank over a range starting before it was on sale. */
 const PRE_NOTE = `Pre-unlock figures start ${rangeLabel(PRE_ON_SALE_FROM, PRE_ON_SALE_FROM)}, the first whole day the €1.99 Core Archetype was on sale (pay to start): pick a range from that day on.`;
@@ -146,6 +172,8 @@ export interface ChannelTrend {
   costPerSub: Array<number | null>;
   /** The sources a referrer sorts (all but the ads), sorted differently before the tracking day. */
   note: string | null;
+  /** What the points are, and whether a part week or month at either end was left out. */
+  caption: string;
 }
 
 export type BreakdownKey =
@@ -207,6 +235,8 @@ export interface IntentRow {
   name: string;
   sub: string;
   counts: Counts;
+  /** A keyword of pay to start's campaigns (retired): no buyer index, and out of its average. */
+  payToStart?: boolean;
 }
 
 /** A keyword with the ad its searchers saw, and what its clicks brought (Marcus, 15 Oct). */
@@ -315,6 +345,12 @@ export interface TrafficPayload extends PageHead {
   audience: { dims: AudienceDim[] };
   /** `note`: what the dots can't hold for this range (finishers without a campaign tag). */
   quality: { dots: QualityDot[]; why: string | null; note: string | null };
+  /** The AI influencer pilot, its KPI table (influencers.ts). */
+  influencers: InfluencerSection;
+  /** Search engines and AI assistants: visits, landing pages, robot fetches, searches. */
+  searchAi: SearchAiSection;
+  /** The glossary's term pages: visits per term and day, and how many start the survey. */
+  glossary: GlossarySection;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -606,7 +642,7 @@ export function proportionTest(
   nB: number
 ): { lift: number | null; chance: number | null; confidence: number | null; why: string | null } {
   if (nA === 0 || nB === 0)
-    return { lift: null, chance: null, confidence: null, why: "No one in an arm yet" };
+    return { lift: null, chance: null, confidence: null, why: "An arm has no one in this range" };
   const pA = kA / nA;
   const pB = kB / nB;
   const lift = pA > 0 ? pB / pA - 1 : null;
@@ -661,15 +697,20 @@ const plain = (s: string) => norm(s.normalize("NFD").replace(/\p{M}/gu, ""));
  * The tier countries' English names (as Google Ads writes them, accents aside: all 28 checked
  * 21 Oct 2026), from the pricing code's own table, to their tier. Every other is "default".
  */
-const TIER_OF_NAME = new Map(
-  [...countryCodesByTier()].flatMap(([tier, codes]) =>
-    codes.map((c) => [plain(regionName.of(c) ?? c), tier] as const)
-  )
-);
+let tierOfName: Map<string, string> | null = null;
 
-/** The price tier of a country Google Ads names ("United States" -> "tier_1"). */
+/**
+ * The price tier of a country Google Ads names ("United States" -> "tier_1"). The table is built
+ * on first use, not at import: other code imports this file (Payment, the Slack journey's names)
+ * with the pricing module mocked in its tests.
+ */
 export function tierOfCountryName(name: string): string {
-  return TIER_OF_NAME.get(plain(name)) ?? "default";
+  tierOfName ??= new Map(
+    [...countryCodesByTier()].flatMap(([tier, codes]) =>
+      codes.map((c) => [plain(regionName.of(c) ?? c), tier] as const)
+    )
+  );
+  return tierOfName.get(plain(name)) ?? "default";
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -692,8 +733,21 @@ export function buildTraffic(input: {
   ads: AdsResult | null;
   /** Google Ads per device and per country over the range; null where it wasn't read. */
   adsBy?: AdsBy | null;
-  /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
+  /** The pre-unlock page's switch now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
+  /** Every short link with its clicks (fetchInfluencerLinks); null when it couldn't be read. */
+  shortLinks?: InfluencerLink[] | null;
+  /** The influencers' spend over the range (fetchInfluencerSpend); null when it couldn't be read. */
+  influencerSpend?: InfluencerSpend[] | null;
+  /** The range's visit-log rows with a referrer, AI source or ai_ campaign; null when unread. */
+  visitLog?: VisitReferral[] | null;
+  /** AI robots' fetches (ai_robot_fetch); null when unread. */
+  robots?: RobotFetch[] | null;
+  /** PostHog's search and AI visits by landing page, and the glossary's pages. */
+  landings?: PostHogResult<LandingGroup[]> | null;
+  glossary?: PostHogResult<GlossaryRead> | null;
+  /** Search Console's rows per day and search (search_console_query_daily), or why they could not be read. */
+  searchConsole?: { rows: Array<Record<string, unknown>> } | { why: string };
 }): TrafficPayload {
   const { facts, previous, ad, filters: f, today, now } = input;
   const scope = assessmentScope(f);
@@ -840,6 +894,7 @@ export function buildTraffic(input: {
   }
   const trend: ChannelTrend = {
     grain,
+    caption: bucketCaption(facts.from, facts.to),
     points: points.map((b) => ({ label: b.label, from: b.from, to: b.to, full: b.full })),
     channels: CHANNELS.map(({ key, name, short }) => ({ key, name, short })),
     visitors: trendVisitors,
@@ -847,6 +902,9 @@ export function buildTraffic(input: {
     note:
       [
         lateSourceNote(facts.from),
+        trendVisitors
+          ? `Visitors: each ${grain}'s untagged visits are split by PostHog's own visits of that ${grain}, so a channel's ${grain}s needn't add up to its row in Performance by channel, which splits the whole range's at once.`
+          : null,
         unknownSubs.length
           ? `${unknownSubs.length.toLocaleString("en-US")} submission${unknownSubs.length === 1 ? " is" : "s are"} in no channel: their source wasn't recorded (before ${rangeLabel(SOURCE_FROM, SOURCE_FROM)}).`
           : null,
@@ -1065,8 +1123,10 @@ export function buildTraffic(input: {
   }
 
   // Funnel: the free survey, without the surveys bought before they were taken (pay to start,
-  // live since 22 Oct 2026), and all funnels. Pay to start's own visits, spend and sales by
-  // offer are on its page: its rows here point there.
+  // from 22 Oct 2026 until it was retired), and all funnels. Pay to start's own visits and sales
+  // per landing page are on the Landing page (Pay to start); its spend by offer is shown nowhere
+  // now. Its rows, in a range that reaches its days, say so.
+  const ptsDays = facts.from <= PAY_TO_START_LAST_DAY && facts.to >= PAY_TO_START_FROM;
   const free = subs.filter((x) => !x.pts);
   const freeStarts =
     startsComplete(facts.from, today, scope) && !tablet
@@ -1080,21 +1140,22 @@ export function buildTraffic(input: {
       scope.funnel === "free"
         ? "The Funnel filter is on Free survey: this table compares the funnels, so pick All funnels to see them side by side."
         : null,
-    rows: FUNNELS.filter((x) => x.value !== "all").map((x) =>
+    rows: FUNNELS.filter((x) => x.value === "free" || (x.value !== "all" && ptsDays)).map((x) =>
       x.value === "free"
         ? {
             ...perfRow(x.value, x.label, "", free, { visitors: total, starts: freeStarts }, false),
           }
         : {
             ...perfRow(x.value, x.label, "", [], {}, false, true),
-            blocked:
-              "Pay to start's visits, spend and sales by offer are on the Pay to start page.",
+            blocked: `Retired on ${PTS_RETIRED}. Pay to start's visits and sales by landing page are on the Landing page, under Pay to start; its spend by offer isn't shown anywhere now.`,
           }
     ),
     total: allRow("All funnels"),
     notes: [
       ...(wholeSpend === null && s.why ? [`Spend: ${s.why}`] : []),
-      "Free survey: its spend is blank, the whole account's is under All funnels (pay to start's campaigns too). Its visitors are the free landing pages' (pay to start's own are on its page).",
+      ptsDays
+        ? `Free survey: its spend is blank, the whole account's is under All funnels (pay to start's campaigns too, until it was retired on ${PTS_RETIRED}). Its visitors are the free landing pages' (pay to start's own are on the Landing page, under Pay to start).`
+        : "Free survey: its spend is blank, the whole account's is under All funnels.",
     ],
   };
 
@@ -1180,6 +1241,9 @@ export function buildTraffic(input: {
               `Google Ads links carry the campaign tag on every click from ${rangeLabel(CAMPAIGN_FROM, CAMPAIGN_FROM)}: most earlier Google Ads finishers have none and are under "No campaign tag".`,
             ]
           : []),
+        ...ptsCampaignNote(
+          rows.filter((r) => PAY_TO_START_CAMPAIGNS.has(r.key)).map((r) => r.name)
+        ),
         ...(sourceSplitOk ? [] : [STARTS_BY_SOURCE]),
       ],
     };
@@ -1283,6 +1347,7 @@ export function buildTraffic(input: {
             ]
           : []),
         ...(adsWhy ? [`Spend, clicks and impressions: ${adsWhy}`] : []),
+        ...ptsCampaignNote(rows.filter((r) => isPtsKeyword(r.key)).map((r) => r.sub)),
         ...(sourceSplitOk ? [] : [STARTS_BY_SOURCE]),
       ],
     };
@@ -1526,14 +1591,14 @@ export function buildTraffic(input: {
         true
       );
     });
-    // Finishers before QUOTED_FROM without a price quote have no tier: their own row.
+    // Finishers with no tier, neither a price quote nor a country in their survey: their own row.
     const noTier = subs.filter((x) => !x.tier);
     if (noTier.length)
       rows.push(
         perfRow(
           "none",
-          "No price quote",
-          `No country tier (finished before ${rangeLabel(QUOTED_FROM, QUOTED_FROM)} without a price quote)`,
+          "Not recorded",
+          "No country tier (no price quote and no country given)",
           noTier,
           {},
           true,
@@ -1549,10 +1614,10 @@ export function buildTraffic(input: {
       notes: [
         spendNote("country tier"),
         "Survey starts don't record the country tier.",
-        "A finisher's tier comes from the price quote made when the report opens; a visitor's from the country PostHog placed the visit in; spend's from the country Google Ads placed the click in (where people were, or showed interest in).",
+        "A finisher's tier is their price quote's, else the tier of the country they gave in the survey, as the pricing code sets it (most readers the pre-unlock page stopped have no quote); a visitor's from the country PostHog placed the visit in; spend's from the country Google Ads placed the click in (where people were, or showed interest in).",
         ...(noTier.length
           ? [
-              `No price quote: finishers with no country tier (they finished before ${rangeLabel(QUOTED_FROM, QUOTED_FROM)} without a price quote).`,
+              "Not recorded: finishers with no country tier (no price quote, and no country given in the survey).",
             ]
           : []),
         ...(audWhy ? [`Visitors per tier: ${audWhy}.`] : []),
@@ -1619,18 +1684,26 @@ export function buildTraffic(input: {
         "Google Ads' campaigns and keywords hold only Google Ads visitors: under another source's filter there is nothing to show.";
 
   // ---- buyers against curiosity: keywords
-  const keywordRows: IntentRow[] = (tables.keyword.blocked ? [] : tables.keyword.rows).map((r) => ({
-    name: r.name,
-    sub: r.sub,
-    counts: r.counts,
-  }));
+  // Pay to start's keywords led to its own pages: marked, and out of the buyer index.
+  const keywordRows: IntentRow[] = (tables.keyword.blocked ? [] : tables.keyword.rows).map((r) =>
+    isPtsKeyword(r.key)
+      ? {
+          name: r.name,
+          sub: `${r.sub} · pay to start, retired`,
+          counts: r.counts,
+          payToStart: true,
+        }
+      : { name: r.name, sub: r.sub, counts: r.counts }
+  );
 
   // ---- the ads as searchers see them: each keyword's row, with the ad its searchers saw most
   const adsSeenRows: AdSeenRow[] = tables.keyword.blocked
     ? []
     : tables.keyword.rows.flatMap((r) => {
         const ad = adsOk?.keywords.find((l) => `${l.campaign}|${l.key}` === r.key)?.ad;
-        return ad ? [{ key: r.key, keyword: r.name, campaign: r.sub, ad, counts: r.counts }] : [];
+        // Pay to start's keywords marked as the Keywords table marks them.
+        const campaign = isPtsKeyword(r.key) ? `${r.sub} · pay to start, retired` : r.sub;
+        return ad ? [{ key: r.key, keyword: r.name, campaign, ad, counts: r.counts }] : [];
       });
   const adsUnread =
     !!adsOk && adsOk.keywords.length > 0 && adsOk.keywords.every((l) => l.ad === undefined);
@@ -1682,14 +1755,21 @@ export function buildTraffic(input: {
     };
   }).filter((r) => r.users > 0);
 
-  // ---- the running experiments
+  // ---- the experiments
   const experiments = tablet
     ? { arms: [], note: "", why: tablet }
-    : { ...buildExperiments(facts, scope, today), why: null };
+    : {
+        ...buildExperiments(facts, scope, today),
+        // The tests are read by whole days, to yesterday: a range of today alone has none.
+        why:
+          facts.from >= today
+            ? "The tests are read by whole days, to yesterday: pick a range that reaches yesterday."
+            : null,
+      };
 
   // ---- the audience per source
-  // "Free survey" sells the EUR 1.99 only through the report's gate: with it off and none sold,
-  // its pre-unlock columns are blank with why, as every page's EUR 1.99 figure is.
+  // "Free survey" sells the Initial plan only through the pre-unlock page after the survey: with
+  // it off and none sold, its pre-unlock columns are blank with why, as every page's are.
   const preFreeWhy =
     scope.funnel === "free"
       ? freePreBlocked(
@@ -1717,7 +1797,8 @@ export function buildTraffic(input: {
       );
       const payersN = mine.filter((x) => x.paidAt).length;
       return {
-        name: l.name,
+        // Pay to start's sent its clicks to pages where people paid before the survey.
+        name: PAY_TO_START_CAMPAIGNS.has(l.key) ? `${l.name} · pay to start, retired` : l.name,
         spend: l.cost,
         clicks: l.clicks,
         cpc: ratio(l.cost, l.clicks),
@@ -1754,6 +1835,60 @@ export function buildTraffic(input: {
     );
   }
 
+  // ---- the AI influencer pilot (Seedlane, from 30 Oct 2026)
+  const influencers = buildInfluencers({
+    to: facts.to,
+    subs,
+    starts: facts.starts.filter((st) => st.day >= facts.from && st.day <= facts.to),
+    startsOf: (keep) => (sourceSplitOk ? startsWhere(facts, scope, keep) : null),
+    startsWhy:
+      startsBlocked(scope, facts.from, facts.asOf) ?? (sourceSplitOk ? null : STARTS_BY_SOURCE),
+    visitsOf: (platform) =>
+      facts.visits
+        .filter(
+          (v) =>
+            v.day >= facts.from &&
+            v.day <= facts.to &&
+            (v.src ?? "").trim().toLowerCase() === platform
+        )
+        .reduce((n, v) => n + v.n, 0),
+    sessions: groups,
+    visitorsWhy:
+      vB ??
+      splitBlocked(f) ??
+      (!input.sessions
+        ? "PostHog was not read for this range."
+        : !input.sessions.ok
+          ? input.sessions.error
+          : null),
+    visitLog: input.visitLog ?? null,
+    from: facts.from,
+    links: input.shortLinks ?? null,
+    spend: input.influencerSpend ?? null,
+    filtered: allTrafficBlocked(f) !== null,
+    blocked: tablet,
+  });
+
+  // ---- Search & AI, and the glossary: of all traffic, so a narrowing filter blanks them
+  const allBlocked = allTrafficBlocked(f);
+  const searchAi = buildSearchAi({
+    from: facts.from,
+    to: facts.to,
+    blocked: allBlocked,
+    referrals: input.visitLog ?? null,
+    starts: facts.starts.filter((st) => st.day >= facts.from && st.day <= facts.to),
+    startsOf: (keep) => startsWhere(facts, scope, keep),
+    startsWhy: startsBlocked(scope, facts.from, facts.asOf),
+    landings: input.landings ?? null,
+    robots: input.robots ?? null,
+    queries: input.searchConsole
+      ? "why" in input.searchConsole
+        ? input.searchConsole
+        : { rows: gscQueries(input.searchConsole.rows) }
+      : { why: "Search Console was not read for this range." },
+  });
+  const glossary = buildGlossary({ blocked: allBlocked, read: input.glossary ?? null });
+
   return {
     ...pageHead,
     launched: on,
@@ -1763,7 +1898,15 @@ export function buildTraffic(input: {
     breakdowns: tables,
     intent: {
       creative: { blocked: tables.creative.blocked! },
-      keyword: { rows: keywordRows, why: tables.keyword.blocked ?? adsWhy },
+      keyword: {
+        rows: keywordRows,
+        why:
+          tables.keyword.blocked ??
+          adsWhy ??
+          (keywordRows.some((r) => r.payToStart)
+            ? `Pay to start's campaigns (retired on ${PTS_RETIRED}) sent their clicks to its own pages, where people paid before the survey: their keywords get no buyer index, and the average leaves them out.`
+            : null),
+      },
     },
     adsSeen: { rows: adsSeenRows, why: adsSeenWhy },
     cohorts: {
@@ -1785,6 +1928,9 @@ export function buildTraffic(input: {
         (dots.length ? null : "No Google Ads campaign had clicks in this range."),
       note: qualityNote,
     },
+    influencers,
+    searchAi,
+    glossary,
   };
 }
 
@@ -1793,6 +1939,30 @@ export function buildTraffic(input: {
  * template began passing it on 26 Aug 2026, the first whole day being the 27th.
  */
 const CAMPAIGN_FROM = "2026-08-27";
+
+/**
+ * Pay to start's Google Ads campaigns, by key: their ads led to its own pages (GA4's landing
+ * pages for them, 1 Oct – 11 Dec 2026: /sexual-archetype and /sexual-archetype/initial only),
+ * where people paid before the survey, so their clicks bring no finisher here. ponytail: by name,
+ * as pay to start was retired on 27 Nov 2026 and can have no new campaign.
+ */
+const PAY_TO_START_CAMPAIGNS = new Set([
+  "29_99_full_report",
+  "29_99_full_report_new_campaign",
+  "1_99_initial_report",
+]);
+
+/** A keyword row's key ("campaign|keyword") is one of pay to start's campaigns'. */
+const isPtsKeyword = (key: string) => PAY_TO_START_CAMPAIGNS.has(key.slice(0, key.indexOf("|")));
+
+/** A breakdown's line on the pay to start campaigns among its rows (their names), if any. */
+function ptsCampaignNote(names: string[]): string[] {
+  return names.length
+    ? [
+        `${[...new Set(names)].join(" and ")}: pay to start's campaigns (retired on ${PTS_RETIRED}). Their ads led to its own pages, where people paid before the survey, so their clicks count no finishers here.`,
+      ]
+    : [];
+}
 
 const STARTS_BY_SOURCE =
   "Survey starts: an unfinished start keeps its source only while its draft does (30 days), so older starts can't be split.";
@@ -1820,13 +1990,21 @@ const EMAIL_TEST_START_DAY = "2026-10-09";
  */
 export const EMAIL_TEST_LAST_DAY = "2026-11-03";
 
-const BERLIN_TIME = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Berlin",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+/**
+ * #7 was decided by finishing after the email question, of the runs that reached it, and a
+ * run's arm is kept only while its draft is (30 days): once they are gone, its final read as the
+ * registry records it (runs begun 9 Oct to 3 Nov 2026, the team and pay to start left out) is
+ * read in their place, through the same test as a live read.
+ */
+const EMAIL_TEST_FINAL = {
+  control: { finished: 107, reached: 123 },
+  anonymous: { finished: 115, reached: 125 },
+} as const;
 
-/** A running test's line under its name, as drawn: "Since 14 Oct 2026 · live". */
+/**
+ * A running test's line under its name, as the Survey and the Funnel and paywall pages draw it:
+ * "Since 14 Oct 2026 · live".
+ */
 export function liveSince(day: string, time?: string): string {
   return `Since ${rangeLabel(day, day)}${time ? `, ${time}` : ""} · live`;
 }
@@ -1838,7 +2016,12 @@ function buildExperiments(
 ): { arms: ExperimentArm[]; note: string } {
   const arms: ExperimentArm[] = [];
   const last = addDays(today, -1);
-  /** From the test's first whole day and the range's, to its last (when it ended) and the range's. */
+  /** A day as a test's line writes it: "27 Nov 2026". */
+  const day = (d: string) => rangeLabel(d, d);
+  /**
+   * From the test's first whole day and the range's, to its last (when it ended) and the
+   * range's. Null when the range misses the test: then it isn't listed.
+   */
   const win = (start: string, end: string = last) => {
     const from = facts.from > start ? facts.from : start;
     const lastDay = end < last ? end : last;
@@ -1848,10 +2031,10 @@ function buildExperiments(
   // A survey bought before it was taken (pay to start, its A3 pin included, a 100% code's EUR 0
   // too) had no arm's price, hero or email question decide its sale, so the tests read without
   // it, as the registry's readouts leave pay to start out (pay_to_start_submission() drops a
-  // survey a pending checkout was bound to as well); so does a reader who paid with no report
-  // checkout.
+  // survey a pending checkout was bound to as well). A reader who paid on the pre-unlock page
+  // after the survey stays, with that sale: it has no report checkout, but it is theirs.
   const subsW = (w: { from: string; to: string }) =>
-    subsIn(facts, scope, w.from, w.to).filter((x) => !x.pts && !(x.paidAt && !x.checkoutAt));
+    subsIn(facts, scope, w.from, w.to).filter((x) => !x.pts);
   const payersOf = (xs: SubFact[]) => xs.filter((x) => x.paidAt).length;
   const revOf = (xs: SubFact[]) => round2(xs.reduce((n, x) => n + x.revenue, 0));
 
@@ -1859,31 +2042,29 @@ function buildExperiments(
   // has it: the pain-point page tests (#10, #12) by finished surveys per visit, as the 19 Nov
   // 2026 sync set, #6 by survey starts per visit. Visits carry no source, device, tier or
   // visitor history: under such a filter the visitor-based figures and the test are blank,
-  // rather than filtered counts over every visit. An ended test reads its own days, written as
-  // the Payment page writes one ("May – Aug 2026 · ended").
+  // rather than filtered counts over every visit. An ended test reads its own days.
   const landingTest = (
     test: string,
+    note: string,
     armsOf: ReadonlyArray<readonly [arm: string, name: string]>,
     start: string,
     decidedBy: "finished" | "starts",
-    ended?: { lastDay: string; why: string }
+    ended?: { lastDay: string; why?: string }
   ) => {
     const w = win(start, ended?.lastDay);
-    const vB = visitsBlocked(scope, w?.from ?? facts.from);
-    const note = ended ? `${rangeLabel(start, ended.lastDay)} · ended` : liveSince(start);
+    if (!w) return;
+    const vB = visitsBlocked(scope, w.from);
     const rows = armsOf.map(([arm, name]) => {
-      const visitors = w && !vB ? visitTotal(facts, w.from, w.to, scope.source, arm) : 0;
+      const visitors = vB ? 0 : visitTotal(facts, w.from, w.to, scope.source, arm);
       const starts =
-        w && !vB && armStartsComplete(w.from, today)
+        !vB && armStartsComplete(w.from, today)
           ? startsWhere(facts, scope, (st) => st.arm === arm, w.from, w.to)
           : null;
-      const xs = w ? subsW(w).filter((x) => x.arm === arm) : [];
+      const xs = subsW(w).filter((x) => x.arm === arm);
       return { arm, name, visitors, starts, xs };
     });
     // Finished surveys need no start record: they're there whenever the visits are.
-    const [ka, kb] = rows.map((r) =>
-      decidedBy === "starts" ? r.starts : w && !vB ? r.xs.length : null
-    );
+    const [ka, kb] = rows.map((r) => (decidedBy === "starts" ? r.starts : vB ? null : r.xs.length));
     const [a, b] = rows;
     const t =
       ka != null && kb != null
@@ -1892,11 +2073,7 @@ function buildExperiments(
             lift: null,
             chance: null,
             confidence: null,
-            why: !w
-              ? ended && facts.from > ended.lastDay
-                ? ended.why
-                : "Not running in this range"
-              : (vB ?? "Starts per version aren't complete for this range"),
+            why: vB ?? ended?.why ?? "Starts per version aren't complete for this range",
           };
     for (const [i, r] of rows.entries()) {
       arms.push({
@@ -1904,18 +2081,18 @@ function buildExperiments(
         note,
         arm: r.name,
         control: i === 0,
-        visitors: w && !vB ? r.visitors : null,
+        visitors: vB ? null : r.visitors,
         startCvr: r.starts === null ? null : ratio(r.starts, r.visitors),
-        submissions: w ? r.xs.length : null,
-        paymentCvr: w ? ratio(payersOf(r.xs), r.xs.length) : null,
-        revPerSub: w ? ratio(revOf(r.xs), r.xs.length) : null,
-        revPerVisitor: w && !vB ? ratio(revOf(r.xs), r.visitors) : null,
+        submissions: r.xs.length,
+        paymentCvr: ratio(payersOf(r.xs), r.xs.length),
+        revPerSub: ratio(revOf(r.xs), r.xs.length),
+        revPerVisitor: vB ? null : ratio(revOf(r.xs), r.visitors),
         metric:
           decidedBy === "starts"
             ? "Start CVR"
-            : w && !vB
-              ? `Finished surveys per visit (${r.xs.length} of ${r.visitors})`
-              : "Finished surveys per visit",
+            : vB
+              ? "Finished surveys per visit"
+              : `Finished surveys per visit (${r.xs.length} of ${r.visitors})`,
         ...(i === 0 ? { lift: null, chance: null, confidence: null, why: null } : t),
         ...(ended ? { ended: true } : {}),
       });
@@ -1925,6 +2102,7 @@ function buildExperiments(
   // 2026), a new test stacked on #10 with the same control (sync 25 Nov 2026).
   landingTest(
     landingTestName("pain-point-c"),
+    `#12 · Running since ${day(LANDING_TEST_START_DAY)}`,
     [
       ["video", landingVersionName("video")],
       ["pain_point_c", landingVersionName("pain_point_c")],
@@ -1933,23 +2111,24 @@ function buildExperiments(
     "finished"
   );
   // #10 · round 4: the video page (the control) against Marcus's pain-point page, until B was
-  // paused.
+  // paused, not called (the registry), for version C.
   landingTest(
     landingTestName("pain-point"),
+    // B's last whole day is the day before C went live (26 Nov 2026), the day it was paused.
+    `#10 · Paused ${day(addDays(LANDING_PAIN_POINT_LAST_DAY, 1))}, not called: version C took its half`,
     [
       ["video", landingVersionName("video")],
       ["pain_point", landingVersionName("pain_point")],
     ],
     LANDING_PAIN_POINT_START_DAY,
     "finished",
-    {
-      lastDay: LANDING_PAIN_POINT_LAST_DAY,
-      why: `Paused on ${shortDate(LANDING_PAIN_POINT_LAST_DAY)} ${LANDING_PAIN_POINT_LAST_DAY.slice(0, 4)}: version C of the pain-point page took its half`,
-    }
+    { lastDay: LANDING_PAIN_POINT_LAST_DAY }
   );
-  // #6 · round 3, the landing hero: ended at the 10 Nov 2026 sync, which kept the video.
+  // #6 · round 3, the landing hero: the 10 Nov 2026 sync kept the video, on judgement. It was
+  // decided by survey starts per visit, and a start keeps its version only 30 days.
   landingTest(
     landingTestName("hero"),
+    `#6 · Ended ${day(LANDING_HERO_LAST_DAY)}: the video page stayed, not a proven result`,
     [
       ["white_card", landingVersionName("white_card")],
       ["white_video", landingVersionName("white_video")],
@@ -1958,43 +2137,47 @@ function buildExperiments(
     "starts",
     {
       lastDay: LANDING_HERO_LAST_DAY,
-      why: "Ended on 11 Nov 2026: the video page stays, as the control of the pain-point page tests",
+      why: "Decided by survey starts per version, which are kept only 30 days",
     }
   );
 
   // #5 · Pricing 3.0: the arm comes with the report, so it starts at the submission. Its
-  // readers are those who finished from the restart (PRICE_TEST_START_AT, 8 Oct 17:23 Berlin),
-  // each on the arm they were dealt, as the experiment readouts count them.
+  // readers are those who finished from the restart (PRICE_TEST_START_AT, 8 Oct 17:23 Berlin)
+  // until the pre-unlock page went on for every new finisher (PRICE_TEST_END_AT, 27 Oct 15:38
+  // Berlin), each on the arm they were dealt, as the experiment readouts count them. It ended
+  // without a winner; its primary metric, money per finished survey, had too few sales to call.
   {
     const start = Date.parse(PRICE_TEST_START_AT);
-    const w = win(reportingDay(new Date(start)));
-    const test = "Pricing 3.0";
-    const note = liveSince(reportingDay(new Date(start)), BERLIN_TIME.format(start));
-    const rows = (["A3", "B3"] as const).map((arm) => ({
-      arm,
-      xs: w ? subsW(w).filter((x) => x.priceArm === arm && Date.parse(x.at) >= start) : [],
-    }));
-    const [a, b] = rows;
-    const t = proportionTest(payersOf(a!.xs), a!.xs.length, payersOf(b!.xs), b!.xs.length);
-    for (const [i, r] of rows.entries()) {
-      arms.push({
-        test,
-        note,
-        arm: r.arm === "A3" ? "A3 · higher prices" : "B3 · lower prices",
-        control: i === 0,
-        visitors: null,
-        startCvr: null,
-        submissions: w ? r.xs.length : null,
-        paymentCvr: w ? ratio(payersOf(r.xs), r.xs.length) : null,
-        revPerSub: w ? ratio(revOf(r.xs), r.xs.length) : null,
-        revPerVisitor: null,
-        metric: "Payment CVR",
-        ...(i === 0
-          ? { lift: null, chance: null, confidence: null, why: null }
-          : w
-            ? t
-            : { lift: null, chance: null, confidence: null, why: "Not running in this range" }),
-      });
+    const end = Date.parse(PRICE_TEST_END_AT);
+    const endDay = reportingDay(new Date(end));
+    const w = win(reportingDay(new Date(start)), endDay);
+    if (w) {
+      const rows = (["A3", "B3"] as const).map((arm) => ({
+        arm,
+        xs: subsW(w).filter(
+          (x) => x.priceArm === arm && Date.parse(x.at) >= start && Date.parse(x.at) < end
+        ),
+      }));
+      for (const [i, r] of rows.entries()) {
+        arms.push({
+          test: "Pricing 3.0",
+          note: `#5 · Ended ${day(endDay)} without a winner`,
+          arm: r.arm === "A3" ? "A3 · higher prices" : "B3 · lower prices",
+          control: i === 0,
+          visitors: null,
+          startCvr: null,
+          submissions: r.xs.length,
+          paymentCvr: ratio(payersOf(r.xs), r.xs.length),
+          revPerSub: ratio(revOf(r.xs), r.xs.length),
+          revPerVisitor: null,
+          metric: "Money per finished survey",
+          lift: null,
+          chance: null,
+          confidence: null,
+          why: i === 0 ? null : "Decided on money per finished survey: too few sales to call",
+          ended: true,
+        });
+      }
     }
   }
 
@@ -2002,69 +2185,69 @@ function buildExperiments(
   // since 4 Nov 2026 everyone is asked the anonymous version.
   {
     const w = win(EMAIL_TEST_START_DAY, EMAIL_TEST_LAST_DAY);
-    const test = "Email question";
-    // As the Payment page writes an ended test ("May – Aug 2026 · ended").
-    const note = `${rangeLabel(EMAIL_TEST_START_DAY, EMAIL_TEST_LAST_DAY)} · ended`;
-    const startsWhy = w ? startsBlocked(scope, w.from, facts.asOf) : null;
-    const ok = w !== null && startsSplit(w.from, today) && !startsWhy;
-    const rows = (
-      [
-        ["control", "Previous question"],
-        ["anonymous", "Anonymous email"],
-      ] as const
-    ).map(([arm, name]) => {
-      const reached = ok
-        ? (startsWhere(facts, scope, (st) => st.cq === arm && st.email, w!.from, w!.to) ?? 0)
-        : 0;
-      const finished = ok
-        ? (startsWhere(
-            facts,
-            scope,
-            (st) => st.cq === arm && st.email && st.finished,
-            w!.from,
-            w!.to
-          ) ?? 0)
-        : 0;
-      const xs = w ? subsW(w).filter((x) => x.cq === arm) : [];
-      return { name, reached, finished, xs };
-    });
-    const [a, b] = rows;
-    const t = ok
-      ? proportionTest(a!.finished, a!.reached, b!.finished, b!.reached)
-      : {
-          lift: null,
-          chance: null,
-          confidence: null,
-          why: !w
-            ? facts.from > EMAIL_TEST_LAST_DAY
-              ? "Ended on 4 Nov 2026: everyone gets the anonymous email now"
-              : "Not running in this range"
-            : (startsWhy ?? "Starts per arm are kept only 30 days"),
-        };
-    for (const [i, r] of rows.entries()) {
-      arms.push({
-        test,
-        note,
-        arm: r.name,
-        control: i === 0,
-        visitors: null,
-        startCvr: null,
-        submissions: w ? r.xs.length : null,
-        paymentCvr: w ? ratio(payersOf(r.xs), r.xs.length) : null,
-        revPerSub: w ? ratio(revOf(r.xs), r.xs.length) : null,
-        revPerVisitor: null,
-        metric: ok
-          ? `Finished after the email question (${r.finished} of ${r.reached})`
-          : "Finished after the email question",
-        ...(i === 0 ? { lift: null, chance: null, confidence: null, why: null } : t),
-        ended: true,
+    if (w) {
+      const startsWhy = startsBlocked(scope, w.from, facts.asOf);
+      const ok = startsSplit(w.from, today) && !startsWhy;
+      // The runs' arms are gone (30 days on): the final read, frozen at the test's end.
+      const final = !ok && !startsWhy;
+      const rows = (
+        [
+          ["control", "Previous question"],
+          ["anonymous", "Anonymous email"],
+        ] as const
+      ).map(([arm, name]) => {
+        const reached = ok
+          ? (startsWhere(facts, scope, (st) => st.cq === arm && st.email, w.from, w.to) ?? 0)
+          : final
+            ? // eslint-disable-next-line security/detect-object-injection -- arm is a closed union.
+              EMAIL_TEST_FINAL[arm].reached
+            : 0;
+        const finished = ok
+          ? (startsWhere(
+              facts,
+              scope,
+              (st) => st.cq === arm && st.email && st.finished,
+              w.from,
+              w.to
+            ) ?? 0)
+          : final
+            ? // eslint-disable-next-line security/detect-object-injection -- arm is a closed union.
+              EMAIL_TEST_FINAL[arm].finished
+            : 0;
+        const xs = subsW(w).filter((x) => x.cq === arm);
+        return { name, reached, finished, xs };
       });
+      const [a, b] = rows;
+      const t =
+        ok || final
+          ? proportionTest(a!.finished, a!.reached, b!.finished, b!.reached)
+          : { lift: null, chance: null, confidence: null, why: startsWhy };
+      for (const [i, r] of rows.entries()) {
+        arms.push({
+          test: "Email question",
+          note: `#7 · Ended ${day(reportingDay(new Date(EMAIL_QUESTION_TEST_END)))}: the anonymous question for everyone${final ? " · final read of the runs begun 9 Oct – 3 Nov 2026 (a run's arm is kept 30 days)" : ""}`,
+          arm: r.name,
+          control: i === 0,
+          visitors: null,
+          startCvr: null,
+          submissions: r.xs.length,
+          paymentCvr: ratio(payersOf(r.xs), r.xs.length),
+          revPerSub: ratio(revOf(r.xs), r.xs.length),
+          revPerVisitor: null,
+          metric:
+            ok || final
+              ? `Finished after the email question (${r.finished} of ${r.reached})`
+              : "Finished after the email question",
+          ...(i === 0 ? { lift: null, chance: null, confidence: null, why: null } : t),
+          ended: true,
+        });
+      }
     }
   }
 
   return {
     arms,
-    note: "The registry's tests whose arms our records keep, while they run and once they've ended. The survey's opening order (#4) and the pay pop-up (#3) aren't here: their arms are worked out from an id, not recorded on visits or starts. Pricing and the email question have no visitors: their arms are set at the report and in the survey.",
+    note: "The registry's tests whose arms our records keep: each while it runs, and once it has ended in a range that reaches its days, read over those days only. The survey's opening order (#4) and the pay pop-up (#3) aren't here: their arms are worked out from an id, not recorded on visits or starts. Pricing 3.0 (#5) and the email question (#7) have no visitors: their arms were set at the report and in the survey.",
   };
 }
 
@@ -2133,7 +2316,7 @@ function buildAudience(
   visitTotalN: number,
   /** Why every finisher figure is blank under these filters (peopleBlocked), or null. */
   peopleWhy: string | null,
-  /** Why the free survey's EUR 1.99 figures are blank (freePreBlocked), or null. */
+  /** Why the free survey's pre-unlock figures are blank (freePreBlocked), or null. */
   preFreeWhy: string | null = null
 ): AudienceDim[] {
   const out: AudienceDim[] = [];

@@ -6,7 +6,8 @@
  * what EUR 1.99 opens stay the same in both (his answers 1, 2, 4 and 5).
  *
  * ONE ARM FOR THE WHOLE RUN, decided before the survey ends (Fatih, 14 Nov). Two of Mark's
- * sheets promise the page's free archetype (the halfway sheet and the report map), and so do
+ * sheets promised the page's free archetype (the halfway sheet, out of the survey since 25 Nov,
+ * and the report map, his "How to read your report" for Choose your price since 8 Dec), and so do
  * the pre-report wizard's map and the report's menu during the tour once they follow it. A
  * reader on today's page must never be told the archetype is free, so all of it follows
  * this one arm: the survey's sheets, the wizard, the tour's menu and the gate itself. Since
@@ -45,6 +46,15 @@ export const GATE_REVEAL_ARM_KEY = "gate_reveal_arm";
  * the switch, so the readouts count the surveys finished from here.
  */
 export const GATE_REVEAL_START_AT = "2026-11-17T09:01:50Z";
+
+/**
+ * When the test ended on production, without a call (registry #11): `report_gate_archetype_reveal`
+ * went off and `report_gate_choose_price` on in one transaction at 19:23:31 UTC on 26 Nov 2026
+ * (20:23 Berlin), and Choose your price took over the same split. From then on a survey is
+ * stamped `fixed` or `choose`, so the readouts count the surveys finished before it, and what
+ * they paid before it.
+ */
+export const GATE_REVEAL_END_AT = "2026-11-26T19:23:31Z";
 
 export function isGateRevealArm(value: unknown): value is GateRevealArm {
   return value === "control" || value === "reveal";
