@@ -55,6 +55,15 @@
       }
     },
     {
+      "probe": "verify-dead-click-target.mjs",
+      "why": "The closed phone menu stays mounted with visibility: hidden, so its links keep boxes under the hero heading. No reader can see or tap them, yet the probe called the menu's Home link a covered control (draft #763, 21 Nov 2026).",
+      "env": {
+        "URL_PATH": "/",
+        "TARGET_SELECTOR": "a.focus-visible-ring",
+        "DEVICES": "Pixel 7"
+      }
+    },
+    {
       "probe": "verify-survey-loop.mjs",
       "why": "Finishing the survey and pressing back shows the 'already finished' screen. Fixed 2026-09-17 and must stay fixed.",
       "env": {

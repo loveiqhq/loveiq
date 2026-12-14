@@ -96,7 +96,7 @@ for (const name of DEVICE_NAMES) {
         try {
           return [...document.querySelectorAll(sel)].some((n) => {
             const r = n.getBoundingClientRect();
-            return r.width > 0 && r.height > 0;
+            return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility === "visible";
           });
         } catch {
           return false; // unparseable selector — reported by the measurement
@@ -144,7 +144,7 @@ for (const name of DEVICE_NAMES) {
         // exits 0 on any page where the first match is hidden.
         const el = [...document.querySelectorAll(sel)].find((n) => {
           const r = n.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
+          return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility === "visible";
         });
         if (!el) return;
         el.setAttribute("role", "button");
@@ -260,9 +260,17 @@ for (const name of DEVICE_NAMES) {
           };
         };
 
+        /**
+         * Seen, not just laid out. The closed pricing modal and the closed phone menu stay
+         * mounted with `visibility: hidden`: their controls keep a box, so they read as
+         * "covered" by the page under them, though no reader can see or tap them. Three
+         * findings "reproduced" that way on a control nobody pressed (drafts #707, #763,
+         * #817). The step walk and the mutation above use the same rule, so all three
+         * pick the same element.
+         */
         const visible = all.filter((n) => {
           const r = n.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
+          return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility === "visible";
         });
         if (visible.length === 0) return { notRendered: true, matches: all.length };
 
