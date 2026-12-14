@@ -1,15 +1,17 @@
 /**
  * First drafts of what the main production tables and fields hold, checked against the data
- * on 13 Oct 2026 (the values listed are the ones in use then). The catalog shows them until the
- * team writes its own (admin_field_note), and the database's own comments where there is no
- * draft. Written for the team, not for engineers: what a field means, not how it is built.
+ * on 13 Oct 2026 (the values listed are the ones in use then); the email, payment, retired and
+ * undescribed tables' again on 12 Dec 2026. The catalog shows them until the team writes its own
+ * (admin_field_note), and the database's own comments where there is no draft. Written for the
+ * team, not for engineers: what a field means, not how it is built.
  */
 import { rangeLabel, SURVEY_TRACKING_FROM } from "./filters";
 
 const TRACKING_DAY = rangeLabel(SURVEY_TRACKING_FROM, SURVEY_TRACKING_FROM);
 
 export interface TableDraft {
-  table: string;
+  /** None: the database's own comment on the table stands. */
+  table?: string;
   fields: Record<string, string>;
 }
 
@@ -21,7 +23,7 @@ export const DRAFTS: Record<string, TableDraft> = {
       id: "Submission id.",
       user_id: "The person, in app_user (where the email is).",
       survey_id: "Which assessment was taken.",
-      utm_tracker: `Captured at entry, as JSON text: UTM tags, Google Ads click ids (gclid, gbraid, wbraid) and its network and match type, Meta's click id (fbclid) and the name of the site the visit came from (referrer_host, both from ${TRACKING_DAY}), and the test arms the person was in (landing page, question order, email question).`,
+      utm_tracker: `Captured at entry, as JSON text: UTM tags, Google Ads click ids (gclid, gbraid, wbraid) and its network and match type, Meta's click id (fbclid) and the name of the site the visit came from (referrer_host, both from ${TRACKING_DAY}), and the arms of the tests the run met: landing_variant, question_order_arm, contact_question_arm (the email question) and gate_reveal_arm (the pre-unlock page). The last three are still stamped after their tests ended (21 Nov, 4 Nov and 26 Nov 2026), with the version everyone now gets or the next test's arm.`,
       regeneration_url: "Link that rebuilds the report.",
       status: "Always completed.",
       start_date_time: "When the survey was started.",
@@ -103,17 +105,34 @@ export const DRAFTS: Record<string, TableDraft> = {
       visitor_id:
         "A browser's id for one day: a new one every day, so a returning person counts once per day.",
       day: "The day, in Berlin time.",
-      event_type: `unique_visitor, survey_page_view, survey_engine_mount (the survey opened), intro_slide_1 to intro_slide_4, prepaid_gate_viewed, prepaid_checkout_started; from ${TRACKING_DAY} also intro_view and consent_view (the intro and the consent shown), intro_back_1 to intro_back_4 and consent_back (went back from it) and intro_skip_1 to intro_skip_4 (Skip Intro on that slide); Survey 2.0's short guide, in the intro's place: guide_card_1 to guide_card_3 (shown), guide_back_2 and guide_back_3, and guide_skip_1 to guide_skip_3.`,
+      event_type: `unique_visitor, survey_page_view, survey_engine_mount (the survey opened), intro_slide_1 to intro_slide_4, and pay to start's prepaid_gate_viewed and prepaid_checkout_started (until it was retired on 27 Nov 2026); from ${TRACKING_DAY} also intro_view and consent_view (the intro and the consent shown), intro_back_1 to intro_back_4 and consent_back (went back from it) and intro_skip_1 to intro_skip_4 (Skip Intro on that slide); the short guide, in the intro's place (Survey 2.0's runs, and every run while survey_guide_all is on): guide_card_1 to guide_card_3 (shown), guide_back_2 and guide_back_3, and guide_skip_1 to guide_skip_3.`,
       first_seen: "First time that day.",
       utm_source:
         "The visit's utm_source tag: most ad clicks carry none, so it undercounts Google.",
       landing_variant:
-        "The landing page test arm shown (recorded from 14 Jun 2026). pay_to_start marks the pay-first page's visits and its prepaid_* steps (from 18 Oct 2026), never a test arm.",
+        "The landing page test arm shown (recorded from 14 Jun 2026). pay_to_start marked the pay-first page's visits and its prepaid_* steps from 22 Oct 2026 until pay to start was retired on 27 Nov 2026, never a test arm.",
+      offer:
+        "Pay to start's offer, as the page the visit landed on: full or pre, from 24 Oct 2026 until pay to start was retired on 27 Nov 2026. Empty on every other row.",
+      referrer_host:
+        "The site a visit came from, by its name only (never the page address), on our server's visit rows from 10:57 Berlin on 4 Dec 2026 (that day only in part). Empty with no referrer, or from our own pages. It tells an untagged visit from an AI assistant, a search engine or a social site apart from Direct.",
+      utm_medium: "The visit link's utm_medium tag (from 10:57 Berlin on 4 Dec 2026).",
+      utm_campaign: "The visit link's utm_campaign tag (from 10:57 Berlin on 4 Dec 2026).",
+    },
+  },
+  ai_robot_fetch: {
+    table:
+      "How often each AI tool's robot fetched each page, per day, from 10:57 Berlin on 4 Dec 2026 (that day only in part): which pages ChatGPT, Claude, Perplexity and the others read. No person is in it, and a robot is never a visit.",
+    fields: {
+      day: "The day, in Berlin time.",
+      robot:
+        "The robot, by the name it gives itself: GPTBot, OAI-SearchBot and ChatGPT-User (OpenAI), ClaudeBot, Claude-SearchBot and Claude-User (Anthropic), PerplexityBot and Perplexity-User, and the others.",
+      path: "The page it fetched. A report link, or another page that names one reader, counts under its prefix only (/report/*); anything odd is (other).",
+      fetches: "How many times that robot fetched that page that day.",
     },
   },
   prepaid_report_access: {
     table:
-      "Payments made before the survey: one row per checkout on the pay-first page (/sexual-archetype, from 18 Oct 2026; nine older rows are June's EUR 9.99 test). A row is paid when Stripe confirms it, claimed by the survey its buyer finishes, and becomes a payment row then.",
+      "Pay to start (retired 27 Nov 2026): payments made before the survey, one row per checkout on the pay-first page (/sexual-archetype, checkouts from 22 Oct to 12 Nov 2026; nine older rows are June's EUR 9.99 test). A row was paid when Stripe confirmed it, claimed by the survey its buyer finished, and became a payment row then.",
     fields: {
       offer: "What was sold: full (the survey and the full report). Empty on June's rows.",
       status:
@@ -150,7 +169,7 @@ export const DRAFTS: Record<string, TableDraft> = {
   },
   payment: {
     table:
-      "One row per Stripe checkout for a report. A sale is succeeded, not a test, and over €0; a €0 payment is a gifted unlock.",
+      'One row per report payment: a Stripe checkout, or a €0 unlock made without one. A sale is succeeded, not a test, and over €0. A €0 row is not a sale: mostly the day-1 gift (E07), else a reader who chose €0 on the pre-unlock page, a checkout with a 100% code, or the free full report the "Why didn\'t you unlock?" email gave (Oct–Nov 2026).',
     fields: {
       id: "Payment id.",
       user_id: "The buyer.",
@@ -162,7 +181,8 @@ export const DRAFTS: Record<string, TableDraft> = {
       amount: "Amount charged, in euros.",
       currency: "Always EUR.",
       status: "succeeded (paid) or canceled (checkout not completed).",
-      payment_method_type: "card or link (Stripe Link); empty on older rows.",
+      payment_method_type:
+        "How the buyer paid, as Stripe names it: card, link (Stripe Link), amazon_pay or klarna. Empty on a €0 unlock and on most checkouts left unpaid.",
       card_brand: "Visa, Mastercard and so on.",
       description: "Stripe's description of the charge.",
       refund_amount: "Amount refunded.",
@@ -189,7 +209,7 @@ export const DRAFTS: Record<string, TableDraft> = {
       plan: "full_report or all_reports; essentials and core are retired plans.",
       currency: "Always EUR.",
       experiment_group:
-        "The price list the quote is on now: A3 or B3 (Pricing 3.0, from 6 Oct 2026); A or B before. A re-sync moves unpaid quotes to the new lists, so the list a quote was first shown is in report_price_quote_arm_history.",
+        "The price list the quote is on: A3 for nearly every quote made since 28 Oct 2026 (two B3 on 9 Nov). Pricing 3.0 (test #5, 8–27 Oct 2026, no winner) split A3 and B3; A and B are the earlier lists. A re-sync moved unpaid quotes to the new lists, so the list a quote was first shown is in report_price_quote_arm_history.",
       base_price: "The list price before multipliers.",
       country_tier: "tier_1 to tier_5, or default.",
       country_multiplier: "Multiplier for the country tier.",
@@ -204,7 +224,8 @@ export const DRAFTS: Record<string, TableDraft> = {
       view_count: "How often the price was viewed.",
       checkout_started_at: "When checkout was opened.",
       purchased_at: "When the quote became a sale.",
-      metadata: "The nurture emails sent and their promo codes, among other details.",
+      metadata:
+        "Details kept with the quote, such as its report token (masked). Quotes made until 29 Oct 2026 also hold the reminder emails sent and their promotion codes, and those until 8 Oct 2026 the price tests' assignments.",
       msrp: "The struck-through price.",
       forced_paywall_arm: "Arm of the retired forced-paywall test.",
       created_date_time: "When the price was first quoted.",
@@ -289,7 +310,7 @@ export const DRAFTS: Record<string, TableDraft> = {
   // rows on 21 Oct 2026.
   admin_submission_facts: {
     table:
-      "One row per finished survey (survey_submission) with its score, the person's profile and whether it has a report and a paid unlock: a copy the database rebuilds every 5 minutes, so its last few minutes can be missing. The team's own and test surveys are in it (the dashboards leave staff out).",
+      "One row per finished survey (survey_submission) with its score, the person's profile and whether it has a report and a succeeded payment (€0 unlocks included): a copy the database rebuilds every 5 minutes, so its last few minutes can be missing. The team's own and test surveys are in it (the dashboards leave staff out).",
     fields: {
       submission_id: "The finished survey (survey_submission's id).",
       session_id: "The survey session.",
@@ -311,9 +332,155 @@ export const DRAFTS: Record<string, TableDraft> = {
       utm_medium: "The visit's utm_medium tag, read from utm_tracker.",
       has_report: "A report was made for it (personal_report).",
       has_payment:
-        "Its report has a succeeded payment: tests and €0 gifted unlocks included, so not the count of sales (payment is).",
+        "Its report has a succeeded payment: tests and €0 unlocks (the day-1 gift, a €0 choice, a 100% code) included, so not the count of sales (payment is).",
       was_resumed:
         "A saved draft of the same survey session (survey_partial_save) still existed at the last rebuild. Not a resumed survey: nearly every such draft was saved again about half a minute after the survey was sent, and drafts are deleted 30 days after their last save, so older rows read false.",
     },
+  },
+  // Checked against the code and the data on 12 Dec 2026: the email service is Amazon SES
+  // since 5 Dec 2026 (Resend before), and the tables below had no description, or one that
+  // spoke of a retired feature as running.
+  email_message_event: {
+    table:
+      "Each email's sending, delivery, opens, clicks, bounce and spam complaint, kept per reader: the first of each kind per email, from the email service's events (Resend's until 5 Dec 2026, Amazon SES's since), by the stage, submission and version the send tagged it with. Ids and a time only, never the address, IP, user agent or the link clicked.",
+    fields: {
+      resend_id:
+        "The email service's id for the email: Resend's until 5 Dec 2026, Amazon SES's since (the field keeps its old name).",
+      first_at: "When it happened, by the email service's clock, for the first one received.",
+    },
+  },
+  email_experiment_event: {
+    table:
+      "Daily counts per email test and version: how many were sent, delivered, opened, clicked and so on, from the email service's events (Resend's until 5 Dec 2026, Amazon SES's since). Counts only, no reader in it. Berlin days.",
+    fields: {},
+  },
+  resend_webhook_event: {
+    table:
+      "Every event the email service sent us, kept once each so a repeat is recognised and ignored: Resend's from 14 Sep 2026, Amazon SES's since 5 Dec 2026 (the table keeps its old name).",
+    fields: {
+      svix_id:
+        "The event's own id, by which a repeat is recognised: Resend's (Svix) id, or since 5 Dec 2026 Amazon SES's notification id.",
+      event_type:
+        "What happened, in Resend's names, which SES's events are written in too: email.sent, email.delivered, email.opened, email.clicked, email.bounced…",
+      received_at: "When it reached us.",
+    },
+  },
+  unlock_feedback: {
+    table:
+      'The "Why didn\'t you unlock?" email and its answers: one row per reader picked for it. The email is off since 22 Oct 2026 (its last sends were on 3 Nov 2026), so nothing is added. An answer counts only once /why loaded in a browser.',
+    fields: {
+      subject_arm:
+        "Which subject line the email had (A to D, an equal split): test #8, 27 Oct – 23 Nov 2026, ended with no winner.",
+      sent_at:
+        "When the email service accepted the email; empty if the send failed. The sends of 22 Oct to 3 Nov 2026 (the tranches of 27 Oct and 3 Nov among them) went through Resend; any since 5 Dec 2026 goes through Amazon SES.",
+    },
+  },
+  reader_return: {
+    fields: {
+      via: "The email that brought them: its link's utm_campaign or the email's stage tag; email = one of our links naming none; null = no email.",
+    },
+  },
+  digest_recommendation_history: {
+    table:
+      'The weekly Slack digest\'s recommendations, for its "Revisited from last week" section. Empty and not in use: the Slack number digests stopped on 29 Nov 2026 (the numbers are in AP).',
+    fields: {},
+  },
+  booking_event: {
+    table:
+      "Retired with the 20-minute call invite and its Calendly bookings: all 234 rows are invites the 78-hour reminder email sent from 2 to 15 Jun 2026. No booking was ever recorded, and nothing writes it now.",
+    fields: {},
+  },
+  answer_option: {
+    table:
+      "The answer options of the survey's choice questions: their words, the value each scores as and their order. Changed with the survey, not as people answer.",
+    fields: {},
+  },
+  scoring_result: {
+    table:
+      "The score of each finished survey, by both scoring engines: the main archetype and the share of each (V4, and V5 in the v5_ fields), with their raw scores and diagnostics.",
+    fields: {},
+  },
+  survey: { table: "The assessments: one today, the LoveIQ Survey (id 1).", fields: {} },
+  survey_question: {
+    table:
+      "The survey's questions: their words, type (single, multiple, scale or open), place and frontend_qid, the id the survey and its answers use (such as 15003). A question taken out stays, marked retired.",
+    fields: {},
+  },
+  survey_question_mapping: {
+    table: "Which questions belong to which assessment: every question to the LoveIQ Survey.",
+    fields: {},
+  },
+  survey_submission_answer_options: {
+    table:
+      "The options picked on a multiple-choice question: one row per option, for its answer in survey_submission_answer.",
+    fields: {},
+  },
+  report_access_token: {
+    table:
+      "The key in each reader's private report link (rpt_…): it opens the report without signing in, so it is masked.",
+    fields: {},
+  },
+  report_share: {
+    table:
+      "A report its reader shared with someone by email: the link's key, the address and the message (all masked), the plan the report had then and how often the share was opened.",
+    fields: {},
+  },
+  payment_item: {
+    table:
+      "What each Stripe payment bought: one row per payment, the plan (report_plan) with its name and price.",
+    fields: {},
+  },
+  payment_webhook_event: {
+    table:
+      "Every message Stripe's webhook sent us (so far checkouts completed or left to expire), kept once each so a repeat is ignored, with whether it was processed. The message itself is masked: it repeats the buyer's name, email and card.",
+    fields: {},
+  },
+  ap_team_user: {
+    table:
+      "The team's own accounts, which every AP figure leaves out: an @loveiq.org address, or an account that paid with the team's 100% test code. The database works it out; nobody writes it.",
+    fields: {},
+  },
+  email_suppression: {
+    table:
+      "Addresses we no longer email, one row each, with why: unsubscribed (by the footer link, or with one click in the mail app), a hard bounce or a spam complaint.",
+    fields: {},
+  },
+  invite_event: {
+    table:
+      "A reader inviting someone to take the survey, from the page after the survey or from their report: how they shared it (email, a copied link, WhatsApp, Facebook…), the inviter's address and, for an email invite, the friend's (both masked).",
+    fields: {},
+  },
+  waitlist_mapping: {
+    table:
+      "Which sign-ups of the old waitlist later took the survey (waitlist_user to app_user). The waitlist is retired.",
+    fields: {},
+  },
+  admin_ap_saved_filter: {
+    table:
+      "The filters and raw data views people saved in AP: who saved each and whether the team can see it.",
+    fields: {},
+  },
+  admin_audit_log: {
+    table:
+      "The admin actions we keep a record of: sign-ins, deleted or recovered surveys, exports, unlocked personal fields in the raw data explorer and switch changes, by whom and when.",
+    fields: {},
+  },
+  admin_experiment: {
+    table:
+      "The test registry: each A/B test by number (#3 to #14 and #1015), with its hypothesis, status (active, paused or completed), start and decision dates and outcome.",
+    fields: {},
+  },
+  admin_experiment_metric: {
+    table: "The metrics each test is judged on, by key: one primary metric per test today.",
+    fields: {},
+  },
+  admin_field_note: {
+    table:
+      "The team's own descriptions in this catalog: one row per field, or per table (its field left empty), that someone edited here.",
+    fields: {},
+  },
+  admin_users: {
+    table: "Who may sign in to the admin pages, AP-Analytics included, by email and role.",
+    fields: {},
   },
 };

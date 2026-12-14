@@ -1,0 +1,25 @@
+# Every push to the `staging` branch deploys it to AWS staging, as Vercel did. This file only asks the
+# trusted deploy workflow ON MAIN to run (GITHUB_TOKEN may start workflow_dispatch runs); it holds no AWS
+# access itself, and deploy.yml checks that the commit really is on the staging branch.
+name: Deploy staging on push
+
+on:
+  push:
+    branches: [staging]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: deploy-staging-on-push
+  cancel-in-progress: true
+
+jobs:
+  dispatch:
+    name: Ask deploy.yml (main) to deploy this commit to staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f stage=staging -f commit="$GITHUB_SHA"

@@ -10,7 +10,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { testLinkEmail } from "@features/survey/server/emails/test-link";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -29,9 +29,9 @@ const schema = z.object({
 
 const RECIPIENT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
-let _resend: Resend | null = null;
-function getResend(): Resend {
-  if (!_resend) _resend = new Resend(process.env.RESEND_API_KEY);
+let _resend: Mailer | null = null;
+function getResend(): Mailer {
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true });
   }
 
-  if (!process.env.RESEND_API_KEY) {
+  if (!sesKeysSet()) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 
@@ -89,12 +89,13 @@ export async function POST(request: Request) {
     try {
       const { error } = await Promise.race([
         getResend().emails.send({
-          from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+          from: fromAddress(),
           to: recipient,
           replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
           subject: tpl.subject,
           html: tpl.html,
           text: tpl.text,
+          tags: [{ name: "template", value: "test_link" }],
           headers: {
             ...(unsubscribeUrl && {
               "List-Unsubscribe": `<${unsubscribeUrl}>`,
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
           },
         }),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+          setTimeout(() => reject(new Error("Email send timeout")), 8_000)
         ),
       ]);
       if (error) {

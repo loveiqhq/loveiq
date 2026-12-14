@@ -1,16 +1,15 @@
 "use client";
 
 import type { FC } from "react";
+import { CLASSIC_SURVEY_MINUTES } from "@features/survey/survey2/order";
 
 interface SurveyProgressProps {
   /** Zero-based position of the question on screen. */
   index: number;
   total: number;
-  /** The whole survey's minutes: Survey 2.0's own (SURVEY_2_MINUTES), the classic 15 by default. */
+  /** The whole survey's minutes: Survey 2.0's own (SURVEY_2_MINUTES), the classic survey's by default. */
   totalMinutes?: number;
 }
-
-const TOTAL_MINUTES = 15;
 
 /**
  * The bar never starts empty. Mark, on the design (Figma, 2026-09-23): "Can the
@@ -25,7 +24,11 @@ export function progressPercent(index: number, total: number): number {
   return HEAD_START_PERCENT + (100 - HEAD_START_PERCENT) * done;
 }
 
-export function minutesLeft(index: number, total: number, totalMinutes = TOTAL_MINUTES): number {
+export function minutesLeft(
+  index: number,
+  total: number,
+  totalMinutes = CLASSIC_SURVEY_MINUTES
+): number {
   if (total <= 0) return 0;
   const remaining = Math.min(Math.max(total - index, 0), total);
   return Math.ceil((totalMinutes * remaining) / total);

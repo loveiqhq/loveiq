@@ -3,7 +3,7 @@ name: Load Test
 # Triggers:
 #  - Weekly cron (Mon 06:00 UTC): full smoke against staging
 #  - Manual dispatch: choose smoke/load/spike + target
-#  - PR (paths-filtered): smoke only, against the Vercel preview URL
+#  - PR (paths-filtered): smoke only, against staging (staging.loveiq.org)
 on:
   schedule:
     # Every Monday at 6:00 AM UTC — smoke test against staging

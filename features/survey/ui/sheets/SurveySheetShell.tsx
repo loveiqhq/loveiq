@@ -104,8 +104,13 @@ export interface SurveySheetShellProps {
 const SHEET_PANEL =
   "absolute inset-x-0 bottom-[var(--liq-consent-h,0px)] mx-auto flex w-full select-none flex-col rounded-t-[24px] border-[1.5px] border-b-0 border-solid border-transparent px-5 pt-[10px] text-[#161021] shadow-[0_-10px_40px_-10px_rgba(22,16,33,0.35)] outline-none [touch-action:none] motion-safe:animate-[survey-sheet-up_1s_cubic-bezier(0.16,1,0.3,1)_backwards] sm:max-w-[480px]";
 
+/*
+ * The map's full screen ends where the cookie banner begins (--liq-consent-h, 0 once it is
+ * answered), as the bottom sheets do: under the banner its Previous and Next could not be
+ * pressed until the banner was answered.
+ */
 const SCREEN_PANEL =
-  "absolute inset-0 mx-auto flex w-full flex-col bg-white text-[#161021] outline-none motion-safe:animate-[survey-fade-in_0.45s_ease-out_backwards] sm:max-w-[768px]";
+  "absolute inset-x-0 top-0 bottom-[var(--liq-consent-h,0px)] mx-auto flex w-full flex-col bg-white text-[#161021] outline-none motion-safe:animate-[survey-fade-in_0.45s_ease-out_backwards] sm:max-w-[768px]";
 
 /** The brand gradient border on a white sheet, and room for a phone's home bar. */
 const SHEET_STYLE: CSSProperties = {

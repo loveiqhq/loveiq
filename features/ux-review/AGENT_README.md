@@ -12,12 +12,13 @@ the team is told.
 - `server/review.ts` — reads observations (`fetchFindings`), refuses claims our
   own events contradict (`contradiction`), reads the reader's own screen and the
   element they tapped (`sessionViewport`, `sessionClickTarget`), builds the daily
-  summary (`fetchDailyStats`, `buildDigestMessage`), and compares the live
+  summary (`fetchDailyStats`, `buildDigestMessage`; #prod-alerts, only on a day with something to
+  act on), and compares the live
   scanners against the ones pinned in git (`fetchScannerDrift`,
   `compareScanners`).
 - `server/digest-audit.ts` — re-asks each claim of the last digest that was
   delivered, over its own 24 hours, from a source the digest did not use.
-  Started daily at 08:41 UTC, and 10:41 as a fallback, by Vercel's clock
+  Started daily at 08:41 UTC, and 10:41 as a fallback, by the AWS host's cron
   (`/api/cron/start-github-jobs`) through `.github/workflows/ux-digest-audit.yml`
   and `scripts/audit-ux-digest.mjs`.
 

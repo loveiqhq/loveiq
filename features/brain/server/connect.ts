@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { createSupabaseServer } from "@features/admin/server/supabase-server";
 import { isClaudeRedirect, memberByEmail } from "@features/brain/server/sign-in";
@@ -151,7 +151,7 @@ export async function decide(
   return { ok: true, url: sent.redirect_url, app: state.app, member: member.name };
 }
 
-let resend: Resend | null = null;
+let resend: Mailer | null = null;
 
 /**
  * Mint a sign-in code for a member and email it. Returns false only when something broke;
@@ -161,8 +161,8 @@ let resend: Resend | null = null;
 export async function sendSignInCode(email: string): Promise<boolean> {
   const member = await memberByEmail(email);
   if (!member) return true;
-  if (!process.env.RESEND_API_KEY) {
-    logger.error("jarvis: RESEND_API_KEY is not set, so no sign-in code can be sent");
+  if (!sesKeysSet()) {
+    logger.error("jarvis: the SES keys are not set, so no sign-in code can be sent");
     return false;
   }
 
@@ -186,18 +186,19 @@ export async function sendSignInCode(email: string): Promise<boolean> {
     return false;
   }
 
-  resend ??= new Resend(process.env.RESEND_API_KEY);
+  resend ??= getMailer();
   const { subject, html, text } = signInCodeEmail(member.name, link.email_otp!);
   const sent = await Promise.race([
     resend.emails.send({
-      from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+      from: fromAddress(),
       to: member.email,
       subject,
       html,
       text,
+      tags: [{ name: "template", value: "jarvis_connect" }],
     }),
     new Promise<{ error: Error }>((resolve) =>
-      setTimeout(() => resolve({ error: new Error("Resend timeout") }), 8_000)
+      setTimeout(() => resolve({ error: new Error("Email send timeout") }), 8_000)
     ),
   ]);
   if (sent.error) {

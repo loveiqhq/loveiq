@@ -343,7 +343,7 @@ async function inspect(page, cdp) {
       if (cs.position !== "fixed" || cs.visibility === "hidden" || cs.opacity === "0") continue;
       // The consent banner's layers are its own business and have their own
       // daily guard; one stood in for "covers the page" in CI on 2026-09-24.
-      if (el.closest("[class^='cky-'], [class*=' cky-']")) continue;
+      if (el.closest("[data-consent-banner], [data-consent-dialog]")) continue;
       const r = el.getBoundingClientRect();
       if (r.width >= window.innerWidth * 0.95 && r.height >= window.innerHeight * 0.95) {
         covering.push(`${el.tagName.toLowerCase()}.${String(el.className || "").split(" ")[0]}`);
@@ -559,7 +559,7 @@ try {
   }
   await page.waitForTimeout(6000);
   await page
-    .locator(".cky-btn-accept")
+    .locator('[data-consent-action="accept"]')
     .click({ timeout: 4000 })
     .catch(() => {});
   await page.waitForTimeout(800);

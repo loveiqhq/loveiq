@@ -20,6 +20,7 @@ import { z } from "zod";
 import { WHO_CAN_APPLY } from "./review";
 import { effectiveStatus, matchExisting } from "./merge";
 import {
+  addedByPerson,
   DONE_STATUSES,
   isPublicWebUrl,
   parseFindings,
@@ -326,8 +327,8 @@ export function rowsToRecheck(rows: readonly OpportunityRow[], now: Date, max: n
     const status = effectiveStatus(r, now);
     const left = r.deadline_at ? (Date.parse(r.deadline_at) - now.getTime()) / DAY_MS : null;
     const item = { id: r.id, name: r.name, url: r.source_url };
-    if (r.discovered_via?.startsWith("ajna") && !r.last_checked_at) {
-      out.push({ ...item, why: "Ajna added it; not checked yet", rank: 0, order: 0 });
+    if (addedByPerson(r) && !r.last_checked_at) {
+      out.push({ ...item, why: "added by hand; not checked yet", rank: 0, order: 0 });
     } else if (isCanary(r) && checked > 30 && status !== "closed") {
       out.push({
         ...item,

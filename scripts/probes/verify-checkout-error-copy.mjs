@@ -75,7 +75,7 @@ for (const name of (process.env.DEVICES ?? "Pixel 7,iPhone 15 Pro").split(",")) 
       .waitForFunction(() => document.body.innerText.length > 2000, { timeout: 60_000 })
       .catch(() => {});
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 6000 })
       .catch(() => {});

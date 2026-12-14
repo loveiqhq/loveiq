@@ -23,10 +23,9 @@ vi.mock("@upstash/redis", () => ({
     };
   },
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: fake.send };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: fake.send } }),
 }));
 vi.mock("@shared/observability/slack", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/observability/slack")>()),
@@ -39,6 +38,7 @@ vi.mock("@shared/observability/logger", () => ({
 import {
   alertBudgetUsedUp,
   alertCodeCap,
+  alertAnonShare,
   alertDailyCeiling,
   alertTeam,
   costUsd,
@@ -58,22 +58,24 @@ describe("alertTeam", () => {
     fake.down = false;
     fake.send.mockResolvedValue({ data: { id: "e1" }, error: null });
     fake.slack.mockResolvedValue(undefined);
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
     delete process.env.MIRA_ALERT_EMAIL;
     delete process.env.RESEND_FROM;
   });
   afterEach(() => {
-    delete process.env.RESEND_API_KEY;
+    delete process.env.SES_SECRET_ACCESS_KEY;
   });
 
   it("emails the owner in plain text from the system sender and posts to ops", async () => {
     await alertTeam({ key: "k1", subject: "Mira: test", text: "Something <happened>." });
     expect(emails()).toEqual([
       {
-        from: "LoveIQ <hello@send.loveiq.org>",
+        from: "LoveIQ <hello@loveiq.org>",
         to: "ec@loveiq.org",
         subject: "Mira: test",
         text: expect.stringMatching(/^Something <happened>\.\n\nSent by /),
+        tags: [{ name: "template", value: "mira_alert" }],
       },
     ]);
     expect(fake.slack).toHaveBeenCalledWith(
@@ -122,6 +124,17 @@ describe("alertTeam", () => {
     );
   });
 
+  it("words the signed-out share alert, after the response, once a day", async () => {
+    alertAnonShare();
+    alertAnonShare();
+    await flushAfterResponse();
+    expect(emails()).toHaveLength(1);
+    expect(emails()[0].subject).toBe("Mira's signed-out half is used up");
+    expect(emails()[0].text).toMatch(
+      /Signed-out chats used their half of Mira's daily ceiling \(400 AI replies\): new visitors see "resting" until midnight UTC, while signed-in people keep theirs\. A launch spike, or one source sending many: check message_sent in mira_event\./
+    );
+  });
+
   it("words the three Mira alerts, after the response, each once a day", async () => {
     alertBudgetUsedUp(
       "You have reached your specified workspace API usage limits.\nYou will regain access on 2026-12-01."
@@ -152,7 +165,8 @@ describe("the month's AI spend", () => {
     fake.store.clear();
     fake.down = false;
     fake.send.mockResolvedValue({ data: { id: "e1" }, error: null });
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
     delete process.env.MIRA_MONTHLY_BUDGET_USD;
   });
 

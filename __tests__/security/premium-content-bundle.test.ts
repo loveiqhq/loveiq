@@ -90,7 +90,12 @@ const PREMIUM_DATA_MODULES = [
  * for the other 13 archetypes' V4 chapters (Sanjin's docs), one file per archetype in
  * data/report3-copy: an exact-path rule would let a new archetype's file slip through.
  */
-const PREMIUM_DATA_PREFIXES = ["@/data/report3-copy"];
+const PREMIUM_DATA_PREFIXES = [
+  "@/data/report3-copy",
+  // Added 2026-12-02. The body confidence guide (/mira/guide), which goes behind its own
+  // paywall: its prose and lists (Mark's board MVP v2). The page hands each part its words.
+  "@features/guides/content",
+];
 
 const PROJECT_ROOT = join(__dirname, "..", "..");
 

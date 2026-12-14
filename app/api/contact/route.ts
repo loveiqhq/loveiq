@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { scheduleAfterResponse } from "@shared/http/after-response";
@@ -12,10 +12,10 @@ import logger from "@shared/observability/logger";
 const RESEND_TIMEOUT_MS = 5_000;
 
 // Lazy initialization to avoid build-time errors when env vars are not set
-let _resend: Resend | null = null;
-function getResend(): Resend {
+let _resend: Mailer | null = null;
+function getResend(): Mailer {
   if (!_resend) {
-    _resend = new Resend(process.env.RESEND_API_KEY);
+    _resend = getMailer();
   }
   return _resend;
 }
@@ -185,6 +185,11 @@ export async function POST(request: Request) {
 
   const { firstName, lastName, phone, email, message, captcha } = parsed.data;
 
+  // No email can go without the SES keys: say so before spending a captcha check on it.
+  if (!sesKeysSet()) {
+    return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
+  }
+
   // End of gate (CSRF + rate limit + parse). Captcha begins next.
   const tGate = performance.now();
 
@@ -223,14 +228,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid input." }, { status: 400 });
   }
 
-  const from = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const from = fromAddress();
 
-  const sendEmail = () =>
-    Promise.race([
+  // The mailer answers a refused or failed send with { error } instead of throwing: count that as a
+  // failure too, so the retry and the 500 below see it rather than reporting the message as sent.
+  const sendEmail = async () => {
+    const { error } = await Promise.race([
       getResend().emails.send({
         from,
         to: contactToEmail!,
         replyTo: sanitizedReplyTo,
+        tags: [{ name: "template", value: "contact_team" }],
         subject: `New contact request from ${sanitizedFirstName} ${sanitizedLastName}`,
         text: [
           `Name: ${sanitizedFirstName} ${sanitizedLastName}`,
@@ -241,9 +249,11 @@ export async function POST(request: Request) {
         ].join("\n"),
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS)
+        setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
+    if (error) throw new Error(`${error.name}: ${error.message}`);
+  };
 
   const resendStart = Date.now();
   try {
@@ -263,7 +273,7 @@ export async function POST(request: Request) {
     }
   }
 
-  logger.info({ duration_ms: Date.now() - resendStart }, "contact: resend email");
+  logger.info({ duration_ms: Date.now() - resendStart }, "contact: send email");
   logger.info({ duration_ms: Date.now() - routeStart }, "contact: total route duration");
 
   // End of user-blocking work. Slack notification runs post-response.

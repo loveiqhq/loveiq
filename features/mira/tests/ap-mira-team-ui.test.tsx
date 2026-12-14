@@ -20,6 +20,11 @@ vi.mock("@features/admin/ui/hooks/useAdminFetch", () => ({
 vi.mock("@features/admin/ui/ap/useApFilters", () => ({ useApFilters: () => ({ params: {} }) }));
 vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
 vi.mock("@shared/http/csrf-client", () => ({ getCsrfToken: () => "csrf-1" }));
+const site = vi.hoisted(() => ({ production: false }));
+vi.mock("@shared/env/is-non-prod-deploy", async (actual) => ({
+  ...(await actual<typeof import("@shared/env/is-non-prod-deploy")>()),
+  isProductionSite: () => site.production,
+}));
 
 import ApMira from "@features/admin/ui/ap/ApMira";
 
@@ -95,7 +100,7 @@ describe("AP › Mira, 21 Nov 2026", () => {
     expect((init.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf-1");
   });
 
-  it("shows the “Keep this chat” card, and declined replies and under-18 stops per 1,000 conversations", () => {
+  it("shows declined replies and under-18 stops per 1,000 conversations", () => {
     const at = (iso: string) => Date.parse(iso);
     const e = (name: string, anon: string, iso: string): MiraEventRow => ({
       name,
@@ -114,10 +119,6 @@ describe("AP › Mira, 21 Nov 2026", () => {
           ),
           e("reply_declined", "x", "2026-11-22T10:03:00Z"),
           e("minor_stop", "z", "2026-11-22T11:00:00Z"),
-          e("keep_card_shown", "x", "2026-11-22T10:04:00Z"),
-          e("keep_card_shown", "y", "2026-11-22T10:04:00Z"),
-          e("keep_card_keep", "x", "2026-11-22T10:05:00Z"),
-          e("keep_card_not_now", "y", "2026-11-22T10:05:00Z"),
         ],
       },
       filters: parseFilters({ period: "custom", from: "2026-11-21", to: "2026-11-27" }, TODAY),
@@ -131,18 +132,32 @@ describe("AP › Mira, 21 Nov 2026", () => {
         .getAllByRole("cell")
         .map((c) => c.textContent);
     expect(cells("Declined replies").slice(0, 2)).toEqual(["1", "500.0"]);
+    // Crises only: the support lines the question-9 check-in opens ([[SUPPORT]]) aren't counted.
+    expect(
+      within(safety).getByText("A crisis, with the support lines; the team reviews each")
+    ).toBeTruthy();
+    expect(document.body.textContent).toContain(
+      "Support lines shown without a crisis (Mira’s check-in after a mood check, a declined reply) are not counted as one."
+    );
     expect(cells("Under-18 stops").slice(0, 2)).toEqual(["1", "500.0"]);
+  });
 
-    const card = screen.getByRole("region", { name: "“Keep this chat” card" });
-    expect(within(card).getByText("Shown the card").closest("div")!.textContent).toContain(
-      "2 (100.0%)"
-    );
-    expect(within(card).getByText("Tapped Keep").closest("div")!.textContent).toContain(
-      "1 (50.0%)"
-    );
-    expect(within(card).getByText("Tapped Not now").closest("div")!.textContent).toContain(
-      "1 (50.0%)"
-    );
+  it("draws no “Keep this chat” card: retired before the MVP, and never logged in production", () => {
+    // Decision 2 (22 Nov 2026): the sign-up card keeps the chat; the AP audit of 12 Dec 2026.
+    render(<ApMira />);
+    expect(screen.queryByRole("region", { name: /Keep this chat/ })).toBeNull();
+    expect(screen.getByText("Shown the sign-up card")).toBeTruthy();
+  });
+
+  it("names production's database only on the live site (DATA-8)", () => {
+    render(<ApMira />);
+    expect(screen.getByText(/This deployment’s database \(Mira’s tables\)/)).toBeTruthy();
+    expect(screen.queryByText(/Production database/)).toBeNull();
+    cleanup();
+    site.production = true;
+    render(<ApMira />);
+    expect(screen.getByText(/Production database \(Mira’s tables\)/)).toBeTruthy();
+    site.production = false;
   });
 
   it("shows a team browser as such, and says users can ask for a copy, not export", () => {

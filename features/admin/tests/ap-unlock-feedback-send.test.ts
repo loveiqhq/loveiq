@@ -26,10 +26,9 @@ vi.mock("@shared/http/ratelimit", () => ({
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockSend } }),
 }));
 
 import { POST } from "@/app/api/admin/ap/unlock-feedback/send/route";
@@ -214,8 +213,9 @@ beforeEach(() => {
   mockRelease.mockResolvedValue(undefined);
   process.env = {
     ...ORIGINAL_ENV,
-    RESEND_API_KEY: "re_test_key",
-    RESEND_FROM: "LoveIQ <hello@send.loveiq.org>",
+    SES_ACCESS_KEY_ID: "test",
+    SES_SECRET_ACCESS_KEY: "test",
+    RESEND_FROM: "LoveIQ <hello@loveiq.org>",
     SUPABASE_URL: "https://test.supabase.co",
     SUPABASE_SERVICE_ROLE_KEY: "service-key",
     UNSUBSCRIBE_SECRET: "unsubscribe-secret",
@@ -269,8 +269,11 @@ describe("POST /api/admin/ap/unlock-feedback/send: who may", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("503 when this deployment cannot send: no Resend key or no unsubscribe secret", async () => {
+  it("503 when this deployment cannot send: no SES keys or no unsubscribe secret", async () => {
     delete process.env.UNSUBSCRIBE_SECRET;
+    expect((await send({ mode: "test", arm: "A" })).status).toBe(503);
+    process.env.UNSUBSCRIBE_SECRET = "unsubscribe-secret";
+    delete process.env.SES_SECRET_ACCESS_KEY;
     expect((await send({ mode: "test", arm: "A" })).status).toBe(503);
     expect(mockSend).not.toHaveBeenCalled();
   });
@@ -306,6 +309,7 @@ describe("the admin's test", () => {
     expect(sent.text).toContain("Hi Ana,");
     // Delivery is kept per reader; the subject test's daily counts leave tests out.
     expect(sent.tags).toEqual([
+      { name: "template", value: "unlock_feedback" },
       { name: "stage", value: "unlock_feedback" },
       { name: "sub", value: "2318" },
     ]);
@@ -325,6 +329,15 @@ describe("the admin's test", () => {
     expect(deletes).toEqual([
       "https://test.supabase.co/rest/v1/unlock_feedback?survey_submission_id=eq.2318&send_batch=eq.test",
     ]);
+  });
+
+  it("sends subject C when the admin picks none", async () => {
+    withDb({ own: [2318], reports: [own()] });
+    const { status, body } = await send({ mode: "test" });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ sent: true, arm: "C" });
+    expect(claims()).toEqual([expect.objectContaining({ subject_arm: "C", send_batch: "test" })]);
+    expect(mockSend.mock.calls[0]![0].subject).toBe(subjectFor("C", "The Spiritual Lover"));
   });
 
   it("is not stopped by the admin's other, bought reports", async () => {
@@ -489,9 +502,16 @@ describe("a tranche", () => {
       "reader3@example.com",
     ]);
     expect(claims().map((c) => c.send_batch)).toEqual(Array(3).fill("tranche:first-250"));
-    // A tranche's readers count in the subject test.
+    // The subject test (#8) ended on 23 Nov 2026: every reader gets C, its call, and no send
+    // carries the test's tags.
+    expect(claims().map((c) => c.subject_arm)).toEqual(["C", "C", "C"]);
     for (const [email] of mockSend.mock.calls) {
-      expect(email.tags).toContainEqual({ name: "exp", value: "unlock_feedback_subject" });
+      expect(email.subject).toBe(subjectFor("C", "The Spiritual Lover"));
+      expect(email.tags).toEqual([
+        { name: "template", value: "unlock_feedback" },
+        { name: "stage", value: "unlock_feedback" },
+        { name: "sub", value: expect.any(String) },
+      ]);
     }
     // Each send is recorded with its time.
     expect(log.filter((c) => c.startsWith("PATCH /rest/v1/unlock_feedback?id=eq."))).toHaveLength(

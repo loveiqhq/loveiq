@@ -1,15 +1,16 @@
-import { CfnOutput, Duration, SecretValue, Stack, StackProps, Tags } from "aws-cdk-lib";
+import { CfnOutput, Duration, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as route53 from "aws-cdk-lib/aws-route53";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
 
-import { StageConfig, originVerifySecretName, staticBucketName } from "./config";
+import { StageConfig, originVerifyParameterName, staticBucketName } from "./config";
 import { viewerRequestSource } from "./edge-function";
 
 const POSTHOG_API = "eu.i.posthog.com";
@@ -17,8 +18,7 @@ const POSTHOG_ASSETS = "eu-assets.i.posthog.com";
 
 /**
  * Everything CloudFront needs, in us-east-1 (ACM certificates and CLOUDFRONT-scope WAF must
- * live there). Pay-as-you-go pricing: the flat-rate plans forbid custom WAF rules and origin
- * failover, both used here.
+ * live there). Pay-as-you-go pricing: the flat-rate plans forbid custom WAF rules, used here.
  *
  * Certificates use DNS validation without a hosted zone: the zones stay at united-domains, so
  * the first deploy waits until the validation CNAMEs (shown in the ACM console) are added there.
@@ -33,15 +33,22 @@ export class EdgeStack extends Stack {
     const waf = cfg.waf === "off" ? undefined : webAcl(this, cfg);
 
     // Caddy refuses requests without this header, so the host can't be reached around
-    // CloudFront. The secret lives in eu-central-1 with a replica here (HostStack); the
-    // template holds only a dynamic reference, never the value.
-    const originVerify = SecretValue.secretsManager(originVerifySecretName(cfg)).unsafeUnwrap();
+    // CloudFront. The value is a String parameter in this region (a CloudFront header can't take a
+    // SecureString); the template holds only a dynamic reference, never the value.
+    const originVerify = `{{resolve:ssm:${originVerifyParameterName(cfg)}}}`;
     const app = new origins.HttpOrigin(cfg.originDomain, {
       protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
       originSslProtocols: [cloudfront.OriginSslPolicy.TLS_V1_2],
       // Mira chat can take 75 s. Above 60 s needs the "response timeout per origin" quota raised.
       readTimeout: Duration.seconds(120),
       keepaliveTimeout: Duration.seconds(60),
+      // At our traffic, an edge far from the host (the US) usually has no open connection to it,
+      // and opening one costs two or three transatlantic round trips (+170-340 ms, measured Dec
+      // 2026). Origin Shield sends every edge through one layer next to the host, which keeps its
+      // own connections busy. It covers every behavior on this origin: pages, API and media.
+      // To turn it off, set originShieldEnabled: false and deploy. Deleting this line is not
+      // enough: see originShieldEnabled in the CDK docs.
+      originShieldRegion: cfg.region,
       customHeaders: { "X-Origin-Verify": originVerify },
     });
 
@@ -52,16 +59,7 @@ export class EdgeStack extends Stack {
     });
     // The bucket policy (HostStack) admits CloudFront from this account only.
     const s3Static = origins.S3BucketOrigin.withOriginAccessControl(bucket);
-    const staticOrigin = cfg.vercelFallbackDomain
-      ? new origins.OriginGroup({
-          primaryOrigin: s3Static,
-          // Pages opened before the switch ask for chunks of the build Vercel served.
-          fallbackOrigin: new origins.HttpOrigin(cfg.vercelFallbackDomain, {
-            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
-          }),
-          fallbackStatusCodes: [403, 404, 500, 502, 503, 504],
-        })
-      : s3Static;
+    const staticOrigin = s3Static;
 
     const fn = new cloudfront.Function(this, "ViewerRequest", {
       runtime: cloudfront.FunctionRuntime.JS_2_0,
@@ -82,6 +80,31 @@ export class EdgeStack extends Stack {
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
       functionAssociations,
     };
+    // Static media from the app (public/images, public/videos): cached at the edge, for as long as the
+    // app's own Cache-Control says (next.config.js: a year, immutable). proxy.ts skips these paths, so
+    // their responses carry no Set-Cookie (a cached __Host-csrf would reach every visitor); a test keeps
+    // that true. Every viewer header still goes to the origin: Caddy refuses a request without
+    // CloudFront-Viewer-Address, and the cache key stays the path alone.
+    const media = {
+      allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+      cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+      originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      functionAssociations,
+    };
+    // Next's image optimizer: the answer depends on the query (url, w, q) and on Accept (avif, webp
+    // or the original), so both are in the key. Its Cache-Control (4 h, must-revalidate) sets the age.
+    const optimizedImages = new cloudfront.CachePolicy(this, "OptimizedImages", {
+      comment: "/_next/image: query and Accept in the key, origin Cache-Control decides how long",
+      queryStringBehavior: cloudfront.CacheQueryStringBehavior.all(),
+      headerBehavior: cloudfront.CacheHeaderBehavior.allowList("Accept"),
+      cookieBehavior: cloudfront.CacheCookieBehavior.none(),
+      minTtl: Duration.seconds(0),
+      defaultTtl: Duration.hours(4),
+      maxTtl: Duration.days(365),
+      enableAcceptEncodingGzip: true,
+      enableAcceptEncodingBrotli: true,
+    });
     // PostHog proxy (same three routes as next.config.js rewrites). Not cached here, as today.
     // PostHog gets the query (compression, version) and body, never our cookies or
     // Authorization: they'd hand a third party admin and staging sessions. CloudFront adds
@@ -127,6 +150,9 @@ export class EdgeStack extends Stack {
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
           functionAssociations,
         },
+        "/images/*": { origin: app, ...media },
+        "/videos/*": { origin: app, ...media },
+        "/_next/image*": { origin: app, ...media, cachePolicy: optimizedImages },
         "/relay/static/*": posthog(POSTHOG_ASSETS),
         "/relay/array/*": posthog(POSTHOG_ASSETS),
         "/relay/*": posthog(POSTHOG_API),
@@ -192,6 +218,41 @@ export class EdgeStack extends Stack {
         alarmDescription: `loveiq ${cfg.stage}: over 5% of requests got a 5xx at CloudFront`,
       })
       .addAlarmAction(new cwActions.SnsAction(topic));
+
+    // Seen from outside our machines: Route 53 calls /api/health (app and database) from three
+    // regions every 30 s. Catches what the other alarms miss: a full outage at night with no
+    // traffic, and DNS, certificate, WAF or CloudFront mistakes. Staging sits behind its gate.
+    if (cfg.stage === "prod") {
+      const health = new route53.CfnHealthCheck(this, "SiteHealth", {
+        healthCheckConfig: {
+          type: "HTTPS",
+          fullyQualifiedDomainName: canonical,
+          resourcePath: "/api/health",
+          port: 443,
+          enableSni: true,
+          requestInterval: 30,
+          failureThreshold: 3,
+          regions: ["eu-west-1", "us-east-1", "ap-southeast-1"],
+        },
+        healthCheckTags: [{ key: "Name", value: `loveiq-${cfg.stage}-site` }],
+      });
+      new cloudwatch.Metric({
+        namespace: "AWS/Route53",
+        metricName: "HealthCheckStatus",
+        statistic: "Minimum",
+        period: Duration.minutes(1),
+        dimensionsMap: { HealthCheckId: health.attrHealthCheckId },
+      })
+        .createAlarm(this, "SiteDown", {
+          threshold: 1,
+          comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+          evaluationPeriods: 3,
+          datapointsToAlarm: 3,
+          treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+          alarmDescription: `loveiq ${cfg.stage}: https://${canonical}/api/health failing from outside for 3 min`,
+        })
+        .addAlarmAction(new cwActions.SnsAction(topic));
+    }
 
     new CfnOutput(this, "SiteDomainName", { value: this.site.distributionDomainName });
     new CfnOutput(this, "SiteDistributionId", { value: this.site.distributionId });

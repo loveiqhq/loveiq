@@ -20,11 +20,11 @@ The page also refuses to sell while the survey is closed or `survey_submissions`
 
 ## Change the price
 
-1. Set `PAY_TO_START_PRICE_CENTS` on the Vercel project (cents, 500 to 9900; unset is 2999, EUR
+1. Set `PAY_TO_START_PRICE_CENTS` in AWS SSM Parameter Store (`/loveiq/prod/app/PAY_TO_START_PRICE_CENTS`), then run "Deploy (AWS)" (cents, 500 to 9900; unset is 2999, EUR
    29.99). A value outside the range is ignored (EUR 29.99 is charged) and alerts #ops
    (`pts_price_setting_invalid`). The setting is the full report's: the initial report's EUR
    1.99 is below its range and fixed in `features/pay-to-start/logic/offer.ts`, a code change.
-2. Redeploy: Vercel applies an environment change to new deployments only.
+2. Redeploy: an environment change reaches new deployments only (set it in Parameter Store, then run "Deploy (AWS)"; see `docs/runbooks/SECURITY.md`).
 3. The ad's copy must say the same price (the search ad names it).
 
 Every price on the page, Stripe's line item and the confirmation email follow the setting. A
@@ -39,9 +39,9 @@ test is read per price.
   this journey throws on its sessions, completed or merely expired, and posts "webhook
   processing failed" to #ops on every retry. So the `staging` branch must carry this code,
   and staging's database its migrations, before any test checkout.
-- **Locally**: `vercel env pull` the staging project's environment (never production's), point
-  the Slack webhooks and `RESEND_BASE_URL` at a local capture if you want to read what would be
-  sent, and pay with `4242 4242 4242 4242`; 3-D Secure with `4000 0025 0000 3155`; a dispute
+- **Locally**: use staging's values from Parameter Store `/loveiq/staging/app/` (never production's), point
+  the Slack webhooks at a local capture and leave the SES keys unset (each send path then skips
+  its email), and pay with `4242 4242 4242 4242`; 3-D Secure with `4000 0025 0000 3155`; a dispute
   with `4000 0000 0000 0259`. Use Chrome: Safari refuses the `Secure` `__Host-` cookies a
   local production build sets over http.
 - **Use an `@loveiq.org` email** at Stripe: staging sends real email and Slack, and a team

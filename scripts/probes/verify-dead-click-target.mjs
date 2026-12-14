@@ -65,7 +65,7 @@ for (const name of DEVICE_NAMES) {
     // The cookie banner owns the pixels of anything near the bottom edge, so a
     // covered-by test would blame it for every low element on a first visit.
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 4000 })
       .catch(() => {});

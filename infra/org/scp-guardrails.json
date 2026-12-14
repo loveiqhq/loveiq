@@ -9,22 +9,31 @@
         "cloudtrail:DeleteTrail",
         "cloudtrail:PutEventSelectors",
         "cloudtrail:PutInsightSelectors",
+        "cloudtrail:StopEventDataStoreIngestion",
         "cloudtrail:StopLogging",
         "cloudtrail:UpdateTrail",
+        "guardduty:ArchiveFindings",
         "guardduty:CreateFilter",
+        "guardduty:CreateIPSet",
+        "guardduty:CreateThreatIntelSet",
         "guardduty:DeleteDetector",
+        "guardduty:DeleteIPSet",
         "guardduty:DeleteMembers",
         "guardduty:DeletePublishingDestination",
+        "guardduty:DeleteThreatIntelSet",
         "guardduty:DisassociateFromAdministratorAccount",
         "guardduty:DisassociateFromMasterAccount",
         "guardduty:UpdateDetector",
         "guardduty:UpdateFilter",
-        "guardduty:UpdateMalwareScanSettings"
+        "guardduty:UpdateFindingsFeedback",
+        "guardduty:UpdateIPSet",
+        "guardduty:UpdateMalwareScanSettings",
+        "guardduty:UpdateThreatIntelSet"
       ],
       "Resource": "*",
       "Condition": {
         "ArnNotLike": {
-          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*"
+          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*"
         }
       }
     },
@@ -41,7 +50,7 @@
       "Resource": "*",
       "Condition": {
         "ArnNotLike": {
-          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*"
+          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*"
         }
       }
     },
@@ -68,7 +77,25 @@
       "Resource": "*",
       "Condition": {
         "ArnNotLike": {
-          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*"
+          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*"
+        }
+      }
+    },
+    {
+      "Sid": "CdkRolesCannotBeForged",
+      "Effect": "Deny",
+      "Action": [
+        "iam:AttachRolePolicy",
+        "iam:CreateRole",
+        "iam:PutRolePolicy",
+        "iam:TagRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:UpdateRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/cdk-hnb659fds-*",
+      "Condition": {
+        "ArnNotLike": {
+          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*"
         }
       }
     },
@@ -80,7 +107,7 @@
       "Condition": {
         "ArnNotLike": {
           "aws:PrincipalArn": [
-            "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*",
+            "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*",
             "arn:aws:iam::*:role/cdk-hnb659fds-cfn-exec-role-*"
           ]
         }
@@ -107,7 +134,7 @@
       "Resource": ["arn:aws:s3:::loveiq-db-backups-*", "arn:aws:s3:::loveiq-db-backups-*/*"],
       "Condition": {
         "ArnNotLike": {
-          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSAdministratorAccess*"
+          "aws:PrincipalArn": "arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_AdministratorAccess_*"
         }
       }
     }

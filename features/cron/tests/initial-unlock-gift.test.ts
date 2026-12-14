@@ -22,10 +22,9 @@ vi.mock("@shared/emails/unsubscribe-token", async (importOriginal) => ({
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: mockResendSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockResendSend } }),
 }));
 vi.mock("@shared/observability/slack", () => ({
   notifySlack: (...args: unknown[]) => mockNotifySlack(...args),
@@ -46,18 +45,11 @@ vi.mock("@features/attribution/server/journey-message", () => ({
 
 import { GET } from "@/app/api/cron/initial-unlock-gift/route";
 import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
-import { assignInitialGiftArm } from "@shared/experiments/initialGiftArm";
 
 const ORIGINAL_ENV = { ...process.env };
 const TOKEN = "rpt_AbCdEfGhIjKlMnOpQrSt";
 
-const GIFT_ID = firstReportOn("gift");
-const HOLDOUT_ID = firstReportOn("holdout");
-
-function firstReportOn(arm: "gift" | "holdout"): number {
-  for (let id = 100; id < 1_000; id++) if (assignInitialGiftArm(id) === arm) return id;
-  throw new Error(`no report on ${arm}`);
-}
+const GIFT_ID = 101;
 
 function makeRequest(token?: string): Request {
   return new Request("https://example.test/api/cron/initial-unlock-gift", {
@@ -180,7 +172,8 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
     process.env = {
       ...ORIGINAL_ENV,
       CRON_SECRET: "test-cron-secret",
-      RESEND_API_KEY: "re_test_key",
+      SES_ACCESS_KEY_ID: "test",
+      SES_SECRET_ACCESS_KEY: "test",
       SUPABASE_URL: "https://test.supabase.co",
       SUPABASE_SERVICE_ROLE_KEY: "service-key",
       NEXT_PUBLIC_SITE_URL: "https://test.loveiq.org",
@@ -273,11 +266,31 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
       );
       expect(sent.html).toContain("Why unlock your");
       expect(sent.html).toContain("Or paste this link into your browser");
+      expect(sent.text).toContain("for free (worth €1.99), including your Core Archetype");
       expect(sent.text).toContain(`utm_campaign=initial_gift`);
       expect(sent.tags).toEqual([
+        { name: "template", value: "initial_gift" },
         { name: "stage", value: "initial_gift" },
         { name: "sub", value: String(GIFT_ID + 1000) },
       ]);
+    } finally {
+      mockSwitchOn.mockImplementation(async () => false);
+    }
+  });
+
+  it("says the redesigned I3 is worth no €1.99 while Choose your price is on", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "i3");
+    __resetSystemFlagsCacheForTests({
+      initial_unlock_gift_email: true,
+      report_gate_choose_price: true,
+    });
+    try {
+      routeFetches({ candidates: [candidate(GIFT_ID)] });
+      const body = await (await GET(makeRequest("test-cron-secret"))).json();
+      expect(body.summary).toEqual(expect.objectContaining({ gifted: 1, failed: 0 }));
+      const sent = mockResendSend.mock.calls[0]![0];
+      expect(sent.text).toContain("for free, including your Core Archetype. No payment, no catch.");
+      for (const part of [sent.subject, sent.html, sent.text]) expect(part).not.toContain("1.99");
     } finally {
       mockSwitchOn.mockImplementation(async () => false);
     }
@@ -288,7 +301,7 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
 
     const res = await GET(makeRequest("test-cron-secret"));
     const body = await res.json();
-    expect(body.summary).toEqual(expect.objectContaining({ gifted: 1, heldOut: 0, failed: 0 }));
+    expect(body.summary).toEqual(expect.objectContaining({ gifted: 1, failed: 0 }));
 
     expect(calls.armWrites).toHaveLength(1);
     expect(calls.armWrites[0]!.url).toContain(`id=eq.${GIFT_ID}&initial_gift_arm=is.null`);
@@ -316,6 +329,7 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
       `/report/${TOKEN}?from=email&utm_source=email&utm_medium=nurture&utm_campaign=initial_gift`
     );
     expect(sent.tags).toEqual([
+      { name: "template", value: "initial_gift" },
       { name: "stage", value: "initial_gift" },
       { name: "sub", value: String(GIFT_ID + 1000) },
     ]);
@@ -376,16 +390,17 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
     expect(mockNotifySlack).not.toHaveBeenCalled();
   });
 
-  it("holds a report on the holdout arm out: its arm, and nothing else", async () => {
-    const calls = routeFetches({ candidates: [candidate(HOLDOUT_ID)] });
+  // The 20% holdout ended on 7 Dec 2026 (registry #9): every report gets the gift, these
+  // four included, which the old draw (salt initial_gift_2026_10) held out.
+  it.each([2, 3, 19, 20])("gifts report %i, as every report now", async (id) => {
+    const calls = routeFetches({ candidates: [candidate(id)] });
 
     const res = await GET(makeRequest("test-cron-secret"));
     const body = await res.json();
-    expect(body.summary).toEqual(expect.objectContaining({ gifted: 0, heldOut: 1 }));
-    expect(calls.armWrites.map((w) => w.body)).toEqual([{ initial_gift_arm: "holdout" }]);
-    expect(calls.grants).toHaveLength(0);
-    expect(mockResendSend).not.toHaveBeenCalled();
-    expect(mockRefreshJourneyDetail).not.toHaveBeenCalled();
+    expect(body.summary).toEqual(expect.objectContaining({ gifted: 1 }));
+    expect(body.summary).not.toHaveProperty("heldOut");
+    expect(calls.armWrites.map((w) => w.body)).toEqual([{ initial_gift_arm: "gift" }]);
+    expect(calls.grants).toHaveLength(1);
   });
 
   it.each([

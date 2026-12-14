@@ -2,10 +2,9 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const send = vi.fn();
-vi.mock("resend", () => ({
-  Resend: vi.fn().mockImplementation(function () {
-    return { emails: { send } };
-  }),
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send } }),
 }));
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: vi.fn(),
@@ -47,7 +46,8 @@ import {
 import { addMessages } from "@features/mira/server/store";
 
 process.env.UNSUBSCRIBE_SECRET = "test-secret-for-mira-nudges-0123456789";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 process.env.NEXT_PUBLIC_SITE_URL = "https://staging.loveiq.org";
 
 const USER_ID = "11111111-2222-4333-8444-555555555555";
@@ -214,6 +214,7 @@ describe("the email", () => {
 
   it("shows an inbox preview only a neutral, hidden line, never the body", () => {
     const firstText = e.html
+      .replace(/<head>[\s\S]*?<\/head>/, "") // the shell's fonts and colours, never shown
       .replace(/<[^>]+>/g, "\n")
       .split("\n")
       .map((s) => s.trim())
@@ -223,7 +224,7 @@ describe("the email", () => {
   });
 
   it("is signed by Applied Psychometrics, not LoveIQ", () => {
-    expect(e.html).toContain(">Applied Psychometrics</p>");
+    expect(e.html).toContain(">Applied Psychometrics</div>"); // under Mira's name, at the top
     expect(e.html).not.toContain("LoveIQ");
   });
 
@@ -239,6 +240,7 @@ describe("runNudges", () => {
   let users: NudgeUser[];
   let nudges: Row[];
   let crisis: Array<{ id: number }>;
+  let checks: Array<{ scale: string; answers: number[] }>;
   let lastSaid: string;
   let claims: Map<string, string>;
   let inserted: Array<Record<string, unknown>>;
@@ -256,6 +258,7 @@ describe("runNudges", () => {
     users = [user()];
     nudges = [];
     crisis = [];
+    checks = [];
     lastSaid = "2026-11-23T18:00:00Z"; // Monday 19:00 Berlin: yesterday, 13 h before
     claims = new Map();
     inserted = [];
@@ -278,6 +281,7 @@ describe("runNudges", () => {
         return json(found.slice(0, 1));
       }
       if (path.startsWith("/rest/v1/mira_event?")) return json(crisis);
+      if (path.startsWith("/rest/v1/mira_check?")) return json(checks);
       if (path.startsWith("/rest/v1/mira_message?select=created_at"))
         return json([{ created_at: lastSaid }]);
       if (path.startsWith("/rest/v1/mira_chat?")) return json([{ id: CHAT_ID }]);
@@ -329,7 +333,10 @@ describe("runNudges", () => {
     expect(mail.headers["List-Unsubscribe"]).toContain("/api/mira/nudges/unsubscribe?t=");
     expect(mail.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     // The row id rides along, so the Resend webhook can record delivery and the first open.
-    expect(mail.tags).toEqual([{ name: "mira_nudge", value: expect.stringMatching(/^aaaaaaaa-/) }]);
+    expect(mail.tags).toEqual([
+      { name: "template", value: "mira_nudge" },
+      { name: "mira_nudge", value: expect.stringMatching(/^aaaaaaaa-/) },
+    ]);
     // Email links never point at staging (getEmailSiteUrl), only at the live site.
     expect(mail.html).toMatch(/https:\/\/www\.loveiq\.org\/api\/mira\/nudge\?t=/);
     // Marked sent first, then the chat copy's id.
@@ -363,6 +370,25 @@ describe("runNudges", () => {
     lastSaid = "2026-11-24T05:00:00Z";
     expect((await runNudges(TUESDAY_0810)).skipped.chatting).toBe(1);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("keeps the same 14 days' quiet after the mood check's question 9 opened the support lines", async () => {
+    // Read from the person's own results (the panel's event carries no account).
+    checks = [{ scale: "phq9", answers: [0, 0, 0, 0, 0, 0, 0, 0, 1] }];
+    expect((await runNudges(TUESDAY_0810)).skipped["recent-crisis"]).toBe(1);
+    const read = vi
+      .mocked(supabaseFetch)
+      .mock.calls.map(([p]) => String(p))
+      .find((p) => p.startsWith("/rest/v1/mira_check?"))!;
+    expect(read).toContain(`user_id=eq.${USER_ID}&`);
+    expect(decodeURIComponent(read)).toContain("created_at=gte.2026-11-10T07:10:00.000Z");
+    expect(send).not.toHaveBeenCalled();
+    // A high total without that answer is the professional step, not a crisis.
+    checks = [
+      { scale: "phq9", answers: [3, 3, 3, 3, 3, 3, 3, 3, 0] },
+      { scale: "gad7", answers: [3, 3, 3, 3, 3, 3, 3] },
+    ];
+    expect((await runNudges(TUESDAY_0810)).sent).toBe(1);
   });
 
   it("sends nothing when the model declines", async () => {

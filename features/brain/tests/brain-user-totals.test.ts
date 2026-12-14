@@ -642,7 +642,7 @@ describe("the other measures: traits, emails and answers", () => {
     expect(text).not.toContain("most from");
   });
 
-  it("says when Resend's record starts, and when it could not be read", () => {
+  it("says when the email record starts, and when it could not be read", () => {
     const people = many(10);
     const d = { counts: { "email.sent": 4 }, recordedFrom: "2026-09-14" };
     expect(renderEmails(req({ since: "2026-08-01", until: "2026-08-31" }), people, d)).toContain(

@@ -76,7 +76,7 @@ const MATRIX = [
 
 /** Third-party noise that says nothing about the report. */
 const IGNORED_CONSOLE = [
-  /googletagmanager|clarity\.ms|cookieyes|trustpilot|hotjar|posthog|doubleclick|google-analytics/i,
+  /googletagmanager|clarity\.ms|trustpilot|hotjar|posthog|doubleclick|google-analytics/i,
   /Content Security Policy/i,
   /favicon/i,
   /website URL has changed|registered URL on your CookieYes/i,
@@ -183,10 +183,7 @@ async function waitForReportContent(page, timeout = 90_000) {
 
 /** Does the consent banner sit on top of the thing we need the reader to tap? */
 const CONSENT_OVERLAP = () => {
-  const banner =
-    document.querySelector(
-      ".cky-consent-container, .cky-modal, #cookieyes, [class*='cky-consent']"
-    ) ?? null;
+  const banner = document.querySelector("[data-consent-banner]") ?? null;
   if (!banner) return { present: false };
   const b = banner.getBoundingClientRect();
   if (b.width === 0 || b.height === 0) return { present: false };
@@ -348,11 +345,9 @@ async function runDevice(browser, deviceName, engine) {
 
     if (process.env.SYNTHETIC === "1") {
       await page.evaluate(() => {
-        document
-          .querySelectorAll(".cky-consent-container, [class*='cky-consent']")
-          .forEach((n) => n.remove());
+        document.querySelectorAll("[data-consent-banner]").forEach((n) => n.remove());
         const b = document.createElement("div");
-        b.className = "cky-consent-container";
+        b.setAttribute("data-consent-banner", "");
         b.style.cssText =
           "position:fixed;left:0;right:0;bottom:0;height:316px;z-index:9999999;background:#111;pointer-events:auto";
         document.body.appendChild(b);
@@ -385,7 +380,7 @@ async function runDevice(browser, deviceName, engine) {
           blockedByConsent: !!(
             top &&
             top.closest &&
-            top.closest("[class^='cky-'], [class*=' cky-']")
+            top.closest("[data-consent-banner], [data-consent-dialog]")
           ),
           size: { w: Math.round(r.width), h: Math.round(r.height) },
         };
@@ -411,7 +406,7 @@ async function runDevice(browser, deviceName, engine) {
     // Measured above, now dismissed: leaving it up would fail every device on the
     // same known defect and hide everything downstream of it.
     result.notes.consentAccepted = await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 6000 })
       .then(() => true)

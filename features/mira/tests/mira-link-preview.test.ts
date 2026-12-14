@@ -12,14 +12,26 @@ import { metadata as privacy } from "@/app/mira/privacy/page";
 import { metadata as settings } from "@/app/mira/settings/page";
 import { metadata as start } from "@/app/mira/start/page";
 import { metadata as guide } from "@/app/mira/guide/page";
+import { metadata as journalReminder } from "@/app/mira/journal/reminder/page";
+import { metadata as sessionStop } from "@/app/mira/session/stop/page";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 const TITLE = "Mira, your AI coach for body confidence in sex | LoveIQ";
 const DESCRIPTION =
-  "Talk privately with Mira, LoveIQ's AI coach for body confidence in sex. Free beta, no account needed to start.";
+  "Talk privately with Mira, LoveIQ's AI coach for body confidence in sex, grounded in published sex research. Free beta, no account needed to start.";
 
 // Until 21 Nov 2026 Mira's pages inherited the home page's preview: the assessment's title, and
 // the home page as og:url and canonical.
+// Round 4 (R4-UXA-6): the two reminder-email pages were "Email preferences" (the journal's) and
+// "Reminder emails" (the session's): a screen reader announces the title first, so the same kind
+// of page was named two ways.
+describe("the reminder-email pages", () => {
+  it("share one name", () => {
+    expect(journalReminder.title).toBe("Reminder emails | LoveIQ");
+    expect(sessionStop.title).toBe(journalReminder.title);
+  });
+});
+
 describe("Mira's link previews", () => {
   it("gives /mira its own title, description, address, image and card", () => {
     expect(chat.title).toBe(TITLE);
@@ -40,6 +52,14 @@ describe("Mira's link previews", () => {
     });
   });
 
+  // Sign-up and privacy say what they are: "no account needed" was wrong on the sign-up page
+  // (2 Dec 2026 audit).
+  const OWN: Record<string, string> = {
+    "/mira/start":
+      "Create a free account to keep your chats with Mira, LoveIQ's AI coach for body confidence in sex.",
+    "/mira/privacy":
+      "How Mira, LoveIQ's AI coach for body confidence in sex, handles what you share with her.",
+  };
   it.each([
     ["/mira", chat],
     ["/mira/start", start],
@@ -49,15 +69,17 @@ describe("Mira's link previews", () => {
     ["/mira/nudges", nudges],
     ["/mira/privacy", privacy],
   ] as Array<[string, Metadata]>)(
-    "%s names its own address, keeps Mira's image and stays out of search",
+    "%s names its own address, keeps Mira's image, and only the chat is in search",
     (path, m) => {
       expect(m.alternates?.canonical).toBe(`${SITE}${path}`);
       expect(m.openGraph?.url).toBe(`${SITE}${path}`);
       expect(m.openGraph?.images).toEqual([
         { url: "/mira/opengraph-image", width: 1200, height: 630, alt },
       ]);
-      expect(m.description).toBe(DESCRIPTION);
-      expect(m.robots).toEqual({ index: false, follow: false });
+      expect(m.description).toBe(OWN[path] ?? DESCRIPTION);
+      expect(m.robots).toEqual(
+        path === "/mira" ? { index: true, follow: true } : { index: false, follow: false }
+      );
     }
   );
 });
@@ -71,7 +93,7 @@ describe("pages with a preview of their own", () => {
     expect(guide.openGraph?.images).toEqual([
       { url: "/mira/opengraph-image", width: 1200, height: 630, alt },
     ]);
-    expect(guide.robots).toEqual({ index: false, follow: false });
+    expect(guide.robots).toEqual({ index: true, follow: true });
   });
 
   it("titles the sign-up and privacy previews after their pages", () => {

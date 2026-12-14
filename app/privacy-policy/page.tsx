@@ -1,16 +1,14 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import WNavSection from "@features/landing/ui/white/WNavSection";
 import WFooterSection from "@features/landing/ui/white/WFooterSection";
+import { pageMetadata } from "@shared/seo/page-metadata";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
-
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
+  path: "/privacy-policy",
   title: "Privacy Policy | LoveIQ",
   description: "LoveIQ Privacy Policy - How we collect, use, and protect your personal data.",
-  alternates: {
-    canonical: `${siteUrl}/privacy-policy`,
-  },
-};
+});
 
 export default function PrivacyPolicyPage() {
   return (
@@ -135,6 +133,10 @@ export default function PrivacyPolicyPage() {
                   conversations&quot; is on
                 </li>
                 <li>
+                  Without an account, the chat Mira keeps once you agree to it, with a random id
+                  from your browser
+                </li>
+                <li>
                   Your LoveIQ test result, only if you choose to let Mira use it to tailor your
                   coaching
                 </li>
@@ -163,12 +165,12 @@ export default function PrivacyPolicyPage() {
                 good on that account or in that browser, turns her emails off and deletes the chats
                 saved in that account. In a browser without an account, the chat there is cleared.
                 Everything about Mira, including who receives what, is in{" "}
-                <a
+                <Link
                   href="/mira/privacy"
                   className="text-[#C2410C] underline hover:text-[#fe6839] transition-colors"
                 >
                   How Mira handles your data
-                </a>
+                </Link>
                 .
               </p>
 
@@ -286,13 +288,25 @@ export default function PrivacyPolicyPage() {
 
               <h3 className="text-gray-900 font-medium mb-2">7.1 Infrastructure and hosting</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
-                <li>Vercel Inc. (USA / EU) - application hosting and edge delivery</li>
                 <li>
-                  Supabase Inc. - managed Postgres database and authentication backend. Our database
-                  is hosted in Zurich, Switzerland, for which the European Commission has issued an
-                  adequacy decision.
+                  Amazon Web Services EMEA SARL (Luxembourg) - hosting of our website, our database
+                  and sign-in, file storage and server logs, in Frankfurt, Germany. It also hosts
+                  our short-lived counters there, for example against abuse and duplicate emails.
+                  Our pages reach you through Amazon CloudFront, from its location nearest to you.
+                  Amazon Web Services belongs to a US group: EU-US Data Privacy Framework and EU
+                  Standard Contractual Clauses.
                 </li>
-                <li>Upstash Inc. (USA / EU) - Redis-compatible key-value store (rate-limiting)</li>
+                <li>
+                  Supabase Inc. and Vercel Inc. - our database and hosting until 4 December 2026. On
+                  6 December 2026 we deleted our database at Supabase and our website at Vercel,
+                  with the encrypted backups Vercel stored. We keep a final encrypted copy of that
+                  database in our own backup storage at Amazon Web Services in Frankfurt. Like our
+                  other backups, it is deleted within 30 days (section 9).
+                </li>
+                <li>
+                  Upstash Inc. (USA / EU) - kept our short-lived counters until 6 December 2026. We
+                  deleted our databases there that day.
+                </li>
               </ul>
 
               <h3 className="text-gray-900 font-medium mb-2">7.2 Payments</h3>
@@ -304,26 +318,33 @@ export default function PrivacyPolicyPage() {
 
               <h3 className="text-gray-900 font-medium mb-2">7.3 Email delivery</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
-                <li>Resend Inc. (USA) - transactional and marketing email delivery</li>
+                <li>
+                  Amazon Web Services EMEA SARL (Luxembourg) - sends our emails with Amazon Simple
+                  Email Service (SES), in Frankfurt, Germany. The same safeguards as in 7.1 apply.
+                </li>
+                <li>
+                  Resend Inc. (USA) - sent our emails until 5 December 2026. We closed that account
+                  on 6 December 2026.
+                </li>
               </ul>
               <p className="mb-4">
-                Our emails contain a small tracking image, and their links pass through Resend
-                before they reach our website. When you open one of our emails with images on, or
-                click one of its links, Resend records it. It also records your IP address and
-                details of your device and email app. For the emails about your report, we keep our
-                own record of each email too. It says whether the email was delivered, opened and
-                clicked, and when, and it is linked to your survey submission. Our record does not
-                include your IP address, your device or which link you clicked. We use it to see
-                which emails are useful and to make them better. Our legal basis is our legitimate
-                interest (Art. 6(1)(f) GDPR). Mira&apos;s daily emails come with a free Mira
-                account, at most one a day; you can pause or stop them with the link in each email
-                or in Mira&apos;s settings. For them we record the same way whether each email was
-                delivered and first opened, linked to your Mira account, to see which kinds of email
-                help. Some email apps load images by themselves, so an email can count as opened
-                without being read. To avoid tracking, turn off image loading in your email app. You
-                can also visit our website directly instead of clicking a link, or unsubscribe with
-                the link in our emails. You may object under Art. 21 GDPR using the contact details
-                in section 1.
+                Our emails contain a small tracking image, and their links pass through an Amazon
+                tracking address before they reach our website. When you open one of our emails with
+                images on, or click one of its links, Amazon SES records it. It also records your IP
+                address and details of your device and email app. For the emails about your report,
+                we keep our own record of each email too. It says whether the email was delivered,
+                opened and clicked, and when, and it is linked to your survey submission. Our record
+                does not include your IP address, your device or which link you clicked. We use it
+                to see which emails are useful and to make them better. Our legal basis is our
+                legitimate interest (Art. 6(1)(f) GDPR). Mira&apos;s daily emails come with a free
+                Mira account, at most one a day; you can stop them with the link in each email or in
+                Mira&apos;s settings, and pause them or get fewer after signing in from that link.
+                For them we record the same way whether each email was delivered and first opened,
+                linked to your Mira account, to see which kinds of email help. Some email apps load
+                images by themselves, so an email can count as opened without being read. To avoid
+                tracking, turn off image loading in your email app. You can also visit our website
+                directly instead of clicking a link, or unsubscribe with the link in our emails. You
+                may object under Art. 21 GDPR using the contact details in section 1.
               </p>
               <p className="mb-4">
                 If you do not unlock your full report, we may email you once to ask why, usually a
@@ -390,7 +411,11 @@ export default function PrivacyPolicyPage() {
               <h3 className="text-gray-900 font-medium mb-2">7.6 Consent management</h3>
               <ul className="list-disc list-inside mb-4 space-y-1">
                 <li>
-                  CookieYes Ltd. (UK) - cookie consent storage and proof-of-consent (Art. 7(1) GDPR)
+                  Our own cookie banner, with no outside provider. Your choice is kept in a cookie
+                  on your device (<code>cookieyes-consent</code>, 12 months) and, as proof of
+                  consent (Art. 7(1) and Art. 6(1)(c) GDPR), in our own database: a random ID, what
+                  you chose, the banner version, the date and time, your country and the first part
+                  of the page address. No IP address.
                 </li>
               </ul>
 
@@ -475,9 +500,8 @@ export default function PrivacyPolicyPage() {
               </p>
               <ul className="list-disc list-inside space-y-1">
                 <li>
-                  Adequacy decisions of the European Commission, for example for Switzerland (where
-                  our database is), the United Kingdom, and US companies certified under the EU-US
-                  Data Privacy Framework
+                  Adequacy decisions of the European Commission, for example for the United Kingdom
+                  and US companies certified under the EU-US Data Privacy Framework
                 </li>
                 <li>EU Standard Contractual Clauses</li>
                 <li>Additional technical and organizational safeguards</li>
@@ -500,11 +524,12 @@ export default function PrivacyPolicyPage() {
                 your request in Slack.
               </p>
               <p className="mb-4">
-                Mira: without an account, your chat stays in your browser. With an account, Mira
-                saves your chats while &quot;Remember our conversations&quot; is on. If you turn it
-                off, she stops saving new chats. Saved chats stay until you delete them or your
-                account, and at most 12 months after the last message you wrote. Body check answers
-                stay until you delete your Mira account.
+                Mira: without an account, your chat stays in your browser and, once you agree to it,
+                Mira keeps it too, until you delete it on the chat page and at most 12 months after
+                its last message. With an account, Mira saves your chats while &quot;Remember our
+                conversations&quot; is on. If you turn it off, she stops saving new chats. Saved
+                chats stay until you delete them or your account, and at most 12 months after the
+                last message you wrote. Body check answers stay until you delete your Mira account.
               </p>
               <p>
                 Mira&apos;s log of labels, ratings, feedback and the text of replies you let us read

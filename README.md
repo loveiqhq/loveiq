@@ -11,8 +11,8 @@ Marketing site and survey platform for LoveIQ, a relationship intelligence produ
 - Next.js App Router
 - React + TypeScript
 - Tailwind CSS + CSS custom properties
-- Supabase for data, auth, and rate-limit persistence
-- Resend for transactional email
+- PostgreSQL on AWS RDS for data (behind PostgREST and Supabase Auth, self-hosted), Redis on the host for rate limits
+- Amazon SES for email (Resend until 5 Dec 2026)
 - Vitest + Playwright for test coverage
 
 Exact pinned versions live in [docs/versions.md](docs/versions.md).

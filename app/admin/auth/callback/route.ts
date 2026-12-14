@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import {
   ADMIN_TEAM_EMAIL,
   createAdminAuthClient as createCallbackClient,
@@ -18,7 +19,7 @@ import { ADMIN_HOME, safeAdminNext } from "@shared/url/admin-next";
  * sessions are the teammates'.
  */
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams, origin } = publicUrl(request);
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type");
 

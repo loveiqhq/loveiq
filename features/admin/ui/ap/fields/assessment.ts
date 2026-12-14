@@ -8,10 +8,13 @@ import {
   AI_HOST,
   EMAIL_HOST,
   inHogql,
+  notRedirected,
   OWN_HOST,
   SEARCH_HOST,
   SOCIAL_HOST,
 } from "@features/admin/server/ap/referrers";
+
+import { REAL_PAGE_LOADS_NOTE } from "@shared/http/bot-user-agent";
 
 import type { FieldDef, FieldRegistry, FieldTable } from "./types";
 
@@ -42,6 +45,7 @@ const VISITORS = String.raw`visitors as (
     from funnel_event
    where event_type = 'unique_visitor' and coalesce(landing_variant, '') <> 'pay_to_start' and day between :from and :to
      and coalesce(lower(trim(utm_source)), '') not in (${PROBES})
+     and ${notRedirected()}
 )`;
 
 const SALES = String.raw`sales as (
@@ -69,28 +73,37 @@ const SPEND = String.raw`spend as (
 
 /** What each finisher did next, up to today. */
 const FOLLOWED = String.raw`followed as (
-  -- What each finisher did next, up to today.
-  select f.id,
-         -- a visit to their report (bots and the team left out)
-         exists (select 1 from personal_report pr
-                   join report_session rs on rs.personal_report_id = pr.id
-                  where pr.survey_submission_id = f.id
-                    and not exists (select 1 from ap_team_user t
-                                     where t.id = rs.user_id)
-                    and coalesce(rs.user_agent, '') !~* ${BOTS}) as visited,
-         -- the paywall seen or clicked, or a checkout opened
-         exists (select 1 from report_price_quote q
-                  where q.survey_submission_id = f.id
-                    and (q.paywall_reached_at is not null or q.checkout_started_at is not null))
-           or exists (select 1 from analytics_event a
-                       where a.survey_submission_id = f.id and a.event_type = 'paywall_initiated'
-                         and coalesce(a.metadata->>'source', '') <> 'offer_link') as at_paywall,
-         -- a payment for their report: paid, over €0, not a test payment
-         exists (select 1 from personal_report pr
-                   join payment p on p.personal_report_id = pr.id
-                  where pr.survey_submission_id = f.id and p.status = 'succeeded'
-                    and not coalesce(p.is_test, false) and p.amount > 0) as paid
-    from finishers f
+  -- What each finisher did next, up to today: the paywall clicked, a checkout opened, or the
+  -- paywall seen with a sign of a reader. Since 18 Sep 2026 every reader's visit is recorded, so
+  -- a paywall seen with no visit, click, checkout or payment is Google's ad crawler's (AdsBot
+  -- opens report links), as the page reads it.
+  select id, visited, paid,
+         clicked or checkout
+           or (seen and (visited or paid
+                         or finished_at < timestamptz '2026-09-18 00:00 Europe/Berlin')) as at_paywall
+    from (select f.id, f.finished_at,
+                 -- a visit to their report (bots and the team left out)
+                 exists (select 1 from personal_report pr
+                           join report_session rs on rs.personal_report_id = pr.id
+                          where pr.survey_submission_id = f.id
+                            and not exists (select 1 from ap_team_user t
+                                             where t.id = rs.user_id)
+                            and coalesce(rs.user_agent, '') !~* ${BOTS}) as visited,
+                 exists (select 1 from report_price_quote q
+                          where q.survey_submission_id = f.id
+                            and q.paywall_reached_at is not null) as seen,
+                 exists (select 1 from report_price_quote q
+                          where q.survey_submission_id = f.id
+                            and q.checkout_started_at is not null) as checkout,
+                 exists (select 1 from analytics_event a
+                          where a.survey_submission_id = f.id and a.event_type = 'paywall_initiated'
+                            and coalesce(a.metadata->>'source', '') <> 'offer_link') as clicked,
+                 -- a payment for their report: paid, over €0, not a test payment
+                 exists (select 1 from personal_report pr
+                           join payment p on p.personal_report_id = pr.id
+                          where pr.survey_submission_id = f.id and p.status = 'succeeded'
+                            and not coalesce(p.is_test, false) and p.amount > 0) as paid
+            from finishers f) x
 )`;
 
 /** Survey starts: the runs of the survey begun in the period that answered a question. */
@@ -164,13 +177,15 @@ tagged as (
   select case when coalesce(trim(utm_source), '') = '' then 'untagged'
               when lower(trim(utm_source)) = 'google' then 'Google Ads'
               when lower(trim(utm_source)) in (${AI}) then 'AI assistants'
-              when lower(trim(utm_source)) in ('email', 'newsletter', 'nurture', 'resend') then 'Email'
+              -- our own emails' links say loveiq_email (visitSource)
+              when lower(trim(utm_source)) in ('email', 'newsletter', 'nurture', 'resend', 'loveiq_email') then 'Email'
               when lower(trim(utm_source)) in (${SOCIAL}) then 'Social'
               else 'Referral' end as source,
          count(*) as visits
     from funnel_event
    where event_type = 'unique_visitor' and coalesce(landing_variant, '') <> 'pay_to_start' and day between :from and :to
      and coalesce(lower(trim(utm_source)), '') not in (${PROBES})
+     and ${notRedirected()}
    group by 1
 ),
 people as (
@@ -312,7 +327,34 @@ JOIN (SELECT person_id, min(timestamp) AS first_seen
        GROUP BY person_id) f ON f.person_id = v.pid`;
 
 /** The prices quoted in the period, per plan, price and arm, and what came of them. */
-const PRICES = String.raw`with quotes as (
+const PRICES = String.raw`with lists as (
+  -- Every change of a price list, as get_price_list_changes() holds it (a function a read-only
+  -- account may not run): Pricing 2.0, 2.1 and 2.x's end pinned, then each re-sync's.
+  select v.changed_at, v.arm, v.plan, v.starting_price
+    from (values
+      (timestamptz '2026-08-03 20:09:45+00', 'A', 'full_report', 9.99),
+      (timestamptz '2026-08-03 20:09:45+00', 'A', 'core', 19.99),
+      (timestamptz '2026-08-03 20:09:45+00', 'A', 'all_reports', 29.99),
+      (timestamptz '2026-08-03 20:09:45+00', 'B', 'full_report', 29.00),
+      (timestamptz '2026-08-03 20:09:45+00', 'B', 'core', 39.00),
+      (timestamptz '2026-08-03 20:09:45+00', 'B', 'all_reports', 49.00),
+      (timestamptz '2026-08-24 02:43:12+00', 'A', 'full_report', 39.99),
+      (timestamptz '2026-08-24 02:43:12+00', 'A', 'core', 49.99),
+      (timestamptz '2026-08-24 02:43:12+00', 'A', 'all_reports', 59.00),
+      (timestamptz '2026-08-31 10:09:20+00', 'A', 'full_report', 29.00),
+      (timestamptz '2026-08-31 10:09:20+00', 'A', 'core', 39.00),
+      (timestamptz '2026-08-31 10:09:20+00', 'A', 'all_reports', 49.00)
+    ) as v(changed_at, arm, plan, starting_price)
+  union all
+  select h.changed_at, h.new_experiment_group, h.plan, h.new_starting_price
+    from report_price_quote_arm_history h
+   where h.old_starting_price is not null
+     and (h.old_experiment_group, h.old_starting_price)
+         is distinct from (h.new_experiment_group, h.new_starting_price)
+   group by h.changed_at, h.new_experiment_group, h.plan, h.new_starting_price
+  having count(*) > 1
+),
+quotes as (
   -- The price quotes made in the period; the team's own and our probes left out, and the plans
   -- no longer on sale (Essentials from Pricing 2.0, Core from Pricing 3.0).
   select q.id, q.survey_submission_id as reader, q.plan, q.checkout_started_at,
@@ -329,6 +371,15 @@ const PRICES = String.raw`with quotes as (
      and coalesce(lower(trim(s.utm_tracker::jsonb->>'utm_medium')), '') <> 'probe'
      and not (q.plan = 'essentials' and q.created_date_time >= timestamptz '2026-08-03 20:09:45+00')
      and not (q.plan = 'core' and q.created_date_time >= timestamptz '2026-10-06 18:18:28.684862+00')
+     -- nor one Google's ad crawler made (in the request that records its report session), unless a
+     -- person's report session came after it: no one else saw its price
+     and not (exists (select 1 from report_session rs
+                       where rs.personal_report_id = q.personal_report_id and coalesce(rs.user_agent, '') ~* ${BOTS}
+                         and q.created_date_time between rs.started_at - interval '1 minute'
+                                                     and rs.started_at + interval '1 minute')
+              and not exists (select 1 from report_session h
+                               where h.personal_report_id = q.personal_report_id and h.started_at > q.created_date_time
+                                 and coalesce(h.user_agent, '') !~* ${BOTS}))
 ),
 priced as (
   select q.*,
@@ -339,7 +390,7 @@ priced as (
                                         and not coalesce(p.is_test, false) and p.amount > 0)
                         then coalesce(q.initial_price, q.current_price) end
               -- since, the price list of the quote's arm on the day it was made
-              else (select l.starting_price from get_price_list_changes() l
+              else (select l.starting_price from lists l
                      where l.arm = q.arm and l.plan = q.plan and l.changed_at <= q.created_date_time
                      order by l.changed_at desc limit 1) end as price,
          paid.n as payments, paid.revenue
@@ -381,7 +432,7 @@ const T_SUBS: FieldTable = {
   table: "survey_submission",
   columns: "status ('completed'), created_date_time, user_id, utm_tracker, duration_ms",
   filters:
-    "Period: created_date_time (the finish day). Source: utm_tracker (the person's first page). Device and tier: through their price quote (report_price_quote), else the survey's own steps. New or returning: posthog_session_id, through PostHog.",
+    "Period: created_date_time (the finish day). Source: utm_tracker (the person's first page). Device: through their price quote (report_price_quote), else the survey's own steps. Tier: through their price quote, else the country they gave in the survey. New or returning: posthog_session_id, through PostHog.",
   watch:
     "The team's own surveys (an @loveiq.org account, or one that used the team's test code) and our probes (tagged links) are left out.",
 };
@@ -400,6 +451,18 @@ const T_REPORT: FieldTable = {
   table: "personal_report",
   columns: "id, survey_submission_id",
   filters: "None of its own: it links a finished survey to its report.",
+};
+const T_GATE: FieldTable = {
+  source: "production",
+  table: "personal_report",
+  columns: "survey_submission_id, initial_gate_seen_at",
+  filters: "None of its own: the finisher's filters apply.",
+  watch:
+    "Stamped at the pre-unlock page's first view, from 27 Oct 2026. A reader who left during the guided tour before it has none until they come back.",
+};
+const T_PAID_PLAN: FieldTable = {
+  ...T_PAYMENT,
+  columns: `${T_PAYMENT.columns}, metadata (plan, journey)`,
 };
 const T_STEPS: FieldTable = {
   source: "production",
@@ -494,7 +557,7 @@ const T_QUOTES: FieldTable = {
   filters:
     "Period: created_date_time (the quote's day). Source: the finisher's utm_tracker. Device: device_type. Tier: country_tier. New or returning: can't split (the table is blank under it).",
   watch:
-    "A reader is quoted every plan on sale at once. The arm is the one the quote was dealt (report_price_quote_arm_history): later re-syncs moved unpaid quotes to newer lists.",
+    "A reader is quoted every plan on sale at once. The arm is the one the quote was dealt (report_price_quote_arm_history): later re-syncs moved unpaid quotes to newer lists. From 13 Dec 2026 a quote Google's ad crawler made (it opens report links) is left out unless the reader came back after it: 59 of 136 people quoted from 12 Nov to 11 Dec 2026 had only the crawler's.",
 };
 const T_QUOTE_SALES: FieldTable = {
   source: "production",
@@ -553,7 +616,7 @@ select (select count(*) from finishers) as submissions, (select n from visitors)
 
 const payCvr: FieldDef = {
   label: "Payment CVR",
-  what: "Of the surveys finished in the period, the share whose report was paid for so far. It shows how well the free report sells the paid one.",
+  what: "Of the surveys finished in the period, the share whose report was paid for so far, on the pre-unlock page or for the full report. It shows how well finished surveys turn into money.",
   good: "up",
   stat: "Share",
   per: "per finished survey",
@@ -563,14 +626,14 @@ const payCvr: FieldDef = {
     mult: "× 100",
   },
   caveat:
-    "It follows the period's finishers up to today, whenever they paid: a recent period has had less time to pay, so against the period before, that one is read as it stood at the same age. A payment in the period by someone who finished earlier is not in it (Revenue has it). Free unlocks (€0) and test payments are not payments.",
+    "It follows the period's finishers up to today, whenever they paid: a recent period has had less time to pay, so against the period before, that one is read as it stood at the same age. A payment in the period by someone who finished earlier is not in it (Revenue has it). Since 27 Oct 2026 most payments are made on the pre-unlock page, before the report opens: the journey's steps 6 and 9 split them. Free unlocks (€0: a €0 choice or the gift) and test payments are not payments. It counts finished surveys; the Payment page's Payment CVR counts people, each once however many surveys they finished, so the two can differ a little.",
   tables: [T_SUBS, T_REPORT, T_PAYMENT],
   query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
 select count(*) filter (where paid) as paid_so_far, count(*) as submissions,
        round(100.0 * count(*) filter (where paid) / nullif(count(*), 0), 2) as payment_cvr_pct
   from followed;`),
-  related: ["assessment.step-paid", "assessment.price-cvr", "assessment.revenue"],
+  related: ["assessment.step-paid-gate", "assessment.step-full", "assessment.revenue"],
 };
 
 const revenue: FieldDef = {
@@ -611,7 +674,7 @@ select (select eur from spend) as google_ads_spend, count(distinct survey_id) as
 
 const readers: FieldDef = {
   label: "Report open rate",
-  what: "Of the surveys finished in the period, the share whose report was opened. Nearly everyone opens it, so it is a health check of the report link and page.",
+  what: "Of the surveys finished in the period, the share whose report was opened. Since 27 Oct 2026 the pre-unlock page comes first and a reader it stops has not opened their report, so it is mostly the share who got past that page.",
   stat: "Share",
   per: "per finished survey",
   formula: {
@@ -620,7 +683,7 @@ const readers: FieldDef = {
     mult: "× 100",
   },
   caveat:
-    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
+    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is Google's ad crawler's (it opens report links), so it is no sign. A view of the pre-unlock page is not an open: the report opens once the reader unlocks it there (paying, choosing €0 or with the gift). Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
   tables: [T_SUBS, T_SESSIONS, T_QUOTE, T_CLICKS, T_PAYMENT],
   query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
@@ -697,7 +760,8 @@ export const fields: FieldRegistry = {
     per: "per visitor per day (a browser back on another day counts again)",
     formula: { num: "Browsers that loaded a page, each once a day" },
     caveat:
-      "A visitor who comes back on three days counts three times, so it is daily visits rather than people. Complete from 15 Jun 2026 (from 23 May only visitors who accepted cookies). Only the Google Ads source filter can split it; the device, tier and new-or-returning filters leave it blank.",
+      "A visitor who comes back on three days counts three times, so it is daily visits rather than people. Complete from 15 Jun 2026 (from 23 May only visitors who accepted cookies). Only the Google Ads source filter can split it; the device, tier and new-or-returning filters leave it blank. " +
+      REAL_PAGE_LOADS_NOTE,
     tables: [T_VISITS],
     query: sql(String.raw`with ${VISITORS}
 select n as visitors from visitors;`),
@@ -766,14 +830,14 @@ select sum(amount) as revenue, count(*) as payments,
   "assessment.open-rate": readers,
 
   // The journey, step by step (step 2 has no figure of its own).
-  "assessment.step-landing": {
-    label: "Landing page",
-    what: "Visitors in the period: the journey's first step. The landing page is Assessment A's own page, so step 2 has no figure of its own.",
+  "assessment.step-visits": {
+    label: "Site visits",
+    what: "Visits to any page of the site in the period, each browser once a day: the journey's first step. Not only the landing page: many visits begin on another page (the survey, a report, the glossary).",
     stat: "Count",
     per: "per visitor per day",
     formula: { num: "Browsers that loaded a page, each once a day" },
     caveat:
-      "Daily visits rather than people: a browser back on another day counts again. It is every visit to the site, not only to the landing page.",
+      "Daily visits rather than people: a browser back on another day counts again. The landing page is Assessment A's own page, so step 2 has no figure of its own.",
     tables: [T_VISITS],
     query: sql(String.raw`with ${VISITORS}
 select n as visitors from visitors;`),
@@ -802,7 +866,43 @@ select count(*) as starts from starts;`),
     tables: [T_SUBS],
     query: sql(String.raw`with ${FINISHERS}
 select count(*) as submissions from finishers;`),
-    related: ["assessment.submission-cvr", "assessment.step-opened"],
+    related: ["assessment.submission-cvr", "assessment.step-gate"],
+  },
+  "assessment.step-gate": {
+    label: "Saw the pre-unlock page",
+    what: "Of the surveys finished in the period, those whose reader saw the pre-unlock page, up to today: the page a reader meets after the survey, before their report (the €1.99 page from 27 Oct 2026, then Choose your price, for half the readers from 26 Nov and for everyone from 9 Dec 2026). Its share is of the submissions since 27 Oct 2026.",
+    stat: "Count",
+    per: "per finished survey",
+    formula: { num: "Finished surveys whose report showed the pre-unlock page (its first view)" },
+    caveat:
+      "Blank before 27 Oct 2026, when the page went on. A reader who left during the guided tour before the page is not here until they come back, and one who already held an unlock (bought on pay to start's page, say) never meets it.",
+    tables: [T_SUBS, T_GATE],
+    query: sql(String.raw`with ${FINISHERS}
+select count(*) filter (where (f.finished_at at time zone 'Europe/Berlin')::date >= '2026-10-27')
+         as submissions_since_27_oct,
+       count(*) filter (where pr.initial_gate_seen_at is not null) as saw_the_page
+  from finishers f
+  left join personal_report pr on pr.survey_submission_id = f.id;`),
+    related: ["assessment.step-paid-gate", "assessment.step-opened"],
+  },
+  "assessment.step-paid-gate": {
+    label: "Paid on the pre-unlock page",
+    what: "Of the surveys finished in the period, those whose reader paid on the pre-unlock page, up to today: €1.99, or a price they chose over €0. Its share is of those who saw the page.",
+    stat: "Count",
+    per: "per finished survey",
+    formula: { num: "Finished surveys with a pre-unlock payment over €0 (so far)" },
+    caveat:
+      "A €0 choice and the gift are not payments. A pre-unlock bought on pay to start's page (retired 27 Nov 2026), before the survey, is not one made on this page. A reader who later bought the full report too is in step 9 as well.",
+    tables: [T_SUBS, T_REPORT, T_PAID_PLAN],
+    query: sql(String.raw`with ${FINISHERS}
+select count(distinct f.id) as paid_on_the_page
+  from finishers f
+  join personal_report pr on pr.survey_submission_id = f.id
+  join payment p on p.personal_report_id = pr.id
+ where p.status = 'succeeded' and not coalesce(p.is_test, false) and p.amount > 0
+   and p.metadata->>'plan' = 'initial'
+   and coalesce(p.metadata->>'journey', '') <> 'pay_to_start';`),
+    related: ["assessment.step-gate", "assessment.pay-cvr"],
   },
   "assessment.step-opened": {
     label: "Report opened",
@@ -819,32 +919,37 @@ select count(*) filter (where visited or at_paywall or paid) as opened from foll
   },
   "assessment.step-paywall": {
     label: "Paywall reached",
-    what: "Of the surveys finished in the period, those whose reader got to the paywall, up to today. Its share is of the reports opened.",
+    what: "Of the surveys finished in the period, those whose reader got to the report's paywall (its locked chapters), up to today. Its share is of the reports opened.",
     stat: "Count",
     per: "per finished survey",
     formula: {
       num: "Finished surveys whose paywall was seen or clicked, or that went on to a checkout or a payment",
     },
     caveat:
-      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in).",
+      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in). A payment counts as reaching it, also one made on the pre-unlock page, before the report. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is Google's ad crawler's (it opens report links), and isn't counted.",
     tables: [T_SUBS, T_QUOTE, T_CLICKS, T_PAYMENT],
     query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
 select count(*) filter (where at_paywall or paid) as reached_paywall from followed;`),
-    related: ["assessment.step-opened", "assessment.step-paid"],
+    related: ["assessment.step-opened", "assessment.step-full"],
   },
-  "assessment.step-paid": {
-    label: "Paid",
-    what: "Of the surveys finished in the period, those whose report was paid for, up to today. Its share is of the paywall step.",
+  "assessment.step-full": {
+    label: "Bought the full report",
+    what: "Of the surveys finished in the period, those whose reader bought the full report (Full or Full All), up to today, first or after a pre-unlock. Its share is of the paywall step.",
     stat: "Count",
     per: "per finished survey",
-    formula: { num: "Finished surveys of the period with a paid report (so far)" },
-    caveat: payCvr.caveat,
-    tables: payCvr.tables,
-    query: sql(String.raw`with ${FINISHERS},
-${FOLLOWED}
-select count(*) filter (where paid) as paid_so_far from followed;`),
-    related: ["assessment.pay-cvr", "assessment.revenue"],
+    formula: { num: "Finished surveys with a full-report payment over €0 (so far)" },
+    caveat:
+      "Free unlocks (€0) and test payments are not payments. Core (retired) counts as a full report, and so does one bought on pay to start's page (retired 27 Nov 2026), before the survey. A reader who paid on the pre-unlock page first is in step 6 too.",
+    tables: [T_SUBS, T_REPORT, T_PAID_PLAN],
+    query: sql(String.raw`with ${FINISHERS}
+select count(distinct f.id) as bought_the_full_report
+  from finishers f
+  join personal_report pr on pr.survey_submission_id = f.id
+  join payment p on p.personal_report_id = pr.id
+ where p.status = 'succeeded' and not coalesce(p.is_test, false) and p.amount > 0
+   and p.metadata->>'plan' in ('full_report', 'all_reports', 'core');`),
+    related: ["assessment.step-paywall", "assessment.pay-cvr", "assessment.price-sales"],
   },
 
   // The scorecard (the KPIs nothing measures yet have no figure, so no card).

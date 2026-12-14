@@ -16,11 +16,6 @@ import {
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { reportSections } from "@/data/report-general";
 import { isNonProdDeploy } from "@shared/env/is-non-prod-deploy";
-import {
-  assignPopupArm,
-  POPUP_EXPERIMENT,
-  resolvePopupArmOverride,
-} from "@shared/experiments/popupArm";
 import { startReportCheckout } from "@features/checkout/ui/startReportCheckout";
 import { type ReportPurchasePlanId } from "@features/checkout/server/reportPurchase";
 import type { ReportPriceQuotes } from "@features/pricing/logic/reportPricing";
@@ -44,6 +39,7 @@ import {
 } from "./activeSectionStore";
 import ReportMobileNav from "./ReportMobileNav";
 import { V3ModeProvider, V4ModeProvider } from "./v3/V3Chapter";
+import { goToV4Chapter, holdV4Chapter } from "./v3/v4OpenChapter";
 import { V4ChapterCardsProvider } from "./v3/V4ChapterCards";
 import { V4ReadingTimesProvider } from "./v3/V4ChapterHead";
 import { V4ChapterLockProvider } from "./v3/V4ChapterLock";
@@ -186,7 +182,6 @@ import {
   trackLockedCardPriceShown,
   trackLockedChaptersShown,
   trackBeginCheckout,
-  trackExperimentExposure,
   trackLockIconClicked,
   trackPaywallInitiated,
   trackReferFriendOpened,
@@ -482,7 +477,7 @@ interface ReportExperienceProps {
    * which shows the archetype, so the chapter menu names that offer as the survey's report map
    * does (logic/lightReportMap.ts, Mark 13 Nov); `price` is today's page in the other half of
    * his 50/50, whose map put the Core Archetype in the EUR 1.99 (16 Nov); `today` keeps what
-   * the page under it opens while no test runs.
+   * the page under it opens, while no test runs and on Choose your price, which names no price.
    */
   tourOffer?: "today" | LightMapOffer;
   /** `?v4=1` — V2's report with the Report 3.0 components swapped in. */
@@ -2948,13 +2943,10 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
     previewGift: isPreview && searchParams.get("gift") === "1",
     // `&reveal=1` with a gate: Mark's redesigned EUR 1.99 page (logic/gateReveal.ts).
     previewReveal: isPreview && searchParams.get("reveal") === "1",
-    // `&price=1` with a gate: the price test's "Choose your price" page; `&price=0` its other half.
+    // `&price=` with a gate: the picker test's halves, 1 today's picker and 2 Marcus's EUR 3.99
+    // one, or 0 the EUR 1.99 page (app/api/report/preview/route.ts).
     previewPrice: isPreview
-      ? searchParams.get("price") === "1"
-        ? "1"
-        : searchParams.get("price") === "0"
-          ? "0"
-          : null
+      ? ((["0", "1", "2"] as const).find((half) => half === searchParams.get("price")) ?? null)
       : null,
     // Only the V4 page asks for V4's chapters: no other version draws them, and a
     // locked reader's copy of them is the real one under the blur (final review 26.09).
@@ -3030,12 +3022,6 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
   // server-resolved owner token — so session-based (/report?sessionId /
   // dev_session) viewers still resolve to their own report.
   const resolvedReportToken = token ?? data?.ownerToken ?? null;
-
-  // The pay pop-up test, V4 only (see shared/experiments/popupArm.ts). Null means
-  // this reader is not in it and gets the pop-up as built.
-  const popupArm = isV4
-    ? (resolvePopupArmOverride(searchParams.get("popup")) ?? assignPopupArm(data?.submissionId))
-    : null;
 
   /**
    * The prices the page loaded with. Nothing moves them mid-session any more: the
@@ -3178,10 +3164,18 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
    * The guided tour (features/report/logic/guidedTour.ts), on each V4 report's first open
    * on this browser and from the chapter menu. Its owner's or a preview's, never a shared
    * view's; never a probe's (the persona walks carry the cookie); never on a return from
-   * checkout, which restores the reader's place instead.
+   * checkout: the plans' (`?anchor=`) restores the reader's place, and the EUR 1.99 gate's
+   * (`?unlocked=initial`) comes after the tour, which ran before the gate (tour first, 30.10).
+   * Left to the browser's record, a buyer back in a browser that never ran it got all five
+   * stops right after paying (walks A and B on production, 05.12).
    */
-  // Read once: the page drops `?anchor=` from the address as soon as it has restored it.
-  const [arrivedFromCheckout] = useState(() => searchParams.get("anchor") !== null);
+  // Read once: the page drops both from the address as soon as it has used them.
+  const [arrivedFromCheckout] = useState(
+    () => searchParams.get("anchor") !== null || searchParams.get("unlocked") === "initial"
+  );
+  // A newsletter email's chapter link (`?chapter=`, features/newsletter): the reader came for
+  // that chapter, so the tour does not start over it, as on a return from checkout.
+  const [arrivedForChapter] = useState(() => searchParams.get("chapter") !== null);
   const tour = useGuidedTour({
     enabled:
       isV4 &&
@@ -3190,7 +3184,7 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       Boolean(data) &&
       (viewArchetype || data?.primaryArchetype) ===
         (data?.contentArchetype ?? data?.primaryArchetype),
-    autoStart: !isProbe && !arrivedFromCheckout,
+    autoStart: !isProbe && !arrivedFromCheckout && !arrivedForChapter,
     blocked: isPricingModalOpen || isShareModalOpen || checkoutHandoff !== null || fullExitOpen,
     submissionId: data?.submissionId ?? null,
   });
@@ -3377,9 +3371,31 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
     if (anchor) restoreUnlockAnchor(anchor);
   }, [anchorFromUrl, status]);
 
+  // From a newsletter email's chapter link: once the V4 report is on screen (not the EUR 1.99
+  // gate, no tour running), open that chapter and jump to it, then drop the parameter so a
+  // reload or a copied link does not jump. A section id the page does not have does nothing.
+  const chapterFromUrl = searchParams.get("chapter");
+  const chapterOpenedRef = useRef(false);
+  useEffect(() => {
+    if (chapterOpenedRef.current || !chapterFromUrl || status !== "success") return;
+    if (!isV4 || data?.initialGate || tour.running) return;
+    chapterOpenedRef.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("chapter");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
+    if (/^[a-z0-9_]{1,100}$/.test(chapterFromUrl)) {
+      goToV4Chapter(chapterFromUrl);
+      holdV4Chapter(chapterFromUrl);
+    }
+  }, [chapterFromUrl, status, isV4, data, tour.running]);
+
   // Back from the EUR 1.99 checkout with `?unlocked=initial`: the reader's first look at the
-  // report, so it opens at its top rather than where the browser left off, and the guided
-  // tour may start (it skips only `?anchor` returns). The parameter goes once it is read.
+  // report, so it opens at its top rather than where the browser left off, with no guided tour
+  // (it came before the gate; `arrivedFromCheckout`). The parameter goes once it is read.
   const unlockedFromUrl = searchParams.get("unlocked");
   const unlockedHandledRef = useRef(false);
   useEffect(() => {
@@ -3433,18 +3449,9 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       ) {
         return;
       }
-      // Once per submission per tab session, in both arms alike: the exposure as well.
+      // Once per submission per tab session. Every phone reader gets it: the 50/50 test
+      // against no pop-up (report_popup_2026_10) ended on 7 Dec 2026 with the pop-up kept.
       if (!claimPlansOffer(submissionId)) return;
-      // Both arms of the pop-up test mark this moment, so readers who got this far
-      // are compared like for like; `no_popup` then stops before the pop-up.
-      if (popupArm) {
-        trackExperimentExposure({
-          experiment: POPUP_EXPERIMENT,
-          variant: popupArm,
-          surface: trigger?.id ?? "first_scroll",
-        });
-      }
-      if (popupArm === "no_popup") return;
       scrollTeaserTimerRef.current = setTimeout(() => {
         if (!isPricingModalOpenRef.current) {
           // Pricing 2.0: the scroll pop-up shows the NEW 3-tier plans modal
@@ -3593,7 +3600,6 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
     viewMode,
     shouldShowOfferVariant,
     isV4,
-    popupArm,
   ]);
 
   // Every other route to the paywall reports it too: an ?offer=1 email deep-link,

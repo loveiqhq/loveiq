@@ -32,6 +32,7 @@ import {
   type MiraData,
   type MiraEventRow,
   type MiraNudgeRow,
+  type MiraReplyRow,
   type MiraUserRow,
 } from "@features/admin/server/ap/mira";
 import miraConfig from "@features/mira/content/mira-config.json";
@@ -345,22 +346,54 @@ describe("buildMiraPage", () => {
     const d = data(
       [],
       [
-        ...chat({ anon: "a" }, "2026-11-03T10:00:00Z", 3, 0),
-        ...chat({ anon: "b" }, "2026-11-03T10:00:00Z", 1, 0),
-        ...chat({ anon: "c" }, "2026-11-04T10:00:00Z", 4, 3),
-        ...chat({ anon: "d" }, "2026-11-05T10:00:00Z", 2, -1),
+        ...chat({ anon: "a" }, "2026-12-03T10:00:00Z", 3, 0),
+        ...chat({ anon: "b" }, "2026-12-03T10:00:00Z", 1, 0),
+        ...chat({ anon: "c" }, "2026-12-04T10:00:00Z", 4, 3),
+        ...chat({ anon: "d" }, "2026-12-05T10:00:00Z", 2, -1),
         // A crisis first message records no chip; a chat before the range isn't the range's.
-        ...chat({ anon: "e" }, "2026-11-05T10:00:00Z", 3, null),
-        ...chat({ anon: "f" }, "2026-10-05T10:00:00Z", 3, 0),
+        ...chat({ anon: "e" }, "2026-12-05T10:00:00Z", 3, null),
+        ...chat({ anon: "f" }, "2026-11-05T10:00:00Z", 3, 0),
       ]
     );
-    const rows = page(d, "2026-11-02", "2026-11-15").chips;
+    const rows = page(d, "2026-12-02", "2026-12-15").chips;
     const [chip0, , , chip3] = miraConfig.starterChips;
     expect(rows).toHaveLength(miraConfig.starterChips.length + 1);
     expect(rows[0]).toEqual({ label: chip0, chats: 2, share: 0.5, real: 0.5 });
     expect(rows[1]).toEqual({ label: chip3, chats: 1, share: 0.25, real: 1 });
     expect(rows.at(-1)).toEqual({ label: "Their own words", chats: 1, share: 0.25, real: 0 });
     expect(rows.slice(2, -1).every((r) => r.chats === 0 && r.real === null)).toBe(true);
+  });
+
+  // Production's two chats with a chip before Hana's design (21 and 22 Nov 2026) were started
+  // from the eight chips Mira offered then: their index is in that list, never in today's.
+  it("reads a chip recorded before 2 Dec 2026 in the list Mira offered then", () => {
+    const d = data(
+      [],
+      [
+        ...chat({ anon: "a" }, "2026-11-21T09:04:47Z", 1, 0),
+        ...chat({ anon: "b" }, "2026-11-22T17:44:54Z", 3, 3),
+        // The release's minute: the last chat of the old list, then the first of today's.
+        ...chat({ anon: "c" }, "2026-12-02T00:15:30Z", 1, 2),
+        ...chat({ anon: "d" }, "2026-12-02T00:15:32Z", 1, 2),
+      ]
+    );
+    const rows = page(d, "2026-11-20", "2026-12-11").chips;
+    const row = (label: string) => rows.find((r) => r.label === label);
+    expect(row("What are body confidence root causes? (until 2 Dec 2026)")).toMatchObject({
+      chats: 1,
+      real: 0,
+    });
+    expect(row("I hide during sex (until 2 Dec 2026)")).toMatchObject({ chats: 1, real: 1 });
+    expect(row("I avoid mirrors (until 2 Dec 2026)")).toMatchObject({ chats: 1 });
+    expect(row(miraConfig.starterChips[2]!)).toMatchObject({ chats: 1 });
+    // Today's first and fourth chips opened none of them.
+    expect(row(miraConfig.starterChips[0]!)).toMatchObject({ chats: 0 });
+    expect(row(miraConfig.starterChips[3]!)).toMatchObject({ chats: 0 });
+    // An old chip shows only where it opened a chat in the range.
+    expect(rows).toHaveLength(miraConfig.starterChips.length + 3 + 1);
+    expect(page(d, "2026-12-03", "2026-12-11").chips).toHaveLength(
+      miraConfig.starterChips.length + 1
+    );
   });
 
   it("leaves the team out: its accounts, their events and the browser they signed in from", () => {
@@ -608,11 +641,21 @@ describe("buildMiraPage", () => {
       "nudgeOpen",
       "nudgeMessages",
       "reactivated",
-      "bodyImage",
       "profileDepth",
     ]) {
       expect(p.tiles[k]!.blocked).toBeNull();
     }
+  });
+
+  // The MVP (features/mira/server/config.ts MVP_ONLY, production since 2 Dec 2026) offers no body
+  // check: with none in the range, body image says why instead of a figure. A four-week check in
+  // the range is still counted ("Mira's outcomes" below).
+  it("says body image is hidden in the MVP when the range has no four-week body check", () => {
+    expect(page(PEOPLE, "2026-11-02", "2026-11-15").tiles.bodyImage).toMatchObject({
+      value: null,
+      spark: [],
+      blocked: "Hidden in the MVP since 2 Dec 2026: the chat offers no body check.",
+    });
   });
 });
 
@@ -833,6 +876,7 @@ describe("fetchMira", () => {
       if (path.startsWith("/rest/v1/app_user")) return [{ email: "a+b@example.com" }];
       if (path.startsWith("/rest/v1/mira_nudge")) return [];
       if (path.startsWith("/rest/v1/mira_body_check")) return [];
+      if (path.startsWith("/rest/v1/mira_event?name=in.(voice_")) return [];
       return null;
     });
     const out = await fetchMira();
@@ -856,11 +900,79 @@ describe("fetchMira", () => {
       "referred",
       "body_check_offered",
       "body_check_started",
-      "keep_card_shown",
-      "keep_card_keep",
-      "keep_card_not_now",
+      "style_tip_shown",
+      "style_tip_opened",
+      "style_saved",
       "reply_declined",
       "minor_stop",
+      // Coaches & picks (22 Nov 2026, mira-coaches.ts).
+      "notify_me",
+      "coaches_viewed",
+      "finder_started",
+      "finder_done",
+      "picks_shown",
+      "pick_clicked",
+      "search_empty",
+      // Settings (21 Nov 2026).
+      "theme_changed",
+      "text_size_changed",
+      "reply_language_changed",
+      "goal_suggested",
+      // Ratings and quotes (mira-ratings.ts).
+      "review_prompt_shown",
+      "review_prompt_not_now",
+      "review_given",
+      "review_withdrawn",
+      // Sign-in & security (22 Nov 2026).
+      "passkey_offer_shown",
+      "passkey_offer_accepted",
+      "signed_out_everywhere",
+      "email_changed",
+      // The self-checks (22 Nov 2026).
+      "anxiety_check_started",
+      "anxiety_check_done",
+      "mood_check_started",
+      "mood_check_done",
+      "loneliness_check_started",
+      "loneliness_check_done",
+      "check_support_shown",
+      // Weekly sessions (21 Nov 2026).
+      "session_scheduled",
+      "session_cancelled",
+      "session_reminder_sent",
+      "session_attended",
+      // The Sign-in card's account moments: a code emailed, a chat deleted, an account deleted.
+      "signup_code_sent",
+      "chat_deleted",
+      "account_deleted",
+      // The sidebar and the phone menu (29 Nov 2026): the place is in the name.
+      "nav_place_home",
+      "nav_place_journal",
+      "nav_place_goals",
+      "nav_place_assessments",
+      "nav_place_recordings",
+      "nav_place_coaches",
+      "nav_place_guide",
+      "nav_place_settings",
+      "nav_chat_opened",
+      "nav_new_chat",
+      "nav_menu_opened",
+      "nav_sidebar_closed",
+      "nav_search_opened",
+      "nav_locked_opened",
+      "nav_signup_opened",
+      "nav_chat_pinned",
+      "chat_renamed",
+      "chat_titled",
+      "reply_stopped",
+      "message_edited",
+      "reply_rewritten_shorter",
+      "reply_rewritten_practical",
+      "reply_copied",
+      "reply_read_aloud",
+      "dictation_started",
+      "followup_shown",
+      "followup_used",
     ]);
     const paths = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
     expect(paths.find((p) => p.startsWith("/rest/v1/mira_nudge"))).toContain(
@@ -888,7 +1000,18 @@ describe("fetchMira", () => {
     });
     expect(out.events[150_001]).toMatchObject({ name: "chat_started", detail: "3" });
     expect(mockSupabaseFetch).toHaveBeenCalledTimes(1);
-    expect(mockFetchAllRows.mock.calls.some(([p]) => String(p).includes("mira_event"))).toBe(false);
+    // The counted events, that is: the voice sessions (one row each) and the guide's events are
+    // read with their props, and the Beta feedback list (mira-feedback.ts) with its words.
+    const paged = mockFetchAllRows.mock.calls.map(([p]) => String(p));
+    expect(
+      paged.some(
+        (p) =>
+          p.includes("mira_event") &&
+          !p.includes("name=in.(voice_") &&
+          !p.includes("name=in.(guide_") &&
+          !p.includes("name=eq.feedback&")
+      )
+    ).toBe(false);
   });
 
   it("counts exactly what it counted from the rows themselves", async () => {
@@ -929,5 +1052,205 @@ describe("GET /api/admin/ap/mira", () => {
     expect(res.headers.get("Cache-Control")).toMatch(/no-store/);
     const body = (await res.json()) as { tiles: Record<string, { value: number }> };
     expect(body.tiles.conversations!.value).toBe(3);
+  });
+});
+
+describe("Sidebar & menu (29 Nov 2026)", () => {
+  it("counts signed-in people once per row: places from the name, chats, new chats, the menu and the rail", () => {
+    const users = ["u1", "u2", "u3"].map((id) =>
+      account(id, `${id}@example.com`, "2026-12-01T10:00:00Z")
+    );
+    const d = data(users, [
+      ev("chat_opened", { user: "u1" }, "2026-12-10T10:00:00Z"),
+      ev("nav_place_home", { user: "u1" }, "2026-12-10T10:01:00Z"),
+      ev("nav_place_home", { user: "u1" }, "2026-12-11T10:01:00Z"),
+      ev("nav_place_journal", { user: "u1" }, "2026-12-10T10:02:00Z"),
+      ev("nav_chat_opened", { user: "u1" }, "2026-12-10T10:03:00Z"),
+      // Opened the chat and the menu, used nothing from it: counted, not as a use.
+      ev("chat_opened", { user: "u2" }, "2026-12-10T11:00:00Z"),
+      ev("nav_menu_opened", { user: "u2" }, "2026-12-10T11:01:00Z"),
+      ev("nav_new_chat", { user: "u3" }, "2026-12-10T12:00:00Z"),
+      ev("nav_sidebar_closed", { user: "u3" }, "2026-12-10T12:01:00Z"),
+      ev("nav_search_opened", { user: "u1" }, "2026-12-10T10:04:00Z"),
+      ev("chat_renamed", { user: "u2" }, "2026-12-10T11:02:00Z"),
+      ev("chat_titled", { user: "u3" }, "2026-12-10T12:02:00Z"),
+      ev("chat_titled", { user: "u3" }, "2026-12-11T12:02:00Z"),
+      // Never counted: a browser that isn't signed in, a place before the range, an unknown place.
+      ev("nav_place_home", { anon: "browser-x" }, "2026-12-10T12:00:00Z"),
+      ev("nav_place_coaches", { user: "u1" }, "2026-11-01T10:00:00Z"),
+      ev("nav_place_admin", { user: "u1" }, "2026-12-10T10:05:00Z"),
+    ]);
+    expect(page(d, "2026-12-08", "2026-12-14").menu).toEqual({
+      people: 3,
+      used: 2,
+      places: {
+        home: 1,
+        journal: 1,
+        goals: 0,
+        assessments: 0,
+        recordings: 0,
+        coaches: 0,
+        guide: 0,
+        settings: 0,
+      },
+      chats: 1,
+      newChats: 1,
+      menu: 1,
+      closed: 1,
+      search: 1,
+      pinned: 0,
+      renamed: 1,
+      titled: 1,
+      // The browser that isn't signed in: the base of the signed-out rows only.
+      guests: 1,
+      guestLocked: 0,
+      guestSignup: 0,
+    });
+  });
+
+  // Signed out, the same sidebar with search and the chats behind an account (1 Dec 2026).
+  it("counts signed-out browsers that tried a locked part, and those that went on to sign up", () => {
+    const users = [account("u1", "u1@example.com", "2026-12-01T10:00:00Z")];
+    const d = data(users, [
+      ev("nav_locked_opened", { anon: "browser-a" }, "2026-12-10T10:00:00Z"),
+      ev("nav_locked_opened", { anon: "browser-a" }, "2026-12-10T10:05:00Z"),
+      ev("nav_signup_opened", { anon: "browser-a" }, "2026-12-10T10:06:00Z"),
+      ev("nav_locked_opened", { anon: "browser-b" }, "2026-12-11T09:00:00Z"),
+      // Not in these rows: a signed-in account, and a browser before the range.
+      ev("nav_signup_opened", { user: "u1" }, "2026-12-10T11:00:00Z"),
+      ev("nav_signup_opened", { anon: "browser-c" }, "2026-11-20T10:00:00Z"),
+      // Opened the chat signed out and touched neither: in the rows' base only.
+      ev("chat_opened", { anon: "browser-d" }, "2026-12-12T09:00:00Z"),
+    ]);
+    const menu = page(d, "2026-12-08", "2026-12-14").menu;
+    expect(menu.guestLocked).toBe(2);
+    expect(menu.guestSignup).toBe(1);
+    // Their base (round 4, 13 Dec 2026: they were shown as a share of the signed-in people, 200%).
+    expect(menu.guests).toBe(3);
+  });
+});
+
+// Which published settings wrote each reply, and how it was rated (2 Dec 2026).
+describe("Replies by settings version", () => {
+  const reply = (
+    who: { anon?: string; user?: string },
+    at: string,
+    version: number | null,
+    rating: number | null = null
+  ): MiraReplyRow => ({
+    at: Date.parse(at),
+    user_id: who.user ?? null,
+    anon_id: who.anon ?? null,
+    version,
+    rating,
+  });
+  const versions = (replies: MiraReplyRow[] | null, events: MiraEventRow[] = []) =>
+    page(
+      {
+        ...data(
+          [
+            account("u1", "u1@example.com", "2026-12-01T10:00:00Z"),
+            account("s1", "eman@loveiq.org", "2026-12-01T10:00:00Z"),
+          ],
+          events
+        ),
+        replies,
+      },
+      "2026-12-08",
+      "2026-12-14"
+    ).versions;
+
+  it("counts replies, rated replies and the thumbs-up share per version, the settings in code as null", () => {
+    expect(
+      versions([
+        reply({ user: "u1" }, "2026-12-09T10:00:00Z", null),
+        reply({ user: "u1" }, "2026-12-09T10:01:00Z", null, 1),
+        reply({ anon: "browser-a" }, "2026-12-10T10:00:00Z", 2, 1),
+        reply({ anon: "browser-a" }, "2026-12-10T10:01:00Z", 2, 1),
+        reply({ user: "u1" }, "2026-12-10T10:02:00Z", 2, -1),
+        reply({ user: "u1" }, "2026-12-10T10:03:00Z", 2),
+        reply({ user: "u1" }, "2026-12-11T10:00:00Z", 3),
+      ])
+    ).toEqual([
+      { version: 3, replies: 1, rated: 0, ups: 0 },
+      { version: 2, replies: 4, rated: 3, ups: 2 },
+      { version: null, replies: 2, rated: 1, ups: 1 },
+    ]);
+  });
+
+  it("leaves out the team (an address, a team browser) and replies outside the range", () => {
+    const teamBrowser = {
+      ...ev("chat_opened", { anon: "team-b" }, "2026-12-09T09:00:00Z"),
+      team: true as const,
+    };
+    expect(
+      versions(
+        [
+          reply({ user: "u1" }, "2026-12-09T10:00:00Z", 2, 1),
+          reply({ user: "s1" }, "2026-12-09T10:00:00Z", 2, -1),
+          reply({ anon: "team-b" }, "2026-12-09T10:00:00Z", 2, -1),
+          reply({ user: "u1" }, "2026-12-07T22:00:00Z", 2, -1),
+          reply({ user: "u1" }, "2026-12-15T10:00:00Z", 2, -1),
+        ],
+        [teamBrowser]
+      )
+    ).toEqual([{ version: 2, replies: 1, rated: 1, ups: 1 }]);
+  });
+
+  it("says nothing was measured when the replies could not be read, and has no rows with none", () => {
+    expect(versions(null)).toBeNull();
+    expect(versions([])).toEqual([]);
+  });
+
+  it("reads the assistant's replies with their version, rating and chat's owner, paged", async () => {
+    database([], (path) => {
+      if (path.startsWith("/rest/v1/mira_user")) return [];
+      if (path.startsWith("/rest/v1/mira_message"))
+        return [
+          {
+            created_at: "2026-12-09T10:00:00Z",
+            rating: 1,
+            config_version: 2,
+            mira_chat: { user_id: "u1", anon_id: null },
+          },
+          {
+            created_at: "2026-12-09T10:01:00Z",
+            rating: null,
+            config_version: null,
+            mira_chat: null,
+          },
+        ];
+      return [];
+    });
+    const { replies } = await fetchMira();
+    expect(replies).toEqual([
+      {
+        at: Date.parse("2026-12-09T10:00:00Z"),
+        user_id: "u1",
+        anon_id: null,
+        version: 2,
+        rating: 1,
+      },
+      {
+        at: Date.parse("2026-12-09T10:01:00Z"),
+        user_id: null,
+        anon_id: null,
+        version: null,
+        rating: null,
+      },
+    ]);
+    const path = mockFetchAllRows.mock.calls
+      .map(([p]) => String(p))
+      .find((p) => p.startsWith("/rest/v1/mira_message"));
+    expect(path).toContain("role=eq.assistant");
+  });
+
+  it("is null, not an error, when the replies' table cannot be read", async () => {
+    database([], (path) => {
+      if (path.startsWith("/rest/v1/mira_message"))
+        throw new Error("column config_version missing");
+      return [];
+    });
+    expect((await fetchMira()).replies).toBeNull();
   });
 });

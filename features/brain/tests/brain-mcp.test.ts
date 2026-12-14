@@ -4283,7 +4283,7 @@ describe("/api/mcp", () => {
         to: ["someone@example.com"],
         subject: "Monthly numbers",
         body: "Here they are.",
-        from: "LoveIQ <hello@send.loveiq.org>",
+        from: "LoveIQ <hello@loveiq.org>",
         suppression: [{ email: "someone@example.com", state: "clear" }],
         ...over,
       },
@@ -7511,7 +7511,6 @@ describe("/api/mcp", () => {
       mockFetch.mockReset();
       mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"data":[]}' });
       process.env.STRIPE_SECRET_KEY = "sk_test_secret_value";
-      process.env.RESEND_API_KEY = "re_secret_value";
       delete process.env.POSTHOG_API_KEY;
     });
 
@@ -7629,9 +7628,9 @@ describe("/api/mcp", () => {
       delete process.env.POSTHOG_API_KEY;
     });
 
-    it("only ever issues GET — these keys can refund charges and send mail", async () => {
+    it("only ever issues GET — these keys can refund charges and edit the repository", async () => {
       await call({ service: "stripe", path: "/charges" });
-      await call({ service: "resend", path: "/domains" });
+      await call({ service: "github", path: "/repos/loveiqhq/loveiq/issues" });
       expect(mockFetch.mock.calls.length).toBe(2);
       for (const [, init] of mockFetch.mock.calls) {
         expect((init as { method?: string }).method).toBe("GET");
@@ -8246,7 +8245,7 @@ describe("/api/mcp", () => {
       // The pointer a refusal message sends the model here to find.
       expect(text).toMatch(/244778/);
       // Every service says something, not just the two asserted above.
-      for (const svc of ["stripe", "resend", "slack", "github", "vercel", "figma", "clarity"]) {
+      for (const svc of ["stripe", "slack", "github", "vercel", "figma", "clarity"]) {
         const line = new RegExp(`${svc}: (reachable|NOT REACHABLE)[^\\n]*\\n\\s+\\S`);
         expect(text).toMatch(line);
       }

@@ -5,7 +5,7 @@ name: UX digest — does it tell the truth
 # did not use (the survey tables, GitHub, PostHog). Why it exists, and what it
 # does not check: features/ux-review/server/digest-audit.ts.
 
-# NO `schedule:`. Vercel's clock starts this at 08:41 and 10:41 UTC
+# NO `schedule:`. The AWS host's cron starts this at 08:41 and 10:41 UTC
 # (features/cron/server/github-jobs.ts): after the digest in both summer (07:17
 # UTC) and winter (08:17 UTC), and once more as a fallback. GitHub's own
 # schedule starts this repo's jobs hours late and drops some. The script posts

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { createSupabaseServer } from "@features/admin/server/supabase-server";
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
   // default (global) sign-out would end every teammate's session with this one's.
   await supabase.auth.signOut({ scope: "local" });
 
-  const response = NextResponse.redirect(new URL("/admin/login", request.url));
+  const response = NextResponse.redirect(new URL("/admin/login", publicUrl(request)));
   // Clear the old admin_session cookie if still present (backward compat cleanup)
   response.cookies.set("admin_session", "", { maxAge: 0, path: "/" });
   response.cookies.set("admin_posthog_distinct_id", "", { maxAge: 0, path: "/admin" });

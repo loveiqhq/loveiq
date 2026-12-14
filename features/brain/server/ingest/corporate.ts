@@ -43,7 +43,7 @@ import { recordSweep, shouldSweep, syncSource, type BrainRow, type IngestResult 
  * once a report nears GA4's 10,000-row page.
  *
  * GA4 HERE COUNTS ONLY VISITORS WHO ACCEPTED ANALYTICS COOKIES: the site loads it after the
- * CookieYes banner, not before. Every traffic row says so, because the figures look small
+ * cookie banner, not before. Every traffic row says so, because the figures look small
  * for a reason a reader would otherwise guess at.
  */
 const SOURCE = "corporate";

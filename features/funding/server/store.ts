@@ -80,11 +80,17 @@ export async function finishRun(
   });
 }
 
-/** Whether today's daily email (a Berlin day, YYYY-MM-DD) went out already. */
-export async function dailyEmailSent(day: string): Promise<boolean> {
+/**
+ * Whether today's daily email (a Berlin day, YYYY-MM-DD) went out already: Ajna's (`daily_email`)
+ * or Eman's (`tech_daily_email`).
+ */
+export async function dailyEmailSent(
+  day: string,
+  key: "daily_email" | "tech_daily_email" = "daily_email"
+): Promise<boolean> {
   const res = await must(
     await supabaseFetch(
-      `${RUNS}?select=id&kind=eq.sync&counts->>daily_email=eq.${encodeURIComponent(day)}&limit=1`
+      `${RUNS}?select=id&kind=eq.sync&counts->>${key}=eq.${encodeURIComponent(day)}&limit=1`
     ),
     "funding_runs"
   );

@@ -1,10 +1,10 @@
 import { Redis } from "@upstash/redis";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
 import { escapeSlack, notifySlack } from "@shared/observability/slack";
-import { GLOBAL_DAILY_MESSAGES } from "./config";
+import { ANON_GLOBAL_DAILY_MESSAGES, GLOBAL_DAILY_MESSAGES } from "./config";
 
 /**
  * Mira's alerts to her owner (20 Nov 2026): a plain email to MIRA_ALERT_EMAIL and a post in the
@@ -50,20 +50,20 @@ export async function alertTeam({ key, subject, text }: Alert): Promise<void> {
 
 /** The same system sender as the admin and Jarvis sign-in emails. Plain text, no tracking. */
 async function emailOwner(subject: string, text: string): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    logger.error({ subject }, "mira: RESEND_API_KEY is not set, so an alert was not emailed");
+  if (!sesKeysSet()) {
+    logger.error({ subject }, "mira: the SES keys are not set, so an alert was not emailed");
     return;
   }
   const sent = await Promise.race([
-    new Resend(apiKey).emails.send({
-      from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+    getMailer().emails.send({
+      from: fromAddress(),
       to: process.env.MIRA_ALERT_EMAIL?.trim() || "ec@loveiq.org",
       subject,
       text,
+      tags: [{ name: "template", value: "mira_alert" }],
     }),
     new Promise<{ error: Error }>((resolve) =>
-      setTimeout(() => resolve({ error: new Error("Resend timeout") }), 8_000)
+      setTimeout(() => resolve({ error: new Error("Email send timeout") }), 8_000)
     ),
   ]);
   if (sent.error) logger.error({ err: sent.error, subject }, "mira: an alert email was not sent");
@@ -91,6 +91,18 @@ export function alertDailyCeiling(): void {
     text:
       `Mira hit her daily ceiling (${GLOBAL_DAILY_MESSAGES} AI replies for everyone together): ` +
       `people see "resting" until midnight UTC.`,
+  });
+}
+
+/** Signed-out chats used their half of the ceiling, ANON_GLOBAL_DAILY_MESSAGES (the chat route). */
+export function alertAnonShare(): void {
+  later({
+    key: `anon-share:${new Date().toISOString().slice(0, 10)}`,
+    subject: "Mira's signed-out half is used up",
+    text:
+      `Signed-out chats used their half of Mira's daily ceiling (${ANON_GLOBAL_DAILY_MESSAGES} AI ` +
+      `replies): new visitors see "resting" until midnight UTC, while signed-in people keep ` +
+      `theirs. A launch spike, or one source sending many: check message_sent in mira_event.`,
   });
 }
 

@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cronPlatform, cronsAllowedHere } from "@shared/http/cron-platform";
+import { cronsAllowedHere } from "@shared/http/cron-platform";
 import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 
 /**
- * During the AWS move both platforms serve the same database. Every scheduled cron must
- * run on exactly ONE of them, or emails, Slack posts and backups happen twice. Two flags
- * decide it: `crons_on_vercel` (default on) and `crons_on_aws` (default off), flipped by one
- * SQL update at cutover.
+ * Crons run only on the AWS host since Vercel was deleted (6 Dec 2026). `crons_on_aws` is a
+ * pause switch for every scheduled cron. It defaults to on: a flag read that fails must not
+ * silently skip the crons (a skipped Sunday run means no weekly backup).
  */
 describe("cronsAllowedHere", () => {
   beforeEach(() => {
@@ -18,48 +17,32 @@ describe("cronsAllowedHere", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("knows which platform it runs on", () => {
-    vi.stubEnv("VERCEL", "1");
-    expect(cronPlatform()).toBe("vercel");
-    vi.stubEnv("VERCEL", "");
-    expect(cronPlatform()).toBe("aws");
-  });
-
   it("never touches requests that are not scheduled crons", async () => {
-    vi.stubEnv("VERCEL", "");
     for (const path of ["/", "/survey", "/api/health", "/api/cronjobs", "/api/cron"]) {
       expect(await cronsAllowedHere(path), path).toBe(true);
     }
   });
 
-  it("lets on-demand jobs under /api/cron through on either platform", async () => {
-    vi.stubEnv("VERCEL", "");
+  it("lets on-demand jobs under /api/cron through even while crons are paused", async () => {
+    vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "false");
     expect(await cronsAllowedHere("/api/cron/team-export")).toBe(true);
   });
 
-  it("runs crons on Vercel and not on AWS when the flags can't be read", async () => {
-    vi.stubEnv("VERCEL", "1");
+  it("runs crons when the flag can't be read", async () => {
     expect(await cronsAllowedHere("/api/cron/nurture-sequence")).toBe(true);
-    __resetSystemFlagsCacheForTests();
-    vi.stubEnv("VERCEL", "");
-    expect(await cronsAllowedHere("/api/cron/nurture-sequence")).toBe(false);
   });
 
-  it("follows the flags: the cutover moves crons from Vercel to AWS", async () => {
-    vi.stubEnv("SYSTEM_FLAG_crons_on_vercel", "false");
-    vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "true");
-    vi.stubEnv("VERCEL", "1");
-    expect(await cronsAllowedHere("/api/cron/start-github-jobs")).toBe(false);
-    vi.stubEnv("VERCEL", "");
-    expect(await cronsAllowedHere("/api/cron/start-github-jobs")).toBe(true);
-  });
-
-  it("can pause crons everywhere", async () => {
-    vi.stubEnv("SYSTEM_FLAG_crons_on_vercel", "false");
+  it("can pause every scheduled cron", async () => {
     vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "false");
-    for (const v of ["1", ""]) {
-      vi.stubEnv("VERCEL", v);
-      expect(await cronsAllowedHere("/api/cron/brain-fast"), `VERCEL=${v}`).toBe(false);
-    }
+    expect(await cronsAllowedHere("/api/cron/brain-fast")).toBe(false);
+    __resetSystemFlagsCacheForTests();
+    vi.stubEnv("SYSTEM_FLAG_crons_on_aws", "true");
+    expect(await cronsAllowedHere("/api/cron/brain-fast")).toBe(true);
+  });
+
+  it("ignores the retired Vercel flag", async () => {
+    vi.stubEnv("SYSTEM_FLAG_crons_on_vercel", "false");
+    vi.stubEnv("VERCEL", "1");
+    expect(await cronsAllowedHere("/api/cron/start-github-jobs")).toBe(true);
   });
 });

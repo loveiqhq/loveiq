@@ -14,6 +14,8 @@
     "not dead"
   ],
   "scripts": {
+    "mirror:capture": "NEXT_PUBLIC_SITE_URL=https://www.loveiq.org tsx scripts/production-mirror/emails.ts --out tmp/production-mirror && tsx scripts/production-mirror/capture.mjs --out tmp/production-mirror",
+    "mirror:check": "node scripts/production-mirror/check.mjs --out tmp/production-mirror --runtime tmp/production-mirror/dc-runtime.js",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -60,6 +62,7 @@
     "setup": "npm install && node -e \"const fs=require('fs');if(!fs.existsSync('.env.local')){fs.copyFileSync('.env.example','.env.local');console.log('.env.local created from .env.example')}else{console.log('.env.local already exists')}\"",
     "update:product-kpis": "node scripts/update-product-kpis.js",
     "prepare": "husky",
+    "postinstall": "node scripts/copy-phonon.mjs",
     "brain:backfill-google": "tsx --env-file-if-exists=.env.local scripts/brain-backfill-google.ts",
     "brain:rebuild-notion": "tsx scripts/brain-rebuild-notion.ts",
     "voice:check": "tsx --env-file-if-exists=.env.local scripts/voice-check.ts",
@@ -71,6 +74,9 @@
     "brain:redact": "tsx --env-file-if-exists=.env.local scripts/brain-redact-backfill.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1185.0",
+    "@simplewebauthn/browser": "14.0.0",
+    "@simplewebauthn/server": "14.1.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "@upstash/redis": "^1.39.0",
@@ -79,13 +85,12 @@
     "d3-shape": "^3.2.0",
     "lenis": "^1.3.27",
     "next": "^16.4.6",
+    "phonon-tts": "0.8.0",
     "pino": "^10.4.0",
     "posthog-js": "^1.438.12",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "resend": "^6.33.0",
     "stripe": "^22.1.1",
-    "svix": "^1.99.1",
     "unpdf": "^1.9.0",
     "web-vitals": "^6.2.3",
     "zod": "^4.6.7"
@@ -140,7 +145,7 @@
   "overrides": {
     "esbuild": "^0.28.1",
     "glob": "^10.5.0",
-    "minimatch": "^11.0.4",
+    "minimatch": "^11.0.9",
     "nanoid": "^3.3.18",
     "postcss": "$postcss",
     "uuid": ">=11.0.0",
@@ -151,6 +156,7 @@
     "sharp": ">=0.35.3",
     "brace-expansion": "^5.0.12",
     "linkify-it": ">=5.0.2",
-    "smol-toml": ">=1.9.0"
+    "smol-toml": ">=1.9.0",
+    "katex": "^0.18.2"
   }
 }

@@ -2,7 +2,7 @@ import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_CREDIT_CENTS } from "@features/report/logic/initialUnlock";
 import type { GateReveal } from "@features/report/logic/gateReveal";
 import type { GateRevealArm } from "@shared/experiments/gateRevealArm";
-import type { GatePriceArm } from "@shared/experiments/gatePriceArm";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 
 /**
  * The forced EUR 1.99 gate after the survey (Notion "RFD > Pre-Unlock", Figma Report-3.0
@@ -94,12 +94,12 @@ export interface InitialUnlockGatePayload {
    */
   revealArm?: GateRevealArm | null;
   /**
-   * Which half of the price test that replaced that 50/50 the reader is in
-   * (shared/experiments/gatePriceArm.ts), while its switch is on: `choose` picks the price
-   * (logic/choosePrice.ts) on Marcus's "Choose your price" page, `fixed` meets today's page.
-   * Absent while it doesn't run; never beside `reveal`, which it retired.
+   * The reader's picker on Marcus's "Choose your price" page (logic/choosePrice.ts), their half
+   * of the picker test (shared/experiments/gatePriceArm.ts), while its switch is on:
+   * `choose_199` today's tiles, `choose_399` his EUR 3.99 ones. Absent while it is off, when the
+   * reader meets the EUR 1.99 page; never beside `reveal`, which it retired.
    */
-  priceArm?: GatePriceArm | null;
+  priceArm?: GatePickerArm | null;
 }
 
 /** Below this a run is a skim, above it the survey was left open: neither is time "invested". */
@@ -148,7 +148,7 @@ export function buildInitialUnlockGatePayload({
   surveyMinutes?: number | null;
   reveal?: GateReveal | null;
   revealArm?: GateRevealArm | null;
-  priceArm?: GatePriceArm | null;
+  priceArm?: GatePickerArm | null;
 }): InitialUnlockGatePayload {
   return {
     gate: "initial_unlock",

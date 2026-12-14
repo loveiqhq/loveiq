@@ -2,10 +2,17 @@ import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { isLandingVariant } from "@shared/experiments/landingVariant";
 import { PAY_TO_START_JOURNEY } from "@features/pay-to-start/logic/journey";
 import { isPayToStartOfferId } from "@features/pay-to-start/logic/offer";
-import { sanitizeUtmSource } from "@shared/url/utm";
+import { sanitizeReferrerHost, sanitizeUtmSource } from "@shared/url/utm";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
+
+/**
+ * Where a visit came from and its campaign's other tags, as proxy.ts reads them off the request
+ * (the x-liq-new-visit-ref, -medium and -campaign headers): the referring site's host, and the
+ * link's utm_medium and utm_campaign.
+ */
+export type VisitTags = { ref?: string; medium?: string; campaign?: string };
 
 /**
  * Record ONE aggregate, non-identifying daily unique-visit in `funnel_event`.
@@ -25,7 +32,8 @@ async function writeFunnelEvent(
   eventType: "unique_visitor" | "survey_page_view",
   variant: string,
   utmSource?: string,
-  offer?: string
+  offer?: string,
+  tags?: VisitTags
 ): Promise<void> {
   const supabaseUrl = supabaseRestUrl();
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -38,8 +46,56 @@ async function writeFunnelEvent(
   // routes through (mirrors the `variant` clamp below).
   const cleanUtm = sanitizeUtmSource(utmSource);
 
-  try {
-    const res = await fetchWithTimeout(`${supabaseUrl}/rest/v1/funnel_event`, {
+  const row: Record<string, unknown> = {
+    visitor_id: crypto.randomUUID(),
+    day: reportingDay(),
+    event_type: eventType,
+    // Landing A/B arm, stored RAW so the arms stay distinguishable (see proxy.ts).
+    //
+    // This used to be `variant === "white" ? "white" : "control"`, which wrote
+    // round-2's `white_prev` under round-1's RETIRED `control` label. Because
+    // this is the server write path, that destroyed the arm at write time: it
+    // left one column conflating genuine June dark traffic with today's
+    // `white_prev`, and every consumer splitting on it (get_funnel_cvr_sparklines,
+    // get_landing_variant_funnel, the admin explorer) reported `white_prev` as
+    // "dark". Rows written BEFORE this fix stay ambiguous and must never be
+    // relabelled — per-arm visitor counts are only trustworthy from here on.
+    //
+    // Still clamped, just to the real arm set instead of collapsing: the header
+    // this arrives on is copied from an inbound request in proxy.ts, so an
+    // unrecognised value must not reach the column.
+    // isLandingVariant, not normalizeLandingVariant: the normaliser defaults
+    // anything unrecognised to "white", which is exactly the mis-attribution
+    // proxy.ts now avoids by sending "unknown". Normalising here would undo
+    // it one layer down.
+    // `pay_to_start` is not an arm: it marks the pay-first journey's visits (its
+    // page, and the survey a buyer opens), so no arm is credited with them.
+    landing_variant:
+      isLandingVariant(variant) || variant === PAY_TO_START_JOURNEY ? variant : "unknown",
+    // Last-touch acquisition source for THIS visit (re-sanitized above).
+    // Omitted (stays NULL) for direct/untagged visits so COUNT(utm_source)
+    // reflects only real campaign traffic.
+    ...(cleanUtm ? { utm_source: cleanUtm } : {}),
+    // Which pay-to-start offer's page (20261023150000): on that journey's visits only, and
+    // only a real offer, as the label above is clamped (the header comes from proxy.ts).
+    ...(variant === PAY_TO_START_JOURNEY && isPayToStartOfferId(offer) ? { offer } : {}),
+  };
+
+  // Where the visit came from and its campaign's medium and name (20261130120000), cleaned
+  // again for the source's reason: they arrive on request headers. The referrer is a host,
+  // never one of ours. Each is left out (NULL) when the visit has none.
+  const ref = sanitizeReferrerHost(tags?.ref);
+  const medium = sanitizeUtmSource(tags?.medium);
+  const campaign = sanitizeUtmSource(tags?.campaign);
+  const tagged = {
+    ...row,
+    ...(ref ? { referrer_host: ref } : {}),
+    ...(medium ? { utm_medium: medium } : {}),
+    ...(campaign ? { utm_campaign: campaign } : {}),
+  };
+
+  const insert = (body: Record<string, unknown>) =>
+    fetchWithTimeout(`${supabaseUrl}/rest/v1/funnel_event`, {
       method: "POST",
       headers: {
         apikey: serviceRoleKey,
@@ -47,47 +103,30 @@ async function writeFunnelEvent(
         "Content-Type": "application/json",
         Prefer: "return=minimal",
       },
-      body: JSON.stringify({
-        visitor_id: crypto.randomUUID(),
-        day: reportingDay(),
-        event_type: eventType,
-        // Landing A/B arm, stored RAW so the arms stay distinguishable (see proxy.ts).
-        //
-        // This used to be `variant === "white" ? "white" : "control"`, which wrote
-        // round-2's `white_prev` under round-1's RETIRED `control` label. Because
-        // this is the server write path, that destroyed the arm at write time: it
-        // left one column conflating genuine June dark traffic with today's
-        // `white_prev`, and every consumer splitting on it (get_funnel_cvr_sparklines,
-        // get_landing_variant_funnel, the admin explorer) reported `white_prev` as
-        // "dark". Rows written BEFORE this fix stay ambiguous and must never be
-        // relabelled — per-arm visitor counts are only trustworthy from here on.
-        //
-        // Still clamped, just to the real arm set instead of collapsing: the header
-        // this arrives on is copied from an inbound request in proxy.ts, so an
-        // unrecognised value must not reach the column.
-        // isLandingVariant, not normalizeLandingVariant: the normaliser defaults
-        // anything unrecognised to "white", which is exactly the mis-attribution
-        // proxy.ts now avoids by sending "unknown". Normalising here would undo
-        // it one layer down.
-        // `pay_to_start` is not an arm: it marks the pay-first journey's visits (its
-        // page, and the survey a buyer opens), so no arm is credited with them.
-        landing_variant:
-          isLandingVariant(variant) || variant === PAY_TO_START_JOURNEY ? variant : "unknown",
-        // Last-touch acquisition source for THIS visit (re-sanitized above).
-        // Omitted (stays NULL) for direct/untagged visits so COUNT(utm_source)
-        // reflects only real campaign traffic.
-        ...(cleanUtm ? { utm_source: cleanUtm } : {}),
-        // Which pay-to-start offer's page (20261023150000): on that journey's visits only, and
-        // only a real offer, as the label above is clamped (the header comes from proxy.ts).
-        ...(variant === PAY_TO_START_JOURNEY && isPayToStartOfferId(offer) ? { offer } : {}),
-      }),
+      body: JSON.stringify(body),
       timeoutMs: 3000,
     });
+  const refusal = async (res: Response) =>
+    res
+      .clone()
+      .text()
+      .catch(() => "");
+
+  try {
+    let res = await insert(tagged);
+    let body = res.ok ? "" : await refusal(res);
+    // This code can reach production before its migration does: the insert then names columns
+    // the table doesn't have yet (PostgREST's PGRST204), and the visit would be lost with them.
+    // It is written again without them: the visit count is the landing test's denominator.
+    if (!res.ok && (ref || medium || campaign) && body.includes("PGRST204")) {
+      logger.warn(
+        { body: body.slice(0, 200) },
+        `recordFunnelEvent(${eventType}): written without its tags, the table lacks their columns`
+      );
+      res = await insert(row);
+      body = res.ok ? "" : await refusal(res);
+    }
     if (!res.ok) {
-      const body = await res
-        .clone()
-        .text()
-        .catch(() => "");
       logger.warn(
         { status: res.status, body: body.slice(0, 200) },
         `recordFunnelEvent(${eventType}) insert non-2xx`
@@ -100,29 +139,35 @@ async function writeFunnelEvent(
 
 /**
  * The new daily visit proxy.ts flagged on this request, as recordUniqueVisit's arguments (arm,
- * source, pay-to-start offer); null when none. Read in the root layout.
+ * source, pay-to-start offer, and where it came from); null when none. Read in the root layout.
  */
 export function flaggedVisit(
   headers: Pick<Headers, "get">
-): [variant: string, utmSource?: string, offer?: string] | null {
+): [variant: string, utmSource?: string, offer?: string, tags?: VisitTags] | null {
   const variant = headers.get("x-liq-new-visit");
   if (!variant) return null;
+  const ref = headers.get("x-liq-new-visit-ref") ?? undefined;
+  const medium = headers.get("x-liq-new-visit-medium") ?? undefined;
+  const campaign = headers.get("x-liq-new-visit-campaign") ?? undefined;
   return [
     variant,
     headers.get("x-liq-new-visit-utm") ?? undefined,
     headers.get("x-liq-new-visit-offer") ?? undefined,
+    ref || medium || campaign ? { ref, medium, campaign } : undefined,
   ];
 }
 
 /**
- * One aggregate daily unique-visit, as described above. `offer`: the pay-to-start page's.
+ * One aggregate daily unique-visit, as described above. `offer`: the pay-to-start page's;
+ * `tags`: where the visit came from and its campaign's other tags.
  */
 export async function recordUniqueVisit(
   variant: string,
   utmSource?: string,
-  offer?: string
+  offer?: string,
+  tags?: VisitTags
 ): Promise<void> {
-  return writeFunnelEvent("unique_visitor", variant, utmSource, offer);
+  return writeFunnelEvent("unique_visitor", variant, utmSource, offer, tags);
 }
 
 /**

@@ -1,0 +1,157 @@
+/* The guide's paywall (/mira/guide/unlock) and the page Stripe returns its buyers to
+   (/mira/guide/checkout). The paywall is the EUR 1.99 report gate's page
+   (features/report/ui/gate/initial-unlock-gate.css, paygate.css); these are the few parts the
+   gate has no class for. Every colour is written out: Mira's Dark theme recolours the ap-*
+   tokens, and these pages stay light, as the gate does. */
+
+/* Mira's Dark theme colours the page itself (:root, body); these pages stay light to their
+   edges, as the guide does (features/guides/ui/guide.css). (.gup three times outweighs Mira's
+   :root:has(.mira-root[data-mira-theme=dark]).) */
+:root:has(.gup.gup.gup) {
+  color-scheme: light;
+}
+:root:has(.gup) body {
+  background-color: #ffffff;
+}
+
+/* The two Unlock buttons are drawn as our normal buttons (Mark, 7 Dec 2026: the main one
+   "doesn't look like it matches how our CTAs normally look"), copied from the landing page's offer
+   button, the one a reader pressed to get here: its three-colour ramp, violet shadow, 16px
+   semibold words, padding, height and arrow. White reads at 4.5:1 or more on each of its colours
+   (WCAG 2.2 AA). The sticky bar keeps its own size and takes the same ramp and shadow. On hover
+   they lift without the gate's 5% brightening, which would take them under 4.5:1, and keep their
+   shadow. The report's own paywall keeps its buttons. tests/unlock-contrast.test.ts holds both. */
+.gup .rpg-card__cta--filled {
+  gap: 10px;
+  padding: 15px 22px;
+  background: linear-gradient(135deg, #d54203 0%, #a950c2 43%, #7268cd 100%);
+  box-shadow: 0 10px 26px -12px rgba(191, 102, 217, 0.75);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: normal;
+}
+/* The report paywall's card sets its button's height (45px) at a stronger selector. */
+.gup .iug-page .iug-card .rpg-card__cta--filled {
+  height: auto;
+  min-height: 52px;
+}
+.gup .iug-sticky__cta {
+  background: linear-gradient(135deg, #d54203 0%, #a950c2 43%, #7268cd 100%);
+  box-shadow: 0 10px 26px -12px rgba(191, 102, 217, 0.75);
+}
+.gup .rpg-card__cta--filled:hover:not(:disabled),
+.gup .iug-sticky__cta:hover:not(:disabled) {
+  filter: none;
+  box-shadow: 0 10px 26px -12px rgba(191, 102, 217, 0.75);
+}
+
+/* "one time payment" without the report paywall's gradient line under it (Mark, 7 Dec 2026). */
+.gup .iug-card .iug-card__suffix::after {
+  content: none;
+}
+
+/* The guide's title is longer than the gate's: balanced, its gradient line never leaves one word
+   alone on a phone ("more body confidence in / sex"). */
+.gup .iug-hero__emph {
+  text-wrap: balance;
+}
+
+/* Why the reader is here: their email's link didn't open the guide, or they left checkout. */
+.gup-notice {
+  margin: 20px 20px 0;
+  padding: 12px 16px;
+  border: 1px solid rgba(167, 139, 250, 0.57);
+  border-radius: 14px;
+  background: #f4f1fd;
+  color: #3f3a4d;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* Under the offer: where a buyer on another device finds their guide (Mark, 8 Dec 2026: the guide
+   opens only for buyers). #5f5a6e reads at 6.6:1 on the page's white. */
+.gup-bought {
+  margin: 16px 0 0;
+  color: #5f5a6e;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* Who stands behind it, where the gate has its reviews. */
+.gup-trust {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 0 20px 44px;
+}
+.gup-trust__label {
+  margin: 0;
+  color: #6b6678;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+.gup-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  margin: 0;
+  padding: 20px;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(22, 16, 33, 0.06);
+}
+.gup-quote__text {
+  margin: 0;
+  color: #17121f;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 19px;
+  font-style: italic;
+  line-height: 27px;
+}
+.gup-quote__who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gup-quote__portrait {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: #e4ddf3;
+}
+.gup-quote__id {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.gup-quote__name {
+  color: #17121f;
+  font-size: 15px;
+  font-weight: 700;
+}
+.gup-quote__role {
+  color: #5f5a6e;
+  font-size: 13px;
+}
+
+@media (forced-colors: active) {
+  .gup-notice,
+  .gup-quote {
+    border: 1px solid CanvasText;
+  }
+}

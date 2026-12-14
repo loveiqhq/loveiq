@@ -126,6 +126,21 @@ describe("sendGa4PurchaseEvent", () => {
     expect(event.params.experiment_group).toBe("B");
   });
 
+  it("sends the bare session id when the checkout stored the GS2 segment (before 4 Dec 2026)", async () => {
+    await sendGa4PurchaseEvent({
+      ...baseInput,
+      sessionId: "s1600000000$o3$g1$t1600000123$j60$l0$h0",
+    });
+    const body = JSON.parse(mockFetchWithTimeout.mock.calls[0]![1].body);
+    expect(body.events[0]!.params.session_id).toBe("1600000000");
+  });
+
+  it("omits a session id it cannot read rather than sending one GA4 cannot join", async () => {
+    await sendGa4PurchaseEvent({ ...baseInput, sessionId: "garbage" });
+    const body = JSON.parse(mockFetchWithTimeout.mock.calls[0]![1].body);
+    expect(body.events[0]!.params.session_id).toBeUndefined();
+  });
+
   it("uses GA4_MEASUREMENT_ID override when set", async () => {
     process.env.GA4_MEASUREMENT_ID = "G-OVERRIDE99";
     await sendGa4PurchaseEvent(baseInput);

@@ -7,7 +7,7 @@ name: UX review — verify findings
 # No model is involved. A probe cannot hallucinate, which is the whole reason
 # this is the verification step rather than another LLM pass.
 
-# NO `schedule:`. Vercel's clock starts this every hour at :41
+# NO `schedule:`. The AWS host's cron starts this every hour at :41
 # (app/api/cron/start-github-jobs, features/cron/server/github-jobs.ts). GitHub's
 # own schedule starts this repo's jobs 4.5 to 5.5 hours late and drops the slots
 # that fall due meanwhile: an hourly cron here still ran four times a day

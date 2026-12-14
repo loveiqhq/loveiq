@@ -66,6 +66,26 @@ describe("AdminLoginForm: the team password (22 Nov 2026)", () => {
     });
   });
 
+  // Round 4, 13 Dec 2026: a link to a page's section (#returns) came through the sign-in without it.
+  // The proxy's redirect keeps the hash on the sign-in page's address; the sign-in carries it on.
+  it("opens the page at the section its link was for", async () => {
+    search = "next=%2Fadmin%2Fap%2Fassessment-a%2Freport";
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...window.location, assign, hash: "#returns" },
+    });
+    mockFetch.mockResolvedValue(
+      answer(200, { success: true, next: "/admin/ap/assessment-a/report" })
+    );
+    const user = userEvent.setup();
+    render(<AdminLoginForm />);
+    await user.type(screen.getByLabelText("Password"), "the-team-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith("/admin/ap/assessment-a/report#returns")
+    );
+  });
+
   it("says so when the password is wrong, and stays on the form", async () => {
     mockFetch.mockResolvedValue(answer(401, { error: "Incorrect password." }));
     const user = userEvent.setup();

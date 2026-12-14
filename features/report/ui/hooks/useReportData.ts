@@ -381,10 +381,10 @@ interface ReportIdentifier {
   /** `?reveal=1` with a preview gate: Mark's redesigned page, the archetype on the gate. */
   previewReveal?: boolean;
   /**
-   * `?price=1` with a preview gate: the price test's "Choose your price" page; `?price=0`, its
-   * half on today's page (shared/experiments/gatePriceArm.ts).
+   * `?price=` with a preview gate: the picker test's halves (shared/experiments/gatePriceArm.ts),
+   * `1` today's picker and `2` Marcus's EUR 3.99 one, or `0` the EUR 1.99 page.
    */
-  previewPrice?: "1" | "0" | null;
+  previewPrice?: "0" | "1" | "2" | null;
   /**
    * Optional override for the pricing session id — threaded from the offer
    * email CTA (?pricingSessionId=...). When provided it takes precedence over

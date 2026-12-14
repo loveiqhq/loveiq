@@ -225,48 +225,48 @@ describe("Where people came from", () => {
   });
 });
 
-describe("the “Keep this chat” card and the two safety stops", () => {
-  it("counts the card's people: shown, Keep, a new account after it, and Not now", () => {
-    const k = (n: number) => ({ anon: `k${n}` });
+describe("the coaching-style tip and the two safety stops", () => {
+  // The "Keep this chat" card was retired before the MVP, and production never logged one of its
+  // events (12 Dec 2026): the page neither asks for them nor draws the card.
+  it("has no “Keep this chat” card any more", async () => {
+    const d = data([], [ev("keep_card_shown", { anon: "k1" }, "2026-11-22T10:00:00Z")]);
+    expect(page(d)).not.toHaveProperty("keepCard");
+    mockSupabaseFetch.mockResolvedValue(new Response("[]", { status: 200 }));
+    mockFetchAllRows.mockResolvedValue([]);
+    await fetchMira();
+    const names: string[] = JSON.parse(String(mockSupabaseFetch.mock.calls[0]![1].body)).p_names;
+    expect(names.filter((n) => n.startsWith("keep_card"))).toEqual([]);
+  });
+
+  it("counts the coaching-style tip: shown, opened from it, a style saved after it", () => {
+    const t = (n: number) => ({ anon: `t${n}` });
     const d = data(
+      [],
       [
-        account("u1", "a@example.com", "2026-11-22T10:05:00Z"),
-        account("u2", "b@example.com", "2026-11-01T10:00:00Z"),
-        account("u6", "c@example.com", "2026-12-02T10:00:00Z"),
-      ],
-      [
-        // Keeps the chat and signs up five minutes later.
-        ev("keep_card_shown", k(1), "2026-11-22T10:00:00Z"),
-        ev("keep_card_keep", k(1), "2026-11-22T10:01:00Z"),
-        ev("signup_completed", { ...k(1), user: "u1" }, "2026-11-22T10:05:00Z", {
-          detail: "email",
-        }),
-        // Taps Keep and goes no further; taps Not now; signs in to an older account.
-        ev("keep_card_shown", k(2), "2026-11-23T10:00:00Z"),
-        ev("keep_card_keep", k(2), "2026-11-23T10:01:00Z"),
-        ev("keep_card_shown", k(3), "2026-11-24T10:00:00Z"),
-        ev("keep_card_not_now", k(3), "2026-11-24T10:00:30Z"),
-        ev("keep_card_shown", k(4), "2026-11-25T10:00:00Z"),
-        ev("keep_card_keep", k(4), "2026-11-25T10:01:00Z"),
-        ev("signup_completed", { ...k(4), user: "u2" }, "2026-11-25T10:05:00Z", {
-          detail: "google",
-        }),
-        // Shown before the range; signs up after it; a team browser.
-        ev("keep_card_shown", k(5), "2026-11-19T10:00:00Z"),
-        ev("keep_card_keep", k(5), "2026-11-22T10:01:00Z"),
-        ev("keep_card_shown", k(6), "2026-11-29T10:00:00Z"),
-        ev("keep_card_keep", k(6), "2026-11-29T10:01:00Z"),
-        ev("signup_completed", { ...k(6), user: "u6" }, "2026-12-02T10:00:00Z"),
-        ev("keep_card_shown", k(7), "2026-11-26T10:00:00Z", { team: true }),
-        ev("keep_card_keep", k(7), "2026-11-26T10:01:00Z", { team: true }),
+        // Opens the panel from the tip and saves; opens and leaves; only saves later, from the
+        // header button; shown and nothing more.
+        ev("style_tip_shown", t(1), "2026-11-22T10:00:00Z"),
+        ev("style_tip_opened", t(1), "2026-11-22T10:00:20Z"),
+        ev("style_saved", t(1), "2026-11-22T10:01:00Z"),
+        ev("style_tip_shown", t(2), "2026-11-23T10:00:00Z"),
+        ev("style_tip_opened", t(2), "2026-11-23T10:00:30Z"),
+        ev("style_tip_shown", t(3), "2026-11-24T10:00:00Z"),
+        ev("style_saved", t(3), "2026-11-26T09:00:00Z"),
+        ev("style_tip_shown", t(4), "2026-11-25T10:00:00Z"),
+        // Saved before the tip; shown before the range; a team browser.
+        ev("style_saved", t(5), "2026-11-22T09:00:00Z"),
+        ev("style_tip_shown", t(5), "2026-11-22T10:00:00Z"),
+        ev("style_tip_shown", t(6), "2026-11-19T10:00:00Z"),
+        ev("style_tip_opened", t(6), "2026-11-19T10:00:10Z"),
+        ev("style_tip_shown", t(7), "2026-11-26T10:00:00Z", { team: true }),
+        ev("style_tip_opened", t(7), "2026-11-26T10:00:10Z", { team: true }),
       ]
     );
-    expect(page(d).keepCard).toEqual({ shown: 5, kept: 4, accounts: 1, notNow: 1 });
-    expect(page(d, "2026-12-01", "2026-12-10").keepCard).toEqual({
+    expect(page(d).styleTip).toEqual({ shown: 5, opened: 2, saved: 2 });
+    expect(page(d, "2026-12-01", "2026-12-10").styleTip).toEqual({
       shown: 0,
-      kept: 0,
-      accounts: 0,
-      notNow: 0,
+      opened: 0,
+      saved: 0,
     });
   });
 

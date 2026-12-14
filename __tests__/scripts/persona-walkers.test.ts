@@ -43,9 +43,10 @@ import {
   findQuestion,
   shownLabels,
   redact,
-  MAIN_ON_STAGING,
   PROOF_PAGE_SCRIPT,
+  safePath,
   stoppedAtOf,
+  TEST_CHECKOUT,
   walkableOrigin,
   WIZARD_FORWARD,
   WIZARD_LAST,
@@ -168,6 +169,19 @@ describe("a walk", () => {
     expect(redact('stuck on "What is your name?"')).toBe('stuck on "What is your name?"');
   });
 
+  it("knows Stripe's test checkout at both addresses and keeps its session out of walk.json", () => {
+    // /g/pay/ since December 2026; the old /c/pay/-only check refused a test session there.
+    expect(TEST_CHECKOUT.test("https://checkout.stripe.com/c/pay/cs_test_a1B2#fid")).toBe(true);
+    expect(TEST_CHECKOUT.test("https://checkout.stripe.com/g/pay/cs_test_a1B2")).toBe(true);
+    expect(TEST_CHECKOUT.test("https://checkout.stripe.com/g/pay/cs_live_a1B2")).toBe(false);
+    expect(safePath("https://checkout.stripe.com/g/pay/cs_test_a1B2#fid")).toBe("/g/pay/<session>");
+    expect(safePath("https://checkout.stripe.com/c/pay/cs_test_a1B2")).toBe("/c/pay/<session>");
+    expect(safePath("https://staging.loveiq.org/report/rpt_Zz9?anchor=x")).toBe("/report/<token>");
+    expect(safePath("https://staging.loveiq.org/checkout/return?session_id=cs_test_a1")).toBe(
+      "/checkout/return"
+    );
+  });
+
   it("runs on staging, or on this machine when asked, and never on loveiq.org", () => {
     expect(walkableOrigin("https://staging.loveiq.org", false)).toBe(true);
     expect(walkableOrigin("https://loveiq.org", false)).toBe(false);
@@ -176,11 +190,11 @@ describe("a walk", () => {
     expect(walkableOrigin("http://staging.loveiq.org", false)).toBe(false);
     expect(walkableOrigin("http://localhost:3000", false)).toBe(false);
     expect(walkableOrigin("http://localhost:3000", true)).toBe(true);
-    // Production's code on staging's database: the staging project's build of main.
-    expect(walkableOrigin(MAIN_ON_STAGING, false)).toBe(true);
+    // Vercel's build of main on staging's settings, retired 3 Dec 2026. A walk hands its host
+    // the staging password's hash, so never a host we no longer run.
+    expect(walkableOrigin("https://loveiq-staging-git-main-loveiq.vercel.app", false)).toBe(false);
     // The PRODUCTION project's build of main has production's settings: never.
     expect(walkableOrigin("https://loveiq-web-git-main-loveiq.vercel.app", false)).toBe(false);
-    expect(walkableOrigin("http://loveiq-staging-git-main-loveiq.vercel.app", false)).toBe(false);
   });
 
   it("gets through the pre-report slides by every name their button has", () => {
@@ -310,14 +324,16 @@ describe("a walk", () => {
     expect(anonymous?.qId).toBe("00000");
     // Labelled with the arm's own words, so the walker finds the one field by them.
     expect(anonymous?.question).toBe("What’s your email? Feel free to use an anonymous one.");
-    expect(answerFor(anonymous!, {}, "walk@resend.dev", "Walker")).toBe("walk@resend.dev");
+    expect(answerFor(anonymous!, {}, "success@simulator.amazonses.com", "Walker")).toBe(
+      "success@simulator.amazonses.com"
+    );
     // Today's question is still found as itself.
     expect(findQuestion(["What is your email?"])?.question).toBe("What is your email?");
   });
 
   it("gives the persona's answer, and its own name, email and country", () => {
     const persona = personasFile.personas[0]!;
-    const email = "delivered+walker-test@resend.dev";
+    const email = "success+walker-test@simulator.amazonses.com";
     for (const q of surveyQuestions) {
       const a = answerFor(q, persona.answers, email, "Walker");
       if (q.answerType === "open") {
@@ -364,7 +380,12 @@ describe("a walk through Survey 2.0", () => {
 
   it("answers 2.0's areas screen with the areas of the persona's 16016 topics", () => {
     const topics = (answers["16016"] ?? []) as string[];
-    const picked = answerFor(screen("16016a"), answers, "w@resend.dev", "Walker") as string[];
+    const picked = answerFor(
+      screen("16016a"),
+      answers,
+      "success@simulator.amazonses.com",
+      "Walker"
+    ) as string[];
     const groups = OPTION_GROUPS.get("16016")!;
     expect(picked.length).toBeGreaterThan(0);
     expect(picked.length).toBeLessThanOrEqual(2);
@@ -375,9 +396,11 @@ describe("a walk through Survey 2.0", () => {
   });
 
   it("fills the details screen with its own name, email and place, and the persona's newsletter answer", () => {
-    expect(answerFor(screen("00010"), answers, "w@resend.dev", "Walker")).toEqual({
+    expect(
+      answerFor(screen("00010"), answers, "success@simulator.amazonses.com", "Walker")
+    ).toEqual({
       name: "Walker",
-      email: "w@resend.dev",
+      email: "success@simulator.amazonses.com",
       optIn: answers["16015"],
       country: "Germany",
       postal: "10967",

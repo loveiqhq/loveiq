@@ -21,3 +21,16 @@ export function supabaseRestUrl(): string | undefined {
 export function supabaseAuthUrl(): string | undefined {
   return override(process.env.SUPABASE_AUTH_URL) || process.env.SUPABASE_URL;
 }
+
+/**
+ * The issuer Auth writes into its tokens (`iss`), which Jarvis checks and names to Claude as its
+ * authorization server: a PUBLIC address ending `/auth/v1`. `SUPABASE_AUTH_ISSUER` sets it when the
+ * server reaches Auth on an internal address no client can use (on AWS, `http://gateway:8000`);
+ * unset, it is `supabaseAuthUrl()` + `/auth/v1`, as before.
+ */
+export function supabaseAuthIssuer(): string | undefined {
+  const explicit = override(process.env.SUPABASE_AUTH_ISSUER);
+  if (explicit) return explicit;
+  const base = supabaseAuthUrl()?.replace(/\/+$/, "");
+  return base ? `${base}/auth/v1` : undefined;
+}

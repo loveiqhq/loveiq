@@ -1,0 +1,61 @@
+/* Trustpilot's score (TrustpilotBadge.tsx), as Marcus's boards draw it on the exit page and
+ * under the picker's card. Its margins are its place's: paygate-exit.css, gate-choose-price.css.
+ * No `__body` / `__card` / `__eyebrow` endings, which the V3 chapter catch-alls restyle. */
+.tp-badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e9e6ee;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #161021;
+  text-decoration: none;
+}
+
+.tp-badge:focus-visible {
+  outline: 2px solid #795fc8;
+  outline-offset: 2px;
+}
+
+.tp-badge__stars {
+  display: flex;
+  gap: 2px;
+}
+
+.tp-badge__star {
+  width: 20px;
+  height: 20px;
+  background: #00b67a;
+  color: #ffffff;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.tp-badge__star--part {
+  background: linear-gradient(
+    90deg,
+    #00b67a var(--tp-badge-fill, 50%),
+    #dcdce6 var(--tp-badge-fill, 50%)
+  );
+}
+
+.tp-badge__star--empty {
+  background: #dcdce6;
+}
+
+.tp-badge__text {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.tp-badge__muted {
+  color: #6b6678;
+}
+
+.tp-badge__muted strong {
+  color: #161021;
+}

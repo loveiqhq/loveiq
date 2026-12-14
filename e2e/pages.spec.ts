@@ -21,7 +21,6 @@ for (const path of routes) {
     const errors: string[] = [];
     page.on("pageerror", (err) => {
       // Ignore third-party script errors outside our control
-      if (err.message.toLowerCase().includes("cookieyes")) return;
       errors.push(err.message);
     });
 

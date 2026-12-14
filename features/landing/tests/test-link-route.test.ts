@@ -18,10 +18,9 @@ vi.mock("@shared/http/after-response", () => ({
   scheduleAfterResponse: (...args: unknown[]) => mockScheduleAfterResponse(...args),
 }));
 
-vi.mock("resend", () => ({
-  Resend: vi.fn().mockImplementation(() => ({
-    emails: { send: vi.fn().mockResolvedValue({ error: null }) },
-  })),
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: vi.fn().mockResolvedValue({ error: null }) } }),
 }));
 
 const mockTestLinkEmail = vi.fn().mockReturnValue({ subject: "s", html: "<p>h</p>", text: "t" });
@@ -58,7 +57,8 @@ describe("POST /api/test-link", () => {
     mockVerifyCsrfToken.mockResolvedValue(true);
     mockCheckRateLimit.mockResolvedValue({ allowed: true, resetAt: new Date(Date.now() + 60_000) });
     mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
-    process.env.RESEND_API_KEY = "re_test";
+    process.env.SES_ACCESS_KEY_ID = "test";
+    process.env.SES_SECRET_ACCESS_KEY = "test";
   });
 
   it("rejects a missing CSRF token", async () => {
@@ -106,8 +106,8 @@ describe("POST /api/test-link", () => {
     expect(mockScheduleAfterResponse).not.toHaveBeenCalled();
   });
 
-  it("returns 503 when Resend is not configured", async () => {
-    delete process.env.RESEND_API_KEY;
+  it("returns 503 when SES is not configured", async () => {
+    delete process.env.SES_SECRET_ACCESS_KEY;
     const res = await POST(makeRequest({ email: "you@example.test" }));
     expect(res.status).toBe(503);
     expect(mockScheduleAfterResponse).not.toHaveBeenCalled();

@@ -76,7 +76,7 @@ for (const name of CASES) {
     // Tap-target size is independent of the consent banner; dismiss it first so a
     // covered CTA cannot be mistaken for a small one.
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 8000 })
       .catch(() => {});

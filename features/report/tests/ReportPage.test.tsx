@@ -86,7 +86,8 @@ vi.mock("@features/analytics/client", () => ({
   trackPaywallInitiated: (...args: unknown[]) => mockTrackPaywallInitiated(...args),
   trackBeginCheckout: (...args: unknown[]) => mockTrackBeginCheckout(...args),
   trackPriceShown: (...args: unknown[]) => mockTrackPriceShown(...args),
-  // The EUR 1.99 gate (features/report/ui/gate).
+  // The EUR 1.99 gate (features/report/ui/gate), which drops any picker half registered before.
+  setGatePickerArm: vi.fn(),
   trackInitialGateViewed: vi.fn(),
   trackInitialGateCta: vi.fn(),
   trackInitialGateBack: vi.fn(),
@@ -117,7 +118,7 @@ vi.mock("@features/analytics/client", () => ({
   trackTourCompleted: vi.fn(),
   trackTourLeft: vi.fn(),
   trackTourReplayed: vi.fn(),
-  hasCookieYesConsent: () => true,
+  hasConsent: () => true,
 }));
 
 // The real engagement timers, with what they are told to label recorded. Transparent otherwise.
@@ -211,6 +212,11 @@ async function closeLadderModal(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("ReportPage", () => {
+  /** This tab session's one pay pop-up was made already, so nothing opens on its own. */
+  function offerAlreadyMade(submissionId: number) {
+    window.sessionStorage.setItem(`loveiq-report-plans-offered:${submissionId}`, "1");
+  }
+
   function buildSuccessResponse() {
     return {
       data: {
@@ -1478,11 +1484,16 @@ describe("ReportPage", () => {
       // The page resets the screen's archetype in the same render that closes it, and the
       // dismissal used to read it from that render: the reader's own archetype instead.
       const user = userEvent.setup();
-      // Nothing opens on its own: no ladder step, and the pop-up test's no_popup arm.
-      mockSearchParams.mockImplementation(() => new URLSearchParams("v4=1&popup=off"));
+      // Nothing opens on its own: no ladder step, and this tab session's one pay pop-up
+      // has been made already.
+      mockSearchParams.mockImplementation(() => new URLSearchParams("v4=1"));
       const response = buildSuccessResponse();
       for (const quote of Object.values(response.data.pricingQuotes!)) quote.discountStep = 0;
-      mockUseReportData.mockReturnValue(response);
+      mockUseReportData.mockReturnValue({
+        ...response,
+        data: { ...response.data, submissionId: 2106 },
+      });
+      offerAlreadyMade(2106);
 
       render(<ReportPage />);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -2934,91 +2945,66 @@ describe("ReportPage", () => {
       }
     });
   });
-  // Marcus's 50/50 (shared/experiments/popupArm.ts). jsdom lays every element out
-  // at the top, so the trigger counts as reached on mount; discountStep 0 keeps
-  // the 24h ladder's own auto-open out of the way.
-  describe("V4 — the pay pop-up test", () => {
+  // The pay pop-up on a phone (Report 3.0). jsdom lays every element out at the top, so the
+  // trigger counts as reached on mount; discountStep 0 keeps the 24h ladder's own auto-open
+  // out of the way. Its 50/50 test against no pop-up (report_popup_2026_10) ended on
+  // 7 Dec 2026 with the pop-up kept for everyone.
+  describe("V4 — the pay pop-up", () => {
     afterEach(() => {
       vi.useRealTimers();
       mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
     });
 
-    function lockedV4(query: string, submissionId: number | null = 2063) {
-      mockSearchParams.mockImplementation(() => new URLSearchParams(`v4=1${query}`));
+    function lockedV4(submissionId: number | null = 2063) {
+      mockSearchParams.mockImplementation(() => new URLSearchParams("v4=1"));
       const response = buildSuccessResponse();
       for (const quote of Object.values(response.data.pricingQuotes!)) quote.discountStep = 0;
       mockUseReportData.mockReturnValue({ ...response, data: { ...response.data, submissionId } });
     }
 
-    const exposure = () => vi.mocked(analytics.trackExperimentExposure);
-
-    it("marks the pop-up point and opens nothing for no_popup", () => {
+    it("opens the pop-up 1.6s after the reader reaches its point, and logs no test arm", () => {
       vi.useFakeTimers();
-      exposure().mockClear();
-      lockedV4("&popup=off");
-
-      render(<ReportPage />);
-      act(() => vi.advanceTimersByTime(3000));
-
-      expect(exposure()).toHaveBeenCalledTimes(1);
-      expect(exposure()).toHaveBeenCalledWith({
-        experiment: "report_popup_2026_10",
-        variant: "no_popup",
-        surface: "challenges_in_partnership",
-      });
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-
-    it("marks the same point and opens the pop-up for popup", () => {
-      vi.useFakeTimers();
-      exposure().mockClear();
-      lockedV4("&popup=on");
+      vi.mocked(analytics.trackExperimentExposure).mockClear();
+      lockedV4(2101);
 
       render(<ReportPage />);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       act(() => vi.advanceTimersByTime(1700));
 
-      expect(exposure()).toHaveBeenCalledWith(expect.objectContaining({ variant: "popup" }));
       expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(vi.mocked(analytics.trackExperimentExposure)).not.toHaveBeenCalled();
     });
 
     // Backing out of Stripe reloads the report, and `?anchor` puts the reader back past
-    // the pop-up point: it opened again ~2s after they had declined it, and logged a
-    // second exposure. Both arms are held to one per submission per tab session alike.
-    it.each([
-      ["popup", "&popup=on"],
-      ["no_popup", "&popup=off"],
-    ])("offers the %s arm once per tab session, not again after a reload", (_arm, query) => {
+    // the pop-up point: it opened again ~2s after they had declined it. It is held to one
+    // per submission per tab session.
+    it("offers it once per tab session, not again after a reload", () => {
       vi.useFakeTimers();
-      exposure().mockClear();
-      lockedV4(query);
+      lockedV4(2102);
 
       const first = render(<ReportPage />);
       act(() => vi.advanceTimersByTime(1700));
-      expect(exposure()).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
       first.unmount();
 
       // The reload: a new page in the same tab.
       render(<ReportPage />);
       act(() => vi.advanceTimersByTime(3000));
 
-      expect(exposure()).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     it("still makes its one offer where the browser refuses storage (private mode)", () => {
       vi.useFakeTimers();
-      exposure().mockClear();
       const refuse = () => {
         throw new DOMException("The operation is insecure.", "SecurityError");
       };
       vi.stubGlobal("sessionStorage", { getItem: refuse, setItem: refuse });
-      lockedV4("&popup=on");
+      lockedV4(2103);
 
       render(<ReportPage />);
       act(() => vi.advanceTimersByTime(1700));
 
-      expect(exposure()).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
 
@@ -3038,18 +3024,15 @@ describe("ReportPage", () => {
       );
 
     // Mark, desktop review 01.10: "Take out the Paywall Pop up that currently triggers at
-    // Challenges in Partnerships". Fatih: desktop only, from 700px; phones keep it. With
-    // no pop-up there is nothing to expose, so desktop readers leave the 50/50 too.
-    it("opens nothing and exposes no arm on a desktop, from 700px", () => {
+    // Challenges in Partnerships". Fatih: desktop only, from 700px; phones keep it.
+    it("opens nothing on a desktop, from 700px", () => {
       vi.useFakeTimers();
-      exposure().mockClear();
       stubDesktop();
-      lockedV4("&popup=on");
+      lockedV4(2104);
 
       render(<ReportPage />);
       act(() => vi.advanceTimersByTime(3000));
 
-      expect(exposure()).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
@@ -3061,7 +3044,7 @@ describe("ReportPage", () => {
       const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
       vi.stubGlobal("fetch", fetchSpy);
       stubDesktop();
-      lockedV4("&popup=on");
+      lockedV4(2105);
 
       render(<ReportPage token={TREATMENT_TOKEN} />);
       act(() => vi.advanceTimersByTime(3000));
@@ -3071,36 +3054,6 @@ describe("ReportPage", () => {
       expect(pings[0]![1]).toMatchObject({ method: "POST" });
       expect(JSON.parse(String(pings[0]![1].body))).toEqual({ token: TREATMENT_TOKEN });
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-
-    it("leaves a reader with no submission out of it, pop-up as built", () => {
-      vi.useFakeTimers();
-      exposure().mockClear();
-      lockedV4("", null);
-
-      render(<ReportPage />);
-      act(() => vi.advanceTimersByTime(1700));
-
-      expect(exposure()).not.toHaveBeenCalled();
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
-    });
-
-    it("never buckets a V2 reader", () => {
-      vi.useFakeTimers();
-      exposure().mockClear();
-      mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1&popup=off"));
-      const response = buildSuccessResponse();
-      for (const quote of Object.values(response.data.pricingQuotes!)) quote.discountStep = 0;
-      mockUseReportData.mockReturnValue({
-        ...response,
-        data: { ...response.data, submissionId: 2063 },
-      });
-
-      render(<ReportPage />);
-      act(() => vi.advanceTimersByTime(1700));
-
-      expect(exposure()).not.toHaveBeenCalled();
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
   });
 
@@ -3159,13 +3112,14 @@ describe("ReportPage", () => {
 
     /** A locked V4 reader, with nothing opening by itself over the report. */
     function tourV4(query = "", data: Record<string, unknown> = {}) {
-      mockSearchParams.mockImplementation(() => new URLSearchParams(`v4=1&popup=off${query}`));
+      mockSearchParams.mockImplementation(() => new URLSearchParams(`v4=1${query}`));
       const response = buildSuccessResponse();
       for (const quote of Object.values(response.data.pricingQuotes!)) quote.discountStep = 0;
       mockUseReportData.mockReturnValue({
         ...response,
         data: { ...response.data, submissionId: 3011, ...data },
       });
+      offerAlreadyMade(3011);
     }
 
     const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms));
@@ -3252,9 +3206,17 @@ describe("ReportPage", () => {
       shared.unmount();
 
       tourV4("&anchor=c-typical_beliefs");
-      render(<ReportPage token={TOUR_TOKEN} />);
+      const back = render(<ReportPage token={TOUR_TOKEN} />);
       settle();
       notStarted("back from checkout");
+      back.unmount();
+
+      // Back from the EUR 1.99 gate's checkout in a browser with no record of the tour (walk A,
+      // 05.12: paid in a fresh browser): the tour came before the gate (30.10), not after it.
+      tourV4("&unlocked=initial", { initialUnlock: true, initialUnlockSource: "paid" });
+      render(<ReportPage token={TOUR_TOKEN} />);
+      settle();
+      notStarted("back from the EUR 1.99 checkout");
       expect(analytics.trackTourStarted).not.toHaveBeenCalled();
     });
 
@@ -3522,6 +3484,27 @@ describe("ReportPage", () => {
         expect(window.location.search).toBe("?v4=1");
       } finally {
         window.history.replaceState(null, "", before);
+        mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+      }
+    });
+
+    // A preview's `&price=` names the picker test's half (app/api/report/preview/route.ts): 1
+    // today's picker, 2 Marcus's EUR 3.99 one, 0 the EUR 1.99 page. The page hands it on as it
+    // is; any other value, or no preview, hands on none.
+    it.each([
+      ["preview=1&v4=1&gate=1&price=1", "1"],
+      ["preview=1&v4=1&gate=1&price=2", "2"],
+      ["preview=1&v4=1&gate=1&price=0", "0"],
+      ["preview=1&v4=1&gate=1&price=3", null],
+      ["v4=1&gate=1&price=2", null],
+    ])("hands a preview's price half to the data hook: %j", (query, price) => {
+      mockSearchParams.mockImplementation(() => new URLSearchParams(query));
+      mockUseReportData.mockReturnValue(buildSuccessResponse());
+      try {
+        render(<ReportPage />);
+        const request = mockUseReportData.mock.calls.at(-1)?.[0] as { previewPrice?: unknown };
+        expect(request.previewPrice).toBe(price);
+      } finally {
         mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
       }
     });

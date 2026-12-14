@@ -43,6 +43,7 @@ coverage/
 
 # Build artifacts / temp files
 tmp_*
+/tmp/
 supabase/.temp/
 *.tmp
 dist/
@@ -100,8 +101,13 @@ strategy/
 # Pass --db-url or --project-ref explicitly instead.
 supabase/config.toml
 
+# Mira's on-device voice, copied from node_modules by scripts/copy-phonon.mjs (npm postinstall)
+/public/phonon/
+
 # Vitest blob reports and cache (CI shards their runs; `vitest --merge-reports` reads .vitest/blob)
 .vitest/
 
 # AWS CDK synth output (infra/)
 infra/cdk.out
+# CDK's lookup cache: holds the AWS account id, which stays out of this public repo.
+infra/cdk.context.json

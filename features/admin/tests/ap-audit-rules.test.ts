@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { runGa4Report, queryGsc, googleAdsSearch } = vi.hoisted(() => ({
@@ -24,6 +26,8 @@ import { clearLiveCache, liveRows, safePath } from "@features/admin/server/ap/go
 import { ALL } from "@features/admin/server/ap/metrics";
 import { questionSegment } from "@features/admin/server/ap/survey";
 import { buildSurveyPage } from "@features/admin/server/ap/survey-page";
+
+import { FIELDS } from "@features/admin/ui/ap/fields";
 
 import { factsFixture } from "./ap-fixtures";
 
@@ -298,6 +302,36 @@ describe("the live Ads and Search Console tables", () => {
       "Age:65+",
       "Age:Unknown",
       "Gender:Male",
+    ]);
+  });
+
+  // Round 4's numbers check (13 Dec 2026): the Google searches table summed the rows per search
+  // AND page, so "love iq" read 160 shown at 3.1 where Search Console counts it 78 at 1.8.
+  it("read Search Console per search alone for the Google searches table, never per page", async () => {
+    queryGsc.mockResolvedValue([
+      { keys: ["2026-10-18", "love iq"], clicks: 3, impressions: 78, position: 1.8333 },
+    ]);
+    const rows = await liveRows("search_console_query_daily", "2026-10-18", "2026-10-18")!;
+    expect(queryGsc.mock.calls[0]![2]).toMatchObject({ dimensions: ["date", "query"] });
+    expect(rows).toEqual([
+      {
+        date: "2026-10-18",
+        query: "love iq",
+        clicks: 3,
+        impressions: 78,
+        ctr: 0.0385,
+        position: 1.83,
+      },
+    ]);
+    // The Traffic page and its card read this table, not the one per search and page.
+    const route = readFileSync("app/api/admin/ap/traffic/route.ts", "utf8");
+    expect(route).toContain('liveRows("search_console_query_daily", filters.from, filters.to)');
+    expect(route).not.toContain('liveRows("search_console_daily"');
+    expect(FIELDS["traffic.saQueryClicks"]!.query.text).toContain(
+      "FROM search_console_query_daily"
+    );
+    expect(FIELDS["traffic.saQueryClicks"]!.tables.map((t) => t.table)).toEqual([
+      "search_console_query_daily",
     ]);
   });
 

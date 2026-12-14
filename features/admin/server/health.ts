@@ -176,18 +176,26 @@ export async function buildHealthStatusSnapshot(): Promise<AdminHealthSnapshot> 
     });
   }
 
-  const resendConfigured = Boolean(process.env.RESEND_API_KEY);
+  // Amazon SES sends every email, with its keys and its events topic (the webhook refuses events
+  // without it).
+  const sesConfigured = Boolean(
+    process.env.SES_ACCESS_KEY_ID &&
+    process.env.SES_SECRET_ACCESS_KEY &&
+    process.env.SES_SNS_TOPIC_ARN
+  );
   services.push({
-    name: "Resend (Email)",
-    status: resendConfigured ? "healthy" : "degraded",
+    name: "Amazon SES (Email)",
+    status: sesConfigured ? "healthy" : "degraded",
     latencyMs: null,
     lastCheck: now,
-    detail: resendConfigured ? "API key configured" : "API key missing",
+    detail: sesConfigured
+      ? "Keys and events topic configured"
+      : "SES keys or SES_SNS_TOPIC_ARN missing",
   });
   integrations.push({
-    name: "Resend",
-    status: resendConfigured ? "healthy" : "degraded",
-    detail: resendConfigured ? "Configured" : "Missing API key",
+    name: "Amazon SES",
+    status: sesConfigured ? "healthy" : "degraded",
+    detail: sesConfigured ? "Configured" : "Missing keys or events topic",
   });
 
   const slackConfigured = Boolean(

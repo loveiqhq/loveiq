@@ -26,7 +26,6 @@ async function openPage(page: Page, path = PAGE) {
   await instantScroll(page);
   // The banner would sit over the bar on a phone, as it would for a visitor who has not
   // answered it; these cases are about the page, so it is kept out.
-  await page.route("**/cdn-cookieyes.com/**", (route) => route.abort());
   await page.route("**/api/funnel-event", (route) => route.fulfill({ status: 204, body: "" }));
   await page.goto(path);
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });

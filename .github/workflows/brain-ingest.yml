@@ -2,9 +2,9 @@ name: Company Brain Ingest
 
 # Docs only change on push, so ingest-on-push is both simpler and fresher than a
 # nightly crawl -- and in an Action the git history and every
-# markdown file are already on disk, which is not true inside a Vercel function.
+# markdown file are already on disk, which is not true inside a request to the app.
 #
-# The other half of the corpus (Jira, Supabase) changes outside git and is handled
+# The other half of the corpus (Jira, the database) changes outside git and is handled
 # by the /api/cron/brain-ingest route instead.
 on:
   push:
@@ -65,7 +65,7 @@ jobs:
       # Without this the only signal is a red tick nobody is watching for.
       #
       # To the brain channel. This read SLACK_OPS_WEBHOOK_URL, which was never a repository
-      # secret (it lives in Vercel, marked sensitive, and cannot be read back out), so until
+      # secret (it was an app secret in Vercel then, marked sensitive and unreadable), so until
       # 2026-09-24 every failure took the skip branch below and alerted nobody.
       - name: Tell the brain channel the brain stopped refreshing
         if: failure()

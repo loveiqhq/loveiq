@@ -8,8 +8,12 @@ import { DataStack } from "./data-stack";
 import { EdgeStack } from "./edge-stack";
 import { HostStack } from "./host-stack";
 import { NetworkStack } from "./network-stack";
+import { SitesStack } from "./sites-stack";
 
-/** All stacks of one stage (its own AWS account). Deploy order follows the dependencies. */
+/**
+ * All stacks of one stage. Names never clash with the other stage's, so both can share an account
+ * (test/stacks.test.ts checks). Deploy order follows the dependencies.
+ */
 export function buildStage(app: App, cfg: StageConfig) {
   const prod = cfg.stage === "prod";
   const common = { env: { account: cfg.account, region: cfg.region }, terminationProtection: prod };
@@ -31,11 +35,29 @@ export function buildStage(app: App, cfg: StageConfig) {
     env: { account: cfg.account, region: "us-east-1" },
     terminationProtection: prod,
   });
-  // Order only (no cross-region references): the origin-verify replica and the static
-  // bucket's CloudFront policy must exist first.
+  // Order only (no cross-region references): the static bucket's CloudFront policy must exist
+  // first. The origin-verify parameter it resolves is made by hand, before the first deploy.
   edge.addStackDependency(host);
-  const ci = new CiStack(app, name("Ci"), cfg, host, common);
-  return { alerts, network, data, host, edge, ci };
+  const ci = new CiStack(
+    app,
+    name("Ci"),
+    cfg,
+    {
+      repository: host.repository,
+      staticBucket: host.staticBucket,
+      instance: host.instance,
+      deployDocumentName: host.deployDocumentName,
+      dbEndpoint: data.db.dbInstanceEndpointAddress,
+    },
+    common
+  );
+  // The company's static sites (appliedpsychometrics.org, novutalent.com): prod's account only.
+  if (!prod) return { alerts, network, data, host, edge, ci };
+  const sites = new SitesStack(app, name("Sites"), {
+    env: { account: cfg.account, region: "us-east-1" },
+    terminationProtection: true,
+  });
+  return { alerts, network, data, host, edge, ci, sites };
 }
 
 /** The backup account: one locked bucket. */

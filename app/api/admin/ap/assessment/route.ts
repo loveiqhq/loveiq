@@ -9,6 +9,8 @@ import {
   rangeLabel,
 } from "@features/admin/server/ap/filters";
 import { splitBlocked } from "@features/admin/server/ap/common";
+import { readGateSeen } from "@features/admin/server/ap/gate-seen";
+import { FREE_GATE_ON_DAY } from "@features/admin/server/ap/payment";
 import {
   fetchNewReturning,
   fetchSessionSources,
@@ -19,7 +21,6 @@ import {
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { freeAdsOnly } from "@features/admin/server/ap/pay-to-start";
 import { adCostByDay } from "@features/brain/server/ingest/analytics";
-import { readVercelOidcToken } from "@shared/http/google-oauth";
 import { reportingDay } from "@shared/time/reporting-day";
 import logger from "@shared/observability/logger";
 
@@ -47,6 +48,15 @@ export async function GET(request: Request) {
 
   try {
     const factsNow = fetchFactsFor(filters.from, filters.to, filters);
+    // Who saw the pre-unlock page, for the journey's step 5, read beside the rest: none to read
+    // for a range ending before it went on; null when the read fails, and the step says so.
+    const gateRead =
+      filters.to < FREE_GATE_ON_DAY
+        ? null
+        : readGateSeen(filters.from).catch((err: unknown) => {
+            logger.warn({ err }, "AP assessment: the pre-unlock page's viewers could not be read");
+            return null;
+          });
     const [facts, previous, ad, newReturning, sessions, visitorGroups] = await Promise.all([
       factsNow,
       cmp && !beforeData(cmp) ? fetchFactsFor(cmp.from, cmp.to, filters) : Promise.resolve(null),
@@ -55,11 +65,7 @@ export async function GET(request: Request) {
       Promise.all([
         adCostByDay(),
         filters.funnel === "free"
-          ? freeAdsOnly(
-              cmp && cmp.from < filters.from ? cmp.from : filters.from,
-              filters.to,
-              readVercelOidcToken(request)
-            )
+          ? freeAdsOnly(cmp && cmp.from < filters.from ? cmp.from : filters.from, filters.to)
           : null,
       ]).then(([cost, freeAds]) => ({ ...cost, freeAds })),
       // PostHog is a side panel: its failure shows there, it never fails the page.
@@ -89,6 +95,7 @@ export async function GET(request: Request) {
         newReturning,
         sessions,
         visitorGroups,
+        gateSeen: await gateRead,
       }),
       {
         headers: NO_STORE,

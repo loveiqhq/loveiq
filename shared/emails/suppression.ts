@@ -1,28 +1,6 @@
-import { Resend } from "resend";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-
-/**
- * R-05: mark the address unsubscribed in Resend, so campaigns sent from Resend
- * skip it whichever list they go to. Removing it from the one list, as this used
- * to, left the contact subscribed, and the survey's opt-in push re-subscribes
- * on create. Best-effort: a failure here doesn't break the suppression write.
- * Tried whether or not a list is configured: a contact outlives a config change.
- */
-async function unsubscribeInResend(email: string): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) return;
-  try {
-    const { error } = await new Resend(apiKey).contacts.update({ email, unsubscribed: true });
-    // The SDK returns API errors instead of throwing. not_found = never a contact.
-    if (error && error.name !== "not_found") {
-      logger.warn({ error, email }, "Failed to unsubscribe email in Resend");
-    }
-  } catch (err) {
-    logger.warn({ err, email }, "Failed to unsubscribe email in Resend");
-  }
-}
 
 /**
  * "Not suppressed" and "could not tell" are different answers, and for some callers the
@@ -134,17 +112,11 @@ export async function addToSuppression(
       logger.error({ status: res.status, email, reason }, "Suppression insert refused");
     }
   } catch (err) {
-    // warn-not-error: the caller sees `false` and retries (the Resend webhook
-    // answers 503, so Svix redelivers), so a transient failure is recoverable. Sustained outage
+    // warn-not-error: the caller sees `false` and retries (the SES webhook
+    // answers 503, so SNS redelivers), so a transient failure is recoverable. Sustained outage
     // surfaces via the daily tech-digest service-health section. Avoids
     // amplifying every bounce-processing blip into an api_5xx Slack page.
     logger.warn({ err, email, reason }, "Failed to add email to suppression list");
   }
-
-  // R-05: ALSO unsubscribe them in Resend. The suppression_list gate alone
-  // doesn't protect recipients of campaigns sent from Resend, because those are
-  // dispatched server-side by Resend, not through our senders. Best-effort:
-  // failure here doesn't undo the suppression write above.
-  await unsubscribeInResend(email);
   return written;
 }

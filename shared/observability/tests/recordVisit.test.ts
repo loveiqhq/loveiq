@@ -136,11 +136,28 @@ describe("server-side funnel writers", () => {
           "x-liq-new-visit-offer": "pre",
         })
       )
-    ).toEqual(["pay_to_start", "google", "pre"]);
+    ).toEqual(["pay_to_start", "google", "pre", undefined]);
     expect(flaggedVisit(new Headers({ "x-liq-new-visit": "white_card" }))).toEqual([
       "white_card",
       undefined,
       undefined,
+      undefined,
+    ]);
+    // Where it came from and the campaign's other tags, when the visit has them.
+    expect(
+      flaggedVisit(
+        new Headers({
+          "x-liq-new-visit": "pain_point_c",
+          "x-liq-new-visit-ref": "chatgpt.com",
+          "x-liq-new-visit-medium": "cpc",
+          "x-liq-new-visit-campaign": "brand",
+        })
+      )
+    ).toEqual([
+      "pain_point_c",
+      undefined,
+      undefined,
+      { ref: "chatgpt.com", medium: "cpc", campaign: "brand" },
     ]);
     expect(flaggedVisit(new Headers())).toBeNull();
     // The layout spreads it into the writer, so no argument is dropped on the way.
@@ -158,6 +175,79 @@ describe("server-side funnel writers", () => {
     expect(PAY_TO_START_OFFER_IDS.every(isPayToStartOfferId)).toBe(true);
   });
 
+  it("writes where a visit came from and its campaign's medium and name on the visit row", async () => {
+    // An untagged visit from ChatGPT is AI by its referrer alone (features/admin/server/ap/referrers.ts).
+    await recordUniqueVisit("pain_point_c", undefined, undefined, {
+      ref: "chatgpt.com",
+      medium: "CPC",
+      campaign: "Brand Search",
+    });
+    expect(insertedBody()).toEqual(
+      expect.objectContaining({
+        referrer_host: "chatgpt.com",
+        utm_medium: "cpc",
+        utm_campaign: "brand search",
+      })
+    );
+  });
+
+  it("cleans the tags again where they are written: the headers come from a request", async () => {
+    await recordUniqueVisit("white_card", undefined, undefined, {
+      ref: "Evil.COM/<x>",
+      medium: "a\r\nb",
+      campaign: "x".repeat(300),
+    });
+    const body = insertedBody();
+    expect(body.referrer_host).toBe("evil.comx");
+    expect(body.utm_medium).toBe("ab");
+    expect(body.utm_campaign).toBe("x".repeat(64));
+    // Our own sites are never a referrer, whatever the header says.
+    mockFetch.mockClear();
+    await recordUniqueVisit("white_card", undefined, undefined, { ref: "www.loveiq.org" });
+    expect(insertedBody()).not.toHaveProperty("referrer_host");
+  });
+
+  it("omits the tags a visit doesn't have", async () => {
+    await recordUniqueVisit("white_card", "google");
+    const body = insertedBody();
+    for (const key of ["referrer_host", "utm_medium", "utm_campaign"]) {
+      expect(body).not.toHaveProperty(key);
+    }
+  });
+
+  it("still writes the visit when the database doesn't know the new columns yet", async () => {
+    // The code can reach production before the migration does: the visit must survive that.
+    const refused = {
+      ok: false,
+      status: 400,
+      clone: () => ({
+        text: async () =>
+          `{"code":"PGRST204","message":"Could not find the 'referrer_host' column of 'funnel_event' in the schema cache"}`,
+      }),
+    };
+    mockFetch.mockResolvedValueOnce(refused);
+    await recordUniqueVisit("white_card", "google", undefined, { ref: "chatgpt.com" });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const retry = JSON.parse((mockFetch.mock.calls[1]![1] as { body: string }).body) as Record<
+      string,
+      unknown
+    >;
+    expect(retry).not.toHaveProperty("referrer_host");
+    expect(retry).toEqual(
+      expect.objectContaining({ landing_variant: "white_card", utm_source: "google" })
+    );
+  });
+
+  it("does not write twice for a refusal that has nothing to do with the new columns", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      clone: () => ({ text: async () => `{"code":"23505","message":"duplicate key"}` }),
+    });
+    await recordUniqueVisit("white_card", undefined, undefined, { ref: "chatgpt.com" });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("omits utm_source entirely for direct traffic", async () => {
     await recordSurveyPageView("white");
     expect(insertedBody()).not.toHaveProperty("utm_source");
@@ -172,5 +262,17 @@ describe("server-side funnel writers", () => {
   it("swallows a failed insert — telemetry must never break the render", async () => {
     mockFetch.mockRejectedValue(new Error("supabase unreachable"));
     await expect(recordSurveyPageView("white")).resolves.toBeUndefined();
+  });
+});
+
+describe("the visit's tags and their migration (20261130120000) agree", () => {
+  it("writes only the columns the migration adds to funnel_event", () => {
+    const sql = readFileSync(
+      "supabase/migrations/20261130120000_visit_referrer_and_ai_robot_fetches.sql",
+      "utf8"
+    );
+    for (const column of ["referrer_host", "utm_medium", "utm_campaign"]) {
+      expect(sql).toContain(`ADD COLUMN IF NOT EXISTS ${column} text`);
+    }
   });
 });

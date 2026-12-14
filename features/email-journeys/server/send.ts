@@ -3,7 +3,7 @@
  * preferred to a double one), the Resend call with its tags and headers, and the record after.
  */
 
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import logger from "@shared/observability/logger";
 import type { KitEmail } from "@features/email-journeys/emails/kit";
@@ -11,16 +11,11 @@ import type { KitEmail } from "@features/email-journeys/emails/kit";
 const RESEND_TIMEOUT_MS = 8_000;
 const RESEND_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
-let _resend: Resend | null = null;
-export function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+let _resend: Mailer | null = null;
+export function getResend(): Mailer | null {
+  if (!sesKeysSet()) return null;
+  if (!_resend) _resend = getMailer();
   return _resend;
-}
-
-export function fromAddress(): string {
-  return process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
 }
 
 export interface SendSpec {
@@ -35,6 +30,16 @@ export interface SendSpec {
   nurture?: boolean;
   /** Tags beyond stage and sub (journey, offer…), letters, digits, _ and - only. */
   tags?: Array<{ name: string; value: string }>;
+  /** A person's name before the address ("Marcus at LoveIQ"), in place of RESEND_FROM's. */
+  fromName?: string;
+  /** A list identity of its own (the newsletter's), with no auto-replies, as `nurture` has. */
+  listId?: string;
+}
+
+/** RESEND_FROM's address under another display name. */
+export function fromAs(name: string): string {
+  const address = /<([^>]+)>/.exec(fromAddress())?.[1] ?? fromAddress();
+  return `${name.replace(/[^\p{L}\p{N} .'-]/gu, "")} <${address}>`;
 }
 
 /** `retry`: Resend asked to slow down (429) and sent nothing: the claim is freed for the next run. */
@@ -46,7 +51,7 @@ export type SendResult =
  * refusal (a bad address) would be refused again, and a 5xx, a timeout or no answer may have
  * sent it: those claims are kept as failed, never retried.
  */
-export async function sendKitEmail(resend: Resend, spec: SendSpec): Promise<SendResult> {
+export async function sendKitEmail(resend: Mailer, spec: SendSpec): Promise<SendResult> {
   const tags = [
     { name: "stage", value: spec.stage },
     ...(spec.submissionId ? [{ name: "sub", value: String(spec.submissionId) }] : []),
@@ -56,18 +61,20 @@ export async function sendKitEmail(resend: Resend, spec: SendSpec): Promise<Send
   try {
     const { data, error } = await Promise.race([
       resend.emails.send({
-        from: fromAddress(),
+        from: spec.fromName ? fromAs(spec.fromName) : fromAddress(),
         to: spec.to,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: spec.email.subject,
         html: spec.email.html,
         text: spec.email.text,
-        tags,
+        tags: [{ name: "template", value: spec.stage }, ...tags],
         headers: {
           "X-LoveIQ-Stage": spec.stage,
-          ...(spec.nurture
-            ? { "List-ID": "LoveIQ Nurture <nurture.send.loveiq.org>", Precedence: "bulk" }
-            : {}),
+          ...(spec.listId
+            ? { "List-ID": spec.listId, Precedence: "bulk" }
+            : spec.nurture
+              ? { "List-ID": "LoveIQ Nurture <nurture.send.loveiq.org>", Precedence: "bulk" }
+              : {}),
           ...(spec.unsubscribeUrl
             ? {
                 "List-Unsubscribe": `<${spec.unsubscribeUrl}>`,
@@ -77,7 +84,7 @@ export async function sendKitEmail(resend: Resend, spec: SendSpec): Promise<Send
         },
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS);
       }),
     ]);
     if (!error) {
@@ -173,7 +180,7 @@ export type ClaimAndSendOutcome = "sent" | "already" | "retry" | "failed";
 
 /** Claim, send, settle: exactly once per email and target. */
 export async function claimAndSend(
-  resend: Resend,
+  resend: Mailer,
   claim: ClaimSpec,
   spec: SendSpec
 ): Promise<ClaimAndSendOutcome> {

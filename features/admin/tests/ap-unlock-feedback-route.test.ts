@@ -45,16 +45,29 @@ const answered = {
   after: { reached: {}, read_ms: 0, closed: 0, ups: 0, downs: 0, shared: false },
 };
 let previousFails = false;
+/** The email's state as the two reads answer: the switch, and the newest send not a test. */
+let flagRows: unknown = [{ enabled: false, updated_at: "2026-10-22T20:34:26.992Z" }];
+let lastRows: unknown = [{ sent_at: "2026-11-03T06:01:04.746Z" }];
+const RPC = "/rest/v1/rpc/ap_unlock_feedback";
 
 const url = `http://localhost/api/admin/ap/unlock-feedback?period=custom&from=${THIS}&to=2026-10-18`;
 
 beforeEach(() => {
   vi.clearAllMocks();
   previousFails = false;
+  flagRows = [{ enabled: false, updated_at: "2026-10-22T20:34:26.992Z" }];
+  lastRows = [{ sent_at: "2026-11-03T06:01:04.746Z" }];
   mockVerifyAdminSession.mockResolvedValue({ email: "mb@loveiq.org", role: "viewer" });
   mockCheckRateLimit.mockResolvedValue({ allowed: true });
   mockSupabaseFetch.mockImplementation(async (path: string, init?: { body?: string }) => {
-    if (path !== "/rest/v1/rpc/ap_unlock_feedback") return json(null, 404);
+    if (path.startsWith("/rest/v1/system_flags?key=eq.unlock_feedback&")) {
+      return flagRows === null ? json({ message: "boom" }, 500) : json(flagRows);
+    }
+    if (path.startsWith("/rest/v1/unlock_feedback?")) {
+      if (lastRows === null) throw new Error("network down");
+      return json(lastRows);
+    }
+    if (path !== RPC) return json(null, 404);
     const { p_from } = JSON.parse(init?.body ?? "{}") as { p_from?: string };
     if (p_from === PREV && previousFails) return json({ message: "boom" }, 500);
     return json({
@@ -82,6 +95,7 @@ describe("GET /api/admin/ap/unlock-feedback", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store, max-age=0");
     const bodies = mockSupabaseFetch.mock.calls
+      .filter(([path]) => path === RPC)
       .map(([, init]) => JSON.parse((init as { body: string }).body))
       .sort((a, b) => a.p_from.localeCompare(b.p_from));
     expect(bodies).toEqual([
@@ -103,6 +117,26 @@ describe("GET /api/admin/ap/unlock-feedback", () => {
     const body = (await res.json()) as { tiles: Array<{ prev: number | null }> };
     expect(body.tiles.every((t) => t.prev === null)).toBe(true);
     expect(mockLogger.warn).toHaveBeenCalled();
+  });
+
+  it("reads the email's switch and its last send for the header, whatever the range", async () => {
+    const res = await GET(new Request(url));
+    const body = (await res.json()) as { status: unknown };
+    expect(body.status).toEqual({ live: false, text: "Off · last sent 3 Nov 2026" });
+    const paths = mockSupabaseFetch.mock.calls.map(([path]) => String(path));
+    // An admin's test is no send to a reader.
+    expect(paths).toContain(
+      "/rest/v1/unlock_feedback?select=sent_at&sent_at=not.is.null&send_batch=neq.test&order=sent_at.desc&limit=1"
+    );
+  });
+
+  it("still loads when the email's state can't be read, saying only what it knows", async () => {
+    flagRows = null; // a 500
+    lastRows = null; // no answer at all
+    const res = await GET(new Request(url));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { status: unknown };
+    expect(body.status).toEqual({ live: false, text: "First sent 1 Sep 2026" });
   });
 
   it("answers a generic 500 when the range can't be read", async () => {

@@ -11,9 +11,10 @@ vi.mock("@shared/http/ratelimit", () => ({
   getClientIp: vi.fn().mockReturnValue("127.0.0.1"),
 }));
 const mockSupabaseFetch = vi.fn();
+const mockFetchAllRows = vi.fn();
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: (...args: unknown[]) => mockSupabaseFetch(...args),
-  fetchAllRows: vi.fn(),
+  fetchAllRows: (...args: unknown[]) => mockFetchAllRows(...args),
   countRows: vi.fn(),
   POSTGREST_MAX_ROWS: 1000,
 }));
@@ -25,18 +26,31 @@ import { GET } from "@/app/api/admin/ap/emails/route";
 import {
   buildEmailsPage,
   clickTrend,
+  COUNTED_FROM,
+  countedFrom,
   countMsg,
   EMAIL_TAGS_FROM,
   EMAILS,
+  fetchNoReader,
+  FUNNEL_LAST_DAY,
+  FUNNEL_NAMES,
   goalsByStage,
+  NO_READER,
   parseEmails,
+  parseNewsletter,
+  parseTemplates,
   readWindow,
   statOf,
   type EmailsData,
+  type EmailsPayload,
   type Msg,
+  type NewsletterData,
+  type TemplateGroup,
 } from "@features/admin/server/ap/emails";
 import { EMAIL_STAGES } from "@features/email-journeys/logic/catalog";
+import { fields } from "@features/admin/ui/ap/fields/emails";
 import { parseFilters } from "@features/admin/server/ap/filters";
+import { NEWSLETTERS, SERIES } from "@features/newsletter/logic/catalog";
 
 const TODAY = "2026-11-20";
 const NOW = new Date("2026-11-20T09:00:00Z");
@@ -49,6 +63,8 @@ const msg = (stage: string, sentAt: string, over: Partial<Msg> = {}): Msg => ({
   deliveredAt: null,
   openedAt: null,
   clickedAt: null,
+  clickedMainAt: null,
+  clickedOtherAt: null,
   bouncedAt: null,
   complainedAt: null,
   src: "google",
@@ -92,11 +108,57 @@ describe("the email registry", () => {
     expect(def("invite").tally!.from).toBe(EMAIL_TAGS_FROM);
   });
 
-  it("names every email the journeys send with a reader, so none shows as an unknown stage", () => {
+  it("lists the newsletter's six issues as its catalog names them, switched off, each with its goal", () => {
+    const issues = EMAILS.filter((d) => d.kind === "newsletter");
+    expect(issues.map((d) => d.stages)).toEqual(SERIES.map((s) => [s.stage]));
+    for (const s of SERIES) {
+      const d = EMAILS.find((x) => x.stages.includes(s.stage))!;
+      // A newsletter goes to readers of any funnel: tied to no assessment, and in no funnel.
+      expect(d, s.stage).toMatchObject({
+        name: s.name,
+        newsletter: "loveiq",
+        assessment: null,
+        funnel: null,
+        readerFrom: "2026-12-04",
+        unsub: [s.stage],
+        live: false,
+        switchedOff: true,
+      });
+      expect(d.also, s.stage).toBeUndefined();
+      expect(d.goalKind ?? null, s.stage).toBe(s.goal);
+      expect(d.goalKind || d.goalNote, s.stage).toBeTruthy();
+    }
+    expect(goalsByStage()).toMatchObject({
+      nl_loveiq_2: "open_report",
+      nl_loveiq_3: "buy_full",
+      nl_loveiq_5: "open_report",
+    });
+    expect(goalsByStage().nl_loveiq_1).toBeUndefined();
+  });
+
+  it("types every other email as systemic, and names each newsletter issue's newsletter", () => {
+    const ours = NEWSLETTERS.map((n) => n.key as string);
+    for (const d of EMAILS) {
+      if (d.kind === "systemic") expect(d.newsletter, d.key).toBeUndefined();
+      else expect(ours, d.key).toContain(d.newsletter);
+    }
+    expect(EMAILS.filter((d) => d.kind === "systemic").length).toBe(EMAILS.length - SERIES.length);
+  });
+
+  it("gives each issue the subject line its email is sent with", () => {
+    const series = readFileSync("features/newsletter/emails/series.ts", "utf8");
+    for (const d of EMAILS.filter((x) => x.kind === "newsletter")) {
+      expect(d.subject, d.key).toBeTruthy();
+      expect(series, d.key).toContain(JSON.stringify(d.subject));
+    }
+  });
+
+  it("names every email the journeys send with a reader, and survey paused's two, so none is missing", () => {
     const named = new Set(EMAILS.flatMap((d) => d.stages));
-    // These go before there is a survey (no `sub`): nothing is kept per reader for them.
+    // Pay to start's go before there is a survey (no `sub`) and stopped with it on 27 Nov 2026.
+    // Survey paused's two (R1, R2) are read from their send log.
+    expect(NO_READER).toEqual([EMAIL_STAGES.r1, EMAIL_STAGES.r2]);
     const noReader = new Set([
-      EMAIL_STAGES.r2,
       EMAIL_STAGES.s2,
       EMAIL_STAGES.s3,
       EMAIL_STAGES.s4,
@@ -107,6 +169,77 @@ describe("the email registry", () => {
     for (const s of Object.values(EMAIL_STAGES)) {
       if (!noReader.has(s)) expect(named.has(s), s).toBe(true);
     }
+  });
+});
+
+describe("what is live today (12 Dec 2026)", () => {
+  it("lists Mark's reworked emails as live, on since 18 Nov 2026, and only the newsletter as switched off", () => {
+    for (const k of [
+      "what_199_opens",
+      "gift_unopened",
+      "core_unlocked",
+      "full_unlocked",
+      "back_into_report",
+      "survey_paused_2",
+    ]) {
+      expect(def(k), k).toMatchObject({ live: true });
+      expect(def(k).switchedOff, k).toBeUndefined();
+    }
+    expect(EMAILS.filter((d) => d.switchedOff).every((d) => d.kind === "newsletter")).toBe(true);
+  });
+
+  it("lists a retired email as not live, with when and why it stopped", () => {
+    expect(def("unlock_feedback")).toMatchObject({
+      live: false,
+      ended: "off since 22 Oct 2026, last sent 3 Nov 2026",
+    });
+    expect(def("h72").live).toBe(false);
+    expect(def("h72").ended).toMatch(/^last sent 30 Oct 2026/);
+    expect(def("receipt_initial")).toMatchObject({
+      live: false,
+      ended: "replaced by Core Archetype unlocked on 18 Nov 2026",
+    });
+    for (const k of [
+      "pts_confirm",
+      "pts_report_ready",
+      "pts_report_unlocked",
+      "pts_initial_unlocked",
+    ]) {
+      expect(def(k), k).toMatchObject({ live: false, ended: "pay to start, retired 27 Nov 2026" });
+    }
+  });
+
+  it("names the pre-unlock page as today's, pay to start as retired, and no €1.99 on a live email", () => {
+    expect(FUNNEL_NAMES.gate).toBe("Pre-unlock page");
+    expect(FUNNEL_NAMES.full).toBe("Pay to start · €29.99 (retired 27 Nov 2026)");
+    expect(FUNNEL_NAMES.pre).toBe("Pay to start · €1.99 (retired 27 Nov 2026)");
+    expect(FUNNEL_LAST_DAY).toEqual({ full: "2026-11-27", pre: "2026-11-27" });
+    for (const d of EMAILS.filter((x) => x.live)) {
+      expect(`${d.name} ${d.goal}`, d.key).not.toMatch(/€1\.99|[Pp]ay to start/);
+    }
+    // Every reader Survey done reaches (counted from 11 Nov 2026) meets the pre-unlock page.
+    expect(def("report_ready")).toMatchObject({ funnel: "gate" });
+    expect(def("report_ready").also).toBeUndefined();
+  });
+
+  it("counts each unsubscribe campaign on one row, Core Archetype unlocked's on its own", () => {
+    const owners = new Map<string, string[]>();
+    for (const d of EMAILS)
+      for (const c of d.unsub) owners.set(c, [...(owners.get(c) ?? []), d.key]);
+    for (const [c, keys] of owners) expect(keys, c).toHaveLength(1);
+    expect(owners.get("initial_unlocked")).toEqual(["core_unlocked"]);
+    expect(owners.get("report_unlocked")).toEqual(["receipt_full"]);
+    // From the day the receipt it replaced was counted: no unsubscribe of theirs falls between.
+    expect(countedFrom(def("core_unlocked"))! <= countedFrom(def("receipt_initial"))!).toBe(true);
+  });
+
+  it("marks the tests that are over: Survey done's and survey paused's A/B, and the unlock email's subject lines", () => {
+    expect(def("report_ready").testEnded).toMatch(/ended 18 Nov 2026/);
+    // Survey paused's test had its own end: its last sends, B's on 28 Sep and A's on 18 Oct.
+    expect(def("survey_paused").testEnded).toBe(
+      "its A/B test's last emails went out on 28 Sep (B) and 18 Oct 2026 (A); the redesign (No version) replaced both on 18 Nov 2026"
+    );
+    expect(def("unlock_feedback").testEnded).toMatch(/\(#8\) ended 23 Nov 2026 without a winner/);
   });
 });
 
@@ -151,6 +284,41 @@ describe("counting one email", () => {
     expect(noReason.goal).toBe(false);
   });
 
+  it("keeps a newsletter's clicks on its main call to action and on its other links apart, each one a click", () => {
+    const main = countMsg(
+      msg("nl_loveiq_2", at("2026-12-08"), { clickedMainAt: at("2026-12-08", "10:00") }),
+      "open_report"
+    );
+    // The click's own row lost: its kind still makes it a click, an open and a delivery.
+    expect(main).toMatchObject({
+      delivered: true,
+      opened: true,
+      clicked: true,
+      clickedMain: true,
+      clickedOther: false,
+    });
+    expect(main.clickAt).toBe(at("2026-12-08", "10:00"));
+    const both = countMsg(
+      msg("nl_loveiq_2", at("2026-12-08"), {
+        clickedMainAt: at("2026-12-08", "12:00"),
+        clickedOtherAt: at("2026-12-08", "11:00"),
+      }),
+      undefined
+    );
+    expect(both).toMatchObject({ clicked: true, clickedMain: true, clickedOther: true });
+    expect(both.clickAt).toBe(at("2026-12-08", "11:00")); // the first of them
+    const cut = countMsg(
+      msg("nl_loveiq_2", at("2026-12-08"), {
+        deliveredAt: at("2026-12-08"),
+        clickedAt: at("2026-12-10"),
+        clickedMainAt: at("2026-12-10"),
+      }),
+      undefined,
+      Date.parse(at("2026-12-09"))
+    );
+    expect(cut).toMatchObject({ delivered: true, clicked: false, clickedMain: false });
+  });
+
   it("reads an email as it stood at the cut (the period before at the same age)", () => {
     const m = msg("h", at("2026-11-12"), {
       deliveredAt: at("2026-11-12", "09:01"),
@@ -186,6 +354,41 @@ describe("one email over a range", () => {
     ];
     const s = statOf(def("report_ready"), read(data), "2026-11-01", "2026-11-15");
     expect(s).toMatchObject({ sent: 2, delivered: 1, bounced: 1, conv: 1, convSent: 2 });
+  });
+
+  it("counts a newsletter issue's main call to action and other links once per email, of the delivered", () => {
+    const data = empty();
+    const day = "2026-12-08";
+    const sent = (over: Partial<Msg> = {}) =>
+      msg("nl_loveiq_2", at(day), { deliveredAt: at(day, "09:01"), ...over });
+    data.msgs = [
+      sent({ clickedAt: at(day, "10:00"), clickedMainAt: at(day, "10:00") }),
+      sent({ clickedAt: at(day, "10:00"), clickedOtherAt: at(day, "10:00") }),
+      sent({
+        clickedAt: at(day, "10:00"),
+        clickedMainAt: at(day, "10:05"),
+        clickedOtherAt: at(day, "10:00"),
+      }),
+      sent(),
+      msg("nl_loveiq_2", at(day), { bouncedAt: at(day, "09:01") }),
+      sent({ clickedMainAt: at(day, "10:00"), src: "prod-verification", med: null }), // a probe
+      msg("nl_loveiq_2", at("2026-12-03"), { clickedMainAt: at("2026-12-03") }), // before it is counted
+    ];
+    const s = statOf(def("nl_loveiq_2"), read(data), "2026-12-01", "2026-12-14");
+    expect(s).toMatchObject({
+      sent: 5,
+      delivered: 4,
+      clicked: 3,
+      clickedMain: 2,
+      clickedOther: 2,
+    });
+    // A systemic email has no such links: its counts stay 0.
+    data.msgs = [msg("72h_no_unlock", at(day), { clickedAt: at(day, "10:00") })];
+    expect(statOf(def("h72"), read(data), "2026-12-01", "2026-12-14")).toMatchObject({
+      clicked: 1,
+      clickedMain: 0,
+      clickedOther: 0,
+    });
   });
 
   it("knows no open of an email sent before open tracking, read per reader too", () => {
@@ -277,6 +480,91 @@ describe("one email over a range", () => {
     expect(statOf(def("survey_paused"), read(data), "2026-10-10", "2026-10-20", "b").sent).toBe(1);
   });
 
+  it("caps a version's opens, clicks and complaints from its daily counts at the emails it delivered", () => {
+    // Invite's version B (round 4, 13 Dec 2026): 1 delivered and 2 opens read "Opened 200.0%".
+    // A daily count counts events, so one reader opening twice counts twice.
+    const data = empty();
+    const t = (arm: string, event: string, n: number) => ({
+      experiment: "invite",
+      arm,
+      day: "2026-12-01",
+      event,
+      n,
+    });
+    data.tallies = [
+      t("a", "sent", 4),
+      t("a", "delivered", 4),
+      t("a", "opened", 1),
+      t("b", "sent", 1),
+      t("b", "delivered", 1),
+      t("b", "opened", 2),
+      t("b", "clicked", 3),
+      t("b", "complained", 2),
+    ];
+    const r = read(data);
+    expect(statOf(def("invite"), r, "2026-11-20", "2026-12-12", "b")).toMatchObject({
+      delivered: 1,
+      openBase: 1,
+      opened: 1,
+      clicked: 1,
+      complained: 1,
+    });
+    // The email as a whole: each version capped, then added, so B's second open is no A reader's.
+    expect(statOf(def("invite"), r, "2026-11-20", "2026-12-12")).toMatchObject({
+      sent: 5,
+      delivered: 5,
+      openBase: 5,
+      opened: 2,
+      clicked: 1,
+      complained: 1,
+    });
+  });
+
+  it("counts survey paused from its daily counts to 18 Oct 2026, then each send from its log, one kept without events in no share", () => {
+    const data = empty();
+    const t = (day: string, event: string, n: number) => ({
+      experiment: "survey-paused",
+      arm: "a",
+      day,
+      event,
+      n,
+    });
+    data.tallies = [
+      t("2026-10-17", "sent", 2),
+      t("2026-10-17", "delivered", 2),
+      // After the daily counts end: never read, the send log has it.
+      t("2026-11-30", "sent", 5),
+    ];
+    data.msgs = [
+      // Before 5 Dec 2026 no event of it was kept.
+      msg("survey_paused", at("2026-11-27"), { src: null, med: null, kept: false }),
+      msg("survey_paused", at("2026-12-09"), {
+        src: null,
+        med: null,
+        kept: true,
+        deliveredAt: at("2026-12-09", "09:01"),
+      }),
+      msg("survey_paused_2", at("2026-12-11"), {
+        src: null,
+        med: null,
+        kept: true,
+        deliveredAt: at("2026-12-11", "09:01"),
+      }),
+    ];
+    const r = read(data);
+    expect(statOf(def("survey_paused"), r, "2026-10-01", "2026-12-11")).toMatchObject({
+      sent: 4,
+      kept: 3,
+      delivered: 3,
+      conv: null,
+    });
+    expect(statOf(def("survey_paused_2"), r, "2026-10-01", "2026-12-11")).toMatchObject({
+      sent: 1,
+      kept: 1,
+      delivered: 1,
+    });
+  });
+
   it("counts an unsubscribe by its campaign, only on days its email is counted", () => {
     const data = empty();
     data.unsubs = [
@@ -332,14 +620,18 @@ describe("the page", () => {
     });
     const keys = overall.rows.filter((r) => r.version === null).map((r) => r.key);
     expect(keys).toContain("report_ready");
-    expect(keys).toContain("pts_confirm");
-    expect(keys).not.toContain("what_199_opens");
+    // Live with none sent in the range; retired and not sent in it: not listed.
+    expect(keys).toContain("what_199_opens");
+    expect(keys).toContain("survey_paused_2");
+    expect(keys).not.toContain("pts_confirm");
+    expect(keys).not.toContain("receipt_initial");
     expect(keys).toContain("stage:newsletter_dec");
-    expect(overall.off).toBe(EMAILS.filter((x) => x.switchedOff).length);
-    expect(overall.rows.find((r) => r.key === "pts_confirm")).toMatchObject({
-      stat: null,
-      note: "not counted",
-    });
+    // Only the newsletter's issues are switched off.
+    expect(overall.off).toBe(SERIES.length);
+    // A retired email that sent in the range: listed, saying since when it isn't sent.
+    expect(overall.rows.find((r) => r.key === "h72")!.note).toMatch(/^last sent 30 Oct 2026/);
+    // The tile counts the emails that went out, not every row.
+    expect(overall.tiles.find((t) => t.key === "sent")!.foot).toBe("3 email types");
     expect(overall.byAssessment.find((a) => a.name === "Not tied to an assessment")).toMatchObject({
       status: "live",
       emails: 1,
@@ -368,8 +660,41 @@ describe("the page", () => {
     const versions = page.rows.filter((r) => r.key === "unlock_feedback" && r.version !== null);
     expect(versions.map((v) => v.name)).toEqual(["Version A", "Version B"]);
     expect(versions[0]!.stat).toMatchObject({ sent: 26, conv: 1, unsub: null });
-    expect(versions[0]!.standing.conv).toBe("best");
-    expect(versions[1]!.standing.conv).toBe("plain");
+    // Its subject test (#8) ended on 23 Nov 2026 without a winner: no version is the best.
+    expect(versions.map((v) => v.standing.conv)).toEqual(["plain", "plain"]);
+    expect(page.rows.find((r) => r.key === "unlock_feedback" && r.version === null)!.note).toBe(
+      "off since 22 Oct 2026, last sent 3 Nov 2026 · its subject test (#8) ended 23 Nov 2026 without a winner"
+    );
+    // A test still running marks its best version.
+    const d = empty();
+    d.msgs = (["a", "b"] as const).flatMap((v) =>
+      Array.from({ length: 20 }, (_, i) =>
+        msg("receipt_all_reports", at("2026-12-05"), {
+          variant: v,
+          deliveredAt: at("2026-12-05", "09:01"),
+          clickedAt: v === "a" && i < 4 ? at("2026-12-05", "10:00") : null,
+        })
+      )
+    );
+    const running = buildEmailsPage({
+      data: d,
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-05", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      scope: "overall",
+      today: "2026-12-12",
+      now: new Date("2026-12-12T09:00:00Z"),
+    });
+    const all = running.rows.filter((r) => r.key === "receipt_all" && r.version !== null);
+    expect(all.map((v) => [v.name, v.standing.click])).toEqual([
+      ["Version A", "best"],
+      ["Version B", "plain"],
+    ]);
+    expect(
+      running.rows.find((r) => r.key === "receipt_all" && r.version === null)!.note
+    ).toBeNull();
   });
 
   it("ranks emails with 20 or more delivered, greys the rest", () => {
@@ -385,6 +710,27 @@ describe("the page", () => {
     expect(row("h72").standing.click).toBe("best");
     expect(row("unlock_feedback").standing.click).toBe("worst");
     expect(row("stage:newsletter_dec").standing.click).toBe("thin");
+  });
+
+  // 12 Dec 2026, last 90 days: Survey done read "32.9% of submissions" though every finisher gets
+  // it, as its 340 sends (counted from 11 Nov 2026) were over every finisher since 13 Sep.
+  it("gives each email's sends as a share of the finishers over the days it is counted", () => {
+    const d = data();
+    d.finished = [...d.finished, { day: "2026-11-05", src: "google", med: "cpc", n: 30 }];
+    const page = buildEmailsPage({
+      data: d,
+      previous: null,
+      filters: range("2026-11-01", "2026-11-17"),
+      scope: "overall",
+      today: TODAY,
+      now: NOW,
+    });
+    const row = (k: string) => page.rows.find((r) => r.key === k && r.version === null)!;
+    // Every finisher of the range, our probes left out: 30 + 10.
+    expect(page.finished).toBe(40);
+    // Survey done is counted from 11 Nov 2026: of the 10 who finished from then.
+    expect(countedFrom(def("report_ready"))).toBe("2026-11-11");
+    expect(row("report_ready").finished).toBe(10);
   });
 
   it("counts finished surveys without our probes, and adds up the tiles", () => {
@@ -458,9 +804,126 @@ describe("the page", () => {
       stat: null,
       note: "counted from 11 Nov 2026",
     });
-    expect(before.rows.find((r) => r.key === "pts_confirm")!.note).toBe("not counted");
+    // Pay to start's confirmation, never counted, is retired: no longer listed.
+    expect(before.rows.some((r) => r.key === "pts_confirm")).toBe(false);
     expect(page.notes.join(" ")).toMatch(/counted from 11 Nov 2026/);
     expect(page.notes.join(" ")).toMatch(/Opens are known from 16 Oct 2026/);
+  });
+
+  it("says which days each late email is counted from when it can't compare, not the latest alone", () => {
+    const page = buildEmailsPage({
+      data: data(),
+      previous: data(),
+      filters: range("2026-11-11", "2026-11-17"),
+      scope: "overall",
+      today: TODAY,
+      now: NOW,
+    });
+    const note = page.notes.find((x) => x.startsWith("Not compared"))!;
+    expect(note).toMatch(
+      /^Not compared with the period before: \d+ of these emails are counted only from days between 9 Nov 2026 and 11 Nov 2026\.$/
+    );
+  });
+
+  it("keeps only the notes this page needs, and starts its lines where emails are first counted", () => {
+    const page = buildEmailsPage({
+      data: empty(),
+      previous: null,
+      filters: parseFilters({ period: "12m" }, TODAY),
+      scope: "overall",
+      today: TODAY,
+      now: NOW,
+    });
+    const notes = page.notes.join(" ");
+    expect(notes).toMatch(/LoveIQ's records start on 21 Mar 2026/);
+    expect(notes).not.toMatch(/visit log|source is recorded|survey steps|Unfinished survey starts/);
+    // Nothing before LoveIQ's records to compare with: no second note saying why not.
+    expect(notes).toMatch(/Nothing to compare with/);
+    expect(notes).not.toMatch(/Not compared with the period before/);
+    expect(COUNTED_FROM).toBe("2026-09-19");
+    expect(notes).toMatch(
+      /No email is counted before 19 Sep 2026: the weeks and lines start there\./
+    );
+    expect(page.weeks[0]!.from).toBe(COUNTED_FROM);
+    expect(page.weeks[0]!.label).toBe("14 Sep");
+  });
+
+  it("reads the delivered and bounced shares of the sends whose delivery was kept, and says how many weren't", () => {
+    const d = empty();
+    d.msgs = [
+      msg("survey_paused", at("2026-12-02"), { src: null, med: null, kept: false }),
+      msg("survey_paused", at("2026-12-09"), {
+        src: null,
+        med: null,
+        deliveredAt: at("2026-12-09", "09:01"),
+      }),
+    ];
+    const page = buildEmailsPage({
+      data: d,
+      previous: null,
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-01", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      scope: "overall",
+      today: "2026-12-12",
+      now: new Date("2026-12-12T09:00:00Z"),
+    });
+    const tile = (k: string) => page.tiles.find((t) => t.key === k)!;
+    expect(tile("sent").value).toBe(2);
+    expect(tile("delivered")).toMatchObject({ value: 1, foot: "1 of 1 sent (1 unknown)" });
+    expect(page.weeks.map((w) => [w.sent, w.kept])).toEqual([
+      [1, 0],
+      [1, 1],
+    ]);
+  });
+
+  it("marks the emails that go to the team in the by-template table", () => {
+    const page = buildEmailsPage({
+      data: empty(),
+      previous: null,
+      templates: [
+        {
+          template: "funding_radar",
+          delivered: true,
+          opened: false,
+          clicked: false,
+          bounced: false,
+          complained: false,
+          n: 7,
+        },
+        {
+          template: "nl_trial",
+          delivered: true,
+          opened: false,
+          clicked: false,
+          bounced: false,
+          complained: false,
+          n: 3,
+        },
+        {
+          template: "report_ready",
+          delivered: true,
+          opened: false,
+          clicked: false,
+          bounced: false,
+          complained: false,
+          n: 9,
+        },
+      ],
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-05", to: "2026-12-11" },
+        "2026-12-12"
+      ),
+      scope: "overall",
+      today: "2026-12-12",
+      now: new Date("2026-12-12T09:00:00Z"),
+    });
+    expect(page.templates!.rows.map((r) => r.label)).toEqual([
+      "report_ready",
+      "funding_radar (to the team)",
+      "nl_trial (to the team)",
+    ]);
   });
 
   it("draws the clicks of the 30 days ending with the range, by the click's day", () => {
@@ -474,6 +937,8 @@ describe("the page", () => {
         deliveredAt: at("2026-10-20"),
         clickedAt: at("2026-10-01"),
       }),
+      // A retired email is listed in a range it sent in.
+      msg("72h_no_unlock", at("2026-11-12"), { deliveredAt: at("2026-11-12") }),
     ];
     const page = buildEmailsPage({
       data: d,
@@ -488,6 +953,245 @@ describe("the page", () => {
     expect(row.clicks.reduce((a, b) => a + b, 0)).toBe(1);
     expect(row.clicks[30 - 1 - 3]).toBe(1); // 14 Nov, three days before the 17th
     expect(page.clicksFrom).toBe("2026-10-19");
+  });
+});
+
+describe("By newsletter", () => {
+  const TODAY_NL = "2026-12-20";
+  const NOW_NL = new Date("2026-12-20T09:00:00Z");
+  const page = (
+    data: EmailsData,
+    newsletter?: NewsletterData | null,
+    scope: "overall" | "assessment" = "overall"
+  ) =>
+    buildEmailsPage({
+      data,
+      previous: null,
+      newsletter,
+      filters: parseFilters({ period: "custom", from: "2026-12-04", to: "2026-12-18" }, TODAY_NL),
+      scope,
+      today: TODAY_NL,
+      now: NOW_NL,
+    });
+  function sends(): EmailsData {
+    const d = empty();
+    const welcome = (day: string, over: Partial<Msg> = {}) =>
+      msg("nl_loveiq_1", at(day), { deliveredAt: at(day, "09:01"), ...over });
+    d.msgs = [
+      // Email 1 goes out on each reader's own day: one issue, sent over the range.
+      welcome("2026-12-04", { openedAt: at("2026-12-04", "12:00") }),
+      welcome("2026-12-11", {
+        clickedAt: at("2026-12-11", "12:00"),
+        clickedOtherAt: at("2026-12-11", "12:00"),
+      }),
+      welcome("2026-12-18"),
+      welcome("2026-12-19"), // after the range
+      welcome("2026-12-10", { src: null, med: "probe" }), // our probe
+      msg("nl_loveiq_2", at("2026-12-08"), {
+        deliveredAt: at("2026-12-08", "09:01"),
+        clickedAt: at("2026-12-08", "10:00"),
+        clickedMainAt: at("2026-12-08", "10:00"),
+      }),
+      msg("nl_anxiety_1", at("2026-12-09"), { deliveredAt: at("2026-12-09", "09:01") }),
+      msg("72h_no_unlock", at("2026-12-09"), { deliveredAt: at("2026-12-09", "09:01") }),
+    ];
+    d.unsubs = [{ campaign: "nl_loveiq_1", day: "2026-12-11", n: 1 }];
+    return d;
+  }
+
+  it("types each row, an unknown newsletter stage by its own name", () => {
+    const rows = page(sends()).rows.filter((r) => r.version === null);
+    const row = (k: string) => rows.find((r) => r.key === k)!;
+    expect(row("nl_loveiq_1")).toMatchObject({
+      kind: "newsletter",
+      newsletter: "loveiq",
+      assessment: null,
+      funnel: null,
+    });
+    expect(row("stage:nl_anxiety_1")).toMatchObject({
+      kind: "newsletter",
+      newsletter: "anxiety",
+      assessment: null,
+    });
+    expect(row("h72")).toMatchObject({ kind: "systemic", newsletter: null });
+    // Not sent in the range: a switched-off issue isn't listed.
+    expect(rows.some((r) => r.key === "nl_loveiq_3")).toBe(false);
+  });
+
+  it("lists LoveIQ's issues sent in the range, with their first and last day and subject, then the topics to come", () => {
+    const p = page(sends());
+    expect(p.byNewsletter.map((n) => [n.key, n.name])).toEqual([
+      ["loveiq", "LoveIQ"],
+      ["other", "Other topics that will follow"],
+    ]);
+    const [loveiq, other] = p.byNewsletter;
+    expect(loveiq!.issues.map((i) => [i.key, i.firstSent, i.lastSent])).toEqual([
+      ["nl_loveiq_1", "2026-12-04", "2026-12-18"],
+      ["nl_loveiq_2", "2026-12-08", "2026-12-08"],
+    ]);
+    expect(loveiq!.issues[0]).toMatchObject({
+      name: "Email 1 · Welcome",
+      subject: "Welcome to LoveIQ. The science of better sex, in your inbox.",
+    });
+    expect(loveiq!.issues[0]!.stat).toMatchObject({
+      sent: 3,
+      delivered: 3,
+      opened: 2,
+      clicked: 1,
+      clickedMain: 0,
+      clickedOther: 1,
+      unsub: 1,
+    });
+    expect(loveiq!.stat).toMatchObject({
+      sent: 4,
+      delivered: 4,
+      clicked: 2,
+      clickedMain: 1,
+      clickedOther: 1,
+    });
+    // A newsletter no catalog entry names shows with the topics to come, from its first issue.
+    expect(other!.issues.map((i) => i.key)).toEqual(["stage:nl_anxiety_1"]);
+    expect(other!.stat).toMatchObject({ sent: 1 });
+    // ap_newsletter unread: its parts are unavailable, not zero.
+    expect(loveiq!.readers).toBeNull();
+  });
+
+  it("has no card with an issue before a newsletter sends, and none on the assessment page", () => {
+    const quiet = page(empty());
+    expect(quiet.byNewsletter.map((n) => [n.key, n.issues.length, n.stat])).toEqual([
+      ["loveiq", 0, null],
+      ["other", 0, null],
+    ]);
+    expect(page(sends(), null, "assessment").byNewsletter).toEqual([]);
+  });
+
+  it("reads the readers: subscribers now, enrolled, why readers left (most first) and kept with less", () => {
+    const nl: NewsletterData = {
+      subscribers: [{ newsletter: "loveiq", active: 812, paused: 14 }],
+      enrolled: [
+        { newsletter: "loveiq", source: "optin", n: 100 },
+        { newsletter: "loveiq", source: "backlog", n: 20 },
+      ],
+      events: [
+        { newsletter: "loveiq", kind: "unsubscribed", reason: "not_useful", n: 1 },
+        { newsletter: "loveiq", kind: "unsubscribed", reason: "too_many", n: 3 },
+        { newsletter: "loveiq", kind: "unsubscribed", reason: "too_many", n: 1 }, // another issue's
+        { newsletter: "loveiq", kind: "unsubscribed", reason: null, n: 2 },
+        { newsletter: "loveiq", kind: "paused", reason: null, n: 4 },
+        { newsletter: "loveiq", kind: "saved", reason: null, n: 5 },
+        { newsletter: "loveiq", kind: "resubscribed", reason: null, n: 1 },
+      ],
+    };
+    const [loveiq, other] = page(empty(), nl).byNewsletter;
+    expect(loveiq!.readers).toEqual({
+      subscribers: { active: 812, paused: 14 },
+      enrolled: 120,
+      left: [
+        { reason: "too_many", label: "Too many emails", n: 4 },
+        { reason: null, label: "No reason given", n: 2 },
+        { reason: "not_useful", label: "Content isn’t useful to me", n: 1 },
+      ],
+      kept: { paused: 4, saved: 5 },
+    });
+    expect(other!.readers).toEqual({
+      subscribers: null,
+      enrolled: 0,
+      left: [],
+      kept: { paused: 0, saved: 0 },
+    });
+  });
+
+  it("refuses an ap_newsletter payload missing a part", () => {
+    expect(() => parseNewsletter({ subscribers: [], enrolled: [] })).toThrow(
+      /ap_newsletter: unexpected shape/
+    );
+    expect(
+      parseNewsletter({
+        subscribers: [{ newsletter: "loveiq", active: "3", paused: 0, unsubscribed: 1 }],
+        enrolled: [],
+        events: [
+          { newsletter: "loveiq", kind: "unsubscribed", reason: "", campaign: "nl_loveiq_1", n: 2 },
+        ],
+      })
+    ).toEqual({
+      subscribers: [{ newsletter: "loveiq", active: 3, paused: 0 }],
+      enrolled: [],
+      events: [{ newsletter: "loveiq", kind: "unsubscribed", reason: null, n: 2 }],
+    });
+  });
+});
+
+describe("survey paused's sends (fetchNoReader)", () => {
+  afterEach(() => mockFetchAllRows.mockReset());
+
+  it("reads each send of R1 and R2 in the Berlin days from its log, with its first events by its id", async () => {
+    mockFetchAllRows.mockImplementation(async (path: string) =>
+      path.startsWith("/rest/v1/email_journey_send")
+        ? [
+            { email_key: "survey_paused", sent_at: "2026-12-02T03:08:32Z", resend_id: "old-id" },
+            { email_key: "survey_paused", sent_at: "2026-12-09T02:08:00Z", resend_id: "id-1" },
+            { email_key: "survey_paused_2", sent_at: "2026-12-11T01:56:01Z", resend_id: null },
+          ]
+        : [
+            { message_id: "id-1", event_type: "email.sent", received_at: "2026-12-09T02:08:01Z" },
+            {
+              message_id: "id-1",
+              event_type: "email.delivered",
+              received_at: "2026-12-09T02:08:03Z",
+            },
+            { message_id: "id-1", event_type: "email.opened", received_at: "2026-12-09T09:00:00Z" },
+            { message_id: "id-1", event_type: "email.opened", received_at: "2026-12-09T08:00:00Z" },
+            // Staging's email of the same template: no send of ours has its id.
+            {
+              message_id: "other",
+              event_type: "email.clicked",
+              received_at: "2026-12-09T10:00:00Z",
+            },
+          ]
+    );
+    const msgs = await fetchNoReader("2026-11-12", "2026-12-11");
+    const [sends, events] = mockFetchAllRows.mock.calls.map((c) => c[0] as string);
+    // Berlin days: 12 Nov 00:00 Berlin is 11 Nov 23:00 UTC; the events from a day earlier.
+    expect(sends).toBe(
+      "/rest/v1/email_journey_send?email_key=in.(survey_paused,survey_paused_2)&status=eq.sent&sent_at=gte.2026-11-11T23:00:00.000Z&sent_at=lt.2026-12-11T23:00:00.000Z&select=email_key,sent_at,resend_id&order=id.asc"
+    );
+    expect(events).toBe(
+      "/rest/v1/resend_webhook_event?template=in.(survey_paused,survey_paused_2)&received_at=gte.2026-11-10T23:00:00.000Z&select=message_id,event_type,received_at&order=id.asc"
+    );
+    expect(msgs.map((m) => [m.stage, m.kept, m.deliveredAt, m.openedAt, m.clickedAt])).toEqual([
+      ["survey_paused", false, null, null, null],
+      ["survey_paused", true, "2026-12-09T02:08:03Z", "2026-12-09T08:00:00Z", null],
+      ["survey_paused_2", false, null, null, null],
+    ]);
+    expect(msgs[1]).toMatchObject({ src: null, med: null, goalAt: null, variant: null });
+  });
+
+  it("stops the page when either read fails, never reading it as none sent", async () => {
+    mockFetchAllRows.mockResolvedValueOnce(null).mockResolvedValueOnce([]);
+    await expect(fetchNoReader("2026-11-12", "2026-12-11")).rejects.toThrow(/unreadable/);
+  });
+});
+
+describe("the info cards", () => {
+  it("count a newsletter reader who said no on a retake as gone, as ap_newsletter does", () => {
+    expect(fields["emails.nlSubscribers"]!.query!.text).toMatch(/not ss\.marketing_opt_in/);
+    expect(fields["emails.nlSubscribers"]!.caveat).toMatch(/take the survey again/);
+  });
+
+  it("read survey paused from its send log and its daily counts only to 18 Oct 2026", () => {
+    const sql = fields["emails.sent"]!.query!.text;
+    expect(sql).toMatch(/from email_journey_send g/);
+    expect(sql).toMatch(/'survey-paused', date '2026-09-19', date '2026-10-18'/);
+    expect(fields["emails.delivered"]!.query!.text).toMatch(/count\(\*\) filter \(where kept\)/);
+  });
+
+  it("explain the by-template table, and name no retired email as current", () => {
+    expect(fields["emails.byTemplate"]!.caveat).toMatch(/from 5 Dec 2026 \(20:23 Berlin\)/);
+    expect(fields["emails.goal"]!.caveat).not.toMatch(/pay to start/i);
+    expect(fields["emails.unsubscribed"]!.caveat).not.toMatch(/pay to start/i);
+    for (const k of ["emails.clicked", "emails.clicks30"]) {
+      expect(fields[k]!.caveat, k).toMatch(/survey paused's did until 18 Oct 2026/);
+    }
   });
 });
 
@@ -510,6 +1214,16 @@ describe("helpers", () => {
     expect(clickTrend(new Array(30).fill(1))).toEqual({ text: "30 clicks · flat", tone: "flat" });
   });
 
+  it("reads a newsletter email's two click times, and none for an older payload", () => {
+    const row = {
+      stage: "nl_loveiq_2",
+      sent_at: "2026-12-08T09:00:00+00:00",
+      clicked_main_at: "2026-12-08T10:00:00+00:00",
+    };
+    const [m] = parseEmails({ msgs: [row], tallies: [], unsubs: [], finished: [] }).msgs;
+    expect(m).toMatchObject({ clickedMainAt: "2026-12-08T10:00:00+00:00", clickedOtherAt: null });
+  });
+
   it("refuses a payload missing a part, never reading it as zero", () => {
     expect(() => parseEmails({ msgs: [], tallies: [], unsubs: [] })).toThrow(/unexpected shape/);
     expect(() => parseEmails(null)).toThrow(/unexpected shape/);
@@ -529,6 +1243,7 @@ describe("GET /api/admin/ap/emails", () => {
     vi.clearAllMocks();
     mockVerifyAdminSession.mockResolvedValue({ email: "mb@loveiq.org", role: "viewer" });
     mockCheckRateLimit.mockResolvedValue({ allowed: true });
+    mockFetchAllRows.mockResolvedValue([]);
     mockSupabaseFetch.mockImplementation(async () => ({
       ok: true,
       status: 200,
@@ -562,6 +1277,115 @@ describe("GET /api/admin/ap/emails", () => {
     );
     expect(bodies[0].p_goals).toEqual(goalsByStage());
     expect((await res.json()).scope).toBe("assessment");
+    // Survey paused's sends, from their log, for both windows (Berlin midnights in UTC).
+    const logs = mockFetchAllRows.mock.calls
+      .map((c) => c[0] as string)
+      .filter((p) => p.startsWith("/rest/v1/email_journey_send"));
+    expect(logs).toHaveLength(2);
+    expect(logs.some((p) => p.includes("sent_at=gte.2026-10-18T22:00:00.000Z"))).toBe(true);
+    expect(logs.some((p) => p.includes("sent_at=gte.2026-11-03T23:00:00.000Z"))).toBe(true);
+  });
+
+  it("adds survey paused's sends from their log to the page's emails", async () => {
+    mockFetchAllRows.mockImplementation(async (path: string) =>
+      path.startsWith("/rest/v1/email_journey_send")
+        ? [{ email_key: "survey_paused_2", sent_at: "2026-11-13T09:00:00Z", resend_id: "r2" }]
+        : [{ message_id: "r2", event_type: "email.delivered", received_at: "2026-11-13T09:00:05Z" }]
+    );
+    const res = await GET(new Request(url));
+    const row = ((await res.json()) as EmailsPayload).rows.find(
+      (r) => r.key === "survey_paused_2" && r.version === null
+    )!;
+    expect(row.stat).toMatchObject({ sent: 1, kept: 1, delivered: 1 });
+  });
+
+  it("fails plainly when survey paused's sends can't be read", async () => {
+    mockFetchAllRows.mockResolvedValue(null);
+    const res = await GET(new Request(url));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Unable to load the emails page." });
+  });
+
+  it("reads the newsletters' readers for the range on the overall page only", async () => {
+    const overall = url.replace("scope=assessment", "scope=overall");
+    const res = await GET(new Request(overall));
+    expect(res.status).toBe(200);
+    const nl = mockSupabaseFetch.mock.calls.filter((c) => c[0] === "/rest/v1/rpc/ap_newsletter");
+    expect(nl).toHaveLength(1);
+    expect(JSON.parse((nl[0]![1] as { body: string }).body)).toEqual({
+      p_from: "2026-11-11",
+      p_to: "2026-11-17",
+    });
+    mockSupabaseFetch.mockClear();
+    await GET(new Request(url));
+    expect(mockSupabaseFetch.mock.calls.some((c) => c[0] === "/rest/v1/rpc/ap_newsletter")).toBe(
+      false
+    );
+  });
+
+  it("shows the page when the newsletters' readers can't be read, those parts unavailable", async () => {
+    const overall = url.replace("scope=assessment", "scope=overall");
+    const ok = {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({ msgs: [], tallies: [], unsubs: [], finished: [] }),
+    };
+    for (const failed of [
+      { ok: false, status: 500, headers: new Headers(), json: async () => ({}) },
+      // An answer of the wrong shape (a function the migration hasn't reached yet).
+      { ok: true, status: 200, headers: new Headers(), json: async () => ({ code: "PGRST202" }) },
+    ]) {
+      mockSupabaseFetch.mockImplementation(async (path: string) =>
+        path === "/rest/v1/rpc/ap_newsletter" ? failed : ok
+      );
+      const res = await GET(new Request(overall));
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { byNewsletter: Array<{ key: string; readers: unknown }> };
+      expect(body.byNewsletter.map((n) => [n.key, n.readers])).toEqual([
+        ["loveiq", null],
+        ["other", null],
+      ]);
+    }
+  });
+
+  it("reads every email by template for the range on the overall page only, and shows the page without it when it can't", async () => {
+    const overall = url.replace("scope=assessment", "scope=overall");
+    const ok = (body: unknown) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => body,
+    });
+    const page = { msgs: [], tallies: [], unsubs: [], finished: [] };
+    const invite = { ...group("invite", 4), delivered: true };
+    mockSupabaseFetch.mockImplementation(async (path: string) =>
+      ok(path === "/rest/v1/rpc/ap_email_templates" ? [invite] : page)
+    );
+    let res = await GET(new Request(overall));
+    const reads = mockSupabaseFetch.mock.calls.filter(
+      (c) => c[0] === "/rest/v1/rpc/ap_email_templates"
+    );
+    expect(reads.map((c) => JSON.parse((c[1] as { body: string }).body))).toEqual([
+      { p_from: "2026-11-11", p_to: "2026-11-17" },
+    ]);
+    expect(((await res.json()) as EmailsPayload).templates!.rows).toEqual([
+      { label: "invite", values: [4, 4, 1, 0, 0, 0, 0, 0, 0] },
+    ]);
+    mockSupabaseFetch.mockClear();
+    await GET(new Request(url));
+    expect(
+      mockSupabaseFetch.mock.calls.some((c) => c[0] === "/rest/v1/rpc/ap_email_templates")
+    ).toBe(false);
+    // Before the migration: the function isn't there yet.
+    mockSupabaseFetch.mockImplementation(async (path: string) =>
+      path === "/rest/v1/rpc/ap_email_templates"
+        ? { ok: false, status: 404, headers: new Headers(), json: async () => ({}) }
+        : ok(page)
+    );
+    res = await GET(new Request(overall));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as EmailsPayload).templates).toBeNull();
   });
 
   it("shows the page uncompared when the period before can't be read, and fails plainly otherwise", async () => {
@@ -621,5 +1445,147 @@ describe("the reader's SQL (ap_emails)", () => {
   it("reads a goal only in the 7 days after the send", () => {
     const windows = SQL.match(/< r\.sent_at \+ interval '7 days'/g) ?? [];
     expect(windows.length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("the newsletter's SQL (20261204150000), as the page reads it", () => {
+  const SQL = readFileSync("supabase/migrations/20261204150000_newsletter.sql", "utf8");
+  const reader = SQL.slice(SQL.indexOf("CREATE OR REPLACE FUNCTION public.ap_newsletter"));
+
+  it("gives ap_emails' emails their two click times", () => {
+    expect(SQL).toMatch(
+      /'clicked_main_at', r\.clicked_main_at, 'clicked_other_at', r\.clicked_other_at/
+    );
+  });
+
+  it("returns each part and field of ap_newsletter that the page reads, the team left out", () => {
+    for (const key of [
+      "subscribers",
+      "enrolled",
+      "events",
+      "newsletter",
+      "active",
+      "paused",
+      "source",
+      "kind",
+      "reason",
+      "n",
+    ]) {
+      expect(reader, key).toContain(`'${key}'`);
+    }
+    expect(reader).toMatch(/WHERE NOT EXISTS \(SELECT 1 FROM staff WHERE staff\.id = s\.user_id\)/);
+  });
+});
+
+function group(template: string, n: number, over: Partial<TemplateGroup> = {}): TemplateGroup {
+  return {
+    template,
+    delivered: false,
+    opened: false,
+    clicked: false,
+    bounced: false,
+    complained: false,
+    n,
+    ...over,
+  };
+}
+
+describe("All emails by template", () => {
+  const page = (templates: TemplateGroup[] | null, scope: "overall" | "assessment" = "overall") =>
+    buildEmailsPage({
+      data: empty(),
+      previous: null,
+      templates,
+      filters: range("2026-11-11", "2026-11-17"),
+      scope,
+      today: TODAY,
+      now: NOW,
+    });
+
+  it("counts each template's emails, a click as an open and an open as a delivery, most sent first", () => {
+    const table = page([
+      group("report_ready", 6, { delivered: true, opened: true }),
+      // A click whose delivery and open never arrived: delivered and opened all the same.
+      group("report_ready", 1, { clicked: true }),
+      group("report_ready", 2, { delivered: true }),
+      group("report_ready", 1, { bounced: true }),
+      group("mira_sign_in", 12, { delivered: true }),
+      group("mira_sign_in", 1, { delivered: true, complained: true }),
+    ]).templates!;
+    expect(table.columns.map((c) => c.label)).toEqual([
+      "Template",
+      "Sent",
+      "Delivered",
+      "Delivery rate",
+      "Opened",
+      "Open rate",
+      "Clicked",
+      "Click rate",
+      "Bounced",
+      "Spam complaints",
+    ]);
+    expect(table.rows.map((r) => [r.label, ...r.values])).toEqual([
+      ["mira_sign_in", 13, 13, 1, 0, 0, 0, 0, 0, 1],
+      ["report_ready", 10, 9, 0.9, 7, 7 / 9, 1, 1 / 9, 1, 0],
+    ]);
+  });
+
+  it("has no table on Assessment A's page, nor when the read failed", () => {
+    expect(page([group("invite", 3)], "assessment").templates).toBeNull();
+    expect(page(null).templates).toBeNull();
+  });
+
+  it("refuses an ap_email_templates payload that is no list, never reading it as zero", () => {
+    expect(() => parseTemplates({ code: "PGRST202" })).toThrow(/unexpected shape/);
+    expect(
+      parseTemplates([{ template: "invite", delivered: true, opened: "yes", n: "3" }])
+    ).toEqual([group("invite", 3, { delivered: true })]);
+  });
+});
+
+describe("the template read's SQL (20261205171500)", () => {
+  const SQL = readFileSync(
+    "supabase/migrations/20261205171500_email_template_tracking.sql",
+    "utf8"
+  );
+  const DOWN = readFileSync(
+    "supabase/rollbacks/20261205171500_email_template_tracking_down.sql",
+    "utf8"
+  );
+  const fn = SQL.slice(SQL.indexOf("CREATE OR REPLACE FUNCTION public.ap_email_templates"));
+
+  it("adds the two columns only where absent, under a lock timeout, and the rollback takes them away", () => {
+    expect(SQL).toMatch(/SET LOCAL lock_timeout = '5s';/);
+    expect(SQL).toMatch(
+      /ADD COLUMN IF NOT EXISTS message_id text,\s+ADD COLUMN IF NOT EXISTS template text;/
+    );
+    expect(DOWN).toMatch(/DROP FUNCTION IF EXISTS public\.ap_email_templates\(date, date\);/);
+    expect(DOWN).toMatch(/DROP COLUMN IF EXISTS message_id,\s+DROP COLUMN IF EXISTS template;/);
+  });
+
+  it("runs as its caller on a fixed path, for the service role only", () => {
+    expect(fn).not.toMatch(/SECURITY DEFINER/);
+    expect(fn).toMatch(/STABLE\s+SET search_path TO 'public', 'pg_temp'/);
+    expect(SQL).toMatch(
+      /REVOKE ALL ON FUNCTION public\.ap_email_templates\(date, date\) FROM PUBLIC, anon, authenticated;/
+    );
+    expect(SQL).toMatch(
+      /GRANT EXECUTE ON FUNCTION public\.ap_email_templates\(date, date\) TO service_role;/
+    );
+  });
+
+  it("takes an email by its send in the range, and returns each field the page reads", () => {
+    expect(fn).toMatch(/w\.event_type = 'email\.sent'/);
+    for (const key of [
+      "template",
+      "delivered",
+      "opened",
+      "clicked",
+      "bounced",
+      "complained",
+      "n",
+    ]) {
+      expect(fn, key).toContain(`'${key}'`);
+    }
   });
 });

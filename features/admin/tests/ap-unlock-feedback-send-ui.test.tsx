@@ -41,28 +41,38 @@ afterEach(() => {
 });
 
 const sendButton = () => screen.getByRole("button", { name: /^Send to \d+ readers$/ });
+const dryRunButton = () => screen.getByRole("button", { name: "Dry run (sends nothing)" });
+
+/** Names the tranche (there is no default: the spent names only resume their tranches), then counts. */
+async function dryRun(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText("Tranche name"), "third-250");
+  await user.click(dryRunButton());
+}
 const confirmBox = () => screen.getByLabelText(/^Type “send \d+” to confirm$/);
 
 describe("the admin's tranche", () => {
   it("unlocks the send only after a dry run for this name and size, and the typed words", async () => {
     fetchMock.mockImplementation(() =>
-      reply(tranche({ eligible: 250, skipped: { paid: 30, not_opened: 12 } }))
+      reply(tranche({ eligible: 250, skipped: { paid: 30, not_opened: 12, gate_cohort: 5 } }))
     );
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
 
     expect(sendButton()).toBeDisabled();
     expect(confirmBox()).toBeDisabled();
+    // No name until one is typed: first-250 and second-250 went out on 27 Oct and 3 Nov 2026.
+    expect(screen.getByLabelText("Tranche name")).toHaveValue("");
+    expect(dryRunButton()).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
     expect(
       await screen.findByText(
-        /Would go to 250 readers, reports from 14 Sep to 22 Oct\. Left out: 30 bought, 12 never opened the report\./
+        /Would go to 250 readers, reports from 14 Sep to 22 Oct\. Left out: 30 bought, 12 never opened the report, 5 met the pre-unlock page\./
       )
     ).toBeInTheDocument();
     expect(bodies()[0]).toEqual({
       mode: "tranche",
-      batch: "first-250",
+      batch: "third-250",
       size: 250,
       dryRun: true,
       counted: 0,
@@ -93,7 +103,7 @@ describe("the admin's tranche", () => {
       .mockImplementationOnce(() => reply(tranche({ eligible: 150 })));
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
 
     expect(await screen.findByText(/Would go to 250 readers/)).toBeInTheDocument();
     expect(bodies()[1]).toMatchObject({
@@ -107,7 +117,7 @@ describe("the admin's tranche", () => {
     fetchMock.mockImplementation(() => reply(tranche({ batchSent: 100, eligible: 150 })));
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
     expect(
       await screen.findByText(/100 already sent under this name\. Would go to 150 readers/)
     ).toBeInTheDocument();
@@ -124,17 +134,17 @@ describe("the admin's tranche", () => {
       .mockImplementationOnce(() => reply(tranche({ batchSent: 250, sent: 130 })));
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
     await screen.findByText(/Would go to 250 readers/);
     await user.type(confirmBox(), "send 250");
     await user.click(sendButton());
 
     expect(await screen.findByText("Done: 250 of 250 sent.")).toBeInTheDocument();
     expect(bodies().slice(1)).toEqual([
-      { mode: "tranche", batch: "first-250", size: 250, dryRun: false, confirm: "send 250" },
+      { mode: "tranche", batch: "third-250", size: 250, dryRun: false, confirm: "send 250" },
       {
         mode: "tranche",
-        batch: "first-250",
+        batch: "third-250",
         size: 250,
         dryRun: false,
         confirm: "send 250",
@@ -150,7 +160,7 @@ describe("the admin's tranche", () => {
       .mockImplementationOnce(() => new Promise<Response>((r) => (finish = r)));
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
     await screen.findByText(/Would go to 250 readers/);
     await user.type(confirmBox(), "send 250");
     await user.click(sendButton());
@@ -170,7 +180,7 @@ describe("the admin's tranche", () => {
     fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (finish = r)));
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
     await user.click(await screen.findByRole("button", { name: "Stop" }));
     finish(new Response(JSON.stringify(tranche({ eligible: 12, done: false })), { status: 200 }));
 
@@ -182,7 +192,7 @@ describe("the admin's tranche", () => {
     expect(sendButton()).toBeDisabled();
   });
 
-  it("stops when sends keep failing, and says to check Resend", async () => {
+  it("stops when sends keep failing, and says to check Amazon SES", async () => {
     fetchMock
       .mockImplementationOnce(() => reply(tranche({ eligible: 250 })))
       .mockImplementationOnce(() =>
@@ -197,14 +207,14 @@ describe("the admin's tranche", () => {
       );
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
     await screen.findByText(/Would go to 250 readers/);
     await user.type(confirmBox(), "send 250");
     await user.click(sendButton());
 
     expect(
       await screen.findByText(
-        "Stopped: 3 sends failed (application_error: Internal server error). Check Resend, then send again: it carries on where it stopped."
+        "Stopped: 3 sends failed (application_error: Internal server error). Check Amazon SES, then send again: it carries on where it stopped."
       )
     ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -216,7 +226,7 @@ describe("the admin's tranche", () => {
       .mockImplementationOnce(() => reply({ error: "Unable to send." }, 500));
     const user = userEvent.setup();
     render(<UnlockFeedbackSend />);
-    await user.click(screen.getByRole("button", { name: "Dry run (sends nothing)" }));
+    await dryRun(user);
     await screen.findByText(/Would go to 250 readers/);
     await user.type(confirmBox(), "send 250");
     await user.click(sendButton());
@@ -243,6 +253,18 @@ describe("the admin's test", () => {
     expect(bodies()).toEqual([{ mode: "test", arm: "D" }]);
     const init = fetchMock.mock.calls[0]![1] as RequestInit;
     expect((init.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf-1");
+  });
+
+  it("picks subject C unless the admin picks another: test #8 ended with that call", async () => {
+    fetchMock.mockImplementation(() =>
+      reply({ sent: true, to: "ec@loveiq.org", arm: "C", submissionId: 2318 })
+    );
+    const user = userEvent.setup();
+    render(<UnlockFeedbackSend />);
+    expect(screen.getByLabelText("Subject")).toHaveValue("C");
+    await user.click(screen.getByRole("button", { name: "Send a test to me" }));
+    expect(await screen.findByText(/with subject C\./)).toBeInTheDocument();
+    expect(bodies()).toEqual([{ mode: "test", arm: "C" }]);
   });
 
   it("says why a test was not sent", async () => {

@@ -114,11 +114,11 @@ for (const deviceName of deviceNames) {
 
       if (process.env.SIMULATE === "1") {
         await page.evaluate(() => {
-          if (document.querySelector(".cky-consent-container:not(.cky-hide)")) return;
+          if (document.querySelector("[data-consent-banner]")) return;
           const el = document.createElement("div");
           // The real classes: the globals.css rule keys on them, so a stand-in
           // with different ones would test nothing.
-          el.className = "cky-consent-container cky-classic-bottom";
+          el.setAttribute("data-consent-banner", "");
           el.style.cssText =
             "position:fixed;left:0;right:0;bottom:0;height:316px;z-index:9999999;background:#121212";
           document.body.appendChild(el);
@@ -148,11 +148,9 @@ for (const deviceName of deviceNames) {
             return r.width > 0 && r.height > 0;
           };
 
-          const banner = [
-            ...document.querySelectorAll(
-              ".cky-consent-container, .cky-modal, [class*='cky-consent']"
-            ),
-          ].find((e) => onScreen(e) && e.getBoundingClientRect().height > 0);
+          const banner = [...document.querySelectorAll("[data-consent-banner]")].find(
+            (e) => onScreen(e) && e.getBoundingClientRect().height > 0
+          );
           if (!banner) return { reason: "no consent banner on screen" };
 
           // Skip the sticky header's copy of the CTA: it sits where the banner
@@ -226,9 +224,7 @@ for (const deviceName of deviceNames) {
       const settled = await page.evaluate(async () => {
         const wait = () => new Promise((r) => setTimeout(r, 350));
         const cta = document.querySelector('[data-probe-cta="1"]');
-        const banner = document.querySelector(
-          ".cky-consent-container, .cky-modal, [class*='cky-consent']"
-        );
+        const banner = document.querySelector("[data-consent-banner]");
         if (!cta || !banner) return { lost: true };
         for (let i = 0; i < 5; i += 1) {
           const c = cta.getBoundingClientRect();

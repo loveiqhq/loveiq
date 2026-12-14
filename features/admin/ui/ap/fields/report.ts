@@ -2,6 +2,7 @@ import { WIZARD_DRAWER } from "@features/survey/ui/wizard/wizardContent";
 import { RETIRED_NAMES } from "@features/admin/ui/ap/retired-chapters";
 
 import type { FieldDef, FieldRegistry, FieldTable } from "./types";
+import { EMAILS } from "@features/admin/server/ap/email-registry";
 import { EMAIL_LINKS_TAGGED_FROM } from "@shared/emails/email-link";
 
 /** The live report's chapters in its own order (its nav), as the page places them. */
@@ -69,7 +70,10 @@ reading AS (
     FROM gaps GROUP BY sid
 )`;
 
-/** Readers: a report visit, or else a sign the report was open. */
+/**
+ * Readers: a report visit, or else a sign the report was open. Since 18 Sep 2026 (before it a
+ * visit was recorded only with cookie consent) the paywall seen alone is Google's ad crawler's.
+ */
 const READERS_CTE = `readers AS (
   SELECT f.id AS sid, coalesce(r.visits, 0) AS visits, r.returned_at,
          coalesce(r.read_ms, 0) AS read_ms, coalesce(r.closed, 0) AS closed
@@ -77,7 +81,9 @@ const READERS_CTE = `readers AS (
     LEFT JOIN reading r ON r.sid = f.id
    WHERE r.sid IS NOT NULL
       OR EXISTS (SELECT 1 FROM report_price_quote q WHERE q.survey_submission_id = f.id
-                    AND (q.paywall_reached_at IS NOT NULL OR q.checkout_started_at IS NOT NULL))
+                    AND (q.checkout_started_at IS NOT NULL
+                         OR (q.paywall_reached_at IS NOT NULL
+                             AND f.created_date_time < TIMESTAMPTZ '2026-09-18 00:00 Europe/Berlin')))
       OR EXISTS (SELECT 1 FROM analytics_event a WHERE a.survey_submission_id = f.id
                     AND a.event_type = 'paywall_initiated'
                     AND coalesce(a.metadata->>'source', '') <> 'offer_link')
@@ -91,7 +97,10 @@ ${FINISHED},
 ${READING},
 ${READERS_CTE}`;
 
-/** Each finished survey's furthest wizard slide (0-5), whether it pressed Skip Intro and opened. */
+/**
+ * Each finished survey's furthest wizard slide (0-5), whether it pressed Skip Intro, and whether it
+ * went on to the report: opened it, or met its pre-unlock page (which opens no report session).
+ */
 const WIZARD_READERS = `${READERS},
 slide AS (
   SELECT a.survey_submission_id AS sid,
@@ -103,7 +112,9 @@ slide AS (
 ),
 w AS (
   SELECT f.id AS sid, coalesce(sl.furthest, 0) AS furthest,
-         EXISTS (SELECT 1 FROM readers r WHERE r.sid = f.id) AS opened,
+         (EXISTS (SELECT 1 FROM readers r WHERE r.sid = f.id)
+          OR EXISTS (SELECT 1 FROM personal_report pr WHERE pr.survey_submission_id = f.id
+                        AND pr.initial_gate_seen_at IS NOT NULL)) AS reached_report,
          EXISTS (SELECT 1 FROM analytics_event a WHERE a.survey_submission_id = f.id
                     AND a.event_type = 'wizard_skipped') AS skipped
     FROM finished f LEFT JOIN slide sl ON sl.sid = f.id
@@ -113,7 +124,7 @@ w AS (
 const WIZARD_SLIDES = `${WIZARD_READERS},
 here AS (
   SELECT g.n, w.*,
-         CASE WHEN g.n < 5 THEN w.furthest > g.n ELSE w.opened END AS went_on
+         CASE WHEN g.n < 5 THEN w.furthest > g.n ELSE w.reached_report END AS went_on
     FROM generate_series(0, 5) AS g(n)
     JOIN w ON g.n = 0 OR w.furthest >= g.n
 )
@@ -366,72 +377,6 @@ SELECT age, count(*) AS readers,
        percentile_cont(0.5) WITHIN GROUP (ORDER BY read_ms) AS median_ms, round(avg(read_ms)) AS avg_ms
   FROM who GROUP BY age ORDER BY age;`;
 
-/** Every nurture email stage's sends in the range, and what they led to. */
-const CAMPAIGNS = `WITH ${RANGE},
--- Each reader's nurture emails, whenever sent: dated by the email's promo code (made 24 hours
--- before it expires), else estimated from the report's time and the stage's delay.
-all_sends AS (
-  SELECT st.stage, q.survey_submission_id AS sid,
-         min(coalesce((q.metadata->'nurturePromoCodes'->st.stage->>'expiresAt')::timestamptz - interval '24 hours',
-                      pr.created_date_time + CASE st.stage WHEN '6h_no_view' THEN interval '6 hours'
-                                                           WHEN '6h_no_unlock' THEN interval '6 hours'
-                                                           WHEN '30h_no_unlock' THEN interval '30 hours'
-                                                           WHEN '54h_no_unlock' THEN interval '54 hours'
-                                                           WHEN '72h_no_unlock' THEN interval '72 hours'
-                                                           WHEN '78h_no_unlock' THEN interval '78 hours' END)) AS sent_at
-    FROM report_price_quote q
-    JOIN personal_report pr ON pr.id = q.personal_report_id
-    CROSS JOIN LATERAL jsonb_array_elements_text(
-      CASE WHEN jsonb_typeof(q.metadata->'nurtureEmailsSent') = 'array'
-           THEN q.metadata->'nurtureEmailsSent' ELSE '[]'::jsonb END) AS st(stage)
-   GROUP BY 1, 2
-),
--- Sent in the range; with the reader's next email that had a report link (the 78h call invite
--- linked only to the booking page).
-sends AS (
-  SELECT x.*, (SELECT min(y.sent_at) FROM all_sends y
-                WHERE y.sid = x.sid AND y.sent_at > x.sent_at AND y.stage <> '78h_no_unlock') AS next_at
-    FROM all_sends x, b
-   WHERE x.sent_at >= b.since_ts AND x.sent_at < b.until_ts
-     AND NOT EXISTS (SELECT 1 FROM survey_submission s JOIN staff ON staff.id = s.user_id WHERE s.id = x.sid)
-),
--- Resend's events for each email, by the stage and survey it was sent for (opens and clicks
--- only of emails reported delivered).
-events AS (
-  SELECT se.stage, se.sid, m.event_type, m.first_at,
-         EXISTS (SELECT 1 FROM email_message_event d WHERE d.resend_id = m.resend_id AND d.event_type = 'delivered') AS delivered
-    FROM sends se
-    JOIN email_message_event m ON m.survey_submission_id = se.sid AND m.stage = se.stage AND m.first_at >= se.sent_at
-),
-bought AS (
-  SELECT coalesce(p.metadata->>'promoStage',
-                  CASE p.metadata->>'couponName' WHEN 'Nurture 50% off (30h reminder)' THEN '30h_no_unlock'
-                                                 WHEN 'Nurture 75% off (54h reminder)' THEN '54h_no_unlock' END) AS stage,
-         count(*) AS n
-    FROM payment p
-    JOIN personal_report pr ON pr.id = p.personal_report_id
-    JOIN survey_submission s ON s.id = pr.survey_submission_id, b
-   WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
-     AND coalesce(p.payment_date_time, p.created_date_time) >= b.since_ts
-     AND coalesce(p.payment_date_time, p.created_date_time) < b.until_ts
-     AND NOT EXISTS (SELECT 1 FROM staff WHERE staff.id = s.user_id)
-   GROUP BY 1
-)
-SELECT st.stage,
-       (SELECT count(DISTINCT sid) FROM sends WHERE stage = st.stage) AS sent,
-       (SELECT count(DISTINCT sid) FROM events WHERE stage = st.stage AND event_type = 'delivered') AS delivered,
-       (SELECT count(DISTINCT sid) FROM events WHERE stage = st.stage AND event_type = 'opened' AND delivered) AS opened,
-       (SELECT count(DISTINCT sid) FROM events WHERE stage = st.stage AND event_type = 'clicked' AND delivered) AS clicked,
-       -- Came back through the email's offer link after it was sent, before their next email.
-       (SELECT count(DISTINCT se.sid) FROM sends se
-         WHERE se.stage = st.stage AND EXISTS (
-           SELECT 1 FROM analytics_event a
-            WHERE a.survey_submission_id = se.sid AND a.event_type = 'paywall_initiated'
-              AND a.metadata->>'source' = 'offer_link' AND a.event_time >= se.sent_at
-              AND (se.next_at IS NULL OR a.event_time < se.next_at))) AS returned,
-       coalesce((SELECT n FROM bought WHERE bought.stage = st.stage), 0) AS purchased
-  FROM (VALUES ('72h_no_unlock'), ('54h_no_unlock'), ('30h_no_unlock'), ('6h_no_view'), ('78h_no_unlock')) AS st(stage);`;
-
 /** Every chapter vote of all time, the team's own left out. */
 const VOTES = `WITH staff AS (SELECT id FROM ap_team_user),
 votes AS (
@@ -489,7 +434,7 @@ const SESSIONS: FieldTable = {
   filters:
     "None of its own: each session follows its reader's finished survey (through personal_report).",
   watch:
-    "Bots and Google's ad crawler are left out by their user agent. Not every session records its end (a tab closed or put away sends none): about seven in ten did in the last 30 days, far fewer further back, and for everyone only from 18 Sep 2026.",
+    "Bots and Google's ad crawler are left out by their user agent. Not every session records its end (a tab closed or put away sends none), and for everyone only from 18 Sep 2026: Time in report says for how many of the range's readers it was recorded.",
 };
 const RETURNS_T: FieldTable = {
   source: "production",
@@ -510,7 +455,7 @@ const OPEN_SIGNS: FieldTable = {
   table: "report_price_quote",
   columns: "survey_submission_id, paywall_reached_at, checkout_started_at",
   filters:
-    "None: the paywall seen or a checkout marks a report as opened where no session was recorded.",
+    "None: a checkout marks a report as opened where no visit was recorded, and so does the paywall seen before 18 Sep 2026 (a visit needed cookie consent then; since, the paywall seen alone is Google's ad crawler).",
 };
 const PAYWALL_CLICKS: FieldTable = {
   source: "production",
@@ -556,22 +501,6 @@ const VOTES_T: FieldTable = {
   watch:
     "Votes on the team's own surveys are left out. One vote per reader and chapter; a changed vote keeps its first time.",
 };
-const NURTURE_T: FieldTable = {
-  source: "production",
-  table: "report_price_quote",
-  columns:
-    "survey_submission_id, personal_report_id, metadata.nurtureEmailsSent, metadata.nurturePromoCodes",
-  filters: "None (all traffic): the sends carry no source, device or tier.",
-  watch:
-    "A send is marked just before sending, so a failed one still counts. The 6 h and 78 h stages had no promo code to date them: their send times are estimated.",
-};
-const RESEND_T: FieldTable = {
-  source: "production",
-  table: "email_message_event",
-  columns: "resend_id, survey_submission_id, stage, event_type, first_at",
-  filters: "None (all traffic).",
-  watch: "Kept from 16 Oct 2026, opens once open tracking was switched on.",
-};
 const PH_VIEWS: FieldTable = {
   source: "posthog",
   table: "events",
@@ -590,7 +519,7 @@ const SAME_AGE =
 const EVENTS_FROM =
   " Before 18 Sep 2026 this was recorded only for readers who accepted cookies, so an earlier range reads low and is not compared.";
 const READ_TIME_RULES =
-  "Only report visits whose end was recorded count (about seven in ten lately, far fewer further back, and for everyone only from 18 Sep 2026); a visit of 4 hours or more counts nothing, and each counts at most 30 minutes, as a tab left open is not reading. Readers with no recorded end are left out, so it is over fewer readers than Reports opened.";
+  "Only report visits whose end was recorded count (for everyone only from 18 Sep 2026; Time in report says for how many readers); a visit of 4 hours or more counts nothing, and each counts at most 30 minutes, as a tab left open is not reading. Readers with no recorded end are left out, so it is over fewer readers than Reports opened.";
 const WIZARD_SHARE =
   "Continue, Skip intro and Exit share the slide's readers out between them, so they add up to 100%; Back is counted on its own.";
 const POSTHOG_RETURNS =
@@ -605,7 +534,7 @@ const opened: FieldDef = {
   per: "per finished survey (each has one report)",
   formula: { num: "Finished surveys whose report was opened" },
   caveat:
-    "Opened means a report visit was recorded, or where none was, a sign the report was open: the paywall seen or clicked, a checkout or a payment. Bots, Google's ad crawler (which reopened hundreds of report links), the team's own surveys and our test runs are left out." +
+    "Opened means a report visit was recorded, or where none was, a sign the report was open: the paywall seen or clicked, a checkout or a payment. Since 18 Sep 2026 (before it a visit was recorded only with cookie consent) the paywall seen alone is no reader: it is Google's ad crawler, which opens report links days later and marks the paywall seen. Bots, that crawler, the team's own surveys and our test runs are left out." +
     SAME_AGE,
   tables: [SUBS, SESSIONS, REPORTS, OPEN_SIGNS, PAYWALL_CLICKS, PAYMENTS],
   query: { lang: "SQL", text: `${READERS}\nSELECT count(*) AS reports_opened FROM readers;` },
@@ -628,7 +557,7 @@ SELECT count(*) FILTER (WHERE EXISTS (${exists})) AS ${num},
  * The guided tour as ap_report_tour reads it: the auto-started runs of the range's finishers
  * (the team's left out), each end (completed, skipped, left the page) placed on the stops it
  * reached when every stop it names is known. 'free' readers have 5 stops, 'paid' 4, and 'gate',
- * the tour before the EUR 1.99 page (from 3 Nov 2026), 4 that can't be skipped.
+ * the tour before the pre-unlock page (from 3 Nov 2026), 4 that can't be skipped.
  */
 const TOUR = `WITH b AS (
   SELECT (:from::date::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
@@ -708,7 +637,7 @@ const TOUR_EVENTS: FieldTable = {
   filters: "Period (the finisher's survey day); the tour that started on its own (trigger auto).",
 };
 const TOUR_CAVEAT =
-  "Recorded from 23 Oct 2026. All traffic: the tour's records carry no funnel, source, device, tier or visitor, so the filters don't narrow it. Pick Free readers, Paid readers or Before the €1.99 page above: each has its own figures. Before the €1.99 page (from 3 Nov 2026) is the tour a reader the €1.99 page stops gets first: four stops, no Skip, so its runs end completed or left.";
+  "Recorded from 23 Oct 2026. All traffic: the tour's records carry no funnel, source, device, tier or visitor, so the filters don't narrow it. Pick Free readers, Paid readers or Before the pre-unlock page above: each has its own figures, and the section opens on the one with the most tours. Before the pre-unlock page (from 3 Nov 2026) is the tour a reader the page stops gets first: four stops, no Skip, so its runs end completed or left.";
 
 const tourField = (
   label: string,
@@ -740,7 +669,7 @@ const GATE_SEEN: FieldTable = {
   columns: "survey_submission_id, initial_gate_seen_at",
   filters: "None of its own: it follows its reader's finished survey.",
   watch:
-    "initial_gate_seen_at is the first time the €1.99 page was shown to the reader (a view of it opens no report session). Only surveys finished after the page went on, 27 Oct 2026, ever met it.",
+    "initial_gate_seen_at is the first time the pre-unlock page was shown to the reader (a view of it opens no report session): the €1.99 page until 9 Dec 2026, Choose your price for half the readers from 26 Nov 2026 and for everyone since. Only surveys finished after the page went on, 27 Oct 2026, ever met it.",
 };
 const RETURNS: FieldTable = {
   source: "production",
@@ -748,18 +677,19 @@ const RETURNS: FieldTable = {
   columns: "survey_submission_id, returned_at, source, via",
   filters: "None of its own: it follows its reader's finished survey.",
   watch:
-    "One row per reader per Berlin day, recorded from 18 Nov 2026 only (a click in one of our emails, or the report link opened on a later day). via names the email: its link's utm_campaign or its Resend stage tag.",
+    "One row per reader per Berlin day, recorded from 18 Nov 2026 only (a click in one of our emails, or the report link opened on a later day). via names the email: its link's utm_campaign or its stage tag.",
 };
-const VF_FROM = "2026-10-27";
+/** The pre-unlock page went on at 15:38 Berlin on 27 Oct 2026: who finished earlier never met it. */
+const VF_FROM = "2026-10-27 14:38:00+00";
 
-/** Each finished survey from the day the €1.99 page went on, by how its report was first viewed. */
+/** Each finished survey from the day the pre-unlock page went on, by how its report was first viewed. */
 const VIEW_KINDS = `WITH ${RANGE},
 ${FINISHED},
 ${READING},
--- Finished surveys from 27 Oct 2026, the day the €1.99 page went on.
+-- Finished surveys from 27 Oct 2026, 15:38 Berlin, when the pre-unlock page went on.
 base AS (
   SELECT f.id AS sid, (f.created_date_time AT TIME ZONE 'Europe/Berlin')::date AS day
-    FROM finished f WHERE f.created_date_time >= TIMESTAMPTZ '${VF_FROM} 00:00 Europe/Berlin'
+    FROM finished f WHERE f.created_date_time >= TIMESTAMPTZ '${VF_FROM}'
 ),
 first_view AS (SELECT sid, min(started_at) AS at FROM sessions GROUP BY sid),
 paid AS (
@@ -768,25 +698,34 @@ paid AS (
    WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
    GROUP BY 1
 ),
+-- A €0 unlock: on the survey's own day a €0 choice at the page (E07's €0 gift comes 24 hours
+-- after the survey at the earliest).
+zero AS (
+  SELECT pr.survey_submission_id AS sid
+    FROM payment p JOIN personal_report pr ON pr.id = p.personal_report_id
+   WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND coalesce(p.amount, 0) = 0
+   GROUP BY 1
+),
 gate AS (SELECT survey_submission_id AS sid FROM personal_report WHERE initial_gate_seen_at IS NOT NULL),
--- A first view on the survey's own Berlin day by a reader who paid: right after. On a later
--- day, by a reader who saw the €1.99 page: reactivation. Anything else: never viewed.
+-- A first view on the survey's own Berlin day by a reader who paid or chose €0: right after. On
+-- a later day, by a reader who met the pre-unlock page: reactivation. Anything else: never viewed.
 k AS (
   SELECT b.sid, (p.sid IS NOT NULL) AS paid, (g.sid IS NOT NULL) AS saw_gate,
          CASE WHEN v.at IS NULL THEN 'never'
               WHEN (v.at AT TIME ZONE 'Europe/Berlin')::date = b.day
-                   THEN CASE WHEN p.sid IS NOT NULL THEN 'right_after' ELSE 'never' END
+                   THEN CASE WHEN p.sid IS NOT NULL OR z.sid IS NOT NULL THEN 'right_after' ELSE 'never' END
               WHEN g.sid IS NOT NULL THEN 'reactivation'
               ELSE 'never' END AS kind
     FROM base b
     LEFT JOIN first_view v ON v.sid = b.sid
     LEFT JOIN paid p ON p.sid = b.sid
+    LEFT JOIN zero z ON z.sid = b.sid
     LEFT JOIN gate g ON g.sid = b.sid
 )`;
 
 const VF_TABLES = [SUBS, SESSIONS, GATE_SEEN, PAYMENTS];
 const VF_CAVEAT =
-  "Counted over the range's finished surveys from 27 Oct 2026, the day the €1.99 page went on (a range ending earlier is blank). Each survey counts once, under the first way its report was viewed: a view is a report session, and the €1.99 page itself opens none. A first view on the survey's own Berlin day by a reader who paid is right after the survey; one on a later day by a reader who saw the €1.99 page is reactivation (the E07 gift, a code or their own link). A report opened any other way (the page switched off, or pay to start's free reading) is not a view here. Two decimals, as Marcus asked for this section. Under 'All funnels' pay-to-start readers, who paid before the survey, are right after the survey too. The earlier period is read at the same age.";
+  "Counted over the range's finished surveys from 27 Oct 2026, 15:38 (Berlin), when the pre-unlock page went on (a range ending earlier is blank, and one starting earlier says it counts from that day). Each survey counts once, under the first way its report was viewed: a view is a report session, and the pre-unlock page itself opens none. A first view on the survey's own Berlin day by a reader who paid, or chose €0, at the page is right after the survey; one on a later day by a reader who met the page is reactivation (the E07 gift, a code or their own link). A €0 choice is no sale: Of them, paid (over €0) tells the two apart. A report opened any other way (the page switched off, or pay to start's free reading) is not a view here. Two decimals, as Marcus asked for this section. Under 'All funnels' pay to start's readers (until it was retired on 27 Nov 2026), who paid before the survey, are right after the survey too. The earlier period is read at the same age.";
 const vfCard = (label: string, what: string, num: string, where: string): FieldDef => ({
   label,
   what,
@@ -799,7 +738,8 @@ const vfCard = (label: string, what: string, num: string, where: string): FieldD
   query: {
     lang: "SQL",
     text: `${VIEW_KINDS}
-SELECT count(*) FILTER (WHERE ${where}) AS counted, count(*) AS finished,
+SELECT count(*) FILTER (WHERE ${where}) AS counted, count(*) FILTER (WHERE ${where} AND k.paid) AS of_them_paid,
+       count(*) AS finished,
        round(100.0 * count(*) FILTER (WHERE ${where}) / nullif(count(*), 0), 2) AS pct
   FROM k;`,
   },
@@ -818,83 +758,69 @@ const vfStep = (
   related: ["report.vf-saw", "report.vf-after", "report.vf-react"],
 });
 
-/** What a reactivation row counts: the first email whose link brought the reader back. */
-const vfEmail = (label: string, email: string, stages: string[]): FieldDef => ({
-  label,
-  what: `Of the readers who viewed their report through reactivation, those the ${email} brought back: the first of the four emails whose link they clicked. The bar splits dark green (then paid) and light green (not paid); hover a segment for its count.`,
+/**
+ * The emails a reader the pre-unlock page stopped is sent (the email journeys' I1 to I4), by
+ * their stage tag, as the page breaks a reactivation view down by them.
+ */
+const REACT_EMAILS = ["report_ready", "what_199_opens", "initial_gift", "gift_unopened"];
+const emailName = (stage: string) => EMAILS.find((e) => e.stages.includes(stage))?.name ?? stage;
+
+/** What a reactivation row counts: the first of the four emails whose link brought the reader back. */
+const vfEmail = (stage: string): FieldDef => ({
+  label: emailName(stage),
+  what: `Of the readers who viewed their report through reactivation, those the email “${emailName(stage)}” brought back: the first of the four emails whose link they clicked. The bar splits dark green (then paid) and light green (not paid); hover a segment for its count.`,
   good: "up",
   stat: "Share",
   per: "per finished survey",
   formula: {
-    num: `Reactivated viewers whose first reactivation-email click was ${stages.map((s) => `'${s}'`).join(" / ")}`,
+    num: `Reactivated viewers whose first click of the four emails was '${stage}'`,
     den: "Finished surveys (from 27 Oct 2026)",
     mult: "× 100",
   },
   caveat:
-    "Which email brought a reader back is recorded from 18 Nov 2026 (reader_return): for a range starting earlier the row is blank, never 0. Rows do not add up to Viewed via reactivation: a reader who came back through their own link, or an email outside these four, has no row. Paid: they bought (any plan) after the reactivated view. " +
+    `Which email brought a reader back is recorded from 18 Nov 2026 (reader_return): for a range starting earlier the row is blank, never 0. The four are the emails a reader the pre-unlock page stopped is sent: ${REACT_EMAILS.map((s) => `“${emailName(s)}”`).join(", ")}. Rows do not add up to Viewed via reactivation: a reader who came back through their own link, or another email, has no row. The 72-hour email goes only to readers the page didn't stop, and the “Why didn't you unlock?” email stopped on 3 Nov 2026, before this was recorded. Paid: they bought (any plan, over €0). ` +
     VF_CAVEAT,
   tables: [...VF_TABLES, RETURNS],
   query: {
     lang: "SQL",
     text: `${VIEW_KINDS},
--- Each reader's first click of one of the four reactivation emails (the promotional row is the
--- retired nurture ladder's codes and the switched-off rework: 6h_no_view, 30h_no_unlock,
--- 54h_no_unlock, 78h_no_unlock, what_199_opens, gift_unopened, back_into_report).
+-- Each reader's first click of one of the four emails.
 via AS (
   SELECT DISTINCT ON (r.survey_submission_id) r.survey_submission_id AS sid, r.via
     FROM reader_return r
-   WHERE r.via IN (${stages.map((s) => `'${s}'`).join(", ")})
+   WHERE r.via IN (${REACT_EMAILS.map((s) => `'${s}'`).join(", ")})
    ORDER BY r.survey_submission_id, r.returned_at
 )
-SELECT count(*) FILTER (WHERE k.kind = 'reactivation' AND v.sid IS NOT NULL) AS viewers,
-       count(*) FILTER (WHERE k.kind = 'reactivation' AND v.sid IS NOT NULL AND k.paid) AS paid,
+SELECT count(*) FILTER (WHERE k.kind = 'reactivation' AND v.via = '${stage}') AS viewers,
+       count(*) FILTER (WHERE k.kind = 'reactivation' AND v.via = '${stage}' AND k.paid) AS paid,
        count(*) AS finished
   FROM k LEFT JOIN via v ON v.sid = k.sid;`,
   },
   related: ["report.vf-step-react", "report.vf-react"],
 });
 
-const REACT_EMAIL_STAGES: Array<[string, string, string[]]> = [
-  ["initial_gift", "E07 gift email", ["initial_gift"]],
-  ["unlock_feedback", "“Why didn’t you unlock?” email", ["unlock_feedback"]],
-  ["h72", "“Still locked after 72 hours” reminder", ["72h_no_unlock"]],
-  [
-    "promo",
-    "promotional emails",
-    [
-      "6h_no_view",
-      "30h_no_unlock",
-      "54h_no_unlock",
-      "78h_no_unlock",
-      "what_199_opens",
-      "gift_unopened",
-      "back_into_report",
-    ],
-  ],
-];
-
 const viewFields: FieldRegistry = {
   "report.view": vfCard(
     "Report view rate",
-    "The share of finished surveys whose report was opened after the €1.99 page: paid at the page, or unlocked by the E07 gift email (or another reactivation). It replaces Avg. read time among the top cards.",
-    "Finished surveys whose report was viewed after the paywall",
+    "The share of finished surveys whose report was opened after the pre-unlock page: paid or chose €0 there, or came back through the E07 gift email (or another reactivation). It replaces Avg. read time among the top cards.",
+    "Finished surveys whose report was viewed after the pre-unlock page",
     "k.kind <> 'never'"
   ),
   "report.vf-saw": vfCard(
     "Saw the report",
-    "The share of finished surveys whose report was viewed after the €1.99 page, right after the survey or through reactivation: the funnel's answer to how many see the report at all.",
+    "The share of finished surveys whose report was viewed after the pre-unlock page, right after the survey or through reactivation: the funnel's answer to how many see the report at all.",
     "Finished surveys viewed right after the survey, plus those viewed through reactivation",
     "k.kind <> 'never'"
   ),
   "report.vf-after": vfCard(
     "Right after the survey",
-    "The share of finished surveys whose report was viewed on the day of the survey by a reader who paid at the paywall (the €1.99 page, or Choose your price).",
-    "Finished surveys viewed right after the survey (paid, first view the same Berlin day)",
+    "The share of finished surveys whose report was viewed on the day of the survey by a reader who paid, or chose €0, at the pre-unlock page (the €1.99 page until 9 Dec 2026, Choose your price for half the readers from 26 Nov 2026 and for everyone since).",
+    "Finished surveys viewed right after the survey (paid or chose €0, first view the same Berlin day)",
     "k.kind = 'right_after'"
   ),
   "report.vf-react": vfCard(
     "Only through reactivation",
-    "The share of finished surveys whose first view came on a later day, after the reader had seen the €1.99 page: the E07 gift, a code, or their own link. Each is counted once.",
+    "The share of finished surveys whose first view came on a later day, after the reader had met the pre-unlock page: the E07 gift, a code, or their own link. Each is counted once.",
     "Finished surveys whose first view was a reactivation view",
     "k.kind = 'reactivation'"
   ),
@@ -906,39 +832,36 @@ const viewFields: FieldRegistry = {
   ),
   "report.vf-step-wizard": vfStep(
     "Report wizard",
-    "Finished surveys that reached the pre-report wizard. Everyone who finishes is taken to its first slide (as the Intro wizard table counts), and reaching it records nothing of its own, so this is every finished survey; leaving the page before it cannot be told.",
+    "Finished surveys that reached the pre-report wizard. Everyone who finishes is taken to its first slide (as the Report wizard table counts), and reaching it records nothing of its own, so this is every finished survey; leaving the page before it cannot be told.",
     "Finished surveys (each is taken to the wizard)",
     "true"
   ),
   "report.vf-step-paywall": vfStep(
-    "Paywall",
-    "Finished surveys whose report showed the €1.99 page (Choose your price included): initial_gate_seen_at is set on its first view.",
-    "Finished surveys whose report showed the €1.99 page",
+    "Met the pre-unlock page",
+    "Finished surveys whose report showed the pre-unlock page: initial_gate_seen_at is set on its first view.",
+    "Finished surveys whose report showed the pre-unlock page",
     "k.saw_gate"
   ),
   "report.vf-step-after": vfStep(
     "Viewed right after the survey",
-    "Finished surveys whose report was first viewed on the survey's own day by a reader who paid at the paywall.",
+    "Finished surveys whose report was first viewed on the survey's own day by a reader who paid, or chose €0, at the pre-unlock page. The bar is dark purple for those who paid (any plan, over €0, so far) and lighter purple for those who chose €0; hover a segment for its count.",
     "Finished surveys viewed right after the survey",
     "k.kind = 'right_after'"
   ),
   "report.vf-step-react": vfStep(
     "Viewed via reactivation",
-    "Finished surveys whose first view came on a later day after the reader saw the €1.99 page. The bar is dark green for readers who then paid (any plan) and light green for those who did not.",
+    "Finished surveys whose first view came on a later day after the reader met the pre-unlock page. The bar is dark green for readers who then paid (any plan) and light green for those who did not.",
     "Finished surveys viewed through reactivation",
     "k.kind = 'reactivation'"
   ),
   "report.vf-step-never": vfStep(
     "Never viewed",
-    "Finished surveys with no view after the paywall: not opened, opened only through no recorded way, or not yet.",
+    "Finished surveys with no view after the pre-unlock page: not opened, opened only through no recorded way, or not yet.",
     "Finished surveys neither viewed right after the survey nor through reactivation",
     "k.kind = 'never'"
   ),
   ...Object.fromEntries(
-    REACT_EMAIL_STAGES.map(([key, label, stages]) => [
-      `report.vf-step-react_${key}`,
-      vfEmail(label[0]!.toUpperCase() + label.slice(1), label, stages),
-    ])
+    REACT_EMAILS.map((stage) => [`report.vf-step-react_${stage}`, vfEmail(stage)])
   ),
 };
 
@@ -1027,24 +950,6 @@ export const fields: FieldRegistry = {
 
   "report.opened": opened,
   ...viewFields,
-  "report.read": {
-    label: "Avg. read time",
-    what: "The average total time a reader spent reading their report, over all their visits. Read it beside the median: a few very long reads pull the average up.",
-    good: "up",
-    stat: "Average",
-    per: "per reader (whose reading time was recorded)",
-    formula: {
-      num: "Total reading time of the readers whose time was recorded",
-      den: "Readers whose reading time was recorded",
-    },
-    caveat: `${READ_TIME_RULES} A range before 18 Sep 2026 is not compared.`,
-    tables: [SUBS, SESSIONS, REPORTS],
-    query: {
-      lang: "SQL",
-      text: `${READERS}\nSELECT round(avg(read_ms)) AS avg_ms, sum(read_ms) AS total_ms, count(*) AS readers\n  FROM readers WHERE closed > 0;`,
-    },
-    related: ["report.median", "report.time_avg", "report.time_session"],
-  },
   "report.median": {
     label: "Median read time",
     what: "The total reading time of the middle reader: half read longer, half shorter. Steadier than the average, as a few very long reads don't move it.",
@@ -1058,7 +963,7 @@ export const fields: FieldRegistry = {
       lang: "SQL",
       text: `${READERS}\nSELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY read_ms) AS median_ms, count(*) AS readers\n  FROM readers WHERE closed > 0;`,
     },
-    related: ["report.read", "report.time_median", "report.time_buckets"],
+    related: ["report.time_avg", "report.time_median", "report.time_buckets"],
   },
   "report.returned": {
     label: "Returned",
@@ -1183,25 +1088,42 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
   },
   "report.pre": {
     label: "Pre unlock rate",
-    what: "The share of readers whose Core Archetype was pre-unlocked (the €1.99 Initial plan), at any time so far.",
+    what: "Of the finishers who met the pre-unlock page, the share who bought their Core Archetype there (the Initial plan, the pre-unlock), at any time so far: at €1.99 until 9 Dec 2026, or at a price they chose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026).",
     good: "up",
     stat: "Share",
-    per: "per reader",
-    formula: { num: "Readers who bought the Initial plan", den: "Readers", mult: "× 100" },
+    per: "per finisher who met the pre-unlock page",
+    formula: {
+      num: "Finishers who met the pre-unlock page and bought the Initial plan",
+      den: "Finishers who met the pre-unlock page",
+      mult: "× 100",
+    },
     caveat:
-      "On sale from the evening of 22 Oct 2026 on pay to start's €1.99 page (counted from 23 Oct, its first whole day; a range starting earlier is blank, never 0), and from 27 Oct 2026 also on the report's own €1.99 gate. Real payments only (succeeded, not a test, over €0): E07's €0 gift doesn't count." +
+      "Not of the report's readers: since 27 Oct 2026 the page comes before the report, so a reader has already paid, chosen €0 or had the gift. Counted from 27 Oct 2026, the page's first day: a range starting earlier is blank, never 0, and its card's line starts there. Real payments only (succeeded, not a test, over €0): a €0 choice and E07's €0 gift don't count." +
       SAME_AGE,
-    tables: [SUBS, PAYMENTS],
+    tables: [SUBS, PAYMENTS, GATE_SEEN],
     query: {
       lang: "SQL",
-      text: readers(
-        "pre_unlock",
-        `SELECT 1 FROM payment p JOIN personal_report pr ON pr.id = p.personal_report_id
-                   WHERE pr.survey_submission_id = readers.sid AND p.status = 'succeeded'
-                     AND NOT coalesce(p.is_test, false) AND p.amount > 0
-                     AND p.metadata->>'plan' = 'initial'`,
-        "2026-10-23"
-      ),
+      text: `WITH ${RANGE},
+${FINISHED},
+-- The range's finishers whose report showed them the pre-unlock page.
+met AS (
+  SELECT f.id AS sid FROM finished f
+    JOIN personal_report pr ON pr.survey_submission_id = f.id
+   WHERE pr.initial_gate_seen_at IS NOT NULL
+),
+k AS (
+  SELECT met.sid,
+         EXISTS (SELECT 1 FROM payment p JOIN personal_report pr ON pr.id = p.personal_report_id
+                  WHERE pr.survey_submission_id = met.sid AND p.status = 'succeeded'
+                    AND NOT coalesce(p.is_test, false) AND p.amount > 0
+                    AND p.metadata->>'plan' = 'initial') AS pre_unlock
+    FROM met
+)
+SELECT count(*) FILTER (WHERE pre_unlock) AS pre_unlock, count(*) AS met_the_page,
+       -- Blank for a range starting before 27 Oct 2026, the page's first day.
+       CASE WHEN :from >= DATE '2026-10-27'
+            THEN round(100.0 * count(*) FILTER (WHERE pre_unlock) / nullif(count(*), 0), 2) END AS pct
+  FROM k;`,
     },
     related: ["report.full"],
   },
@@ -1244,25 +1166,25 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
   },
   "report.completed": {
     label: "Completed",
-    what: "Of those who started the intro, the share who went through all six slides and then opened their report.",
+    what: "Of those who started the intro, the share who went through all six slides and then on to their report: opened it, or met its pre-unlock page.",
     good: "up",
     stat: "Share",
     per: "per finished survey",
     formula: {
-      num: "Reached slide 6 and opened the report",
+      num: "Reached slide 6 and went on to the report (opened it, or met its pre-unlock page)",
       den: "Finished surveys (intro started)",
       mult: "× 100",
     },
     caveat:
       "A slide is known from the wizard's own events." +
       EVENTS_FROM +
-      " A reader who pressed Skip Intro on slide 6 opened the report, so counts here.",
-    tables: [SUBS, WIZARD_EVENTS_T],
+      " The pre-unlock page opens no report session, so meeting it (initial_gate_seen_at) is going on. A reader who pressed Skip Intro on slide 6 went on, so counts here.",
+    tables: [SUBS, WIZARD_EVENTS_T, GATE_SEEN],
     query: {
       lang: "SQL",
       text: `${WIZARD_READERS}
-SELECT count(*) FILTER (WHERE opened AND furthest >= 5) AS completed, count(*) AS started,
-       round(100.0 * count(*) FILTER (WHERE opened AND furthest >= 5) / count(*), 2) AS pct
+SELECT count(*) FILTER (WHERE reached_report AND furthest >= 5) AS completed, count(*) AS started,
+       round(100.0 * count(*) FILTER (WHERE reached_report AND furthest >= 5) / count(*), 2) AS pct
   FROM w;`,
     },
     related: ["report.intro", "report.wizard_continue"],
@@ -1322,23 +1244,25 @@ SELECT uniqExactIf($session_id, properties.$el_text = 'Skip Intro' AND elements_
   },
   "report.left": {
     label: "Left the wizard / bounced",
-    what: "Of those who started the intro, the share whose report was never opened: they left during the intro.",
+    what: "Of those who started the intro, the share who reached neither their report nor its pre-unlock page: they left during the intro.",
     good: "down",
     stat: "Share",
     per: "per finished survey",
     formula: {
-      num: "Finished surveys whose report was never opened",
+      num: "Finished surveys whose report was never opened and never showed its pre-unlock page",
       den: "Finished surveys (intro started)",
       mult: "× 100",
     },
     caveat:
-      "Counts everyone, before 18 Sep 2026 too: opening is known from the report's own records. A reader who opens their report later (from the email) stops counting here." +
+      "Counts everyone, before 18 Sep 2026 too: opening is known from the report's own records, and meeting the pre-unlock page (which opens no report session) from initial_gate_seen_at. A reader who reaches either later (from the email) stops counting here." +
       SAME_AGE,
-    tables: [SUBS, SESSIONS, OPEN_SIGNS],
+    tables: [SUBS, SESSIONS, OPEN_SIGNS, GATE_SEEN],
     query: {
       lang: "SQL",
       text: `${READERS}
-SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = finished.id)) AS left_wizard,
+SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = finished.id)
+                         AND NOT EXISTS (SELECT 1 FROM personal_report pr WHERE pr.survey_submission_id = finished.id
+                                            AND pr.initial_gate_seen_at IS NOT NULL)) AS left_wizard,
        count(*) AS started
   FROM finished;`,
     },
@@ -1375,7 +1299,7 @@ SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = 
   },
   "report.wizard_continue": {
     label: "Continue",
-    what: "Of the slide's readers, the share who went on to the next slide (on slide 6: opened their report).",
+    what: "Of the slide's readers, the share who went on to the next slide (on slide 6: to their report, opened or stopped at its pre-unlock page).",
     good: "up",
     stat: "Share",
     per: "per reader of the slide",
@@ -1400,7 +1324,7 @@ SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = 
       den: "Readers who reached the slide",
       mult: "× 100",
     },
-    caveat: `${WIZARD_SHARE} Skip Intro is recorded from 16 Oct 2026: before, a skip counts as an exit, so a range starting earlier reads low here and high in Exit. On slide 6 a skip opens the report, which is Continue. In red from 11%.`,
+    caveat: `${WIZARD_SHARE} Skip Intro is recorded from 16 Oct 2026: before, a skip counts as an exit, so a range starting earlier reads low here and high in Exit. On slide 6 a skip goes on to the report, which is Continue. In red from 11%.`,
     tables: [SUBS, WIZARD_EVENTS_T],
     query: { lang: "SQL", text: WIZARD_SLIDES },
     related: ["report.skipped", "report.wizard_exit"],
@@ -1441,7 +1365,7 @@ SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = 
   // Time in report
   "report.time_avg": {
     label: "Avg. total time",
-    what: "The average total time a reader spent reading their report, over all their visits (the same figure as the Avg. read time tile).",
+    what: "The average total time a reader spent reading their report, over all their visits. Read it beside the median: a few very long reads pull the average up.",
     good: "up",
     stat: "Average",
     per: "per reader (whose reading time was recorded)",
@@ -1455,7 +1379,7 @@ SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM readers r WHERE r.sid = 
       lang: "SQL",
       text: `${READERS}\nSELECT round(avg(read_ms)) AS avg_ms, sum(read_ms) AS total_ms, count(*) AS readers\n  FROM readers WHERE closed > 0;`,
     },
-    related: ["report.read", "report.time_median"],
+    related: ["report.median", "report.time_median"],
   },
   "report.time_median": {
     label: "Median total time",
@@ -1612,7 +1536,7 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
   },
   "report.via_email": {
     label: "Returned via email",
-    what: "Of the return visits PostHog saw, the share that came through a link in an email: a nurture email or chapter nudge, or the report-ready and invite emails.",
+    what: "Of the return visits PostHog saw, the share that came through a link in one of our emails (the report-ready, gift, reminder, receipt and invite emails).",
     good: "up",
     stat: "Share",
     per: "per return visit (PostHog)",
@@ -1624,7 +1548,7 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
     caveat: POSTHOG_RETURNS + " Compared with PostHog's own reading of the period before.",
     tables: [PH_VIEWS],
     query: { lang: "HogQL", text: RETURN_WAYS },
-    related: ["report.return_sources", "report.campaign_returned"],
+    related: ["report.return_sources", "report.ping_returns"],
   },
   "report.sessions_per_reader": {
     label: "Sessions per reader",
@@ -1693,7 +1617,7 @@ SELECT count(*) FILTER (WHERE returned_at IS NOT NULL) AS came_back, count(*) AS
       mult: "× 100",
     },
     caveat:
-      "A way back, half an hour or more after the first visit: a report visit on a later Berlin day than the survey and 3 hours or more after it (the €1.99 page too; a sitting that runs past midnight is still the first visit), a click in one of our emails (not one within 10 seconds of its send, nor a crawler's: link scanners), the unlock question answered, or a survey finished on a later day than it was begun and 3 hours or more after it. Crawlers (AdsBot-Google opens report links; headless browsers and plain HTTP clients, as the reading time leaves them out) and our probes are left out. Everyone who finished counts, not only readers who opened the report. Counted from 18 Nov 2026, the first whole day of the replies: earlier finishers are not counted, and a survey still inside its 7 days is counted once they are over. The query gives each way by its stored key (an email's campaign or stage, or report and draft); the page names them.",
+      "A way back, half an hour or more after the first visit: a report visit on a later Berlin day than the survey and 3 hours or more after it (the pre-unlock page too; a sitting that runs past midnight is still the first visit), a click in one of our emails (not one within 10 seconds of its send, nor a crawler's: link scanners), the “Why didn’t you unlock?” question answered (its email is off since 22 Oct 2026), or a survey finished on a later day than it was begun and 3 hours or more after it. Crawlers (AdsBot-Google opens report links; headless browsers and plain HTTP clients, as the reading time leaves them out) and our probes are left out. Everyone who finished counts, not only readers who opened the report. Counted from 18 Nov 2026, the first whole day of the replies: earlier finishers are not counted, and a survey still inside its 7 days is counted once they are over. The query gives each way by its stored key (an email's campaign or stage, or report and draft); the page names them.",
     tables: [SUBS, RETURNS_T],
     query: {
       lang: "SQL",
@@ -1733,96 +1657,6 @@ SELECT coalesce(via, source) AS way, count(*) AS came_back,
     tables: [PH_VIEWS],
     query: { lang: "HogQL", text: RETURN_WAYS },
     related: ["report.via_email", "report.came_back"],
-  },
-
-  // Email campaigns
-  "report.campaign_sent": {
-    label: "Sent",
-    what: "How many readers were sent the email in the range.",
-    stat: "Count",
-    per: "per reader (one email each)",
-    formula: { num: "Readers sent the email in the range" },
-    caveat:
-      "Dated by its promo code; the 6 h and 78 h stages had none, so their send times are estimated from the report's time. A retired stage reads 0 in a range it sent nothing in. All traffic.",
-    tables: [NURTURE_T, REPORTS],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_returned", "report.campaign_purchased"],
-  },
-  "report.campaign_opened": {
-    label: "Opened",
-    what: "Of the readers sent it, those whose email was opened, with their share of the emails Resend reported delivered.",
-    stat: "Count, and a Share",
-    per: "per email delivered",
-    formula: {
-      num: "Readers whose email was opened",
-      den: "Emails reported delivered since open tracking began",
-      mult: "× 100",
-    },
-    caveat:
-      "Resend's events are kept from 16 Oct 2026 (opens once open tracking was on): a range ending before reads —. Apple Mail loads images for privacy, which counts as an open, so opens run high; clicks are the surer signal.",
-    tables: [NURTURE_T, RESEND_T],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_clicked", "report.campaign_sent"],
-  },
-  "report.campaign_clicked": {
-    label: "Clicked",
-    what: "Of the readers sent it, those who clicked a link in the email, with their share of the emails Resend reported delivered.",
-    good: "up",
-    stat: "Count, and a Share",
-    per: "per email delivered",
-    formula: {
-      num: "Readers who clicked a link in the email",
-      den: "Emails reported delivered",
-      mult: "× 100",
-    },
-    caveat: "Resend's events are kept from 16 Oct 2026: a range ending before reads —.",
-    tables: [NURTURE_T, RESEND_T],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_opened", "report.campaign_returned"],
-  },
-  "report.campaign_returned": {
-    label: "Returned",
-    what: "Of the readers sent it, those who came back to their report through the email's link after it was sent.",
-    good: "up",
-    stat: "Count",
-    per: "per reader sent the email",
-    formula: { num: "Readers who arrived through the email's offer link after it was sent" },
-    caveat:
-      "From our own records of every arrival through the link (from 18 Sep 2026), not PostHog's, which saw about a quarter of the visits. A return counts for the reader's latest email before it. Blank for the stages whose send times are estimated (6 h, 78 h): who came back after one can't be told.",
-    tables: [
-      NURTURE_T,
-      {
-        ...PAYWALL_CLICKS,
-        watch: "An arrival through an email's offer link has source offer_link.",
-      },
-    ],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_rate", "report.via_email"],
-  },
-  "report.campaign_rate": {
-    label: "Return rate",
-    what: "The share of the readers sent the email who came back through it.",
-    good: "up",
-    stat: "Share",
-    per: "per reader sent the email",
-    formula: { num: "Returned", den: "Sent", mult: "× 100" },
-    caveat: "Blank where Returned is blank.",
-    tables: [NURTURE_T, PAYWALL_CLICKS],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_returned", "report.campaign_sent"],
-  },
-  "report.campaign_purchased": {
-    label: "Purchased",
-    what: "Sales in the range that used the email's discount code.",
-    good: "up",
-    stat: "Count",
-    per: "per payment",
-    formula: { num: "Sales made with the email's code" },
-    caveat:
-      "Real payments only. A sale is tied to the email by its stamped stage, before 5 Jul 2026 by its coupon. A sale counts in the range it was made in, which may not be the range the email was sent in.",
-    tables: [PAYMENTS],
-    query: { lang: "SQL", text: CAMPAIGNS },
-    related: ["report.campaign_sent", "report.full"],
   },
 
   // Chapters

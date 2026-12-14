@@ -22,12 +22,36 @@ vi.mock("@features/mira/server/session", () => ({
   createMiraSupabase: vi.fn(async () => ({ auth: { verifyOtp, signOut } })),
   getMiraAccount: () => getMiraAccount(),
 }));
+// Sign-in & security (22 Nov 2026): the device a sign-in records, and the passkey offer's checks
+// (tested in mira-account-sign-in.test.ts).
+vi.mock("@features/mira/server/devices", () => ({
+  recordSession: vi.fn().mockResolvedValue(undefined),
+  signOutDevices: vi.fn().mockResolvedValue(1),
+}));
+vi.mock("@features/mira/server/minor", () => ({
+  isMinor: vi.fn().mockResolvedValue(false),
+  carryMinorStop: vi.fn().mockResolvedValue(false),
+}));
+vi.mock("@features/mira/server/google", () => ({ isStaffEmail: vi.fn().mockResolvedValue(false) }));
+// The crisis-word check stands in for itself: "MARKED" plays a message with crisis words, so the
+// title rule is tested without writing any (safety.ts has its own tests).
+vi.mock("@features/mira/server/safety", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/mira/server/safety")>()),
+  isCrisisMessage: (text: string) => text.includes("MARKED"),
+}));
+vi.mock("@features/mira/server/passkeys", () => ({
+  MAX_PASSKEYS: 10,
+  listPasskeys: vi.fn().mockResolvedValue([]),
+}));
 vi.mock("@features/mira/server/sign-in", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@features/mira/server/sign-in")>()),
   sendSignInCode: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("@features/mira/server/store", () => ({
   addMessages: vi.fn().mockResolvedValue([1, 2]),
+  // The chat Mira kept from this browser signed out (24 Nov 2026).
+  adoptAnonChat: vi.fn().mockResolvedValue(true),
+  deleteAnonChats: vi.fn().mockResolvedValue(undefined),
   createChat: vi.fn().mockResolvedValue("6f2c4a1e-1111-4222-8333-944455556666"),
   getProfile: vi.fn().mockResolvedValue({ name: "Lea", remember_chats: true }),
   logMiraEvent: vi.fn(),
@@ -38,13 +62,17 @@ vi.mock("@features/mira/server/store", () => ({
 }));
 
 import { POST } from "@/app/api/mira/auth/route";
+import miraConfig from "@features/mira/content/mira-config.json";
 import { CONSENT_VERSION } from "@features/mira/server/config";
 import { alertCodeCap } from "@features/mira/server/alerts";
 import { addressKey, sendSignInCode } from "@features/mira/server/sign-in";
 import { isUndeliverable } from "@shared/emails/suppression";
+import { isMinor } from "@features/mira/server/minor";
 import {
   addMessages,
+  adoptAnonChat,
   createChat,
+  deleteAnonChats,
   getProfile,
   claimCodeAttempt,
   consumeCode,
@@ -131,18 +159,17 @@ describe("POST /api/mira/auth", () => {
     });
     expect(upsertProfileAtSignIn).toHaveBeenCalledWith("u1", "lea@example.com", CONSENT_VERSION, {
       useAssessment: false,
-      shareRated: false,
     });
   });
 
-  it("records the form's two optional ticks with the consent, off unless ticked", async () => {
+  it("records the form's optional tick with the consent, off unless ticked; the rating box is gone", async () => {
     const verify = (ticks: Record<string, unknown>) =>
       post({ action: "verify", email: "lea@example.com", code: "12345678", ...ticks });
-    await verify({ useAssessment: true, shareRated: true });
-    await verify({ useAssessment: false, shareRated: true });
+    await verify({ useAssessment: true, shareRated: true }); // an older page's box is ignored
+    await verify({ useAssessment: false });
     expect(vi.mocked(upsertProfileAtSignIn).mock.calls.map((c) => c[3])).toEqual([
-      { useAssessment: true, shareRated: true },
-      { useAssessment: false, shareRated: true },
+      { useAssessment: true },
+      { useAssessment: false },
     ]);
     expect((await verify({ useAssessment: "yes" })).status).toBe(400);
     expect(CONSENT_VERSION).not.toBe("mira-2026-11-18"); // the reworded ticks are asked again
@@ -224,10 +251,56 @@ describe("POST /api/mira/auth", () => {
 
     vi.mocked(getProfile).mockResolvedValueOnce({ name: "Lea", remember_chats: false } as never);
     vi.mocked(createChat).mockClear();
+    // Not kept, and why: the page says so instead of dropping it without a word (ID-20).
     expect(await (await post({ action: "carry", carry: turns })).json()).toMatchObject({
       chatId: null,
+      memoryOff: true,
     });
     expect(createChat).not.toHaveBeenCalled();
+  });
+
+  it("names a carried chat by its date when its start brought the support lines (CHAT-17)", async () => {
+    getMiraAccount.mockResolvedValue({ id: "u1", email: "lea@example.com" });
+    const dated = /^Chat on \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/;
+    const title = () => vi.mocked(createChat).mock.calls.at(-1)![1];
+    // The first message has crisis words.
+    await post({ action: "carry", carry: [{ role: "user", content: "MARKED words" }] });
+    expect(title()).toMatch(dated);
+    // The first reply was the fixed support reply, or the browser marked it as one.
+    const opened = (reply: Record<string, unknown>) =>
+      post({ action: "carry", carry: [{ role: "user", content: "about my body" }, reply] });
+    await opened({ role: "assistant", content: miraConfig.crisisMessage });
+    expect(title()).toMatch(dated);
+    await opened({ role: "assistant", content: "A model reply.", crisis: true });
+    expect(title()).toMatch(dated);
+    // Otherwise its first message, as before; a code sign-in's carry too.
+    await opened({ role: "assistant", content: "A model reply." });
+    expect(title()).toBe("about my body");
+    await post({
+      action: "verify",
+      email: "lea@example.com",
+      code: "12345678",
+      carry: [{ role: "user", content: "MARKED words" }],
+    });
+    expect(title()).toMatch(dated);
+  });
+
+  it("says when a code sign-in kept no chat because the account remembers none", async () => {
+    vi.mocked(upsertProfileAtSignIn).mockResolvedValueOnce({
+      name: "Lea",
+      remember_chats: false,
+    } as never);
+    const carry = [{ role: "user", content: "I avoid mirrors" }];
+    const res = await post({ action: "verify", email: "lea@example.com", code: "12345678", carry });
+    expect(await res.json()).toMatchObject({ chatId: null, memoryOff: true });
+    expect(createChat).not.toHaveBeenCalled();
+    // Nothing to keep, nothing to say.
+    vi.mocked(upsertProfileAtSignIn).mockResolvedValueOnce({
+      name: "Lea",
+      remember_chats: false,
+    } as never);
+    const empty = await post({ action: "verify", email: "lea@example.com", code: "12345678" });
+    expect(await empty.json()).not.toHaveProperty("memoryOff");
   });
 
   describe("code emails", () => {
@@ -243,7 +316,11 @@ describe("POST /api/mira/auth", () => {
       for (const email of ["lea+1@gmail.com", "lea@googlemail.com"]) {
         const again = await start(email);
         expect(again.status).toBe(429);
-        expect((await again.json()).error).toMatch(/We just sent you a code/);
+        // `codeSent`: the page goes on to the code field, as the code that went out still works.
+        expect(await again.json()).toMatchObject({
+          error: expect.stringMatching(/We just sent you a code/),
+          codeSent: true,
+        });
       }
       expect(sendSignInCode).toHaveBeenCalledTimes(1);
       // The account keeps the address as typed; only the limit's key is normalised.
@@ -403,6 +480,83 @@ describe("POST /api/mira/auth", () => {
         .mocked(checkRateLimit)
         .mock.calls.find(([, c]) => c.bucket === "mira-carry")!;
       expect([key, cfg.limit, cfg.windowMs]).toEqual(["u1", 5, 86_400_000]);
+    });
+  });
+
+  // Eman, 24 Nov 2026: a signed-out chat is kept under the browser's id. "Your current chat comes
+  // with you": at sign-up that kept chat becomes the account's own, and is never kept twice.
+  describe("the chat Mira kept from this browser", () => {
+    const KEPT = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    const turns = [
+      { role: "user", content: "I avoid mirrors" },
+      { role: "assistant", content: "Since when?" },
+    ];
+    const verify = (extra: Record<string, unknown>) =>
+      post({ action: "verify", email: "lea@example.com", code: "12345678", ...extra });
+
+    it("moves into the new account at a code sign-in, instead of a copy of the browser's turns", async () => {
+      const body = await (await verify({ carry: turns, anonChat: KEPT })).json();
+      expect(adoptAnonChat).toHaveBeenCalledWith("anon_test_123456789", KEPT, "u1", 2);
+      expect(createChat).not.toHaveBeenCalled();
+      expect(addMessages).not.toHaveBeenCalled();
+      expect(body).toMatchObject({ success: true, chatId: KEPT });
+    });
+
+    it("moves after a Google or passkey sign-in too", async () => {
+      getMiraAccount.mockResolvedValue({ id: "u1", email: "lea@example.com" });
+      const body = await (await post({ action: "carry", carry: turns, anonChat: KEPT })).json();
+      expect(adoptAnonChat).toHaveBeenCalledWith("anon_test_123456789", KEPT, "u1", 2);
+      expect(createChat).not.toHaveBeenCalled();
+      expect(body).toMatchObject({ success: true, chatId: KEPT });
+    });
+
+    it("gives way to the browser's turns when the kept copy can't move", async () => {
+      vi.mocked(adoptAnonChat).mockResolvedValueOnce(false);
+      await verify({ carry: turns, anonChat: KEPT });
+      expect(createChat).toHaveBeenCalledWith("u1", "I avoid mirrors");
+      expect(vi.mocked(addMessages).mock.calls[0]![1]).toHaveLength(2);
+    });
+
+    it("is deleted when the account keeps no chats, as the page then says it wasn't kept", async () => {
+      vi.mocked(upsertProfileAtSignIn).mockResolvedValueOnce({
+        name: "Lea",
+        remember_chats: false,
+      } as never);
+      const body = await (await verify({ carry: turns, anonChat: KEPT })).json();
+      expect(body).toMatchObject({ chatId: null, memoryOff: true });
+      expect(deleteAnonChats).toHaveBeenCalledWith("anon_test_123456789", KEPT);
+      expect(adoptAnonChat).not.toHaveBeenCalled();
+
+      getMiraAccount.mockResolvedValue({ id: "u1", email: "lea@example.com" });
+      vi.mocked(getProfile).mockResolvedValueOnce({ name: "Lea", remember_chats: false } as never);
+      vi.mocked(deleteAnonChats).mockClear();
+      await post({ action: "carry", carry: turns, anonChat: KEPT });
+      expect(deleteAnonChats).toHaveBeenCalledWith("anon_test_123456789", KEPT);
+      expect(adoptAnonChat).not.toHaveBeenCalled();
+    });
+
+    it("is deleted, never carried, when the sign-in is refused as under 18", async () => {
+      vi.mocked(isMinor).mockResolvedValueOnce(true);
+      const body = await (await verify({ carry: turns, anonChat: KEPT })).json();
+      expect(body).toMatchObject({ minor: true, chatId: null });
+      expect(deleteAnonChats).toHaveBeenCalledWith("anon_test_123456789", KEPT);
+      expect(adoptAnonChat).not.toHaveBeenCalled();
+    });
+
+    it("refuses a kept chat that isn't a chat id", async () => {
+      expect((await verify({ carry: turns, anonChat: "not-a-chat" })).status).toBe(400);
+      expect(adoptAnonChat).not.toHaveBeenCalled();
+    });
+
+    // An account stopped as under 18 elsewhere, signing in with Google or a passkey on a browser
+    // that isn't stopped: the page forgets the chat, and the copy Mira kept goes with it.
+    it("is deleted too when a Google or passkey sign-in is refused as under 18", async () => {
+      getMiraAccount.mockResolvedValue({ id: "u1", email: "lea@example.com" });
+      vi.mocked(isMinor).mockResolvedValueOnce(true);
+      const res = await post({ action: "carry", carry: turns, anonChat: KEPT });
+      expect(res.status).toBe(403);
+      expect(deleteAnonChats).toHaveBeenCalledWith("anon_test_123456789", KEPT);
+      expect(adoptAnonChat).not.toHaveBeenCalled();
     });
   });
 });

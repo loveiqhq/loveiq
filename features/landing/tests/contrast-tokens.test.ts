@@ -64,14 +64,18 @@ describe("landing contrast", () => {
     expect(offenders, `these fail WCAG AA as text:\n${offenders.join("\n")}`).toEqual([]);
   });
 
-  it("overrides the CookieYes buttons, whose colour is an inline style", () => {
-    // Inline styles can only be beaten with !important; without it the rule is inert
-    // and the banner silently keeps failing.
-    const at = css.indexOf(".cky-btn-accept");
-    expect(at, "CookieYes override missing").toBeGreaterThan(-1);
-    const block = css.slice(at, at + 260);
-    const blue = /background-color:\s*(#[0-9a-fA-F]{6})\s*!important/.exec(block)?.[1] ?? "";
-    expect(blue, "override must use !important to beat the inline style").toMatch(/^#/);
-    expect(contrast(blue, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  it("keeps the cookie banner readable: its text and buttons pass WCAG AA", () => {
+    // Read from the component itself, so a recolour cannot slip past this test.
+    const banner = readFileSync(join(process.cwd(), "shared/ui/consent/ConsentBanner.tsx"), "utf8");
+    const used = (hex: string) => expect(banner, `${hex} no longer used`).toContain(hex);
+    used("bg-[#1b1523] text-white");
+    expect(contrast("#1b1523", "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    used("text-[#3f3a4d]");
+    expect(contrast("#3f3a4d", "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    used("text-[#6b6678]");
+    expect(contrast("#6b6678", "#ffffff")).toBeGreaterThanOrEqual(4.5);
+    // The off switch is a control, not text: 3:1 (WCAG 1.4.11).
+    const off = /\.liq-consent-switch \{[^}]*background: (#[0-9a-f]{6})/.exec(css)?.[1] ?? "";
+    expect(contrast(off, "#ffffff")).toBeGreaterThanOrEqual(3);
   });
 });

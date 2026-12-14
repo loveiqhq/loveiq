@@ -13,7 +13,7 @@ vi.mock("@features/analytics/client", () => ({
   // DECLINED on purpose: `invite_event` is our own table and is written
   // whatever the banner says, so the /api/invite-tracking assertions below are
   // also the proof that a declining visitor still gets recorded.
-  hasCookieYesConsent: () => false,
+  hasConsent: () => false,
 }));
 
 describe("InviteModal", () => {

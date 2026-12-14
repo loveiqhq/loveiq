@@ -9,7 +9,7 @@
  *
  * Tables walked:
  *   - waitlist_user            (by email)
- *   - invite_event             (by sender or recipient email)
+ *   - invite_event             (by referrer or recipient email)
  *   - email_suppression        (by email)
  *   - booking_event            (by invitee email + by submission id) [Audit H2]
  *   - app_user                 (by email; the identity root)
@@ -24,6 +24,8 @@
  *       - email_message_event (exported; erased by its ON DELETE CASCADE from survey_submission)
  *       - reader_return (the days they came back; exported, erased by its ON DELETE CASCADE)
  *       - unlock_feedback (the answer to "why didn't you unlock?" and the reader's own words)
+ *       - newsletter_subscriber (the newsletter: progress, choices, why they left in their own
+ *         words) + newsletter_preference_event (each change on the email preferences page)
  *       - personal_report
  *         - personal_report_section
  *         - report_access_token
@@ -31,11 +33,30 @@
  *         - report_share (+ report_share_view via cascade)
  *         - report_price_quote
  *           - report_price_quote_arm_history (erased by its ON DELETE CASCADE from the quote)
- *   - Mira, the AI coach (features/mira): mira_user (by email; the account), its mira_chat +
- *     mira_message, mira_body_check, mira_nudge and mira_event rows (by user_id), and a pending
- *     mira_sign_in_code (by email). Erased with Mira's own account deletion (store.ts
+ *   - Mira, the AI coach (features/mira): mira_user (by email; the account, every column: its
+ *     settings too, such as the reply language and the appearance of 21 Nov 2026), its mira_chat +
+ *     mira_message, mira_body_check, mira_check (the self-checks), mira_nudge and mira_event rows (by user_id;
+ *     never a browser's rows from before it signed in, which on a shared browser can be someone
+ *     else's, GDPR Art. 15(4): the export's note says so, nor a chat kept without an account
+ *     (mira_chat with an anon_id, from 24 Nov 2026); the chat carried in at sign-in is the
+ *     account's own mira_chat and mira_message), and a pending
+ *     mira_sign_in_code (by email). Challenges & goals (22 Nov 2026): its mira_goal and
+ *     mira_goal_log rows (by user_id), which go with the account (ON DELETE CASCADE). Voice
+ *     sessions (mira_voice_session, by user_id; their words are mira_message rows) from 22 Nov
+ *     2026. Also its daily journal, mira_journal_entry (by user_id). Erased with Mira's own account
+ *     deletion (store.ts
  *     deleteAccount): the person's words go from the KPI log, whose counts stay unlinked, and
  *     the login goes too unless it is also an admin or Jarvis login.
+ *     - mira_review (by user_id, from 2026-11-22): their rating and any words with the consent
+ *       to show them; erased with the account (ON DELETE CASCADE), off Mira's pages at once.
+ *     Sign-in & security (22 Nov 2026): the account's mira_passkey (ids, labels, public keys,
+ *     never anything secret), mira_session (its devices: label, approximate city, times) and a
+ *     pending mira_email_change (the new address and when; never the code's hash), by user_id,
+ *     all erased by the account's deletion (ON DELETE CASCADE); and a change another account
+ *     started to this address (by new_email), exported without that account and erased here.
+ *     Weekly sessions (21 Nov 2026): mira_session_slot (by user_id) and its
+ *     mira_session_reminder rows (through the slot); erased by the same deletion (ON DELETE
+ *     CASCADE from mira_user, then from the slot).
  *
  * Skipped (intentional, see above):
  *   - payment, payment_item, payment_webhook_event
@@ -44,7 +65,6 @@
  */
 
 import { createHash } from "crypto";
-import { Resend } from "resend";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { deleteAccount } from "@features/mira/server/store";
 import logger from "@shared/observability/logger";
@@ -211,6 +231,11 @@ async function exportMira(emailNorm: string, result: DsrResult): Promise<void> {
     `/rest/v1/mira_sign_in_code?email=eq.${encodeURIComponent(emailNorm)}&select=*`,
     "mira-code"
   );
+  // A change of email another account started to this address: the address and when only.
+  result.exportData!.mira_email_change_to_address = await fetchRows(
+    `/rest/v1/mira_email_change?new_email=eq.${encodeURIComponent(emailNorm)}&select=new_email,issued_at`,
+    "mira-email-change"
+  );
   const accounts = await miraAccounts(emailNorm, result);
   if (!accounts) return;
   result.exportData!.mira_user = accounts;
@@ -225,8 +250,36 @@ async function exportMira(emailNorm: string, result: DsrResult): Promise<void> {
       `/rest/v1/mira_message?select=*,mira_chat!inner(user_id)&mira_chat.user_id=${ids}&order=id.asc`,
     ],
     ["mira_body_check", `/rest/v1/mira_body_check?user_id=${ids}&select=*&order=id.asc`],
+    ["mira_voice_session", `/rest/v1/mira_voice_session?user_id=${ids}&select=*&order=id.asc`],
+    ["mira_check", `/rest/v1/mira_check?user_id=${ids}&select=*&order=id.asc`],
     ["mira_nudge", `/rest/v1/mira_nudge?user_id=${ids}&select=*&order=id.asc`],
     ["mira_event", `/rest/v1/mira_event?user_id=${ids}&select=*&order=id.asc`],
+    // Challenges & goals: the goals in the person's words, and the days they ticked them.
+    ["mira_goal", `/rest/v1/mira_goal?user_id=${ids}&select=*&order=id.asc`],
+    ["mira_goal_log", `/rest/v1/mira_goal_log?user_id=${ids}&select=*&order=goal_id.asc,day.asc`],
+    // Ratings and quotes (features/mira/reviews.ts): the rating, words, consent and status.
+    ["mira_review", `/rest/v1/mira_review?user_id=${ids}&select=*&order=id.asc`],
+    // Sign-in & security (22 Nov 2026): public keys and ids only, never a challenge or code hash.
+    [
+      "mira_passkey",
+      `/rest/v1/mira_passkey?user_id=${ids}&select=id,label,public_key,transports,backed_up,counter,created_at,last_used_at&order=created_at.asc,id.asc`,
+    ],
+    [
+      "mira_session",
+      `/rest/v1/mira_session?user_id=${ids}&select=id,method,device,city,created_at,last_seen_at&order=created_at.asc,id.asc`,
+    ],
+    [
+      "mira_email_change",
+      `/rest/v1/mira_email_change?user_id=${ids}&select=new_email,issued_at,attempts&order=user_id.asc`,
+    ],
+    // The daily journal (erased with the account by its ON DELETE CASCADE).
+    ["mira_journal_entry", `/rest/v1/mira_journal_entry?user_id=${ids}&select=*&order=id.asc`],
+    // Weekly sessions: the slot by its account; its reminders carry no user_id, so through it.
+    ["mira_session_slot", `/rest/v1/mira_session_slot?user_id=${ids}&select=*&order=id.asc`],
+    [
+      "mira_session_reminder",
+      `/rest/v1/mira_session_reminder?select=*,mira_session_slot!inner(user_id)&mira_session_slot.user_id=${ids}&order=id.asc`,
+    ],
   ];
   for (const [table, path] of byUser) {
     const rows = await fetchAllRows<unknown>(path);
@@ -234,9 +287,17 @@ async function exportMira(emailNorm: string, result: DsrResult): Promise<void> {
       result.ok = false;
       result.warnings.push(`${table}: could not be read in full; run the export again`);
     }
-    // eslint-disable-next-line security/detect-object-injection -- one of the five names above.
+    // eslint-disable-next-line security/detect-object-injection -- one of the names above.
     result.exportData![table] = rows ?? [];
   }
+  // What a browser did before signing in (logged under its browser id only) stays out: on a
+  // shared browser it can be someone else's, and a copy must not reveal others' data (GDPR
+  // Art. 15(4)); the export's note says so. So do the chats Mira keeps without an account (from
+  // 24 Nov 2026, mira_chat with an anon_id, never read here). The chat carried in at sign-in is
+  // the account's own.
+  result.warnings.push(
+    "mira_event, and chats kept without an account (mira_chat with an anon_id): not included: what a browser did before signing in, which on a shared browser can be someone else's (GDPR Art. 15(4)); the chat carried into the account at sign-in is in mira_chat and mira_message"
+  );
 }
 
 /**
@@ -248,6 +309,11 @@ async function deleteMira(emailNorm: string, result: DsrResult): Promise<void> {
   result.rowsAffected.mira_sign_in_code = await deleteWhere(
     `/rest/v1/mira_sign_in_code?email=eq.${encodeURIComponent(emailNorm)}`,
     "mira-code",
+    result
+  );
+  result.rowsAffected.mira_email_change = await deleteWhere(
+    `/rest/v1/mira_email_change?new_email=eq.${encodeURIComponent(emailNorm)}`,
+    "mira-email-change",
     result
   );
   const accounts = await miraAccounts(emailNorm, result);
@@ -284,7 +350,7 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
   result.rowsAffected.email_suppression = suppression.length;
 
   const invites = await fetchRows<unknown>(
-    `/rest/v1/invite_event?or=(sender_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})&select=*`,
+    `/rest/v1/invite_event?or=(referrer_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})&select=*`,
     "inv"
   );
   result.exportData!.invite_event = invites;
@@ -386,6 +452,19 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
     `/rest/v1/unlock_feedback?survey_submission_id=${subFilter}&select=*`,
     "uf"
   );
+  // The newsletter: their enrolment, where they are in the series, their choices and, if they
+  // left, why in their own words; and every change they made on the email preferences page.
+  const newsletterRows = await fetchRows<{ id: number }>(
+    `/rest/v1/newsletter_subscriber?survey_submission_id=${subFilter}&select=*`,
+    "nls"
+  );
+  result.exportData!.newsletter_subscriber = newsletterRows;
+  result.exportData!.newsletter_preference_event = newsletterRows.length
+    ? await fetchRows(
+        `/rest/v1/newsletter_preference_event?subscriber_id=in.(${newsletterRows.map((r) => r.id).join(",")})&select=*`,
+        "nle"
+      )
+    : [];
   // report_access_token is keyed by survey_submission_id (NOT personal_report_id
   // — that column does not exist on this table), so it is fetched here with the
   // submission filter, independent of whether a personal_report row exists yet.
@@ -414,32 +493,6 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
   );
   result.warnings.push("payment data retained (accounting retention)");
   return result;
-}
-
-/**
- * The Resend marketing list holds the email and first name too, so erasure has
- * to delete the contact there. Unsubscribing (R-05) only flags it. Tried
- * whether or not a list is configured: a contact outlives a config change.
- * not_found means they were never a contact.
- */
-async function deleteResendContact(emailNorm: string, result: DsrResult): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) return;
-  const manual = "delete the contact by hand in the Resend dashboard";
-  try {
-    // The SDK returns API errors instead of throwing.
-    const { error } = await new Resend(apiKey).contacts.remove({ email: emailNorm });
-    if (error && error.name !== "not_found") {
-      logger.warn(
-        { name: error.name, statusCode: error.statusCode },
-        "DSR: Resend contact delete failed"
-      );
-      result.warnings.push(`Resend contact not deleted (${error.message}): ${manual}`);
-    }
-  } catch (err) {
-    logger.warn({ err }, "DSR: Resend contact delete threw");
-    result.warnings.push(`Resend contact not deleted (request failed): ${manual}`);
-  }
 }
 
 /**
@@ -487,7 +540,7 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
   // app_user existed AND no payment block fired — leaving orphan waitlist
   // rows for paying customers requesting deletion.
   result.rowsAffected.invite_event = await deleteWhere(
-    `/rest/v1/invite_event?or=(sender_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})`,
+    `/rest/v1/invite_event?or=(referrer_email.eq.${enc(emailNorm)},recipient_email.eq.${enc(emailNorm)})`,
     "inv",
     result
   );
@@ -501,7 +554,6 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
     "wl",
     result
   );
-  await deleteResendContact(emailNorm, result);
   // booking_event stores the Calendly invitee email (plain column) + name/email
   // inside the `raw` jsonb. Its survey_submission_id/personal_report_id FKs are
   // ON DELETE SET NULL, so the cascade below would orphan — not erase — this PII.
@@ -679,6 +731,27 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
       // eslint-disable-next-line no-secrets/no-secrets -- REST path, not a secret
       `/rest/v1/unlock_feedback?survey_submission_id=${subFilter}`,
       "uf",
+      result
+    );
+    // The newsletter row holds the reader's own words when they left. Its cascade from
+    // survey_submission would clear it (and its log through subscriber_id); deleted and counted
+    // here for the same reason as unlock_feedback above.
+    const newsletterIds = (
+      await fetchRows<{ id: number }>(
+        `/rest/v1/newsletter_subscriber?survey_submission_id=${subFilter}&select=id`,
+        "nls"
+      )
+    ).map((r) => r.id);
+    if (newsletterIds.length) {
+      result.rowsAffected.newsletter_preference_event = await deleteWhere(
+        `/rest/v1/newsletter_preference_event?subscriber_id=in.(${newsletterIds.join(",")})`,
+        "nle",
+        result
+      );
+    }
+    result.rowsAffected.newsletter_subscriber = await deleteWhere(
+      `/rest/v1/newsletter_subscriber?survey_submission_id=${subFilter}`,
+      "nls",
       result
     );
     // report_access_token is keyed by survey_submission_id and its FK to

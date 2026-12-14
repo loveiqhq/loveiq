@@ -97,6 +97,9 @@ const logger = pino({
       "*.recipientEmail",
       "customerEmail",
       "*.customerEmail",
+      // test-link and invite log the address they skipped as { recipient }.
+      "recipient",
+      "*.recipient",
       "ip",
       "*.ip",
       "phone",

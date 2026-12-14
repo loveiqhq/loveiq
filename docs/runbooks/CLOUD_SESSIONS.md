@@ -26,12 +26,10 @@ it is the organization default for Claude Code cloud sessions.
   playwright.download.prss.microsoft.com
   loveiq.org
   *.loveiq.org
-  cdn-cookieyes.com
-  log.cookieyes.com
   ```
 
-  The first two serve Playwright's browsers. The CookieYes hosts matter because
-  the banner changes what a probe can tap. The live site also calls Google
+  These serve Playwright's browsers and our own site. The cookie banner is ours, so it needs no extra
+  host. The live site also calls Google
   Analytics, Tag Manager, the ad tags and Clarity. They are left off on purpose:
   a probe run from here then cannot add robot visits to our analytics, and the
   page still renders without them.

@@ -20,7 +20,7 @@ interface SurveySheetHostProps {
   open: SurveySheetId | null;
   /**
    * Which EUR 1.99 page follows this run, in Mark's 50/50: his new one (`light`) or today's
-   * (`price`). The halfway sheet and the map tell the offer in its words.
+   * (`price`). The halfway sheet tells the offer in its words.
    */
   offer: LightMapOffer;
   /** Minutes left after the question on screen, as the progress strip counts them. */
@@ -78,7 +78,6 @@ const SurveySheetHost: FC<SurveySheetHostProps> = ({
               <ReportMapScreen
                 key={id}
                 open={isOpen}
-                offer={offer}
                 // The screens after the one it opens over: 3 in the classic survey, where it opens
                 // when three are left; 3 in Survey 2.0, after 17002 (17003, 17004, the details page).
                 left={Math.max(1, total - 1 - progressIndex)}

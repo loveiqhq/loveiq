@@ -1,6 +1,6 @@
 name: Health Monitor
 
-# Daily at 08:41 UTC too, to catch non-deploy outages: started by Vercel's clock
+# Daily at 08:41 UTC too, to catch non-deploy outages: started by the AWS host's cron
 # (features/cron/server/github-jobs.ts), not a `schedule:`, which GitHub starts
 # hours late for this repo.
 on:
@@ -27,29 +27,18 @@ jobs:
       TARGET_URL: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' && 'https://staging.loveiq.org' || 'https://www.loveiq.org' }}
     steps:
-      - name: Wait for Vercel deployment
+      - name: Wait for the deploy to go live
         # Only wait after a push — scheduled/manual runs check current prod state
         if: github.event_name == 'push'
         run: sleep 90
 
       - name: Check /api/health
         id: health
-        env:
-          STAGING_BYPASS_TOKEN: ${{ secrets.VERCEL_STAGING_PROTECTION_BYPASS }}
+        # Staging runs on AWS behind its own password gate, which lets /api/health through,
+        # so no bypass token (it would only end up in our access logs).
         run: |
           HEALTH_URL="$TARGET_URL/api/health"
           CURL_ARGS=(-s -L -w "\n%{http_code}")
-
-          if [ "$TARGET_NAME" = "staging" ]; then
-            if [ -z "$STAGING_BYPASS_TOKEN" ]; then
-              echo "Missing VERCEL_STAGING_PROTECTION_BYPASS secret"
-              exit 1
-            fi
-
-            COOKIE_JAR="$(mktemp)"
-            HEALTH_URL="$HEALTH_URL?x-vercel-set-bypass-cookie=true&x-vercel-protection-bypass=$STAGING_BYPASS_TOKEN"
-            CURL_ARGS=(-s -L -c "$COOKIE_JAR" -b "$COOKIE_JAR" -w "\n%{http_code}")
-          fi
 
           RESPONSE=$(curl "${CURL_ARGS[@]}" "$HEALTH_URL")
           HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)

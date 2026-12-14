@@ -1,32 +1,41 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { MiraAppFrame } from "./MiraAppFrame";
-import { miraApi } from "./api";
+import { useSupportCountry } from "./MiraLook";
+import { SupportPanel } from "./SupportPanel";
+import { SignedOutNotice } from "./account/SignedOut";
+import { miraApi, useSignedOut } from "./api";
+import ChecksHomeCard from "./checks/ChecksHomeCard";
+import CoachesCard from "./coaches/CoachesCard";
+import HomeSearch from "./coaches/HomeSearch";
+import PicksCard from "./coaches/PicksCard";
+import GoalsCard from "./goals/GoalsCard";
+import { JournalCard } from "./journal/JournalCard";
+import { AdultsOnly, FOCUS_RING } from "./kit";
+import { shortDate } from "./kit/dates";
+import { LoadFailed } from "./kit/load-failed";
+import { RecordingsCard } from "./recordings/Recordings";
+import { NextSessionCard } from "./weekly-session/NextSessionCard";
 
 /**
- * Boards 08 (Home) and 08b (Assessments), MVP: Mira is the only active coach, the LoveIQ test is
- * the only assessment, and the rest is marked "Coming soon". The guide links to its page,
- * /mira/guide (NEXT_PUBLIC_MIRA_GUIDE_URL can point it elsewhere).
+ * Board 08, Home, past the MVP (22 Nov 2026): the greeting and search, the way back into the
+ * chat, then today's habits first (the journal's check-in, goals, the weekly session), what is
+ * picked for the person, their checks, voice sessions and coaches. Every card loads its own data
+ * and owns its loading, empty and error states; this page only orders them, phone first.
  */
 
 type Me = {
-  profile: { name: string | null; email: string; use_assessment: boolean };
+  profile: { name: string | null; email: string };
   chats: Array<{ id: string; title: string; updated_at: string }>;
-  assessment: { archetype: string; takenAt: string; reportPath: string | null } | null;
+  /** Mira stopped the account or this browser as under 18 (server/minor.ts). */
+  minor?: boolean;
 };
 
-const COMING_SOON = [
-  {
-    title: "Challenges & goals",
-    desc: "Pick what you want to work on and set small, doable goals.",
-  },
-  { title: "Daily journal", desc: "A 30-second check-in that shows your patterns over time." },
-  { title: "Session recordings", desc: "Talk to Mira by voice and revisit what you discussed." },
-];
-const NEXT_COACHES = ["Libido challenges", "Saying what you want"];
+/** Earlier chats listed under the latest before "Show more chats". */
+const EARLIER = 3;
 
 /** 05–11 morning, 12–17 afternoon, otherwise evening (00:44 is not "morning"). */
 export function greeting(hour: number): string {
@@ -45,203 +54,251 @@ function when(iso: string): string {
       ? "Yesterday"
       : days < 7
         ? `${days} days ago`
-        : new Date(iso).toLocaleDateString();
+        : shortDate(iso);
 }
 
-export default function MiraHome() {
-  const router = useRouter();
+const SKELETON = "block rounded-full bg-ap-track motion-safe:animate-pulse";
+
+export default function MiraHome({
+  name = null,
+  hour = null,
+  quiet = false,
+  minor = false,
+  account = null,
+}: {
+  /** The account's first name, read with the page (app/mira/home), so the heading never changes. */
+  name?: string | null;
+  /** The hour on the person's own clock; without it, "Hello". */
+  hour?: number | null;
+  /** Support lines showed in the last 14 days: a neutral greeting, the lines at hand (CHAT-17). */
+  quiet?: boolean;
+  /** Stopped as under 18, read with the page; /api/mira/me can say so too. */
+  minor?: boolean;
+  /** The account's id: a check-in kept through a lost sign-in is its own (JournalCard). */
+  account?: string | null;
+}) {
+  const country = useSupportCountry();
   const [me, setMe] = useState<Me | null>(null);
-  // Neutral on the server (its clock is UTC); the browser's hour comes in with the account.
-  const [hello, setHello] = useState("Hello");
-  const [error, setError] = useState<string | null>(null);
-  const [notified, setNotified] = useState<string[]>([]);
-  const guideUrl = process.env.NEXT_PUBLIC_MIRA_GUIDE_URL || "/mira/guide";
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Try again keeps the failed card, and its focus, until the retry answers (round-3 R3-UXA-7),
+  // then the kit's LoadFailed hands the focus to the card's heading.
+  const [retrying, setRetrying] = useState(false);
+  const [allChats, setAllChats] = useState(false);
+  const [support, setSupport] = useState(false);
+  const signedOut = useSignedOut();
 
   useEffect(() => {
+    let live = true;
     void miraApi<Me>("/api/mira/me").then((r) => {
-      setHello(greeting(new Date().getHours()));
-      if (r.status === 401) router.replace("/mira/start");
-      else if (r.ok) setMe(r.data);
-      else setError(r.data.error ?? "Unable to load your account.");
+      if (!live) return;
+      setRetrying(false);
+      // A lost sign-in is said once, above the cards (SignedOutNotice, with the way back in), and
+      // never a move to sign-in on Home's own: the sign-in page may still see the session and send
+      // the person straight back, round and round (round-3 R3-UXA-2).
+      if (r.ok) {
+        setMe(r.data);
+        setFailed(false);
+      } else if (!r.signedOut) setFailed(true);
     });
-  }, [router]);
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
 
-  async function notify(coach: string) {
-    setError(null);
-    setNotified((n) => [...n, coach]);
-    const r = await miraApi("/api/mira/event", { body: { type: "notify", coach } });
-    if (!r.ok) {
-      setNotified((n) => n.filter((c) => c !== coach));
-      setError(r.data.error ?? "That didn't go through. Please try again.");
-    }
-  }
-
-  async function toggleAssessment(on: boolean) {
-    const setUse = (v: boolean) =>
-      setMe((m) => (m ? { ...m, profile: { ...m.profile, use_assessment: v } } : m));
-    setError(null);
-    setUse(on);
-    const r = await miraApi("/api/mira/me", { method: "PATCH", body: { use_assessment: on } });
-    if (!r.ok) {
-      setUse(!on);
-      setError(r.data.error ?? "Unable to save. Please try again.");
-    }
-  }
+  // Until the chats are known, the card claims nothing: not "Start with Mira" to a person with
+  // chats (SET-4). A failed read says so, with a retry; "New chat" works either way.
+  const loading = !me && !failed;
+  const [latest, ...earlier] = me?.chats ?? [];
+  const hello = quiet || hour === null ? "Hello" : greeting(hour);
+  // Decision 9 on Home (R3-UXA-8): "Mira is only for adults." once, in place of everything the
+  // account can no longer use, never on each card.
+  const stopped = minor || me?.minor === true;
 
   return (
-    <MiraAppFrame active="home" email={me?.profile.email} name={me?.profile.name}>
-      {/* Fixed at the bottom: the controls that fail sit far down the page. */}
-      {error ? (
-        <p
-          role="alert"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-[480px] rounded-2xl border border-ap-line bg-white px-4 py-3 text-[14px] text-ap-bad-ink shadow-lg"
-        >
-          {error}
-        </p>
-      ) : null}
-      <h1 className="font-serif text-[34px] font-medium [overflow-wrap:anywhere]">
-        {hello}
-        {me?.profile.name ? `, ${me.profile.name}` : ""}
-      </h1>
-
-      <section className="mt-6 rounded-3xl border border-ap-line p-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#fe6839] to-[#bf66d9] font-serif text-[18px] font-bold text-white"
-          >
-            M
-          </span>
-          <div className="min-w-[180px] flex-1">
-            <h2 className="font-serif text-[20px] font-semibold">Mira</h2>
-            <p className="text-[13px] text-ap-muted">Body confidence · your coach</p>
-            <p className="mt-1 text-[14px] text-ap-body">
-              Feel more at home in your body, in and out of the bedroom.
-            </p>
-          </div>
-          <Link
-            href="/mira"
-            className="inline-flex min-h-[44px] items-center rounded-full bg-black px-5 text-[14px] font-bold text-white"
-          >
-            New chat
-          </Link>
-        </div>
-        <ul className="mt-4 flex flex-col divide-y divide-ap-line">
-          {me && me.chats.length === 0 ? (
-            <li className="py-3 text-[14px] text-ap-muted">No chats yet. Start one with Mira.</li>
-          ) : null}
-          {me?.chats.slice(0, 5).map((c) => (
-            <li key={c.id}>
-              <Link
-                href={`/mira?chat=${c.id}`}
-                className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-[14px]"
-              >
-                <span className="truncate">{c.title}</span>
-                <span className="shrink-0 text-[12px] text-ap-muted">{when(c.updated_at)}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="mt-6 rounded-3xl border border-ap-line p-5">
-        <h2 className="font-serif text-[20px] font-semibold">New coaches coming soon</h2>
-        <p className="mt-1 text-[14px] text-ap-body">
-          Each one focused on a single challenge, like Mira.
-        </p>
-        <ul className="mt-3 flex flex-col gap-2">
-          {NEXT_COACHES.map((coach) => (
-            <li key={coach} className="flex items-center justify-between gap-3 text-[14px]">
-              <span>
-                {coach}{" "}
-                <span className="ml-2 rounded-full bg-ap-track px-2 py-[2px] text-[11px] text-ap-muted">
-                  Soon
-                </span>
-              </span>
+    <MiraAppFrame active="home" email={me?.profile.email} name={me?.profile.name ?? name}>
+      <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-serif text-[34px] font-medium leading-tight [overflow-wrap:anywhere] motion-safe:animate-mira-in">
+            {hello}
+            {name ? `, ${name}` : ""}
+          </h1>
+          {quiet ? (
+            <p className="mt-1 text-[15px] text-ap-muted motion-safe:animate-mira-in">
+              Take your time.{" "}
               <button
                 type="button"
-                disabled={notified.includes(coach)}
-                onClick={() => notify(coach)}
-                className="min-h-[40px] rounded-full border border-ap-line px-4 text-[13px] font-semibold disabled:text-ap-muted"
+                onClick={() => setSupport(true)}
+                className={`font-semibold text-ap-plum underline underline-offset-2 ${FOCUS_RING}`}
               >
-                {notified.includes(coach) ? "We'll let you know" : "Notify me"}
+                See support lines
               </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section id="assessments" className="mt-6 rounded-3xl border border-ap-line p-5">
-        <h2 className="font-serif text-[20px] font-semibold">Assessments</h2>
-        {me?.assessment ? (
-          <div className="mt-3 flex flex-col gap-3">
-            <p className="text-[15px]">
-              <strong>Sexual Personality</strong> · your result: {me.assessment.archetype}
-              <span className="text-ap-muted">
-                {" "}
-                · taken {new Date(me.assessment.takenAt).toLocaleDateString()}
-              </span>
             </p>
-            <div className="flex flex-wrap gap-3">
-              {me.assessment.reportPath ? (
-                <a
-                  href={me.assessment.reportPath}
-                  className="inline-flex min-h-[44px] items-center rounded-full border border-ap-line px-5 text-[14px] font-semibold"
-                >
-                  View report
-                </a>
-              ) : null}
-            </div>
-            <label className="flex items-center justify-between gap-3 text-[14px]">
-              <span>Mira may use this result to tailor her coaching</span>
-              <input
-                type="checkbox"
-                checked={me.profile.use_assessment}
-                onChange={(e) => toggleAssessment(e.target.checked)}
-                className="h-5 w-5 accent-[#795fc8]"
+          ) : stopped ? null : (
+            <p className="mt-1 text-[15px] text-ap-muted motion-safe:animate-mira-in">
+              Wonderful to see you working on your life.
+            </p>
+          )}
+        </div>
+        {stopped ? null : (
+          <div className="w-full lg:max-w-[340px]">
+            <HomeSearch />
+          </div>
+        )}
+      </header>
+
+      {/* A lost sign-in found by any call: said once here, as the cards go quiet (HAB-16). */}
+      {signedOut ? (
+        <SignedOutNotice />
+      ) : stopped ? (
+        <AdultsOnly className="mt-6" />
+      ) : (
+        <>
+          <section
+            aria-labelledby="continue-h"
+            aria-busy={loading || retrying}
+            className="mt-8 motion-safe:animate-mira-rise"
+          >
+            <div className="flex items-center gap-3">
+              <Image
+                src="/images/mira/mira.webp"
+                alt=""
+                width={48}
+                height={48}
+                unoptimized
+                className="h-12 w-12 shrink-0 rounded-full object-cover"
               />
-            </label>
-          </div>
-        ) : me ? (
-          <div className="mt-3 flex flex-col gap-3">
-            <p className="text-[15px] text-ap-body">
-              <strong className="text-ap-ink">Sexual Personality</strong> · not taken yet · about 9
-              min. Use the same email as your account and your result shows up here.
-            </p>
-            <Link
-              href="/"
-              className="inline-flex min-h-[44px] w-fit items-center rounded-full bg-black px-5 text-[14px] font-bold text-white"
-            >
-              Take the assessment
-            </Link>
-          </div>
-        ) : null}
-        <p className="mt-4 text-[12px] text-ap-muted">
-          Results support self-reflection. They are not a diagnosis.
-        </p>
-      </section>
+              <div className="min-w-0 flex-1">
+                <h2
+                  id="continue-h"
+                  tabIndex={-1}
+                  className="font-serif text-[24px] font-medium leading-tight outline-none"
+                >
+                  {loading ? (
+                    <>
+                      <span className="sr-only">Loading your chats</span>
+                      <span aria-hidden="true" className={`${SKELETON} my-1 h-5 w-48 max-w-full`} />
+                    </>
+                  ) : latest || failed ? (
+                    "Continue with Mira"
+                  ) : (
+                    "Start with Mira"
+                  )}
+                </h2>
+                {loading ? (
+                  <span aria-hidden="true" className={`${SKELETON} mt-1.5 h-3 w-32 max-w-full`} />
+                ) : (
+                  <p className="text-[13px] text-ap-muted">
+                    Body confidence
+                    {latest
+                      ? ` · last chat ${when(latest.updated_at).toLowerCase()}`
+                      : " · your coach"}
+                  </p>
+                )}
+              </div>
+            </div>
+            {loading ? (
+              <span aria-hidden="true" className={`${SKELETON} mt-4 h-[50px] !rounded-2xl`} />
+            ) : failed ? (
+              // As every card says it (kit/load-failed), Try again described by its line.
+              <LoadFailed
+                what="Your chats"
+                busy={retrying}
+                onRetry={() => {
+                  setRetrying(true);
+                  setAttempt((n) => n + 1);
+                }}
+                className="mt-4"
+              />
+            ) : latest ? (
+              <Link
+                href={`/mira?chat=${latest.id}`}
+                className="mt-4 block rounded-2xl bg-ap-ground px-4 py-3 text-[15px] text-ap-body transition-colors hover:bg-ap-track"
+              >
+                <span className="line-clamp-2 [overflow-wrap:anywhere]">{latest.title}</span>
+              </Link>
+            ) : (
+              <p className="mt-4 text-[15px] text-ap-body">
+                Feel more at home in your body, in and out of the bedroom.
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-3">
+              {latest ? (
+                <Link
+                  href={`/mira?chat=${latest.id}`}
+                  className="inline-flex min-h-[44px] items-center rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white"
+                >
+                  Open chat
+                </Link>
+              ) : null}
+              <Link
+                href="/mira"
+                className={
+                  latest
+                    ? "inline-flex min-h-[44px] items-center rounded-full border border-ap-line px-5 text-[14px] font-semibold"
+                    : "inline-flex min-h-[44px] items-center rounded-full bg-ap-ink px-5 text-[14px] font-bold text-white"
+                }
+              >
+                New chat
+              </Link>
+            </div>
+            {earlier.length ? (
+              <>
+                <ul
+                  id="earlier-chats"
+                  aria-label="Earlier chats"
+                  className="mt-4 flex flex-col divide-y divide-ap-line border-t border-ap-line"
+                >
+                  {(allChats ? earlier : earlier.slice(0, EARLIER)).map((c) => (
+                    <li key={c.id}>
+                      <Link
+                        href={`/mira?chat=${c.id}`}
+                        className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-[14px]"
+                      >
+                        <span className="truncate">{c.title}</span>
+                        <span className="shrink-0 text-[12px] text-ap-muted">
+                          {when(c.updated_at)}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                {/* Every chat, on any screen (CHAT-26): the chat's own list shows only from lg. */}
+                {earlier.length > EARLIER ? (
+                  <button
+                    type="button"
+                    aria-expanded={allChats}
+                    aria-controls="earlier-chats"
+                    onClick={() => setAllChats(!allChats)}
+                    className={`-mx-2 mt-1 min-h-[44px] rounded-full px-2 text-[14px] font-semibold text-ap-link underline-offset-4 hover:underline ${FOCUS_RING}`}
+                  >
+                    {allChats ? "Show fewer chats" : "Show more chats"}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+          </section>
 
-      <section className="mt-6 rounded-3xl border border-ap-line p-5">
-        <h2 className="font-serif text-[20px] font-semibold">Guides</h2>
-        <p className="mt-2 text-[15px]">
-          <strong>The body confidence guide</strong>{" "}
-          <a href={guideUrl} className="ml-2 underline">
-            Open the guide
-          </a>
-        </p>
-      </section>
-
-      <section className="mt-6 grid gap-4 sm:grid-cols-3">
-        {COMING_SOON.map((c) => (
-          <div key={c.title} className="rounded-3xl border border-dashed border-ap-line p-5">
-            <span className="rounded-full bg-ap-track px-2 py-[2px] text-[11px] text-ap-muted">
-              Coming soon
-            </span>
-            <h3 className="mt-2 font-serif text-[18px] font-semibold">{c.title}</h3>
-            <p className="mt-1 text-[13px] text-ap-body">{c.desc}</p>
+          {/* One anatomy for every section, whichever card fills it (tailwind.config.js). */}
+          <div className="mira-home-sections mt-12 flex flex-col gap-12">
+            <JournalCard account={account} />
+            <div className="mira-home-sections grid gap-12 md:grid-cols-2 md:gap-x-8">
+              <GoalsCard />
+              <NextSessionCard />
+            </div>
+            <PicksCard />
+            <ChecksHomeCard />
+            <RecordingsCard />
+            <CoachesCard />
           </div>
-        ))}
-      </section>
+        </>
+      )}
+      {support ? (
+        <SupportPanel
+          highlight={country ? { code: country } : null}
+          onClose={() => setSupport(false)}
+        />
+      ) : null}
     </MiraAppFrame>
   );
 }

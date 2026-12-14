@@ -63,8 +63,6 @@ describe("restoreScroll", () => {
     const locksByHand = [
       "features/landing/ui/NavSection.tsx",
       "features/landing/ui/white/WNavSection.tsx",
-      "features/about/ui/AboutNavSection.tsx",
-      "features/legal/ui/LegalNavSection.tsx",
     ];
 
     for (const f of viaSharedLock) {

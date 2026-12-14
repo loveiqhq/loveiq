@@ -27,6 +27,8 @@ export const NAV: NavGroup[] = [
     items: [
       { key: "focus", label: "Dashboard", href: AP_BASE, level: 1 },
       { key: "emails", label: "Emails", href: `${AP_BASE}/emails`, level: 1 },
+      // Marcus's board "Reports › User opt-ins" (8 Dec 2026): who lets us reach them again.
+      { key: "optins", label: "User opt-ins", href: `${AP_BASE}/opt-ins`, level: 1 },
       // Marcus's board for one-off campaigns and newsletters: none has been sent yet. Until one is,
       // a send under its own stage tag shows on Emails, under "Not tied to an assessment".
       { key: "promo", label: "Promotional emails", href: "", level: 1, badge: "soon" },
@@ -87,6 +89,8 @@ export const NAV: NavGroup[] = [
         level: 2,
       },
       { key: "mira-nudges", label: "Nudge emails", href: MIRA, anchor: "nudges", level: 2 },
+      // Board 09: the coaches' settings, edited and published (1 Dec 2026).
+      { key: "mira-studio", label: "Coach studio", href: `${MIRA}/studio`, level: 1 },
     ],
   },
   {
@@ -102,16 +106,32 @@ export const NAV: NavGroup[] = [
       { key: "s-ph", label: "PostHog", href: `${AP_BASE}/sources?source=posthog`, level: 2 },
       { key: "s-ga", label: "Google Analytics", href: `${AP_BASE}/sources?source=ga4`, level: 2 },
       { key: "s-ads", label: "Google Ads", href: `${AP_BASE}/sources?source=ads`, level: 2 },
+      {
+        key: "s-gsc",
+        label: "Search Console",
+        href: `${AP_BASE}/sources?source=gsc`,
+        level: 2,
+      },
       { key: "explorer", label: "Raw data explorer", href: `${AP_BASE}/explorer`, level: 1 },
     ],
   },
 ];
 
-/** Which page a path is, for the sidebar's highlight. */
-export function activeKey(pathname: string): string {
+/** A data source's own item under Data sources (`?source=`). */
+const SOURCE_KEYS: Record<string, string> = {
+  production: "s-prod",
+  posthog: "s-ph",
+  ga4: "s-ga",
+  ads: "s-ads",
+  gsc: "s-gsc",
+};
+
+/** Which page a path is, for the sidebar's highlight; on the catalog, which source it shows. */
+export function activeKey(pathname: string, source?: string | null): string {
   const p = pathname.replace(/\/+$/, "");
   if (p === AP_BASE) return "focus";
   if (p === `${AP_BASE}/emails`) return "emails";
+  if (p === `${AP_BASE}/opt-ins`) return "optins";
   if (p === `${ASSESSMENT_A}/emails`) return "a-emails";
   if (p === ASSESSMENT_A) return "a-dashboard";
   if (p === `${ASSESSMENT_A}/traffic`) return "a-traffic";
@@ -122,7 +142,8 @@ export function activeKey(pathname: string): string {
   if (p === `${ASSESSMENT_A}/survey`) return "a-survey";
   if (p === `${ASSESSMENT_A}/report`) return "a-report";
   if (p === MIRA) return "mira";
-  if (p === `${AP_BASE}/sources`) return "sources";
+  if (p === `${MIRA}/studio`) return "mira-studio";
+  if (p === `${AP_BASE}/sources`) return (source && SOURCE_KEYS[source]) || "sources";
   if (p === `${AP_BASE}/explorer`) return "explorer";
   return "";
 }

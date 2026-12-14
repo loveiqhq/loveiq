@@ -17,10 +17,11 @@
  *   R2 (pay to start)         48 h to 72 h after it, R1 sent
  */
 
-import type { Resend } from "resend";
+import type { Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
 import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
+import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import {
   buildContinueUrl,
   resolveEmailOrigin,
@@ -67,7 +68,7 @@ export interface JourneyRun {
 }
 
 export interface JourneyContext {
-  resend: Resend;
+  resend: Mailer;
   nowMs: number;
   /** The route's walk budget; checked before each candidate. */
   outOfTime: () => boolean;
@@ -186,11 +187,17 @@ async function isRestricted(email: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Whether this address finished a survey after a moment (in another browser, say). */
-async function finishedSince(email: string, sinceIso: string): Promise<boolean> {
+/**
+ * Whether this address finished a survey from a day before a draft's last answer on: in another
+ * browser, say, where no submission carries the draft's session. A day before, as a tab left open
+ * can save again after that finish; not ever, as a retake months later still gets its reminders.
+ * R1 (app/api/cron/survey-paused) and R2 both ask it. Throws when unreadable: callers skip.
+ */
+export async function finishedElsewhere(email: string, savedAt: string): Promise<boolean> {
   const rows = await getJson<unknown[]>(
-    `/rest/v1/survey_submission?created_date_time=gt.${encodeURIComponent(sinceIso)}` +
-      `&select=id,app_user!fk_survey_submission_user!inner(email)&app_user.email=eq.${encodeURIComponent(email)}&limit=1`
+    `/rest/v1/survey_submission?created_date_time=gte.${iso(Date.parse(savedAt) - 24 * HOUR)}` +
+      `&select=id,app_user!fk_survey_submission_user!inner(email)` +
+      `&app_user.email=eq.${encodeURIComponent(email.trim().toLowerCase())}&limit=1`
   );
   return rows.length > 0;
 }
@@ -254,6 +261,9 @@ export async function runWhatPriceOpens(ctx: JourneyContext): Promise<StageCount
   // The gate off, nobody meets the €1.99 step, so I2's offer would be untrue (an unreadable
   // switch is no answer either).
   if ((await readInitialUnlockGateSwitch()) !== true) return counts;
+  // Choose your price on: the gate sells no €1.99, so I2 names none. Read once a run, as the
+  // gate reads it.
+  const choosePrice = await isGatePriceEnabled();
   const rows = await getJson<Array<ReaderRow & { initial_gift_arm: string | null }>>(
     `/rest/v1/personal_report?initial_gate_cohort_at=lte.${iso(ctx.nowMs - 3 * HOUR)}` +
       `&initial_gate_cohort_at=gt.${iso(ctx.nowMs - 24 * HOUR)}&initial_gift_arm=is.null` +
@@ -277,7 +287,7 @@ export async function runWhatPriceOpens(ctx: JourneyContext): Promise<StageCount
       row,
       reader,
       link: EMAIL_LINKS.whatPriceOpens,
-      build: whatPriceOpensEmail,
+      build: (p) => whatPriceOpensEmail({ ...p, choosePrice }),
     });
   });
   return counts;
@@ -380,7 +390,7 @@ export async function runSurveyStillSaved(ctx: JourneyContext): Promise<StageCou
       !email ||
       !(await wasSent(EMAIL_STAGES.r1, target)) ||
       (await isSubmitted(row.session_id)) ||
-      (await finishedSince(email, row.saved_at)) ||
+      (await finishedElsewhere(email, row.saved_at)) ||
       (await isPurchaseDraft(row.session_id)) ||
       (await hasUnusedPurchase(email)) ||
       (await isRestricted(email)) ||
