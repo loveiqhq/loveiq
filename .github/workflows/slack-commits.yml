@@ -210,6 +210,7 @@ jobs:
           fi
 
       - name: Post release notes
+        if: ${{ !cancelled() }}
         # #release-notes (Marcus, sync 30 Nov 2026): one short line for each change that went
         # live, the first sentence of its commit's "For Marcus:" line. A big release gets a
         # summary written by hand. Skipped until the channel's webhook secret is set.
