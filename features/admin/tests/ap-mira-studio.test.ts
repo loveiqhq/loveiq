@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * mira_coach_config table and its two functions (migrations 20261201090000 and 20261213224500),
  * answered as PostgREST answers them: a save or publish from a screen that is out of date is
  * refused with PT409 (HTTP 409), and a publish with no draft from a screen that had none with
- * P0002 (HTTP 500).
+ * P0002 (HTTP 500). A PATCH changes the rows its filters name and answers them.
  */
 type Row = {
   coach: string;
@@ -22,7 +22,7 @@ type Row = {
   published_by: string | null;
   published_at: string | null;
 };
-const db = vi.hoisted(() => ({ rows: [] as Row[], tick: 0, down: false }));
+const db = vi.hoisted(() => ({ rows: [] as Row[], tick: 0, down: false, audit: [] as unknown[] }));
 const stamp = () => new Date(Date.UTC(2026, 11, 1, 10, 0, db.tick++)).toISOString();
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -68,9 +68,10 @@ function publish(b: Record<string, unknown>) {
   return reply({ version: draft.version, published_at: draft.published_at });
 }
 
-function table(path: string) {
+/** The rows a request's filters name (eq., neq., in.()). */
+function where(path: string) {
   const q = new URLSearchParams(path.split("?")[1] ?? "");
-  let rows = db.rows.filter((r) => {
+  return db.rows.filter((r) => {
     for (const [key, value] of q) {
       if (["select", "order", "limit"].includes(key)) continue;
       const v = String((r as Record<string, unknown>)[key]);
@@ -80,6 +81,11 @@ function table(path: string) {
     }
     return true;
   });
+}
+
+function table(path: string) {
+  const q = new URLSearchParams(path.split("?")[1] ?? "");
+  let rows = where(path);
   if (q.get("order") === "version.desc") rows = [...rows].sort((a, b) => b.version - a.version);
   return reply(
     rows.map((r) => ({
@@ -99,6 +105,16 @@ vi.mock("@features/admin/server/supabase", () => ({
     if (db.down) return reply({ code: "XX000", message: "the database is down" }, 500);
     if (path === "/rest/v1/rpc/mira_save_coach_draft") return saveDraft(JSON.parse(init.body!));
     if (path === "/rest/v1/rpc/mira_publish_coach_config") return publish(JSON.parse(init.body!));
+    if (path === "/rest/v1/admin_audit_log") {
+      db.audit.push(JSON.parse(init.body!));
+      return new Response(null, { status: 201 });
+    }
+    if (init.method === "PATCH") {
+      // Prefer: return=representation: the rows it changed.
+      const rows = where(path);
+      for (const r of rows) Object.assign(r, JSON.parse(init.body!));
+      return reply(rows);
+    }
     return table(path);
   }),
 }));
@@ -117,7 +133,9 @@ import { POST as TEST } from "@/app/api/admin/ap/mira/studio/test/route";
 import { bundledCoachConfig } from "@features/mira/coach-config/defaults";
 import type { StudioState } from "@features/admin/server/ap/mira-studio";
 import type { CoachConfig } from "@features/mira/coach-config/schema";
-import { resetCoachConfigCache } from "@features/mira/server/coach-config";
+import { getCoachConfig, resetCoachConfigCache } from "@features/mira/server/coach-config";
+import { composeStable } from "@features/mira/coach-config/compose";
+import { supabaseFetch } from "@features/admin/server/supabase";
 
 const URL_BASE = "http://localhost/api/admin/ap/mira/studio";
 const STALE =
@@ -141,6 +159,7 @@ beforeEach(() => {
   db.rows = [];
   db.tick = 0;
   db.down = false;
+  db.audit = [];
   resetCoachConfigCache();
   askModel.mockReset();
   mockVerifyAdminSession.mockResolvedValue({ email: "staff@loveiq.org", role: "editor" });
@@ -293,6 +312,10 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
       [
         { action: "new-coach", coach: "nora", name: "Nora", challenge: "Shame" },
         "Unable to set up the coach. Try again.",
+      ],
+      [
+        { action: "back-to-code", coach: "mira", version: 1 },
+        "Unable to go back to the settings in code. Try again.",
       ],
     ] as const;
     for (const [body, error] of tries) {
@@ -457,6 +480,107 @@ describe("Coach studio (board 09, 1 Dec 2026)", () => {
     const sent = askModel.mock.calls[0]![2] as Array<{ role: string; content: string }>;
     expect(sent[0]).toEqual({ role: "user", content: "turn 1" });
     expect(sent).toHaveLength(15);
+  });
+});
+
+describe("Back to settings in code (14 Dec 2026)", () => {
+  const BACK_STALE =
+    "Someone changed which version Mira uses since you opened the studio. Reload to see it first.";
+  /** Publishes the settings with the guide at an older price: a version frozen before the price changed. */
+  async function publishOldPrice() {
+    const config = bundledCoachConfig();
+    for (const s of config.instructions.sections) s.body = s.body.replaceAll("€3.99", "€2.99");
+    const saved = await post({ action: "save", coach: "mira", config, expectedSavedAt: null });
+    const out = await post({
+      action: "publish",
+      coach: "mira",
+      expectedSavedAt: saved.body.savedAt,
+    });
+    expect(out.status).toBe(200);
+    return Number(out.body.version);
+  }
+  /** The guide's price in the instructions Mira composes now. */
+  const guidePrice = async () =>
+    /mira\/guide for (€[\d.]+)/.exec(
+      composeStable((await getCoachConfig()).config, { goalOffer: "" })
+    )?.[1];
+  const patches = () =>
+    vi.mocked(supabaseFetch).mock.calls.filter(([, init]) => init?.method === "PATCH").length;
+
+  it("takes the published version off: Mira composes from the code again, and it stays to restore", async () => {
+    const version = await publishOldPrice();
+    expect(await guidePrice()).toBe("€2.99");
+
+    const back = await post({ action: "back-to-code", coach: "mira", version });
+    expect(back).toEqual({ status: 200, body: { ok: true, version } });
+    // This server reads again at once (the others within their minute's cache).
+    expect(await getCoachConfig()).toEqual({ config: bundledCoachConfig(), version: null });
+    expect(await guidePrice()).toBe("€3.99");
+    const state = (await get()).body;
+    expect(state).toMatchObject({ source: "code", draft: null, published: null });
+    expect(state.config).toEqual(bundledCoachConfig());
+    expect(state.versions.map((v) => [v.version, v.status, v.publishedBy])).toEqual([
+      [version, "archived", "staff@loveiq.org"],
+    ]);
+    expect(state.coaches.find((c) => c.coach === "mira")).toMatchObject({ live: false });
+    // Who did it, in the admin audit log.
+    expect(db.audit).toEqual([
+      {
+        admin_email: "staff@loveiq.org",
+        action: "coach_studio_back_to_code",
+        resource_type: "mira_coach_config",
+        resource_id: "mira",
+        metadata: { version },
+      },
+    ]);
+
+    // The version comes back like any other: restored as the draft, then published.
+    const restored = await post({
+      action: "restore",
+      coach: "mira",
+      version,
+      expectedSavedAt: null,
+    });
+    expect(restored.status).toBe(200);
+    await post({ action: "publish", coach: "mira", expectedSavedAt: restored.body.savedAt });
+    expect(await guidePrice()).toBe("€2.99");
+  });
+
+  it("answers a screen that is out of date with 409 at once, and changes nothing", async () => {
+    const one = await publishOldPrice();
+    // Someone publishes a newer version: a screen that saw version 1 is out of date.
+    const saved = await post({
+      action: "save",
+      coach: "mira",
+      config: bundledCoachConfig(),
+      expectedSavedAt: null,
+    });
+    await post({ action: "publish", coach: "mira", expectedSavedAt: saved.body.savedAt });
+    const before = patches();
+    const stale = await post({ action: "back-to-code", coach: "mira", version: one });
+    expect(stale).toEqual({ status: 409, body: { error: BACK_STALE } });
+    expect(patches() - before).toBe(1);
+    expect((await get()).body.published?.version).toBe(2);
+    // Someone went back already: a second screen that saw version 2 is out of date too.
+    expect((await post({ action: "back-to-code", coach: "mira", version: 2 })).status).toBe(200);
+    expect(await post({ action: "back-to-code", coach: "mira", version: 2 })).toEqual({
+      status: 409,
+      body: { error: BACK_STALE },
+    });
+    expect(db.audit).toHaveLength(1);
+  });
+
+  it("is for editors, and needs the version the screen saw", async () => {
+    const version = await publishOldPrice();
+    mockVerifyAdminSession.mockResolvedValueOnce({ email: "v@loveiq.org", role: "viewer" });
+    expect((await post({ action: "back-to-code", coach: "mira", version })).status).toBe(403);
+    for (const bad of [0, 1.5, "1", null, undefined]) {
+      const res = await post({ action: "back-to-code", coach: "mira", version: bad });
+      expect(res.status).toBe(400);
+    }
+    expect((await post({ action: "back-to-code", coach: "Mira!", version })).status).toBe(400);
+    expect((await get()).body.published?.version).toBe(version);
+    expect(db.audit).toEqual([]);
   });
 });
 

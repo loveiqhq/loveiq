@@ -1,10 +1,11 @@
 /**
  * AP › AI coach › Coach studio (board 09, "Coach config · Mira (admin)", Marcus and Sanjin): the
  * team edits a coach's settings as a draft, publishes the draft as the version Mira reads
- * (features/mira/server/coach-config.ts), and can bring an older version back into the draft.
- * One row per version in mira_coach_config (migration 20261201090000); saving and publishing go
- * through its two functions, which refuse to overwrite what someone else saved in between
- * (PT409, which PostgREST answers with 409 at once; migration 20261213224500).
+ * (features/mira/server/coach-config.ts), can bring an older version back into the draft, and can
+ * take the published version off so Mira reads the settings in code again. One row per version in
+ * mira_coach_config (migration 20261201090000); saving and publishing go through its two
+ * functions, which refuse to overwrite what someone else saved in between (PT409, which PostgREST
+ * answers with 409 at once; migration 20261213224500).
  */
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { COACHES } from "@features/mira/content/coaches";
@@ -248,6 +249,32 @@ export async function publishDraft(
   if (out.code === "PT409") return { ok: false, reason: "stale" };
   if (out.code === "P0002") return { ok: false, reason: "no-draft" };
   throw new Error(`coach studio publish failed (${out.status} ${out.code})`);
+}
+
+/**
+ * Back to the settings in code: archives the published version, so none is published and Mira
+ * composes her instructions from the code again (this server at once, every other within its
+ * minute's cache). The version stays in Versions, to restore. Only while it is still the one the
+ * screen saw: one conditional update, never retried, and no row changed means the screen is out
+ * of date (someone published another version, or went back already).
+ */
+export async function backToCode(
+  coach: string,
+  version: number
+): Promise<{ ok: true; version: number } | { ok: false; reason: "stale" }> {
+  const res = await supabaseFetch(
+    `/rest/v1/mira_coach_config?coach=eq.${coach}&status=eq.published&version=eq.${version}&select=version`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status: "archived" }),
+      headers: { Prefer: "return=representation" },
+      breaker: BREAKER,
+    }
+  );
+  if (!res.ok) throw new Error(`coach studio back to code failed (${res.status})`);
+  if (!((await res.json()) as unknown[]).length) return { ok: false, reason: "stale" };
+  resetCoachConfigCache();
+  return { ok: true, version };
 }
 
 /** Brings an older version back as the draft (publish it to make it live again). */

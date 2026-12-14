@@ -51,6 +51,11 @@ const state = (over: Partial<StudioState> = {}): StudioState => ({
   ...over,
 });
 
+/** Version 1 once Mira went back to the settings in code. */
+const ARCHIVED_1 = { ...state().versions[1]!, status: "archived" as const };
+const FREEZE =
+  "Publishing freezes her instructions as they are now, so later changes in our code, like prices, won’t reach her until someone goes back to the settings in code.";
+
 type Call = { url: string; method: string; body: Record<string, unknown> | null };
 let calls: Call[];
 let getReply: () => StudioState;
@@ -361,22 +366,131 @@ describe("AP › Mira › Coach studio screen", () => {
       options: ["18–24", "25–34", "35+"],
     });
   });
-  it("says on a first publish that nothing earlier is kept, and the last version otherwise (13 Dec 2026)", async () => {
+  it("says publishing freezes Mira's instructions, and keeps the last version when there is one (14 Dec 2026)", async () => {
     getReply = () => state({ published: null, versions: state().versions.slice(0, 1) });
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     const first = screen.getByRole("dialog", { name: "Publish Mira?" });
-    expect(first).toHaveTextContent(
-      "It’s her first published version, so Versions holds nothing earlier, and the studio can’t go back to the settings in code."
-    );
-    expect(first).not.toHaveTextContent("ready to restore");
+    expect(first).toHaveTextContent(FREEZE);
+    // The studio can go back to the settings in code now (Versions).
+    expect(first).not.toHaveTextContent(/can’t go back|holds nothing earlier|ready to restore/);
     cleanup();
     getReply = () => state();
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
-    expect(screen.getByRole("dialog", { name: "Publish Mira?" })).toHaveTextContent(
-      "The last version stays in Versions, ready to restore."
+    const next = screen.getByRole("dialog", { name: "Publish Mira?" });
+    expect(next).toHaveTextContent(FREEZE);
+    expect(next).toHaveTextContent("The last version stays in Versions, ready to restore.");
+  });
+
+  it("says which settings Mira uses now: a version and its date, or the settings in code (14 Dec 2026)", async () => {
+    await open();
+    expect(
+      screen.getByText(
+        /^Draft of version 2 · saved .* by ed@loveiq\.org · Mira uses: Version 1 \(published 1 Dec, 09:00\)$/
+      )
+    ).toBeInTheDocument();
+    cleanup();
+    getReply = () =>
+      state({ source: "code", draft: null, published: null, versions: [ARCHIVED_1] });
+    await open();
+    expect(screen.getByText("Settings in code", { selector: "header span" })).toBeInTheDocument();
+    expect(screen.getByText("Mira uses: Settings in code")).toBeInTheDocument();
+    cleanup();
+    getReply = () => state({ source: "published", draft: null });
+    await open();
+    expect(screen.getByText("Live", { selector: "header span" })).toBeInTheDocument();
+    expect(screen.getByText("Mira uses: Version 1 (published 1 Dec, 09:00)")).toBeInTheDocument();
+  });
+
+  it("goes back to the settings in code from Versions, only after asking (14 Dec 2026)", async () => {
+    postReply = () => ({ status: 200, json: { ok: true, version: 1 } });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    const drawer = screen.getByRole("dialog", { name: "Versions" });
+    expect(drawer).toHaveTextContent(
+      "Mira uses version 1 as it was published, so changes in our code, like prices, don’t reach her."
     );
+    fireEvent.click(within(drawer).getByRole("button", { name: "Back to settings in code" }));
+    const ask = screen.getByRole("dialog", { name: "Back to the settings in code?" });
+    expect(ask).toHaveTextContent(
+      "From her next reply, Mira goes back to the instructions in our code, everywhere within a minute. Version 1 stays in Versions, so you can restore it later."
+    );
+    expect(screen.queryByRole("dialog", { name: "Versions" })).toBeNull();
+    fireEvent.click(within(ask).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to settings in code" }));
+    getReply = () =>
+      state({ source: "draft", published: null, versions: [state().versions[0]!, ARCHIVED_1] });
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Back to the settings in code?" })).getByRole(
+        "button",
+        { name: "Back to settings in code" }
+      )
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Mira is back on the settings in code from her next reply, everywhere within a minute. Version 1 stays in Versions, ready to restore."
+      )
+    );
+    expect(posts().map((p) => p.body)).toEqual([
+      { action: "back-to-code", coach: "mira", version: 1 },
+    ]);
+    expect(screen.getByText(/· Mira uses: Settings in code$/)).toBeInTheDocument();
+    // Nothing is published now: Versions offers no way back.
+    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    expect(screen.queryByRole("button", { name: "Back to settings in code" })).toBeNull();
+  });
+
+  it("tells staff when the screen is out of date, asking once (14 Dec 2026)", async () => {
+    const error =
+      "Someone changed which version Mira uses since you opened the studio. Reload to see it first.";
+    postReply = () => ({ status: 409, json: { error } });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to settings in code" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Back to the settings in code?" })).getByRole(
+        "button",
+        { name: "Back to settings in code" }
+      )
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(error);
+    expect(posts()).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("offers the way back only while Mira uses a version, and never over unsaved changes (14 Dec 2026)", async () => {
+    getReply = () => state({ published: null, versions: [state().versions[0]!, ARCHIVED_1] });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    expect(screen.queryByRole("button", { name: "Back to settings in code" })).toBeNull();
+    cleanup();
+
+    // A coach outside the app has no settings in code of its own to go back to.
+    const nora = { coach: "nora", name: "Nora", challenge: "Shame", inApp: false };
+    getReply = () =>
+      state({ coach: "nora", coaches: [{ ...nora, live: true, draft: true }], source: "draft" });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    expect(screen.getByRole("dialog", { name: "Versions" })).toHaveTextContent("Version 1 Live");
+    expect(screen.queryByRole("button", { name: "Back to settings in code" })).toBeNull();
+    cleanup();
+
+    getReply = () => state();
+    await open();
+    editName("Mira Two");
+    fireEvent.click(screen.getByRole("button", { name: "Versions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to settings in code" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Save your changes first, or reload to drop them."
+    );
+    expect(nameField()).toHaveValue("Mira Two");
+    expect(posts()).toHaveLength(0);
   });
 
   it("names a refused setting by its section and label, never its path in the settings (13 Dec 2026)", async () => {
