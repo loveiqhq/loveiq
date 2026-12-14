@@ -38,6 +38,13 @@ const TEXT_GRADIENT = "linear-gradient(105deg,#d05976 20%,#c167cf 55%,#8887f6 85
 /** The wordmark's "IQ" as email 4's board draws it. */
 const BRAND_TEXT_GRADIENT = "linear-gradient(105deg,#d05976 20.51%,#c167cf 48.14%,#8887f6 79.16%)";
 const NUMBER_GRADIENT = "linear-gradient(135deg,#fe6839 0%,#bf66d9 43%,#958ef6 100%)";
+/**
+ * The buttons' gradient: the brand's three hues a step deeper, so their white text reads at
+ * 4.5:1 or more at every stop (WCAG AA; on the brand gradient it fell to 2.8:1 at its ends).
+ * Eman, 14 Dec 2026, on Mark's open question about the buttons' contrast. Clients that drop
+ * gradients (Gmail, Outlook) draw the solid violet under it, 4.9:1.
+ */
+export const CTA_GRADIENT = "linear-gradient(135deg,#d1401a 0%,#a64cc4 43%,#6a62e0 100%)";
 const BANNER = {
   number: {
     label: "Today’s number",
@@ -115,12 +122,12 @@ export function pill(
   const url = e(href);
   const text = `${e(label)}&nbsp;<span style="padding-left:6px;">&rarr;</span>`;
   const width = opts.width ?? buttonWidth(label);
-  const gradient = opts.gradient ?? GRADIENT;
+  const gradient = opts.gradient ?? CTA_GRADIENT;
   const td = opts.full ? 'width="100%"' : "";
   return `
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" ${opts.full ? 'width="100%"' : ""} style="margin:0 auto;">
   <tr>
-    <td align="center" ${td} bgcolor="${C.violet}" style="border-radius:9999px; background-color:${C.violet}; background-image:${gradient}; box-shadow:0 10px 26px -12px rgba(191,102,217,0.75);">
+    <td align="center" ${td} bgcolor="${C.violet}" style="border-radius:9999px; background-color:${C.violet}; background-image:${gradient}; box-shadow:0 10px 26px -12px rgba(166,76,196,0.75);">
       <!--[if mso]>
       <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:52px; v-text-anchor:middle; width:${opts.full ? 480 : width}px;" arcsize="50%" stroke="f" fillcolor="${C.violet}">
         <w:anchorlock/>
