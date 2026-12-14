@@ -225,7 +225,7 @@ jobs:
     #     applying through the Supabase MCP produces if the file is not renamed after.
     # Nine of these had accumulated silently because this only ran when remembered.
     #
-    # It does NOT skip. It reads the live schema through get_schema_artifacts()
+    # On main and PRs into main it does NOT skip. It reads the live schema through get_schema_artifacts()
     # with the service-role key, which is already a repository secret — except on
     # Dependabot runs, which GitHub gives no secrets at all, so it exits 2 there every
     # time. Excluded for the same reason as the integration job above.
@@ -250,6 +250,9 @@ jobs:
       # Exit codes: 0 clean, 1 new drift, 2 could not check. There is no longer
       # a path where this passes without having read the database.
       - name: Check migration drift
+        # Production's schema, so main and PRs into main only. Staging carries migrations that have not
+        # shipped, so it failed here on every push (5 to 7 Dec 2026) and its red stopped meaning anything.
+        if: ${{ github.ref == 'refs/heads/main' || github.base_ref == 'main' }}
         run: npm run check:migration-drift
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -272,6 +275,7 @@ jobs:
         run: npm run check:migration-order
 
       - name: Check PostgREST columns exist
+        if: ${{ github.ref == 'refs/heads/main' || github.base_ref == 'main' }} # production's schema too
         run: npm run check:postgrest-columns
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

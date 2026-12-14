@@ -133,7 +133,7 @@
 **CI Pipeline:**
 
 - GitHub Actions - 22 workflows in `.github/workflows/`. GitHub's own schedule starts jobs hours late, so an hourly cron on the AWS host (`/api/cron/start-github-jobs`) starts the ones that are due:
-  - Checks: `ci.yml` (lint, test, integration, migration drift, browser tests, build, docs impact; a smoke test runs after a push to main), `security.yml`, `codeql.yml`, `docs-truth.yml`, `lighthouse.yml`, `load-test.yml`, `visual-regression.yml`, `health-monitor.yml`, `probe-guard.yml`, `cloud-setup-smoke.yml`
+  - Checks: `ci.yml` (lint, test, integration, migration drift, browser tests, build, docs impact; a smoke test runs after a push to main; the migration drift and PostgREST column checks read production's schema, so they run only on main and on PRs into main), `security.yml`, `codeql.yml`, `docs-truth.yml`, `lighthouse.yml`, `load-test.yml`, `visual-regression.yml`, `health-monitor.yml`, `probe-guard.yml`, `cloud-setup-smoke.yml`
   - Company brain: `brain-ingest.yml`, `brain-embed.yml`, `brain-daily.yml`
   - UX review and fix proofs: `persona-walkers.yml`, `ux-review-verify.yml`, `ux-digest-audit.yml`, `generate-fix.yml`, `prove-fix.yml`, `sync-vision-scanners.yml`
   - Release and housekeeping: `release.yml`, `slack-commits.yml`, `survey-db-sync.yml`
