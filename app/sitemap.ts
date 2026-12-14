@@ -16,7 +16,7 @@ const pageUrl = (path: string) => (path === "/" ? siteUrl : `${siteUrl}${path}`)
 // IndexNow which dates moved (scripts/indexnow.mjs).
 type Page = { path: string; lastModified: string };
 
-const corePages: Page[] = [{ path: "/", lastModified: "2026-12-04" }];
+const corePages: Page[] = [{ path: "/", lastModified: "2026-12-12" }];
 
 // A term's lastmod is its own `updated` day, or the glossary's last full revision.
 const termLastModified = (term: { updated?: string }) => term.updated ?? GLOSSARY_REVISED;
@@ -28,11 +28,11 @@ const newestTermDay = glossaryTerms.map(termLastModified).reduce(later, GLOSSARY
 // while it sells, only a buyer reads it (Mark, 8 Dec 2026) and everyone else, a crawler too, is
 // redirected to its landing page.
 const mainPages: Page[] = [
-  { path: "/about", lastModified: "2026-07-05" },
+  { path: "/about", lastModified: "2026-12-12" },
   // The index lists every term, so a term's edit changes it too.
   { path: "/glossary", lastModified: later("2026-12-04", newestTermDay) },
-  { path: "/trust-zone", lastModified: "2026-11-05" },
-  { path: "/mira", lastModified: "2026-12-03" },
+  { path: "/trust-zone", lastModified: "2026-12-12" },
+  { path: "/mira", lastModified: "2026-12-12" },
 ];
 
 // Legal pages are indexable on purpose: they are original text, people search

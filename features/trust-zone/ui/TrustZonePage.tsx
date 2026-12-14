@@ -241,7 +241,9 @@ const HeroSection = () => (
         className="sensual-anim text-center font-serif text-4xl font-normal leading-[1.2] tracking-[-2.4px] sm:text-5xl md:text-6xl lg:text-[80px] lg:leading-[96px]"
         style={{ animationDelay: "0.2s" }}
       >
-        <span className="text-gray-900">Your privacy</span>
+        {/* The space is for crawlers, which read "Your privacycomes first." until December
+            2026. It ends the first line, before a block, so it draws nothing. */}
+        <span className="text-gray-900">Your privacy</span>{" "}
         <span className="mt-2 block bg-gradient-to-r from-[#fe6839] via-[#d95b88] to-[#cb5fc1] bg-clip-text text-transparent md:mt-0">
           comes first.
         </span>
@@ -551,20 +553,13 @@ const SafeHavenSection = () => (
     <div className="content-shell mx-auto max-w-[896px]">
       <div className="flex flex-col items-center gap-16 md:gap-20 px-6">
         <h2 className="reveal-on-scroll text-center font-serif text-[32px] leading-[40px] text-gray-900 md:text-[48px] md:leading-[48px]">
-          {/* Mobile line breaks */}
-          <span className="md:hidden">
-            Delivering a safe
-            <br />
-            haven for your
-            <br />
-            most intimate reflections
-          </span>
-          {/* Desktop line breaks */}
-          <span className="hidden md:inline">
-            Delivering a safe haven for
-            <br />
-            your most intimate reflections
-          </span>
+          {/* One copy of the words, its line breaks per screen size: three lines on a phone,
+              two from md up. Until December 2026 each size had its own copy, so crawlers read
+              the heading twice, and without a space at each break. */}
+          Delivering a safe
+          <br className="md:hidden" /> haven for
+          <br className="hidden md:inline" /> your
+          <br className="md:hidden" /> most intimate reflections
         </h2>
         <p className="reveal-on-scroll stagger-1 max-w-[908px] text-center text-lg leading-[28px] md:text-[20px]">
           <span className="font-light text-gray-600">We understand that </span>
