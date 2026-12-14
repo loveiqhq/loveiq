@@ -138,17 +138,19 @@ for (const name of DEVICE_NAMES) {
        * the mutation is deterministic for any selector.
        */
       await page.evaluate((sel) => {
-        // The SAME element the measurement will pick: the first VISIBLE match.
-        // Mutating `querySelector`'s first match while the measurement reads the
-        // first visible one targets two different elements, and MUTATE=1 then
-        // exits 0 on any page where the first match is hidden.
-        const el = [...document.querySelectorAll(sel)].find((n) => {
+        // EVERY visible match: the set the measurement reads (a hidden one is never
+        // read, so mutating it proves nothing). The first one alone stopped being
+        // enough once a carousel's end arrow could be excused by the live arrow
+        // beside it: at rest the first arrow is already the disabled end, so the
+        // mutation changed nothing and MUTATE=1 passed. With every match dead,
+        // nothing is left to excuse the defect.
+        for (const n of document.querySelectorAll(sel)) {
           const r = n.getBoundingClientRect();
-          return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility === "visible";
-        });
-        if (!el) return;
-        el.setAttribute("role", "button");
-        el.setAttribute("aria-disabled", "true");
+          if (r.width > 0 && r.height > 0 && getComputedStyle(n).visibility === "visible") {
+            n.setAttribute("role", "button");
+            n.setAttribute("aria-disabled", "true");
+          }
+        }
       }, SELECTOR);
       await page.waitForTimeout(200);
     }
@@ -225,6 +227,53 @@ for (const name of DEVICE_NAMES) {
               return r.width > 0 && r.height > 0 && (node.textContent ?? "").trim().length > 0;
             });
 
+          /**
+           * A carousel's END ARROW is disabled on purpose and dimmed to say so. 13 drafts
+           * (#708 to #992) were readers who paged to the first or last card and tapped
+           * the arrow with nowhere left to go. It is no dead end while a live arrow of the
+           * same kind (same tag and classes) moves the same cards (the element both name in
+           * aria-controls, else the carousel both sit in), the cards sit at the end this
+           * arrow points to (the first arrow at the start, the last at the end), and it
+           * looks unlike the live one (opacity or colour). Both arrows disabled, a pager
+           * stuck mid-way, or a disabled arrow that looks live, is still dead.
+           */
+          const moves = (n) =>
+            document.getElementById(n.getAttribute("aria-controls") ?? "") ??
+            n.closest('[aria-roledescription="carousel"]');
+          const cards = disabled && control.className ? moves(control) : null;
+          const liveArrow = cards
+            ? [...document.getElementsByClassName(control.className)].find((o) => {
+                const r = o.getBoundingClientRect();
+                return (
+                  o !== control &&
+                  o.tagName === control.tagName &&
+                  o.className === control.className &&
+                  o.disabled !== true &&
+                  o.getAttribute("aria-disabled") !== "true" &&
+                  r.width > 0 &&
+                  getComputedStyle(o).visibility === "visible" &&
+                  moves(o) === cards
+                );
+              })
+            : null;
+          const track =
+            (cards &&
+              [cards, ...cards.querySelectorAll("*")].find(
+                (n) => n.scrollWidth > n.clientWidth + 1
+              )) ||
+            cards;
+          const first =
+            !!liveArrow &&
+            !!(control.compareDocumentPosition(liveArrow) & Node.DOCUMENT_POSITION_FOLLOWING);
+          const atItsEnd =
+            !!track &&
+            (first
+              ? track.scrollLeft <= 1
+              : track.scrollLeft >= track.scrollWidth - track.clientWidth - 2);
+          const look = (n) => `${getComputedStyle(n).opacity} ${getComputedStyle(n).color}`;
+          const pagerEnd =
+            !explained && !!liveArrow && atItsEnd && look(control) !== look(liveArrow);
+
           let pointer = false;
           let node = el;
           for (let i = 0; node && i < 3; i += 1, node = node.parentElement) {
@@ -244,10 +293,11 @@ for (const name of DEVICE_NAMES) {
 
           return {
             looksPressable: !!control || pointer,
-            disabled: disabled && !explained,
+            disabled: disabled && !explained && !pagerEnd,
             explained: disabled && explained,
+            pagerEnd,
             // Names an explanation it has not shown yet (see the press below).
-            promisesWhy: disabled && !explained && describedBy.trim() !== "",
+            promisesWhy: disabled && !explained && !pagerEnd && describedBy.trim() !== "",
             cx: Math.round(cx),
             cy: Math.round(cy),
             covered,
@@ -266,7 +316,7 @@ for (const name of DEVICE_NAMES) {
          * "covered" by the page under them, though no reader can see or tap them. Three
          * findings "reproduced" that way on a control nobody pressed (drafts #707, #763,
          * #817). The step walk and the mutation above use the same rule, so all three
-         * pick the same element.
+         * read the same set.
          */
         const visible = all.filter((n) => {
           const r = n.getBoundingClientRect();
@@ -278,6 +328,7 @@ for (const name of DEVICE_NAMES) {
         const worst =
           measured.find((m) => m.looksPressable && (m.disabled || m.covered)) ??
           measured.find((m) => m.explained) ??
+          measured.find((m) => m.pagerEnd) ??
           measured[0];
         return { ...worst, matches: visible.length };
       }, SELECTOR);
@@ -325,6 +376,11 @@ for (const name of DEVICE_NAMES) {
       console.log(
         `PASS  ${where}${at} <${r.tag}> "${r.label}" is disabled but SAYS WHY` +
           `${r.explainedOnPress ? " once pressed" : ""} — blocked with an explanation is not a dead end`
+      );
+    } else if (r.pagerEnd) {
+      console.log(
+        `PASS  ${where}${at} <${r.tag}> "${r.label}" is a carousel's end arrow: dimmed on ` +
+          `purpose, and a live arrow still moves the same cards`
       );
     } else {
       console.log(`PASS  ${where}${at} <${r.tag}> is a live control and reachable`);

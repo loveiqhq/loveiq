@@ -64,6 +64,36 @@
       }
     },
     {
+      "probe": "verify-dead-click-target.mjs",
+      "why": "A carousel's end arrow is not a dead control. On the paid internal report the dimension cards open at the first card: \"Previous dimension\" is disabled and dimmed while \"Next dimension\" moves the same cards. Readers who tapped it opened 5 draft PRs (#769, #810, #857, #991, #992). With every arrow disabled (MUTATE=1) the probe must still fail.",
+      "env": {
+        "URL_PATH": "/report/rpt_HmQip3ZENUerTMsjrc1X",
+        "TARGET_SELECTOR": "button.rv3-deck__arrow",
+        "DEVICES": "Desktop Chrome"
+      },
+      "mutateFails": true
+    },
+    {
+      "probe": "verify-dead-click-target.mjs",
+      "why": "The science cards' end arrow, the same way: \"Previous card\" is disabled and dimmed at the first card while \"Next card\" moves the same cards (2 draft PRs, #708 and #721). With every arrow disabled (MUTATE=1) the probe must still fail.",
+      "env": {
+        "URL_PATH": "/report/rpt_HmQip3ZENUerTMsjrc1X",
+        "TARGET_SELECTOR": "button.rv3-sci__arrow",
+        "DEVICES": "Desktop Chrome"
+      },
+      "mutateFails": true
+    },
+    {
+      "probe": "verify-dead-click-target.mjs",
+      "why": "The EUR 1.99 page's aspect carousel at its first card: \"Previous card\" is disabled and greyed while \"Next card\" moves the same cards (6 draft PRs, #751 to #793). The site no longer serves it, so the case reads the shipped markup and stylesheet from fixtures/. With every arrow disabled (MUTATE=1) the probe must still fail.",
+      "fixture": "fixtures/gate-carousel.html",
+      "env": {
+        "TARGET_SELECTOR": "button.iugr-carousel__arrow",
+        "DEVICES": "Pixel 7,iPhone 15 Pro"
+      },
+      "mutateFails": true
+    },
+    {
       "probe": "verify-survey-loop.mjs",
       "why": "Finishing the survey and pressing back shows the 'already finished' screen. Fixed 2026-09-17 and must stay fixed.",
       "env": {

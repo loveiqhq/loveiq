@@ -1,0 +1,53 @@
+<!doctype html>
+<!--
+  Probe fixture for scripts/probes/_known-good.json: the EUR 1.99 page's aspect carousel
+  (features/report/ui/gate/GateReveal.tsx, AspectCarousel) at its first card, with the classes,
+  ARIA and stylesheet it ships with. The site no longer serves it (Choose your price replaced it,
+  #788 and #967), so its precision case reads it here.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Probe fixture: the EUR 1.99 page's carousel at its first card</title>
+    <link rel="stylesheet" href="../../../features/report/ui/gate/gate-reveal.css" />
+  </head>
+  <body>
+    <section
+      class="iugr-carousel"
+      aria-roledescription="carousel"
+      aria-label="Your Core Archetype, aspect by aspect"
+    >
+      <ul class="iugr-carousel__track" data-gate-carousel>
+        <li class="iugr-card" aria-roledescription="slide" aria-label="1 of 5">Core motivation</li>
+        <li class="iugr-card" aria-roledescription="slide" aria-label="2 of 5">Communication</li>
+        <li class="iugr-card" aria-roledescription="slide" aria-label="3 of 5">Initiation</li>
+        <li class="iugr-card" aria-roledescription="slide" aria-label="4 of 5">Attachment</li>
+        <li class="iugr-card" aria-roledescription="slide" aria-label="5 of 5">Power</li>
+      </ul>
+      <div class="iugr-carousel__controls">
+        <button type="button" class="iugr-carousel__arrow" aria-label="Previous card" disabled>
+          <span aria-hidden="true">‹</span>
+        </button>
+        <button type="button" class="iugr-carousel__dot" aria-label="Card 1" aria-current="true">
+          <span class="iugr-carousel__pip is-active"></span>
+        </button>
+        <button type="button" class="iugr-carousel__dot" aria-label="Card 2">
+          <span class="iugr-carousel__pip"></span>
+        </button>
+        <button type="button" class="iugr-carousel__dot" aria-label="Card 3">
+          <span class="iugr-carousel__pip"></span>
+        </button>
+        <button type="button" class="iugr-carousel__dot" aria-label="Card 4">
+          <span class="iugr-carousel__pip"></span>
+        </button>
+        <button type="button" class="iugr-carousel__dot" aria-label="Card 5">
+          <span class="iugr-carousel__pip"></span>
+        </button>
+        <button type="button" class="iugr-carousel__arrow" aria-label="Next card">
+          <span aria-hidden="true">›</span>
+        </button>
+      </div>
+    </section>
+  </body>
+</html>
