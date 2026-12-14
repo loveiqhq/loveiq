@@ -182,13 +182,31 @@ export interface Step {
   chip?: string;
 }
 
+/**
+ * A round badge (a step's number or tick) in a one-cell table of its own. Drawn straight into a
+ * row's cell, the circle grows with the row's tallest cell and turns into an oval (Mark, 7 Dec
+ * 2026: "not round but stretched out"). `style` sizes the circle; the cell around the table sets
+ * its alignment.
+ */
+export function badge(style: string, content: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="${style}">${content}</td></tr></table>`;
+}
+
 function stepDisc(state: StepState, n: number): string {
   const base = `width:36px; height:36px; border-radius:9999px; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:36px;`;
-  if (state === "done")
-    return `<td width="36" style="${base} background-color:${C.doneDisc}; color:#ffffff;">&#10003;</td>`;
-  if (state === "next")
-    return `<td width="36" style="${base} width:32px; height:32px; line-height:32px; border:2px solid ${C.pink}; background-color:#fcf9ff; color:#3a2a55;">${n}</td>`;
-  return `<td width="36" style="${base} width:33px; height:33px; line-height:33px; border:1.5px solid ${C.doneDisc}; background-color:#ffffff; color:${C.muted};">${n}</td>`;
+  const disc =
+    state === "done"
+      ? badge(`${base} background-color:${C.doneDisc}; color:#ffffff;`, "&#10003;")
+      : state === "next"
+        ? badge(
+            `${base} width:32px; height:32px; line-height:32px; border:2px solid ${C.pink}; background-color:#fcf9ff; color:#3a2a55;`,
+            String(n)
+          )
+        : badge(
+            `${base} width:33px; height:33px; line-height:33px; border:1.5px solid ${C.doneDisc}; background-color:#ffffff; color:${C.muted};`,
+            String(n)
+          );
+  return `<td width="36" style="width:36px; vertical-align:middle;">${disc}</td>`;
 }
 
 function chipHtml(text: string, bg: string, ink: string): string {

@@ -1,0 +1,32 @@
+{
+  "id": "mira-in-settings",
+  "device": "phone",
+  "canvas": "mira",
+  "group": "Signed in · copied from staging (same code as live)",
+  "title": "Mira · Signed in · Settings",
+  "note": "",
+  "order": 420,
+  "path": "/mira/settings",
+  "mode": "page",
+  "capturedAt": "2026-12-12T22:18:05.603Z",
+  "release": "e6c8a7c6e",
+  "width": 390,
+  "viewportHeight": 844,
+  "fullHeight": 5506,
+  "scrollY": 0,
+  "dpr": 2,
+  "parts": [
+    {
+      "file": "Phone-mira-in-settings.dc.html",
+      "offset": 0,
+      "height": 5506,
+      "title": "Mira · Signed in · Settings · Phone"
+    }
+  ],
+  "css": ["aff5fd734bbccc75.css", "08e7fffbff7b1835.css"],
+  "warnings": ["shadow root in <next-route-announcer> (light DOM kept)"],
+  "writesStubbed": [],
+  "escaped": [],
+  "aborted": [],
+  "apiGets": ["/api/mira/me", "/api/mira/reviews/mine", "/api/mira/security"]
+}

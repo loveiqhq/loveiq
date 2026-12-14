@@ -201,8 +201,9 @@ describe("the cookie banner section", () => {
     // Of the 10 people PostHog saw the banner come up for, 4 answered it and 2 accepted all.
     expect(within(card()).getByText("4 of 10 who saw it")).toBeTruthy();
     expect(within(card()).getByText("2 of 10 who saw it")).toBeTruthy();
-    const table = within(card()).getByRole("table");
-    expect(
+    // Two tables, so neither scrolls on a laptop: PostHog's people who saw the banner, then the
+    // answers our own log counts per browser (one 11-column table was cut at 1440px).
+    const rowsOf = (table: HTMLElement) =>
       within(table)
         .getAllByRole("row")
         .slice(1)
@@ -211,11 +212,23 @@ describe("the cookie banner section", () => {
           ...within(r)
             .getAllByRole("cell")
             .map((c) => c.textContent),
-        ])
-    ).toEqual([
-      ["4 Dec", "8", "37.5%", "25.0%", "3", "66.7%", "33.3%", "0.0%", "66.7%", "66.7%", "1"],
-      ["5 Dec", "2", "50.0%", "0.0%", "1", "0.0%", "0.0%", "100.0%", "100.0%", "0.0%", "0"],
+        ]);
+    const [reach, answers, ...more] = within(card()).getAllByRole("table");
+    expect(more).toEqual([]);
+    expect(rowsOf(reach!)).toEqual([
+      ["4 Dec", "8", "37.5%", "25.0%"],
+      ["5 Dec", "2", "50.0%", "0.0%"],
     ]);
+    expect(rowsOf(answers!)).toEqual([
+      ["4 Dec", "3", "66.7%", "33.3%", "0.0%", "66.7%", "66.7%", "1"],
+      ["5 Dec", "1", "0.0%", "0.0%", "100.0%", "100.0%", "0.0%", "0"],
+    ]);
+    expect(
+      within(answers!)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent)
+        .at(-1)
+    ).toBe("Later answers");
     // The section's title, its ten figures and the table's ten columns.
     const icons = within(card()).getAllByRole("button", { name: /^About / });
     expect(icons).toHaveLength(1 + 10 + 10);
@@ -239,7 +252,7 @@ describe("the cookie banner section", () => {
       "Own choice",
       "Analytics allowed",
       "Ads allowed",
-      "Later changes",
+      "Later answers",
     ]);
     expect(cookies.rows.map((r) => r.label)).toEqual(["4 Dec", "5 Dec"]);
   });

@@ -18,7 +18,7 @@ import { metadata as sessionStop } from "@/app/mira/session/stop/page";
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
 const TITLE = "Mira, your AI coach for body confidence in sex | LoveIQ";
 const DESCRIPTION =
-  "Talk privately with Mira, LoveIQ's AI coach for body confidence in sex. Free beta, no account needed to start.";
+  "Talk privately with Mira, LoveIQ's AI coach for body confidence in sex, grounded in published sex research. Free beta, no account needed to start.";
 
 // Until 21 Nov 2026 Mira's pages inherited the home page's preview: the assessment's title, and
 // the home page as og:url and canonical.

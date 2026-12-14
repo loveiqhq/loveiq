@@ -22,8 +22,9 @@ export interface Counts {
   /** Payers whose sale was a full unlock (Full, Full All, Core). */
   fullPayers: number;
   /**
-   * Finishers who pre-unlocked (paid EUR 1.99 for the Core Archetype), so far; null over a range
-   * starting before it was on sale (PRE_ON_SALE_FROM), when nobody could.
+   * Finishers who paid to pre-unlock the Core Archetype (the Initial plan: EUR 1.99, or since
+   * Choose your price the price they chose), so far; null over a range starting before it was
+   * on sale (PRE_ON_SALE_FROM), when nobody could.
    */
   prePayers?: number | null;
 }

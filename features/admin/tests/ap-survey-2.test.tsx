@@ -15,6 +15,7 @@ import type { DropoffRun } from "@features/admin/server/dropoff-report";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
 import { fields } from "@features/admin/ui/ap/fields/survey";
 import { chapterBand } from "@features/admin/ui/ap/SurveyTimeDrop";
+import { DETAILS_ANSWER_QIDS } from "@features/survey/survey2/order";
 import { QUESTION_ORDER_TEST_END } from "@shared/experiments/questionOrderArm";
 
 import { factsFixture } from "./ap-fixtures";
@@ -142,6 +143,24 @@ describe("the documented queries", () => {
   it("tell a 2.0 run by the same rule as the page", () => {
     expect(sql).toMatch(/LEFT JOIN fit s ON s\.session_id = r\.session_id AND s\.arm = 'survey2'/);
     expect(sql).toMatch(/THEN 'survey2'/);
+    // The sheets' card as fetchSurveySheets: 2.0 opens on 10003, or 11003 after the landing card.
+    expect(fields["survey.sheets"]!.query!.text).toContain(
+      "properties.question_id IN ('10003', '11003')) AS at_s2"
+    );
+  });
+
+  it("say the question order test ended, and that there are three orders and versions", () => {
+    const words = Object.values(fields)
+      .flatMap((f) => [f.what, f.caveat ?? "", f.formula.num, f.formula.den ?? ""])
+      .join(" ");
+    expect(words).not.toMatch(/both question orders|Since 6 Oct 2026 half of the new runs are/);
+    expect(fields["survey.funnel"]!.caveat).toContain(
+      "From 6 Oct to 21 Nov 2026 half of the new runs were asked"
+    );
+    expect(fields["survey.firstStep"]!.what).toContain("10003 in Survey 2.0");
+    expect(fields["survey.lastStep"]!.caveat).toContain(
+      "in Survey 2.0 it is the details page (00010)"
+    );
   });
 });
 
@@ -179,6 +198,13 @@ const payload = buildSurveyPage({
   questions: pageQuestions,
   questionsError: null,
   introClicks: null,
+  // The Survey 2.0 test's own reads, from its switch-on's day (here the same runs).
+  survey2: {
+    questions: pageQuestions,
+    facts: factsFixture({ from: "2026-11-28", to: "2026-11-29" }),
+    rows: [],
+    expert: new Map(),
+  },
 });
 
 const view = { payload };
@@ -216,7 +242,7 @@ const funnelRows = () =>
 describe("the Survey page with Survey 2.0 runs", () => {
   it("opens on the classic order and shows Survey 2.0's funnel on its pill", () => {
     render(<ApSurvey />);
-    const classic = funnelOrder().getByRole("button", { name: "Variant · New order · 2 runs" });
+    const classic = funnelOrder().getByRole("button", { name: "New order · 2 runs" });
     const s2 = funnelOrder().getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" });
     expect(classic).toHaveAttribute("aria-pressed", "true");
 
@@ -235,28 +261,27 @@ describe("the Survey page with Survey 2.0 runs", () => {
 
   // Mark, sync of 25 Nov 2026: a new test stacked on the old one, its Control that test's Variant;
   // the Survey 2.0 test counts from its switch-on, so its Control is the new order's runs since.
+  // A range after the question order test ended had nobody in it: no Control or Variant there,
+  // and no pill for the old order, which no run of the range was asked.
   it("stacks the two tests: the second's Control is the new order's runs from its switch-on", () => {
     render(<ApSurvey />);
     const order = funnelOrder();
     const c13 = within(order.getByRole("group", { name: "Question order test" }));
     const s2Test = within(order.getByRole("group", { name: "Survey 2.0 test" }));
-    expect(c13.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      expect.stringMatching(/^Control · Old order · \d+ runs$/),
-      "Variant · New order · 2 runs",
-    ]);
+    expect(c13.getAllByRole("button").map((b) => b.textContent)).toEqual(["New order · 2 runs"]);
     expect(s2Test.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Control · New order · 1 runs",
       "Variant · Survey 2.0 · 2 runs",
     ]);
     const text = screen.getByRole("group", { name: "Question order" }).textContent;
-    expect(text).toContain("Question order test · ended 21 Nov");
-    expect(text).toContain("Survey 2.0 test · while its switch is on");
+    expect(text).toContain("Question order test · #4 · Ended 21 Nov 2026: the new order won");
+    expect(text).toContain("Survey 2.0 test · #14 · Running since 28 Nov 2026");
     // Two funnels now: the test's Control leaves out the run begun before the switch-on.
     fireEvent.click(s2Test.getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" }));
     const control = s2Test.getByRole("button", { name: "Control · New order · 1 runs" });
     fireEvent.click(control);
     expect(control).toHaveAttribute("aria-pressed", "true");
-    expect(c13.getByRole("button", { name: "Variant · New order · 2 runs" })).toHaveAttribute(
+    expect(c13.getByRole("button", { name: "New order · 2 runs" })).toHaveAttribute(
       "aria-pressed",
       "false"
     );
@@ -271,12 +296,109 @@ describe("the Survey page with Survey 2.0 runs", () => {
   it("reads the Survey 2.0 test in its own section, each half against the other", () => {
     render(<ApSurvey />);
     const card = within(screen.getByRole("region", { name: "Survey 2.0 test" }));
-    expect(card.getByText("Since 28 Nov 2026, 18:01 · live")).toBeInTheDocument();
+    expect(
+      card.getByText("#14 · Running since 28 Nov 2026, 18:01 · counted to 29 Nov 2026")
+    ).toBeInTheDocument();
     const rows = within(card.getByRole("table", { name: "Survey 2.0 test" })).getAllByRole("row");
     expect(rows.slice(1).map((r) => within(r).getByRole("rowheader").textContent)).toEqual([
       "Control · today's survey",
       "Variant · Survey 2.0",
     ]);
+  });
+
+  it("says each question's time, went back and skipped are every version's together", () => {
+    render(<ApSurvey />);
+    const head = within(screen.getByRole("table", { name: "Survey question funnel" })).getAllByRole(
+      "row"
+    )[0]!;
+    expect(
+      within(head).getByRole("button", { name: "Sort by Median time (all versions)" })
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/^Every order and version together, whichever is picked/)
+    ).toBeInTheDocument();
+    const detail = within(document.getElementById("question-detail")!);
+    expect(detail.getByText(/went back from it · all versions$/)).toBeInTheDocument();
+    expect(detail.getByText(/passed without an answer · all versions$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    const s2 = exported.sections.find((s) => s.name === "Questions · Survey 2.0")!;
+    expect(s2.table.columns.map((c) => c.label)).toEqual(
+      expect.arrayContaining(["Median time (all versions)", "Went back (all versions)"])
+    );
+  });
+
+  it("falls back to the range's own orders when a pill picked before is gone", () => {
+    // A week the question order test reached: the old order has its pill there.
+    const c = orders.control.slice(0, 6);
+    const v = orders.variant.slice(0, 6);
+    const during = "2026-11-17T10:00:00Z";
+    view.payload = buildSurveyPage({
+      facts: factsFixture({ from: "2026-11-16", to: "2026-11-22" }),
+      previous: null,
+      benchmark: factsFixture(),
+      benchmarkKind: "all",
+      filters: parseFilters(
+        { period: "custom", from: "2026-11-16", to: "2026-11-22" },
+        "2026-11-23"
+      ),
+      today: "2026-11-23",
+      now: new Date("2026-11-23T10:00:00Z"),
+      questions: buildSurveyQuestions(
+        [run("c1", c, during), run("v1", v, during)],
+        {
+          steps: [],
+          exits: [],
+          orders: [
+            { s: "c1", q: c },
+            { s: "v1", q: v },
+          ],
+        },
+        "2026-11-16",
+        "2026-11-22",
+        "All traffic",
+        null
+      ),
+      questionsError: null,
+      introClicks: null,
+    });
+    const { rerender } = render(<ApSurvey />);
+    const old = funnelOrder().getByRole("button", { name: "Control · Old order · 1 runs" });
+    fireEvent.click(old);
+    expect(old).toHaveAttribute("aria-pressed", "true");
+    // The week after Survey 2.0's switch-on: no run of it was asked the old order.
+    view.payload = payload;
+    rerender(<ApSurvey />);
+    expect(funnelOrder().queryByRole("button", { name: /Old order/ })).toBeNull();
+    expect(funnelOrder().getByRole("button", { name: "New order · 2 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+
+  it("says where the answers of 2.0's areas screen and details page are, never a failed load", () => {
+    render(<ApSurvey />);
+    fireEvent.click(funnelOrder().getByRole("button", { name: "Variant · Survey 2.0 · 2 runs" }));
+    const pick = screen.getByRole("combobox", { name: "Question" });
+    fireEvent.change(pick, { target: { value: "16016a" } });
+    const detail = within(document.getElementById("question-detail")!);
+    expect(
+      detail.getByText(/^Survey 2.0's areas screen keeps no answer of its own/)
+    ).toBeInTheDocument();
+    expect(detail.queryByText(/Could not load the answers/)).toBeNull();
+    fireEvent.change(pick, { target: { value: "00010" } });
+    const note = detail.getByText(/^Survey 2.0's details page keeps its answers/).textContent!;
+    for (const id of DETAILS_ANSWER_QIDS) expect(note).toContain(id);
+    expect(detail.queryByText(/This is an open question/)).toBeNull();
+    // Nor is the areas screen offered as the other question to split by.
+    fireEvent.change(pick, { target: { value: "10003" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Compare answers by" }), {
+      target: { value: "question" },
+    });
+    const others = within(screen.getByRole("combobox", { name: "Other question" }))
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value);
+    expect(others).not.toContain("16016a");
+    expect(others).not.toContain("00010");
   });
 
   it("exports Survey 2.0's funnel as its own table", () => {

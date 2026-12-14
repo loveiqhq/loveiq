@@ -4,12 +4,13 @@
  * costs and earns and the funnel rates (each by day, week or month), then each assessment's
  * scorecard.
  */
+import { GUIDE_PRODUCT_NAME } from "@features/guide-purchase/logic/journey";
 import type { AdCost } from "@features/brain/server/ingest/analytics";
 
 import { addDays, shortDate } from "./days";
 import { reportingDay } from "@shared/time/reporting-day";
 
-import { PRE_ON_SALE_FROM, PRE_PLANS, preBuysOf, type Facts } from "./facts";
+import { PRE_ON_SALE_FROM, preBuysOf, type Facts } from "./facts";
 import {
   activeNarrowing,
   buckets,
@@ -21,6 +22,8 @@ import {
   rangeLabel,
 } from "./filters";
 import { fmt, linearFit, lowerFirst, type Unit } from "./format";
+import { GATE_PRICE_FROM } from "./gate-price-test";
+import { GUIDE_ON_SALE_FROM, type GuideSales } from "./guide-sales";
 import type { PtsFunnel, PtsPayload } from "./pay-to-start";
 import { proportionTest } from "./traffic";
 import { freePreBlocked, head, readMeanMs, readMedianMs, type PageHead, type Tile } from "./common";
@@ -132,7 +135,7 @@ export interface FunnelRow {
   live: boolean;
   visitors: number | null;
   spend: number | null;
-  /** Paying customers (the Pay to start page's: kept money, more than EUR 0). */
+  /** Paying customers (the Funnel and paywall page's: kept money, more than EUR 0). */
   paying: number | null;
   revenue: number | null;
   /** Paying customers ÷ visitors. */
@@ -147,17 +150,23 @@ export interface FunnelRow {
   refundRate: number | null;
   /** Its parts, for the column's card: [refunded, paid]. */
   refunds: { refunded: number; payers: number } | null;
-  /** "Reference", "Yes, 95%+", "Not yet, 62%", "Off". */
+  /**
+   * "Reference", "Yes, 95%+", "Not yet, 62%" (pay to start, retired: "No, 62%"), "Off" when it
+   * didn't run in the range, "Nothing to compare" when it is the only one that did.
+   */
   valid: string;
 }
 
-/** How each funnel sells, under its name. */
+/** How each funnel sells, under its name, with when it ran (Eman, 12 Dec 2026). */
 const FUNNEL_SUB: Record<PtsFunnel["key"], string> = {
-  after: "Free survey · pay after the report",
-  full: "Pay before the survey",
-  pre: "€1.99 before the survey, the full report later",
-  gate: "Free survey · €1.99 before the report",
+  after: "Free survey · pay after the report, until 27 Oct 2026",
+  full: "Pay before the survey · retired 27 Nov 2026",
+  pre: "€1.99 before the survey, the full report later · retired 27 Nov 2026",
+  gate: "Free survey · the pre-unlock page before the report, since 27 Oct 2026",
 };
+
+/** Pay to start's two funnels: retired (27 Nov 2026), so their figures can't grow any more. */
+const RETIRED: ReadonlySet<PtsFunnel["key"]> = new Set(["full", "pre"]);
 
 export interface FocusPayload extends PageHead {
   launched: boolean;
@@ -241,10 +250,20 @@ export function buildFocus(input: {
   now: Date;
   /** Chapter ratings in the range (ap_report_extras' chapters); null when not read. */
   ratings: { up: number; down: number } | null;
-  /** The Pay to start page's figures for the range (payToStartFor); null when not read. */
+  /** Every funnel's figures for the range (payToStartFor); null when not read. */
   pts?: PtsPayload | null;
-  /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
+  /** The pre-unlock page's switch now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
+  /**
+   * The surveys whose reader chose EUR 0 on the pre-unlock page (readPriceTestChoices' "free"
+   * picks), for the pre-unlock chart's "Chose €0"; null or unset when they couldn't be read.
+   */
+  zeroChoices?: ReadonlySet<number> | null;
+  /**
+   * The body confidence guide's sales (readGuideSales) from the first day the Revenue tile reads
+   * (the period before's, when compared) to the range's end; null when they couldn't be read.
+   */
+  guide?: GuideSales | null;
 }): FocusPayload {
   const { facts, previous, ad, filters: f, today, now, ratings } = input;
   const wide = input.wide ?? facts;
@@ -292,16 +311,32 @@ export function buildFocus(input: {
   };
   const spark = (pick: (from: string, to: string) => number | null) =>
     trendBuckets(facts.from, facts.to).map((b) => pick(b.from, b.to));
+  // The body confidence guide (from 11 Dec 2026): its buyers take no survey, so its sales count in
+  // Revenue only as AP › Payment counts them, under All funnels with no source, device, tier or
+  // visitor filter. Unreadable, Revenue leaves them out and the page says so, never a 0 for them.
+  const guideCounts =
+    on && facts.to >= GUIDE_ON_SALE_FROM && scope.funnel === "all" && !activeNarrowing(f).length;
+  const guideUnread = guideCounts && input.guide === null;
+  const revenueIn = (x: Totals, from: string, to: string) =>
+    Math.round(
+      (x.revenue +
+        (guideCounts && input.guide
+          ? input.guide.sales
+              .filter((g) => g.day >= from && g.day <= to)
+              .reduce((n, g) => n + g.amount, 0)
+          : 0)) *
+        100
+    ) / 100;
 
   const tiles: Tile[] = [
     {
       key: "revenue",
       label: "Revenue",
       unit: "eur",
-      value: tablet || notLive ? null : t.revenue,
-      prev: p ? p.revenue : null,
+      value: tablet || notLive ? null : revenueIn(t, facts.from, facts.to),
+      prev: previous && p ? revenueIn(p, previous.from, previous.to) : null,
       goodWhen: "up",
-      spark: spark((from, to) => totals(facts, scope, from, to).revenue),
+      spark: spark((from, to) => revenueIn(totals(facts, scope, from, to), from, to)),
       foot: "",
       blocked: notLive ?? tablet,
       trend: "",
@@ -336,19 +371,26 @@ export function buildFocus(input: {
     },
   ];
 
-  // ---- the funnel comparison: the Pay to start page's own figures for the range (all traffic),
-  // so both pages give the same numbers; the free survey's row is the reference each pay-to-start
-  // row is read against.
+  // ---- the funnel comparison: the Funnel and paywall page's figures for the range (all traffic),
+  // so both pages give the same numbers. Only the funnels that ran in the range are compared (pay
+  // after the report until 27 Oct 2026, pay to start until it was retired on 27 Nov 2026, the
+  // pre-unlock page since 27 Oct 2026), each against the free survey's row that ran: pay after
+  // the report, else the pre-unlock page's. With one alone there is nothing to compare.
   const pts = notLive ? null : (input.pts ?? null);
-  const ref = pts?.funnels.find((x) => x.key === "after") ?? null;
+  const ran = (pts?.funnels ?? []).filter((x) => x.live);
+  const ref = ran.find((x) => x.key === "after") ?? ran.find((x) => x.key === "gate") ?? null;
   const validOf = (x: PtsFunnel): string => {
     if (!x.live) return "Off";
-    if (x.key === "after") return "Reference";
+    if (ran.length < 2) return "Nothing to compare";
+    if (x.key === ref?.key) return "Reference";
     if (!ref || ref.all.visits === null || x.all.visits === null) return "—";
-    if (x.all.visits === 0) return "No visitors yet";
+    // A retired funnel's figures can't grow any more: no "yet" for it.
+    const yet = RETIRED.has(x.key) ? "" : " yet";
+    if (x.all.visits === 0) return `No visitors${yet}`;
     const t = proportionTest(ref.all.paid, ref.all.visits, x.all.paid, x.all.visits);
-    if (t.confidence === null) return "Not yet";
-    return t.confidence >= 0.95 ? "Yes, 95%+" : `Not yet, ${Math.round(t.confidence * 100)}%`;
+    const no = yet ? "Not yet" : "No";
+    if (t.confidence === null) return no;
+    return t.confidence >= 0.95 ? "Yes, 95%+" : `${no}, ${Math.round(t.confidence * 100)}%`;
   };
   const funnels: FocusPayload["funnels"] = {
     rows: (pts?.funnels ?? []).map((x): FunnelRow => ({
@@ -371,7 +413,10 @@ export function buildFocus(input: {
     notes: notLive
       ? [notLive]
       : [
-          !pts ? "Pay to start's figures could not be read just now. Try again in a minute." : null,
+          !pts ? "The funnels' figures could not be read just now. Try again in a minute." : null,
+          ran.length === 1
+            ? `Only one funnel ran in this range (${ran[0]!.label}), so there is nothing to compare it with: pay after the report ended when the pre-unlock page went on (27 Oct 2026), and pay to start was retired on 27 Nov 2026.`
+            : null,
           activeNarrowing(f).length > 0 || f.funnel === "free"
             ? "All traffic: the funnels are compared over every visitor, whatever the filters."
             : null,
@@ -409,9 +454,9 @@ export function buildFocus(input: {
     };
   };
   /**
-   * The finishers of a period who pre-unlocked (paid EUR 1.99 for the Core Archetype) so far,
-   * and those pre-unlocks' count and revenue, as `fullSales`. E07's day-1 gift is a EUR 0 row
-   * and never one (`preBuysOf`).
+   * The finishers of a period who paid to pre-unlock their Core Archetype (EUR 1.99, or since
+   * Choose your price the price they chose) so far, and those pre-unlocks' count and revenue, as
+   * `fullSales`. A EUR 0 choice and E07's day-1 gift are EUR 0 rows and never one (`preBuysOf`).
    */
   const preSales = (q: Period) => {
     const buys = subsIn(src(q), scope, q.from, q.to).map(preBuysOf);
@@ -421,6 +466,13 @@ export function buildFocus(input: {
       revenue: buys.flat().reduce((a, [, amount]) => a + amount, 0),
     };
   };
+  /**
+   * The finishers of a period who chose EUR 0 on the pre-unlock page (a EUR 0 choice is no sale:
+   * counted on its own, Eman, 12 Dec 2026); null when the choices couldn't be read.
+   */
+  const zero = input.zeroChoices ?? null;
+  const chose0 = (q: Period) =>
+    zero === null ? null : subsIn(src(q), scope, q.from, q.to).filter((s) => zero.has(s.id)).length;
   // Before it was on sale nobody could pre-unlock: those points are blank, not 0%.
   const preWhy = (q: Period) =>
     q.from < PRE_ON_SALE_FROM
@@ -464,15 +516,14 @@ export function buildFocus(input: {
       .join(" ") || null;
   // "Free survey" sells the EUR 1.99 only through the report's gate: with it off and none sold
   // to the chart's finishers, blank with why, as every page's EUR 1.99 figure is.
-  const preBlocked = PRE_PLANS.size
-    ? scope.funnel === "free"
+  const preBlocked =
+    scope.funnel === "free"
       ? freePreBlocked(
           input.gateOn,
           subsIn(wide, scope).some((s) => preBuysOf(s).length > 0) ||
             subsIn(facts, scope).some((s) => preBuysOf(s).length > 0)
         )
-      : null
-    : "The Initial plan (the pre-unlock) isn't on sale yet, so nothing has been pre-unlocked.";
+      : null;
 
   interface Def extends Omit<ChartSeries, "values" | "total" | "worked"> {
     /** The figure over a period or, with `den`, its numerator. */
@@ -666,16 +717,27 @@ export function buildFocus(input: {
     chart(
       "pre-unlock",
       "Completion → pre-unlock",
-      "Submissions whose Core Archetype was pre-unlocked (EUR 1.99) so far ÷ submissions, and revenue per pre-unlock",
+      "Submissions that paid to pre-unlock their Core Archetype so far, and those that chose €0, ÷ submissions; revenue per paid pre-unlock",
       [
         {
-          name: "Pre-unlock rate",
+          name: "Paid pre-unlock rate",
           info: "focus.pre-rate",
           color: "purple",
           axis: "left",
           unit: "pct",
           num: (q) => preSales(q).buyers,
           den: (q) => tot(q).subs,
+        },
+        {
+          name: "Chose €0",
+          info: "focus.pre-free",
+          color: "ink",
+          axis: "left",
+          unit: "pct",
+          num: chose0,
+          den: (q) => tot(q).subs,
+          // Only from Choose your price's first day (26 Nov 2026): earlier, nobody could.
+          ok: (q) => zero !== null && q.to >= GATE_PRICE_FROM,
         },
         {
           name: "Revenue per pre-unlock",
@@ -691,6 +753,8 @@ export function buildFocus(input: {
       {
         info: "focus.chart-pre-unlock",
         why: (q) => preBlocked ?? notLive ?? preWhy(q) ?? people(q),
+        notes: () =>
+          zero === null ? "Who chose €0 on the pre-unlock page could not be read just now." : null,
       }
     ),
     chart(
@@ -816,8 +880,17 @@ export function buildFocus(input: {
   // "since 21 Sep", with the year only when the range runs into the next one.
   const since = `${shortDate(facts.from)}${facts.from.slice(0, 4) === facts.to.slice(0, 4) ? "" : ` ${facts.from.slice(0, 4)}`}`;
 
+  const pageHead = head(f, today, now, true, facts);
   return {
-    ...head(f, today, now, true, facts),
+    ...pageHead,
+    notes: [
+      ...pageHead.notes,
+      ...(guideUnread
+        ? [
+            `The ${GUIDE_PRODUCT_NAME.toLowerCase()}'s sales could not be read just now: Revenue leaves them out.`,
+          ]
+        : []),
+    ],
     launched: on,
     tiles,
     funnels,

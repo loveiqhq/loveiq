@@ -7,9 +7,9 @@ import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_CREDIT_CENTS } from "@features/report/logic/initialUnlock";
 import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
 import { QUESTIONS_ASKED } from "@features/report/logic/reportFacts";
-import { EMAIL_IMAGES, buttonWidth } from "../emails/kit";
+import { EMAIL_IMAGES, buttonWidth, steps } from "../emails/kit";
 import { CHAPTER_COUNT, PART_COUNT, initialReportMap } from "../emails/chapters";
-import { CREDIT, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
+import { CREDIT, GUARANTEE_DAYS, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
 import {
   giftEmail,
   giftUnopenedEmail,
@@ -33,7 +33,8 @@ import {
   surveyWaitingEmail,
 } from "../emails/pay-to-start";
 import { surveyPausedEmail, surveyStillSavedEmail } from "../emails/survey-reminders";
-import { TRIALS, withTrialNotice } from "../../../scripts/email-trials";
+import { fromAddress } from "@shared/emails/mailer";
+import { TRIALS, trialFrom, withTrialNotice } from "../../../scripts/email-trials";
 
 const SITE = "https://www.loveiq.org";
 const REPORT = `${SITE}/report/tok_abc?from=email&utm_source=email&utm_medium=report&utm_campaign=report_ready`;
@@ -465,6 +466,7 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       "C2",
       "C3",
       "C4",
+      "NL4",
     ]);
     for (const [i, t] of TRIALS.entries()) {
       const out = withTrialNotice(t, t.build(), i + 1, TRIALS.length);
@@ -472,6 +474,41 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       expect(out.html).toContain(`Trial ${i + 1}/${TRIALS.length}`);
       expect(out.html).not.toContain("<!-- loveiq:card-top -->");
       expect(out.text.startsWith("TRIAL ")).toBe(true);
+    }
+  });
+
+  // Newsletter email 4 (Mark's review, 7 Dec 2026): its trial goes as readers get it, from
+  // "Marcus at LoveIQ", and its button opens the guide's landing page on staging until it's live.
+  it("sends newsletter email 4 from Marcus, its button on the guide's landing page", () => {
+    const nl4 = TRIALS.find((t) => t.key === "nl4");
+    expect(nl4).toBeDefined();
+    const out = withTrialNotice(nl4!, nl4!.build(), 1, 1);
+    expect(trialFrom(nl4!)).toMatch(/^Marcus at LoveIQ <[^\s<>@]+@[^\s<>@]+>$/);
+    expect(out.subject).toBe(
+      "[Trial NL4] You said you want more body confidence. So we built you a guide."
+    );
+    const note =
+      "Sample data (Alex). The button opens the guide’s landing page on staging until it goes live.";
+    expect(out.html).toContain(note);
+    expect(out.text).toContain(note);
+    expect(out.html).toContain(
+      'href="https://staging.loveiq.org/guides/body-confidence?utm_source=email&amp;utm_medium=newsletter&amp;utm_campaign=nl_loveiq_4&amp;utm_content=main"'
+    );
+    // Mark, 8 Dec 2026: it goes once, apart from the series (features/newsletter/server/one-off.ts).
+    const when =
+      "Once, apart from the newsletter series: to everyone whose newest test picked “Feeling more confident in my own body”. Newsletter readers see this footer; everyone else gets only the unsubscribe link.";
+    expect(out.text).toContain(`\n${when}\n`);
+    expect(out.html).not.toContain("Tuesday");
+  });
+
+  it("keeps every journey email's trial on the usual sender and notice", () => {
+    for (const t of TRIALS.filter((t) => t.key !== "nl4")) {
+      expect(trialFrom(t), t.key).toBe(fromAddress());
+      const out = withTrialNotice(t, t.build(), 1, 1);
+      expect(out.html, t.key).toContain(
+        "Sample data (Alex). Buttons open sample links, not a real report."
+      );
+      expect(out.text, t.key).toContain("Sample data (Alex). Links are sample links.");
     }
   });
 });
@@ -528,4 +565,112 @@ describe("the calls on Mark's open questions (17 Nov)", () => {
       expect(email.html).toContain("Invite a friend&nbsp;&rarr;");
     }
   );
+});
+
+describe("the step list's circles (Mark, 7 Dec 2026)", () => {
+  it("draws each disc in a table of its own, so a step's text can't stretch it into an oval", () => {
+    const html = steps([
+      { state: "done", title: "Take the test", detail: "Done." },
+      { state: "next", title: "Open your report", detail: "Two lines of text on a phone." },
+      { state: "todo", title: "Unlock the full report", detail: "All chapters." },
+    ]);
+    const discs = [
+      ...html.matchAll(
+        /<td width="36" style="width:36px; vertical-align:middle;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="[^"]*">([^<]*)<\/td><\/tr><\/table><\/td>/g
+      ),
+    ].map((m) => m[1]);
+    expect(discs).toEqual(["&#10003;", "2", "3"]);
+  });
+});
+
+// Choose your price for everyone (#967): while report_gate_choose_price is on, the gate sells no
+// EUR 1.99, so the emails before a purchase name none, in the wording decided on 9 Dec 2026. Off,
+// each is today's, word for word.
+describe("while Choose your price is on", () => {
+  const paused = {
+    firstName: "alex",
+    answered: 37,
+    resumeUrl: RESUME,
+    siteUrl: SITE,
+    unsubscribeUrl: UNSUB,
+  };
+  const gift = { ...reader, answeredYesterday: true, surveyMinutes: 14 };
+  const chosen = {
+    I1: reportReadyEmail({ ...reader, choosePrice: true }),
+    I2: whatPriceOpensEmail({ ...reader, choosePrice: true }),
+    I3: giftEmail({ ...gift, choosePrice: true }),
+    R1: surveyPausedEmail({ ...paused, choosePrice: true }),
+  };
+
+  it.each(Object.entries(chosen))("%s names no €1.99 anywhere", (_name, email) => {
+    for (const part of [email.subject, email.html, email.text]) expect(part).not.toContain("1.99");
+  });
+
+  it("I1: the reader chooses what the Core Archetype costs; the credit stays", () => {
+    const { subject, html, text } = chosen.I1;
+    expect(subject).toBe("Alex, your Core Archetype is ready");
+    expect(html).toContain(`You choose what it costs, with ${CREDIT} off the full report.`);
+    expect(html).toContain(
+      `You choose what your Core Archetype costs, paid once. Once unlocked, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`
+    );
+    expect(html).toContain(
+      `A price you choose, paid once &middot; ${GUARANTEE_DAYS}-day money-back guarantee`
+    );
+    expect(html).toContain("A price you choose, with a preview of every chapter");
+    expect(text).toContain(
+      `You choose what your Core Archetype costs, paid once. It comes with ${CREDIT} off the full report.`
+    );
+    expect(text).toContain(
+      `Open my Core Archetype (a price you choose, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+    expect(text).toContain(
+      "3. Open your Core Archetype (next): a price you choose, with a preview of every chapter"
+    );
+  });
+
+  it("I2: what the Core Archetype opens, at a price the reader chooses", () => {
+    const { subject, html, text } = chosen.I2;
+    expect(subject).toBe("Here’s what your Core Archetype opens for you");
+    expect(text.startsWith("Here’s what your Core Archetype opens for you\n")).toBe(true);
+    expect(html).toContain("You can open both at a price you choose.");
+    expect(html).toContain("Open my Core Archetype&nbsp;&rarr;");
+    expect(html).toContain(">Included</span>");
+    expect(html).toContain("With your Core Archetype, read these chapters in full.");
+    expect(html).toContain("The featured chapters open partly.");
+    expect(html).toContain(
+      `Every other chapter shows what it covers. Unlock them later with ${CREDIT} off.`
+    );
+    expect(text).toContain("You can open both at a price you choose.");
+    expect(text).toContain(
+      `Open my Core Archetype (a price you choose, paid once, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+  });
+
+  it("I3: the gift is free, worth no price; R1: its third step is I1's", () => {
+    const unlocked =
+      "unlocked your Initial Report for you, for free, including your Core Archetype. No payment, no catch.";
+    expect(chosen.I3.html).toContain(`So we’ve ${unlocked}`);
+    expect(chosen.I3.text).toContain(`So we've ${unlocked}`);
+    expect(chosen.R1.html).toContain("A price you choose, with a preview of every chapter");
+    expect(chosen.R1.text).toContain(
+      "3. Open your Core Archetype: a price you choose, with a preview of every chapter"
+    );
+  });
+
+  it("off, each is today's email, word for word", () => {
+    expect(reportReadyEmail({ ...reader, choosePrice: false })).toEqual(ALL.I1.email);
+    expect(whatPriceOpensEmail({ ...reader, choosePrice: false })).toEqual(ALL.I2.email);
+    expect(giftEmail({ ...gift, choosePrice: false })).toEqual(ALL.I3.email);
+    expect(surveyPausedEmail({ ...paused, choosePrice: false })).toEqual(ALL.R1.email);
+    expect(ALL.I1.email.html).toContain(
+      `It opens for ${PRICE}, with ${CREDIT} off the full report.`
+    );
+    expect(ALL.I1.email.text).toContain(
+      `Open my Core Archetype (${PRICE}, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+    expect(ALL.I2.email.subject).toBe(`Here’s what ${PRICE} opens for you`);
+    expect(ALL.I2.email.html).toContain(`Open my Core Archetype for ${PRICE}&nbsp;&rarr;`);
+    expect(ALL.I2.email.html).toContain(`With ${PRICE}, read these chapters in full.`);
+    expect(ALL.I3.email.text).toContain(`(worth ${PRICE})`);
+  });
 });

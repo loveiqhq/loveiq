@@ -52,9 +52,13 @@ import {
   isInInitialGateCohort,
   joinInitialGateCohort,
 } from "@features/report/server/initialGateState";
-import { gatePriceArmFor, gateRevealArmFor } from "@features/report/server/gateRevealSwitch";
+import {
+  gatePickerArmFor,
+  gateRevealArmFor,
+  isGatePriceEnabled,
+} from "@features/report/server/gateRevealSwitch";
 import { GATE_REVEAL_ARM_KEY, type GateRevealArm } from "@shared/experiments/gateRevealArm";
-import type { GatePriceArm } from "@shared/experiments/gatePriceArm";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import { surveyAnswersSchema } from "@features/survey/server/answersSchema";
 import { expertTalkRequestOf, postExpertTalkRequest } from "@features/survey/server/expertTalkPost";
@@ -92,16 +96,15 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
 
 /**
  * The half the pre-report wizard's map names the EUR 1.99 page's offer by (the reply's
- * `initialGateArm`): Mark's 50/50's own half; in the price test that replaced it, today's page
- * (`fixed`) as that 50/50's `control`, its EUR 1.99, and nothing for the half that chooses its
- * price, whose map then names no price at all (offerForGateArm's "today").
+ * `initialGateArm`): Mark's 50/50's own half. While Choose your price replaces that page (the
+ * picker test, either half), nothing: every reader chooses their price, so the map names none
+ * (offerForGateArm's "today").
  */
 function wizardGateArm(
   revealArm: GateRevealArm | null,
-  priceArm: GatePriceArm | null
+  pickerArm: GatePickerArm | null
 ): GateRevealArm | null {
-  if (priceArm) return priceArm === "fixed" ? "control" : null;
-  return revealArm;
+  return pickerArm ? null : revealArm;
 }
 
 // eslint-disable-next-line no-secrets/no-secrets
@@ -240,21 +243,19 @@ async function replyWithExistingSubmission(
     scheduleAfterResponse("pts-claim-report", () => reportClaimProblem(claim, existing.id));
   }
   const gated = await isInInitialGateCohort(existing.id);
-  const [revealArm, priceArm] =
+  const [revealArm, pickerArm] =
     gated && !prepaidToken
-      ? await Promise.all([gateRevealArmFor(sessionId), gatePriceArmFor(sessionId)])
+      ? await Promise.all([gateRevealArmFor(sessionId), gatePickerArmFor(sessionId)])
       : [null, null];
-  const wizardArm = wizardGateArm(revealArm, priceArm);
+  const wizardArm = wizardGateArm(revealArm, pickerArm);
   const response = NextResponse.json(
     {
       success: true,
       submissionId: existing.id,
       ...(reportToken ? { reportToken } : {}),
       ...(claim ? claimResponseFields(claim) : {}),
-      // No price for the half that chooses its own.
-      ...(gated && priceArm !== "choose"
-        ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS }
-        : {}),
+      // No price while Choose your price runs: every reader chooses their own.
+      ...(gated && !pickerArm ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS } : {}),
       ...(wizardArm ? { initialGateArm: wizardArm } : {}),
     },
     { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
@@ -612,12 +613,13 @@ export async function POST(request: Request) {
    * Mark's 50/50 of his new EUR 1.99 page (gateRevealArm.ts), while its switch is on: from the
    * same session id, so it is the half the browser's sheets followed and the report's gate will
    * follow. A buyer who paid before the survey meets no EUR 1.99 page, so is in neither half.
-   * The price test that replaced it (gatePriceArm.ts) by the same rules, from the same session:
-   * while it runs the 50/50 gives no half, and its own (`fixed`, `choose`) is stamped instead.
+   * Choose your price's picker test that replaced it (gatePriceArm.ts) by the same rules, from
+   * the same session: while it runs the 50/50 gives no half, and its own (`choose_199`,
+   * `choose_399`) is stamped instead.
    */
-  const [gateRevealArm, gatePriceArm] =
+  const [gateRevealArm, gatePickerArm] =
     sessionId && !prepaidToken
-      ? await Promise.all([gateRevealArmFor(sessionId), gatePriceArmFor(sessionId)])
+      ? await Promise.all([gateRevealArmFor(sessionId), gatePickerArmFor(sessionId)])
       : [null, null];
 
   let mergedUtmTracker = await stampLandingArm(utmTracker, { arm: !prepaidToken });
@@ -693,12 +695,12 @@ export async function POST(request: Request) {
     // session id: our survey always sends one, so we can't say what such a caller saw.
     sessionId && !prepaidToken ? EMAIL_QUESTION_WINNER : null
   );
-  // Mark's 50/50, by the same rules: derived, never claimed, never starting a tracker. The price
-  // test's half under the same key, so the tracker gains no key the sparklines don't know.
+  // Mark's 50/50, by the same rules: derived, never claimed, never starting a tracker. The
+  // picker test's half under the same key, so the tracker gains no key the sparklines don't know.
   mergedUtmTracker = mergeTrackerArm(
     mergedUtmTracker,
     GATE_REVEAL_ARM_KEY,
-    gatePriceArm ?? gateRevealArm
+    gatePickerArm ?? gateRevealArm
   );
 
   if (website) {
@@ -940,7 +942,8 @@ export async function POST(request: Request) {
       const unlockedFull = claim?.outcome === "unlocked" && !unlockedInitial;
       /**
        * The reworked emails (features/email-journeys), each behind its switch: I1 for a reader
-       * the EUR 1.99 gate will stop (it names the price), U1 and C1 for a pay-to-start buyer
+       * the EUR 1.99 gate will stop (it names the price, or none while Choose your price is on, by
+       * the switch the gate reads), U1 and C1 for a pay-to-start buyer
        * whose report opened. With the switch on there is one email, not the A/B pair, and it
        * carries the `stage` and `sub` tags, so its delivery, opens and clicks are kept per reader.
        */
@@ -975,7 +978,7 @@ export async function POST(request: Request) {
           : redesign === EMAIL_STAGES.c1
             ? fullUnlockedEmail({ ...redesignParams, shareUrl: withShareOpen(reportUrl) })
             : redesign === EMAIL_STAGES.i1
-              ? reportReadyEmail(redesignParams)
+              ? reportReadyEmail({ ...redesignParams, choosePrice: await isGatePriceEnabled() })
               : claim?.outcome === "unlocked"
                 ? unlockedInitial
                   ? initialUnlockEmail({
@@ -1088,16 +1091,14 @@ export async function POST(request: Request) {
         // route tells it, to a reader allowed to see it.
         // Pay to start: whether the report is unlocked, and the wizard its offer shows.
         ...(claim ? claimResponseFields(claim) : {}),
-        // The EUR 1.99 gate will stop this reader: the pre-report map names its price. Not for
-        // the price test's half that chooses its own.
-        ...(gated && gatePriceArm !== "choose"
-          ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS }
-          : {}),
+        // The EUR 1.99 gate will stop this reader: the pre-report map names its price. Not while
+        // Choose your price runs: every reader chooses their own.
+        ...(gated && !gatePickerArm ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS } : {}),
         // Which half of Mark's 50/50 that gate is: his new page, or today's. The wizard's map
-        // names that page's offer, as the survey's sheets did (Mark, 13 and 16 Nov); in the
-        // price test, today's page's EUR 1.99, or no price for the other half (wizardGateArm).
-        ...(gated && wizardGateArm(gateRevealArm, gatePriceArm)
-          ? { initialGateArm: wizardGateArm(gateRevealArm, gatePriceArm) }
+        // names that page's offer, as the survey's sheets did (Mark, 13 and 16 Nov); with a
+        // picker, no price at all (wizardGateArm).
+        ...(gated && wizardGateArm(gateRevealArm, gatePickerArm)
+          ? { initialGateArm: wizardGateArm(gateRevealArm, gatePickerArm) }
           : {}),
       },
       {

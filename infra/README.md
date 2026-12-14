@@ -37,8 +37,9 @@ Logs: Vector on each host ships every container's output to CloudWatch Logs, gro
 `/loveiq/<stage>/app` (30 days, one stream per service). Read them with
 `aws logs tail /loveiq/prod/app --follow` or CloudWatch Logs Insights.
 
-Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Caddy on the host (only
-CloudFront's address ranges, and only with the `X-Origin-Verify` header) → Next.js. Static
+Request path: viewer → CloudFront (TLS, WAF, host allow-list) → Origin Shield in Frankfurt
+(one layer next to the host, so distant edges don't reopen connections to it) → Caddy on the host
+(only CloudFront's address ranges, and only with the `X-Origin-Verify` header) → Next.js. Static
 `/_next/static` files come from S3. `/relay/*` goes
 straight to PostHog EU.
 

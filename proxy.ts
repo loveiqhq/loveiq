@@ -250,8 +250,54 @@ export function shouldCountSurveyView(request: NextRequest): boolean {
 }
 
 /**
+ * WebKit before 16.4: the one engine still met that sends no fetch metadata (`sec-fetch-dest`),
+ * so its page load is read from its Accept header instead and old iPhones still count (8 of
+ * PostHog's 3,126 sessions in the 30 days to 13 Dec 2026). On an iPhone or iPad every browser is
+ * WebKit, whatever it calls itself (Chrome, Edge, Firefox, and the apps' own views: Instagram,
+ * Facebook, TikTok, which name no Safari), so its iOS version decides. Elsewhere only Safari is.
+ */
+function isWebKitBefore164(ua: string): boolean {
+  if (/\((?:iPhone|iPad|iPod);/.test(ua)) {
+    const ios = / OS (\d+)_(\d+)/.exec(ua);
+    return ios !== null && Number(ios[1]) * 100 + Number(ios[2]) < 1604;
+  }
+  if (/Chrome|CriOS|FxiOS|EdgiOS|Edg/.test(ua)) return false;
+  const v = /Version\/(\d+)\.?(\d*).*Safari/.exec(ua);
+  return v !== null && Number(v[1]) * 100 + Number(v[2]) < 1604;
+}
+
+/**
+ * Our redirect domains, prod's `redirectDomains` in infra/lib/config.ts (the app's build can't
+ * import that CommonJS package; a test holds the two lists equal). They answer every request
+ * with a 308 to www and show no page, so no browser names one as its referrer: a request that
+ * does is a script that followed the redirect with a Referer of its own. From 4 Dec 2026, when
+ * the visit log began keeping the referrer, such fetches wrote 35 to 294 visits a day, at every
+ * hour; PostHog saw none of them. Exported for unit testing.
+ */
+export const REDIRECT_DOMAINS: ReadonlySet<string> = new Set([
+  "loveiq.org",
+  "loveiq.de",
+  "www.loveiq.de",
+  "myloveiq.org",
+  "www.myloveiq.org",
+  "tryloveiq.com",
+  "www.tryloveiq.com",
+  "loveiqreport.com",
+  "www.loveiqreport.com",
+]);
+
+function refererHost(request: NextRequest): string {
+  try {
+    return new URL(request.headers.get("referer") ?? "").hostname;
+  } catch {
+    return "";
+  }
+}
+
+/**
  * True when this request is a real, countable page view for the daily
- * unique-visit metric: a top-level document GET on a public page, not a bot, not
+ * unique-visit metric: a browser's own load of a public page (13 Dec 2026: not a scanner's
+ * fetch, a file's, or one from our redirect domains), not a bot, not
  * `/api|/admin|/jarvis|/login|/_next`. (Next's prefetches stop before this in the proxy,
  * isNextPrefetch; `sec-purpose` is belt-and-suspenders.) Exported for unit testing.
  */
@@ -268,19 +314,30 @@ export function shouldCountVisit(request: NextRequest): boolean {
     // Pay to start's email link: a route that answers with a redirect and renders no page,
     // so no visit row is written for it (the layout writes them), yet counting it would set
     // the day's visit cookie and the page it leads to would not count either.
-    path === PAY_TO_START_CONTINUE_PATH
+    path === PAY_TO_START_CONTINUE_PATH ||
+    // A file, not a page: no page's path holds a dot, but a scanner's probes do (/.env,
+    // /wp-login.php) and so do our own files (/sitemap.xml). A scanner keeps no cookie, so each
+    // of its fetches was a visit.
+    path.includes(".")
   ) {
     return false;
   }
   if (request.headers.get("sec-purpose")?.includes("prefetch")) return false;
+  const ua = request.headers.get("user-agent") || "";
   const dest = request.headers.get("sec-fetch-dest");
-  const accept = request.headers.get("accept") || "";
-  const isDocument = dest === "document" || (dest === null && accept.includes("text/html"));
+  // A browser names its own page load (sec-fetch-dest: document); only WebKit before 16.4
+  // can't, so its Accept header stands in. A script that merely asks for HTML is no visitor.
+  const isDocument =
+    dest === "document" ||
+    (dest === null &&
+      isWebKitBefore164(ua) &&
+      (request.headers.get("accept") || "").includes("text/html"));
   if (!isDocument) return false;
   // Our own site checks are not visitors (shared/http/probe-cookie.ts): they open the
   // landing page and the survey on several devices a day, and every open wrote a visit.
   if (isProbeRequest(request.headers.get("cookie"))) return false;
-  return !LANDING_BOT_UA_REGEX.test(request.headers.get("user-agent") || "");
+  if (REDIRECT_DOMAINS.has(refererHost(request))) return false;
+  return !LANDING_BOT_UA_REGEX.test(ua);
 }
 
 // Visitor id cookie for top-of-funnel attribution. Stable per-browser UUID

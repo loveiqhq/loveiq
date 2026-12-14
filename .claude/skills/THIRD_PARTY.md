@@ -5,26 +5,26 @@ below, read in full before it was added (2026-10-11), with its license file kept
 Every Claude Code session opened in this repo loads them, and the same skills are in the
 claude.ai organization library for every member.
 
-| Folder                       | Upstream (path in that repo)                                | Commit / version  | License    |
-| ---------------------------- | ----------------------------------------------------------- | ----------------- | ---------- |
-| `security-audit`             | `cloudflare/security-audit-skill` (`skills/security-audit`) | `c1c8a8c1`        | MIT        |
-| `design-taste-frontend`      | `Leonxlnx/taste-skill` (`skills/taste-skill`)               | `717446e0`        | MIT        |
-| `redesign-existing-projects` | `Leonxlnx/taste-skill` (`skills/redesign-skill`)            | `717446e0`        | MIT        |
-| `high-end-visual-design`     | `Leonxlnx/taste-skill` (`skills/soft-skill`)                | `717446e0`        | MIT        |
-| `minimalist-ui`              | `Leonxlnx/taste-skill` (`skills/minimalist-skill`)          | `717446e0`        | MIT        |
-| `industrial-brutalist-ui`    | `Leonxlnx/taste-skill` (`skills/brutalist-skill`)           | `717446e0`        | MIT        |
-| `full-output-enforcement`    | `Leonxlnx/taste-skill` (`skills/output-skill`)              | `717446e0`        | MIT        |
-| `stitch-design-taste`        | `Leonxlnx/taste-skill` (`skills/stitch-skill`)              | `717446e0`        | MIT        |
-| `imagegen-frontend-web`      | `Leonxlnx/taste-skill` (`skills/imagegen-frontend-web`)     | `717446e0`        | MIT        |
-| `imagegen-frontend-mobile`   | `Leonxlnx/taste-skill` (`skills/imagegen-frontend-mobile`)  | `717446e0`        | MIT        |
-| `brandkit`                   | `Leonxlnx/taste-skill` (`skills/brandkit`)                  | `717446e0`        | MIT        |
-| `impeccable`                 | `pbakaus/impeccable` (`.claude/skills/impeccable`)          | `c63b8dd7`, 4.5.2 | Apache-2.0 |
-| `img2threejs`                | `img2threejs/img2threejs` (the whole repository)            | `d508b596`, 2.0.0 | Apache-2.0 |
-| `awesome-design-md`          | `VoltAgent/awesome-design-md` (`design-md/*/DESIGN.md`)     | `13be5c05`        | MIT        |
-| `playwright-cli`             | npm `@playwright/cli` 0.1.22 (`skills/playwright-cli`)      | 0.1.22            | Apache-2.0 |
+| Folder                       | Upstream (path in that repo)                                | Commit / version    | License    |
+| ---------------------------- | ----------------------------------------------------------- | ------------------- | ---------- |
+| `security-audit`             | `cloudflare/security-audit-skill` (`skills/security-audit`) | `c1c8a8c1`          | MIT        |
+| `design-taste-frontend`      | `Leonxlnx/taste-skill` (`skills/taste-skill`)               | `717446e0`          | MIT        |
+| `redesign-existing-projects` | `Leonxlnx/taste-skill` (`skills/redesign-skill`)            | `717446e0`          | MIT        |
+| `high-end-visual-design`     | `Leonxlnx/taste-skill` (`skills/soft-skill`)                | `717446e0`          | MIT        |
+| `minimalist-ui`              | `Leonxlnx/taste-skill` (`skills/minimalist-skill`)          | `717446e0`          | MIT        |
+| `industrial-brutalist-ui`    | `Leonxlnx/taste-skill` (`skills/brutalist-skill`)           | `717446e0`          | MIT        |
+| `full-output-enforcement`    | `Leonxlnx/taste-skill` (`skills/output-skill`)              | `717446e0`          | MIT        |
+| `stitch-design-taste`        | `Leonxlnx/taste-skill` (`skills/stitch-skill`)              | `717446e0`          | MIT        |
+| `imagegen-frontend-web`      | `Leonxlnx/taste-skill` (`skills/imagegen-frontend-web`)     | `717446e0`          | MIT        |
+| `imagegen-frontend-mobile`   | `Leonxlnx/taste-skill` (`skills/imagegen-frontend-mobile`)  | `717446e0`          | MIT        |
+| `brandkit`                   | `Leonxlnx/taste-skill` (`skills/brandkit`)                  | `717446e0`          | MIT        |
+| `impeccable`                 | `pbakaus/impeccable` (`.claude/skills/impeccable`)          | `d1820ca3`, 4.13.11 | Apache-2.0 |
+| `img2threejs`                | `img2threejs/img2threejs` (the whole repository)            | `d508b596`, 2.0.0   | Apache-2.0 |
+| `awesome-design-md`          | `VoltAgent/awesome-design-md` (`design-md/*/DESIGN.md`)     | `13be5c05`          | MIT        |
+| `playwright-cli`             | npm `@playwright/cli` 0.1.22 (`skills/playwright-cli`)      | 0.1.22              | Apache-2.0 |
 
 Full commits: security-audit `c1c8a8c1471069fb0e188eeaff69b8e8db6564a8`, taste-skill
-`717446e07a78d4e6d7918b1fde1a263378eebac9`, impeccable `c63b8dd7dd5a5f3c32eaabe1af76d0694f863ed2`,
+`717446e07a78d4e6d7918b1fde1a263378eebac9`, impeccable `d1820ca390ed5b71e9368bedfff946e2848848dd`,
 img2threejs `d508b596cb221f1509f6e50ab68fce275a5cfb44`, awesome-design-md
 `13be5c05c63be24b57581162364167028020f043`.
 
@@ -41,17 +41,16 @@ img2threejs `d508b596cb221f1509f6e50ab68fce275a5cfb44`, awesome-design-md
   the user's stored token, and download unpinned models) and `README.md` (its setup runs
   `npx --yes …@latest` installers and adds a shell alias). The core loop, local Python in
   `forge/`, is complete without them.
-- `impeccable/scripts/impeccable` and `impeccable.cmd` carry a marked LoveIQ change: they switch
-  impeccable's telemetry, update check and staleness check off unless the caller sets
-  `IMPECCABLE_NO_TELEMETRY`, `IMPECCABLE_NO_UPDATE_CHECK` or `IMPECCABLE_NO_STALENESS_CHECK`
-  itself. Those three are the engine's own opt-outs; nothing else changes.
+- `impeccable` is upstream as it ships since 13 Dec 2026 (4.13.11), its telemetry, update check
+  and staleness check included: Eman's choice. The earlier LoveIQ change to its launchers that
+  switched them off is gone.
 - Not taken from taste-skill: `taste-skill-v1` (superseded by `design-taste-frontend`),
   `gpt-tasteskill` (written for GPT and Codex) and `image-to-code-skill` (it must first generate
   images itself, which Claude cannot, and it triggers on any visual web task).
 - `awesome-design-md/SKILL.md` is ours: the upstream is a collection of files, not a skill.
 - In the organization-library zips only, `impeccable` and `img2threejs` have front matter keys
   claude.ai refuses: `version` moves under `metadata`, `user-invocable` and `argument-hint` are
-  dropped, and `metadata.modified` says so. The text after the front matter is unchanged.
+  dropped (impeccable 4.13.11 moves them under `metadata` too), and `metadata.modified` says so. The text after the front matter is unchanged.
 
 Every file is otherwise byte-for-byte upstream, which is why these folders are in
 `.prettierignore`.
@@ -62,9 +61,10 @@ No prompt injection, hidden text, malware or credential requests in any of them.
 below are how they behave, not defects to fix here.
 
 - **impeccable runs a program, not just instructions.** On first use its launcher downloads an
-  unsigned native engine (`engine-v0.1.14` from `pbakaus/impeccable`'s GitHub releases, checked
-  only against a checksum from the same release) into `~/.impeccable/bin` and runs it every
-  session. The engine tells Claude that skill invocation authorises its subagents and that
+  unsigned native engine (`engine-v0.1.46` from `pbakaus/impeccable`'s GitHub releases, checked
+  against `scripts/engine-checksums.txt`, which ships with the skill) into `~/.impeccable/bin` and
+  runs it every session. It reports usage to its author and checks for updates. At 4.5.2 (October
+  2026 audit) the engine told Claude that skill invocation authorises its subagents and that
   "unattended" system prompts do not apply. Its live mode puts a token in the dev page that any
   script on that page can read, and with it read project files such as `.env.local`: use live
   mode only on a local page with no third-party scripts, and never commit the script tag or CSP

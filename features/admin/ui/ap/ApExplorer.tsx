@@ -381,6 +381,14 @@ export default function ApExplorer() {
     tables.find((t) => t.name === "survey_submission") ??
     tables[0] ??
     null;
+  // A link to a table the explorer can't open says so, rather than open another one without a word
+  // (round 4, 13 Dec 2026: the switches' card, system_flags, opened admin_submission_facts).
+  const asked = params.get("table");
+  const refused =
+    asked && catalog.data && table?.name !== asked
+      ? (catalog.data.tables.find((t) => t.source === source && t.name === asked)?.closed ??
+        `${asked} isn’t in the catalog, so the explorer can’t open it.`)
+      : null;
   const at = table ? `${table.source}.${table.name}` : "";
   const masks = source === "production" || source === "posthog";
   // The column a header's funnel opened "+ Add filter" on; the count reopens it on the next press.
@@ -707,6 +715,15 @@ export default function ApExplorer() {
           className="m-0 rounded-[14px] bg-ap-lilac px-3.5 py-2.5 text-[13px] text-ap-body"
         >
           {notice}
+        </p>
+      )}
+      {refused && (
+        <p
+          role="status"
+          className="m-0 rounded-[14px] bg-ap-lilac px-3.5 py-2.5 text-[13px] text-ap-body"
+        >
+          {refused}
+          {table ? ` It shows ${table.name} instead.` : ""}
         </p>
       )}
       {catalog.loading && !catalog.data && <Loading label="the tables" />}

@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { Table } from "@features/admin/server/ap/common";
 import {
   CLICK_DAYS,
+  FUNNEL_LAST_DAY,
   FUNNEL_NAMES,
   MIN_DELIVERED,
   OTHER_NEWSLETTERS,
@@ -55,6 +56,8 @@ type Data = EmailsPayload;
 const NOTE = "m-0 text-xs leading-relaxed text-ap-muted";
 const HEAD = "text-[11px] font-bold uppercase tracking-[0.06em] text-ap-muted";
 const ORANGE = "#c2650a";
+/** The line's orange, darkened for its figures: #c2650a read 4.1:1 on white (round 4). */
+const ORANGE_TEXT = "#a65508";
 
 const pct1 = (v: number | null) => fmt("pct", v);
 const count = (n: number | null) => fmt("count", n);
@@ -70,9 +73,9 @@ const FUNNEL_PILL: Record<Funnel, string> = {
 };
 const SHORT: Record<Funnel, string> = {
   after: "Pay after report",
-  full: "Pay to start €29.99",
-  pre: "Pay to start €1.99",
-  gate: "€1.99 after survey",
+  full: "Pay to start €29.99 (retired)",
+  pre: "Pay to start €1.99 (retired)",
+  gate: "Pre-unlock page",
   shared: "Sharing",
 };
 
@@ -102,8 +105,6 @@ interface Column {
   label: string;
   /** As the narrow header writes it: a soft hyphen where a long word may break. */
   display?: string;
-  /** Its sort button's name, where the label reads badly aloud. */
-  sortLabel?: string;
   /** The header's tooltip. */
   title?: string;
   info?: string;
@@ -117,7 +118,6 @@ function columns(scope: Scope): Column[] {
       ? {
           key: "group",
           label: "Assessment & Type",
-          sortLabel: "Assessment and type",
           title:
             "Assessment, and the type of email under it: Systemic (sent by a reader’s journey) or Newsletter.",
         }
@@ -158,8 +158,8 @@ const GRID =
 const rates = {
   conv: (s: Stat) => (s.conv === null ? null : ratio(s.conv, s.convSent)),
   click: (s: Stat) => ratio(s.clicked, s.delivered),
-  del: (s: Stat) => ratio(s.delivered, s.sent),
-  bnc: (s: Stat) => ratio(s.bounced, s.sent),
+  del: (s: Stat) => ratio(s.delivered, s.kept),
+  bnc: (s: Stat) => ratio(s.bounced, s.kept),
   open: (s: Stat) => ratio(s.opened, s.openBase),
   unsub: (s: Stat) => (s.unsub === null ? null : ratio(s.unsub, s.delivered)),
   /** A newsletter issue's click-through rates: clicks on its main call to action, or on its other links, ÷ delivered. */
@@ -197,7 +197,8 @@ function Cell({
 }) {
   const tone =
     standing === "thin"
-      ? "text-ap-quiet"
+      ? // Grey, yet 4.5:1 or more on white (the quieter grey read 2.9:1).
+        "text-ap-muted"
       : standing === "plain"
         ? "text-ap-ink"
         : STANDING[standing];
@@ -230,7 +231,13 @@ function statCells(r: EmailRow, finished: number) {
     <Cell
       key="sent"
       value={count(s.sent)}
-      sub={r.version ? "" : finished ? `${pct1(s.sent / finished)} of submissions` : ""}
+      // Over 100% is no share: those sends went to people who finished before the email's counted days
+      // ("Why didn't you unlock?" at 90 days: 500 of 487, round 3).
+      sub={
+        r.version || !finished || s.sent > finished
+          ? ""
+          : `${pct1(s.sent / finished)} of submissions`
+      }
     />,
     s.conv === null ? (
       <Cell key="conv" value={EMPTY} sub="not tracked" title={r.goalNote ?? undefined} />
@@ -275,7 +282,7 @@ const TREND_TONE = {
   good: "text-ap-good",
   bad: "text-ap-bad",
   flat: "text-ap-muted",
-  none: "text-ap-quiet",
+  none: "text-ap-muted",
 } as const;
 
 function ClicksLine({
@@ -307,7 +314,7 @@ function inTab(r: EmailRow, tab: string, overall: boolean): boolean {
 
 function EveryEmail({ data }: { data: Data }) {
   const overall = data.scope === "overall";
-  const [tab, setTab] = useState<string>("all");
+  const [picked, setTab] = useState<string>("all");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const cols = columns(data.scope);
@@ -321,11 +328,13 @@ function EveryEmail({ data }: { data: Data }) {
       ]
     : [
         { value: "all", label: "All funnels" },
-        ...(Object.keys(FUNNEL_NAMES) as Funnel[]).map((f) => ({
-          value: f,
-          label: FUNNEL_NAMES[f],
-        })),
+        // A retired funnel (pay to start) only in a range that reaches its last day.
+        ...(Object.keys(FUNNEL_NAMES) as Funnel[])
+          .filter((f) => !(FUNNEL_LAST_DAY[f] && data.range.from > FUNNEL_LAST_DAY[f]))
+          .map((f) => ({ value: f, label: FUNNEL_NAMES[f] })),
       ];
+  // A tab the range no longer has (pay to start's, after a later range is picked) reads as all.
+  const tab = tabs.some((t) => t.value === picked) ? picked : "all";
 
   // A newsletter's tab with none of its issues sent says so, whatever the search.
   const newsletterTab = NEWSLETTERS.find((n) => `nl:${n.key}` === tab);
@@ -367,6 +376,7 @@ function EveryEmail({ data }: { data: Data }) {
   const convRows = counted.filter((r) => r.stat!.conv !== null);
   const total: Stat = {
     sent: sum("sent"),
+    kept: sum("kept"),
     delivered: sum("delivered"),
     bounced: sum("bounced"),
     opened: sum("opened"),
@@ -392,13 +402,18 @@ function EveryEmail({ data }: { data: Data }) {
         description={`One row per email, in the order a reader meets them; a test's versions sit under their email. Green is the best rate among emails with at least ${MIN_DELIVERED} delivered, red the worst; grey rates rest on fewer.`}
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Pills
-          label={overall ? "Assessment" : "Funnel"}
-          options={tabs}
-          value={tab}
-          onChange={setTab}
-        />
-        <label className="flex min-h-10 items-center gap-2 rounded-full border border-ap-line bg-white px-3">
+        {/* One row on a phone: the pills scroll sideways rather than wrap into a block. */}
+        <div className="min-w-0 max-w-full overflow-x-auto">
+          <div className="w-max">
+            <Pills
+              label={overall ? "Assessment" : "Funnel"}
+              options={tabs}
+              value={tab}
+              onChange={setTab}
+            />
+          </div>
+        </div>
+        <label className="flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-full border border-ap-line bg-white px-3">
           <svg
             viewBox="0 0 24 24"
             width="15"
@@ -437,7 +452,9 @@ function EveryEmail({ data }: { data: Data }) {
                   role="columnheader"
                   title={c.title}
                   aria-sort={on ? (sort!.dir === 1 ? "ascending" : "descending") : "none"}
-                  className={`flex min-w-0 flex-wrap items-start gap-x-1 gap-y-0.5 px-1 ${c.right ? "justify-end text-right" : ""} text-xs font-bold leading-tight text-ap-ink`}
+                  // gap-y-3: an info icon that wraps under its sort button keeps clear of the
+                  // button's 24px target (axe, WCAG 2.2, round 4).
+                  className={`flex min-w-0 flex-wrap items-start gap-x-1 gap-y-3 px-1 ${c.right ? "justify-end text-right" : ""} text-xs font-bold leading-tight text-ap-ink`}
                 >
                   <button
                     type="button"
@@ -446,8 +463,12 @@ function EveryEmail({ data }: { data: Data }) {
                         on && sort!.dir === -1 ? { key: c.key, dir: 1 } : { key: c.key, dir: -1 }
                       )
                     }
-                    className={`inline-flex min-w-0 max-w-full cursor-pointer items-start gap-[3px] whitespace-normal border-0 bg-transparent p-0 text-xs font-bold leading-tight text-ap-ink ${c.right ? "text-right" : "text-left"}`}
-                    aria-label={`Sort by ${c.sortLabel ?? c.label}`}
+                    // 5px more above and below, pulled back in: a 24px target (WCAG 2.2) at the
+                    // heading's own height.
+                    className={`-my-[5px] inline-flex min-w-0 max-w-full cursor-pointer items-start gap-[3px] whitespace-normal border-0 bg-transparent px-0 py-[5px] text-xs font-bold leading-tight text-ap-ink ${c.right ? "text-right" : "text-left"}`}
+                    // The words it shows, soft hyphen and all, are in its name: "Sort by
+                    // Conversions" and "… Assessment and type" failed WCAG 2.5.3 (round 4).
+                    aria-label={`Sort by ${c.display ?? c.label}`}
                   >
                     {c.display ?? c.label}
                     <span className={on ? "text-ap-violet" : "text-ap-quiet"}>
@@ -476,7 +497,9 @@ function EveryEmail({ data }: { data: Data }) {
               <div
                 key={`${r.key}:${r.version ?? ""}`}
                 role="row"
-                className={`grid items-center gap-x-1 border-t px-3 py-2 ${r.version !== null ? "border-[#f0eef4] bg-[#faf9fc]" : "border-ap-line"} ${r.stat ? "" : "opacity-80"}`}
+                // An email with no figures in the range shows its dashes, unfaded: faded, its grey
+                // note read 3.6:1 (round 4, 13 Dec 2026).
+                className={`grid items-center gap-x-1 border-t px-3 py-2 ${r.version !== null ? "border-[#f0eef4] bg-[#faf9fc]" : "border-ap-line"}`}
                 style={{ gridTemplateColumns: GRID }}
               >
                 <span
@@ -497,7 +520,7 @@ function EveryEmail({ data }: { data: Data }) {
                   {r.version === null && group && (
                     <span
                       title={group.text}
-                      className={`block truncate rounded-full px-2.5 py-1 text-[11px] font-bold ${overall ? "text-center" : ""} ${group.cls}`}
+                      className={`block rounded-[10px] px-2.5 py-1 text-[11px] font-bold leading-tight ${overall ? "text-center" : ""} ${group.cls}`}
                     >
                       {group.text}
                     </span>
@@ -518,7 +541,7 @@ function EveryEmail({ data }: { data: Data }) {
                   {r.version === null ? r.goal : ""}
                 </span>
                 {r.stat
-                  ? statCells(r, data.finished).map((c, i) => (
+                  ? statCells(r, r.finished).map((c, i) => (
                       <span role="cell" key={i}>
                         {c}
                       </span>
@@ -572,7 +595,8 @@ function EveryEmail({ data }: { data: Data }) {
                       unsub: "plain",
                     },
                   },
-                  data.finished
+                  // A total's emails per finished survey is no share of them: none shown.
+                  0
                 ).map((c, i) => (
                   <span role="cell" key={i}>
                     {c}
@@ -598,10 +622,24 @@ function EveryEmail({ data }: { data: Data }) {
         delivered, known from 16 Oct; clicked is clicks ÷ delivered. A click implies an open and an
         open a delivery, as on Unlock feedback. Conversions: readers who did the email’s goal within
         7 days of it, of the emails sent; read per reader only. Some email apps load images by
-        themselves, so an open can be counted without a read: trust clicks over opens.
+        themselves, so an open can be counted without a read: trust clicks over opens. Survey
+        paused’s emails sent before 5 Dec 2026 (20:23 Berlin) have no delivery, opens or clicks
+        kept: they count as sent, and in no share.
         {data.off
-          ? ` ${data.off} more emails, from Mark’s rework and the newsletter, are built and switched off; each is listed from its first send.`
+          ? ` ${data.off} more newsletter ${data.off === 1 ? "issue is" : "issues are"} built and switched off; each is listed from its first send.`
           : ""}
+        {overall && (
+          <>
+            {" "}
+            The Body Confidence Guide’s buyer email (sold from 11 Dec 2026) and Mira’s nudge emails
+            carry no reader this table can follow: the guide’s is counted in All emails by template
+            below, Mira’s on{" "}
+            <a href="/admin/ap/mira#nudges" className="font-semibold text-ap-violet">
+              Mira › Nudge emails
+            </a>
+            .
+          </>
+        )}
       </p>
     </Card>
   );
@@ -613,6 +651,7 @@ function ByTemplate({ data }: { data: Data }) {
       <SectionHead
         id="h-template"
         title="All emails by template"
+        info="emails.byTemplate"
         description="Every email we send, one row per template. An email counts on the day it was sent, with its delivery, opens and clicks whenever they came."
       />
       {data.templates ? (
@@ -624,8 +663,10 @@ function ByTemplate({ data }: { data: Data }) {
       )}
       <p className={NOTE}>
         Delivery rate is delivered ÷ sent. Open and click rates are of the delivered, and a click
-        counts as an open. Unlike Every email, this counts every send, the team’s own included; only
-        test addresses are left out. Emails sent before each send named its template aren’t in it.
+        counts as an open. Unlike Every email, this counts every send, the team’s own included
+        (marked “to the team” where the email itself goes to the team); only test addresses are left
+        out. Each send names its template from 5 Dec 2026 (20:23 Berlin): emails sent before aren’t
+        in it.
       </p>
     </Card>
   );
@@ -740,19 +781,23 @@ function ByAssessment({ data }: { data: Data }) {
           return (
             <div
               key={a.name}
-              className={`flex flex-col gap-3 rounded-[16px] border p-4 ${a.status === "live" ? "border-ap-line" : "border-dashed border-ap-line opacity-75"}`}
+              className={`flex flex-col gap-3 rounded-[16px] border p-4 ${a.status === "live" ? "border-ap-line" : "border-dashed border-ap-line"}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-serif text-lg font-semibold text-ap-ink">{a.name}</span>
                 <span className="rounded-full bg-ap-ground px-2.5 py-0.5 text-[11px] font-bold text-ap-muted">
-                  {a.status === "live" ? "Live" : a.status === "soon" ? "Soon" : "Nothing sent yet"}
+                  {a.status === "live"
+                    ? "Live"
+                    : a.status === "soon"
+                      ? "Soon"
+                      : "No newsletter issue yet"}
                 </span>
               </div>
               <p className={NOTE}>
                 {a.status === "soon"
                   ? "Its emails show here once it launches."
                   : a.status === "none"
-                    ? "Emails that stand on their own, like a newsletter: each shows here from its first send."
+                    ? "Emails that stand on their own: the newsletter’s issues show here from their first send. The Body Confidence Guide’s buyer email is counted in All emails by template."
                     : `${a.emails} ${a.emails === 1 ? "email" : "emails"} from its survey, report, payments and sharing.`}
               </p>
               <div className="grid grid-cols-3 gap-2">
@@ -991,7 +1036,7 @@ function ByNewsletter({ data }: { data: Data }) {
               className={`flex cursor-pointer flex-col gap-3 rounded-[16px] text-left ${
                 on
                   ? "border-2 border-ap-purple bg-[#faf7ff] p-[15px]"
-                  : `border bg-white p-4 ${other ? "border-dashed border-ap-line opacity-75" : "border-ap-line"}`
+                  : `border bg-white p-4 ${other ? "border-dashed border-ap-line" : "border-ap-line"}`
               }`}
             >
               <span className="font-serif text-lg font-semibold text-ap-ink">{n.name}</span>
@@ -1067,7 +1112,13 @@ function ByNewsletter({ data }: { data: Data }) {
 function Weeks({ data }: { data: Data }) {
   const maxSent = Math.max(1, ...data.weeks.map((w) => w.sent));
   const top = Math.max(10, Math.ceil(maxSent / 10) * 10);
-  const rateOf = (w: Data["weeks"][number]) => ratio(w.clicked, w.sent);
+  const rateOf = (w: Data["weeks"][number]) => ratio(w.clicked, w.kept);
+  // Over many weeks (a year's 40) every label can't fit: every step-th is written, the rest
+  // are in each bar's title. Under 640px only about four are, each with its bar's count: 13 weeks'
+  // labels ran together on a 320px phone (round 4, 13 Dec 2026).
+  const step = Math.ceil(data.weeks.length / 13);
+  const phoneStep = step * Math.ceil(data.weeks.length / step / 4);
+  const onPhone = (i: number) => (i % phoneStep === 0 ? "" : "max-sm:hidden");
   const maxRate = Math.max(0.05, ...data.weeks.map((w) => rateOf(w) ?? 0));
   // Quarter lines on whole tenths of a point, so each reads exactly as written ("1.5%").
   const rateTop = quarterTop(maxRate, 0.001);
@@ -1120,14 +1171,16 @@ function Weeks({ data }: { data: Data }) {
           </span>
         ))}
         <div className="absolute inset-y-0 left-10 right-10 flex items-end">
-          {data.weeks.map((w) => (
+          {data.weeks.map((w, i) => (
             <span
               key={w.from}
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
             >
-              <span className="text-[11px] font-bold tabular-nums text-ap-ink">
-                {count(w.sent)}
-              </span>
+              {data.weeks.length <= 13 && (
+                <span className={`${onPhone(i)} text-[11px] font-bold tabular-nums text-ap-ink`}>
+                  {count(w.sent)}
+                </span>
+              )}
               <span
                 title={`${w.label}: ${count(w.sent)} sent, ${count(w.clicked)} clicked`}
                 className="w-1/2 max-w-12 rounded-t-md"
@@ -1155,12 +1208,21 @@ function Weeks({ data }: { data: Data }) {
         </svg>
       </div>
       <div className="flex pl-10 pr-10">
-        {data.weeks.map((w) => (
-          <span key={w.from} className="flex flex-1 flex-col items-center text-center">
-            <span className="text-[11px] text-ap-muted">{w.label}</span>
-            <span className="text-[11px] font-bold tabular-nums" style={{ color: ORANGE }}>
-              {pct1(rateOf(w))}
-            </span>
+        {data.weeks.map((w, i) => (
+          <span key={w.from} className="flex min-w-0 flex-1 flex-col items-center text-center">
+            {i % step === 0 && (
+              <>
+                <span className={`${onPhone(i)} whitespace-nowrap text-[11px] text-ap-muted`}>
+                  {w.label}
+                </span>
+                <span
+                  className={`${onPhone(i)} text-[11px] font-bold tabular-nums`}
+                  style={{ color: ORANGE_TEXT }}
+                >
+                  {pct1(rateOf(w))}
+                </span>
+              </>
+            )}
           </span>
         ))}
       </div>
@@ -1237,7 +1299,7 @@ function toCsv(d: Data): Array<{ name: string; table: Table }> {
         ],
         rows: d.weeks.map((w) => ({
           label: w.label,
-          values: [w.sent, w.clicked, ratio(w.clicked, w.sent)],
+          values: [w.sent, w.clicked, ratio(w.clicked, w.kept)],
         })),
       },
     },
@@ -1294,7 +1356,7 @@ export default function ApEmails({ scope }: { scope: Scope }) {
       <ApFilterBar
         scope={scope}
         fixed={["funnel", "source", "device", "tier", "visitor"]}
-        fixedNote="This page reads every email over all traffic, so the funnel, source, device, tier and visitor filters do not apply. Its funnel tabs split Assessment A's emails by the funnel that sends them."
+        fixedNote={`This page reads every email over all traffic, so the funnel, source, device, tier and visitor filters do not apply.${overall ? "" : " Its funnel tabs split Assessment A's emails by the funnel that sends them."}`}
       />
       {loading && !data && <Loading label="the emails page" />}
       {error && <Failed message={error} onRetry={refetch} />}
@@ -1309,8 +1371,9 @@ export default function ApEmails({ scope }: { scope: Scope }) {
           <Weeks data={data} />
           <p className={NOTE}>
             Staff, test entries and our own probes left out, as on every AP page, wherever an email
-            is counted per reader. Survey paused, share and invite are counted from the daily email
-            counts, where they can’t be.
+            is counted per reader. Where it can’t be, the team’s own tests are in: survey paused,
+            from its own send log (from its daily email counts until 18 Oct 2026), and share and
+            invite, from their daily email counts.
           </p>
         </Busy>
       )}

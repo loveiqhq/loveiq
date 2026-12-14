@@ -444,6 +444,138 @@ describe("the short guide's records", () => {
 });
 
 /**
+ * The short guide for every run (Mark, 8 Dec 2026: "Ideally it is rolled out 100% to gather data
+ * faster"), behind its own switch (`guideForAll`: survey_guide_all, or `?guide=all` off
+ * production). It changes only the cards before the consent: a classic run sees the guide with the
+ * classic survey's 15 minutes and keeps today's consent and questions; a Survey 2.0 run is as it was.
+ */
+describe("the short guide for every run", () => {
+  const CLASSIC_AGE = "I confirm that I am 18 years of age or older.";
+  const lastRule = () =>
+    within(screen.getByRole("list")).getAllByRole("listitem").at(-1)?.textContent;
+
+  async function agreeOnConsent(user: ReturnType<typeof userEvent.setup>) {
+    const [age, data] = screen.getAllByRole("checkbox");
+    await user.click(age!);
+    await user.click(data!);
+    await user.click(screen.getByRole("button", { name: /i agree/i }));
+    return (await screen.findByTestId("survey-engine")).getAttribute("data-fresh-arm");
+  }
+
+  beforeEach(() => {
+    localStorage.removeItem(SURVEY_CONSENT_KEY);
+    __resetSurveyConsentForTests();
+  });
+
+  it("opens a classic run on the guide, not the intro, with the classic survey's 15 minutes", async () => {
+    render(<SurveyPage guideForAll />);
+
+    expect(await screen.findByRole("heading", { name: CARD_1 })).toBeInTheDocument();
+    expect(lastRule()).toBe(
+      "3Stay to the endIt takes about 15 minutes from start to finish, question by question."
+    );
+    expect(
+      screen.queryByRole("button", { name: /continue to survey introduction/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps a classic run's consent and questions after the guide", async () => {
+    const user = userEvent.setup();
+    render(<SurveyPage guideForAll />);
+    await screen.findByRole("heading", { name: CARD_1 });
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+
+    expect(await screen.findByText(CLASSIC_AGE)).toBeInTheDocument();
+    expect(screen.queryByText(AGE_2)).not.toBeInTheDocument();
+    expect(await agreeOnConsent(user)).toBe("variant");
+  });
+
+  it("gives the Survey 2.0 test's control half the guide, its consent and questions today's", async () => {
+    sessionStorage.setItem(SURVEY_SESSION_KEY, CONTROL_SESSION);
+    const user = userEvent.setup();
+    render(<SurveyPage survey2="test" guideForAll />);
+
+    expect(await screen.findByRole("heading", { name: CARD_1 })).toBeInTheDocument();
+    expect(lastRule()).toContain("about 15 minutes");
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    expect(await screen.findByText(CLASSIC_AGE)).toBeInTheDocument();
+    expect(await agreeOnConsent(user)).toBe("variant");
+  });
+
+  it("leaves a Survey 2.0 run as it was: 9 minutes, 2.0's consent and questions", async () => {
+    const user = userEvent.setup();
+    render(<SurveyPage survey2="test" guideForAll />);
+
+    expect(await screen.findByRole("heading", { name: CARD_1 })).toBeInTheDocument();
+    expect(lastRule()).toContain("about 9 minutes");
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    expect(await screen.findByText(AGE_2)).toBeInTheDocument();
+    expect(screen.queryByText(CLASSIC_AGE)).not.toBeInTheDocument();
+    expect(await agreeOnConsent(user)).toBe("survey2");
+  });
+
+  it("shows it to a buyer who paid before the survey too, whose survey stays today's", async () => {
+    render(<SurveyPage guideForAll journey={PAY_TO_START} />);
+
+    expect(await screen.findByRole("heading", { name: CARD_1 })).toBeInTheDocument();
+    expect(lastRule()).toContain("about 15 minutes");
+  });
+
+  it("records the guide's steps for a classic run, never the intro's", async () => {
+    localStorage.setItem(SURVEY_CONSENT_KEY, "2026-12-08T09:00:00.000Z");
+    __resetSurveyConsentForTests();
+    const user = userEvent.setup();
+    sessionStorage.setItem(SURVEY_STEP_KEY, "1");
+    render(<SurveyPage guideForAll />);
+    await screen.findByRole("heading", { name: CARD_2 });
+    await waitFor(() => expect(sent()).toContain("guide_card_2"));
+
+    await user.click(screen.getByRole("button", { name: /go to previous slide/i }));
+    await screen.findByRole("heading", { name: CARD_1 });
+    await waitFor(() => expect(sent()).toContain("guide_card_1"));
+    await user.click(screen.getByRole("button", { name: /skip intro/i }));
+    await screen.findByRole("heading", { name: /before we begin/i });
+
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        "guide_card_2",
+        "guide_back_2",
+        "guide_card_1",
+        "guide_skip_1",
+        "consent_view",
+      ])
+    );
+  });
+
+  it("records the browser's Back through a classic run's guide as the guide's", async () => {
+    sessionStorage.setItem(SURVEY_STEP_KEY, "5");
+    render(<SurveyPage guideForAll />);
+    await screen.findByText(CLASSIC_AGE);
+
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: { surveyStep: 2 } }));
+    });
+    await screen.findByRole("heading", { name: CARD_3 });
+    await waitFor(() => expect(sent()).toContain("guide_card_3"));
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: { surveyStep: 1 } }));
+    });
+    await screen.findByRole("heading", { name: CARD_2 });
+
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        "consent_view",
+        "consent_back",
+        "guide_card_3",
+        "guide_back_3",
+        "guide_card_2",
+      ])
+    );
+    expect(sent().some((e) => e.startsWith("intro_"))).toBe(false);
+  });
+});
+
+/**
  * A tab that finished a survey and starts another ("Start a new one"): that drops the finished
  * run's session id (#375), so the questions open under a new one. They must still be the version
  * whose guide and consent the reader just saw, whichever half the new id would draw.

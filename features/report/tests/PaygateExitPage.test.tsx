@@ -171,6 +171,56 @@ describe("the EUR 1.99 gate's exit page (Marcus's Main board)", () => {
   });
 });
 
+// Marcus, 9 Dec 2026 (board "Main-c07s": "many users don't seem to get they can unlock for
+// 0€"): on a picker's exit page, a €0 card between the guarantee and the box about the results.
+// Its button takes nothing itself: it hands the reader to the gate's "Are you sure?" sheet.
+describe("the €0 card on a picker's exit page (Marcus's board Main-c07s)", () => {
+  const onZero = vi.fn();
+  const CHOOSE: PaygateExitPageProps = { ...PRE, choosePrice: true, onZero };
+  const zeroButton = () => screen.queryByRole("button", { name: "Unlock for €0" });
+
+  it("sits under the guarantee, over the box about the results: its badge, question, line and button", () => {
+    render(<PaygateExitPage {...CHOOSE} />);
+    const wrap = document.querySelector<HTMLElement>(".pge-zero-wrap")!;
+    expect(document.querySelector(".pge-safe-wrap")?.nextElementSibling).toBe(wrap);
+    expect(wrap.nextElementSibling).toHaveClass("pge-credit-wrap");
+    const card = within(wrap);
+    expect(
+      card.getByRole("heading", { level: 2, name: "Can’t afford it right now?" })
+    ).toBeTruthy();
+    const tile = wrap.querySelector(".pge-zero__tile")!;
+    expect(tile).toHaveAttribute("aria-hidden", "true");
+    expect(tile.textContent).toBe("€0");
+    const line = wrap.querySelector("p")!;
+    expect(line.textContent?.replace(/\s+/g, " ")).toBe(
+      "Use €0 only if you really can’t afford it, and stay fair. What others pay keeps LoveIQ open to people who can’t."
+    );
+    expect(line.querySelector("strong")?.textContent).toBe("€0");
+    expect(card.getByRole("button", { name: "Unlock for €0" })).toBeTruthy();
+  });
+
+  it("is not on the EUR 1.99 page, nor on the full report's, nor without the gate to hand the reader to", () => {
+    const fixed = render(<PaygateExitPage {...PRE} onZero={onZero} />);
+    expect(zeroButton()).toBeNull();
+    expect(document.querySelector(".pge-zero-wrap")).toBeNull();
+    fixed.unmount();
+    const full = render(<PaygateExitPage {...FULL} choosePrice onZero={onZero} />);
+    expect(zeroButton()).toBeNull();
+    full.unmount();
+    render(<PaygateExitPage {...PRE} choosePrice />);
+    expect(zeroButton()).toBeNull();
+  });
+
+  it("takes one press, and leaving by it is neither a way out nor a Back", () => {
+    const { unmount } = render(<PaygateExitPage {...CHOOSE} />);
+    fireEvent.click(zeroButton()!);
+    fireEvent.click(zeroButton()!);
+    expect(onZero).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(mockLeave).not.toHaveBeenCalled();
+  });
+});
+
 describe("the full report's exit page (Marcus's FullUnlock board)", () => {
   it("keeps the reader's credit in view, earned with the EUR 1.99, with no deadline", () => {
     render(<PaygateExitPage {...FULL} />);

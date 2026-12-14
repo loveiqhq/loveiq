@@ -4,6 +4,7 @@ import { fetchFactsFor } from "@features/admin/server/ap/facts";
 import { parseFilters } from "@features/admin/server/ap/filters";
 import { buildPayment, FREE_GATE_ON_DAY } from "@features/admin/server/ap/payment";
 import { readGateSeen } from "@features/admin/server/ap/gate-seen";
+import { GUIDE_ON_SALE_FROM, readGuideSales } from "@features/admin/server/ap/guide-sales";
 import {
   GATE_PRICE_FROM,
   readPriceTestChoices,
@@ -18,7 +19,7 @@ import logger from "@shared/observability/logger";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** AP-Analytics, Assessment A · Payment: who pays, how, at what price, and the price test. */
+/** AP-Analytics, Assessment A · Payment: who pays, how, at what price, and the price tests. */
 export async function GET(request: Request) {
   const admin = await apGuard(request, { bucket: "admin-ap-payment" });
   if (admin instanceof NextResponse) return admin;
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
 
   try {
     const priceTestInRange = filters.to >= GATE_PRICE_FROM;
-    const [facts, gateOn, priceOn, gateSeen, priceRows, priceChoices] = await Promise.all([
+    const [facts, gateOn, priceOn, gateSeen, priceRows, priceChoices, guide] = await Promise.all([
       fetchFactsFor(filters.from, filters.to, filters),
       // The report's EUR 1.99 gate, for its payment type's line: null when the switch can't be
       // read (the gate itself reads that as off), and the line says so.
@@ -48,9 +49,9 @@ export async function GET(request: Request) {
             logger.warn({ err }, "AP payment: the EUR 1.99 page's viewers could not be read");
             return null;
           }),
-      // The price test's halves, every one since it could begin (a range's sale can come from
-      // a survey finished before the range), and the choosing half's picks: its section and
-      // the pre-unlock rows say so when either fails.
+      // Both price tests' halves, every one since the first could begin (a range's sale can come
+      // from a survey finished before the range), and each survey's pick with its time: their
+      // sections and the pre-unlock rows say so when either fails.
       priceTestInRange
         ? readPriceTestRows(GATE_PRICE_FROM, filters.to).catch((err: unknown) => {
             logger.warn({ err }, "AP payment: the price test's halves could not be read");
@@ -63,6 +64,14 @@ export async function GET(request: Request) {
             return null;
           })
         : null,
+      // The body confidence guide's sales, from its first day on sale: its row says so when they
+      // can't be read, and the money tiles leave them out.
+      filters.to < GUIDE_ON_SALE_FROM
+        ? null
+        : readGuideSales(filters.from, filters.to).catch((err: unknown) => {
+            logger.warn({ err }, "AP payment: the guide's sales could not be read");
+            return null;
+          }),
     ]);
     return NextResponse.json(
       buildPayment({
@@ -75,6 +84,7 @@ export async function GET(request: Request) {
         gateSeen,
         priceRows,
         priceChoices,
+        guide,
       }),
       {
         headers: NO_STORE,

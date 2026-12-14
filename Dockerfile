@@ -69,6 +69,10 @@ RUN npm run build
 FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+# Two malloc arenas, not glibc's default of up to 8 per core. With more, image resizing (sharp)
+# strands freed memory in every thread's arena: the server's native memory climbed ~50 MiB a
+# day until the container's memory cap (Dec 2026). With two it stays flat.
+ENV MALLOC_ARENA_MAX=2
 # Standalone output: only the files the server traced, plus the static assets and public/
 # (public/page-shots is read from disk by the MCP show_page tool).
 COPY --from=build --chown=node:node /app/.next/standalone ./

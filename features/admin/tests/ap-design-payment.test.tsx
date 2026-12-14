@@ -5,9 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Table } from "@features/admin/server/ap/common";
 import type { Facts, MoneyFact, RefundFact } from "@features/admin/server/ap/facts";
+import { addDays } from "@features/admin/server/ap/days";
 import { parseFilters } from "@features/admin/server/ap/filters";
+import type { PriceTestChoice } from "@features/admin/server/ap/gate-price-test";
 import { buildPayment, people, type PaymentPayload } from "@features/admin/server/ap/payment";
 import { FIELDS } from "@features/admin/ui/ap/fields";
+
+import { GATE_PICKER_COUNT_FROM_AT } from "@shared/experiments/gatePriceArm";
+import { reportingDay } from "@shared/time/reporting-day";
 
 import { factsFixture, sub } from "./ap-fixtures";
 
@@ -103,7 +108,8 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
     const p = payment("2026-09-21", "2026-10-20", { subs: twice, money: [money({})] });
     expect(people(twice)).toHaveLength(3);
     const tile = (k: string) => p.tiles.find((t) => t.key === k)!;
-    expect(tile("pay-cvr")).toMatchObject({ value: 1 / 3, note: "1 of 3 finishers" });
+    // People, not surveys: the line beside "of 3 submissions" on the other tiles says so.
+    expect(tile("pay-cvr")).toMatchObject({ value: 1 / 3, note: "1 of 3 people who finished" });
     expect(tile("full-cvr")).toMatchObject({ value: 1 / 5, note: "1 of 5 submissions so far" });
     expect(p.counts).toEqual({ submissions: 5, fullSubmissions: 1, finishers: 3, payers: 1 });
     const week = p.overTime.rows.find((r) => r.label === "5 Oct")!;
@@ -260,7 +266,7 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
     ];
     const build = (
       priceRows: Array<{ id: number; utm_tracker: string | null }> | null,
-      priceChoices: Map<number, "fair" | "support" | "custom" | "free"> | null
+      priceChoices: Map<number, PriceTestChoice> | null
     ) =>
       buildPayment({
         facts: factsFixture({
@@ -289,9 +295,9 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
       { id: 12, utm_tracker: tracker("choose") },
       { id: 13, utm_tracker: tracker("choose") },
     ];
-    const picks = new Map<number, "fair" | "support" | "custom" | "free">([
-      [12, "fair"],
-      [9, "custom"],
+    const picks = new Map<number, PriceTestChoice>([
+      [12, { option: "fair", at: Date.parse("2026-11-26T21:00:00Z") }],
+      [9, { option: "custom", at: Date.parse("2026-11-27T09:00:00Z") }],
     ]);
     const p = build(stamps, picks);
     const row = (k: string) => p.types.rows.find((r) => r.key === k)!;
@@ -375,6 +381,58 @@ describe("Payment builder (design sync, 21 Oct 2026)", () => {
     expect(priceLine(null)).toBe("The price test's switch couldn't be read");
     expect(priceLine(false)).toBe("The price test is switched off");
     expect(priceLine(true)).toBe("");
+  });
+
+  // Marcus, 7 Dec 2026: from the picker test every reader picks a price. Its two halves are the
+  // choosing row's readers, and the fixed EUR 1.99 page is off while the switch stays on. Its
+  // readers finish after its readout's restart (Marcus's 9 Dec 2026 changes), so they count there.
+  it("payment types: from the picker test both halves choose, and the fixed €1.99 row is off", () => {
+    const START = Date.parse(GATE_PICKER_COUNT_FROM_AT);
+    const day = reportingDay(new Date(START));
+    const next = addDays(day, 1);
+    const iso = (minute: number) => new Date(START + minute * 60_000).toISOString();
+    const sec = (minute: number) => Math.floor((START + minute * 60_000) / 1000);
+    const tracker = (arm: string) => JSON.stringify({ gate_reveal_arm: arm });
+    const p = buildPayment({
+      facts: factsFixture({
+        from: day,
+        to: next,
+        subs: [
+          sub({ id: 20, day, at: iso(10), pays: [[sec(20), 3.99, "initial"]] }),
+          sub({ id: 21, day, at: iso(11) }),
+          sub({ id: 22, day, at: iso(12), pays: [[sec(30), 1.99, "initial"]] }),
+        ],
+        checkouts: [],
+        refunds: [],
+        money: [
+          money({ sid: 20, day, amount: 3.99, plan: "initial" }),
+          money({ sid: 22, day, amount: 1.99, plan: "initial" }),
+        ],
+      }),
+      filters: parseFilters({ period: "custom", from: day, to: next }, next),
+      today: next,
+      now: new Date(START + 86_400_000),
+      gateOn: true,
+      priceOn: true,
+      gateSeen: new Set([20, 21, 22]),
+      priceRows: [
+        { id: 20, utm_tracker: tracker("choose_399") },
+        { id: 21, utm_tracker: tracker("choose_399") },
+        { id: 22, utm_tracker: tracker("choose_199") },
+      ],
+      priceChoices: new Map<number, PriceTestChoice>([
+        [20, { option: "tight399", at: START + 20 * 60_000 }],
+        [22, { option: "tight", at: START + 30 * 60_000 }],
+      ]),
+    });
+    const row = (k: string) => p.types.rows.find((r) => r.key === k)!;
+    expect(row("pre-choose")).toMatchObject({ live: true, sales: 2, shown: 3, base: 3, line: "" });
+    expect(row("pre-fixed")).toMatchObject({ live: false, sales: null, base: null });
+    expect(row("pre-fixed").line).toMatch(/^Off since .+: every reader picks a price$/);
+    expect(p.pickerTest.arms.map((a) => [a.arm, a.finishers, a.paid])).toEqual([
+      ["choose_199", 1, 1],
+      ["choose_399", 2, 1],
+    ]);
   });
 
   it("pay to start is retired: its purchases and its readers' later ones share one row, only where the range has them", () => {
@@ -571,14 +629,14 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     const off = at(false);
     expect(tile(off, "pre")).toMatchObject({
       value: null,
-      note: "Not sold in the free survey: the report's €1.99 gate is switched off.",
+      note: "Not sold in the free survey: the pre-unlock page is switched off.",
       spark: [],
     });
     expect(tile(off, "pre-cvr")).toMatchObject({ value: null, spark: [] });
     expect(off.overTime.preOnSale).toBe(false);
-    expect(off.overTime.preWhy).toMatch(/gate is switched off/);
+    expect(off.overTime.preWhy).toMatch(/pre-unlock page is switched off/);
     // A switch that couldn't be read is said so, never read as off.
-    expect(tile(at(null), "pre").note).toMatch(/switch couldn't be read/);
+    expect(tile(at(null), "pre").note).toMatch(/pre-unlock page's switch couldn't be read/);
     // With the gate on, the free survey's 0 is a real 0.
     expect(tile(at(true), "pre").value).toBe(0);
     // All funnels: pay to start's €1.99 sale counts, as before.
@@ -589,8 +647,9 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     view.payload = built();
     render(<ApPayment />);
     const h2 = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.trim());
-    expect(h2.slice(0, 5)).toEqual([
+    expect(h2.slice(0, 6)).toEqual([
       "Payment types",
+      "Choose your price test: €1.99 vs €3.99",
       "Pre-unlock price test: €1.99 vs choose your price",
       "Pre-unlock and full-unlock payments over time",
       "Who pays",
@@ -630,7 +689,7 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     ]);
     expect(
       screen.getByText(
-        "Refunds come from the payment records (refunded in full or in part). The free survey's €1.99 page is on from 27 Oct 2026, the Choose your price page with the price test from 26 Nov 2026. CVR is of the range's finishers who could buy the type, or of the pre-unlock buyers for the full report after one. Pay to start is retired (27 Nov 2026): its sales keep a row only in a range that has them."
+        "Refunds come from the payment records (refunded in full or in part). The €1.99 page met the free survey's readers from 27 Oct to 9 Dec 2026; Choose your price met half of them from 26 Nov 2026 and everyone since 9 Dec 2026. CVR is of the range's finishers who could buy the type, of the pre-unlock buyers for the full report after one, and of the checkouts opened for the guide, whose buyers take no survey. Pay to start (retired 27 Nov 2026) keeps a row only in a range that has its sales."
       )
     ).toBeTruthy();
     // The Revenue tile in whole euros.
@@ -639,8 +698,9 @@ describe("Payment page (design sync, 21 Oct 2026)", () => {
     ).toBe("Revenue €4021 Sep – 20 Oct 2026");
     // The CSV carries the tables in the page's order, the payment types first.
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-    expect(exported.sections.map((x) => x.name).slice(0, 3)).toEqual([
+    expect(exported.sections.map((x) => x.name).slice(0, 4)).toEqual([
       "Payment types",
+      "Choose your price test",
       "Pre-unlock price test",
       "Payments over time",
     ]);

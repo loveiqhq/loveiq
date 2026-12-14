@@ -20,6 +20,7 @@ import {
   type Facts,
   type IntroFact,
 } from "@features/admin/server/ap/facts";
+import { readGateSeen } from "@features/admin/server/ap/gate-seen";
 import { fetchGuideFacts } from "@features/admin/server/ap/guide";
 import {
   beforeData,
@@ -46,9 +47,11 @@ import {
   peopleBlocked,
   totals,
 } from "@features/admin/server/ap/metrics";
+import { FREE_GATE_ON_DAY } from "@features/admin/server/ap/payment";
 import { wholeDays, type DayRow, type Period } from "@features/brain/server/compare";
 import type { AdCost } from "@features/brain/server/ingest/analytics";
 import { reportingDay } from "@shared/time/reporting-day";
+import logger from "@shared/observability/logger";
 
 /** Where the team reads it. Every page asks for the team's sign-in. */
 export const AP_ORIGIN = "https://www.loveiq.org";
@@ -128,6 +131,12 @@ export interface ApRead {
   facts: Facts;
   /** Survey 2.0's short guide (ap_guide_facts); null when unread. */
   guide?: IntroFact[] | null;
+  /**
+   * The surveys whose report saw the pre-unlock page (readGateSeen), for the journey's step 5
+   * as the Assessment A route reads them: none for a period before the page went on (27 Oct
+   * 2026), null when unreadable (the journey line then leaves the step out, never a 0).
+   */
+  gateSeen?: ReadonlySet<number> | null;
   asked: Period;
   /**
    * compare_to's period; no facts when it lies before the records begin. `sameAge` when it is
@@ -224,16 +233,23 @@ export async function readAp(ask: ApAsk, now = new Date()): Promise<ApRead | nul
       }
     }
   }
-  const [facts, otherFacts, guide, otherGuide] = await Promise.all([
+  const [facts, otherFacts, guide, otherGuide, gateSeen] = await Promise.all([
     fetchFacts(f.from, f.to),
     o ? fetchFacts(o.from, o.to) : Promise.resolve(null),
     fetchGuideFacts(f.from, f.to),
     o ? fetchGuideFacts(o.from, o.to) : Promise.resolve(null),
+    f.to < FREE_GATE_ON_DAY
+      ? null
+      : readGateSeen(f.from).catch((err: unknown) => {
+          logger.warn({ err }, "brain: the pre-unlock page's viewers could not be read");
+          return null;
+        }),
   ]);
   return {
     f,
     facts,
     guide,
+    gateSeen,
     asked,
     other: o ? { f: o, facts: otherFacts, guide: otherGuide, sameAge } : null,
     notes,
@@ -355,6 +371,7 @@ export function apView(read: ApRead, rollup: RollupDay[], ad: AdCost): ApView {
     today,
     now,
     newReturning: null,
+    gateSeen: read.gateSeen,
   });
   // The builder reads any earlier period at "the same age", which is right only for the one
   // just before: for another, the tiles counting finishers "so far" carry no change.
@@ -385,7 +402,8 @@ export function apView(read: ApRead, rollup: RollupDay[], ad: AdCost): ApView {
   const tiled = new Set(dash.tiles.map((x) => `${x.unit}:${x.value}`));
   const scorecard = dash.scorecard
     .filter((r) => r.value !== null && !tiled.has(`${r.unit}:${r.value}`))
-    .map((r) => `${r.label} ${fmt(r.unit, r.value)}: ${r.note}`)
+    // As the dashboard's scorecard writes them (ApDashboard): a ratio to two decimals.
+    .map((r) => `${r.label} ${fmt(r.unit, r.value, r.unit === "ratio" ? 2 : undefined)}: ${r.note}`)
     .join(" · ");
   const spent =
     s.eur === null

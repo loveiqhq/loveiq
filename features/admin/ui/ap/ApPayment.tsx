@@ -73,6 +73,7 @@ const SMALL_GROUP = 15;
 const SMALL_LEFT_OUT: ReadonlySet<string> = new Set(["relationship", "country"]);
 
 const SECTIONS = [
+  { id: "picker-test", label: "Choose your price test" },
   { id: "gate-test", label: "Pre-unlock price test" },
   { id: "over-time", label: "Over time" },
   { id: "segments", label: "Segments" },
@@ -265,6 +266,14 @@ function SubHead({ title, info, children }: { title: string; info?: string; chil
 const pointTitle = (p: { label: string; from?: string; to?: string; partial: boolean }) =>
   p.from && p.to ? periodTitle({ from: p.from, to: p.to }, p.partial) : p.label;
 
+/**
+ * Whether a bar's count (just above its bar, about 16px tall) and the line's boxed figure (from
+ * 8px above its point) would sit on each other: then the bar's count is left to its read-out.
+ * Both heights are px from the plot's floor.
+ */
+export const labelsClash = (barPx: number, linePx: number) =>
+  barPx > linePx - 20 && barPx < linePx + 16;
+
 /** Paid sales stacked by unlock (bars, left axis) under the survey submissions (dotted, right). */
 function SalesChart({ rows, preOnSale }: { rows: OverTimeRow[]; preOnSale: boolean }) {
   const n = rows.length;
@@ -307,9 +316,14 @@ function SalesChart({ rows, preOnSale }: { rows: OverTimeRow[]; preOnSale: boole
                 key={r.label}
                 className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 px-[9px]"
               >
-                <span className="text-xs font-bold tabular-nums text-ap-ink">
-                  {fmt("count", r.preSales + r.fullSales)}
-                </span>
+                {!labelsClash(
+                  ((r.preSales + r.fullSales) / sTop) * H,
+                  (fy(r.submissions) / 100) * H
+                ) && (
+                  <span className="text-xs font-bold tabular-nums text-ap-ink">
+                    {fmt("count", r.preSales + r.fullSales)}
+                  </span>
+                )}
                 <div className="flex w-full max-w-[56px] flex-col overflow-hidden rounded-b-[2px] rounded-t-md">
                   <span style={{ height: (r.preSales / sTop) * H, background: PRE }} />
                   <span style={{ height: (r.fullSales / sTop) * H, background: FULL }} />
@@ -480,9 +494,10 @@ function OverTime({ d }: { d: PaymentPayload }) {
 }
 
 /**
- * Every way a reader pays after the free survey (Marcus's Payment board, 24 Nov 2026): the
- * pre-unlock at a fixed €1.99 or at a chosen price, the full report on the report and after a
- * pre-unlock, with how many met each paywall and what share bought.
+ * Every way a reader pays (Marcus's Payment board, 24 Nov 2026): the pre-unlock at a fixed €1.99
+ * or at a chosen price, the full report on the report and after a pre-unlock, and the body
+ * confidence guide, with how many met each paywall (the guide: opened its checkout) and what
+ * share bought.
  */
 function PaymentTypes({ d }: { d: PaymentPayload }) {
   const { rows, refundsWhy } = d.types;
@@ -510,7 +525,7 @@ function PaymentTypes({ d }: { d: PaymentPayload }) {
       <SectionHead
         id="h-payment-types"
         title="Payment types"
-        description="Every way a reader pays after the free survey, each sale in one row: the pre-unlock at a fixed €1.99 or at a price they choose, the full report bought on the report, and the full report bought after a pre-unlock. Pay to start is retired."
+        description="Every way a reader pays, each sale in one row: the pre-unlock on the €1.99 page (27 Oct to 9 Dec 2026) or at a price they choose (half the readers from 26 Nov 2026, everyone since 9 Dec 2026), the full report bought on the report (after a €0 choice or E07's gift too) or after a paid pre-unlock, and the body confidence guide (from 11 Dec 2026). Pay to start was retired on 27 Nov 2026."
       />
       {d.blocked ? (
         <Why>{d.blocked}</Why>
@@ -542,7 +557,7 @@ function PaymentTypes({ d }: { d: PaymentPayload }) {
                 { v: fmt("count", r.sales), shade: r.live ? band(sales, r.sales) : "plain" },
                 {
                   v: fmt("pct", cvr(r)),
-                  sub: r.base !== null && r.baseOf ? `of ${fmt("count", r.base)} ${r.baseOf}` : "",
+                  sub: r.base && r.baseOf ? `of ${fmt("count", r.base)} ${r.baseOf}` : "",
                   shade: r.live ? band(cvrs, shadedCvr(r)) : "plain",
                 },
                 { v: fmt("eur", ratio(r.revenue, r.sales), 2) },
@@ -554,7 +569,7 @@ function PaymentTypes({ d }: { d: PaymentPayload }) {
             }))}
           />
           <p className="m-0 text-xs leading-relaxed text-ap-muted">
-            {`Refunds come from the payment records (refunded in full or in part).${refundsWhy ? ` ${refundsWhy}` : ""} The free survey's €1.99 page is on from 27 Oct 2026, the Choose your price page with the price test from 26 Nov 2026. CVR is of the range's finishers who could buy the type, or of the pre-unlock buyers for the full report after one. Pay to start is retired (27 Nov 2026): its sales keep a row only in a range that has them.`}
+            {`Refunds come from the payment records (refunded in full or in part).${refundsWhy ? ` ${refundsWhy}` : ""} The €1.99 page met the free survey's readers from 27 Oct to 9 Dec 2026; Choose your price met half of them from 26 Nov 2026 and everyone since 9 Dec 2026. CVR is of the range's finishers who could buy the type, of the pre-unlock buyers for the full report after one, and of the checkouts opened for the guide, whose buyers take no survey. Pay to start (retired 27 Nov 2026) keeps a row only in a range that has its sales.`}
           </p>
         </>
       )}
@@ -994,97 +1009,134 @@ function Segments({
 
 const PRICE_TEST_COLUMNS = "minmax(220px, 2fr) repeat(7, minmax(96px, 1fr))";
 
+type PriceTestTable = PaymentPayload["priceTest"];
+type PriceTestHalf = PriceTestTable["arms"][number];
+type PriceTestHead = Array<{ label: string; left?: boolean; info?: string }>;
+
+/** The picker test's columns, each with its info card. */
+export const PICKER_TEST_HEAD: PriceTestHead = [
+  { label: "Arm · price", left: true, info: "payment.pk-arm" },
+  { label: "Free finishers", info: "payment.pk-finishers" },
+  { label: "Saw the page", info: "payment.pk-reached" },
+  { label: "Paid", info: "payment.pk-paid" },
+  { label: "Pay rate", info: "payment.pk-rate" },
+  { label: "Avg. price paid", info: "payment.pk-avg" },
+  { label: "Revenue per finisher", info: "payment.pk-revenue" },
+  { label: "Full report", info: "payment.pk-full" },
+];
+
+/** The price test's columns, each with its info card. */
+export const PRICE_TEST_HEAD: PriceTestHead = [
+  { label: "Arm · price", left: true, info: "payment.gp-arm" },
+  { label: "Free finishers", info: "payment.gp-finishers" },
+  { label: "Saw the page", info: "payment.gp-reached" },
+  { label: "Paid", info: "payment.gp-paid" },
+  { label: "Pay rate", info: "payment.gp-rate" },
+  { label: "Avg. price paid", info: "payment.gp-avg" },
+  { label: "Revenue per finisher", info: "payment.gp-revenue" },
+  { label: "Full report", info: "payment.gp-full" },
+];
+
 /**
- * The pre-unlock price test (Marcus's board "Assessment A · Payment copy", 24 Nov 2026): EUR 1.99
- * against "Choose your price", one row per half, the choosing half's paid picks under it, then
- * those who took it free, on the board's pale ground. Green marks the half ahead on the pay rate
- * and on revenue per finisher, the number the board decides it on; the sentence under the table
- * says how far the numbers can be trusted.
+ * A pre-unlock price test (gate-price-test.ts; Marcus's board "Assessment A · Payment copy", 24
+ * Nov 2026): one row per half, each followed, when its page lets the reader choose, by its paid
+ * picks and then those who took it free, on the board's pale ground. Green marks the half ahead
+ * on the pay rate and on revenue per finisher, the number the board decides it on; the sentence
+ * under the table says how far the numbers can be trusted. The picker test comes first, the
+ * price test it replaced under it, with when that one ended. AP › Funnel and paywall shows the
+ * same two cards on top.
  */
-function PriceTest({ d }: { d: PaymentPayload }) {
-  const t = d.priceTest;
+export function PriceTestCard({
+  t,
+  id,
+  head,
+}: {
+  t: PriceTestTable;
+  id: string;
+  /** Its columns, with its own info cards. */
+  head: PriceTestHead;
+}) {
   const [a, b] = t.arms;
   const perFinisher = (x: { revenue: number }, of: number) => ratio(x.revenue, of);
   const ahead = (mine: number | null, theirs: number | null): Shade =>
     mine !== null && theirs !== null && mine > theirs ? "good" : "plain";
-  const armRows =
-    a && b
-      ? [a, b].map((x, i) => {
-          const other = i === 0 ? b : a;
-          return {
-            key: x.arm,
-            cells: [
-              { v: x.name, sub: x.sub, left: true, weight: "bold" as const },
-              { v: fmt("count", x.finishers) },
-              x.reached === null
-                ? { v: EMPTY, sub: "could not be read" }
-                : { v: fmt("count", x.reached) },
-              { v: fmt("count", x.paid) },
-              {
-                v: fmt("pct", ratio(x.paid, x.finishers)),
-                weight: "bold" as const,
-                shade: ahead(ratio(x.paid, x.finishers), ratio(other.paid, other.finishers)),
-              },
-              { v: fmt("eur", ratio(x.revenue, x.paid), 2) },
-              {
-                v: fmt("eur", perFinisher(x, x.finishers), 2),
-                sub: `${fmt("eur", x.revenue, 2)} in total`,
-                weight: "bold" as const,
-                shade: ahead(perFinisher(x, x.finishers), perFinisher(other, other.finishers)),
-              },
-              { v: fmt("count", x.full) },
-            ],
-          };
-        })
-      : [];
-  const pickRows = b
-    ? t.options.map((o) => ({
-        key: `pick-${o.option}`,
-        tint: true,
-        cells: [
-          { v: o.name, sub: o.sub, left: true, weight: "semibold" as const, indent: true },
-          { v: "" },
-          { v: "" },
-          { v: fmt("count", o.n) },
-          { v: fmt("pct", ratio(o.n, b.finishers)) },
-          { v: fmt("eur", ratio(o.revenue, o.n), 2) },
-          {
-            v: fmt("eur", perFinisher(o, b.finishers), 2),
-            sub: `${fmt("eur", o.revenue, 2)} in total`,
-          },
-          { v: "" },
-        ],
-      }))
-    : [];
-  const freeRow = b
-    ? [
+  const armRow = (x: PriceTestHalf, other: PriceTestHalf) => ({
+    key: x.arm,
+    cells: [
+      { v: x.name, sub: x.sub, left: true, weight: "bold" as const },
+      { v: fmt("count", x.finishers) },
+      x.reached === null ? { v: EMPTY, sub: "could not be read" } : { v: fmt("count", x.reached) },
+      { v: fmt("count", x.paid) },
+      {
+        v: fmt("pct", ratio(x.paid, x.finishers)),
+        weight: "bold" as const,
+        shade: ahead(ratio(x.paid, x.finishers), ratio(other.paid, other.finishers)),
+      },
+      { v: fmt("eur", ratio(x.revenue, x.paid), 2) },
+      {
+        v: fmt("eur", perFinisher(x, x.finishers), 2),
+        sub: `${fmt("eur", x.revenue, 2)} in total`,
+        weight: "bold" as const,
+        shade: ahead(perFinisher(x, x.finishers), perFinisher(other, other.finishers)),
+      },
+      { v: fmt("count", x.full) },
+    ],
+  });
+  const pickRows = (x: PriceTestHalf) =>
+    x.options.map((o) => ({
+      key: `${x.arm}-pick-${o.option}`,
+      tint: true,
+      cells: [
+        { v: o.name, sub: o.sub, left: true, weight: "semibold" as const, indent: true },
+        { v: "" },
+        { v: "" },
+        { v: fmt("count", o.n) },
+        { v: fmt("pct", ratio(o.n, x.finishers)) },
+        { v: fmt("eur", ratio(o.revenue, o.n), 2) },
         {
-          key: "pick-free",
-          tint: true,
-          cells: [
-            {
-              // The board's "Took it free · …", priced as the picks above are: an own amount of
-              // €0, confirmed (the page's €0 tile until 27 Nov).
-              v: `Took it free · ${fmt("eur", 0)}`,
-              sub: `${fmt("count", b.free)} ${b.free === 1 ? "reader" : "readers"} · ${fmt("pct", ratio(b.free, b.finishers))} of finishers`,
-              left: true,
-              weight: "semibold" as const,
-              indent: true,
-            },
-            { v: "" },
-            { v: "" },
-            { v: EMPTY },
-            { v: EMPTY },
-            { v: fmt("eur", 0, 2) },
-            { v: fmt("eur", 0, 2) },
-            { v: "" },
-          ],
+          v: fmt("eur", perFinisher(o, x.finishers), 2),
+          sub: `${fmt("eur", o.revenue, 2)} in total`,
         },
-      ]
-    : [];
+        { v: "" },
+      ],
+    }));
+  const freeRow = (x: PriceTestHalf) => ({
+    key: `${x.arm}-pick-free`,
+    tint: true,
+    cells: [
+      {
+        // The board's "Took it free · …", priced as the picks above are: an own amount of €0,
+        // confirmed (the page's €0 tile until 27 Nov).
+        v: `Took it free · ${fmt("eur", 0)}`,
+        sub: `${fmt("count", x.free)} ${x.free === 1 ? "reader" : "readers"} · ${fmt("pct", ratio(x.free, x.finishers))} of finishers`,
+        left: true,
+        weight: "semibold" as const,
+        indent: true,
+      },
+      { v: "" },
+      { v: "" },
+      { v: EMPTY },
+      { v: EMPTY },
+      { v: fmt("eur", 0, 2) },
+      { v: fmt("eur", 0, 2) },
+      { v: "" },
+    ],
+  });
+  const tableRows =
+    a && b
+      ? [a, b].flatMap((x, i) => [
+          armRow(x, i === 0 ? b : a),
+          ...(x.options.length > 0 ? [...pickRows(x), freeRow(x)] : []),
+        ])
+      : [];
   return (
-    <Card id="gate-test" labelledBy="h-gate-test">
-      <SectionHead id="h-gate-test" title={t.test} />
+    <Card id={id} labelledBy={`h-${id}`}>
+      <SectionHead
+        id={`h-${id}`}
+        eyebrow={t.status}
+        title={t.test}
+        description={t.note ?? undefined}
+      />
       {t.why ? (
         <Why>{t.why}</Why>
       ) : (
@@ -1094,23 +1146,66 @@ function PriceTest({ d }: { d: PaymentPayload }) {
             columns={PRICE_TEST_COLUMNS}
             minWidth={980}
             rowHeaders={false}
-            head={[
-              { label: "Arm · price", left: true, info: "payment.gp-arm" },
-              { label: "Free finishers", info: "payment.gp-finishers" },
-              { label: "Reached the paywall", info: "payment.gp-reached" },
-              { label: "Paid", info: "payment.gp-paid" },
-              { label: "Pay rate", info: "payment.gp-rate" },
-              { label: "Avg. price paid", info: "payment.gp-avg" },
-              { label: "Revenue per finisher", info: "payment.gp-revenue" },
-              { label: "Full report", info: "payment.gp-full" },
-            ]}
-            rows={[...armRows, ...pickRows, ...freeRow]}
+            head={head}
+            rows={tableRows}
           />
           <p className="m-0 text-[13px] leading-relaxed text-ap-ink">{t.verdict}</p>
         </>
       )}
     </Card>
   );
+}
+
+/**
+ * A price test as the page draws it, for a file: each half, then its own picks. Payment's file and
+ * Funnel and paywall's both carry the two tests their pages show.
+ */
+export function priceTestTable(t: PriceTestTable): Table {
+  const col = (label: string, unit: Column["unit"]): Column => ({ label, unit });
+  return {
+    columns: [
+      col("Arm · price", "text"),
+      col("Free finishers", "count"),
+      col("Saw the page", "count"),
+      col("Paid", "count"),
+      col("Pay rate", "pct"),
+      col("Avg. price paid", "eur"),
+      col("Revenue per finisher", "eur"),
+      col("Revenue", "eur"),
+      col("Took it free", "count"),
+      col("Full report", "count"),
+    ],
+    rows: t.arms.flatMap((a) => [
+      {
+        label: `${a.name}${a.control ? " (control)" : ""}`,
+        values: [
+          a.finishers,
+          a.reached,
+          a.paid,
+          ratio(a.paid, a.finishers),
+          ratio(a.revenue, a.paid),
+          ratio(a.revenue, a.finishers),
+          a.revenue,
+          a.options.length > 0 ? a.free : null,
+          a.full,
+        ],
+      },
+      ...a.options.map((o) => ({
+        label: `${a.letter} · ${o.name}`,
+        values: [
+          null,
+          null,
+          o.n,
+          ratio(o.n, a.finishers),
+          ratio(o.revenue, o.n),
+          ratio(o.revenue, a.finishers),
+          o.revenue,
+          null,
+          null,
+        ],
+      })),
+    ]),
+  };
 }
 
 /** The CSV: the tiles, then the tables as the page shows them (the chosen segment in full). */
@@ -1160,56 +1255,8 @@ function toCsv(d: PaymentPayload, segKey: string): Array<{ name: string; table: 
         })),
       },
     },
-    {
-      name: "Pre-unlock price test",
-      table: {
-        columns: [
-          col("Arm · price", "text"),
-          col("Free finishers", "count"),
-          col("Reached the paywall", "count"),
-          col("Paid", "count"),
-          col("Pay rate", "pct"),
-          col("Avg. price paid", "eur"),
-          col("Revenue per finisher", "eur"),
-          col("Revenue", "eur"),
-          col("Took it free", "count"),
-          col("Full report", "count"),
-        ],
-        rows: [
-          ...d.priceTest.arms.map((a) => ({
-            label: `${a.name}${a.control ? " (control)" : ""}`,
-            values: [
-              a.finishers,
-              a.reached,
-              a.paid,
-              ratio(a.paid, a.finishers),
-              ratio(a.revenue, a.paid),
-              ratio(a.revenue, a.finishers),
-              a.revenue,
-              a.control ? null : a.free,
-              a.full,
-            ],
-          })),
-          ...d.priceTest.options.map((o) => {
-            const of = d.priceTest.arms[1]?.finishers ?? null;
-            return {
-              label: `B · ${o.name}`,
-              values: [
-                null,
-                null,
-                o.n,
-                ratio(o.n, of),
-                ratio(o.revenue, o.n),
-                ratio(o.revenue, of),
-                o.revenue,
-                null,
-                null,
-              ],
-            };
-          }),
-        ],
-      },
-    },
+    { name: "Choose your price test", table: priceTestTable(d.pickerTest) },
+    { name: "Pre-unlock price test", table: priceTestTable(d.priceTest) },
     {
       name: "Payments over time",
       table: {
@@ -1357,7 +1404,7 @@ export default function ApPayment() {
         <PageHeader
           crumbs={["Assessments", "Assessment A", "Payment"]}
           title="Payment"
-          description="Who pays, how and at what price, and how the pre-unlock price test is doing."
+          description="Who pays, how and at what price, and how the Choose your price test (#1015) is doing."
           actions={
             <BlackButton
               disabled={!data}
@@ -1421,7 +1468,8 @@ export default function ApPayment() {
             ))}
           </div>
           <PaymentTypes d={data} />
-          <PriceTest d={data} />
+          <PriceTestCard t={data.pickerTest} id="picker-test" head={PICKER_TEST_HEAD} />
+          <PriceTestCard t={data.priceTest} id="gate-test" head={PRICE_TEST_HEAD} />
           <OverTime d={data} />
           <Segments d={data} segKey={segKey} onSegKey={setSegKey} />
           <Checkout d={data} />

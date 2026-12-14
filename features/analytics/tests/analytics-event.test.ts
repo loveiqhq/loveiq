@@ -302,6 +302,28 @@ describe("POST /api/analytics-event — forced-paywall experiment events (Phase 
       entity_type: "paywall",
       metadata: { to: "exit_page" },
     },
+    // Choose your price (picker test): an own amount refused, the "Are you sure?" sheet's prices
+    // and how it went, the paywall's; a checkout that did not open, the checkout's.
+    {
+      event_type: "initial_gate_amount_invalid",
+      entity_type: "paywall",
+      metadata: { place: "card", reason: "above_max" },
+    },
+    {
+      event_type: "initial_gate_zero_sheet_price",
+      entity_type: "paywall",
+      metadata: { price_option: "tight399", amount_cents: 399 },
+    },
+    {
+      event_type: "initial_gate_zero_sheet_closed",
+      entity_type: "paywall",
+      metadata: { via: "backdrop" },
+    },
+    {
+      event_type: "initial_gate_checkout_failed",
+      entity_type: "checkout",
+      metadata: { place: "zero_sheet", reason: "http_error", status: 503, amount_cents: 699 },
+    },
   ];
 
   it.each(cases)(
@@ -589,6 +611,45 @@ describe("POST /api/analytics-event — the active minute (report_active_1min)",
     expect(mockOnRead).toHaveBeenCalledWith(expect.objectContaining({ via: null }));
   });
 
+  // The #report-reactivations post links the recording of the visit a reader came back on.
+  it("keeps the visit's session id and hands it to the post", async () => {
+    await POST(
+      makeRequest({
+        event_type: "report_active_1min",
+        submission_id: 4242,
+        metadata: {
+          active_seconds: 60,
+          report_type: "locked",
+          via: null,
+          session: "019b0c2e-7a1f",
+        },
+      })
+    );
+    expect(inserted().metadata.session).toBe("019b0c2e-7a1f");
+    expect(mockOnRead).toHaveBeenCalledWith(expect.objectContaining({ session: "019b0c2e-7a1f" }));
+  });
+
+  // The id lands in a link's path on the post. A bad one costs the button, never the minute;
+  // one a report token's redaction rewrites is bad too, so the row and the post agree.
+  it.each([
+    ["a path", "../x"],
+    ["too long", "x".repeat(101)],
+    ["a number", 42],
+    ["a report token", "rpt_abcdefgh12345678"],
+  ])("drops a session id that is %s, and keeps the minute", async (_label, session) => {
+    const res = await POST(
+      makeRequest({
+        event_type: "report_active_1min",
+        submission_id: 4242,
+        metadata: { active_seconds: 60, report_type: "locked", via: null, session },
+      })
+    );
+    expect(res.status).toBe(204);
+    expect(inserted().metadata).toMatchObject({ active_seconds: 60, report_type: "locked" });
+    expect(inserted().metadata).not.toHaveProperty("session");
+    expect(mockOnRead).toHaveBeenCalledWith(expect.objectContaining({ session: null }));
+  });
+
   it.each([
     ["markup", "<b>x</b>"],
     ["a sentence", "come back now"],
@@ -754,6 +815,60 @@ describe("journey dwell refresh", () => {
       "2013:report_engagement_5min",
       expect.objectContaining({ bucket: "journey-dwell-refresh", limit: 1 })
     );
+  });
+
+  /**
+   * Marcus's rail (9 Dec 2026): the Report Tutorial is a step of its own. The tour's start
+   * keeps an hourly slot, as the reading milestones do: it lands with the wizard's last
+   * events, and the shared slot would swallow it.
+   */
+  it("gives the tour's start a slot of its own", async () => {
+    const { checkRateLimit } = await import("@shared/http/ratelimit");
+    // An open slot, whatever an earlier test left the limiter answering.
+    vi.mocked(checkRateLimit).mockResolvedValue({
+      allowed: true,
+      remaining: 59,
+      resetAt: new Date(),
+    });
+    const res = await POST(makeRequest({ event_type: "tour_started", submission_id: 2013 }));
+    expect(res.status).toBe(204);
+    expect(checkRateLimit).toHaveBeenCalledWith(
+      "2013:tour_started",
+      expect.objectContaining({ bucket: "journey-dwell-refresh", limit: 1 })
+    );
+    expect(mockRefreshJourneyDetail).toHaveBeenCalledWith(2013);
+  });
+
+  // The price page follows within a second and redraws everything itself. A detail redraw
+  // started here, slower and built from older rows, could land over it.
+  it.each(["tour_completed", "tour_skipped"])(
+    "leaves %s to the price page's own redraw",
+    async (event_type) => {
+      const { checkRateLimit } = await import("@shared/http/ratelimit");
+      const res = await POST(makeRequest({ event_type, submission_id: 2013 }));
+      expect(res.status).toBe(204);
+      expect(mockRefreshJourneyDetail).not.toHaveBeenCalled();
+      const buckets = vi.mocked(checkRateLimit).mock.calls.map(([, opts]) => opts?.bucket);
+      expect(buckets).not.toContain("journey-dwell-refresh");
+      expect(buckets).not.toContain("journey-activity-refresh");
+    }
+  );
+
+  // A reader who leaves mid-tour meets no price page: the shared slot still redraws.
+  it("still refreshes when the reader leaves the tour, in the shared slot", async () => {
+    const { checkRateLimit } = await import("@shared/http/ratelimit");
+    vi.mocked(checkRateLimit).mockResolvedValue({
+      allowed: true,
+      remaining: 59,
+      resetAt: new Date(),
+    });
+    const res = await POST(makeRequest({ event_type: "tour_left", submission_id: 2013 }));
+    expect(res.status).toBe(204);
+    expect(checkRateLimit).toHaveBeenCalledWith(
+      "2013",
+      expect.objectContaining({ bucket: "journey-activity-refresh" })
+    );
+    expect(mockRefreshJourneyDetail).toHaveBeenCalledWith(2013);
   });
 
   /**

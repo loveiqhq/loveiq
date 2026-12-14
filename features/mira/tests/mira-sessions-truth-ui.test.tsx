@@ -60,10 +60,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   fetchMock.mockClear();
   router.replace.mockClear();
+  vi.useRealTimers();
 });
 
 describe("a refused change is an error to retry, not the under-18 stop", () => {
   it("Home: a move refused by the CSRF check keeps the card and the sheet, and says so", async () => {
+    // A Monday: from an hour before the slot to 30 minutes after it, the card says "Open now"
+    // instead of the booked time, so the real clock failed this test every Tuesday evening.
+    vi.setSystemTime(new Date("2026-11-23T10:00:00.000Z"));
     replies["PUT /api/mira/weekly-session"] = CSRF;
     render(<NextSessionCard />);
     fireEvent.click(await screen.findByRole("button", { name: "Change your weekly session" }));

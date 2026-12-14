@@ -2,7 +2,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { renderToStaticMarkup } from "react-dom/server";
 
 import ContactSection from "@features/about/ui/ContactSection";
 import { track } from "@features/analytics/client";
@@ -29,11 +31,17 @@ function fillAndSubmit() {
   fireEvent.click(screen.getByRole("button", { name: /submit/i }));
 }
 
-/** Fills in the form, passes the captcha and sends it; returns the check under "Message Sent!". */
+/**
+ * Fills in the form, passes the captcha and sends it; returns the check under "Message Sent!".
+ * It returns once the message's effect has run. That effect scrolls the message into view, then
+ * moves focus to it, after the render that shows it, and on a busy machine findByRole can find
+ * the message in between: both scroll tests then saw no scroll (the full suite, 9 Dec 2026).
+ */
 async function sendMessage() {
   fillAndSubmit();
   const sent = await screen.findByRole("status");
   expect(sent).toHaveTextContent("Message Sent!");
+  await waitFor(() => expect(document.activeElement, "focus never reached it").toBe(sent));
   const check = sent.querySelector("svg path");
   if (!(check instanceof SVGElement)) throw new Error("no check in the sent circle");
   return check;
@@ -151,7 +159,9 @@ describe("Contact form: what happens once it is sent", () => {
     // jsdom lays nothing out, so the message reads as being at the top: above the nav's line.
     await sendMessage();
     const sent = screen.getByRole("status");
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    // The scroll runs in an effect after the message renders: wait for it (CI's slower runner lost
+    // this race, 13 Dec 2026).
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
     expect(scrollIntoView.mock.contexts[0]).toBe(sent);
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
     // Its scroll margin clears the 65 px sticky nav (scroll-mt-20 = 80 px).
@@ -164,7 +174,7 @@ describe("Contact form: what happens once it is sent", () => {
       .spyOn(Element.prototype, "getBoundingClientRect")
       .mockReturnValue({ top: 300, bottom: 600 } as DOMRect);
     await sendMessage();
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" }));
     rect.mockRestore();
   });
 
@@ -226,5 +236,20 @@ describe("Contact form: what happens once it is sent", () => {
     expect(trackedNames()).toEqual(["contact_form_started", "contact_form_failed"]);
     expect(vi.mocked(track).mock.calls[1]?.[1]).toEqual({ reason: "captcha_missing" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// What a crawler that runs no JavaScript reads: the HTML's text with its tags dropped, and nothing
+// added for a <br>. Until December 2026 the heading read "Contact OurTeam".
+describe("Contact section — what crawlers read", () => {
+  it("the heading reads as words in the HTML", () => {
+    const html = renderToStaticMarkup(<ContactSection />);
+    const h2 = html.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "";
+    expect(
+      h2
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    ).toBe("Contact Our Team");
   });
 });

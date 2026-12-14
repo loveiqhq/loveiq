@@ -426,6 +426,21 @@ describe("edge", () => {
     ]);
   });
 
+  it("reaches the app through Origin Shield in the host's region, and S3 and the PostHog relay directly", () => {
+    for (const [t, appOrigin] of [
+      [prod.edge, "origin.aws.loveiq.org"],
+      [staging.edge, "origin.aws-staging.loveiq.org"],
+    ] as const) {
+      const origins = site(t).Origins as { DomainName: unknown; OriginShield?: unknown }[];
+      expect(origins.find((o) => o.DomainName === appOrigin)?.OriginShield).toEqual({
+        Enabled: true,
+        OriginShieldRegion: "eu-central-1",
+      });
+      for (const o of origins.filter((o) => o.DomainName !== appOrigin))
+        expect(o.OriginShield).toBeUndefined();
+    }
+  });
+
   it("never caches dynamic responses and forwards everything but Host", () => {
     const d = site(prod.edge);
     expect(d.DefaultCacheBehavior).toMatchObject({
@@ -931,13 +946,11 @@ describe("company sites (moved off Vercel, 6 Dec 2026)", () => {
     expect(run(ap, "/legal")).toEqual({ status: 308, location: "/imprint" });
     expect(run(ap, "/datenschutz")).toEqual({ status: 308, location: "/privacy" });
     expect(run(ap, "/privacy-policy")).toEqual({ status: 308, location: "/privacy" });
-    expect(run(novu, "/imprint")).toEqual({
-      status: 307,
-      location: "https://appliedpsychometrics.org/imprint",
-    });
+    // novutalent.com's own imprint since 13 Dec 2026 (appliedpsychometrics.org's before).
+    expect(run(novu, "/imprint")).toEqual({ uri: "/imprint.html" });
     expect(run(novu, "/impressum", novu.domain, { x: "1" })).toEqual({
-      status: 307,
-      location: "https://appliedpsychometrics.org/imprint?x=1",
+      status: 308,
+      location: "/imprint?x=1",
     });
     expect(run(novu, "/datenschutz")).toEqual({ status: 307, location: "/privacy" });
     expect(run(novu, "/legal")).toEqual({ uri: "/legal.html" }); // no such redirect there: 404

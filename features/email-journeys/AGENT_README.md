@@ -1,8 +1,8 @@
 # features/email-journeys/
 
 The reworked emails, phase 1 (Mark's "Email overview" canvas; the plan agreed in #all-loveiq on
-6 Nov 2026). Every email has its own switch in `system_flags`, all off until its trial send is
-approved: off, today's email goes out (or none, for a new one).
+6 Nov 2026). Every email has its own switch in `system_flags`, each off until its trial send was
+approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or none, for a new one).
 
 | Code | Email                                    | Sent by                                       | Switch                |
 | ---- | ---------------------------------------- | --------------------------------------------- | --------------------- |
@@ -31,6 +31,7 @@ approved: off, today's email goes out (or none, for a new one).
 - `server/send.ts`: claim in `email_journey_send` before the send, the send (Amazon SES), the record after.
 - `server/journeys.ts`: the new emails' windows and stop rules, run by the hourly job.
 - `scripts/email-trials.ts`: trial sends of every email to team addresses (`--send`, else a dry run).
+  It also sends newsletter email 4's trial (`--only nl4`), from "Marcus at LoveIQ" as the series does.
 
 ## Rules
 
@@ -42,7 +43,10 @@ approved: off, today's email goes out (or none, for a new one).
 - **No archetype name in any email**: the €1.99 step sells it; the card is one blurred image.
 - **A price is what was paid**: pay to start's R1 names the buyer's `amount_cents`, and nothing
   for a 100% code (€0), never a price they did not pay.
-- **The I3 gift test (80/20) is untouched**: the holdout never gets I4, and I2 goes to both arms.
+- **No €1.99 while Choose your price is on** (`report_gate_choose_price`, read with the gate's
+  own `isGatePriceEnabled`): I1, I2, R1's steps and I3 take `choosePrice` and name no price.
+- **The I3 gift test (80/20) was left as it was** until it ended on 7 Dec 2026: its holdout never got
+  I4, and I2 went to both arms. Since then every reader the gate stopped gets the gift.
 - Each email's links carry `utm_campaign` = its stage (or its existing tag for a redesign), so
   #incoming-surveys names it under "Came back by email"; its `template` tag (the stage) counts it
   on AP-Analytics' All emails by template; `stage` + `sub` tags keep its send,

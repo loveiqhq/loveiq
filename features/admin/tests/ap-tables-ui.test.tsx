@@ -42,7 +42,7 @@ vi.mock("@features/admin/ui/ap/ApFilterBar", () => ({ default: () => null }));
 
 import ApDashboard from "@features/admin/ui/ap/ApDashboard";
 import ApReport from "@features/admin/ui/ap/ApReport";
-import { KpiTile } from "@features/admin/ui/ap/kit";
+import { DataTable, KpiTile } from "@features/admin/ui/ap/kit";
 
 afterEach(cleanup);
 
@@ -81,7 +81,7 @@ describe("the dashboard's prices table", () => {
       }),
     };
     render(<ApDashboard />);
-    const table = screen.getByRole("table", { name: "Prices" });
+    const table = screen.getByRole("table", { name: "Full report prices" });
     const rows = () => within(table).getAllByRole("row").length - 1;
     expect(rows()).toBe(2);
 
@@ -137,5 +137,49 @@ describe("a headline tile's change", () => {
       tone: "bad",
     });
     expect(change(tile({ unit: "count", value: 7, prev: 10 })).text).toMatch(/%$/);
+  });
+});
+
+// Round 4, 13 Dec 2026: a Day column sorted as text, 1 Dec, 10 Dec, 11 Dec, 2 Dec (Traffic ›
+// Glossary › By day; the landing's cookie banner by day). It comes in date order, so it sorts so.
+describe("a table's Day column", () => {
+  const days = ["29 Nov", "30 Nov", "1 Dec", "2 Dec", "10 Dec", "11 Dec"];
+  const shown = () =>
+    within(screen.getByRole("table"))
+      .getAllByRole("rowheader")
+      .map((c) => c.textContent);
+
+  it("sorts by date, oldest first and then newest first", () => {
+    render(
+      <DataTable
+        table={{
+          columns: [
+            { label: "Day", unit: "text" },
+            { label: "Visits", unit: "count" },
+          ],
+          rows: days.map((label, i) => ({ label, values: [i] })),
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Day" }));
+    expect(shown()).toEqual(days);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Day" }));
+    expect(shown()).toEqual([...days].reverse());
+  });
+
+  it("leaves a name column sorting A to Z", () => {
+    render(
+      <DataTable
+        table={{
+          columns: [
+            { label: "Term", unit: "text" },
+            { label: "Visits", unit: "count" },
+          ],
+          rows: ["libido", "Arousal", "desire"].map((label, i) => ({ label, values: [i] })),
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Term" }));
+    expect(shown()).toEqual(["Arousal", "desire", "libido"]);
   });
 });
