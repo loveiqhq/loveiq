@@ -23,7 +23,8 @@ export const MIN_DELIVERED = 20;
 export const CLICK_DAYS = 30;
 
 export type Funnel = "after" | "full" | "pre" | "gate" | "shared";
-export type GoalKind = "open_report" | "buy_full" | "buy_core" | "answer" | "invite" | "share";
+export type GoalKind =
+  "open_report" | "buy_full" | "buy_core" | "answer" | "invite" | "share" | "buy_guide";
 export type Scope = "overall" | "assessment";
 /** Systemic: sent by a reader's journey. Newsletter: an issue of one of our newsletters. */
 export type EmailKind = "systemic" | "newsletter";
@@ -118,7 +119,7 @@ const ISSUES: Record<SeriesStep, Pick<EmailDef, "subject" | "goal" | "goalNote">
     subject: "You said you want more body confidence. So we built you a guide.",
     goal: "Buy the Body Confidence Guide",
     goalNote:
-      "A guide purchase is kept apart from the buyer’s survey: its main call to action’s clicks stand in (CTR · main CTA).",
+      "A guide bought within 7 days with the address they took the test with. One paid with another address shows on Payment, on the guide’s row (From: …).",
   },
   5: {
     subject: "The best books on desire",
