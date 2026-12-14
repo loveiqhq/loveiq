@@ -757,6 +757,56 @@ input.autofill-dark:-internal-autofill-previewed {
   transition-delay: 500ms;
 }
 
+/* The About page's vision diagram (ChallengeVisionSection): its three labels (Identity, Needs,
+   Pattern) take turns, its glow breathes and its ring turns. These keyframes lived in the
+   component's <style jsx>, which with no styled-jsx registry reaches the page only once
+   JavaScript runs: without it every label stayed at opacity 0 (Dec 2026). Here they come with
+   the stylesheet, so the labels cycle with or without JavaScript. */
+@keyframes mist-cycle {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(4px);
+    filter: blur(8px);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0px);
+  }
+  50% {
+    opacity: 0;
+    transform: scale(1.05) translateY(-4px);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pulse-core {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: scale(1.2);
+    opacity: 0.5;
+  }
+}
+@keyframes rotate-slow {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
 /* Hero character-by-character animation */
 @keyframes sensual-char-reveal {
   0% {
