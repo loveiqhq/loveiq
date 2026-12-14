@@ -301,6 +301,10 @@ describe("Payment page builder", () => {
       ],
       refunds: [{ day: "2026-12-12", amount: 3.99 }],
       checkouts: 4,
+      sources: [
+        { source: "Email 4 · Body Confidence Guide", sales: 1 },
+        { source: "Direct / untagged", sales: 1 },
+      ],
     };
     const build = (
       over: Record<string, string> = {},
@@ -329,7 +333,8 @@ describe("Payment page builder", () => {
     expect(value(p, "aov")).toBeCloseTo(35.98 / 3);
     expect(guideRow(p)).toMatchObject({
       name: "Body confidence guide",
-      line: "€3.99, on sale from 11 Dec 2026",
+      // Where its sales came from, each purchase by its own tracker.
+      line: "€3.99, on sale from 11 Dec 2026. From: Email 4 · Body Confidence Guide (1), Direct / untagged (1)",
       live: true,
       sales: 2,
       revenue: 5.99,

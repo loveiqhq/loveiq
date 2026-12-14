@@ -117,6 +117,10 @@ export const PER_READER = `with
             join report_share x on x.personal_report_id = pr.id
            where pr.survey_submission_id = p.sid and x.created_at >= p.sent_at
              and x.created_at < p.sent_at + interval '${GOAL_DAYS} days')
+        when 'buy_guide' then (select min(gp.paid_at) from app_user u
+            join guide_purchase gp on lower(btrim(gp.customer_email)) = lower(btrim(u.email))
+           where u.id = p.user_id and gp.status = 'paid' and gp.is_test = false and coalesce(gp.amount_cents, 0) > 0
+             and gp.paid_at >= p.sent_at and gp.paid_at < p.sent_at + interval '${GOAL_DAYS} days')
       end as goal_at
       from per_reader p),
   no_reader as (

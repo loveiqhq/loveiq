@@ -915,7 +915,12 @@ export function buildPayment(input: {
             "guide",
             GUIDE_PRODUCT_NAME,
             guideWhy ??
-              `${guideEuros(GUIDE_PRICE_CENTS)}, on sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}`,
+              `${guideEuros(GUIDE_PRICE_CENTS)}, on sale from ${rangeLabel(GUIDE_ON_SALE_FROM, GUIDE_ON_SALE_FROM)}${
+                // Where its sales came from, by each purchase's own tracker (guideSource).
+                guide?.sources.length
+                  ? `. From: ${guide.sources.map((s) => `${s.source} (${s.sales})`).join(", ")}`
+                  : ""
+              }`,
             guideWhy === null,
             isGuide,
             guide

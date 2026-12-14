@@ -2,6 +2,9 @@ import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 
 import { fetchAllRows } from "../supabase";
 import { addDays } from "./days";
+import { SERIES } from "@features/newsletter/logic/catalog";
+import { classifySource } from "./facts";
+import { SOURCES } from "./filters";
 
 /**
  * AP-Analytics: the body confidence guide's sales (features/guide-purchase), read from
@@ -25,6 +28,46 @@ export interface GuideSales {
   refunds: GuideSale[];
   /** Checkouts opened in the range (a Stripe page reached, on the day of the click), paid or not. */
   checkouts: number;
+  /**
+   * The range's sales by where their buyer came from (guideSource), most first: a newsletter
+   * issue's own sales show by its name (Eman, 14 Dec 2026: "sales from email 4").
+   */
+  sources: Array<{ source: string; sales: number }>;
+}
+
+/** A newsletter issue's name by its stage, the utm_campaign of its links. */
+const ISSUE_NAMES = new Map(SERIES.map((s) => [s.stage, s.name]));
+
+/**
+ * Where a guide buyer came from, by the tracker their checkout kept (the last tagged page they
+ * came in on): a newsletter issue by its name, else the source AP reads for a survey finisher
+ * (classifySource), untagged by its referring site. Unreadable or none: Direct / untagged.
+ */
+export function guideSource(tracker: string | null): string {
+  let t: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = tracker ? JSON.parse(tracker) : null;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      t = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // An unreadable tracker reads as untagged.
+  }
+  const s = (k: string): string | null => {
+    const v = t[k];
+    return typeof v === "string" && v.trim() ? v.trim() : null;
+  };
+  const issue =
+    s("utm_medium") === "newsletter" ? ISSUE_NAMES.get(s("utm_campaign") ?? "") : undefined;
+  if (issue) return issue;
+  const c = classifySource({
+    src: s("utm_source"),
+    med: s("utm_medium"),
+    ads: Boolean(s("gclid") || s("gbraid") || s("wbraid")),
+    fb: Boolean(s("fbclid")),
+    ref: s("referrer_host"),
+  });
+  return SOURCES.find((o) => o.value === c)?.label ?? "Not recorded";
 }
 
 /**
@@ -40,10 +83,11 @@ export async function readGuideSales(from: string, to: string): Promise<GuideSal
     amount_cents: number | null;
     paid_at: string | null;
     created_at: string;
+    utm_tracker: string | null;
   }>(
     "/rest/v1/guide_purchase?is_test=is.false&stripe_session_id=not.is.null" +
       `&created_at=lt.${encodeURIComponent(reportingDayStart(addDays(to, 1)).toISOString())}` +
-      "&select=status,amount_cents,paid_at,created_at&order=id.asc"
+      "&select=status,amount_cents,paid_at,created_at,utm_tracker&order=id.asc"
   );
   if (!rows) return null;
   const within = (at: string) => {
@@ -57,9 +101,19 @@ export async function readGuideSales(from: string, to: string): Promise<GuideSal
         ? [{ day, amount: r.amount_cents! / 100 }]
         : [];
     });
+  const bySource = new Map<string, number>();
+  for (const r of rows) {
+    if (r.status !== "paid" || !r.paid_at || !within(r.paid_at) || (r.amount_cents ?? 0) <= 0)
+      continue;
+    const source = guideSource(r.utm_tracker);
+    bySource.set(source, (bySource.get(source) ?? 0) + 1);
+  }
   return {
     sales: paid("paid"),
     refunds: paid("refunded"),
     checkouts: rows.filter((r) => within(r.created_at)).length,
+    sources: [...bySource]
+      .map(([source, sales]) => ({ source, sales }))
+      .sort((a, b) => b.sales - a.sales || a.source.localeCompare(b.source)),
   };
 }

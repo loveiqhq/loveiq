@@ -8,7 +8,11 @@ vi.mock("@features/admin/server/supabase", () => ({
   POSTGREST_MAX_ROWS: 1000,
 }));
 
-import { GUIDE_ON_SALE_FROM, readGuideSales } from "@features/admin/server/ap/guide-sales";
+import {
+  GUIDE_ON_SALE_FROM,
+  guideSource,
+  readGuideSales,
+} from "@features/admin/server/ap/guide-sales";
 
 beforeEach(() => mockFetchAllRows.mockReset());
 
@@ -23,6 +27,9 @@ describe("AP · the body confidence guide's sales", () => {
         amount_cents: 399,
         paid_at: "2026-12-11T23:30:00Z",
         created_at: "2026-12-11T23:20:00Z",
+        // From newsletter email 4's button.
+        utm_tracker:
+          '{"utm_source":"email","utm_medium":"newsletter","utm_campaign":"nl_loveiq_4","utm_content":"main"}',
       },
       // Opened two days before, paid on a new session in the range: a sale, no checkout of it.
       {
@@ -64,6 +71,11 @@ describe("AP · the body confidence guide's sales", () => {
       ],
       refunds: [{ day: "2026-12-12", amount: 3.99 }],
       checkouts: 6,
+      // Each sale by its own tracker: one from email 4, one with none.
+      sources: [
+        { source: "Direct / untagged", sales: 1 },
+        { source: "Email 4 · Body Confidence Guide", sales: 1 },
+      ],
     });
     const path = decodeURIComponent(mockFetchAllRows.mock.calls[0]![0] as string);
     expect(path).toMatch(/^\/rest\/v1\/guide_purchase\?/);
@@ -73,7 +85,35 @@ describe("AP · the body confidence guide's sales", () => {
     // Every checkout opened before the range ends (Berlin midnight after 12 Dec).
     expect(path).toContain("created_at=lt.2026-12-12T23:00:00.000Z");
     expect(path).toContain("order=id.asc");
+    expect(path).toContain("utm_tracker");
     expect(GUIDE_ON_SALE_FROM).toBe("2026-12-11");
+  });
+
+  it("names where each buyer came from: a newsletter issue by its name, else the source AP reads", () => {
+    const t = (o: Record<string, string>) => JSON.stringify(o);
+    expect(
+      guideSource(
+        t({
+          utm_source: "email",
+          utm_medium: "newsletter",
+          utm_campaign: "nl_loveiq_4",
+          utm_content: "main",
+        })
+      )
+    ).toBe("Email 4 · Body Confidence Guide");
+    // Another email's link, an ad click, a search engine's referral.
+    expect(
+      guideSource(t({ utm_source: "email", utm_medium: "nurture", utm_campaign: "54h_no_unlock" }))
+    ).toBe("Email");
+    expect(guideSource(t({ utm_source: "google", utm_medium: "cpc", gclid: "abc" }))).toBe(
+      "Google Ads"
+    );
+    expect(guideSource(t({ referrer_host: "www.google.com" }))).toBe("Organic search");
+    // No tracker, or one that can't be read: untagged.
+    expect(guideSource(null)).toBe("Direct / untagged");
+    expect(guideSource("{not json")).toBe("Direct / untagged");
+    // Our own probes are never a source.
+    expect(guideSource(t({ utm_medium: "probe" }))).toBe("Not recorded");
   });
 
   it("is null when the read fails, never an empty range", async () => {
