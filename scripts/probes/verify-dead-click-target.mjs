@@ -231,20 +231,23 @@ for (const name of DEVICE_NAMES) {
            * A carousel's END ARROW is disabled on purpose and dimmed to say so. 13 drafts
            * (#708 to #992) were readers who paged to the first or last card and tapped
            * the arrow with nowhere left to go. It is no dead end while a live arrow of the
-           * same kind moves the same cards (the element both name in aria-controls, else
-           * the carousel both sit in) and it looks unlike that arrow (opacity or colour).
-           * Both arrows disabled, or a disabled one that looks live, is still dead.
+           * same kind (same tag and classes) moves the same cards (the element both name in
+           * aria-controls, else the carousel both sit in), the cards sit at the end this
+           * arrow points to (the first arrow at the start, the last at the end), and it
+           * looks unlike the live one (opacity or colour). Both arrows disabled, a pager
+           * stuck mid-way, or a disabled arrow that looks live, is still dead.
            */
           const moves = (n) =>
             document.getElementById(n.getAttribute("aria-controls") ?? "") ??
             n.closest('[aria-roledescription="carousel"]');
-          const cards = disabled && control.classList.length > 0 ? moves(control) : null;
+          const cards = disabled && control.className ? moves(control) : null;
           const liveArrow = cards
-            ? [...document.getElementsByClassName(control.classList[0])].find((o) => {
+            ? [...document.getElementsByClassName(control.className)].find((o) => {
                 const r = o.getBoundingClientRect();
                 return (
                   o !== control &&
                   o.tagName === control.tagName &&
+                  o.className === control.className &&
                   o.disabled !== true &&
                   o.getAttribute("aria-disabled") !== "true" &&
                   r.width > 0 &&
@@ -253,8 +256,23 @@ for (const name of DEVICE_NAMES) {
                 );
               })
             : null;
+          const track =
+            (cards &&
+              [cards, ...cards.querySelectorAll("*")].find(
+                (n) => n.scrollWidth > n.clientWidth + 1
+              )) ||
+            cards;
+          const first =
+            !!liveArrow &&
+            !!(control.compareDocumentPosition(liveArrow) & Node.DOCUMENT_POSITION_FOLLOWING);
+          const atItsEnd =
+            !!track &&
+            (first
+              ? track.scrollLeft <= 1
+              : track.scrollLeft >= track.scrollWidth - track.clientWidth - 2);
           const look = (n) => `${getComputedStyle(n).opacity} ${getComputedStyle(n).color}`;
-          const pagerEnd = !explained && !!liveArrow && look(control) !== look(liveArrow);
+          const pagerEnd =
+            !explained && !!liveArrow && atItsEnd && look(control) !== look(liveArrow);
 
           let pointer = false;
           let node = el;

@@ -92,7 +92,7 @@ describe("the known-good corpus", () => {
   it("fails a case that passes with its defect injected, asking only measured cases", () => {
     // An excuse for one disabled control must never blind the probe to a dead one.
     expect(SRC).toContain('run(c, { MUTATE: "1" })');
-    expect(SRC).toMatch(/if \(mutated === 0\) \{\s*\n\s*blind \+= 1;/);
+    expect(SRC).toMatch(/if \(mutated !== 1\) \{\s*\n\s*blind \+= 1;/);
     const at = SRC.indexOf("if (blind > 0) {");
     expect(at, "nothing fails the run on a blind case").toBeGreaterThan(-1);
     expect(SRC.slice(at, at + 300)).toContain("process.exit(1)");

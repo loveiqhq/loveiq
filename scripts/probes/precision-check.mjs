@@ -79,12 +79,15 @@ const run = (c, extra = {}) => {
     });
     return { code: 0, out };
   } catch (err) {
-    return { code: err.status ?? 1, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+    // `status` is null when the probe was killed (a hang past the timeout).
+    return { code: err.status, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
   }
 };
 
 for (const c of cases) {
-  const { code, out } = run(c);
+  const { code: status, out } = run(c);
+  // A killed probe counts against it, as it always has.
+  const code = status ?? 1;
   const target = c.env?.TARGET_SELECTOR ? ` ${c.env.TARGET_SELECTOR}` : "";
   const label = `${c.probe}${target}`;
   if (code === 1) {
@@ -97,15 +100,16 @@ for (const c of cases) {
     console.log(`inconclusive    ${label}`);
   } else if (code === 0) {
     console.log(`ok              ${label}`);
-    // Only a measured case is asked: exit 0 with the defect injected is blind, while
-    // 3 could not measure, as above.
+    // Only a measured case is asked, and only exit 1 shows the probe still sees the dead
+    // control it was given: a pass, a could-not-measure or a hang with it injected proves
+    // nothing, on an input that measured clean a moment ago.
     if (c.mutateFails) {
       const mutated = run(c, { MUTATE: "1" }).code;
-      if (mutated === 0) {
+      if (mutated !== 1) {
         blind += 1;
-        console.log(`BLIND           ${label}: MUTATE=1 exited 0, a dead control here goes unseen`);
-      } else if (mutated !== 1) {
-        console.log(`inconclusive    ${label} with MUTATE=1`);
+        console.log(
+          `BLIND           ${label}: with MUTATE=1 it exited ${mutated ?? "killed"}, not 1`
+        );
       }
     }
   } else {
