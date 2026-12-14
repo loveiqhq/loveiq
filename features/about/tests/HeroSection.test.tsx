@@ -21,4 +21,14 @@ describe("About hero — what crawlers read", () => {
     const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1] ?? "";
     expect(textOf(h1)).toBe("We exist to help people better understand themselves.");
   });
+
+  // Each letter is its own animated box, so a screen reader spelled the h1 out ("W e e x i s t",
+  // Chrome's accessibility tree, December 2026). The letters are hidden from it and the h1 is
+  // named with the same words.
+  it("names the h1 for screen readers with the words it shows", () => {
+    const html = renderToStaticMarkup(<HeroSection />);
+    const [, attributes = "", inner = ""] = html.match(/<h1\b([^>]*)>([\s\S]*?)<\/h1>/) ?? [];
+    expect(attributes).toContain(`aria-label="${textOf(inner)}"`);
+    expect(inner.match(/aria-hidden="true"/g)).toHaveLength(3);
+  });
 });

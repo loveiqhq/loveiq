@@ -28,10 +28,10 @@ const newestTermDay = glossaryTerms.map(termLastModified).reduce(later, GLOSSARY
 // while it sells, only a buyer reads it (Mark, 8 Dec 2026) and everyone else, a crawler too, is
 // redirected to its landing page.
 const mainPages: Page[] = [
-  { path: "/about", lastModified: "2026-12-12" },
+  { path: "/about", lastModified: "2026-12-14" },
   // The index lists every term, so a term's edit changes it too.
   { path: "/glossary", lastModified: later("2026-12-04", newestTermDay) },
-  { path: "/trust-zone", lastModified: "2026-12-12" },
+  { path: "/trust-zone", lastModified: "2026-12-14" },
   { path: "/mira", lastModified: "2026-12-12" },
 ];
 
