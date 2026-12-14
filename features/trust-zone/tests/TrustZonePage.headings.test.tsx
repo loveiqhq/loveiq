@@ -34,4 +34,16 @@ describe("Trust Zone — what crawlers read", () => {
     expect(headings(2)).toContain("Delivering a safe haven for your most intimate reflections");
     expect(textOf(html).split("Delivering a safe").length - 1).toBe(1);
   });
+
+  // Until December 2026 two taglines read "No judgment.Just insights." and "Built by
+  // humans,for humans.": a line break is no space to a reader that drops the tags.
+  it("no heading glues two words at a line break", () => {
+    const glued = [1, 2, 3, 4].flatMap((level) =>
+      [...html.matchAll(new RegExp(`<h${level}\\b[^>]*>([\\s\\S]*?)</h${level}>`, "g"))]
+        .map((m) => m[1] ?? "")
+        .filter((inner) => textOf(inner) !== textOf(inner.replace(/<br\b[^>]*>/g, " ")))
+        .map(textOf)
+    );
+    expect(glued).toEqual([]);
+  });
 });

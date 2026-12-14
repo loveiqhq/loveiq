@@ -26,4 +26,11 @@ describe("main pages' descriptions", () => {
     expect(length).toBeGreaterThanOrEqual(140);
     expect(length).toBeLessThanOrEqual(160);
   });
+
+  // A link preview (Open Graph, X) says what the search result says: until December 2026 Trust
+  // Zone's previews kept an older wording of its description.
+  it.each(MAIN_PAGES)("%s's link previews repeat its description", (_path, metadata) => {
+    expect(metadata.openGraph?.description).toBe(metadata.description);
+    expect(metadata.twitter?.description).toBe(metadata.description);
+  });
 });

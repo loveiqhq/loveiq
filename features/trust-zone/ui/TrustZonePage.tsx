@@ -612,8 +612,7 @@ const UnderstandingSection = () => (
           Unconditional Regard
         </span>
         <h3 className="reveal-on-scroll stagger-1 font-serif text-4xl leading-[48px] tracking-[-1.2px] text-gray-900 md:text-[48px]">
-          No judgment.
-          <br />
+          No judgment. <br />
           Just insights.
         </h3>
         <div className="reveal-on-scroll stagger-2 space-y-4 text-[20px] leading-[29.25px] text-gray-600">
@@ -913,8 +912,7 @@ const EthicalPledgeSection = () => (
               Our Ethical Pledge
             </Pill>
             <h3 className="reveal-on-scroll stagger-1 font-serif text-3xl leading-[1.1] text-gray-900 md:text-4xl">
-              Built by humans,
-              <br />
+              Built by humans, <br />
               for humans.
             </h3>
             <p className="reveal-on-scroll stagger-2 text-base leading-[1.7] text-gray-600">

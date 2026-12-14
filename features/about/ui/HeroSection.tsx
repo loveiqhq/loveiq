@@ -6,14 +6,17 @@ import { Fragment, type FC } from "react";
  * Character spans with animation delays. The flex gap spaces the words on screen; the plain
  * space before each word is for crawlers, which read the HTML's text and saw
  * "Weexisttohelppeople…" until December 2026. A flex container draws no whitespace-only text,
- * so the space moves nothing.
+ * so the space moves nothing. A word is an inline block, not a flex box, so the page's text
+ * (innerText, what a browser copies) reads "exist", not "e x i s t": the letters are drawn the
+ * same either way. Screen readers would still spell the letters out, so they are hidden from
+ * them and the h1 names itself (aria-label).
  */
 const AnimatedText: FC<{ text: string; baseDelay: number }> = ({ text, baseDelay }) => (
-  <span className="inline-flex flex-wrap justify-center gap-[0.25em]">
+  <span aria-hidden className="inline-flex flex-wrap justify-center gap-[0.25em]">
     {text.split(" ").map((word, wordIndex) => (
       <Fragment key={wordIndex}>
         {wordIndex > 0 && " "}
-        <span className="inline-flex whitespace-nowrap">
+        <span className="inline-block whitespace-nowrap">
           {word.split("").map((char, charIndex) => {
             const delay = baseDelay + wordIndex * 150 + charIndex * 50;
             return (
@@ -53,8 +56,12 @@ const HeroSection: FC = () => {
           style={{ animationDuration: "8s" }}
         />
 
-        {/* Heading. The spaces between its lines are for crawlers, as in AnimatedText. */}
-        <h1 className="mb-12 flex flex-col items-center gap-2 font-serif text-4xl font-medium leading-[1.1] tracking-tight text-[#161021] sm:text-5xl md:mb-32 md:gap-4 md:text-6xl lg:text-[80px]">
+        {/* Heading. The spaces between its lines are for crawlers, as in AnimatedText; its name
+            is for screen readers, which read the animated letters one by one. */}
+        <h1
+          aria-label="We exist to help people better understand themselves."
+          className="mb-12 flex flex-col items-center gap-2 font-serif text-4xl font-medium leading-[1.1] tracking-tight text-[#161021] sm:text-5xl md:mb-32 md:gap-4 md:text-6xl lg:text-[80px]"
+        >
           <div className="flex flex-wrap justify-center gap-[0.25em]">
             <AnimatedText text="We exist to help" baseDelay={50} />
           </div>{" "}

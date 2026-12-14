@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { renderToStaticMarkup } from "react-dom/server";
+
 import ContactSection from "@features/about/ui/ContactSection";
 import { track } from "@features/analytics/client";
 
@@ -234,5 +236,20 @@ describe("Contact form: what happens once it is sent", () => {
     expect(trackedNames()).toEqual(["contact_form_started", "contact_form_failed"]);
     expect(vi.mocked(track).mock.calls[1]?.[1]).toEqual({ reason: "captcha_missing" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// What a crawler that runs no JavaScript reads: the HTML's text with its tags dropped, and nothing
+// added for a <br>. Until December 2026 the heading read "Contact OurTeam".
+describe("Contact section — what crawlers read", () => {
+  it("the heading reads as words in the HTML", () => {
+    const html = renderToStaticMarkup(<ContactSection />);
+    const h2 = html.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "";
+    expect(
+      h2
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    ).toBe("Contact Our Team");
   });
 });

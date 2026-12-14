@@ -7,7 +7,7 @@ import { siteUrl } from "@shared/seo/site-url";
  */
 export const SITE_TITLE = "LoveIQ | Science-backed sexual psychology assessment";
 export const SITE_DESCRIPTION =
-  "Decode your sexual personality in 15 minutes. LoveIQ's science-backed survey looks at your desires, attachment and intimacy patterns. Free to take.";
+  "Decode your sexual personality in 15 minutes. LoveIQ's survey is based on science. It looks at your desires, attachment and intimacy patterns. Free to take.";
 
 /** The picture every link preview shows, unless a page has one of its own. */
 export const SITE_IMAGE = {

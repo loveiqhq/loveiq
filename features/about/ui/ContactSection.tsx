@@ -275,8 +275,7 @@ const ContactSection: FC = () => {
             </div>
             <div className="relative">
               <h2 className="font-serif text-4xl font-semibold leading-[1] tracking-[-0.025em] text-[#161021] md:text-[60px] md:leading-[60px]">
-                Contact Our
-                <br />
+                Contact Our <br />
                 <span className="text-[#fe6839]">Team</span>
               </h2>
             </div>
