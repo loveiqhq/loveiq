@@ -1859,7 +1859,11 @@ export function biggestIndexDrop(
  *
  * Open = `price_shown` (logged once per quote, so a RE-open is invisible to it)
  * or `paywall_initiated` (a tap that opens it). Closed = `paywall_dismissed`.
- * A page change with no tap in the window before it is Back, not a control.
+ * A page change with no tap in the window before it is Back, not a control. Except Stripe's
+ * return to /checkout/return: checkout leaves with the paywall still open and a buyer comes back
+ * there, so it is a purchase (all 5 of this lane's findings in the 30 days to 14 Dec 2026).
+ * Back cannot land there: the return page replaces its own history entry with the report. The
+ * path decides, not `checkout_started`: 4 of the 37 returns in those 30 days had no such event.
  *
  * Rows are `[session, epoch ms, event, pathname]` sorted by session, then time.
  * One exit per session: the first is the finding.
@@ -1893,7 +1897,14 @@ export function paywallLeftOpen(
     else if (event === "paywall_dismissed") open = false;
     else if (event === "$pageview") {
       const isReport = path.startsWith("/report/");
-      if (onReport && open && !isReport && at - lastTap > PAYWALL_EXIT_TAP_WINDOW_MS) {
+      const fromStripe = path.startsWith("/checkout/");
+      if (
+        onReport &&
+        open &&
+        !isReport &&
+        !fromStripe &&
+        at - lastTap > PAYWALL_EXIT_TAP_WINDOW_MS
+      ) {
         out.push({ sessionId: sid, to: path });
       }
       // A new page, or the same report reloaded: the modal starts shut.

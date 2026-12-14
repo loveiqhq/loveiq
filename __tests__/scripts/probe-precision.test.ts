@@ -28,8 +28,8 @@ const WORKFLOW = readFileSync(resolve(process.cwd(), ".github/workflows/probe-gu
 
 describe("the known-good corpus", () => {
   it("has not shrunk", () => {
-    // Six on 2026-09-19. Raise this when cases are added; never lower it.
-    expect(corpus.cases.length).toBeGreaterThanOrEqual(6);
+    // Six on 2026-09-19, eight on 2026-12-14. Raise this when cases are added; never lower it.
+    expect(corpus.cases.length).toBeGreaterThanOrEqual(8);
   });
 
   it("still pins the consent gate, the case that was actually wrong", () => {
