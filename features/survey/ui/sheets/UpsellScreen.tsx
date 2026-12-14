@@ -126,8 +126,8 @@ export interface UpsellScreenProps {
  * free and picked from the start. Nothing is sold and nothing changes after either pick; Next
  * carries on to question 32 and tells AP which was picked (the sheet's click-through).
  *
- * The title, options and quote are the board's, to the pixel; the quote is Dr. Galijašević's
- * approved line from sheet 3, not the board's (Fatih, 12 Dec). The top row and the footer are
+ * The title, options and quote box are the board's, to the pixel; the quote's words are reworded
+ * so they are true (UPSELL_SHEET_COPY, Fatih, 14 Dec). The top row and the footer are
  * the survey's own, live, so on a phone they sit exactly where question 31 had them, with its
  * real count (31/62). Auto-advance never moves on from here: a pick is not an answer, and a
  * stray tap must not count as a click-through. Pause opens the survey's Pause dialog over the
@@ -180,7 +180,7 @@ const UpsellScreen: FC<UpsellScreenProps> = ({
   };
 
   const copy = UPSELL_SHEET_COPY;
-  const quote = EXPERT_SHEET_COPY;
+  const expert = EXPERT_SHEET_COPY;
   const premium = choice === "premium";
   return (
     <SurveySheetShell
@@ -295,14 +295,14 @@ const UpsellScreen: FC<UpsellScreenProps> = ({
           >
             <blockquote className="m-0 font-serif text-[16px] leading-[23px] text-[#161021]">
               {"“"}
-              {quote.quoteLead}
-              <GradientText>{quote.quoteEmphasis}</GradientText>
-              {quote.quoteEnd}
+              {copy.quoteLead}
+              <GradientText>{copy.quoteEmphasis}</GradientText>
+              {copy.quoteEnd}
               {"”"}
             </blockquote>
             <figcaption className="flex items-center gap-[10px]">
               <Image
-                src={quote.photo}
+                src={expert.photo}
                 alt=""
                 width={32}
                 height={32}
@@ -310,7 +310,7 @@ const UpsellScreen: FC<UpsellScreenProps> = ({
               />
               <span className="flex flex-col">
                 <span className="text-[13px] font-bold leading-[18px] text-[#161021]">
-                  {quote.name}
+                  {expert.name}
                 </span>
                 <span className="text-[12px] leading-4 text-[#6b6678]">{copy.role}</span>
               </span>
