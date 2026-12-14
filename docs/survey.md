@@ -356,8 +356,10 @@ with a "Keep going" that carries on, and since Mark's card "Upsell Survey Instru
   (Free, picked from the start). Nothing is sold and nothing changes: Next carries on to the next
   question either way, and `survey_sheet_closed` says which was picked (`ticked`: premium). It is
   drawn word for word from Mark's board "Halfway · Premium upsell · free first · A" (the canvas
-  above, 390 x 892), except the quote box: the expert's approved line from sheet 3 (Fatih,
-  2026-12-12; her OK to it beside this offer comes through Marcus before production). Its top row
+  above, 390 x 892), except the quote's words: the board had the expert saying she took the
+  premium survey, which nobody can yet, so she gives her view as a researcher instead ("Extra
+  tests are worth every cent. They make a report far more complete.", Fatih, 2026-12-14; her
+  written OK to these words comes through Marcus before production). Its top row
   (Auto-advance, Pause) and footer (Previous, Next, the progress) are the question's own, so on a
   phone they stay where question 31 had them, with its real count. A pick in the first 400 ms is
   ignored, as the State of Desire tick is; Auto-advance never moves on from it. Previous and Esc
