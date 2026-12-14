@@ -92,7 +92,7 @@ export interface NewsletterRun {
   skipped: number;
   /** Email 4, sent once apart from the series (one-off.ts); `error`: it stopped on one. */
   // `retried`: sends the mail service put off to the next run, there only when some were.
-  oneOff: { sent: number; failed: number; error: boolean; retried?: number };
+  oneOff: { sent: number; failed: number; error: boolean; retried?: number; waiting?: number };
   stoppedEarly: boolean;
 }
 
@@ -459,6 +459,7 @@ export async function runNewsletter(ctx: NewsletterContext): Promise<NewsletterR
         failed: once.failed,
         error: false,
         ...(once.retried ? { retried: once.retried } : {}),
+        ...(once.waiting ? { waiting: once.waiting } : {}),
       };
       if (once.stoppedEarly) run.stoppedEarly = true;
     } catch (err) {

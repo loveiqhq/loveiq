@@ -10,17 +10,18 @@
  * Email-safe the way features/email-journeys/emails/kit.ts is: tables and inline styles only, a
  * solid colour under every gradient (Outlook and Gmail draw neither gradient text nor gradient
  * borders), a VML twin for every pill button, live text for everything that carries meaning and
- * images only for icons and covers, each with its alt text.
+ * images only for icons and covers, each with its alt text. Unlike the journeys, it loads Lora and
+ * Manrope where the inbox allows a web font (fontFaces below).
  */
 
 import { getEmailImageBaseUrl } from "@shared/emails/site-url";
-import { EMAIL_LOGO_PATH } from "@shared/emails/shared";
 import {
   C,
   CARD_TOP,
   GRADIENT,
   SANS,
   SERIF,
+  badge,
   buttonWidth,
   e,
 } from "@features/email-journeys/emails/kit";
@@ -109,10 +110,10 @@ function gradientText(
 export function pill(
   href: string,
   label: string,
-  opts: { width?: number; full?: boolean; gradient?: string } = {}
+  opts: { width?: number; full?: boolean; gradient?: string; family?: string } = {}
 ): string {
   const url = e(href);
-  const text = `${e(label)}&nbsp;&rarr;`;
+  const text = `${e(label)}&nbsp;<span style="padding-left:6px;">&rarr;</span>`;
   const width = opts.width ?? buttonWidth(label);
   const gradient = opts.gradient ?? GRADIENT;
   const td = opts.full ? 'width="100%"' : "";
@@ -127,7 +128,7 @@ export function pill(
       </v:roundrect>
       <![endif]-->
       <!--[if !mso]><!-- -->
-      <a class="btn" href="${url}" target="_blank" rel="noopener noreferrer" style="display:${opts.full ? "block" : "inline-block"}; padding:16px 32px; font-family:${SANS}; font-size:${opts.full ? 18 : 16}px; font-weight:700; line-height:20px; color:#ffffff; text-decoration:none; border-radius:9999px;">${text}</a>
+      <a class="btn" href="${url}" target="_blank" rel="noopener noreferrer" style="display:${opts.full ? "block" : "inline-block"}; padding:16px 32px; font-family:${opts.family ?? SANS}; font-size:${opts.full ? 18 : 16}px; font-weight:700; line-height:20px; color:#ffffff; text-decoration:none; border-radius:9999px;">${text}</a>
       <!--<![endif]-->
     </td>
   </tr>
@@ -148,7 +149,7 @@ export function opening(
   size = 17,
   padding = "24px 40px 40px"
 ): string {
-  const h1 = `<h1 class="nl-h1" style="margin:0; font-family:${SERIF}; font-size:32px; line-height:38px; font-weight:500; letter-spacing:-0.3px; color:${C.ink};">${headlineLines.join("<br>")}</h1>`;
+  const h1 = `<h1 class="nl-h1" style="margin:0; font-family:${SERIF}; font-size:32px; line-height:38.4px; font-weight:500; letter-spacing:-0.32px; text-wrap:balance; color:${C.ink};">${headlineLines.join("<br>")}</h1>`;
   const paras = paragraphsHtml
     .map(
       (p, i) =>
@@ -339,7 +340,7 @@ export function practice(minutes: number, leadText: string, bodyText: string): s
   return row(`
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fdfaf4" style="border:1px solid #f0d39d; border-radius:27px; background-color:#fdfaf4; background-image:linear-gradient(180deg,#fdfaf4 0%,#ffffff 100%);">
   <tr><td class="panel-pad" style="padding:24px 28px;">
-    <p style="margin:0; font-family:${SANS}; font-size:12px; line-height:12px; color:#7a4e12;"><span style="font-weight:300;">Practice Time: </span><span style="font-weight:700;">~${minutes} MIN.</span></p>
+    <p style="margin:0; font-family:${JAKARTA}; font-size:12px; line-height:12px; color:#7a4e12;"><span style="font-weight:300;">Practice Time: </span><span style="font-weight:700;">~${minutes} MIN.</span></p>
     ${space(12)}
     <p style="margin:0; font-family:${SANS}; font-size:16px; line-height:26px; color:${C.body};"><b style="color:${C.ink};">${e(leadText)}</b> ${e(bodyText)}</p>
     ${space(12)}
@@ -354,7 +355,7 @@ export interface ChapterLink {
 }
 
 function readingTime(minutes: number): string {
-  return `<p style="margin:0; font-family:${SANS}; font-size:12px; line-height:12px; color:#2e7d5b;"><span style="font-weight:300;">Reading Time: ~</span><span style="font-weight:700;">${minutes} MIN.</span></p>`;
+  return `<p style="margin:0; font-family:${JAKARTA}; font-size:12px; line-height:12px; color:#2e7d5b;"><span style="font-weight:300;">Reading Time: ~</span><span style="font-weight:700;">${minutes} MIN.</span></p>`;
 }
 
 /** The chapter's title: "Fantasy vs. Reality – of the Spiritual Lover" (or "– for your archetype"). */
@@ -365,6 +366,13 @@ function chapterTitle(chapter: string, joiner: string, archetype: string | null)
   return `<h2 style="margin:0; font-family:${SERIF}; font-size:20px; line-height:26px; font-weight:400; letter-spacing:-0.24px; color:${C.deepViolet};"><span style="font-weight:700;">${e(chapter)}</span> – ${who}</h2>`;
 }
 
+/**
+ * The teaser fades out as Mark's board draws it (C57): one gradient down the whole paragraph,
+ * clipped to the text, where the client can (Apple Mail, iPhone Mail). Elsewhere each paragraph
+ * keeps its own step of the fade (FADE).
+ */
+const TEASER_FADE =
+  "linear-gradient(180deg,#000000 0%,#000000 52%,#7e7e7e 72%,#c4c4c4 88%,#ececec 100%)";
 const FADE = ["#000000", "#7e7e7e", "#b5b5b5", "#e5e5e5"];
 
 /**
@@ -395,7 +403,7 @@ export function longRead(opts: {
     ${space(12)}
     ${chapterTitle(opts.chapter, "of", opts.archetype)}
     ${space(12)}
-    <p style="margin:0; font-family:${SANS}; font-size:14px; line-height:22px; color:#000000;">${teaser}</p>
+    <p style="margin:0; font-family:${JAKARTA}; font-size:14px; line-height:22.4px; color:#000000; background:${TEASER_FADE}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">${teaser}</p>
     ${space(18)}
     ${pill(opts.cta.href, opts.cta.label)}
     ${price}
@@ -590,9 +598,9 @@ export function numberedList(
         i
       ) => `<tr><td style="padding:16px 0;${i === items.length - 1 ? "" : " border-bottom:1px solid #ebeaec;"}">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-    <td width="36" style="width:32px; height:32px; border:2px solid #bf66d9; border-radius:9999px; background-color:#fcf9ff; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:32px; color:#3a2a55;">${i + 1}</td>
+    <td width="36" style="width:36px; vertical-align:top;">${badge(`width:32px; height:32px; border:2px solid #bf66d9; border-radius:9999px; background-color:#fcf9ff; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:32px; color:#3a2a55;`, String(i + 1))}</td>
     <td style="padding-left:16px; vertical-align:top;">
-      <div style="padding-top:5px; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:700; color:${C.ink};">${e(it.title)}</div>
+      <div style="padding-top:7px; font-family:${SANS}; font-size:15px; line-height:22px; font-weight:700; color:${C.ink};">${e(it.title)}</div>
       <div style="padding-top:3px; font-family:${SANS}; font-size:14px; line-height:21px; color:${C.muted};">${it.textHtml}</div>
     </td>
   </tr></table>
@@ -633,9 +641,8 @@ export function picks(siteUrl: string, title: string, items: Pick[], podcast = f
       return `<tr><td style="padding:${i === 0 ? "0" : "16px"} 0 ${i === items.length - 1 ? "0" : "16px"};${i === items.length - 1 ? "" : " border-bottom:1px solid #ebeaec;"}">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
     <td width="96" align="center" style="width:96px; vertical-align:${podcast ? "middle" : "top"};">${visual}</td>
-    <td style="padding-left:22px; vertical-align:top;">
-      <a href="${e(p.href)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"><span style="font-family:${SERIF}; font-size:22px; line-height:27px; font-weight:500; color:${C.ink};">${e(p.title)}</span></a>
-      <div style="padding-top:2px; font-family:${SANS}; font-size:13px; line-height:20px; font-weight:500; color:${C.muted};">${e(p.by)}</div>
+    <td style="padding-left:22px; padding-top:4px; vertical-align:top;">
+      <div style="font-family:${SERIF}; font-size:22px; line-height:27.5px; font-weight:500; color:${C.ink};"><a href="${e(p.href)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:${C.ink};">${e(p.title)}</a><br><span style="font-family:${SANS}; font-size:13px; line-height:20px; font-weight:500; color:${C.muted};">${e(p.by)}</span></div>
       <p style="margin:10px 0 0; font-family:${SANS}; font-size:15px; line-height:24px; color:${C.body};">${e(p.text)}</p>
       ${extra}
     </td>
@@ -660,20 +667,20 @@ export function guideOffer(siteUrl: string, href: string, items: string[]): stri
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f6ff" style="border:1.5px solid #baa2fa; border-radius:20px; background-color:#f5f6ff;">
   <tr><td class="panel-pad" style="padding:20px 22px 24px;">
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;"><tr>
-      <td height="24" bgcolor="#5c5ef2" style="height:24px; padding:0 13px; border-radius:9999px; background-color:#5c5ef2; background-image:linear-gradient(180deg,#6668f7,#5c5ef2); box-shadow:0 6px 12px -2px rgba(254,106,61,0.28); font-family:${SANS}; font-size:12px; line-height:24px; font-weight:700; color:#ffffff; text-transform:uppercase; white-space:nowrap;">New guide</td>
+      <td height="24" bgcolor="#5c5ef2" style="height:24px; padding:0 13px; border-radius:9999px; background-color:#5c5ef2; background-image:linear-gradient(180deg,#6668f7,#5c5ef2); box-shadow:0 6px 12px -2px rgba(254,106,61,0.28); font-family:${JAKARTA}; font-size:12px; line-height:24px; font-weight:700; color:#ffffff; text-transform:uppercase; white-space:nowrap;">New guide</td>
     </tr></table>
     ${space(16)}
     <div style="font-family:${SERIF}; font-size:26px; line-height:32px; font-weight:700; color:#5558f0;">The Body Confidence Guide</div>
     ${space(16)}
-    <p style="margin:0; font-family:${SANS}; font-size:15px; line-height:24px; color:#4b5563;">Learn how to get out of your head and back into what you feel.<br>The leading research distilled into practices that work.</p>
+    <p style="margin:0; font-family:${JAKARTA}; font-size:15px; line-height:24px; color:#4b5563;">Learn how to get out of your head and back into what you feel.<br>The leading research distilled into practices that work.</p>
     ${space(16)}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${checkRows(siteUrl, items, true)}</table>
     ${space(16)}
-    ${pill(href, "Get my guide", { full: true })}
+    ${pill(href, "Get my guide", { full: true, family: JAKARTA })}
     ${space(16)}
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;"><tr>
       <td style="vertical-align:middle; padding-right:8px;">${img(siteUrl, "shield", 20, 20, "")}</td>
-      <td style="vertical-align:middle; font-family:${SANS}; font-size:14px; line-height:20px; font-weight:700; color:#00892f;">${GUIDE_GUARANTEE_DAYS}-day money-back guarantee</td>
+      <td style="vertical-align:middle; font-family:${JAKARTA}; font-size:14px; line-height:20px; font-weight:700; color:#00892f;">${GUIDE_GUARANTEE_DAYS}-day money-back guarantee</td>
     </tr></table>
     <p style="margin:8px 0 0; text-align:center; font-family:${SANS}; font-size:13px; line-height:20px; color:#4b5563;">${e(guideEuros(GUIDE_PRICE_CENTS))}, paid once</p>
     ${pasteLine(href)}
@@ -740,18 +747,59 @@ function cardHead(siteUrl: string, readingMinutes: number | null): string {
           </tr></table>
         </td></tr>`;
   }
-  const logo = `${getEmailImageBaseUrl(siteUrl)}${EMAIL_LOGO_PATH}`;
   return `${CARD_TOP}
         <tr><td class="px" style="padding:28px 40px 0;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-            <td style="vertical-align:middle; width:38px;"><img src="${e(logo)}" width="28" height="28" alt="LoveIQ" style="display:block; border:0; width:28px; height:28px; border-radius:7px;"></td>
+            <td width="42" style="vertical-align:middle; width:32px; padding-right:10px;">${img(siteUrl, "mark", 32, 28, "")}</td>
             <td style="vertical-align:middle; font-family:${SERIF}; font-size:20px; font-weight:700; line-height:20px;">${wordmark(TEXT_GRADIENT)}</td>
-            <td align="right" style="vertical-align:middle; white-space:nowrap; font-family:${SANS}; font-size:12px; line-height:12px; color:${C.muted};"><span style="font-weight:300;">Reading Time: </span><span style="font-weight:700;">~${readingMinutes} MIN.</span></td>
+            <td align="right" style="vertical-align:middle; white-space:nowrap; font-family:${JAKARTA}; font-size:12px; line-height:12px; color:${C.muted};"><span style="font-weight:300;">Reading Time: </span><span style="font-weight:700;">~${readingMinutes} MIN.</span></td>
           </tr></table>
         </td></tr>`;
 }
 
 const REASON = "You get this email because you asked for LoveIQ hints and insights in the test.";
+
+const LATIN =
+  "U+0-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD";
+const LATIN_EXT =
+  "U+100-2BA, U+2BD-2C5, U+2C7-2CC, U+2CE-2D7, U+2DD-2FF, U+304, U+308, U+329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF";
+
+/** The site's own Manrope and Lora files and ranges (app/fonts.css), the latin alphabets only. */
+const FONT_FACES = [
+  ["Manrope", "normal", "300 800", "manrope-latin.e310b55a.woff2", LATIN],
+  ["Manrope", "normal", "300 800", "manrope-latin-ext.ce093b34.woff2", LATIN_EXT],
+  ["Lora", "normal", "400 700", "lora-normal-latin.6b102ab3.woff2", LATIN],
+  ["Lora", "normal", "400 700", "lora-normal-latin-ext.55606fbc.woff2", LATIN_EXT],
+  ["Lora", "italic", "400 700", "lora-italic-latin.3d536d49.woff2", LATIN],
+  ["Lora", "italic", "400 700", "lora-italic-latin-ext.9568adfa.woff2", LATIN_EXT],
+  ["Plus Jakarta Sans", "normal", "200 800", "plus-jakarta-sans-latin.cd8db90c.woff2", LATIN],
+  [
+    "Plus Jakarta Sans",
+    "normal",
+    "200 800",
+    "plus-jakarta-sans-latin-ext.0303e02b.woff2",
+    LATIN_EXT,
+  ],
+] as const;
+
+/** Mark's boards set the reading and practice times and the long-read teaser in Plus Jakarta Sans. */
+const JAKARTA = `'Plus Jakarta Sans', ${SANS}`;
+
+/**
+ * Lora and Manrope for the inboxes that load a web font (Apple Mail and iPhone Mail, Outlook for
+ * Mac, Samsung Mail, Thunderbird). Gmail and Outlook on Windows never do and draw the Georgia and
+ * Arial behind SERIF and SANS (Mark, 7 Dec 2026: "Fonts dont match"). Hidden from Outlook on
+ * Windows, which draws Times New Roman for a font it sees declared but can't load, and in a
+ * <style> of its own, so a client that drops it keeps the layout rules. The files need
+ * Access-Control-Allow-Origin (next.config.js): Chromium and Firefox refuse a font without it.
+ */
+function fontFaces(base: string): string {
+  const rules = FONT_FACES.map(
+    ([family, style, weight, file, range]) =>
+      `@font-face { font-family: "${family}"; font-style: ${style}; font-weight: ${weight}; font-display: swap; src: url("${base}/fonts/${file}") format("woff2"); unicode-range: ${range}; }`
+  ).join("\n  ");
+  return `<!--[if !mso]><!-->\n<style>\n  ${rules}\n</style>\n<!--<![endif]-->`;
+}
 
 function preheader(text: string): string {
   const pad = "&#8199;&#65279;&#847; ".repeat(60);
@@ -759,6 +807,7 @@ function preheader(text: string): string {
 }
 
 export function nlShell(o: NlShellOptions): string {
+  const base = getEmailImageBaseUrl(o.siteUrl);
   const footnotes = o.footnotes.length
     ? `<div style="padding-bottom:10px; margin-bottom:8px; border-bottom:1px solid ${C.line}; font-size:11px; line-height:16px; color:${C.faint};">${o.footnotes.map((f) => `<div>${e(f)}</div>`).join("")}</div>`
     : "";
@@ -775,6 +824,7 @@ export function nlShell(o: NlShellOptions): string {
 <meta name="supported-color-schemes" content="light only">
 <title>${e(o.title)}</title>
 <!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+${fontFaces(base)}
 <style>
   @media only screen and (max-width: 520px) {
     .px { padding-left: 24px !important; padding-right: 24px !important; }

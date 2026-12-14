@@ -30,6 +30,8 @@ the series before goes on to email 5.
 - `logic/links.ts`: the UTM tags on every link, `utm_content=main` on the main button, and how the
   webhook reads a click back (main, other or admin).
 - `emails/kit.ts`: the blocks from Mark's component library, email-safe like the email journeys'.
+  It also loads Lora and Manrope from `/fonts` where the inbox allows a web font (Apple Mail,
+  Outlook for Mac, Samsung Mail); Gmail and Outlook on Windows show Georgia and Arial instead.
 - `emails/series.ts`: the six emails, one function each, returning `{ subject, html, text }`.
 - `server/run.ts`: the job behind `/api/cron/newsletter` (every 15 minutes): enrol, send the
   series, then email 4's one-off send while its switch is on.
@@ -114,11 +116,14 @@ run enrols the newest of them first: at most `BACKLOG_PER_RUN` (40) a run and `B
    email's phone layout.
 2. Email 4: the guide's landing page and paywall are live on production, with the
    `guide_purchase` table (without it, each run sends nothing, says "email 4 once: stopped by an
-   error" and records the cron run as an error). Mark, 8 Dec 2026: it goes once, on Thursday 10 December, to everyone who said in
+   error" and records the cron run as an error). Mark, 8 Dec 2026: it goes once (from Monday 14 December, Eman) to everyone who said in
    the test they want more body confidence (question 16001), as its board says, and never as a
-   step of the series. Switching `email_nl_4` on starts the send: 50 a run, every 15 minutes,
-   until everyone it fits has it. Switch it off once the runs say "email 4 once: sent 0, failed
-   0" and nothing more (an error says "stopped by an error" instead, and sends the mail service
+   step of the series. Switching `email_nl_4` on starts the send. Each person gets it at their own
+   hour where they live (Eman, 14 Dec 2026): 10:00 or 20:00 in the time zone their test gave, the
+   one nearer the time of day they took it (a newsletter reader keeps the series' hour), so the
+   send takes about two days, at most 50 a run, every 15 minutes. Those whose hour hasn't come add
+   ", N waiting for 10:00 or 20:00 where they live" to the run's message. Switch it off once the runs say "email 4 once: sent 0, failed
+   0" and nothing more, no one waiting (an error says "stopped by an error" instead, and sends the mail service
    put off add ", N put off to the next run").
 3. Email 6: `STATE_OF_DESIRE_URL` in `logic/catalog.ts` names the report's page. Until then
    email 6 holds every reader at step 5, even with its switch on.

@@ -283,6 +283,42 @@ describe("the newsletter's six emails", () => {
   });
 });
 
+describe("Mark's feedback of 7 Dec 2026 (#all-loveiq)", () => {
+  it.each(both())(
+    "%s: loads Lora and Manrope from the site's own font files, out of Outlook's sight",
+    (_name, email) => {
+      const block = email.html.match(
+        /<!--\[if !mso\]><!-->\n<style>([\s\S]*?)<\/style>\n<!--<!\[endif\]-->/
+      );
+      expect(block).not.toBeNull();
+      const faces = [
+        ...block![1]!.matchAll(
+          /font-family: "(\w+)";[^}]*url\("https:\/\/www\.loveiq\.org\/fonts\/([^"]+)"\)/g
+        ),
+      ];
+      expect(new Set(faces.map((f) => f[1]))).toEqual(new Set(["Lora", "Manrope"]));
+      const served = readdirSync(join(process.cwd(), "public/fonts"));
+      for (const [, , file] of faces) expect(served).toContain(file);
+    }
+  );
+
+  it("email 1 breaks the line after “behind LoveIQ.”", () => {
+    const { email } = named[1];
+    expect(email.html).toContain("one of the people behind LoveIQ.<br>You took the LoveIQ test");
+    expect(email.text).toContain("one of the people behind LoveIQ.\nYou took the LoveIQ test");
+  });
+
+  it("email 6 draws each number in a circle of its own, which the text beside it can't stretch", () => {
+    const { email } = named[6];
+    for (const n of ["1", "2", "3"])
+      expect(email.html).toMatch(
+        new RegExp(
+          `<td width="36" style="width:36px; vertical-align:top;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="width:32px; height:32px;[^"]*">${n}</td></tr></table></td>`
+        )
+      );
+  });
+});
+
 /**
  * Email 4 as Mark's board "NL-Email4-Promo" draws it (canvas "Body Confidence Guide", 7 Dec
  * 2026), with his review of the same day held: Mira in her new words, and the guide's own price,
@@ -415,5 +451,30 @@ describe("email 4, the guide's promotional email", () => {
       "On 20 June 2025 you took the LoveIQ test"
     );
     expect(at(null, "Europe/Berlin")).toContain("When you took the LoveIQ test, you told us");
+  });
+});
+
+describe("Mark's last touches (#all-loveiq, 9 Dec 2026)", () => {
+  it.each(every(named))(
+    "%s: the header's logo is the white mark, as on his boards and the site",
+    (_name, email) => {
+      expect(email.html).toContain("/images/email/newsletter/loveiq-mark.png");
+      expect(email.html).not.toContain("/images/loveiq-mark-512.png");
+    }
+  );
+
+  it.each(every(named))(
+    "%s: loads Plus Jakarta Sans for the labels his boards set in it",
+    (_name, email) => {
+      expect(email.html).toMatch(
+        /font-family: "Plus Jakarta Sans";[^}]*plus-jakarta-sans-latin\.cd8db90c\.woff2/
+      );
+    }
+  );
+
+  it("email 1's \"Why we started with sex\" is medium, and email 3's two pedals are ink", () => {
+    expect(named[1].email.html).toMatch(/font-weight:500;[^"]*">Why we started with sex</);
+    expect(named[3].email.html).toContain('<b style="color:#161021;">accelerator</b>');
+    expect(named[3].email.html).toContain('<b style="color:#161021;">brake</b>');
   });
 });
