@@ -407,7 +407,7 @@ const ReportMapScreen: FC<ReportMapScreenProps> = ({
                   measured with the real fonts from 0.46 to 1.2, no chapter name is cut but "3
                   Highest Scoring Archetypes", as before. */}
               <div
-                className="absolute left-0 top-0 box-border w-[214px] origin-top-left overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white pb-[14px] pl-[10.5px] pr-[10px] pt-[13px] shadow-[0_10px_44px_rgba(22,16,33,0.28)] [transform:scale(var(--map-s))]"
+                className="absolute left-0 top-0 box-border w-[214px] origin-top-left overflow-hidden rounded-[20px] border-[1.5px] border-solid border-[#e0d7fe] bg-white pb-[14px] pl-[10.5px] pr-[10px] pt-[13px] shadow-[0_10px_44px_rgba(22,16,33,0.28)] [text-rendering:geometricPrecision] [transform:scale(var(--map-s))]"
                 style={{ fontFamily: JAKARTA }}
               >
                 {WIZARD_DRAWER.map((part, i) => (
