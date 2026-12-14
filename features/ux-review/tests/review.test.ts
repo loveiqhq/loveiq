@@ -1950,6 +1950,20 @@ describe("paywallLeftOpen", () => {
     expect(paywallLeftOpen(rows)).toEqual([{ sessionId: S, to: "/survey" }]);
   });
 
+  it("does not count Stripe sending a buyer back, which is a purchase", () => {
+    // The CTA hands the reader to Stripe with the paywall still open, paying takes longer than
+    // the tap window, and Stripe returns them to /checkout/return. All 5 findings this lane made
+    // in the 30 days to 14 Dec 2026 were that, each one a draft PR claiming Back had failed.
+    const bought = [
+      report(0),
+      ev(40, "price_shown"),
+      ev(45, "$autocapture"),
+      page(80, "/checkout/return"),
+      report(82),
+    ];
+    expect(paywallLeftOpen(bought)).toEqual([]);
+  });
+
   it("ignores a reload or another report, and a paywall seen off the report", () => {
     expect(paywallLeftOpen([report(0), ev(40, "price_shown"), report(90)])).toEqual([]);
     expect(paywallLeftOpen([page(0, "/survey"), ev(40, "price_shown"), page(90, "/")])).toEqual([]);
