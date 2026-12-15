@@ -1862,16 +1862,24 @@ async function withUpgradeCredit(
  * checkout. The `paywall_reached_at=is.null` filter makes it idempotent AND
  * preserves the FIRST view — reopening the modal cannot move the timestamp
  * later, which is what makes it usable as a funnel entry time.
+ *
+ * A crawler's mark (Google's ad crawler above all, which opens readers' report
+ * links days later) goes to `crawler_paywall_reached_at` instead, first touch as
+ * well, so it is kept but never takes a reader's place.
  */
 export async function markReportPriceQuotePaywallReached({
   submissionId,
+  crawler = false,
 }: {
   submissionId: number;
+  /** A bot's request (BOT_UA_REGEX, as /api/price reads it): the mark is a crawler's. */
+  crawler?: boolean;
 }) {
+  const column = crawler ? "crawler_paywall_reached_at" : "paywall_reached_at";
   const response = await supabaseServiceFetch(
-    `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}&paywall_reached_at=is.null`,
+    `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}&${column}=is.null`,
     {
-      body: JSON.stringify({ paywall_reached_at: new Date().toISOString() }),
+      body: JSON.stringify({ [column]: new Date().toISOString() }),
       headers: { Prefer: "return=minimal" },
       method: "PATCH",
     }

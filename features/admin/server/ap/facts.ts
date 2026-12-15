@@ -338,13 +338,12 @@ export const EVENTS_COMPLETE_FROM = "2026-09-18";
 
 /**
  * Google's ad crawler (AdsBot-Google) opens report links days later, and its visit marks the
- * paywall seen, on its own quotes and on a reader's alike. ap_facts leaves its visit out and,
- * from 20261214220000, its stamps too (one within two minutes after its report session began),
- * so this rule only matters for an older ap_facts, where the stamp then dated an opening: since
- * every reader's visit is recorded (EVENTS_COMPLETE_FROM), a paywall seen with no visit and no
- * other sign of a reader is the crawler's, neither an opening nor a paywall reached (56 finishers
- * from 18 Sep to 11 Dec 2026, every one of them so). A stamp on a reader's own quote, after their
- * visit, only ap_facts can tell (5 people from 14 Nov to 13 Dec 2026).
+ * paywall seen, on its own quotes and on a reader's alike. ap_facts leaves its visit out, and
+ * from 20261215150000 its marks are kept apart (crawler_paywall_reached_at, the older ones moved
+ * there), so this rule only matters for an older ap_facts, where the mark then dated an opening:
+ * since every reader's visit is recorded (EVENTS_COMPLETE_FROM), a paywall seen with no visit and
+ * no other sign of a reader is the crawler's, neither an opening nor a paywall reached (56
+ * finishers from 18 Sep to 11 Dec 2026, every one of them so).
  */
 function withoutCrawlerSigns<
   T extends Pick<

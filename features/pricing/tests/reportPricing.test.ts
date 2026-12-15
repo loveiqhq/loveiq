@@ -23,6 +23,7 @@ import {
   getDiscountAdjustment,
   getPricingBucketsForPlan,
   getReportPriceQuoteForContext,
+  markReportPriceQuotePaywallReached,
   markReportPriceQuotePurchased,
   normalizePriceEnding,
   pricingArmForReport,
@@ -981,6 +982,49 @@ describe("reportPricing", () => {
 
       expect(row.purchased_at).toBe("2026-10-06T19:42:55.000Z");
       expect(row.metadata).toEqual({ generatedAt: "2026-10-06T19:40:00.000Z", paymentId: 101 });
+    });
+  });
+
+  /**
+   * Google's ad crawler (AdsBot-Google) opens readers' report links days later and reaches their
+   * paywall too. Its mark used to take the reader's place: the first mark stays, so a reader who
+   * got there after it kept the crawler's time. Each now has its own column, and each column
+   * keeps its first mark.
+   */
+  describe("the paywall reached, by a reader and by Google's ad crawler", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("keeps the crawler's mark apart, so it never takes a reader's place", async () => {
+      const row: Record<string, string | null> = {
+        paywall_reached_at: null,
+        crawler_paywall_reached_at: null,
+      };
+      // PostgREST on this one row: a PATCH whose is.null filter the row fails changes nothing.
+      mockFetchWithTimeout.mockImplementation(
+        async (url: string, options?: { body?: string; method?: string }) => {
+          const unset = /[?&](\w+)=is\.null/.exec(url)?.[1];
+          if (options?.method === "PATCH" && unset && row[unset] === null) {
+            Object.assign(row, JSON.parse(options.body ?? "{}"));
+          }
+          return createJsonResponse([]);
+        }
+      );
+      vi.useFakeTimers({ toFake: ["Date"] });
+
+      vi.setSystemTime(new Date("2026-12-10T09:00:00.000Z"));
+      await markReportPriceQuotePaywallReached({ submissionId: 42, crawler: true });
+      vi.setSystemTime(new Date("2026-12-12T18:30:00.000Z"));
+      await markReportPriceQuotePaywallReached({ submissionId: 42, crawler: false });
+      vi.setSystemTime(new Date("2026-12-13T07:00:00.000Z"));
+      await markReportPriceQuotePaywallReached({ submissionId: 42, crawler: true });
+      await markReportPriceQuotePaywallReached({ submissionId: 42, crawler: false });
+
+      expect(row).toEqual({
+        paywall_reached_at: "2026-12-12T18:30:00.000Z",
+        crawler_paywall_reached_at: "2026-12-10T09:00:00.000Z",
+      });
     });
   });
 });
