@@ -579,6 +579,62 @@ describe("edge", () => {
     staging.edge.resourceCountIs("AWS::WAFv2::WebACL", 0);
     expect(site(prod.edge).WebACLId).toBeDefined();
   });
+
+  it("logs only what the WAF blocks, and the React rule's matches, to Frankfurt for 30 days", () => {
+    const bucket = "aws-waf-logs-loveiq-prod-111111111111";
+    prod.edge.hasResourceProperties("AWS::WAFv2::LoggingConfiguration", {
+      LogDestinationConfigs: [`arn:aws:s3:::${bucket}`],
+      RedactedFields: Match.arrayWith([
+        { UriPath: {} },
+        { QueryString: {} },
+        { SingleHeader: { Name: "cookie" } },
+        { SingleHeader: { Name: "authorization" } },
+        { SingleHeader: { Name: "x-csrf-token" } },
+        { SingleHeader: { Name: "referer" } },
+      ]),
+      LoggingFilter: {
+        DefaultBehavior: "DROP",
+        Filters: [
+          {
+            Behavior: "KEEP",
+            Requirement: "MEETS_ANY",
+            Conditions: [
+              { ActionCondition: { Action: "BLOCK" } },
+              {
+                LabelNameCondition: {
+                  LabelName: "awswaf:managed:aws:known-bad-inputs:ReactJSRCE_Body",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    prod.alerts.hasResourceProperties("AWS::S3::Bucket", {
+      BucketName: bucket,
+      LifecycleConfiguration: {
+        Rules: [Match.objectLike({ ExpirationInDays: 30, Status: "Enabled" })],
+      },
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+    });
+    prod.alerts.hasResourceProperties("AWS::S3::BucketPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: "s3:PutObject",
+            Principal: { Service: "delivery.logs.amazonaws.com" },
+          }),
+        ]),
+      },
+    });
+    staging.edge.resourceCountIs("AWS::WAFv2::LoggingConfiguration", 0);
+    staging.alerts.resourceCountIs("AWS::S3::Bucket", 0);
+  });
 });
 
 describe("alerts", () => {
