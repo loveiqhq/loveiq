@@ -1,0 +1,305 @@
+/**
+ * Jarvis in a Google Meet call.
+ *
+ *   npx tsx scripts/jarvis-meet.ts <meet link | new> [--mode correct|suggest|answer|quiet] [--topic "..."]
+ *        [--voice <ElevenLabs voice id>] [--no-voice] [--headless] [--admit]
+ *
+ * "new" starts a meeting from the bot's own (signed-in) profile and prints its link; --admit
+ * lets in whoever knocks, for test calls. Default mode "correct": answers when its name is
+ * said and speaks up on a misstated fact or a better option.
+ *
+ * Test speaker (a second bot that says lines into the call, to test Jarvis without people):
+ *   npx tsx scripts/jarvis-meet.ts <meet link> --name "Test Speaker" --say "Jarvis, how many reports did we sell in November?|Thanks"
+ *
+ * Secrets stay out of the repo, in 0600 files under ~/.config/jarvis-meet/:
+ *   claude-token  from `claude setup-token` (the teamwork@ seat): Claude runs on the Team plan, not the API
+ *   brain-token   the brain's shared LOVEIQ_MCP_TOKEN, from Parameter Store /loveiq/prod/app/LOVEIQ_MCP_TOKEN
+ * The ElevenLabs key comes from ELEVENLABS_API_KEY or the macOS keychain item "elevenlabs-mcp".
+ * The bot's Chrome profile is ~/.config/jarvis-meet/chrome-profile (teamwork@ signed in by hand once).
+ * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
+ */
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+import type { Mode } from "@features/meet/server/addressing";
+import { createAgent } from "@features/meet/server/agent";
+import { createBrainClient } from "@features/meet/server/brain";
+import { buildBrief } from "@features/meet/server/brief";
+import { createClaudeSession } from "@features/meet/server/claude";
+import { openMeet, type CaptionBlock } from "@features/meet/server/meet-page";
+import {
+  FILLER,
+  INTRO_CHAT,
+  INTRO_SPOKEN,
+  answerSystemPrompt,
+  reviewerSystemPrompt,
+} from "@features/meet/server/prompts";
+import { speakable } from "@features/meet/server/speakable";
+import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
+
+const DIR = join(homedir(), ".config", "jarvis-meet");
+const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
+const BRAIN_URL = "https://www.loveiq.org/api/mcp";
+const DANIEL = "onwK4e9ZLuTAKqWW03F9";
+const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
+/** Said often: made once at start, played from memory with no wait. */
+const CACHED = [FILLER, "Yes?", "Sure, I'll put it in the chat."];
+
+const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Names the team wants said a certain way: {"Dželila": "Jeh-lee-la"}. */
+const pronunciations = (): Record<string, string> => {
+  try {
+    return JSON.parse(readFileSync(join(DIR, "pronunciations.json"), "utf8")) as Record<
+      string,
+      string
+    >;
+  } catch {
+    return {};
+  }
+};
+/** Meetings it introduced itself in, so a rejoin skips the intro. */
+const INTROS = join(LOG_DIR, "intros.json");
+const introducedRecently = (code: string) => {
+  try {
+    const t = (JSON.parse(readFileSync(INTROS, "utf8")) as Record<string, string>)[code];
+    return !!t && Date.now() - Date.parse(t) < 6 * 3_600_000;
+  } catch {
+    return false;
+  }
+};
+const rememberIntro = (code: string) => {
+  let all: Record<string, string> = {};
+  try {
+    all = JSON.parse(readFileSync(INTROS, "utf8")) as Record<string, string>;
+  } catch {
+    // first meeting
+  }
+  all[code] = new Date().toISOString();
+  writeFileSync(INTROS, JSON.stringify(all));
+};
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      mode: { type: "string", default: "correct" },
+      name: { type: "string", default: "Jarvis (AI)" },
+      topic: { type: "string" },
+      voice: { type: "string", default: DANIEL },
+      "no-voice": { type: "boolean", default: false },
+      headless: { type: "boolean", default: false },
+      admit: { type: "boolean", default: false },
+      model: { type: "string", default: "haiku" },
+      "deep-model": { type: "string", default: "sonnet" },
+      say: { type: "string" },
+      listen: { type: "string", default: "40" },
+    },
+  });
+  const url = positionals[0] ?? "";
+  if (url !== "new" && !/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(url))
+    throw new Error('Give a Google Meet link (https://meet.google.com/abc-defg-hij) or "new"');
+  const mode = values.mode as Mode;
+  if (!MODES.includes(mode)) throw new Error("--mode is one of " + MODES.join(", "));
+  const tester = values.say !== undefined;
+
+  mkdirSync(LOG_DIR, { recursive: true });
+  const logFile = join(
+    LOG_DIR,
+    new Date().toISOString().replace(/[:.]/g, "-") +
+      "-" +
+      (url.split("/").pop() ?? "new").slice(0, 12) +
+      ".jsonl"
+  );
+  const log = (e: Record<string, unknown>) =>
+    appendFileSync(logFile, JSON.stringify({ t: new Date().toISOString(), ...e }) + "\n");
+  const say = (m: string) => {
+    console.log(m);
+    log({ type: "meet", message: m });
+  };
+
+  // ElevenLabs: warn at 80% of the month's credits; above 98% answer in the chat only.
+  const apiKey =
+    process.env.ELEVENLABS_API_KEY ??
+    execFileSync("security", ["find-generic-password", "-s", "elevenlabs-mcp", "-w"])
+      .toString()
+      .trim();
+  let voice = !values["no-voice"];
+  try {
+    const s = (await (
+      await fetch("https://api.elevenlabs.io/v1/user/subscription", {
+        headers: { "xi-api-key": apiKey },
+      })
+    ).json()) as { character_count?: number; character_limit?: number };
+    const used = (s.character_count ?? 0) / (s.character_limit || 1);
+    log({ type: "voice_credits", used: s.character_count, limit: s.character_limit });
+    if (used >= 0.8) say(`ElevenLabs credits ${Math.round(used * 100)}% used this month`);
+    if (used >= 0.98) voice = false;
+  } catch {
+    say("could not read the ElevenLabs credits; going on");
+  }
+
+  const pron = pronunciations();
+  const cache = new Map<string, Uint8Array[]>();
+  const synth = async (sentence: string) => {
+    const chunks: Uint8Array[] = [];
+    for await (const pcm of speechStream(speakable(sentence, pron), {
+      apiKey,
+      voiceId: values.voice,
+    }))
+      chunks.push(pcm);
+    return chunks;
+  };
+  let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
+  const meet = await openMeet({
+    url,
+    botName: values.name,
+    profileDir: join(DIR, tester ? "chrome-profile-tester" : "chrome-profile"),
+    headless: values.headless,
+    onCaptions: (b, at) => onCaptions(b, at),
+    log: say,
+  });
+  const speak = async (sentence: string) => {
+    const hit = cache.get(sentence);
+    if (hit) {
+      for (const pcm of hit) await meet.play(pcm, SAMPLE_RATE);
+      return;
+    }
+    for await (const pcm of speechStream(speakable(sentence, pron), {
+      apiKey,
+      voiceId: values.voice,
+    }))
+      await meet.play(pcm, SAMPLE_RATE);
+  };
+
+  if (tester) {
+    if ((await meet.join()) !== "joined") return void (await meet.close(), (process.exitCode = 1));
+    await meet.captionsOn();
+    const seen = new Map<string, string>();
+    onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
+    await sleep(3_000);
+    for (const line of values
+      .say!.split("|")
+      .map((s) => s.trim())
+      .filter(Boolean)) {
+      say("saying: " + line);
+      await speak(line);
+      while ((await meet.queuedSeconds()) > 0) await sleep(200);
+      await sleep(10_000);
+    }
+    await sleep(Number(values.listen) * 1_000);
+    say("CAPTIONS SEEN:\n" + [...seen.values()].join("\n"));
+    await meet.leave();
+    await meet.close();
+    return;
+  }
+
+  const env = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") };
+  const today = new Date().toISOString().slice(0, 10);
+  const answerer = createClaudeSession({
+    systemPrompt: answerSystemPrompt(today),
+    env,
+    model: values.model,
+  });
+  const checker = createClaudeSession({
+    systemPrompt: reviewerSystemPrompt(),
+    env,
+    model: values.model,
+  });
+  const deep = createClaudeSession({
+    systemPrompt: reviewerSystemPrompt(),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+  });
+  answerer.warm();
+  checker.warm();
+  deep.warm();
+  const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+  const brief = buildBrief(brain, today, values.topic).catch(() => "");
+  if (voice)
+    for (const s of CACHED)
+      void synth(s)
+        .then((c) => cache.set(s, c))
+        .catch(() => {});
+
+  const agent = createAgent({
+    io: {
+      chat: (t) => meet.chat(t),
+      say: speak,
+      stopSpeaking: () => meet.stopAudio(),
+      speakingFor: () => meet.queuedSeconds(),
+      leave: () => meet.leave(),
+      show: (s, c) => meet.show(s, c),
+      raiseHand: (up) => meet.raiseHand(up),
+      react: (e) => meet.react(e),
+      isMuted: () => meet.isMuted(),
+    },
+    brain,
+    answerer,
+    checker,
+    deep,
+    mode,
+    names: ["jarvis"],
+    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
+    voice,
+    log,
+  });
+  onCaptions = (b, at) => agent.onCaptions(b, at);
+
+  const joined = await meet.join();
+  say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
+  if (joined !== "joined") {
+    answerer.close();
+    checker.close();
+    deep.close();
+    await meet.close();
+    process.exitCode = 1;
+    return;
+  }
+  if (values.admit) await meet.autoAdmit(true);
+  say("captions: " + ((await meet.captionsOn()) ? "on" : "NOT ON"));
+  const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
+  if (!introducedRecently(code)) {
+    await meet.chat(INTRO_CHAT);
+    if (voice) await speak(INTRO_SPOKEN);
+    rememberIntro(code);
+  }
+  void brief.then((b) => (b ? agent.prime(b) : undefined)).catch(() => {});
+  log({ type: "start", mode, model: values.model, deep: values["deep-model"], url: meet.url() });
+
+  let stopping = false;
+  const stop = async (why: string) => {
+    if (stopping) return;
+    stopping = true;
+    clearInterval(ticker);
+    clearInterval(watcher);
+    await agent.idle();
+    answerer.close();
+    checker.close();
+    deep.close();
+    await meet.leave();
+    await meet.close();
+    log({ type: "end", why, utterances: agent.history().length });
+    say("ended: " + why + " (log: " + logFile + ")");
+  };
+  const ticker = setInterval(
+    () =>
+      void agent.tick().catch((err: unknown) => log({ type: "tick_error", error: String(err) })),
+    250
+  );
+  const watcher = setInterval(() => {
+    void meet.inCall().then((inCall) => {
+      if (!inCall) void stop("the call ended or the bot left");
+    });
+  }, 5_000);
+  process.on("SIGINT", () => void stop("stopped by hand").then(() => process.exit(0)));
+}
+
+main().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exitCode = 1;
+});
