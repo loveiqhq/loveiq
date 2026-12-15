@@ -1872,7 +1872,7 @@ export async function markReportPriceQuotePaywallReached({
   crawler = false,
 }: {
   submissionId: number;
-  /** A bot's request (BOT_UA_REGEX, as /api/price reads it): the mark is a crawler's. */
+  /** A crawler's request (isCrawler, as /api/price reads it): the mark is kept apart. */
   crawler?: boolean;
 }) {
   const column = crawler ? "crawler_paywall_reached_at" : "paywall_reached_at";

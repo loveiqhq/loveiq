@@ -684,7 +684,7 @@ const readers: FieldDef = {
     mult: "× 100",
   },
   caveat:
-    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. Google's ad crawler opens report links and marks the paywall seen. From 15 Dec 2026 its marks, older ones too, are kept apart from readers' and are no sign. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is the crawler's too. A view of the pre-unlock page is not an open: the report opens once the reader unlocks it there (paying, choosing €0 or with the gift). Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
+    "Opened means a recorded visit to the report or, where none was recorded (before 18 Sep 2026 only with cookie consent), a later sign it was open: the paywall seen or clicked, a checkout or a payment. Google's ad crawler opens report links and marks the paywall seen. Its marks, older ones too, are kept apart from readers' and are no sign. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is the crawler's too. A view of the pre-unlock page is not an open: the report opens once the reader unlocks it there (paying, choosing €0 or with the gift). Visits by bots and by the team are left out. Its change is grey: up or down is neither good nor bad by itself.",
   tables: [T_SUBS, T_SESSIONS, T_QUOTE, T_CLICKS, T_PAYMENT],
   query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}
@@ -927,7 +927,7 @@ select count(*) filter (where visited or at_paywall or paid) as opened from foll
       num: "Finished surveys whose paywall was seen or clicked, or that went on to a checkout or a payment",
     },
     caveat:
-      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in). A payment counts as reaching it, also one made on the pre-unlock page, before the report. Google's ad crawler opens report links and marks the paywall seen, on a reader's own quotes too. From 15 Dec 2026 its marks, older ones too, are kept apart from readers' and never counted. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is the crawler's too.",
+      "That the paywall was seen is recorded from 6 Sep 2026: for an earlier range the step is blank, as readers who only looked are missing (everyone who clicked or bought is in). A payment counts as reaching it, also one made on the pre-unlock page, before the report. Google's ad crawler opens report links and marks the paywall seen, on a reader's own quotes too. Its marks, older ones too, are kept apart from readers' and never counted. Since 18 Sep 2026 a paywall seen with no visit, click, checkout or payment is the crawler's too.",
     tables: [T_SUBS, T_QUOTE, T_CLICKS, T_PAYMENT],
     query: sql(String.raw`with ${FINISHERS},
 ${FOLLOWED}

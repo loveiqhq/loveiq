@@ -43,6 +43,14 @@ const signatures = (s: string) =>
   [...s.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(([^)]*)\)/g)]
     .map((m) => `${m[1]}(${m[2]})`)
     .sort();
+// A function's body as a migration writes it: the text between its $function$ quotes.
+const body = (s: string, fn: string) => {
+  const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
+  const open = s.indexOf("$function$", start) + "$function$".length;
+  return s.slice(open, s.indexOf("$function$", open));
+};
+// SQL without its comments.
+const statements = (s: string) => s.replace(/--.*$/gm, "");
 
 describe.each([
   ["20261014130000", FIRST],
@@ -399,11 +407,6 @@ describe("AP readers' SQL, as 20261213003000 reads", () => {
     "utf8"
   );
   const NEWSLETTER = readFileSync("supabase/migrations/20261204150000_newsletter.sql", "utf8");
-  const body = (s: string, fn: string) => {
-    const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
-    const open = s.indexOf("$function$", start) + "$function$".length;
-    return s.slice(open, s.indexOf("$function$", open));
-  };
   const facts = body(SQL, "ap_facts");
   const answers = body(SQL, "ap_question_answers");
   const emails = body(SQL, "ap_emails");
@@ -601,11 +604,6 @@ describe("AP readers' SQL, as 20261214220000 reads", () => {
     "supabase/migrations/20261213003000_ap_crawler_disputes_redirects.sql",
     "utf8"
   );
-  const body = (s: string, fn: string) => {
-    const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
-    const open = s.indexOf("$function$", start) + "$function$".length;
-    return s.slice(open, s.indexOf("$function$", open));
-  };
   const facts = body(SQL, "ap_facts");
   const steps = body(SQL, "ap_survey_steps");
   // The lines of a that b no longer has, trimmed: what the migration took out.
@@ -686,23 +684,17 @@ describe("Google's ad crawler's paywall marks, kept apart (20261215150000)", () 
     "supabase/rollbacks/20261215150000_crawler_paywall_label_down.sql",
     "utf8"
   );
-  const WORKAROUND = readFileSync(
+  const WINDOWED = readFileSync(
     "supabase/migrations/20261214220000_ap_survey_versions_crawler_paywall.sql",
     "utf8"
   );
-  const BEFORE_IT = readFileSync(
+  const PRIOR = readFileSync(
     "supabase/migrations/20261213003000_ap_crawler_disputes_redirects.sql",
     "utf8"
   );
-  const body = (s: string, fn: string) => {
-    const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
-    const open = s.indexOf("$function$", start) + "$function$".length;
-    return s.slice(open, s.indexOf("$function$", open));
-  };
-  const statements = (s: string) => s.replace(/--.*$/gm, "");
   // crawler_pw's SELECT, as 20261214220000's ap_facts has it.
   const crawlerPw = (() => {
-    const facts = body(WORKAROUND, "ap_facts");
+    const facts = body(WINDOWED, "ap_facts");
     const cte = facts.slice(facts.indexOf("  crawler_pw AS (\n") + "  crawler_pw AS (\n".length);
     return cte.slice(0, cte.indexOf("\n  ),"));
   })();
@@ -746,7 +738,7 @@ describe("Google's ad crawler's paywall marks, kept apart (20261215150000)", () 
 
   it("puts ap_facts back as it was before the workaround: no crawler_pw, no two-minute window", () => {
     expect(signatures(SQL)).toEqual(["ap_facts(p_from date, p_to date)"]);
-    expect(body(SQL, "ap_facts")).toBe(body(BEFORE_IT, "ap_facts"));
+    expect(body(SQL, "ap_facts")).toBe(body(PRIOR, "ap_facts"));
     expect(body(SQL, "ap_facts")).toContain("min(q.paywall_reached_at) AS paywall_at,");
     expect(body(SQL, "ap_facts")).toContain("q.checkout_started_at, q.paywall_reached_at,");
     expect(body(SQL, "ap_facts")).not.toMatch(/crawler_pw|crawler_paywall_reached_at/);
@@ -775,7 +767,7 @@ describe("Google's ad crawler's paywall marks, kept apart (20261215150000)", () 
   it("rolls back: the marks back first, then 20261214220000's ap_facts, then the column dropped", () => {
     expect(DOWN).toContain("SET LOCAL lock_timeout = '5s';");
     expect(signatures(DOWN)).toEqual(signatures(SQL));
-    expect(body(DOWN, "ap_facts")).toBe(body(WORKAROUND, "ap_facts"));
+    expect(body(DOWN, "ap_facts")).toBe(body(WINDOWED, "ap_facts"));
     const back = DOWN.indexOf(
       "SET paywall_reached_at = coalesce(paywall_reached_at, crawler_paywall_reached_at)"
     );
@@ -796,7 +788,7 @@ describe("the info cards read as the latest readers do", () => {
     expect(cards.filter(([, d]) => stamp.test(d.query.text)).length).toBeGreaterThan(2);
     for (const [k, d] of cards) {
       expect(d.query.text, k).not.toMatch(/crawler_pw|interval '2 minutes'/);
-      expect(d.query.text.replace(/--.*$/gm, ""), k).not.toContain("crawler_paywall_reached_at");
+      expect(statements(d.query.text), k).not.toContain("crawler_paywall_reached_at");
       expect(JSON.stringify(d), k).not.toMatch(/two minutes/);
     }
   });

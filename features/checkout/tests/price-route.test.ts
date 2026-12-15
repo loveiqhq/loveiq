@@ -39,6 +39,7 @@ vi.mock("@features/attribution/server/journey-message", () => ({
 }));
 
 import { GET, POST } from "@/app/api/price/route";
+import { isCrawler } from "@features/attribution/server/return-ping";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
@@ -347,44 +348,51 @@ describe("POST /api/price", () => {
   });
 
   /**
-   * Google's ad crawler (AdsBot-Google) opens readers' report links days later and runs the page,
-   * so it reaches their paywall too. Its mark is kept apart, in its own column, and the team's
-   * journey message is left alone. It gets the same answer as a person: Google Ads penalises a
-   * site that shows its checker something different.
+   * Crawlers run the page too, Google's ad crawler (AdsBot-Google) above all: it opens readers'
+   * report links days later, so it reaches their paywall. A crawler's mark is kept apart, in its
+   * own column, and the team's journey message is left alone. It gets the same answer as a person:
+   * Google Ads penalises a site that shows its checker something different.
    */
-  describe("Google's ad crawler", () => {
+  describe("a crawler, Google's ad crawler above all", () => {
     // Its user agents, as Google lists them: desktop, mobile web, and mobile web's older iPhone one.
     const ADSBOT = [
       "AdsBot-Google (+http://www.google.com/adsbot.html)",
       "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)",
       "Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.2 Mobile/15E148 Safari/604.1 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)",
     ];
+    // A headless browser, which AP's SQL leaves out of report sessions too.
+    const HEADLESS =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36";
+    const CRAWLERS = [...ADSBOT, HEADLESS];
     const PERSON =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     const TOKEN = { token: "rpt_ABCDEFGHIJKLMNOPQRST" };
 
-    it.each(ADSBOT)("keeps its mark apart and leaves the journey message alone: %s", async (ua) => {
-      const res = await POST(armRequest(TOKEN, ua));
+    it.each(CRAWLERS)(
+      "keeps its mark apart and leaves the journey message alone: %s",
+      async (ua) => {
+        const res = await POST(armRequest(TOKEN, ua));
 
-      expect(res.status).toBe(200);
-      await expect(res.json()).resolves.toEqual({ success: true });
-      await vi.waitFor(() =>
-        expect(markReportPriceQuotePaywallReached).toHaveBeenCalledWith({
-          submissionId: 4242,
-          crawler: true,
-        })
-      );
-      expect(refreshJourneyMessage).not.toHaveBeenCalled();
-    });
+        expect(res.status).toBe(200);
+        await expect(res.json()).resolves.toEqual({ success: true });
+        await vi.waitFor(() =>
+          expect(markReportPriceQuotePaywallReached).toHaveBeenCalledWith({
+            submissionId: 4242,
+            crawler: true,
+          })
+        );
+        expect(refreshJourneyMessage).not.toHaveBeenCalled();
+      }
+    );
 
-    it("tells it apart as AP's SQL does: the latest ap_facts finds its report sessions too", () => {
+    it("tells a crawler apart as ap_facts (20261215150000) tells its report sessions apart", () => {
       const facts = readFileSync(
         "supabase/migrations/20261215150000_crawler_paywall_label.sql",
         "utf8"
       );
-      const crawlers = /crawler_q AS \([\s\S]*?~\* '([^']+)'/.exec(facts)![1]!;
-      for (const ua of ADSBOT) expect(new RegExp(crawlers, "i").test(ua), ua).toBe(true);
-      expect(new RegExp(crawlers, "i").test(PERSON)).toBe(false);
+      const ap = new RegExp(/crawler_q AS \([\s\S]*?~\* '([^']+)'/.exec(facts)![1]!, "i");
+      for (const ua of [...CRAWLERS, PERSON]) expect(isCrawler(ua), ua).toBe(ap.test(ua));
+      expect(isCrawler(PERSON)).toBe(false);
     });
 
     it("answers it exactly as it answers a person", async () => {

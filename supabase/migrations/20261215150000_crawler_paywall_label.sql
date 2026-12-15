@@ -8,9 +8,10 @@
 -- window: its crawler_pw, a mark within two minutes after a crawler's report session began.
 --
 -- report_price_quote.crawler_paywall_reached_at
---   The crawler's first mark. /api/price writes it instead of paywall_reached_at when the request's
---   user agent is a bot's (BOT_UA_REGEX, shared/http/bot-user-agent.ts), and leaves the Slack
---   journey alone. The crawler gets the same answer, page and price as a person.
+--   The crawler's first mark. /api/price writes it instead of paywall_reached_at when the request
+--   is a crawler's (isCrawler, features/attribution/server/return-ping.ts: BOT_UA_REGEX, headless
+--   browsers and plain HTTP clients, as AP reads report sessions), and leaves the Slack journey
+--   alone. The crawler gets the same answer, page and price as a person.
 -- The move
 --   The marks crawler_pw told apart, by its own SELECT, go to the new column and paywall_reached_at
 --   is cleared. Run the file again right after the deploy: a mark the crawler made in between moves
@@ -32,7 +33,7 @@ ALTER TABLE public.report_price_quote
   ADD COLUMN IF NOT EXISTS crawler_paywall_reached_at timestamptz;
 
 COMMENT ON COLUMN public.report_price_quote.crawler_paywall_reached_at IS
-  'A crawler''s first "paywall reached" mark on this quote: a bot''s user agent, nearly always Google''s ad crawler, which opens readers'' report links days later. Kept apart from paywall_reached_at, a reader''s, and never counted.';
+  'The first "paywall reached" mark a crawler made on this quote, told apart by its user agent: nearly always Google''s ad crawler, which opens readers'' report links days later. Kept apart from paywall_reached_at, a reader''s, and never counted.';
 
 UPDATE public.report_price_quote
    SET crawler_paywall_reached_at = least(crawler_paywall_reached_at, paywall_reached_at),

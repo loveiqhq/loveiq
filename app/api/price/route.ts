@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
-import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
 import logger from "@shared/observability/logger";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { resolveSubmissionAccessContext } from "@features/report/server/personalReport";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
+import { isCrawler } from "@features/attribution/server/return-ping";
 import { markReportPriceQuotePaywallReached } from "@features/pricing/logic/reportPricing";
 import {
   getReportPriceQuoteForContext,
@@ -59,10 +59,10 @@ const armSchema = z
  * unfurling in Slack or WhatsApp fetches the GET, and a link preview is not a reader.
  *
  * Crawlers run the page too, Google's ad crawler (AdsBot-Google) above all: it opens readers'
- * report links days later. A crawler's mark (a bot's user agent, BOT_UA_REGEX) is kept apart, in
- * `crawler_paywall_reached_at`, never a reader's, and the journey message is left alone. It gets
- * the same answer as a person: Google Ads penalises a site that shows its checker something
- * different.
+ * report links days later. A crawler's mark (`isCrawler`: BOT_UA_REGEX, headless browsers and
+ * plain HTTP clients, as AP reads report sessions) is kept apart, in `crawler_paywall_reached_at`,
+ * never a reader's, and the journey message is left alone. It gets the same answer as a person:
+ * Google Ads penalises a site that shows its checker something different.
  */
 export async function POST(request: Request) {
   if (!(await verifyCsrfToken(request))) {
@@ -80,7 +80,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid input." }, { status: 400 });
   }
 
-  const crawler = BOT_UA_REGEX.test(request.headers.get("user-agent") ?? "");
+  const crawler = isCrawler(request.headers.get("user-agent"));
 
   try {
     // After-response and self-skipping, so reaching the paywall repeatedly is free.
