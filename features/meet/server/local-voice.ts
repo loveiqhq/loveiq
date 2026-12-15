@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -16,7 +16,13 @@ export async function localVoice(text: string, voice = "Daniel"): Promise<Uint8A
   try {
     const aiff = join(dir, "s.aiff");
     const wav = join(dir, "s.wav");
-    await run("say", ["-v", voice, "-o", aiff, text]).catch(() => run("say", ["-o", aiff, text]));
+    // The text goes in a file (-f), never as an argument: a line starting with "-" could
+    // otherwise be read as an option, e.g. "-f <file>" would read a file aloud into the call.
+    const txt = join(dir, "s.txt");
+    await writeFile(txt, text);
+    await run("say", ["-v", voice, "-o", aiff, "-f", txt]).catch(() =>
+      run("say", ["-o", aiff, "-f", txt])
+    );
     await run("afconvert", ["-f", "WAVE", "-d", "LEI16@24000", "-c", "1", aiff, wav]);
     return pcmOf(await readFile(wav));
   } finally {

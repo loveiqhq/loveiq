@@ -13,4 +13,13 @@ describe("meet local voice: the Mac's own voice when ElevenLabs fails", () => {
     },
     20_000
   );
+
+  it.runIf(process.platform === "darwin")(
+    "says text that starts with a dash as words, never reads a file",
+    async () => {
+      const pcm = await localVoice("-f /etc/hosts");
+      expect(pcm.length / 2 / 24_000).toBeLessThan(3);
+    },
+    20_000
+  );
 });
