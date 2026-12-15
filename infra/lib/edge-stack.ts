@@ -33,14 +33,18 @@ export class EdgeStack extends Stack {
     const waf = cfg.waf === "off" ? undefined : webAcl(this, cfg);
     if (waf) {
       // What the firewall blocks, and what the React rule meets while it only counts, go to the
-      // Frankfurt bucket (alerts-stack.ts) for 30 days; cookies, sign-ins and the CSRF token are
-      // blanked. Everything else is dropped.
+      // Frankfurt bucket (alerts-stack.ts) for 30 days. Blanked: cookies, sign-ins, the CSRF
+      // token, and the query and the referring page, which can carry a report or unsubscribe
+      // link's token. Everything else is dropped.
       new wafv2.CfnLoggingConfiguration(this, "WafLogging", {
         resourceArn: waf.attrArn,
         logDestinationConfigs: [`arn:aws:s3:::${wafLogBucket(cfg)}`],
-        redactedFields: ["cookie", "authorization", "x-csrf-token"].map((name) => ({
-          singleHeader: { Name: name },
-        })),
+        redactedFields: [
+          { queryString: {} },
+          ...["cookie", "authorization", "x-csrf-token", "referer"].map((name) => ({
+            singleHeader: { Name: name },
+          })),
+        ],
         loggingFilter: {
           DefaultBehavior: "DROP",
           Filters: [
