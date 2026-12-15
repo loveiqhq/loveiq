@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { stageConfig } from "@/infra/lib/config";
@@ -43,6 +43,14 @@ const signatures = (s: string) =>
   [...s.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(([^)]*)\)/g)]
     .map((m) => `${m[1]}(${m[2]})`)
     .sort();
+// A function's body as a migration writes it: the text between its $function$ quotes.
+const body = (s: string, fn: string) => {
+  const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
+  const open = s.indexOf("$function$", start) + "$function$".length;
+  return s.slice(open, s.indexOf("$function$", open));
+};
+// SQL without its comments.
+const statements = (s: string) => s.replace(/--.*$/gm, "");
 
 describe.each([
   ["20261014130000", FIRST],
@@ -399,11 +407,6 @@ describe("AP readers' SQL, as 20261213003000 reads", () => {
     "utf8"
   );
   const NEWSLETTER = readFileSync("supabase/migrations/20261204150000_newsletter.sql", "utf8");
-  const body = (s: string, fn: string) => {
-    const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
-    const open = s.indexOf("$function$", start) + "$function$".length;
-    return s.slice(open, s.indexOf("$function$", open));
-  };
   const facts = body(SQL, "ap_facts");
   const answers = body(SQL, "ap_question_answers");
   const emails = body(SQL, "ap_emails");
@@ -601,11 +604,6 @@ describe("AP readers' SQL, as 20261214220000 reads", () => {
     "supabase/migrations/20261213003000_ap_crawler_disputes_redirects.sql",
     "utf8"
   );
-  const body = (s: string, fn: string) => {
-    const start = s.indexOf(`CREATE OR REPLACE FUNCTION public.${fn}(`);
-    const open = s.indexOf("$function$", start) + "$function$".length;
-    return s.slice(open, s.indexOf("$function$", open));
-  };
   const facts = body(SQL, "ap_facts");
   const steps = body(SQL, "ap_survey_steps");
   // The lines of a that b no longer has, trimmed: what the migration took out.
@@ -620,10 +618,6 @@ describe("AP readers' SQL, as 20261214220000 reads", () => {
         return l !== "" && i < 0;
       });
   };
-  // A paywall stamp the crawler made: within two minutes after its report session began.
-  const ITS_STAMP =
-    "q.paywall_reached_at BETWEEN rs.started_at AND rs.started_at + interval '2 minutes'";
-
   it("changes production's bodies only where it means to, and the rollback puts them back", () => {
     expect(signatures(SQL)).toEqual(signatures(DOWN));
     expect(body(DOWN, "ap_facts")).toBe(body(PRIOR, "ap_facts"));
@@ -644,26 +638,6 @@ describe("AP readers' SQL, as 20261214220000 reads", () => {
       );
       expect(SQL).toContain(`GRANT EXECUTE ON FUNCTION public.${fn}(date, date) TO service_role;`);
     }
-  });
-
-  it("never reads a paywall stamp Google's ad crawler made as a reader's, on its quotes or theirs", () => {
-    const crawler = facts.slice(facts.indexOf("crawler_pw AS ("), facts.indexOf("cron_q AS ("));
-    expect(crawler).toContain(`WHERE coalesce(rs.user_agent, '') ~* ${CRAWLERS}`);
-    expect(crawler).toContain(ITS_STAMP);
-    // The funnel's paywall step (each finisher's first stamp) and the prices table's.
-    expect(facts).toContain(
-      "min(q.paywall_reached_at) FILTER (WHERE q.id NOT IN (SELECT id FROM crawler_pw)) AS paywall_at,"
-    );
-    const quotes = facts.slice(
-      facts.indexOf("  quotes AS ("),
-      facts.indexOf("intro_cards (step, card)")
-    );
-    expect(quotes).toContain(
-      "CASE WHEN q.id NOT IN (SELECT id FROM crawler_pw) THEN q.paywall_reached_at END AS paywall_reached_at,"
-    );
-    expect(count(facts, /q\.paywall_reached_at/g)).toBe(
-      count(body(PRIOR, "ap_facts"), /q\.paywall_reached_at/g) + 1
-    );
   });
 
   it("reads each question's steps per version: Survey 2.0's, the classic survey's and the test's Control", () => {
@@ -698,24 +672,125 @@ describe("AP readers' SQL, as 20261214220000 reads", () => {
   });
 });
 
-describe("the info cards read as 20261214220000's readers do", () => {
+/**
+ * Google's ad crawler (AdsBot-Google) opens readers' report links days later, and its "paywall
+ * reached" mark used to take the reader's place. /api/price keeps it apart from 20261215150000, in
+ * its own column, and the migration moves the marks ap_facts used to leave out (its crawler_pw: a
+ * mark within two minutes after a crawler's report session began) into it.
+ */
+describe("Google's ad crawler's paywall marks, kept apart (20261215150000)", () => {
+  const SQL = readFileSync("supabase/migrations/20261215150000_crawler_paywall_label.sql", "utf8");
+  const DOWN = readFileSync(
+    "supabase/rollbacks/20261215150000_crawler_paywall_label_down.sql",
+    "utf8"
+  );
+  const WINDOWED = readFileSync(
+    "supabase/migrations/20261214220000_ap_survey_versions_crawler_paywall.sql",
+    "utf8"
+  );
+  const PRIOR = readFileSync(
+    "supabase/migrations/20261213003000_ap_crawler_disputes_redirects.sql",
+    "utf8"
+  );
+  // crawler_pw's SELECT, as 20261214220000's ap_facts has it.
+  const crawlerPw = (() => {
+    const facts = body(WINDOWED, "ap_facts");
+    const cte = facts.slice(facts.indexOf("  crawler_pw AS (\n") + "  crawler_pw AS (\n".length);
+    return cte.slice(0, cte.indexOf("\n  ),"));
+  })();
+
+  it("adds the crawler's own column under a lock timeout: nullable, no default, no rewrite", () => {
+    expect(SQL).toMatch(/^BEGIN;$/m);
+    expect(SQL).toMatch(/^COMMIT;$/m);
+    expect(SQL).toContain("SET LOCAL lock_timeout = '5s';");
+    expect(SQL).toContain(
+      "ALTER TABLE public.report_price_quote\n  ADD COLUMN IF NOT EXISTS crawler_paywall_reached_at timestamptz;"
+    );
+    expect(SQL).toContain(
+      "COMMENT ON COLUMN public.report_price_quote.crawler_paywall_reached_at IS"
+    );
+    const alter = SQL.slice(
+      SQL.indexOf("ALTER TABLE"),
+      SQL.indexOf(";", SQL.indexOf("ALTER TABLE"))
+    );
+    expect(alter).not.toMatch(/DEFAULT|NOT NULL/i);
+    expect(statements(SQL)).not.toMatch(/\bDROP\b/i);
+  });
+
+  it("moves exactly the marks ap_facts left out, keeps the first of each, and can run again", () => {
+    expect(crawlerPw).toContain(`WHERE coalesce(rs.user_agent, '') ~* ${CRAWLERS}`);
+    expect(crawlerPw).toContain(
+      "AND q.paywall_reached_at BETWEEN rs.started_at AND rs.started_at + interval '2 minutes'"
+    );
+    expect(SQL).toContain(
+      [
+        "UPDATE public.report_price_quote",
+        "   SET crawler_paywall_reached_at = least(crawler_paywall_reached_at, paywall_reached_at),",
+        "       paywall_reached_at = NULL",
+        " WHERE id IN (",
+        crawlerPw,
+        " );",
+      ].join("\n")
+    );
+    // A mark it moved has no paywall_reached_at left, so a second run finds only marks made since.
+    expect(count(statements(SQL), /UPDATE /g)).toBe(1);
+  });
+
+  it("puts ap_facts back as it was before the workaround: no crawler_pw, no two-minute window", () => {
+    expect(signatures(SQL)).toEqual(["ap_facts(p_from date, p_to date)"]);
+    expect(body(SQL, "ap_facts")).toBe(body(PRIOR, "ap_facts"));
+    expect(body(SQL, "ap_facts")).toContain("min(q.paywall_reached_at) AS paywall_at,");
+    expect(body(SQL, "ap_facts")).toContain("q.checkout_started_at, q.paywall_reached_at,");
+    expect(body(SQL, "ap_facts")).not.toMatch(/crawler_pw|crawler_paywall_reached_at/);
+    expect(SQL).toContain(
+      "REVOKE ALL ON FUNCTION public.ap_facts(date, date) FROM PUBLIC, anon, authenticated;"
+    );
+    expect(SQL).toContain("GRANT EXECUTE ON FUNCTION public.ap_facts(date, date) TO service_role;");
+  });
+
+  it("leaves no function, as the latest migration makes it, reading crawler_pw or its window", () => {
+    const latest = new Map<string, string>();
+    for (const f of readdirSync("supabase/migrations").sort()) {
+      const s = readFileSync(`supabase/migrations/${f}`, "utf8");
+      for (const m of s.matchAll(
+        /CREATE (?:OR REPLACE )?FUNCTION (?:public\.)?(\w+)\(([^)]*)\)[\s\S]*?AS (\$\w*\$)([\s\S]*?)\3/g
+      ))
+        latest.set(`${m[1]}(${m[2]})`, m[4]!);
+    }
+    expect(latest.size).toBeGreaterThan(100);
+    expect(latest.get("ap_facts(p_from date, p_to date)")).toBe(body(SQL, "ap_facts"));
+    expect(
+      [...latest].filter(([, b]) => /crawler_pw|interval '2 minutes'/.test(b)).map(([k]) => k)
+    ).toEqual([]);
+  });
+
+  it("rolls back: the marks back first, then 20261214220000's ap_facts, then the column dropped", () => {
+    expect(DOWN).toContain("SET LOCAL lock_timeout = '5s';");
+    expect(signatures(DOWN)).toEqual(signatures(SQL));
+    expect(body(DOWN, "ap_facts")).toBe(body(WINDOWED, "ap_facts"));
+    const back = DOWN.indexOf(
+      "SET paywall_reached_at = coalesce(paywall_reached_at, crawler_paywall_reached_at)"
+    );
+    const drop = DOWN.indexOf(
+      "ALTER TABLE public.report_price_quote DROP COLUMN IF EXISTS crawler_paywall_reached_at;"
+    );
+    expect(back).toBeGreaterThan(0);
+    expect(drop).toBeGreaterThan(DOWN.indexOf("CREATE OR REPLACE FUNCTION public.ap_facts("));
+    expect(DOWN.indexOf("CREATE OR REPLACE FUNCTION public.ap_facts(")).toBeGreaterThan(back);
+  });
+});
+
+describe("the info cards read as the latest readers do", () => {
   const cards = Object.entries(FIELDS);
 
-  it("never count a paywall stamp Google's ad crawler made as a reader's", () => {
-    // A stamp is a sign of a reader only where the crawler's are told apart; before 18 Sep 2026 a
-    // report visit (the crawler's too) was recorded only with cookie consent, so none can be.
-    const stamp =
-      /paywall_reached_at (is not null|IS NOT NULL)(?!\s+AND f\.created_date_time < TIMESTAMPTZ '2026-09-18)/;
-    const reading = cards.filter(([, d]) => stamp.test(d.query.text)).map(([k]) => k);
-    expect(reading.length).toBeGreaterThan(2);
-    expect(
-      reading.filter(
-        (k) =>
-          !/paywall_reached_at (between|BETWEEN) rs\.started_at\s+(and|AND) rs\.started_at \+ interval '2 minutes'/.test(
-            FIELDS[k]!.query.text
-          )
-      )
-    ).toEqual([]);
+  it("read a paywall mark as a reader's: the crawler's are in their own column, never counted", () => {
+    const stamp = /paywall_reached_at (is not null|IS NOT NULL)/;
+    expect(cards.filter(([, d]) => stamp.test(d.query.text)).length).toBeGreaterThan(2);
+    for (const [k, d] of cards) {
+      expect(d.query.text, k).not.toMatch(/crawler_pw|interval '2 minutes'/);
+      expect(statements(d.query.text), k).not.toContain("crawler_paywall_reached_at");
+      expect(JSON.stringify(d), k).not.toMatch(/two minutes/);
+    }
   });
 
   it("read each question's time per version, as ap_survey_steps does", () => {

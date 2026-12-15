@@ -69,13 +69,18 @@ full. The visit log's rows referred by our own redirect domains (`REDIRECT_HOSTS
 are not visits. An email's "opened the report" goal counts a person's report session only, not the
 crawler's.
 
-From 14 Dec 2026 (`20261214220000`) a "paywall reached" mark the crawler made is no reader's: a
-mark within two minutes after its report session began, on its own quotes and on a person's own
-(it opened 5 people's reports in 30 days after they had read them, and counted them as reaching
-the paywall). The funnel's paywall step and the prices table leave those marks out. The Survey
-page's median time, went back and skipped are each version's own (`ap_survey_steps` gives
-`versions`): Survey 2.0's, the Survey 2.0 test's Control's and the classic survey's, whose two
-orders count together in a range that reaches back into the question order test.
+From 14 Dec 2026 (`20261214220000`) the Survey page's median time, went back and skipped are each
+version's own (`ap_survey_steps` gives `versions`): Survey 2.0's, the Survey 2.0 test's
+Control's and the classic survey's, whose two orders count together in a range that reaches back
+into the question order test.
+
+From 15 Dec 2026 (`20261215150000`) a "paywall reached" mark made by a crawler (Google's ad crawler
+above all) is kept apart from readers': `/api/price` writes it to
+`report_price_quote.crawler_paywall_reached_at` and leaves the Slack journey alone, and the crawler
+gets the same page and price as a person. The ad crawler had opened 5 people's reports in 30 days
+after they had read them, and its mark took their place. Its earlier marks are moved there too, so
+the funnel's paywall step and the prices table read the same figures, and none of its marks is
+counted.
 
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
