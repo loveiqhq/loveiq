@@ -79,6 +79,14 @@ describe("lastmod", () => {
     expect(stale).toEqual([]);
   });
 
+  // The Choose your price line (15 Dec 2026) changed what the home page prints: its FAQ's "Is it
+  // free?" and its structured data's offer and quiz no longer name EUR 1.99.
+  it("dates the home page no earlier than its Choose your price line", async () => {
+    const home = (await loadSitemap())().find(({ url }) => url === "https://www.loveiq.org");
+    const day = String(home?.lastModified ?? "missing");
+    expect(day >= "2026-12-15", `the home page is dated ${day}`).toBe(true);
+  });
+
   it("dates every page with a calendar day, never the future", async () => {
     const today = new Date().toISOString().slice(0, 10);
     const notADay = (await loadSitemap())()
