@@ -228,6 +228,8 @@ const THINK_FILLER = "Let me look into that.";
 const MAX_DRAFT_OFFERS = 2;
 const SHARING_IDLE_MS = 5 * 60_000;
 const SHARING_FOLLOW_MS = 90_000;
+/** How often it checks for guests while a draft is on screen or offered. */
+const GUEST_CHECK_MS = 5_000;
 /** Words in an answer that say it is unsure. */
 const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
 /** The same words, ignoring case and punctuation. */
@@ -354,6 +356,7 @@ export function createAgent(o: AgentOptions) {
   let pendingShare: { draft: Draft; until: number } | null = null;
   let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
   let stoppingShare = false;
+  let lastGuestCheckAt = -Infinity;
   let drafting = false;
   let draftsOffered = 0;
   const ideaLines: number[] = [];
@@ -501,6 +504,11 @@ export function createAgent(o: AgentOptions) {
       await stopSharing("asked");
       return;
     }
+    // a guest on the call: the draft comes off screen before anything else is said
+    if (guests && (sharing || pendingShare)) {
+      pendingShare = null;
+      await stopSharing("guests");
+    }
     if (sharing) sharing.lastAt = now();
     show("thinking");
     const token = ++speechToken;
@@ -591,7 +599,8 @@ export function createAgent(o: AgentOptions) {
           smallTalk,
           long,
           opinion: deepThink && opinion,
-          showing: sharing ? { spoken: sharing.draft.spoken, why: sharing.draft.why } : undefined,
+          showing:
+            sharing && !guests ? { spoken: sharing.draft.spoken, why: sharing.draft.why } : undefined,
         }),
         (t) => {
           gotText = true;
@@ -754,7 +763,7 @@ export function createAgent(o: AgentOptions) {
     engaged = { speaker: "*", until: now() + CONVERSATION_MS };
   }
 
-  async function stopSharing(why: "asked" | "idle") {
+  async function stopSharing(why: "asked" | "idle" | "guests") {
     if (!sharing || stoppingShare) return;
     stoppingShare = true;
     try {
@@ -1270,6 +1279,15 @@ export function createAgent(o: AgentOptions) {
         }
         if (sharing && !stoppingShare && t - sharing.lastAt > SHARING_IDLE_MS)
           later(() => stopSharing("idle"));
+        // Someone from outside joins while a draft is up or offered: off screen at once (fail closed).
+        if ((sharing || pendingShare) && t - lastGuestCheckAt >= GUEST_CHECK_MS) {
+          lastGuestCheckAt = t;
+          const outsiders = (await o.io.hasOutsiders?.().catch(() => true)) ?? false;
+          if (outsiders) {
+            pendingShare = null;
+            if (sharing && !stoppingShare) later(() => stopSharing("guests"));
+          }
+        }
         if (!reviewing && toReview.length && t - lastReviewAt >= REVIEW_EVERY_MS) {
           lastReviewAt = t;
           const item = toReview.shift()!;

@@ -1,4 +1,4 @@
-import { chromium, type Page } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import { PAGE_SCRIPT } from "./page-script";
 
 /**
@@ -119,6 +119,8 @@ export async function openMeet(o: MeetPageOptions) {
     return true;
   };
   const bodyText = () => page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+  /** Drafts are drawn here: its own signed-out browser, never the bot's signed-in profile. */
+  let renderer: Browser | null = null;
   return {
     page,
     url: () => page.url(),
@@ -301,16 +303,27 @@ export async function openMeet(o: MeetPageOptions) {
      * short-lived tab at 1280x720 and its picture sent into the Meet tab, which stays in front.
      */
     async board(html: string): Promise<void> {
-      const tab = await page.context().newPage();
+      // A draft is model output, and the model reads records anyone could have written into: it is
+      // drawn in a separate signed-out browser with scripts off and the network shut except Google
+      // Fonts, so a page can neither run code nor reach the bot's Google session.
+      renderer ??= await chromium.launch({ channel: "chrome", headless: true });
+      const ctx = await renderer.newContext({
+        viewport: { width: 1280, height: 720 },
+        javaScriptEnabled: false,
+      });
       try {
-        await tab.setViewportSize({ width: 1280, height: 720 });
-        await tab.setContent(html, { waitUntil: "networkidle", timeout: 15_000 }).catch(() => {});
-        await tab.waitForTimeout(250);
+        await ctx.route("**/*", (route) =>
+          /^(data:|about:|https:\/\/fonts\.(googleapis|gstatic)\.com\/)/.test(route.request().url())
+            ? route.continue()
+            : route.abort()
+        );
+        const tab = await ctx.newPage();
+        await tab.setContent(html, { waitUntil: "load", timeout: 15_000 }).catch(() => {});
+        await tab.waitForTimeout(300);
         const png = (await tab.screenshot({ type: "png" })).toString("base64");
         await page.evaluate((b) => (window as unknown as { __jm: Jm }).__jm.board(b), png);
       } finally {
-        await tab.close().catch(() => {});
-        await page.bringToFront().catch(() => {});
+        await ctx.close().catch(() => {});
       }
     },
     /** True while Meet shows the bot presenting. */
@@ -428,6 +441,7 @@ export async function openMeet(o: MeetPageOptions) {
       await clickIfVisible('[aria-label="Leave call"]');
     },
     async close(): Promise<void> {
+      await renderer?.close().catch(() => {});
       await context.close().catch(() => {});
     },
   };

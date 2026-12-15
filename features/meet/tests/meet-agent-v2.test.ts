@@ -33,6 +33,7 @@ const CHANGED_REPLY = DRAFT_REPLY.replace(
 function harness(
   o: { mode?: Mode; screen?: string; guests?: boolean; present?: boolean; drafts?: boolean } = {}
 ) {
+  const state = { guests: o.guests ?? false };
   let t = 0;
   const said: string[] = [];
   const chats: string[] = [];
@@ -49,7 +50,7 @@ function harness(
     speakingFor: vi.fn(async () => 0),
     leave: vi.fn(async () => {}),
     isMuted: vi.fn(async () => false),
-    hasOutsiders: vi.fn(async () => o.guests ?? false),
+    hasOutsiders: vi.fn(async () => state.guests),
     screen: vi.fn(async () => o.screen ?? null),
     board: vi.fn(async (html: string) => {
       boards.push(html);
@@ -115,6 +116,17 @@ function harness(
       }
     },
     chatIn: (sender: string, text: string) => agent.onChat(sender, text),
+    guestJoins: () => {
+      state.guests = true;
+    },
+    wait: async (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 250;
+        await agent.tick();
+        await agent.idle();
+      }
+    },
   };
 }
 
@@ -253,6 +265,24 @@ describe("Jarvis drafts and shares its screen", () => {
     const h = harness({ guests: true });
     await h.say("Eman", "Jarvis, draft a simpler checkout and show us");
     expect(h.boards).toEqual([]);
+    expect(h.events).not.toContain("present");
+  });
+
+  it("takes the draft off screen when a guest joins", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, mock up a simpler checkout and show us");
+    expect(h.events).toContain("present");
+    h.guestJoins();
+    await h.wait(6_000);
+    expect(h.events).toContain("stop presenting");
+  });
+
+  it("drops a pending offer when a guest joins", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, draft a simpler checkout");
+    h.guestJoins();
+    await h.wait(6_000);
+    await h.say("Marcus", "Yes, go ahead");
     expect(h.events).not.toContain("present");
   });
 
