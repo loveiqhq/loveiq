@@ -278,6 +278,14 @@ REFUSED: the request was valid, the database was too slow at that moment. On the
 Micro instance that has meant memory pressure (swap) from write churn. Look at
 what else was writing, not at the failing request's columns.
 
+AP-Analytics' heavy reads (`ap_facts`, `ap_survey_steps` and
+`get_survey_dropoff_runs`) go out two at a time from each server process (the
+web app and the jobs container, so up to four at the database), newest first,
+and one that times out is asked once more a second later. A timeout the retry
+fixes is only a warning in the logs ("asking once more"), not a #prod-alerts
+post; when the second try times out too, the usual alert goes out and the page
+fails as before.
+
 **An RPC is a call, not a write.** PostgREST expresses both a table insert and
 a database function call as a `POST`, and every analysis function in this
 codebase (`get_conversion_funnel` and the rest of the analysis RPCs) is reached that

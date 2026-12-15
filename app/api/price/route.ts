@@ -6,6 +6,7 @@ import logger from "@shared/observability/logger";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { resolveSubmissionAccessContext } from "@features/report/server/personalReport";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
+import { isCrawler } from "@features/attribution/server/return-ping";
 import { markReportPriceQuotePaywallReached } from "@features/pricing/logic/reportPricing";
 import {
   getReportPriceQuoteForContext,
@@ -56,6 +57,12 @@ const armSchema = z
  *
  * Still a CSRF-guarded POST rather than a flag on the GET: a shared report link
  * unfurling in Slack or WhatsApp fetches the GET, and a link preview is not a reader.
+ *
+ * Crawlers run the page too, Google's ad crawler (AdsBot-Google) above all: it opens readers'
+ * report links days later. A crawler's mark (`isCrawler`: BOT_UA_REGEX, headless browsers and
+ * plain HTTP clients, as AP reads report sessions) is kept apart, in `crawler_paywall_reached_at`,
+ * never a reader's, and the journey message is left alone. It gets the same answer as a person:
+ * Google Ads penalises a site that shows its checker something different.
  */
 export async function POST(request: Request) {
   if (!(await verifyCsrfToken(request))) {
@@ -73,6 +80,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid input." }, { status: 400 });
   }
 
+  const crawler = isCrawler(request.headers.get("user-agent"));
+
   try {
     // After-response and self-skipping, so reaching the paywall repeatedly is free.
     scheduleAfterResponse("journey-message-paywall", async () => {
@@ -86,11 +95,11 @@ export async function POST(request: Request) {
         // what the funnel reads and the Slack edit is what a human reads, and a
         // failure in either must not cost the other.
         try {
-          await markReportPriceQuotePaywallReached({ submissionId });
+          await markReportPriceQuotePaywallReached({ submissionId, crawler });
         } catch (err) {
-          logger.warn({ err, submissionId }, "Unable to stamp paywall_reached_at");
+          logger.warn({ err, submissionId, crawler }, "Unable to stamp paywall_reached_at");
         }
-        await refreshJourneyMessage(submissionId, "paywall");
+        if (!crawler) await refreshJourneyMessage(submissionId, "paywall");
       }
     });
 

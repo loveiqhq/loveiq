@@ -1,0 +1,31 @@
+import { supabaseFetch } from "@features/admin/server/supabase";
+import { meetBotKpis, type MeetCall } from "@features/meet/server/calls";
+import { readFeatureFlag } from "@shared/flags/system-flags";
+
+export type MeetBotCall = MeetCall & { ended_at: string };
+export type MeetBotPayload = {
+  days: number;
+  /** AP's off switch: null when it could not be read. */
+  switchOn: boolean | null;
+  kpis: ReturnType<typeof meetBotKpis>;
+  calls: MeetBotCall[];
+};
+
+const COLUMNS =
+  "started_at,ended_at,meeting,questions,answers,median_first_sound_ms,remarks,liked,disliked,errors,version";
+
+/** AP's Meet bot page: the calls the bot joined in the last `days`, its numbers and its off switch. */
+export async function loadMeetBot(days = 30, now = new Date()): Promise<MeetBotPayload> {
+  const from = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const res = await supabaseFetch(
+    `/rest/v1/meet_bot_call?select=${COLUMNS}&started_at=gte.${encodeURIComponent(from)}&order=started_at.desc&limit=500`
+  );
+  if (!res.ok) throw new Error(`meet_bot_call: HTTP ${res.status}`);
+  const rows = (await res.json()) as MeetBotCall[];
+  return {
+    days,
+    switchOn: await readFeatureFlag("meet_bot", true),
+    kpis: meetBotKpis(rows),
+    calls: rows.slice(0, 25),
+  };
+}

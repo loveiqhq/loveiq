@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/http/csrf", () => ({
@@ -38,6 +39,7 @@ vi.mock("@features/attribution/server/journey-message", () => ({
 }));
 
 import { GET, POST } from "@/app/api/price/route";
+import { isCrawler } from "@features/attribution/server/return-ping";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit } from "@shared/http/ratelimit";
 import { refreshJourneyMessage } from "@features/attribution/server/journey-message";
@@ -253,10 +255,14 @@ describe("POST /api/price", () => {
     });
   });
 
-  function armRequest(body: unknown) {
+  function armRequest(body: unknown, userAgent?: string) {
     return new Request("http://localhost/api/price", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-csrf-token": "valid" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-csrf-token": "valid",
+        ...(userAgent ? { "user-agent": userAgent } : {}),
+      },
       body: JSON.stringify(body),
     });
   }
@@ -313,7 +319,10 @@ describe("POST /api/price", () => {
 
     expect(res.status).toBe(200);
     await vi.waitFor(() =>
-      expect(markReportPriceQuotePaywallReached).toHaveBeenCalledWith({ submissionId: 4242 })
+      expect(markReportPriceQuotePaywallReached).toHaveBeenCalledWith({
+        submissionId: 4242,
+        crawler: false,
+      })
     );
   });
 
@@ -336,5 +345,74 @@ describe("POST /api/price", () => {
 
     expect(res.status).toBe(400);
     expect(markReportPriceQuotePaywallReached).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Crawlers run the page too, Google's ad crawler (AdsBot-Google) above all: it opens readers'
+   * report links days later, so it reaches their paywall. A crawler's mark is kept apart, in its
+   * own column, and the team's journey message is left alone. It gets the same answer as a person:
+   * Google Ads penalises a site that shows its checker something different.
+   */
+  describe("a crawler, Google's ad crawler above all", () => {
+    // Its user agents, as Google lists them: desktop, mobile web, and mobile web's older iPhone one.
+    const ADSBOT = [
+      "AdsBot-Google (+http://www.google.com/adsbot.html)",
+      "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.2 Mobile/15E148 Safari/604.1 (compatible; AdsBot-Google-Mobile; +http://www.google.com/mobile/adsbot.html)",
+    ];
+    // A headless browser, which AP's SQL leaves out of report sessions too.
+    const HEADLESS =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36";
+    const CRAWLERS = [...ADSBOT, HEADLESS];
+    const PERSON =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    const TOKEN = { token: "rpt_ABCDEFGHIJKLMNOPQRST" };
+
+    it.each(CRAWLERS)(
+      "keeps its mark apart and leaves the journey message alone: %s",
+      async (ua) => {
+        const res = await POST(armRequest(TOKEN, ua));
+
+        expect(res.status).toBe(200);
+        await expect(res.json()).resolves.toEqual({ success: true });
+        await vi.waitFor(() =>
+          expect(markReportPriceQuotePaywallReached).toHaveBeenCalledWith({
+            submissionId: 4242,
+            crawler: true,
+          })
+        );
+        expect(refreshJourneyMessage).not.toHaveBeenCalled();
+      }
+    );
+
+    it("tells a crawler apart as ap_facts (20261215150000) tells its report sessions apart", () => {
+      const facts = readFileSync(
+        "supabase/migrations/20261215150000_crawler_paywall_label.sql",
+        "utf8"
+      );
+      const ap = new RegExp(/crawler_q AS \([\s\S]*?~\* '([^']+)'/.exec(facts)![1]!, "i");
+      for (const ua of [...CRAWLERS, PERSON]) expect(isCrawler(ua), ua).toBe(ap.test(ua));
+      expect(isCrawler(PERSON)).toBe(false);
+    });
+
+    it("answers it exactly as it answers a person", async () => {
+      const robot = await POST(armRequest(TOKEN, ADSBOT[0]));
+      const person = await POST(armRequest(TOKEN, PERSON));
+
+      expect(robot.status).toBe(person.status);
+      expect([...robot.headers]).toEqual([...person.headers]);
+      expect(await robot.json()).toEqual(await person.json());
+    });
+
+    it("takes a person's mark as a reader's, as before", async () => {
+      const res = await POST(armRequest(TOKEN, PERSON));
+
+      expect(res.status).toBe(200);
+      await vi.waitFor(() => expect(refreshJourneyMessage).toHaveBeenCalledWith(4242, "paywall"));
+      expect(markReportPriceQuotePaywallReached).toHaveBeenCalledWith({
+        submissionId: 4242,
+        crawler: false,
+      });
+    });
   });
 });
