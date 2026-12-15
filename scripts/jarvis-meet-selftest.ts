@@ -6,9 +6,22 @@
  * page end to end: joining, captions, the voice, the brain and Claude. About 200 ElevenLabs
  * credits a day. Result: ~/.local/share/jarvis-meet/selftest.log, plus a ping to
  * runner.json's "healthcheckUrl" when one is set (".../fail" on a failure).
+ *
+ * `--suite full` (by hand, not daily) walks the whole conversation end to end: small talk, a joke,
+ * an opinion about a page the test speaker shares (its eyes), a draft it makes, asks to share and
+ * shares, a question about the draft, a change to it, and stopping. Each step is checked from the
+ * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, cpSync, createWriteStream, mkdirSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +30,40 @@ import { claimCall, releaseCall } from "@features/meet/server/busy";
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
 const BOT_NAMES = /^(Admin LoveIQ|Jarvis)/i;
+const FULL =
+  process.argv.includes("--suite") && process.argv[process.argv.indexOf("--suite") + 1] === "full";
+/** A landing page with a carousel, shared by the test speaker for Jarvis to look at. */
+const SLIDE = `<!doctype html><html><head><title>Test Slide</title><style>
+body{margin:0;font-family:Helvetica,Arial,sans-serif;background:#fff;color:#1a1523}
+.hero{padding:48px 64px}h1{font-size:52px;margin:0 0 12px}p{font-size:24px;color:#555}
+.carousel{display:flex;gap:24px;margin:32px 64px}.slide{flex:1;height:260px;border-radius:24px;background:#efe9ff;display:flex;align-items:center;justify-content:center;font-size:30px}
+.dots{margin:0 64px;font-size:40px;color:#9c7dff}.cta{margin:24px 64px;display:inline-block;background:#f26d4f;color:#fff;font-size:28px;padding:18px 36px;border-radius:999px}
+</style></head><body><div class="hero"><h1>Know how you love</h1><p>A 10-minute assessment and a personal report.</p></div>
+<div class="carousel"><div class="slide">Slide 1: Your archetype</div><div class="slide">Slide 2: Your energy</div><div class="slide">Slide 3: Your risks</div></div>
+<div class="dots">• ◦ ◦</div><div class="cta">Get your report</div></body></html>`;
+const fullScript = (slide: string) =>
+  [
+    "[sleep:3]",
+    "Jarvis, how are you?",
+    "Jarvis, tell us a joke.",
+    `[present:${slide}]`,
+    "[sleep:5]",
+    "Jarvis, what do you think about this page?",
+    "[sleep:25]",
+    "[stop-present]",
+    "Jarvis, can you sketch a simpler checkout?",
+    "[wait:share my screen]",
+    "Yes, go ahead.",
+    "[sleep:12]",
+    "[shot:draft]",
+    "Why did you put the button there?",
+    "[sleep:20]",
+    "Make the button bigger.",
+    "[sleep:60]",
+    "[shot:draft2]",
+    "Stop sharing.",
+    "[sleep:8]",
+  ].join("|");
 
 const log = (m: string) => {
   mkdirSync(LOG_DIR, { recursive: true });
@@ -91,7 +138,7 @@ async function main() {
     force: true,
     filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
   });
-  const bot = start(["new", "--admit", "--mode", "answer"], "bot");
+  const bot = start(["new", "--admit", "--mode", FULL ? "correct" : "answer"], "bot");
   let tester: Child | null = null;
   let result = "fail: the bot did not start a meeting";
   try {
@@ -101,19 +148,57 @@ async function main() {
       url = /join: joined (https:\/\/meet\.google\.com\/\S+)/.exec(bot.out.join("\n"))?.[1] ?? "";
     }
     if (url) {
+      const slide = join(LOG_DIR, "selftest-slide.html");
+      if (FULL) writeFileSync(slide, SLIDE);
       tester = start(
-        [url, "--name", "Test Speaker", "--say", QUESTION, "--listen", "45"],
+        [
+          url,
+          "--name",
+          "Test Speaker",
+          "--say",
+          FULL ? fullScript(slide) : QUESTION,
+          "--listen",
+          "45",
+        ],
         "speaker"
       );
-      await ended(tester, 4 * 60_000);
+      await ended(tester, (FULL ? 16 : 4) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
-      const answer = seen.find((l) => BOT_NAMES.test(l) && /\d/.test(l.replace(BOT_NAMES, "")));
-      result = answer
-        ? "pass: " + answer.slice(0, 160)
-        : /join: (denied|timeout)/.test(text) || !/captions/i.test(text)
-          ? "fail: the test speaker could not join or see captions"
-          : "fail: no answer from the bot in the captions (" + seen.length + " caption lines)";
+      if (FULL) {
+        const botLines = seen.filter((l) => BOT_NAMES.test(l));
+        const checks: [string, boolean][] = [
+          ["it spoke", botLines.length >= 4],
+          [
+            "small talk without 'don't know'",
+            botLines.length > 0 && !/don'?t know/i.test(botLines.slice(0, 2).join(" ")),
+          ],
+          ["the test speaker could share", /speaker presenting: true/.test(text)],
+          ["it asked to share its draft", /waited for "share my screen": seen/.test(text)],
+          [
+            "its draft was on screen",
+            existsSync(join(LOG_DIR, "selftest-shot-draft.jpg")) && /shot saved: .*draft\.jpg/.test(text),
+          ],
+          ["its changed draft was on screen", /shot saved: .*draft2\.jpg/.test(text)],
+        ];
+        log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
+        for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
+        result = checks.every(([, ok]) => ok)
+          ? "pass: full suite"
+          : "fail: full suite (" +
+            checks
+              .filter(([, ok]) => !ok)
+              .map(([n]) => n)
+              .join("; ") +
+            ")";
+      } else {
+        const answer = seen.find((l) => BOT_NAMES.test(l) && /\d/.test(l.replace(BOT_NAMES, "")));
+        result = answer
+          ? "pass: " + answer.slice(0, 160)
+          : /join: (denied|timeout)/.test(text) || !/captions/i.test(text)
+            ? "fail: the test speaker could not join or see captions"
+            : "fail: no answer from the bot in the captions (" + seen.length + " caption lines)";
+      }
     }
   } finally {
     signal(bot.proc, "SIGTERM");

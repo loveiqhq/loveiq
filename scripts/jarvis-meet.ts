@@ -22,7 +22,7 @@
  * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -41,6 +41,8 @@ import {
   INTRO_SPOKEN,
   answerSystemPrompt,
   reviewerSystemPrompt,
+  thinkerSystemPrompt,
+  READ_TOOLS,
 } from "@features/meet/server/prompts";
 import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
@@ -53,7 +55,18 @@ const BRAIN_URL = "https://www.loveiq.org/api/mcp";
 const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
-const CACHED = [FILLER, "Yes?", "Sure, I'll put it in the chat."];
+const CACHED = [
+  FILLER,
+  "Yes?",
+  "Sure, I'll put it in the chat.",
+  "Hi!",
+  "What can I do for you?",
+  "On it.",
+  "Give me a minute.",
+  "Done.",
+  "May I share my screen?",
+  "Let me look into that.",
+];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -194,6 +207,8 @@ async function main() {
       outsiders: { type: "boolean", default: false },
       "ends-at": { type: "string" },
       "write-back": { type: "boolean", default: false },
+      "no-share": { type: "boolean", default: false },
+      "no-drafts": { type: "boolean", default: false },
     },
   });
   const url = positionals[0] ?? "";
@@ -307,10 +322,38 @@ async function main() {
     const seen = new Map<string, string>();
     onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
     await sleep(3_000);
+    // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
+    // [wait:words] (until someone else's caption has them, up to 3 min) [shot:name] [sleep:seconds]
     for (const line of values
       .say!.split("|")
       .map((s) => s.trim())
       .filter(Boolean)) {
+      const step = /^\[(\w[\w-]*)(?::(.*))?\]$/.exec(line);
+      if (step) {
+        const [, kind, arg = ""] = step;
+        if (kind === "present") {
+          await meet.board(readFileSync(arg, "utf8"));
+          say("speaker presenting: " + (await meet.present()));
+        } else if (kind === "stop-present") {
+          await meet.stopPresenting();
+          say("speaker stopped presenting");
+        } else if (kind === "wait") {
+          const want = new RegExp(arg, "i");
+          const until = Date.now() + 180_000;
+          let hit = false;
+          while (Date.now() < until && !(hit = [...seen.values()].some((l) => !/^(You|Test Speaker)\b/.test(l) && want.test(l))))
+            await sleep(500);
+          say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
+        } else if (kind === "shot") {
+          const jpg = await meet.screen();
+          if (jpg) {
+            const file = join(LOG_DIR, `selftest-shot-${arg}.jpg`);
+            writeFileSync(file, Buffer.from(jpg, "base64"));
+            say("shot saved: " + file);
+          } else say("shot: nobody is presenting");
+        } else if (kind === "sleep") await sleep(Number(arg) * 1_000);
+        continue;
+      }
       say("saying: " + line);
       await speak(line);
       while ((await meet.queuedSeconds()) > 0) await sleep(200);
@@ -341,9 +384,47 @@ async function main() {
     model: values["deep-model"],
     effort: "medium",
   });
+  // The thinker (opinions, explanations, a shared screen) and the drafter (pages to show) read
+  // the brain through its MCP server, read-only tools only; the token stays in 0600 files.
+  const mcpConfig = join(DIR, "mcp-brain.json");
+  writeFileSync(
+    mcpConfig,
+    JSON.stringify({
+      mcpServers: {
+        brain: {
+          type: "http",
+          url: BRAIN_URL,
+          headers: { Authorization: `Bearer ${secret("brain-token")}` },
+        },
+      },
+    }),
+    { mode: 0o600 }
+  );
+  chmodSync(mcpConfig, 0o600);
+  const allowedTools = READ_TOOLS.map((t) => `mcp__brain__${t}`);
+  const thinker = createClaudeSession({
+    systemPrompt: thinkerSystemPrompt(today),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+    mcpConfig,
+    allowedTools,
+    timeoutMs: 120_000,
+  });
+  const drafter = createClaudeSession({
+    systemPrompt: thinkerSystemPrompt(today),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+    mcpConfig,
+    allowedTools,
+    timeoutMs: 240_000,
+  });
   answerer.warm();
   checker.warm();
   deep.warm();
+  thinker.warm();
+  drafter.warm();
   const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
   const brief = buildBrief(brain, today, values.topic).catch(() => "");
   if (voice)
@@ -363,6 +444,9 @@ async function main() {
         return meet.leave();
       },
       show: (s, c) => meet.show(s, c),
+      board: (html) => meet.board(html),
+      present: () => meet.present(),
+      stopPresenting: () => meet.stopPresenting(),
       raiseHand: (up) => meet.raiseHand(up),
       react: (e) => meet.react(e),
       isMuted: () => meet.isMuted(),
@@ -373,6 +457,10 @@ async function main() {
     answerer,
     checker,
     deep,
+    thinker,
+    drafter,
+    share: !values["no-share"],
+    drafts: !values["no-drafts"],
     mode,
     names: ["jarvis"],
     selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
@@ -393,6 +481,8 @@ async function main() {
     answerer.close();
     checker.close();
     deep.close();
+    thinker.close();
+    drafter.close();
     await meet.close();
     // 2 = not let in: the runner does not knock again
     process.exitCode = 2;
@@ -449,6 +539,8 @@ async function main() {
     answerer.close();
     checker.close();
     deep.close();
+    thinker.close();
+    drafter.close();
     await meet.leave();
     await meet.close();
     log({ type: "end", why, utterances: agent.history().length });

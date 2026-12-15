@@ -37,6 +37,7 @@ type Jm = {
   stop: () => void;
   queued: () => number;
   show: (s: TileState, c: { title: string; lines: string[] } | null) => void;
+  board: (png: string) => void;
   autoAdmit: (on: boolean) => void;
   dump: () => string | null;
 };
@@ -294,6 +295,64 @@ export async function openMeet(o: MeetPageOptions) {
           card ?? null,
         ] as const)
         .catch(() => {});
+    },
+    /**
+     * Put a page on the board, the canvas Meet gets when it shares a screen: the page is drawn in a
+     * short-lived tab at 1280x720 and its picture sent into the Meet tab, which stays in front.
+     */
+    async board(html: string): Promise<void> {
+      const tab = await page.context().newPage();
+      try {
+        await tab.setViewportSize({ width: 1280, height: 720 });
+        await tab.setContent(html, { waitUntil: "networkidle", timeout: 15_000 }).catch(() => {});
+        await tab.waitForTimeout(250);
+        const png = (await tab.screenshot({ type: "png" })).toString("base64");
+        await page.evaluate((b) => (window as unknown as { __jm: Jm }).__jm.board(b), png);
+      } finally {
+        await tab.close().catch(() => {});
+        await page.bringToFront().catch(() => {});
+      }
+    },
+    /** True while Meet shows the bot presenting. */
+    async presenting(): Promise<boolean> {
+      if (await isVisible('[aria-label^="Stop presenting"], [aria-label^="Stop sharing"]')) return true;
+      return /you(?:'re| are) presenting/i.test(await bodyText());
+    },
+    /** Share the board in the call; true once Meet shows it presenting. */
+    async present(): Promise<boolean> {
+      const share =
+        '[aria-label="Share screen"], [aria-label^="Share screen"], [aria-label^="Present now"], button:has-text("Share screen"), button:has-text("Present now")';
+      if (!(await clickIfVisible(share))) {
+        const labels = await page
+          .evaluate(() =>
+            [...document.querySelectorAll('button,[role="button"]')]
+              .map((b) => b.getAttribute("aria-label") ?? "")
+              .filter(Boolean)
+              .slice(0, 40)
+          )
+          .catch(() => [] as string[]);
+        o.log("present: no share button; buttons: " + labels.join(" | "));
+        return false;
+      }
+      for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(500);
+        // an older Meet asks what to present first
+        await clickIfVisible(
+          '[role="menuitem"]:has-text("A tab"), [role="menuitem"]:has-text("Your entire screen"), [role="menuitem"]:has-text("A window")'
+        );
+        await clickIfVisible('button:has-text("Share screen")');
+        if (await this.presenting()) return true;
+      }
+      o.log(
+        "present: Meet did not show it presenting; page: " +
+          (await bodyText()).slice(0, 200).replace(/\s+/g, " ")
+      );
+      return false;
+    },
+    async stopPresenting(): Promise<void> {
+      await clickIfVisible(
+        '[aria-label^="Stop presenting"], button:has-text("Stop presenting"), [aria-label^="Stop sharing"], button:has-text("Stop sharing")'
+      );
     },
     /** For test calls the bot hosts: let in whoever knocks. */
     async autoAdmit(on: boolean): Promise<void> {

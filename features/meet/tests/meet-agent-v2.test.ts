@@ -1,0 +1,280 @@
+import { describe, expect, it, vi } from "vitest";
+import { createAgent } from "@features/meet/server/agent";
+import type { Mode } from "@features/meet/server/addressing";
+import type { BrainSource } from "@features/meet/server/brain";
+import { parseDraft } from "@features/meet/server/prompts";
+
+const NOTE: BrainSource = {
+  n: 1,
+  kind: "decision",
+  title: "Checkout",
+  id: "decision/c1",
+  date: "2026-12-01",
+  body: "Checkout: one step tested in November.",
+};
+
+const DRAFT_REPLY = [
+  "<<<SPOKEN",
+  "Here's a one-step checkout with the price up top.",
+  ">>>",
+  "<<<WHY",
+  "- Price first, because people asked about it",
+  "- One button, because step two lost people",
+  ">>>",
+  "<<<HTML",
+  "<!doctype html><html><head><title>x</title></head><body><main>Checkout</main></body></html>",
+  ">>>",
+].join("\n");
+const CHANGED_REPLY = DRAFT_REPLY.replace(
+  "Here's a one-step checkout with the price up top.",
+  "Made the button bigger."
+);
+
+function harness(
+  o: { mode?: Mode; screen?: string; guests?: boolean; present?: boolean; drafts?: boolean } = {}
+) {
+  let t = 0;
+  const said: string[] = [];
+  const chats: string[] = [];
+  const boards: string[] = [];
+  const events: string[] = [];
+  const io = {
+    chat: vi.fn(async (text: string) => {
+      chats.push(text);
+    }),
+    say: vi.fn(async (s: string) => {
+      said.push(s);
+    }),
+    stopSpeaking: vi.fn(async () => {}),
+    speakingFor: vi.fn(async () => 0),
+    leave: vi.fn(async () => {}),
+    isMuted: vi.fn(async () => false),
+    hasOutsiders: vi.fn(async () => o.guests ?? false),
+    screen: vi.fn(async () => o.screen ?? null),
+    board: vi.fn(async (html: string) => {
+      boards.push(html);
+    }),
+    present: vi.fn(async () => {
+      events.push("present");
+      return o.present ?? true;
+    }),
+    stopPresenting: vi.fn(async () => {
+      events.push("stop presenting");
+    }),
+  };
+  const brain = {
+    call: vi.fn(async () => "Sales by month: 2026-11: 29 sales, €57.71"),
+    search: vi.fn(async () => [NOTE]),
+  };
+  const reply = (text: string) =>
+    vi.fn(async (_p: string, onText?: (t: string) => void, _images?: string[]) => {
+      onText?.(text);
+      return { text, isError: false, ms: 10, firstTextMs: 5 };
+    });
+  const answerer = { ask: reply("Doing well, thanks. Ready when you are.") };
+  const thinker = { ask: reply("I'd drop the carousel. It gets 2% of taps.") };
+  const drafter = {
+    ask: vi.fn(async (p: string) => ({
+      text: p.includes("CHANGE YOUR DRAFT") ? CHANGED_REPLY : DRAFT_REPLY,
+      isError: false,
+      ms: 10,
+      firstTextMs: 5,
+    })),
+  };
+  const agent = createAgent({
+    io,
+    brain,
+    answerer,
+    thinker,
+    drafter,
+    today: () => "2026-12-15",
+    mode: o.mode ?? "answer",
+    names: ["jarvis"],
+    selfLabels: ["You", "Jarvis (AI)"],
+    now: () => t,
+    drafts: o.drafts,
+  });
+  let n = 0;
+  return {
+    io,
+    brain,
+    answerer,
+    thinker,
+    drafter,
+    said,
+    chats,
+    boards,
+    events,
+    say: async (speaker: string, text: string) => {
+      agent.onCaptions([{ id: String(++n), speaker, text }], t);
+      const end = t + 3_000;
+      while (t < end) {
+        t += 250;
+        await agent.tick();
+        await agent.idle();
+      }
+    },
+    chatIn: (sender: string, text: string) => agent.onChat(sender, text),
+  };
+}
+
+describe("Jarvis has a personality", () => {
+  it("answers small talk without the brain, and keeps it out of the chat", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, how are you?");
+    expect(h.brain.search).not.toHaveBeenCalled();
+    expect(h.answerer.ask.mock.calls[0]![0]).toContain("small talk");
+    expect(h.said.join(" ")).toContain("Doing well");
+    expect(h.chats).toEqual([]);
+  });
+
+  it("tells a joke the same way", async () => {
+    const h = harness();
+    await h.say("Mark", "Jarvis, tell us a joke");
+    expect(h.brain.search).not.toHaveBeenCalled();
+    expect(h.thinker.ask).not.toHaveBeenCalled();
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("greets back on hello", async () => {
+    const h = harness();
+    await h.say("Eman", "Hello Jarvis");
+    expect(h.said.join(" ")).toContain("Hi! What can I do for you?");
+  });
+
+  it("keeps facts with the fast answerer", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, how many reports did we sell in November?");
+    expect(h.answerer.ask).toHaveBeenCalled();
+    expect(h.thinker.ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("Jarvis thinks things through", () => {
+  it("sends an opinion to the thinker", async () => {
+    const h = harness();
+    await h.say("Marcus", "Jarvis, what do you think about the one-step checkout?");
+    expect(h.thinker.ask).toHaveBeenCalledTimes(1);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.thinker.ask.mock.calls[0]![0]).toContain("They want your opinion");
+  });
+
+  it("explains at length when asked", async () => {
+    const h = harness();
+    await h.say("Marcus", "Jarvis, can you explain how the pre-unlock works?");
+    expect(h.thinker.ask.mock.calls[0]![0]).toContain("fuller explanation");
+  });
+
+  it("looks at the shared screen for 'what do you think about this?'", async () => {
+    const h = harness({ screen: "SCREEN-JPEG" });
+    await h.say("Marcus", "Jarvis, what do you think about this?");
+    const [prompt, , images] = h.thinker.ask.mock.calls[0]!;
+    expect(images).toEqual(["SCREEN-JPEG"]);
+    expect(prompt).toContain("THE SHARED SCREEN");
+    expect(prompt).toContain("mouse pointer");
+  });
+
+  it("reads what people typed in the chat", async () => {
+    const h = harness();
+    h.chatIn("Mark", "the carousel gets 2% of taps");
+    await h.say("Marcus", "Jarvis, what do you think we should do?");
+    expect(h.thinker.ask.mock.calls[0]![0]).toContain(
+      "Mark (in the chat): the carousel gets 2% of taps"
+    );
+  });
+});
+
+describe("Jarvis drafts and shares its screen", () => {
+  it("drafts in the background, asks first, and shares on a yes from anyone", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, can you draft a simpler checkout?");
+    expect(h.said.join(" ")).toContain("On it. Give me a minute.");
+    expect(h.drafter.ask.mock.calls[0]![0]).toMatch(/^DRAFT/);
+    expect(h.boards).toHaveLength(1);
+    expect(h.said.join(" ")).toContain("Done. May I share my screen?");
+    expect(h.events).not.toContain("present");
+    await h.say("Marcus", "Yes, go ahead");
+    expect(h.events).toContain("present");
+    expect(h.said.join(" ")).toContain("one-step checkout");
+    expect(h.chats.join("\n")).toContain("Why it looks this way");
+  });
+
+  it("shares straight away when the request asks to see it", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, sketch a pricing page and show us");
+    expect(h.events).toContain("present");
+    expect(h.said.join(" ")).not.toContain("May I share my screen?");
+  });
+
+  it("keeps the screen to itself on a no", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, draft a new landing hero");
+    await h.say("Marcus", "No, not now");
+    expect(h.events).not.toContain("present");
+    expect(h.chats.join("\n")).toContain("No problem. The gist:");
+  });
+
+  it("answers a question about the draft on screen without the name", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, mock up a simpler checkout and show us");
+    await h.say("Marcus", "Why did you put the price at the top?");
+    const prompt = h.thinker.ask.mock.calls.at(-1)![0];
+    expect(prompt).toContain("YOU ARE SHOWING YOUR DRAFT");
+    expect(prompt).toContain("Price first");
+  });
+
+  it("changes the draft on request", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, mock up a simpler checkout and show us");
+    await h.say("Marcus", "Make the button bigger");
+    expect(h.drafter.ask.mock.calls.at(-1)![0]).toContain("CHANGE YOUR DRAFT");
+    expect(h.boards).toHaveLength(2);
+    expect(h.said.join(" ")).toContain("Made the button bigger.");
+  });
+
+  it("stops sharing when asked", async () => {
+    const h = harness();
+    await h.say("Eman", "Jarvis, mock up a simpler checkout and show us");
+    await h.say("Eman", "Thanks, you can stop sharing now");
+    expect(h.events).toContain("stop presenting");
+  });
+
+  it("offers a draft unasked when the team talks through a design idea", async () => {
+    const h = harness({ mode: "correct", drafts: true });
+    await h.say("Mark", "What if the checkout page had the price at the top instead");
+    await h.say("Marcus", "Maybe we could also show a single orange button on the page");
+    expect(h.drafter.ask).toHaveBeenCalledTimes(1);
+    expect(h.said.join(" ")).toContain(
+      "Team, I sketched what you just described. May I share my screen?"
+    );
+  });
+
+  it("never drafts or shares with guests on the call", async () => {
+    const h = harness({ guests: true });
+    await h.say("Eman", "Jarvis, draft a simpler checkout and show us");
+    expect(h.boards).toEqual([]);
+    expect(h.events).not.toContain("present");
+  });
+
+  it("describes the draft in the chat when sharing fails", async () => {
+    const h = harness({ present: false });
+    await h.say("Eman", "Jarvis, mock up a simpler checkout and show us");
+    expect(h.chats.join("\n")).toContain("I couldn't share my screen. The gist:");
+  });
+});
+
+describe("parseDraft", () => {
+  it("reads what to say, why, and the page", () => {
+    const d = parseDraft(DRAFT_REPLY)!;
+    expect(d.spoken).toBe("Here's a one-step checkout with the price up top.");
+    expect(d.why).toEqual([
+      "Price first, because people asked about it",
+      "One button, because step two lost people",
+    ]);
+    expect(d.html).toContain("<main>Checkout</main>");
+  });
+
+  it("rejects a reply with no page", () => {
+    expect(parseDraft("<<<SPOKEN\nhi\n>>>")).toBeNull();
+  });
+});
