@@ -118,7 +118,7 @@ installed by `deploy.sh`) in namespace `LoveIQ/<stage>`, which only that stage's
   denies every parameter except its own app path and origin value (the other stage's and its own
   `/loveiq/<stage>/db` logins included).
   No template holds a value: parameters are made by hand or script, never by CloudFormation.
-- Prod's WAF counted for its first week (3–15 Dec 2026) and blocks since 15 Dec, except the rules our own traffic meets (body, cookie and size rules, a missing user agent, and the per-address rate rule), which still count (see `infra/lib/edge-stack.ts`). To undo, set `waf: "count"` and deploy the Edge stack.
+- Prod's WAF counted for its first week (3–15 Dec 2026) and blocks since 15 Dec, except the rules our own traffic meets (body, cookie and size rules, a missing user agent, and the per-address rate rule), which still count (see `infra/lib/edge-stack.ts`). To undo, set `waf: "count"` and deploy the Edge stack. Blocked requests, and the React rule's matches, are logged to S3 in Frankfurt (`aws-waf-logs-loveiq-prod-<account>`, made by the Alerts stack): kept 30 days, cookies and sign-in headers blanked.
   in `infra/lib/config.ts`.
 - `npm test` asserts all of the above, plus the backup lock and the GitHub role bindings.
 

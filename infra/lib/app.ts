@@ -38,6 +38,8 @@ export function buildStage(app: App, cfg: StageConfig) {
   // Order only (no cross-region references): the static bucket's CloudFront policy must exist
   // first. The origin-verify parameter it resolves is made by hand, before the first deploy.
   edge.addStackDependency(host);
+  // The firewall's log bucket (Alerts, Frankfurt) must exist before Edge points its logs at it.
+  edge.addStackDependency(alerts);
   const ci = new CiStack(
     app,
     name("Ci"),
