@@ -34,12 +34,14 @@ export class EdgeStack extends Stack {
     if (waf) {
       // What the firewall blocks, and what the React rule meets while it only counts, go to the
       // Frankfurt bucket (alerts-stack.ts) for 30 days. Blanked: cookies, sign-ins, the CSRF
-      // token, and the query and the referring page, which can carry a report or unsubscribe
-      // link's token. Everything else is dropped.
+      // token, and the page, its query and the referring page, which can carry a report link's
+      // token (/report/rpt_...) or an unsubscribe token; the rule's label says why it was blocked.
+      // Everything else is dropped.
       new wafv2.CfnLoggingConfiguration(this, "WafLogging", {
         resourceArn: waf.attrArn,
         logDestinationConfigs: [`arn:aws:s3:::${wafLogBucket(cfg)}`],
         redactedFields: [
+          { uriPath: {} },
           { queryString: {} },
           ...["cookie", "authorization", "x-csrf-token", "referer"].map((name) => ({
             singleHeader: { Name: name },

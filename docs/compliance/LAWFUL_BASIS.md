@@ -104,7 +104,7 @@ Bases NOT in use: (c) legal obligation (we don't process for tax/accounting beyo
 
 ### A11 — Abuse detection
 
-- **Data**: rate-limit counters (per IP, per (IP, submission_id)), CSRF storm counters, honeypot trips, Stripe webhook signature failures; from 2026-12-15 the firewall's log of the requests it blocks, and of those its React rule matches (IP address, country, browser, page, the rule; the query, the referring page, cookies, sign-in headers and the CSRF token blanked; never a request body), in S3 in Frankfurt
+- **Data**: rate-limit counters (per IP, per (IP, submission_id)), CSRF storm counters, honeypot trips, Stripe webhook signature failures; from 2026-12-15 the firewall's log of the requests it blocks, and of those its React rule matches (IP address, country, browser, the rule that matched; the page, its query, the referring page, cookies, sign-in headers and the CSRF token blanked, since a report link carries its token in the page path; never a request body), in S3 in Frankfurt
 - **Basis**: (f) legitimate interest — service integrity
 - **Balancing test**: rate-limit data is short-lived (sliding window in KV); honeypot trips are operational metadata not used for any profiling; the firewall log keeps only blocked requests (nearly all automated attacks) to find a person blocked by mistake, and is read only for that and attack analysis
 - **Retention**: rate-limit keys auto-evict via KV TTL; honeypot Slack pings are logs only; the firewall log 30 days (S3 lifecycle rule)

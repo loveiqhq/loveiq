@@ -585,6 +585,7 @@ describe("edge", () => {
     prod.edge.hasResourceProperties("AWS::WAFv2::LoggingConfiguration", {
       LogDestinationConfigs: [`arn:aws:s3:::${bucket}`],
       RedactedFields: Match.arrayWith([
+        { UriPath: {} },
         { QueryString: {} },
         { SingleHeader: { Name: "cookie" } },
         { SingleHeader: { Name: "authorization" } },
