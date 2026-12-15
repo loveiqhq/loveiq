@@ -541,11 +541,41 @@ describe("edge", () => {
     expect(distributions(staging.edge)).toHaveLength(1);
   });
 
-  it("counts with WAF on prod first, and has none on staging", () => {
-    prod.edge.hasResourceProperties("AWS::WAFv2::WebACL", {
-      Scope: "CLOUDFRONT",
-      Rules: Match.arrayWith([Match.objectLike({ OverrideAction: { Count: {} } })]),
-    });
+  it("blocks with WAF on prod, counting only the rules our own traffic meets; none on staging", () => {
+    const [acl] = Object.values(prod.edge.findResources("AWS::WAFv2::WebACL")).map(
+      (r) => r.Properties
+    );
+    expect(acl.Scope).toBe("CLOUDFRONT");
+    const rule = (name: string) => acl.Rules.find((r: { Name: string }) => r.Name === name);
+    const overrides = (name: string): { Name: string; ActionToUse: unknown }[] =>
+      rule(name).Statement.ManagedRuleGroupStatement.RuleActionOverrides ?? [];
+    const groups = [
+      "AWSManagedRulesAmazonIpReputationList",
+      "AWSManagedRulesKnownBadInputsRuleSet",
+      "AWSManagedRulesCommonRuleSet",
+    ];
+    for (const group of groups) {
+      expect(rule(group).OverrideAction).toEqual({ None: {} });
+      for (const o of overrides(group)) expect(o.ActionToUse).toEqual({ Count: {} });
+    }
+    const countOnly = (name: string) => overrides(name).map((o) => o.Name);
+    expect(countOnly("AWSManagedRulesAmazonIpReputationList")).toEqual([]);
+    expect(countOnly("AWSManagedRulesKnownBadInputsRuleSet")).toEqual([
+      "ReactJSRCE_BODY",
+      "Log4JRCE_BODY",
+      "JavaDeserializationRCE_BODY",
+    ]);
+    const common = countOnly("AWSManagedRulesCommonRuleSet");
+    expect(common).toEqual(
+      expect.arrayContaining(["SizeRestrictions_BODY", "GenericLFI_BODY", "NoUserAgent_HEADER"])
+    );
+    for (const blocks of [
+      "UserAgent_BadBots_HEADER",
+      "RestrictedExtensions_URIPATH",
+      "GenericLFI_URIPATH",
+    ])
+      expect(common).not.toContain(blocks);
+    expect(rule("RatePerIp").Action).toEqual({ Count: {} });
     staging.edge.resourceCountIs("AWS::WAFv2::WebACL", 0);
     expect(site(prod.edge).WebACLId).toBeDefined();
   });
