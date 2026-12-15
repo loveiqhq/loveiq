@@ -14,12 +14,15 @@
  * Secrets stay out of the repo, in 0600 files under ~/.config/jarvis-meet/:
  *   claude-token  from `claude setup-token` (the teamwork@ seat): Claude runs on the Team plan, not the API
  *   brain-token   the brain's shared LOVEIQ_MCP_TOKEN, from Parameter Store /loveiq/prod/app/LOVEIQ_MCP_TOKEN
- * The ElevenLabs key comes from ELEVENLABS_API_KEY or the macOS keychain item "elevenlabs-mcp".
+ * The ElevenLabs key comes from ELEVENLABS_API_KEY, ~/.config/jarvis-meet/elevenlabs-key (the Studio) or the
+ * macOS keychain item "elevenlabs-mcp".
+ *
+ * --check tests every service (voice, brain, Claude, the bot's Google sign-in) without joining a call.
  * The bot's Chrome profile is ~/.config/jarvis-meet/chrome-profile (teamwork@ signed in by hand once).
  * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -29,7 +32,7 @@ import { createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief } from "@features/meet/server/brief";
 import { createClaudeSession } from "@features/meet/server/claude";
-import { openMeet, type CaptionBlock } from "@features/meet/server/meet-page";
+import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
   FILLER,
   INTRO_CHAT,
@@ -82,6 +85,62 @@ const rememberIntro = (code: string) => {
   writeFileSync(INTROS, JSON.stringify(all));
 };
 
+/** Every service the bot needs answers, without joining a call: the deploy smoke test and the daily self-test. */
+async function selfCheck(apiKey: string, profileDir: string): Promise<boolean> {
+  const steps: [string, () => Promise<string>][] = [
+    [
+      "voice (ElevenLabs)",
+      async () => {
+        const r = await fetch("https://api.elevenlabs.io/v1/user/subscription", {
+          headers: { "xi-api-key": apiKey },
+        });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const s = (await r.json()) as { character_count?: number; character_limit?: number };
+        return `${s.character_count} of ${s.character_limit} credits used`;
+      },
+    ],
+    [
+      "brain",
+      async () => {
+        const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
+        return `${(await brain.search("pricing", { limit: 1 })).length} result(s)`;
+      },
+    ],
+    [
+      "Claude (teamwork@ seat)",
+      async () => {
+        const c = createClaudeSession({
+          systemPrompt: "Reply with the single word OK.",
+          env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: secret("claude-token") },
+          model: "haiku",
+        });
+        const a = await c.ask("ping");
+        c.close();
+        if (a.isError) throw new Error(a.text.slice(0, 160));
+        return `"${a.text.trim().slice(0, 20)}" in ${a.ms} ms`;
+      },
+    ],
+    [
+      "Google sign-in (bot's Chrome)",
+      async () => {
+        const who = await signedInAs(profileDir);
+        if (!who) throw new Error("not signed in: sign teamwork@ into the bot's Chrome once");
+        return who;
+      },
+    ],
+  ];
+  let ok = true;
+  for (const [name, run] of steps) {
+    try {
+      console.log(`ok    ${name}: ${await run()}`);
+    } catch (err) {
+      ok = false;
+      console.log(`FAIL  ${name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return ok;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -97,14 +156,23 @@ async function main() {
       "deep-model": { type: "string", default: "sonnet" },
       say: { type: "string" },
       listen: { type: "string", default: "40" },
+      check: { type: "boolean", default: false },
+      outsiders: { type: "boolean", default: false },
+      "ends-at": { type: "string" },
     },
   });
   const url = positionals[0] ?? "";
-  if (url !== "new" && !/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(url))
+  if (
+    !values.check &&
+    url !== "new" &&
+    !/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/.test(url)
+  )
     throw new Error('Give a Google Meet link (https://meet.google.com/abc-defg-hij) or "new"');
   const mode = values.mode as Mode;
   if (!MODES.includes(mode)) throw new Error("--mode is one of " + MODES.join(", "));
   const tester = values.say !== undefined;
+  if (values.admit && url !== "new")
+    throw new Error('--admit lets anyone in: only for test calls the bot starts itself ("new")');
 
   mkdirSync(LOG_DIR, { recursive: true });
   const logFile = join(
@@ -124,9 +192,15 @@ async function main() {
   // ElevenLabs: warn at 80% of the month's credits; above 98% answer in the chat only.
   const apiKey =
     process.env.ELEVENLABS_API_KEY ??
-    execFileSync("security", ["find-generic-password", "-s", "elevenlabs-mcp", "-w"])
-      .toString()
-      .trim();
+    (existsSync(join(DIR, "elevenlabs-key"))
+      ? secret("elevenlabs-key")
+      : execFileSync("security", ["find-generic-password", "-s", "elevenlabs-mcp", "-w"])
+          .toString()
+          .trim());
+  if (values.check) {
+    process.exitCode = (await selfCheck(apiKey, join(DIR, "chrome-profile"))) ? 0 : 1;
+    return;
+  }
   let voice = !values["no-voice"];
   try {
     const s = (await (
@@ -237,6 +311,7 @@ async function main() {
       raiseHand: (up) => meet.raiseHand(up),
       react: (e) => meet.react(e),
       isMuted: () => meet.isMuted(),
+      hasOutsiders: values.outsiders ? async () => true : () => meet.hasOutsiders(),
     },
     brain,
     answerer,
@@ -247,6 +322,7 @@ async function main() {
     selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
     voice,
     log,
+    endsAt: values["ends-at"] ? Date.parse(values["ends-at"]) : undefined,
   });
   onCaptions = (b, at) => agent.onCaptions(b, at);
 
@@ -257,7 +333,8 @@ async function main() {
     checker.close();
     deep.close();
     await meet.close();
-    process.exitCode = 1;
+    // 2 = not let in: the runner does not knock again
+    process.exitCode = 2;
     return;
   }
   if (values.admit) await meet.autoAdmit(true);
@@ -297,6 +374,7 @@ async function main() {
     });
   }, 5_000);
   process.on("SIGINT", () => void stop("stopped by hand").then(() => process.exit(0)));
+  process.on("SIGTERM", () => void stop("stopped by the service").then(() => process.exit(0)));
 }
 
 main().catch((err: unknown) => {

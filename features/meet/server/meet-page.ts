@@ -42,10 +42,11 @@ type Jm = {
 const DENIED =
   /denied your request|can't join this video call|cannot join this video call|removed you|been removed|meeting has ended|call has ended/i;
 
-export async function openMeet(o: MeetPageOptions) {
-  const context = await chromium.launchPersistentContext(o.profileDir, {
+/** The bot's Chrome, the same way every time: its signed-in profile, the real keychain, a fake camera and mic. */
+function launch(profileDir: string, headless = false) {
+  return chromium.launchPersistentContext(profileDir, {
     channel: "chrome",
-    headless: o.headless ?? false,
+    headless,
     viewport: { width: 1280, height: 800 },
     args: [
       "--use-fake-ui-for-media-stream",
@@ -56,6 +57,31 @@ export async function openMeet(o: MeetPageOptions) {
     ignoreDefaultArgs: ["--enable-automation", "--use-mock-keychain"],
     permissions: ["microphone", "camera"],
   });
+}
+
+/**
+ * The Google account the bot's Chrome is signed in to, read from Meet's own account button, or
+ * null. Google's sign-in cookies aren't reliably on disk (none after a signed-in quit, 15 Dec),
+ * so only the browser itself can tell.
+ */
+export async function signedInAs(profileDir: string): Promise<string | null> {
+  const context = await launch(profileDir);
+  try {
+    const page = context.pages()[0] ?? (await context.newPage());
+    await page.goto("https://meet.google.com/landing", { waitUntil: "domcontentloaded" });
+    const label = await page
+      .locator('[aria-label^="Google Account:"]')
+      .first()
+      .getAttribute("aria-label", { timeout: 15_000 })
+      .catch(() => null);
+    return /\(([^()]+@[^()]+)\)/.exec(label ?? "")?.[1] ?? null;
+  } finally {
+    await context.close();
+  }
+}
+
+export async function openMeet(o: MeetPageOptions) {
+  const context = await launch(o.profileDir, o.headless);
   const page: Page = context.pages()[0] ?? (await context.newPage());
   await page.exposeBinding("__jmEvent", (_source, raw: string) => {
     try {
@@ -186,6 +212,16 @@ export async function openMeet(o: MeetPageOptions) {
     async react(emoji: string): Promise<void> {
       if (!(await clickIfVisible('[aria-label^="Send a reaction"]'))) return;
       await clickIfVisible(`[aria-label="${emoji}"], button:has-text("${emoji}")`);
+    },
+    /** Meet's notice when people from outside the organization join (unverified live). */
+    async hasOutsiders(): Promise<boolean> {
+      return page
+        .evaluate(() =>
+          /outside (your|the) organi[sz]ation|\(external\)|\bguest\b/i.test(
+            document.body?.innerText ?? ""
+          )
+        )
+        .catch(() => true);
     },
     /** True when the host has muted the bot. */
     async isMuted(): Promise<boolean> {

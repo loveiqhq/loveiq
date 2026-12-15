@@ -46,6 +46,8 @@ export interface MeetIO {
   raiseHand?(up: boolean): Promise<void>;
   /** Send a Meet reaction, when the page supports it. */
   react?(emoji: string): Promise<void>;
+  /** True when someone from outside the company is on the call: no company records are shared then. */
+  hasOutsiders?(): Promise<boolean>;
   /** True when the host has muted it. */
   isMuted?(): Promise<boolean>;
   /** What the bot's video tile shows, when it has one. */
@@ -80,6 +82,8 @@ export interface AgentOptions {
   fillerAfterMs?: number;
   today?: () => string;
   now?: () => number;
+  /** When the meeting ends (from the calendar): it says so in the chat 5 minutes before. */
+  endsAt?: number;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -175,6 +179,7 @@ export function createAgent(o: AgentOptions) {
   let lastAnswer: string | null = null;
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
+  let toldTime = false;
   let speechToken = 0;
   let work: Promise<unknown> = Promise.resolve();
   let reviewing: Promise<void> | null = null;
@@ -250,6 +255,13 @@ export function createAgent(o: AgentOptions) {
 
   async function answer(speaker: string, request: string) {
     const started = now();
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat(
+        "Someone from outside LoveIQ is on this call, so I won't share company records here."
+      );
+      log({ type: "refused_outsiders", speaker });
+      return;
+    }
     const muted = (await o.io.isMuted?.().catch(() => false)) ?? false;
     if (muted && !toldMuted) {
       toldMuted = true;
@@ -455,6 +467,8 @@ export function createAgent(o: AgentOptions) {
 
   async function deliver(d: Delivery) {
     const f = d.flag;
+    if (await o.io.hasOutsiders?.().catch(() => true))
+      return log({ type: "refused_outsiders", kind: f.kind ?? "correction" });
     if (o.io.raiseHand) void o.io.raiseHand(false).catch(() => {});
     const label = f.kind === "challenge" ? "Suggestion" : "Correction";
     if (d.action === "speak" && voiced())
@@ -560,6 +574,10 @@ export function createAgent(o: AgentOptions) {
       try {
         const t = now();
         for (const u of transcript.tick(t)) handle(u);
+        if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
+          toldTime = true;
+          void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
+        }
         if ((await o.io.speakingFor()) > 0) {
           for (const l of transcript.live()) {
             if (isSelf(l.speaker)) continue;

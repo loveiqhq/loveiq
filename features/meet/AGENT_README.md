@@ -40,6 +40,10 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 - `server/claude.ts`: one live `claude -p` stream-json session per call.
 - `server/tts.ts`: ElevenLabs Flash, PCM stream; each clip is deleted from the history.
 - `server/agent.ts`: wires it together. `server/prompts.ts`: everything it says or asks.
+- `server/speakable.ts`: prices, percents, dates and our own words the way the voice says them.
+- `server/calendar.ts`: reads the bot's Google Calendar feed, repeating meetings included.
+- `server/runner.ts`: which of those meetings to join now; `scripts/jarvis-meet-runner.ts`
+  runs it every minute.
 
 ## Measured
 
@@ -48,12 +52,20 @@ the first sound came 2.7 to 4.3 s after the question's last word. Claude's first
 after about 0.5 s and the voice after 0.2 to 0.3 s. The brain search (1.5 to 3 s) starts
 while the question is still being said.
 
+## Where it runs
+
+On the Mac Studio (same quality as a cloud server, no extra cost), as the background service
+`org.loveiq.jarvis-meet`. Every minute it reads the bot's calendar and joins the meetings the
+bot is invited to, from a minute before the start, but only meetings set up by the people in
+`~/.config/jarvis-meet/runner.json`. A line `jarvis: off` or `jarvis: quiet` in the invite
+changes that. `npx tsx scripts/jarvis-meet.ts --check` tests the voice, the brain, Claude and
+the Google sign-in without a call. Off switch: create `~/.config/jarvis-meet/paused`.
+
 ## Not done yet
 
-- A live test in a real call: it needs the bot's own Workspace account, or someone to let
-  the guest bot in.
-- The bot's Google account, hosting on AWS, joining from the calendar, a pre-call brief,
-  typed questions from the chat, its KPI in AP, and an eval set from real meeting notes.
+- A live test in a real call.
+- Typed questions from the chat, its KPI in AP, an eval set from real meeting notes, and
+  writing decisions and tasks back to Notion.
 
 ## Rules
 

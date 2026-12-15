@@ -20,6 +20,7 @@ function harness(
     deep?: string;
     hand?: boolean;
     muted?: boolean;
+    endsAt?: number;
   } = {}
 ) {
   let t = 0;
@@ -83,6 +84,7 @@ function harness(
     names: ["jarvis"],
     selfLabels: ["You", "Jarvis (AI)"],
     now: () => t,
+    endsAt: o.endsAt,
   });
   return {
     io,
@@ -417,5 +419,28 @@ describe("meet agent: manners", () => {
     h.caption("b3", "Mark", "thanks");
     await h.advance(1500);
     expect(h.events).toContain("react 👍");
+  });
+});
+
+describe("meet agent: company records stay in the company", () => {
+  it("shares nothing when someone from outside is on the call", async () => {
+    const h = harness();
+    (h.io as unknown as { hasOutsiders: () => Promise<boolean> }).hasOutsiders = async () => true;
+    h.caption("b1", "Guest", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.chats.at(-1)).toContain("outside LoveIQ");
+  });
+});
+
+describe("meet agent: timekeeping", () => {
+  it("says in the chat, once, when about 5 minutes are left", async () => {
+    const h = harness({ endsAt: 6 * 60_000 });
+    await h.advance(50_000);
+    expect(h.chats).toEqual([]);
+    await h.advance(20_000);
+    expect(h.chats).toEqual(["About 5 minutes left in this meeting."]);
+    await h.advance(30_000);
+    expect(h.chats).toHaveLength(1);
   });
 });
