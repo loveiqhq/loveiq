@@ -6,6 +6,7 @@ import type { CaptionBlock } from "./meet-page";
 import { parsePeriod } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
+  deeperPrompt,
   missingFigures,
   recapPrompt,
   FILLER,
@@ -155,6 +156,10 @@ const writebackOf = (request: string): Writeback | null => {
 /** A question about what is on the shared screen. */
 const SCREEN =
   /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
+/** Words in an answer that say it is unsure. */
+const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
+/** Deeper looks per call, at most. */
+const MAX_DEEPER = 3;
 /** The pseudo-source holding the dashboard numbers; no brain record has this id. */
 const NUMBERS_ID = "ap/business-numbers";
 /** Words too common to tie a remark to a promise. */
@@ -232,6 +237,7 @@ export function createAgent(o: AgentOptions) {
   let toldMuted = false;
   let toldTime = false;
   let recapped = false;
+  let deepened = 0;
   /** Open promises from recent meeting notes, and the ones already brought up. */
   const commitments: Commitment[] = [];
   const reminded = new Set<string>();
@@ -435,6 +441,7 @@ export function createAgent(o: AgentOptions) {
       await o.io.chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""));
       background(verify(a.text, sources));
       if (!sources.length && o.writeback) background(followThrough(speaker, request));
+      if (thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
       engaged = { speaker, until: now() + CONVERSATION_MS };
       lastAnswer = a.text;
       log({
@@ -554,6 +561,26 @@ export function createAgent(o: AgentOptions) {
     await o.io.chat(
       "I couldn't find that in our records, so I've asked the Night Shift to look into it. The answer will be in the brain by morning."
     );
+  }
+
+  /** An answer with fewer than two records behind it, or one that says it is unsure. */
+  const thin = (sources: BrainSource[], text: string) =>
+    sources.filter((s) => s.id !== NUMBERS_ID).length < 2 || HEDGE.test(text);
+
+  /** After a thin answer: more records and the stronger model, posted only when it adds something. */
+  async function digDeeper(speaker: string, request: string, first: string) {
+    if (!o.deep || deepened >= MAX_DEEPER) return;
+    deepened++;
+    const more = await o.brain.search(withContext(request), { limit: 10 }).catch(() => []);
+    const r = await o.deep.ask(
+      deeperPrompt({ speaker, request, first, snippets: snippetsForPrompt(more, 600, true) })
+    );
+    const text = r.text.trim();
+    if (r.isError || !text || /NOTHING_NEW/.test(text)) return;
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
+    for (const chunk of chatChunks(`More on ${speaker.split(" ")[0]}'s question: ${text}`))
+      await o.io.chat(chunk);
+    log({ type: "deeper", speaker, request });
   }
 
   async function recap(why: "asked" | "end") {

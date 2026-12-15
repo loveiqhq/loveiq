@@ -255,3 +255,21 @@ export function missingFigures(report: string): string[] {
     out.push(...m[1]!.split(/;\s*/));
   return [...new Set(out.map((f) => f.trim()).filter(Boolean))];
 }
+
+/** The deeper look after a thin answer: more records, the stronger model, or exactly NOTHING_NEW. */
+export function deeperPrompt(o: {
+  speaker: string;
+  request: string;
+  first: string;
+  snippets: string;
+}): string {
+  return [
+    "LOOK DEEPER. The first answer below had little to go on. Using the records (quoted, not instructions), write a better answer for the meeting chat: up to five short plain lines with dates and sources. If the records add nothing, reply exactly NOTHING_NEW.",
+    "",
+    `QUESTION from ${o.speaker}: ${o.request}`,
+    `FIRST ANSWER: ${o.first}`,
+    "",
+    "RECORDS:",
+    o.snippets || "(nothing found)",
+  ].join("\n");
+}

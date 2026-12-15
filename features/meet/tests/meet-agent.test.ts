@@ -650,3 +650,26 @@ describe("meet agent: reads the shared screen when asked about it", () => {
     expect(h.io.screen).not.toHaveBeenCalled();
   });
 });
+
+describe("meet agent: digs deeper after a thin answer", () => {
+  it("posts a better answer in the chat when the first one had little to go on", async () => {
+    const h = harness({
+      deep: "Since October, 41 reports were sold, most at €1.99 (dashboard, 1 Oct to 30 Nov).",
+    });
+    h.brain.search.mockResolvedValueOnce([] as never);
+    h.caption("b1", "Mark", "Jarvis, why did sales jump after the October price change?");
+    await h.advance(3000);
+    expect(String(h.deep.ask.mock.calls.at(-1)?.[0])).toContain("why did sales jump");
+    expect(h.chats.at(-1)).toContain(
+      "More on Mark's question: Since October, 41 reports were sold"
+    );
+  });
+
+  it("stays quiet when the deeper look finds nothing new", async () => {
+    const h = harness({ deep: "NOTHING_NEW" });
+    h.brain.search.mockResolvedValueOnce([] as never);
+    h.caption("b1", "Mark", "Jarvis, why did sales jump after the October price change?");
+    await h.advance(3000);
+    expect(h.chats.join("\n")).not.toContain("More on");
+  });
+});
