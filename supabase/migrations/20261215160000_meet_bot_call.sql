@@ -5,6 +5,9 @@
 -- one lets AP flip it).
 --
 -- Rollback: supabase/rollbacks/20261215160000_meet_bot_call_down.sql.
+--
+-- migration-lint: ignore. The only index is on the table this migration creates, still empty, so a
+-- plain CREATE INDEX holds no lock anyone waits on; CONCURRENTLY cannot run inside the transaction.
 
 BEGIN;
 
