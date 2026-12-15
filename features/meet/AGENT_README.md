@@ -61,13 +61,20 @@ bot is invited to, from a minute before the start, but only meetings set up by t
 changes that. `npx tsx scripts/jarvis-meet.ts --check` tests the voice, the brain, Claude and
 the Google sign-in without a call. Off switch: create `~/.config/jarvis-meet/paused`.
 
+## In AP
+
+AP-Analytics › Meet bot (`/admin/ap/meet-bot`) shows the calls it joined, how many questions it
+answered, how fast it started answering, its remarks and how they were taken. At the end of each
+call the bot sends those counts through the brain's `record_meet_call` tool (table
+`meet_bot_call`, counts and timings only). The page's switch is the system flag `meet_bot`: the
+runner asks `meet_bot_switch` before each call and joins nothing while it is off.
+
 ## Not done yet
 
 - A live test in a real call.
 - Reading typed questions from the chat is built but unconfirmed: it depends on how Meet
   marks chat messages, which only a live call shows.
-- Its KPI in AP and an eval set from real meeting notes. Saving decisions, tasks and research
-  requests is built and switched off (`--write-back`).
+- An eval set from real meeting notes (the nightly bench uses typical questions).
 
 ## Rules
 

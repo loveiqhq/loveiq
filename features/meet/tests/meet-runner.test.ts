@@ -73,3 +73,16 @@ describe("meet runner: which calendar meetings to join", () => {
     ).toContain("--outsiders");
   });
 });
+
+describe("meet runner: write-back", () => {
+  it("passes --write-back when it is on, but never on a call with guests", () => {
+    const now = new Date("2026-12-15T09:00:00Z");
+    const on = { ...CFG, writeback: true };
+    expect(toJoin([meeting()], now, new Set(), on)[0]!.args).toContain("--write-back");
+    const guest = { email: "guest@example.com", status: "ACCEPTED" };
+    expect(
+      toJoin([meeting({ attendees: [...meeting().attendees, guest] })], now, new Set(), on)[0]!.args
+    ).not.toContain("--write-back");
+    expect(toJoin([meeting()], now, new Set(), CFG)[0]!.args).not.toContain("--write-back");
+  });
+});

@@ -215,7 +215,7 @@ describe("the User opt-ins page", () => {
 describe("the sidebar", () => {
   it("lists User opt-ins under Reports, after Emails, and lights it on its page", () => {
     const reports = NAV.find((g) => g.title === "Reports")!.items;
-    expect(reports.map((x) => x.key)).toEqual(["focus", "emails", "optins", "promo"]);
+    expect(reports.map((x) => x.key)).toEqual(["focus", "emails", "optins", "meetbot", "promo"]);
     expect(reports[2]).toMatchObject({
       label: "User opt-ins",
       href: "/admin/ap/opt-ins",

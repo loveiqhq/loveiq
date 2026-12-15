@@ -425,11 +425,14 @@ export function createAgent(o: AgentOptions) {
     show("thinking");
     const token = ++speechToken;
     let started_talking = false;
+    /** When the first sentence of the answer itself (not the filler) was ready to say. */
+    let firstSpokenAt: number | null = null;
     let speech: Promise<void> = Promise.resolve();
     // Wait for a moment when nobody else is mid-sentence; if none comes, the answer stays in the chat.
     let gap: Promise<boolean> | null = null;
     const speak = (s: string) => {
       if (!voiced() || muted) return;
+      if (s !== FILLER && firstSpokenAt === null) firstSpokenAt = now();
       gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
@@ -542,6 +545,7 @@ export function createAgent(o: AgentOptions) {
         speaker,
         request,
         ms: now() - started,
+        firstSoundMs: firstSpokenAt === null ? null : firstSpokenAt - started,
         firstTextMs: a.firstTextMs,
         gatherMs,
         sources: ids,

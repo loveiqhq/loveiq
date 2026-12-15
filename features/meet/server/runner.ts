@@ -11,6 +11,8 @@ export type RunnerConfig = {
   organizers: string[];
   /** Email domains of the company; everyone else counts as an outsider. */
   companyDomains: string[];
+  /** Save decisions, tasks and research requests from its calls (on after the team knows). */
+  writeback?: boolean;
 };
 export type Join = { key: string; url: string; args: string[] };
 
@@ -40,6 +42,7 @@ export function toJoin(
         !NOT_A_PERSON.test(a.email) && !cfg.companyDomains.includes(a.email.split("@")[1] ?? "")
     );
     if (outsiders) args.push("--outsiders");
+    if (cfg.writeback && !outsiders) args.push("--write-back");
     out.push({ key, url: m.meetUrl, args });
   }
   return out;

@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { createBrainClient } from "@features/meet/server/brain";
 import { claimCall, releaseCall } from "@features/meet/server/busy";
 import { meetingsBetween } from "@features/meet/server/calendar";
 import { toJoin, type RunnerConfig } from "@features/meet/server/runner";
@@ -55,6 +56,19 @@ const save = () => {
   writeFileSync(STATE, JSON.stringify(tries));
 };
 let call: ChildProcess | null = null;
+/** AP's off switch, asked through the brain before each call; unreadable counts as on. */
+const brain = createBrainClient({
+  url: "https://www.loveiq.org/api/mcp",
+  token: readFileSync(join(DIR, "brain-token"), "utf8").trim(),
+});
+let saidOff = false;
+const switchedOff = async () => {
+  const answer = await brain.call("meet_bot_switch", {}).catch(() => "ON");
+  const off = /^OFF/.test(String(answer));
+  if (off && !saidOff) log("switched off in AP: joining nothing");
+  saidOff = off;
+  return off;
+};
 
 async function readCalendar(from: Date, to: Date) {
   const res = await fetch(readFileSync(join(DIR, "calendar-ics-url"), "utf8").trim(), {
@@ -73,7 +87,7 @@ async function poll() {
   );
   const skip = new Set(Object.keys(tries).filter((k) => tries[k]! < 0 || tries[k]! >= MAX_TRIES));
   const [next] = toJoin(meetings, now, skip, config());
-  if (!next || !claimCall("runner")) return;
+  if (!next || (await switchedOff()) || !claimCall("runner")) return;
   const key = next.key;
   tries[key] = (tries[key] ?? 0) + 1;
   save();

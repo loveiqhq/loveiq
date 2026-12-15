@@ -31,6 +31,7 @@ import type { Mode } from "@features/meet/server/addressing";
 import { createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
+import { callSummary } from "@features/meet/server/calls";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
@@ -218,8 +219,12 @@ async function main() {
       (url.split("/").pop() ?? "new").slice(0, 12) +
       ".jsonl"
   );
-  const log = (e: Record<string, unknown>) =>
+  /** Every event of this call, for the summary AP shows when it ends. */
+  const events: Record<string, unknown>[] = [];
+  const log = (e: Record<string, unknown>) => {
+    events.push(e);
     appendFileSync(logFile, JSON.stringify({ t: new Date().toISOString(), ...e }) + "\n");
+  };
   const say = (m: string) => {
     console.log(m);
     log({ type: "meet", message: m });
@@ -408,6 +413,7 @@ async function main() {
   void Promise.all([brief, open])
     .then(([b, c]) => agent.prime(b, c))
     .catch(() => {});
+  const startedAt = new Date().toISOString();
   log({ type: "start", mode, model: values.model, deep: values["deep-model"], url: meet.url() });
 
   let stopping = false;
@@ -429,6 +435,17 @@ async function main() {
         say("follow-up drafts: " + draft);
       }
     }
+    // The call's counts for AP's Meet bot page (nothing anyone said).
+    const version = (() => {
+      try {
+        return readFileSync(join(process.cwd(), "VERSION"), "utf8").trim();
+      } catch {
+        return undefined;
+      }
+    })();
+    await brain
+      .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
+      .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
     answerer.close();
     checker.close();
     deep.close();

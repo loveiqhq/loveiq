@@ -569,7 +569,8 @@ When registering any callback — Resend, Stripe, Slack — paste the `www`
 host, then confirm rows actually arrive. An endpoint that returns 401 to an
 unsigned probe proves it is deployed, not that it is reachable by the sender.
 
-**Forty-four tools, in three groups.** Thirty-four read, ten write. The write ones act
+**Forty-six tools, in three groups.** Thirty-five read, eleven write. Two of them belong to the
+Meet bot (`meet_bot_switch`, `record_meet_call`; see `features/meet/AGENT_README.md`). The write ones act
 immediately and are described at the bottom of this section — a teammate who reads
 only the first table will not know the brain can send an email.
 
