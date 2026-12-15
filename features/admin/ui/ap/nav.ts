@@ -29,6 +29,8 @@ export const NAV: NavGroup[] = [
       { key: "emails", label: "Emails", href: `${AP_BASE}/emails`, level: 1 },
       // Marcus's board "Reports › User opt-ins" (8 Dec 2026): who lets us reach them again.
       { key: "optins", label: "User opt-ins", href: `${AP_BASE}/opt-ins`, level: 1 },
+      // The AI that joins our Meet calls (features/meet): its numbers and its off switch.
+      { key: "meetbot", label: "Meet bot", href: `${AP_BASE}/meet-bot`, level: 1 },
       // Marcus's board for one-off campaigns and newsletters: none has been sent yet. Until one is,
       // a send under its own stage tag shows on Emails, under "Not tied to an assessment".
       { key: "promo", label: "Promotional emails", href: "", level: 1, badge: "soon" },
@@ -132,6 +134,7 @@ export function activeKey(pathname: string, source?: string | null): string {
   if (p === AP_BASE) return "focus";
   if (p === `${AP_BASE}/emails`) return "emails";
   if (p === `${AP_BASE}/opt-ins`) return "optins";
+  if (p === `${AP_BASE}/meet-bot`) return "meetbot";
   if (p === `${ASSESSMENT_A}/emails`) return "a-emails";
   if (p === ASSESSMENT_A) return "a-dashboard";
   if (p === `${ASSESSMENT_A}/traffic`) return "a-traffic";

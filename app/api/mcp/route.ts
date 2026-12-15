@@ -1,3 +1,5 @@
+import { readFeatureFlag } from "@shared/flags/system-flags";
+import { meetCallRow } from "@features/meet/server/calls";
 import { NextResponse } from "next/server";
 import { publicUrl } from "@shared/http/public-url";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
@@ -1093,6 +1095,55 @@ export const TOOLS = [
       },
       required: ["id"],
     },
+  },
+  {
+    name: "record_meet_call",
+    title: "Log a call the Meet bot joined",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    description:
+      "For the Meet bot only (features/meet). When a call it joined ends, log its counts for AP's " +
+      "Meet bot page: questions asked, answers given, the median time to its first words, the " +
+      "remarks it made unasked and how they were taken, errors. Counts and timings only, never " +
+      "anything anyone said.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        started_at: {
+          type: "string",
+          description: "When the call started, e.g. 2026-12-16T09:00:00Z.",
+        },
+        meeting: { type: "string", description: "The calendar title, or 'ad hoc'." },
+        questions: { type: "number", description: "Questions asked of the bot (integer)." },
+        answers: { type: "number", description: "Questions it answered (integer)." },
+        median_first_sound_ms: {
+          type: "number",
+          description: "Median ms to its first words (integer).",
+        },
+        remarks: {
+          type: "number",
+          description: "Corrections, suggestions and reminders it made unasked.",
+        },
+        liked: { type: "number", description: "Remarks met with thanks or a good catch." },
+        disliked: { type: "number", description: "Remarks waved off." },
+        errors: { type: "number", description: "Answers that failed." },
+        version: { type: "string", description: "The bot's code version." },
+      },
+      required: ["started_at", "meeting"],
+    },
+  },
+  {
+    name: "meet_bot_switch",
+    title: "Is the Meet bot switched on?",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "For the Meet bot only (features/meet): ON or OFF, AP's off switch for it (system flag " +
+      "meet_bot). It asks before it joins a call.",
+    inputSchema: { type: "object", properties: {} },
   },
   {
     name: "record_decision",
@@ -5959,6 +6010,35 @@ async function callTool(
     );
   }
 
+  if (name === "record_meet_call") {
+    const checked = meetCallRow(args);
+    if ("error" in checked) return textResult(checked.error, true);
+    try {
+      const res = await supabaseFetch("/rest/v1/meet_bot_call", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(checked.row),
+      });
+      if (!res.ok) throw new Error(`meet_bot_call insert: HTTP ${res.status}`);
+    } catch (err) {
+      logger.error({ err }, "brain: could not log a Meet bot call");
+      return textResult("Could not log that call. Nothing was written.", true);
+    }
+    return textResult(
+      `Logged "${checked.row.meeting}": ${checked.row.answers} of ${checked.row.questions} questions answered.`,
+      false
+    );
+  }
+
+  if (name === "meet_bot_switch") {
+    // A pause, not a gate: an unreadable switch must not stop the bot.
+    const on = await readFeatureFlag("meet_bot", true);
+    return textResult(
+      on === false ? "OFF: the Meet bot joins no calls until it is switched back on in AP." : "ON",
+      false
+    );
+  }
+
   if (name === "record_decision") {
     const decision = typeof args.decision === "string" ? args.decision.trim() : "";
     const actor = typeof args.actor === "string" ? args.actor.trim() : "";
@@ -8341,6 +8421,9 @@ export const MCP_INSTRUCTIONS =
   "period looked like; live for what is true right now. Never infer a current number " +
   "from an indexed chunk when query_product_data can read it directly, and never " +
   "conclude something does not exist from an empty search — check list_sources first.\n\n" +
+  "THE MEET BOT'S OWN TOOLS: `record_meet_call` logs each call the bot joined (counts only) " +
+  "for AP, and `meet_bot_switch` tells it whether AP has switched it off. People have no " +
+  "reason to call either.\n\n" +
   "IT CAN ALSO ACT. `post_to_slack` posts a message to a channel or sends someone " +
   "a direct message; it cannot be undone, since this bot may write but not delete. " +
   "`write_to_notion` adds a page or a task to the Notion workspace, and " +
