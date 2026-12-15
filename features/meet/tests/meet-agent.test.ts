@@ -673,3 +673,16 @@ describe("meet agent: digs deeper after a thin answer", () => {
     expect(h.chats.join("\n")).not.toContain("More on");
   });
 });
+
+describe("meet agent: searches the whole question", () => {
+  it("searches again when the question grew after the early search", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell");
+    await h.advance(250);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(2000);
+    const queries = h.brain.search.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(queries.at(-1)).toContain("last month");
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+});

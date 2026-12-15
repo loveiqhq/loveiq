@@ -158,6 +158,13 @@ const SCREEN =
   /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
 /** Words in an answer that say it is unsure. */
 const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
+/** The same words, ignoring case and punctuation. */
+const sameWords = (a: string, b: string) => squashWords(a) === squashWords(b);
+const squashWords = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 /** Deeper looks per call, at most. */
 const MAX_DEEPER = 3;
 /** The pseudo-source holding the dashboard numbers; no brain record has this id. */
@@ -221,10 +228,14 @@ export function createAgent(o: AgentOptions) {
   const transcript = createTranscript({ settleMs: o.settleMs ?? 900, questionSettleMs: 450 });
   const policy = createPolicy({ mode: o.mode });
   const lastText = new Map<string, string>();
-  const prefetched = new Map<
-    string,
-    { at: number; request: string; sources: Promise<BrainSource[]> }
-  >();
+  /** The search started while someone is still asking; "earlier" holds the last one that came back. */
+  type Prefetch = {
+    at: number;
+    request: string;
+    sources: Promise<BrainSource[]>;
+    done?: BrainSource[];
+  };
+  const prefetched = new Map<string, Prefetch>();
   const talkingOver = new Map<string, number>();
   const toReview: { u: Utterance; kind: "claim" | "proposal" }[] = [];
   let paused = false;
@@ -238,6 +249,8 @@ export function createAgent(o: AgentOptions) {
   let toldTime = false;
   let recapped = false;
   let deepened = 0;
+  /** Every record seen so far this call (titles, bodies, dates): a figure from one is not "unconfirmed" later. */
+  let seenText = "";
   /** Open promises from recent meeting notes, and the ones already brought up. */
   const commitments: Commitment[] = [];
   const reminded = new Set<string>();
@@ -338,7 +351,13 @@ export function createAgent(o: AgentOptions) {
       search(text),
       NUMBER_QUESTION.test(text) ? numbers(text) : Promise.resolve([]),
     ]);
-    return [...found, ...nums];
+    const all = [...found, ...nums];
+    seenText = (
+      seenText +
+      " " +
+      all.map((s) => `${s.title} ${s.body} ${s.date ?? ""}`).join(" ")
+    ).slice(-200_000);
+    return all;
   }
 
   async function sayAll(text: string, card?: { title: string; lines: string[] }) {
@@ -384,9 +403,12 @@ export function createAgent(o: AgentOptions) {
     try {
       const pre = prefetched.get(speaker);
       prefetched.delete(speaker);
-      const sources = await (pre && started - pre.at < PREFETCH_FRESH_MS
-        ? pre.sources
-        : gather(withContext(request)));
+      const gatherStart = now();
+      // An early search counts only if it was for this exact question: the last words are often
+      // the period ("...last month?"), and a search without them gets the wrong numbers.
+      const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
+      const sources = await (usable ? pre.sources : gather(withContext(request)));
+      const gatherMs = now() - gatherStart;
       const written = viaChat || CHAT_REQUEST.test(request);
       if (written) {
         if (filler) clearTimeout(filler);
@@ -450,6 +472,7 @@ export function createAgent(o: AgentOptions) {
         request,
         ms: now() - started,
         firstTextMs: a.firstTextMs,
+        gatherMs,
         sources: ids,
       });
     } finally {
@@ -501,7 +524,12 @@ export function createAgent(o: AgentOptions) {
       .slice(0, 12);
     if (!ids.length || !/\d/.test(text)) return;
     const report = await o.brain.call("check_answer", { answer: text, sources: ids });
-    const known = " " + squash(sources.map((s) => s.title + " " + s.body).join(" ")) + " ";
+    const known =
+      " " +
+      squash(
+        seenText + " " + sources.map((s) => `${s.title} ${s.body} ${s.date ?? ""}`).join(" ")
+      ) +
+      " ";
     const missing = missingFigures(report).filter((f) => !known.includes(" " + squash(f) + " "));
     if (!missing.length) return;
     const list =
@@ -792,12 +820,15 @@ export function createAgent(o: AgentOptions) {
         const addr = parseAddress(b.text, o.names);
         if (addr.addressed && !addr.command && addr.request.split(/\s+/).length >= 3) {
           const pre = prefetched.get(b.speaker);
-          if (!pre || at - pre.at > 10_000 || addr.request.length > pre.request.length + 15) {
-            prefetched.set(b.speaker, {
+          // again on each new word, at most every 0.3 s, so the last one is usually the whole question
+          if (!pre || (!sameWords(pre.request, addr.request) && at - pre.at >= 300)) {
+            const entry: Prefetch = {
               at,
               request: addr.request,
               sources: gather(withContext(addr.request)),
-            });
+            };
+            void entry.sources.then((s) => (entry.done = s)).catch(() => {});
+            prefetched.set(b.speaker, entry);
           }
         }
       }
