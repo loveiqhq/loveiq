@@ -118,7 +118,7 @@ installed by `deploy.sh`) in namespace `LoveIQ/<stage>`, which only that stage's
   denies every parameter except its own app path and origin value (the other stage's and its own
   `/loveiq/<stage>/db` logins included).
   No template holds a value: parameters are made by hand or script, never by CloudFormation.
-- WAF starts in count mode. After a week with no false positives, set `waf: "block"` for prod
+- Prod's WAF counted for its first week (3–15 Dec 2026) and blocks since 15 Dec, except the rules our own traffic meets (body, cookie and size rules, a missing user agent, and the per-address rate rule), which still count (see `infra/lib/edge-stack.ts`). To undo, set `waf: "count"` and deploy the Edge stack.
   in `infra/lib/config.ts`.
 - `npm test` asserts all of the above, plus the backup lock and the GitHub role bindings.
 

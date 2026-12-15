@@ -261,11 +261,13 @@ export class EdgeStack extends Stack {
 }
 
 /**
- * AWS managed rules. "count" first (a week), then "block". No logging: CloudFront-scope WAF logs
- * can only go to us-east-1 and hold viewer IPs, and data stays in the EU; per-rule CloudWatch
- * metrics and sampled requests are enough to decide. SizeRestrictions_BODY (8 KB) always only
- * counts: session replay, Mira chat, MCP and webhooks post larger bodies, and the app has its own
- * limits.
+ * AWS managed rules. Prod counted for a week (3-15 Dec 2026) and blocks since 15 Dec. In "block",
+ * every rule of the three groups blocks, a rule AWS adds later too, except the ones our own traffic
+ * meets or could meet: they only count. Those read the body, cookies or sizes, or want a user agent:
+ * session replay, Mira chat, MCP, the brain's uploads (they met GenericLFI_BODY on 11 Dec) and the
+ * webhooks post large or free-text bodies, and the app has its own limits. No logging:
+ * CloudFront-scope WAF logs can only go to us-east-1 and hold viewer IPs, and data stays in the EU;
+ * per-rule CloudWatch metrics and sampled requests show what each rule meets.
  */
 function webAcl(scope: Construct, cfg: StageConfig): wafv2.CfnWebACL {
   const managed = (
@@ -301,17 +303,35 @@ function webAcl(scope: Construct, cfg: StageConfig): wafv2.CfnWebACL {
     },
     rules: [
       managed("AWSManagedRulesAmazonIpReputationList", 0),
-      managed("AWSManagedRulesKnownBadInputsRuleSet", 1),
-      managed("AWSManagedRulesCommonRuleSet", 2, ["SizeRestrictions_BODY"]),
+      managed("AWSManagedRulesKnownBadInputsRuleSet", 1, [
+        "ReactJSRCE_BODY",
+        "Log4JRCE_BODY",
+        "JavaDeserializationRCE_BODY",
+      ]),
+      managed("AWSManagedRulesCommonRuleSet", 2, [
+        "SizeRestrictions_BODY",
+        "SizeRestrictions_QUERYSTRING",
+        "SizeRestrictions_URIPATH",
+        "SizeRestrictions_Cookie_HEADER",
+        "NoUserAgent_HEADER",
+        "GenericLFI_BODY",
+        "GenericRFI_BODY",
+        "CrossSiteScripting_BODY",
+        "CrossSiteScripting_COOKIE",
+        "EC2MetaDataSSRF_BODY",
+        "EC2MetaDataSSRF_COOKIE",
+      ]),
       {
         // Flood guard per viewer IP (the app rate-limits per route on top). 3,000 requests in
-        // 5 minutes is 10 a second, sustained: far above a person, even behind a shared NAT.
+        // 5 minutes is 10 a second, sustained: far above a person, even behind a shared NAT. It
+        // only counts, in "block" too: our own checks of AP-Analytics passed it from one address
+        // (70,490 and 108,139 requests on 12 and 13 Dec 2026).
         name: "RatePerIp",
         priority: 3,
         statement: {
           rateBasedStatement: { limit: 3000, evaluationWindowSec: 300, aggregateKeyType: "IP" },
         },
-        action: cfg.waf === "block" ? { block: {} } : { count: {} },
+        action: { count: {} },
         visibilityConfig: {
           cloudWatchMetricsEnabled: true,
           sampledRequestsEnabled: true,

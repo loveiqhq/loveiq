@@ -27,7 +27,7 @@ export interface StageConfig {
   readonly originZone: string;
   /** Keep the database's IPv6 egress open: only during logical replication from Supabase. */
   readonly dbIpv6Egress: boolean;
-  /** AWS WAF in front of CloudFront: off, counting only (first week), or blocking. */
+  /** AWS WAF in front of CloudFront: off, counting only (first week), or blocking (edge-stack.ts webAcl). */
   readonly waf: "off" | "count" | "block";
   /** GitHub environment the deploy workflow runs in; the deploy roles trust only it. */
   readonly githubEnvironment: string;
@@ -77,7 +77,7 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
       originDomain: "origin.aws.loveiq.org",
       originZone: "aws.loveiq.org",
       dbIpv6Egress: true, // Supabase exit (4 Dec 2026): on while RDS replicates from Supabase; off after cutover
-      waf: "count",
+      waf: "block", // counted 3-15 Dec 2026, blocks since (Eman, 15 Dec)
       githubEnvironment: "aws-production",
       createsGithubProvider: false,
       // Google project loveiq-brain, pool aws-hosts, provider prod: created right after the first Host
