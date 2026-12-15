@@ -541,8 +541,14 @@ export async function retrieve(
      * Every "knowledge base is unreachable" answer between 1 and 11 Oct 2026 was this call
      * running past its time, not the database being down (they all ended at ~8.2 s), and an
      * answer that says "outage" stops the asker cold. So a failed search is retried once,
-     * keyword-only and over fewer candidates, which is the cheap half of the same ranking.
-     * The caller is told the list is partial. If this fails too, it is reported as before.
+     * over fewer candidates. The caller is told the list is partial. If this fails too, it is
+     * reported as before.
+     *
+     * IT KEEPS THE EMBEDDING (2026-12-15). It used to drop it, as "the cheap half of the same
+     * ranking", but the vector arm is an HNSW lookup (~40 ms) and the keyword half was the
+     * expensive one: on 250 real questions the keyword-only retry agreed with the full search on
+     * 45% of its top five and took up to 6.9 s; with the embedding it agreed on 71%, at the same
+     * speed.
      */
     const fallbackStarted = Date.now();
     // Timed whether or not it answers, so a search that failed twice still says where it spent.
@@ -554,7 +560,7 @@ export async function retrieve(
       });
     try {
       rows = await searchOnce(
-        { ...body, k: FALLBACK_CANDIDATES, per_source: 2, query_embedding: null },
+        { ...body, k: FALLBACK_CANDIDATES, per_source: 2 },
         FALLBACK_TIMEOUT_MS,
         FALLBACK_BREAKER
       );
