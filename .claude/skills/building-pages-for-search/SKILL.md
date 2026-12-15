@@ -45,10 +45,10 @@ A private page needs only its title. Count characters, never estimate them.
 5. Structured data only for what the page shows: no FAQ markup without a visible FAQ, no price
    without a visible price. None is fine. Reuse the builders in `shared/seo/structured-data.ts`
    and serialise with `jsonLdString`, as `app/glossary/page.tsx` does.
-6. Prices and "free" come from `features/landing/logic/freeClaims.ts`: reuse `SURVEY_FREE_LINE`
-   in the title and description as much as on the page, or leave the claim out. Never type an
-   amount or build one from a price constant: readers have chosen their price since 9 Dec 2026,
-   and `SURVEY_FREE_LINE` changes with the offer.
+6. Prices and "free" come from the code, never typed in: reuse `SURVEY_FREE_LINE` from
+   `features/landing/logic/freeClaims.ts` in the title and description as much as on the page, or
+   leave the claim out. Name no entry price ("from €1.99"): readers have chosen what they pay for
+   their first result since 9 Dec 2026, and `SURVEY_FREE_LINE` changes with the offer.
 7. It reads without JavaScript: text in the server HTML, and the survey button is a link to
    `/survey`. For animation, follow `.claude/skills/animating-loveiq-pages/SKILL.md`.
 8. A page the footer or menu links to is a main page: add it to the list in

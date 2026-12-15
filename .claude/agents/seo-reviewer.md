@@ -55,10 +55,10 @@ check the branch against it.
 - **Structured data** describes only what the page shows: no FAQ markup without a visible FAQ, no
   price without a visible price. It reuses the builders and ids in
   `shared/seo/structured-data.ts` and goes through `jsonLdString`.
-- **Prices and "free"** are never typed in: copy and markup read them from
-  `features/landing/logic/freeClaims.ts`: they reuse `SURVEY_FREE_LINE`, or make no claim. An amount
-  on the page or in its markup ("from €1.99"), typed or built from a price constant, is a finding:
-  readers have chosen their price since 9 Dec 2026.
+- **Prices and "free"** are never typed in: copy, title, description and markup reuse
+  `SURVEY_FREE_LINE` from `features/landing/logic/freeClaims.ts`, or make no claim. An entry price
+  ("from €1.99"), typed or built from a constant, is a finding: readers have chosen what they pay
+  for their first result since 9 Dec 2026.
 - **Works without JavaScript**: the text and the call to action are in the server HTML, and the
   button that starts the survey is a link to `/survey`.
 - **A new main page** (one the menu or footer links to) also joins the list in
