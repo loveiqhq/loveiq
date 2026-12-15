@@ -118,6 +118,7 @@ const SECTIONS = [
   { id: "influencers", label: "AI influencers" },
   { id: "search-ai", label: "Search & AI" },
   { id: "glossary", label: "Glossary" },
+  { id: "networks", label: "Networks" },
   { id: "cohorts", label: "Cohorts" },
   { id: "experiments", label: "Experiments" },
   { id: "audience", label: "Audience" },
@@ -256,6 +257,7 @@ export default function ApTraffic() {
           <Influencers data={data.influencers} />
           <SearchAi data={data.searchAi} />
           <Glossary data={data.glossary} />
+          <Networks data={data.networks} />
           <Cohorts cohorts={data.cohorts} />
           <Experiments
             experiments={data.experiments}
@@ -1868,6 +1870,51 @@ function Glossary({ data }: { data: TrafficPayload["glossary"] }) {
             <PartTable title="By term" part={{ table: data.byTerm, why: null }} />
           </>
         )
+      )}
+    </Card>
+  );
+}
+
+const count = (n: number | null) => (n === null ? EMPTY : n.toLocaleString("en-US"));
+
+function Networks({ data }: { data: TrafficPayload["networks"] }) {
+  const { visits, sessions, perSession } = data.kpis;
+  const figures: Array<[label: string, k: string, value: string]> = [
+    ["Visits (visit log)", "traffic.netVisits", count(visits)],
+    ["Visits (PostHog)", "traffic.netPosthog", count(sessions)],
+    [
+      "Visits per PostHog visit",
+      "traffic.netPosthog",
+      perSession === null
+        ? EMPTY
+        : perSession.toLocaleString("en-US", { maximumFractionDigits: 2 }),
+    ],
+  ];
+  return (
+    <Card id="networks" labelledBy="h-networks">
+      <SectionHead
+        id="h-networks"
+        title="Networks"
+        info="traffic.networks"
+        description="Which networks the visits come from, so cloud servers sending scrapers stand out from people's own internet providers."
+      />
+      {data.blocked ? (
+        <Why>{data.blocked}</Why>
+      ) : (
+        <>
+          <dl className="m-0 flex flex-wrap gap-x-10 gap-y-3">
+            {figures.map(([label, k, value]) => (
+              <div key={label} className="flex flex-col gap-1">
+                <dt className="text-xs font-bold text-ap-muted">
+                  <InfoLabel label={label} info={{ k }} />
+                </dt>
+                <dd className="m-0 text-2xl font-bold text-ap-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {data.note && <Note>{data.note}</Note>}
+          <PartTable title="Visits by network" part={data.byNetwork} minWidth={560} />
+        </>
       )}
     </Card>
   );

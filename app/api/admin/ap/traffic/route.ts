@@ -24,6 +24,7 @@ import {
   markVisitors,
   postHogFailed,
 } from "@features/admin/server/ap/posthog";
+import { fetchVisitNetworks } from "@features/admin/server/ap/networks";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { fetchRobotFetches, fetchVisitReferrals } from "@features/admin/server/ap/search-ai";
 import { buildTraffic, type AdsBy } from "@features/admin/server/ap/traffic";
@@ -76,8 +77,8 @@ export async function GET(request: Request) {
     }),
   ]);
 
-  // Search & AI and the glossary are of all traffic: under a narrowing filter they are blank, so
-  // nothing is read. Each read fails alone (its part says so); the page still loads.
+  // Search & AI, the glossary and Networks are of all traffic: under a narrowing filter they are
+  // blank, so nothing is read. Each read fails alone (its part says so); the page still loads.
   const allOff = allTrafficBlocked(filters) !== null;
   const searchAiReads = allOff
     ? null
@@ -98,6 +99,10 @@ export async function GET(request: Request) {
             logger.warn({ err }, "AP traffic: Search Console unavailable");
             return { why: "Search Console could not be read just now." };
           }),
+        fetchVisitNetworks(filters.from, filters.to).catch((err: unknown) => {
+          logger.warn({ err }, "AP traffic: visit networks unavailable");
+          return null;
+        }),
       ]);
 
   try {
@@ -141,7 +146,8 @@ export async function GET(request: Request) {
     // The earlier period at the same age, so "so far" purchases compare like with like.
     const previous = previousRaw ? ageMatched(previousRaw, sameAge(facts, previousRaw, now)) : null;
     const [shortLinks, influencerSpend, influencerClicks] = await influencerReads;
-    const [visitLog, robots, landings, glossary, searchConsole] = (await searchAiReads) ?? [];
+    const [visitLog, robots, landings, glossary, searchConsole, networks] =
+      (await searchAiReads) ?? [];
     return NextResponse.json(
       buildTraffic({
         facts,
@@ -163,6 +169,7 @@ export async function GET(request: Request) {
         landings,
         glossary,
         searchConsole,
+        networks,
       }),
       { headers: NO_STORE }
     );

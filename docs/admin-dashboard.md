@@ -134,6 +134,17 @@ Glossary block beside it reads PostHog's `$pageview` on `/glossary/<term>` (the 
 page) for views and visits per day (a visit once) and per term, and the share of visits that began
 on a term and started the survey in the same visit.
 
+Traffic's Networks section ([`networks.ts`](../features/admin/server/ap/networks.ts)) shows which
+networks the visit log's visits come from: each visit's AS number and country, as CloudFront reads
+them from the visitor's address (`CloudFront-Viewer-ASN` and `-Country`; the address is never
+kept), on `funnel_event` from the release of migration `20261214230000`. It lists the 20 networks
+with the most visits (a few large cloud and hosting networks, and the relays people browse through,
+by name), the rest in one row and the visits without a network, counted as the page counts visits.
+Beside them stand PostHog's visits over the same days and the visit log's visits per PostHog visit:
+PostHog records no network, so only the totals are compared, and only for a range from the first
+measured day. It is the measuring step before visits from cloud networks are left out (Eman, 14 Dec
+2026); nothing is left out yet.
+
 User opt-ins (Marcus's board of 8 Dec 2026, under Reports) shows how many finished surveys let
 us reach the person again, per channel, as a share of the range's finished surveys: the team and
 our probes are left out and every filter applies, as on every page's finishers. Email is the

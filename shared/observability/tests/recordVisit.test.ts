@@ -210,7 +210,7 @@ describe("server-side funnel writers", () => {
   it("omits the tags a visit doesn't have", async () => {
     await recordUniqueVisit("white_card", "google");
     const body = insertedBody();
-    for (const key of ["referrer_host", "utm_medium", "utm_campaign"]) {
+    for (const key of ["referrer_host", "utm_medium", "utm_campaign", "asn", "country"]) {
       expect(body).not.toHaveProperty(key);
     }
   });
@@ -238,6 +238,73 @@ describe("server-side funnel writers", () => {
     );
   });
 
+  it("reads the visitor's network and country from CloudFront's own headers", () => {
+    // CloudFront overwrites a copy the visitor sends (tried on staging, 14 Dec 2026), and Caddy
+    // takes no request that didn't come through it.
+    expect(
+      flaggedVisit(
+        new Headers({
+          "x-liq-new-visit": "white_card",
+          "cloudfront-viewer-asn": "132203",
+          "cloudfront-viewer-country": "SG",
+        })
+      )
+    ).toEqual(["white_card", undefined, undefined, { asn: "132203", country: "SG" }]);
+  });
+
+  it("writes the network as a number and the country on the visit row, never the address", async () => {
+    await recordUniqueVisit("white_card", undefined, undefined, { asn: "16509", country: "US" });
+    const body = insertedBody();
+    expect(body).toEqual(expect.objectContaining({ asn: 16509, country: "US" }));
+    expect(JSON.stringify(body)).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+    // The largest AS number there is (32 bits) still fits the column (bigint).
+    mockFetch.mockClear();
+    await recordUniqueVisit("white_card", undefined, undefined, { asn: "4294967295" });
+    expect(insertedBody().asn).toBe(4294967295);
+  });
+
+  it("keeps only a real AS number and a two-letter country: the headers come from a request", async () => {
+    for (const asn of ["0", "-1", "4294967296", "1e3", "12a", " 123", ""]) {
+      mockFetch.mockClear();
+      await recordUniqueVisit("white_card", undefined, undefined, { asn });
+      expect(insertedBody(), asn).not.toHaveProperty("asn");
+    }
+    for (const country of ["us", "USA", "U1", "", "D E"]) {
+      mockFetch.mockClear();
+      await recordUniqueVisit("white_card", undefined, undefined, { country });
+      expect(insertedBody(), country).not.toHaveProperty("country");
+    }
+  });
+
+  it("keeps the referrer when only the network's columns are missing, then drops the rest", async () => {
+    const missing = (column: string) => ({
+      ok: false,
+      status: 400,
+      clone: () => ({
+        text: async () =>
+          `{"code":"PGRST204","message":"Could not find the '${column}' column of 'funnel_event' in the schema cache"}`,
+      }),
+    });
+    const sent = (i: number) =>
+      JSON.parse((mockFetch.mock.calls[i]![1] as { body: string }).body) as Record<string, unknown>;
+    const tags = { ref: "chatgpt.com", asn: "24940", country: "DE" };
+
+    mockFetch.mockResolvedValueOnce(missing("asn"));
+    await recordUniqueVisit("white_card", undefined, undefined, tags);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(sent(1)).toEqual(expect.objectContaining({ referrer_host: "chatgpt.com" }));
+    expect(sent(1)).not.toHaveProperty("asn");
+    expect(sent(1)).not.toHaveProperty("country");
+
+    // A table without the referrer's columns either: the visit itself is still written.
+    mockFetch.mockClear();
+    mockFetch.mockResolvedValueOnce(missing("asn")).mockResolvedValueOnce(missing("referrer_host"));
+    await recordUniqueVisit("white_card", undefined, undefined, tags);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(sent(2)).not.toHaveProperty("referrer_host");
+    expect(sent(2)).toEqual(expect.objectContaining({ landing_variant: "white_card" }));
+  });
+
   it("does not write twice for a refusal that has nothing to do with the new columns", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
@@ -262,6 +329,17 @@ describe("server-side funnel writers", () => {
   it("swallows a failed insert — telemetry must never break the render", async () => {
     mockFetch.mockRejectedValue(new Error("supabase unreachable"));
     await expect(recordSurveyPageView("white")).resolves.toBeUndefined();
+  });
+});
+
+describe("the visit's network and its migration (20261214230000) agree", () => {
+  it("writes the two columns the migration adds to funnel_event, with a lock timeout", () => {
+    const sql = readFileSync("supabase/migrations/20261214230000_visit_network.sql", "utf8");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS asn bigint");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS country text");
+    expect(sql).toMatch(/SET LOCAL lock_timeout = '5s'/);
+    // Additive only: nothing dropped, no default (no rewrite), no address.
+    expect(sql.replace(/--.*$/gm, "")).not.toMatch(/DROP|DEFAULT|client_ip/i);
   });
 });
 

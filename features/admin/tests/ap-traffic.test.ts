@@ -1571,8 +1571,31 @@ describe("Traffic page: counted influencer visits, Search & AI and the glossary"
     expect(phone.glossary.blocked).toMatch(/of all traffic/);
   });
 
+  it("builds Networks from what was read, and blanks it under a filter", () => {
+    const networks = {
+      first: "2026-12-05",
+      visits: [
+        { ...v(), asn: 132203, country: "SG" },
+        { ...v(), asn: 132203, country: "SG" },
+        { ...v({ day: "2026-12-06" }), asn: 9146, country: "BA" },
+      ],
+    };
+    const p = dtraffic({ networks });
+    expect(p.networks.byNetwork.table!.rows.map((r) => [r.label, r.values[0]])).toEqual([
+      ["AS132203 · Tencent Cloud", 2],
+      ["AS9146", 1],
+    ]);
+    expect(p.networks.note).toContain("Measuring since 5 Dec 2026");
+    // PostHog's visits are the page's own read (here: not read), never a read of their own.
+    expect(p.networks.note).toContain("PostHog was not read for this range.");
+    const phone = dtraffic({ filters: { ...dec, device: "phone" }, networks });
+    expect(phone.networks.blocked).toMatch(/of all traffic/);
+    expect(phone.networks.byNetwork.table).toBeNull();
+  });
+
   it("says what was not read, never an empty table, when nothing was handed in", () => {
     const p = traffic();
+    expect(p.networks.byNetwork.why).toMatch(/visit log could not be read/);
     expect(p.searchAi.visits.why).toMatch(/visit log could not be read/);
     expect(p.searchAi.queries.why).toBe("Search Console was not read for this range.");
     expect(p.glossary.why).toBe("PostHog was not read for this range.");

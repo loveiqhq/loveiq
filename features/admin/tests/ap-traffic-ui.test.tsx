@@ -518,6 +518,27 @@ const payload: TrafficPayload = {
       rows: [{ label: "libido", values: [9] }],
     },
   },
+  networks: {
+    blocked: null,
+    kpis: { visits: 3500, sessions: 2000, perSession: 1.75 },
+    note: "Measuring since 15 Dec 2026, when the visit log began keeping each visit's network.",
+    byNetwork: {
+      why: null,
+      table: {
+        columns: [
+          { label: "Network", unit: "text" },
+          { label: "Visits", unit: "count", info: "traffic.netVisits" },
+          { label: "Share", unit: "pct", info: "traffic.netVisits" },
+          { label: "Country", unit: "text", info: "traffic.netVisits" },
+        ],
+        rows: [
+          { label: "AS132203 · Tencent Cloud", values: [900, 900 / 3500, "SG +1"] },
+          { label: "No network recorded", values: [12, 12 / 3500, null] },
+        ],
+        note: "A network is its AS number.",
+      },
+    },
+  },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -600,6 +621,7 @@ describe("the Traffic page as drawn", () => {
       "AI influencers",
       "Search & AI",
       "Glossary",
+      "Networks",
       "Cohorts by acquisition source",
       "Experiments",
       "Audience by source",
@@ -615,6 +637,7 @@ describe("the Traffic page as drawn", () => {
       "influencers",
       "search-ai",
       "glossary",
+      "networks",
       "cohorts",
       "experiments",
       "audience",
@@ -633,13 +656,14 @@ describe("the Traffic page as drawn", () => {
       "AI influencers #influencers",
       "Search & AI #search-ai",
       "Glossary #glossary",
+      "Networks #networks",
       "Cohorts #cohorts",
       "Experiments #experiments",
       "Audience #audience",
       "Cost vs quality #quality",
     ]);
     expect(nav.getByRole("link", { name: "Scorecard" })).toHaveAttribute("aria-current", "true");
-    // Thirteen tabs: one row that scrolls on a phone, rows that wrap from 1024px, so none sits
+    // Fourteen tabs: one row that scrolls on a phone, rows that wrap from 1024px, so none sits
     // off-screen at 1440px with nothing to say it is there.
     expect(screen.getByRole("navigation", { name: "Traffic sections" })).toHaveClass(
       "w-max",
@@ -1081,6 +1105,39 @@ describe("the Traffic page as drawn", () => {
     expect(within(document.getElementById("search-ai")!).getByText("Of all traffic.")).toBeTruthy();
     expect(within(document.getElementById("search-ai")!).queryByRole("table")).toBeNull();
     expect(within(document.getElementById("glossary")!).getByText("Of all traffic.")).toBeTruthy();
+  });
+
+  it("Networks: the visit log beside PostHog, the table by network, or why it is blank", () => {
+    render(<ApTraffic />);
+    const section = within(document.getElementById("networks")!);
+    expect(section.getByText("Visits (visit log)").closest("div")).toHaveTextContent("3,500");
+    expect(section.getByText("Visits (PostHog)").closest("div")).toHaveTextContent("2,000");
+    expect(section.getByText("Visits per PostHog visit").closest("div")).toHaveTextContent("1.75");
+    expect(section.getByText(/^Measuring since 15 Dec 2026/)).toBeTruthy();
+    expect(section.getByRole("rowheader", { name: "AS132203 · Tencent Cloud" })).toBeTruthy();
+    expect(section.getByRole("rowheader", { name: "No network recorded" })).toBeTruthy();
+    // A figure that can't be counted reads as a dash, never 0; the table says why it is blank.
+    view.payload = {
+      ...payload,
+      networks: {
+        ...payload.networks,
+        kpis: { visits: null, sessions: null, perSession: null },
+        byNetwork: { table: null, why: "The visit log could not be read just now." },
+      },
+    };
+    cleanup();
+    render(<ApTraffic />);
+    const blank = within(document.getElementById("networks")!);
+    expect(blank.getByText("Visits (PostHog)").closest("div")).toHaveTextContent("—");
+    expect(blank.getByText("The visit log could not be read just now.")).toBeTruthy();
+    expect(blank.queryByRole("table")).toBeNull();
+    // Under a filter, the whole section says why instead.
+    view.payload = { ...payload, networks: { ...payload.networks, blocked: "Of all traffic." } };
+    cleanup();
+    render(<ApTraffic />);
+    const filtered = within(document.getElementById("networks")!);
+    expect(filtered.getByText("Of all traffic.")).toBeTruthy();
+    expect(filtered.queryByText("Visits (PostHog)")).toBeNull();
   });
 
   it("Glossary: a table per day and per term", () => {

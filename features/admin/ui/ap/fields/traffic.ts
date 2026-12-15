@@ -765,6 +765,42 @@ const SPEND_NOTE =
 const CONTRIB_NOTE =
   "Contribution uses the assumptions typed on the page (payment fee 2.9% + €0.25, €0.05 per report, 0% VAT to start); the 12-week line uses those starting values.";
 
+// ---------------------------------------------------------------------------------------------
+// Networks: the visit log's visits per network (AS number), from the first day one was kept.
+
+const NETWORK_TABLE: FieldTable = {
+  source: "production",
+  table: "funnel_event",
+  columns:
+    "event_type = unique_visitor, day, asn, country, utm_source, utm_medium, landing_variant",
+  filters:
+    "None: the visit log keeps no device, tier or new or returning to narrow by, so a filter leaves this blank.",
+  watch:
+    "One row per browser per day, written by our server for everyone. asn and country are CloudFront's (CloudFront-Viewer-ASN and -Country), kept from the release that added them (migration 20261214230000), never the address. Our probes and pay to start's visits are left out.",
+};
+
+const NETWORK_CAVEAT =
+  "Kept from the release that added it, so a range that begins earlier is counted from that day, which is a part day. Nothing is left out yet. A network is its AS number: CloudFront names none, so we name a few large cloud and hosting networks and the relays people browse through (Apple's iCloud Private Relay leaves through Cloudflare, Akamai and Fastly), from their registry records; look any other number up in a public AS lookup. Country: where most of a network's visits came from. Blank under a source, device, tier or visitor filter.";
+
+const NETWORKS_SQL = `-- Visits counted as the page counts them (our probes, pay to start's and our redirect domains'
+-- left out), from the first day one carried a network. A NULL asn: CloudFront named none.
+WITH v AS (
+  SELECT day, asn, country
+    FROM funnel_event
+   WHERE event_type = 'unique_visitor' AND day BETWEEN :from AND :to AND day >= DATE '2026-12-14'
+     AND coalesce(landing_variant, '') <> 'pay_to_start'
+     AND lower(trim(coalesce(utm_source, ''))) NOT IN ${TEST_SOURCES}
+     AND lower(trim(coalesce(utm_medium, ''))) <> 'probe'
+     AND ${notRedirected()}
+)
+SELECT asn, mode() WITHIN GROUP (ORDER BY country) AS country,
+       count(DISTINCT country) AS countries, count(*) AS visits,
+       round(100.0 * count(*) / sum(count(*)) OVER (), 1) AS share_pct
+  FROM v
+ WHERE day >= (SELECT min(day) FROM v WHERE asn IS NOT NULL)
+ GROUP BY asn
+ ORDER BY visits DESC, asn`;
+
 export const fields: FieldRegistry = {
   // ---- Attribution coverage
   "traffic.withSource": {
@@ -2569,5 +2605,54 @@ SELECT count() AS page_views, uniqExact($session_id) AS visits
     tables: [T.posthog("$session_id, $pathname, $host, event (survey_started), timestamp")],
     query: { lang: "HogQL", text: GLOSSARY_FIRST },
     related: ["traffic.glossary", "traffic.glossaryViews"],
+  },
+  "traffic.networks": {
+    label: "Networks",
+    what: "Which networks the visit log's visits come from, by their AS number: a cloud or hosting network with many visits points to scrapers, a home or mobile internet provider to people. It is measured first so that cloud networks can be left out on evidence (Eman, 14 Dec 2026).",
+    stat: "Count and share",
+    per: "per visit (one per browser per day)",
+    formula: {
+      num: "Visit-log visits from the network",
+      den: "All visit-log visits over the same days",
+      mult: "100",
+    },
+    caveat: NETWORK_CAVEAT,
+    tables: [NETWORK_TABLE, T.posthog("$session_id, $current_url, $referring_domain, timestamp")],
+    query: { lang: "SQL", text: NETWORKS_SQL },
+    related: ["traffic.netVisits", "traffic.netPosthog"],
+  },
+  "traffic.netVisits": {
+    label: "Visits (visit log)",
+    what: "The visit log's visits since it began keeping each visit's network: in all, and per network with its share and the country most of its visits came from (and in how many others).",
+    stat: "Count and share",
+    per: "per visit (one per browser per day)",
+    formula: {
+      num: "Visit-log visits (from the network)",
+      den: "All visit-log visits over the same days, for the share",
+      mult: "100",
+    },
+    caveat: NETWORK_CAVEAT,
+    tables: [NETWORK_TABLE],
+    query: { lang: "SQL", text: NETWORKS_SQL },
+    related: ["traffic.networks", "traffic.netPosthog"],
+  },
+  "traffic.netPosthog": {
+    label: "Visits (PostHog)",
+    what: "PostHog's visits over the same days, and the visit log's visits for each of them. PostHog records a visit only from a browser that runs its script and doesn't say it is automated, so the visit log's lead over it is the visits PostHog can't vouch for.",
+    stat: "Count, and a ratio",
+    per: "per visit",
+    formula: { num: "Visit-log visits", den: "PostHog's visits over the same days" },
+    caveat:
+      "Set beside the visit log only for a range from the first day it kept the network: PostHog's visits are read for the whole range. PostHog misses some people too (a blocked script, a tab closed at once), so the two never match exactly: watch how the ratio moves as networks are left out. It records no network, so it is never split by one. The team's own people and our probes are left out. Blank under a source, device, tier or visitor filter.",
+    tables: [T.posthog("$session_id, $current_url, $referring_domain, timestamp")],
+    query: {
+      lang: "HogQL",
+      text: `${HOGQL_WINDOW}
+-- PostHog's visits over the range, our probes left out (classifySource's "test").
+SELECT count() AS visits
+  FROM (SELECT ${TAGS} FROM (${FIRST_VIEWS}))
+ WHERE NOT (med = 'probe' OR src IN ${TEST_SOURCES})`,
+    },
+    related: ["traffic.networks", "traffic.netVisits"],
   },
 };

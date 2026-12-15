@@ -117,6 +117,9 @@ export const DRAFTS: Record<string, TableDraft> = {
         "The site a visit came from, by its name only (never the page address), on our server's visit rows from 10:57 Berlin on 4 Dec 2026 (that day only in part). Empty with no referrer, or from our own pages. It tells an untagged visit from an AI assistant, a search engine or a social site apart from Direct.",
       utm_medium: "The visit link's utm_medium tag (from 10:57 Berlin on 4 Dec 2026).",
       utm_campaign: "The visit link's utm_campaign tag (from 10:57 Berlin on 4 Dec 2026).",
+      asn: "The visitor's network, by its AS number (as CloudFront reads it from the address, which is never kept), on our server's visit rows from the release that added it in December 2026. Empty where CloudFront named none. A cloud or hosting network points to scrapers, a home or mobile internet provider to people.",
+      country:
+        "The visitor's country as CloudFront reads it (two letters), on our server's visit rows from the same release as asn.",
     },
   },
   ai_robot_fetch: {
