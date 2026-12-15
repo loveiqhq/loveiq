@@ -6,6 +6,7 @@ import type { CaptionBlock } from "./meet-page";
 import { parsePeriod } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
+  whatIfPrompt,
   deeperPrompt,
   missingFigures,
   recapPrompt,
@@ -94,6 +95,10 @@ export interface AgentOptions {
   preferences?: Record<string, string>;
   /** Save decisions, tasks and research requests (brain, Notion). Off until the team knows. */
   writeback?: boolean;
+  /** Kinds of remark (correction, challenge, reminder) the team keeps waving off: not made. */
+  mutedKinds?: string[];
+  /** How people took a remark: 1 (thanks, good catch) or -1 (not now, wrong). */
+  onFeedback?: (kind: string, score: number) => void;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -153,6 +158,19 @@ const writebackOf = (request: string): Writeback | null => {
   const t = TASK.exec(request.trim());
   return t ? { kind: "task", owner: t[1]!, text: t[2]!.trim() } : null;
 };
+/** "What if we raised the price?": answered as an estimate from past experiments. */
+const WHAT_IF =
+  /\b(what if|what would happen|would it help|if we (changed|raised|lowered|dropped|switched|moved|tried)|should we (raise|lower|change|drop|try|switch))\b/i;
+/** Claude saying the subscription seat is out of usage for now. */
+const LIMIT = /hit your .*limit|usage limit|rate limit/i;
+/** How people take a remark it made unasked. */
+const LIKED =
+  /\b(thanks|thank you|good (catch|point)|nice catch|great point|exactly|fair point)\b/i;
+const DISLIKED =
+  /\b(not now|that'?s (wrong|not right)|no,? that'?s|we know|not helpful|irrelevant|don'?t interrupt|enough)\b/i;
+/** A question about the company itself, which guests never get an answer to. */
+const COMPANY =
+  /\b(we|our|us|loveiq|applied psychometrics|revenue|sales|sold|customers?|users?|team|reports?|price|pricing|survey|dashboard|numbers?|kpis?|decid\w*|plans?|roadmap|experiments?|notion|slack|email|whatsapp|meeting notes)\b/i;
 /** A question about what is on the shared screen. */
 const SCREEN =
   /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
@@ -249,6 +267,13 @@ export function createAgent(o: AgentOptions) {
   let toldTime = false;
   let recapped = false;
   let deepened = 0;
+  /** Out of Claude usage until then: no answers, no remarks. */
+  let limitedUntil = 0;
+  /** Raise a remark unless the team keeps waving off its kind. */
+  const raise: typeof policy.flag = (f, earlier) =>
+    o.mutedKinds?.includes(f.kind ?? "correction") ? undefined : policy.flag(f, earlier);
+  /** The last remark it made unasked, to read how people took it. */
+  let lastRemark: { kind: string; at: number } | null = null;
   /** Every record seen so far this call (titles, bodies, dates): a figure from one is not "unconfirmed" later. */
   let seenText = "";
   /** Open promises from recent meeting notes, and the ones already brought up. */
@@ -370,9 +395,22 @@ export function createAgent(o: AgentOptions) {
     show("listening");
   }
 
+  /** Up to 3 s for a pause in what others are saying; false = still talking, so keep to the chat. */
+  async function waitForGap(): Promise<boolean> {
+    for (let i = 0; i < 30; i++) {
+      const t = now();
+      if (!transcript.live().some((l) => !isSelf(l.speaker) && t - l.changedAt < 700)) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    log({ type: "kept_to_chat" });
+    return false;
+  }
+
   async function answer(speaker: string, request: string, viaChat = false) {
     const started = now();
-    if (await o.io.hasOutsiders?.().catch(() => true)) {
+    // Guests on the call: general questions get a general answer; company ones get nothing.
+    const guests = (await o.io.hasOutsiders?.().catch(() => true)) ?? false;
+    if (guests && COMPANY.test(request)) {
       await o.io.chat(
         "Someone from outside LoveIQ is on this call, so I won't share company records here."
       );
@@ -388,13 +426,19 @@ export function createAgent(o: AgentOptions) {
     const token = ++speechToken;
     let started_talking = false;
     let speech: Promise<void> = Promise.resolve();
+    // Wait for a moment when nobody else is mid-sentence; if none comes, the answer stays in the chat.
+    let gap: Promise<boolean> | null = null;
     const speak = (s: string) => {
       if (!voiced() || muted) return;
+      gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
         show("speaking");
       }
-      speech = speech.then(() => (token === speechToken ? o.io.say(s) : undefined));
+      speech = speech.then(async () => {
+        if (token !== speechToken || !(await gap)) return;
+        await o.io.say(s);
+      });
     };
     const filler =
       voiced() && !muted && !viaChat
@@ -407,7 +451,20 @@ export function createAgent(o: AgentOptions) {
       // An early search counts only if it was for this exact question: the last words are often
       // the period ("...last month?"), and a search without them gets the wrong numbers.
       const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
-      const sources = await (usable ? pre.sources : gather(withContext(request)));
+      const whatIf = !guests && WHAT_IF.test(request);
+      const base = guests ? [] : await (usable ? pre.sources : gather(withContext(request)));
+      // a what-if also reads past experiments and decisions
+      const sources = whatIf
+        ? [
+            ...base,
+            ...(await o.brain
+              .search(withContext(request), {
+                limit: 4,
+                sources: ["decision", "research", "report", "analytics"],
+              })
+              .catch(() => [] as BrainSource[])),
+          ]
+        : base;
       const gatherMs = now() - gatherStart;
       const written = viaChat || CHAT_REQUEST.test(request);
       if (written) {
@@ -426,6 +483,8 @@ export function createAgent(o: AgentOptions) {
           written,
           preference: preferenceFor(speaker),
           screen: shot ? "attached" : aboutScreen ? "none" : undefined,
+          guests,
+          whatIf,
         }),
         (t) => {
           if (filler) clearTimeout(filler);
@@ -436,6 +495,15 @@ export function createAgent(o: AgentOptions) {
       if (filler) clearTimeout(filler);
       if (a.isError) {
         log({ type: "answer_error", detail: a.text });
+        if (LIMIT.test(a.text)) {
+          // the message says when it resets; quiet for 30 minutes at a time until then
+          limitedUntil = now() + 30 * 60_000;
+          const back = /resets ([0-9:]+\s?[ap]m)/i.exec(a.text)?.[1];
+          await o.io.chat(
+            `I've reached my usage limit for now${back ? ` (back at ${back})` : ""}, so I'll stay quiet until then.`
+          );
+          return;
+        }
         await o.io.chat("Sorry, I can't answer right now.");
         return;
       }
@@ -461,9 +529,12 @@ export function createAgent(o: AgentOptions) {
         .map((s) => s.id)
         .filter(Boolean);
       await o.io.chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""));
-      background(verify(a.text, sources));
-      if (!sources.length && o.writeback) background(followThrough(speaker, request));
-      if (thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
+      if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
+      if (!guests) {
+        background(verify(a.text, sources));
+        if (!sources.length && o.writeback) background(followThrough(speaker, request));
+        if (thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
+      }
       engaged = { speaker, until: now() + CONVERSATION_MS };
       lastAnswer = a.text;
       log({
@@ -611,6 +682,19 @@ export function createAgent(o: AgentOptions) {
     log({ type: "deeper", speaker, request });
   }
 
+  /** The fuller what-if, from the stronger model, posted in the chat. */
+  async function whatIfMore(speaker: string, request: string, sources: BrainSource[]) {
+    const r = await o.deep!.ask(
+      whatIfPrompt({ speaker, request, snippets: snippetsForPrompt(sources, 600, true) })
+    );
+    if (r.isError || !r.text.trim()) return;
+    for (const chunk of chatChunks(
+      `What-if for ${speaker.split(" ")[0]}, in more detail: ${r.text.trim()}`
+    ))
+      await o.io.chat(chunk);
+    log({ type: "what_if", speaker });
+  }
+
   async function recap(why: "asked" | "end") {
     const said = transcript
       .history()
@@ -666,7 +750,7 @@ export function createAgent(o: AgentOptions) {
         if (!w || !w.contradiction || w.confidence < 0.6)
           return log({ type: "check_dropped", reason: "the strong reviewer disagrees" });
       }
-      policy.flag(
+      raise(
         {
           kind: "correction",
           id: String(u.endedAt),
@@ -693,7 +777,7 @@ export function createAgent(o: AgentOptions) {
           reason: "the quote is not in the brain's text",
           quote: c.quote,
         });
-      policy.flag(
+      raise(
         {
           kind: "challenge",
           minTurns: 1,
@@ -721,11 +805,20 @@ export function createAgent(o: AgentOptions) {
       await sayAll(f.correction, { title: label, lines: [f.quote, f.source] });
     await o.io.chat(`${label}: ${f.correction}\n"${f.quote}" (${f.source})`);
     log({ type: f.kind ?? "correction", action: d.action, claim: f.claim, source: f.source });
+    lastRemark = { kind: f.kind ?? "correction", at: now() };
   }
 
   function handle(u: Utterance) {
     if (isSelf(u.speaker)) return;
     policy.heard(u);
+    if (lastRemark && now() - lastRemark.at < 20_000) {
+      const score = LIKED.test(u.text) ? 1 : DISLIKED.test(u.text) ? -1 : 0;
+      if (score) {
+        o.onFeedback?.(lastRemark.kind, score);
+        log({ type: "feedback", kind: lastRemark.kind, score });
+        lastRemark = null;
+      }
+    }
     const addr = parseAddress(u.text, o.names);
     const t = now();
     if (
@@ -770,6 +863,7 @@ export function createAgent(o: AgentOptions) {
       if ((u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) && FOLLOW_UP.test(u.text.trim()))
         request = u.text;
     }
+    if (request && now() < limitedUntil) return;
     if (request) {
       awaiting = null;
       const r = request;
@@ -780,7 +874,7 @@ export function createAgent(o: AgentOptions) {
     if (c) {
       reminded.add(c.key);
       const said = c.text.charAt(0).toLowerCase() + c.text.slice(1).replace(/[.!]?$/, ".");
-      policy.flag({
+      raise({
         id: "promise:" + c.key,
         claim: u.text,
         correction: `${c.owner.split(" ")[0]} said on ${c.day} they'd ${said}`,

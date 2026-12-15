@@ -34,6 +34,7 @@ import { buildBrief, parseCommitments } from "@features/meet/server/brief";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
+  followUpPrompt,
   FILLER,
   INTRO_CHAT,
   INTRO_SPOKEN,
@@ -73,6 +74,28 @@ const people = (): Record<string, string> => {
   } catch {
     return {};
   }
+};
+/** How the team took its unasked remarks, by kind, across calls. */
+const FEEDBACK = join(LOG_DIR, "feedback.json");
+type Tally = Record<string, { liked: number; disliked: number }>;
+const tally = (): Tally => {
+  try {
+    return JSON.parse(readFileSync(FEEDBACK, "utf8")) as Tally;
+  } catch {
+    return {};
+  }
+};
+/** A kind waved off 3+ times, and more than twice as often as welcomed, is not made any more. */
+const mutedKinds = () =>
+  Object.entries(tally())
+    .filter(([, f]) => f.disliked >= 3 && f.disliked > 2 * f.liked)
+    .map(([kind]) => kind);
+const noteFeedback = (kind: string, score: number) => {
+  const all = tally();
+  const f = (all[kind] ??= { liked: 0, disliked: 0 });
+  if (score > 0) f.liked++;
+  else f.disliked++;
+  writeFileSync(FEEDBACK, JSON.stringify(all));
 };
 /** Meetings it introduced itself in, so a rejoin skips the intro. */
 const INTROS = join(LOG_DIR, "intros.json");
@@ -353,6 +376,8 @@ async function main() {
     endsAt,
     preferences: people(),
     writeback: values["write-back"],
+    mutedKinds: mutedKinds(),
+    onFeedback: noteFeedback,
   });
   onCaptions = (b, at) => agent.onCaptions(b, at);
   onChat = (s, t) => agent.onChat(s, t);
@@ -392,6 +417,18 @@ async function main() {
     clearInterval(ticker);
     clearInterval(watcher);
     await agent.idle();
+    // Follow-up drafts for Eman to look over; never sent from here.
+    const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
+    if (said.length >= 6) {
+      const r = await deep.ask(followUpPrompt(said.join("\n").slice(-12_000)));
+      if (!r.isError && r.text.trim() && r.text.trim() !== "NONE") {
+        const dir = join(LOG_DIR, "followups");
+        mkdirSync(dir, { recursive: true });
+        const draft = join(dir, logFile.split("/").pop()!.replace(".jsonl", ".md"));
+        writeFileSync(draft, r.text.trim() + "\n");
+        say("follow-up drafts: " + draft);
+      }
+    }
     answerer.close();
     checker.close();
     deep.close();

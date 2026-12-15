@@ -1,3 +1,4 @@
+import { followUpPrompt } from "@features/meet/server/prompts";
 import { describe, expect, it, vi } from "vitest";
 import { createAgent } from "@features/meet/server/agent";
 import type { Mode } from "@features/meet/server/addressing";
@@ -24,6 +25,9 @@ function harness(
     preferences?: Record<string, string>;
     writeback?: boolean;
     screen?: string;
+    mutedKinds?: string[];
+    answerError?: string;
+    onFeedback?: (kind: string, score: number) => void;
   } = {}
 ) {
   let t = 0;
@@ -66,6 +70,7 @@ function harness(
   };
   const answerer = {
     ask: vi.fn(async (_prompt: string, onText?: (t: string) => void) => {
+      if (o.answerError) return { text: o.answerError, isError: true, ms: 10, firstTextMs: 0 };
       const a = o.answer ?? "We sold 29 reports in November. Most were the €1.99 start.";
       onText?.(a);
       return { text: a, isError: false, ms: 10, firstTextMs: 5 };
@@ -91,6 +96,8 @@ function harness(
     endsAt: o.endsAt,
     preferences: o.preferences,
     writeback: o.writeback,
+    mutedKinds: o.mutedKinds,
+    onFeedback: o.onFeedback,
   });
   return {
     io,
@@ -683,6 +690,109 @@ describe("meet agent: searches the whole question", () => {
     await h.advance(2000);
     const queries = h.brain.search.mock.calls.map((c: unknown[]) => String(c[0]));
     expect(queries.at(-1)).toContain("last month");
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("meet agent: client-safe with guests on the call", () => {
+  const withGuests = () => {
+    const h = harness();
+    (h.io as unknown as { hasOutsiders: () => Promise<boolean> }).hasOutsiders = async () => true;
+    return h;
+  };
+  it("answers a general question from general knowledge, with no company records", async () => {
+    const h = withGuests();
+    h.caption("b1", "Guest", "Jarvis, what is a good sample size for an A/B test?");
+    await h.advance(2000);
+    // an early search may run while they speak, but no record reaches the answer
+    const prompt = String(h.answerer.ask.mock.calls[0]?.[0]);
+    expect(prompt).toContain("(nothing found)");
+    expect(prompt).toContain("Guests from outside the company");
+  });
+  it("still keeps company questions to itself", async () => {
+    const h = withGuests();
+    h.caption("b1", "Guest", "Jarvis, how many reports did LoveIQ sell?");
+    await h.advance(2000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.chats.at(-1)).toContain("outside LoveIQ");
+  });
+});
+
+describe("meet agent: waits for a gap before speaking", () => {
+  it("keeps to the chat when someone else is still talking", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(250);
+    h.caption("b2", "Eman", "yeah I remember that one from the call");
+    await h.advance(2000);
+    expect(h.said).toEqual([]);
+    expect(h.chats.join("\n")).toContain("We sold 29 reports in November.");
+  }, 10_000);
+});
+
+describe("meet agent: learns when to speak up", () => {
+  const plant = async (h: ReturnType<typeof harness>) => {
+    h.caption("b1", "Mark", "Pricing 3.0 started on 16 October I think");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "okay");
+    await h.advance(1200);
+    h.caption("b3", "Mark", "next topic please");
+    await h.advance(2500);
+  };
+  it("notes how people take a correction", async () => {
+    const onFeedback = vi.fn();
+    const h = harness({ mode: "correct", check: CONTRADICTION, onFeedback });
+    await plant(h);
+    expect(h.said).toEqual(["Small correction: Pricing 3.0 started on 6 October."]);
+    h.caption("b4", "Mark", "good catch, thanks");
+    await h.advance(1500);
+    expect(onFeedback).toHaveBeenCalledWith("correction", 1);
+  });
+  it("stays quiet on a kind of remark the team keeps waving off", async () => {
+    const h = harness({ mode: "correct", check: CONTRADICTION, mutedKinds: ["correction"] });
+    await plant(h);
+    expect(h.said).toEqual([]);
+    expect(h.chats.join("\n")).not.toContain("Correction");
+  });
+});
+
+describe("meet agent: what-if questions", () => {
+  it("answers from past experiments as an estimate, then posts a fuller look", async () => {
+    const h = harness({
+      deep: "Likely fewer buyers but more revenue: Pricing 3.0 (Oct) showed +12% revenue at a higher price.",
+    });
+    h.caption("b1", "Mark", "Jarvis, what if we raised the price to 4.99?");
+    await h.advance(3000);
+    expect(String(h.answerer.ask.mock.calls[0]?.[0])).toContain("WHAT-IF");
+    expect(h.brain.search).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ sources: expect.arrayContaining(["decision"]) })
+    );
+    expect(h.chats.at(-1)).toContain("What-if for Mark, in more detail:");
+  });
+});
+
+describe("meet follow-ups: drafts after the call", () => {
+  it("asks for each person's tasks and a draft, from what was said only", () => {
+    const p = followUpPrompt("Mark: I'll send the price email by Friday");
+    expect(p).toContain("Mark: I'll send the price email by Friday");
+    expect(p).toContain("Draft:");
+    expect(p).toContain("NONE");
+  });
+});
+
+describe("meet agent: out of Claude usage", () => {
+  it("says once when it is back, then stays quiet instead of failing every question", async () => {
+    const h = harness({
+      answerError: "You've hit your 5-hour limit · resets 3:20pm (Europe/Sarajevo)",
+    });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.chats.at(-1)).toBe(
+      "I've reached my usage limit for now (back at 3:20pm), so I'll stay quiet until then."
+    );
+    h.caption("b2", "Eman", "Jarvis, and in October?");
+    await h.advance(2000);
     expect(h.answerer.ask).toHaveBeenCalledTimes(1);
   });
 });
