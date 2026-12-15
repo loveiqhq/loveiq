@@ -84,16 +84,17 @@ describe("an AP read that times out", () => {
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ subs: [{ id: 1 }] });
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    // Every timeout still posts its alert, as before: this one says it is asked again.
-    expect(mockError).toHaveBeenCalledTimes(1);
-    const alert = JSON.stringify(mockError.mock.calls[0]);
-    expect(alert).toContain("TIMED OUT (statement timeout, 57014)");
-    expect(alert, "the log says it retried").toContain("asking once more");
-    expect(alert).toContain("/rest/v1/rpc/ap_facts");
-    expect(alert).toContain('"kind":"rpc"');
+    // A timeout the retry fixes is a warning, not an alert: nothing reaches #prod-alerts.
+    expect(mockError, "no alert for a timeout the retry fixed").not.toHaveBeenCalled();
+    expect(mockWarn).toHaveBeenCalledTimes(1);
+    const warning = JSON.stringify(mockWarn.mock.calls[0]);
+    expect(warning).toContain("TIMED OUT (statement timeout, 57014)");
+    expect(warning, "the log says it retried").toContain("asking once more");
+    expect(warning).toContain("/rest/v1/rpc/ap_facts");
+    expect(warning).toContain('"kind":"rpc"');
   });
 
-  it("fails as before when the second try times out too: two calls, two alerts", async () => {
+  it("fails as before when the second try times out too: a warning, then the alert", async () => {
     mockFetch.mockImplementation(async () => makeResponse(500, TIMEOUT));
     const pending = callAp("ap_survey_steps");
     await vi.advanceTimersByTimeAsync(1000);
@@ -103,9 +104,10 @@ describe("an AP read that times out", () => {
       code: "57014",
     });
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(mockError).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(mockError.mock.calls[0])).toContain("asking once more");
-    expect(JSON.stringify(mockError.mock.calls[1])).toContain("nothing was written");
+    expect(mockWarn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockWarn.mock.calls[0])).toContain("asking once more");
+    expect(mockError, "the failure still alerts").toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockError.mock.calls[0])).toContain("nothing was written");
   });
 
   it.each([

@@ -347,10 +347,12 @@ export async function supabaseFetch(
          * A heavy AP read that timed out is asked once more, keeping its place. AP's Survey page
          * failed on 9 and 15 Dec 2026 when ap_facts and ap_survey_steps hit the 8 s limit on a
          * busy database; the same read a second later took 1-3 s. Only these named reads: a
-         * write is never sent twice. The timeout still posts its alert, as every one did before.
+         * write is never sent twice. A timeout the retry fixes is a warning in the logs, not an
+         * alert in #prod-alerts: nobody has anything to do. If the second try times out too, the
+         * usual alert goes out (warnIfWriteRejected) and the page fails as before (15 Dec 2026).
          */
         if (!(await isStatementTimeout(first))) return first;
-        logger.error(
+        logger.warn(
           { path: path.split("?")[0], method, status: first.status, code: "57014", kind: "rpc" },
           `supabase: an AP read TIMED OUT (statement timeout, 57014); asking once more in ${RETRY_PAUSE_MS / 1000} s`
         );
