@@ -32,7 +32,10 @@ export async function postVerdict(webhookUrl, text) {
   const res = await fetch(webhookUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, username: "ux_review" }),
+    // No link previews: Slack unfurls an app's links by default, and this one is the reader's
+    // message in #incoming-surveys, which a preview would copy into #prod-alerts. The other posts
+    // that link it (shared/observability/slack-bot.ts) turn them off too.
+    body: JSON.stringify({ text, username: "ux_review", unfurl_links: false, unfurl_media: false }),
   });
   if (!res.ok) {
     throw new Error(`slack: ${res.status} ${(await res.text()).slice(0, 100)}`);

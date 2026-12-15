@@ -30,7 +30,7 @@ describe("a verdict posted to #prod-alerts", () => {
 });
 
 describe("postVerdict", () => {
-  it("sends the text to the webhook as JSON, under the daily summary's name", async () => {
+  it("sends the text to the webhook as JSON, under the daily summary's name, with no link previews", async () => {
     let got: { type: string | null; body: unknown } | null = null;
     server.use(
       http.post(HOOK, async ({ request }) => {
@@ -41,7 +41,8 @@ describe("postVerdict", () => {
     await postVerdict(HOOK, "hello");
     expect(got).toEqual({
       type: "application/json",
-      body: { text: "hello", username: "ux_review" },
+      // A preview of the linked survey entry would copy the reader's message into #prod-alerts.
+      body: { text: "hello", username: "ux_review", unfurl_links: false, unfurl_media: false },
     });
   });
 
