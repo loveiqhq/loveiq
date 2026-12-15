@@ -84,13 +84,16 @@ describe("an AP read that times out", () => {
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ subs: [{ id: 1 }] });
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    const warned = JSON.stringify(mockWarn.mock.calls);
-    expect(warned, "the log says it retried").toContain("once more");
-    expect(warned).toContain("/rest/v1/rpc/ap_facts");
-    expect(mockError, "a read that came back is no alert").not.toHaveBeenCalled();
+    // Every timeout still posts its alert, as before: this one says it is asked again.
+    expect(mockError).toHaveBeenCalledTimes(1);
+    const alert = JSON.stringify(mockError.mock.calls[0]);
+    expect(alert).toContain("TIMED OUT (statement timeout, 57014)");
+    expect(alert, "the log says it retried").toContain("asking once more");
+    expect(alert).toContain("/rest/v1/rpc/ap_facts");
+    expect(alert).toContain('"kind":"rpc"');
   });
 
-  it("fails as before when the second try times out too: two calls, one alert", async () => {
+  it("fails as before when the second try times out too: two calls, two alerts", async () => {
     mockFetch.mockImplementation(async () => makeResponse(500, TIMEOUT));
     const pending = callAp("ap_survey_steps");
     await vi.advanceTimersByTimeAsync(1000);
@@ -100,8 +103,9 @@ describe("an AP read that times out", () => {
       code: "57014",
     });
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(mockError).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(mockError.mock.calls[0])).toContain("TIMED OUT");
+    expect(mockError).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mockError.mock.calls[0])).toContain("asking once more");
+    expect(JSON.stringify(mockError.mock.calls[1])).toContain("nothing was written");
   });
 
   it.each([
@@ -226,6 +230,33 @@ describe("AP's heavy reads at once", () => {
     await Promise.all(calls);
     expect(first).toEqual(["a", "b"]);
     expect(order, "the last asked goes next").toEqual(["a", "b", "e", "d", "c"]);
+  });
+
+  it("lets a read that has waited a minute go before newer ones", async () => {
+    const order: string[] = [];
+    const answer: Array<() => void> = [];
+    mockFetch.mockImplementation(
+      (_url: string, init: { body: string }) =>
+        new Promise<Response>((done) => {
+          order.push((JSON.parse(init.body) as { p_from: string }).p_from);
+          answer.push(() => done(makeResponse(200, "[]")));
+        })
+    );
+    const ask = (from: string) =>
+      supabaseFetch("/rest/v1/rpc/ap_facts", {
+        method: "POST",
+        body: JSON.stringify({ p_from: from }),
+      });
+    const calls = [ask("a"), ask("b"), ask("old")];
+    await vi.advanceTimersByTimeAsync(60_000);
+    calls.push(ask("new"));
+    await vi.advanceTimersByTimeAsync(0);
+    while (answer.length) {
+      answer.shift()!();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    await Promise.all(calls);
+    expect(order).toEqual(["a", "b", "old", "new"]);
   });
 
   it("frees its place when a call throws, so the queue moves on", async () => {

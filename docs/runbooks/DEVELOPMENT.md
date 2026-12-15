@@ -279,10 +279,11 @@ Micro instance that has meant memory pressure (swap) from write churn. Look at
 what else was writing, not at the failing request's columns.
 
 AP-Analytics' heavy reads (`ap_facts`, `ap_survey_steps` and
-`get_survey_dropoff_runs`) go to the database two at a time, newest first, and
-one that times out is asked once more a second later. That first timeout logs
-only a `warn` ("asking once more"), so an alert for one of them means the
-second try timed out too.
+`get_survey_dropoff_runs`) go out two at a time from each server process (the
+web app and the jobs container, so up to four at the database), newest first,
+and one that times out is asked once more a second later. Each timeout still
+posts its alert: the first says "asking once more", and the page fails only
+when the second try times out too.
 
 **An RPC is a call, not a write.** PostgREST expresses both a table insert and
 a database function call as a `POST`, and every analysis function in this

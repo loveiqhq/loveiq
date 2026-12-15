@@ -11,7 +11,8 @@ const RPC = "/rest/v1/rpc/";
  * AP-Analytics' heavy date-range reads (Jarvis's numbers and the daily drop-off jobs read them
  * too): STABLE SQL functions, so they can't write and asking again is safe. Prod, 4-15 Dec 2026:
  * ap_facts took 2.0 s at the median (up to 4.9 MB), ap_survey_steps 3.6 s and
- * get_survey_dropoff_runs 2.0 s; AP's other functions all stayed under 3 s.
+ * get_survey_dropoff_runs 2.0 s. AP's other functions all stayed under 3 s and never timed out,
+ * so they are neither queued nor retried.
  */
 const HEAVY_AP_READS = new Set(["ap_facts", "ap_survey_steps", "get_survey_dropoff_runs"]);
 
@@ -19,41 +20,53 @@ const HEAVY_AP_READS = new Set(["ap_facts", "ap_survey_steps", "get_survey_dropo
 const RETRY_PAUSE_MS = 1000;
 
 /**
- * How many heavy AP reads go to the database at once: its two processors. All 13 of AP's statement
- * timeouts in prod, 4-15 Dec 2026, came while 12 or 13 of them ran at once (a Survey page load
- * sends eight, quick filter changes stack them, and the 08:30 UTC drop-off job sent 14); with two
- * or fewer at once, none took over 4.2 s.
+ * How many heavy AP reads one server process sends to the database at once: its two processors.
+ * All 13 of AP's statement timeouts in prod, 4-15 Dec 2026, came while 12 or 13 of them ran at
+ * once (a Survey page load sends eight, quick filter changes stack them, and the 08:30 UTC
+ * drop-off job sent 14); with two or fewer at once, none took over 4.2 s.
+ *
+ * ponytail: per process, not per database. The web app and the jobs container (crons) have two
+ * each, so four can meet at the database (six while a deploy runs both web colours); with up to
+ * eight at once none timed out in those days. One shared limit (Redis) if that stops holding.
  */
 const HEAVY_AT_ONCE = 2;
+
+/** After waiting this long, a read goes before newer ones: the gateway gives a request 120 s. */
+const OLDEST_FIRST_AFTER_MS = 60_000;
+
 let heavyRunning = 0;
-const heavyWaiting: Array<() => void> = [];
+const heavyWaiting: Array<{ since: number; go: () => void }> = [];
 
 /**
  * Runs a heavy AP read once a place is free, newest first: a filter change asks for the page now
  * on screen, and the reads of the ranges just left are what can wait. (15 Dec 2026, 13:10 UTC:
  * five Survey loads in about 30 s from one browser as its date range changed; served in order,
- * the last range would wait for all of them.)
+ * the last range waited for all of them.) OLDEST_FIRST_AFTER_MS keeps an older one from waiting
+ * forever.
  *
- * ponytail: one stack per server process, shared by everyone on AP, and a read that a closed page
- * asked for still runs (it fills the five-minute facts cache). Going back to a range whose reads
- * are still queued waits behind newer ones. Cancel a closed request's queued reads if that ever
- * shows up.
+ * ponytail: a read that a closed page asked for still runs (it fills the five-minute facts
+ * cache), and going back to a range whose reads still wait means waiting behind newer ones.
+ * Cancel a closed request's queued reads if that ever shows up.
  */
 async function inHeavySlot<T>(read: () => Promise<T>): Promise<T> {
   if (heavyRunning < HEAVY_AT_ONCE) heavyRunning++;
-  else await new Promise<void>((go) => heavyWaiting.push(go));
+  else await new Promise<void>((go) => heavyWaiting.push({ since: Date.now(), go }));
   try {
     return await read();
   } finally {
-    // The place goes straight to the newest waiting read, or is given back.
-    const next = heavyWaiting.pop();
-    if (next) next();
+    // The place goes straight to the next read, or is given back.
+    const oldest = heavyWaiting[0];
+    const next =
+      oldest && Date.now() - oldest.since >= OLDEST_FIRST_AFTER_MS
+        ? heavyWaiting.shift()
+        : heavyWaiting.pop();
+    if (next) next.go();
     else heavyRunning--;
   }
 }
 
 /** Postgres cancelled the call at PostgREST's 8 s statement timeout (57014). */
-async function timedOut(res: Response): Promise<boolean> {
+async function isStatementTimeout(res: Response): Promise<boolean> {
   if (res.ok) return false;
   try {
     return (JSON.parse(await res.clone().text()) as { code?: unknown }).code === "57014";
@@ -161,7 +174,8 @@ interface SupabaseFetchOptions {
    * SERVER-side generation rather than transfer — PostgREST builds its 490 KB
    * OpenAPI document from the schema on every request, which reliably exceeds 8s
    * from a Vercel function even though it is fast from a laptop. Keep the default
-   * everywhere else: a slow query should fail, not hang.
+   * everywhere else: a slow query should fail, not hang. A heavy AP read's wait
+   * for its turn (inHeavySlot) is not counted in it.
    */
   timeoutMs?: number;
   /**
@@ -227,7 +241,7 @@ async function warnIfWriteRejected(path: string, method: string, res: Response):
    * Every one of our analysis functions is reached this way, so the wording
    * has to tell a failed CALL apart from a refused INSERT.
    */
-  const isRpc = path.startsWith("/rest/v1/rpc/");
+  const isRpc = path.startsWith(RPC);
   let code: string | undefined;
   let errorCode: string | undefined;
   let message: string | undefined;
@@ -325,20 +339,20 @@ export async function supabaseFetch(
       })
     );
 
-  const fn = path.startsWith(RPC) ? path.slice(RPC.length).split("?")[0] : undefined;
-  const res = HEAVY_AP_READS.has(fn ?? "")
+  const rpcName = path.startsWith(RPC) ? path.slice(RPC.length).split("?")[0] : undefined;
+  const res = HEAVY_AP_READS.has(rpcName ?? "")
     ? await inHeavySlot(async () => {
         const first = await send();
         /**
          * A heavy AP read that timed out is asked once more, keeping its place. AP's Survey page
          * failed on 9 and 15 Dec 2026 when ap_facts and ap_survey_steps hit the 8 s limit on a
          * busy database; the same read a second later took 1-3 s. Only these named reads: a
-         * write is never sent twice.
+         * write is never sent twice. The timeout still posts its alert, as every one did before.
          */
-        if (!(await timedOut(first))) return first;
-        logger.warn(
-          { path: path.split("?")[0], code: "57014" },
-          "supabase: an AP read TIMED OUT (statement timeout, 57014); asking once more in 1 s"
+        if (!(await isStatementTimeout(first))) return first;
+        logger.error(
+          { path: path.split("?")[0], method, status: first.status, code: "57014", kind: "rpc" },
+          `supabase: an AP read TIMED OUT (statement timeout, 57014); asking once more in ${RETRY_PAUSE_MS / 1000} s`
         );
         await new Promise((go) => setTimeout(go, RETRY_PAUSE_MS));
         return send();
