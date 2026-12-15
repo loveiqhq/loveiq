@@ -47,8 +47,8 @@ import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const BRAIN_URL = "https://www.loveiq.org/api/mcp";
-/** ElevenLabs "Alice": British, clear and professional; a female voice (Eman, 15 Dec). */
-const VOICE = "Xb7hH8MSUJpSbSDYk0k2";
+/** ElevenLabs "Sarah": American, reassuring and confident; a female voice (Eman, 15 Dec). */
+const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
 const CACHED = [FILLER, "Yes?", "Sure, I'll put it in the chat."];
@@ -339,6 +339,7 @@ async function main() {
       react: (e) => meet.react(e),
       isMuted: () => meet.isMuted(),
       hasOutsiders: values.outsiders ? async () => true : () => meet.hasOutsiders(),
+      screen: () => meet.screen(),
     },
     brain,
     answerer,

@@ -23,6 +23,7 @@ function harness(
     endsAt?: number;
     preferences?: Record<string, string>;
     writeback?: boolean;
+    screen?: string;
   } = {}
 ) {
   let t = 0;
@@ -57,6 +58,7 @@ function harness(
       events.push("react " + e);
     }),
     isMuted: vi.fn(async () => o.muted ?? false),
+    screen: vi.fn(async () => o.screen ?? null),
   };
   const brain = {
     call: vi.fn(async () => "Sales by month: 2026-11: 29 sales, €57.71"),
@@ -624,5 +626,27 @@ describe("meet agent: promises at the right moment", () => {
     expect(h.chats.join("\n")).toContain(
       "Reminder: Alex said on 2026-12-14 they'd review the pre-survey wizard test in the test repository."
     );
+  });
+});
+
+describe("meet agent: reads the shared screen when asked about it", () => {
+  it("sends a picture of the shared screen with a question about it", async () => {
+    const h = harness({ screen: "SCREENSHOT" });
+    h.caption("b1", "Mark", "Jarvis, is the number on this slide right?");
+    await h.advance(2000);
+    const [prompt, , images] = h.answerer.ask.mock.calls[0] as unknown as [
+      string,
+      unknown,
+      string[],
+    ];
+    expect(images).toEqual(["SCREENSHOT"]);
+    expect(prompt).toContain("THE SHARED SCREEN");
+  });
+
+  it("does not look at the screen for other questions", async () => {
+    const h = harness({ screen: "SCREENSHOT" });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.io.screen).not.toHaveBeenCalled();
   });
 });

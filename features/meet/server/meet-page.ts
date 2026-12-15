@@ -313,6 +313,25 @@ export async function openMeet(o: MeetPageOptions) {
       if (!(await clickIfVisible('[aria-label^="Send a reaction"]'))) return;
       await clickIfVisible(`[aria-label="${emoji}"], button:has-text("${emoji}")`);
     },
+    /** A picture of the shared screen (base64 JPEG, at most 1280 wide), or null when nobody presents.
+     *  Only while someone presents, so a camera tile is never sent anywhere. */
+    async screen(): Promise<string | null> {
+      return page
+        .evaluate(() => {
+          if (!/presenting|presentation/i.test(document.body?.innerText ?? "")) return null;
+          const v = [...document.querySelectorAll("video")]
+            .filter((x) => x.videoWidth > 0 && !x.paused)
+            .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+          if (!v) return null;
+          const scale = Math.min(1, 1280 / v.videoWidth);
+          const c = document.createElement("canvas");
+          c.width = Math.round(v.videoWidth * scale);
+          c.height = Math.round(v.videoHeight * scale);
+          c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+          return c.toDataURL("image/jpeg", 0.7).split(",")[1] ?? null;
+        })
+        .catch(() => null);
+    },
     /** Meet's notice when people from outside the organization join (unverified live). */
     async hasOutsiders(): Promise<boolean> {
       return page

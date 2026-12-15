@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const spawn = vi.fn();
 vi.mock("node:child_process", () => ({ spawn: (...args: unknown[]) => spawn(...args) }));
 
-import { createClaudeSession, parseStreamLine } from "@features/meet/server/claude";
+import { userMessage, createClaudeSession, parseStreamLine } from "@features/meet/server/claude";
 
 /** A stand-in for the claude binary: reads stream-json turns, answers with scripted lines. */
 function fakeCli(answers: ((turn: string) => string[])[]) {
@@ -127,5 +127,20 @@ describe("meet claude: one live Claude Code session per meeting", () => {
     expect((await session.ask("again")).text).toBe("back");
     expect(spawn).toHaveBeenCalledTimes(2);
     session.close();
+  });
+});
+
+describe("meet claude: a picture with the question", () => {
+  it("sends a shared-screen picture before the text, as base64 JPEG", () => {
+    const line = JSON.parse(userMessage("Is the number on this slide right?", ["AAAA"])) as {
+      message: {
+        content: { type: string; source?: { media_type: string; data: string }; text?: string }[];
+      };
+    };
+    expect(line.message.content).toEqual([
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
+      { type: "text", text: "Is the number on this slide right?" },
+    ]);
+    expect(JSON.parse(userMessage("Hi")).message.content).toEqual([{ type: "text", text: "Hi" }]);
   });
 });

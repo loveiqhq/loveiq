@@ -51,6 +51,8 @@ export interface MeetIO {
   react?(emoji: string): Promise<void>;
   /** True when someone from outside the company is on the call: no company records are shared then. */
   hasOutsiders?(): Promise<boolean>;
+  /** A picture of what someone is sharing (base64 JPEG), or null when nobody shares. */
+  screen?(): Promise<string | null>;
   /** True when the host has muted it. */
   isMuted?(): Promise<boolean>;
   /** What the bot's video tile shows, when it has one. */
@@ -61,7 +63,7 @@ export interface MeetIO {
 }
 
 export interface Asker {
-  ask(text: string, onText?: (t: string) => void): Promise<Answer>;
+  ask(text: string, onText?: (t: string) => void, images?: string[]): Promise<Answer>;
 }
 
 export interface AgentOptions {
@@ -150,6 +152,9 @@ const writebackOf = (request: string): Writeback | null => {
   const t = TASK.exec(request.trim());
   return t ? { kind: "task", owner: t[1]!, text: t[2]!.trim() } : null;
 };
+/** A question about what is on the shared screen. */
+const SCREEN =
+  /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
 /** The pseudo-source holding the dashboard numbers; no brain record has this id. */
 const NUMBERS_ID = "ap/business-numbers";
 /** Words too common to tie a remark to a promise. */
@@ -381,6 +386,8 @@ export function createAgent(o: AgentOptions) {
         if (filler) clearTimeout(filler);
         if (!viaChat) speak(CHAT_ACK);
       }
+      const aboutScreen = SCREEN.test(request);
+      const shot = aboutScreen ? ((await o.io.screen?.().catch(() => null)) ?? null) : null;
       const splitter = createSentenceSplitter();
       const a = await o.answerer.ask(
         answerPrompt({
@@ -390,11 +397,13 @@ export function createAgent(o: AgentOptions) {
           request,
           written,
           preference: preferenceFor(speaker),
+          screen: shot ? "attached" : aboutScreen ? "none" : undefined,
         }),
         (t) => {
           if (filler) clearTimeout(filler);
           if (!written) splitter.push(t).forEach(speak);
-        }
+        },
+        shot ? [shot] : undefined
       );
       if (filler) clearTimeout(filler);
       if (a.isError) {

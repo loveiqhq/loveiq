@@ -13,7 +13,7 @@ npx tsx scripts/jarvis-meet.ts https://meet.google.com/abc-defg-hij --mode answe
 
 - `--mode`: `answer` (speaks when named), `correct` (also says corrections), `suggest`
   (corrections in the chat), `quiet` (chat only). Change it in the call: "Jarvis, correct mode".
-- `--name` (default "Jarvis (AI)"), `--voice` (ElevenLabs voice id, default Alice, a female voice),
+- `--name` (default "Jarvis (AI)"), `--voice` (ElevenLabs voice id, default Sarah, an American female voice),
   `--no-voice`, `--headless`, `--model` (default `haiku`).
 - Test speaker: `--name "Test Speaker" --say "Jarvis, how many reports did we sell?|Thanks"`
   joins as a second bot and says the lines, to test without people.

@@ -87,7 +87,12 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
     first: number | null;
     timer: NodeJS.Timeout;
   } | null = null;
-  const queue: { text: string; onText?: (t: string) => void; resolve: (a: Answer) => void }[] = [];
+  const queue: {
+    text: string;
+    images?: string[];
+    onText?: (t: string) => void;
+    resolve: (a: Answer) => void;
+  }[] = [];
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-meet-"));
 
   const args = [
@@ -178,18 +183,13 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
         o.timeoutMs ?? 45_000
       ),
     };
-    child.stdin.write(
-      JSON.stringify({
-        type: "user",
-        message: { role: "user", content: [{ type: "text", text: q.text }] },
-      }) + "\n"
-    );
+    child.stdin.write(userMessage(q.text, q.images));
   }
 
   return {
-    ask(text: string, onText?: (t: string) => void): Promise<Answer> {
+    ask(text: string, onText?: (t: string) => void, images?: string[]): Promise<Answer> {
       return new Promise((resolve) => {
-        queue.push({ text, onText, resolve });
+        queue.push({ text, images, onText, resolve });
         next();
       });
     },
@@ -203,4 +203,18 @@ export function createClaudeSession(o: ClaudeSessionOptions) {
       c?.kill("SIGTERM");
     },
   };
+}
+
+/** One turn of claude's stream-json input; images are base64 JPEGs (a shared screen), sent first. */
+export function userMessage(text: string, images: string[] = []): string {
+  const pictures = images.map((data) => ({
+    type: "image",
+    source: { type: "base64", media_type: "image/jpeg", data },
+  }));
+  return (
+    JSON.stringify({
+      type: "user",
+      message: { role: "user", content: [...pictures, { type: "text", text }] },
+    }) + "\n"
+  );
 }

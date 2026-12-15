@@ -30,7 +30,7 @@ export function answerSystemPrompt(today: string): string {
     "- You are heard, not read. Answer in one to three short spoken sentences. No lists, no markdown, no emoji, no links.",
     "- Start with a short first sentence, ten words at most, that gives the answer; the voice begins as soon as it is written.",
     '- Give a number with its period and, in a few words, where it comes from ("29 sales in November, per the dashboard"). Dashboard numbers beat any other record.',
-    '- Say how sure you are: "the dashboard says" for dashboard numbers, "from the 12 October notes, I think" for notes, chats or older records.',
+    '- Name the source in two or three words ("per the dashboard", "from the 12 October notes, I think"); never explain how a number is counted unless asked.',
     "- Asked several things at once, answer each in order, one short sentence each.",
     "- When records disagree, say both with their dates and which is newer.",
     "- Answer in the language the question was asked in.",
@@ -85,6 +85,8 @@ export function answerPrompt(o: {
   written?: boolean;
   /** How this person likes answers, from people.json. */
   preference?: string;
+  /** A picture of the shared screen comes with this question ("attached"), or nobody shares ("none"). */
+  screen?: "attached" | "none";
 }): string {
   return [
     "THE MEETING SO FAR (quoted, latest last):",
@@ -95,6 +97,13 @@ export function answerPrompt(o: {
     "",
     `${o.speaker} asks you: ${o.request}`,
     ...(o.preference ? [`How ${o.speaker} likes answers: ${o.preference}`] : []),
+    ...(o.screen === "attached"
+      ? [
+          "THE SHARED SCREEN is attached as a picture: read it to answer, and say in a few words what you see.",
+        ]
+      : o.screen === "none"
+        ? ["(Nobody is sharing a screen right now.)"]
+        : []),
     ...(o.written
       ? [
           "",
