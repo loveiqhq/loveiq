@@ -47,7 +47,8 @@ import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const BRAIN_URL = "https://www.loveiq.org/api/mcp";
-const DANIEL = "onwK4e9ZLuTAKqWW03F9";
+/** ElevenLabs "Alice": British, clear and professional; a female voice (Eman, 15 Dec). */
+const VOICE = "Xb7hH8MSUJpSbSDYk0k2";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
 const CACHED = [FILLER, "Yes?", "Sure, I'll put it in the chat."];
@@ -157,7 +158,7 @@ async function main() {
       mode: { type: "string", default: "correct" },
       name: { type: "string", default: "Jarvis (AI)" },
       topic: { type: "string" },
-      voice: { type: "string", default: DANIEL },
+      voice: { type: "string", default: VOICE },
       "no-voice": { type: "boolean", default: false },
       headless: { type: "boolean", default: false },
       admit: { type: "boolean", default: false },
@@ -244,7 +245,8 @@ async function main() {
   const meet = await openMeet({
     url,
     botName: values.name,
-    profileDir: join(DIR, tester ? "chrome-profile-tester" : "chrome-profile"),
+    // the test speaker: a copy of the bot's signed-in profile (a guest bot gets refused by Meet)
+    profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
     headless: values.headless,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
@@ -270,7 +272,9 @@ async function main() {
   };
 
   if (tester) {
-    if ((await meet.join()) !== "joined") return void (await meet.close(), (process.exitCode = 1));
+    const j = await meet.join(2 * 60_000);
+    say("join: " + j);
+    if (j !== "joined") return void (await meet.close(), (process.exitCode = 1));
     await meet.captionsOn();
     const seen = new Map<string, string>();
     onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));

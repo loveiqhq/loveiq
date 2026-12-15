@@ -99,6 +99,7 @@ export async function openMeet(o: MeetPageOptions) {
       // a malformed message from the page is dropped
     }
   });
+  await page.addInitScript(`window.__jmName = ${JSON.stringify(o.botName)};`);
   await page.addInitScript(PAGE_SCRIPT);
 
   const isVisible = (selector: string) =>
@@ -133,7 +134,11 @@ export async function openMeet(o: MeetPageOptions) {
           await clickIfVisible('button:has-text("Got it")');
           return "joined";
         }
-        if (DENIED.test(await bodyText())) return "denied";
+        const refused = DENIED.exec(await bodyText());
+        if (refused) {
+          o.log(`join refused by Meet: "${refused[0]}"`);
+          return "denied";
+        }
         if (!asked) {
           await clickIfVisible('button:has-text("Continue as guest")');
           const name = page
@@ -142,8 +147,45 @@ export async function openMeet(o: MeetPageOptions) {
           if (await name.isVisible().catch(() => false)) await name.fill(o.botName).catch(() => {});
           await clickIfVisible('[aria-label="Turn on camera"]');
           await clickIfVisible('[aria-label="Turn on microphone"]');
+          // Already in this call on another device: Meet offers "Join here too" (never "Switch here").
+          // It hides under "Other ways to join", behind a "Switch the call here" tip.
+          if (await isVisible('button:has-text("Other ways to join")')) {
+            await clickIfVisible('button:has-text("Got it")');
+            await clickIfVisible('button:has-text("Other ways to join")');
+            await page.waitForTimeout(700);
+          }
+          const hereTooAt = await page
+            .evaluate(() =>
+              [...document.querySelectorAll<HTMLElement>('button,[role="button"]')].findIndex(
+                (b) => {
+                  const r = b.getBoundingClientRect(); // offsetParent is null in Meet's fixed panels
+                  return /Join here too\s*$/.test(b.innerText || "") && r.width > 0 && r.height > 0;
+                }
+              )
+            )
+            .catch(() => -1);
+          const hereToo =
+            hereTooAt >= 0 &&
+            (await page
+              .locator('button,[role="button"]')
+              .nth(hereTooAt)
+              .click({ timeout: 3_000 })
+              .then(() => true)
+              .catch(() => false));
+          if (hereToo) {
+            asked = true;
+            o.log("joining as a second device");
+            await page.waitForTimeout(1_000);
+            continue;
+          }
           const join = page
-            .getByRole("button", { name: /^(Ask to join|Join now|Join anyway)$/ })
+            // "Join here too" when this account is already in the call; never "Switch here", which moves it
+            .getByRole("button", {
+              // the name can start with an icon's text: "add_to_queueJoin here too"
+              name: /^(Ask to join|Join now|Join anyway)$|Join here too$/,
+            })
+            // a hidden copy of the same button sits in a menu: take the one on screen
+            .filter({ visible: true })
             .first();
           if (await join.isVisible().catch(() => false)) {
             await join.click({ timeout: 3_000 }).catch(() => {});
@@ -153,21 +195,71 @@ export async function openMeet(o: MeetPageOptions) {
         }
         await page.waitForTimeout(1_000);
       }
+      const buttons = await page
+        .evaluate(() =>
+          [...document.querySelectorAll('button,[role="button"]')]
+            .map((b) => (b.getAttribute("aria-label") || (b as HTMLElement).innerText || "").trim())
+            .filter(Boolean)
+            .slice(0, 25)
+        )
+        .catch(() => [] as string[]);
+      const hereTooInfo = await page
+        .getByText("Join here too")
+        .evaluateAll((els) =>
+          els.map((e) => {
+            const r = e.getBoundingClientRect();
+            const b = e.closest('button,[role="button"]');
+            return `${e.tagName}/${b?.tagName ?? "-"} role=${b?.getAttribute("role") ?? "-"} aria-disabled=${b?.getAttribute("aria-disabled") ?? "-"} ${Math.round(r.width)}x${Math.round(r.height)}@${Math.round(r.x)},${Math.round(r.y)}`;
+          })
+        )
+        .catch((err: unknown) => [String(err).slice(0, 120)]);
+      o.log("join here too elements: " + hereTooInfo.join(" ; "));
+      await page.screenshot({ path: "/tmp/jarvis-meet-join-timeout.png" }).catch(() => {});
+      o.log(
+        "join timed out; buttons: " +
+          buttons.join(" | ") +
+          " ; page: " +
+          (await bodyText()).slice(0, 200).replace(/\s+/g, " ")
+      );
       return "timeout";
     },
 
     /** Turn on Meet's captions, which the page script reads. */
     async captionsOn(): Promise<boolean> {
-      for (let attempt = 0; attempt < 5; attempt++) {
-        if (await isVisible('[aria-label="Turn off captions"]')) return true;
-        if (!(await clickIfVisible('[aria-label="Turn on captions"]')))
+      // On when the captions area is on the page. Meet renames the button now and then
+      // ("Turn on captions", "Captions and translation"), so click one that says "turn on",
+      // else use Meet's own shortcut, "c", on the call page.
+      const shown = () =>
+        page
+          .evaluate(() => !!document.querySelector('[role="region"][aria-label*="aption" i]'))
+          .catch(() => false);
+      const labels = () =>
+        page
+          .evaluate(() =>
+            [...document.querySelectorAll('button,[role="button"]')]
+              .map((b) => b.getAttribute("aria-label") ?? "")
+              .filter((l) => /caption/i.test(l))
+          )
+          .catch(() => [] as string[]);
+      for (let attempt = 0; attempt < 6; attempt++) {
+        if (await shown()) return true;
+        const on = (await labels()).find((l) => /turn on captions|show captions/i.test(l));
+        if (on)
+          await page
+            .locator(`[aria-label="${on.replace(/"/g, '\\"')}"]`)
+            .first()
+            .click({ timeout: 3_000 })
+            .catch(() => {});
+        else
           await page
             .locator("body")
             .press("c")
             .catch(() => {});
-        await page.waitForTimeout(1_000);
+        await page.waitForTimeout(1_500);
       }
-      return isVisible('[aria-label="Turn off captions"]');
+      if (await shown()) return true;
+      o.log("captions buttons seen: " + ((await labels()).join(" | ") || "none"));
+      return false;
     },
 
     /** Post a message in the meeting chat (everyone on the call sees it). */

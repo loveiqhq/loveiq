@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { claimCall, releaseCall } from "@features/meet/server/busy";
 import { meetingsBetween } from "@features/meet/server/calendar";
 import { toJoin, type RunnerConfig } from "@features/meet/server/runner";
 
@@ -72,7 +73,7 @@ async function poll() {
   );
   const skip = new Set(Object.keys(tries).filter((k) => tries[k]! < 0 || tries[k]! >= MAX_TRIES));
   const [next] = toJoin(meetings, now, skip, config());
-  if (!next) return;
+  if (!next || !claimCall("runner")) return;
   const key = next.key;
   tries[key] = (tries[key] ?? 0) + 1;
   save();
@@ -90,6 +91,7 @@ async function poll() {
     if (code === 0 || code === 2) tries[key] = -1;
     save();
     call = null;
+    releaseCall("runner");
   });
 }
 

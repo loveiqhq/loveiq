@@ -9,9 +9,9 @@ const run = promisify(execFile);
 /**
  * The Mac's own voice, for when ElevenLabs fails mid-call: rougher, but the answer still gets
  * said. macOS "say" writes AIFF and afconvert turns it into the 24 kHz 16-bit mono PCM the page
- * plays, the same format as the ElevenLabs stream. "Daniel" is the Mac's British voice.
+ * plays, the same format as the ElevenLabs stream. "Samantha" is the Mac's clearest female voice.
  */
-export async function localVoice(text: string, voice = "Daniel"): Promise<Uint8Array> {
+export async function localVoice(text: string, voice = "Samantha"): Promise<Uint8Array> {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-say-"));
   try {
     const aiff = join(dir, "s.aiff");
