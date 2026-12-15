@@ -36,7 +36,8 @@ A private page needs only its title. Count characters, never estimate them.
 2. One `h1`. A crawler drops tags without adding a space, so `your<br/>desire` reads as
    `yourdesire`: keep a space before every `<br/>` between two words.
 3. Add it to `app/sitemap.ts` beside its neighbours (a content page goes with the main pages),
-   with `lastModified` set to today (YYYY-MM-DD).
+   with `lastModified` set to today in UTC (YYYY-MM-DD): the sitemap test fails a later day, and
+   Berlin's date runs ahead of UTC's after midnight.
 4. **Link to it from an existing public page**, the one the brief names. If the brief names none,
    add it to `exploreLinks` in `features/landing/ui/white/WFooterSection.tsx` and say so in the
    PR, so the designer can move it. A sitemap entry is not a link, and a link from its own
@@ -44,9 +45,10 @@ A private page needs only its title. Count characters, never estimate them.
 5. Structured data only for what the page shows: no FAQ markup without a visible FAQ, no price
    without a visible price. None is fine. Reuse the builders in `shared/seo/structured-data.ts`
    and serialise with `jsonLdString`, as `app/glossary/page.tsx` does.
-6. Prices and "free" come from `features/landing/logic/freeClaims.ts` (SURVEY_FREE_LINE,
-   ENTRY_PRICE; in markup, ENTRY_PRICE_SCHEMA, the bare "1.99"), in the title and description as
-   much as on the page: leave the claim out of them, or build them from those constants.
+6. Prices and "free" come from `features/landing/logic/freeClaims.ts`: reuse `SURVEY_FREE_LINE`
+   in the title and description as much as on the page, or leave the claim out. Never type an
+   amount or build one from a price constant: readers have chosen their price since 9 Dec 2026,
+   and `SURVEY_FREE_LINE` changes with the offer.
 7. It reads without JavaScript: text in the server HTML, and the survey button is a link to
    `/survey`. For animation, follow `.claude/skills/animating-loveiq-pages/SKILL.md`.
 8. A page the footer or menu links to is a main page: add it to the list in

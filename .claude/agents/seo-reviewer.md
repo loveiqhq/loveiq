@@ -44,7 +44,8 @@ check the branch against it.
   `<br />` is not a space, `{" "}` is. Spans around each letter are fine when a plain space parts
   the words, as in `features/about/ui/HeroSection.tsx`.
 - **Sitemap**: listed in `app/sitemap.ts`, in the group its neighbours are in, with
-  `lastModified` set to the day its content went in (YYYY-MM-DD).
+  `lastModified` set to the day its content went in, in UTC (YYYY-MM-DD). The sitemap test fails a
+  day later than today's in UTC, so never ask for one: Berlin's date runs ahead of it after midnight.
 - **Linked from an existing public page**: a real `href` to it in the menu, the footer
   (`exploreLinks` in `features/landing/ui/white/WFooterSection.tsx`) or a related page. A sitemap
   entry, or a link from private pages only, doesn't count.
@@ -55,8 +56,9 @@ check the branch against it.
   price without a visible price. It reuses the builders and ids in
   `shared/seo/structured-data.ts` and goes through `jsonLdString`.
 - **Prices and "free"** are never typed in: copy and markup read them from
-  `features/landing/logic/freeClaims.ts`. A price in markup is `ENTRY_PRICE_SCHEMA` ("1.99"), not
-  `ENTRY_PRICE` ("€1.99").
+  `features/landing/logic/freeClaims.ts`: they reuse `SURVEY_FREE_LINE`, or make no claim. An amount
+  on the page or in its markup ("from €1.99"), typed or built from a price constant, is a finding:
+  readers have chosen their price since 9 Dec 2026.
 - **Works without JavaScript**: the text and the call to action are in the server HTML, and the
   button that starts the survey is a link to `/survey`.
 - **A new main page** (one the menu or footer links to) also joins the list in
@@ -75,8 +77,8 @@ check the branch against it.
 
 ## Changed page
 
-- Its `lastModified` in `app/sitemap.ts` moves to the day of the change. A glossary term's date is
-  the `updated` field in its entry.
+- Its `lastModified` in `app/sitemap.ts` moves to the day of the change, in UTC. A glossary term's
+  date is the `updated` field in its entry.
 - A change to the parts every page shares (header, footer, cookie banner) moves no page's date:
   `app/sitemap.ts` says why. A new footer link is not a reason to re-date the sitemap.
 - Nothing is sent to IndexNow by hand: it runs after every production deploy.
