@@ -23,7 +23,7 @@ export const faqs: Faq[] = [
   {
     question: "How is my data used and protected?",
     answer:
-      "Your data is encrypted, private, and never sold. Responses are used to generate your results and, in aggregated and anonymized form, to improve the quality of our service — never to train public or third-party AI models. You can delete or export your data at any time.",
+      "Your data is encrypted, private, and never sold. Responses are used to generate your results and, in aggregated and anonymized form, to improve the quality of our service. They're never used to train public or third-party AI models. You can delete or export your data at any time.",
   },
   {
     question: "What kind of results will I receive?",
@@ -45,13 +45,17 @@ export const faqs: Faq[] = [
   },
   {
     question: "How accurate are the insights?",
+    // No "many users report …": a claim about what readers say names its source (FAQ check,
+    // 15 Dec 2026), so the answer ends on how to read a result instead.
     answer:
-      "Accuracy depends on the clarity and honesty of your inputs. The model identifies consistent patterns across multiple dimensions, going beyond a casual personality quiz. While no system can capture every nuance of a person, many users report that the insights feel precise and personally meaningful.",
+      "Accuracy depends on the clarity and honesty of your inputs. The model identifies consistent patterns across multiple dimensions, going beyond a casual personality quiz. Your results can't show all of who you are, so treat them as a starting point, not the final word.",
   },
   {
     question: "Is it anonymous?",
+    // Not "only an email address": the survey also asks for a name, though any name will do
+    // (data/survey-data.ts 00001; Survey 2.0's details screen says the same). 15 Dec 2026.
     answer:
-      "Yes. You can use LoveIQ with only an email address, to which your results will be delivered.",
+      "It can be. We ask for a name to use in your report and an email address to send it to. A nickname and an anonymous email are fine.",
   },
   // "Can I talk to a professional or coach through the app?" is gone (14 Nov): it promised
   // paid sessions that do not exist. Bring it back with the offer, not before.
@@ -67,6 +71,6 @@ export const faqs: Faq[] = [
   {
     question: "Can I save progress, revisit results, or share with a partner?",
     answer:
-      "Yes. Progress is saved using a secure magic link sent to your email. You can resume, revisit results, or share them with a partner—no account required.",
+      "Yes. Progress is saved using a secure magic link sent to your email. You can resume, revisit results, or share them with a partner. You don't need an account.",
   },
 ];
