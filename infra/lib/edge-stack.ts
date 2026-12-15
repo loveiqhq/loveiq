@@ -10,7 +10,7 @@ import * as sns from "aws-cdk-lib/aws-sns";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import { Construct } from "constructs";
 
-import { StageConfig, originVerifyParameterName, staticBucketName } from "./config";
+import { StageConfig, originVerifyParameterName, staticBucketName, wafLogBucket } from "./config";
 import { viewerRequestSource } from "./edge-function";
 
 const POSTHOG_API = "eu.i.posthog.com";
@@ -31,6 +31,41 @@ export class EdgeStack extends Stack {
     const [canonical] = cfg.siteDomains;
 
     const waf = cfg.waf === "off" ? undefined : webAcl(this, cfg);
+    if (waf) {
+      // What the firewall blocks, and what the React rule meets while it only counts, go to the
+      // Frankfurt bucket (alerts-stack.ts) for 30 days. Blanked: cookies, sign-ins, the CSRF
+      // token, and the page, its query and the referring page, which can carry a report link's
+      // token (/report/rpt_...) or an unsubscribe token; the rule's label says why it was blocked.
+      // Everything else is dropped.
+      new wafv2.CfnLoggingConfiguration(this, "WafLogging", {
+        resourceArn: waf.attrArn,
+        logDestinationConfigs: [`arn:aws:s3:::${wafLogBucket(cfg)}`],
+        redactedFields: [
+          { uriPath: {} },
+          { queryString: {} },
+          ...["cookie", "authorization", "x-csrf-token", "referer"].map((name) => ({
+            singleHeader: { Name: name },
+          })),
+        ],
+        loggingFilter: {
+          DefaultBehavior: "DROP",
+          Filters: [
+            {
+              Behavior: "KEEP",
+              Requirement: "MEETS_ANY",
+              Conditions: [
+                { ActionCondition: { Action: "BLOCK" } },
+                {
+                  LabelNameCondition: {
+                    LabelName: "awswaf:managed:aws:known-bad-inputs:ReactJSRCE_Body",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+    }
 
     // Caddy refuses requests without this header, so the host can't be reached around
     // CloudFront. The value is a String parameter in this region (a CloudFront header can't take a
@@ -267,7 +302,9 @@ export class EdgeStack extends Stack {
  * session replay, Mira chat, MCP, the brain's uploads (they met GenericLFI_BODY on 11 Dec) and the
  * webhooks post large or free-text bodies, and the app has its own limits. No logging:
  * CloudFront-scope WAF logs can only go to us-east-1 and hold viewer IPs, and data stays in the EU;
- * per-rule CloudWatch metrics and sampled requests show what each rule meets.
+ * per-rule CloudWatch metrics and sampled requests show what each rule meets. Since 15 Dec the
+ * blocked requests (and the React rule's matches) are logged to S3 in Frankfurt instead: WAF can
+ * deliver to an S3 bucket in another Region, unlike its CloudWatch Logs and Firehose destinations.
  */
 function webAcl(scope: Construct, cfg: StageConfig): wafv2.CfnWebACL {
   const managed = (

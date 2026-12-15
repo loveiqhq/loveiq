@@ -47,6 +47,10 @@ export interface StageConfig {
 
 export const GITHUB_REPO = "loveiqhq/loveiq";
 
+/** The firewall's log bucket (alerts-stack.ts makes it; edge-stack.ts logs to it). */
+export const wafLogBucket = (cfg: Pick<StageConfig, "stage" | "account">) =>
+  `aws-waf-logs-loveiq-${cfg.stage}-${cfg.account}`;
+
 const REGION = "eu-central-1" as const;
 
 export function stageConfig(stage: StageName, account: string): StageConfig {
