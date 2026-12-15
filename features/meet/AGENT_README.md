@@ -64,8 +64,10 @@ the Google sign-in without a call. Off switch: create `~/.config/jarvis-meet/pau
 ## Not done yet
 
 - A live test in a real call.
-- Typed questions from the chat, its KPI in AP, an eval set from real meeting notes, and
-  writing decisions and tasks back to Notion.
+- Reading typed questions from the chat is built but unconfirmed: it depends on how Meet
+  marks chat messages, which only a live call shows.
+- Its KPI in AP and an eval set from real meeting notes. Saving decisions, tasks and research
+  requests is built and switched off (`--write-back`).
 
 ## Rules
 

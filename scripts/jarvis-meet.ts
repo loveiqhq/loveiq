@@ -30,7 +30,7 @@ import { parseArgs } from "node:util";
 import type { Mode } from "@features/meet/server/addressing";
 import { createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
-import { buildBrief } from "@features/meet/server/brief";
+import { buildBrief, parseCommitments } from "@features/meet/server/brief";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
@@ -40,6 +40,7 @@ import {
   answerSystemPrompt,
   reviewerSystemPrompt,
 } from "@features/meet/server/prompts";
+import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
 
@@ -60,6 +61,14 @@ const pronunciations = (): Record<string, string> => {
       string,
       string
     >;
+  } catch {
+    return {};
+  }
+};
+/** How each person likes answers, by first name: {"Mark": "One sentence, numbers first."}. */
+const people = (): Record<string, string> => {
+  try {
+    return JSON.parse(readFileSync(join(DIR, "people.json"), "utf8")) as Record<string, string>;
   } catch {
     return {};
   }
@@ -159,6 +168,7 @@ async function main() {
       check: { type: "boolean", default: false },
       outsiders: { type: "boolean", default: false },
       "ends-at": { type: "string" },
+      "write-back": { type: "boolean", default: false },
     },
   });
   const url = positionals[0] ?? "";
@@ -171,6 +181,8 @@ async function main() {
   const mode = values.mode as Mode;
   if (!MODES.includes(mode)) throw new Error("--mode is one of " + MODES.join(", "));
   const tester = values.say !== undefined;
+  const endsAt = values["ends-at"] ? Date.parse(values["ends-at"]) : undefined;
+  let leftOnPurpose = false;
   if (values.admit && url !== "new")
     throw new Error('--admit lets anyone in: only for test calls the bot starts itself ("new")');
 
@@ -228,12 +240,14 @@ async function main() {
     return chunks;
   };
   let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
+  let onChat: (sender: string, text: string) => void = () => {};
   const meet = await openMeet({
     url,
     botName: values.name,
     profileDir: join(DIR, tester ? "chrome-profile-tester" : "chrome-profile"),
     headless: values.headless,
     onCaptions: (b, at) => onCaptions(b, at),
+    onChat: (s, t) => onChat(s, t),
     log: say,
   });
   const speak = async (sentence: string) => {
@@ -242,11 +256,17 @@ async function main() {
       for (const pcm of hit) await meet.play(pcm, SAMPLE_RATE);
       return;
     }
-    for await (const pcm of speechStream(speakable(sentence, pron), {
-      apiKey,
-      voiceId: values.voice,
-    }))
-      await meet.play(pcm, SAMPLE_RATE);
+    try {
+      for await (const pcm of speechStream(speakable(sentence, pron), {
+        apiKey,
+        voiceId: values.voice,
+      }))
+        await meet.play(pcm, SAMPLE_RATE);
+    } catch (err) {
+      // ElevenLabs failed: the Mac's own voice says it instead.
+      log({ type: "voice_fallback", error: String(err) });
+      await meet.play(await localVoice(speakable(sentence, pron)), SAMPLE_RATE);
+    }
   };
 
   if (tester) {
@@ -306,7 +326,10 @@ async function main() {
       say: speak,
       stopSpeaking: () => meet.stopAudio(),
       speakingFor: () => meet.queuedSeconds(),
-      leave: () => meet.leave(),
+      leave: () => {
+        leftOnPurpose = true;
+        return meet.leave();
+      },
       show: (s, c) => meet.show(s, c),
       raiseHand: (up) => meet.raiseHand(up),
       react: (e) => meet.react(e),
@@ -322,9 +345,12 @@ async function main() {
     selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
     voice,
     log,
-    endsAt: values["ends-at"] ? Date.parse(values["ends-at"]) : undefined,
+    endsAt,
+    preferences: people(),
+    writeback: values["write-back"],
   });
   onCaptions = (b, at) => agent.onCaptions(b, at);
+  onChat = (s, t) => agent.onChat(s, t);
 
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
@@ -345,7 +371,13 @@ async function main() {
     if (voice) await speak(INTRO_SPOKEN);
     rememberIntro(code);
   }
-  void brief.then((b) => (b ? agent.prime(b) : undefined)).catch(() => {});
+  const open = brain
+    .call("meeting_promises", {})
+    .then(parseCommitments)
+    .catch(() => []);
+  void Promise.all([brief, open])
+    .then(([b, c]) => agent.prime(b, c))
+    .catch(() => {});
   log({ type: "start", mode, model: values.model, deep: values["deep-model"], url: meet.url() });
 
   let stopping = false;
@@ -368,10 +400,25 @@ async function main() {
       void agent.tick().catch((err: unknown) => log({ type: "tick_error", error: String(err) })),
     250
   );
+  // Out of the call without being asked to leave: rejoin up to 3 times while it is still on.
+  let checkingCall = false;
+  let rejoins = 0;
   const watcher = setInterval(() => {
-    void meet.inCall().then((inCall) => {
-      if (!inCall) void stop("the call ended or the bot left");
-    });
+    if (checkingCall || stopping) return;
+    checkingCall = true;
+    void (async () => {
+      if (endsAt !== undefined && Date.now() > endsAt + 15 * 60_000)
+        return void stop("15 minutes past the scheduled end");
+      if (await meet.inCall()) return;
+      const why = await meet.whyOut();
+      const timeLeft = endsAt === undefined || Date.now() < endsAt - 60_000;
+      if (!leftOnPurpose && why === "dropped" && timeLeft && rejoins < 3) {
+        rejoins++;
+        log({ type: "rejoin", try: rejoins });
+        if (await meet.rejoin()) return;
+      }
+      void stop(why === "dropped" ? "the bot left or dropped out" : "the call: " + why);
+    })().finally(() => (checkingCall = false));
   }, 5_000);
   process.on("SIGINT", () => void stop("stopped by hand").then(() => process.exit(0)));
   process.on("SIGTERM", () => void stop("stopped by the service").then(() => process.exit(0)));

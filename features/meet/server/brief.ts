@@ -31,3 +31,25 @@ export async function buildBrief(
     parts.push("RECORDS ON THE TOPIC:\n" + snippetsForPrompt(records.value, 300));
   return parts.join("\n\n");
 }
+
+/** One next step someone agreed to in a recorded meeting, from meeting_promises. */
+export type Commitment = { key: string; owner: string; day: string; meeting: string; text: string };
+
+/** meeting_promises' list: "Name (n):" then "- day meeting: text (link) → status"; done ones are skipped. */
+export function parseCommitments(text: string): Commitment[] {
+  const out: Commitment[] = [];
+  let owner = "";
+  for (const line of text.split("\n")) {
+    const head = /^(.+?) \(\d+\):$/.exec(line.trim());
+    if (head) {
+      owner = head[1]!;
+      continue;
+    }
+    const m = /^- (\d{4}-\d{2}-\d{2}) (.+?): (.+?)(?: \((https?:\/\/[^)]+)\))?(?: → (.+))?$/.exec(
+      line.trim()
+    );
+    if (!m || !owner || /^done\b/i.test(m[5] ?? "")) continue;
+    out.push({ key: `${owner}|${m[1]}|${m[3]}`, owner, day: m[1]!, meeting: m[2]!, text: m[3]! });
+  }
+  return out;
+}

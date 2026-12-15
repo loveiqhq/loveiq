@@ -1,3 +1,4 @@
+import type { Commitment } from "./brief";
 import { parseAddress, type Command, type Mode } from "./addressing";
 import { snippetsForPrompt, type BrainClient, type BrainSource } from "./brain";
 import type { Answer } from "./claude";
@@ -5,6 +6,8 @@ import type { CaptionBlock } from "./meet-page";
 import { parsePeriod } from "./period";
 import { createPolicy, type Delivery } from "./policy";
 import {
+  missingFigures,
+  recapPrompt,
   FILLER,
   MODE_LINES,
   answerPrompt,
@@ -84,6 +87,10 @@ export interface AgentOptions {
   now?: () => number;
   /** When the meeting ends (from the calendar): it says so in the chat 5 minutes before. */
   endsAt?: number;
+  /** How each person likes answers, by first name (people.json). */
+  preferences?: Record<string, string>;
+  /** Save decisions, tasks and research requests (brain, Notion). Off until the team knows. */
+  writeback?: boolean;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -130,6 +137,45 @@ function chatChunks(text: string): string[] {
   return out;
 }
 /** After an answer, follow-ups from the same person (or any question) need no name for this long. */
+/** A question that points back at what was just said: "how much did it make?" */
+const POINTS_BACK = /\b(it|that|this|they|them|those|these|there)\b/i;
+const DECISION =
+  /^(?:(?:note|record|log|save)\s+(?:that|this|it)\s+(?:down\s+)?as\s+a\s+decision|(?:that'?s|this is)\s+a\s+decision|record\s+(?:the|that|this)\s+decision)\b[:,.]?\s*(.*)$/i;
+const TASK =
+  /^(?:(?:add|make|create|note)\s+(?:a\s+)?task|make\s+(?:that|this|it)\s+a\s+task)\s+for\s+(\p{L}+)\b[:,.]?\s*(.*)$/iu;
+type Writeback = { kind: "decision"; text: string } | { kind: "task"; owner: string; text: string };
+const writebackOf = (request: string): Writeback | null => {
+  const d = DECISION.exec(request.trim());
+  if (d) return { kind: "decision", text: d[1]!.trim() };
+  const t = TASK.exec(request.trim());
+  return t ? { kind: "task", owner: t[1]!, text: t[2]!.trim() } : null;
+};
+/** The pseudo-source holding the dashboard numbers; no brain record has this id. */
+const NUMBERS_ID = "ap/business-numbers";
+/** Words too common to tie a remark to a promise. */
+const COMMON = new Set([
+  "about",
+  "after",
+  "again",
+  "their",
+  "there",
+  "these",
+  "those",
+  "where",
+  "which",
+  "would",
+  "could",
+  "should",
+  "today",
+  "tomorrow",
+  "check",
+  "review",
+  "update",
+  "still",
+  "think",
+  "going",
+  "something",
+]);
 const CONVERSATION_MS = 25_000;
 const FOLLOW_UP =
   /\?\s*$|^(and|but|so why|what|why|how|when|where|who|which|can|could|would|should|is|are|was|were|do|does|did|tell|explain|elaborate|go on|say more|more on)\b/i;
@@ -180,12 +226,53 @@ export function createAgent(o: AgentOptions) {
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
   let toldTime = false;
+  let recapped = false;
+  /** Open promises from recent meeting notes, and the ones already brought up. */
+  const commitments: Commitment[] = [];
+  const reminded = new Set<string>();
+  const topicWords = (s: string) =>
+    new Set(
+      squash(s)
+        .split(" ")
+        .filter((w) => w.length >= 5 && !COMMON.has(w))
+    );
+  /** A promise this remark is about: its owner named plus a shared word, or three shared words. */
+  const commitmentFor = (text: string) => {
+    const said = topicWords(text);
+    const names = new Set(squash(text).split(" "));
+    return commitments.find((c) => {
+      if (reminded.has(c.key)) return false;
+      const shared = [...topicWords(c.text)].filter((w) => said.has(w)).length;
+      const named = names.has(c.owner.split(" ")[0]!.toLowerCase());
+      return (named && shared >= 1) || shared >= 3;
+    });
+  };
+  /** Background number checks, waited for by idle(). */
+  const checks = new Set<Promise<void>>();
+  const background = (p: Promise<void>) => {
+    const q = p.catch(() => {});
+    checks.add(q);
+    void q.finally(() => checks.delete(q));
+  };
   let speechToken = 0;
   let work: Promise<unknown> = Promise.resolve();
   let reviewing: Promise<void> | null = null;
   let lastReviewAt = -Infinity;
   let ticking = false;
 
+  /** Add what was just said to the search, so the brain knows what "it" is. */
+  const withContext = (request: string) => {
+    if (!POINTS_BACK.test(request) || request.split(/\s+/).length > 12) return request;
+    const prev = transcript
+      .history()
+      .filter((u) => !isSelf(u.speaker) && !u.text.includes(request))
+      .at(-1);
+    return prev ? `${request} (${prev.text})` : request;
+  };
+  const preferenceFor = (speaker: string) =>
+    Object.entries(o.preferences ?? {}).find(([name]) =>
+      speaker.toLowerCase().startsWith(name.toLowerCase())
+    )?.[1];
   const isSelf = (speaker: string) =>
     o.selfLabels.some((l) => l.toLowerCase() === speaker.trim().toLowerCase());
   const voiced = () => (o.voice ?? true) && policy.mode() !== "quiet";
@@ -224,7 +311,7 @@ export function createAgent(o: AgentOptions) {
           n: 0,
           kind: "numbers",
           title: "AP dashboard, " + (p ? p.since + " to " + p.until : "last 30 days"),
-          id: "ap/business-numbers",
+          id: NUMBERS_ID,
           body: out.replace(/\s+/g, " ").slice(0, 1500),
         },
       ];
@@ -253,7 +340,7 @@ export function createAgent(o: AgentOptions) {
     show("listening");
   }
 
-  async function answer(speaker: string, request: string) {
+  async function answer(speaker: string, request: string, viaChat = false) {
     const started = now();
     if (await o.io.hasOutsiders?.().catch(() => true)) {
       await o.io.chat(
@@ -280,7 +367,7 @@ export function createAgent(o: AgentOptions) {
       speech = speech.then(() => (token === speechToken ? o.io.say(s) : undefined));
     };
     const filler =
-      voiced() && !muted
+      voiced() && !muted && !viaChat
         ? setTimeout(() => !started_talking && speak(FILLER), o.fillerAfterMs ?? 900)
         : null;
     try {
@@ -288,11 +375,11 @@ export function createAgent(o: AgentOptions) {
       prefetched.delete(speaker);
       const sources = await (pre && started - pre.at < PREFETCH_FRESH_MS
         ? pre.sources
-        : gather(request));
-      const written = CHAT_REQUEST.test(request);
+        : gather(withContext(request)));
+      const written = viaChat || CHAT_REQUEST.test(request);
       if (written) {
         if (filler) clearTimeout(filler);
-        speak(CHAT_ACK);
+        if (!viaChat) speak(CHAT_ACK);
       }
       const splitter = createSentenceSplitter();
       const a = await o.answerer.ask(
@@ -302,6 +389,7 @@ export function createAgent(o: AgentOptions) {
           speaker,
           request,
           written,
+          preference: preferenceFor(speaker),
         }),
         (t) => {
           if (filler) clearTimeout(filler);
@@ -319,6 +407,7 @@ export function createAgent(o: AgentOptions) {
       await speech;
       if (written) {
         for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
+        background(verify(a.text, sources));
         engaged = { speaker, until: now() + CONVERSATION_MS };
         lastAnswer = a.text;
         log({
@@ -335,6 +424,8 @@ export function createAgent(o: AgentOptions) {
         .map((s) => s.id)
         .filter(Boolean);
       await o.io.chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""));
+      background(verify(a.text, sources));
+      if (!sources.length && o.writeback) background(followThrough(speaker, request));
       engaged = { speaker, until: now() + CONVERSATION_MS };
       lastAnswer = a.text;
       log({
@@ -378,10 +469,100 @@ export function createAgent(o: AgentOptions) {
       lastAnswer = a.text;
       if (voiced()) await sayAll(a.text);
       else await o.io.chat(a.text);
+    } else if (c.kind === "recap") {
+      await recap("asked");
     } else {
       policy.setMode(c.mode);
       await o.io.chat(MODE_LINES[c.mode]);
     }
+  }
+
+  /** Figures in an answer, looked up in the records it drew on; any not found is said in the chat. */
+  async function verify(text: string, sources: BrainSource[]) {
+    const ids = sources
+      .map((s) => s.id)
+      .filter((id) => id && id !== NUMBERS_ID)
+      .slice(0, 12);
+    if (!ids.length || !/\d/.test(text)) return;
+    const report = await o.brain.call("check_answer", { answer: text, sources: ids });
+    const known = " " + squash(sources.map((s) => s.title + " " + s.body).join(" ")) + " ";
+    const missing = missingFigures(report).filter((f) => !known.includes(" " + squash(f) + " "));
+    if (!missing.length) return;
+    const list =
+      missing.length === 1
+        ? missing[0]
+        : missing.slice(0, -1).join(", ") + " and " + missing.at(-1);
+    await o.io.chat(
+      `Checking my numbers: I couldn't find ${list} in the records I used, so treat ${missing.length === 1 ? "it" : "them"} as unconfirmed.`
+    );
+    log({ type: "unconfirmed_figures", figures: missing });
+  }
+
+  async function writeback(speaker: string, wb: Writeback) {
+    if (!o.writeback) {
+      await o.io.chat("Saving decisions and tasks is switched off for now.");
+      return;
+    }
+    const said = recent()
+      .map((l) => `${l.speaker}: ${l.text}`)
+      .join("\n");
+    const ask = async (q: string) => (await o.answerer.ask(`${said}\n\n${q}`)).text.trim();
+    if (wb.kind === "decision") {
+      const decision =
+        wb.text ||
+        (await ask(
+          "State the decision just made as one plain sentence someone would recognise months later. Reply with only that sentence."
+        ));
+      await o.brain.call("record_decision", { decision, actor: speaker });
+      await o.io.chat(`Recorded as a decision: ${decision}`);
+    } else {
+      const title =
+        wb.text ||
+        (await ask(
+          `Name the task just agreed for ${wb.owner} as a short title. Reply with only the title.`
+        ));
+      const page = {
+        parent: "Board",
+        title,
+        content: `For ${wb.owner}. Agreed in a call on ${today()}.`,
+      };
+      const res = await o.brain
+        .call("write_to_notion", { ...page, properties: { Status: "Backlog" } })
+        .catch((err: unknown) => String(err));
+      if (/accept|refus|error/i.test(res)) await o.brain.call("write_to_notion", page);
+      await o.io.chat(`Added to the Board: ${title} (for ${wb.owner}).`);
+    }
+    log({ type: "writeback", kind: wb.kind });
+  }
+
+  /** A question the brain had nothing on goes to the Night Shift, answered in the brain by morning. */
+  async function followThrough(speaker: string, request: string) {
+    await o.brain.call("queue_research", {
+      question: request,
+      asked_by: speaker,
+      why: `Asked in a meeting on ${today()}; the brain had nothing on it.`,
+    });
+    await o.io.chat(
+      "I couldn't find that in our records, so I've asked the Night Shift to look into it. The answer will be in the brain by morning."
+    );
+  }
+
+  async function recap(why: "asked" | "end") {
+    const said = transcript
+      .history()
+      .filter((u) => !isSelf(u.speaker))
+      .map((u) => `${u.speaker}: ${u.text}`);
+    if (said.length < 3) {
+      if (why === "asked") await o.io.chat("Not enough has been said yet for a recap.");
+      return;
+    }
+    show("thinking");
+    const a = await o.answerer.ask(recapPrompt(said.join("\n").slice(-8_000)));
+    show("listening");
+    if (a.isError) return;
+    for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
+    if (why === "asked" && voiced()) await sayAll("I've put a recap in the chat.");
+    log({ type: "recap", why });
   }
 
   async function review(item: { u: Utterance; kind: "claim" | "proposal" }) {
@@ -470,7 +651,8 @@ export function createAgent(o: AgentOptions) {
     if (await o.io.hasOutsiders?.().catch(() => true))
       return log({ type: "refused_outsiders", kind: f.kind ?? "correction" });
     if (o.io.raiseHand) void o.io.raiseHand(false).catch(() => {});
-    const label = f.kind === "challenge" ? "Suggestion" : "Correction";
+    const label =
+      f.kind === "challenge" ? "Suggestion" : f.kind === "reminder" ? "Reminder" : "Correction";
     if (d.action === "speak" && voiced())
       await sayAll(f.correction, { title: label, lines: [f.quote, f.source] });
     await o.io.chat(`${label}: ${f.correction}\n"${f.quote}" (${f.source})`);
@@ -506,6 +688,11 @@ export function createAgent(o: AgentOptions) {
         if (voiced()) later(() => sayAll("Yes?"));
         return;
       }
+      const wb = writebackOf(addr.request);
+      if (wb) {
+        later(() => writeback(u.speaker, wb));
+        return;
+      }
       request = addr.request;
     } else if (!paused && awaiting && awaiting.speaker === u.speaker && t <= awaiting.until) {
       request = u.text;
@@ -524,6 +711,22 @@ export function createAgent(o: AgentOptions) {
       const r = request;
       later(() => answer(u.speaker, r));
       return;
+    }
+    const c = paused ? undefined : commitmentFor(u.text);
+    if (c) {
+      reminded.add(c.key);
+      const said = c.text.charAt(0).toLowerCase() + c.text.slice(1).replace(/[.!]?$/, ".");
+      policy.flag({
+        id: "promise:" + c.key,
+        claim: u.text,
+        correction: `${c.owner.split(" ")[0]} said on ${c.day} they'd ${said}`,
+        quote: c.text,
+        source: `${c.meeting}, ${c.day}`,
+        keys: [],
+        at: t,
+        kind: "reminder",
+        minTurns: 1,
+      });
     }
     const mode = policy.mode();
     if (
@@ -554,14 +757,29 @@ export function createAgent(o: AgentOptions) {
         if (addr.addressed && !addr.command && addr.request.split(/\s+/).length >= 3) {
           const pre = prefetched.get(b.speaker);
           if (!pre || at - pre.at > 10_000 || addr.request.length > pre.request.length + 15) {
-            prefetched.set(b.speaker, { at, request: addr.request, sources: gather(addr.request) });
+            prefetched.set(b.speaker, {
+              at,
+              request: addr.request,
+              sources: gather(withContext(addr.request)),
+            });
           }
         }
       }
     },
 
+    /** A message typed in the Meet chat: one that names the bot is answered there, in writing. */
+    onChat(sender: string, text: string) {
+      if (isSelf(sender) || paused || gone) return;
+      const addr = parseAddress(text, o.names);
+      const request = addr.addressed && !addr.command ? addr.request : null;
+      if (!request) return;
+      later(() => answer(sender || "Someone", request, true));
+    },
+
     /** Load the meeting brief into the models before the call, so most answers need no search. */
-    async prime(brief: string) {
+    async prime(brief: string, open: Commitment[] = []) {
+      commitments.push(...open);
+      if (!brief) return;
       const msg = briefMessage(brief);
       await Promise.all([o.answerer.ask(msg), o.deep?.ask(msg)]);
       log({ type: "brief", chars: brief.length });
@@ -577,6 +795,16 @@ export function createAgent(o: AgentOptions) {
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
           void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
+        }
+        if (
+          o.endsAt !== undefined &&
+          !recapped &&
+          t >= o.endsAt - 60_000 &&
+          t < o.endsAt &&
+          transcript.history().length >= 10
+        ) {
+          recapped = true;
+          later(() => recap("end"));
         }
         if ((await o.io.speakingFor()) > 0) {
           for (const l of transcript.live()) {
@@ -631,8 +859,8 @@ export function createAgent(o: AgentOptions) {
       for (let i = 0; i < 20; i++) {
         const w = work;
         const r = reviewing;
-        await Promise.all([w, r]);
-        if (w === work && r === reviewing) return;
+        await Promise.all([w, r, ...checks]);
+        if (w === work && r === reviewing && !checks.size) return;
       }
     },
 

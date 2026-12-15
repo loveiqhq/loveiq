@@ -26,6 +26,8 @@ export interface MeetPageOptions {
   profileDir: string;
   headless?: boolean;
   onCaptions: (blocks: CaptionBlock[], at: number) => void;
+  /** A message someone typed in the Meet chat (unverified on a live call). */
+  onChat?: (sender: string, text: string) => void;
   log: (message: string) => void;
 }
 
@@ -85,8 +87,14 @@ export async function openMeet(o: MeetPageOptions) {
   const page: Page = context.pages()[0] ?? (await context.newPage());
   await page.exposeBinding("__jmEvent", (_source, raw: string) => {
     try {
-      const m = JSON.parse(raw) as { type?: string; blocks?: CaptionBlock[] };
+      const m = JSON.parse(raw) as {
+        type?: string;
+        blocks?: CaptionBlock[];
+        sender?: string;
+        text?: string;
+      };
       if (m.type === "captions" && Array.isArray(m.blocks)) o.onCaptions(m.blocks, Date.now());
+      if (m.type === "chat" && typeof m.text === "string") o.onChat?.(m.sender ?? "", m.text);
     } catch {
       // a malformed message from the page is dropped
     }
@@ -229,6 +237,22 @@ export async function openMeet(o: MeetPageOptions) {
     },
     async inCall(): Promise<boolean> {
       return isVisible('[aria-label="Leave call"]');
+    },
+    /** Why the bot is out of the call: removed by the host, the call ended, or dropped. */
+    async whyOut(): Promise<"removed" | "ended" | "dropped"> {
+      const text = await bodyText();
+      if (/removed from (the|this) (meeting|call)/i.test(text)) return "removed";
+      if (/(call|meeting) (has )?ended|ended (the call )?for everyone/i.test(text)) return "ended";
+      return "dropped";
+    },
+    /** Meet's Rejoin button, then wait (up to a minute) to be back in. */
+    async rejoin(): Promise<boolean> {
+      if (!(await clickIfVisible('button:has-text("Rejoin")'))) return false;
+      for (let i = 0; i < 60; i++) {
+        if (await isVisible('[aria-label="Leave call"]')) return true;
+        await page.waitForTimeout(1_000);
+      }
+      return false;
     },
     async leave(): Promise<void> {
       await clickIfVisible('[aria-label="Leave call"]');

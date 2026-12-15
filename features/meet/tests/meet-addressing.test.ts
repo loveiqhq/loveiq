@@ -82,3 +82,10 @@ describe("meet addressing: more commands", () => {
     });
   });
 });
+
+describe("meet addressing: recap", () => {
+  it("hears a request for a recap", () => {
+    expect(parseAddress("Jarvis, recap", NAMES)).toMatchObject({ command: { kind: "recap" } });
+    expect(parseAddress("Jarvis, sum it up", NAMES)).toMatchObject({ command: { kind: "recap" } });
+  });
+});

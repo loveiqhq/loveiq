@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildBrief } from "@features/meet/server/brief";
+import { parseCommitments, buildBrief } from "@features/meet/server/brief";
 
 describe("meet brief: what Claude reads before the call", () => {
   it("brings the monthly numbers, the open next steps and the records on the topic", async () => {
@@ -44,5 +44,26 @@ describe("meet brief: what Claude reads before the call", () => {
     const brief = await buildBrief(brain, "2026-12-15");
     expect(brief).toContain("DASHBOARD");
     expect(brief.length).toBeLessThan(2_000);
+  });
+});
+
+describe("meet brief: open promises from the meeting notes", () => {
+  it("reads each owner's next steps and skips the done ones", () => {
+    const text = [
+      "Next steps from meetings since 2026-12-08.",
+      "",
+      "Alex Example (2):",
+      "- 2026-12-14 Weekly sync: Check the wizard test: in the test repository today. (https://docs.google.com/document/d/x/edit) → not on the board",
+      "- 2026-12-12 Design sync: Send the logo files. (https://docs.google.com/document/d/y/edit) → done",
+    ].join("\n");
+    expect(parseCommitments(text)).toEqual([
+      {
+        key: "Alex Example|2026-12-14|Check the wizard test: in the test repository today.",
+        owner: "Alex Example",
+        day: "2026-12-14",
+        meeting: "Weekly sync",
+        text: "Check the wizard test: in the test repository today.",
+      },
+    ]);
   });
 });

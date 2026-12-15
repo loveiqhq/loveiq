@@ -24,7 +24,7 @@ export interface Flag {
   keys: string[];
   at: number;
   /** A correction of a fact, or a challenge to a proposal (a better option, with evidence). */
-  kind?: "correction" | "challenge";
+  kind?: "correction" | "challenge" | "reminder";
   /** Turns to wait after the statement; default selfCorrectTurns (a challenge needs one). */
   minTurns?: number;
 }

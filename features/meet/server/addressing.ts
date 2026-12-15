@@ -14,7 +14,8 @@ export type Command =
   | { kind: "leave" }
   | { kind: "mode"; mode: Mode }
   | { kind: "repeat" }
-  | { kind: "shorter" };
+  | { kind: "shorter" }
+  | { kind: "recap" };
 export type Address =
   { addressed: false } | { addressed: true; request: string; command?: Command };
 
@@ -89,6 +90,10 @@ const COMMANDS: [RegExp, Command][] = [
     { kind: "repeat" },
   ],
   [/^(shorter|say it shorter|short version|in one sentence|too long|tldr)$/, { kind: "shorter" }],
+  [
+    /^(recap|a recap|give us a recap|sum (it |this |that )?up|summari[sz]e( (this|the) (meeting|call))?|what did we decide)$/,
+    { kind: "recap" },
+  ],
 ];
 
 function commandOf(request: string): Command | undefined {

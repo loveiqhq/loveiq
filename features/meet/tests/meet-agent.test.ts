@@ -21,6 +21,8 @@ function harness(
     hand?: boolean;
     muted?: boolean;
     endsAt?: number;
+    preferences?: Record<string, string>;
+    writeback?: boolean;
   } = {}
 ) {
   let t = 0;
@@ -85,6 +87,8 @@ function harness(
     selfLabels: ["You", "Jarvis (AI)"],
     now: () => t,
     endsAt: o.endsAt,
+    preferences: o.preferences,
+    writeback: o.writeback,
   });
   return {
     io,
@@ -108,6 +112,9 @@ function harness(
     stopTalking: () => {
       queued = 0;
     },
+    chatIn: (sender: string, text: string) => agent.onChat(sender, text),
+    prime: (brief: string, commitments?: Parameters<typeof agent.prime>[1]) =>
+      agent.prime(brief, commitments),
   };
 }
 
@@ -442,5 +449,180 @@ describe("meet agent: timekeeping", () => {
     expect(h.chats).toEqual(["About 5 minutes left in this meeting."]);
     await h.advance(30_000);
     expect(h.chats).toHaveLength(1);
+  });
+});
+
+describe("meet agent: recap, follow-ups, preferences, context", () => {
+  it("posts a recap in the chat when asked, and says where it is", async () => {
+    const h = harness({
+      answer: "Decided: test the €3.99 price. Eman drafts the email by Friday.",
+    });
+    h.caption("b1", "Mark", "Let's test the 3.99 price next week");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "Okay, and I will draft the email by Friday");
+    await h.advance(1500);
+    h.caption("b3", "Mark", "Jarvis, recap");
+    await h.advance(2000);
+    expect(String(h.answerer.ask.mock.calls.at(-1)?.[0])).toContain(
+      "Mark: Let's test the 3.99 price next week"
+    );
+    expect(h.chats.join("\n")).toContain("Decided: test the €3.99 price.");
+    expect(h.said).toContain("I've put a recap in the chat.");
+  });
+
+  it("posts a recap a minute before the meeting ends", async () => {
+    const h = harness({ endsAt: 3 * 60_000, answer: "Recap: nothing decided yet." });
+    for (let i = 0; i < 10; i++) {
+      h.caption("r" + i, i % 2 ? "Mark" : "Eman", "point number " + i + " about the pricing plan");
+      await h.advance(1200);
+    }
+    await h.advance(3 * 60_000 - 12_000 - 2_000);
+    expect(h.chats).toContain("Recap: nothing decided yet.");
+  });
+
+  it("answers a follow-up from someone else while the conversation is going", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    h.stopTalking();
+    h.caption("b2", "Eman", "And what about October?");
+    await h.advance(2000);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers the way each person likes", async () => {
+    const h = harness({ preferences: { Mark: "One sentence, numbers first." } });
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(String(h.answerer.ask.mock.calls[0]?.[0])).toContain("One sentence, numbers first.");
+  });
+
+  it("searches with what was just said when the question points back to it", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "We launched Pricing 3.0 in October");
+    await h.advance(1500);
+    h.caption("b2", "Eman", "Jarvis, how much did it make?");
+    await h.advance(2000);
+    expect(String(h.brain.search.mock.calls.at(-1)?.[0])).toContain("Pricing 3.0");
+  });
+});
+
+describe("meet agent: checks its own numbers", () => {
+  const REPORT_16 =
+    'Checked 3 figures and 0 quotes against 1 source.\n\nNOT IN THE CITED SOURCES. Correct these:\n- "Pricing 3.0 started on 16 October, and we sold 29 reports in November.": 16; 29 are not in decision/d1';
+  it("flags a figure it can't find in the records it used", async () => {
+    const h = harness({
+      answer: "Pricing 3.0 started on 16 October, and we sold 29 reports in November.",
+    });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer" ? REPORT_16 : "Sales by month: 2026-11: 29 sales, €57.71") as never);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    const call = h.brain.call.mock.calls.find((c: unknown[]) => c[0] === "check_answer") as
+      unknown[] | undefined;
+    expect(call?.[1]).toMatchObject({ sources: ["decision/d1"] });
+    expect(h.chats.at(-1)).toBe(
+      "Checking my numbers: I couldn't find 16 in the records I used, so treat it as unconfirmed."
+    );
+  });
+
+  it("stays quiet when every figure checks out", async () => {
+    const h = harness();
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "check_answer"
+        ? "Checked 2 figures and 0 quotes against 1 source."
+        : "Sales by month: 2026-11: 29 sales, €57.71") as never);
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.chats.join("\n")).not.toContain("Checking my numbers");
+  });
+});
+
+describe("meet agent: decisions, tasks and research, only when write-back is on", () => {
+  const writes = (h: ReturnType<typeof harness>) =>
+    h.brain.call.mock.calls.filter((c: unknown[]) =>
+      ["record_decision", "write_to_notion", "queue_research"].includes(c[0] as string)
+    ) as unknown[][];
+
+  it("saves nothing while write-back is off, and says so", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([]);
+    expect(h.chats.at(-1)).toBe("Saving decisions and tasks is switched off for now.");
+  });
+
+  it("records a decision in the brain and confirms it in the chat", async () => {
+    const h = harness({ writeback: true });
+    h.caption("b1", "Mark", "Jarvis, note that as a decision: we test 3.99 next week");
+    await h.advance(2000);
+    expect(writes(h)).toEqual([
+      ["record_decision", { decision: "we test 3.99 next week", actor: "Mark" }],
+    ]);
+    expect(h.chats.at(-1)).toBe("Recorded as a decision: we test 3.99 next week");
+  });
+
+  it("adds a task to the Board for the person named", async () => {
+    const h = harness({ writeback: true });
+    h.caption("b1", "Mark", "Jarvis, add a task for Eman: draft the price email");
+    await h.advance(2000);
+    const [call] = writes(h);
+    expect(call?.[0]).toBe("write_to_notion");
+    expect(call?.[1]).toMatchObject({ parent: "Board", title: "draft the price email" });
+    expect(h.chats.at(-1)).toBe("Added to the Board: draft the price email (for Eman).");
+  });
+
+  it("hands a question the brain can't answer to the Night Shift", async () => {
+    const h = harness({ writeback: true, answer: "I couldn't find that in our records." });
+    h.brain.search.mockResolvedValue([] as never);
+    h.caption("b1", "Mark", "Jarvis, what did the Lisbon partner say about the launch?");
+    await h.advance(2000);
+    expect(writes(h)[0]?.[0]).toBe("queue_research");
+    expect(writes(h)[0]?.[1]).toMatchObject({
+      question: "what did the Lisbon partner say about the launch?",
+      asked_by: "Mark",
+    });
+    expect(h.chats.at(-1)).toContain("Night Shift");
+  });
+});
+
+describe("meet agent: typed chat questions", () => {
+  it("answers a chat message that names it, in the chat, without speaking", async () => {
+    const h = harness();
+    h.chatIn("Mark", "Jarvis, how many reports did we sell in November?");
+    await h.advance(2000);
+    expect(h.said).toEqual([]);
+    expect(h.chats.join("\n")).toContain("We sold 29 reports in November.");
+    expect(String(h.answerer.ask.mock.calls[0]?.[0])).toContain("written in the meeting chat");
+  });
+
+  it("ignores chat that does not name it, and its own messages", async () => {
+    const h = harness();
+    h.chatIn("Mark", "running 2 minutes late");
+    h.chatIn("You", "Jarvis, hello there");
+    await h.advance(2000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("meet agent: promises at the right moment", () => {
+  it("reminds the group of an open promise when its topic comes up", async () => {
+    const h = harness({ mode: "correct" });
+    await h.prime("", [
+      {
+        key: "k1",
+        owner: "Alex Example",
+        day: "2026-12-14",
+        meeting: "Weekly sync",
+        text: "Review the pre-survey wizard test in the test repository",
+      },
+    ]);
+    h.caption("b1", "Sam", "Alex, where are we with the wizard test results?");
+    await h.advance(1500);
+    h.caption("b2", "Alex", "Still looking at it");
+    await h.advance(4000);
+    expect(h.chats.join("\n")).toContain(
+      "Reminder: Alex said on 2026-12-14 they'd review the pre-survey wizard test in the test repository."
+    );
   });
 });
