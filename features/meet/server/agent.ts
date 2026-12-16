@@ -58,6 +58,8 @@ export interface MeetIO {
   hasOutsiders?(): Promise<boolean>;
   /** A picture of what someone is sharing (base64 JPEG), or null when nobody shares. */
   screen?(): Promise<string | null>;
+  /** One participant's camera picture, found by their name (base64 JPEG), or null. */
+  tile?(name: string): Promise<string | null>;
   /** True when the host has muted it. */
   isMuted?(): Promise<boolean>;
   /** Put a page on the bot's own board, the tab it shares. */
@@ -296,6 +298,35 @@ function sentencesOf(text: string): string[] {
   return rest ? [...out, rest] : out;
 }
 
+/** A short, warm hello by first name, like a colleague; the time of day picks the opener. */
+export function hello(names: string[], hour: number, n = 0): string {
+  const firsts = names.map((x) => x.trim().split(/\s+/)[0]!);
+  const who =
+    firsts.length === 1
+      ? firsts[0]!
+      : `${firsts.slice(0, -1).join(", ")} and ${firsts[firsts.length - 1]}`;
+  const opener = hour < 12 ? "Morning" : hour < 18 ? "Hi" : "Evening";
+  if (firsts.length > 1) return `${opener}, ${who}! Good to see you.`;
+  const lines = [
+    `${opener}, ${who}! How's your day going?`,
+    `Hey ${who}, good to see you.`,
+    `${opener}, ${who}! Welcome in.`,
+  ];
+  return lines[n % lines.length]!;
+}
+
+/** A hello for someone who just joined, with their camera picture: kind, short, never personal. */
+export function greetingPrompt(name: string): string {
+  const first = name.trim().split(/\s+/)[0]!;
+  return [
+    `GREETING. ${first} just joined the call; the picture is their camera.`,
+    `Say one short, warm hello to ${first} by first name, like a friendly colleague: spoken, at most 20 words.`,
+    "If something in their background or setting is nice to notice, or they clearly have a new look, add one light, kind remark about it.",
+    "Never comment on their body, face, weight, age, health or anything that could embarrass them, and nothing negative.",
+    "If nothing stands out, just greet them and ask how their day is going. Reply with the spoken line only.",
+  ].join("\n");
+}
+
 export function createAgent(o: AgentOptions) {
   const now = o.now ?? Date.now;
   const today = o.today ?? (() => new Date().toISOString().slice(0, 10));
@@ -303,6 +334,10 @@ export function createAgent(o: AgentOptions) {
   const transcript = createTranscript({ settleMs: o.settleMs ?? 900, questionSettleMs: 450 });
   const policy = createPolicy({ mode: o.mode });
   const lastText = new Map<string, string>();
+  /** Who just joined (Meet's own notice): greeted together at the next pause, each once a call. */
+  const arrivals: { name: string; at: number }[] = [];
+  const greeted = new Set<string>();
+  let greetings = 0;
   /** The search started while someone is still asking; "earlier" holds the last one that came back. */
   type Prefetch = {
     at: number;
@@ -453,6 +488,39 @@ export function createAgent(o: AgentOptions) {
     ).slice(-200_000);
     return all;
   }
+
+  /** Greet who just joined, like a colleague: correct mode only, never over talk, never with guests. */
+  const greetArrivals = async (t: number) => {
+    if (paused || policy.mode() !== "correct" || !voiced()) {
+      arrivals.length = 0;
+      return;
+    }
+    if (transcript.live().some((l) => !isSelf(l.speaker) && t - l.changedAt < 1_500)) return;
+    if ((await o.io.speakingFor()) > 0) return;
+    const names = [...new Set(arrivals.map((a) => a.name))].filter(
+      (n) => !greeted.has(n.toLowerCase())
+    );
+    arrivals.length = 0;
+    if (names.length === 0) return;
+    // fail closed: no names said out loud while someone from outside the team may be listening
+    if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
+    names.forEach((n) => greeted.add(n.toLowerCase()));
+    const plain = hello(names, new Date(now()).getHours(), greetings++);
+    later(async () => {
+      // one person: a glance at their camera, for a kind word about their setting (Eman, 16 Dec)
+      const img =
+        names.length === 1 && o.io.tile ? await o.io.tile(names[0]!).catch(() => null) : null;
+      let line = plain;
+      if (img) {
+        const a = await o.answerer
+          .ask(greetingPrompt(names[0]!), undefined, [img])
+          .catch(() => null);
+        if (a && !a.isError && a.text.trim()) line = a.text.trim();
+      }
+      log({ type: "greeting", names, looked: !!img, line });
+      await sayAll(line);
+    });
+  };
 
   async function sayAll(text: string, card?: { title: string; lines: string[] }) {
     const token = ++speechToken;
@@ -1232,6 +1300,13 @@ export function createAgent(o: AgentOptions) {
       }
     },
 
+    /** Someone joined the call: Meet's own "<name> joined" notice. */
+    onJoined(name: string, at: number) {
+      const n = name.trim();
+      if (!n || gone || isSelf(n) || greeted.has(n.toLowerCase())) return;
+      arrivals.push({ name: n, at });
+    },
+
     /** A message typed in the Meet chat: one that names the bot is answered there, in writing. */
     onChat(sender: string, text: string) {
       if (isSelf(sender) || gone) return;
@@ -1260,6 +1335,9 @@ export function createAgent(o: AgentOptions) {
       try {
         const t = now();
         for (const u of transcript.tick(t)) handle(u);
+        // a moment after the last arrival, so people who join together get one hello
+        if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
+          await greetArrivals(t);
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
           void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});

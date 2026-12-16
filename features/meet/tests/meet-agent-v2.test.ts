@@ -31,7 +31,14 @@ const CHANGED_REPLY = DRAFT_REPLY.replace(
 );
 
 function harness(
-  o: { mode?: Mode; screen?: string; guests?: boolean; present?: boolean; drafts?: boolean } = {}
+  o: {
+    mode?: Mode;
+    screen?: string;
+    guests?: boolean;
+    present?: boolean;
+    drafts?: boolean;
+    tile?: string;
+  } = {}
 ) {
   const state = { guests: o.guests ?? false };
   let t = 0;
@@ -52,6 +59,7 @@ function harness(
     isMuted: vi.fn(async () => false),
     hasOutsiders: vi.fn(async () => state.guests),
     screen: vi.fn(async () => o.screen ?? null),
+    tile: vi.fn(async (_name: string) => o.tile ?? null),
     board: vi.fn(async (html: string) => {
       boards.push(html);
     }),
@@ -116,6 +124,7 @@ function harness(
       }
     },
     chatIn: (sender: string, text: string) => agent.onChat(sender, text),
+    joins: (name: string) => agent.onJoined(name, t),
     guestJoins: () => {
       state.guests = true;
     },
@@ -306,5 +315,77 @@ describe("parseDraft", () => {
 
   it("rejects a reply with no page", () => {
     expect(parseDraft("<<<SPOKEN\nhi\n>>>")).toBeNull();
+  });
+});
+
+describe("Jarvis welcomes the team like a colleague (16 Dec)", () => {
+  it("greets a teammate who joins, by first name, once", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Marcus Börner");
+    await h.wait(5_000);
+    expect(h.said.join(" ")).toContain("Marcus");
+    expect(h.said.join(" ")).not.toContain("Börner");
+    const n = h.said.length;
+    h.joins("Marcus Börner");
+    await h.wait(5_000);
+    expect(h.said.length).toBe(n);
+  });
+
+  it("greets people who join together in one line", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Marcus Börner");
+    h.joins("Mark Oldenburg");
+    await h.wait(6_000);
+    expect(h.said.join(" ")).toContain("Marcus and Mark");
+    expect(h.said.join(" ").match(/Marcus/g)).toHaveLength(1);
+  });
+
+  it("never greets itself, and greets nobody while guests are in the call", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Jarvis (AI)");
+    await h.wait(5_000);
+    expect(h.said).toEqual([]);
+    h.guestJoins();
+    h.joins("Marcus Börner");
+    await h.wait(5_000);
+    expect(h.said).toEqual([]);
+  });
+
+  it("stays quiet about arrivals in answer mode", async () => {
+    const h = harness();
+    h.joins("Marcus Börner");
+    await h.wait(5_000);
+    expect(h.said).toEqual([]);
+  });
+});
+
+describe("Jarvis has eyes for who just joined (16 Dec)", () => {
+  it("greets with a look at their camera, kindly and within limits", async () => {
+    const h = harness({ mode: "correct", tile: "IMG" });
+    h.joins("Marcus Börner");
+    await h.wait(6_000);
+    expect(h.io.tile).toHaveBeenCalledWith("Marcus Börner");
+    const call = h.answerer.ask.mock.calls.find((c) => String(c[0]).includes("just joined"))!;
+    expect(call[2]).toEqual(["IMG"]);
+    expect(String(call[0])).toContain("Marcus");
+    expect(String(call[0])).toMatch(/never comment on their body/i);
+    expect(h.said.join(" ")).toContain("Doing well");
+  });
+
+  it("says the plain hello when their camera is off", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Marcus Börner");
+    await h.wait(6_000);
+    expect(h.answerer.ask).not.toHaveBeenCalled();
+    expect(h.said.join(" ")).toContain("Marcus");
+  });
+
+  it("does not look at anyone when several join at once", async () => {
+    const h = harness({ mode: "correct", tile: "IMG" });
+    h.joins("Marcus Börner");
+    h.joins("Mark Oldenburg");
+    await h.wait(6_000);
+    expect(h.io.tile).not.toHaveBeenCalled();
+    expect(h.said.join(" ")).toContain("Marcus and Mark");
   });
 });

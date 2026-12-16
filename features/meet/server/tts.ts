@@ -19,7 +19,12 @@ export async function* speechStream(text: string, o: VoiceOptions): AsyncGenerat
   const res = await f(`${API}/text-to-speech/${o.voiceId}/stream?output_format=pcm_24000`, {
     method: "POST",
     headers: { "xi-api-key": o.apiKey, "content-type": "application/json" },
-    body: JSON.stringify({ text, model_id: o.model ?? "eleven_flash_v2_5" }),
+    // a little slower than ElevenLabs' default: the team found 1.0 too fast in calls (16 Dec)
+    body: JSON.stringify({
+      text,
+      model_id: o.model ?? "eleven_flash_v2_5",
+      voice_settings: { speed: 0.9 },
+    }),
   });
   if (!res.ok || !res.body) throw new Error(`ElevenLabs text to speech: HTTP ${res.status}`);
   let carry: Uint8Array | null = null;

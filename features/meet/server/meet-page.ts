@@ -28,6 +28,8 @@ export interface MeetPageOptions {
   onCaptions: (blocks: CaptionBlock[], at: number) => void;
   /** A message someone typed in the Meet chat (unverified on a live call). */
   onChat?: (sender: string, text: string) => void;
+  /** Meet's own "<name> joined" notice. */
+  onJoined?: (name: string) => void;
   log: (message: string) => void;
 }
 
@@ -133,6 +135,25 @@ export async function openMeet(o: MeetPageOptions) {
   // never answered.
   const seenChat = new Set<string>();
   let chatFrameAt = 0;
+  // Who joins: Meet says "<name> joined" in its live region (16 Dec); each notice is passed on once.
+  let lastLive = new Set<string>();
+  const joinWatch = setInterval(() => {
+    void page
+      .evaluate(() =>
+        [...document.querySelectorAll("[aria-live]")].map((el) =>
+          (el as HTMLElement).innerText.trim()
+        )
+      )
+      .then((texts) => {
+        const now = new Set(texts);
+        for (const s of now) {
+          const m = /^(.+?) joined$/.exec(s);
+          if (m && !lastLive.has(s)) o.onJoined?.(m[1]!);
+        }
+        lastLive = now;
+      })
+      .catch(() => {});
+  }, 1_000);
   const chatReader = setInterval(() => {
     const f = page.frames().find((x) => x.url().includes("chat.google.com"));
     if (!f) return;
@@ -585,6 +606,29 @@ export async function openMeet(o: MeetPageOptions) {
         })
         .catch(() => null);
     },
+    /** One participant's camera picture, found by the name on their tile (base64 JPEG, at most 640
+     *  wide), or null when the camera is off. Only to greet someone who just joined. */
+    async tile(name: string): Promise<string | null> {
+      return page
+        .evaluate((who) => {
+          const tiles = [...document.querySelectorAll("[data-participant-id]")].filter((el) => {
+            const t = (el as HTMLElement).innerText || "";
+            return t.includes(who) && !/presentation|presenting/i.test(t);
+          });
+          for (const t of tiles) {
+            const v = [...t.querySelectorAll("video")].find((x) => x.videoWidth > 0 && !x.paused);
+            if (!v) continue;
+            const scale = Math.min(1, 640 / v.videoWidth);
+            const c = document.createElement("canvas");
+            c.width = Math.round(v.videoWidth * scale);
+            c.height = Math.round(v.videoHeight * scale);
+            c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+            return c.toDataURL("image/jpeg", 0.7).split(",")[1] ?? null;
+          }
+          return null;
+        }, name)
+        .catch(() => null);
+    },
     /** Meet's notice when people from outside the organization join (unverified live). */
     async hasOutsiders(): Promise<boolean> {
       return page
@@ -637,6 +681,7 @@ export async function openMeet(o: MeetPageOptions) {
     },
     async close(): Promise<void> {
       clearInterval(chatReader);
+      clearInterval(joinWatch);
       await renderer?.close().catch(() => {});
       await context.close().catch(() => {});
     },

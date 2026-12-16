@@ -292,6 +292,7 @@ async function main() {
   };
   let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
   let onChat: (sender: string, text: string) => void = () => {};
+  let onJoined: (name: string) => void = () => {};
   const meet = await openMeet({
     url,
     botName: values.name,
@@ -300,6 +301,7 @@ async function main() {
     headless: values.headless,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
+    onJoined: (n) => onJoined(n),
     log: say,
   });
   // Live tests: while ~/.config/jarvis-meet/debug-shots exists, keep a picture of the bot's own Meet
@@ -504,6 +506,7 @@ async function main() {
       isMuted: () => meet.isMuted(),
       hasOutsiders: values.outsiders ? async () => true : () => meet.hasOutsiders(),
       screen: () => meet.screen(),
+      tile: (n) => meet.tile(n),
     },
     brain,
     answerer,
@@ -515,7 +518,8 @@ async function main() {
     drafts: !values["no-drafts"],
     mode,
     names: ["jarvis"],
-    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
+    // "Admin LoveIQ": the bot's Google account (teamwork@), as Meet names it in join notices
+    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, ""), "Admin LoveIQ"],
     voice,
     log,
     endsAt,
@@ -526,6 +530,7 @@ async function main() {
   });
   onCaptions = (b, at) => agent.onCaptions(b, at);
   onChat = (s, t) => agent.onChat(s, t);
+  onJoined = (n) => agent.onJoined(n, Date.now());
 
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
