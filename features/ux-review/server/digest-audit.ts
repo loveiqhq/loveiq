@@ -26,14 +26,14 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
  *
  * So this re-asks each claim of the digest that was actually delivered, over
  * that digest's own 24 hours, from a source the digest did not use: the survey
- * tables for threads, GitHub for pull requests, PostHog for who watched whom.
+ * tables for survey entries, GitHub for pull requests, PostHog for who watched whom.
  * It does not re-derive the counts the digest reads straight off the ledger
  * ("17 did not happen again"); a second copy of that arithmetic would agree
  * with the first and prove nothing.
  *
- * NOT CHECKED: that a "posted" verdict's reply is really in its Slack thread.
- * This checks the thread exists; reading the reply needs a Slack token that
- * can read history, and the one CI has can only write.
+ * NOT CHECKED: that a "posted" verdict really reached #prod-alerts. This checks the
+ * reader's survey entry exists, which the verifier needs before it posts; the
+ * post itself goes through a webhook, which cannot read the channel back.
  */
 
 export interface DigestFacts {
@@ -43,7 +43,7 @@ export interface DigestFacts {
   coverage: CoverageStat;
   /** Every survey_submission in the digest's window, recorded or not. */
   finishers: number;
-  /** Session id → does the reader have a survey thread. */
+  /** Session id → does the reader have a survey entry (their message in #incoming-surveys). */
   threads: ReadonlyMap<string, boolean>;
   /** Pull request URL → its state on GitHub. */
   prs: ReadonlyMap<string, PrState>;
@@ -84,11 +84,11 @@ export function checkDigest(f: DigestFacts): DigestCheck[] {
 
   const hasThread = v.undeliveredSessions.filter((s) => f.threads.get(s) === true);
   checks.push({
-    claim: `"${v.undelivered} of these had no survey entry to post under"`,
+    claim: `"Not posted for ${v.undelivered} of these: no survey entry"`,
     ok: hasThread.length === 0,
     detail: hasThread.length
       ? `${hasThread.length} of them do have one (${list(hasThread)})`
-      : `each of the ${v.undeliveredSessions.length} checked has no thread`,
+      : `each of the ${v.undeliveredSessions.length} checked has no survey entry`,
   });
 
   for (const item of v.reproducedItems) {
@@ -102,16 +102,21 @@ export function checkDigest(f: DigestFacts): DigestCheck[] {
       });
     } else if (item.delivered) {
       checks.push({
-        claim: `Confirmed for ${who}, "posted in that person's thread"`,
+        claim: `Confirmed for ${who}, "Posted in #prod-alerts"`,
         ok: thread !== false,
-        detail: thread === false ? "the reader has no survey thread" : "the thread exists",
+        detail:
+          thread === false
+            ? "the reader has no survey entry for the post to link"
+            : "the survey entry exists",
       });
     } else {
       checks.push({
-        claim: `Confirmed for ${who}, "no survey entry to post it under"`,
+        claim: `Confirmed for ${who}, "no survey entry"`,
         ok: thread !== true,
         detail:
-          thread === true ? "the reader has a thread; the verdict never reached it" : "no thread",
+          thread === true
+            ? "the reader has a survey entry; the verdict never reached #prod-alerts"
+            : "no survey entry",
       });
     }
     const pr = item.prUrl ? f.prs.get(item.prUrl) : undefined;

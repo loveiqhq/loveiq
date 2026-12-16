@@ -34,6 +34,7 @@ const mockContradiction = vi.fn();
 const mockFetchSessionEvents = vi.fn();
 /** Drift is read from PostHog's scanner config now, not inferred from findings. */
 const mockFetchScannerDrift = vi.fn(async () => [] as Array<Record<string, unknown>>);
+const mockBuildWeeklyScorecard = vi.fn();
 
 vi.mock("@features/ux-review/server/review", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@features/ux-review/server/review")>();
@@ -44,6 +45,7 @@ vi.mock("@features/ux-review/server/review", async (importOriginal) => {
     contradiction: (...a: unknown[]) => mockContradiction(...a),
     fetchSessionEvents: (...a: unknown[]) => mockFetchSessionEvents(...a),
     fetchScannerDrift: (...a: unknown[]) => mockFetchScannerDrift(...a),
+    buildWeeklyScorecard: (...a: unknown[]) => mockBuildWeeklyScorecard(...a),
   };
 });
 
@@ -80,6 +82,8 @@ describe("ux-review cron", () => {
     // clearAllMocks wipes call history but KEEPS implementations, so a drift
     // value set by one test would leak into every test after it.
     mockFetchScannerDrift.mockResolvedValue([]);
+    // Null is what the real one returns with no ledger to read: no scorecard.
+    mockBuildWeeklyScorecard.mockResolvedValue(null);
   });
 
   afterEach(() => vi.useRealTimers());
@@ -341,6 +345,17 @@ describe("ux-review cron", () => {
       .map((c) => c[0] as { kind: string; channel: string })
       .find((c) => c.kind === "ux_review_digest");
     expect(digest?.channel).toBe("ops");
+  });
+
+  it("posts Monday's scorecard to #prod-alerts, beside the digest and the verdicts", async () => {
+    // 2026-09-14 12:00 UTC is Monday afternoon in Berlin, so the weekly branch runs.
+    // Since 14 Dec 2026 the whole UX review posts there; none of it in #incoming-surveys.
+    mockBuildWeeklyScorecard.mockResolvedValue({ scores: [], text: "scorecard", blocks: [] });
+    await GET(req());
+    const scorecard = mockNotifySlack.mock.calls
+      .map((c) => c[0] as { kind: string; channel: string })
+      .find((c) => c.kind === "ux_review_scorecard");
+    expect(scorecard?.channel).toBe("ops");
   });
 
   it("keeps a quiet day out of Slack and still closes the day's claim", async () => {
