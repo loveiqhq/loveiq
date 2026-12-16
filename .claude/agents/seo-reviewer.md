@@ -45,7 +45,8 @@ check the branch against it.
   the words, as in `features/about/ui/HeroSection.tsx`.
 - **Sitemap**: listed in `app/sitemap.ts`, in the group its neighbours are in, with
   `lastModified` set to the day its content went in, in UTC (YYYY-MM-DD). The sitemap test fails a
-  day later than today's in UTC, so never ask for one: Berlin's date runs ahead of it after midnight.
+  day later than today's in UTC, so read today's with `date -u +%F` before asking for a date:
+  Berlin's date, and the one your session shows, run ahead of it after midnight.
 - **Linked from an existing public page**: a real `href` to it in the menu, the footer
   (`exploreLinks` in `features/landing/ui/white/WFooterSection.tsx`) or a related page. A sitemap
   entry, or a link from private pages only, doesn't count.

@@ -36,8 +36,8 @@ A private page needs only its title. Count characters, never estimate them.
 2. One `h1`. A crawler drops tags without adding a space, so `your<br/>desire` reads as
    `yourdesire`: keep a space before every `<br/>` between two words.
 3. Add it to `app/sitemap.ts` beside its neighbours (a content page goes with the main pages),
-   with `lastModified` set to today in UTC (YYYY-MM-DD): the sitemap test fails a later day, and
-   Berlin's date runs ahead of UTC's after midnight.
+   with `lastModified` set to today in UTC (`date -u +%F`): the sitemap test fails a later day,
+   and Berlin's date runs ahead of UTC's after midnight.
 4. **Link to it from an existing public page**, the one the brief names. If the brief names none,
    add it to `exploreLinks` in `features/landing/ui/white/WFooterSection.tsx` and say so in the
    PR, so the designer can move it. A sitemap entry is not a link, and a link from its own
@@ -50,7 +50,9 @@ A private page needs only its title. Count characters, never estimate them.
    leave the claim out. Name no entry price ("from €1.99"): readers have chosen what they pay for
    their first result since 9 Dec 2026, and `SURVEY_FREE_LINE` changes with the offer.
 7. It reads without JavaScript: text in the server HTML, and the survey button is a link to
-   `/survey`. For animation, follow `.claude/skills/animating-loveiq-pages/SKILL.md`.
+   `/survey` whose click calls `trackStartSurvey` with a location of its own
+   (`features/analytics/client.ts`), so the funnel can tell the page's starts apart. For
+   animation, follow `.claude/skills/animating-loveiq-pages/SKILL.md`.
 8. A page the footer or menu links to is a main page: add it to the list in
    `__tests__/app/seo-descriptions.test.ts` and to the core pages in `app/llms.txt/route.ts`.
 
