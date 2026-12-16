@@ -126,7 +126,14 @@ async function main() {
       ms,
       words: said.join(" ").split(/\s+/).filter(Boolean).length,
       unconfirmed: chats.filter((c) => c.startsWith("Checking my numbers")).length,
-      answered: !!answer && !/can't answer right now/i.test(answer),
+      // a filler ("One sec.") or the usage-limit notice is not an answer (16 Dec: it scored 12/12 while Claude was capped)
+      answered:
+        !!answer &&
+        !/can't answer right now|usage limit/i.test(answer) &&
+        answer
+          .replace(/\b(one sec|let me look into that|give me a minute|on it)\b[.!]?/gi, "")
+          .split(/\s+/)
+          .filter(Boolean).length >= 3,
       // kept on this machine only, to see what to fix
 
       said: said.join(" "),
