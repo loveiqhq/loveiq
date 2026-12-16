@@ -358,18 +358,18 @@ with a "Keep going" that carries on, and since Mark's card "Upsell Survey Instru
   drawn word for word from Mark's board "Halfway · Premium upsell · free first · A" (the canvas
   above, 390 x 892), except the quote's words: the board had the expert saying she took the
   premium survey, which nobody can yet, so she gives her view as a researcher instead ("Extra
-  tests are worth every cent. They make a report far more complete.", Fatih, 2026-12-14; her
-  written OK to these words comes through Marcus before production). Its top row
-  (Auto-advance, Pause) and footer (Previous, Next, the progress) are the question's own, so on a
-  phone they stay where question 31 had them, with its real count. A pick in the first 400 ms is
-  ignored, as the State of Desire tick is; Auto-advance never moves on from it. Previous and Esc
-  go back to question 31 (`via: "previous"`, no pick sent). Pause opens the pause dialog over it
-  and sends no close, so a reader who leaves from there counts as one who left with it open. Its
-  options hold prices, so they don't move as it arrives. No board draws it on a desktop: from
-  640px it takes the map's 768px column, its content 60px in. Its switch is
-  `survey_sheet_upsell`; `?sheets=upsell` previews it. AP › Survey › Sheets reads it as sheet 7,
-  "Premium survey upsell": its Conversion is its click-through (picked premium and pressed Next,
-  over everyone it opened for), on its own row and kept out of the Conversion tile.
+  tests are worth every cent. They make a report far more complete.", Fatih, 2026-12-14; she
+  approved these exact words before release, so a change to them needs her approval again). Its
+  top row (Auto-advance, Pause) and footer (Previous, Next, the progress) are the question's own, so
+  on a phone they stay where question 31 had them, with its real count. A pick in the first 400 ms
+  is ignored, as the State of Desire tick is; Auto-advance never moves on from it. Previous and Esc
+  go back to question 31 (`via: "previous"`, no pick sent). Pause opens the pause dialog over it and
+  sends no close, so a reader who leaves from there counts as one who left with it open. Its options
+  hold prices, so they don't move as it arrives. No board draws it on a desktop: from 640px it takes
+  the map's 768px column, its content 60px in. Its switch is `survey_sheet_upsell`; `?sheets=upsell`
+  previews it. AP › Survey › Sheets reads it as sheet 7, "Premium survey upsell": its Conversion is
+  its click-through (picked premium and pressed Next, over everyone it opened for), on its own row
+  and kept out of the Conversion tile.
 - **The State of Desire tick.** Mark, 13 Nov: "just record the tick for now"; he sends the study
   by hand. A tick is kept for its run (`loveiq-survey-desire-tick`) and sent with the answers
   (`stateOfDesireTicked`); the submission's #incoming-surveys message then says "State of
