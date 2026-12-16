@@ -103,7 +103,11 @@ export async function openMeet(o: MeetPageOptions) {
         sender?: string;
         text?: string;
       };
-      if (m.type === "captions" && Array.isArray(m.blocks)) o.onCaptions(m.blocks, Date.now());
+      if (m.type === "captions" && Array.isArray(m.blocks))
+        o.onCaptions(
+          m.blocks.filter((x: { speaker: string }) => !/^[a-z][a-z0-9_]*$/.test(x.speaker)),
+          Date.now()
+        );
       if (m.type === "chat" && typeof m.text === "string") o.onChat?.(m.sender ?? "", m.text);
     } catch {
       // a malformed message from the page is dropped
