@@ -10,7 +10,7 @@ import {
 import { jsonLdString } from "@shared/seo/json-ld";
 import { organizationId, researcherPersonsJsonLd } from "@shared/seo/structured-data";
 import { faqs } from "@/data/faqs";
-import { ENTRY_PRICE_SCHEMA, SURVEY_FREE_LINE } from "@features/landing/logic/freeClaims";
+import { SURVEY_FREE_LINE } from "@features/landing/logic/freeClaims";
 import { siteUrl } from "@shared/seo/site-url";
 import { SITE_DESCRIPTION, SITE_TITLE, pageMetadata } from "@shared/seo/page-metadata";
 
@@ -50,12 +50,11 @@ const softwareApplicationSchema = {
   operatingSystem: "Web",
   browserRequirements: "Requires JavaScript. Runs in any modern browser.",
   inLanguage: "en-US",
-  // The entry price, not 0 (free claims, 14 Nov): nothing personal opens before EUR 1.99, and
-  // engines read 0 as "the result is free". The full report's price depends on the reader (the
-  // EUR 10 credit after the EUR 1.99 unlock), so only the fixed entry price is marked up.
+  // No price: since 9 Dec 2026 (#967) every free finisher chooses what the first result costs
+  // (Choose your price), so there is no fixed price to mark up and no floor to name. The offer
+  // says so in words. Not "0" either, which engines report as "free" (free claims, 14 Nov).
   offers: {
     "@type": "Offer",
-    price: ENTRY_PRICE_SCHEMA,
     priceCurrency: "EUR",
     description: SURVEY_FREE_LINE,
   },
@@ -82,7 +81,8 @@ const quizSchema = {
   "@id": `${siteUrl}/#quiz`,
   name: "LoveIQ Sexual Archetype Assessment",
   url: `${siteUrl}/survey`,
-  // Taking it is free (isAccessibleForFree below); its report is not (free claims, 14 Nov).
+  // Taking it is free (isAccessibleForFree below); the reader chooses what the first result
+  // costs (Choose your price, since 9 Dec 2026).
   description: `A psychological self-assessment. ${SURVEY_FREE_LINE} Answers are scored deterministically across 21 dimensions and resolve to one of 14 sexual archetypes.`,
   about: [
     { "@type": "Thing", name: "Sexual psychology" },
