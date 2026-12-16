@@ -75,6 +75,13 @@ export type SystemFlagKey =
   | "email_c2"
   | "email_s3_s5"
   | "email_pts_reminders"
+  // Mark's Choose to Pay journey (16 Dec 2026): one switch per new email, all off.
+  // "You choose the price" (email_i3_price) replaces the day-1 gift: on, the gift stops.
+  | "email_i3_price"
+  | "email_i4_price"
+  | "email_u2"
+  | "email_u3"
+  | "email_u5"
   // The sheets between survey questions (Mark, 11 Nov 2026): one switch per sheet, all off.
   | "survey_sheet_science"
   | "survey_sheet_trustpilot"

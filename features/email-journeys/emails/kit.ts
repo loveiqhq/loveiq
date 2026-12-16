@@ -79,9 +79,27 @@ export function row(inner: string, padding = "0 40px 28px"): string {
   return `<tr><td class="px" style="padding:${padding};">${inner}</td></tr>`;
 }
 
+const H1_STYLE = `margin:0; font-family:${SERIF}; font-size:32px; line-height:38px; font-weight:500; letter-spacing:-0.3px; color:${C.ink};`;
+
 export function heading(text: string): string {
+  return row(`<h1 style="${H1_STYLE}">${e(text)}</h1>`, "32px 40px 20px");
+}
+
+/**
+ * Gradient text where the mail app draws one, and `color` where it doesn't (Outlook), as the
+ * kickers here and unlock-feedback's heading accent have done since November.
+ */
+export function gradientTextStyle(color: string, gradient = TEXT_GRADIENT): string {
+  return `color:${color}; background:${gradient}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;`;
+}
+
+/**
+ * A heading whose accent words are italic gradient text: "only the start" (U2), "€10 credit"
+ * (U5), as Mark's Choose to Pay boards draw them (7 Dec 2026).
+ */
+export function accentHeading(before: string, accent: string, after = ""): string {
   return row(
-    `<h1 style="margin:0; font-family:${SERIF}; font-size:32px; line-height:38px; font-weight:500; letter-spacing:-0.3px; color:${C.ink};">${e(text)}</h1>`,
+    `<h1 style="${H1_STYLE}">${e(before)}<em style="font-style:italic; font-weight:500; ${gradientTextStyle("#c167cf")}">${e(accent)}</em>${e(after)}</h1>`,
     "32px 40px 20px"
   );
 }
@@ -409,6 +427,41 @@ export function smallNote(html: string, align: "left" | "center" = "center"): st
   );
 }
 
+export interface PricePanel {
+  kicker: string;
+  line: string;
+  /** The list price, struck through. */
+  was: string;
+  /** The price the reader pays. */
+  now: string;
+  /** "€10 credit applied". */
+  chip: string;
+}
+
+/**
+ * The full report's price with the reader's credit taken off (U2, U5 on Mark's Choose to Pay
+ * boards): the words left, the prices right; on a phone the prices go under the words.
+ */
+export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string {
+  return row(`
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.lilac}" style="background-color:${C.lilac}; border-radius:27px;">
+  <tr><td class="panel-pad" style="padding:24px 28px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td class="stack" valign="middle" style="vertical-align:middle; padding-right:20px;">
+        ${gradientKicker(kicker)}
+        <div style="height:6px; line-height:6px; font-size:0;">&nbsp;</div>
+        <div style="font-family:${SANS}; font-size:15px; line-height:22px; color:${C.body};">${e(line)}</div>
+      </td>
+      <td class="stack stack-start" valign="middle" align="right" style="vertical-align:middle; text-align:right; white-space:nowrap;">
+        <del style="font-family:${SANS}; font-size:16px; line-height:34px; color:#8a8594; text-decoration:line-through;">${e(was)}</del>&nbsp;&nbsp;<span style="font-family:${SERIF}; font-size:34px; line-height:34px; font-weight:600; ${gradientTextStyle("#c167cf")}">${e(now)}</span>
+        <div style="height:6px; line-height:6px; font-size:0;">&nbsp;</div>
+        ${chipHtml(chip, C.creditBg, C.creditInk)}
+      </td>
+    </tr></table>
+  </td></tr>
+</table>`);
+}
+
 /** "Something not working?" and the sign-off, above the card's end. */
 export function signOff(): string {
   return row(
@@ -472,6 +525,7 @@ export function shell({
     .stack { display: block !important; width: 100% !important; padding: 0 0 12px 0 !important; box-sizing: border-box; }
     .panel-pad { padding-left: 16px !important; padding-right: 16px !important; }
     .btn { padding: 14px 22px !important; }
+    .stack-start { text-align: left !important; }
   }
 </style>
 </head>

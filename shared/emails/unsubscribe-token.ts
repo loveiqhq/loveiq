@@ -130,6 +130,12 @@ export const UNSUBSCRIBE_CAMPAIGNS = {
   ptsLastReminder: "pts_last_reminder",
   ptsSurveyPaused: "pts_survey_paused",
   ptsSurveyPaused2: "pts_survey_paused_2",
+  // Mark's Choose to Pay journey (16 Dec 2026).
+  chooseYourPrice: "choose_your_price",
+  priceReminder: "price_reminder",
+  restOfYourReport: "rest_of_your_report",
+  chapterTeaser: "chapter_teaser",
+  creditReminder: "credit_reminder",
 } as const;
 
 /**
@@ -166,6 +172,11 @@ export const CAMPAIGN_LABELS: Record<string, string> = {
   [UNSUBSCRIBE_CAMPAIGNS.ptsLastReminder]: "S5 · Pay to start: last reminder",
   [UNSUBSCRIBE_CAMPAIGNS.ptsSurveyPaused]: "R1 · Pay to start: survey paused",
   [UNSUBSCRIBE_CAMPAIGNS.ptsSurveyPaused2]: "R2 · Pay to start: survey still saved",
+  [UNSUBSCRIBE_CAMPAIGNS.chooseYourPrice]: "I3 · You choose the price",
+  [UNSUBSCRIBE_CAMPAIGNS.priceReminder]: "I4 · Price reminder",
+  [UNSUBSCRIBE_CAMPAIGNS.restOfYourReport]: "U2 · The rest of your report",
+  [UNSUBSCRIBE_CAMPAIGNS.chapterTeaser]: "U3 · A chapter from your full report",
+  [UNSUBSCRIBE_CAMPAIGNS.creditReminder]: "U5 · Your EUR 10 credit",
   // Nurture-sequence stages
   "6h_no_view": "Nurture 6h (report ready)",
   "6h_no_unlock": "Nurture 6h (unlock nudge)",

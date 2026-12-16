@@ -57,6 +57,13 @@ const ALLOWED_KEYS = new Set([
   "email_c2",
   "email_s3_s5",
   "email_pts_reminders",
+  // Mark's Choose to Pay journey: each sends email to customers when on, and "You choose the
+  // price" also stops the day-1 gift.
+  "email_i3_price",
+  "email_i4_price",
+  "email_u2",
+  "email_u3",
+  "email_u5",
   // The sheets between survey questions: each changes what every survey taker sees.
   "survey_sheet_science",
   "survey_sheet_trustpilot",

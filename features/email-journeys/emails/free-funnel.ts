@@ -42,10 +42,10 @@ export interface ReaderEmailParams {
   choosePrice?: boolean;
 }
 
-const FINISHED_REASON = "You get this email because you finished the LoveIQ test.";
-const MATCHED = `We read the pattern in your answers and matched it to one of ${ARCHETYPES} archetypes. It describes how desire, connection and attraction tend to work for you.`;
+export const FINISHED_REASON = "You get this email because you finished the LoveIQ test.";
+export const MATCHED = `We read the pattern in your answers and matched it to one of ${ARCHETYPES} archetypes. It describes how desire, connection and attraction tend to work for you.`;
 
-function lockSrc(siteUrl: string): string {
+export function lockSrc(siteUrl: string): string {
   return `${getEmailImageBaseUrl(siteUrl)}${EMAIL_IMAGES.iconLock}`;
 }
 
