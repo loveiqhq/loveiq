@@ -21,7 +21,9 @@
  * draw, and one person gets one E07. The day-wide window lets one missed tick be caught on
  * the next, and lets them age out instead of being re-read for good.
  *
- * Behind `initial_unlock_gift_email` (system_flags, off by default), and production only.
+ * Behind `initial_unlock_gift_email` (system_flags, off by default), and production only. While
+ * `email_i3_price` is on, it stands down: "You choose the price" takes day 1 instead (Mark's
+ * Choose to Pay journey, 7 Dec 2026).
  */
 
 import { timingSafeEqual } from "crypto";
@@ -414,6 +416,19 @@ export async function GET(request: Request) {
     // Recorded, or the stall watch would call the cron dead every day it is off.
     await recordCronRun("initial-unlock-gift", Date.now(), "success", "skipped: the flag is off");
     return NextResponse.json({ skipped: true, reason: "flag_off" });
+  }
+  // Mark's Choose to Pay journey: "You choose the price" (I3, features/email-journeys) replaces
+  // the gift on day 1, so while its switch is on nobody is gifted, and no reader is told both
+  // that we unlocked it for free and that they choose what to pay. Unreadable is off: the gift
+  // runs as before.
+  if (await isEmailSwitchOn("i3Price").catch(() => false)) {
+    await recordCronRun(
+      "initial-unlock-gift",
+      Date.now(),
+      "success",
+      "skipped: You choose the price replaces the gift"
+    );
+    return NextResponse.json({ skipped: true, reason: "choose_price_email_on" });
   }
   const resend = getResend();
   // E07 sells (its P.S. is the EUR 10 off), so its Unsubscribe has to work: no secret, no run.

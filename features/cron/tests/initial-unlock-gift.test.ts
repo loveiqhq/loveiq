@@ -220,6 +220,30 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
     });
   });
 
+  it("gives and mails nothing while You choose the price is on: that email replaces the gift", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "i3Price");
+    try {
+      const calls = routeFetches({ candidates: [candidate(GIFT_ID)] });
+      const res = await GET(makeRequest("test-cron-secret"));
+      expect(await res.json()).toEqual({ skipped: true, reason: "choose_price_email_on" });
+      expect(calls.candidateUrl).toBeNull();
+      expect(calls.grants).toEqual([]);
+      expect(mockResendSend).not.toHaveBeenCalled();
+      // Recorded as alive, as when its flag is off.
+      const runs = mockFetchWithTimeout.mock.calls.filter(([url]) =>
+        String(url).includes("/rest/v1/cron_run")
+      );
+      expect(runs).toHaveLength(1);
+      expect(JSON.parse(String((runs[0]![1] as { body: string }).body))).toMatchObject({
+        cron_name: "initial-unlock-gift",
+        status: "success",
+        error_message: "skipped: You choose the price replaces the gift",
+      });
+    } finally {
+      mockSwitchOn.mockImplementation(async () => false);
+    }
+  });
+
   it("gives and mails nothing without the unsubscribe secret: E07's footer link must work", async () => {
     const calls = routeFetches({ candidates: [candidate(GIFT_ID)] });
     delete process.env.UNSUBSCRIBE_SECRET;

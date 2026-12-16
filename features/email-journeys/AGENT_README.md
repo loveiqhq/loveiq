@@ -20,6 +20,17 @@ approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or
 | S3-5 | Pay to start: survey not started (1/2/4) | `app/api/cron/email-journeys`                 | `email_s3_s5`         |
 | R1/2 | Pay to start: survey paused, paid email  | `app/api/cron/email-journeys`                 | `email_pts_reminders` |
 
+Mark's Choose to Pay journey (canvas `FyCZBkAZcRG3QrPonPkDy3`, 7 Dec 2026), built 16 Dec 2026, all
+switches off until their trials are approved. All five are sent by `app/api/cron/email-journeys`.
+
+| Code | Email                                                  | Switch           |
+| ---- | ------------------------------------------------------ | ---------------- |
+| I3   | You choose the price (day 1 after the survey)          | `email_i3_price` |
+| I4   | Price reminder (a day after I3)                        | `email_i4_price` |
+| U2   | The rest of your report (3 h after the Core Archetype) | `email_u2`       |
+| U3   | A chapter from your full report (day 1)                | `email_u3`       |
+| U5   | Your €10 credit (day 5)                                | `email_u5`       |
+
 ## Pieces
 
 - `emails/kit.ts`: the design (shell, gradient button with its Outlook VML twin, the paste-this-link
@@ -40,11 +51,21 @@ approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or
   marks it `failed`, never retried (a lost email beats a double one, or a bad address every hour).
 - **Every email stops when the reader converts**: a payment (any, a staff test one too), a started or
   finished survey, an opened report. Windows close: nobody gets an email days late.
-- **No archetype name in any email**: the €1.99 step sells it; the card is one blurred image.
+- **No archetype name in any email** to a reader who doesn't hold it: the price step sells it; the
+  card is one blurred image. U3 alone names it, and only to a reader who holds their Core Archetype.
 - **A price is what was paid**: pay to start's R1 names the buyer's `amount_cents`, and nothing
   for a 100% code (€0), never a price they did not pay.
 - **No €1.99 while Choose your price is on** (`report_gate_choose_price`, read with the gate's
   own `isGatePriceEnabled`): I1, I2, R1's steps and I3 take `choosePrice` and name no price.
+- **I3 You choose the price replaces the gift**: while `email_i3_price` is on, the gift job
+  stands down (records its run, gifts nobody), so no reader hears both "we unlocked it for free"
+  and "you decide what it's worth". I3 goes 24 h to 48 h after the survey to a reader who has met
+  the price page (Mark: "1 day after completing the survey"); I4 a day after I3 went. Both need
+  Choose your price on, and stop at any unlock, EUR 0 included.
+- **U2, U3, U5 go at any price chosen, EUR 0 included**, counted from the initial unlock's payment,
+  and stop once the full report is held. Never to the E07 gift's readers or pay to start's buyers
+  (dated when they paid, before the survey). U3 names the reader's own archetype (they hold it)
+  and quotes only what their locked report shows: the intro, two rows sharp, the third fading.
 - **The I3 gift test (80/20) was left as it was** until it ended on 7 Dec 2026: its holdout never got
   I4, and I2 went to both arms. Since then every reader the gate stopped gets the gift.
 - Each email's links carry `utm_campaign` = its stage (or its existing tag for a redesign), so

@@ -97,6 +97,13 @@ export interface EmailDef {
 
 const PER_READER = "2026-11-09";
 
+/**
+ * Mark's Choose to Pay journey's five new emails (features/email-journeys, built 16 Dec 2026),
+ * each switched off until its trial is approved. Not live, so each is listed from its first send;
+ * set `live: true` the day its switch goes on.
+ */
+const CHOOSE_TO_PAY_FROM = "2026-12-16";
+
 /** The newsletter's issues are counted per reader from its release. */
 const NEWSLETTER_FROM = "2026-12-04";
 
@@ -425,6 +432,33 @@ export const EMAILS: EmailDef[] = [
     live: true,
   },
   {
+    key: "choose_your_price",
+    name: "You choose the price",
+    kind: "systemic",
+    stages: ["choose_your_price"],
+    readerFrom: CHOOSE_TO_PAY_FROM,
+    assessment: "A",
+    funnel: "gate",
+    // In place of the gift while its switch is on. A paid unlock: a €0 choice is no purchase.
+    goal: "Buy the Core Archetype",
+    goalKind: "buy_core",
+    unsub: ["choose_your_price"],
+    live: false,
+  },
+  {
+    key: "price_reminder",
+    name: "Price reminder",
+    kind: "systemic",
+    stages: ["price_reminder"],
+    readerFrom: CHOOSE_TO_PAY_FROM,
+    assessment: "A",
+    funnel: "gate",
+    goal: "Buy the Core Archetype",
+    goalKind: "buy_core",
+    unsub: ["price_reminder"],
+    live: false,
+  },
+  {
     key: "core_unlocked",
     name: "Core Archetype unlocked",
     kind: "systemic",
@@ -438,6 +472,46 @@ export const EMAILS: EmailDef[] = [
     // Its unsubscribe link carries the €1.99 receipt's campaign, which it replaced: counted here.
     unsub: ["initial_unlocked"],
     live: true,
+  },
+  {
+    key: "rest_of_your_report",
+    name: "The rest of your report",
+    kind: "systemic",
+    stages: ["rest_of_your_report"],
+    readerFrom: CHOOSE_TO_PAY_FROM,
+    assessment: "A",
+    funnel: "gate",
+    // To a reader holding the Core Archetype at any price chosen, €0 included.
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+    unsub: ["rest_of_your_report"],
+    live: false,
+  },
+  {
+    key: "chapter_teaser",
+    name: "A chapter from your full report",
+    kind: "systemic",
+    stages: ["chapter_teaser"],
+    readerFrom: CHOOSE_TO_PAY_FROM,
+    assessment: "A",
+    funnel: "gate",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+    unsub: ["chapter_teaser"],
+    live: false,
+  },
+  {
+    key: "credit_reminder",
+    name: "Your €10 credit",
+    kind: "systemic",
+    stages: ["credit_reminder"],
+    readerFrom: CHOOSE_TO_PAY_FROM,
+    assessment: "A",
+    funnel: "gate",
+    goal: "Buy the full report",
+    goalKind: "buy_full",
+    unsub: ["credit_reminder"],
+    live: false,
   },
   {
     key: "full_unlocked",
