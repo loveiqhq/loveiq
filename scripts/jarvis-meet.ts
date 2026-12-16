@@ -535,10 +535,18 @@ async function main() {
     return;
   }
   if (values.admit) await meet.autoAdmit(true);
-  say("captions: " + ((await meet.captionsOn()) ? "on" : "NOT ON"));
+  // The host may have to let it in, or accept that it takes notes, before the call page shows
+  // (16 Dec): keep trying captions every 10 s for up to 5 minutes.
+  let captions = await meet.captionsOn();
+  for (let i = 0; !captions && i < 30; i++) {
+    await sleep(10_000);
+    captions = await meet.captionsOn();
+  }
+  say("captions: " + (captions ? "on" : "NOT ON"));
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
   if (!introducedRecently(code)) {
-    await meet.chat(INTRO_CHAT);
+    // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot
+    await meet.chat(INTRO_CHAT).catch(() => say("intro chat: not sent (chat unavailable)"));
     if (voice) await speak(INTRO_SPOKEN);
     rememberIntro(code);
   }
