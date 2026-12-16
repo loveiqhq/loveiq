@@ -1,4 +1,4 @@
-import { chromium, type Page } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import { PAGE_SCRIPT } from "./page-script";
 
 /**
@@ -28,6 +28,8 @@ export interface MeetPageOptions {
   onCaptions: (blocks: CaptionBlock[], at: number) => void;
   /** A message someone typed in the Meet chat (unverified on a live call). */
   onChat?: (sender: string, text: string) => void;
+  /** Meet's own "<name> joined" notice. */
+  onJoined?: (name: string) => void;
   log: (message: string) => void;
 }
 
@@ -50,11 +52,19 @@ function launch(profileDir: string, headless = false) {
     channel: "chrome",
     headless,
     viewport: { width: 1280, height: 800 },
+    // Chrome's own sandbox on (Playwright turns it off by default, with a warning bar on screen)
+    chromiumSandbox: true,
     args: [
-      "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
+      // never --use-fake-ui-for-media-stream: it also answers screen sharing with Chrome's own test
+      // screen (a green pie with a timer), never the board; camera and mic are granted below
       "--autoplay-policy=no-user-gesture-required",
       "--disable-blink-features=AutomationControlled",
+      // Sharing: when Meet asks what to share, Chrome picks the bot's own board tab by its title
+      // instead of showing its picker (the board shows only a picture of the draft).
+      "--auto-select-tab-capture-source-by-title=Jarvis Board",
+      // no "Restore pages?" bubble after a test call was stopped
+      "--hide-crash-restore-bubble",
     ],
     ignoreDefaultArgs: ["--enable-automation", "--use-mock-keychain"],
     permissions: ["microphone", "camera"],
@@ -118,6 +128,70 @@ export async function openMeet(o: MeetPageOptions) {
     return true;
   };
   const bodyText = () => page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+  /** Drafts are drawn here: its own signed-out browser, never the bot's signed-in profile. */
+  let renderer: Browser | null = null;
+  // Meet's chat is an embedded Google Chat frame now (16 Dec): its messages are read there, every
+  // 1.5 s. What is already there in the first 6 s after the frame appears counts as history and is
+  // never answered.
+  const seenChat = new Set<string>();
+  let chatFrameAt = 0;
+  // Who joins: Meet says "<name> joined" in its live region (16 Dec); each notice is passed on once.
+  let lastLive = new Set<string>();
+  const joinWatch = setInterval(() => {
+    void page
+      .evaluate(() =>
+        [...document.querySelectorAll("[aria-live]")].map((el) =>
+          (el as HTMLElement).innerText.trim()
+        )
+      )
+      .then((texts) => {
+        const now = new Set(texts);
+        for (const s of now) {
+          const m = /^(.+?) joined$/.exec(s);
+          if (m && !lastLive.has(s)) o.onJoined?.(m[1]!);
+        }
+        lastLive = now;
+      })
+      .catch(() => {});
+  }, 1_000);
+  const chatReader = setInterval(() => {
+    const f = page.frames().find((x) => x.url().includes("chat.google.com"));
+    if (!f) return;
+    if (!chatFrameAt) chatFrameAt = Date.now();
+    const history = Date.now() - chatFrameAt < 6_000;
+    void f
+      .evaluate(() => {
+        let sender = "";
+        return [
+          ...document.querySelectorAll(
+            '[data-is-message="true"][data-message-id], [jsname="bgckF"][id*="/"]'
+          ),
+        ].flatMap((el) => {
+          if (el.getAttribute("data-is-message") === "true") {
+            const shown = (el as HTMLElement).innerText.trim();
+            sender = shown === "You" ? "You" : (el.getAttribute("data-name") ?? shown);
+            return [];
+          }
+          return [
+            {
+              id: el.id.split("/")[0] ?? el.id,
+              sender,
+              text: (el as HTMLElement).innerText.trim(),
+            },
+          ];
+        });
+      })
+      .then((items) => {
+        for (const m of items) {
+          if (!m.text || seenChat.has(m.id)) continue;
+          seenChat.add(m.id);
+          if (!history) o.onChat?.(m.sender, m.text);
+        }
+      })
+      .catch(() => {});
+  }, 1_500);
+  /** The tab Meet shares: it only ever shows a picture of the draft. */
+  let boardTab: Page | null = null;
   return {
     page,
     url: () => page.url(),
@@ -129,7 +203,15 @@ export async function openMeet(o: MeetPageOptions) {
       });
       const deadline = Date.now() + waitMs;
       let asked = false;
+      let askedAt = 0;
       while (Date.now() < deadline) {
+        // still on the join page 20 s after asking, a join button on screen: a tip covered it (16 Dec)
+        if (
+          asked &&
+          Date.now() - askedAt > 20_000 &&
+          (await isVisible('button:has-text("Join here too"), button:has-text("Join now")'))
+        )
+          asked = false;
         if (await isVisible('[aria-label="Leave call"]')) {
           await clickIfVisible('button:has-text("Got it")');
           return "joined";
@@ -154,6 +236,7 @@ export async function openMeet(o: MeetPageOptions) {
             await clickIfVisible('button:has-text("Other ways to join")');
             await page.waitForTimeout(700);
           }
+          await clickIfVisible('button:has-text("Got it")');
           const hereTooAt = await page
             .evaluate(() =>
               [...document.querySelectorAll<HTMLElement>('button,[role="button"]')].findIndex(
@@ -174,6 +257,7 @@ export async function openMeet(o: MeetPageOptions) {
               .catch(() => false));
           if (hereToo) {
             asked = true;
+            askedAt = Date.now();
             o.log("joining as a second device");
             await page.waitForTimeout(1_000);
             continue;
@@ -190,6 +274,7 @@ export async function openMeet(o: MeetPageOptions) {
           if (await join.isVisible().catch(() => false)) {
             await join.click({ timeout: 3_000 }).catch(() => {});
             asked = true;
+            askedAt = Date.now();
             o.log("asked to join; waiting to be let in");
           }
         }
@@ -242,6 +327,14 @@ export async function openMeet(o: MeetPageOptions) {
           )
           .catch(() => [] as string[]);
       for (let attempt = 0; attempt < 6; attempt++) {
+        // Gemini notes on: Meet holds every joiner on "This video call is being transcribed. Gemini
+        // is taking notes." until they click Join now (16 Dec); the call page sits behind it.
+        if (
+          await clickIfVisible(
+            ':is([role="dialog"], [role="alertdialog"]):has-text("taking notes") button:has-text("Join now"), :is([role="dialog"], [role="alertdialog"]):has-text("transcribed") button:has-text("Join now")'
+          )
+        )
+          o.log("accepted Meet's transcription notice (Gemini notes)");
         if (await shown()) return true;
         const on = (await labels()).find((l) => /turn on captions|show captions/i.test(l));
         if (on)
@@ -264,12 +357,71 @@ export async function openMeet(o: MeetPageOptions) {
 
     /** Post a message in the meeting chat (everyone on the call sees it). */
     async chat(text: string): Promise<void> {
-      const box = page.locator('textarea[aria-label*="Send a message"]').first();
-      if (!(await box.isVisible().catch(() => false))) {
+      // Meet's chat is an embedded Google Chat frame now (16 Dec): its box is a contenteditable
+      // textbox in a chat.google.com frame. The old in-page box stays as the fallback.
+      const chatFrame = () => page.frames().find((f) => f.url().includes("chat.google.com"));
+      const boxIn = (f: NonNullable<ReturnType<typeof chatFrame>>) =>
+        f.locator('[role="textbox"][contenteditable="true"]').first();
+      let frame = chatFrame();
+      if (
+        !frame ||
+        !(await boxIn(frame)
+          .isVisible()
+          .catch(() => false))
+      ) {
         await clickIfVisible('[aria-label^="Chat with everyone"]');
-        await box.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+        for (let i = 0; i < 12; i++) {
+          await page.waitForTimeout(500);
+          frame = chatFrame();
+          if (
+            frame &&
+            (await boxIn(frame)
+              .isVisible()
+              .catch(() => false))
+          )
+            break;
+        }
       }
-      await box.fill(text);
+      const box = frame
+        ? boxIn(frame)
+        : page
+            .locator(
+              'textarea[aria-label*="message" i], [contenteditable="true"][aria-label*="message" i]'
+            )
+            .first();
+      if (!(await box.isVisible().catch(() => false))) {
+        // e.g. the host turned off "Let participants send messages" (16 Dec): say why, fast
+        const panel = await page
+          .evaluate(() =>
+            (document.querySelector("aside")?.textContent ?? "").replace(/\s+/g, " ").slice(0, 160)
+          )
+          .catch(() => "");
+        const inputs = await page
+          .evaluate(() =>
+            [
+              ...document.querySelectorAll(
+                'textarea, [contenteditable="true"], [role="textbox"], input[type="text"]'
+              ),
+            ]
+              .map(
+                (el) =>
+                  el.tagName +
+                  "|" +
+                  (el.getAttribute("aria-label") ?? "") +
+                  "|" +
+                  (el.getAttribute("placeholder") ?? "") +
+                  "|in:" +
+                  (el.closest("[aria-label]")?.getAttribute("aria-label") ?? "")
+              )
+              .join(" ;; ")
+          )
+          .catch(() => "");
+        throw new Error(
+          "chat box not found" + (panel ? ": " + panel : "") + " | inputs: " + inputs
+        );
+      }
+      await box.click({ timeout: 3_000 }).catch(() => {});
+      await box.fill(text, { timeout: 5_000 });
       await box.press("Enter");
     },
 
@@ -295,6 +447,121 @@ export async function openMeet(o: MeetPageOptions) {
         ] as const)
         .catch(() => {});
     },
+    /**
+     * Put a page on the board, the tab Meet shares (Chrome picks it by its title, "Jarvis Board"):
+     * the page is drawn in the separate signed-out renderer and only its picture goes on the board,
+     * so nothing a model wrote ever runs in the bot's signed-in profile. Meet stays in front.
+     */
+    async board(html: string): Promise<void> {
+      // A draft is model output, and the model reads records anyone could have written into: it is
+      // drawn in a separate signed-out browser with scripts off and the network shut except Google
+      // Fonts, so a page can neither run code nor reach the bot's Google session.
+      renderer ??= await chromium.launch({
+        channel: "chrome",
+        headless: true,
+        chromiumSandbox: true,
+      });
+      const ctx = await renderer.newContext({
+        viewport: { width: 1280, height: 720 },
+        javaScriptEnabled: false,
+      });
+      try {
+        await ctx.route("**/*", (route) =>
+          /^(data:|about:|https:\/\/fonts\.(googleapis|gstatic)\.com\/)/.test(route.request().url())
+            ? route.continue()
+            : route.abort()
+        );
+        const tab = await ctx.newPage();
+        await tab.setContent(html, { waitUntil: "load", timeout: 15_000 }).catch(() => {});
+        await tab.waitForTimeout(300);
+        const png = (await tab.screenshot({ type: "png" })).toString("base64");
+        boardTab ??= await page.context().newPage();
+        await boardTab.setViewportSize({ width: 1280, height: 720 });
+        await boardTab.setContent(
+          // eslint-disable-next-line no-secrets/no-secrets -- page markup, not a secret
+          `<!doctype html><html><head><title>Jarvis Board</title></head><body style="margin:0;background:#fff"><img alt="" style="display:block;width:1280px;height:720px" src="data:image/png;base64,${png}"></body></html>`
+        );
+      } finally {
+        await ctx.close().catch(() => {});
+        await page.bringToFront().catch(() => {});
+      }
+    },
+    /** True while Meet shows the bot presenting. */
+    async presenting(): Promise<boolean> {
+      if (await isVisible('[aria-label^="Stop presenting"], [aria-label^="Stop sharing"]'))
+        return true;
+      return /you(?:'re| are) presenting/i.test(await bodyText());
+    },
+    /** Share the board in the call; true once Meet shows it presenting. */
+    async present(): Promise<boolean> {
+      const share =
+        '[aria-label="Share screen"], [aria-label^="Share screen"], [aria-label^="Present now"], button:has-text("Share screen"), button:has-text("Present now")';
+      await clickIfVisible('button:has-text("Got it")');
+      if (!(await clickIfVisible(share))) {
+        const labels = await page
+          .evaluate(() =>
+            [...document.querySelectorAll('button,[role="button"]')]
+              .map((b) => b.getAttribute("aria-label") ?? "")
+              .filter((l) => /present|share/i.test(l))
+          )
+          .catch(() => [] as string[]);
+        o.log("present: no share button; buttons: " + labels.join(" | "));
+        return false;
+      }
+      const failed =
+        ':is([role="dialog"], [role="alertdialog"]):has-text("share your screen") button:has-text("OK")';
+      let retried = false;
+      for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(500);
+        // a share that failed to start ("Can't share your screen", 15 Dec): closed, tried once more
+        if (!retried && (await clickIfVisible(failed))) {
+          retried = true;
+          await page.waitForTimeout(500);
+          await clickIfVisible(share);
+          continue;
+        }
+        // an older Meet asks what to present first
+        await clickIfVisible(
+          '[role="menuitem"]:has-text("A tab"), [role="menuitem"]:has-text("Your entire screen"), [role="menuitem"]:has-text("A window")'
+        );
+        await clickIfVisible('button:has-text("Share screen")');
+        if (await this.presenting()) {
+          // Meet moves the call into picture-in-picture while sharing; the captions it listens to
+          // stay in this tab only if the call comes back here.
+          for (let j = 0; j < 6; j++) {
+            if (
+              await clickIfVisible(
+                ':is(button, a, [role="button"]):has-text("Bring the call back here")'
+              )
+            )
+              break;
+            await page.waitForTimeout(500);
+          }
+          await page.bringToFront().catch(() => {});
+          return true;
+        }
+      }
+      await clickIfVisible(failed);
+      o.log(
+        "present: Meet did not show it presenting; page: " +
+          (await bodyText()).slice(0, 200).replace(/\s+/g, " ")
+      );
+      return false;
+    },
+    /** Stop sharing; true once Meet no longer shows it presenting. A Meet tip ("Got it") over the
+     *  button is closed first: one hid it in the 15 Dec test. */
+    async stopPresenting(): Promise<boolean> {
+      for (let i = 0; i < 3; i++) {
+        await clickIfVisible('button:has-text("Got it")');
+        await clickIfVisible(
+          '[aria-label^="Stop presenting"], button:has-text("Stop presenting"), [aria-label^="Stop sharing"], button:has-text("Stop sharing")'
+        );
+        await page.waitForTimeout(700);
+        if (!(await this.presenting())) return true;
+      }
+      o.log("stop presenting: Meet still shows it presenting");
+      return false;
+    },
     /** For test calls the bot hosts: let in whoever knocks. */
     async autoAdmit(on: boolean): Promise<void> {
       await page
@@ -318,7 +585,14 @@ export async function openMeet(o: MeetPageOptions) {
     async screen(): Promise<string | null> {
       return page
         .evaluate(() => {
-          if (!/presenting|presentation/i.test(document.body?.innerText ?? "")) return null;
+          // Meet's own label ("Marcus (Presenting)", "Marcus is presenting"), outside the captions:
+          // someone saying "presenting" must never send a camera tile anywhere (15 Dec)
+          const caps = document.querySelector(
+            '[role="region"][aria-label*="aption"]'
+          ) as HTMLElement | null;
+          const all = document.body?.innerText ?? "";
+          const ui = caps?.innerText ? all.replace(caps.innerText, "") : all;
+          if (!/\(\s*(?:you,)?\s*presenting\b|\bis presenting\b/i.test(ui)) return null;
           const v = [...document.querySelectorAll("video")]
             .filter((x) => x.videoWidth > 0 && !x.paused)
             .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
@@ -330,6 +604,29 @@ export async function openMeet(o: MeetPageOptions) {
           c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
           return c.toDataURL("image/jpeg", 0.7).split(",")[1] ?? null;
         })
+        .catch(() => null);
+    },
+    /** One participant's camera picture, found by the name on their tile (base64 JPEG, at most 640
+     *  wide), or null when the camera is off. Only to greet someone who just joined. */
+    async tile(name: string): Promise<string | null> {
+      return page
+        .evaluate((who) => {
+          const tiles = [...document.querySelectorAll("[data-participant-id]")].filter((el) => {
+            const t = (el as HTMLElement).innerText || "";
+            return t.includes(who) && !/presentation|presenting/i.test(t);
+          });
+          for (const t of tiles) {
+            const v = [...t.querySelectorAll("video")].find((x) => x.videoWidth > 0 && !x.paused);
+            if (!v) continue;
+            const scale = Math.min(1, 640 / v.videoWidth);
+            const c = document.createElement("canvas");
+            c.width = Math.round(v.videoWidth * scale);
+            c.height = Math.round(v.videoHeight * scale);
+            c.getContext("2d")?.drawImage(v, 0, 0, c.width, c.height);
+            return c.toDataURL("image/jpeg", 0.7).split(",")[1] ?? null;
+          }
+          return null;
+        }, name)
         .catch(() => null);
     },
     /** Meet's notice when people from outside the organization join (unverified live). */
@@ -368,7 +665,24 @@ export async function openMeet(o: MeetPageOptions) {
     async leave(): Promise<void> {
       await clickIfVisible('[aria-label="Leave call"]');
     },
+    /** Open Meet's chat panel, so its Google Chat frame loads and its messages can be read. */
+    async openChat(): Promise<void> {
+      const f = page.frames().find((x) => x.url().includes("chat.google.com"));
+      if (
+        f &&
+        (await f
+          .locator('[role="textbox"][contenteditable="true"]')
+          .first()
+          .isVisible()
+          .catch(() => false))
+      )
+        return;
+      await clickIfVisible('[aria-label^="Chat with everyone"]');
+    },
     async close(): Promise<void> {
+      clearInterval(chatReader);
+      clearInterval(joinWatch);
+      await renderer?.close().catch(() => {});
       await context.close().catch(() => {});
     },
   };

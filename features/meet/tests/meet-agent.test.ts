@@ -195,9 +195,35 @@ describe("meet agent: answers when its name is said", () => {
     expect(h.answerer.ask).not.toHaveBeenCalled();
     h.caption("b3", "Mark", "Jarvis resume");
     await h.advance(1500);
+    // asked again, so it reaches the captions as speech does, a few words at a time (a block that
+    // arrives whole with words already heard is Meet re-showing old text)
+    h.caption("b4", "Mark", "Jarvis, how many");
+    await h.advance(300);
     h.caption("b4", "Mark", "Jarvis, how many reports did we sell?");
     await h.advance(1500);
     expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not answer again when Meet redraws its captions under new ids (15 Dec)", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    // someone starts presenting: the caption box comes back, the same words under a new id
+    h.caption("b2", "Mark", "Jarvis, how many reports did we sell?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("hears one question redrawn mid-sentence once, whole", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, how many reports");
+    await h.advance(200);
+    h.caption("b2", "Mark", "Jarvis, how many reports did we sell last month?");
+    await h.advance(1500);
+    expect(h.answerer.ask).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(h.answerer.ask.mock.calls[0])).toContain("did we sell last month");
+    expect(JSON.stringify(h.answerer.ask.mock.calls[0])).not.toMatch(/reports,? jarvis/i);
   });
 
   it("leaves the call when asked", async () => {

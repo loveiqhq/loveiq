@@ -22,7 +22,14 @@
  * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -41,6 +48,8 @@ import {
   INTRO_SPOKEN,
   answerSystemPrompt,
   reviewerSystemPrompt,
+  thinkerSystemPrompt,
+  READ_TOOLS,
 } from "@features/meet/server/prompts";
 import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
@@ -53,7 +62,18 @@ const BRAIN_URL = "https://www.loveiq.org/api/mcp";
 const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
-const CACHED = [FILLER, "Yes?", "Sure, I'll put it in the chat."];
+const CACHED = [
+  FILLER,
+  "Yes?",
+  "Sure, I'll put it in the chat.",
+  "Hi!",
+  "What can I do for you?",
+  "On it.",
+  "Give me a minute.",
+  "Done.",
+  "May I share my screen?",
+  "Let me look into that.",
+];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -194,6 +214,8 @@ async function main() {
       outsiders: { type: "boolean", default: false },
       "ends-at": { type: "string" },
       "write-back": { type: "boolean", default: false },
+      "no-share": { type: "boolean", default: false },
+      "no-drafts": { type: "boolean", default: false },
     },
   });
   const url = positionals[0] ?? "";
@@ -270,6 +292,7 @@ async function main() {
   };
   let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
   let onChat: (sender: string, text: string) => void = () => {};
+  let onJoined: (name: string) => void = () => {};
   const meet = await openMeet({
     url,
     botName: values.name,
@@ -278,8 +301,15 @@ async function main() {
     headless: values.headless,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
+    onJoined: (n) => onJoined(n),
     log: say,
   });
+  // Live tests: while ~/.config/jarvis-meet/debug-shots exists, keep a picture of the bot's own Meet
+  // page in LOG_DIR/live.png, every 10 s. Off unless that file is there.
+  setInterval(() => {
+    if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
+      void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
+  }, 10_000).unref();
   const speak = async (sentence: string) => {
     const hit = cache.get(sentence);
     if (hit) {
@@ -307,10 +337,77 @@ async function main() {
     const seen = new Map<string, string>();
     onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
     await sleep(3_000);
+    // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
+    // [wait:words] (until someone else's caption has them, up to 3 min) [shot:name] [sleep:seconds]
     for (const line of values
       .say!.split("|")
       .map((s) => s.trim())
       .filter(Boolean)) {
+      const step = /^\[(\w[\w-]*)(?::(.*))?\]$/.exec(line);
+      if (step) {
+        const [, kind, arg = ""] = step;
+        if (kind === "present") {
+          await meet.board(readFileSync(arg, "utf8"));
+          const ok = await meet.present();
+          if (!ok)
+            await meet.page
+              .screenshot({ path: join(LOG_DIR, "selftest-page-present-failed.png") })
+              .catch(() => {});
+          say("speaker presenting: " + ok);
+        } else if (kind === "stop-present") {
+          say("speaker stopped presenting: " + (await meet.stopPresenting()));
+        } else if (kind === "wait") {
+          const want = new RegExp(arg, "i");
+          const until = Date.now() + 180_000;
+          let hit = false;
+          // across caption lines: Meet can split one sentence over two
+          const others = () =>
+            [...seen.values()]
+              .filter((l) => !/^(You|Test Speaker)\b/.test(l))
+              .map((l) => l.replace(/^[^:]*:\s*/, ""))
+              .join(" ");
+          while (Date.now() < until && !(hit = want.test(others()))) await sleep(500);
+          say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
+        } else if (kind === "shot") {
+          // what this participant sees: the whole page, and the shared screen alone when someone presents
+          await meet.page
+            .screenshot({ path: join(LOG_DIR, `selftest-page-${arg}.png`) })
+            .catch(() => {});
+          const self = await meet.presenting();
+          const jpg = self ? null : await meet.screen();
+          if (jpg) {
+            const file = join(LOG_DIR, `selftest-shot-${arg}.jpg`);
+            writeFileSync(file, Buffer.from(jpg, "base64"));
+            // A broken share sends Chrome's own test screen, a green pie on green (15 Dec): it never
+            // counts as the board.
+            const green = await meet.page.evaluate(() => {
+              const v = [...document.querySelectorAll("video")]
+                .filter((x) => x.videoWidth > 0 && !x.paused)
+                .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+              if (!v) return 0;
+              const c = document.createElement("canvas");
+              c.width = 64;
+              c.height = 36;
+              const g = c.getContext("2d")!;
+              g.drawImage(v, 0, 0, 64, 36);
+              const d = g.getImageData(0, 0, 64, 36).data;
+              let n = 0;
+              for (let i = 0; i < d.length; i += 4)
+                if (d[i + 1]! > 120 && d[i]! < 110 && d[i + 2]! < 110) n++;
+              return n / (d.length / 4);
+            });
+            say(
+              green > 0.3
+                ? `shot: Chrome's test screen, not the board (${file})`
+                : "shot saved: " + file
+            );
+          } else
+            say(
+              self ? "shot: the test speaker is presenting itself" : "shot: nobody is presenting"
+            );
+        } else if (kind === "sleep") await sleep(Number(arg) * 1_000);
+        continue;
+      }
       say("saying: " + line);
       await speak(line);
       while ((await meet.queuedSeconds()) > 0) await sleep(200);
@@ -341,9 +438,47 @@ async function main() {
     model: values["deep-model"],
     effort: "medium",
   });
+  // The thinker (opinions, explanations, a shared screen) and the drafter (pages to show) read
+  // the brain through its MCP server, read-only tools only; the token stays in 0600 files.
+  const mcpConfig = join(DIR, "mcp-brain.json");
+  writeFileSync(
+    mcpConfig,
+    JSON.stringify({
+      mcpServers: {
+        brain: {
+          type: "http",
+          url: BRAIN_URL,
+          headers: { Authorization: `Bearer ${secret("brain-token")}` },
+        },
+      },
+    }),
+    { mode: 0o600 }
+  );
+  chmodSync(mcpConfig, 0o600);
+  const allowedTools = READ_TOOLS.map((t) => `mcp__brain__${t}`);
+  const thinker = createClaudeSession({
+    systemPrompt: thinkerSystemPrompt(today),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+    mcpConfig,
+    allowedTools,
+    timeoutMs: 120_000,
+  });
+  const drafter = createClaudeSession({
+    systemPrompt: thinkerSystemPrompt(today),
+    env,
+    model: values["deep-model"],
+    effort: "medium",
+    mcpConfig,
+    allowedTools,
+    timeoutMs: 240_000,
+  });
   answerer.warm();
   checker.warm();
   deep.warm();
+  thinker.warm();
+  drafter.warm();
   const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
   const brief = buildBrief(brain, today, values.topic).catch(() => "");
   if (voice)
@@ -363,19 +498,29 @@ async function main() {
         return meet.leave();
       },
       show: (s, c) => meet.show(s, c),
+      board: (html) => meet.board(html),
+      present: () => meet.present(),
+      stopPresenting: () => meet.stopPresenting(),
       raiseHand: (up) => meet.raiseHand(up),
       react: (e) => meet.react(e),
       isMuted: () => meet.isMuted(),
       hasOutsiders: values.outsiders ? async () => true : () => meet.hasOutsiders(),
       screen: () => meet.screen(),
+      tile: (n) => meet.tile(n),
     },
     brain,
     answerer,
     checker,
     deep,
+    thinker,
+    drafter,
+    share: !values["no-share"],
+    drafts: !values["no-drafts"],
     mode,
     names: ["jarvis"],
-    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
+    debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
+    // "Admin LoveIQ": the bot's Google account (teamwork@), as Meet names it in join notices
+    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, ""), "Admin LoveIQ"],
     voice,
     log,
     endsAt,
@@ -386,6 +531,7 @@ async function main() {
   });
   onCaptions = (b, at) => agent.onCaptions(b, at);
   onChat = (s, t) => agent.onChat(s, t);
+  onJoined = (n) => agent.onJoined(n, Date.now());
 
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
@@ -393,16 +539,30 @@ async function main() {
     answerer.close();
     checker.close();
     deep.close();
+    thinker.close();
+    drafter.close();
     await meet.close();
     // 2 = not let in: the runner does not knock again
     process.exitCode = 2;
     return;
   }
   if (values.admit) await meet.autoAdmit(true);
-  say("captions: " + ((await meet.captionsOn()) ? "on" : "NOT ON"));
+  // The host may have to let it in, or accept that it takes notes, before the call page shows
+  // (16 Dec): keep trying captions every 10 s for up to 5 minutes.
+  let captions = await meet.captionsOn();
+  for (let i = 0; !captions && i < 30; i++) {
+    await sleep(10_000);
+    captions = await meet.captionsOn();
+  }
+  say("captions: " + (captions ? "on" : "NOT ON"));
+  // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
+  await meet.openChat().catch(() => {});
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
   if (!introducedRecently(code)) {
-    await meet.chat(INTRO_CHAT);
+    // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot
+    await meet
+      .chat(INTRO_CHAT)
+      .catch((err) => say("intro chat: not sent: " + String(err).slice(0, 200)));
     if (voice) await speak(INTRO_SPOKEN);
     rememberIntro(code);
   }
@@ -449,6 +609,8 @@ async function main() {
     answerer.close();
     checker.close();
     deep.close();
+    thinker.close();
+    drafter.close();
     await meet.leave();
     await meet.close();
     log({ type: "end", why, utterances: agent.history().length });

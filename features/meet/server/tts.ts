@@ -19,6 +19,8 @@ export async function* speechStream(text: string, o: VoiceOptions): AsyncGenerat
   const res = await f(`${API}/text-to-speech/${o.voiceId}/stream?output_format=pcm_24000`, {
     method: "POST",
     headers: { "xi-api-key": o.apiKey, "content-type": "application/json" },
+    // no speed setting: slowing the voice down here made it choppy and robotic (16 Dec); the
+    // calmer pace comes from how Jarvis phrases things
     body: JSON.stringify({ text, model_id: o.model ?? "eleven_flash_v2_5" }),
   });
   if (!res.ok || !res.body) throw new Error(`ElevenLabs text to speech: HTTP ${res.status}`);

@@ -38,7 +38,7 @@ function Switch({ on, onChange }: { on: boolean | null; onChange: (next: boolean
     setError(null);
     try {
       const res = await fetch("/api/admin/system-flags", {
-        method: "POST",
+        method: "PATCH",
         headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() ?? "" },
         body: JSON.stringify({ key: "meet_bot", enabled: !on }),
       });

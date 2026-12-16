@@ -20,6 +20,9 @@ import {
   parseCheck,
   parseSort,
   sortPrompt,
+  draftPrompt,
+  parseDraft,
+  type Draft,
 } from "./prompts";
 import { createSentenceSplitter } from "./speech";
 import { createTranscript, type Utterance } from "./transcript";
@@ -55,8 +58,16 @@ export interface MeetIO {
   hasOutsiders?(): Promise<boolean>;
   /** A picture of what someone is sharing (base64 JPEG), or null when nobody shares. */
   screen?(): Promise<string | null>;
+  /** One participant's camera picture, found by their name (base64 JPEG), or null. */
+  tile?(name: string): Promise<string | null>;
   /** True when the host has muted it. */
   isMuted?(): Promise<boolean>;
+  /** Put a page on the bot's own board, the tab it shares. */
+  board?(html: string): Promise<void>;
+  /** Share the board in the call; true once Meet shows it presenting. */
+  present?(): Promise<boolean>;
+  /** True once Meet no longer shows it presenting. */
+  stopPresenting?(): Promise<boolean | void>;
   /** What the bot's video tile shows, when it has one. */
   show?(
     state: "listening" | "thinking" | "speaking" | "paused",
@@ -77,11 +88,21 @@ export interface AgentOptions {
   checker?: Asker;
   /** Strong reviewer: second opinion on corrections, and challenges to proposals. */
   deep?: Asker;
+  /** The stronger model with the brain's read-only tools: opinions, explanations, the shared screen. */
+  thinker?: Asker;
+  /** Drafts to show on its own screen (a separate session, so a draft never holds up an answer). */
+  drafter?: Asker;
+  /** False: never share its screen (drafts are described in the chat instead). */
+  share?: boolean;
+  /** Offer a draft, unasked, when the team talks through a design idea (correct mode only). */
+  drafts?: boolean;
   mode: Mode;
   /** Names it answers to, lowercase. */
   names: string[];
   /** Caption labels of the bot itself ("You" in Meet's English UI). */
   selfLabels: string[];
+  /** Live tests: log every line heard from others (debug mode only). */
+  debug?: boolean;
   /** False: never speak, answer in the chat. */
   voice?: boolean;
   settleMs?: number;
@@ -174,6 +195,46 @@ const COMPANY =
 /** A question about what is on the shared screen. */
 const SCREEN =
   /\b(screen|slide|deck|chart|graph|on this page|what (?:we|you) see|shared|sharing|look at (?:this|that))\b/i;
+/** Small talk or a question about Jarvis itself: answered without the brain. */
+const SMALL_TALK =
+  /^(?:hey|hi|hello|good (?:morning|afternoon|evening)|how are you|how'?s it going|how are things|how do you feel|who are you|what are you|what(?:'s| is) your name|what can you do|what do you do|are you (?:real|human|a (?:real )?(?:person|human|robot|bot)|an? ai|alive|listening|there|awake)|tell (?:me|us) (?:a|another|some) jokes?|(?:make|crack|tell) (?:us |me )?(?:a |another )?joke|say something funny|make (?:us|me) laugh|nice to (?:meet|have) you|thank(?:s| you)|welcome|introduce yourself|can you hear (?:me|us))\b/i;
+const isSmallTalk = (request: string) =>
+  SMALL_TALK.test(request.trim()) &&
+  request.trim().split(/\s+/).length <= 12 &&
+  !NUMBER_QUESTION.test(request);
+/** "What do you think", "should we": a view with reasons, from the thinker. */
+const OPINION =
+  /\b(what do you think|what'?s your (?:take|view|opinion|gut)|your (?:opinion|view|take|thoughts)|thoughts on|do you (?:think|agree|like|prefer|recommend)|should (?:we|i|they)|shouldn'?t (?:we|i)|would you|is (?:it|this|that) (?:a good|worth|better|smart|wise)|pros and cons|why (?:should|shouldn'?t|would|wouldn'?t|not|did you)|which (?:one |option )?(?:is better|would you|do you)|how does (?:it|this|that) look|does (?:it|this|that) look|is (?:it|this|that) (?:good|ok|okay|right|clear))\b/i;
+/** "Explain", "walk us through": a fuller spoken answer. */
+const LONG =
+  /\b(explain|walk (?:me|us) through|in detail|elaborate|go deeper|dig deeper|take your time|tell (?:me|us) (?:more|everything)|step by step|the (?:full|whole) (?:story|picture)|break (?:it|this|that) down|deep dive|teach (?:me|us))\b/i;
+/** Words about how something looks: with someone presenting, a picture of the screen goes along. */
+const VISUAL =
+  /\b(design|layout|looks?|colou?rs?|fonts?|button|carousel|slider|banner|header|footer|hero|page|screen|section|cards?|modal|pop-?up|form|checkout|landing|logo|icon|image|copy|headline|spacing|ui|ux|mobile|desktop|flow|chart|graph|table|dashboard|prototype)\b/i;
+const DEICTIC = /\b(this|that|these|those|here)\b/i;
+/** "Draft a simpler checkout", "show us the funnel": a draft for its own screen. */
+const DRAFT_REQUEST =
+  /\b(?:draft|mock ?(?:it )?up|sketch|wireframe|prototype|visuali[sz]e|design (?:it|that|this|one|a|an|the|me|us)|(?:build|make|create|put together) (?:a |an |the |me |us )?(?:quick |rough |first )?(?:draft|mock-?up|version|prototype|page|screen|layout|design|chart|board))\b|\b(?:show (?:us|me) (?:what you mean|how|a|an|the|it|that|this)|share (?:your|the) screen|put (?:it|that|this) on (?:the |your )?screen|can (?:you|we) see (?:it|that|this|what you mean))\b/i;
+/** The request already asks to see it: that is the permission to share. */
+const SHOW_NOW =
+  /\b(?:show (?:us|me|it|that)|share (?:your|the) screen|put (?:it|that|this) on (?:the |your )?screen|present (?:it|that))\b/i;
+const SHARE_OK =
+  /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|go for it|please|please do|do it|of course|absolutely|share it|show (?:us|me|it)|let'?s see(?: it)?|why not)\b/i;
+const SHARE_NO = /^(?:no|nope|not now|not yet|later|don'?t|skip it|no thanks)\b/i;
+const STOP_SHARE =
+  /\b(?:stop (?:sharing|presenting|showing|the share)|(?:close|hide|take down) (?:it|that|the (?:screen|share|draft))|we'?re done with (?:it|that|the draft))\b/i;
+/** A change to the draft on screen, said without the name ("make the button bigger"). */
+const CHANGE_START =
+  /^(?:make|change|move|add|remove|drop|swap|try|use|put|replace|rename|switch|can you|could you)\b/i;
+/** Talk that sounds like a design idea, for an unasked draft. */
+const DESIGN_IDEA =
+  /\b(?:we could|what if|how about|let'?s|maybe|idea|instead|redesign|new version|different|i'?d like|imagine|it should|it would be (?:nice|cool|better))\b/i;
+const THINK_FILLER = "Let me look into that.";
+const MAX_DRAFT_OFFERS = 2;
+const SHARING_IDLE_MS = 5 * 60_000;
+const SHARING_FOLLOW_MS = 90_000;
+/** How often it checks for guests while a draft is on screen or offered. */
+const GUEST_CHECK_MS = 5_000;
 /** Words in an answer that say it is unsure. */
 const HEDGE = /\b(not sure|couldn'?t find|no record|don'?t know|I think)\b/i;
 /** The same words, ignoring case and punctuation. */
@@ -239,6 +300,35 @@ function sentencesOf(text: string): string[] {
   return rest ? [...out, rest] : out;
 }
 
+/** A short, warm hello by first name, like a colleague; the time of day picks the opener. */
+export function hello(names: string[], hour: number, n = 0): string {
+  const firsts = names.map((x) => x.trim().split(/\s+/)[0]!);
+  const who =
+    firsts.length === 1
+      ? firsts[0]!
+      : `${firsts.slice(0, -1).join(", ")} and ${firsts[firsts.length - 1]}`;
+  const opener = hour < 12 ? "Morning" : hour < 18 ? "Hi" : "Evening";
+  if (firsts.length > 1) return `${opener}, ${who}! Good to see you.`;
+  const lines = [
+    `${opener}, ${who}! How's your day going?`,
+    `Hey ${who}, good to see you.`,
+    `${opener}, ${who}! Welcome in.`,
+  ];
+  return lines[n % lines.length]!;
+}
+
+/** A hello for someone who just joined, with their camera picture: kind, short, never personal. */
+export function greetingPrompt(name: string): string {
+  const first = name.trim().split(/\s+/)[0]!;
+  return [
+    `GREETING. ${first} just joined the call; the picture is their camera.`,
+    `Say one short, warm hello to ${first} by first name, like a friendly colleague: spoken, at most 20 words.`,
+    "If something in their background or setting is nice to notice, or they clearly have a new look, add one light, kind remark about it.",
+    "Never comment on their body, face, weight, age, health or anything that could embarrass them, and nothing negative.",
+    "If nothing stands out, just greet them and ask how their day is going. Reply with the spoken line only.",
+  ].join("\n");
+}
+
 export function createAgent(o: AgentOptions) {
   const now = o.now ?? Date.now;
   const today = o.today ?? (() => new Date().toISOString().slice(0, 10));
@@ -246,6 +336,10 @@ export function createAgent(o: AgentOptions) {
   const transcript = createTranscript({ settleMs: o.settleMs ?? 900, questionSettleMs: 450 });
   const policy = createPolicy({ mode: o.mode });
   const lastText = new Map<string, string>();
+  /** Who just joined (Meet's own notice): greeted together at the next pause, each once a call. */
+  const arrivals: { name: string; at: number }[] = [];
+  const greeted = new Set<string>();
+  let greetings = 0;
   /** The search started while someone is still asking; "earlier" holds the last one that came back. */
   type Prefetch = {
     at: number;
@@ -296,6 +390,16 @@ export function createAgent(o: AgentOptions) {
       return (named && shared >= 1) || shared >= 3;
     });
   };
+  /** A draft waiting for "yes" before it is shared, and the one on screen. */
+  let pendingShare: { draft: Draft; until: number } | null = null;
+  let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
+  let stoppingShare = false;
+  let lastGuestCheckAt = -Infinity;
+  let drafting = false;
+  let draftsOffered = 0;
+  const ideaLines: number[] = [];
+  /** What people typed in the chat, so the models read it with what was said. */
+  const chatLines: { speaker: string; text: string }[] = [];
   /** Background number checks, waited for by idle(). */
   const checks = new Set<Promise<void>>();
   const background = (p: Promise<void>) => {
@@ -334,11 +438,13 @@ export function createAgent(o: AgentOptions) {
   const later = (job: () => Promise<unknown>) => {
     work = work.then(job).catch((err: unknown) => log({ type: "error", error: String(err) }));
   };
-  const recent = () =>
-    transcript
+  const recent = () => [
+    ...transcript
       .history()
       .slice(-12)
-      .map((u) => ({ speaker: isSelf(u.speaker) ? "Jarvis" : u.speaker, text: u.text }));
+      .map((u) => ({ speaker: isSelf(u.speaker) ? "Jarvis" : u.speaker, text: u.text })),
+    ...chatLines.slice(-4).map((c) => ({ speaker: c.speaker + " (in the chat)", text: c.text })),
+  ];
 
   async function search(q: string): Promise<BrainSource[]> {
     return o.brain.search(q).catch((err: unknown) => {
@@ -385,6 +491,51 @@ export function createAgent(o: AgentOptions) {
     return all;
   }
 
+  /** Greet who just joined, like a colleague: correct mode only, never over talk, never with guests. */
+  const greetArrivals = async (t: number) => {
+    if (paused || policy.mode() !== "correct" || !voiced()) {
+      arrivals.length = 0;
+      return;
+    }
+    if (transcript.live().some((l) => !isSelf(l.speaker) && t - l.changedAt < 1_500)) return;
+    if ((await o.io.speakingFor()) > 0) return;
+    const names = [...new Set(arrivals.map((a) => a.name))].filter(
+      (n) => !greeted.has(n.toLowerCase())
+    );
+    arrivals.length = 0;
+    if (names.length === 0) return;
+    // fail closed: no names said out loud while someone from outside the team may be listening
+    if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
+    names.forEach((n) => greeted.add(n.toLowerCase()));
+    const plain = hello(names, new Date(now()).getHours(), greetings++);
+    later(async () => {
+      // a guest may join, or Jarvis be paused or switched, while this runs: check again, fail closed
+      const stillOk = async () =>
+        !paused &&
+        !gone &&
+        policy.mode() === "correct" &&
+        voiced() &&
+        !(o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true)));
+      if (!(await stillOk())) return;
+      // one person: a glance at their camera, for a kind word about their setting (Eman, 16 Dec)
+      const img =
+        names.length === 1 && o.io.tile ? await o.io.tile(names[0]!).catch(() => null) : null;
+      let line = plain;
+      if (img) {
+        const a = await o.answerer
+          .ask(greetingPrompt(names[0]!), undefined, [img])
+          .catch(() => null);
+        if (a && !a.isError && a.text.trim()) line = a.text.trim();
+      }
+      if (!(await stillOk())) return;
+      log({ type: "greeting", names, looked: !!img, line });
+      await sayAll(line);
+      // their reply ("thanks, how was your day?") is for Jarvis, no name needed; one person only,
+      // so it never cuts in when a group greets each other
+      if (names.length === 1) engaged = { speaker: names[0]!, until: now() + CONVERSATION_MS };
+    });
+  };
+
   async function sayAll(text: string, card?: { title: string; lines: string[] }) {
     const token = ++speechToken;
     show("speaking", card);
@@ -422,9 +573,31 @@ export function createAgent(o: AgentOptions) {
       toldMuted = true;
       await o.io.chat("I'm muted, so I'll answer here in the chat.");
     }
+    // A draft for its own screen, or a change to the one on screen: made in the background.
+    if (
+      !guests &&
+      o.io.board &&
+      (o.drafter ?? o.thinker) &&
+      (DRAFT_REQUEST.test(request) || (sharing && CHANGE_START.test(request.trim())))
+    ) {
+      await startDraft(speaker, request, false);
+      return;
+    }
+    if (sharing && STOP_SHARE.test(request)) {
+      await stopSharing("asked");
+      return;
+    }
+    // a guest on the call: the draft comes off screen before anything else is said
+    if (guests && (sharing || pendingShare)) {
+      pendingShare = null;
+      await stopSharing("guests");
+    }
+    if (sharing) sharing.lastAt = now();
     show("thinking");
     const token = ++speechToken;
     let started_talking = false;
+    let gotText = false;
+    let filler2: ReturnType<typeof setTimeout> | null = null;
     /** When the first sentence of the answer itself (not the filler) was ready to say. */
     let firstSpokenAt: number | null = null;
     let speech: Promise<void> = Promise.resolve();
@@ -455,7 +628,9 @@ export function createAgent(o: AgentOptions) {
       // the period ("...last month?"), and a search without them gets the wrong numbers.
       const usable = pre && started - pre.at < PREFETCH_FRESH_MS && sameWords(pre.request, request);
       const whatIf = !guests && WHAT_IF.test(request);
-      const base = guests ? [] : await (usable ? pre.sources : gather(withContext(request)));
+      const smallTalk = isSmallTalk(request);
+      const base =
+        guests || smallTalk ? [] : await (usable ? pre.sources : gather(withContext(request)));
       // a what-if also reads past experiments and decisions
       const sources = whatIf
         ? [
@@ -475,27 +650,56 @@ export function createAgent(o: AgentOptions) {
         if (!viaChat) speak(CHAT_ACK);
       }
       const aboutScreen = SCREEN.test(request);
-      const shot = aboutScreen ? ((await o.io.screen?.().catch(() => null)) ?? null) : null;
+      const opinion = !smallTalk && OPINION.test(request);
+      const long = !smallTalk && LONG.test(request);
+      // With someone presenting, a question about how something looks, "this", or an opinion
+      // brings a picture of the screen (screen() is null when nobody presents).
+      const looks =
+        aboutScreen || (!smallTalk && (opinion || VISUAL.test(request) || DEICTIC.test(request)));
+      const shot = looks && !sharing ? ((await o.io.screen?.().catch(() => null)) ?? null) : null;
+      // Opinions, explanations, a shared screen and the draft on screen go to the thinker: the
+      // stronger model, with the brain's read-only tools. The rest stays fast.
+      const deepThink =
+        !guests &&
+        !written &&
+        !smallTalk &&
+        !!o.thinker &&
+        (opinion || long || !!shot || !!sharing);
+      const asker = deepThink ? o.thinker! : o.answerer;
+      if (deepThink && voiced() && !muted)
+        filler2 = setTimeout(() => {
+          if (!gotText) speak(THINK_FILLER);
+        }, 6_000);
       const splitter = createSentenceSplitter();
-      const a = await o.answerer.ask(
+      const a = await asker.ask(
         answerPrompt({
           recent: recent(),
-          snippets: snippetsForPrompt(sources, 300, written),
+          snippets: snippetsForPrompt(sources, deepThink ? 600 : 300, written),
           speaker,
           request,
           written,
           preference: preferenceFor(speaker),
-          screen: shot ? "attached" : aboutScreen ? "none" : undefined,
+          screen: shot ? "attached" : aboutScreen && !sharing ? "none" : undefined,
           guests,
           whatIf,
+          smallTalk,
+          long,
+          opinion: deepThink && opinion,
+          showing:
+            sharing && !guests
+              ? { spoken: sharing.draft.spoken, why: sharing.draft.why }
+              : undefined,
         }),
         (t) => {
+          gotText = true;
           if (filler) clearTimeout(filler);
+          if (filler2) clearTimeout(filler2);
           if (!written) splitter.push(t).forEach(speak);
         },
         shot ? [shot] : undefined
       );
       if (filler) clearTimeout(filler);
+      if (filler2) clearTimeout(filler2);
       if (a.isError) {
         log({ type: "answer_error", detail: a.text });
         if (LIMIT.test(a.text)) {
@@ -531,13 +735,16 @@ export function createAgent(o: AgentOptions) {
         .slice(0, 2)
         .map((s) => s.id)
         .filter(Boolean);
-      await o.io.chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""));
+      // small talk stays spoken: a "doing well, thanks" in the chat is noise
+      if (!smallTalk) await o.io.chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""));
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
-      if (!guests) {
+      if (!guests && !smallTalk) {
         background(verify(a.text, sources));
-        if (!sources.length && o.writeback) background(followThrough(speaker, request));
-        if (thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
+        if (!sources.length && o.writeback && !deepThink)
+          background(followThrough(speaker, request));
+        if (!deepThink && thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
       }
+      if (sharing) sharing.lastAt = now();
       engaged = { speaker, until: now() + CONVERSATION_MS };
       lastAnswer = a.text;
       log({
@@ -549,10 +756,118 @@ export function createAgent(o: AgentOptions) {
         firstTextMs: a.firstTextMs,
         gatherMs,
         sources: ids,
+        via: deepThink ? "thinker" : "answerer",
+        ...(smallTalk ? { smallTalk: true } : {}),
+        ...(shot ? { screen: true } : {}),
       });
     } finally {
       if (filler) clearTimeout(filler);
+      if (filler2) clearTimeout(filler2);
       show(paused ? "paused" : "listening");
+    }
+  }
+
+  /** A draft for its own screen (or a change to the one on screen), made in the background so
+   *  answers never wait for it; when ready it asks before sharing, unless asked to show it. */
+  async function startDraft(speaker: string, request: string, proactive: boolean) {
+    const drafter = o.drafter ?? o.thinker;
+    if (!drafter || !o.io.board) return;
+    if (drafting) {
+      if (!proactive) await sayOrChat("Still working on the last draft.");
+      return;
+    }
+    drafting = true;
+    const changing =
+      !!sharing &&
+      !proactive &&
+      !/\b(new|another|second|different) (draft|version|one)\b/i.test(request);
+    const current = changing ? sharing!.draft.html : undefined;
+    if (!proactive) await sayOrChat(changing ? "On it." : "On it. Give me a minute.");
+    log({ type: "draft_started", proactive, changing });
+    background(
+      (async () => {
+        try {
+          const r = await drafter.ask(draftPrompt({ recent: recent(), speaker, request, current }));
+          const d = r.isError ? null : parseDraft(r.text);
+          if (!d) {
+            log({ type: "draft_failed", detail: r.text.slice(0, 200) });
+            if (!proactive) later(() => o.io.chat("I couldn't put a draft together this time."));
+            return;
+          }
+          if (await o.io.hasOutsiders?.().catch(() => true)) {
+            log({ type: "draft_withheld", why: "guests" });
+            return;
+          }
+          await o.io.board!(d.html);
+          if (changing && sharing) {
+            sharing.draft = d;
+            sharing.lastAt = now();
+            log({ type: "draft_changed" });
+            later(() => sayOrChat(d.spoken || "Updated."));
+            return;
+          }
+          if (!proactive && SHOW_NOW.test(request)) {
+            log({ type: "draft_ready", shown: true });
+            later(() => startSharing(d));
+            return;
+          }
+          pendingShare = { draft: d, until: now() + 60_000 };
+          log({ type: proactive ? "draft_offered" : "draft_ready", shown: false });
+          later(() =>
+            sayOrChat(
+              proactive
+                ? "Team, I sketched what you just described. May I share my screen?"
+                : "Done. May I share my screen?"
+            )
+          );
+        } finally {
+          drafting = false;
+        }
+      })()
+    );
+  }
+
+  async function sayOrChat(text: string) {
+    if (voiced()) await sayAll(text);
+    else await o.io.chat(text);
+  }
+
+  async function startSharing(d: Draft) {
+    pendingShare = null;
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      await o.io.chat(
+        "Someone from outside LoveIQ is on this call, so I'll keep the draft off screen."
+      );
+      return;
+    }
+    const ok = o.share === false ? false : ((await o.io.present?.().catch(() => false)) ?? false);
+    if (!ok) {
+      await o.io.chat(
+        `I couldn't share my screen. The gist: ${d.spoken}` +
+          (d.why.length ? "\n- " + d.why.slice(0, 6).join("\n- ") : "")
+      );
+      log({ type: "present_failed" });
+      return;
+    }
+    sharing = { draft: d, since: now(), lastAt: now() };
+    log({ type: "presenting", why: d.why.length });
+    await sayOrChat(d.spoken || "Here it is.");
+    if (d.why.length)
+      await o.io.chat("Why it looks this way:\n- " + d.why.slice(0, 8).join("\n- "));
+    engaged = { speaker: "*", until: now() + CONVERSATION_MS };
+  }
+
+  async function stopSharing(why: "asked" | "idle" | "guests") {
+    if (!sharing || stoppingShare) return;
+    stoppingShare = true;
+    try {
+      sharing = null;
+      if ((await o.io.stopPresenting?.().catch(() => false)) === false)
+        log({ type: "stop_present_failed" });
+      if (why === "asked" && voiced()) await sayAll("Done.");
+      log({ type: "stopped_presenting", why });
+    } finally {
+      stoppingShare = false;
     }
   }
 
@@ -813,6 +1128,8 @@ export function createAgent(o: AgentOptions) {
   }
 
   function handle(u: Utterance) {
+    if (o.debug && !isSelf(u.speaker))
+      log({ type: "heard", speaker: u.speaker, text: u.text.slice(0, 300) });
     if (isSelf(u.speaker)) return;
     policy.heard(u);
     if (lastRemark && now() - lastRemark.at < 20_000) {
@@ -836,6 +1153,27 @@ export function createAgent(o: AgentOptions) {
       later(() => deliver(d));
       return;
     }
+    // "May I share my screen?": a yes or a no from anyone, with or without the name.
+    if (pendingShare && t > pendingShare.until) pendingShare = null;
+    if (pendingShare && !paused) {
+      const reply = (addr.addressed ? addr.request : u.text).trim();
+      if (SHARE_OK.test(reply)) {
+        const d = pendingShare.draft;
+        pendingShare = null;
+        later(() => startSharing(d));
+        return;
+      }
+      if (SHARE_NO.test(reply)) {
+        const d = pendingShare.draft;
+        pendingShare = null;
+        later(() => o.io.chat(`No problem. The gist: ${d.spoken}`));
+        return;
+      }
+    }
+    if (sharing && !paused && STOP_SHARE.test(u.text)) {
+      later(() => stopSharing("asked"));
+      return;
+    }
     let request: string | null = null;
     if (addr.addressed) {
       if (addr.command) {
@@ -846,7 +1184,9 @@ export function createAgent(o: AgentOptions) {
       if (paused) return;
       if (!addr.request) {
         awaiting = { speaker: u.speaker, until: t + AWAIT_FOLLOW_UP_MS };
-        if (voiced()) later(() => sayAll("Yes?"));
+        // "Hello Jarvis" is a greeting; "Jarvis?" is a call for attention
+        const greeting = /^(hello|hi|hey|good (morning|afternoon|evening))\b/i.test(u.text.trim());
+        if (voiced()) later(() => sayAll(greeting ? "Hi! What can I do for you?" : "Yes?"));
         return;
       }
       const wb = writebackOf(addr.request);
@@ -859,20 +1199,60 @@ export function createAgent(o: AgentOptions) {
       request = u.text;
     } else if (!paused && engaged && t <= engaged.until && !toSomeoneElse(u.text)) {
       const words = u.text.trim().split(/\s+/).length;
-      if (CLOSING.test(u.text.trim()) && words <= 5) {
+      // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
+      if (CLOSING.test(u.text.trim()) && words <= 3 && !/\?\s*$/.test(u.text)) {
         if (/thank/i.test(u.text)) void o.io.react?.("👍")?.catch(() => {});
         engaged = null;
         return;
       }
-      if ((u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) && FOLLOW_UP.test(u.text.trim()))
+      if (
+        (engaged.speaker === "*" || u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) &&
+        (FOLLOW_UP.test(u.text.trim()) || /\?\s*$/.test(u.text) || isSmallTalk(u.text))
+      )
         request = u.text;
     }
+    // While its draft is on screen, a question to "you" or a change ("make the button bigger")
+    // is for Jarvis, from anyone, without the name.
+    if (
+      !request &&
+      !addr.addressed &&
+      !paused &&
+      sharing &&
+      t - sharing.lastAt < SHARING_FOLLOW_MS &&
+      !toSomeoneElse(u.text) &&
+      (/\byou\b/i.test(u.text) || CHANGE_START.test(u.text.trim()))
+    )
+      request = u.text;
     if (request && now() < limitedUntil) return;
     if (request) {
       awaiting = null;
       const r = request;
       later(() => answer(u.speaker, r));
       return;
+    }
+    // The team talking through a design idea: a draft, unasked, offered once it is ready.
+    if (
+      o.drafts &&
+      !paused &&
+      !sharing &&
+      !pendingShare &&
+      !drafting &&
+      draftsOffered < MAX_DRAFT_OFFERS &&
+      policy.mode() === "correct" &&
+      (o.drafter ?? o.thinker) &&
+      o.io.board &&
+      VISUAL.test(u.text) &&
+      DESIGN_IDEA.test(u.text) &&
+      u.text.split(/\s+/).length >= 6
+    ) {
+      ideaLines.push(t);
+      while (ideaLines.length && t - ideaLines[0]! > 120_000) ideaLines.shift();
+      if (ideaLines.length >= 2) {
+        ideaLines.length = 0;
+        draftsOffered++;
+        const speaker = u.speaker;
+        later(() => startDraft(speaker, "a first draft of what the team just described", true));
+      }
     }
     const c = paused ? undefined : commitmentFor(u.text);
     if (c) {
@@ -916,7 +1296,12 @@ export function createAgent(o: AgentOptions) {
         if (paused) continue;
         // Start the brain search while they are still talking.
         const addr = parseAddress(b.text, o.names);
-        if (addr.addressed && !addr.command && addr.request.split(/\s+/).length >= 3) {
+        if (
+          addr.addressed &&
+          !addr.command &&
+          addr.request.split(/\s+/).length >= 3 &&
+          !isSmallTalk(addr.request)
+        ) {
           const pre = prefetched.get(b.speaker);
           // again on each new word, at most every 0.3 s, so the last one is usually the whole question
           if (!pre || (!sameWords(pre.request, addr.request) && at - pre.at >= 300)) {
@@ -932,9 +1317,19 @@ export function createAgent(o: AgentOptions) {
       }
     },
 
+    /** Someone joined the call: Meet's own "<name> joined" notice. */
+    onJoined(name: string, at: number) {
+      const n = name.trim();
+      if (!n || gone || isSelf(n) || greeted.has(n.toLowerCase())) return;
+      arrivals.push({ name: n, at });
+    },
+
     /** A message typed in the Meet chat: one that names the bot is answered there, in writing. */
     onChat(sender: string, text: string) {
-      if (isSelf(sender) || paused || gone) return;
+      if (isSelf(sender) || gone) return;
+      chatLines.push({ speaker: sender || "Someone", text: text.slice(0, 500) });
+      if (chatLines.length > 20) chatLines.shift();
+      if (paused) return;
       const addr = parseAddress(text, o.names);
       const request = addr.addressed && !addr.command ? addr.request : null;
       if (!request) return;
@@ -957,6 +1352,9 @@ export function createAgent(o: AgentOptions) {
       try {
         const t = now();
         for (const u of transcript.tick(t)) handle(u);
+        // a moment after the last arrival, so people who join together get one hello
+        if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
+          await greetArrivals(t);
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
           void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
@@ -986,6 +1384,17 @@ export function createAgent(o: AgentOptions) {
           }
         } else {
           talkingOver.clear();
+        }
+        if (sharing && !stoppingShare && t - sharing.lastAt > SHARING_IDLE_MS)
+          later(() => stopSharing("idle"));
+        // Someone from outside joins while a draft is up or offered: off screen at once (fail closed).
+        if ((sharing || pendingShare) && t - lastGuestCheckAt >= GUEST_CHECK_MS) {
+          lastGuestCheckAt = t;
+          const outsiders = (await o.io.hasOutsiders?.().catch(() => true)) ?? false;
+          if (outsiders) {
+            pendingShare = null;
+            if (sharing && !stoppingShare) later(() => stopSharing("guests"));
+          }
         }
         if (!reviewing && toReview.length && t - lastReviewAt >= REVIEW_EVERY_MS) {
           lastReviewAt = t;
