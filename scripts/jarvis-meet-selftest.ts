@@ -46,6 +46,7 @@ const fullScript = (slide: string) =>
     "[sleep:3]",
     "Jarvis, how are you?",
     "Jarvis, tell us a joke.",
+    "[shot:start]",
     `[present:${slide}]`,
     "[sleep:5]",
     "Jarvis, what do you think about this page?",
@@ -174,6 +175,7 @@ async function main() {
             botLines.length > 0 && !/don'?t know/i.test(botLines.slice(0, 2).join(" ")),
           ],
           ["the test speaker could share", /speaker presenting: true/.test(text)],
+          ["the test speaker stopped presenting", /speaker stopped presenting: true/.test(text)],
           ["it asked to share its draft", /waited for "share my screen": seen/.test(text)],
           [
             "its draft was on screen",

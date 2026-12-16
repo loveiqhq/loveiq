@@ -37,7 +37,6 @@ type Jm = {
   stop: () => void;
   queued: () => number;
   show: (s: TileState, c: { title: string; lines: string[] } | null) => void;
-  board: (png: string) => void;
   autoAdmit: (on: boolean) => void;
   dump: () => string | null;
 };
@@ -51,11 +50,19 @@ function launch(profileDir: string, headless = false) {
     channel: "chrome",
     headless,
     viewport: { width: 1280, height: 800 },
+    // Chrome's own sandbox on (Playwright turns it off by default, with a warning bar on screen)
+    chromiumSandbox: true,
     args: [
-      "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
+      // never --use-fake-ui-for-media-stream: it also answers screen sharing with Chrome's own test
+      // screen (a green pie with a timer), never the board; camera and mic are granted below
       "--autoplay-policy=no-user-gesture-required",
       "--disable-blink-features=AutomationControlled",
+      // Sharing: when Meet asks what to share, Chrome picks the bot's own board tab by its title
+      // instead of showing its picker (the board shows only a picture of the draft).
+      "--auto-select-tab-capture-source-by-title=Jarvis Board",
+      // no "Restore pages?" bubble after a test call was stopped
+      "--hide-crash-restore-bubble",
     ],
     ignoreDefaultArgs: ["--enable-automation", "--use-mock-keychain"],
     permissions: ["microphone", "camera"],
@@ -121,6 +128,8 @@ export async function openMeet(o: MeetPageOptions) {
   const bodyText = () => page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
   /** Drafts are drawn here: its own signed-out browser, never the bot's signed-in profile. */
   let renderer: Browser | null = null;
+  /** The tab Meet shares: it only ever shows a picture of the draft. */
+  let boardTab: Page | null = null;
   return {
     page,
     url: () => page.url(),
@@ -299,14 +308,15 @@ export async function openMeet(o: MeetPageOptions) {
         .catch(() => {});
     },
     /**
-     * Put a page on the board, the canvas Meet gets when it shares a screen: the page is drawn in a
-     * short-lived tab at 1280x720 and its picture sent into the Meet tab, which stays in front.
+     * Put a page on the board, the tab Meet shares (Chrome picks it by its title, "Jarvis Board"):
+     * the page is drawn in the separate signed-out renderer and only its picture goes on the board,
+     * so nothing a model wrote ever runs in the bot's signed-in profile. Meet stays in front.
      */
     async board(html: string): Promise<void> {
       // A draft is model output, and the model reads records anyone could have written into: it is
       // drawn in a separate signed-out browser with scripts off and the network shut except Google
       // Fonts, so a page can neither run code nor reach the bot's Google session.
-      renderer ??= await chromium.launch({ channel: "chrome", headless: true });
+      renderer ??= await chromium.launch({ channel: "chrome", headless: true, chromiumSandbox: true });
       const ctx = await renderer.newContext({
         viewport: { width: 1280, height: 720 },
         javaScriptEnabled: false,
@@ -321,9 +331,15 @@ export async function openMeet(o: MeetPageOptions) {
         await tab.setContent(html, { waitUntil: "load", timeout: 15_000 }).catch(() => {});
         await tab.waitForTimeout(300);
         const png = (await tab.screenshot({ type: "png" })).toString("base64");
-        await page.evaluate((b) => (window as unknown as { __jm: Jm }).__jm.board(b), png);
+        boardTab ??= await page.context().newPage();
+        await boardTab.setViewportSize({ width: 1280, height: 720 });
+        await boardTab.setContent(
+          // eslint-disable-next-line no-secrets/no-secrets -- page markup, not a secret
+          `<!doctype html><html><head><title>Jarvis Board</title></head><body style="margin:0;background:#fff"><img alt="" style="display:block;width:1280px;height:720px" src="data:image/png;base64,${png}"></body></html>`
+        );
       } finally {
         await ctx.close().catch(() => {});
+        await page.bringToFront().catch(() => {});
       }
     },
     /** True while Meet shows the bot presenting. */
@@ -335,37 +351,65 @@ export async function openMeet(o: MeetPageOptions) {
     async present(): Promise<boolean> {
       const share =
         '[aria-label="Share screen"], [aria-label^="Share screen"], [aria-label^="Present now"], button:has-text("Share screen"), button:has-text("Present now")';
+      await clickIfVisible('button:has-text("Got it")');
       if (!(await clickIfVisible(share))) {
         const labels = await page
           .evaluate(() =>
             [...document.querySelectorAll('button,[role="button"]')]
               .map((b) => b.getAttribute("aria-label") ?? "")
-              .filter(Boolean)
-              .slice(0, 40)
+              .filter((l) => /present|share/i.test(l))
           )
           .catch(() => [] as string[]);
         o.log("present: no share button; buttons: " + labels.join(" | "));
         return false;
       }
+      const failed = ':is([role="dialog"], [role="alertdialog"]):has-text("share your screen") button:has-text("OK")';
+      let retried = false;
       for (let i = 0; i < 20; i++) {
         await page.waitForTimeout(500);
+        // a share that failed to start ("Can't share your screen", 15 Dec): closed, tried once more
+        if (!retried && (await clickIfVisible(failed))) {
+          retried = true;
+          await page.waitForTimeout(500);
+          await clickIfVisible(share);
+          continue;
+        }
         // an older Meet asks what to present first
         await clickIfVisible(
           '[role="menuitem"]:has-text("A tab"), [role="menuitem"]:has-text("Your entire screen"), [role="menuitem"]:has-text("A window")'
         );
         await clickIfVisible('button:has-text("Share screen")');
-        if (await this.presenting()) return true;
+        if (await this.presenting()) {
+          // Meet moves the call into picture-in-picture while sharing; the captions it listens to
+          // stay in this tab only if the call comes back here.
+          for (let j = 0; j < 6; j++) {
+            if (await clickIfVisible(':is(button, a, [role="button"]):has-text("Bring the call back here")')) break;
+            await page.waitForTimeout(500);
+          }
+          await page.bringToFront().catch(() => {});
+          return true;
+        }
       }
+      await clickIfVisible(failed);
       o.log(
         "present: Meet did not show it presenting; page: " +
           (await bodyText()).slice(0, 200).replace(/\s+/g, " ")
       );
       return false;
     },
-    async stopPresenting(): Promise<void> {
-      await clickIfVisible(
-        '[aria-label^="Stop presenting"], button:has-text("Stop presenting"), [aria-label^="Stop sharing"], button:has-text("Stop sharing")'
-      );
+    /** Stop sharing; true once Meet no longer shows it presenting. A Meet tip ("Got it") over the
+     *  button is closed first: one hid it in the 15 Dec test. */
+    async stopPresenting(): Promise<boolean> {
+      for (let i = 0; i < 3; i++) {
+        await clickIfVisible('button:has-text("Got it")');
+        await clickIfVisible(
+          '[aria-label^="Stop presenting"], button:has-text("Stop presenting"), [aria-label^="Stop sharing"], button:has-text("Stop sharing")'
+        );
+        await page.waitForTimeout(700);
+        if (!(await this.presenting())) return true;
+      }
+      o.log("stop presenting: Meet still shows it presenting");
+      return false;
     },
     /** For test calls the bot hosts: let in whoever knocks. */
     async autoAdmit(on: boolean): Promise<void> {
@@ -390,7 +434,12 @@ export async function openMeet(o: MeetPageOptions) {
     async screen(): Promise<string | null> {
       return page
         .evaluate(() => {
-          if (!/presenting|presentation/i.test(document.body?.innerText ?? "")) return null;
+          // Meet's own label ("Marcus (Presenting)", "Marcus is presenting"), outside the captions:
+          // someone saying "presenting" must never send a camera tile anywhere (15 Dec)
+          const caps = document.querySelector('[role="region"][aria-label*="aption"]') as HTMLElement | null;
+          const all = document.body?.innerText ?? "";
+          const ui = caps?.innerText ? all.replace(caps.innerText, "") : all;
+          if (!/\(\s*(?:you,)?\s*presenting\b|\bis presenting\b/i.test(ui)) return null;
           const v = [...document.querySelectorAll("video")]
             .filter((x) => x.videoWidth > 0 && !x.paused)
             .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];

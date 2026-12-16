@@ -333,24 +333,50 @@ async function main() {
         const [, kind, arg = ""] = step;
         if (kind === "present") {
           await meet.board(readFileSync(arg, "utf8"));
-          say("speaker presenting: " + (await meet.present()));
+          const ok = await meet.present();
+          if (!ok) await meet.page.screenshot({ path: join(LOG_DIR, "selftest-page-present-failed.png") }).catch(() => {});
+          say("speaker presenting: " + ok);
         } else if (kind === "stop-present") {
-          await meet.stopPresenting();
-          say("speaker stopped presenting");
+          say("speaker stopped presenting: " + (await meet.stopPresenting()));
         } else if (kind === "wait") {
           const want = new RegExp(arg, "i");
           const until = Date.now() + 180_000;
           let hit = false;
-          while (Date.now() < until && !(hit = [...seen.values()].some((l) => !/^(You|Test Speaker)\b/.test(l) && want.test(l))))
-            await sleep(500);
+          // across caption lines: Meet can split one sentence over two
+          const others = () =>
+            [...seen.values()]
+              .filter((l) => !/^(You|Test Speaker)\b/.test(l))
+              .map((l) => l.replace(/^[^:]*:\s*/, ""))
+              .join(" ");
+          while (Date.now() < until && !(hit = want.test(others()))) await sleep(500);
           say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
         } else if (kind === "shot") {
-          const jpg = await meet.screen();
+          // what this participant sees: the whole page, and the shared screen alone when someone presents
+          await meet.page.screenshot({ path: join(LOG_DIR, `selftest-page-${arg}.png`) }).catch(() => {});
+          const self = await meet.presenting();
+          const jpg = self ? null : await meet.screen();
           if (jpg) {
             const file = join(LOG_DIR, `selftest-shot-${arg}.jpg`);
             writeFileSync(file, Buffer.from(jpg, "base64"));
-            say("shot saved: " + file);
-          } else say("shot: nobody is presenting");
+            // A broken share sends Chrome's own test screen, a green pie on green (15 Dec): it never
+            // counts as the board.
+            const green = await meet.page.evaluate(() => {
+              const v = [...document.querySelectorAll("video")]
+                .filter((x) => x.videoWidth > 0 && !x.paused)
+                .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+              if (!v) return 0;
+              const c = document.createElement("canvas");
+              c.width = 64;
+              c.height = 36;
+              const g = c.getContext("2d")!;
+              g.drawImage(v, 0, 0, 64, 36);
+              const d = g.getImageData(0, 0, 64, 36).data;
+              let n = 0;
+              for (let i = 0; i < d.length; i += 4) if (d[i + 1]! > 120 && d[i]! < 110 && d[i + 2]! < 110) n++;
+              return n / (d.length / 4);
+            });
+            say(green > 0.3 ? `shot: Chrome's test screen, not the board (${file})` : "shot saved: " + file);
+          } else say(self ? "shot: the test speaker is presenting itself" : "shot: nobody is presenting");
         } else if (kind === "sleep") await sleep(Number(arg) * 1_000);
         continue;
       }

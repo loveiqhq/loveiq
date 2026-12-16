@@ -64,7 +64,8 @@ export interface MeetIO {
   board?(html: string): Promise<void>;
   /** Share the board in the call; true once Meet shows it presenting. */
   present?(): Promise<boolean>;
-  stopPresenting?(): Promise<void>;
+  /** True once Meet no longer shows it presenting. */
+  stopPresenting?(): Promise<boolean | void>;
   /** What the bot's video tile shows, when it has one. */
   show?(
     state: "listening" | "thinking" | "speaking" | "paused",
@@ -768,7 +769,7 @@ export function createAgent(o: AgentOptions) {
     stoppingShare = true;
     try {
       sharing = null;
-      await o.io.stopPresenting?.().catch(() => {});
+      if ((await o.io.stopPresenting?.().catch(() => false)) === false) log({ type: "stop_present_failed" });
       if (why === "asked" && voiced()) await sayAll("Done.");
       log({ type: "stopped_presenting", why });
     } finally {
