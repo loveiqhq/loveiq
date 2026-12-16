@@ -302,6 +302,12 @@ async function main() {
     onChat: (s, t) => onChat(s, t),
     log: say,
   });
+  // Live tests: while ~/.config/jarvis-meet/debug-shots exists, keep a picture of the bot's own Meet
+  // page in LOG_DIR/live.png, every 10 s. Off unless that file is there.
+  setInterval(() => {
+    if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
+      void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
+  }, 10_000).unref();
   const speak = async (sentence: string) => {
     const hit = cache.get(sentence);
     if (hit) {
@@ -546,7 +552,9 @@ async function main() {
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
   if (!introducedRecently(code)) {
     // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot
-    await meet.chat(INTRO_CHAT).catch(() => say("intro chat: not sent (chat unavailable)"));
+    await meet
+      .chat(INTRO_CHAT)
+      .catch((err) => say("intro chat: not sent: " + String(err).slice(0, 200)));
     if (voice) await speak(INTRO_SPOKEN);
     rememberIntro(code);
   }

@@ -254,6 +254,14 @@ export async function openMeet(o: MeetPageOptions) {
           )
           .catch(() => [] as string[]);
       for (let attempt = 0; attempt < 6; attempt++) {
+        // Gemini notes on: Meet holds every joiner on "This video call is being transcribed. Gemini
+        // is taking notes." until they click Join now (16 Dec); the call page sits behind it.
+        if (
+          await clickIfVisible(
+            ':is([role="dialog"], [role="alertdialog"]):has-text("taking notes") button:has-text("Join now"), :is([role="dialog"], [role="alertdialog"]):has-text("transcribed") button:has-text("Join now")'
+          )
+        )
+          o.log("accepted Meet's transcription notice (Gemini notes)");
         if (await shown()) return true;
         const on = (await labels()).find((l) => /turn on captions|show captions/i.test(l));
         if (on)
@@ -276,12 +284,25 @@ export async function openMeet(o: MeetPageOptions) {
 
     /** Post a message in the meeting chat (everyone on the call sees it). */
     async chat(text: string): Promise<void> {
-      const box = page.locator('textarea[aria-label*="Send a message"]').first();
+      const box = page
+        .locator(
+          'textarea[aria-label*="message" i], [contenteditable="true"][aria-label*="message" i]'
+        )
+        .first();
       if (!(await box.isVisible().catch(() => false))) {
         await clickIfVisible('[aria-label^="Chat with everyone"]');
         await box.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
       }
-      await box.fill(text);
+      if (!(await box.isVisible().catch(() => false))) {
+        // e.g. the host turned off "Let participants send messages" (16 Dec): say why, fast
+        const panel = await page
+          .evaluate(() =>
+            (document.querySelector("aside")?.textContent ?? "").replace(/\s+/g, " ").slice(0, 160)
+          )
+          .catch(() => "");
+        throw new Error("chat box not found" + (panel ? ": " + panel : ""));
+      }
+      await box.fill(text, { timeout: 5_000 });
       await box.press("Enter");
     },
 
