@@ -400,4 +400,13 @@ describe("a reply to Jarvis's hello needs no name (16 Dec)", () => {
     expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
     expect(h.said.join(" ")).toContain("Doing well");
   });
+
+  it("hears \"thanks, it's good, how's yours\" (no question mark) as a reply, not a goodbye", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Eman Cickusic");
+    await h.wait(6_000);
+    const before = h.answerer.ask.mock.calls.length;
+    await h.say("Eman Cickusic", "Thanks, it's good, how's yours");
+    expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+  });
 });

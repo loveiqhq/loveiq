@@ -518,6 +518,7 @@ async function main() {
     drafts: !values["no-drafts"],
     mode,
     names: ["jarvis"],
+    debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
     // "Admin LoveIQ": the bot's Google account (teamwork@), as Meet names it in join notices
     selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, ""), "Admin LoveIQ"],
     voice,

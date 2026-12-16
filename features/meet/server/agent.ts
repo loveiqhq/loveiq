@@ -101,6 +101,8 @@ export interface AgentOptions {
   names: string[];
   /** Caption labels of the bot itself ("You" in Meet's English UI). */
   selfLabels: string[];
+  /** Live tests: log every line heard from others (debug mode only). */
+  debug?: boolean;
   /** False: never speak, answer in the chat. */
   voice?: boolean;
   settleMs?: number;
@@ -1126,6 +1128,8 @@ export function createAgent(o: AgentOptions) {
   }
 
   function handle(u: Utterance) {
+    if (o.debug && !isSelf(u.speaker))
+      log({ type: "heard", speaker: u.speaker, text: u.text.slice(0, 300) });
     if (isSelf(u.speaker)) return;
     policy.heard(u);
     if (lastRemark && now() - lastRemark.at < 20_000) {
@@ -1196,7 +1200,7 @@ export function createAgent(o: AgentOptions) {
     } else if (!paused && engaged && t <= engaged.until && !toSomeoneElse(u.text)) {
       const words = u.text.trim().split(/\s+/).length;
       // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
-      if (CLOSING.test(u.text.trim()) && words <= 5 && !/\?\s*$/.test(u.text)) {
+      if (CLOSING.test(u.text.trim()) && words <= 3 && !/\?\s*$/.test(u.text)) {
         if (/thank/i.test(u.text)) void o.io.react?.("👍")?.catch(() => {});
         engaged = null;
         return;
