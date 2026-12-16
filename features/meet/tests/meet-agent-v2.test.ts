@@ -389,3 +389,15 @@ describe("Jarvis has eyes for who just joined (16 Dec)", () => {
     expect(h.said.join(" ")).toContain("Marcus and Mark");
   });
 });
+
+describe("a reply to Jarvis's hello needs no name (16 Dec)", () => {
+  it("answers the greeted person's reply as a follow-up", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Eman Cickusic");
+    await h.wait(6_000);
+    const before = h.answerer.ask.mock.calls.length;
+    await h.say("Eman Cickusic", "Thanks! How was your day?");
+    expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+    expect(h.said.join(" ")).toContain("Doing well");
+  });
+});

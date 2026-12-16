@@ -37,6 +37,7 @@ const PERSONA = [
 const SPEECH_RULES = [
   "- You are heard, not read. By default answer in one or two short spoken sentences, under 30 words in all. No lists, no markdown, no emoji, no links.",
   "- Start with a short first sentence, ten words at most, that gives the answer; the voice begins as soon as it is written.",
+  "- Keep a calm, easy pace: short sentences with natural pauses (commas, full stops), never many clauses packed into one breath.",
   '- Asked to explain, walk through, go deeper or take your time: speak as long as it takes, up to about two minutes, and make it easy to follow by ear. Say how many points you have, one idea per sentence, "first", "second", "last", and end with the one-line takeaway.',
   '- Give a number with its period and, in a few words, where it comes from ("29 sales in November, per the dashboard"). Dashboard numbers beat any other record.',
   '- Name the source in two or three words ("per the dashboard", "from the 12 October notes, I think"); never explain how a number is counted unless asked.',

@@ -507,6 +507,14 @@ export function createAgent(o: AgentOptions) {
     names.forEach((n) => greeted.add(n.toLowerCase()));
     const plain = hello(names, new Date(now()).getHours(), greetings++);
     later(async () => {
+      // a guest may join, or Jarvis be paused or switched, while this runs: check again, fail closed
+      const stillOk = async () =>
+        !paused &&
+        !gone &&
+        policy.mode() === "correct" &&
+        voiced() &&
+        !(o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true)));
+      if (!(await stillOk())) return;
       // one person: a glance at their camera, for a kind word about their setting (Eman, 16 Dec)
       const img =
         names.length === 1 && o.io.tile ? await o.io.tile(names[0]!).catch(() => null) : null;
@@ -517,8 +525,12 @@ export function createAgent(o: AgentOptions) {
           .catch(() => null);
         if (a && !a.isError && a.text.trim()) line = a.text.trim();
       }
+      if (!(await stillOk())) return;
       log({ type: "greeting", names, looked: !!img, line });
       await sayAll(line);
+      // their reply ("thanks, how was your day?") is for Jarvis, no name needed; one person only,
+      // so it never cuts in when a group greets each other
+      if (names.length === 1) engaged = { speaker: names[0]!, until: now() + CONVERSATION_MS };
     });
   };
 
@@ -1183,14 +1195,15 @@ export function createAgent(o: AgentOptions) {
       request = u.text;
     } else if (!paused && engaged && t <= engaged.until && !toSomeoneElse(u.text)) {
       const words = u.text.trim().split(/\s+/).length;
-      if (CLOSING.test(u.text.trim()) && words <= 5) {
+      // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
+      if (CLOSING.test(u.text.trim()) && words <= 5 && !/\?\s*$/.test(u.text)) {
         if (/thank/i.test(u.text)) void o.io.react?.("👍")?.catch(() => {});
         engaged = null;
         return;
       }
       if (
         (engaged.speaker === "*" || u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) &&
-        FOLLOW_UP.test(u.text.trim())
+        (FOLLOW_UP.test(u.text.trim()) || /\?\s*$/.test(u.text) || isSmallTalk(u.text))
       )
         request = u.text;
     }
