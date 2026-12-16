@@ -128,6 +128,47 @@ export async function openMeet(o: MeetPageOptions) {
   const bodyText = () => page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
   /** Drafts are drawn here: its own signed-out browser, never the bot's signed-in profile. */
   let renderer: Browser | null = null;
+  // Meet's chat is an embedded Google Chat frame now (16 Dec): its messages are read there, every
+  // 1.5 s. What is already there in the first 6 s after the frame appears counts as history and is
+  // never answered.
+  const seenChat = new Set<string>();
+  let chatFrameAt = 0;
+  const chatReader = setInterval(() => {
+    const f = page.frames().find((x) => x.url().includes("chat.google.com"));
+    if (!f) return;
+    if (!chatFrameAt) chatFrameAt = Date.now();
+    const history = Date.now() - chatFrameAt < 6_000;
+    void f
+      .evaluate(() => {
+        let sender = "";
+        return [
+          ...document.querySelectorAll(
+            '[data-is-message="true"][data-message-id], [jsname="bgckF"][id*="/"]'
+          ),
+        ].flatMap((el) => {
+          if (el.getAttribute("data-is-message") === "true") {
+            const shown = (el as HTMLElement).innerText.trim();
+            sender = shown === "You" ? "You" : (el.getAttribute("data-name") ?? shown);
+            return [];
+          }
+          return [
+            {
+              id: el.id.split("/")[0] ?? el.id,
+              sender,
+              text: (el as HTMLElement).innerText.trim(),
+            },
+          ];
+        });
+      })
+      .then((items) => {
+        for (const m of items) {
+          if (!m.text || seenChat.has(m.id)) continue;
+          seenChat.add(m.id);
+          if (!history) o.onChat?.(m.sender, m.text);
+        }
+      })
+      .catch(() => {});
+  }, 1_500);
   /** The tab Meet shares: it only ever shows a picture of the draft. */
   let boardTab: Page | null = null;
   return {
@@ -141,7 +182,15 @@ export async function openMeet(o: MeetPageOptions) {
       });
       const deadline = Date.now() + waitMs;
       let asked = false;
+      let askedAt = 0;
       while (Date.now() < deadline) {
+        // still on the join page 20 s after asking, a join button on screen: a tip covered it (16 Dec)
+        if (
+          asked &&
+          Date.now() - askedAt > 20_000 &&
+          (await isVisible('button:has-text("Join here too"), button:has-text("Join now")'))
+        )
+          asked = false;
         if (await isVisible('[aria-label="Leave call"]')) {
           await clickIfVisible('button:has-text("Got it")');
           return "joined";
@@ -166,6 +215,7 @@ export async function openMeet(o: MeetPageOptions) {
             await clickIfVisible('button:has-text("Other ways to join")');
             await page.waitForTimeout(700);
           }
+          await clickIfVisible('button:has-text("Got it")');
           const hereTooAt = await page
             .evaluate(() =>
               [...document.querySelectorAll<HTMLElement>('button,[role="button"]')].findIndex(
@@ -186,6 +236,7 @@ export async function openMeet(o: MeetPageOptions) {
               .catch(() => false));
           if (hereToo) {
             asked = true;
+            askedAt = Date.now();
             o.log("joining as a second device");
             await page.waitForTimeout(1_000);
             continue;
@@ -202,6 +253,7 @@ export async function openMeet(o: MeetPageOptions) {
           if (await join.isVisible().catch(() => false)) {
             await join.click({ timeout: 3_000 }).catch(() => {});
             asked = true;
+            askedAt = Date.now();
             o.log("asked to join; waiting to be let in");
           }
         }
@@ -284,15 +336,38 @@ export async function openMeet(o: MeetPageOptions) {
 
     /** Post a message in the meeting chat (everyone on the call sees it). */
     async chat(text: string): Promise<void> {
-      const box = page
-        .locator(
-          'textarea[aria-label*="message" i], [contenteditable="true"][aria-label*="message" i]'
-        )
-        .first();
-      if (!(await box.isVisible().catch(() => false))) {
+      // Meet's chat is an embedded Google Chat frame now (16 Dec): its box is a contenteditable
+      // textbox in a chat.google.com frame. The old in-page box stays as the fallback.
+      const chatFrame = () => page.frames().find((f) => f.url().includes("chat.google.com"));
+      const boxIn = (f: NonNullable<ReturnType<typeof chatFrame>>) =>
+        f.locator('[role="textbox"][contenteditable="true"]').first();
+      let frame = chatFrame();
+      if (
+        !frame ||
+        !(await boxIn(frame)
+          .isVisible()
+          .catch(() => false))
+      ) {
         await clickIfVisible('[aria-label^="Chat with everyone"]');
-        await box.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
+        for (let i = 0; i < 12; i++) {
+          await page.waitForTimeout(500);
+          frame = chatFrame();
+          if (
+            frame &&
+            (await boxIn(frame)
+              .isVisible()
+              .catch(() => false))
+          )
+            break;
+        }
       }
+      const box = frame
+        ? boxIn(frame)
+        : page
+            .locator(
+              'textarea[aria-label*="message" i], [contenteditable="true"][aria-label*="message" i]'
+            )
+            .first();
       if (!(await box.isVisible().catch(() => false))) {
         // e.g. the host turned off "Let participants send messages" (16 Dec): say why, fast
         const panel = await page
@@ -300,8 +375,31 @@ export async function openMeet(o: MeetPageOptions) {
             (document.querySelector("aside")?.textContent ?? "").replace(/\s+/g, " ").slice(0, 160)
           )
           .catch(() => "");
-        throw new Error("chat box not found" + (panel ? ": " + panel : ""));
+        const inputs = await page
+          .evaluate(() =>
+            [
+              ...document.querySelectorAll(
+                'textarea, [contenteditable="true"], [role="textbox"], input[type="text"]'
+              ),
+            ]
+              .map(
+                (el) =>
+                  el.tagName +
+                  "|" +
+                  (el.getAttribute("aria-label") ?? "") +
+                  "|" +
+                  (el.getAttribute("placeholder") ?? "") +
+                  "|in:" +
+                  (el.closest("[aria-label]")?.getAttribute("aria-label") ?? "")
+              )
+              .join(" ;; ")
+          )
+          .catch(() => "");
+        throw new Error(
+          "chat box not found" + (panel ? ": " + panel : "") + " | inputs: " + inputs
+        );
       }
+      await box.click({ timeout: 3_000 }).catch(() => {});
       await box.fill(text, { timeout: 5_000 });
       await box.press("Enter");
     },
@@ -523,7 +621,22 @@ export async function openMeet(o: MeetPageOptions) {
     async leave(): Promise<void> {
       await clickIfVisible('[aria-label="Leave call"]');
     },
+    /** Open Meet's chat panel, so its Google Chat frame loads and its messages can be read. */
+    async openChat(): Promise<void> {
+      const f = page.frames().find((x) => x.url().includes("chat.google.com"));
+      if (
+        f &&
+        (await f
+          .locator('[role="textbox"][contenteditable="true"]')
+          .first()
+          .isVisible()
+          .catch(() => false))
+      )
+        return;
+      await clickIfVisible('[aria-label^="Chat with everyone"]');
+    },
     async close(): Promise<void> {
+      clearInterval(chatReader);
       await renderer?.close().catch(() => {});
       await context.close().catch(() => {});
     },

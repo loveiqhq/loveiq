@@ -549,6 +549,8 @@ async function main() {
     captions = await meet.captionsOn();
   }
   say("captions: " + (captions ? "on" : "NOT ON"));
+  // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
+  await meet.openChat().catch(() => {});
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
   if (!introducedRecently(code)) {
     // a meeting can turn chat off for participants (16 Dec): the intro chat must never stop the bot
