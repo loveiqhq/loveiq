@@ -179,7 +179,8 @@ async function main() {
           ["it asked to share its draft", /waited for "share my screen": seen/.test(text)],
           [
             "its draft was on screen",
-            existsSync(join(LOG_DIR, "selftest-shot-draft.jpg")) && /shot saved: .*draft\.jpg/.test(text),
+            existsSync(join(LOG_DIR, "selftest-shot-draft.jpg")) &&
+              /shot saved: .*draft\.jpg/.test(text),
           ],
           ["its changed draft was on screen", /shot saved: .*draft2\.jpg/.test(text)],
         ];

@@ -22,7 +22,14 @@
  * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -334,7 +341,10 @@ async function main() {
         if (kind === "present") {
           await meet.board(readFileSync(arg, "utf8"));
           const ok = await meet.present();
-          if (!ok) await meet.page.screenshot({ path: join(LOG_DIR, "selftest-page-present-failed.png") }).catch(() => {});
+          if (!ok)
+            await meet.page
+              .screenshot({ path: join(LOG_DIR, "selftest-page-present-failed.png") })
+              .catch(() => {});
           say("speaker presenting: " + ok);
         } else if (kind === "stop-present") {
           say("speaker stopped presenting: " + (await meet.stopPresenting()));
@@ -352,7 +362,9 @@ async function main() {
           say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
         } else if (kind === "shot") {
           // what this participant sees: the whole page, and the shared screen alone when someone presents
-          await meet.page.screenshot({ path: join(LOG_DIR, `selftest-page-${arg}.png`) }).catch(() => {});
+          await meet.page
+            .screenshot({ path: join(LOG_DIR, `selftest-page-${arg}.png`) })
+            .catch(() => {});
           const self = await meet.presenting();
           const jpg = self ? null : await meet.screen();
           if (jpg) {
@@ -372,11 +384,19 @@ async function main() {
               g.drawImage(v, 0, 0, 64, 36);
               const d = g.getImageData(0, 0, 64, 36).data;
               let n = 0;
-              for (let i = 0; i < d.length; i += 4) if (d[i + 1]! > 120 && d[i]! < 110 && d[i + 2]! < 110) n++;
+              for (let i = 0; i < d.length; i += 4)
+                if (d[i + 1]! > 120 && d[i]! < 110 && d[i + 2]! < 110) n++;
               return n / (d.length / 4);
             });
-            say(green > 0.3 ? `shot: Chrome's test screen, not the board (${file})` : "shot saved: " + file);
-          } else say(self ? "shot: the test speaker is presenting itself" : "shot: nobody is presenting");
+            say(
+              green > 0.3
+                ? `shot: Chrome's test screen, not the board (${file})`
+                : "shot saved: " + file
+            );
+          } else
+            say(
+              self ? "shot: the test speaker is presenting itself" : "shot: nobody is presenting"
+            );
         } else if (kind === "sleep") await sleep(Number(arg) * 1_000);
         continue;
       }

@@ -316,7 +316,11 @@ export async function openMeet(o: MeetPageOptions) {
       // A draft is model output, and the model reads records anyone could have written into: it is
       // drawn in a separate signed-out browser with scripts off and the network shut except Google
       // Fonts, so a page can neither run code nor reach the bot's Google session.
-      renderer ??= await chromium.launch({ channel: "chrome", headless: true, chromiumSandbox: true });
+      renderer ??= await chromium.launch({
+        channel: "chrome",
+        headless: true,
+        chromiumSandbox: true,
+      });
       const ctx = await renderer.newContext({
         viewport: { width: 1280, height: 720 },
         javaScriptEnabled: false,
@@ -344,7 +348,8 @@ export async function openMeet(o: MeetPageOptions) {
     },
     /** True while Meet shows the bot presenting. */
     async presenting(): Promise<boolean> {
-      if (await isVisible('[aria-label^="Stop presenting"], [aria-label^="Stop sharing"]')) return true;
+      if (await isVisible('[aria-label^="Stop presenting"], [aria-label^="Stop sharing"]'))
+        return true;
       return /you(?:'re| are) presenting/i.test(await bodyText());
     },
     /** Share the board in the call; true once Meet shows it presenting. */
@@ -363,7 +368,8 @@ export async function openMeet(o: MeetPageOptions) {
         o.log("present: no share button; buttons: " + labels.join(" | "));
         return false;
       }
-      const failed = ':is([role="dialog"], [role="alertdialog"]):has-text("share your screen") button:has-text("OK")';
+      const failed =
+        ':is([role="dialog"], [role="alertdialog"]):has-text("share your screen") button:has-text("OK")';
       let retried = false;
       for (let i = 0; i < 20; i++) {
         await page.waitForTimeout(500);
@@ -383,7 +389,12 @@ export async function openMeet(o: MeetPageOptions) {
           // Meet moves the call into picture-in-picture while sharing; the captions it listens to
           // stay in this tab only if the call comes back here.
           for (let j = 0; j < 6; j++) {
-            if (await clickIfVisible(':is(button, a, [role="button"]):has-text("Bring the call back here")')) break;
+            if (
+              await clickIfVisible(
+                ':is(button, a, [role="button"]):has-text("Bring the call back here")'
+              )
+            )
+              break;
             await page.waitForTimeout(500);
           }
           await page.bringToFront().catch(() => {});
@@ -436,7 +447,9 @@ export async function openMeet(o: MeetPageOptions) {
         .evaluate(() => {
           // Meet's own label ("Marcus (Presenting)", "Marcus is presenting"), outside the captions:
           // someone saying "presenting" must never send a camera tile anywhere (15 Dec)
-          const caps = document.querySelector('[role="region"][aria-label*="aption"]') as HTMLElement | null;
+          const caps = document.querySelector(
+            '[role="region"][aria-label*="aption"]'
+          ) as HTMLElement | null;
           const all = document.body?.innerText ?? "";
           const ui = caps?.innerText ? all.replace(caps.innerText, "") : all;
           if (!/\(\s*(?:you,)?\s*presenting\b|\bis presenting\b/i.test(ui)) return null;

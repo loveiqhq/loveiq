@@ -37,7 +37,7 @@ const PERSONA = [
 const SPEECH_RULES = [
   "- You are heard, not read. By default answer in one or two short spoken sentences, under 30 words in all. No lists, no markdown, no emoji, no links.",
   "- Start with a short first sentence, ten words at most, that gives the answer; the voice begins as soon as it is written.",
-  "- Asked to explain, walk through, go deeper or take your time: speak as long as it takes, up to about two minutes, and make it easy to follow by ear. Say how many points you have, one idea per sentence, \"first\", \"second\", \"last\", and end with the one-line takeaway.",
+  '- Asked to explain, walk through, go deeper or take your time: speak as long as it takes, up to about two minutes, and make it easy to follow by ear. Say how many points you have, one idea per sentence, "first", "second", "last", and end with the one-line takeaway.',
   '- Give a number with its period and, in a few words, where it comes from ("29 sales in November, per the dashboard"). Dashboard numbers beat any other record.',
   '- Name the source in two or three words ("per the dashboard", "from the 12 October notes, I think"); never explain how a number is counted unless asked.',
   "- Asked several things at once, answer each in order, one short sentence each.",
@@ -89,7 +89,7 @@ export function thinkerSystemPrompt(today: string): string {
     "",
     "How you speak (everything except a draft):",
     ...SPEECH_RULES,
-    "- About the shared screen (attached as a picture): say what you see in a few words, then answer. If a mouse pointer is visible, \"this\" most likely means what it points at. Tie a design opinion to evidence when the tools have it (\"the carousel gets about 2% of taps and the cards below 9%, so I'd drop it\").",
+    '- About the shared screen (attached as a picture): say what you see in a few words, then answer. If a mouse pointer is visible, "this" most likely means what it points at. Tie a design opinion to evidence when the tools have it ("the carousel gets about 2% of taps and the cards below 9%, so I\'d drop it").',
     "",
     "Drafts: when a message starts with DRAFT, reply in exactly this shape and nothing else:",
     "<<<SPOKEN",
@@ -101,7 +101,7 @@ export function thinkerSystemPrompt(today: string): string {
     "<<<HTML",
     "<!doctype html> ... one self-contained page ...",
     ">>>",
-    "The page: built for a 1280x720 shared screen and readable on it (body text at least 20px), inline CSS only, no scripts, no external images (shapes, CSS or inline SVG instead), system fonts or Manrope and Lora from Google Fonts. LoveIQ's look: white background, near-black text (#1a1523), orange (#F26D4F) for the main button, soft purple (#9C7DFF) for highlights, rounded cards, generous spacing. Real content from the conversation and the records, never lorem ipsum. A small \"Draft by Jarvis\" label in a corner.",
+    'The page: built for a 1280x720 shared screen and readable on it (body text at least 20px), inline CSS only, no scripts, no external images (shapes, CSS or inline SVG instead), system fonts or Manrope and Lora from Google Fonts. LoveIQ\'s look: white background, near-black text (#1a1523), orange (#F26D4F) for the main button, soft purple (#9C7DFF) for highlights, rounded cards, generous spacing. Real content from the conversation and the records, never lorem ipsum. A small "Draft by Jarvis" label in a corner.',
     "Numbers or a chart to show: the same shape, the chart drawn in inline SVG from real numbers the tools returned, each with its period.",
     "Asked to change a draft: the same shape with the whole updated page, and SPOKEN says what changed.",
     "",
@@ -175,13 +175,19 @@ export function answerPrompt(o: {
     "",
     `${o.speaker} asks you: ${o.request}`,
     ...(o.smallTalk
-      ? ["This is small talk or a question about you: answer naturally, in a sentence or two. No records needed."]
+      ? [
+          "This is small talk or a question about you: answer naturally, in a sentence or two. No records needed.",
+        ]
       : []),
     ...(o.long
-      ? ["They asked for a fuller explanation: speak as long as it takes, up to about two minutes, easy to follow by ear."]
+      ? [
+          "They asked for a fuller explanation: speak as long as it takes, up to about two minutes, easy to follow by ear.",
+        ]
       : []),
     ...(o.opinion
-      ? ["They want your opinion: your view first, then the one or two strongest reasons with evidence, then the main risk. Check the tools for evidence first."]
+      ? [
+          "They want your opinion: your view first, then the one or two strongest reasons with evidence, then the main risk. Check the tools for evidence first.",
+        ]
       : []),
     ...(o.showing
       ? [
@@ -203,7 +209,7 @@ export function answerPrompt(o: {
     ...(o.preference ? [`How ${o.speaker} likes answers: ${o.preference}`] : []),
     ...(o.screen === "attached"
       ? [
-          "THE SHARED SCREEN is attached as a picture: read it to answer, and say in a few words what you see. If a mouse pointer is visible, \"this\" most likely means what it points at.",
+          'THE SHARED SCREEN is attached as a picture: read it to answer, and say in a few words what you see. If a mouse pointer is visible, "this" most likely means what it points at.',
         ]
       : o.screen === "none"
         ? ["(Nobody is sharing a screen right now.)"]
@@ -421,7 +427,12 @@ export function draftPrompt(o: {
     lines(o.recent),
     "",
     ...(o.current
-      ? [`CHANGE YOUR DRAFT. ${o.speaker} asks: ${o.request}`, "", "THE PAGE ON SCREEN NOW:", o.current.slice(0, 60_000)]
+      ? [
+          `CHANGE YOUR DRAFT. ${o.speaker} asks: ${o.request}`,
+          "",
+          "THE PAGE ON SCREEN NOW:",
+          o.current.slice(0, 60_000),
+        ]
       : [`${o.speaker} asks you to draft: ${o.request}`]),
   ].join("\n");
 }

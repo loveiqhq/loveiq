@@ -86,10 +86,19 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     const t = createTranscript({ settleMs: 1000 });
     t.push(snap("b1", "Eman", "Jarvis, how are you?", 0));
     t.push(snap("b1", "Eman", "Jarvis, how are you? Jarvis, tell us a joke.", 600));
-    expect(t.tick(2000).map((u) => u.text)).toEqual(["Jarvis, how are you? Jarvis, tell us a joke."]);
+    expect(t.tick(2000).map((u) => u.text)).toEqual([
+      "Jarvis, how are you? Jarvis, tell us a joke.",
+    ]);
     t.push(snap("b2", "Eman", "Jarvis, how are you? Jarvis tell us a joke.", 3000));
     expect(t.tick(5000)).toEqual([]);
-    t.push(snap("b2", "Eman", "Jarvis, how are you? Jarvis tell us a joke. Jarvis, what about this page?", 6000));
+    t.push(
+      snap(
+        "b2",
+        "Eman",
+        "Jarvis, how are you? Jarvis tell us a joke. Jarvis, what about this page?",
+        6000
+      )
+    );
     expect(t.tick(8000).map((u) => u.text)).toEqual(["Jarvis, what about this page?"]);
   });
 
@@ -98,7 +107,14 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     t.push(snap("b1", "Eman", "Jarvis, what do you think about this page?", 0));
     t.tick(1000);
     t.push(snap("b2", "Eman", "Jarvis, what do you think about this", 2000));
-    t.push(snap("b2", "Eman", "Jarvis, what do you think about this page? Jarvis, can you sketch a simpler checkout?", 2300));
+    t.push(
+      snap(
+        "b2",
+        "Eman",
+        "Jarvis, what do you think about this page? Jarvis, can you sketch a simpler checkout?",
+        2300
+      )
+    );
     expect(t.tick(4000).map((u) => u.text)).toEqual(["Jarvis, can you sketch a simpler checkout?"]);
   });
 
@@ -133,7 +149,12 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     t.push(snap("b1", "Eman", "Jarvis, what do you think about", 300));
     t.push(snap("b2", "Eman", "this page?", 500));
     expect(t.tick(1000)).toEqual([
-      { speaker: "Eman", text: "Jarvis, what do you think about this page?", startedAt: 0, endedAt: 500 },
+      {
+        speaker: "Eman",
+        text: "Jarvis, what do you think about this page?",
+        startedAt: 0,
+        endedAt: 500,
+      },
     ]);
     expect(t.tick(3000)).toEqual([]);
   });

@@ -574,12 +574,15 @@ export function createAgent(o: AgentOptions) {
       // brings a picture of the screen (screen() is null when nobody presents).
       const looks =
         aboutScreen || (!smallTalk && (opinion || VISUAL.test(request) || DEICTIC.test(request)));
-      const shot =
-        looks && !sharing ? ((await o.io.screen?.().catch(() => null)) ?? null) : null;
+      const shot = looks && !sharing ? ((await o.io.screen?.().catch(() => null)) ?? null) : null;
       // Opinions, explanations, a shared screen and the draft on screen go to the thinker: the
       // stronger model, with the brain's read-only tools. The rest stays fast.
       const deepThink =
-        !guests && !written && !smallTalk && !!o.thinker && (opinion || long || !!shot || !!sharing);
+        !guests &&
+        !written &&
+        !smallTalk &&
+        !!o.thinker &&
+        (opinion || long || !!shot || !!sharing);
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
@@ -601,7 +604,9 @@ export function createAgent(o: AgentOptions) {
           long,
           opinion: deepThink && opinion,
           showing:
-            sharing && !guests ? { spoken: sharing.draft.spoken, why: sharing.draft.why } : undefined,
+            sharing && !guests
+              ? { spoken: sharing.draft.spoken, why: sharing.draft.why }
+              : undefined,
         }),
         (t) => {
           gotText = true;
@@ -653,7 +658,8 @@ export function createAgent(o: AgentOptions) {
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
       if (!guests && !smallTalk) {
         background(verify(a.text, sources));
-        if (!sources.length && o.writeback && !deepThink) background(followThrough(speaker, request));
+        if (!sources.length && o.writeback && !deepThink)
+          background(followThrough(speaker, request));
         if (!deepThink && thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
       }
       if (sharing) sharing.lastAt = now();
@@ -690,7 +696,9 @@ export function createAgent(o: AgentOptions) {
     }
     drafting = true;
     const changing =
-      !!sharing && !proactive && !/\b(new|another|second|different) (draft|version|one)\b/i.test(request);
+      !!sharing &&
+      !proactive &&
+      !/\b(new|another|second|different) (draft|version|one)\b/i.test(request);
     const current = changing ? sharing!.draft.html : undefined;
     if (!proactive) await sayOrChat(changing ? "On it." : "On it. Give me a minute.");
     log({ type: "draft_started", proactive, changing });
@@ -745,7 +753,9 @@ export function createAgent(o: AgentOptions) {
   async function startSharing(d: Draft) {
     pendingShare = null;
     if (await o.io.hasOutsiders?.().catch(() => true)) {
-      await o.io.chat("Someone from outside LoveIQ is on this call, so I'll keep the draft off screen.");
+      await o.io.chat(
+        "Someone from outside LoveIQ is on this call, so I'll keep the draft off screen."
+      );
       return;
     }
     const ok = o.share === false ? false : ((await o.io.present?.().catch(() => false)) ?? false);
@@ -760,7 +770,8 @@ export function createAgent(o: AgentOptions) {
     sharing = { draft: d, since: now(), lastAt: now() };
     log({ type: "presenting", why: d.why.length });
     await sayOrChat(d.spoken || "Here it is.");
-    if (d.why.length) await o.io.chat("Why it looks this way:\n- " + d.why.slice(0, 8).join("\n- "));
+    if (d.why.length)
+      await o.io.chat("Why it looks this way:\n- " + d.why.slice(0, 8).join("\n- "));
     engaged = { speaker: "*", until: now() + CONVERSATION_MS };
   }
 
@@ -769,7 +780,8 @@ export function createAgent(o: AgentOptions) {
     stoppingShare = true;
     try {
       sharing = null;
-      if ((await o.io.stopPresenting?.().catch(() => false)) === false) log({ type: "stop_present_failed" });
+      if ((await o.io.stopPresenting?.().catch(() => false)) === false)
+        log({ type: "stop_present_failed" });
       if (why === "asked" && voiced()) await sayAll("Done.");
       log({ type: "stopped_presenting", why });
     } finally {

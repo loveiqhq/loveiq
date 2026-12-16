@@ -134,7 +134,13 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
         // a turn carried on in a new block that repeats it from the start: the old one goes unsaid
         const carried = [...blocks.values()].find((x) => {
           const xw = tokens(x.text).map(norm);
-          return open(x) && x.speaker === s.speaker && xw.length >= 2 && xw.length <= w.length && xw.every((v, i) => w[i] === v);
+          return (
+            open(x) &&
+            x.speaker === s.speaker &&
+            xw.length >= 2 &&
+            xw.length <= w.length &&
+            xw.every((v, i) => w[i] === v)
+          );
         });
         if (carried) {
           emitted = carried.emitted;
@@ -146,7 +152,14 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
             redrawn = true;
           }
         }
-        blocks.set(s.blockId, { speaker: s.speaker, text: s.text, emitted, startedAt: s.at, changedAt: s.at, redrawn });
+        blocks.set(s.blockId, {
+          speaker: s.speaker,
+          text: s.text,
+          emitted,
+          startedAt: s.at,
+          changedAt: s.at,
+          redrawn,
+        });
         return;
       }
       if (b.text === s.text) return;
@@ -171,12 +184,22 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
         // a sentence cut off mid-way waits for its other half, and is said with it
         if ([...blocks.values()].some((n) => open(n) && continues(b, n))) continue;
         const parts = [b];
-        for (let p; (p = [...blocks.values()].find((q) => open(q) && !parts.includes(q) && continues(q, parts[0]!))); )
+        for (
+          let p;
+          (p = [...blocks.values()].find(
+            (q) => open(q) && !parts.includes(q) && continues(q, parts[0]!)
+          ));
+        )
           parts.unshift(p);
         const text = parts.map(fresh).filter(Boolean).join(" ");
         for (const p of parts) p.emitted = p.text;
         if (text)
-          out.push({ speaker: b.speaker, text, startedAt: parts[0]!.startedAt, endedAt: b.changedAt });
+          out.push({
+            speaker: b.speaker,
+            text,
+            startedAt: parts[0]!.startedAt,
+            endedAt: b.changedAt,
+          });
       }
       out.sort((a, z) => a.endedAt - z.endedAt);
       done.push(...out);
