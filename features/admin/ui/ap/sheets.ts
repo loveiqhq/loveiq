@@ -30,8 +30,8 @@ import type { SurveyOrder } from "./surveyOrders";
  * sheet's "Yes, I want to keep learning".
  *
  * `ownRate`: its conversion is read on its own row and stays out of the Conversion tile. The
- * upsell's pick is a fake door's, not an ask like the other two, and with ~125 readers a week it
- * would outweigh them in the tile.
+ * upsell's pick is a fake door's, not an ask like the other two, so pooling it with them would
+ * blur the tile.
  */
 export const SHEET_NAMES: Record<
   ApSheetId,
