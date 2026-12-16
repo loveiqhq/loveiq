@@ -27,6 +27,12 @@ export const EMAIL_LINKS = {
   ptsLastReminder: { medium: "nurture", campaign: "pts_last_reminder" },
   ptsSurveyPaused: { medium: "nurture", campaign: "pts_survey_paused" },
   ptsSurveyPaused2: { medium: "nurture", campaign: "pts_survey_paused_2" },
+  // Mark's Choose to Pay journey (16 Dec 2026).
+  chooseYourPrice: { medium: "nurture", campaign: "choose_your_price" },
+  priceReminder: { medium: "nurture", campaign: "price_reminder" },
+  restOfYourReport: { medium: "nurture", campaign: "rest_of_your_report" },
+  chapterTeaser: { medium: "nurture", campaign: "chapter_teaser" },
+  creditReminder: { medium: "nurture", campaign: "credit_reminder" },
 } as const;
 
 export type EmailLink = (typeof EMAIL_LINKS)[keyof typeof EMAIL_LINKS];

@@ -9,6 +9,7 @@ import {
   INITIAL_UNLOCK_PRICE_CENTS,
 } from "@features/report/logic/initialUnlockGate";
 import { ARCHETYPES_COMPARED, QUESTIONS_ASKED } from "@features/report/logic/reportFacts";
+import { FULL_REPORT_LIST_CENTS } from "@features/pricing/logic/listPrice";
 
 /** "€1.99", "€10": whole euros without decimals. */
 export function eur(cents: number): string {
@@ -19,6 +20,12 @@ export function eur(cents: number): string {
 export const PRICE = eur(INITIAL_UNLOCK_PRICE_CENTS);
 /** Off the full report once the initial report is held (price arm A3, every holder). */
 export const CREDIT = eur(INITIAL_UNLOCK_CREDIT_CENTS);
+/**
+ * The full report for a Core Archetype holder: its list price, and that less the credit. Every
+ * holder is quoted on the list price (`pinsListPrice`), which the credit comes off.
+ */
+export const FULL_PRICE = eur(FULL_REPORT_LIST_CENTS);
+export const FULL_WITH_CREDIT = eur(FULL_REPORT_LIST_CENTS - INITIAL_UNLOCK_CREDIT_CENTS);
 export const GUARANTEE_DAYS = INITIAL_UNLOCK_GUARANTEE_DAYS;
 export const QUESTIONS = QUESTIONS_ASKED;
 export const ARCHETYPES = ARCHETYPES_COMPARED;

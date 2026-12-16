@@ -15,12 +15,33 @@
  *   S5  last reminder         96 h to 168 h, S4 sent, survey not started
  *   R1 (pay to start)         1 h to 24 h after the buyer's last saved answer
  *   R2 (pay to start)         48 h to 72 h after it, R1 sent
+ *
+ * Mark's Choose to Pay journey (canvas FyCZBkAZcRG3QrPonPkDy3, 7 Dec 2026), while readers choose
+ * their price:
+ *   I3  you choose the price  24 h to 48 h after the survey, to a reader who has met the price
+ *                             page and holds nothing
+ *   I4  price reminder        24 h to 48 h after I3 went, still nothing held
+ *   U2  rest of your report   3 h to 24 h after the Core Archetype opened, at any price chosen
+ *   U3  chapter teaser        24 h to 48 h after it
+ *   U5  your credit           120 h to 144 h after it
+ * The U emails stop once the full report is bought, and are never for the E07 gift's readers or
+ * pay to start's buyers (their payment is dated when they paid, before the survey).
  */
 
 import type { Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
-import { readInitialUnlockGateSwitch } from "@features/report/server/initialGateState";
+import {
+  INITIAL_UNLOCK_GIFT,
+  surveyActiveMs,
+  surveyMinutesFromDuration,
+} from "@features/report/logic/initialUnlockGate";
+import { INITIAL_UNLOCK_PLAN } from "@features/report/logic/initialUnlock";
+import { PAY_TO_START_JOURNEY } from "@features/pay-to-start/logic/journey";
+import { normalizeArchetypeName } from "@features/report/server/archetypeSlug";
+import {
+  readInitialUnlockGateSwitch,
+  readSurveyQuestionTimes,
+} from "@features/report/server/initialGateState";
 import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import {
   buildContinueUrl,
@@ -34,6 +55,13 @@ import { suppressionState } from "@shared/emails/suppression";
 import { buildUnsubscribeUrl } from "@shared/emails/unsubscribe-token";
 import { giftUnopenedEmail, whatPriceOpensEmail } from "../emails/free-funnel";
 import { backIntoReportEmail } from "../emails/purchase";
+import { choosePriceEmail, priceReminderEmail } from "../emails/choose-price";
+import {
+  chapterTeaserEmail,
+  chapterTeaserFor,
+  creditReminderEmail,
+  restOfReportEmail,
+} from "../emails/core-archetype";
 import {
   fifteenMinutesEmail,
   lastSurveyReminderEmail,
@@ -144,6 +172,8 @@ interface ReaderRow {
   survey_submission?: {
     user_id?: number | null;
     created_date_time?: string | null;
+    /** Read only by I3, for the minutes the reader spent (GATED_READER_SELECT). */
+    session_id?: string | null;
     app_user?: {
       email?: string | null;
       first_name?: string | null;
@@ -649,6 +679,229 @@ export async function runPaidSurveyReminders(ctx: JourneyContext): Promise<Stage
   return counts;
 }
 
+// ── I3 · You choose the price, I4 · Price reminder ───────────────────────────────────────
+
+/** I3 says "Yesterday" only when the survey was that recent, as E07 did. */
+const ANSWERED_YESTERDAY_MS = 36 * HOUR;
+
+/** Inner, so the survey's own end time can pick the candidates (I3's window). */
+const GATED_READER_SELECT =
+  "survey_submission!fk_personal_report_submission!inner(user_id,created_date_time,session_id,app_user!fk_survey_submission_user(email,first_name,processing_restricted_at))";
+
+/**
+ * Whether the reader chooses the price: the price page on, and Choose your price on, each read
+ * as the gate reads it. Off, or unreadable, "you decide what it's worth, even EUR 0" is untrue.
+ */
+async function readersChooseThePrice(): Promise<boolean> {
+  return (await readInitialUnlockGateSwitch()) === true && (await isGatePriceEnabled());
+}
+
+/** Whether the reader has opened anything since: any unlock at any price, or a purchase before. */
+async function heldOrBought(row: ReaderRow): Promise<boolean> {
+  return (await holdsAnything(row.id)) || (await boughtBefore(row.survey_submission?.user_id));
+}
+
+/**
+ * I3, a day after the survey (Mark: "1 day (24 hours) after completing the survey"), to a reader
+ * the price page stopped: they have met it and hold nothing. A reader who first opens the report
+ * late gets it that hour, while the window is open; after two days, none. It replaces E07's
+ * gift: while its switch is on, the gift job stands down (app/api/cron/initial-unlock-gift).
+ */
+export async function runChooseYourPrice(ctx: JourneyContext): Promise<StageCounts> {
+  const counts = emptyCounts();
+  if (!(await readersChooseThePrice())) return counts;
+  const rows = await getJson<ReaderRow[]>(
+    `/rest/v1/personal_report?initial_gate_seen_at=not.is.null` +
+      `&survey_submission.created_date_time=lte.${iso(ctx.nowMs - 24 * HOUR)}` +
+      `&survey_submission.created_date_time=gt.${iso(ctx.nowMs - 48 * HOUR)}` +
+      `&select=id,survey_submission_id,${GATED_READER_SELECT}&order=id.asc&limit=${CANDIDATE_LIMIT}`
+  );
+  counts.candidates = rows.length;
+  await eachCandidate(ctx, counts, rows, async (row) => {
+    const reader = readerOf(row);
+    if (!reader || (await heldOrBought(row))) {
+      counts.skipped++;
+      return;
+    }
+    const surveyAt = Date.parse(row.survey_submission?.created_date_time ?? "");
+    const sessionId = row.survey_submission?.session_id;
+    // The minutes the reader spent on the questions, as the price page names them.
+    const surveyMinutes = sessionId
+      ? surveyMinutesFromDuration(surveyActiveMs(await readSurveyQuestionTimes(sessionId)))
+      : null;
+    await sendToReader(ctx, counts, {
+      stage: EMAIL_STAGES.i3Price,
+      row,
+      reader,
+      link: EMAIL_LINKS.chooseYourPrice,
+      build: (p) =>
+        choosePriceEmail({
+          ...p,
+          answeredYesterday: ctx.nowMs - surveyAt < ANSWERED_YESTERDAY_MS,
+          surveyMinutes,
+        }),
+    });
+  });
+  return counts;
+}
+
+/**
+ * I4, a day after I3 went (its own claim's time, so an I3 sent late never brings its reminder
+ * within the hour), to a reader who still holds nothing.
+ */
+export async function runPriceReminder(ctx: JourneyContext): Promise<StageCounts> {
+  const counts = emptyCounts();
+  if (!(await readersChooseThePrice())) return counts;
+  const sent = await getJson<Array<{ survey_submission_id: number | null }>>(
+    `/rest/v1/email_journey_send?email_key=eq.${EMAIL_STAGES.i3Price}&status=eq.sent` +
+      `&claimed_at=lte.${iso(ctx.nowMs - 24 * HOUR)}&claimed_at=gt.${iso(ctx.nowMs - 48 * HOUR)}` +
+      `&select=survey_submission_id&order=claimed_at.asc&limit=${CANDIDATE_LIMIT}`
+  );
+  counts.candidates = sent.length;
+  await eachCandidate(ctx, counts, sent, async ({ survey_submission_id: submissionId }) => {
+    const [row] = submissionId
+      ? await getJson<ReaderRow[]>(
+          `/rest/v1/personal_report?survey_submission_id=eq.${submissionId}&select=id,survey_submission_id,${READER_SELECT}&limit=1`
+        )
+      : [];
+    const reader = row ? readerOf(row) : null;
+    if (!row || !reader || (await heldOrBought(row))) {
+      counts.skipped++;
+      return;
+    }
+    await sendToReader(ctx, counts, {
+      stage: EMAIL_STAGES.i4Price,
+      row,
+      reader,
+      link: EMAIL_LINKS.priceReminder,
+      build: priceReminderEmail,
+    });
+  });
+  return counts;
+}
+
+// ── U2, U3, U5 · after the Core Archetype ────────────────────────────────────────────────
+
+/** The full report held: bought on its own or with All 14, refunded or disputed included. */
+async function holdsFullReport(personalReportId: number): Promise<boolean> {
+  const rows = await getJson<unknown[]>(
+    `/rest/v1/payment?personal_report_id=eq.${personalReportId}&status=in.(succeeded,refunded,disputed)` +
+      `&metadata->>plan=in.(full_report,all_reports)&select=id&limit=1`
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Each reader whose Core Archetype opened in the window, at any price they chose (EUR 0
+ * included), with their report: never the E07 gift's readers (theirs are E07 and I4), pay to
+ * start's buyers (dated when they paid, before the survey; theirs is U1), a staff test, or a
+ * reader who holds the full report.
+ */
+async function eachCoreArchetypeHolder(
+  ctx: JourneyContext,
+  counts: StageCounts,
+  window: { fromHours: number; toHours: number },
+  handle: (row: ReaderRow, reader: { email: string; firstName: string | null }) => Promise<void>
+): Promise<void> {
+  const payments = await getJson<
+    Array<{ personal_report_id: number | null; metadata?: Record<string, unknown> | null }>
+  >(
+    `/rest/v1/payment?status=eq.succeeded&is_test=eq.false&metadata->>plan=eq.${INITIAL_UNLOCK_PLAN}` +
+      `&payment_date_time=lte.${iso(ctx.nowMs - window.fromHours * HOUR)}` +
+      `&payment_date_time=gt.${iso(ctx.nowMs - window.toHours * HOUR)}` +
+      `&select=personal_report_id,metadata&order=payment_date_time.asc&limit=${CANDIDATE_LIMIT}`
+  );
+  counts.candidates = payments.length;
+  await eachCandidate(ctx, counts, payments, async (payment) => {
+    if (
+      !payment.personal_report_id ||
+      payment.metadata?.gifted === INITIAL_UNLOCK_GIFT ||
+      payment.metadata?.journey === PAY_TO_START_JOURNEY
+    ) {
+      counts.skipped++;
+      return;
+    }
+    const [row] = await getJson<ReaderRow[]>(
+      `/rest/v1/personal_report?id=eq.${payment.personal_report_id}&select=id,survey_submission_id,${READER_SELECT}&limit=1`
+    );
+    const reader = row ? readerOf(row) : null;
+    if (!row || !reader || (await holdsFullReport(row.id))) {
+      counts.skipped++;
+      return;
+    }
+    await handle(row, reader);
+  });
+}
+
+/** The reader's Core Archetype by name, as their report shows it; null when unreadable. */
+async function readerArchetype(submissionId: number): Promise<string | null> {
+  const [score] = await getJson<
+    Array<{ primary_archetype: string | null; v5_primary_archetype: string | null }>
+  >(
+    `/rest/v1/scoring_result?survey_submission_id=eq.${submissionId}&select=primary_archetype,v5_primary_archetype&limit=1`
+  );
+  return normalizeArchetypeName(score?.v5_primary_archetype ?? score?.primary_archetype ?? null);
+}
+
+/** U2, 3 h after the Core Archetype opened. */
+export async function runRestOfYourReport(ctx: JourneyContext): Promise<StageCounts> {
+  const counts = emptyCounts();
+  await eachCoreArchetypeHolder(ctx, counts, { fromHours: 3, toHours: 24 }, (row, reader) =>
+    sendToReader(ctx, counts, {
+      stage: EMAIL_STAGES.u2,
+      row,
+      reader,
+      link: EMAIL_LINKS.restOfYourReport,
+      build: restOfReportEmail,
+    })
+  );
+  return counts;
+}
+
+/**
+ * U3, a day after: the start of the reader's own Accelerators & Brakes. A reader whose
+ * archetype can't be read, or has no such chapter, gets none rather than someone else's.
+ */
+export async function runChapterTeaser(ctx: JourneyContext): Promise<StageCounts> {
+  const counts = emptyCounts();
+  await eachCoreArchetypeHolder(
+    ctx,
+    counts,
+    { fromHours: 24, toHours: 48 },
+    async (row, reader) => {
+      const archetype = await readerArchetype(row.survey_submission_id);
+      const teaser = archetype ? chapterTeaserFor(archetype) : null;
+      if (!teaser) {
+        counts.skipped++;
+        return;
+      }
+      await sendToReader(ctx, counts, {
+        stage: EMAIL_STAGES.u3,
+        row,
+        reader,
+        link: EMAIL_LINKS.chapterTeaser,
+        build: (p) => chapterTeaserEmail({ ...p, teaser }),
+      });
+    }
+  );
+  return counts;
+}
+
+/** U5, five days after: the credit is still there. */
+export async function runCreditReminder(ctx: JourneyContext): Promise<StageCounts> {
+  const counts = emptyCounts();
+  await eachCoreArchetypeHolder(ctx, counts, { fromHours: 120, toHours: 144 }, (row, reader) =>
+    sendToReader(ctx, counts, {
+      stage: EMAIL_STAGES.u5,
+      row,
+      reader,
+      link: EMAIL_LINKS.creditReminder,
+      build: creditReminderEmail,
+    })
+  );
+  return counts;
+}
+
 // ── The run ──────────────────────────────────────────────────────────────────────────────
 
 const STAGES: Array<{
@@ -660,6 +913,11 @@ const STAGES: Array<{
   { name: EMAIL_STAGES.i4, flag: "i4", run: runGiftUnopened },
   { name: EMAIL_STAGES.r2, flag: "r2", run: runSurveyStillSaved },
   { name: EMAIL_STAGES.c2, flag: "c2", run: runBackIntoReport },
+  { name: EMAIL_STAGES.i3Price, flag: "i3Price", run: runChooseYourPrice },
+  { name: EMAIL_STAGES.i4Price, flag: "i4Price", run: runPriceReminder },
+  { name: EMAIL_STAGES.u2, flag: "u2", run: runRestOfYourReport },
+  { name: EMAIL_STAGES.u3, flag: "u3", run: runChapterTeaser },
+  { name: EMAIL_STAGES.u5, flag: "u5", run: runCreditReminder },
   { name: "pts_survey_not_started", flag: "s3s5", run: runSurveyNotStarted },
   { name: "pts_survey_reminders", flag: "ptsReminders", run: runPaidSurveyReminders },
 ];

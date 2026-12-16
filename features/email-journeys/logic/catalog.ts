@@ -22,6 +22,13 @@ export const EMAIL_SWITCHES = {
   c2: "email_c2",
   s3s5: "email_s3_s5",
   ptsReminders: "email_pts_reminders",
+  // Mark's Choose to Pay journey (16 Dec 2026). On, "You choose the price" replaces the
+  // day-1 gift: the gift job stands down while it is on (app/api/cron/initial-unlock-gift).
+  i3Price: "email_i3_price",
+  i4Price: "email_i4_price",
+  u2: "email_u2",
+  u3: "email_u3",
+  u5: "email_u5",
 } as const satisfies Record<string, SystemFlagKey>;
 
 export type EmailSwitch = keyof typeof EMAIL_SWITCHES;
@@ -53,6 +60,11 @@ export const EMAIL_STAGES = {
   s5: "pts_last_reminder",
   r1Pts: "pts_survey_paused",
   r2Pts: "pts_survey_paused_2",
+  i3Price: "choose_your_price",
+  i4Price: "price_reminder",
+  u2: "rest_of_your_report",
+  u3: "chapter_teaser",
+  u5: "credit_reminder",
 } as const;
 
 export type EmailStage = (typeof EMAIL_STAGES)[keyof typeof EMAIL_STAGES];

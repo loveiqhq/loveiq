@@ -582,6 +582,12 @@ export const EMAIL_NAMES = new Map<string, string>([
   [EMAIL_LINKS.giftUnopened.campaign, "gift unopened email"],
   [EMAIL_LINKS.surveyPaused2.campaign, "second survey-paused email"],
   [EMAIL_LINKS.backIntoReport.campaign, "back-into-your-report email"],
+  // Mark's Choose to Pay emails (16 Dec 2026).
+  [EMAIL_LINKS.chooseYourPrice.campaign, "choose-the-price email"],
+  [EMAIL_LINKS.priceReminder.campaign, "price reminder"],
+  [EMAIL_LINKS.restOfYourReport.campaign, "rest-of-your-report email"],
+  [EMAIL_LINKS.chapterTeaser.campaign, "chapter-teaser email"],
+  [EMAIL_LINKS.creditReminder.campaign, "€10 credit email"],
   [EMAIL_LINKS.ptsSurveyWaiting.campaign, "survey-waiting email"],
   [EMAIL_LINKS.ptsFifteenMinutes.campaign, "fifteen-minutes email"],
   [EMAIL_LINKS.ptsLastReminder.campaign, "last survey reminder"],

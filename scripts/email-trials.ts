@@ -42,6 +42,13 @@ import {
   surveyPausedEmail,
   surveyStillSavedEmail,
 } from "@features/email-journeys/emails/survey-reminders";
+import { choosePriceEmail, priceReminderEmail } from "@features/email-journeys/emails/choose-price";
+import {
+  chapterTeaserEmail,
+  chapterTeaserFor,
+  creditReminderEmail,
+  restOfReportEmail,
+} from "@features/email-journeys/emails/core-archetype";
 import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
 import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
 import { bodyConfidenceEmail } from "@features/newsletter/emails/series";
@@ -255,6 +262,35 @@ export const TRIALS: Trial[] = [
         unsubscribeUrl: UNSUB,
       }),
   },
+  // Mark's Choose to Pay journey (7 Dec 2026): I3 and I4 again, without the gift.
+  {
+    key: "i3Price",
+    code: "I3",
+    name: "You choose the price",
+    when: "A day after the survey, to readers the price page stopped who haven't chosen a price. While it's on, nobody gets the gift.",
+    build: () =>
+      choosePriceEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.chooseYourPrice),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+        answeredYesterday: true,
+        surveyMinutes: 14,
+      }),
+  },
+  {
+    key: "i4Price",
+    code: "I4",
+    name: "Price reminder",
+    when: "A day after You choose the price, if they still haven't chosen a price.",
+    build: () =>
+      priceReminderEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.priceReminder),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+      }),
+  },
   {
     key: "u1",
     code: "U1",
@@ -264,6 +300,47 @@ export const TRIALS: Trial[] = [
       coreUnlockedEmail({
         firstName: "Alex",
         reportUrl: report(EMAIL_LINKS.receipt),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+      }),
+  },
+  // Mark's Choose to Pay journey (7 Dec 2026): after the Core Archetype, at any price chosen.
+  {
+    key: "u2",
+    code: "U2",
+    name: "The rest of your report",
+    when: "3 hours after the Core Archetype opens, at any price chosen, €0 included. Not once they've bought the full report.",
+    build: () =>
+      restOfReportEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.restOfYourReport),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+      }),
+  },
+  {
+    key: "u3",
+    code: "U3",
+    name: "A chapter from your full report",
+    when: "A day after the Core Archetype opens. It quotes the reader's own Accelerators & Brakes (here a Spark Seeker's).",
+    build: () =>
+      chapterTeaserEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.chapterTeaser),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+        teaser: chapterTeaserFor("Spark Seeker")!,
+      }),
+  },
+  {
+    key: "u5",
+    code: "U5",
+    name: "Your €10 credit",
+    when: "Five days after the Core Archetype opens, if they haven't bought the full report.",
+    build: () =>
+      creditReminderEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.creditReminder),
         siteUrl: SITE,
         unsubscribeUrl: UNSUB,
       }),
