@@ -39,6 +39,7 @@ switches off until their trials are approved. All five are sent by `app/api/cron
 - `emails/facts.ts`: every price and count an email states, from the code that makes it true.
 - `emails/*.ts`: the emails, one function each, returning `{ subject, html, text }`.
 - `logic/catalog.ts`: the switches and each email's `stage` tag.
+- `logic/holdout.ts`: Mark's holdout, which readers each Choose to Pay email is kept from.
 - `server/send.ts`: claim in `email_journey_send` before the send, the send (Amazon SES), the record after.
 - `server/journeys.ts`: the new emails' windows and stop rules, run by the hourly job.
 - `scripts/email-trials.ts`: trial sends of every email to team addresses (`--send`, else a dry run).
@@ -66,6 +67,12 @@ switches off until their trials are approved. All five are sent by `app/api/cron
   and stop once the full report is held. Never to the E07 gift's readers or pay to start's buyers
   (dated when they paid, before the survey). U3 names the reader's own archetype (they hold it)
   and quotes only what their locked report shows: the intro, two rows sharp, the third fading.
+- **Mark's holdout: 2 in 10 readers of I4, U2, U3 and U5 don't get it** (`logic/holdout.ts`; the
+  board: "Every new email gets a 10–20% holdout"). Drawn per email and reader, and only among
+  readers it would go to, so a reader held out of one still gets the others. Their row reads
+  `held`, nothing is sent, and it stays that way. I3 You choose the price has none ("no gift, no
+  holdout"). The readout, per email: readers with a `held` row against those with a `sent` one,
+  on the Core Archetype bought (I4) or the full report (U2, U3, U5), counted from `claimed_at`.
 - **The I3 gift test (80/20) was left as it was** until it ended on 7 Dec 2026: its holdout never got
   I4, and I2 went to both arms. Since then every reader the gate stopped gets the gift.
 - Each email's links carry `utm_campaign` = its stage (or its existing tag for a redesign), so
@@ -88,5 +95,8 @@ switches off until their trials are approved. All five are sent by `app/api/cron
 3. The 14-day "every cent back" line (I1, I2, U1, I3) agrees with section 5 of the terms (Fatih
    flagged the clash on 5 Nov).
 4. Its KPI shows on AP-Analytics (the Emails page from Marcus's design).
+5. I4, U2, U3 and U5: the holdout's readout (held against sent) shows on AP-Analytics too, and
+   the test has its row in the Test Repository.
 
-Tests: `tests/emails.test.ts` (every email), `tests/journeys.test.ts` (eight days, hour by hour).
+Tests: `tests/emails.test.ts` (every email), `tests/journeys.test.ts` (eight days, hour by hour),
+`tests/holdout.test.ts` (the holdout's draw).
