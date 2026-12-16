@@ -72,8 +72,9 @@ Skills teach Claude how LoveIQ does a job, step by step, with Jarvis's tools.
   skills, Add, Upload a skill, which installs it for every member. `PROJECT_INSTRUCTIONS.md`
   beside them is the text of the claude.ai Project LoveIQ, shared with the organization.
 - **In Claude Code** (for engineers, in this repo): `/copy-gate`, `/report-chapter`,
-  `/assessment-factory` and `/jarvis-brief`, in `.claude/skills/`, with the five review
-  agents in `.claude/agents/`.
+  `/assessment-factory`, `/jarvis-brief` and `/building-pages-for-search` (the search basics
+  for every new or changed page), in `.claude/skills/`, with the six review agents in
+  `.claude/agents/`.
 
 A test fails when a skill names a Jarvis tool or prompt that does not exist, when a claude.ai
 skill has front matter claude.ai would refuse, or when an agent lacks the front matter

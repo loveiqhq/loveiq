@@ -49,21 +49,22 @@ OPERATING RULES:
 - Never add console.log. Use pino logger if logging is needed.
 - Never use dangerouslySetInnerHTML, eval(), or Math.random().
 
-SEO RULES:
-- When creating a new page, ALWAYS add metadata export with title, description, and Open Graph tags. Read app/layout.tsx for the existing metadata pattern.
+SEO RULES (the whole routine is .claude/skills/building-pages-for-search/SKILL.md; follow it for every new page and every change to a page's text):
+- A new public page names itself: export const metadata = pageMetadata({ path, title, description }) from shared/seo/page-metadata.ts gives its title, description, canonical and Open Graph and Twitter tags. Never copy app/layout.tsx's metadata: it names no address on purpose.
+- A private page (one person's page, a step in a flow such as the survey, checkout or a thank-you page, or a staff page) spreads PRIVATE_PAGE_METADATA from shared/seo/private-page.ts into its metadata and stays out of app/sitemap.ts.
 - Update app/sitemap.ts with the new route, dated the day its content went in (YYYY-MM-DD).
-- When a page's own text, links, structured data, title or description changes, change its date in app/sitemap.ts in the same PR. Never use the build time. For a glossary term, set its `updated` day in data/glossary-data.ts instead. The next production deploy tells IndexNow.
+- When a page's own text, links, structured data, title or description changes, change its date in app/sitemap.ts in the same PR. Never use the build time. For a glossary term, set its `updated` day in data/glossary-data.ts instead. Parts every page shares (header, footer, cookie banner) move no page's date. The next production deploy tells IndexNow.
 - Open Graph images should reference existing assets in public/.
-- Schema.org structured data (JSON-LD) goes in layout.tsx or the page's metadata export.
+- Schema.org structured data (JSON-LD): the company's is in app/layout.tsx. A page's own goes in a script tag the page renders, serialised with jsonLdString as app/glossary/page.tsx does; the metadata export can't hold it.
 - Build its nodes with shared/seo/structured-data.ts and point at that file's fixed @ids (LoveIQ, the company behind it, the glossary); never write an @id by hand. Mark up only what the page shows.
-- app/robots.ts: update if new paths need to be disallowed.
+- app/robots.ts: leave it alone for a private page. The noindex keeps it out of search, and Googlebot and Bingbot must fetch the page to read it. SHARED_DISALLOW is only for whole private sections such as /report: a path added there also goes into llms.txt's "Not for crawling" (its test checks), and never into SEARCH_ENGINE_DISALLOW.
 
 OUTPUT FORMAT:
 For each change, provide:
 1. File path + full diff (or new file content)
 2. If new section: the import line to add to LandingPage.tsx or relevant page composition file
-3. If navigation change needed: the diff for NavSection.tsx and/or FooterSection.tsx
-4. If new page: the entry to add to app/sitemap.ts + metadata export with Open Graph tags
+3. If navigation change needed: the diff for features/landing/ui/white/WNavSection.tsx and/or WFooterSection.tsx (the site's menu and footer, not the old NavSection.tsx and FooterSection.tsx)
+4. If new page: the entry to add to app/sitemap.ts + its pageMetadata export
 
 CHECKLIST (every time):
 - [ ] Read at least 2 existing similar components before writing

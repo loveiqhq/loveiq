@@ -655,8 +655,13 @@ that should not gain features.
 
 1. Create `app/{page-name}/page.tsx`
 2. Create `features/{feature}/ui/{PageName}Page.tsx` for content
-3. Add to navigation if needed (`NavSection.tsx`, `FooterSection.tsx`)
-4. Add to `app/sitemap.ts` for SEO
+3. Build the search basics in with `.claude/skills/building-pages-for-search/SKILL.md` (GEO/SEO
+   phase 1, December 2026): public or private, the page's own metadata, its place and date in
+   `app/sitemap.ts`, one main heading, a link from an existing page (the footer's links in
+   `features/landing/ui/white/WFooterSection.tsx`, the menu in `WNavSection.tsx`, or a related
+   page), structured data, and the tests to run. The same skill covers a change to an existing
+   page's text, which moves its date in `app/sitemap.ts`.
+4. Before the PR, the `seo-reviewer` agent (`.claude/agents/seo-reviewer.md`) checks the branch.
 
 #### Add a New API Endpoint
 
@@ -1285,7 +1290,7 @@ editing it. The content is kept here instead.
 | Find any file by task    | `FILE_INDEX.md`                                                           |
 | Add landing section      | `features/landing/ui/white/LandingPageWhite.tsx`, existing `white/W*.tsx` |
 | Modify navigation        | `features/landing/ui/white/WNavSection.tsx`                               |
-| Modify footer            | `features/landing/ui/FooterSection.tsx`                                   |
+| Modify footer            | `features/landing/ui/white/WFooterSection.tsx`                            |
 | Add API endpoint         | `app/api/contact/route.ts` (reference)                                    |
 | Change email template    | `features/invite/emails/invite.ts`                                        |
 | Add analytics event      | `features/analytics/client.ts`                                            |
