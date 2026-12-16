@@ -74,8 +74,9 @@ import {
 } from "../emails/survey-reminders";
 import type { KitEmail } from "../emails/kit";
 import { EMAIL_STAGES, isEmailSwitchOn, type EmailSwitch } from "../logic/catalog";
+import { isHeldOut } from "../logic/holdout";
 import logger from "@shared/observability/logger";
-import { claimAndSend, wasSent, type ClaimAndSendOutcome } from "./send";
+import { claimAndSend, recordHoldout, wasSent, type ClaimAndSendOutcome } from "./send";
 
 const HOUR = 3_600_000;
 const CANDIDATE_LIMIT = 100;
@@ -83,6 +84,8 @@ const CANDIDATE_LIMIT = 100;
 export interface StageCounts {
   candidates: number;
   sent: number;
+  /** Kept back by Mark's holdout (logic/holdout.ts): recorded `held`, sent nothing. */
+  held: number;
   skipped: number;
   failed: number;
 }
@@ -157,7 +160,7 @@ async function eachCandidate<T>(
 }
 
 function emptyCounts(): StageCounts {
-  return { candidates: 0, sent: 0, skipped: 0, failed: 0 };
+  return { candidates: 0, sent: 0, held: 0, skipped: 0, failed: 0 };
 }
 
 function tally(counts: StageCounts, outcome: ClaimAndSendOutcome): void {
@@ -253,6 +256,17 @@ async function sendToReader(
     counts.skipped++;
     return;
   }
+  const claim = {
+    emailKey: opts.stage,
+    target: `sub:${opts.row.survey_submission_id}`,
+    submissionId: opts.row.survey_submission_id,
+  };
+  // Mark's holdout, drawn only among readers it would go to: a held row in place of the email.
+  if (isHeldOut(opts.stage, opts.row.survey_submission_id)) {
+    if (await recordHoldout(claim)) counts.held++;
+    else counts.skipped++;
+    return;
+  }
   const unsubscribeUrl = unsubscribe(opts.reader.email, opts.stage);
   const email = opts.build({
     firstName: opts.reader.firstName,
@@ -262,22 +276,14 @@ async function sendToReader(
   });
   tally(
     counts,
-    await claimAndSend(
-      ctx.resend,
-      {
-        emailKey: opts.stage,
-        target: `sub:${opts.row.survey_submission_id}`,
-        submissionId: opts.row.survey_submission_id,
-      },
-      {
-        to: opts.reader.email,
-        email,
-        stage: opts.stage,
-        submissionId: opts.row.survey_submission_id,
-        unsubscribeUrl,
-        nurture: true,
-      }
-    )
+    await claimAndSend(ctx.resend, claim, {
+      to: opts.reader.email,
+      email,
+      stage: opts.stage,
+      submissionId: opts.row.survey_submission_id,
+      unsubscribeUrl,
+      nurture: true,
+    })
   );
 }
 

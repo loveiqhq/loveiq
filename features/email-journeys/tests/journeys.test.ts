@@ -147,8 +147,13 @@ vi.mock("@shared/emails/suppression", () => ({
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+// Who Mark's holdout keeps back, as `email:submission` (tests/holdout.test.ts draws it for real).
+const heldOut = new Set<string>();
+vi.mock("@features/email-journeys/logic/holdout", () => ({
+  isHeldOut: (email: string, submissionId: number) => heldOut.has(`${email}:${submissionId}`),
+}));
 
-import { finishedElsewhere, runJourneys } from "../server/journeys";
+import { finishedElsewhere, runJourneys, type JourneyRun } from "../server/journeys";
 
 const resend = {
   emails: {
@@ -202,6 +207,7 @@ function seed(): void {
   refuseOnce.clear();
   badAddress.clear();
   suppressed.clear();
+  heldOut.clear();
   db.personal_report = [
     // I2: gated at T0, never pays.
     reader(1, "gated@example.com", { initial_gate_cohort_at: iso(T0) }),
@@ -344,13 +350,16 @@ function world(at: number): void {
     db.prepaid_report_access!.find((p) => p.id === 502)!.survey_started_at = iso(at);
 }
 
-async function runDays(days: number, atHour?: (hour: number) => void): Promise<void> {
+/** Each hour's run, from T0 (hour 0) on. */
+async function runDays(days: number, atHour?: (hour: number) => void): Promise<JourneyRun[]> {
+  const runs: JourneyRun[] = [];
   for (let at = T0; at <= T0 + days * 24 * H; at += H) {
     clock = at;
     world(at);
     atHour?.((at - T0) / H);
-    await runJourneys({ resend, nowMs: at, outOfTime: () => false });
+    runs.push(await runJourneys({ resend, nowMs: at, outOfTime: () => false }));
   }
+  return runs;
 }
 
 const stageOf = (s: (typeof sends)[number]) => s.tags.find((t) => t.name === "stage")?.value;
@@ -859,6 +868,46 @@ describe("the Choose to Pay journey over eight days", () => {
     expect(sentTo("optout2@example.com")).toEqual([]);
     expect(sentTo("prepaid@example.com")).toEqual([]);
     expect(sends).toHaveLength(10);
+  });
+
+  // Mark: "Every new email gets a 10–20% holdout"; You choose the price: "no holdout".
+  it("keeps a held-out reader's email back, records it once, and still sends their others", async () => {
+    for (const k of CHOOSE_TO_PAY) switches.add(k);
+    heldOut.add("price_reminder:1011");
+    heldOut.add("rest_of_your_report:1012");
+    heldOut.add("chapter_teaser:1013");
+    heldOut.add("credit_reminder:1013");
+    const runs = await runDays(8, choices);
+
+    expect(at("locked@example.com")).toEqual([["choose_your_price", 24]]);
+    expect(at("chooser@example.com")).toEqual([
+      ["choose_your_price", 24],
+      ["chapter_teaser", 54],
+      ["credit_reminder", 150],
+    ]);
+    expect(at("fair@example.com")).toEqual([["rest_of_your_report", 5]]);
+    expect(at("fullbuyer@example.com")).toEqual([["rest_of_your_report", 4]]);
+    expect(sends).toHaveLength(6);
+
+    // A `held` row from the hour each email would have gone, with no send behind it.
+    const held = db.email_journey_send!.filter((r) => r.status === "held");
+    expect(
+      held.map((r) => [
+        r.email_key,
+        r.target,
+        r.survey_submission_id,
+        (Date.parse(String(r.claimed_at)) - T0) / H,
+      ])
+    ).toEqual([
+      ["chapter_teaser", "sub:1013", 1013, 26],
+      ["rest_of_your_report", "sub:1012", 1012, 33],
+      ["price_reminder", "sub:1011", 1011, 48],
+      ["credit_reminder", "sub:1013", 1013, 122],
+    ]);
+    expect(held.every((r) => r.resend_id === null && r.sent_at === null)).toBe(true);
+    // Counted held the hour it is drawn; the hour after, the row stands and nothing is new.
+    expect(runs[48]!.stages.price_reminder).toMatchObject({ sent: 0, held: 1 });
+    expect(runs[49]!.stages.price_reminder).toMatchObject({ sent: 0, held: 0 });
   });
 
   it("tells nobody they choose the price while Choose your price is off, or the gate is", async () => {
