@@ -1121,12 +1121,12 @@ const SHEET_EVENTS: FieldDef["tables"] = [
     filters:
       "Period, by when the run began (Berlin days), as the question funnel counts; the order picked above: Survey 2.0 when the run answered 10003 or 11003 before the name question (00001), else the new order when it answered 03011 before 01005, the old one when 01005 came first. Nothing else: the sheets are read from PostHog, while the page's other filters narrow the survey runs in our database.",
     watch:
-      "PostHog is not consent-gated on the site, so it sees nearly every survey run; a browser that blocks it is missing. The miss-out sheet went live on 16 Nov 2026, Mark's six on 17 Nov (the expert's and State of Desire's on 18 Nov). The premium survey upsell goes live at its switch-on, planned for 16 Dec 2026.",
+      "PostHog is not consent-gated on the site, so it sees nearly every survey run; a browser that blocks it is missing. The miss-out sheet went live on 16 Nov 2026, Mark's six on 17 Nov (the expert's and State of Desire's on 18 Nov), and the premium survey upsell on 17 Dec.",
   },
 ];
 
 const SHEET_PEOPLE =
-  "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the premium survey upsell's, planned for 16 Dec; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
+  "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the premium survey upsell's 17 Dec; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
 
 /** The Survey 2.0 test's switch-on in SQL. */
 const S2_FROM = `TIMESTAMPTZ '${SURVEY_2_TEST_START}'`;
