@@ -467,31 +467,29 @@ evidence the urgency-gated CTA was meant to rest on.
 
 Mark's survey review (Claude Design canvas `LcXv9Kc2vTQR1jGhacobak`, pages "Survey review" and
 "Pre Survey Wizard", posted for development 2026-11-19), built as a third version of the survey
-next to C13's two orders. It stays off in production until the founders' check-in ("don't push
-live before checking in with us", Mark 2026-11-19).
+next to C13's two orders. It won its test against the classic survey (#14, 28 Nov to 17 Dec 2026;
+Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its switch is on.
 
 - **Switch.** `system_flags` row `survey_2`, read with the default off
   ([`survey2Switch.ts`](../features/survey/server/survey2Switch.ts)); no row is seeded. On dev,
   previews and staging (and the e2e server, `SURVEY_SHEETS_PREVIEW=1`) `?order=survey2` shows it
   without the switch, and `?order=control` or `?order=variant` show the classic survey while it is
   on. Production ignores `?order=`.
-- **Who gets it: the Survey 2.0 test.** Mark (sync, 2026-11-25): a new test stacked on the question
-  order test, its control that test's winner (the new order) and its variant Survey 2.0. While the
-  switch is on, half of the fresh runs get 2.0 and half the new order, dealt by the session id
-  (`survey2TestOrder` in
-  [`questionOrderArm.ts`](../shared/experiments/questionOrderArm.ts), its own seed, so the halves
-  don't follow C13's; no session id is the control). A `?order=survey2` preview (staging, the e2e
-  server) gets 2.0 in either half: `survey2ForVisit` answers `off`, `test` or `forced`. The survey
-  page (its consent, and its guide unless `survey_guide_all` shows the guide to every run) and the
-  questions read the same `freshQuestionOrderArm`, so the consent and the questions always agree.
-  The version is decided
+- **Who gets it: everyone, since its test ended.** While the switch is on, every fresh run gets 2.0
+  (`freshQuestionOrderArm` in [`questionOrderArm.ts`](../shared/experiments/questionOrderArm.ts)),
+  and while it is off the classic survey in the new order. From the switch-on (`SURVEY_2_TEST_START`,
+  28 Nov 2026, 17:01:45 UTC) to `SURVEY_2_TEST_END` it was the Survey 2.0 test (Mark, sync
+  2026-11-25: stacked on the question order test, its control that test's winner): half of the
+  fresh runs got 2.0, dealt by the session id. Mark and Fatih closed it on 17 Dec 2026, Survey 2.0
+  the winner. A `?order=survey2` preview (staging, the e2e server) gets 2.0, and `?order=control`
+  or `?order=variant` the classic survey (`survey2ForVisit`). The survey page (its consent, and its
+  guide unless `survey_guide_all` shows the guide to every run) and the questions read the same
+  `freshQuestionOrderArm`, so the consent and the questions always agree. The version is decided
   once per run and kept in the draft (`orderArm: "survey2"` or `"variant"`), as C13's order was: a
   classic draft keeps its order when the switch goes on, and a 2.0 draft keeps 2.0 when it goes
-  off. A reader who paid before the survey (pay to start) is in no test and gets the classic
-  survey. The server stamps `question_order_arm = 'survey2'` on a submission that answered one of
-  its own questions, 17001 to 17004 (`isSurvey2Run`), and `'variant'` on the control's. AP-Analytics
-  reads the test from the switch-on (`SURVEY_2_TEST_START`, 28 Nov 2026, 17:01:45 UTC): before it,
-  every new-order run was in no test.
+  off. A reader who paid before the survey (pay to start) gets the classic survey. The server
+  stamps `question_order_arm = 'survey2'` on a submission that answered one of its own questions,
+  17001 to 17004 (`isSurvey2Run`), and `'variant'` on a classic one.
 - **The short guide.** In place of the intro and its four slides: three cards under a "Short guide /
   before you start" header (three rules, the perspective of today, privacy) on steps 0 to 2
   ([`features/survey/ui/guide/`](../features/survey/ui/guide/)), then the consent on step 5 in 2.0's
@@ -561,6 +559,13 @@ live before checking in with us", Mark 2026-11-19).
   runs (`survey2Placement` in [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
   out of the survey since 2026-11-25 (see the sheets above), and the premium survey upsell opens
   there now, at 31/61 with 2.0's own minutes. The miss-out sheet opens on the details page.
+- **Counts.** Its counter reads /61 (`SURVEY_2_TOTAL_QUESTIONS` in
+  [`server/utils.ts`](../features/survey/server/utils.ts)), its order less the hidden expert
+  question. A 2.0 run counts its screens (`countAnsweredQuestions`): the areas screen (16016a)
+  through 16016 once the submit drops it, the details page once its email is in. The reminders R1 and R2 count a
+  2.0 draft out of 61 at its 9 minutes, the Slack line of a 2.0 submission says "of 61" (every
+  rebuild knows it by `CONSENT_TERMS_VERSION_SURVEY_2`), the daily digest names 2.0's own screens by
+  their headings, and AP's dashboard header counts its questions.
 - **Consent records.** A 2.0 submission is filed under `CONSENT_TERMS_VERSION_SURVEY_2` (2026-11-23)
   and a newsletter Yes under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2` (2026-11-24, the switch)
   ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md) A2 and A6).
@@ -568,14 +573,16 @@ live before checking in with us", Mark 2026-11-19).
   10003 and asks the name last, so no classic run fits it). The Survey page stacks the two tests, as
   Mark set them out (sync, 2026-11-25): the question order test (Control the old order, Variant the
   new order; ended 21 Nov) and, once the range has 2.0 runs, the Survey 2.0 test (Control the new
-  order's runs begun from the switch-on, pay to start's buyers out; Variant Survey 2.0), a Control and
+  order's runs begun from the switch-on to `SURVEY_2_TEST_END`, pay to start's buyers out; Variant
+  Survey 2.0; ended 17 Dec 2026, Survey 2.0 the winner), a Control and
   a Variant pill each ([`OrderTests.tsx`](../features/admin/ui/ap/OrderTests.tsx)). Its readout, the
   Survey 2.0 test section ([`survey2-test.ts`](../features/admin/server/ap/survey2-test.ts)), counts
   per half the runs that answered question 1 (Next pressed on it, a later question reached, or
   finished) and those that finished, each run in the version it was asked, then the opt-in rate,
   the median time, the expert-talk requests and the pre-unlock per half of the price tests (#13,
-  then the Choose your price test), each test's halves in a range that reaches it.
-  The page still opens on the classic order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
+  then the Choose your price test), each test's halves in a range that reaches it; only runs begun
+  before the test's end count.
+  The page opens on Survey 2.0 for a range that reaches the test's last day, the classic survey before it. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
   short guide as a section of its own, read by `ap_guide_facts`: the intro's four headline figures
   for the guide, each with the intro wizard's under it, the day `survey_guide_all` went on (its
   row's last change, while it is on), and its cards. The intro wizard's figure is for the same
