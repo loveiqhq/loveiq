@@ -12,6 +12,8 @@
 import { isCrisisMessage } from "@features/mira/content/crisis-words";
 import { crisisFor } from "@features/mira/server/crisis";
 import { askOnce } from "@features/mira/server/model";
+import { checkRateLimit } from "@shared/http/ratelimit";
+import logger from "@shared/observability/logger";
 
 export type FollowUpItem = "AI.1" | "AI.2";
 export type FollowUp = { kind: "question" | "support"; text: string };
@@ -23,6 +25,23 @@ const MAX_TOKENS = 100;
 const TIMEOUT_MS = 8_000;
 /** "Under 30 words in total" (§9). */
 const MAX_WORDS = 30;
+/**
+ * Everyone's follow-up model calls together, per UTC day, retries included: two calls per survey
+ * at most, so this is about 200 surveys a day. Past it the survey moves on without Mira, as when
+ * the model is down, so nobody can spend the AI budget by repeating the request.
+ */
+export const FOLLOW_UP_DAILY_CALLS = 400;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+async function mayCallModel(): Promise<boolean> {
+  const { allowed } = await checkRateLimit(`all:${new Date().toISOString().slice(0, 10)}`, {
+    bucket: "libido-follow-up-global-day",
+    limit: FOLLOW_UP_DAILY_CALLS,
+    windowMs: DAY_MS,
+  });
+  if (!allowed) logger.warn("libido-blueprint: the follow-up's daily model calls are used up");
+  return allowed;
+}
 
 /** §9, word for word: sent as the system prompt, with the person's answer as the message. */
 export const FOLLOW_UP_PROMPTS: Readonly<Record<FollowUpItem, string>> = {
@@ -93,6 +112,7 @@ export async function followUp(
   if (isCrisisMessage(answer)) return { kind: "support", text: supportText(country) };
   const user = `${answer.trim()}\n\n(They ${hasPartner ? "have" : "don't have"} a partner.)`;
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (!(await mayCallModel())) return null;
     const read = readFollowUp(
       await askOnce({
         model: FOLLOW_UP_MODEL,
