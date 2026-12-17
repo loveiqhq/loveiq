@@ -264,6 +264,12 @@ export function classicRuns(runs: DropoffRun[]): DropoffRun[] {
   );
 }
 
+/** The runs Survey 2.0 asked: every run classicRuns leaves out. */
+export function survey2Runs(runs: DropoffRun[]): DropoffRun[] {
+  const classic = new Set(classicRuns(runs));
+  return runs.filter((r) => !classic.has(r));
+}
+
 /**
  * The questions' segment for the filter bar's state over a range from `from` (read on `today`),
  * or why there is none. A run's device is recorded from STEP_DEVICE_FROM, and an unfinished

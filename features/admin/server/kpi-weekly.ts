@@ -23,6 +23,7 @@ import {
   dropoffWeeks,
   FIRST_TRACKED_MONDAY,
   shortDate,
+  weekArm,
   type DropoffWeek,
 } from "@features/admin/server/dropoff-weekly";
 import { weekRange, type Segment, type Tally } from "@features/admin/server/dropoff-report";
@@ -826,16 +827,19 @@ export function kpiCallout(s: KpiSummary, today: string, marker: string): Span[]
 
 /**
  * The drop-off KPI's row in 📊 KPI: its numbers live on its own page (kpi-dropoff), so
- * its row shows the week's highest drop-off question. `tallies` is per week of `weeks`,
- * null for a week before survey steps were complete.
+ * its row shows the week's highest drop-off question. `tallies` is per week of `weeks`, the
+ * runs of the survey the week counts (weekArm), null for a week before survey steps were
+ * complete; each question is numbered in that survey's order.
  */
 export function dropoffColumns(
   weeks: DropoffWeek[],
   tallies: Array<Map<Segment, Tally> | null>,
   today: string
 ): KpiColumns {
-  const asked = new Map(askedQuestions(46).map((q) => [q.qId, q]));
-  const top = (t: Map<Segment, Tally> | null) => {
+  const top = (w: DropoffWeek, t: Map<Segment, Tally> | null) => {
+    const asked = new Map(
+      askedQuestions(46, weekArm(reportingDay(w.since))).map((q) => [q.qId, q])
+    );
     let best: { n: number; rate: number } | null = null;
     for (const [qId, q] of t?.get("All traffic")?.byQuestion ?? []) {
       const known = asked.get(qId);
@@ -846,7 +850,7 @@ export function dropoffColumns(
     }
     return best;
   };
-  const tops = weeks.map((w, i) => ({ w, top: top(tallies.at(i) ?? null) }));
+  const tops = weeks.map((w, i) => ({ w, top: top(w, tallies.at(i) ?? null) }));
   const complete = tops.filter(({ w }) => !w.partial);
   const last = complete.at(-1);
   const before = complete.at(-2);
