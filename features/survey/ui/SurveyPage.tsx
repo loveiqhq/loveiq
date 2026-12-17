@@ -27,7 +27,6 @@ import {
   completedReportToken,
   copySurveySessionToReportSession,
   forgetCompletedReport,
-  getSessionId,
 } from "./hooks/surveySession";
 import { useIntroCardNav } from "./hooks/useIntroCardNav";
 import { runOrderArm } from "./hooks/useSurveyState";
@@ -37,11 +36,7 @@ import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/surve
 import { pingFunnelEvent } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
-import {
-  freshQuestionOrderArm,
-  SURVEY_2_ARM,
-  type Survey2Visit,
-} from "@shared/experiments/questionOrderArm";
+import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 
 /*
  * The intro's cards record themselves in `funnel_event`, one row per visitor, day and step
@@ -1260,17 +1255,14 @@ const ConsentScreen: FC<{
 /* ------------------------------------------------------------------ */
 /**
  * Whether this visit's run is a Survey 2.0 run, decided as the questions decide their order
- * (runOrderArm): a fresh run in the Survey 2.0 test's variant half while 2.0's switch is on,
- * unless it is a pay-to-start buyer's (freshQuestionOrderArm, from the same session id the
- * questions read), and a run already on 2.0 whatever the switch says now. Its consent and
+ * (runOrderArm): a fresh run while 2.0's switch is on, unless it is a pay-to-start buyer's
+ * (freshQuestionOrderArm), and a run already on 2.0 whatever the switch says now. Its consent and
  * questions are then 2.0's, so a reader never agrees to one version's words and then answers the
  * other's questions (the server files the consent by the questions answered, isSurvey2Run). Its
  * guide too, which other runs show only while the guide's own switch is on (`guideForAll`).
  */
-function isSurvey2Visit(survey2: Survey2Visit, journey: SurveyJourney | null): boolean {
-  return (
-    runOrderArm(freshQuestionOrderArm(journey ? "off" : survey2, getSessionId())) === SURVEY_2_ARM
-  );
+function isSurvey2Visit(survey2: boolean, journey: SurveyJourney | null): boolean {
+  return runOrderArm(freshQuestionOrderArm(!journey && survey2)) === SURVEY_2_ARM;
 }
 
 /**
@@ -1361,10 +1353,10 @@ interface SurveyPageProps {
   /** The EUR 1.99 page's price test runs (app/survey/page.tsx): see SurveyEngine's `gatePrice`. */
   gatePrice?: boolean;
   /**
-   * Survey 2.0 for this visit (app/survey/page.tsx): `test` while its switch is on (a fresh run
-   * draws its half of the Survey 2.0 test), `forced` on a staging preview, `off` by default.
+   * Whether a fresh run is Survey 2.0 (app/survey/page.tsx): while its switch is on, or on a
+   * staging preview. Off by default.
    */
-  survey2?: Survey2Visit;
+  survey2?: boolean;
   /**
    * The short guide for every run, not only Survey 2.0's (app/survey/page.tsx: survey_guide_all, or
    * `?guide=all` off production). Only the cards before the consent change: the consent, the
@@ -1379,7 +1371,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
   journey = null,
   sheets = NO_SHEETS,
   gatePrice = false,
-  survey2 = "off",
+  survey2 = false,
   guideForAll = false,
 }) => {
   // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (the short guide: 0–2 its cards)
@@ -1625,10 +1617,8 @@ const SurveyPage: FC<SurveyPageProps> = ({
         payToStart={journey !== null}
         sheets={sheets}
         gatePrice={gatePrice}
-        // The version this visit's consent showed, never a second draw: "Start a new one" (or I
-        // agree, or Forward) after a finished run drops the session id in between, and the new
-        // id's half could give the other version's questions after this one's consent.
-        survey2={survey2Run ? "forced" : "off"}
+        // The version this visit's consent showed, so the questions are always the ones agreed to.
+        survey2={survey2Run}
       />
     );
   }
