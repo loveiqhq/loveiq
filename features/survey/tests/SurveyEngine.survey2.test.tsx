@@ -62,7 +62,7 @@ import { trackSurveySheetClosed } from "@features/analytics/client";
 import { SURVEY_SESSION_KEY } from "@features/survey/ui/hooks/surveySession";
 import { optInLabels } from "@features/survey/survey2/details";
 
-const SCREENS = orderAskedQuestions(surveyQuestions, "survey2");
+const SCREENS = askedScreens(surveyQuestions, "survey2", []);
 const at = (qId: string) => SCREENS.findIndex((q) => q.qId === qId);
 const DATING = "Dating & Finding Love";
 const WORK = "Work, Purpose & Money";
@@ -321,24 +321,51 @@ describe("Survey 2.0's details screen", () => {
 
 /**
  * Survey 2.0's expert question (17004, Mark's board "Q-new-expert"): a Yes opens the phone
- * number one of our experts calls, and Next waits for it (Marcus, 24 Nov).
+ * number one of our experts calls, and Next waits for it (Marcus, 24 Nov). Retired at the sync of
+ * 16 Dec 2026: a new run never sees it, and a run saved with an answer to it keeps its screen.
  */
 describe("Survey 2.0's expert question", () => {
   const EXPERT = surveyQuestions.find((q) => q.qId === "17004")!;
-  const YES = EXPERT.options[0]!;
+  const [YES, LATER] = EXPERT.options as [string, string];
   const HEADING = { name: EXPERT.question };
-  const onExpert = () =>
+  const DETAILS = { name: /^Last step to your report to become a/ };
+  /** Where a draft saved before it was retired stands: the question was screen 61 of 62. */
+  const saved = (currentIndex: number, answers: Record<string, unknown>) =>
     localStorage.setItem(
       "loveiq-survey-answers",
       JSON.stringify({
-        answers: {},
-        currentIndex: at("17004"),
+        answers,
+        currentIndex,
         startedAt: new Date().toISOString(),
         prefilled: [],
         orderArm: "survey2",
       })
     );
+  const onExpert = () => saved(60, { "17004": LATER });
   const yes = () => screen.findByRole("radio", { name: /^Yes, I'd like a free talk/ });
+
+  it("goes from the price question to the details page in a new run", async () => {
+    const price = surveyQuestions.find((q) => q.qId === "17003")!;
+    saved(59, { "17003": price.options[0] });
+    const user = userEvent.setup();
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    expect(await screen.findByRole("heading", { name: price.question })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^next/i }));
+    expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
+  });
+
+  it("goes on to the details page for a reader who had left on it unanswered", async () => {
+    saved(60, {});
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
+  });
+
+  // One screen fewer would put this reader past the end: the pre-report, and no report.
+  it("keeps a reader who had answered it on the details page they left", async () => {
+    saved(61, { "17004": LATER });
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
+    expect(await screen.findByRole("heading", DETAILS)).toBeTruthy();
+  });
 
   it("holds Next on a Yes until the number is in, then goes on to the details page", async () => {
     onExpert();
@@ -428,7 +455,7 @@ describe("Survey 2.0's report map", () => {
       })
     );
 
-  it("opens after 17002 and counts the three screens left", async () => {
+  it("opens after 17002 and counts the two screens left", async () => {
     onIt();
     const user = userEvent.setup();
     render(
@@ -441,7 +468,7 @@ describe("Survey 2.0's report map", () => {
       />
     );
     await user.click(await screen.findByRole("button", { name: /^next/i }));
-    expect(await screen.findByText(/3 questions left/)).toBeTruthy();
+    expect(await screen.findByText(/2 questions left/)).toBeTruthy();
     expect(screen.getByText("You choose the price")).toBeTruthy();
   });
 
@@ -455,14 +482,14 @@ describe("Survey 2.0's report map", () => {
     expect(
       await screen.findByRole("heading", { name: SCREENS[at("17002") + 1]!.question })
     ).toBeTruthy();
-    expect(screen.queryByText(/3 questions left/)).toBeNull();
+    expect(screen.queryByText(/questions left/)).toBeNull();
   });
 });
 
 // Mark's card "Upsell Survey Instruments" (9 Dec 2026): the premium survey upsell halfway, where
-// the counter reads 31/62, with each survey's own minutes: after 14021 in Survey 2.0, after 11001
+// the counter reads 31, with each survey's own minutes: after 14021 in Survey 2.0, after 11001
 // in the classic survey's new order.
-describe("the premium survey upsell at question 31 of 62", () => {
+describe("the premium survey upsell at question 31", () => {
   const CLASSIC = askedScreens(surveyQuestions, "variant", []);
   const PREMIUM = { name: "Upgrade to premium survey €1.99" };
   const resumeOn = (index: number, answers: Record<string, unknown>, orderArm: string) =>
@@ -485,13 +512,13 @@ describe("the premium survey upsell at question 31 of 62", () => {
       <SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" sheets={["upsell"]} />
     );
 
-  it("opens after 14021 in Survey 2.0 at 31/62, ~5 min left; premium and Next carry on", async () => {
+  it("opens after 14021 in Survey 2.0 at 31/61, ~5 min left; premium and Next carry on", async () => {
     vi.mocked(trackSurveySheetClosed).mockClear();
     resumeOn(at("14021"), { "14021": 4 }, "survey2");
     engine();
     fireEvent.click(await screen.findByRole("button", { name: /^next/i }));
     const sheet = await upsell();
-    expect(within(sheet).getByText("31/62")).toBeTruthy();
+    expect(within(sheet).getByText("31/61")).toBeTruthy();
     expect(within(sheet).getByText("~5 min")).toBeTruthy();
 
     await settle();
@@ -535,7 +562,7 @@ describe("Survey 2.0's time", () => {
       })
     );
     render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2="test" />);
-    expect(await screen.findByText("1/62")).toBeTruthy();
+    expect(await screen.findByText("1/61")).toBeTruthy();
     expect(screen.getByText("~9 min")).toBeTruthy();
     expect(screen.queryByText("~15 min")).toBeNull();
   });
@@ -544,8 +571,8 @@ describe("Survey 2.0's time", () => {
     const { minutesLeft } = await import("@features/survey/ui/SurveyProgress");
     const { SURVEY_2_MINUTES } = await import("@features/survey/survey2/order");
     expect(SURVEY_2_MINUTES).toBe(9);
-    expect(minutesLeft(0, 62, SURVEY_2_MINUTES)).toBe(9);
-    expect(minutesLeft(60, 62, SURVEY_2_MINUTES)).toBe(1);
+    expect(minutesLeft(0, 61, SURVEY_2_MINUTES)).toBe(9);
+    expect(minutesLeft(59, 61, SURVEY_2_MINUTES)).toBe(1);
     expect(minutesLeft(0, 62)).toBe(15);
   });
 });

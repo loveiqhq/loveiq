@@ -313,11 +313,11 @@ export function buildSurvey2Test(input: {
     rows: HALVES.map(({ key, name }) => {
       // eslint-disable-next-line security/detect-object-injection -- key is "control" or "variant".
       const xs = byHalf[key];
-      // Only Survey 2.0 asks the expert question (17004).
-      const yes =
-        key === "variant" && expert
-          ? xs.filter(([s]) => isExpertYes(expert.get(s.id))).length
-          : null;
+      // Only Survey 2.0 asked the expert question (17004), until it was retired in December 2026:
+      // the share is over the finishers who were asked.
+      const asked =
+        key === "variant" && expert ? xs.flatMap(([s]) => expert.get(s.id) ?? []) : null;
+      const yes = asked && asked.filter(isExpertYes).length;
       return {
         label: name,
         values: [
@@ -325,7 +325,7 @@ export function buildSurvey2Test(input: {
           ratio(xs.filter(([, r]) => r.marketing_opt_in === true).length, xs.length),
           median(xs.flatMap(([s]) => (s.durationMs && s.durationMs > 0 ? [s.durationMs] : []))),
           key === "control" ? "Not asked" : yes,
-          key === "control" ? null : ratio(yes, xs.length),
+          asked && ratio(yes, asked.length),
         ],
       };
     }),

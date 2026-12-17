@@ -63,9 +63,18 @@ describe("Survey 2.0's screens", () => {
     // sheets hang on question ids, so the ones around it still open.
     const asked = askedScreens(surveyQuestions, "survey2", ["01002"]);
     expect(ids(asked)).not.toContain("01002");
-    expect(asked).toHaveLength(61);
+    expect(asked).toHaveLength(60);
     expect(ids(asked)).toContain("03013");
     expect(ids(asked)).toContain("02004");
+  });
+
+  // Retired at the sync of 16 Dec 2026. A draft resumes by its saved position, so a run that
+  // answered the question keeps its screen, and its place, to the end.
+  it("leave the expert question out, except for a run that already answered it", () => {
+    const fresh = ids(askedScreens(surveyQuestions, "survey2", []));
+    expect(fresh).toHaveLength(61);
+    expect(fresh.slice(-2)).toEqual(["17003", "00010"]);
+    expect(ids(askedScreens(surveyQuestions, "survey2", [], ["17004"]))).toEqual(ids(screens()));
   });
 });
 

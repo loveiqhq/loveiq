@@ -65,11 +65,17 @@ export function isRandomised(qId: string): boolean {
  * already given are untouched; what happens to them is a decision for legal, not a
  * side effect of a code change.
  *
+ * `17004` (Survey 2.0's free talk with an expert) was retired with the feature at the sync of
+ * 16 Dec 2026. A run that had answered it keeps its screen, because a draft resumes by its saved
+ * position (`askedScreens`), and the server keeps that answer (`answersSchema.ts`), so a Yes
+ * still reaches #expert-talks. AP counts it to its last whole day (`CALL_OPT_IN_TO`): move that
+ * day if the question comes back.
+ *
  * Anything added here MUST also drop out of `SURVEY_TOTAL_QUESTIONS`
  * (`features/survey/server/utils.ts`), or `isCompletionReady` waits for an answer that
  * can never arrive and the survey becomes impossible to finish.
  */
-export const HIDDEN_QIDS: ReadonlySet<string> = new Set(["15011"]);
+export const HIDDEN_QIDS: ReadonlySet<string> = new Set(["15011", "17004"]);
 
 /** Whether this question is still defined but no longer asked. */
 export function isHidden(qId: string): boolean {

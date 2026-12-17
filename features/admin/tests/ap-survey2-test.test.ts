@@ -302,6 +302,12 @@ describe("what the Survey 2.0 test is read beside", () => {
     ]);
   });
 
+  // Survey 2.0 stopped asking it in December 2026: a finisher who wasn't asked didn't say no.
+  it("takes the expert talks' share over the finishers who were asked", () => {
+    const later = blockOf({ expert: new Map([...EXPERT].slice(0, 2)) })!;
+    expect(later.guards!.rows[1]!.values.slice(3)).toEqual([1, 1 / 2]);
+  });
+
   it("crosses the pre-unlock with the price test's halves: what each paid first, per finisher", () => {
     expect(b.pre!.rows.map((r) => [r.label, ...r.values])).toEqual([
       ["Today's survey · €1.99 page (#13)", 1, 1, 1, 1.99],

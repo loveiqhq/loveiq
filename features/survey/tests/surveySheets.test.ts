@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { surveyQuestions } from "@/data/survey-data";
 import { isHidden } from "@features/survey/questionFlags";
-import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import { askedScreens, orderAskedQuestions } from "@features/survey/ui/questionOrder";
 import {
   desireTickedFor,
   forgetSheetsShown,
@@ -249,7 +249,7 @@ describe("sheet 1's words", () => {
  * out: with both on, halfway comes first, and one sheet opens per spot.
  */
 describe("Survey 2.0's sheet spots", () => {
-  const screens2 = orderAskedQuestions(surveyQuestions, "survey2");
+  const screens2 = askedScreens(surveyQuestions, "survey2", []);
   const ctx2: SheetContext = { ...all, arm: "survey2" };
   const index = (qId: string) => screens2.findIndex((q) => q.qId === qId);
   const after = (qId: string) => sheetAfterQuestion(qId, index(qId), screens2.length, ctx2);
@@ -275,14 +275,14 @@ describe("Survey 2.0's sheet spots", () => {
     });
   });
 
-  it("puts the halfway sheet halfway: after screen 31 of 62", () => {
+  it("puts the halfway sheet halfway: after screen 31 of 61", () => {
     expect(index("14021") + 1).toBe(31);
-    expect(screens2).toHaveLength(62);
+    expect(screens2).toHaveLength(61);
   });
 
   // In production halfway is out of the survey whatever its switch says (RETIRED_SHEETS), so the
   // upsell is the one that opens there.
-  it("opens the upsell after screen 31 of 62 when halfway is off, as in production", () => {
+  it("opens the upsell after screen 31 of 61 when halfway is off, as in production", () => {
     const noHalfway: SheetContext = {
       ...ctx2,
       enabled: SURVEY_SHEET_IDS.filter((id) => !RETIRED_SHEETS.has(id)),
