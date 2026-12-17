@@ -8,7 +8,7 @@
 - `ui/GlossaryTermPage.tsx` — individual term page (full-white).
 - Shared chrome: white nav `@features/landing/ui/white/WNavSection` + `WFooterSection` (the glossary is full-white, matching the rest of the site — no glossary-specific nav).
 
-**Data:** `data/glossary-data.ts` (~690KB, tracked), edited directly. The CSV source was never committed and `scripts/update-glossary.js` is retired. `__tests__/app/glossary-integrity.test.ts` checks slugs, related-term links, hard-coded term URLs and `updated` days. When you edit a term, set its `updated` field to that day (YYYY-MM-DD): the sitemap shows it as the page's date, and the next production deploy tells IndexNow.
+**Data:** `data/glossary-data.ts` (~690KB, tracked), edited directly. The CSV source was never committed and `scripts/update-glossary.js` is retired. `__tests__/app/glossary-integrity.test.ts` checks slugs, related-term links, hard-coded term URLs and `updated` days. When you edit a term, set its `updated` field to that day (YYYY-MM-DD): the sitemap shows it as the page's date, and the next production deploy tells IndexNow. A term that names a study lists it in `sources`, which its page shows under Sources: the same test fails when a text names a year that no listed source has. Check each claim against the study's abstract before you write it.
 
 **Belongs:** term rendering, glossary navigation.
 

@@ -95,6 +95,37 @@ describe("glossary data integrity", () => {
     expect(problems).toEqual([]);
   });
 
+  // In the GEO run of 17 Dec 2026 the pages ChatGPT linked name their questionnaire, its
+  // authors and the studies. These nine explain the same ideas and named none of them.
+  it("lists its sources on the pages about turn-ons, turn-offs and desire", () => {
+    const pages = [
+      "dual-control-model-of-sexual-response",
+      "sexual-excitation-system-ses",
+      "sexual-inhibition-system-sis",
+      "arousal-accelerator",
+      "arousal-brake",
+      "responsive-desire",
+      "spontaneous-desire",
+      "desire-discrepancy",
+      "libido",
+    ];
+    const bySlug = new Map(glossaryTerms.map((t) => [t.slug, t]));
+    expect(pages.filter((slug) => !bySlug.get(slug)?.sources?.length)).toEqual([]);
+  });
+
+  it("names a study's year only when the reader can open that study", () => {
+    const problems = glossaryTerms.flatMap((t) => {
+      const sources = t.sources ?? [];
+      const text = [t.definition, t.extendedNotes, ...t.examples, ...t.reality].join(" ");
+      const years = text.match(/\b(19|20)\d{2}\b/g) ?? [];
+      return [
+        ...years.filter((year) => !sources.some((s) => String(s.year) === year)),
+        ...sources.filter((s) => !s.url.startsWith("https://")).map((s) => s.title),
+      ].map((what) => `${t.slug}: ${what}`);
+    });
+    expect(problems).toEqual([]);
+  });
+
   // Reads every source file; a cold Windows disk needs well over the 15 s default.
   it("only hard-codes term URLs that exist", { timeout: 90_000 }, () => {
     const root = process.cwd();
