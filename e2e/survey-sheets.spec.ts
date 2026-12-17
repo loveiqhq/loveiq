@@ -822,6 +822,11 @@ test.describe("Survey: the sheets between questions", () => {
     await next(page).click();
     const root = sheetRoot(page, "upsell");
     await expect(root.getByRole("dialog")).toBeVisible();
+    // The top row wraps on a 320px phone, as question 31's does: the band grows with it, so
+    // Pause sits above the heading, never on it.
+    const pause = (await root.getByRole("button", { name: "Pause", exact: true }).boundingBox())!;
+    const title = (await root.getByRole("heading", { level: 1 }).boundingBox())!;
+    expect(pause.y + pause.height).toBeLessThanOrEqual(title.y);
     const region = root.locator(".overflow-y-auto");
     const size = await region.evaluate((el) => ({
       scrollWidth: el.scrollWidth,
