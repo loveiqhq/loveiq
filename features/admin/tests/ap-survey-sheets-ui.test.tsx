@@ -698,9 +698,9 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
     expect(shownIn(range("2026-12-12", "2026-12-12", off))).toContain("reportMap");
     // A range before a sheet's first day has none of it.
     expect(shownIn(range("2026-11-01", "2026-11-16"))).toEqual(["missOut"]);
-    // The premium survey upsell from its first day (16 Dec 2026), never before it.
-    expect(shownIn(range("2026-12-15", "2026-12-15"))).not.toContain("upsell");
-    expect(shownIn(range("2026-12-16", "2026-12-16"))).toContain("upsell");
+    // The premium survey upsell from its first day (switched on 17 Dec 2026), never before it.
+    expect(shownIn(range("2026-12-16", "2026-12-16"))).not.toContain("upsell");
+    expect(shownIn(range("2026-12-17", "2026-12-17"))).toContain("upsell");
   });
 
   it("says why one doesn't open now: taken out, or switched off", () => {

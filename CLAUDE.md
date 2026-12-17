@@ -65,6 +65,7 @@ loveiq-web/
 │   │   ├── staging-login/route.ts   # Staging environment auth
 │   │   ├── staging-logout/route.ts  # Staging environment auth
 │   │   ├── survey-tracking/route.ts # Survey behavior tracking → Supabase
+│   │   ├── survey-sheet-event/route.ts # Survey sheets opened/closed → survey_sheet_event
 │   │   ├── invite/route.ts         # Invite email sending → Amazon SES + Supabase
 │   │   ├── invite-tracking/route.ts # Invite share method tracking → Supabase
 │   │   ├── survey-partial/route.ts  # Partial survey save (draft) → Supabase

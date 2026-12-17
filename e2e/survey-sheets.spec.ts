@@ -63,6 +63,7 @@ async function onQuestion(
     "**/api/survey-tracking",
     "**/api/analytics-event",
     "**/api/funnel-event",
+    "**/api/survey-sheet-event",
   ]) {
     await page.route(p, (r) =>
       r.fulfill({ status: 200, contentType: "application/json", body: "{}" })
@@ -176,6 +177,27 @@ async function cutChapterNames(card: Locator) {
     );
   return cut.filter((name) => !name.startsWith("3 Highest Scoring"));
 }
+
+/**
+ * The rows sent to our own survey_sheet_event (app/api/survey-sheet-event), read where the page
+ * sends them: its beacon, which every engine routes alike.
+ */
+async function tapSheetRows(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __sheetRows: Record<string, unknown>[] };
+    w.__sheetRows = [];
+    const send = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url, data) => {
+      if (String(url).includes("/api/survey-sheet-event"))
+        w.__sheetRows.push(JSON.parse(String(data)));
+      return send(url, data);
+    };
+  });
+}
+const sheetRows = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { __sheetRows: Record<string, unknown>[] }).__sheetRows
+  );
 
 type Tapped = { name: string; props: Record<string, unknown> };
 
@@ -753,6 +775,7 @@ test.describe("Survey: the sheets between questions", () => {
     page,
   }) => {
     await tapEvents(page);
+    await tapSheetRows(page);
     const at = indexOf("11001");
     await onQuestion(page, at);
     await next(page).click();
@@ -783,6 +806,28 @@ test.describe("Survey: the sheets between questions", () => {
         ticked: true,
       }),
     ]);
+    // Our own survey_sheet_event gets the same two, under the run's session (Eman, 17 Dec 2026),
+    // where the page holds its CSRF cookie: WebKit refuses that Secure cookie on http://localhost
+    // and sends nothing (production is https), as e2e/report-paygate-exit.spec.ts explains.
+    const rows = await sheetRows(page);
+    if (!(await page.evaluate(() => document.cookie.includes("csrf")))) {
+      expect(rows).toEqual([]);
+      return;
+    }
+    expect(rows).toEqual([
+      expect.objectContaining({ sheet: "upsell", question_id: "11001", event: "shown" }),
+      expect.objectContaining({
+        sheet: "upsell",
+        question_id: "11001",
+        event: "closed",
+        via: "keep_going",
+        ticked: true,
+      }),
+    ]);
+    expect(rows[0]!.session_id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
+    expect(rows[1]!.session_id).toBe(rows[0]!.session_id);
   });
 
   test("upsell: Previous goes back to question 31 with no click-through, and Next then goes on", async ({
