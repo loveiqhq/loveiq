@@ -31,7 +31,9 @@ import { NextResponse } from "next/server";
 import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { initialUnlockGiftEmail } from "@features/report/server/emails/initial-unlock-gift";
 import { giftEmail } from "@features/email-journeys/emails/free-funnel";
-import { isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
+import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
+import { readersChooseThePrice } from "@features/email-journeys/server/journeys";
+import { wasSent } from "@features/email-journeys/server/send";
 import {
   surveyActiveMs,
   surveyMinutesFromDuration,
@@ -225,6 +227,8 @@ interface Summary {
   skippedNoToken: number;
   /** Another run assigned or sent first. */
   skippedTaken: number;
+  /** "You choose the price" already reached them (its switch was on, then turned off). */
+  skippedChosePrice: number;
   failed: number;
 }
 
@@ -276,6 +280,20 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
   }
   if (suppression === "suppressed") {
     summary.skippedSuppressed++;
+    return;
+  }
+  // Told on day 1 that they choose the price (I3's switch was on, then turned off): never told
+  // next that we unlocked it for free. Unreadable waits for the next run.
+  const toldTheyChoose = await wasSent(
+    EMAIL_STAGES.i3Price,
+    `sub:${candidate.survey_submission_id}`
+  ).catch(() => null);
+  if (toldTheyChoose === null) {
+    summary.failed++;
+    return;
+  }
+  if (toldTheyChoose) {
+    summary.skippedChosePrice++;
     return;
   }
   const reportToken = await fetchAccessToken(candidate.survey_submission_id);
@@ -418,10 +436,14 @@ export async function GET(request: Request) {
     return NextResponse.json({ skipped: true, reason: "flag_off" });
   }
   // Mark's Choose to Pay journey: "You choose the price" (I3, features/email-journeys) replaces
-  // the gift on day 1, so while its switch is on nobody is gifted, and no reader is told both
-  // that we unlocked it for free and that they choose what to pay. Unreadable is off: the gift
-  // runs as before.
-  if (await isEmailSwitchOn("i3Price").catch(() => false)) {
+  // the gift on day 1, so while it sends nobody is gifted, and no reader is told both that we
+  // unlocked it for free and that they choose what to pay. It sends only while the readers
+  // choose their price: with its switch on and Choose your price off, the gift runs, or day 1
+  // would have no email at all. Unreadable is off: the gift runs as before.
+  if (
+    (await isEmailSwitchOn("i3Price").catch(() => false)) &&
+    (await readersChooseThePrice().catch(() => false))
+  ) {
     await recordCronRun(
       "initial-unlock-gift",
       Date.now(),
@@ -449,6 +471,7 @@ export async function GET(request: Request) {
     skippedNoEmail: 0,
     skippedNoToken: 0,
     skippedTaken: 0,
+    skippedChosePrice: 0,
     failed: 0,
   };
 

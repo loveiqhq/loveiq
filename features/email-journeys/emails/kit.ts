@@ -304,8 +304,12 @@ export function minutesText(minutes: number): string {
   return minutes <= 1 ? "About a minute left" : `About ${minutes} minutes left`;
 }
 
-function gradientKicker(text: string): string {
-  return `<div style="font-family:${SANS}; font-size:12px; font-weight:800; letter-spacing:1px; text-transform:uppercase; line-height:16px; color:${C.pink}; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">${e(text)}</div>`;
+/**
+ * `caps` keeps the archetype card's capitals as built; a new kicker is in sentence case, as
+ * eyebrows are on every new email (Mark, 14 Dec 2026).
+ */
+function gradientKicker(text: string, caps = true): string {
+  return `<div style="font-family:${SANS}; font-size:12px; font-weight:800; ${caps ? "letter-spacing:1px; text-transform:uppercase; " : ""}line-height:16px; color:${C.pink}; background:${TEXT_GRADIENT}; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;">${e(text)}</div>`;
 }
 
 /**
@@ -466,7 +470,7 @@ export function pricePanel({ kicker, line, was, now, chip }: PricePanel): string
   <tr><td class="panel-pad" style="padding:24px 28px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
       <td class="stack" valign="middle" style="vertical-align:middle; padding-right:20px;">
-        ${gradientKicker(kicker)}
+        ${gradientKicker(kicker, false)}
         <div style="height:6px; line-height:6px; font-size:0;">&nbsp;</div>
         <div style="font-family:${SANS}; font-size:15px; line-height:22px; color:${C.body};">${e(line)}</div>
       </td>

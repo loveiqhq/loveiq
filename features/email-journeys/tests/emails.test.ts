@@ -847,8 +847,8 @@ describe("Mark's Choose to Pay journey: his plain-text versions, on the report's
     expect(html).toContain("~3 min.");
     expect(html).toContain(`href="${escAttr(link)}"`);
     expect(html).toContain(">Show all</a>");
-    expect(html).toContain("WHAT BRAKES YOU");
-    expect(html).toContain("WHAT ACCELERATES YOU");
+    expect(html).toContain("What brakes you");
+    expect(html).toContain("What accelerates you");
     expect(html).toContain("2 more brakes in your full report");
     expect(html).toContain("2 more accelerators in your full report");
     expect(html).toContain("Read the full chapter&nbsp;&rarr;");

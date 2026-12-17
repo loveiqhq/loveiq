@@ -698,7 +698,7 @@ const GATED_READER_SELECT =
  * Whether the reader chooses the price: the price page on, and Choose your price on, each read
  * as the gate reads it. Off, or unreadable, "you decide what it's worth, even EUR 0" is untrue.
  */
-async function readersChooseThePrice(): Promise<boolean> {
+export async function readersChooseThePrice(): Promise<boolean> {
   return (await readInitialUnlockGateSwitch()) === true && (await isGatePriceEnabled());
 }
 
