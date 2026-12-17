@@ -46,9 +46,30 @@ describe("zipText: the text files inside a Drive zip", () => {
     const zip = new JSZip();
     zip.file("notes.md", "kept");
     zip.file("big.txt", "x".repeat(3 * 1024 * 1024));
-    const text = await zipText(await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }));
+    const text = await zipText(
+      await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })
+    );
     expect(text).toContain("## notes.md\nkept");
     expect(text).not.toContain("big.txt");
+  });
+
+  it("cuts off an entry whose header lies about its size, by counting what really comes out", async () => {
+    const zip = new JSZip();
+    zip.file("notes.md", "kept");
+    zip.file("liar.txt", "x".repeat(3 * 1024 * 1024));
+    const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    // Forge liar.txt's unpacked size down to 10 bytes in its local and central headers.
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const name = new TextEncoder().encode("liar.txt");
+    for (let i = 0; i + 46 < bytes.length; i++) {
+      const sig = view.getUint32(i, true);
+      const nameAt = sig === 0x04034b50 ? i + 30 : sig === 0x02014b50 ? i + 46 : -1;
+      if (nameAt < 0 || !name.every((b, k) => bytes[nameAt + k] === b)) continue;
+      view.setUint32(i + (sig === 0x04034b50 ? 22 : 24), 10, true);
+    }
+    const text = await zipText(bytes);
+    expect(text).toContain("## notes.md\nkept");
+    expect(text).not.toContain("liar.txt");
   });
 
   it("an empty file is a dud, not an error", async () => {

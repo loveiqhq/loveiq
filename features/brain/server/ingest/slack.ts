@@ -698,7 +698,6 @@ export async function ingestSlack(
     "brain-ingest slack: conversations discovered"
   );
 
-
   const names = await userNames(token);
   /**
    * The workspace's own domain, read once per run rather than per link.

@@ -906,16 +906,67 @@ const SECRET_IN_TEXT =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bxox[abposr]-[0-9A-Za-z-]{10,}|\b(sk|rk)_(live|test)_[0-9A-Za-z]{16,}|\bsk-ant-[0-9A-Za-z_-]{20,}|"type"\s*:\s*"service_account"/;
 /** A zip bigger than this is not a handover package; it is not downloaded into memory twice over. */
 const ZIP_MAX_BYTES = 20 * 1024 * 1024;
-/** At most this many files are read from one archive, and none whose declared size is bigger. */
+/** At most this many files are read from one archive, none past 2 MB unpacked, 8 MB in all. */
 const ZIP_MAX_FILES = 400;
 const ZIP_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const ZIP_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+
+type ZipEntry = { internalStream(type: "uint8array"): ZipStream };
+type ZipStream = {
+  on(event: "data", cb: (chunk: Uint8Array) => void): ZipStream;
+  on(event: "error", cb: (err: Error) => void): ZipStream;
+  on(event: "end", cb: () => void): ZipStream;
+  resume(): ZipStream;
+  pause(): ZipStream;
+};
+
+/**
+ * One entry, unpacked while COUNTING the bytes that really come out, and stopped past `max`: a
+ * zip's header can lie about an entry's size, the inflated stream cannot. null when it is too big
+ * or unreadable.
+ */
+function readCapped(entry: ZipEntry, max: number): Promise<Uint8Array | null> {
+  return new Promise((resolve) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (value: Uint8Array | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const stream = entry.internalStream("uint8array");
+    stream
+      .on("data", (chunk) => {
+        if (settled) return;
+        size += chunk.length;
+        if (size > max) {
+          stream.pause();
+          settle(null);
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on("error", () => settle(null))
+      .on("end", () => {
+        const out = new Uint8Array(size);
+        let at = 0;
+        for (const c of chunks) {
+          out.set(c, at);
+          at += c.length;
+        }
+        settle(out);
+      });
+    stream.resume();
+  });
+}
 
 /**
  * The text files inside a zip, each under its own path (`## engine/engine.py`), in path order and
  * capped like a pdf. An empty, oversized or unreadable archive yields "" and lands with the other duds.
  *
- * Sizes are checked from the archive's own directory before anything is unpacked, so a small zip
- * that inflates to gigabytes (a zip bomb) is refused rather than read.
+ * A small zip that inflates to gigabytes (a zip bomb) is refused: the declared size is checked
+ * first, and the bytes that really come out are counted and cut off past the limit.
  */
 export async function zipText(bytes: Uint8Array): Promise<string> {
   if (bytes.byteLength === 0 || bytes.byteLength > ZIP_MAX_BYTES) return "";
@@ -932,10 +983,18 @@ export async function zipText(bytes: Uint8Array): Promise<string> {
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, ZIP_MAX_FILES);
   const parts: string[] = [];
+  const utf8 = new TextDecoder("utf-8");
   let size = 0;
+  let unpacked = 0;
   for (const f of files) {
-    if (size > PDF_TEXT_LIMIT) break;
-    const text = clean(await f.async("string"));
+    if (size > PDF_TEXT_LIMIT || unpacked >= ZIP_MAX_TOTAL_BYTES) break;
+    const bytes = await readCapped(
+      f as unknown as ZipEntry,
+      Math.min(ZIP_MAX_FILE_BYTES, ZIP_MAX_TOTAL_BYTES - unpacked)
+    );
+    if (!bytes) continue;
+    unpacked += bytes.byteLength;
+    const text = clean(utf8.decode(bytes));
     if (!text.trim() || SECRET_IN_TEXT.test(text)) continue;
     parts.push(`## ${f.name}\n${text}`);
     size += text.length;
