@@ -570,7 +570,7 @@ describe("what the page says about today's emails", () => {
     view.payload = payload("overall");
     render(<ApEmails scope="overall" />);
     const card = screen.getByRole("heading", { name: "Every email" }).closest("section")!;
-    expect(card.textContent).toMatch(/6 more newsletter issues are built and switched off/);
+    expect(card.textContent).toMatch(/1 more newsletter issue is built and switched off/);
     expect(card.textContent).not.toMatch(/Mark’s rework/);
     expect(card.textContent).toMatch(
       /Body Confidence Guide’s buyer email \(sold from 11 Dec 2026\)/
