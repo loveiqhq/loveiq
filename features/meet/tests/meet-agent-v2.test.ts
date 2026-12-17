@@ -390,6 +390,51 @@ describe("Jarvis has eyes for who just joined (16 Dec)", () => {
   });
 });
 
+describe("small talk that holds up in a real call (17 Dec)", () => {
+  const gathering = (h: ReturnType<typeof harness>) =>
+    h.answerer.ask.mock.calls.filter(([p]) => String(p).startsWith("GATHERING")).length;
+
+  it('hears a reply that comes in two pieces: "Thanks." then "It\'s good, how\'s yours"', async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Eman Cickusic");
+    await h.wait(6_000);
+    const before = h.answerer.ask.mock.calls.length;
+    await h.say("Eman Cickusic", "Thanks.");
+    await h.say("Eman Cickusic", "It's good, how's yours");
+    expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("says one light line while people gather in a quiet room, and only once", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Marcus Börner");
+    h.joins("Mark Oldenburg");
+    await h.wait(30_000);
+    expect(gathering(h)).toBe(1);
+    await h.wait(60_000);
+    expect(gathering(h)).toBe(1);
+  });
+
+  it("says nothing to gather when a guest is on the call", async () => {
+    const h = harness({ mode: "correct", guests: true });
+    h.joins("Marcus Börner");
+    h.joins("Mark Oldenburg");
+    await h.wait(40_000);
+    expect(gathering(h)).toBe(0);
+  });
+
+  it("says nothing to gather once the meeting is under way", async () => {
+    const h = harness({ mode: "correct" });
+    h.joins("Marcus Börner");
+    h.joins("Mark Oldenburg");
+    await h.say("Marcus Börner", "Okay, let's start with the numbers from last week.");
+    await h.say("Mark Oldenburg", "Sure, sales were up on Tuesday and Wednesday.");
+    await h.say("Marcus Börner", "Good, and the ads?");
+    await h.say("Mark Oldenburg", "Spend was flat, clicks were up a bit.");
+    await h.wait(40_000);
+    expect(gathering(h)).toBe(0);
+  });
+});
+
 describe("a reply to Jarvis's hello needs no name (16 Dec)", () => {
   it("answers the greeted person's reply as a follow-up", async () => {
     const h = harness({ mode: "correct" });

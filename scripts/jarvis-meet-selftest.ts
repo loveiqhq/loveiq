@@ -29,6 +29,16 @@ import { claimCall, releaseCall } from "@features/meet/server/busy";
 
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
+/** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
+const QUICK = [
+  "[wait:Admin]",
+  "[sleep:2]",
+  "Thanks, it's good. How's yours?",
+  "[sleep:10]",
+  QUESTION,
+  "[sleep:15]",
+  "And the month before?",
+].join("|");
 const BOT_NAMES = /^(Admin LoveIQ|Jarvis)/i;
 const FULL =
   process.argv.includes("--suite") && process.argv[process.argv.indexOf("--suite") + 1] === "full";
@@ -139,7 +149,10 @@ async function main() {
     force: true,
     filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
   });
-  const bot = start(["new", "--admit", "--mode", FULL ? "correct" : "answer"], "bot");
+  const bot = start(
+    ["new", "--admit", "--mode", "correct", ...(FULL ? [] : ["--greet-own-account"])],
+    "bot"
+  );
   let tester: Child | null = null;
   let result = "fail: the bot did not start a meeting";
   try {
@@ -157,13 +170,13 @@ async function main() {
           "--name",
           "Test Speaker",
           "--say",
-          FULL ? fullScript(slide) : QUESTION,
+          FULL ? fullScript(slide) : QUICK,
           "--listen",
           "45",
         ],
         "speaker"
       );
-      await ended(tester, (FULL ? 16 : 4) * 60_000);
+      await ended(tester, (FULL ? 16 : 6) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
       if (FULL) {
@@ -195,12 +208,28 @@ async function main() {
               .join("; ") +
             ")";
       } else {
-        const answer = seen.find((l) => BOT_NAMES.test(l) && /\d/.test(l.replace(BOT_NAMES, "")));
-        result = answer
-          ? "pass: " + answer.slice(0, 160)
+        // in order: its hello, a reply to it, a question, a follow-up; the speaker's own lines are "You"
+        const at = (re: RegExp) => seen.findIndex((l) => /^You\b/.test(l) && re.test(l));
+        const botSaid = (l: string, re: RegExp) =>
+          BOT_NAMES.test(l) && re.test(l.replace(BOT_NAMES, ""));
+        const botAfter = (from: number, to: number, re = /\w/) =>
+          from >= 0 && seen.slice(from + 1, to < 0 ? undefined : to).some((l) => botSaid(l, re));
+        const reply = at(/how'?s yours/i);
+        const question = at(/how many reports/i);
+        const follow = at(/month before/i);
+        const checks: [string, boolean][] = [
+          ["it greeted the newcomer by name", seen.some((l) => botSaid(l, /\bAdmin\b/))],
+          ["it answered the reply to its hello, no name needed", botAfter(reply, question)],
+          ["it answered the question with a number", botAfter(question, follow, /\d/)],
+          ["it answered the follow-up, no name needed", botAfter(follow, -1, /\d/)],
+        ];
+        for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
+        const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
+        result = !failed.length
+          ? "pass: " + checks.length + " checks"
           : /join: (denied|timeout)/.test(text) || !/captions/i.test(text)
             ? "fail: the test speaker could not join or see captions"
-            : "fail: no answer from the bot in the captions (" + seen.length + " caption lines)";
+            : "fail: " + failed.join("; ") + " (" + seen.length + " caption lines)";
       }
     }
   } finally {
