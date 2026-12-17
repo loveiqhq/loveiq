@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import miraConfig from "@features/mira/content/mira-config.json";
+import { useMiraScreenSettings } from "./MiraScreenSettings";
 import { ChatSlotPicker } from "./weekly-session/SlotPicker";
 
 type Question = (typeof miraConfig.intakeQuestions)[number];
@@ -27,7 +28,9 @@ export function IntakeAnswers({
   onSkip: () => void;
 }) {
   const [picked, setPicked] = useState<string[]>([]);
-  const q: Question | undefined = miraConfig.intakeQuestions.find((x) => x.id === questionId);
+  // The coach studio's published questions (ui/MiraScreenSettings.tsx), as the JSON shape.
+  const questions = useMiraScreenSettings().questions as Question[];
+  const q: Question | undefined = questions.find((x) => x.id === questionId);
   if (!q) return null;
   const skip = (
     <button type="button" onClick={onSkip} className={`${chip} text-ap-muted`}>

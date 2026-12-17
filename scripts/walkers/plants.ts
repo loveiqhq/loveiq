@@ -1,12 +1,12 @@
 /**
  * The behaviours a proof walk plants, and the truth it knows because it planted them.
  *
- * A proof walk (walk.ts --proof) runs production's code on staging's database
- * (MAIN_ON_STAGING) and does, on purpose, what the 22 signals look for: goes back in the
- * survey, taps a disabled button, pauses, rage-taps, opens the chapter list, closes the
- * paywall one of four ways. Each walk plants a different mix, so every signal meets walks
- * where it happened and walks where it did not (features/ux-signals/logic/proof.ts needs
- * both). What the walk did is the truth its events are checked against.
+ * A proof walk (walk.ts --proof) runs on staging like every walk, and does, on purpose,
+ * what the 22 signals look for: goes back in the survey, taps a disabled button, pauses,
+ * rage-taps, opens the chapter list, closes the paywall one of four ways. Each walk plants
+ * a different mix, so every signal meets walks where it happened and walks where it did not
+ * (features/ux-signals/logic/proof.ts needs both). What the walk did is the truth its events
+ * are checked against.
  */
 import { createHash } from "node:crypto";
 

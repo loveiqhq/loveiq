@@ -19,9 +19,9 @@ Authenticated admin page routes. Since 16 Oct 2026 the admin is AP-Analytics onl
 
 Start with the domain doc in [`docs/admin/domains/AGENT_README.md`](../../docs/admin/domains/AGENT_README.md), then jump back into this route tree only for the page wrapper you need.
 
-| Pages        | Page routes to start with                                                                                                                                                      | Canonical lookup doc                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| AP-Analytics | `ap/page.tsx` (Dashboard), `ap/assessment-a/page.tsx` with `traffic/`, `landing/`, `survey/`, `report/` and `payment/` under it, `ap/sources/page.tsx`, `ap/explorer/page.tsx` | [`docs/admin-dashboard.md`](../../docs/admin-dashboard.md) |
+| Pages        | Page routes to start with                                                                                                                                                                                                                                                                                                                                                                                                               | Canonical lookup doc                                       |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| AP-Analytics | `ap/page.tsx` (Dashboard), `ap/emails/page.tsx`, `ap/opt-ins/page.tsx` (User opt-ins), `ap/meet-bot/page.tsx` (Meet bot: its calls, numbers and off switch), `ap/assessment-a/page.tsx` with `traffic/`, `landing/`, `survey/`, `report/`, `payment/`, `pay-to-start/` (Funnel and paywall), `unlock-feedback/` and `emails/` under it, `ap/mira/page.tsx` with `studio/` (Coach studio), `ap/sources/page.tsx`, `ap/explorer/page.tsx` | [`docs/admin-dashboard.md`](../../docs/admin-dashboard.md) |
 
 ## Key entry files
 

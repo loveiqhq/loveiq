@@ -12,6 +12,7 @@ import {
 } from "./InfoSheets";
 import ReportMapScreen from "./ReportMapScreen";
 import type { SheetDismissVia } from "./SurveySheetShell";
+import UpsellScreen from "./UpsellScreen";
 
 interface SurveySheetHostProps {
   /** The sheets this visit may show (their switches, or a staging preview). */
@@ -20,17 +21,26 @@ interface SurveySheetHostProps {
   open: SurveySheetId | null;
   /**
    * Which EUR 1.99 page follows this run, in Mark's 50/50: his new one (`light`) or today's
-   * (`price`). The halfway sheet and the map tell the offer in its words.
+   * (`price`). The halfway sheet tells the offer in its words.
    */
   offer: LightMapOffer;
   /** Minutes left after the question on screen, as the progress strip counts them. */
   minutesLeft: number;
-  /** The question on screen, for the map's progress strip. */
+  /** The question on screen, for the full screens' progress strip. */
   progressIndex: number;
   total: number;
+  /** The whole survey's minutes, for the upsell's strip: Survey 2.0's own, classic when absent. */
+  totalMinutes?: number;
+  /** The survey's own top row on the upsell: the reader's Auto-advance setting and Pause. */
+  autoAdvance: boolean;
+  onToggleAutoAdvance: () => void;
+  /** Pause from the upsell: the survey's Pause dialog opens over it. */
+  onSheetPause: () => void;
+  /** The survey's Pause dialog is up (over the upsell, the one sheet it can open over). */
+  paused: boolean;
   onKeepGoing: (extra?: { ticked?: boolean }) => void;
   onDismiss: (via: SheetDismissVia) => void;
-  /** The map's Previous (and its Esc): back to the question on screen. */
+  /** A full screen's Previous (and its Esc): back to the question on screen. */
   onMapPrevious: () => void;
 }
 
@@ -45,6 +55,11 @@ const SurveySheetHost: FC<SurveySheetHostProps> = ({
   minutesLeft,
   progressIndex,
   total,
+  totalMinutes,
+  autoAdvance,
+  onToggleAutoAdvance,
+  onSheetPause,
+  paused,
   onKeepGoing,
   onDismiss,
   onMapPrevious,
@@ -78,7 +93,6 @@ const SurveySheetHost: FC<SurveySheetHostProps> = ({
               <ReportMapScreen
                 key={id}
                 open={isOpen}
-                offer={offer}
                 // The screens after the one it opens over: 3 in the classic survey, where it opens
                 // when three are left; 3 in Survey 2.0, after 17002 (17003, 17004, the details page).
                 left={Math.max(1, total - 1 - progressIndex)}
@@ -89,8 +103,31 @@ const SurveySheetHost: FC<SurveySheetHostProps> = ({
                 onDismiss={() => onMapPrevious()}
               />
             );
-          default:
+          case "upsell":
+            return (
+              <UpsellScreen
+                key={id}
+                open={isOpen}
+                progressIndex={progressIndex}
+                total={total}
+                totalMinutes={totalMinutes}
+                autoAdvance={autoAdvance}
+                onToggleAutoAdvance={onToggleAutoAdvance}
+                onPause={onSheetPause}
+                paused={isOpen && paused}
+                // Picking premium and pressing Next is the sheet's click-through on AP.
+                onNext={(premium) => onKeepGoing({ ticked: premium })}
+                onPrevious={onMapPrevious}
+                onDismiss={() => onMapPrevious()}
+              />
+            );
+          default: {
+            // A sheet with no case here would hold the survey with nothing on screen: typecheck
+            // fails instead.
+            const unhandled: never = id;
+            void unhandled;
             return null;
+          }
         }
       })}
     </>

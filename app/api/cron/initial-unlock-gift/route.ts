@@ -3,11 +3,11 @@
  * not the board's day 4: Marcus, LoveIQ Sync 27 Oct 2026 ("one day post-survey").
  *
  * Hourly. A reader the EUR 1.99 gate stopped (`personal_report.initial_gate_seen_at`, its
- * first view) who has paid nothing a day on gets one of two arms
- * (shared/experiments/initialGiftArm.ts), written to `personal_report.initial_gift_arm`:
- *   - gift (80%): the initial unlock as a EUR 0 payment (features/report/server/
- *     initialUnlockGift.ts) and E07, "We unlocked your Core Archetype for you";
- *   - holdout (20%): nothing, the arm only, so the gift can be read against them.
+ * first view) who has paid nothing a day on gets the gift, written to
+ * `personal_report.initial_gift_arm` = `gift`: the initial unlock as a EUR 0 payment
+ * (features/report/server/initialUnlockGift.ts) and E07, "We unlocked your Core Archetype for
+ * you". Until 7 Dec 2026, 2 in 10 were held out (`holdout`: nothing, the arm only) to read the
+ * gift against (registry #9); the test ended with the gift for everyone, and those rows stay.
  *
  * Safe to rerun. The arm is written with `initial_gift_arm=is.null`, so a report is
  * treated by one run alone; the send is claimed with `initial_gift_sent_at=is.null` BEFORE
@@ -21,15 +21,19 @@
  * draw, and one person gets one E07. The day-wide window lets one missed tick be caught on
  * the next, and lets them age out instead of being re-read for good.
  *
- * Behind `initial_unlock_gift_email` (system_flags, off by default), and production only.
+ * Behind `initial_unlock_gift_email` (system_flags, off by default), and production only. While
+ * `email_i3_price` is on, it stands down: "You choose the price" takes day 1 instead (Mark's
+ * Choose to Pay journey, 7 Dec 2026).
  */
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { initialUnlockGiftEmail } from "@features/report/server/emails/initial-unlock-gift";
 import { giftEmail } from "@features/email-journeys/emails/free-funnel";
-import { isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
+import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
+import { readersChooseThePrice } from "@features/email-journeys/server/journeys";
+import { wasSent } from "@features/email-journeys/server/send";
 import {
   surveyActiveMs,
   surveyMinutesFromDuration,
@@ -39,8 +43,8 @@ import {
   readSurveyQuestionTimes,
 } from "@features/report/server/initialGateState";
 import { grantGiftedInitialUnlock } from "@features/report/server/initialUnlockGift";
+import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
-import { assignInitialGiftArm } from "@shared/experiments/initialGiftArm";
 import { suppressionState } from "@shared/emails/suppression";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -84,11 +88,10 @@ function safeCompare(a: string, b: string): boolean {
   return timingSafeEqual(aBuf, bBuf);
 }
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
+  if (!sesKeysSet()) return null;
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -215,7 +218,6 @@ async function patchReport(
 interface Summary {
   candidates: number;
   gifted: number;
-  heldOut: number;
   skippedPaid: number;
   /** The person already has an arm on another report (a retake). */
   skippedEarlierReport: number;
@@ -225,11 +227,13 @@ interface Summary {
   skippedNoToken: number;
   /** Another run assigned or sent first. */
   skippedTaken: number;
+  /** "You choose the price" already reached them (its switch was on, then turned off). */
+  skippedChosePrice: number;
   failed: number;
 }
 
 interface RunContext {
-  resend: Resend;
+  resend: Mailer;
   siteUrl: string;
   unsubSecret: string | undefined;
   summary: Summary;
@@ -278,19 +282,30 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
     summary.skippedSuppressed++;
     return;
   }
+  // Told on day 1 that they choose the price (I3's switch was on, then turned off): never told
+  // next that we unlocked it for free. Unreadable waits for the next run.
+  const toldTheyChoose = await wasSent(
+    EMAIL_STAGES.i3Price,
+    `sub:${candidate.survey_submission_id}`
+  ).catch(() => null);
+  if (toldTheyChoose === null) {
+    summary.failed++;
+    return;
+  }
+  if (toldTheyChoose) {
+    summary.skippedChosePrice++;
+    return;
+  }
   const reportToken = await fetchAccessToken(candidate.survey_submission_id);
   if (!reportToken) {
     summary.skippedNoToken++;
     return;
   }
 
-  const arm = assignInitialGiftArm(candidate.id);
-  if (!(await patchReport(candidate.id, "initial_gift_arm=is.null", { initial_gift_arm: arm }))) {
+  if (
+    !(await patchReport(candidate.id, "initial_gift_arm=is.null", { initial_gift_arm: "gift" }))
+  ) {
     summary.skippedTaken++;
-    return;
-  }
-  if (arm === "holdout") {
-    summary.heldOut++;
     return;
   }
 
@@ -356,6 +371,8 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
   const tpl = (await isEmailSwitchOn("i3"))
     ? giftEmail({
         ...giftParams,
+        // Choose your price on: no "worth €1.99", as the gate sells no fixed price then.
+        choosePrice: await isGatePriceEnabled(),
         surveyMinutes: sessionId
           ? surveyMinutesFromDuration(surveyActiveMs(await readSurveyQuestionTimes(sessionId)))
           : null,
@@ -364,7 +381,7 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
   try {
     const { error } = await Promise.race([
       ctx.resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+        from: fromAddress(),
         to: email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: tpl.subject,
@@ -379,12 +396,13 @@ async function processCandidate(candidate: CandidateRow, ctx: RunContext): Promi
         },
         // Ids only, never the address: the webhook keeps this email's events by them.
         tags: [
+          { name: "template", value: STAGE },
           { name: "stage", value: STAGE },
           { name: "sub", value: String(candidate.survey_submission_id) },
         ],
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS)
+        setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS)
       ),
     ]);
     if (error) throw new Error(String((error as { message?: string }).message ?? "send failed"));
@@ -417,6 +435,23 @@ export async function GET(request: Request) {
     await recordCronRun("initial-unlock-gift", Date.now(), "success", "skipped: the flag is off");
     return NextResponse.json({ skipped: true, reason: "flag_off" });
   }
+  // Mark's Choose to Pay journey: "You choose the price" (I3, features/email-journeys) replaces
+  // the gift on day 1, so while it sends nobody is gifted, and no reader is told both that we
+  // unlocked it for free and that they choose what to pay. It sends only while the readers
+  // choose their price: with its switch on and Choose your price off, the gift runs, or day 1
+  // would have no email at all. Unreadable is off: the gift runs as before.
+  if (
+    (await isEmailSwitchOn("i3Price").catch(() => false)) &&
+    (await readersChooseThePrice().catch(() => false))
+  ) {
+    await recordCronRun(
+      "initial-unlock-gift",
+      Date.now(),
+      "success",
+      "skipped: You choose the price replaces the gift"
+    );
+    return NextResponse.json({ skipped: true, reason: "choose_price_email_on" });
+  }
   const resend = getResend();
   // E07 sells (its P.S. is the EUR 10 off), so its Unsubscribe has to work: no secret, no run.
   if (!resend || !process.env.UNSUBSCRIBE_SECRET) {
@@ -429,7 +464,6 @@ export async function GET(request: Request) {
   const summary: Summary = {
     candidates: 0,
     gifted: 0,
-    heldOut: 0,
     skippedPaid: 0,
     skippedEarlierReport: 0,
     skippedSuppressed: 0,
@@ -437,6 +471,7 @@ export async function GET(request: Request) {
     skippedNoEmail: 0,
     skippedNoToken: 0,
     skippedTaken: 0,
+    skippedChosePrice: 0,
     failed: 0,
   };
 

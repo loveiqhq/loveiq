@@ -327,6 +327,21 @@ describe("GET /api/mira/auth/google", () => {
     );
   });
 
+  it("behind AWS, where Next sees its own listen address, still hands over for the visitor's site", async () => {
+    // CloudFront → Caddy → Next standalone: request.url is https://0.0.0.0:3000/…, and Caddy passes
+    // the visitor's allow-listed host as Host (shared/http/public-url.ts).
+    const res = await start(
+      new Request("https://0.0.0.0:3000/api/mira/auth/google?adult=1&terms=1&consent=1", {
+        headers: { "sec-fetch-site": "same-origin", host: "staging.loveiq.org" },
+      })
+    );
+    const to = res.headers.get("location") ?? "";
+    expect(to).toMatch(/^https:\/\/accounts\.google\.com\/o\/oauth2/);
+    expect(new URL(to).searchParams.get("redirect_uri")).toBe(
+      "https://staging.loveiq.org/api/mira/auth/google/callback"
+    );
+  });
+
   it("stays hidden without the Google client", async () => {
     delete process.env.MIRA_GOOGLE_CLIENT_SECRET;
     const res = await start(

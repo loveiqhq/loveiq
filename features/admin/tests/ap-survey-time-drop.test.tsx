@@ -366,3 +366,59 @@ describe("the funnel table's median time bar", () => {
     expect(cell("01005").title).toBe("No time recorded");
   });
 });
+
+describe('the bar labels (Eman\'s audit, 12 Dec 2026: "6.9%6.9%" overlapped)', () => {
+  it("leaves the label of a bar right after a labelled one to its card", () => {
+    // Four runs put question 1: one left there (25%); of the three on question 2, one left (33%),
+    // and of the two on question 3, one left (50%): three bars over 5% side by side.
+    view.payload = page(
+      buildSurveyQuestions(
+        [
+          run("a", "2026-10-08T10:00:00Z", survey),
+          run("b", "2026-10-08T11:00:00Z", survey.slice(0, 3), survey[2]!),
+          run("c", "2026-10-09T10:00:00Z", survey.slice(0, 2), survey[1]!),
+          run("d", "2026-10-09T10:30:00Z", survey.slice(0, 1), survey[0]!),
+        ],
+        { steps: [], exits: [], orders: [] },
+        "2026-10-07",
+        "2026-10-13",
+        "All traffic",
+        null
+      )
+    );
+    render(<ApSurvey />);
+    const labels = columns("Drop-out rate per question")
+      .slice(0, 4)
+      .map((c) => c.label);
+    // The first and the third keep theirs; the second's would sit on both.
+    expect(labels).toEqual(["25.0%", "", "50.0%", ""]);
+  });
+});
+
+describe("the tables' widths", () => {
+  /** The smallest a grid's columns can be, in px: each fixed width or minmax's floor. */
+  const floor = (grid: string) =>
+    [...grid.matchAll(/minmax\((\d+)px|(?:^|\s)(\d+)px/g)].reduce(
+      (n, m) => n + Number(m[1] ?? m[2]),
+      0
+    );
+
+  it("fit the question funnel in a card on a 1280px screen, the table no wider than its columns", () => {
+    render(<ApSurvey />);
+    const table = screen.getByRole("table", { name: "Survey question funnel" });
+    const grid = (within(table).getAllByRole("row")[0] as HTMLElement).style.gridTemplateColumns;
+    // At 1280 a card holds about 903px: the screen less the 248px menu, the page's 3vw sides and
+    // the card's own 24px and borders. The old 1,228px floor hid its last columns even at 1440.
+    expect(floor(grid)).toBeLessThanOrEqual(903);
+    expect(table.style.minWidth).toBe(`${floor(grid)}px`);
+  });
+
+  it("keep the intro's card table no wider than its columns, so a phone shows more than the card", () => {
+    render(<ApSurvey />);
+    const table = screen.getByRole("table", { name: "Intro wizard cards" });
+    const grid = (within(table).getAllByRole("row")[0] as HTMLElement).style.gridTemplateColumns;
+    expect(table.style.minWidth).toBe(`${floor(grid)}px`);
+    // The # and card columns leave the time and most of the reach in a 390px phone's card.
+    expect(floor(grid.split(" ").slice(0, 3).join(" "))).toBeLessThanOrEqual(266);
+  });
+});

@@ -40,6 +40,24 @@ const isLocalTarget = targetHost === "localhost" || targetHost === "127.0.0.1";
  */
 const stagingPassword = process.env.STAGING_PASSWORD;
 const startingCookies = [
+  /**
+   * The cookie banner, already answered with "Reject all". Our own banner (4 Dec 2026)
+   * shows on every host, where CookieYes's never rendered off www.loveiq.org, so without
+   * this every spec would meet it over the page's bottom edge. "Reject all" keeps the
+   * consent state every spec ran under before: no analytics or ad consent. The banner's
+   * own spec (e2e/consent-banner.spec.ts) starts from an empty cookie jar.
+   */
+  {
+    name: "cookieyes-consent",
+    value:
+      "consentid:e2eStartingCookie000,consent:no,action:yes,necessary:yes,functional:no,analytics:no,performance:no,advertisement:no,other:no",
+    domain: targetHost,
+    path: "/",
+    expires: -1,
+    httpOnly: false,
+    secure: false,
+    sameSite: "Lax" as const,
+  },
   ...(isLocalTarget
     ? [
         {

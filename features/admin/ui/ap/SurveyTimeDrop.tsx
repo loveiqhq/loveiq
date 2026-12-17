@@ -1,7 +1,7 @@
 "use client";
 
 import { fmt, quarterTop, tenths } from "@features/admin/server/ap/format";
-import type { SheetFigures } from "@features/admin/server/ap/posthog";
+import type { ApSheetId, SheetFigures } from "@features/admin/server/ap/posthog";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
 
@@ -9,7 +9,7 @@ import { Info } from "./field-info";
 import { IndexHover, type Tip } from "./hover";
 import { AllTraffic, Card, SectionHead } from "./kit";
 import { OrderTests } from "./OrderTests";
-import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
+import { hasOrderChoice, ORDER_IN_WORDS, pooledFor, type SurveyOrder } from "./surveyOrders";
 import {
   SHEET_BADGE_BG,
   SHEET_NAMES,
@@ -17,6 +17,7 @@ import {
   sheetConversion,
   sheetCountedFrom,
   sheetSpots,
+  sheetsShown,
   type SheetSpot,
 } from "./sheets";
 
@@ -33,6 +34,14 @@ const LINE = "#161021";
 const OVER_BAR = "#fe6839";
 /** A sheet's pin and its dashed line between two questions (Mark, 17 Nov 2026). */
 const PIN = "#bf66d9";
+
+/** What the time chart says while its medians are read over more than the picked funnel's runs (pooledFor). */
+const POOLED_TIMES: Record<string, string> = {
+  "both orders":
+    "The old and new orders together, whichever is picked: a step doesn't record which order a run was asked. ",
+  "all versions":
+    "Every order and version together, whichever is picked: the steps don't record which a run was asked. ",
+};
 
 /** "Well above average", as drawn: a median at least this many times the questions' average. */
 const SLOW = 1.6;
@@ -96,17 +105,22 @@ export interface TimeDropChart {
 export function timeDropChart(
   rows: QuestionRow[],
   /**
-   * Pin the sheets between the questions: only for a range that reaches them. `order` is the
-   * funnel's (Survey 2.0's sheets sit at its own spots).
+   * Pin the sheets between the questions: only for a range that reaches them, and of them only
+   * those it reaches (`keep`, sheetsShown). `order` is the funnel's (Survey 2.0's sheets sit at
+   * its own spots).
    */
-  { sheets = false, order = "survey" }: { sheets?: boolean; order?: SurveyOrder } = {}
+  {
+    sheets = false,
+    order = "survey",
+    keep,
+  }: { sheets?: boolean; order?: SurveyOrder; keep?: (id: ApSheetId) => boolean } = {}
 ): TimeDropChart {
   const asked = rows.filter((r) => r.n > 0);
   const times = asked.flatMap((r) => (r.medianMs === null ? [] : [r.medianMs]));
   const rates = asked.flatMap((r) => (r.dropRate === null ? [] : [r.dropRate * 100]));
   const avg = times.length ? times.reduce((a, b) => a + b, 0) / times.length : 0;
   let run = 0;
-  const spots = sheets ? sheetSpots(rows, order) : [];
+  const spots = sheets ? sheetSpots(rows, order, keep) : [];
   const cols = asked.map((row, i) => {
     run += row.medianMs ?? 0;
     return {
@@ -160,6 +174,7 @@ export default function TimeDropSection({
   const chart = timeDropChart(rows, {
     sheets: data.sheets.seen !== null && (q?.segment ?? "All traffic") === "All traffic",
     order: order ?? "survey",
+    keep: sheetsShown(data),
   });
   const title = (c: ChartColumn) => `#${c.row.n} · ${c.row.id} · ${c.band}`;
   // The sheets' figures for the charts' own runs: begun in the range, in the order shown.
@@ -199,6 +214,7 @@ export default function TimeDropSection({
           <OrderTests
             label="Question order for these charts"
             q={q}
+            from={data.range.from}
             value={order}
             onChange={onOrder}
           />
@@ -222,7 +238,7 @@ export default function TimeDropSection({
           <Figure
             title="Median time per question"
             info="survey.medianTime"
-            description="Seconds on the left; running survey time in minutes on the right."
+            description={`${POOLED_TIMES[pooledFor(q, order ?? "survey") ?? ""] ?? ""}Seconds on the left; running survey time in minutes on the right.`}
             keys={[
               { label: "Median time", color: BAR },
               { label: "Well above average", color: SLOW_BAR },
@@ -419,6 +435,10 @@ function Figure({
   const { cols } = chart;
   const n = cols.length;
   const xs = cols.map((_, i) => ((i + 0.5) / n) * 100);
+  // A bar's label is wider than its column: one right after a drawn one would overlap it ("6.9%6.9%"
+  // on 12 Dec 2026), so it is left to the bar's card.
+  const labelled: boolean[] = [];
+  cols.forEach((c, i) => labelled.push(Boolean(bar(c)?.label) && !labelled[i - 1]));
   // The scales' columns, as drawn: 48px left, 60px right, the plot between.
   const grid = "grid grid-cols-[48px_minmax(0,1fr)_60px] gap-x-1.5";
   return (
@@ -475,7 +495,7 @@ function Figure({
                   />
                 ))}
                 <div aria-hidden="true" className="absolute inset-0 flex items-stretch gap-0.5">
-                  {cols.map((c) => {
+                  {cols.map((c, i) => {
                     const b = bar(c);
                     return (
                       <span
@@ -498,7 +518,7 @@ function Figure({
                             </span>
                           </span>
                         ))}
-                        {b?.label && (
+                        {b?.label && labelled[i] && (
                           // Wider than its column: drawn over the next bars, haloed so it reads.
                           <span className="relative z-[1] mb-0.5 whitespace-nowrap text-center text-[9px] font-bold text-ap-ink [text-shadow:0_0_2px_#fff,0_0_2px_#fff]">
                             {b.label}

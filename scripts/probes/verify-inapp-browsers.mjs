@@ -163,7 +163,7 @@ for (const s of SURFACES) {
     await page.waitForTimeout(2000);
 
     await page
-      .locator(".cky-btn-accept")
+      .locator('[data-consent-action="accept"]')
       .first()
       .click({ timeout: 8000 })
       .catch(() => {});

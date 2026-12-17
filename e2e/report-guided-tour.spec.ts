@@ -12,8 +12,8 @@ import { instantScroll } from "./fixtures/instant-scroll";
  * it ends at the top of the page.
  *
  * Every case is a fresh browser, so a first open. The report carries Typical Beliefs' V4
- * copy, where four of the five stops are. Submission 1 is the pay pop-up test's no_popup
- * arm, so the plans pop-up does not open on its own.
+ * copy, where four of the five stops are. The plans pop-up never opens while the tour runs
+ * (ReportPage's isGuidedTourActive), and the tour ends at the top, above its point.
  */
 const TOKEN = "test-token-tour";
 const REPORT = `/report/${TOKEN}`;
@@ -44,7 +44,6 @@ async function openReport(
     route.fulfill({ status: 200, contentType: "application/json", body: "{}" })
   );
   // A reader who has answered the cookie banner: the tour waits for that answer.
-  await page.route("**/cdn-cookieyes.com/**", (route) => route.abort());
   await page.context().addCookies([
     {
       name: "cookieyes-consent",

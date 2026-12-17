@@ -3,12 +3,13 @@
 **Purpose:** the Funding Radar. Every grant, tax credit, prize, programme, AI or cloud credit and
 software perk that fits, or could fit, Applied Psychometrics, in one list that updates itself:
 the Google Sheet "LoveIQ Funding Radar" and Ajna's Notion Funding Tracker. Ajna applies by hand;
-the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
+the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026. Since 2 Dec 2026
+the AI, cloud and software credits and perks are Eman's own desk (below).
 
 ## How it runs
 
 1. **Nightly scout**, 03:41 UTC in GitHub Actions (`brain-daily.yml` job `brain-funding`, started
-   by Vercel's clock in `features/cron/server/github-jobs.ts`; route
+   by the AWS host's cron in `features/cron/server/github-jobs.ts`; route
    `app/api/cron/brain-funding/route.ts`; `server/scout.ts`). On Sonnet, never Opus.
    - **Leads without a model** (`server/collect.ts`): the EU Funding & Tenders portal's open and
      forthcoming calls (cascade "open calls" too), Germany's Förderdatenbank (often behind a
@@ -62,7 +63,7 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
    searched from scratch WITHOUT the radar's list, then compared with it. Misses become rows
    (announced to Ajna as new) and their funders' pages become sources. The miss rate is the
    number that says how much the radar misses.
-3. **Hourly sync**, `:17` on Vercel (`app/api/cron/funding-sync/route.ts`, `server/sync.ts`):
+3. **Hourly sync**, `:17` on the AWS host (`app/api/cron/funding-sync/route.ts`, `server/sync.ts`):
    reads Ajna's columns from the Sheet and Notion (`logic/human.ts`: an edit is a value that
    differs from what was last published; both edited differently, the Sheet wins and it is
    logged), imports what she added by hand (a Sheet row without an ID, a Notion page the radar
@@ -93,6 +94,28 @@ the radar finds, checks, reminds. Built for Ajna on Eman's promise, 28 Nov 2026.
 7. **Calendar feed**: `/api/funding/calendar?key=FUNDING_CALENDAR_KEY` (`logic/calendar.ts`), each
    deadline worth a reminder and each of Ajna's target dates, for Google Calendar's "From URL".
 
+## Eman's desk: credits and perks (2 Dec 2026)
+
+Eman took over the AI, cloud and software credits and perks ("claude api credits, credits
+promotions free for startups, nvidia and so on"): rows whose category is `cloud_ai_credits` or
+`software_perks`, plus tech companies' own startup programmes such as NVIDIA Inception or Microsoft for
+Startups (`isTech` in `logic/types.ts`; grants stay Ajna's), live in his own Sheet, "LoveIQ Tech Credits"
+(`FUNDING_TECH_SHEET_ID`, owned by ec@), with his emails (`FUNDING_TECH_ALERT_TO`, "Hi Eman",
+subject "Tech credits: ..."). `syncTechDesk` in `server/sync.ts` runs after Ajna's part of the hourly
+sync with the same rules, without Notion: his edits and the rows he types in (category
+`cloud_ai_credits`, `discovered_via` "eman (sheet)") come in, then his Radar, Check by hand (his
+programme pages only), Best value and Ruled out tabs are rewritten, then his emails (marker
+`counts.tech_daily_email`). The nightly scout, review and funders' replies are unchanged and cover
+both desks.
+
+While `FUNDING_TECH_SHEET_ID` is set, those rows leave Ajna's surfaces: not on her Sheet's tabs, not
+in her emails, no new Notion page, and a page in her tracker that only the radar ever wrote goes to
+Notion's trash (30 days); one a person worked on is left as it was, no longer updated or read.
+Unset, nothing moves: everything stays hers, as before. Each desk reads only the rows it holds
+now, so an old line left in the other Sheet never undoes an edit; and a row a person typed in or
+works on keeps its desk when a later check changes its category (`logic/merge.ts`). His calendar feed is
+`/api/funding/calendar?key=...&desk=tech`; hers no longer carries his rows.
+
 ## Ajna's columns are hers
 
 Status, Owner, Notes, Our deadline (her target date) and Applied on: only she edits them, in either
@@ -104,7 +127,7 @@ closed); the rest stay in the Sheet, greyed at the bottom.
 
 ## Emails (Eman, 28 Nov 2026)
 
-To `FUNDING_ALERT_TO` (unset = none), through Resend, `logic/emails.ts`:
+To `FUNDING_ALERT_TO` (unset = none), through Amazon SES, `logic/emails.ts`:
 
 - daily, between 08:00 and 20:00 Berlin, only on days with something to say: what is new (fit 3
   or more) and deadlines entering 14, 7 or 3 days;
@@ -131,7 +154,8 @@ orders the relevance review. Service role only.
 
 ## By hand
 
-`scripts/funding-admin.ts`: `notion-schema`, `sheet-create`, `sheet-setup`, `sheet-share`, `seed`,
+`scripts/funding-admin.ts`: `notion-schema`, `sheet-create`, `sheet-setup`, `sheet-share`,
+`tech-sheet-create`, `tech-sheet-setup`, `seed`,
 `sources`, `check-sources`, `review [--all]`, `link-report`, `link`, `sync`, `preview`. The Sheet is owned by ec@ (domain-wide delegation,
 `FUNDING_SHEET_OWNER`).
 

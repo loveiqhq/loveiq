@@ -14,6 +14,7 @@ import {
   VISITORS,
   filterParams,
   filterSummary,
+  narrowingLabels,
   parseFilters,
   rangeLabel,
   type ApFilters,
@@ -21,6 +22,7 @@ import {
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 import { getCsrfToken } from "@shared/http/csrf-client";
 
+import { useAppliedFilters } from "./field-info";
 import { useApRole } from "./status";
 import { useApFilters } from "./useApFilters";
 
@@ -84,6 +86,9 @@ export default function ApFilterBar({
     ...(off("tier") ? { tier: "all" as const } : {}),
     ...(off("visitor") ? { visitor: "all" as const } : {}),
   };
+  // The info cards' queries carry the dates only: each says which of these it leaves out. Not the
+  // assessment: B and C haven't launched, so all assessments are A's figures.
+  useAppliedFilters(narrowingLabels({ ...filters, assessment: "all" }).join(" · "));
   // Open at every width until the reader closes it, as the design starts it.
   const [open, setOpen] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -371,7 +376,7 @@ export default function ApFilterBar({
               >
                 {FUNNELS.map((f) => (
                   <option key={f.value} value={f.value} disabled={"live" in f && !f.live}>
-                    {"live" in f && !f.live ? `${f.label} (on the Pay to start page)` : f.label}
+                    {"live" in f && !f.live ? `${f.label} (retired 27 Nov 2026)` : f.label}
                   </option>
                 ))}
               </select>

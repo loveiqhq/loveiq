@@ -7,9 +7,10 @@ import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_CREDIT_CENTS } from "@features/report/logic/initialUnlock";
 import { INITIAL_UNLOCK_PRICE_CENTS } from "@features/report/logic/initialUnlockGate";
 import { QUESTIONS_ASKED } from "@features/report/logic/reportFacts";
-import { EMAIL_IMAGES, buttonWidth } from "../emails/kit";
+import { EMAIL_IMAGES, buttonWidth, e, steps } from "../emails/kit";
+import { REPORT_V4_ACCELERATORS } from "@/data/report3-accelerators";
 import { CHAPTER_COUNT, PART_COUNT, initialReportMap } from "../emails/chapters";
-import { CREDIT, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
+import { CREDIT, GUARANTEE_DAYS, PRICE, SURVEY_MINUTES, eur, minutesLeft } from "../emails/facts";
 import {
   giftEmail,
   giftUnopenedEmail,
@@ -33,7 +34,17 @@ import {
   surveyWaitingEmail,
 } from "../emails/pay-to-start";
 import { surveyPausedEmail, surveyStillSavedEmail } from "../emails/survey-reminders";
-import { TRIALS, withTrialNotice } from "../../../scripts/email-trials";
+import { choosePriceEmail, priceReminderEmail } from "../emails/choose-price";
+import {
+  chapterTeaserEmail,
+  chapterTeaserFor,
+  creditReminderEmail,
+  restOfReportEmail,
+} from "../emails/core-archetype";
+import { FULL_PRICE, FULL_WITH_CREDIT } from "../emails/facts";
+import { FULL_REPORT_LIST_CENTS } from "@features/pricing/logic/listPrice";
+import { fromAddress } from "@shared/emails/mailer";
+import { TRIALS, trialFrom, withTrialNotice } from "../../../scripts/email-trials";
 
 const SITE = "https://www.loveiq.org";
 const REPORT = `${SITE}/report/tok_abc?from=email&utm_source=email&utm_medium=report&utm_campaign=report_ready`;
@@ -43,6 +54,8 @@ const UNSUB = `${SITE}/api/unsubscribe?t=signed`;
 const HOSTILE = `<script>alert(1)</script>`;
 
 const reader = { firstName: "alex", reportUrl: REPORT, siteUrl: SITE, unsubscribeUrl: UNSUB };
+/** U3's sample: a Spark Seeker, the board's own (Mark's Choose to Pay journey, 7 Dec 2026). */
+const TEASER = chapterTeaserFor("Spark Seeker")!;
 const buyer = { continueUrl: CONTINUE, siteUrl: SITE, unsubscribeUrl: UNSUB };
 
 /** Every email, each with the link its main button must carry. */
@@ -105,6 +118,18 @@ const ALL = {
     email: lastSurveyReminderEmail({ ...buyer, offer: "pre", daysSincePayment: 4 }),
     link: CONTINUE,
   },
+  // Mark's Choose to Pay journey (canvas FyCZBkAZcRG3QrPonPkDy3, 7 Dec 2026).
+  "I3 You choose the price": {
+    email: choosePriceEmail({ ...reader, answeredYesterday: true, surveyMinutes: 14 }),
+    link: REPORT,
+  },
+  "I4 Price reminder": { email: priceReminderEmail(reader), link: REPORT },
+  U2: { email: restOfReportEmail(reader), link: REPORT },
+  U3: {
+    email: chapterTeaserEmail({ ...reader, teaser: TEASER }),
+    link: chapterLink(REPORT, TEASER.chapterId),
+  },
+  U5: { email: creditReminderEmail(reader), link: REPORT },
 } as const;
 
 const INVITE = `${SITE}/report/tok_abc?invite=1&from=email`;
@@ -198,7 +223,9 @@ describe("the reworked emails", () => {
   it("names no archetype anywhere: the €1.99 step sells the name, and every card blurs it", () => {
     const names = archetypeNames();
     expect(names).toHaveLength(14);
-    for (const [, email] of everyEmail()) {
+    // U3 goes to readers who hold their Core Archetype, and quotes its chapter: it names theirs
+    // alone (its own test, below).
+    for (const [, email] of everyEmail().filter(([name]) => name !== "U3")) {
       for (const n of names) {
         expect(email.html).not.toContain(n);
         expect(email.text).not.toContain(n);
@@ -460,11 +487,17 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       "I2",
       "I3",
       "I4",
+      "I3",
+      "I4",
       "U1",
+      "U2",
+      "U3",
+      "U5",
       "C1",
       "C2",
       "C3",
       "C4",
+      "NL4",
     ]);
     for (const [i, t] of TRIALS.entries()) {
       const out = withTrialNotice(t, t.build(), i + 1, TRIALS.length);
@@ -472,6 +505,41 @@ describe("trial sends (scripts/email-trials.ts)", () => {
       expect(out.html).toContain(`Trial ${i + 1}/${TRIALS.length}`);
       expect(out.html).not.toContain("<!-- loveiq:card-top -->");
       expect(out.text.startsWith("TRIAL ")).toBe(true);
+    }
+  });
+
+  // Newsletter email 4 (Mark's review, 7 Dec 2026): its trial goes as readers get it, from
+  // "Marcus at LoveIQ", and its button opens the guide's landing page on staging until it's live.
+  it("sends newsletter email 4 from Marcus, its button on the guide's landing page", () => {
+    const nl4 = TRIALS.find((t) => t.key === "nl4");
+    expect(nl4).toBeDefined();
+    const out = withTrialNotice(nl4!, nl4!.build(), 1, 1);
+    expect(trialFrom(nl4!)).toMatch(/^Marcus at LoveIQ <[^\s<>@]+@[^\s<>@]+>$/);
+    expect(out.subject).toBe(
+      "[Trial NL4] You said you want more body confidence. So we built you a guide."
+    );
+    const note =
+      "Sample data (Alex). The button opens the guide’s landing page on staging until it goes live.";
+    expect(out.html).toContain(note);
+    expect(out.text).toContain(note);
+    expect(out.html).toContain(
+      'href="https://staging.loveiq.org/guides/body-confidence?utm_source=email&amp;utm_medium=newsletter&amp;utm_campaign=nl_loveiq_4&amp;utm_content=main"'
+    );
+    // Mark, 8 Dec 2026: it goes once, apart from the series (features/newsletter/server/one-off.ts).
+    const when =
+      "Once, apart from the newsletter series: to everyone whose newest test picked “Feeling more confident in my own body”. Newsletter readers see this footer; everyone else gets only the unsubscribe link.";
+    expect(out.text).toContain(`\n${when}\n`);
+    expect(out.html).not.toContain("Tuesday");
+  });
+
+  it("keeps every journey email's trial on the usual sender and notice", () => {
+    for (const t of TRIALS.filter((t) => t.key !== "nl4")) {
+      expect(trialFrom(t), t.key).toBe(fromAddress());
+      const out = withTrialNotice(t, t.build(), 1, 1);
+      expect(out.html, t.key).toContain(
+        "Sample data (Alex). Buttons open sample links, not a real report."
+      );
+      expect(out.text, t.key).toContain("Sample data (Alex). Links are sample links.");
     }
   });
 });
@@ -528,4 +596,348 @@ describe("the calls on Mark's open questions (17 Nov)", () => {
       expect(email.html).toContain("Invite a friend&nbsp;&rarr;");
     }
   );
+});
+
+describe("the step list's circles (Mark, 7 Dec 2026)", () => {
+  it("draws each disc in a table of its own, so a step's text can't stretch it into an oval", () => {
+    const html = steps([
+      { state: "done", title: "Take the test", detail: "Done." },
+      { state: "next", title: "Open your report", detail: "Two lines of text on a phone." },
+      { state: "todo", title: "Unlock the full report", detail: "All chapters." },
+    ]);
+    const discs = [
+      ...html.matchAll(
+        /<td width="36" style="width:36px; vertical-align:middle;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="[^"]*">([^<]*)<\/td><\/tr><\/table><\/td>/g
+      ),
+    ].map((m) => m[1]);
+    expect(discs).toEqual(["&#10003;", "2", "3"]);
+  });
+});
+
+// Choose your price for everyone (#967): while report_gate_choose_price is on, the gate sells no
+// EUR 1.99, so the emails before a purchase name none, in the wording decided on 9 Dec 2026. Off,
+// each is today's, word for word.
+describe("while Choose your price is on", () => {
+  const paused = {
+    firstName: "alex",
+    answered: 37,
+    resumeUrl: RESUME,
+    siteUrl: SITE,
+    unsubscribeUrl: UNSUB,
+  };
+  const gift = { ...reader, answeredYesterday: true, surveyMinutes: 14 };
+  const chosen = {
+    I1: reportReadyEmail({ ...reader, choosePrice: true }),
+    I2: whatPriceOpensEmail({ ...reader, choosePrice: true }),
+    I3: giftEmail({ ...gift, choosePrice: true }),
+    R1: surveyPausedEmail({ ...paused, choosePrice: true }),
+  };
+
+  it.each(Object.entries(chosen))("%s names no €1.99 anywhere", (_name, email) => {
+    for (const part of [email.subject, email.html, email.text]) expect(part).not.toContain("1.99");
+  });
+
+  it("I1: the reader chooses what the Core Archetype costs; the credit stays", () => {
+    const { subject, html, text } = chosen.I1;
+    expect(subject).toBe("Alex, your Core Archetype is ready");
+    expect(html).toContain(`You choose what it costs, with ${CREDIT} off the full report.`);
+    expect(html).toContain(
+      `You choose what your Core Archetype costs, paid once. Once unlocked, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`
+    );
+    expect(html).toContain(
+      `A price you choose, paid once &middot; ${GUARANTEE_DAYS}-day money-back guarantee`
+    );
+    expect(html).toContain("A price you choose, with a preview of every chapter");
+    expect(text).toContain(
+      `You choose what your Core Archetype costs, paid once. It comes with ${CREDIT} off the full report.`
+    );
+    expect(text).toContain(
+      `Open my Core Archetype (a price you choose, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+    expect(text).toContain(
+      "3. Open your Core Archetype (next): a price you choose, with a preview of every chapter"
+    );
+  });
+
+  it("I2: what the Core Archetype opens, at a price the reader chooses", () => {
+    const { subject, html, text } = chosen.I2;
+    expect(subject).toBe("Here’s what your Core Archetype opens for you");
+    expect(text.startsWith("Here’s what your Core Archetype opens for you\n")).toBe(true);
+    expect(html).toContain("You can open both at a price you choose.");
+    expect(html).toContain("Open my Core Archetype&nbsp;&rarr;");
+    expect(html).toContain(">Included</span>");
+    expect(html).toContain("With your Core Archetype, read these chapters in full.");
+    expect(html).toContain("The featured chapters open partly.");
+    expect(html).toContain(
+      `Every other chapter shows what it covers. Unlock them later with ${CREDIT} off.`
+    );
+    expect(text).toContain("You can open both at a price you choose.");
+    expect(text).toContain(
+      `Open my Core Archetype (a price you choose, paid once, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+  });
+
+  it("I3: the gift is free, worth no price; R1: its third step is I1's", () => {
+    const unlocked =
+      "unlocked your Initial Report for you, for free, including your Core Archetype. No payment, no catch.";
+    expect(chosen.I3.html).toContain(`So we’ve ${unlocked}`);
+    expect(chosen.I3.text).toContain(`So we've ${unlocked}`);
+    expect(chosen.R1.html).toContain("A price you choose, with a preview of every chapter");
+    expect(chosen.R1.text).toContain(
+      "3. Open your Core Archetype: a price you choose, with a preview of every chapter"
+    );
+  });
+
+  it("off, each is today's email, word for word", () => {
+    expect(reportReadyEmail({ ...reader, choosePrice: false })).toEqual(ALL.I1.email);
+    expect(whatPriceOpensEmail({ ...reader, choosePrice: false })).toEqual(ALL.I2.email);
+    expect(giftEmail({ ...gift, choosePrice: false })).toEqual(ALL.I3.email);
+    expect(surveyPausedEmail({ ...paused, choosePrice: false })).toEqual(ALL.R1.email);
+    expect(ALL.I1.email.html).toContain(
+      `It opens for ${PRICE}, with ${CREDIT} off the full report.`
+    );
+    expect(ALL.I1.email.text).toContain(
+      `Open my Core Archetype (${PRICE}, ${GUARANTEE_DAYS}-day money-back guarantee):`
+    );
+    expect(ALL.I2.email.subject).toBe(`Here’s what ${PRICE} opens for you`);
+    expect(ALL.I2.email.html).toContain(`Open my Core Archetype for ${PRICE}&nbsp;&rarr;`);
+    expect(ALL.I2.email.html).toContain(`With ${PRICE}, read these chapters in full.`);
+    expect(ALL.I3.email.text).toContain(`(worth ${PRICE})`);
+  });
+});
+
+// ── Mark's Choose to Pay journey (canvas FyCZBkAZcRG3QrPonPkDy3, 7 Dec 2026) ─────────────────
+
+describe("Mark's Choose to Pay journey: his plain-text versions, on the report's own facts", () => {
+  // The report's own map (initialReportMap), not the board's older one ("A Snapshot").
+  const MAP_TEXT = [
+    "YOUR REPORT: 6 PARTS, 17 CHAPTERS",
+    "- Open at your price: Introduction, What Shaped This Report, 3 Highest Scoring Archetypes, Core Archetype, Other Archetypes",
+    "- Partly open: Typical Beliefs, Accelerators & Brakes, Challenges in Partnerships, Fantasy vs. Reality",
+    "- With the full report: the other chapters, from Power Orientation to Reading Recommendations",
+  ].join("\n");
+  // One list for I3 and I4, as both boards draw it; its plain text in every email's format.
+  const PRICE_STEPS_TEXT = [
+    "WHERE YOU ARE NOW",
+    "1. Take the survey (done)",
+    "2. Unlock your Core Archetype (next): at a price you choose, even €0",
+    "3. Read your Light Report: your Core Archetype, plus a preview of every chapter",
+    "4. Unlock the full report: every chapter in full, with your €10 credit",
+  ].join("\n");
+  const STRONG = '<strong style="color:#161021;">';
+
+  it("states the full report's price from the price list: €19.99 with the €10 credit, else €29.99", () => {
+    expect(FULL_PRICE).toBe(eur(FULL_REPORT_LIST_CENTS));
+    expect(FULL_PRICE).toBe("€29.99");
+    expect(FULL_WITH_CREDIT).toBe("€19.99");
+  });
+
+  it("I3 You choose the price: the minutes spent, the price the reader picks, even €0", () => {
+    const { subject, html, text } = ALL["I3 You choose the price"].email;
+    expect(subject).toBe("Alex, you decide what your Core Archetype is worth");
+    expect(choosePriceEmail({ ...reader, firstName: null }).subject).toBe(
+      "You decide what your Core Archetype is worth"
+    );
+    expect(html).toContain(
+      "Pay what feels fair. If money is tight right now, you can unlock it for free."
+    );
+    expect(html).toContain(
+      `Yesterday ${STRONG}you invested 14 minutes</strong> and answered some very personal questions. ${STRONG}Your result has been waiting ever since</strong>, and we’d rather you read it than leave it there.`
+    );
+    expect(html).toContain(
+      `So ${STRONG}you decide what your Light Report is worth to you</strong>, including your Core Archetype. Money can be tight these days, so ${STRONG}you can also unlock it for free.</strong>`
+    );
+    expect(html).toContain("Choose my price&nbsp;&rarr;");
+    expect(html).toContain(">UNLOCK</span>");
+    expect(html).toContain(
+      "At the price you choose, read <strong>these chapters in full</strong>."
+    );
+    expect(html).toContain("Why unlock your");
+    expect(text.startsWith("You decide what it’s worth\n\nHi Alex,\n\n")).toBe(true);
+    expect(text).toContain(
+      "Yesterday you invested 14 minutes and answered some very personal questions. Your result has been waiting ever since, and we’d rather you read it than leave it there."
+    );
+    expect(text).toContain(
+      "So you decide what your Light Report is worth to you, including your Core Archetype. Money can be tight these days, so you can also unlock it for free."
+    );
+    expect(text).toContain(`Choose my price:\n${REPORT}`);
+    expect(text).toContain(PRICE_STEPS_TEXT);
+    expect(text).toContain(MAP_TEXT);
+    expect(text).toContain(
+      "Your €10 credit is applied at checkout whenever you want the rest. 14-day money-back guarantee."
+    );
+    expect(text).toContain("You get this email because you finished the LoveIQ test.");
+    for (const part of [subject, html, text]) expect(part).not.toContain("1.99");
+  });
+
+  it("I3 You choose the price says neither Yesterday nor minutes it can't stand behind", () => {
+    const { html, text } = choosePriceEmail({
+      ...reader,
+      answeredYesterday: false,
+      surveyMinutes: null,
+    });
+    expect(text).toContain(
+      "You answered some very personal questions. Your result has been waiting ever since"
+    );
+    expect(html).toContain(
+      `You answered some very personal questions. ${STRONG}Your result has been waiting ever since</strong>`
+    );
+    expect(text).not.toContain("Yesterday");
+    expect(text).not.toContain("minutes");
+  });
+
+  it("I4 Price reminder: still waiting, at a price the reader picks", () => {
+    const { subject, html, text } = ALL["I4 Price reminder"].email;
+    expect(subject).toBe("Your Core Archetype is still unopened");
+    expect(html).toContain("You decide what it’s worth, even €0. It’s one tap away.");
+    expect(html).toContain("Choose my price&nbsp;&rarr;");
+    expect(text.startsWith("Your Core Archetype is still waiting.\n\nHi Alex,\n\n")).toBe(true);
+    expect(text).toContain(
+      "Yesterday we wrote that you decide what your Core Archetype is worth to you. It’s still waiting: pay what feels fair, or unlock it for free if money is tight right now."
+    );
+    expect(text).toContain(`Choose my price:\n${REPORT}`);
+    expect(text).toContain(PRICE_STEPS_TEXT);
+    expect(text).toContain("You get this email because you finished the LoveIQ test.");
+    for (const part of [subject, html, text]) expect(part).not.toContain("1.99");
+  });
+
+  it("U2 The rest of your report: the questions it answers, €19.99 with the credit", () => {
+    const { subject, html, text } = ALL.U2.email;
+    expect(subject).toBe("Your Core Archetype is only the start");
+    expect(html).toContain("17 chapters on how your desire works. €19.99 with your €10 credit.");
+    expect(html).toContain("Your Core Archetype is <em");
+    expect(html).toContain(">only the start</em>");
+    expect(html).toContain("The questions<br>");
+    expect(html).toContain(">€29.99</del>");
+    expect(html).toContain(">€19.99</span>");
+    expect(html).toContain(">€10 credit applied</span>");
+    expect(html).toContain("Unlock my full report&nbsp;&rarr;");
+    expect(html).toContain("14-day money-back guarantee &middot; No subscription");
+    expect(text.startsWith("Your Core Archetype is only the start\n\nHi Alex,\n\n")).toBe(true);
+    expect(text).toContain(
+      "Your Core Archetype shows which archetype leads for you. The full report shows how it plays out: what turns you on, where partners misread you, and which fantasies you’d actually want to try."
+    );
+    expect(text).toContain(
+      [
+        "THE QUESTIONS YOUR REPORT ANSWERS",
+        "- Who are you? Start with your Core Archetype.",
+        "- Which rules about sex did you never agree to?",
+        "- What turns you on, and what shuts you down?",
+        "- Where do you and your partners keep missing each other?",
+        "- Which fantasies belong in your head, and which in your bed?",
+      ].join("\n")
+    );
+    expect(text).toContain(
+      "Your full report: 17 chapters, €19.99 with your €10 credit (instead of €29.99)."
+    );
+    expect(text).toContain(`Unlock my full report (14-day money-back guarantee):\n${REPORT}`);
+    expect(text).toContain("You get this email because you opened your LoveIQ Light Report.");
+  });
+
+  it("U3 A chapter from your full report: the start of the reader's own Accelerators & Brakes", () => {
+    const { subject, html, text } = ALL.U3.email;
+    const link = chapterLink(REPORT, TEASER.chapterId);
+    expect(subject).toBe("What turns you on, and what shuts you down");
+    expect(html).toContain(
+      "A look inside Accelerators &amp; Brakes, written for the Spark Seeker."
+    );
+    expect(html).toContain("Your Erotic Engine");
+    expect(html).toContain("Accelerators &amp; Brakes");
+    expect(html).toContain(">Spark Seeker</span>");
+    expect(html).toContain("~3 min.");
+    expect(html).toContain(`href="${escAttr(link)}"`);
+    expect(html).toContain(">Show all</a>");
+    expect(html).toContain("What brakes you");
+    expect(html).toContain("What accelerates you");
+    expect(html).toContain("2 more brakes in your full report");
+    expect(html).toContain("2 more accelerators in your full report");
+    expect(html).toContain("Read the full chapter&nbsp;&rarr;");
+    expect(html).toContain("€19.99 with your €10 credit &middot; 14-day money-back guarantee");
+    expect(text.startsWith("A look inside your full report\n\nHi Alex,\n\n")).toBe(true);
+    expect(text).toContain(
+      "This is how your full report reads. Here’s the start of Accelerators & Brakes, written for your archetype, the Spark Seeker."
+    );
+    // The report's chapter title is "Accelerators & Brakes" (reportV4Order.test.ts), and it sets
+    // "of the <Archetype>" on its own line.
+    expect(text).toContain(
+      "PART 4 · YOUR EROTIC ENGINE\nAccelerators & Brakes, of the Spark Seeker (reading time about 3 minutes)"
+    );
+    expect(text).toContain(
+      "Sexual desire is not controlled by a single switch. Sexual response is shaped by two partly independent systems working at the same time. The accelerator responds to cues that make sex feel appealing, rewarding or exciting. The brakes respond to cues that give the body or mind a reason to slow down…"
+    );
+    expect(text).toContain(
+      [
+        "WHAT BRAKES YOU",
+        "- Sex that feels predictable or obligatory",
+        "- Emotional heaviness during erotic moments",
+        "- 3 more in your full report",
+      ].join("\n")
+    );
+    expect(text).toContain(
+      [
+        "WHAT ACCELERATES YOU",
+        "- Teasing and playful challenge",
+        "- Pursuit and being pursued",
+        "- 3 more in your full report",
+      ].join("\n")
+    );
+    expect(text).toContain(
+      `Read the full chapter (€19.99 with your €10 credit, 14-day money-back guarantee):\n${link}`
+    );
+    expect(text).toContain("You get this email because you opened your LoveIQ Light Report.");
+  });
+
+  it("U3 quotes what a locked reader's report shows: two rows sharp, the third fading, none under the blur", () => {
+    const copy = REPORT_V4_ACCELERATORS["Spark Seeker"]!;
+    const { subject, html, text } = ALL.U3.email;
+    for (const [card, rows] of [
+      [TEASER.brakes, copy.brakes],
+      [TEASER.accelerators, copy.accelerators],
+    ] as const) {
+      expect(card.sharp.map((r) => r.label)).toEqual(rows.slice(0, 2).map((r) => r.label));
+      expect(card.ramp?.label).toBe(rows[2]!.label);
+      expect(card.locked).toBe(rows.length - 3);
+      // The fading row: in the HTML, cut short; in the plain text, counted with the rest.
+      expect(html).toContain(e(rows[2]!.label));
+      expect(html).not.toContain(e(rows[2]!.subtext));
+      expect(text).not.toContain(rows[2]!.label);
+      for (const r of rows.slice(3))
+        for (const part of [subject, html, text]) {
+          expect(part).not.toContain(e(r.label));
+          expect(part).not.toContain(r.label);
+        }
+    }
+    // It names the reader's own archetype, never another.
+    for (const n of archetypeNames().filter((n) => n !== "Spark Seeker"))
+      for (const part of [subject, html, text]) expect(part).not.toContain(n);
+    expect(chapterTeaserFor("Nobody At All")).toBeNull();
+  });
+
+  it("U5 Your €10 credit: no deadline, three reasons, €19.99 with the credit", () => {
+    const { subject, html, text } = ALL.U5.email;
+    expect(subject).toBe("Your €10 credit is still there");
+    expect(html).toContain("Your full report for €19.99. 14 days to change your mind.");
+    expect(html).toContain(">€10 credit</em> is still there");
+    expect(html).toContain(">€29.99</del>");
+    expect(html).toContain(">€10 credit applied</span>");
+    expect(html).toContain("Use my €10 credit&nbsp;&rarr;");
+    expect(html).toContain("Why unlock your");
+    expect(text.startsWith("Your €10 credit is still there\n\nHi Alex,\n\n")).toBe(true);
+    expect(text).toContain(
+      "Your Core Archetype came with €10 off the full report, and it’s still yours. There’s no deadline."
+    );
+    expect(text).toContain(
+      "Your full report: 17 chapters, every part in full. €19.99 with your €10 credit (instead of €29.99)."
+    );
+    expect(text).toContain(
+      [
+        "WHY UNLOCK YOUR FULL REPORT",
+        "- 14-day money-back guarantee: if it doesn’t land within 14 days, every cent back, no questions asked.",
+        "- Your Core Archetype, explained: what it means for your desire and your relationships.",
+        "- Built on hundreds of research papers and books on sexuality.",
+      ].join("\n")
+    );
+    expect(text).toContain(`Use my €10 credit:\n${REPORT}`);
+    expect(text).toContain("You get this email because you opened your LoveIQ Light Report.");
+  });
 });

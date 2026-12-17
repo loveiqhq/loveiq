@@ -8,7 +8,6 @@ import { SITE_EVENTS } from "@features/admin/server/ap/posthog";
 import { apGuard, NO_STORE } from "@features/admin/server/ap/route-guard";
 import { countRows, supabaseFetch } from "@features/admin/server/supabase";
 import { hogqlTable } from "@features/ux-review/server/review";
-import { readVercelOidcToken } from "@shared/http/google-oauth";
 import logger from "@shared/observability/logger";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -68,7 +67,9 @@ export async function GET(request: Request) {
       ]);
     } else if (source === "posthog" && table === "events") {
       const r = await hogqlTable(
-        `SELECT count(), max(timestamp) FROM events WHERE ${SITE_EVENTS} LIMIT 1`,
+        // AP's own page views left out, as the sidebar's freshness reads them: a team member on
+        // AP kept "Last event" fresh while the site itself went quiet.
+        `SELECT count(), max(timestamp) FROM events WHERE ${SITE_EVENTS} AND coalesce(properties.$pathname, '') NOT LIKE '/admin%' LIMIT 1`,
         1
       );
       if (r.ok) {
@@ -80,9 +81,7 @@ export async function GET(request: Request) {
       // A row per channel or campaign per day, so counted from the rows the explorer reads:
       // the brain's copy, or Google itself for a live table (all its days, to today).
       const known = buildCatalog([], []).find((t) => t.source === source && t.name === table);
-      const live = known
-        ? liveRows(known.name, "2000-01-01", reportingDay(new Date()), readVercelOidcToken(request))
-        : null;
+      const live = known ? liveRows(known.name, "2000-01-01", reportingDay(new Date())) : null;
       const all = known ? await (live ?? googleRows(known.name)) : null;
       if (!all) return NextResponse.json({ error: "No such table." }, { status: 400 });
       rows = all.length;

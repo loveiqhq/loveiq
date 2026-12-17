@@ -1,14 +1,11 @@
 /*
  * Microsoft Clarity bootstrap (session replay + heatmaps).
  *
- * Lives in public/ rather than inline in app/layout.tsx on purpose. CookieYes
- * only reliably withholds a script when it is marked type="text/plain"
- * (verified on production: Contentsquare, marked that way, makes zero requests
- * pre-consent, while Hotjar — loaded via next/script with only a data-cookieyes
- * attribute — fetches its tag before the banner is touched). React escapes
+ * Lives in public/ rather than inline in app/layout.tsx on purpose: React escapes
  * quote characters in inline <script> children, and the repo's CI gate rejects
- * dangerouslySetInnerHTML, so an external file is the way to get a text/plain
- * tag whose body survives intact.
+ * dangerouslySetInnerHTML, so an external file keeps the body intact. Clarity is
+ * deliberately not consent-gated (app/layout.tsx); gating it would mean loading this
+ * file through ConsentedScript (category "analytics").
  *
  * The project id is a public, non-secret vendor identifier, hardcoded the same
  * way the GA4 measurement id is in app/layout.tsx. Recording is switched off

@@ -207,34 +207,37 @@ describe("POST /api/survey — Mark's 50/50 of the new EUR 1.99 page", () => {
   });
 });
 
-// Marcus, 24 Nov 2026: the price test replaced the 50/50. Same split, its own values under the
-// same key (no new key in the tracker), and the wizard tells the choosing half no price.
-describe("POST /api/survey — the EUR 1.99 page's price test", () => {
-  it("stamps the choosing half `choose`, never `reveal`, and tells the wizard no price", async () => {
+// Marcus, 24 Nov 2026: the price test replaced the 50/50; 7 Dec: the picker test replaced the
+// price test. Same split, its own values under the same key (no new key in the tracker), and
+// the wizard tells neither half a price: both choose theirs.
+describe("POST /api/survey — the picker test", () => {
+  it("stamps the choosing half `choose_199`, never `reveal`, and tells the wizard no price", async () => {
     priceOn = true;
     const res = await submit(sessionIn("reveal"));
     expect(res.status).toBe(200);
-    expect(trackerOnPayload()).toMatchObject({ utm_source: "google", gate_reveal_arm: "choose" });
+    expect(trackerOnPayload()).toMatchObject({
+      utm_source: "google",
+      gate_reveal_arm: "choose_199",
+    });
     const body = await res.json();
     expect(body).not.toHaveProperty("initialGatePriceCents");
     expect(body).not.toHaveProperty("initialGateArm");
   });
 
-  it("stamps today's page's half `fixed`, and tells the wizard its EUR 1.99", async () => {
+  it("stamps the EUR 1.99 page's half `choose_399`, and tells its wizard no price either", async () => {
     priceOn = true;
     const res = await submit(sessionIn("control"));
-    expect(trackerOnPayload()).toMatchObject({ gate_reveal_arm: "fixed" });
-    expect(await res.json()).toMatchObject({
-      initialGatePriceCents: 199,
-      initialGateArm: "control",
-    });
+    expect(trackerOnPayload()).toMatchObject({ gate_reveal_arm: "choose_399" });
+    const body = await res.json();
+    expect(body).not.toHaveProperty("initialGatePriceCents");
+    expect(body).not.toHaveProperty("initialGateArm");
   });
 
   it("runs whatever the reveal's own switch says", async () => {
     priceOn = true;
     revealOn = false;
     await submit(sessionIn("reveal"));
-    expect(trackerOnPayload()).toMatchObject({ gate_reveal_arm: "choose" });
+    expect(trackerOnPayload()).toMatchObject({ gate_reveal_arm: "choose_199" });
   });
 
   it("tells a reader the gate won't stop neither a half nor a price", async () => {
@@ -244,5 +247,12 @@ describe("POST /api/survey — the EUR 1.99 page's price test", () => {
     const body = await res.json();
     expect(body).not.toHaveProperty("initialGateArm");
     expect(body).not.toHaveProperty("initialGatePriceCents");
+  });
+
+  it("tells the wizard the EUR 1.99 again while Choose your price is off", async () => {
+    revealOn = false;
+    const res = await submit(sessionIn("control"));
+    expect(await res.json()).toMatchObject({ initialGatePriceCents: 199 });
+    expect(trackerOnPayload()).not.toHaveProperty("gate_reveal_arm");
   });
 });

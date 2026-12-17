@@ -15211,10 +15211,10 @@
 .report-sticky-unlock--mobile {
   left: 0;
   right: 0;
-  /* Step above the CookieYes banner while it is up. That banner is fixed at
-     z-index 9999999 and 316px tall on a phone (38-49% of the viewport), so at
-     bottom:0 this bar is both invisible and untappable until consent is
-     answered — measured on production 2026-09-07. See ConsentBannerOffset. */
+  /* Step above the cookie banner while it is up. The banner is fixed on the
+     bottom edge above everything, so at bottom:0 this bar would be hidden and
+     untappable until consent is answered (measured with CookieYes's banner on
+     production, 2026-09-07). The banner publishes its height (ConsentBanner). */
   bottom: var(--liq-consent-h, 0px);
   flex-direction: row;
   align-items: center;
@@ -16060,8 +16060,9 @@
   text-transform: uppercase;
 }
 
-/* Toured before Mark's new EUR 1.99 page (13 Nov): the survey report map's own two pills
-   (ReportMapScreen.tsx), the Core Archetype's green Free and the Light Report's violet price. */
+/* Toured before Mark's new EUR 1.99 page (13 Nov): the two pills the survey's report map had
+   in his 50/50 (until 8 Dec 2026), the Core Archetype's green Free and the Light Report's violet
+   price. */
 .report-nav-badge--free-pill,
 .report-nav-badge--price-pill {
   padding: 3px 8px;

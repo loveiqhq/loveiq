@@ -320,10 +320,10 @@ async function loadMailFacts(): Promise<MailFacts | null> {
   };
 }
 
-/** Resend's own counts for the window: every email, not only these people's. */
+/** The email events' own counts for the window: every email, not only these people's. */
 export interface Deliveries {
   counts: Record<string, number>;
-  /** The first day Resend's events were recorded at all (they start 2026-09-14). */
+  /** The first day email events were recorded at all (they start 2026-09-14). */
   recordedFrom: string | null;
 }
 
@@ -845,7 +845,7 @@ function campaignName(slug: string): string {
 /**
  * Emails, as far as they are logged per person: the report reminders recorded for each
  * person, and whether they unsubscribed (and from which email), bounced, complained or
- * invited someone. The rest is Resend's count for the dates, which no person is tied to.
+ * invited someone. The rest is the email events' count for the dates, which no person is tied to.
  */
 export function renderEmails(
   req: TotalsRequest,
@@ -904,15 +904,15 @@ export function renderEmails(
 }
 
 function resendLine(req: TotalsRequest, d: Deliveries | null): string {
-  if (!d) return "Resend's own counts could not be read right now.";
-  if (!d.recordedFrom) return "Resend has recorded no email events yet.";
+  if (!d) return "The email event counts could not be read right now.";
+  if (!d.recordedFrom) return "No email events are recorded yet.";
   if (req.until && req.until < d.recordedFrom) {
-    return `Resend's own counts start on ${d.recordedFrom}, after these dates, so there are none to show.`;
+    return `The email event counts start on ${d.recordedFrom}, after these dates, so there are none to show.`;
   }
   const k = (t: string) => n(d.counts[t] ?? 0);
   const from = !req.since || req.since < d.recordedFrom ? d.recordedFrom : req.since;
   return (
-    `Resend's own count, ${from} to ${req.until ?? "today"}` +
+    `Email events, ${from} to ${req.until ?? "today"}` +
     (from !== req.since ? ` (its record starts on ${d.recordedFrom})` : "") +
     `, every email and not only these people: ${k("email.sent")} sent, ${k("email.delivered")} ` +
     `delivered, ${k("email.clicked")} clicked, ${k("email.bounced")} bounced, ` +

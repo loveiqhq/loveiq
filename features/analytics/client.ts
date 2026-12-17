@@ -3,6 +3,7 @@ import posthog, { type CaptureOptions } from "posthog-js";
 import type { PayToStartWizard } from "@features/pay-to-start/logic/journey";
 import type { OptInSheetDismissVia, OptInSheetOutcome } from "@features/survey/optInSheet";
 import type { SurveySheetCloseVia, SurveySheetId } from "@features/survey/surveySheets";
+import type { ChoosePriceOption } from "@features/report/logic/choosePrice";
 import type { PricingExperimentGroup } from "@features/pricing/logic/reportPricing";
 import type {
   TourAudience,
@@ -13,7 +14,9 @@ import type {
   TourTrigger,
 } from "@features/report/logic/guidedTour";
 import { getCsrfToken } from "@shared/http/csrf-client";
+import { readConsent } from "@shared/consent/consent";
 import { __resetFunnelVisitorForTests, funnelVisitorId } from "./funnelVisitor";
+import { getSessionId } from "@features/survey/ui/hooks/surveySession";
 import { isProductionSite } from "@shared/env/is-non-prod-deploy";
 import {
   LANDING_VARIANT_COOKIE,
@@ -24,6 +27,9 @@ import {
   EMAIL_QUESTION_ARM_KEY,
   type EmailQuestionArm,
 } from "@shared/experiments/emailQuestionArm";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
+import { gaSessionId } from "@features/analytics/ga-session-id";
+import { isPosthogSessionId } from "@features/analytics/posthog-session-id";
 
 type GTag = {
   (command: "event", eventName: string, params?: Record<string, unknown>): void;
@@ -36,7 +42,6 @@ type ConsentCategory = "analytics" | "advertisement" | "functional";
 const GOOGLE_ADS_TAG_ID = "AW-18068690553";
 const GOOGLE_ADS_PURCHASE_LABEL = ["guQ3CPHxh5cc", "EPms6adD"].join("");
 const GOOGLE_ADS_PURCHASE_SEND_TO = `${GOOGLE_ADS_TAG_ID}/${GOOGLE_ADS_PURCHASE_LABEL}`;
-const COOKIEYES_CONSENT_COOKIE = "cookieyes-consent";
 
 // GA4 web stream measurement ID (mirrors app/layout.tsx). The GA4 session cookie
 // is `_ga_<id-without-G->`, so `G-QTYY69L46N` → `_ga_QTYY69L46N`.
@@ -121,6 +126,12 @@ const PERSISTED_EVENTS = new Set([
   "initial_gate_cta_click",
   "initial_gate_back",
   "initial_gate_browser_back",
+  // Its own amount that can't be charged, its "Are you sure?" sheet's prices and how the sheet
+  // went, and a checkout it could not open
+  "initial_gate_amount_invalid",
+  "initial_gate_zero_sheet_price",
+  "initial_gate_zero_sheet_closed",
+  "initial_gate_checkout_failed",
   // The paygate's exit pages (features/report/ui/gate/exit): seen, the reason, the sentence,
   // Unlock pressed, and left
   "paygate_exit_viewed",
@@ -386,15 +397,9 @@ export const gtagQueueSettled = (maxMs: number): Promise<void> =>
     check();
   });
 
-export const hasCookieYesConsent = (category: ConsentCategory) => {
-  const consentValue = getCookieValue(COOKIEYES_CONSENT_COOKIE);
-  if (!consentValue) return false;
-
-  return consentValue.split(",").some((entry) => {
-    const [key, value] = entry.split(":");
-    return key === category && value === "yes";
-  });
-};
+/** The visitor allows this cookie category: the cookie banner's answer (shared/consent/consent.ts). */
+export const hasConsent = (category: ConsentCategory) =>
+  typeof document !== "undefined" && readConsent(document.cookie).categories[category];
 
 /**
  * Reads the GA4 `client_id` + `session_id` from the first-party GA cookies, plus
@@ -405,23 +410,21 @@ export const hasCookieYesConsent = (category: ConsentCategory) => {
  * server then skips the send, keeping server-side tracking consent-compliant.
  *
  *   `_ga`                = "GA1.1.<clientId-hi>.<clientId-lo>"  → client_id = last two segments
- *   `_ga_<measurement>`  = "GS1.1.<sessionId>.<...>"           → session_id = 3rd segment
+ *   `_ga_<measurement>`  = "GS1.1.<sessionId>.<...>" or, since 2025, "GS2.1.s<sessionId>$o…" → `gaSessionId`
  */
 export const getGaMeasurementContext = (): {
   clientId: string | null;
   sessionId: string | null;
   consent: boolean;
 } => {
-  const consent = hasCookieYesConsent("analytics");
+  const consent = hasConsent("analytics");
 
   const ga = getCookieValue("_ga");
   const gaParts = ga ? ga.split(".") : [];
   const clientId =
     gaParts.length >= 4 ? `${gaParts[gaParts.length - 2]}.${gaParts[gaParts.length - 1]}` : null;
 
-  const gaSession = getCookieValue(GA4_SESSION_COOKIE);
-  const sessionParts = gaSession ? gaSession.split(".") : [];
-  const sessionId = sessionParts.length >= 3 ? (sessionParts[2] ?? null) : null;
+  const sessionId = gaSessionId(getCookieValue(GA4_SESSION_COOKIE));
 
   return { clientId, sessionId, consent };
 };
@@ -470,6 +473,23 @@ export const setEmailQuestionArm = (arm: EmailQuestionArm) => {
   if (isProductionSite()) {
     gtagSend("set", "user_properties", { [EMAIL_QUESTION_ARM_KEY]: arm });
   }
+};
+
+/** The picker the reader met, as a PostHog super property (setGatePickerArm). */
+const GATE_PICKER_ARM_KEY = "gate_picker_arm";
+
+/**
+ * The picker test's half (shared/experiments/gatePriceArm.ts), set as the gate opens on a picker:
+ * PostHog carries it on every later event, autocapture's taps on the tiles, the buttons, the
+ * checkout and the exit page included. Its own key, not the survey's `gate_reveal_arm` stamp
+ * the server's purchase events carry: a reader stamped before the picker test (`fixed`, say)
+ * meets a picker all the same, so the two can differ. The EUR 1.99 page (`null`) drops it, so
+ * an earlier page's half rides on no later event.
+ */
+export const setGatePickerArm = (arm: GatePickerArm | null) => {
+  if (typeof window === "undefined") return;
+  if (arm) posthog.register({ [GATE_PICKER_ARM_KEY]: arm });
+  else posthog.unregister(GATE_PICKER_ARM_KEY);
 };
 
 export const track = (
@@ -539,7 +559,7 @@ export const track = (
   gtagSend("event", name, params);
   // The tag manager's own tags (any ad pixel in the container) only with consent: they set
   // their own cookies and have no cookieless mode, so the event is pushed for them only then.
-  if (!hasCookieYesConsent("analytics")) return;
+  if (!hasConsent("analytics")) return;
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ event: name, ...params });
 };
@@ -823,14 +843,16 @@ export const trackPriceShown = (params: PriceShownParams) => {
  * counted but worth nothing, and GA4's ecommerce reports stayed empty for the step
  * just before purchase. `price` is kept alongside it because the admin submission
  * timeline renders `metadata.price`, and the durable row deliberately keeps its
- * original three keys: `items[]` in Postgres would be duplicated bloat, so the
- * ecommerce shape goes to GA4/PostHog only.
+ * original three keys (and the pre-unlock gate's pick, when it has one): `items[]` in
+ * Postgres would be duplicated bloat, so the ecommerce shape goes to GA4/PostHog only.
  */
 export const trackBeginCheckout = (
   // `initial`: the EUR 1.99 Core Archetype from the pre-unlock gate.
   plan: "essentials" | "full_report" | "core" | "all_reports" | "initial",
   price: number | null,
-  currency: string | null
+  currency: string | null,
+  /** The pre-unlock gate's pick (`initial`): its option on a picker, and its price in cents. */
+  pick?: InitialGatePick
 ) => {
   // `price` is nullable, and that is the point. Every call site used to read
   //     const quote = quotes?.[plan];
@@ -845,7 +867,10 @@ export const trackBeginCheckout = (
   // and only the monetary fields drop out.
   const priced = typeof price === "number" && Number.isFinite(price);
   const cur = currency ?? "EUR";
-  const params = priced ? { plan, price, currency: cur } : { plan, currency: cur };
+  const params = {
+    ...(priced ? { plan, price, currency: cur } : { plan, currency: cur }),
+    ...pick,
+  };
   track("begin_checkout", {
     ...params,
     ...(priced
@@ -902,13 +927,75 @@ export const trackInitialGateViewed = (params: { submission_id: number | null })
 /**
  * One of the EUR 1.99 buttons: the gate's price card or sticky bar, or (from 28.10) the same
  * two on the gate's exit page, `exit_card` / `exit_sticky`, so AP's "Pressed Unlock" keeps
- * every press and can tell where it came from.
+ * every press and can tell where it came from; (from the picker test) the two buttons of the
+ * "Are you sure?" sheet, `zero_sheet`, so its sales are told from the card's; and (from 9 Dec
+ * 2026) a picker's exit page's "Unlock for €0", `exit_zero`, which opens that sheet on the gate.
  */
-export type InitialGateCtaPlace = "card" | "sticky" | "exit_card" | "exit_sticky";
+export type InitialGateCtaPlace =
+  "card" | "sticky" | "exit_card" | "exit_sticky" | "zero_sheet" | "exit_zero";
 
-export const trackInitialGateCta = (params: { place: InitialGateCtaPlace }) => {
+/**
+ * A press's pick on "Choose your price" (features/report/logic/choosePrice.ts): its option (a
+ * tile, `custom` for an own amount, `free`) and what it charges in cents. The EUR 1.99 page
+ * sends its price only.
+ */
+export type InitialGatePick = {
+  price_option?: ChoosePriceOption;
+  amount_cents?: number;
+};
+
+export const trackInitialGateCta = (params: { place: InitialGateCtaPlace } & InitialGatePick) => {
   track("initial_gate_cta_click", params);
   persistAnalyticsEvent("initial_gate_cta_click", params);
+};
+
+/** Why an own amount can't be charged: nothing typed, no amount, or outside its limits. */
+export type InitialGateAmountInvalidReason = "empty" | "unreadable" | "below_min" | "above_max";
+
+/** Unlock pressed with an own amount that can't be charged: nothing sent, its field focused. */
+export const trackInitialGateAmountInvalid = (params: {
+  place: InitialGateCtaPlace;
+  reason: InitialGateAmountInvalidReason;
+}) => {
+  track("initial_gate_amount_invalid", params);
+  persistAnalyticsEvent("initial_gate_amount_invalid", params);
+};
+
+/** A price tapped in the "Are you sure?" sheet (GateZeroConfirm): picked, not yet sent. */
+export const trackInitialGateZeroSheetPrice = (params: InitialGatePick) => {
+  track("initial_gate_zero_sheet_price", params);
+  persistAnalyticsEvent("initial_gate_zero_sheet_price", params);
+};
+
+/**
+ * How the "Are you sure?" sheet closed: its handle, the page behind it, Escape, or a phone's or a
+ * browser's Back. Once per open. Its two buttons are no close: the sheet stays up through the
+ * redirect, a failure or a Back from Stripe, so each is only the press it is
+ * (`initial_gate_cta_click`, `zero_sheet`).
+ */
+export type InitialGateZeroSheetVia = "handle" | "backdrop" | "escape" | "browser_back";
+
+export const trackInitialGateZeroSheetClosed = (params: { via: InitialGateZeroSheetVia }) => {
+  track("initial_gate_zero_sheet_closed", params);
+  persistAnalyticsEvent("initial_gate_zero_sheet_closed", params);
+};
+
+/**
+ * Why a checkout the gate started did not open: the server refused it (`http_error`, with its
+ * `status`), checkout is off, no address came back, or the server could not be reached.
+ */
+export type InitialGateCheckoutFailReason =
+  "http_error" | "checkout_disabled" | "no_url" | "unreachable";
+
+export const trackInitialGateCheckoutFailed = (
+  params: {
+    place: InitialGateCtaPlace;
+    reason: InitialGateCheckoutFailReason;
+    status?: number;
+  } & InitialGatePick
+) => {
+  track("initial_gate_checkout_failed", params);
+  persistAnalyticsEvent("initial_gate_checkout_failed", params);
 };
 
 /** Set by a way out of the gate, read once by the landing page (consumeLeftInitialGate). */
@@ -1098,15 +1185,30 @@ export const pageEmailVia = (search: string): string | null => {
 };
 
 /**
+ * The PostHog session this page is recorded in, or null. `get_session_id()` throws when PostHog
+ * never started (no project token, an ad blocker), as at the survey's submit (useSubmitSurvey).
+ */
+function recordedSessionId(): string | null {
+  try {
+    const id: unknown = posthog.get_session_id();
+    return isPosthogSessionId(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A minute of active reading: on screen, with a touch, click, wheel or key press in the last 30
  * seconds (useReportEngagementTimers). Our own table only, no GA4 or PostHog event:
  * #report-reactivations posts a returning reader once it arrives
- * (features/attribution/server/reactivation-post.ts).
+ * (features/attribution/server/reactivation-post.ts), with the recording of this visit when
+ * PostHog records it (`session`).
  */
 export const trackReportActiveMinute = (reportType: ReportEngagementType, via: string | null) => {
+  const session = recordedSessionId();
   persistAnalyticsEvent(
     "report_active_1min",
-    { active_seconds: 60, report_type: reportType, via },
+    { active_seconds: 60, report_type: reportType, via, ...(session ? { session } : {}) },
     60_000
   );
 };
@@ -1179,17 +1281,11 @@ export const trackReportPurchase = (params: ReportPurchaseParams) => {
   if (params.isTest) return;
   if (!(params.value > 0)) return;
 
-  // A buyer who declined cookies: the purchase goes to Google's own tag, a cookieless ping
-  // under the banner's denied signal (as track() does), and the ad conversion below. GA4
-  // dedupes on transaction_id, so the server-side copy can never make it two.
-  if (!hasCookieYesConsent("analytics")) {
-    gtagSend("event", "purchase", {
-      transaction_id: params.transaction_id,
-      value: params.value,
-      currency: params.currency,
-      items: [{ item_name: params.item_name || "LoveIQ Report", price: params.value, quantity: 1 }],
-      ...(params.journey ? { journey: params.journey } : {}),
-    });
+  // A buyer who declined cookies: only the ad conversion, a cookieless ping Google Ads models.
+  // GA4 gets this purchase from the server (sendGa4PurchaseEvent). GA4 keeps one purchase per
+  // transaction_id, and when the browser sent a cookieless copy too, GA4 kept that one, which
+  // no report shows: 7 of 12 such sales from 15 Oct to 4 Dec never appeared.
+  if (!hasConsent("analytics")) {
     trackGoogleAdsPurchaseConversion(params);
     return;
   }
@@ -1557,13 +1653,53 @@ export const trackSurveyFormError = (params: {
 }) => track("survey_form_error", params);
 
 /**
+ * A sheet opened or closed, kept in our own survey_sheet_event as well (Eman, 17 Dec 2026: every
+ * click is stored in our tables, not only PostHog), under the survey's session id, as the survey's
+ * own tracking keeps each question (app/api/survey-sheet-event). A string beacon, as
+ * pingFunnelEvent's, so a close the page leaves on still arrives; the route stores nothing for our
+ * own probes. Called after track(), and never in its way: a lost row costs the reader nothing.
+ */
+const persistSurveySheetEvent = (row: {
+  sheet: SurveySheetId | "missOut";
+  question_id: string;
+  event: "shown" | "closed";
+  via?: string;
+  outcome?: OptInSheetOutcome;
+  ticked?: boolean;
+  ms_open?: number;
+}) => {
+  try {
+    if (typeof window === "undefined") return;
+    const csrf = getCsrfToken();
+    const sessionId = getSessionId();
+    if (!csrf || !sessionId) return;
+    const url = "/api/survey-sheet-event";
+    const payload = JSON.stringify({ ...row, session_id: sessionId, _csrf: csrf });
+    if (navigator.sendBeacon) {
+      if (navigator.sendBeacon(url, payload)) return;
+    }
+    fetch(url, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json", "x-csrf-token": csrf },
+      body: payload,
+    }).catch(() => {
+      /* best-effort */
+    });
+  } catch {
+    // The row is lost; the reader and PostHog lose nothing.
+  }
+};
+
+/**
  * The marketing opt-in's "Sure you want to miss out?" sheet opened: the reader answered
  * No on the last question (16015) and moved on (features/survey/optInSheet.ts). Once per
- * run. PostHog and GA4; before the submit there is no submission to persist it against.
+ * run. PostHog and GA4, and our own survey_sheet_event as `missOut` (persistSurveySheetEvent).
  */
 export const trackOptInSheetShown = () => {
   optInSheetOpenedAt = Date.now();
   track("survey_optin_sheet_shown", { question_id: "16015" });
+  persistSurveySheetEvent({ sheet: "missOut", question_id: "16015", event: "shown" });
 };
 
 /**
@@ -1578,7 +1714,8 @@ let optInSheetOpenedAt: number | null = null;
  * How the sheet closed: "yes" (the reader opted in after all), "not_now" (the No stands)
  * or "dismissed" (closed without a choice: `via` says how), and how long it was open. The
  * outcome is the reader's marketing choice, so it goes to PostHog only, like an answer
- * (trackLandingCardAnswer); GA4 sees only that the sheet closed.
+ * (trackLandingCardAnswer); GA4 sees only that the sheet closed. Our own survey_sheet_event
+ * keeps all of it, as it keeps the answers.
  */
 export const trackOptInSheetClosed = ({
   outcome,
@@ -1594,26 +1731,41 @@ export const trackOptInSheetClosed = ({
     { question_id: "16015" },
     { outcome, ...(via ? { via } : {}), ...(msOpen === null ? {} : { ms_open: msOpen }) }
   );
+  persistSurveySheetEvent({
+    sheet: "missOut",
+    question_id: "16015",
+    event: "closed",
+    outcome,
+    ...(via ? { via } : {}),
+    ...(msOpen === null ? {} : { ms_open: msOpen }),
+  });
 };
 
 /**
  * A sheet between questions opened (features/survey/surveySheets.ts): which one, over which
- * question. Once per run each. PostHog and GA4; before the submit there is no submission to
- * persist it against. AP measures the sheets through its question funnel, before and after
- * each switch goes on.
+ * question. Once per run each. PostHog and GA4, and our own survey_sheet_event under the
+ * survey's session (persistSurveySheetEvent). AP measures the sheets through its question funnel,
+ * before and after each switch goes on.
  */
-export const trackSurveySheetShown = (params: { sheet: SurveySheetId; question_id: string }) =>
+export const trackSurveySheetShown = (params: { sheet: SurveySheetId; question_id: string }) => {
   track("survey_sheet_shown", params);
+  persistSurveySheetEvent({ ...params, event: "shown" });
+};
 
 /**
- * How it closed: `via` (Keep going, the scrim, Esc, a swipe, Back, the map's Previous), how
- * long it was open, and for the State of Desire sheet whether its box was ticked. Those go to
- * PostHog only; GA4 sees only that it closed.
+ * How it closed: `via` (Keep going, the scrim, Esc, a swipe, Back, a full screen's Previous),
+ * how long it was open, and `ticked`: for the State of Desire sheet whether its box was ticked,
+ * for the premium survey upsell whether premium was picked when Next was pressed (its
+ * click-through; nothing is sold). Those go to PostHog, not GA4, which sees only that it closed;
+ * our own survey_sheet_event keeps all of it.
  */
 export const trackSurveySheetClosed = (
   params: { sheet: SurveySheetId; question_id: string },
   detail: { via: SurveySheetCloseVia; ms_open: number; ticked?: boolean }
-) => track("survey_sheet_closed", params, detail);
+) => {
+  track("survey_sheet_closed", params, detail);
+  persistSurveySheetEvent({ ...params, ...detail, event: "closed" });
+};
 
 export const trackWizardSlideAdvanced = (params: {
   from_slide: number;
@@ -1844,6 +1996,18 @@ export type CtaSeen =
  * can leave before it renders, so a page view still does not mean it was seen.
  */
 export const trackCtaSeen = (params: { cta: CtaSeen }) => track("cta_seen", params);
+
+/**
+ * The cookie banner came up (shared/ui/consent/ConsentBanner.tsx): once per page load while the
+ * visitor hasn't answered. With consent_banner_answer it gives the banner's reach in
+ * AP-Analytics (Landing page, Cookie banner): of the people who saw it, how many answered it and
+ * how many chose Accept all, both halves counted in PostHog.
+ */
+export const trackConsentBannerShown = () => track("consent_banner_shown");
+
+/** An answer to the cookie banner or its settings, as the consent log stores it (`choice`). */
+export const trackConsentAnswer = (choice: "accept_all" | "reject_all" | "custom") =>
+  track("consent_banner_answer", { choice });
 
 /**
  * A tap on question 1's scale on a landing card (hero or closing), including a change of

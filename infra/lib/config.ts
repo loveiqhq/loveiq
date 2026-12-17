@@ -27,17 +27,16 @@ export interface StageConfig {
   readonly originZone: string;
   /** Keep the database's IPv6 egress open: only during logical replication from Supabase. */
   readonly dbIpv6Egress: boolean;
-  /**
-   * vercel.app name still serving this stage's build. CloudFront falls back to it for
-   * `/_next/static` files S3 lacks (pages opened before the switch). REMOVE within 14 days
-   * of the cutover and always BEFORE the Vercel project is deleted: a released vercel.app
-   * name could be claimed by someone else, who would then serve scripts on our site.
-   */
-  readonly vercelFallbackDomain?: string;
-  /** AWS WAF in front of CloudFront: off, counting only (first week), or blocking. */
+  /** AWS WAF in front of CloudFront: off, counting only (first week), or blocking (edge-stack.ts webAcl). */
   readonly waf: "off" | "count" | "block";
   /** GitHub environment the deploy workflow runs in; the deploy roles trust only it. */
   readonly githubEnvironment: string;
+  /**
+   * An account has one GitHub sign-in provider. Prod shares the staging account until AWS raises
+   * our account limit (3 Dec 2026), and staging's Ci stack made the provider there, so prod's
+   * stack points at it instead of creating a second one (which AWS refuses).
+   */
+  readonly createsGithubProvider: boolean;
   /**
    * Audience of Google's workload identity provider for this stage's AWS pool
    * (//iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/...).
@@ -47,6 +46,10 @@ export interface StageConfig {
 }
 
 export const GITHUB_REPO = "loveiqhq/loveiq";
+
+/** The firewall's log bucket (alerts-stack.ts makes it; edge-stack.ts logs to it). */
+export const wafLogBucket = (cfg: Pick<StageConfig, "stage" | "account">) =>
+  `aws-waf-logs-loveiq-${cfg.stage}-${cfg.account}`;
 
 const REGION = "eu-central-1" as const;
 
@@ -77,10 +80,10 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
       ],
       originDomain: "origin.aws.loveiq.org",
       originZone: "aws.loveiq.org",
-      dbIpv6Egress: false,
-      vercelFallbackDomain: "loveiq-web.vercel.app",
-      waf: "count",
+      dbIpv6Egress: true, // Supabase exit (4 Dec 2026): on while RDS replicates from Supabase; off after cutover
+      waf: "block", // counted 3-15 Dec 2026, blocks since (Eman, 15 Dec)
       githubEnvironment: "aws-production",
+      createsGithubProvider: false,
       // Google project loveiq-brain, pool aws-hosts, provider prod: created right after the first Host
       // deploy, with an attribute condition that admits only this stage's host role (as staging's).
       googleWifAudience:
@@ -101,14 +104,14 @@ export function stageConfig(stage: StageName, account: string): StageConfig {
     // admits no Amazon CA, and ACM validation FAILS (1 Dec 2026). main-staging stays as an alias.
     siteDomains: ["staging.loveiq.org", "main-staging.loveiq.org", "api-staging.loveiq.org"],
     redirectDomains: [],
-    // Its own sub-zone in the staging account: no record of staging lives in prod's account.
+    // Its own sub-zone, apart from prod's: each host may write only its own zone's ACME record.
     originDomain: "origin.aws-staging.loveiq.org",
     originZone: "aws-staging.loveiq.org",
-    dbIpv6Egress: false,
-    vercelFallbackDomain: "loveiq-staging.vercel.app",
+    dbIpv6Egress: true, // Supabase exit rehearsal (4 Dec 2026); off after cutover
     // Staging sits behind its password gate; prod's week in count mode finds false positives.
     waf: "off",
     githubEnvironment: "aws-staging",
+    createsGithubProvider: true,
     // Google project loveiq-brain, pool aws-hosts, provider staging: its attribute condition admits
     // only this stage's host role, which may impersonate ga4-reader (1 Dec 2026).
     googleWifAudience:
@@ -121,7 +124,32 @@ export function staticBucketName(cfg: StageConfig): string {
   return `loveiq-${cfg.stage}-static-${cfg.account}`;
 }
 
-/** Plain-string secret: CloudFront sends it as X-Origin-Verify, Caddy requires it. */
-export function originVerifySecretName(cfg: StageConfig): string {
-  return `loveiq/${cfg.stage}/origin-verify`;
+/**
+ * The stage's image registry. Staging keeps its first name: renaming would replace it. Prod gets
+ * its own, because both stages share one account (3 Dec 2026). deploy.sh accepts only this name.
+ */
+export function repositoryName(cfg: StageConfig): string {
+  return cfg.stage === "staging" ? "loveiq-web" : `loveiq-${cfg.stage}-web`;
+}
+
+/**
+ * Secrets live in SSM Parameter Store (since 5 Dec 2026), created by hand or script, never by
+ * CloudFormation, so no value is ever in a template:
+ * - `/loveiq/<stage>/app/<KEY>`: SecureString, eu-central-1, one per key of the app environment.
+ *   deploy.sh reads the whole path.
+ * - `/loveiq/<stage>/origin-verify`: String, us-east-1. CloudFront resolves it at deploy (a header
+ *   can't take a SecureString); deploy.sh reads it for Caddy.
+ * - `/loveiq/<stage>/db/...`: SecureString, eu-central-1, the database's own logins. The host is
+ *   denied these (host-stack.ts).
+ */
+export function appParameterPath(cfg: StageConfig): string {
+  return `/loveiq/${cfg.stage}/app`;
+}
+
+export function originVerifyParameterName(cfg: StageConfig): string {
+  return `/loveiq/${cfg.stage}/origin-verify`;
+}
+
+export function dbParameterPath(cfg: StageConfig): string {
+  return `/loveiq/${cfg.stage}/db`;
 }

@@ -5,15 +5,15 @@ import { useIntroCardNav } from "../hooks/useIntroCardNav";
 import { GRADIENT_TEXT } from "../sheets/parts";
 import {
   GUIDE_CARD_COUNT,
-  GUIDE_CARDS,
   GUIDE_HEADER,
+  guideCards,
   type GuideCard,
   type GuideRule,
   type GuideRun,
 } from "./guideContent";
 
 /*
- * Survey 2.0's short guide: three cards in the intro's place (copy: ./guideContent.ts). Mark's
+ * The short guide: three cards in the intro's place (copy: ./guideContent.ts). Mark's
  * boards give the header, the rules list, the icons and the progress under the header; what they
  * redraw of today's slides in their own palette (the dark background, the orange, the bars, Skip
  * Intro, Continue) keeps today's values. Desktop follows today's slides: Mark drew phones only.
@@ -180,12 +180,15 @@ const fadeUp = (delayMs: number) => ({
 export const GuideScreen: FC<{
   /** The card, from 0. */
   cardIndex: number;
+  /** How long the run's survey takes, which the first card tells (SurveyPage, by its version). */
+  minutes: number;
   onContinue: () => void;
   onBack: () => void;
   onSkip: () => void;
-}> = ({ cardIndex, onContinue, onBack, onSkip }) => {
+}> = ({ cardIndex, minutes, onContinue, onBack, onSkip }) => {
   const index = Math.min(Math.max(cardIndex, 0), GUIDE_CARD_COUNT - 1);
-  const card = GUIDE_CARDS[index]!;
+  const cards = guideCards(minutes);
+  const card = cards[index]!;
   const number = index + 1;
   const { isLeaving, isLeavingForward, handleNext, handlePrev, handleTouchStart, handleTouchEnd } =
     useIntroCardNav({
@@ -248,7 +251,7 @@ export const GuideScreen: FC<{
           style={{ animation: "survey-fade-in 600ms cubic-bezier(0.16,1,0.3,1) both" }}
         >
           <div aria-hidden className="flex h-1 w-full gap-3 sm:max-w-[448px]">
-            {GUIDE_CARDS.map((_, i) => (
+            {cards.map((_, i) => (
               <div
                 key={i}
                 className="relative h-1 flex-1 overflow-hidden rounded-full"
@@ -310,7 +313,8 @@ export const GuideScreen: FC<{
               className="fixed z-10 flex h-[48px] w-[48px] items-center justify-center rounded-full border border-[rgba(254,104,57,0.3)] bg-[rgba(254,104,57,0.1)] text-[#fe6839] transition hover:-translate-y-[1px] focus-visible-ring sm:static"
               style={{
                 left: "max(1.75rem, env(safe-area-inset-left, 1.75rem))",
-                bottom: "max(1.875rem, env(safe-area-inset-bottom, 1.875rem))",
+                bottom:
+                  "calc(max(1.875rem, env(safe-area-inset-bottom, 1.875rem)) + var(--liq-consent-h, 0px))",
               }}
             >
               <ArrowLeft />
@@ -331,7 +335,8 @@ export const GuideScreen: FC<{
         </div>
       </div>
 
-      {/* Sticky continue button — mobile only, fixed bottom-right */}
+      {/* Sticky continue button — mobile only, fixed bottom-right. While the cookie banner is up it
+          sits just above it (--liq-consent-h, the banner's height), as Back above does. */}
       <button
         type="button"
         onClick={handleNext}
@@ -339,7 +344,8 @@ export const GuideScreen: FC<{
         className="fixed z-10 inline-flex h-[52px] items-center gap-3 rounded-full bg-[#FE6839] px-7 text-[14px] font-bold uppercase leading-[20px] tracking-[1.4px] text-white shadow-[0_10px_30px_-3px_rgba(254,104,57,0.45)] transition hover:-translate-y-[1px] focus-visible-ring sm:hidden"
         style={{
           right: "max(1.5rem, env(safe-area-inset-right, 1.5rem))",
-          bottom: "max(1.75rem, env(safe-area-inset-bottom, 1.75rem))",
+          bottom:
+            "calc(max(1.75rem, env(safe-area-inset-bottom, 1.75rem)) + var(--liq-consent-h, 0px))",
         }}
       >
         Continue

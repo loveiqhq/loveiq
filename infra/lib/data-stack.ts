@@ -1,4 +1,4 @@
-import { Duration, RemovalPolicy, Stack, StackProps, Tags } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, SecretValue, Stack, StackProps, Tags } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
@@ -6,7 +6,7 @@ import * as rds from "aws-cdk-lib/aws-rds";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { Construct } from "constructs";
 
-import type { StageConfig } from "./config";
+import { type StageConfig, dbParameterPath } from "./config";
 
 /**
  * RDS PostgreSQL 17, single-AZ, private, encrypted, PITR. Replaces Supabase's database.
@@ -35,6 +35,18 @@ export class DataStack extends Stack {
       allowAllOutbound: false,
       allowAllIpv6Outbound: cfg.dbIpv6Egress, // only while replicating from Supabase
     });
+    if (cfg.dbIpv6Egress) {
+      // RDS does not open outbound IPv6 connections through the egress-only gateway (tested 4 Dec 2026:
+      // CREATE SUBSCRIPTION timed out while the host reached the same address), so logical replication
+      // from Supabase's IPv6-only host goes through a TCP relay on the app host (infra/db/README.md).
+      this.dbSecurityGroup.addEgressRule(
+        // CDK's default VPC range (network-stack.ts sets none). A literal, not vpc.vpcCidrBlock: that
+        // cross-stack import made CloudFormation want to replace this security group.
+        ec2.Peer.ipv4("10.0.0.0/16"),
+        ec2.Port.tcp(6432),
+        "Logical replication from Supabase via the host relay (migration only)"
+      );
+    }
 
     const engine = rds.DatabaseInstanceEngine.postgres({
       version: rds.PostgresEngineVersion.VER_17_9,
@@ -66,7 +78,13 @@ export class DataStack extends Stack {
       maxAllocatedStorage: cfg.dbMaxAllocatedStorageGb,
       storageType: rds.StorageType.GP3,
       storageEncrypted: true,
-      credentials: rds.Credentials.fromGeneratedSecret("loveiq_admin"),
+      // The master password is a SecureString in Parameter Store (config.ts). CloudFormation
+      // resolves it at deploy; the template holds only the reference. A new value reaches RDS only
+      // when this property changes, e.g. with a version suffix (`ssmSecure(name, "2")`).
+      credentials: rds.Credentials.fromPassword(
+        "loveiq_admin",
+        SecretValue.ssmSecure(`${dbParameterPath(cfg)}/master-password`)
+      ),
       databaseName: "postgres",
       backupRetention: Duration.days(cfg.dbBackupRetentionDays),
       preferredBackupWindow: "02:00-02:30",
@@ -78,7 +96,6 @@ export class DataStack extends Stack {
       copyTagsToSnapshot: true,
       monitoringInterval: Duration.seconds(0), // enhanced monitoring costs extra; Performance Insights covers it
     });
-
     const memoryMiB =
       { "t4g.micro": 1024, "t4g.small": 2048, "t4g.medium": 4096 }[cfg.dbInstanceClass] ?? 2048;
     const alarm = (
@@ -112,12 +129,22 @@ export class DataStack extends Stack {
       lt,
       "under 4 GiB of storage left (autoscaling should have grown it)"
     );
+    // A 1 GiB instance (staging's t4g.micro) keeps ~100 MiB free in normal use: at 10% it flapped 40 times on
+    // 4-5 Dec 2026 with swap steady. 5% (51 MiB) still catches a real squeeze there; bigger instances keep 10%.
+    const lowMemoryShare = memoryMiB <= 1024 ? 0.05 : 0.1;
     alarm(
       "LowMemory",
       this.db.metricFreeableMemory({ period: Duration.minutes(5) }),
-      memoryMiB * 0.1 * 1024 ** 2,
+      memoryMiB * lowMemoryShare * 1024 ** 2,
       lt,
-      "under 10% of memory free"
+      `under ${lowMemoryShare * 100}% of memory free`
+    );
+    alarm(
+      "CpuHigh",
+      this.db.metricCPUUtilization({ period: Duration.minutes(5) }),
+      80,
+      gt,
+      "CPU above 80% for 15 min"
     );
     alarm(
       "ManyConnections",

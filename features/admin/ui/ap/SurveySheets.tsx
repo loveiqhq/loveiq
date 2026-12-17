@@ -1,11 +1,10 @@
 "use client";
 
 import type { Table } from "@features/admin/server/ap/common";
-import { fmt } from "@features/admin/server/ap/format";
-import { AP_SHEET_IDS } from "@features/admin/server/ap/posthog";
+import { fmt, lowerFirst } from "@features/admin/server/ap/format";
+import { AP_SHEET_IDS } from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
 import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
-import { isRetiredSheet } from "@features/survey/surveySheets";
 
 import { Info } from "./field-info";
 import { AllTraffic, Card, SectionHead, StatBox, TileGrid } from "./kit";
@@ -16,6 +15,8 @@ import {
   sheetConversion,
   sheetNumber,
   sheetSpots,
+  sheetsShown,
+  sheetStatus,
   tapConversion,
 } from "./sheets";
 import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
@@ -27,7 +28,7 @@ const GRID = "minmax(220px,2fr) minmax(220px,2fr) 88px 104px 104px 120px";
 /**
  * Mark's Sheets section (Survey copy board, 17–18 Nov 2026), above the core demographics: the
  * sheets between the questions, each with how many it opened for, how many left the survey on
- * it, how long it stays open and, for the one with something to tap, its conversion. From the
+ * it, how long it stays open and, for those with something to tap, their conversion. From the
  * sheets' own events in PostHog; where each sits is the order picked above.
  */
 export default function SheetsSection({
@@ -42,7 +43,8 @@ export default function SheetsSection({
   order: SurveyOrder;
 }) {
   const { on, seen, from } = data.sheets;
-  const spots = new Map(sheetSpots(rows, order).map((s) => [s.id, s]));
+  const shown = sheetsShown(data);
+  const spots = new Map(sheetSpots(rows, order, shown).map((s) => [s.id, s]));
   const asked = rows.filter((r) => r.n > 0);
   const figures = seen?.ok ? (seen.value[order] ?? null) : null;
   // Without the questions (their read failed) there is nothing to place a sheet against.
@@ -128,14 +130,13 @@ export default function SheetsSection({
                 <Head label="Median time" info="survey.sheetTime" right />
                 <Head label="Conversion" info="survey.sheetConversion" right />
               </div>
-              {AP_SHEET_IDS.map((id) => {
+              {AP_SHEET_IDS.filter(shown).map((id) => {
                 const meta = SHEET_NAMES[id];
                 const f = figures?.bySheet[id];
                 const spot = spots.get(id);
                 const q = spot ? asked[spot.q] : undefined;
                 const bounce = sheetBounce(f);
-                const retired = isRetiredSheet(id);
-                const off = !retired && on !== null && !on.includes(id);
+                const status = sheetStatus(id, on);
                 return (
                   <div
                     key={id}
@@ -153,10 +154,7 @@ export default function SheetsSection({
                         <span className="text-[13px] font-bold leading-snug text-ap-ink">
                           {meta.name}
                         </span>
-                        {retired && (
-                          <span className="text-[11px] text-ap-muted">Taken out on 26 Nov</span>
-                        )}
-                        {off && <span className="text-[11px] text-ap-muted">Switched off now</span>}
+                        {status && <span className="text-[11px] text-ap-muted">{status}</span>}
                       </span>
                     </span>
                     <span role="cell" className="flex flex-col gap-px px-3 py-2.5">
@@ -219,7 +217,8 @@ export function sheetsCsvTable(
 ): Table {
   const figures = data.sheets.seen?.ok ? data.sheets.seen.value[order] : null;
   const asked = rows.filter((r) => r.n > 0);
-  const spots = new Map(sheetSpots(rows, order).map((s) => [s.id, s]));
+  const shown = sheetsShown(data);
+  const spots = new Map(sheetSpots(rows, order, shown).map((s) => [s.id, s]));
   const on = data.sheets.on;
   const all = figures?.all;
   const taps = tapConversion(figures?.bySheet);
@@ -234,14 +233,13 @@ export function sheetsCsvTable(
       { label: "Clicks", unit: "count" },
     ],
     rows: [
-      ...AP_SHEET_IDS.map((id) => {
+      ...AP_SHEET_IDS.filter(shown).map((id) => {
         const f = figures?.bySheet[id];
         const spot = spots.get(id);
         const tap = SHEET_NAMES[id].tap === true;
-        const retired = isRetiredSheet(id);
-        const off = !retired && on !== null && !on.includes(id);
+        const status = sheetStatus(id, on);
         return {
-          label: `${sheetNumber(id)} · ${SHEET_NAMES[id].name}${retired ? " (taken out on 26 Nov)" : off ? " (switched off now)" : ""}`,
+          label: `${sheetNumber(id)} · ${SHEET_NAMES[id].name}${status ? ` (${lowerFirst(status)})` : ""}`,
           values: [
             spot
               ? `${spot.where} · ${asked[spot.q]!.id}`
@@ -256,7 +254,8 @@ export function sheetsCsvTable(
           ],
         };
       }),
-      // The section's tiles: every sheet together, and the Conversion tile (both sheets to tap).
+      // The section's tiles: every sheet together, and the Conversion tile (the State of Desire
+      // and miss-out sheets' taps; the upsell's conversion is its own row's).
       {
         label: "All sheets",
         values: [

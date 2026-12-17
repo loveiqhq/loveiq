@@ -1,6 +1,6 @@
 import { SURVEY_FREE_LINE } from "@features/landing/logic/freeClaims";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { COMPANY_SITE_URL } from "@shared/seo/structured-data";
+import { siteUrl } from "@shared/seo/site-url";
 
 /**
  * `/llms.txt` — a map of this site for AI agents and LLM crawlers.
@@ -31,10 +31,13 @@ const BODY = `# LoveIQ
 ${SURVEY_FREE_LINE} The full report is a paid product, so report pages are
 private and unlisted — see "Not for crawling" below.
 
+LoveIQ is made by Applied Psychometrics UG (haftungsbeschränkt) in Berlin:
+[appliedpsychometrics.org](${COMPANY_SITE_URL}).
+
 ## Core pages
 
-- [Home](${siteUrl}/): what LoveIQ is, the archetypes, and how the assessment works.
-- [About](${siteUrl}/about): the team, the research behind the method, and publications.
+- [Home](${siteUrl}): what LoveIQ is, the archetypes, and how the assessment works.
+- [About](${siteUrl}/about): the team and the research behind the method.
 - [Glossary](${siteUrl}/glossary): plain-language definitions of the relationship and
   intimacy terms used throughout the reports. The most useful section to read or cite.
 - [Trust Center](${siteUrl}/trust-zone): how data is handled, stored, and protected.
@@ -60,6 +63,7 @@ These paths hold no public content and are disallowed in
 - \`/checkout\` — legacy payment redirect.
 - \`/admin\`, \`/api/\`, \`/login\` — internal, authenticated, or non-content endpoints.
 - \`/why\`: one person's answer to an email we sent them, reachable only from that email.
+- \`/email-preferences\`: one reader's email choices, reachable only from the link in their email.
 
 ## Notes for agents
 

@@ -34,10 +34,9 @@ vi.mock("@features/email-journeys/logic/catalog", async (importOriginal) => ({
   isEmailSwitchOn: (key: string) => mockSwitchOn(key),
 }));
 const mockResendSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => mockResendSend(...args) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...args: unknown[]) => mockResendSend(...args) } }),
 }));
 
 // Spread the real module rather than listing exports: the purchase notification
@@ -897,6 +896,72 @@ describe("checkout fulfillment", () => {
     expect(stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
   });
 
+  describe("a checkout whose report is gone", () => {
+    // Regression (5 Dec 2026, staging): the nightly walk's test checkouts expired a day after it
+    // opened them, when their reports were gone. Each expiry threw
+    // stripe_checkout_missing_submission_context -> 500, and Stripe retried for days, posting
+    // "Stripe webhook fulfillment failed" every time.
+    const webhookRecords = () => {
+      const bodies: string[] = [];
+      mockFetchWithTimeout.mockImplementation(
+        async (url: string, options?: { body?: string; method?: string }) => {
+          if (url.includes("/rest/v1/payment_webhook_event?stripe_event_id=eq.")) {
+            return createJsonResponse([]);
+          }
+          if (options?.method === "POST" && url.endsWith("/rest/v1/payment_webhook_event")) {
+            bodies.push(options.body ?? "");
+            return createJsonResponse([{ id: 202 }]);
+          }
+          throw new Error(`Unexpected fetch call: ${options?.method ?? "GET"} ${url}`);
+        }
+      );
+      return bodies;
+    };
+    const stripe = () => ({
+      charges: { retrieve: vi.fn() },
+      checkout: { sessions: { retrieve: vi.fn() } },
+      paymentIntents: { retrieve: vi.fn() },
+    });
+    const event = (type: string) =>
+      ({
+        id: `evt_test_report_gone_${type}`,
+        type,
+        data: {
+          object: {
+            id: "cs_test_report_gone",
+            metadata: { plan: "initial", reportToken: "rpt_ABCDEFGHIJKLMNOPQRST" },
+          },
+        },
+      }) as never;
+
+    it("acks an expired one (nothing was charged) instead of failing", async () => {
+      const bodies = webhookRecords();
+      vi.mocked(resolveSubmissionAccessContext).mockResolvedValueOnce(null);
+
+      await expect(
+        processStripeWebhookEvent({
+          event: event("checkout.session.expired"),
+          stripe: stripe() as never,
+        })
+      ).resolves.toBeUndefined();
+
+      expect(resolveSubmissionAccessContext).toHaveBeenCalled();
+      expect(bodies.some((b) => b.includes('"processed":true'))).toBe(true);
+    });
+
+    it("still fails a completed one, so a paid checkout we can't fulfill surfaces", async () => {
+      webhookRecords();
+      vi.mocked(resolveSubmissionAccessContext).mockResolvedValueOnce(null);
+
+      await expect(
+        processStripeWebhookEvent({
+          event: event("checkout.session.completed"),
+          stripe: stripe() as never,
+        })
+      ).rejects.toThrow("stripe_checkout_missing_submission_context");
+    });
+  });
+
   describe("Slack purchase notification", () => {
     const SLACK_URL = "https://hooks.slack.com/services/TEST/PAYMENTS/secret";
 
@@ -1192,7 +1257,8 @@ describe("checkout fulfillment", () => {
 
     it("sends the receipt when the E07 arm cannot be read, and leaves only that row out", async () => {
       process.env.SLACK_PAYMENTS_WEBHOOK_URL = SLACK_URL;
-      process.env.RESEND_API_KEY = "re_test_not_real";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
       mockResendSend.mockResolvedValue({ data: { id: "email_test_gift" }, error: null });
       const slackCalls = setupHappyPathMocks({
         primary: "Relational Nurturer",
@@ -1466,7 +1532,9 @@ describe("checkout fulfillment", () => {
         };
       };
 
-      it("marks a staff €0 purchase as internal, and its Paid as no sale", async () => {
+      // Since Marcus's journey line (9 Dec 2026) every payment at the price page is a green
+      // "Paywall paid", its kind named: a staff purchase reads "(test)", under the [internal] tag.
+      it("marks a staff €0 purchase as internal, and its payment as a test", async () => {
         const body = await purchaseBy("qa@loveiq.org", 0);
         expect(body.blocks.find((b) => b.type === "header")?.text?.text).toBe(
           ":test_tube: [internal] 💳 EUR 0.00 — Only Your Highest Archetype"
@@ -1474,14 +1542,16 @@ describe("checkout fulfillment", () => {
         expect(body.text).toMatch(
           /^:test_tube: \[internal\] :credit_card: Purchase #70 — EUR 0\.00/
         );
-        expect(rendered(JSON.stringify(body))).toContain(":red_circle: Paid €0 (test/comp)");
+        expect(rendered(JSON.stringify(body))).toContain(
+          ":large_green_circle: Paywall paid €0 (test)"
+        );
       });
 
       it("leaves a customer's sale untagged and green", async () => {
         const all = rendered(JSON.stringify(await purchaseBy("buyer@gmail.com", 1999)));
         expect(all).not.toContain("[internal]");
         expect(all).not.toContain("€0");
-        expect(all).toContain(":large_green_circle: Paid");
+        expect(all).toContain(":large_green_circle: Paywall paid €19.99");
       });
     });
 
@@ -1540,7 +1610,8 @@ describe("checkout fulfillment", () => {
     });
 
     it("sends the buyer's confirmation email once when the same purchase is processed twice", async () => {
-      process.env.RESEND_API_KEY = "re_test_not_real";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
       mockResendSend.mockResolvedValue({ data: { id: "email_test_1" }, error: null });
       const processSession = (eventId: string) =>
         processStripeWebhookEvent({
@@ -1567,7 +1638,7 @@ describe("checkout fulfillment", () => {
       await processSession("evt_email_after_fallback");
       expect(mockResendSend).toHaveBeenCalledTimes(1);
 
-      delete process.env.RESEND_API_KEY;
+      delete process.env.SES_SECRET_ACCESS_KEY;
     });
 
     it.each([
@@ -1577,7 +1648,8 @@ describe("checkout fulfillment", () => {
       "with C1's switch on, a full report bought for %s gets %s",
       async (_case, primary, redesigned) => {
         mockSwitchOn.mockImplementation(async (key: string) => key === "c1");
-        process.env.RESEND_API_KEY = "re_test_not_real";
+        process.env.SES_ACCESS_KEY_ID = "test";
+        process.env.SES_SECRET_ACCESS_KEY = "test";
         mockResendSend.mockResolvedValue({ data: { id: "email_test_c1" }, error: null });
         try {
           setupHappyPathMocks({ primary });
@@ -1606,27 +1678,38 @@ describe("checkout fulfillment", () => {
           if (redesigned) {
             expect(sent.subject).toMatch(/your full report is open\. Here’s where to start$/);
             expect(sent.html).toContain("share=1");
-            expect(sent.tags[0]).toEqual({ name: "stage", value: "full_unlocked" });
-            expect(sent.tags[1]?.name).toBe("sub");
+            expect(sent.tags.slice(0, 2)).toEqual([
+              { name: "template", value: "full_unlocked" },
+              { name: "stage", value: "full_unlocked" },
+            ]);
+            expect(sent.tags[2]?.name).toBe("sub");
           } else {
             // Bought from another archetype's tile: today's email (it names that archetype).
             expect(sent.subject).not.toMatch(/Here’s where to start/);
             expect(sent.html).not.toContain("share=1");
-            expect(sent.tags.map((t) => t.name)).toEqual(["exp", "arm", "stage", "sub"]);
-            expect(sent.tags.slice(2)).toEqual([
+            expect(sent.tags.map((t) => t.name)).toEqual([
+              "template",
+              "exp",
+              "arm",
+              "stage",
+              "sub",
+            ]);
+            expect(sent.tags[0]).toEqual({ name: "template", value: "receipt_full_report" });
+            expect(sent.tags.slice(3)).toEqual([
               { name: "stage", value: "receipt_full_report" },
               { name: "sub", value: "70" },
             ]);
           }
         } finally {
           mockSwitchOn.mockImplementation(async () => false);
-          delete process.env.RESEND_API_KEY;
+          delete process.env.SES_SECRET_ACCESS_KEY;
         }
       }
     );
 
     it("records a €0 checkout once when the return page and the webhook both process it", async () => {
-      process.env.RESEND_API_KEY = "re_test_not_real";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
       mockResendSend.mockResolvedValue({ data: { id: "email_test_1" }, error: null });
       // A 100%-off code or a fully credited All 14: no PaymentIntent, no charge.
       const stripe = buildStripe("full_report", "Spark Seeker", null, undefined, {
@@ -1665,7 +1748,7 @@ describe("checkout fulfillment", () => {
       expect(paymentInserts()).toBe(1);
       expect(mockResendSend).toHaveBeenCalledTimes(1);
 
-      delete process.env.RESEND_API_KEY;
+      delete process.env.SES_SECRET_ACCESS_KEY;
     });
   });
 });

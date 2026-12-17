@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import {
   getReportPlanByPersonalReportId,
@@ -37,17 +37,16 @@ const RESEND_ID = /^[A-Za-z0-9_-]{1,100}$/;
 /** What a send is recorded under (unlock_feedback.send_batch): the cron, a test or a tranche. */
 export type SendBatch = "hourly" | "test" | `tranche:${string}`;
 
-let _resend: Resend | null = null;
-export function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+let _resend: Mailer | null = null;
+export function getResend(): Mailer | null {
+  if (!sesKeysSet()) return null;
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
 /** RESEND_FROM's address under Marcus's name: the design's sender is a person. */
 export function fromMarcus(): string {
-  const configured = process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>";
+  const configured = fromAddress();
   const address = /<([^<>]+)>/.exec(configured)?.[1] ?? configured;
   return `Marcus from LoveIQ <${address.trim()}>`;
 }
@@ -255,11 +254,15 @@ interface Claim {
   batch: SendBatch;
 }
 
-/** The row, written before the email goes; null when another run holds it already. */
+/**
+ * The row, written before the email goes; null when another run holds it already. The subject
+ * test (#8) ended on 23 Nov 2026 with no winner, and if the email goes out again it uses C: the
+ * admin's sends do. The hourly send, off since 22 Oct 2026, still draws one of the four.
+ */
 async function claim(
   row: CandidateRow,
   batch: SendBatch,
-  arm: SubjectArm = drawSubjectArm()
+  arm: SubjectArm = batch === "hourly" ? drawSubjectArm() : "C"
 ): Promise<Claim | null> {
   const link = newLinkToken();
   const order = rotateReasons();
@@ -301,7 +304,7 @@ type SendResult =
   { sent: true; resendId: string | null } | { sent: false; refused: boolean; reason: string };
 
 export interface SendContext {
-  resend: Resend;
+  resend: Mailer;
   siteUrl: string;
   unsubSecret: string;
 }
@@ -346,20 +349,22 @@ async function send(
           "List-Unsubscribe": `<${unsubscribeUrl}>`,
           "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
         },
-        // Resend echoes these on every webhook: `stage` and `sub` keep this email's delivery,
+        // The email events carry these back: `stage` and `sub` keep this email's delivery,
         // opens and clicks per reader (email_message_event), `exp` and `arm` count the subject
         // test per arm (email_experiment_event). Ids only, never the address.
         tags: [
+          { name: "template", value: STAGE },
           { name: "stage", value: STAGE },
           { name: "sub", value: String(row.survey_submission_id) },
-          // Not for an admin's test: the subject test's daily counts are readers only.
-          ...(claimed.batch === "test"
-            ? []
-            : emailExperimentTags("unlock_feedback_subject", claimed.arm)),
+          // The subject test's tags on the hourly send's emails only: an admin's test or tranche
+          // is no part of it (the test ended on 23 Nov 2026).
+          ...(claimed.batch === "hourly"
+            ? emailExperimentTags("unlock_feedback_subject", claimed.arm)
+            : []),
         ],
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Resend timeout")), RESEND_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new Error("Email send timeout")), RESEND_TIMEOUT_MS);
       }),
     ]);
     if (!error) {

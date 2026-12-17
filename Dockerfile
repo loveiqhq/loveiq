@@ -10,7 +10,7 @@
 #
 # NEXT_PUBLIC_* values are inlined into the bundle at build time, so each stage (production,
 # staging, mainline) gets its own image. Server secrets are NOT build args: the host injects
-# them at container start from Secrets Manager. No .env file is ever copied in (.dockerignore).
+# them at container start from SSM Parameter Store (infra/host/deploy.sh). No .env file is ever copied in (.dockerignore).
 
 ARG NODE_IMAGE=node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
@@ -69,6 +69,10 @@ RUN npm run build
 FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+# Two malloc arenas, not glibc's default of up to 8 per core. With more, image resizing (sharp)
+# strands freed memory in every thread's arena: the server's native memory climbed ~50 MiB a
+# day until the container's memory cap (Dec 2026). With two it stays flat.
+ENV MALLOC_ARENA_MAX=2
 # Standalone output: only the files the server traced, plus the static assets and public/
 # (public/page-shots is read from disk by the MCP show_page tool).
 COPY --from=build --chown=node:node /app/.next/standalone ./

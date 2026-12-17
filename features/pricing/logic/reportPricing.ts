@@ -20,6 +20,7 @@ import { readInitialGateState } from "@features/report/server/initialGateState";
 import logger from "@shared/observability/logger";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
+import { FULL_REPORT_LIST_CENTS } from "./listPrice";
 
 const SUPABASE_TIMEOUT_MS = 8_000;
 const QUOTE_VALIDITY_MS = 21 * 24 * 60 * 60 * 1_000;
@@ -124,7 +125,12 @@ const PLAN_BUCKETS: Record<ReportPurchasePlanId, readonly PricingBucket[]> = {
   // Retired (2026-07); kept for historical rows only.
   essentials: [{ code: "B", weight: 100, msrpCents: 2999, startingCents: 999 }],
   full_report: [
-    { code: "A3", weight: 50, msrpCents: 2999, startingCents: 2999 },
+    {
+      code: "A3",
+      weight: 50,
+      msrpCents: FULL_REPORT_LIST_CENTS,
+      startingCents: FULL_REPORT_LIST_CENTS,
+    },
     { code: "B3", weight: 50, msrpCents: 499, startingCents: 499 },
   ],
   // Retired with Pricing 3.0; kept for historical rows only.
@@ -1862,16 +1868,24 @@ async function withUpgradeCredit(
  * checkout. The `paywall_reached_at=is.null` filter makes it idempotent AND
  * preserves the FIRST view — reopening the modal cannot move the timestamp
  * later, which is what makes it usable as a funnel entry time.
+ *
+ * A crawler's mark (Google's ad crawler above all, which opens readers' report
+ * links days later) goes to `crawler_paywall_reached_at` instead, first touch as
+ * well, so it is kept but never takes a reader's place.
  */
 export async function markReportPriceQuotePaywallReached({
   submissionId,
+  crawler = false,
 }: {
   submissionId: number;
+  /** A crawler's request (isCrawler, as /api/price reads it): the mark is kept apart. */
+  crawler?: boolean;
 }) {
+  const column = crawler ? "crawler_paywall_reached_at" : "paywall_reached_at";
   const response = await supabaseServiceFetch(
-    `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}&paywall_reached_at=is.null`,
+    `/rest/v1/report_price_quote?survey_submission_id=eq.${submissionId}&${column}=is.null`,
     {
-      body: JSON.stringify({ paywall_reached_at: new Date().toISOString() }),
+      body: JSON.stringify({ [column]: new Date().toISOString() }),
       headers: { Prefer: "return=minimal" },
       method: "PATCH",
     }

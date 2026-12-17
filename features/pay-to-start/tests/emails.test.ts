@@ -5,10 +5,9 @@ vi.mock("@shared/observability/logger", () => ({
 }));
 
 const mockSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => mockSend(...args) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...args: unknown[]) => mockSend(...args) } }),
 }));
 
 // S2's switch (features/email-journeys): off unless a test turns it on.
@@ -131,10 +130,11 @@ describe("the confirmation email", () => {
   describe("sending", () => {
     beforeEach(() => {
       mockSend.mockReset();
-      process.env.RESEND_API_KEY = "re_test";
+      process.env.SES_ACCESS_KEY_ID = "test";
+      process.env.SES_SECRET_ACCESS_KEY = "test";
     });
     afterEach(() => {
-      delete process.env.RESEND_API_KEY;
+      delete process.env.SES_SECRET_ACCESS_KEY;
     });
 
     it("sends to the buyer, tagged as this journey", async () => {
@@ -151,6 +151,7 @@ describe("the confirmation email", () => {
       const payload = mockSend.mock.calls[0]?.[0] as Record<string, unknown>;
       expect(payload.to).toBe("buyer@example.com");
       expect(payload.tags).toEqual([
+        { name: "template", value: "pts_confirmation" },
         { name: "journey", value: "pay_to_start" },
         { name: "offer", value: "full" },
         { name: "email", value: "pts_confirmation" },
@@ -189,6 +190,7 @@ describe("the confirmation email", () => {
           );
           expect(payload.html).toContain("Or paste this link into your browser");
           expect(payload.tags).toEqual([
+            { name: "template", value: "pts_payment_received" },
             { name: "stage", value: "pts_payment_received" },
             { name: "journey", value: "pay_to_start" },
             { name: "offer", value: offer },

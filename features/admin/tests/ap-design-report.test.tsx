@@ -353,7 +353,11 @@ describe("the report page on screen", () => {
     ]);
     const tour = within(document.getElementById("tour")!);
     expect(tour.getByRole("heading", { name: "Guided tour" })).toBeInTheDocument();
-    expect(tour.getByText(/Free readers get 5 stops, paid readers 4/)).toBeInTheDocument();
+    // The free and paid readers' own tours ran until 5 Dec 2026: said in the past.
+    expect(
+      tour.getByText(/Until 5 Dec 2026 readers also got one on first opening the report/)
+    ).toBeInTheDocument();
+    expect(tour.queryByText(/Free readers get 5 stops/)).toBeNull();
     // A range before it was recorded (23 Oct): no figures, and the day it starts.
     expect(
       tour.getAllByText(/Recorded from 23 Oct 2026: pick a range from that day on/).length
@@ -372,6 +376,28 @@ describe("the report page on screen", () => {
     expect(screen.getByText("Bookmark / direct")).toBeInTheDocument();
     // The email campaigns block is gone from Returns (Marcus's board, 24 Nov 2026).
     expect(screen.queryByRole("table", { name: "Email campaigns" })).toBeNull();
+  });
+
+  // Round 4, 13 Dec 2026: at 320px the four columns of Days until first return needed 308px of a
+  // 246px card, so the last one and its info icon sat off the screen. Under 640px each band's name
+  // takes a line of its own above its bar and figures; from 640px the design's four columns.
+  it("gives each return band's name its own line under 640px", () => {
+    screenData.payload = payload;
+    render(createElement(ApReport));
+    const head = screen.getByText("Time to return");
+    const grids = [
+      head.parentElement!,
+      ...payload.returns.days.map(
+        (d) =>
+          screen.getAllByText(d.label).find((e) => e.className.includes("col-span-3"))!
+            .parentElement!
+      ),
+    ];
+    for (const g of grids) {
+      expect(g.className).toContain("grid-cols-[minmax(0,1fr)_64px_88px]");
+      expect(g.className).toContain("sm:grid-cols-[110px_minmax(0,1fr)_72px_96px]");
+      expect(g.firstElementChild!.className).toContain("col-span-3 sm:col-span-1");
+    }
   });
 
   it("puts a defined info icon on every figure", () => {

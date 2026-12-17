@@ -8,10 +8,9 @@ import { fakeDb, json } from "./fake-db";
  */
 
 const send = vi.hoisted(() => vi.fn());
-vi.mock("resend", () => ({
-  Resend: vi.fn().mockImplementation(function () {
-    return { emails: { send } };
-  }),
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send } }),
 }));
 vi.mock("@features/admin/server/supabase", () => ({
   supabaseFetch: vi.fn(),
@@ -38,7 +37,8 @@ import { flushAfterResponse } from "@shared/http/after-response";
 import { checkRateLimit } from "@shared/http/ratelimit";
 
 process.env.UNSUBSCRIBE_SECRET = "test-secret-for-mira-sessions-0123456789";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 process.env.NEXT_PUBLIC_SITE_URL = "https://www.loveiq.org";
 
 const LEA = { id: "6f2c4a1e-1111-4222-8333-944455556666", email: "lea@example.com" };

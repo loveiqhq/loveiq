@@ -6,7 +6,11 @@ import { MiraFrame } from "@features/mira/ui/MiraShell";
 export const metadata: Metadata = {
   title: "How Mira handles your data | LoveIQ",
   robots: { index: false, follow: false },
-  ...miraLinkPreview("/mira/privacy", "How Mira handles your data | LoveIQ"),
+  ...miraLinkPreview(
+    "/mira/privacy",
+    "How Mira handles your data | LoveIQ",
+    "How Mira, LoveIQ's AI coach for body confidence in sex, handles what you share with her."
+  ),
 };
 
 /**
@@ -24,30 +28,40 @@ const RECIPIENTS = [
       "Stored in the USA. It may be processed in the USA, Europe, Asia or Australia. EU standard contractual clauses.",
   },
   {
-    who: "Supabase",
-    role: "Processor. Our database and sign-in.",
-    gets: "Everything Mira saves about you, as listed above.",
-    basis: "As for each kind of data above",
-    where: "Zurich, Switzerland. The EU recognises Switzerland as safe (adequacy decision).",
+    who: "Amazon Web Services (AWS)",
+    role: "Processor. Hosts the site, our database, sign-in and the counters against abuse; our servers run in Frankfurt.",
+    gets: "Everything Mira saves about you, as listed above. Your IP address, browser details and the pages you open. Your messages pass through.",
+    basis:
+      "Our contract with you; our legitimate interest; for what Mira saves, as for each kind of data above",
+    where:
+      "Frankfurt, Germany. Pages reach you through Amazon CloudFront, from its location nearest to you. AWS is a US company: EU-US Data Privacy Framework and EU standard contractual clauses.",
   },
   {
-    who: "Vercel",
-    role: "Processor. Hosts the site; our servers run in Frankfurt.",
-    gets: "Your IP address, browser details and the pages you open. Your messages pass through.",
-    basis: "Our contract with you; our legitimate interest",
+    who: "Supabase and Vercel",
+    role: "Processors. Our database and hosting until 4 December 2026. On 6 December 2026 we deleted our database at Supabase and our website at Vercel, with the encrypted backups Vercel stored.",
+    gets: "What Mira had saved about you by 4 December 2026. We keep a final encrypted copy of that database in our own backup storage at AWS in Frankfurt. Like our other backups, it is deleted within 30 days.",
+    basis: "As for each kind of data above",
     where:
-      "Frankfurt, Germany. Vercel is a US company: EU–US Data Privacy Framework and EU standard contractual clauses.",
+      "Supabase: Zurich, Switzerland, which the EU recognises as safe (adequacy decision). Vercel: Frankfurt, Germany. Vercel is a US company: EU-US Data Privacy Framework and EU standard contractual clauses.",
+  },
+  {
+    who: "Amazon SES (Amazon Web Services EMEA SARL, Luxembourg)",
+    role: "Processor. Sends our emails.",
+    gets: "Your email address and the emails we send you: sign-in and confirmation codes, nudges, weekly-session invites and reminders, journal reminders, and the note when your address changes or a passkey is added. For each email, whether it reached you, was opened and which link was clicked, with your IP address and email app.",
+    basis: "Our contract with you; for opens and clicks, our legitimate interest",
+    where:
+      "Frankfurt, Germany. Amazon Web Services belongs to a US group: EU-US Data Privacy Framework and EU standard contractual clauses.",
   },
   {
     who: "Resend",
-    role: "Processor. Sends our emails.",
-    gets: "Your email address and the emails we send you: sign-in and confirmation codes, nudges, weekly-session invites and reminders, journal reminders, and the note when your address changes or a passkey is added. For each email, whether it reached you, was opened and which link was clicked, with your IP address and email app.",
+    role: "Processor. Sent our emails until 5 December 2026. We closed that account on 6 December 2026.",
+    gets: "The emails it sent you, with their opens and clicks.",
     basis: "Our contract with you; for opens and clicks, our legitimate interest",
     where: "USA. EU standard contractual clauses.",
   },
   {
     who: "Upstash",
-    role: "Processor. Short-lived counters that stop abuse.",
+    role: "Processor. Until 6 December 2026, it kept the short-lived counters that stop abuse. We deleted our databases there that day.",
     gets: "Your IP address, email address or browser id.",
     basis: "Our legitimate interest",
     where: "USA / EU. EU standard contractual clauses.",
@@ -94,13 +108,6 @@ const RECIPIENTS = [
     basis: "Your explicit consent",
     where: "Anywhere: a web page anyone can open.",
   },
-  {
-    who: "CookieYes",
-    role: "Processor. Stores your cookie choice.",
-    gets: "Your cookie choice, with a random id.",
-    basis: "Our legal duty to prove consent",
-    where: "UK. The EU recognises the UK as safe (adequacy decision).",
-  },
   // Talking to Mira by voice (22 Nov 2026): the browser's own service, never one of ours.
   {
     who: "Your browser's speech service (for example Apple's or Google's)",
@@ -140,11 +147,13 @@ const COLUMNS = [
  * with consent, the stop for minors, the retention list, the recipients table, Anthropic's
  * deletion and the data protection officer. Change it whenever what Mira stores or shares changes.
  * 21 Nov 2026: the reply language and the look (light or dark, text size) with their cookie.
+ * 4 Dec 2026: AWS hosts the site, the database and sign-in; Supabase and Vercel keep a copy and
+ * backups until December (docs/compliance/ROPA.md, 2026-12-04).
  * 22 Nov 2026: goals (Challenges & goals), in each section below; ratings and quotes
  * (features/mira/reviews.ts), to be checked by Eman; passkeys, signed-in devices and changing
  * the email (Settings › Sign-in & security); the self-checks (to be checked by Eman).
  * 22 Nov 2026, after the privacy audit: what the analytics tools see (nothing on Mira's pages is
- * masked, DPIA M5), the team's data tool, every email Resend sends, the voice tick, the
+ * masked, DPIA M5), the team's data tool, every email we send, the voice tick, the
  * self-checks' counts and the under-18 stop in full.
  * Round 3 (R3-DATA-4): the email links' cookie (mira_link) and the under-18 browser mark.
  * 24 Nov 2026 (Eman): a chat without an account is kept too, under the tick that says so, until
@@ -152,6 +161,10 @@ const COLUMNS = [
  * DPO to check).
  * 30 Nov 2026 (Eman): Mira's voice. Signed in, ElevenLabs reads her replies aloud, each clip
  * deleted from its history once sent; the voice on the device downloads its files from Hugging Face.
+ * 5 Dec 2026: Amazon SES sends every email, from Frankfurt (docs/compliance/ROPA.md, 2026-12-05).
+ * 6 Dec 2026: the Resend account is closed (docs/compliance/ROPA.md, 2026-12-06).
+ * 6 Dec 2026: our Supabase and Vercel projects, Vercel's backups and the Upstash databases are
+ * deleted; the counters against abuse run on AWS (docs/compliance/ROPA.md, 2026-12-06).
  */
 export default function MiraPrivacyPage() {
   return (
@@ -464,9 +477,9 @@ export default function MiraPrivacyPage() {
         </table>
 
         <p className="mt-3">
-          Weekly sessions add no one to this list: Resend sends their emails. If you add a session
-          to your calendar, your calendar provider (for example Google or Apple) keeps that entry
-          under its own privacy policy.
+          Weekly sessions add no one to this list: Amazon SES sends their emails. If you add a
+          session to your calendar, your calendar provider (for example Google or Apple) keeps that
+          entry under its own privacy policy.
         </p>
         <p className="mt-3">
           Our team can currently also read much of what Mira stores, including your chats (with or
@@ -619,9 +632,9 @@ export default function MiraPrivacyPage() {
           </li>
           <li>
             A daily reminder email comes only if you turn on &ldquo;Remind me daily&rdquo;: one a
-            day at most, at the time you choose, never with anything from your journal. Resend sends
-            it, as it sends our other emails, and a link in every reminder stops it without signing
-            in.
+            day at most, at the time you choose, never with anything from your journal. Amazon SES
+            sends it, as it sends our other emails, and a link in every reminder stops it without
+            signing in.
           </li>
           <li>
             Your journal stays until you delete an entry or all of it, on the journal page or in
@@ -735,10 +748,19 @@ export default function MiraPrivacyPage() {
           answers a message about a crisis, even after your free messages are used up.
         </p>
         <p className="mt-3">
-          Mira&apos;s body confidence guide is a page to read. It asks for nothing and stores
-          nothing beyond the analytics on all our pages. &ldquo;Ask Mira about this&rdquo; opens the
-          chat with a question about that practice, for you to send or change; the chat notes which
-          practice it was.
+          Mira&apos;s body confidence guide is a page to read, with Mira&apos;s chat in it. That
+          chat is Mira herself, and the same chat as on her chat page. Once you tick the same two
+          boxes as in her chat (that you&apos;re 18 or older and agree to how she handles what you
+          share, and the terms), what you type there goes to Mira and is handled like any chat with
+          her, as this notice describes. Without an account, it&apos;s the chat kept in this
+          browser: her chat page shows it, &ldquo;Delete this chat&rdquo; there deletes it, and it
+          moves into your account if you make one. Until you tick the boxes, what you type there
+          isn&apos;t sent to Mira. A message about harming yourself gets her answer and the support
+          lines right on the page. If Mira has stopped because you said you&apos;re under 18, she
+          answers there as she does in her chat. We count, as steps, which of the guide&apos;s parts
+          are used (a practice opened, a step ticked, a suggestion tapped or a message sent in its
+          chat, a rating, a link opened or shared), never your words or what they are about. Like
+          the rest of Mira&apos;s log, the counts are deleted after 12 months.
         </p>
       </article>
     </MiraFrame>

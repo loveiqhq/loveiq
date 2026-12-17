@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { addDays, dayRange, shortDate } from "@features/admin/server/ap/days";
-import { classifySource, deviceClass, parseFacts } from "@features/admin/server/ap/facts";
+import {
+  classifySource,
+  deviceClass,
+  parseFacts,
+  visitSource,
+} from "@features/admin/server/ap/facts";
 import {
   activeNarrowing,
+  bucketCaption,
   comparisonRange,
   DATA_START,
   filterParams,
@@ -146,6 +152,25 @@ describe("AP filters", () => {
     const b = trendBuckets("2026-09-13", "2026-10-12");
     expect(b.map((x) => x.from)).toEqual(["2026-09-14", "2026-09-21", "2026-09-28", "2026-10-05"]);
     expect(b.every((x) => x.full)).toBe(true);
+  });
+
+  // AP-Analytics audit, 12 Dec 2026: "Weekly · 16 Nov – 30 Nov" under a line whose last week ran
+  // to 6 Dec. A week is named by its Monday: the caption ends on the last week's Sunday.
+  it("captions a trend line from its first day to its last, saying when part-weeks are left out", () => {
+    // Last 30 days on 12 Dec 2026: 12 Nov (Thu) to 11 Dec (Fri), whole weeks 16 Nov to 6 Dec.
+    expect(bucketCaption("2026-11-12", "2026-12-11")).toBe(
+      "Weekly · 16 Nov – 6 Dec · partial weeks left out"
+    );
+    // Whole weeks only: nothing left out, so nothing said.
+    expect(bucketCaption("2026-11-16", "2026-12-06")).toBe("Weekly · 16 Nov – 6 Dec");
+    // Fewer than two whole weeks: every week is drawn, the range's own days named.
+    expect(bucketCaption("2026-11-11", "2026-11-25")).toBe("Weekly · 11 Nov – 25 Nov");
+    // Days and months keep their names; a month cut short by the range is left out, and said.
+    expect(bucketCaption("2026-12-05", "2026-12-11")).toBe("Daily · 5 Dec – 11 Dec");
+    expect(bucketCaption("2026-12-11", "2026-12-11")).toBe("Daily · 11 Dec");
+    expect(bucketCaption("2026-03-21", "2026-12-11")).toBe(
+      "Monthly · Apr – Nov · partial months left out"
+    );
   });
 
   it("marks a range that reaches today as running, and compares it with nothing", () => {
@@ -326,12 +351,12 @@ describe("AP blanks that say why", () => {
       why: null,
     });
     // Under the Funnel filter's Free survey the whole account's spend (pay to start's campaigns
-    // too) would be the free survey's: blank, with where each funnel's own is.
+    // too) would be the free survey's: blank, saying why.
     expect(
       spend(ad("2026-05-28", "2026-10-12"), { ...ALL, funnel: "free" }, "2026-06-01", "2026-06-07")
     ).toMatchObject({
       eur: null,
-      why: "Ad spend here is the whole Google Ads account's, pay to start's campaigns too: pick All funnels, or see the Pay to start page for each funnel's own spend.",
+      why: "Ad spend here is the whole Google Ads account's, pay to start's campaigns too (pay to start ran 22 Oct to 27 Nov 2026): pick All funnels.",
     });
   });
 
@@ -562,6 +587,19 @@ describe("AP source classes", () => {
     for (const [ref, source] of Object.entries(byRef)) {
       expect(classifySource(t(null, null, { ref })), ref).toBe(source);
     }
+    // The AI assistants GEO phase 1 added (4 Dec 2026), as their pages link out: AI, not Referral.
+    for (const ref of [
+      "chat.deepseek.com",
+      "www.deepseek.com",
+      "grok.com",
+      "www.meta.ai",
+      "chat.mistral.ai",
+    ]) {
+      expect(classifySource(t(null, null, { ref })), ref).toBe("ai");
+    }
+    // A look-alike host is still another site.
+    expect(classifySource(t(null, null, { ref: "notgrok.com" }))).toBe("referral");
+    expect(classifySource(t(null, null, { ref: "meta.ai.example.com" }))).toBe("referral");
     // No referrer is Direct; a tagged visit or a Meta click keeps its tags' source.
     expect(classifySource(t(null, null))).toBe("direct");
     expect(classifySource(t("partner", null, { ref: "chatgpt.com" }))).toBe("referral");
@@ -705,6 +743,90 @@ describe("AP totals", () => {
       ref: "www.bing.com",
       fb: true,
     });
+  });
+
+  it("gives a finisher with no price quote the tier of their survey country", () => {
+    const raw = {
+      visits: [],
+      starts: [],
+      subs: [
+        {
+          id: 1,
+          day: "2026-12-01",
+          at: "2026-12-01T10:00:00Z",
+          tier: null,
+          country: "United States",
+        },
+        {
+          id: 2,
+          day: "2026-12-01",
+          at: "2026-12-01T10:00:00Z",
+          tier: "tier_3",
+          country: "United States",
+        },
+        { id: 3, day: "2026-12-01", at: "2026-12-01T10:00:00Z", tier: null, country: null },
+      ],
+      money: [],
+      checkouts: [],
+      intro: [],
+      invites: [],
+      quotes: [],
+    };
+    const subs = parseFacts(raw, "2026-12-01", "2026-12-01").subs;
+    // The quote's tier wins; without a quote, the country's; without either, none.
+    expect(subs.map((s) => s.tier)).toEqual(["tier_1", "tier_3", null]);
+  });
+
+  it("leaves Google's ad crawler's opens out: a paywall seen with no visit since 18 Sep 2026", () => {
+    const base = { day: "2026-10-04", at: "2026-10-04T09:00:00Z", country: null, tier: null };
+    const raw = {
+      visits: [],
+      starts: [],
+      subs: [
+        // Only AdsBot-Google came: no visit of a reader's, the paywall marked seen by its visit.
+        {
+          ...base,
+          id: 1,
+          visits: 0,
+          openedAt: "2026-10-04T10:00:00Z",
+          paywallAt: "2026-10-04T10:00:00Z",
+        },
+        // A reader's own sign keeps it, visit recorded or not.
+        {
+          ...base,
+          id: 2,
+          visits: 0,
+          openedAt: "2026-10-04T10:00:00Z",
+          paywallAt: "2026-10-04T10:00:00Z",
+          paidAt: "2026-10-04T10:01:00Z",
+        },
+        // Before 18 Sep 2026 a visit was recorded only with cookie consent: the sign still counts.
+        {
+          ...base,
+          id: 3,
+          day: "2026-09-11",
+          visits: 0,
+          openedAt: "2026-09-11T10:05:00Z",
+          paywallAt: "2026-09-11T10:05:00Z",
+        },
+      ],
+      money: [],
+      checkouts: [],
+      intro: [],
+      invites: [],
+      quotes: [],
+    };
+    const subs = parseFacts(raw, "2026-09-01", "2026-10-31").subs;
+    expect(subs.map((s) => [s.openedAt !== null, s.paywallAt !== null])).toEqual([
+      [false, false],
+      [true, true],
+      [true, true],
+    ]);
+  });
+
+  it("counts our own emails' links in the visit log as Email", () => {
+    expect(visitSource("loveiq_email")).toBe("email");
+    expect(visitSource("google")).toBe("google_ads");
   });
 
   it("reads the facts as PostgREST and a SQL client both return them", () => {

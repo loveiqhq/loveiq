@@ -3,12 +3,12 @@
  * NGyoLVAex5vSW4voVs7Tcc, page "Survey – Proposal 10.11.2026"), posted to Fatih and Eman on
  * 11 Nov 2026 with "Can you work your magic with animations on these components please".
  *
- * Six short cards open at fixed points in the survey: a research stat, a Trustpilot rating, an
- * expert's quote, a halfway marker, a State of Desire promotion and a map of the report. Each
- * has a "Keep going" that carries on, opens once per run, and sits behind its own switch
- * (features/survey/server/sheetSwitches.ts), so staging can show them while production does
- * not. SurveyEngine opens and closes them; features/survey/ui/sheets draws them. Their words
- * are in features/survey/surveySheetsCopy.ts.
+ * Seven of them open at fixed points in the survey: a research stat, a Trustpilot rating, an
+ * expert's quote, a halfway marker, a State of Desire promotion, a map of the report and the
+ * premium survey upsell. Each carries on with "Keep going" (the two full screens: Next), opens
+ * once per run, and sits behind its own switch (features/survey/server/sheetSwitches.ts), so
+ * staging can show them while production does not. SurveyEngine opens and closes them;
+ * features/survey/ui/sheets draws them. Their words are in features/survey/surveySheetsCopy.ts.
  *
  * Pure module: no React, no storage outside the helpers at the bottom.
  */
@@ -16,7 +16,7 @@
 import type { QuestionOrderArm } from "@shared/experiments/questionOrderArm";
 
 export type SurveySheetId =
-  "science" | "trustpilot" | "expert" | "halfway" | "desire" | "reportMap";
+  "science" | "trustpilot" | "expert" | "halfway" | "desire" | "reportMap" | "upsell";
 
 /**
  * Where a sheet opens. Always by question id, never by position: the C13 test asked the same
@@ -46,8 +46,8 @@ export interface SurveySheetDef {
    */
   survey2Placement: SurveySheetPlacement;
   /**
-   * The sheet names a price (EUR 1.99, the State of Desire report). A reader who paid before
-   * the survey never sees one.
+   * The sheet speaks of a price (EUR 1.99, the State of Desire report, choosing your price). A
+   * reader who paid before the survey never sees one.
    */
   priced: boolean;
   /** A bottom sheet over the question, or a full screen with Previous and Next (the map). */
@@ -67,11 +67,19 @@ export interface SurveySheetDef {
  * 4. Halfway, after 11003 "During sex, I focus more on the other person's pleasure…" (32/62).
  * 5. State of Desire, after 16005 "Which of these best describes where your sexuality feels
  *    right now?"
- * 6. The report map, when three questions are left: true in every classic order.
+ * 6. The report map, when three questions are left: true in every classic order. Since 8 Dec
+ *    2026 it is Mark's "How to read your report", which tells the reader they choose their price
+ *    (CHOOSE_PRICE_SHEETS).
+ *
+ * 7. The premium survey upsell (Mark's card "Upsell Survey Instruments", #all-loveiq 9 Dec 2026),
+ *    after 11001, question 31 of 62 in the new order: "Want a deeper survey and a more complete
+ *    report?", free or EUR 1.99. Nothing is sold: whichever the reader picks, the survey goes on the
+ *    same (his card's Out of scope), and picking premium is the sheet's click-through in AP.
  *
  * Survey 2.0 (his Survey Review, 19 Nov 2026) has its own spot for each (`survey2Placement`):
  * Trustpilot after 03013, science after 02004, the expert after 03012, halfway after 14021,
- * State of Desire after 16005, the map after 17002.
+ * State of Desire after 16005, the map after 17002, and the upsell after 14021 too, where the
+ * halfway sheet sat before it was taken out (one sheet per spot: sheetAfterQuestion).
  */
 /** The question sheet 1 speaks to: it shows the share of people who gave the reader's answer. */
 export const SCIENCE_QID = "02004";
@@ -123,6 +131,15 @@ export const SURVEY_SHEETS: readonly SurveySheetDef[] = [
     priced: true,
     layout: "screen",
   },
+  {
+    // Last in the list, so AP keeps numbering the first six as Mark does.
+    id: "upsell",
+    placement: { kind: "after", qId: "11001" },
+    // Screen 31 of 62, the spot the halfway sheet had.
+    survey2Placement: { kind: "after", qId: "14021" },
+    priced: true,
+    layout: "screen",
+  },
 ];
 
 /** Where a sheet opens for a run in `arm`: its 2.0 spot in Survey 2.0, its classic one otherwise. */
@@ -136,15 +153,26 @@ export function placementFor(
 export const SURVEY_SHEET_IDS: readonly SurveySheetId[] = SURVEY_SHEETS.map((s) => s.id);
 
 /**
- * The two sheets that tell the reader what EUR 1.99 opens: the halfway sheet and the report
- * map. They are the survey's half of Mark's 50/50 of his new EUR 1.99 page
- * (shared/experiments/gateRevealArm.ts). Every reader meets them, in the words of the page that
- * follows (his write-up, 16 Nov): before his new page the Core Archetype is free and the Light
- * Report costs EUR 1.99; before today's page the Core Archetype is in the EUR 1.99. They run
- * only while that test does (server/sheetSwitches.ts); a staging preview (`?sheets=`) still
- * shows them.
+ * The sheet that tells the reader what EUR 1.99 opens: the halfway sheet, the survey's half of
+ * Mark's 50/50 of his new EUR 1.99 page (shared/experiments/gateRevealArm.ts). Every reader met
+ * it in the words of the page that follows (his write-up, 16 Nov): before his new page the Core
+ * Archetype is free and the Light Report costs EUR 1.99; before today's page the Core Archetype
+ * is in the EUR 1.99. It runs only while that test does and Choose your price doesn't
+ * (server/sheetSwitches.ts, SurveyEngine); a staging preview (`?sheets=`) still shows it then.
+ * The report map was the other one until 8 Dec 2026 (CHOOSE_PRICE_SHEETS).
  */
-export const GATE_TEST_SHEETS: ReadonlySet<SurveySheetId> = new Set(["halfway", "reportMap"]);
+export const GATE_TEST_SHEETS: ReadonlySet<SurveySheetId> = new Set(["halfway"]);
+
+/**
+ * The sheet that tells the reader they choose their price: the report map as Mark redrew it,
+ * "How to read your report" (#all-loveiq, 8 Dec 2026: "replace the current one that shows a
+ * price"). Its words are true only of Choose your price (shared/experiments/gatePriceArm.ts),
+ * where both halves of the picker test choose, so it runs only while that switch is on
+ * (`report_gate_choose_price`, server/sheetSwitches.ts) and the visit's survey chooses its price
+ * (SurveyEngine's `gatePrice`), whatever a preview asks. Off, every reader meets the fixed EUR 1.99
+ * page, and nobody meets the map.
+ */
+export const CHOOSE_PRICE_SHEETS: ReadonlySet<SurveySheetId> = new Set(["reportMap"]);
 
 /**
  * Sheets taken out of the survey: no reader meets one, whatever its switch says
@@ -189,7 +217,10 @@ function available(def: SurveySheetDef, ctx: SheetContext): boolean {
 
 /**
  * The sheet that moving on from the question at `index` (id `qId`) opens, if any. One at
- * most: the first in Mark's order wins.
+ * most, and once per spot: the first in Mark's order wins, and none opens where one this run
+ * has seen already sits. Keep going moves on through the same check, so a second sheet at the
+ * spot (in Survey 2.0 the upsell shares 14021 with the halfway sheet, which a preview can still
+ * name) would otherwise open straight after the first.
  */
 export function sheetAfterQuestion(
   qId: string | undefined,
@@ -199,13 +230,13 @@ export function sheetAfterQuestion(
 ): SurveySheetId | null {
   if (!qId) return null;
   const after = total - 1 - index;
-  for (const def of SURVEY_SHEETS) {
-    if (!available(def, ctx)) continue;
+  const here = SURVEY_SHEETS.filter((def) => {
+    if (!ctx.enabled.includes(def.id)) return false;
     const p = placementFor(def, ctx.arm);
-    if (p.kind === "after" && p.qId === qId) return def.id;
-    if (p.kind === "remaining" && after === p.left) return def.id;
-  }
-  return null;
+    return (p.kind === "after" && p.qId === qId) || (p.kind === "remaining" && after === p.left);
+  });
+  if (here.some((def) => ctx.shown.has(def.id))) return null;
+  return here.find((def) => available(def, ctx))?.id ?? null;
 }
 
 /** The sheet that arriving at the question at `index` (id `qId`) opens, if any. */
@@ -249,7 +280,7 @@ export type SurveySheetCloseVia =
  * Remembers which sheets this run has seen, so each opens once per run: not again after a
  * reload, a pause or Previous. Keyed by the run's start time, which the draft keeps, so the
  * next run (a retake, Start Over) sees them again. The opt-in sheet's way
- * (features/survey/optInSheet.ts), for six sheets.
+ * (features/survey/optInSheet.ts), for every sheet here.
  */
 export const SURVEY_SHEETS_STORAGE_KEY = "loveiq-survey-sheets";
 

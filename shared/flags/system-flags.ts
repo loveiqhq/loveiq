@@ -24,11 +24,26 @@
  *   email_*                    — the email journeys' switches, one per new or redesigned email
  *                              (20261108230000; read default OFF: features/email-journeys)
  *   survey_sheet_*             — the sheets between survey questions, one per sheet (read
- *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts)
+ *                              default OFF, no row needed: features/survey/server/sheetSwitches.ts;
+ *                              survey_sheet_upsell's row is seeded off, 20261213010000, for the
+ *                              admin switch API)
  *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
  *                              features/survey/server/survey2Switch.ts)
- *   crons_on_vercel / crons_on_aws — which hosting platform runs scheduled crons during the AWS
- *                              move (read defaults ON / OFF, no rows needed: shared/http/cron-platform.ts)
+ *   survey_guide_all           — the short guide for every run, each keeping its own consent and
+ *                              questions (20261208150000, seeded off; read default OFF:
+ *                              features/survey/server/guideSwitch.ts)
+ *   crons_on_aws               — pause switch for every scheduled cron (read default ON, no row
+ *                              needed: shared/http/cron-platform.ts; crons_on_vercel retired 6 Dec 2026)
+ *   guide_paywall              — when ON, production sells the body confidence guide
+ *                              (/mira/guide, €3.99): only buyers read it, anyone else goes
+ *                              to its landing page (20261210200000, seeded ON; read default OFF,
+ *                              which makes it free; non-prod builds always sell it:
+ *                              features/guide-purchase/server/paywall.ts)
+ *   meet_bot                   — the Meet bot (features/meet) joins the calls it is invited to;
+ *                              OFF: it joins none. Asked through the brain's meet_bot_switch
+ *                              (20261215160000, seeded ON; read default ON)
+ *   guide_specialists          — when ON, production shows the guide's specialist lead form
+ *                              (read default OFF, no row needed; non-prod builds always show it)
  *
  * Add new flags by INSERT into system_flags + listing here so callers get
  * type-checked names.
@@ -40,6 +55,7 @@ import logger from "@shared/observability/logger";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
 
 export type SystemFlagKey =
+  | "meet_bot"
   | "survey_submissions"
   | "nurture_sequence"
   | "report_paywall_enforced"
@@ -64,6 +80,13 @@ export type SystemFlagKey =
   | "email_c2"
   | "email_s3_s5"
   | "email_pts_reminders"
+  // Mark's Choose to Pay journey (16 Dec 2026): one switch per new email, all off.
+  // "You choose the price" (email_i3_price) replaces the day-1 gift: on, the gift stops.
+  | "email_i3_price"
+  | "email_i4_price"
+  | "email_u2"
+  | "email_u3"
+  | "email_u5"
   // The sheets between survey questions (Mark, 11 Nov 2026): one switch per sheet, all off.
   | "survey_sheet_science"
   | "survey_sheet_trustpilot"
@@ -71,6 +94,8 @@ export type SystemFlagKey =
   | "survey_sheet_halfway"
   | "survey_sheet_desire"
   | "survey_sheet_report_map"
+  // The premium survey upsell at question 31 (Mark's card, 9 Dec 2026): nothing is sold. Off.
+  | "survey_sheet_upsell"
   // Mark's redesigned EUR 1.99 page (12 Nov 2026): the Core Archetype shown on the gate. Off.
   | "report_gate_archetype_reveal"
   // The EUR 1.99 page's price test (24 Nov 2026): half the readers choose their price. Off.
@@ -78,7 +103,21 @@ export type SystemFlagKey =
   // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
   // screens. Off until Mark and Marcus check in.
   | "survey_2"
-  | "crons_on_vercel"
+  // The body confidence guide (2 Dec 2026): its paywall, off until the checkout is built, and
+  // its specialist lead form in production, off until leads are cleared.
+  | "guide_paywall"
+  | "guide_specialists"
+  // The short guide for every run, Survey 2.0's or not (Mark, 8 Dec 2026). Off.
+  | "survey_guide_all"
+  // The newsletter's first six emails (Mark's opt-in series, 4 Dec 2026), each on its own, and
+  // the earlier opt-ins' weekly batches. All off until Mark approves the trials.
+  | "email_nl_1"
+  | "email_nl_2"
+  | "email_nl_3"
+  | "email_nl_4"
+  | "email_nl_5"
+  | "email_nl_6"
+  | "newsletter_backlog"
   | "crons_on_aws";
 
 const CACHE_TTL_MS = 30_000;

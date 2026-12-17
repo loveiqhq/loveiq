@@ -93,9 +93,17 @@ export function deviceLabel(userAgent: string | null | undefined): string {
   return browser ? `${device} · ${browser}` : device;
 }
 
-/** The city Vercel puts on the request (URL-encoded), cleaned, or null (local, unknown). */
+/**
+ * The city the hosting platform puts on the request, cleaned, or null (local, unknown). Vercel's
+ * `x-vercel-ip-city` is URL-encoded, CloudFront's `cloudfront-viewer-city` is not (decoding a plain
+ * name is a no-op). Exactly ONE header is read, the platform's own: the other platform's header is
+ * forwarded unchanged from the visitor, so falling back to it would let anyone choose the city
+ * shown in a "new device signed in" notice.
+ */
 export function cityFrom(headers: Headers): string | null {
-  const raw = headers.get("x-vercel-ip-city");
+  const raw = headers.get(
+    process.env.VERCEL === "1" ? "x-vercel-ip-city" : "cloudfront-viewer-city"
+  );
   if (!raw) return null;
   let city: string;
   try {

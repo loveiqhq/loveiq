@@ -18,7 +18,7 @@ loveiq-web/
 │   │   ├── health/route.ts           # Health check endpoint
 │   │   ├── staging-login/route.ts    # Staging auth
 │   │   ├── stripe/webhook/route.ts   # Stripe webhook fulfillment
-│   │   ├── resend/webhook/route.ts   # Resend (email) webhook
+│   │   ├── ses/webhook/route.ts      # Amazon SES (email) events, through SNS
 │   │   ├── cron/                      # Scheduled jobs (Bearer CRON_SECRET)
 │   │   └── admin/                     # Admin panel API routes
 │   ├── admin/                  # Admin panel pages (Supabase Auth protected)
@@ -131,7 +131,7 @@ loveiq-web/
 - `app/api/contact/route.ts`, `app/api/survey/route.ts` — form handlers
 - `features/analytics/client.ts` — analytics event tracking
 - `shared/http/csrf.ts` — CSRF token verification
-- `shared/http/ratelimit.ts` — Upstash Redis rate limiting
+- `shared/http/ratelimit.ts` — rate limiting on the KV store (Redis through srh)
 - `features/invite/emails/invite.ts` — email template
 - `proxy.ts` — middleware (CSP, CSRF cookies, security logging)
 

@@ -168,10 +168,11 @@ export function splitBlocked(f: ApFilters): string | null {
 }
 
 /**
- * Why the free survey's EUR 1.99 figures are blank, or null: it sells the pre-unlock only
- * through the report's own gate (pay to start's EUR 1.99 page is its own funnel). Not when the
- * gate is on, nor when the range's free finishers bought one anyway (a sale is never hidden).
- * `gateOn`: the switch now, null when it couldn't be read.
+ * Why the free survey's pre-unlock figures are blank, or null: it sells the pre-unlock only on
+ * the pre-unlock page before the report (its switch, report_initial_unlock_gate; pay to start's
+ * EUR 1.99 page, retired, was its own funnel). Not when the page is on, nor when the range's free
+ * finishers bought one anyway (a sale is never hidden). `gateOn`: the switch now, null when it
+ * couldn't be read.
  */
 export function freePreBlocked(
   gateOn: boolean | null | undefined,
@@ -179,8 +180,8 @@ export function freePreBlocked(
 ): string | null {
   if (soldInFree || gateOn === true) return null;
   return gateOn === false
-    ? "Not sold in the free survey: the report's €1.99 gate is switched off."
-    : "Not known for the free survey: the report's €1.99 gate's switch couldn't be read.";
+    ? "Not sold in the free survey: the pre-unlock page is switched off."
+    : "Not known for the free survey: the pre-unlock page's switch couldn't be read.";
 }
 
 /** Why a figure of all traffic is blank under a narrowing filter, or null. */

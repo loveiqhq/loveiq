@@ -36,6 +36,9 @@ export const CRON_MAX_AGE_MS: Record<string, number> = {
   // Hourly at :56: the email journeys' new emails (features/email-journeys). Every switch off
   // still records a run, so silence means the job stopped, not that it had nothing to send.
   "email-journeys": 3 * 3_600_000,
+  // Every 15 minutes: the newsletter (features/newsletter). Every switch off still records a
+  // run, so silence means the job stopped. An hour is four missed ticks.
+  newsletter: 3_600_000,
   "invite-reminders": 26 * 3_600_000,
   // Every 30 minutes: Mira's daily nudges. With MIRA_NUDGES_ENABLED off it still records a
   // run, so silence means the job stopped, not that the switch is off.

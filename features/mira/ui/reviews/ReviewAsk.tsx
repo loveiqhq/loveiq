@@ -289,7 +289,7 @@ export function RatingForm({
                   height="28"
                   viewBox="0 0 24 24"
                   className={`pointer-events-none rounded-full transition-[color,transform] duration-200 ${
-                    lit ? "text-ap-orange" : "text-ap-mist"
+                    lit ? "text-[#e8551f]" : "text-ap-mist"
                   } ${stars === n ? "motion-safe:animate-mira-pop" : ""}`}
                   fill="currentColor"
                 >

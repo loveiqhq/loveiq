@@ -2,8 +2,8 @@
 
 > Owner: Eman. The "I just ran a migration and want it gone" playbook.
 
-This is **not** the same as `vercel rollback` (which only swaps the application
-deployment). DB schema changes need their own reverse SQL or restore from PITR.
+This is **not** the same as a code rollback (`deploy.sh rollback` on the host, which only
+swaps the application image; `docs/runbooks/DISASTER_RECOVERY.md` §2). DB schema changes need their own reverse SQL or restore from PITR.
 
 ## Convention
 
@@ -20,7 +20,7 @@ Example: forward `20260521194442_v9_archetype_renames.sql` → rollback
 
 ```text
 Did the migration commit?
-├── No → Stop the supabase CLI / abort the GitHub Action. No rollback needed.
+├── No → Stop the `psql` run / abort the GitHub Action. No rollback needed.
 └── Yes
     ├── Pure data rewrite (UPDATE statements only)?
     │   └── Run the paired _down.sql. Verify row counts.
@@ -40,7 +40,8 @@ ls supabase/rollbacks/
 
 # 2. Dry-run by reading the SQL aloud. Confirm BEGIN/COMMIT is in place.
 
-# 3. Apply against the live DB.
+# 3. Apply against the live DB (over the SSM tunnel, as `postgres`, with a lock timeout:
+#    infra/db/README.md, "Migrations").
 psql "$DATABASE_URL" -f supabase/rollbacks/<timestamp>_<name>_down.sql
 
 # 4. Verify (run the migration's "WHERE" clauses as SELECT first).
@@ -96,8 +97,8 @@ explicitly in the forward migration's comment block: "ROLLBACK PATH: PITR restor
 
 ## Deploy ordering — migrations first, always
 
-Nothing applies migrations automatically. Not CI, not the Vercel build. They are pushed by
-hand (`supabase db push`), which means the order relative to a deploy is a decision someone
+Nothing applies migrations automatically. Not CI, not a deploy. They are applied by
+hand over the SSM tunnel (`infra/db/README.md`, "Migrations"), which means the order relative to a deploy is a decision someone
 makes, and getting it wrong fails **silently**.
 
 **Run migrations, confirm, then deploy the application.** Never the other way round.
@@ -141,12 +142,12 @@ Before running any forward migration on prod, confirm:
 ## Tested-against-prod-snapshot drill
 
 Before merging a high-risk migration (data rewrite or FK change), run it against a
-recent prod snapshot in a Supabase branch:
+recent prod snapshot in a throwaway RDS instance:
 
-1. Restore PITR to a branch as of "yesterday".
+1. Restore production point-in-time to a new instance as of "yesterday" (`infra/db/README.md`, "A new instance").
 2. Apply the forward migration. Capture row counts before and after.
 3. Apply the rollback. Confirm row counts return to step-1 values.
-4. Drop the branch. Attach the row-count diff to the PR description.
+4. Delete the instance. Attach the row-count diff to the PR description.
 
 This is the loop the V9 migration **should have** run before being marked
 "ready for staging." Future migrations of similar risk class must run it.

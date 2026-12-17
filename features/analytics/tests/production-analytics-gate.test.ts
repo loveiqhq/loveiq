@@ -102,13 +102,14 @@ describe("production analytics gate", () => {
     });
   });
 
-  it("leaves CookieYes and PostHog running on every environment", () => {
-    // CookieYes must stay: its consent cookie is what gates the FIRST-party
-    // durable writes in persistAnalyticsEvent, so dropping it off production
-    // would silently stop the funnel tables staging QA reads.
-    const cookieYesAt = layout.indexOf("cdn-cookieyes.com");
-    expect(cookieYesAt).toBeGreaterThan(-1);
-    expect(layout.slice(0, cookieYesAt)).not.toContain("productionAnalyticsEnabled &&");
+  it("keeps the cookie banner and PostHog on every environment", () => {
+    // The banner must stay everywhere: staging QA answers it like a visitor, and the
+    // consent cookie it sets is what our own event code reads there too. CookieYes is
+    // gone (4 Dec 2026): our banner replaced it.
+    expect(layout).not.toContain("cdn-cookieyes.com");
+    const bannerLine = layout.split("\n").find((line) => line.includes("<ConsentBanner ")) ?? "";
+    expect(bannerLine, "the banner must be mounted in the root layout").not.toBe("");
+    expect(bannerLine).not.toContain("productionAnalyticsEnabled");
 
     // PostHog is labelled, not excluded — it is the only replay/error trail
     // staging and local dev have.

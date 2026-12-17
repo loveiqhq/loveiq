@@ -44,6 +44,7 @@ import { fmt } from "@features/admin/server/ap/format";
 import {
   buildLanding,
   HERO_VIDEO_SEEN_FROM,
+  HERO_VIDEO_TAP_FROM,
   LANDING_TESTS,
 } from "@features/admin/server/ap/landing";
 import {
@@ -325,7 +326,7 @@ describe("the headline tiles", () => {
 });
 
 describe("the pay-to-start section", () => {
-  /** One pay-to-start funnel as the Pay to start page reads it, with its Step by step steps. */
+  /** One pay-to-start funnel as payToStartFor reads it, with its steps. */
   const funnel = (key: "full" | "pre", price: string, steps: number[]): PtsFunnel => {
     const [visits, checkout, paid, finished, paidFinished, paidStarted] = steps as [
       number,
@@ -367,15 +368,15 @@ describe("the pay-to-start section", () => {
     notes: ["4 visits to the pay-to-start pages came before the two pages were counted apart."],
   };
 
-  it("draws each pay-to-start page with the Pay to start page's own step figures", () => {
+  it("draws each pay-to-start page step by step, as history (retired 27 Nov 2026)", () => {
     screenData.payload = buildLanding({ ...heroInput(), pts });
     render(createElement(ApLanding));
     const section = document.getElementById("pay-first")!;
     expect(
-      within(section).getByRole("heading", { name: "Pay-to-start landing pages" })
+      within(section).getByRole("heading", { name: "Pay to start (retired 27 Nov 2026)" })
     ).toBeTruthy();
     expect(section.textContent).toContain(
-      "Landing pages with the price shown before the survey. The visitor pays first, then takes the survey. The same figures as the Pay to start page, step by step."
+      "Two landing pages that showed the price before the survey: the visitor paid first, then took the survey. Switched off on 27 Nov 2026, so these are the range's days up to then."
     );
     const table = within(section).getByRole("table");
     expect(
@@ -419,7 +420,7 @@ describe("the pay-to-start section", () => {
         h.textContent !== "Saw the price"
       );
     expect(section.textContent).toContain(
-      "Saw the price: the price is on screen from the first moment on every device"
+      "Saw the price: the price was on screen from the first moment on every device"
     );
     // The board's note: what the two new columns count, from the stamp's first day.
     expect(section.textContent).toContain(
@@ -428,7 +429,7 @@ describe("the pay-to-start section", () => {
     expect(section.textContent).toContain(pts.notes[0]);
     // `relative`: the cells' sr-only words stay in the box, or they widen the page on a phone.
     expect(
-      within(section).getByRole("region", { name: "Pay-to-start landing pages, scrolls sideways" })
+      within(section).getByRole("region", { name: "Pay to start's pages, scrolls sideways" })
     ).toHaveClass("overflow-x-auto", "relative");
   });
 
@@ -458,8 +459,9 @@ describe("an info icon on every figure", () => {
     render(createElement(ApLanding));
     const icons = screen.getAllByRole("button", { name: /^About / });
     // Six tiles, the tests table's eight figures, the engagement table's seven, the hero
-    // video's eight steps …and the three section titles.
-    expect(icons).toHaveLength(6 + 8 + 7 + 8 + 3);
+    // video's eight steps …and the four section titles (the cookie banner's since 4 Dec 2026:
+    // its figures start that day, so this October week shows none).
+    expect(icons).toHaveLength(6 + 8 + 7 + 8 + 4);
     for (const i of icons) expect(i.getAttribute("title")).not.toBe("Not defined yet.");
     const tests = screen.getByRole("table", { name: "Landing tests and variants" });
     for (const h of within(tests).getAllByRole("columnheader").slice(2))
@@ -490,8 +492,9 @@ describe("an info icon on every figure", () => {
 
   it("says for every landing field whether it is a share, an average or a median, and per what", () => {
     const keys = Object.keys(FIELDS).filter((k) => k.startsWith("landing."));
-    // 27, and the hero video's block and its eight steps (29 Oct 2026).
-    expect(keys).toHaveLength(36);
+    // 27, the hero video's block and its eight steps (29 Oct 2026), and the cookie banner's
+    // section and its ten figures (4 Dec 2026: seven answers, then who saw it, answered, accepted).
+    expect(keys).toHaveLength(47);
     for (const k of keys) {
       expect(FIELDS[k]!.stat, k).toMatch(/^(Share|Average|Median|Count)$/);
       expect(FIELDS[k]!.per, k).toMatch(/^per /);
@@ -559,11 +562,11 @@ describe("the hero video block", () => {
     expect(video.table.rows[2]).toEqual({ label: "Started", values: [8, 8 / 364] });
   });
 
-  it("says under it that Tapped play isn't recorded yet, and points to Started", () => {
+  it("says under it from when Tapped play is recorded, and points to Started", () => {
     screenData.payload = heroWeek();
     render(createElement(ApLanding));
     expect(document.getElementById("hero-video")!.textContent).toContain(
-      "Tapped play is recorded only since its release, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it."
+      `Tapped play is recorded from ${rangeLabel(HERO_VIDEO_TAP_FROM, HERO_VIDEO_TAP_FROM)}, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it.`
     );
   });
 });
@@ -595,15 +598,16 @@ describe("the hero video's info cards", () => {
       );
       expect(f.query.text, k).toContain("match(toString(properties.$current_url), '[?&]variant=')");
       expect(f.query.text, k).toContain("$session_id IN :team_visits");
-      // The video page's hero alone, as the block reads it (#6's version B, #10's version A).
+      // The video page's hero alone, as the block reads it (#6's version B; A of #10 and #12).
       expect(f.query.text, k).toContain("properties.landing_variant IN ('white_video', 'video')");
     }
   });
 
   it("say Tapped play reads 0 before its release, Started being the closest earlier measure", () => {
     const tapped = FIELDS["landing.video-tapped"]!.caveat!;
-    expect(tapped).toMatch(
-      /recorded only since the release that added it, so a range before then reads 0/
+    // Hand-written in the card: the same day the code counts taps from.
+    expect(tapped).toContain(
+      `Recorded from ${rangeLabel(HERO_VIDEO_TAP_FROM, HERO_VIDEO_TAP_FROM)}, the release that added it, so a range before then reads 0`
     );
     expect(tapped).toMatch(/Until then Started is the closest measure/);
     expect(FIELDS["landing.video-started"]!.related).toContain("landing.video-tapped");
@@ -614,7 +618,9 @@ describe("the hero video's info cards", () => {
     expect(failed.good).toBe("down");
     for (const reason of ["media-error-N", "paused-before-playing", "timeout", "abandoned"])
       expect(failed.caveat).toContain(reason);
-    expect(failed.caveat).toMatch(/abandoned is new/);
+    expect(failed.caveat).toContain(
+      `abandoned is recorded from ${rangeLabel(HERO_VIDEO_TAP_FROM, HERO_VIDEO_TAP_FROM)}`
+    );
     // The muted loop's errors were no tap's: left out.
     expect(failed.query.text).toContain("properties.video = 'full'");
   });

@@ -84,6 +84,8 @@ QUESTIONS.push(
   scale("01003", "Filler three."),
   ...Array.from({ length: 8 }, (_, i) => scale(`9000${i + 1}`, `Filler ${i + 4}.`)),
   scale("01005", "I want more variety."),
+  // Question 31 of 62, where the premium survey upsell opens (Mark's card, 9 Dec 2026).
+  scale("11001", "Which power dynamic most naturally turns you on?"),
   scale("11003", "During sex, I focus more on the other person's pleasure."),
   single("16005", "Which of these best describes where your sexuality feels right now?", [
     "Pausing",
@@ -169,6 +171,7 @@ describe("the sheets between questions", () => {
   it("lays the test's questions out where the placements need them", () => {
     expect(at("02004")).toBeGreaterThanOrEqual(0);
     expect(at("01005")).toBeGreaterThanOrEqual(10);
+    expect(at("11001")).toBe(at("11003") - 1);
     expect(ORDER[ORDER.length - 4]!.qId).toBe("90010");
   });
 
@@ -426,17 +429,20 @@ describe("the sheets between questions", () => {
   it("the map: three left; Previous stays on the question, Next carries on", async () => {
     const index = ORDER.length - 4;
     onQuestion(index);
-    engine();
+    // It runs only while Choose your price does (see "the sheets while Choose your price runs").
+    engine(SURVEY_SHEET_IDS, false, "reveal", true);
     fireEvent.click(next());
     const map = dialog(/Only 3 questions left/);
     expect(map).toBeInTheDocument();
     expect(map).toHaveTextContent("17 Chapters");
-    // Mark's board: the line breaks after "your Light Report".
-    expect(map).toHaveTextContent(
-      /your Light Report\s*also opening part of each featured chapter\./
-    );
-    // Bigger from 640px (Mark's review, 12 Nov): 0.7872 on a phone, 1.2 on a desktop.
-    expect(map!.querySelector("[data-report-map]")!.className).toMatch(/sm:\[zoom:1\.2\]/);
+    // Bigger from 640px (Mark's review, 12 Nov), fitted to the window there so the screen does
+    // not scroll (Mark, 9 Dec): 0.7872 on a phone, --map-zoom (at most 1.2) on a desktop.
+    const zoomed = map!.querySelector("[data-report-map]")!;
+    expect(zoomed.className).toMatch(/sm:\[--map-s:var\(--map-zoom,1\.2\)\]/);
+    // On a phone it sits in the 169px slot of Hana's board (11 Dec 2026), as her board's legend
+    // beside it does at 390px.
+    expect(zoomed.parentElement!.className).toMatch(/(^| )w-\[169px\]( |$)/);
+    expect(zoomed.parentElement!.className).toMatch(/(^| )sm:w-auto( |$)/);
     await settle();
     const previous = screen
       .getAllByRole("button", { name: /previous/i })
@@ -452,18 +458,12 @@ describe("the sheets between questions", () => {
   });
 });
 
-// Mark's write-up of his 50/50 (16 Nov, the round-2 thread): every reader meets all six
-// sheets. The half that meets today's EUR 1.99 page, which shows no archetype, gets his
-// versions of the halfway sheet and the report map with the Core Archetype in the EUR 1.99
-// (Variant A); the new page's half keeps them as they were (Variant B). The half comes from the
-// run's session id, the one the report's server reads for the gate.
-describe("the sheets in Mark's 50/50 of the new EUR 1.99 page", () => {
-  const REASONS = [
-    "Feel more confident in bed",
-    "Ask for what you want, without shame",
-    "Bring your desire back when it fades",
-  ];
-
+// Mark's write-up of his 50/50 (16 Nov, the round-2 thread): the half that meets today's EUR 1.99
+// page, which shows no archetype, gets his version of the halfway sheet with the Core Archetype
+// in the EUR 1.99 (Variant A); the new page's half keeps it as it was (Variant B). The half comes
+// from the run's session id, the one the report's server reads for the gate. (The halfway sheet
+// is out of the survey since 26 Nov; a staging preview that names it still shows it.)
+describe("the halfway sheet in Mark's 50/50 of the new EUR 1.99 page", () => {
   it("today's page's half: the halfway sheet sells the Core Archetype for €1.99", () => {
     onQuestion(at("11003"));
     engine(SURVEY_SHEET_IDS, false, "control");
@@ -496,70 +496,270 @@ describe("the sheets in Mark's 50/50 of the new EUR 1.99 page", () => {
     expect(sheet).toHaveTextContent("Unlock your Light Report for €1.99");
     expect(sheet.querySelectorAll("[data-halfway-step]")).toHaveLength(3);
   });
+});
 
-  it("today's page's half: the map puts the Core Archetype in the €1.99, with three reasons", () => {
-    onQuestion(ORDER.length - 4);
-    engine(SURVEY_SHEET_IDS, false, "control");
-    fireEvent.click(next());
+/** The next run on the same page: nothing it has seen or answered carries over. */
+const freshRun = () => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+};
 
-    const map = dialog(/Only 3 questions left/)!;
-    const core = map.querySelector('[data-map-row-id="core_archetype"]');
-    expect(core).toHaveAttribute("data-map-row", "priced");
-    expect(core).toHaveTextContent("€1.99");
-    expect(map.querySelectorAll('[data-map-row="free"]')).toHaveLength(0);
-    expect(within(map).queryByText("Free")).not.toBeInTheDocument();
-    expect(map).not.toHaveTextContent("for free");
-    expect(map).not.toHaveTextContent("your Light Report");
-    expect(map).toHaveTextContent("Unlock your Core Archetype, and part of each featured chapter.");
-    for (const reason of REASONS) expect(map).toHaveTextContent(reason);
+// Fatih, 24 Nov 2026: in the price test that replaced the 50/50, the half that chooses its price
+// meets no sheet that tells what EUR 1.99 opens; in the picker test (Marcus, 7 Dec 2026) both
+// halves choose, so neither half meets the halfway sheet. Mark's "How to read your report"
+// (#all-loveiq, 8 Dec 2026) replaces the map that showed a price: it tells the reader they choose
+// their price, so both halves meet it, and it names no amount.
+describe("the sheets while Choose your price runs", () => {
+  it("no halfway sheet after 11003, in either half", () => {
+    for (const arm of ["reveal", "control"] as const) {
+      onQuestion(at("11003"));
+      engine(SURVEY_SHEET_IDS, false, arm, true);
+      fireEvent.click(next());
+      expect(dialog(/You’re already halfway/)).toBeNull();
+      expect(heading(at("11003") + 1)).toBeInTheDocument();
+      freshRun();
+    }
   });
 
-  it("the new page's half: the Core Archetype free on the map, the Light Report at €1.99", () => {
-    onQuestion(ORDER.length - 4);
-    engine(SURVEY_SHEET_IDS, false, "reveal");
-    fireEvent.click(next());
+  it("both halves meet Mark's How to read your report at three left, with no amount on it", () => {
+    for (const arm of ["reveal", "control"] as const) {
+      onQuestion(ORDER.length - 4);
+      engine(SURVEY_SHEET_IDS, false, arm, true);
+      fireEvent.click(next());
 
-    const map = dialog(/Only 3 questions left/)!;
-    expect(map.querySelector('[data-map-row-id="core_archetype"]')).toHaveAttribute(
-      "data-map-row",
-      "free"
-    );
-    expect(map).toHaveTextContent("Read your Core Archetype for free.");
-    for (const reason of REASONS) expect(map).not.toHaveTextContent(reason);
+      const map = dialog(/Only 3 questions left/)!;
+      expect(map).toHaveTextContent("This is waiting:");
+      // Mark: "replace the current one that shows a price": no amount and no Free pill.
+      expect(map.textContent).not.toMatch(/€|\d[.,]\d\d/);
+      expect(within(map).queryByText("Free")).not.toBeInTheDocument();
+      // The Light Report's four chapters carry the price tag, the Core Archetype among them.
+      const tags = within(map).getAllByRole("img", { name: "Choose your price" });
+      expect(
+        tags.map((tag) => tag.closest("[data-map-row-id]")?.getAttribute("data-map-row-id"))
+      ).toEqual(["introduction", "what_shaped_this_report", "top_archetypes", "core_archetype"]);
+      expect(within(map).getByText("You choose the price")).toBeInTheDocument();
+      expect(map).toHaveTextContent(
+        "Unlock your Light Report for what feels fair to you, even for free. It also opens part of each featured chapter."
+      );
+      expect(map).toHaveTextContent("The full report unlocks all chapters.");
+      // A screen reader hears what each badge and lock means, in the words of Hana's board (11
+      // Dec), and the keyboard can reach the scrolling area.
+      expect(
+        within(map).getAllByRole("img", { name: "Partly opens with your price" })
+      ).toHaveLength(4);
+      expect(within(map).getAllByRole("img", { name: "Locked" })).toHaveLength(11);
+      expect(within(map).getByRole("region")).toHaveAttribute("tabindex", "0");
+      freshRun();
+    }
+  });
+
+  it("never shows the map to a reader who paid before the survey", () => {
+    onQuestion(ORDER.length - 4);
+    engine(SURVEY_SHEET_IDS, true, "reveal", true);
+    fireEvent.click(next());
+    expect(dialog(/Only 3 questions left/)).toBeNull();
+    expect(heading(ORDER.length - 3)).toBeInTheDocument();
+  });
+
+  it("keeps every other sheet for both halves", () => {
+    for (const arm of ["reveal", "control"] as const) {
+      onQuestion(at("02004"));
+      engine(SURVEY_SHEET_IDS, false, arm, true);
+      fireEvent.click(next());
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      // Each half's own run: a sheet seen is remembered for the run.
+      freshRun();
+    }
   });
 });
 
-// Fatih, 24 Nov 2026: in the price test that replaced the 50/50, the half that chooses its price
-// meets neither sheet that tells what EUR 1.99 opens: nothing in them is true of its page.
-describe("the sheets in the EUR 1.99 page's price test", () => {
-  it("the half that chooses its price: no halfway sheet after 11003", () => {
-    onQuestion(at("11003"));
-    engine(SURVEY_SHEET_IDS, false, "reveal", true);
+// With Choose your price off every reader meets the fixed EUR 1.99 page, where nothing on Mark's
+// map is true: it stays closed, whatever its switch or a staging preview says.
+describe("the map without Choose your price", () => {
+  it("stays closed at three left in either half, and Next moves on", () => {
+    for (const arm of ["reveal", "control"] as const) {
+      onQuestion(ORDER.length - 4);
+      engine(SURVEY_SHEET_IDS, false, arm, false);
+      fireEvent.click(next());
+      expect(dialog(/Only 3 questions left/)).toBeNull();
+      expect(heading(ORDER.length - 3)).toBeInTheDocument();
+      expect(analytics.shown).not.toHaveBeenCalled();
+      freshRun();
+    }
+  });
+});
+
+// Mark's card "Upsell Survey Instruments" (9 Dec 2026): a fake door after question 31. Standard
+// is picked; Next carries on to the next question whichever is picked, and says which (premium
+// is the sheet's click-through on AP). Previous and Esc go back to the question, as the map's do.
+describe("the premium survey upsell", () => {
+  const UPSELL = { sheet: "upsell", question_id: "11001" };
+  const PREMIUM = { name: "Upgrade to premium survey €1.99" };
+  const STANDARD = { name: "Continue with standard Free" };
+  const upsell = () => dialog("Want a deeper survey and a more complete report?");
+  const inUpsell = () => within(upsell()!);
+  const press = (name: string | RegExp) =>
+    fireEvent.click(inUpsell().getByRole("button", { name }));
+  const PAUSED = { name: "You’ve paused the test" };
+  const openIt = () => {
+    onQuestion(at("11001"));
+    engine();
     fireEvent.click(next());
-    expect(dialog(/You’re already halfway/)).toBeNull();
-    expect(heading(at("11003") + 1)).toBeInTheDocument();
+  };
+
+  it("opens after 11001, a full screen with the question's own top row and count, standard picked", () => {
+    openIt();
+
+    expect(upsell()).toBeInTheDocument();
+    expect(analytics.shown).toHaveBeenCalledWith(UPSELL);
+    expect(inUpsell().getByRole("radio", STANDARD)).toBeChecked();
+    expect(inUpsell().getByRole("radio", PREMIUM)).not.toBeChecked();
+    expect(inUpsell().getByText(`${at("11001") + 1}/${ORDER.length}`)).toBeInTheDocument();
+    expect(inUpsell().getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(inUpsell().getByRole("button", { name: /^Auto-advance$/ })).toBeInTheDocument();
+    expect(heading(at("11001") + 1)).not.toBeInTheDocument();
   });
 
-  it("the half that chooses its price: no map at three left", () => {
-    onQuestion(ORDER.length - 4);
-    engine(SURVEY_SHEET_IDS, false, "reveal", true);
-    fireEvent.click(next());
-    expect(dialog(/Only 3 questions left/)).toBeNull();
-  });
+  it("premium, then Next: one click-through, and on to the next question", async () => {
+    openIt();
+    await settle();
+    fireEvent.click(inUpsell().getByRole("radio", PREMIUM));
+    press(/^next$/i);
+    await gone();
 
-  it("today's page's half keeps both, in their EUR 1.99 words", () => {
-    onQuestion(at("11003"));
-    engine(SURVEY_SHEET_IDS, false, "control", true);
-    fireEvent.click(next());
-    expect(dialog(/You’re already halfway/)).toHaveTextContent(
-      "Unlock your Core Archetype for €1.99"
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledTimes(1);
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "keep_going", ticked: true })
     );
   });
 
-  it("keeps every other sheet for the half that chooses", () => {
-    onQuestion(at("02004"));
-    engine(SURVEY_SHEET_IDS, false, "reveal", true);
+  it("standard, then Next: on to the next question, no click-through", async () => {
+    openIt();
+    await settle();
+    press(/^next$/i);
+    await gone();
+
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "keep_going", ticked: false })
+    );
+  });
+
+  it("Previous goes back to the question with no click-through, premium picked or not; Next then moves on", async () => {
+    openIt();
+    await settle();
+    fireEvent.click(inUpsell().getByRole("radio", PREMIUM));
+    press(/^previous$/i);
+    await gone();
+
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001"))).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "previous" })
+    );
+    expect(analytics.closed.mock.calls[0]![1]).not.toHaveProperty("ticked");
+    // Seen once this run: Next goes straight on.
     fireEvent.click(next());
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.shown).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc goes back to the question, as Previous does", async () => {
+    openIt();
+    fireEvent.keyDown(window, { key: "Escape" });
+    // It fades on the key, then fades away as the question comes back.
+    await waitFor(() => expect(upsell()).not.toBeInTheDocument());
+
+    expect(heading(at("11001"))).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "previous" })
+    );
+  });
+
+  // A reader who leaves from the Pause dialog must count as one who left with it open (AP's
+  // bounce), so Pause never closes the screen: the dialog opens over it.
+  it("Pause opens the pause dialog over it and closes nothing; Continue and Esc come back to it", async () => {
+    const user = userEvent.setup();
+    openIt();
+    await settle();
+    const pause = inUpsell().getByRole("button", { name: "Pause" });
+    await user.click(pause);
+
+    expect(await screen.findByRole("dialog", PAUSED)).toBeInTheDocument();
+    const root = document.querySelector('[data-survey-sheet="upsell"]')!;
+    expect(root).toHaveAttribute("inert");
+    await user.click(screen.getByRole("button", { name: /Continue where I left off/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog", PAUSED)).not.toBeInTheDocument());
+    expect(root).not.toHaveAttribute("inert");
+    expect(upsell()).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(pause));
+
+    // Esc answers the dialog on top (Continue), never the screen under it.
+    await user.click(pause);
+    expect(await screen.findByRole("dialog", PAUSED)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", PAUSED)).not.toBeInTheDocument());
+    await gone();
+    expect(upsell()).toBeInTheDocument();
+    expect(analytics.closed).not.toHaveBeenCalled();
+    // Still its one press: Next carries on.
+    press(/^next$/i);
+    await gone();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+  });
+
+  it("ignores a double tap on Next: the second neither moves on nor picks premium", () => {
+    openIt();
+    // The second tap lands on what is under the thumb: the screen's Next, or the premium card.
+    fireEvent.click(inUpsell().getByRole("radio", PREMIUM));
+    press(/^next$/i);
+
+    expect(upsell()).toBeInTheDocument();
+    expect(inUpsell().getByRole("radio", STANDARD)).toBeChecked();
+    expect(analytics.closed).not.toHaveBeenCalled();
+  });
+
+  it("never opens for a reader who paid before the survey, or with its switch off", () => {
+    onQuestion(at("11001"));
+    engine(SURVEY_SHEET_IDS, true);
+    fireEvent.click(next());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    freshRun();
+
+    onQuestion(at("11001"));
+    engine(SURVEY_SHEET_IDS.filter((id) => id !== "upsell"));
+    fireEvent.click(next());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.shown).not.toHaveBeenCalled();
+  });
+
+  it("opens once per run, also after a reload, and again after a jump in the staging menu", () => {
+    onQuestion(at("11001"));
+    const first = engine();
+    fireEvent.click(next());
+    expect(upsell()).toBeInTheDocument();
+    first.unmount();
+
+    engine();
+    fireEvent.click(next());
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Jump to question"), {
+      target: { value: String(at("11001")) },
+    });
+    fireEvent.click(next());
+    expect(upsell()).toBeInTheDocument();
+    expect(analytics.shown).toHaveBeenCalledTimes(2);
   });
 });

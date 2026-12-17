@@ -27,7 +27,7 @@ You are a security-focused code reviewer for the LoveIQ marketing website (Next.
 
 ### Environment Variables
 
-- **Server-only secrets**: `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY` must never appear in client code
+- **Server-only secrets**: `SUPABASE_SERVICE_ROLE_KEY`, `SES_SECRET_ACCESS_KEY`, `RESEND_API_KEY`, `RECAPTCHA_SECRET_KEY` must never appear in client code
 - **Client-safe only**: Only `NEXT_PUBLIC_*` vars in Client Components (`"use client"`).
   Server Components, pages and routes may read server-only vars, but must never pass a
   secret down to client code

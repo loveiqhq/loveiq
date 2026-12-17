@@ -4,6 +4,7 @@
  * needed to count it (the chat itself still needs the person's own sign-in).
  */
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { readToken } from "@features/mira/server/nudges";
 import { logMiraEvent } from "@features/mira/server/store";
@@ -13,7 +14,7 @@ import logger from "@shared/observability/logger";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   const home = new URL("/mira", url.origin);
   const limit = await checkRateLimit(getClientIp(request), {
     bucket: "mira-nudge-open",

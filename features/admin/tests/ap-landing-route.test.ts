@@ -22,10 +22,11 @@ const mockHogql = vi.fn();
 vi.mock("@features/ux-review/server/review", () => ({
   hogqlTable: (...args: unknown[]) => mockHogql(...args),
 }));
-// Pay to start's figures are its own page's, tested with its route: none here.
+// Pay to start's figures are tested with its own reader: here, only whether the page asks.
+const mockPayToStartFor = vi.fn(async () => null);
 vi.mock("@features/admin/server/ap/pay-to-start", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@features/admin/server/ap/pay-to-start")>()),
-  payToStartFor: vi.fn(async () => null),
+  payToStartFor: () => mockPayToStartFor(),
 }));
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -133,5 +134,87 @@ describe("GET /api/admin/ap/landing, the hero video", () => {
       error: "PostHog could not be read just now. Try again in a minute.",
     });
     expect(body.tiles).toHaveLength(6);
+  });
+});
+
+describe("GET /api/admin/ap/landing, pay to start (retired 27 Nov 2026)", () => {
+  it("reads it for a range reaching back to its last day, and not at all after it", async () => {
+    // Ranges before the cookie banner's first day: PostHog's answers are cached by query, and
+    // the banner's test below reads its own.
+    await get("2026-11-27", "2026-11-30");
+    expect(mockPayToStartFor).toHaveBeenCalledTimes(1);
+    mockPayToStartFor.mockClear();
+    const after = await get("2026-11-28", "2026-11-30");
+    expect(mockPayToStartFor).not.toHaveBeenCalled();
+    // No section rather than a retired funnel at zero.
+    expect(after).not.toHaveProperty("payFirst");
+    expect(after.tiles).toHaveLength(6);
+  });
+});
+
+describe("GET /api/admin/ap/landing, the cookie banner", () => {
+  /** The days each read of the banner's answers asked for. */
+  const cookieReads = () =>
+    mockSupabaseFetch.mock.calls
+      .filter(([path]) => path === "/rest/v1/rpc/ap_cookie_consent")
+      .map(([, init]) => JSON.parse((init as { body: string }).body) as unknown);
+
+  it("reads loveiq.org's answers over the range's days from 4 Dec 2026", async () => {
+    const base = mockSupabaseFetch.getMockImplementation()!;
+    mockSupabaseFetch.mockImplementation(async (path: string, init?: unknown) =>
+      path === "/rest/v1/rpc/ap_cookie_consent"
+        ? json([
+            {
+              day: "2026-12-04",
+              site: "loveiq.org",
+              first: 4,
+              changes: 1,
+              acceptAll: 3,
+              rejectAll: 1,
+              custom: 0,
+              analytics: 3,
+              advertisement: 3,
+            },
+            {
+              day: "2026-12-04",
+              site: "novutalent.com",
+              first: 9,
+              changes: 0,
+              acceptAll: 9,
+              rejectAll: 0,
+              custom: 0,
+              analytics: 9,
+              advertisement: 9,
+            },
+          ])
+        : base(path, init)
+    );
+    mockHogql.mockImplementation(async (q: string) =>
+      q.includes("consent_banner_shown") ? answer([["2026-12-04", 10, 6, 4]]) : answer([])
+    );
+    const body = await get("2026-12-01", "2026-12-04");
+    expect(cookieReads()).toEqual([{ p_from: "2026-12-04", p_to: "2026-12-04" }]);
+    expect(body.cookieBanner.stats.map((s) => s.value)).toEqual([4, 0.75, 0.25, 0, 0.75, 0.75, 1]);
+    // Who saw the banner (PostHog), on the live site, the team left out.
+    expect(body.cookieBanner.reach.map((s) => s.value)).toEqual([10, 0.6, 0.4]);
+    const reachQuery = mockHogql.mock.calls
+      .map(([q]) => q as string)
+      .find((q) => q.includes("consent_banner_shown"))!;
+    expect(reachQuery).toContain("properties.$host = 'www.loveiq.org'");
+    expect(reachQuery).toContain(TEAM_VISIT);
+  });
+
+  it("reads nothing for a range before 4 Dec 2026, and keeps the page when the answers can't be read", async () => {
+    const before = await get("2026-11-01", "2026-11-30");
+    expect(cookieReads()).toEqual([]);
+    expect(before.cookieBanner.days).toBeNull();
+    // The function answers 404 here (beforeEach): the section says so, and the page stays.
+    const failed = await get("2026-12-01", "2026-12-04");
+    expect(cookieReads()).toHaveLength(1);
+    expect(failed.cookieBanner).toMatchObject({
+      read: false,
+      days: { from: "2026-12-04", to: "2026-12-04" },
+    });
+    expect(failed.tiles).toHaveLength(6);
   });
 });

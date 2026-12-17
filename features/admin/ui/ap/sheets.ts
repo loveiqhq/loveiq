@@ -5,33 +5,45 @@
  * (features/survey/surveySheets.ts), so the page follows the live survey when they move.
  */
 import { rangeLabel } from "@features/admin/server/ap/filters";
+import type { SheetFigures } from "@features/admin/server/ap/posthog";
 import {
   AP_SHEET_IDS,
   MISS_OUT_SHEET,
   SHEET_FIRST_DAYS,
+  SHEET_LAST_DAYS,
   type ApSheetId,
-  type SheetFigures,
-} from "@features/admin/server/ap/posthog";
+} from "@features/admin/server/ap/sheet-days";
 import type { QuestionRow } from "@features/admin/server/ap/survey";
+import type { SurveyPayload } from "@features/admin/server/ap/survey-page";
 import { SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
-import { placementFor, SURVEY_SHEETS } from "@features/survey/surveySheets";
+import { isRetiredSheet, placementFor, SURVEY_SHEETS } from "@features/survey/surveySheets";
 import { OPT_IN_QID } from "@features/survey/ui/questionOrder";
 
 import type { SurveyOrder } from "./surveyOrders";
 
 /**
- * Mark's names for the six sheets, numbered in his order (his boxes 1 to 6, the survey's own
- * order), then the opt-in's miss-out sheet as 7 (Eman, 25 Nov 2026). Two have something to tap,
- * so a conversion: the State of Desire sheet's "Email me a 5€ off code" box and the miss-out
+ * Mark's names for the sheets, numbered in his order (his boxes 1 to 6, the survey's own order;
+ * the premium survey upsell, 7, from his card of 9 Dec 2026), then the opt-in's miss-out sheet as
+ * 8 (Eman, 25 Nov 2026). Three have something to tap, so a conversion: the State of Desire sheet's
+ * "Email me a 5€ off code" box, the upsell's premium survey picked when Next was pressed (its
+ * click-through, Mark: "track the clicks as a click through on the Sheets") and the miss-out
  * sheet's "Yes, I want to keep learning".
+ *
+ * `ownRate`: its conversion is read on its own row and stays out of the Conversion tile. The
+ * upsell's pick is a fake door's, not an ask like the other two, so pooling it with them would
+ * blur the tile.
  */
-export const SHEET_NAMES: Record<ApSheetId, { name: string; kind: string; tap?: true }> = {
+export const SHEET_NAMES: Record<
+  ApSheetId,
+  { name: string; kind: string; tap?: true; ownRate?: true }
+> = {
   science: { name: "Science · responsive desire", kind: "Research note in a bottom sheet" },
   trustpilot: { name: "Trustpilot testimonial", kind: "One real review in a bottom sheet" },
   expert: { name: "Expert quote", kind: "A researcher’s view in a bottom sheet" },
   halfway: { name: "Halfway · profile filling in", kind: "Halfway reward" },
   desire: { name: "State of Desire report promo", kind: "Stats + promo", tap: true },
   reportMap: { name: "How to read your report", kind: "Report map" },
+  upsell: { name: "Premium survey upsell", kind: "Upgrade offer", tap: true, ownRate: true },
   [MISS_OUT_SHEET]: {
     name: "Opt-in · Sure you want to miss out?",
     kind: "Asks again after a No to the hints emails",
@@ -45,7 +57,7 @@ export const SHEET_NAMES: Record<ApSheetId, { name: string; kind: string; tap?: 
  */
 export const SHEET_BADGE_BG = "bg-[linear-gradient(135deg,#c2410c_0%,#8e3fa8_50%,#5b52d6_100%)]";
 
-/** A sheet's number, 1 to 7, as the page writes it. */
+/** A sheet's number, 1 to 8, as the page writes it. */
 export const sheetNumber = (id: ApSheetId) => AP_SHEET_IDS.indexOf(id) + 1;
 
 export interface SheetSpot {
@@ -69,11 +81,17 @@ export interface SheetSpot {
  * it, while it is the order's last question. Survey 2.0 asks the opt-in on its details page
  * (00010), its last screen, and opens the sheet there, on leaving the email: on that screen.
  */
-export function sheetSpots(rows: QuestionRow[], order: SurveyOrder = "survey"): SheetSpot[] {
+export function sheetSpots(
+  rows: QuestionRow[],
+  order: SurveyOrder = "survey",
+  /** Only these sheets (sheetsShown: those the range reaches). */
+  keep: (id: ApSheetId) => boolean = () => true
+): SheetSpot[] {
   const asked = rows.filter((r) => r.n > 0);
   const at = new Map(asked.map((r, i) => [r.id, i]));
   const spots: SheetSpot[] = [];
   SURVEY_SHEETS.forEach((def, k) => {
+    if (!keep(def.id)) return;
     const p = placementFor(def, order === "survey2" ? "survey2" : undefined);
     if (p.kind === "after") {
       const i = at.get(p.qId);
@@ -90,6 +108,7 @@ export function sheetSpots(rows: QuestionRow[], order: SurveyOrder = "survey"): 
     }
   });
   const last = asked.length - 1;
+  if (!keep(MISS_OUT_SHEET)) return spots;
   if (last >= 0 && asked[last]!.id === OPT_IN_QID)
     spots.push({
       id: MISS_OUT_SHEET,
@@ -119,16 +138,51 @@ export const sheetConversion = (f: SheetFigures | undefined) =>
 
 /**
  * The Conversion tile: every tap over everyone the sheets with something to tap opened for (the
- * State of Desire and miss-out sheets), with the taps.
+ * State of Desire and miss-out sheets), with the taps. Not the upsell's (`ownRate`): its row has it.
  */
 export function tapConversion(bySheet: Partial<Record<ApSheetId, SheetFigures>> | undefined): {
   rate: number | null;
   taps: number;
 } {
-  const tapped = AP_SHEET_IDS.filter((id) => SHEET_NAMES[id].tap).map((id) => bySheet?.[id]);
+  const tapped = AP_SHEET_IDS.filter((id) => SHEET_NAMES[id].tap && !SHEET_NAMES[id].ownRate).map(
+    (id) => bySheet?.[id]
+  );
   const saw = tapped.reduce((n, f) => n + (f?.saw ?? 0), 0);
   const taps = tapped.reduce((n, f) => n + (f?.ticked ?? 0), 0);
   return { rate: saw > 0 ? taps / saw : null, taps };
+}
+
+/**
+ * The last day a sheet that opens for nobody now opened (SHEET_LAST_DAYS); null while its switches
+ * show it (`on`: the sheets on now), or for one that still opens.
+ */
+function lastDay(id: ApSheetId, on: readonly ApSheetId[] | null): string | null {
+  return on?.includes(id) ? null : (SHEET_LAST_DAYS[id] ?? null);
+}
+
+/**
+ * The sheets the page draws for its range: those the range reaches, from each one's first day to
+ * its last, when it opens for nobody now. A sheet taken out (the halfway sheet) or shown to nobody
+ * while its own switch is on is drawn only in a range that reaches its days, never pinned in every
+ * one.
+ */
+export const sheetsShown =
+  (data: Pick<SurveyPayload, "sheets" | "range">) =>
+  (id: ApSheetId): boolean => {
+    const last = lastDay(id, data.sheets.on);
+    return data.range.to >= SHEET_FIRST_DAYS[id] && !(last !== null && data.range.from > last);
+  };
+
+/**
+ * What the Sheets table says under a sheet that doesn't open now: taken out (the halfway sheet),
+ * shown to nobody since its last day (its own switch on, as the report map's was from 9 Dec 2026
+ * until #973), or switched off.
+ */
+export function sheetStatus(id: ApSheetId, on: readonly ApSheetId[] | null): string | null {
+  const last = lastDay(id, on);
+  if (isRetiredSheet(id)) return `Taken out${last ? ` on ${rangeLabel(last, last)}` : ""}`;
+  if (last) return `Shown to nobody since ${rangeLabel(last, last)}`;
+  return on !== null && !on.includes(id) ? "Switched off now" : null;
 }
 
 /** "17 Nov 2026" when the range starts before the sheet's first day: its figures are from then. */

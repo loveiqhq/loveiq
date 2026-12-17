@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { inviteEmail } from "@features/invite/emails/invite";
 import { inviteBEmail } from "@features/invite/emails/invite-b";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
@@ -23,10 +23,10 @@ const schema = z.object({
   personalMessage: z.string().max(1500).optional(),
 });
 
-let _resend: Resend | null = null;
-function getResend(): Resend {
+let _resend: Mailer | null = null;
+function getResend(): Mailer {
   if (!_resend) {
-    _resend = new Resend(process.env.RESEND_API_KEY);
+    _resend = getMailer();
   }
   return _resend;
 }
@@ -106,12 +106,11 @@ export async function POST(request: Request) {
       ? inviteBEmail({ referrerName, ctaUrl, siteUrl, personalMessage, unsubscribeUrl })
       : inviteEmail({ referrerName, ctaUrl, siteUrl, variant, personalMessage, unsubscribeUrl });
 
-  // 6. Send email via Resend + track in DB (after response)
-  const resendKey = process.env.RESEND_API_KEY;
+  // 6. Send email + track in DB (after response)
   const supabaseUrl = supabaseRestUrl();
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!resendKey) {
+  if (!sesKeysSet()) {
     return NextResponse.json({ error: "Service unavailable." }, { status: 503 });
   }
 
@@ -129,14 +128,17 @@ export async function POST(request: Request) {
       try {
         const { error } = await Promise.race([
           getResend().emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: normalizedRecipient,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
             html: tpl.html,
             text: tpl.text,
             // Echoed back on every Resend webhook, which is how the A/B result is read.
-            tags: emailExperimentTags(experiment, variant),
+            tags: [
+              { name: "template", value: "invite" },
+              ...emailExperimentTags(experiment, variant),
+            ],
             headers: {
               "X-LoveIQ-Variant": variant,
               ...(unsubscribeUrl && {
@@ -146,7 +148,7 @@ export async function POST(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {

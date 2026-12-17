@@ -141,7 +141,7 @@
 | Task                   | Files                                          |
 | ---------------------- | ---------------------------------------------- |
 | About page composition | `features/about/ui/AboutPage.tsx`              |
-| About navigation       | `features/about/ui/AboutNavSection.tsx`        |
+| About navigation       | `features/landing/ui/white/WNavSection.tsx`    |
 | About hero             | `features/about/ui/HeroSection.tsx`            |
 | Challenge & Vision     | `features/about/ui/ChallengeVisionSection.tsx` |
 | Solution               | `features/about/ui/SolutionSection.tsx`        |
@@ -163,6 +163,20 @@
 | ----------------------------- | ------------------------------------------------------------------ |
 | Admin sign-in (team password) | `app/api/admin/login/route.ts`, `features/admin/server/sign-in.ts` |
 | Invite email template         | `features/invite/emails/invite.ts`                                 |
+
+## Newsletter
+
+| Task                                                            | Files                                                                                                                                                                                                         |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The six emails' words                                           | `features/newsletter/emails/series.ts`                                                                                                                                                                        |
+| Their design blocks (Mark's component library)                  | `features/newsletter/emails/kit.ts`                                                                                                                                                                           |
+| The emails' order, switches, stage tags and backlog batch sizes | `features/newsletter/logic/catalog.ts`                                                                                                                                                                        |
+| When each email goes (Tuesdays, in the reader's own time zone)  | `features/newsletter/logic/schedule.ts`, `features/newsletter/logic/time-zone.ts`                                                                                                                             |
+| The job: enrol, then send                                       | `app/api/cron/newsletter/route.ts`, `features/newsletter/server/run.ts`                                                                                                                                       |
+| The preferences page (topics, pause, unsubscribe, undo)         | `app/email-preferences/page.tsx`, `features/newsletter/ui/EmailPreferences.tsx`, `app/api/email-preferences/route.ts`, `app/api/email-preferences/open/route.ts`, `features/newsletter/server/preferences.ts` |
+| Link tags, and the main and other click counts                  | `features/newsletter/logic/links.ts`, `shared/emails/events.ts`                                                                                                                                               |
+| Tables, switches and AP-Analytics' numbers                      | `supabase/migrations/20261204150000_newsletter.sql`                                                                                                                                                           |
+| Rules, and the checklist before a switch goes on                | `features/newsletter/AGENT_README.md`                                                                                                                                                                         |
 
 ## Glossary
 
@@ -258,19 +272,19 @@
 
 ## CI/CD & Infrastructure
 
-| Task                                      | Files                                                           |
-| ----------------------------------------- | --------------------------------------------------------------- |
-| CI pipeline (build + lint + test)         | `.github/workflows/ci.yml`                                      |
-| Security scanning                         | `.github/workflows/security.yml`                                |
-| CodeQL analysis                           | `.github/workflows/codeql.yml`                                  |
-| Health monitoring                         | `.github/workflows/health-monitor.yml`                          |
-| Lighthouse CI                             | `.github/workflows/lighthouse.yml`                              |
-| Load testing                              | `.github/workflows/load-test.yml`                               |
-| Release workflow                          | `.github/workflows/release.yml`                                 |
-| Documentation truth validation            | `.github/workflows/docs-truth.yml`                              |
-| Commit Slack notifications                | `.github/workflows/slack-commits.yml`                           |
-| Visual regression testing                 | `.github/workflows/visual-regression.yml`                       |
-| Weekly database backup (outside Supabase) | `.github/workflows/db-backup.yml`, `scripts/db-backup/blob.mjs` |
+| Task                                     | Files                                                          |
+| ---------------------------------------- | -------------------------------------------------------------- |
+| CI pipeline (build + lint + test)        | `.github/workflows/ci.yml`                                     |
+| Security scanning                        | `.github/workflows/security.yml`                               |
+| CodeQL analysis                          | `.github/workflows/codeql.yml`                                 |
+| Health monitoring                        | `.github/workflows/health-monitor.yml`                         |
+| Lighthouse CI                            | `.github/workflows/lighthouse.yml`                             |
+| Load testing                             | `.github/workflows/load-test.yml`                              |
+| Release workflow                         | `.github/workflows/release.yml`                                |
+| Documentation truth validation           | `.github/workflows/docs-truth.yml`                             |
+| Commit Slack notifications               | `.github/workflows/slack-commits.yml`                          |
+| Visual regression testing                | `.github/workflows/visual-regression.yml`                      |
+| Weekly database backup (S3, Object Lock) | `.github/workflows/db-backup.yml`, `infra/lib/backup-stack.ts` |
 
 ## Miscellaneous
 
@@ -279,7 +293,7 @@
 | Staging login gate     | `features/staging/ui/StagingLoginForm.tsx`, `app/api/staging-login/route.ts`        |
 | 404 page               | `features/not-found/ui/NotFoundPage.tsx`                                            |
 | Trust Zone page        | `features/trust-zone/ui/TrustZonePage.tsx`                                          |
-| Legal page navigation  | `features/legal/ui/LegalNavSection.tsx`                                             |
+| Legal page navigation  | `features/landing/ui/white/WNavSection.tsx`                                         |
 | Analytics helpers      | `features/analytics/client.ts`                                                      |
 | Structured logging     | `shared/observability/logger.ts`                                                    |
 | Circuit breaker        | `shared/http/circuit-breaker.ts`                                                    |

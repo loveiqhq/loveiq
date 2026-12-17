@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import AboutPage from "@features/about/ui/AboutPage";
 import { jsonLdString } from "@shared/seo/json-ld";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.loveiq.org";
+import { organizationId } from "@shared/seo/structured-data";
+import { siteUrl } from "@shared/seo/site-url";
 
 export const metadata: Metadata = {
   title: "About LoveIQ | Science-led psychometric insights",
@@ -46,14 +46,14 @@ const teamSchema = {
       "@type": "Person",
       name: "Eman Cickusic",
       jobTitle: "Tech & Delivery Lead",
-      worksFor: { "@id": `${siteUrl}/#organization` },
+      worksFor: { "@id": organizationId(siteUrl) },
       sameAs: ["https://www.linkedin.com/in/eman-cickusic/"],
     },
     {
       "@type": "Person",
       name: "Marcus Börner",
       jobTitle: "Strategy Lead",
-      worksFor: { "@id": `${siteUrl}/#organization` },
+      worksFor: { "@id": organizationId(siteUrl) },
       sameAs: ["https://www.linkedin.com/in/marcusb1/"],
     },
   ],

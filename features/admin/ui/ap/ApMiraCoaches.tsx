@@ -14,7 +14,7 @@ const share = (a: number, b: number) => (b ? a / b : null);
 /**
  * AP › Mira, "Coaches & picks" (features/admin/server/ap/mira-coaches.ts): Notify me per coach
  * (the demand signal for which coach to build next), the coaches page and its finder, Home's
- * picks, the guide's "Ask Mira about this" per practice, and searches that found nothing.
+ * picks, and searches that found nothing.
  */
 export default function ApMiraCoaches({ k }: { k: CoachesKpi }) {
   const finderRows = k.finder.outcomes.filter((o) => o.people > 0);
@@ -24,7 +24,7 @@ export default function ApMiraCoaches({ k }: { k: CoachesKpi }) {
         id="h-coaches"
         level={3}
         title="Coaches & picks"
-        description="Who people want to talk to next, and whether the coaches page, Home’s picks and the guide lead them back to Mira."
+        description="Who people want to talk to next, and whether the coaches page and Home’s picks lead them back to Mira."
       />
       <div
         className="grid gap-3"
@@ -75,16 +75,6 @@ export default function ApMiraCoaches({ k }: { k: CoachesKpi }) {
         }))}
       />
 
-      <Table
-        label="“Ask Mira about this”, per practice"
-        columns={["Guide practice", "Opened the chat", "Then wrote"]}
-        rows={k.guide.map((g) => ({
-          key: String(g.practice),
-          head: `${g.practice}. ${g.name}`,
-          cells: [g.opened, g.started],
-        }))}
-      />
-
       {finderRows.length ? (
         <Table
           label="Find my challenge, where people ended"
@@ -101,9 +91,8 @@ export default function ApMiraCoaches({ k }: { k: CoachesKpi }) {
         is ready. Picks clicked: clicks on Home&rsquo;s &ldquo;Picked for you&rdquo; per Home view
         that showed picks ({count(k.picks.personal)} of {count(k.picks.views)} from the
         person&rsquo;s own chats, the rest the guide&rsquo;s first practice;{" "}
-        {count(k.picks.practiceClicks)} on practices, {count(k.picks.coachClicks)} on coaches). Then
-        wrote: a first message within 30 minutes of opening the chat from the practice. Searches are
-        counted once they settle, never with their words. Recorded from 22 Nov 2026.
+        {count(k.picks.practiceClicks)} on practices, {count(k.picks.coachClicks)} on coaches).
+        Searches are counted once they settle, never with their words. Recorded from 22 Nov 2026.
       </p>
     </Card>
   );
@@ -123,7 +112,12 @@ function Table({
     .map(() => "120px")
     .join(" ")}`;
   return (
-    <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={`${label}, scrolls sideways`}
+      className="overflow-x-auto rounded-[14px] border border-ap-line"
+    >
       <div role="table" aria-label={label} style={{ minWidth: 440 }}>
         <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
           {columns.map((h, i) => (

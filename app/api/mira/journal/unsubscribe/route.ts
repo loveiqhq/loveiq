@@ -9,6 +9,7 @@
  * everyone. GET (someone opening the address) goes to that page instead of changing anything.
  */
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { z } from "zod";
 import { stopReminder } from "@features/mira/server/journal";
 import { readToken } from "@features/mira/server/nudges";
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   const t = url.searchParams.get("t") ?? "";
   return NextResponse.redirect(
     new URL(`/mira/journal/reminder?t=${encodeURIComponent(t)}`, url.origin)

@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
+import { getCoachConfig, screenSettingsOf } from "@features/mira/server/coach-config";
 import { getMiraAccount } from "@features/mira/server/session";
+import { MiraScreenSettingsProvider } from "@features/mira/ui/MiraScreenSettings";
 import { getProfile, listChats } from "@features/mira/server/store";
 import { MiraLookRoot } from "@features/mira/ui/MiraLook";
 import { MiraNavRoot } from "@features/mira/ui/MiraSidebar";
@@ -21,6 +23,8 @@ import { LOOK_COOKIE, SIDEBAR_COOKIE, parseLook, sidebarClosed } from "@features
 export default async function MiraLayout({ children }: { children: ReactNode }) {
   const jar = await cookies();
   const account = await getMiraAccount();
+  // The coach studio's published settings the chat screen shows (else the ones in code).
+  const live = await getCoachConfig();
   const [profile, chats] = account
     ? await Promise.all([
         getProfile(account.id).catch(() => null),
@@ -44,7 +48,9 @@ export default async function MiraLayout({ children }: { children: ReactNode }) 
         now={Date.now()}
         closed={sidebarClosed(jar.get(SIDEBAR_COOKIE)?.value)}
       >
-        {children}
+        <MiraScreenSettingsProvider value={screenSettingsOf(live.config)}>
+          {children}
+        </MiraScreenSettingsProvider>
       </MiraNavRoot>
     </MiraLookRoot>
   );

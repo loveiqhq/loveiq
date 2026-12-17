@@ -1844,6 +1844,8 @@ describe("/api/mcp", () => {
         "search_company_context",
         "find_text",
         "fetch_document",
+        "record_meet_call",
+        "meet_bot_switch",
         "record_decision",
         "post_to_slack",
         "write_to_notion",
@@ -1925,6 +1927,7 @@ describe("/api/mcp", () => {
       }>;
       const writes = tools.filter((t) => t.annotations?.readOnlyHint !== true);
       expect(writes.map((t) => t.name)).toEqual([
+        "record_meet_call",
         "record_decision",
         "post_to_slack",
         "write_to_notion",
@@ -4283,7 +4286,7 @@ describe("/api/mcp", () => {
         to: ["someone@example.com"],
         subject: "Monthly numbers",
         body: "Here they are.",
-        from: "LoveIQ <hello@send.loveiq.org>",
+        from: "LoveIQ <hello@loveiq.org>",
         suppression: [{ email: "someone@example.com", state: "clear" }],
         ...over,
       },
@@ -7511,7 +7514,6 @@ describe("/api/mcp", () => {
       mockFetch.mockReset();
       mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"data":[]}' });
       process.env.STRIPE_SECRET_KEY = "sk_test_secret_value";
-      process.env.RESEND_API_KEY = "re_secret_value";
       delete process.env.POSTHOG_API_KEY;
     });
 
@@ -7629,9 +7631,9 @@ describe("/api/mcp", () => {
       delete process.env.POSTHOG_API_KEY;
     });
 
-    it("only ever issues GET — these keys can refund charges and send mail", async () => {
+    it("only ever issues GET — these keys can refund charges and edit the repository", async () => {
       await call({ service: "stripe", path: "/charges" });
-      await call({ service: "resend", path: "/domains" });
+      await call({ service: "github", path: "/repos/loveiqhq/loveiq/issues" });
       expect(mockFetch.mock.calls.length).toBe(2);
       for (const [, init] of mockFetch.mock.calls) {
         expect((init as { method?: string }).method).toBe("GET");
@@ -8246,7 +8248,7 @@ describe("/api/mcp", () => {
       // The pointer a refusal message sends the model here to find.
       expect(text).toMatch(/244778/);
       // Every service says something, not just the two asserted above.
-      for (const svc of ["stripe", "resend", "slack", "github", "vercel", "figma", "clarity"]) {
+      for (const svc of ["stripe", "slack", "github", "vercel", "figma", "clarity"]) {
         const line = new RegExp(`${svc}: (reachable|NOT REACHABLE)[^\\n]*\\n\\s+\\S`);
         expect(text).toMatch(line);
       }
@@ -9047,6 +9049,7 @@ describe("the runbook's tool count is the real one", () => {
     43: "Forty-three",
     44: "Forty-four",
     45: "Forty-five",
+    46: "Forty-six",
   };
 
   it("matches what the server actually exposes", () => {

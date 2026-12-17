@@ -13,6 +13,7 @@
  */
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { z } from "zod";
 import {
   GOOGLE_COOKIE,
@@ -49,7 +50,7 @@ function fromOurPage(request: Request, origin: string): boolean {
 }
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   const connect = url.searchParams.get("connect") === "1";
   const next = connect ? null : safeNext(url.searchParams.get("next"));
   const back = (why: string) =>
@@ -70,7 +71,7 @@ export async function GET(request: Request) {
   });
   if (!rate.allowed) return back("busy");
   const client = googleClient();
-  const origin = returnOrigin(request.url);
+  const origin = returnOrigin(url.href);
   if (!client || !origin) return back("off");
   if (!fromOurPage(request, url.origin)) return back(connect ? "failed" : "ticks");
   let hint: string | undefined;

@@ -8,8 +8,8 @@
  * - staging has its own database, never production's;
  * - Stripe is in test mode, and the walk pays with the 4242 test card;
  * - staging's Slack alerts go to #brain, not the team's channels;
- * - every email goes to Resend's test inbox (delivered+<walk>@resend.dev), which accepts
- *   and discards it;
+ * - every email goes to Amazon SES's mailbox simulator (success+<walk>@simulator.amazonses.com),
+ *   which accepts and discards it;
  * - analytics hosts are blocked in the browser, so no walk reaches GA4, PostHog or Clarity.
  *
  *   npx tsx scripts/walkers/walk.ts --persona "Spark Seeker" --device "Pixel 7"
@@ -51,12 +51,6 @@ import {
 import { PLANS, type Plan } from "./rotation";
 
 export const STAGING = "https://staging.loveiq.org";
-/**
- * Production's code on staging's database: the staging project's build of `main`, with its
- * Preview settings (staging's Supabase, Stripe test keys, staging's site address), checked
- * 2026-10-01. The proof walks run here, so what they prove is what production runs.
- */
-export const MAIN_ON_STAGING = "https://loveiq-staging-git-main-loveiq.vercel.app";
 /** Blocked in the browser: a walk is not a visitor and must never reach analytics. */
 export const ANALYTICS =
   /googletagmanager|google-analytics|googleadservices|doubleclick|posthog|clarity\.ms|facebook|hotjar/;
@@ -204,7 +198,6 @@ export function shownLabels(q: SurveyQuestion, stored: string): string[] {
 export function walkableOrigin(origin: string, allowLocal: boolean): boolean {
   const { hostname, protocol } = new URL(origin);
   if (hostname === "staging.loveiq.org" && protocol === "https:") return true;
-  if (origin === MAIN_ON_STAGING) return true;
   return allowLocal && (hostname === "localhost" || hostname === "127.0.0.1");
 }
 
@@ -240,6 +233,19 @@ export function redact(text: string): string {
     .replace(/rpt_[A-Za-z0-9_-]+/g, "rpt_<token>")
     .replace(/cs_(?:test|live)_[A-Za-z0-9_-]+/g, "cs_<session>")
     .replace(/\/report\/[^/\s"')]+/g, "/report/<token>");
+}
+
+/**
+ * Stripe's hosted checkout in test mode. Its sessions open at /c/pay/ or, since December 2026,
+ * /g/pay/; on 5 Dec 2026 a /g/pay/ session failed the old /c/pay/-only check.
+ */
+export const TEST_CHECKOUT = /\/[a-z]\/pay\/cs_test_/;
+
+/** A page's path as walk.json keeps it: no report token, no Stripe session. */
+export function safePath(url: string): string {
+  return new URL(url).pathname
+    .replace(/^\/report\/[^/]+/, "/report/<token>")
+    .replace(/^\/([a-z])\/pay\/.+/, "/$1/pay/<session>");
 }
 
 /** The persona's answer for a question; name, email and country are set per walk. */
@@ -525,7 +531,7 @@ async function main(argv: string[]): Promise<number> {
     .slice(0, 14);
   // Short on purpose: the part before the @ may be at most 64 characters, and a persona and
   // device slug can be 40 on their own. Walks run one at a time, so the second is unique.
-  const email = `delivered+walk${stamp}@resend.dev`;
+  const email = `success+walk${stamp}@simulator.amazonses.com`;
   const firstName = "Walker";
 
   const walk: Walk = {
@@ -591,9 +597,7 @@ async function main(argv: string[]): Promise<number> {
   const mark = (what: string) => walk.timeline.push(`${Date.now() - t0}ms ${what}`);
   page.on("framenavigated", (f) => {
     if (f === page.mainFrame()) {
-      mark(
-        `navigated to ${new URL(f.url()).origin}${new URL(f.url()).pathname.replace(/^\/report\/[^/]+/, "/report/<token>").replace(/^\/c\/pay\/.+/, "/c/pay/<session>")}`
-      );
+      mark(`navigated to ${new URL(f.url()).origin}${safePath(f.url())}`);
     }
   });
   let pending: string[] = [];
@@ -652,7 +656,7 @@ async function main(argv: string[]): Promise<number> {
       kind,
       at: now - t0,
       ms: now - last,
-      url: new URL(page.url()).pathname.replace(/^\/report\/[^/]+/, "/report/<token>"),
+      url: safePath(page.url()),
       heading: s.headings[0] ?? null,
       progress: s.progress ?? undefined,
       text: kind === "question" ? undefined : s.text,
@@ -993,6 +997,22 @@ async function main(argv: string[]): Promise<number> {
         log.commits.push({ at: Date.now(), questionId: q?.qId ?? "?", position });
         await next.click();
       }
+      // A No to the newsletter (16015) in the classic survey opens "Sure you want to miss out?":
+      // the persona keeps its No, past the sheet's tap guard (Survey 2.0's is in answerQuestion).
+      if (q?.qId === "16015" && !/^yes/i.test(String(answer))) {
+        const notNow = page
+          .getByRole("dialog", { name: /sure you want to miss out/i })
+          .getByRole("button", { name: /^not now$/i });
+        if (
+          await notNow.waitFor({ timeout: 3_000 }).then(
+            () => true,
+            () => false
+          )
+        ) {
+          await page.waitForTimeout(450);
+          await notNow.click();
+        }
+      }
       askedIds[position - 1] = q?.qId ?? "?";
       previous = key;
       since = Date.now();
@@ -1034,6 +1054,41 @@ async function main(argv: string[]): Promise<number> {
     await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
     await reportSettled();
     await record("report", { ms: Date.now() - reportAt });
+    // Tour first (sync 30.10): a gated reader WITHOUT the probe cookie takes the guided tour over
+    // the report, with no Skip, and meets the EUR 1.99 page as it ends. With the cookie, which
+    // stagingCookies always sets, the page goes straight to the gate and this waits on nothing.
+    const tourFirst = await page
+      .locator(".rv4-tour__next, .iug-page")
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 15_000 })
+      .then(
+        () => page.locator(".rv4-tour__next").filter({ visible: true }).count(),
+        () => 0
+      );
+    if (tourFirst) {
+      await record("tour");
+      for (let i = 0; i < 12; i++) {
+        // A step scrolls to what it points at first, which can take seconds.
+        const next = page.locator(".rv4-tour__next").filter({ visible: true }).first();
+        if (
+          !(await next.waitFor({ timeout: 12_000 }).then(
+            () => true,
+            () => false
+          ))
+        )
+          break;
+        const finish = /^finish$/i.test((await next.innerText().catch(() => "")).trim());
+        await next.click();
+        await page.waitForTimeout(1_000);
+        if (finish) break;
+      }
+      mark("took the guided tour");
+      await page
+        .locator(".iug-page")
+        .waitFor({ state: "visible", timeout: 20_000 })
+        .catch(() => {});
+    }
     // The EUR 1.99 pre-unlock gate (features/report/ui/gate), switched on in staging's
     // database since 2026-10-23: a reader it stops meets a EUR 1.99 page in place of the
     // report, and /api/report sends no score until it is paid. On 2026-10-24 every walk
@@ -1055,16 +1110,18 @@ async function main(argv: string[]): Promise<number> {
         walk.finished = true;
         return 0;
       }
+      // Today's "Unlock now", or the price test's "Unlock for €6.99" (its default pick).
       await page
         .locator(".iug-card")
-        .getByRole("button", { name: /^unlock now$/i })
+        .getByRole("button", { name: /^unlock (?:now|for )/i })
+        .first()
         .click();
       await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 });
       await page.waitForLoadState("domcontentloaded");
       await page.waitForTimeout(2_500);
       await record("initial-gate-checkout");
       // Test mode or nothing, as for every purchase here.
-      if (!/\/c\/pay\/cs_test_/.test(page.url()))
+      if (!TEST_CHECKOUT.test(page.url()))
         throw new Error("Stripe opened a session that is not in test mode");
       await payWithTestCard(page, email);
       await page.waitForURL((u) => u.origin === opts.origin, { timeout: 120_000 });
@@ -1492,7 +1549,7 @@ async function main(argv: string[]): Promise<number> {
       await page.waitForLoadState("domcontentloaded");
       await page.waitForTimeout(2_500);
       await record("sequence-stripe-checkout");
-      if (!/\/c\/pay\/cs_test_/.test(page.url()))
+      if (!TEST_CHECKOUT.test(page.url()))
         throw new Error("Stripe opened a session that is not in test mode");
       // The return page says what it unlocked for about a second before it moves on, so the
       // walk looks for the words from now on, through Stripe's page and back.
@@ -1807,7 +1864,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     // Test mode or nothing: a live session would take a real card's money.
-    if (!/\/c\/pay\/cs_test_/.test(page.url()))
+    if (!TEST_CHECKOUT.test(page.url()))
       throw new Error("Stripe opened a session that is not in test mode");
     await payWithTestCard(page, email);
     await page.waitForURL((u) => u.origin === opts.origin, { timeout: 120_000 });
@@ -1832,7 +1889,7 @@ async function main(argv: string[]): Promise<number> {
     await page
       .locator("body")
       .ariaSnapshot()
-      .then((a) => writeFileSync(join(dir, "failed-aria.txt"), a.slice(0, 60_000)))
+      .then((a) => writeFileSync(join(dir, "failed-aria.txt"), redact(a.slice(0, 60_000))))
       .catch(() => {});
     return 1;
   } finally {
@@ -1987,50 +2044,62 @@ export async function answerGenerically(page: Page): Promise<string> {
 
 /**
  * Stripe's hosted checkout in test mode, paid with the 4242 test card. Fields by the names
- * Stripe gives them. It also asks "I am an AI agent acting on behalf of someone else"; a
- * walk is a script with no model choosing anything, so that box stays as a person leaves it.
+ * Stripe gives them, wherever they are: since December 2026 the form side is in a frame of its
+ * own (js.stripe.com). It also asks "I am an AI agent acting on behalf of someone else"; a walk
+ * is a script with no model choosing anything, so that box stays as a person leaves it.
  */
 async function payWithTestCard(page: Page, email: string): Promise<void> {
-  const box = (name: RegExp) =>
-    page.getByRole("textbox", { name }).filter({ visible: true }).first();
+  /** The first visible control by that role and name, in the page or one of Stripe's frames. */
+  const find = async (role: "button" | "checkbox" | "textbox", name: RegExp) => {
+    for (const frame of page.frames()) {
+      const host = URL.canParse(frame.url()) ? new URL(frame.url()).host : "";
+      if (frame !== page.mainFrame() && !/(^|\.)stripe\.com$/.test(host)) continue;
+      const el = frame.getByRole(role, { name }).filter({ visible: true }).first();
+      if (await el.count().catch(() => 0)) return el;
+    }
+    return null;
+  };
   const fillIfShown = async (name: RegExp, value: string) => {
-    if (
-      await box(name)
-        .isVisible()
-        .catch(() => false)
-    )
-      await box(name).fill(value);
+    const el = await find("textbox", name);
+    if (el && !(await el.inputValue().catch(() => ""))) await el.fill(value);
+  };
+  const fill = async (name: RegExp, value: string) => {
+    const el = await find("textbox", name);
+    if (!el) throw new Error(`Stripe's checkout shows no field named ${name}`);
+    await el.fill(value);
   };
   await fillIfShown(/^email$/i, email);
-  if (
-    !(await box(/card number/i)
-      .isVisible()
-      .catch(() => false))
-  ) {
-    await page
-      .getByRole("button", { name: /^card$/i })
-      .first()
-      .click({ timeout: 10_000 })
-      .catch(() => {});
+  if (!(await find("textbox", /card number/i))) {
+    await (await find("button", /^card$/i))?.click({ timeout: 10_000 }).catch(() => {});
   }
-  await box(/card number/i).fill("4242 4242 4242 4242");
-  await box(/expiration/i).fill("12 / 34");
-  await box(/cvc/i).fill("123");
-  await fillIfShown(/cardholder name|name on card/i, "Walker Test");
+  await fill(/card number/i, "4242 4242 4242 4242");
+  await fill(/expiration|mm \/ yy/i, "12 / 34");
+  await fill(/cvc|security code/i, "123");
+  // The billing details Stripe asks for: a name, and an address where it wants one (Stripe Tax).
+  await fillIfShown(/cardholder name|name on card|^full name$/i, "Walker Test");
+  await fillIfShown(/^address(?: line 1)?$/i, "Teststraße 1");
+  await fillIfShown(/^city$/i, "Berlin");
   await fillIfShown(/zip|postal/i, "10967");
   // Link's "Save my information for faster checkout" comes ticked on some sessions (US
   // ones, which is where GitHub's runners are) and then requires a phone number. A buyer
-  // who only wants to pay unticks it, and so does the walk. If it cannot, the walk stops
-  // here and says why, rather than pressing Pay and waiting two minutes for nothing.
-  const save = page.getByRole("checkbox", { name: /save my info/i }).first();
-  if ((await save.count()) && (await save.isChecked())) {
-    await save.uncheck({ timeout: 10_000 });
+  // who only wants to pay unticks it, and so does the walk.
+  const save = await find("checkbox", /save my info/i);
+  if (save && (await save.isChecked().catch(() => false))) await save.uncheck({ timeout: 10_000 });
+  const pay =
+    (await find("button", /^pay$/i)) ?? (await find("button", /^(?:pay \S*\d|complete order$)/i));
+  if (!pay) throw new Error("Stripe's checkout shows no Pay button");
+  const confirm = page
+    .waitForRequest(/api\.stripe\.com\/v1\/payment_pages\/[^/]+\/confirm/, { timeout: 8_000 })
+    .then(
+      () => true,
+      () => false
+    );
+  await pay.click({ timeout: 20_000 });
+  // On a phone the press can be lost in Stripe's frame (Pixel 7, 5 Dec 2026): Enter on it.
+  if (!(await confirm) && page.url().includes("checkout.stripe.com")) {
+    await pay.focus().catch(() => {});
+    await page.keyboard.press("Enter");
   }
-  await page
-    .getByRole("button", { name: /^pay/i })
-    .filter({ visible: true })
-    .first()
-    .click({ timeout: 20_000 });
 }
 
 if (process.argv[1]?.endsWith("walk.ts")) {

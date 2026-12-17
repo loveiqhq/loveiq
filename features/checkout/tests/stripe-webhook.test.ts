@@ -115,6 +115,23 @@ describe("POST /api/stripe/webhook", () => {
     );
   });
 
+  it("T-01: PROCESSES a live event with a live RESTRICTED key (rk_live_), no STRIPE_LIVE_MODE set", async () => {
+    process.env.STRIPE_SECRET_KEY = "rk_live_abc123"; // AWS prod runs on a restricted key
+    mockConstructEvent.mockReturnValue({
+      id: "evt_live_restricted",
+      type: "checkout.session.completed",
+      livemode: true,
+      data: { object: { id: "cs_live_123" } },
+    });
+
+    const response = await POST(makeRequest('{"id":"evt_live_restricted"}'));
+
+    expect(response.status).toBe(200);
+    expect(mockProcessStripeWebhookEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ event: expect.objectContaining({ id: "evt_live_restricted" }) })
+    );
+  });
+
   it("T-01: a live key still REFUSES a test event (protects prod from sandbox events)", async () => {
     process.env.STRIPE_SECRET_KEY = "sk_live_abc123";
     mockConstructEvent.mockReturnValue({

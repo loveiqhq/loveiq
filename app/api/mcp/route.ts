@@ -1,4 +1,7 @@
+import { readFeatureFlag } from "@shared/flags/system-flags";
+import { meetCallRow } from "@features/meet/server/calls";
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { isProdCronHost } from "@shared/http/is-prod-cron-host";
 import { googleCredentialShape, readVercelOidcToken } from "@shared/http/google-oauth";
@@ -1094,6 +1097,55 @@ export const TOOLS = [
     },
   },
   {
+    name: "record_meet_call",
+    title: "Log a call the Meet bot joined",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    description:
+      "For the Meet bot only (features/meet). When a call it joined ends, log its counts for AP's " +
+      "Meet bot page: questions asked, answers given, the median time to its first words, the " +
+      "remarks it made unasked and how they were taken, errors. Counts and timings only, never " +
+      "anything anyone said.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        started_at: {
+          type: "string",
+          description: "When the call started, e.g. 2026-12-16T09:00:00Z.",
+        },
+        meeting: { type: "string", description: "The calendar title, or 'ad hoc'." },
+        questions: { type: "number", description: "Questions asked of the bot (integer)." },
+        answers: { type: "number", description: "Questions it answered (integer)." },
+        median_first_sound_ms: {
+          type: "number",
+          description: "Median ms to its first words (integer).",
+        },
+        remarks: {
+          type: "number",
+          description: "Corrections, suggestions and reminders it made unasked.",
+        },
+        liked: { type: "number", description: "Remarks met with thanks or a good catch." },
+        disliked: { type: "number", description: "Remarks waved off." },
+        errors: { type: "number", description: "Answers that failed." },
+        version: { type: "string", description: "The bot's code version." },
+      },
+      required: ["started_at", "meeting"],
+    },
+  },
+  {
+    name: "meet_bot_switch",
+    title: "Is the Meet bot switched on?",
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    description:
+      "For the Meet bot only (features/meet): ON or OFF, AP's off switch for it (system flag " +
+      "meet_bot). It asks before it joins a call.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "record_decision",
     title: "Write down what was decided",
     /**
@@ -1895,7 +1947,7 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     description:
       "Read any table, view or analysis function in LoveIQ's database, live and with full " +
-      "history. This is how you answer questions the indexed corpus cannot: Resend " +
+      "history. This is how you answer questions the indexed corpus cannot: email " +
       "deliverability (email_suppression, and `resend_webhook_event` for per-message " +
       "sent/delivered/bounced/complained events — live since 2026-09-14, so it holds NO " +
       "history before that date), Stripe payments and " +
@@ -1987,9 +2039,9 @@ export const TOOLS = [
     title: "Read an outside service",
     annotations: { readOnlyHint: true, openWorldHint: true },
     description:
-      "Read any GET endpoint of the outside services LoveIQ runs on. All nine: Stripe " +
-      "(charges, disputes, refunds, payouts, balance, customers), Resend (domains, " +
-      "audiences), Slack (channel list and message history), GitHub (issues, pull " +
+      "Read any GET endpoint of the outside services LoveIQ runs on. All eight: Stripe " +
+      "(charges, disputes, refunds, payouts, balance, customers), Slack (channel list and " +
+      "message history), GitHub (issues, pull " +
       "requests, releases, CI runs), Vercel (deployments, builds, runtime errors), Figma " +
       "(design files and comments), Trustpilot (customer reviews), Clarity (rage clicks, " +
       "dead clicks, JS errors), PostHog (product analytics). Read-only, and the API keys " +
@@ -2006,7 +2058,6 @@ export const TOOLS = [
           type: "string",
           enum: [
             "stripe",
-            "resend",
             "slack",
             "github",
             "vercel",
@@ -2021,7 +2072,7 @@ export const TOOLS = [
           type: "string",
           description:
             "Path within that service's API, e.g. '/charges' or '/disputes' for stripe, " +
-            "'/domains' for resend, '/conversations.list' for slack, " +
+            "'/conversations.list' for slack, " +
             "'/repos/loveiqhq/loveiq/issues' for github.",
         },
         params: {
@@ -2064,7 +2115,7 @@ export const TOOLS = [
       `toDateTime('${LANDING_TEST_START_DAY} 00:00:00'), read in the project's Berlin time): ` +
       "compare the arms from then. Before it, 'pain_point' (the pain-point page as released, " +
       `asking question 01002 beside its film) ran against 'video' from ${LANDING_PAIN_POINT_START_DAY} ` +
-      `to ${LANDING_PAIN_POINT_LAST_DAY}, when it was paused for version C. ` +
+      `to ${LANDING_PAIN_POINT_LAST_DAY}, its last whole day: it was paused for version C early on 2026-11-26. ` +
       "Round 3 ('landing-hero-video-ab': 'white_card' question 1 " +
       `against 'white_video' the presenter video, read from ${LANDING_HERO_RESTART_DAY} to ` +
       `${LANDING_HERO_LAST_DAY}) ended with the video kept, and 'video' is that same page. ` +
@@ -2081,7 +2132,7 @@ export const TOOLS = [
       "complete carry it from that release), and hero_video_error with properties.reason for " +
       "a start that failed ('abandoned': the visitor left while it was starting). " +
       "Added 2026-10-13: landing_card_answer (a tap on question 1's card, properties.location " +
-      `'hero' or 'footer', properties.value the point picked, 1 to 7, and from ${LANDING_PAIN_POINT_LAST_DAY} ` +
+      "'hero' or 'footer', properties.value the point picked, 1 to 7, and from 2026-11-26 " +
       "properties.question the survey question it answers: '10003' on 'pain_point_c', '01002' " +
       "everywhere else and on every earlier event), cta_click with properties.element " +
       "'question_card' (that card's Continue; without it, the button beside it), " +
@@ -2089,6 +2140,9 @@ export const TOOLS = [
       "got) and cta_seen 'sticky_bar'. Round 4's new page adds cta_click locations " +
       "'pain_points' and 'words' and section_seen sections trust_band, how_it_works, " +
       "pain_points, promise, words and stats. " +
+      "Added 2026-12-04: consent_banner_shown (the cookie banner came up, once per page load " +
+      "before an answer) and consent_banner_answer (properties.choice 'accept_all', " +
+      "'reject_all' or 'custom'): of the people who saw the banner, who answered and accepted. " +
       "It reads PostHog's events, persons and sessions only: our own database's tables " +
       "(survey answers, reports, payments) are query_product_data's, which masks what is " +
       "private, and a query that reaches them here is refused. " +
@@ -2435,7 +2489,7 @@ export const TOOLS = [
       "counted: people (default: how many finished the survey, paid, and what they paid), " +
       "traits (the user graph: each group's average on the scoring engine's 21 traits, 0 to " +
       "100), emails (the report reminders recorded for a group, and how many unsubscribed, " +
-      "from which of our emails, bounced, complained, invited or shared; Resend's own totals " +
+      "from which of our emails, bounced, complained, invited or shared; totals of every email " +
       "exist from 14 Sep 2026), answers (how a group answered one survey question, by its " +
       "id, e.g. 03011), or reading (how long readers spent on their report, median and " +
       "average, measured since 18 Sep 2026; use since/until or group by month for a date " +
@@ -2864,19 +2918,6 @@ export const EXTERNAL_SERVICES: Record<
     envKeys: ["STRIPE_SECRET_KEY"],
     auth: { kind: "bearer" },
     note: "Charges, disputes, refunds, payouts, balance, customers, invoices, promotion codes. Use for what Stripe knows and our database does not — dispute detail, payout timing, coupon redemption counts.",
-  },
-  resend: {
-    base: "https://api.resend.com",
-    envKeys: ["RESEND_API_KEY"],
-    auth: { kind: "bearer" },
-    note:
-      "Domains and their DNS/verification state, audiences and contacts, and a single " +
-      "email by id. Per-message delivery events land in `resend_webhook_event` via " +
-      "/api/resend/webhook, which started recording on 2026-09-14 — before that the " +
-      "endpoint was registered on the apex domain, which redirects to www, and Svix " +
-      "drops its signature headers across a redirect, so every event was rejected. The " +
-      "table therefore holds NOTHING before 2026-09-14: a zero bounce count for any " +
-      "earlier period is 'not recorded', never 'none happened'.",
   },
   slack: {
     base: "https://slack.com/api",
@@ -3416,6 +3457,8 @@ const PRIVATE_EXACT = [
  */
 const PRIVATE_IN_TABLE: Record<string, readonly string[]> = {
   unlock_feedback: ["note"],
+  // A reader's own words when they left the newsletter.
+  newsletter_subscriber: ["unsubscribe_note"],
 };
 
 const PRIVATE_COLUMN = new RegExp(
@@ -5967,6 +6010,35 @@ async function callTool(
     );
   }
 
+  if (name === "record_meet_call") {
+    const checked = meetCallRow(args);
+    if ("error" in checked) return textResult(checked.error, true);
+    try {
+      const res = await supabaseFetch("/rest/v1/meet_bot_call", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(checked.row),
+      });
+      if (!res.ok) throw new Error(`meet_bot_call insert: HTTP ${res.status}`);
+    } catch (err) {
+      logger.error({ err }, "brain: could not log a Meet bot call");
+      return textResult("Could not log that call. Nothing was written.", true);
+    }
+    return textResult(
+      `Logged "${checked.row.meeting}": ${checked.row.answers} of ${checked.row.questions} questions answered.`,
+      false
+    );
+  }
+
+  if (name === "meet_bot_switch") {
+    // A pause, not a gate: an unreadable switch must not stop the bot.
+    const on = await readFeatureFlag("meet_bot", true);
+    return textResult(
+      on === false ? "OFF: the Meet bot joins no calls until it is switched back on in AP." : "ON",
+      false
+    );
+  }
+
   if (name === "record_decision") {
     const decision = typeof args.decision === "string" ? args.decision.trim() : "";
     const actor = typeof args.actor === "string" ? args.actor.trim() : "";
@@ -8266,7 +8338,7 @@ export const MCP_INSTRUCTIONS =
   "returns them, so a question about LoveIQ's traffic is answered with LoveIQ's. Their visits " +
   "count only people who accepted the site's cookie banner.\n\n" +
   "LIVE STATE, queried straight from the production database with full history and no " +
-  "lag: payments and refunds, Resend email delivery and bounces, call invitations, " +
+  "lag: payments and refunds, email delivery and bounces, call invitations, " +
   "survey submissions and answers, reports, shares, invites, the waitlist, marketing " +
   "spend, the admin tables, and CURRENT PRICING (report_price_quote — prices are " +
   "computed per visitor, so 'what do we charge' is a live question, not a written " +
@@ -8338,7 +8410,7 @@ export const MCP_INSTRUCTIONS =
   "drafting, and check_copy runs the house rules on the draft (em dashes, machine-written " +
   "phrases, absolute claims, reading level, lines that fit every archetype) before it goes to " +
   "Mark, and audits the shipped copy the same way.\n\n" +
-  "OUTSIDE SERVICES, read live: query_external_service reaches Stripe, Resend, " +
+  "OUTSIDE SERVICES, read live: query_external_service reaches Stripe, " +
   "Slack, GitHub, Vercel, Figma, Trustpilot, Clarity and PostHog. list_sources " +
   "prints which are reachable on this deployment and exactly what each exposes, " +
   "including ids and required parameters you cannot guess. And get_business_numbers " +
@@ -8349,6 +8421,9 @@ export const MCP_INSTRUCTIONS =
   "period looked like; live for what is true right now. Never infer a current number " +
   "from an indexed chunk when query_product_data can read it directly, and never " +
   "conclude something does not exist from an empty search — check list_sources first.\n\n" +
+  "THE MEET BOT'S OWN TOOLS: `record_meet_call` logs each call the bot joined (counts only) " +
+  "for AP, and `meet_bot_switch` tells it whether AP has switched it off. People have no " +
+  "reason to call either.\n\n" +
   "IT CAN ALSO ACT. `post_to_slack` posts a message to a channel or sends someone " +
   "a direct message; it cannot be undone, since this bot may write but not delete. " +
   "`write_to_notion` adds a page or a task to the Notion workspace, and " +
@@ -8471,7 +8546,7 @@ export async function POST(request: Request) {
         status: who.status,
         headers:
           who.status === 401
-            ? { "WWW-Authenticate": signInChallenge(new URL(request.url).origin) }
+            ? { "WWW-Authenticate": signInChallenge(publicUrl(request).origin) }
             : undefined,
       }
     );

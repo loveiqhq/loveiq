@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { addDays } from "@features/admin/server/ap/days";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -255,7 +255,7 @@ export type ReminderRunSummary = {
   stoppedEarly: boolean;
 };
 
-let resend: Resend | null = null;
+let resend: Mailer | null = null;
 
 /**
  * Called by the nudge cron every 30 minutes (app/api/cron/mira-nudges). Each person with the
@@ -283,8 +283,8 @@ export async function runJournalReminders(
     skipped.set(why, (skipped.get(why) ?? 0) + 1);
     summary.skipped = Object.fromEntries(skipped);
   };
-  if (!process.env.RESEND_API_KEY) return (skip("no-email-setup"), summary);
-  const mail = (resend ??= new Resend(process.env.RESEND_API_KEY));
+  if (!sesKeysSet()) return (skip("no-email-setup"), summary);
+  const mail = (resend ??= getMailer());
   const users = await fetchAllRows<ReminderUser>(
     "/rest/v1/mira_user?journal_reminder_time=not.is.null&minor_at=is.null&select=id,email,time_zone,journal_reminder_time,journal_reminded_on&order=created_at.asc,id.asc"
   );
@@ -355,6 +355,7 @@ export async function runJournalReminders(
             subject: email.subject,
             html: email.html,
             text: email.text,
+            tags: [{ name: "template", value: "mira_journal_reminder" }],
             headers: {
               "List-Unsubscribe": `<${stopUrl}>`,
               "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

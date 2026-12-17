@@ -148,14 +148,16 @@ export const DESIRE_SHEET_COPY = {
 export const DESIRE_SHEET_COPY_VERSION = "2026-11-12";
 
 /**
- * Sheet 6, the report map when three questions are left. The parts and chapters are the
- * report's own (features/survey/ui/wizard/wizardContent.ts): 6 parts, 17 chapters, where the
- * board said 20 and listed 22. Its Free and EUR 1.99 labels describe the EUR 1.99 change still
- * to come, so its switch stays off in production until that change ships.
+ * Sheet 6, the report map when three questions are left: Mark's "How to read your report"
+ * (#all-loveiq, 8 Dec 2026: "replace the current one that shows a price"; his board "Explain ·
+ * F2 · Report map legend, choose-your-price funnel"), met only while Choose your price runs
+ * (surveySheets.ts, CHOOSE_PRICE_SHEETS). The parts and chapters are the report's own
+ * (features/survey/ui/wizard/wizardContent.ts): 6 parts, 17 chapters, where the board says 20
+ * and lists 22.
  *
- * The `price…` lines are the legend for the half of Mark's 50/50 that meets today's EUR 1.99
- * page (his board "Explain · F2 · Report map legend, 1.99€ funnel copy 2", 16 Nov): no Free
- * entry, the Core Archetype in the EUR 1.99, and three reasons under it.
+ * The `free…`, `price`, `light…` and `price…` lines are the EUR 1.99 legends the map told in
+ * Mark's 50/50 (16 Nov) before his redraw: the pre-report wizard's map still tells them while
+ * that test runs (WizardReportMap.tsx), and the report's menu uses `free`.
  */
 export const REPORT_MAP_COPY = {
   titleLead: "Only ",
@@ -183,11 +185,60 @@ export const REPORT_MAP_COPY = {
   priceMid: ", and part of each ",
   priceFeatured: "featured",
   priceEnd: " chapter.",
-  priceReasons: [
-    "Feel more confident in bed",
-    "Ask for what you want, without shame",
-    "Bring your desire back when it fades",
-  ],
+  /** What a screen reader hears for the price tag on each chapter in the Light Report. */
+  chooseTag: "Choose your price",
+  /** What a screen reader hears for a featured chapter's filled badge, in the words of Hana's board (11 Dec 2026). */
+  featuredTag: "Partly opens with your price",
+  /** What a screen reader hears for a chapter's grey lock, in the words of Hana's board. */
+  lockedTag: "Locked",
+  choose: "You choose the price",
+  chooseLead: "Unlock ",
+  chooseEmphasis: "your Light Report",
+  chooseEnd:
+    " for what feels fair to you, even for free. It also opens part of each featured chapter.",
   previous: "Previous",
   next: "Next",
+} as const;
+
+/**
+ * Sheet 7, the premium survey upsell after 11001 (question 31 of 62; Survey 2.0: after 14021):
+ * Mark's board "Halfway · Premium upsell · free first · A" (Survey – Proposal 10.11.2026), word
+ * for word, for his card "Upsell Survey Instruments" (9 Dec 2026). Nothing is sold: no premium
+ * survey exists yet, nobody is charged, and either pick carries on to the same next question
+ * (his card's Out of scope). The 18 questions are the two tests his earlier board named: 8 from
+ * the ECR-RS (attachment) and 10 from the SESII-W/M (arousal).
+ *
+ * The quote box is the board's, reworded so it is true: the board's line had Dr. Galijašević
+ * saying she took the premium survey, which nobody can yet, so here she gives her view as a
+ * researcher (Fatih, 14 Dec 2026). The gradient stays on the board's "worth every cent". Her
+ * portrait, name and credit are sheet 3's (EXPERT_SHEET_COPY).
+ */
+export const UPSELL_SHEET_COPY = {
+  titleLead: "Want a ",
+  titleEmphasis: "deeper survey",
+  titleEnd: " and a more complete report?",
+  helper: "Select one option.",
+  /** What a screen reader hears for the two options together. */
+  group: "Choose your survey",
+  premium: {
+    title: "Upgrade to premium survey",
+    price: "€1.99",
+    points: [
+      { lead: "+18 questions", rest: " from 2 validated scientific tests" },
+      { lead: "2 extra results:", rest: " your attachment style and arousal triggers" },
+      { lead: "One-time €1.99,", rest: " paid only after the survey" },
+    ],
+  },
+  standard: {
+    title: "Continue with standard",
+    price: "Free",
+  },
+  /** She approved these exact words before release: a change to them needs her approval again. */
+  quoteLead: "Extra tests are ",
+  quoteEmphasis: "worth every cent",
+  quoteEnd: ". They make a report far more complete.",
+  /** The quote's credit, on one line as the board has it. */
+  role: `${EXPERT_SHEET_COPY.discipline} · ${EXPERT_SHEET_COPY.affiliation}`,
+  /** What the screen's Esc does, as the map's: back to the question on screen. */
+  previous: "Previous",
 } as const;

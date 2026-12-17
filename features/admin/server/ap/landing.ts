@@ -2,10 +2,10 @@
  * The landing page of AP-Analytics (Marcus's "Landing page & assessment page" artboard, as
  * updated on 16 Oct 2026): six headline figures against the period before, every landing test
  * arm by arm from our own visit log and the people each arm brought, and each version's
- * engagement from PostHog, the presenter video's step by step. For Assessment A the landing
- * page is its assessment page.
+ * engagement from PostHog, the presenter video's step by step, and what visitors answer on our
+ * own cookie banner (cookie-consent.ts). For Assessment A the landing page is its assessment page.
  */
-import { addDays, shortDate } from "./days";
+import { addDays } from "./days";
 import {
   LANDING_HERO_LAST_DAY,
   LANDING_HERO_RESTART_DAY,
@@ -19,7 +19,6 @@ import {
   classifySource,
   PAY_TO_START_FROM,
   PRE_ON_SALE_FROM,
-  PRE_PLANS,
   preBuysOf,
   type Facts,
 } from "./facts";
@@ -36,12 +35,14 @@ import {
   type Scope,
 } from "./metrics";
 import { freePreBlocked, head, type PageHead, type Tile } from "./common";
+import { cookieBanner, type CookieBanner, type CookieDay } from "./cookie-consent";
 import { SURVEY_STARTED_FROM, type PtsPayload } from "./pay-to-start";
 import {
   POSTHOG_FROM,
   type HeroVideo,
   type LandingArmEngagement,
   type LandingTime,
+  type CookieReachDay,
   type PostHogResult,
 } from "./posthog";
 
@@ -49,22 +50,31 @@ export interface LandingTest {
   key: string;
   /**
    * The one name every line uses (both tables, the Traffic page's landing rows and tests): the
-   * pages it compares, not its registry number, so a reader tells the tests apart by what they
-   * test (Marcus's card "lets improve naming of LP", 19 Nov 2026). The number stays in `code`.
+   * pages it compares, so a reader tells the tests apart by what they test (Marcus's card "lets
+   * improve naming of LP", 19 Nov 2026). The registry number leads its line under the table.
    */
   name: string;
-  /** The compare tab's few characters, as the design's "LP-07". */
+  /** Its registry number ("#12"), as every AP page names a test. */
   code: string;
   from: string;
   /** Last day, or null while it runs. */
   to: string | null;
+  /** The registry's "paused": not called, its half handed to a newer version. */
+  paused?: true;
+  /** A running test's decision date in the registry (admin_experiment.decision_date). */
+  decision?: string;
   /** The arm that was kept, once ended. */
   winner?: string;
-  outcome: string;
+  /** What became of an ended or paused test: past tense, from its end date. */
+  outcome?: string;
+  /** What the test changes, where its name can't say it. */
   note?: string;
   /** The control, then the variant. */
   arms: [string, string];
 }
+
+/** A Berlin day as AP writes it: "26 Nov 2026". */
+const day = (d: string) => rangeLabel(d, d);
 
 /**
  * The landing tests this page shows, newest first (shared/experiments/landingVariant.ts), each
@@ -83,7 +93,8 @@ export const LANDING_TESTS: LandingTest[] = [
     code: "#12",
     from: LANDING_TEST_START_DAY,
     to: null,
-    outcome: "Running, read over up to 28 days.",
+    // Registry #12's: it runs on past it until the team calls it.
+    decision: "2026-12-11",
     note: "Version C asks “I'm comfortable expressing what turns me on.” where B asked about satisfaction, moves the privacy line under the film, and has v2's sections: a pain-point carousel, four tiles, stat cards and animations.",
     arms: ["video", "pain_point_c"],
   },
@@ -93,7 +104,10 @@ export const LANDING_TESTS: LandingTest[] = [
     code: "#10",
     from: LANDING_PAIN_POINT_START_DAY,
     to: LANDING_PAIN_POINT_LAST_DAY,
-    outcome: `Paused on ${shortDate(LANDING_PAIN_POINT_LAST_DAY)} ${LANDING_PAIN_POINT_LAST_DAY.slice(0, 4)}, after the 24 Nov sync: version C of the pain-point page took B's half, with an easier question, the privacy line under the film and v2's sections.`,
+    paused: true,
+    // The day B stopped (C went live at 01:10 Berlin), written out: not the readouts' last day.
+    outcome:
+      "Paused on 26 Nov 2026, not called. After the 24 Nov sync, version C of the pain-point page took B's half, with an easier question, the privacy line under the film and v2's sections.",
     arms: ["video", "pain_point"],
   },
   {
@@ -103,8 +117,7 @@ export const LANDING_TESTS: LandingTest[] = [
     from: LANDING_HERO_RESTART_DAY,
     to: LANDING_HERO_LAST_DAY,
     winner: "white_video",
-    outcome:
-      "Ended: the 10 Nov 2026 sync kept the video page, now the control of the pain-point page tests.",
+    outcome: `Ended ${day(LANDING_HERO_LAST_DAY)}. The 10 Nov 2026 sync kept the video page, which became the control of the pain-point page tests (#10, #12).`,
     arms: ["white_card", "white_video"],
   },
   {
@@ -113,7 +126,7 @@ export const LANDING_TESTS: LandingTest[] = [
     code: "#6 · run 1",
     from: LANDING_HERO_VIDEO_LAUNCH_DAY,
     to: addDays(LANDING_HERO_RESTART_DAY, -1),
-    outcome: `Run again from ${rangeLabel(LANDING_HERO_RESTART_DAY, LANDING_HERO_RESTART_DAY)}, when the video or question 1 moves onto a phone's first screen and both versions take the new copy.`,
+    outcome: `Ended ${day(addDays(LANDING_HERO_RESTART_DAY, -1))}. It ran again from ${day(LANDING_HERO_RESTART_DAY)} as #6, when the video or question 1 moved onto a phone's first screen and both versions took the new copy.`,
     arms: ["white_card", "white_video"],
   },
 ];
@@ -121,11 +134,11 @@ export const LANDING_TESTS: LandingTest[] = [
 /**
  * Each tested version's one name across AP-Analytics (this page and the Traffic page): what the
  * page is, then its version number as Slack's labels number it (attribution/server/labels.ts,
- * "Landing Page V3 (Video in Hero)"). The video page is V3 in both tests: #6's version B and
- * #10's version A are the same page, so they carry the same name (Marcus, 19 Nov 2026: the
- * presenter video and the video page read as two pages). In #10, A is the video page and B
- * Marcus's pain-point page; in #6, A had question 1 in the hero (the question card) and B the
- * video.
+ * "Landing Page V3 (Video in Hero)"). The video page is V3 in every test: #6's version B and
+ * the control (A) of #10 and #12 are the same page, so they carry the same name (Marcus, 19 Nov
+ * 2026: the presenter video and the video page read as two pages). In #10, B is Marcus's
+ * pain-point page, in #12 its version C; in #6, A had question 1 in the hero (the question card)
+ * and B the video.
  */
 export const LANDING_ARM_NAMES: ReadonlyMap<string, string> = new Map([
   ["video", "Video page (V3)"],
@@ -164,10 +177,28 @@ export function testWindow(
  */
 export const HERO_VIDEO_SEEN_FROM = "2026-10-13";
 
+/**
+ * The first day PostHog recorded a tap on play (hero_video_tap: 5 Nov 2026, 17:11 Berlin). A range
+ * reaching back before it counts fewer taps than films started.
+ */
+export const HERO_VIDEO_TAP_FROM = "2026-11-05";
+
 /** The range's days the hero video block reads: from HERO_VIDEO_SEEN_FROM on, or none. */
 export function heroVideoWindow(from: string, to: string): { from: string; to: string } | null {
   const start = from > HERO_VIDEO_SEEN_FROM ? from : HERO_VIDEO_SEEN_FROM;
   return start > to ? null : { from: start, to };
+}
+
+/**
+ * A test's line under the tests table: its number and name, then its state, dated: running since
+ * its first day (with its decision date), or what became of it.
+ */
+export function testLine(t: LandingTest, today: string): string {
+  const due = t.decision
+    ? `; its decision ${t.decision < today ? "was" : "is"} due ${day(t.decision)}`
+    : "";
+  const state = t.to === null ? `Running since ${day(t.from)}${due}.` : t.outcome;
+  return [`${t.code} ${t.name}: ${state}`, t.note].filter(Boolean).join(" ");
 }
 
 /** The windows to read PostHog's per-arm engagement for: tests it tags reliably. */
@@ -182,7 +213,7 @@ export function engagementWindows(
   });
 }
 
-export type ArmStatus = "Running" | "Winner" | "Ended";
+export type ArmStatus = "Running" | "Winner" | "Ended" | "Paused";
 
 export interface ArmRow {
   testKey: string;
@@ -245,7 +276,7 @@ export interface VideoStep {
   share: number | null;
 }
 
-/** The presenter video (version B's hero), step by step, from PostHog. */
+/** The video page's presenter video (its hero), step by step, from PostHog. */
 export interface HeroVideoBlock {
   /** The days read: the range's own, from HERO_VIDEO_SEEN_FROM on; null when none are. */
   days: { from: string; to: string } | null;
@@ -271,20 +302,31 @@ export interface LandingPayload extends PageHead {
   tiles: Tile[];
   counts: LandingCounts;
   rows: ArmRow[];
+  /** Each test in the rows, one line: its number and name, then its state, dated. */
+  tests: string[];
   /** Why a test's bounce and time are blank: its PostHog read failed. */
   unread: string[];
   /** Every landing visit in the range together: the engagement table's last row. */
   engagement: PostHogResult<LandingEngagement> | null;
   /**
-   * The pay-to-start pages, step by step, as the Pay to start page counts them (so the two
-   * agree); null when they could not be read.
+   * Pay to start's two pages, step by step (payToStartFor), for a range starting by
+   * PAY_TO_START_LAST_DAY; null when they could not be read, and left out for a range starting
+   * later: the section is history, never a retired funnel at zero.
    */
-  payFirst: { rows: PayFirstRow[]; notes: string[] } | null;
+  payFirst?: { rows: PayFirstRow[]; notes: string[] } | null;
   /** The presenter video, step by step: how many of those who saw it tapped play, and on. */
   heroVideo: HeroVideoBlock;
+  /** What loveiq.org's visitors answer on our own cookie banner, from 4 Dec 2026. */
+  cookieBanner: CookieBanner;
 }
 
-/** One pay-to-start page: its Step by step card's figures on the Pay to start page. */
+/**
+ * Pay to start's last day: its switch (pay_to_start_checkout) went off on 27 Nov 2026 at 05:59
+ * Berlin, and its pages have sent visitors to the survey since.
+ */
+export const PAY_TO_START_LAST_DAY = "2026-11-27";
+
+/** One pay-to-start page, step by step. */
 export interface PayFirstRow {
   key: "full" | "pre";
   /** "/sexual-archetype · €29.99". */
@@ -302,15 +344,16 @@ export interface PayFirstRow {
   started: number | null;
 }
 
-/** Pay to start page notes about what this table doesn't show: ads, and the free survey's funnels. */
+/** payToStartFor's notes about what this table doesn't show: ads, the free survey, today. */
 const NOT_PAY_FIRST = [
   /^No ad in this range/,
   /^Pay after the report/,
   /page after the survey was on/,
   /the free survey's visits/,
+  /^Today is still running/,
 ];
 
-/** The two pay-to-start pages, from their funnels on the Pay to start page. */
+/** The two pay-to-start pages, from their funnels (payToStartFor). */
 function payFirstRows(pts: PtsPayload): PayFirstRow[] {
   return (["full", "pre"] as const).flatMap((key): PayFirstRow[] => {
     const x = pts.funnels.find((f) => f.key === key);
@@ -382,7 +425,14 @@ function armRow(
     test: test.name,
     label: `${role} · ${LANDING_ARM_NAMES.get(arm) ?? arm}`,
     arm,
-    status: test.to === null ? "Running" : test.winner === arm ? "Winner" : "Ended",
+    status:
+      test.to === null
+        ? "Running"
+        : test.paused
+          ? "Paused"
+          : test.winner === arm
+            ? "Winner"
+            : "Ended",
     from: w.from,
     to: w.to,
     visits,
@@ -397,7 +447,7 @@ function armRow(
     // Pre-unlocks (the Initial plan) per visit, as the other rates; blank over a window that
     // reaches back before it was on sale (nobody could, so the rate would read low).
     preCvr:
-      PRE_PLANS.size && w.from >= PRE_ON_SALE_FROM && !preOff
+      w.from >= PRE_ON_SALE_FROM && !preOff
         ? ratio(subs.filter((s) => preBuysOf(s).length > 0).length, visits)
         : null,
     fullCvr: ratio(subs.filter((s) => s.full).length, visits),
@@ -481,7 +531,7 @@ function heroVideoBlock(
   // A start comes after a tap, so fewer taps than starts means days before taps were recorded.
   if (v.tapped < v.started)
     notes.push(
-      "Tapped play is recorded only since its release, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it."
+      `Tapped play is recorded from ${day(HERO_VIDEO_TAP_FROM)}, so here it counts fewer people than Started: Started, a tap whose film began, is the closest measure for the days before it.`
     );
   return {
     days,
@@ -510,15 +560,20 @@ export function buildLanding(input: {
   engagement: PostHogResult<LandingArmEngagement[]> | null;
   /** The page's time on page over the range, every version together. */
   pageTime?: PostHogResult<LandingTime> | null;
-  /** The Pay to start page's figures for the range (payToStartFor); null when not read. */
+  /** Pay to start's figures for the range (payToStartFor); null when not read. */
   pts?: PtsPayload | null;
   /** The report's EUR 1.99 gate now, read under "Free survey" only; null when it couldn't be. */
   gateOn?: boolean | null;
   /** PostHog's hero video over heroVideoWindow's days; null (or left out) when not read. */
   video?: PostHogResult<HeroVideo> | null;
+  /** ap_cookie_consent's days over cookieWindow's; null (or left out) when they couldn't be read. */
+  cookies?: CookieDay[] | null;
+  /** PostHog's people who saw the cookie banner over cookieWindow's days; null when not read. */
+  cookieReach?: PostHogResult<CookieReachDay[]> | null;
 }): LandingPayload {
   const { facts, previous, filters: f, today, now } = input;
   const rows: ArmRow[] = [];
+  const tests: string[] = [];
   const unread: string[] = [];
   // "Free survey" sells the EUR 1.99 only through the report's gate: with it off and none sold,
   // the arms' pre-unlock rate is blank with why, as the tile's is.
@@ -555,6 +610,7 @@ export function buildLanding(input: {
       )
     ) as [ArmRow, ArmRow];
     rows.push(a, b);
+    tests.push(testLine(test, today));
     // A failed read is not a small sample: the table says which it was.
     if (ph && !ph.ok)
       unread.push(
@@ -579,6 +635,7 @@ export function buildLanding(input: {
     ...landingTiles(facts, previous, all, today, now, input.gateOn),
     notes,
     rows,
+    tests,
     unread,
     engagement:
       input.engagement === null
@@ -586,35 +643,41 @@ export function buildLanding(input: {
         : input.engagement.ok
           ? { ok: true, value: pageEngagement(input.engagement.value, input.pageTime ?? null) }
           : input.engagement,
-    // Free survey leaves pay to start out, here as on every page: its pages aren't the free funnel.
+    // Pay to start is history: a range starting after its last day has no section. Free survey
+    // leaves it out, here as on every page: its pages aren't the free funnel.
     payFirst:
-      f.funnel === "free"
-        ? {
-            rows: [],
-            notes: [
-              "The Funnel filter is on Free survey, which leaves pay to start out: pick All funnels to see its pages.",
-            ],
-          }
-        : input.pts
+      facts.from > PAY_TO_START_LAST_DAY
+        ? undefined
+        : f.funnel === "free"
           ? {
-              rows: payFirstRows(input.pts),
-              // Before its pages went live, when they did is all there is to say; then the Pay
-              // to start page's notes about the pages, and why a blank Started survey is blank.
-              notes: input.pts.funnels.some((x) => x.key !== "after" && x.key !== "gate" && !x.live)
-                ? [
-                    `Pay to start's pages went live on ${rangeLabel(PAY_TO_START_FROM, PAY_TO_START_FROM)}: pick a range reaching that day.`,
-                  ]
-                : [
-                    ...input.pts.notes.filter((x) => !NOT_PAY_FIRST.some((re) => re.test(x))),
-                    ...(payFirstRows(input.pts).some((r) => r.started === null)
-                      ? [
-                          `Started survey is recorded from ${rangeLabel(SURVEY_STARTED_FROM, SURVEY_STARTED_FROM)}: a paying buyer before then who hasn't finished the survey can't be told apart from one who never started.`,
-                        ]
-                      : []),
-                  ],
+              rows: [],
+              notes: [
+                "The Funnel filter is on Free survey, which leaves pay to start out: pick All funnels to see its pages.",
+              ],
             }
-          : null,
+          : input.pts
+            ? {
+                rows: payFirstRows(input.pts),
+                // Before its pages went live, when they did is all there is to say; then
+                // payToStartFor's notes about the pages, and why a blank Started survey is blank.
+                notes: input.pts.funnels.some(
+                  (x) => x.key !== "after" && x.key !== "gate" && !x.live
+                )
+                  ? [
+                      `Pay to start's pages went live on ${rangeLabel(PAY_TO_START_FROM, PAY_TO_START_FROM)}: pick a range reaching that day.`,
+                    ]
+                  : [
+                      ...input.pts.notes.filter((x) => !NOT_PAY_FIRST.some((re) => re.test(x))),
+                      ...(payFirstRows(input.pts).some((r) => r.started === null)
+                        ? [
+                            `Started survey is recorded from ${rangeLabel(SURVEY_STARTED_FROM, SURVEY_STARTED_FROM)}: a paying buyer before then who hasn't finished the survey can't be told apart from one who never started.`,
+                          ]
+                        : []),
+                    ],
+              }
+            : null,
     heroVideo: heroVideoBlock(facts.from, facts.to, input.video ?? null),
+    cookieBanner: cookieBanner(input.cookies, facts.from, facts.to, input.cookieReach),
   };
 }
 
@@ -735,35 +798,28 @@ function landingTiles(
       startsWhy,
       noCmp(prevComplete, startsGap)
     ),
-    PRE_PLANS.size
-      ? tile(
-          "pre-cvr",
-          "Pre-unlock CVR",
-          "pct",
-          facts.from < PRE_ON_SALE_FROM || preWhy ? null : ratio(preBuyers(facts), t.subs),
-          preWhy ? null : prevPreCvr,
-          preWhy
-            ? []
-            : spark((from, to) =>
-                from < PRE_ON_SALE_FROM
-                  ? null
-                  : ratio(preBuyers(facts, from, to), totals(facts, scope, from, to).subs)
-              ),
-          facts.from < PRE_ON_SALE_FROM
-            ? `Pre-unlock figures start on ${rangeLabel(PRE_ON_SALE_FROM, PRE_ON_SALE_FROM)}, its first whole day on sale (from the evening before): pick a range from that day on.`
-            : preWhy,
-          noCmp(prevPreCvr, p && previous!.from < PRE_ON_SALE_FROM ? "not on sale then" : null)
-        )
-      : tile(
-          "pre-cvr",
-          "Pre-unlock CVR",
-          "pct",
-          null,
-          null,
-          [],
-          null,
-          "Initial plan not on sale yet"
-        ),
+    tile(
+      "pre-cvr",
+      "Pre-unlock CVR",
+      "pct",
+      facts.from < PRE_ON_SALE_FROM || preWhy ? null : ratio(preBuyers(facts), t.subs),
+      preWhy ? null : prevPreCvr,
+      preWhy
+        ? []
+        : spark((from, to) =>
+            from < PRE_ON_SALE_FROM
+              ? null
+              : ratio(preBuyers(facts, from, to), totals(facts, scope, from, to).subs)
+          ),
+      facts.from < PRE_ON_SALE_FROM
+        ? `Pre-unlock figures start on ${day(PRE_ON_SALE_FROM)}, its first whole day on sale (from the evening before): pick a range from that day on.`
+        : preWhy,
+      // The period before reaches back to days it wasn't on sale: its rate would read low.
+      noCmp(
+        prevPreCvr,
+        p && previous!.from < PRE_ON_SALE_FROM ? `on sale only from ${day(PRE_ON_SALE_FROM)}` : null
+      )
+    ),
     tile(
       "full-cvr",
       "Full-unlock CVR",

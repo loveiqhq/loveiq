@@ -49,8 +49,18 @@ const {
   })),
 }));
 
+// The work the proxy leaves for after the response (an AI robot's fetch count).
+const { mockAfter, mockRecordAiRobotFetch } = vi.hoisted(() => ({
+  mockAfter: vi.fn(),
+  mockRecordAiRobotFetch: vi.fn(async () => undefined),
+}));
+vi.mock("@shared/observability/recordAiRobotFetch", () => ({
+  recordAiRobotFetch: mockRecordAiRobotFetch,
+}));
+
 vi.mock("next/server", () => {
   return {
+    after: mockAfter,
     NextResponse: {
       next: vi.fn((opts?: { request?: { headers?: Headers } }) => {
         mockNextOpts.value = opts ?? null;
@@ -92,6 +102,7 @@ import {
   isPayToStartPage,
   payToStartOfferOf,
   proxy,
+  REDIRECT_DOMAINS,
   shouldCountSurveyView,
   shouldCountVisit,
 } from "@/proxy";
@@ -99,6 +110,7 @@ import { renderBrandHeader } from "@shared/emails/shared";
 import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 import logger from "@shared/observability/logger";
 import { reportingDay } from "@shared/time/reporting-day";
+import { stageConfig } from "@/infra/lib/config";
 
 function makeNextRequest(
   url = "http://localhost:3000/",
@@ -645,6 +657,17 @@ describe("proxy middleware", () => {
     );
   });
 
+  it("allows /api/ses/webhook through the staging gate: SNS signs it, it carries no cookie", async () => {
+    process.env.STAGING_PASSWORD = "test-staging-pw";
+
+    await proxy(makeNextRequest("http://localhost:3000/api/ses/webhook"));
+
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "api_request", path: "/api/ses/webhook" })
+    );
+  });
+
   it("redirects staging-gated requests to login with the original path preserved", async () => {
     process.env.STAGING_PASSWORD = "test-staging-pw";
 
@@ -1023,6 +1046,7 @@ describe("proxy — consent-independent daily unique-visit count", () => {
       liqDv?: string;
       liqDs?: string;
       cookie?: string;
+      referer?: string;
     } = {}
   ) {
     const url = `http://localhost:3000${opts.path ?? "/"}`;
@@ -1032,6 +1056,7 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     if (opts.accept) headers.set("accept", opts.accept);
     if (opts.secPurpose) headers.set("sec-purpose", opts.secPurpose);
     if (opts.cookie) headers.set("cookie", opts.cookie);
+    if (opts.referer) headers.set("referer", opts.referer);
     return {
       method: opts.method ?? "GET",
       headers,
@@ -1055,10 +1080,116 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     expect(shouldCountVisit(makeVisitRequest({ dest: "document" }))).toBe(true);
   });
 
-  it("falls back to Accept: text/html when sec-fetch-dest is absent", () => {
+  // Real page loads only (13 Dec 2026): about half of the visits counted in the 30 days to
+  // 11 Dec were scanners, file fetches and scripts, not people.
+  const HTML = "text/html,application/xhtml+xml";
+  const SAFARI_16_3 =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.3 Mobile/15E148 Safari/604.1";
+  const CHROME =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
+
+  it("reads Accept: text/html only for Safari before 16.4, which sends no sec-fetch-dest", () => {
+    const oldMac =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Safari/605.1.15";
+    for (const ua of [SAFARI_16_3, oldMac])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(true);
+    expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: "*/*", ua: SAFARI_16_3 }))).toBe(
+      false
+    );
+  });
+
+  it("reads Accept: text/html for any browser on an iPhone or iPad before iOS 16.4: all are WebKit", () => {
+    // Apps' own views name no Safari (Instagram, Facebook, TikTok); Chrome and Edge on an iPhone
+    // are WebKit too. None sends fetch metadata before iOS 16.4 (round 4, 13 Dec 2026).
+    for (const ua of [
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 15_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 243.1.0.14.111 (iPhone13,3; iOS 15_5; en_US; en-US; scale=3.00; 1170x2532; 382468104)",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_1_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/20B110 [FBAN/FBIOS;FBDV/iPhone12,1;FBMD/iPhone;FBSN/iOS;FBSV/16.1.2;FBSS/2;FBID/phone;FBLC/de_DE;FBOP/5]",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 15_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_25.1.1 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/en Region/US",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/120.0.2210.150 Version/16.0 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/112.0.5615.46 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (iPad; CPU OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(true);
+    // From 16.4 they name their page load, so a bare Accept is a script's.
     expect(
-      shouldCountVisit(makeVisitRequest({ dest: null, accept: "text/html,application/xhtml+xml" }))
-    ).toBe(true);
+      shouldCountVisit(
+        makeVisitRequest({
+          dest: null,
+          accept: HTML,
+          ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/112.0.5615.46 Mobile/15E148 Safari/604.1",
+        })
+      )
+    ).toBe(false);
+  });
+
+  it("does not count a script that only asks for HTML, whatever browser it names", () => {
+    for (const ua of [
+      "TestAgent/1.0",
+      "python-requests/2.32.3",
+      "Go-http-client/1.1",
+      CHROME,
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.4 Mobile/15E148 Safari/604.1",
+      // Android's web view writes Version/4.0, but it is Chrome.
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36",
+      // An app's own view on iOS 16.4 or later sends fetch metadata, as Safari does.
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21C62 Instagram 312.0.0.32.112 (iPhone14,5; iOS 17_2; en_US; en; scale=3.00; 1170x2532; 556079525)",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ dest: null, accept: HTML, ua })), ua).toBe(false);
+    // The same browser counts when it names its page load.
+    expect(shouldCountVisit(makeVisitRequest({ ua: CHROME }))).toBe(true);
+    expect(
+      shouldCountSurveyView(makeVisitRequest({ path: "/survey", dest: null, accept: HTML }))
+    ).toBe(false);
+  });
+
+  it("does not count a file: no page's path holds a dot", () => {
+    for (const path of [
+      "/.env",
+      "/wp-login.php",
+      "/favicon.ico",
+      "/sitemap.xml",
+      "/llms.txt",
+      "/.git/config",
+      "/.well-known/security.txt",
+      "/wp-content/plugins/x.y/readme",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(false);
+    for (const path of [
+      "/",
+      "/glossary/aftercare",
+      "/report/rpt_abcdefghij0123456789",
+      "/mira/guide",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ path })), path).toBe(true);
+  });
+
+  it("does not count a fetch that names one of our redirect domains as its referrer", () => {
+    // No browser does: those domains only answer with a redirect to www (infra/lib/config.ts).
+    const domains = stageConfig("prod", "000000000000").redirectDomains;
+    expect(domains).toContain("loveiq.de");
+    // The proxy's copy is infra's list, all of it (the app's build can't import infra).
+    expect([...REDIRECT_DOMAINS].sort()).toEqual([...domains].sort());
+    for (const d of domains)
+      for (const referer of [`https://${d}/`, `http://${d.toUpperCase()}`])
+        expect(shouldCountVisit(makeVisitRequest({ referer })), referer).toBe(false);
+    // The fetch seen on 12 Dec 2026: an old iPhone's name, no fetch metadata, a domain of ours.
+    expect(
+      shouldCountVisit(
+        makeVisitRequest({
+          dest: null,
+          accept: HTML,
+          referer: "http://tryloveiq.com",
+          ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.3 Mobile/15E148 Safari/604.1",
+        })
+      )
+    ).toBe(false);
+    for (const referer of [
+      "https://www.google.com/",
+      "https://www.loveiq.org/glossary",
+      "https://chatgpt.com/",
+      "not an address",
+    ])
+      expect(shouldCountVisit(makeVisitRequest({ referer })), referer).toBe(true);
   });
 
   it("ignores non-GET / api / admin / jarvis / login / _next / bots / prefetch / non-document", () => {
@@ -1250,6 +1381,63 @@ describe("proxy — consent-independent daily unique-visit count", () => {
     expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-survey")).toBe("pay_to_start");
   });
 
+  it("tags a new visit with the referring site and the campaign's medium and name", async () => {
+    const req = makeVisitRequest({
+      path: "/?utm_source=Google&utm_medium=CPC&utm_campaign=Brand%20Search",
+      dest: "document",
+    });
+    (req as unknown as { headers: Headers }).headers.set("referer", "https://www.google.com/");
+    mockNextOpts.value = null;
+    await proxy(req);
+    const headers = mockNextOpts.value?.request?.headers;
+    expect(headers?.get("x-liq-new-visit-ref")).toBe("www.google.com");
+    expect(headers?.get("x-liq-new-visit-medium")).toBe("cpc");
+    expect(headers?.get("x-liq-new-visit-campaign")).toBe("brand search");
+  });
+
+  it("tags an untagged visit from ChatGPT with its site, and nothing else", async () => {
+    // ChatGPT's links carried no tag from 7 to 14 Oct: the referrer is what's left to tell.
+    const req = makeVisitRequest({ path: "/glossary/desire", dest: "document" });
+    (req as unknown as { headers: Headers }).headers.set("referer", "https://chatgpt.com/");
+    mockNextOpts.value = null;
+    await proxy(req);
+    const headers = mockNextOpts.value?.request?.headers;
+    expect(headers?.get("x-liq-new-visit-ref")).toBe("chatgpt.com");
+    expect(headers?.get("x-liq-new-visit-utm")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-medium")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-campaign")).toBeNull();
+  });
+
+  it("gives a click from our own pages no referrer", async () => {
+    const req = makeVisitRequest({ path: "/survey", dest: "document" });
+    (req as unknown as { headers: Headers }).headers.set(
+      "referer",
+      "https://www.loveiq.org/glossary"
+    );
+    mockNextOpts.value = null;
+    await proxy(req);
+    expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit-ref")).toBeNull();
+  });
+
+  it("never lets a client claim a visit's tags", async () => {
+    // Copied from the inbound headers like the visit's other headers: an echoed one, on a
+    // request that is no new visit, must not reach the root layout's writer.
+    const req = makeVisitRequest({ dest: "document", liqDv: reportingDay() });
+    for (const name of [
+      "x-liq-new-visit-ref",
+      "x-liq-new-visit-medium",
+      "x-liq-new-visit-campaign",
+    ]) {
+      (req as unknown as { headers: Headers }).headers.set(name, "spoofed.example");
+    }
+    mockNextOpts.value = null;
+    await proxy(req);
+    const headers = mockNextOpts.value?.request?.headers;
+    expect(headers?.get("x-liq-new-visit-ref")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-medium")).toBeNull();
+    expect(headers?.get("x-liq-new-visit-campaign")).toBeNull();
+  });
+
   it("does NOT flag/set when liq_dv already equals today (deduped)", async () => {
     // MUST be the Europe/Berlin reporting day, not UTC. proxy.ts dedupes against
     // `reportingDay()` so the cookie matches the funnel_event row; a UTC date here
@@ -1270,19 +1458,14 @@ describe("proxy — consent-independent daily unique-visit count", () => {
  * region the banner cannot distinguish a GDPR visitor from a CCPA one, and this site's
  * traffic is overwhelmingly US.
  */
-describe("CSP — the consent banner can reach its own region lookup", () => {
-  it("allows CookieYes subdomains to be connected to, not just the bare domain", () => {
+describe("CSP — the cookie banner is our own", () => {
+  it("lets no consent-banner vendor load, connect or frame anything", () => {
+    // CookieYes was replaced by shared/ui/consent/ConsentBanner.tsx on 4 Dec 2026; a host
+    // left in the CSP would be a door nothing uses.
     proxy(makeNextRequest());
     const csp = mockResponseHeaders.get("Content-Security-Policy") ?? "";
-    const connect = csp.split(";").find((d) => d.trim().startsWith("connect-src")) ?? "";
-    expect(connect).toContain("cookieyes.com");
-    // The assertion that matters: a SUBDOMAIN must be permitted.
-    const allowsSubdomain =
-      connect.includes("https://*.cookieyes.com") ||
-      connect.includes("https://directory.cookieyes.com");
-    expect(allowsSubdomain, `connect-src does not permit directory.cookieyes.com: ${connect}`).toBe(
-      true
-    );
+    expect(csp).toContain("connect-src");
+    expect(csp).not.toMatch(/cookieyes/i);
   });
 });
 
@@ -1360,7 +1543,7 @@ describe("short links", () => {
 
   it("redirects a person's click to the tagged landing page and counts it", async () => {
     await proxy(shortLinkRequest("/K3X9P2A"));
-    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true);
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, false);
     expect(mockRedirect).toHaveBeenCalledTimes(1);
     const [target, init] = mockRedirect.mock.calls[0] as unknown as [
       URL,
@@ -1382,13 +1565,19 @@ describe("short links", () => {
     await proxy(shortLinkRequest("/k3x9p2a", { cookie: "loveiq_probe=1" }));
     await proxy(shortLinkRequest("/k3x9p2a", { purpose: "prefetch;prerender" }));
     expect(mockFollowShortLink.mock.calls).toEqual([
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
-      ["k3x9p2a", false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
+      ["k3x9p2a", false, false],
     ]);
     expect(mockRedirect).toHaveBeenCalledTimes(5);
+  });
+
+  it("counts a teammate's click, marked as the team's, so AP can leave it out", async () => {
+    await proxy(shortLinkRequest("/k3x9p2a", { cookie: "a=1; loveiq_team=1" }));
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, true);
+    expect(mockRedirect).toHaveBeenCalledTimes(1);
   });
 
   it("counts a click from TikTok's in-app browser", async () => {
@@ -1397,7 +1586,7 @@ describe("short links", () => {
         ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_37.4.0 JsSdk/2.0 NetType/WIFI Channel/App Store ByteLocale/en Region/US",
       })
     );
-    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true);
+    expect(mockFollowShortLink).toHaveBeenCalledWith("k3x9p2a", true, false);
   });
 
   it("lets a code nobody created fall through to the page, like any unknown path", async () => {
@@ -1612,5 +1801,84 @@ describe("pay to start, retired", () => {
     expect(switchReads).toBe(1);
     expect(mockRedirect).not.toHaveBeenCalled();
     expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit")).toBe("pay_to_start");
+  });
+});
+
+describe("proxy: an AI robot's fetch is counted per page and day", () => {
+  const GPTBOT =
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot";
+  const CLAUDE_USER =
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)";
+  const CHROME =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+  function robotRequest(path: string, userAgent: string, method = "GET") {
+    const req = makeNextRequest(
+      `http://localhost:3000${path}`,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      userAgent
+    );
+    return { ...(req as object), method } as never;
+  }
+
+  /** Runs what the proxy left for after the response, as Next does. */
+  async function runAfter(): Promise<void> {
+    for (const [task] of mockAfter.mock.calls) await (task as () => Promise<void>)();
+  }
+
+  beforeEach(() => {
+    mockAfter.mockClear();
+    mockRecordAiRobotFetch.mockClear();
+    delete process.env.STAGING_PASSWORD;
+  });
+
+  it("counts the page a robot fetched, after the response", async () => {
+    await proxy(robotRequest("/glossary/attachment-style", GPTBOT));
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    expect(mockRecordAiRobotFetch).not.toHaveBeenCalled();
+    await runAfter();
+    expect(mockRecordAiRobotFetch).toHaveBeenCalledWith("GPTBot", "/glossary/attachment-style");
+  });
+
+  it("counts the files AI tools read first: llms.txt, robots.txt and the sitemap", async () => {
+    for (const path of ["/llms.txt", "/robots.txt", "/sitemap.xml"]) {
+      await proxy(robotRequest(path, GPTBOT));
+    }
+    await runAfter();
+    expect(mockRecordAiRobotFetch.mock.calls.map((c) => (c as unknown[])[1])).toEqual([
+      "/llms.txt",
+      "/robots.txt",
+      "/sitemap.xml",
+    ]);
+  });
+
+  it("counts a report link under /report/* only, never its token", async () => {
+    await proxy(robotRequest("/report/3f9c2a7b1e5d4c8a", CLAUDE_USER));
+    await runAfter();
+    expect(mockRecordAiRobotFetch).toHaveBeenCalledWith("Claude-User", "/report/*");
+  });
+
+  it("counts nothing for a person, a search engine, the API or a HEAD", async () => {
+    await proxy(robotRequest("/glossary/desire", CHROME));
+    await proxy(
+      robotRequest("/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)")
+    );
+    await proxy(robotRequest("/api/health", GPTBOT));
+    await proxy(robotRequest("/glossary/desire", GPTBOT, "HEAD"));
+    expect(mockAfter).not.toHaveBeenCalled();
+  });
+
+  it("is never a visit, whatever it fetched", async () => {
+    // A page load a person's would be counted for: only the robot's user agent differs.
+    const req = robotRequest("/", CLAUDE_USER);
+    (req as unknown as { headers: Headers }).headers.set("sec-fetch-dest", "document");
+    mockNextOpts.value = null;
+    await proxy(req);
+    expect(mockNextOpts.value?.request?.headers?.get("x-liq-new-visit")).toBeFalsy();
+    expect(shouldCountVisit(req)).toBe(false);
   });
 });

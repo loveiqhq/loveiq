@@ -20,7 +20,7 @@
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { checkCooldown } from "@shared/http/ratelimit";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { recordCronRun, startCronTimer } from "@shared/observability/slack-alert-dedup";
@@ -64,11 +64,10 @@ const COOLDOWN_MS = 365 * 24 * 60 * 60 * 1000;
 const CANDIDATE_LIMIT = 200;
 const SUPABASE_TIMEOUT_MS = 8_000;
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
+  if (!sesKeysSet()) return null;
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -336,13 +335,14 @@ export async function GET(request: Request) {
       try {
         const { error } = await Promise.race([
           resend.emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: email,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
             html: tpl.html,
             text: tpl.text,
             tags: [
+              { name: "template", value: reminder === 1 ? EMAIL_STAGES.c3 : EMAIL_STAGES.c4 },
               { name: "stage", value: reminder === 1 ? EMAIL_STAGES.c3 : EMAIL_STAGES.c4 },
               ...(submissionId ? [{ name: "sub", value: String(submissionId) }] : []),
             ],
@@ -359,7 +359,7 @@ export async function GET(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {

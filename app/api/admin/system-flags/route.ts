@@ -35,6 +35,7 @@ const patchSchema = z.object({
 // switch anyone could reach short of a hand-written database write. Any flag with
 // a money consequence belongs in this set on the day it ships.
 const ALLOWED_KEYS = new Set([
+  "meet_bot",
   "survey_submissions",
   "nurture_sequence",
   "report_paywall_enforced",
@@ -57,6 +58,13 @@ const ALLOWED_KEYS = new Set([
   "email_c2",
   "email_s3_s5",
   "email_pts_reminders",
+  // Mark's Choose to Pay journey: each sends email to customers when on, and "You choose the
+  // price" also stops the day-1 gift.
+  "email_i3_price",
+  "email_i4_price",
+  "email_u2",
+  "email_u3",
+  "email_u5",
   // The sheets between survey questions: each changes what every survey taker sees.
   "survey_sheet_science",
   "survey_sheet_trustpilot",
@@ -64,12 +72,27 @@ const ALLOWED_KEYS = new Set([
   "survey_sheet_halfway",
   "survey_sheet_desire",
   "survey_sheet_report_map",
+  "survey_sheet_upsell",
   // The EUR 1.99 page that shows the Core Archetype before payment.
   "report_gate_archetype_reveal",
   // The EUR 1.99 page's price test: half the readers choose their price, EUR 0 included.
   "report_gate_choose_price",
   // Survey 2.0 as a 50/50 test of fresh runs: changes what half of all survey takers see.
   "survey_2",
+  // The body confidence guide's paywall: when on, the guide closes to readers who haven't bought it.
+  "guide_paywall",
+  // The guide's specialist lead form in production: it asks readers for their email.
+  "guide_specialists",
+  // The short guide for every survey run: changes what every survey taker sees first.
+  "survey_guide_all",
+  // The newsletter's six emails and the earlier opt-ins' batches: each sends email when on.
+  "email_nl_1",
+  "email_nl_2",
+  "email_nl_3",
+  "email_nl_4",
+  "email_nl_5",
+  "email_nl_6",
+  "newsletter_backlog",
 ]);
 
 export async function GET() {

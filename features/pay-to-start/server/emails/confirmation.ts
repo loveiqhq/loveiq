@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import {
   EMAIL_FONT,
   escapeHtml,
@@ -201,11 +201,10 @@ export function buildContinueUrl(origin: string, token: string): string {
   return `${origin}/sexual-archetype/continue?t=${encodeURIComponent(token)}`;
 }
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
+  if (!sesKeysSet()) return null;
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -235,7 +234,7 @@ export async function sendPayToStartConfirmationEmail({
 }): Promise<boolean> {
   const resend = getResend();
   if (!resend) {
-    logger.warn({ entitlementId }, "pay-to-start: RESEND_API_KEY missing, confirmation not sent");
+    logger.warn({ entitlementId }, "pay-to-start: SES keys missing, confirmation not sent");
     return false;
   }
 
@@ -264,13 +263,21 @@ export async function sendPayToStartConfirmationEmail({
   try {
     const { error } = await Promise.race([
       resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+        from: fromAddress(),
         to: email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: tpl.subject,
         html: tpl.html,
         text: tpl.text,
         tags: [
+          {
+            name: "template",
+            value: redesign
+              ? EMAIL_STAGES.s2
+              : variant === "report"
+                ? "pts_confirmation_report"
+                : "pts_confirmation",
+          },
           ...(redesign ? [{ name: "stage", value: EMAIL_STAGES.s2 }] : []),
           { name: "journey", value: PAY_TO_START_JOURNEY },
           { name: "offer", value: offer },
@@ -287,7 +294,7 @@ export async function sendPayToStartConfirmationEmail({
           : undefined,
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+        setTimeout(() => reject(new Error("Email send timeout")), 8_000)
       ),
     ]);
     if (error) {

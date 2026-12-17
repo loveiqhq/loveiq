@@ -340,12 +340,15 @@ export function readHumanColumns(
   return out;
 }
 
-/** The view tabs: each a FILTER over the Radar tab, so they follow it without being written. */
-export function viewFormulas(): { tab: string; note: string; formula: string }[] {
+/**
+ * The view tabs: each a FILTER over the Radar tab, so they follow it without being written. Eman's
+ * tech Sheet holds only credits and perks, so it has no "Credits & perks" view.
+ */
+export function viewFormulas(tech = false): { tab: string; note: string; formula: string }[] {
   const col = (header: string) => colLetter(HEADERS.indexOf(header));
   const range = (header: string) => `${RADAR_TAB}!${col(header)}2:${col(header)}`;
   const all = `${RADAR_TAB}!A2:${colLetter(COLUMNS.length - 1)}`;
-  return [
+  const views = [
     {
       tab: "Closing soon",
       note: "Open, not done, deadline within 30 days. Edit your columns in the Radar tab.",
@@ -372,6 +375,7 @@ export function viewFormulas(): { tab: string; note: string; formula: string }[]
       formula: `=IFERROR(SORT(FILTER(${all}, ${range("Fit (0-10)")}>=7, ${range("Open?")}<>"Closed", (${range("Can we apply?")}="We qualify")+(${range("Can we apply?")}="Likely")), ${HEADERS.indexOf("Fit (0-10)") + 1}, FALSE), "None yet.")`,
     },
   ];
+  return tech ? views.filter((v) => v.tab !== "Credits & perks") : views;
 }
 
 export function colLetter(index: number): string {

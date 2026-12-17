@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 import type { NextRequest } from "next/server";
 import { createSupabaseMiddleware } from "@shared/auth/supabase-middleware";
 import { ADMIN_TEAM_EMAIL } from "@shared/auth/admin-team";
@@ -10,11 +11,15 @@ import {
   isLiveLandingArm,
   type LandingVariant,
 } from "@shared/experiments/landingVariant";
-import { sanitizeUtmSource } from "@shared/url/utm";
+import { hostOfReferrer, sanitizeUtmSource } from "@shared/url/utm";
 import { safeAdminNext } from "@shared/url/admin-next";
 import { reportingDay } from "@shared/time/reporting-day";
+import { CONSENT_COOKIE, readConsent } from "@shared/consent/consent";
 import { isProbeRequest } from "@shared/http/probe-cookie";
+import { isTeamBrowser } from "@shared/http/team-cookie";
 import { BOT_UA_REGEX } from "@shared/http/bot-user-agent";
+import { aiRobotOf, aiRobotPath } from "@shared/http/ai-robot";
+import { recordAiRobotFetch } from "@shared/observability/recordAiRobotFetch";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import { cronsAllowedHere } from "@shared/http/cron-platform";
 import {
@@ -246,8 +251,54 @@ export function shouldCountSurveyView(request: NextRequest): boolean {
 }
 
 /**
+ * WebKit before 16.4: the one engine still met that sends no fetch metadata (`sec-fetch-dest`),
+ * so its page load is read from its Accept header instead and old iPhones still count (8 of
+ * PostHog's 3,126 sessions in the 30 days to 13 Dec 2026). On an iPhone or iPad every browser is
+ * WebKit, whatever it calls itself (Chrome, Edge, Firefox, and the apps' own views: Instagram,
+ * Facebook, TikTok, which name no Safari), so its iOS version decides. Elsewhere only Safari is.
+ */
+function isWebKitBefore164(ua: string): boolean {
+  if (/\((?:iPhone|iPad|iPod);/.test(ua)) {
+    const ios = / OS (\d+)_(\d+)/.exec(ua);
+    return ios !== null && Number(ios[1]) * 100 + Number(ios[2]) < 1604;
+  }
+  if (/Chrome|CriOS|FxiOS|EdgiOS|Edg/.test(ua)) return false;
+  const v = /Version\/(\d+)\.?(\d*).*Safari/.exec(ua);
+  return v !== null && Number(v[1]) * 100 + Number(v[2]) < 1604;
+}
+
+/**
+ * Our redirect domains, prod's `redirectDomains` in infra/lib/config.ts (the app's build can't
+ * import that CommonJS package; a test holds the two lists equal). They answer every request
+ * with a 308 to www and show no page, so no browser names one as its referrer: a request that
+ * does is a script that followed the redirect with a Referer of its own. From 4 Dec 2026, when
+ * the visit log began keeping the referrer, such fetches wrote 35 to 294 visits a day, at every
+ * hour; PostHog saw none of them. Exported for unit testing.
+ */
+export const REDIRECT_DOMAINS: ReadonlySet<string> = new Set([
+  "loveiq.org",
+  "loveiq.de",
+  "www.loveiq.de",
+  "myloveiq.org",
+  "www.myloveiq.org",
+  "tryloveiq.com",
+  "www.tryloveiq.com",
+  "loveiqreport.com",
+  "www.loveiqreport.com",
+]);
+
+function refererHost(request: NextRequest): string {
+  try {
+    return new URL(request.headers.get("referer") ?? "").hostname;
+  } catch {
+    return "";
+  }
+}
+
+/**
  * True when this request is a real, countable page view for the daily
- * unique-visit metric: a top-level document GET on a public page, not a bot, not
+ * unique-visit metric: a browser's own load of a public page (13 Dec 2026: not a scanner's
+ * fetch, a file's, or one from our redirect domains), not a bot, not
  * `/api|/admin|/jarvis|/login|/_next`. (Next's prefetches stop before this in the proxy,
  * isNextPrefetch; `sec-purpose` is belt-and-suspenders.) Exported for unit testing.
  */
@@ -264,19 +315,30 @@ export function shouldCountVisit(request: NextRequest): boolean {
     // Pay to start's email link: a route that answers with a redirect and renders no page,
     // so no visit row is written for it (the layout writes them), yet counting it would set
     // the day's visit cookie and the page it leads to would not count either.
-    path === PAY_TO_START_CONTINUE_PATH
+    path === PAY_TO_START_CONTINUE_PATH ||
+    // A file, not a page: no page's path holds a dot, but a scanner's probes do (/.env,
+    // /wp-login.php) and so do our own files (/sitemap.xml). A scanner keeps no cookie, so each
+    // of its fetches was a visit.
+    path.includes(".")
   ) {
     return false;
   }
   if (request.headers.get("sec-purpose")?.includes("prefetch")) return false;
+  const ua = request.headers.get("user-agent") || "";
   const dest = request.headers.get("sec-fetch-dest");
-  const accept = request.headers.get("accept") || "";
-  const isDocument = dest === "document" || (dest === null && accept.includes("text/html"));
+  // A browser names its own page load (sec-fetch-dest: document); only WebKit before 16.4
+  // can't, so its Accept header stands in. A script that merely asks for HTML is no visitor.
+  const isDocument =
+    dest === "document" ||
+    (dest === null &&
+      isWebKitBefore164(ua) &&
+      (request.headers.get("accept") || "").includes("text/html"));
   if (!isDocument) return false;
   // Our own site checks are not visitors (shared/http/probe-cookie.ts): they open the
   // landing page and the survey on several devices a day, and every open wrote a visit.
   if (isProbeRequest(request.headers.get("cookie"))) return false;
-  return !LANDING_BOT_UA_REGEX.test(request.headers.get("user-agent") || "");
+  if (REDIRECT_DOMAINS.has(refererHost(request))) return false;
+  return !LANDING_BOT_UA_REGEX.test(ua);
 }
 
 // Visitor id cookie for top-of-funnel attribution. Stable per-browser UUID
@@ -287,31 +349,16 @@ export function shouldCountVisit(request: NextRequest): boolean {
 // SameSite=Lax so cross-site nav from ads/social keeps the cookie.
 //
 // T-02: minted ONLY after the user has accepted analytics consent via the
-// CookieYes banner. Pre-consent visits do not set the cookie; the user gets
-// `__liq_vid` starting with their first request AFTER clicking Accept. Mirrors
-// `hasCookieYesConsent("analytics")` from features/analytics/client.ts but
-// runs in the Edge runtime against `request.cookies`.
+// cookie banner. Pre-consent visits do not set the cookie; the user gets
+// `__liq_vid` starting with their first request AFTER clicking Accept. Reads the
+// answer with the same parser as `hasConsent("analytics")` in
+// features/analytics/client.ts (shared/consent/consent.ts).
 const VISITOR_ID_COOKIE = isProduction ? "__Host-liq_vid" : "__liq_vid";
 const VISITOR_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const COOKIEYES_CONSENT_COOKIE = "cookieyes-consent";
-
+// ONLY `analytics:yes` authorises a tracking cookie.
 function hasAnalyticsConsent(request: NextRequest): boolean {
-  const raw = request.cookies.get(COOKIEYES_CONSENT_COOKIE)?.value;
-  if (!raw) return false;
-  // CookieYes encodes as comma-separated key:value pairs, e.g.:
-  //   consentid:abc123,consent:yes,action:yes,necessary:yes,functional:yes,
-  //   analytics:yes,performance:yes,advertisement:no
-  // We treat ONLY `analytics:yes` as authorising a tracking cookie.
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    return false;
-  }
-  return decoded.split(",").some((entry) => {
-    const [key, value] = entry.split(":");
-    return key === "analytics" && value === "yes";
-  });
+  const value = request.cookies.get(CONSENT_COOKIE)?.value;
+  return !!value && readConsent(`${CONSENT_COOKIE}=${value}`).categories.analytics;
 }
 
 function generateCsrfToken(): string {
@@ -383,14 +430,14 @@ async function getStagingPasswordHash(password: string): Promise<string> {
 export function stripTrailingSlash(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl;
   if (pathname === "/" || !pathname.endsWith("/")) return null;
-  // A PLAIN `URL` built from `request.url`, not `request.nextUrl.clone()`.
+  // A PLAIN `URL` from publicUrl (the visitor's address, behind AWS too), not `request.nextUrl.clone()`.
   //
   // `nextUrl` is a NextURL, which re-applies Next's own trailing-slash normalisation when
   // `pathname` is assigned — so the slash came straight back and the response redirected
   // /about/ to /about/. Verified on a preview deployment: five hops and still 308, an
   // infinite loop on every page with a trailing slash, and browsers cache a 308.
   // A plain URL stores exactly what it is given.
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   url.pathname = url.pathname.replace(/\/+$/, "");
   return NextResponse.redirect(url, 308);
 }
@@ -399,7 +446,8 @@ export function stripTrailingSlash(request: NextRequest): NextResponse | null {
  * The redirect for a short link's code, or null for a code nobody created (the 404 page, as
  * for any unknown path). A click is counted only for a person: a link preview (TikTok's,
  * Instagram's, iMessage's), a prefetch and our own probes follow it uncounted, as does a HEAD.
- * When the database cannot answer, the visitor still reaches the landing page, untagged.
+ * A counted click is also recorded with its time, marked as the team's from a teammate's
+ * browser. When the database cannot answer, the visitor still reaches the landing page, untagged.
  *
  * ponytail: every path of seven characters with a digit costs one indexed lookup, unthrottled,
  * like the visit write any page costs; add a fail-open checkRateLimit here if scanners show up.
@@ -413,12 +461,16 @@ async function answerShortLink(request: NextRequest, code: string): Promise<Next
     !isProbeRequest(request.headers.get("cookie"));
   let target: URL;
   try {
-    const link = await followShortLink(code, count);
+    const link = await followShortLink(
+      code,
+      count,
+      count && isTeamBrowser(request.headers.get("cookie"))
+    );
     if (!link) return null;
-    target = shortLinkTarget(link, code, request.url, request.nextUrl.searchParams);
+    target = shortLinkTarget(link, code, publicUrl(request).href, request.nextUrl.searchParams);
   } catch (err) {
     logger.warn({ err, code }, "short link: lookup failed, sent to the landing page untagged");
-    target = new URL(`/${request.nextUrl.search}`, request.url);
+    target = new URL(`/${request.nextUrl.search}`, publicUrl(request));
   }
   return NextResponse.redirect(target, {
     status: 307,
@@ -435,7 +487,7 @@ function moveMiraLinkToken(request: NextRequest): NextResponse | null {
   const path = request.nextUrl.pathname;
   const token = request.nextUrl.searchParams.get("t");
   if (token === null || !LINK_PAGES.includes(path)) return null;
-  const url = new URL(request.url);
+  const url = publicUrl(request);
   url.searchParams.delete("t");
   const response = NextResponse.redirect(url, {
     status: 307,
@@ -471,6 +523,9 @@ const INTERNAL_HEADERS = [
   "x-liq-new-visit",
   "x-liq-new-visit-utm",
   "x-liq-new-visit-offer",
+  "x-liq-new-visit-ref",
+  "x-liq-new-visit-medium",
+  "x-liq-new-visit-campaign",
   "x-liq-new-survey",
   "x-admin-email",
 ] as const;
@@ -484,6 +539,21 @@ function withoutInternalHeaders(headers: Headers): Headers {
 /** The admin's pages and API, behind the admin gate below. */
 function isAdminPath(path: string): boolean {
   return path.startsWith("/admin") || path.startsWith("/api/admin");
+}
+
+/**
+ * An AI robot's fetch of a page (shared/http/ai-robot.ts), counted per page and day once the
+ * response is on its way: which pages the AI tools read, and how often. A bot is never a visit
+ * (BOT_UA_REGEX), so this count is the only trace one leaves in our data. GETs only, and never
+ * the API or the dashboard.
+ */
+function countAiRobotFetch(request: NextRequest): void {
+  if (request.method !== "GET") return;
+  const path = request.nextUrl.pathname;
+  if (path.startsWith("/api") || path.startsWith("/_next") || isAdminPath(path)) return;
+  const robot = aiRobotOf(request.headers.get("user-agent"));
+  if (!robot) return;
+  after(() => recordAiRobotFetch(robot, aiRobotPath(path)));
 }
 
 /** Next's router prefetch, by the two headers the matcher's `missing` used to name. */
@@ -522,6 +592,8 @@ export async function proxy(request: NextRequest) {
       // deploy (deploy.sh, deploy.yml) reads it to prove which build answers.
       path === "/api/build-info" ||
       path === "/api/stripe/webhook" ||
+      // SNS posts Amazon SES's email events here, signed (shared/emails/sns.ts), never cookied.
+      path === "/api/ses/webhook" ||
       // Slack posts events here signed, not cookied, so it can never satisfy the
       // staging gate — same reason the two webhooks above are exempt. Without
       // this the staging deployment answers Slack with a redirect to /login and
@@ -546,7 +618,7 @@ export async function proxy(request: NextRequest) {
       const session = request.cookies.get("staging_session")?.value;
       const expected = await getStagingPasswordHash(STAGING_PASSWORD);
       if (session !== expected) {
-        const loginUrl = new URL("/login", request.url);
+        const loginUrl = new URL("/login", publicUrl(request));
         const nextPath = `${request.nextUrl.pathname}${request.nextUrl.search}`;
         if (nextPath.startsWith("/") && !nextPath.startsWith("//")) {
           loginUrl.searchParams.set("next", nextPath);
@@ -555,6 +627,8 @@ export async function proxy(request: NextRequest) {
       }
     }
   }
+
+  countAiRobotFetch(request);
 
   // Next's own router prefetch is gated above and gets nothing else here: no CSP, no cookie, no
   // visit counted. The matcher used to leave prefetches out (`missing`), which skipped the
@@ -586,7 +660,7 @@ export async function proxy(request: NextRequest) {
     !request.nextUrl.searchParams.has("continue") &&
     !(await isFeatureEnabled("pay_to_start_checkout"))
   ) {
-    const survey = new URL(request.url);
+    const survey = publicUrl(request);
     survey.pathname = "/survey";
     return NextResponse.redirect(survey, {
       status: 307,
@@ -669,7 +743,7 @@ export async function proxy(request: NextRequest) {
     "default-src 'self'",
     isDev
       ? `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${posthogCspSources}`
-      : `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://connect.facebook.net https://analytics.tiktok.com https://www.clarity.ms https://*.clarity.ms https://widget.trustpilot.com ${posthogCspSources} ${stripeScriptSources}`,
+      : `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://googleads.g.doubleclick.net https://www.googleadservices.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://connect.facebook.net https://analytics.tiktok.com https://www.clarity.ms https://*.clarity.ms https://widget.trustpilot.com ${posthogCspSources} ${stripeScriptSources}`,
     `style-src 'self' 'unsafe-inline' ${googleFontStyleSources}`, // Tailwind requires unsafe-inline for styles
     "worker-src 'self' blob:",
     `font-src 'self' data: ${googleFontSources}`,
@@ -677,7 +751,7 @@ export async function proxy(request: NextRequest) {
     // to ad.doubleclick.net and pagead2.googlesyndication.com as images, and img-src alone
     // refused them (measured on production in WebKit, 2026-10-06), so Safari buyers'
     // conversions never reached Google Ads.
-    `img-src 'self' data: blob: https://images.unsplash.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com ${GOOGLE_COUNTRY_DOMAINS} https://cdn-cookieyes.com https://flagcdn.com https://www.facebook.com https://*.clarity.ms https://c.bing.com https://*.trustpilot.com https://*.trustpilotcdn.net ${stripeImageSources}`,
+    `img-src 'self' data: blob: https://images.unsplash.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com ${GOOGLE_COUNTRY_DOMAINS} https://flagcdn.com https://www.facebook.com https://*.clarity.ms https://c.bing.com https://*.trustpilot.com https://*.trustpilotcdn.net ${stripeImageSources}`,
     "media-src 'self' blob:", // Mira's natural voice plays its audio from a blob
     // GA4 does not post only to www.google-analytics.com: it uses region-scoped
     // hosts (region1.google-analytics.com, analytics.google.com) and Google Ads
@@ -689,16 +763,8 @@ export async function proxy(request: NextRequest) {
     // (www.google.<cc>/ads/ga-audiences, /pagead/1p-user-list) still fail —
     // CSP host-source cannot wildcard a TLD and enumerating ~190 ccTLDs is worse
     // than losing audience pixels. Conversion measurement is unaffected by that.
-    // `*.cookieyes.com` rather than the two subdomains we happened to know about.
-    // The consent banner calls `directory.cookieyes.com/api/v1/ip` to learn the visitor's
-    // region, and CSP host matching is EXACT — `cookieyes.com` does not cover a subdomain
-    // — so that call was refused on every page load. Measured 2026-09-14 on a production
-    // report: "Refused to connect ... directory.cookieyes.com", then `TypeError: Failed to
-    // fetch` inside banner.js. Without the region the banner cannot tell a GDPR visitor
-    // from a CCPA one, and this site's traffic is overwhelmingly US. The wildcard matches
-    // how `*.clarity.ms` is already handled, and stops the next subdomain repeating it.
-    `connect-src 'self'${isDev ? " ws://localhost:* http://localhost:*" : ""} https://huggingface.co https://*.hf.co https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://images.unsplash.com https://www.google.com/recaptcha/ https://cdn-cookieyes.com https://cookieyes.com https://*.cookieyes.com https://www.facebook.com https://analytics.tiktok.com https://*.clarity.ms https://c.bing.com https://widget.trustpilot.com ${posthogCspSources} ${supabaseCspSources} ${stripeConnectSources}`,
-    `frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://cdn-cookieyes.com https://widget.trustpilot.com ${stripeFrameSources}`,
+    `connect-src 'self'${isDev ? " ws://localhost:* http://localhost:*" : ""} https://huggingface.co https://*.hf.co https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://ad.doubleclick.net https://pagead2.googlesyndication.com https://www.googleadservices.com https://www.google.com https://images.unsplash.com https://www.google.com/recaptcha/ https://www.facebook.com https://analytics.tiktok.com https://*.clarity.ms https://c.bing.com https://widget.trustpilot.com ${posthogCspSources} ${supabaseCspSources} ${stripeConnectSources}`,
+    `frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://widget.trustpilot.com ${stripeFrameSources}`,
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -795,6 +861,19 @@ export async function proxy(request: NextRequest) {
       sanitizeUtmSource(request.nextUrl.searchParams.get("utm_source")) ??
       (hasGoogleClickId ? "google" : undefined);
     if (utmSource) requestHeaders.set("x-liq-new-visit-utm", utmSource);
+    // Where the visit came from, by the survey tracker's rule (hostOfReferrer): the referring
+    // site's host, so an untagged visit from an AI assistant, a search engine or a social site
+    // can be told from Direct; and the link's medium and campaign, cleaned like its source.
+    // Each is NULL on the row when absent (recordVisit.ts cleans them again where it writes).
+    const referrerHost = hostOfReferrer(
+      request.headers.get("referer"),
+      publicUrl(request).hostname
+    );
+    if (referrerHost) requestHeaders.set("x-liq-new-visit-ref", referrerHost);
+    const utmMedium = sanitizeUtmSource(request.nextUrl.searchParams.get("utm_medium"));
+    if (utmMedium) requestHeaders.set("x-liq-new-visit-medium", utmMedium);
+    const utmCampaign = sanitizeUtmSource(request.nextUrl.searchParams.get("utm_campaign"));
+    if (utmCampaign) requestHeaders.set("x-liq-new-visit-campaign", utmCampaign);
   }
 
   /**
@@ -864,7 +943,7 @@ export async function proxy(request: NextRequest) {
       // opens that view afterwards. Only a same-site /admin/ path (safeAdminNext), never a
       // way off the site; anything else signs in to the dashboard as before.
       const signIn = (error?: string) => {
-        const url = new URL("/admin/login", request.url);
+        const url = new URL("/admin/login", publicUrl(request));
         if (error) url.searchParams.set("error", error);
         const next = safeAdminNext(`${request.nextUrl.pathname}${request.nextUrl.search}`);
         if (next) url.searchParams.set("next", next);
@@ -1000,10 +1079,10 @@ export async function proxy(request: NextRequest) {
   //
   // T-02: skip the mint entirely when no consent. Pre-consent visitors get
   // no `__liq_vid` at all; the cookie appears on their first request after
-  // they accept the CookieYes analytics category. An accepted-then-declined
+  // they accept the analytics category in the cookie banner. An accepted-then-declined
   // user keeps any previously-minted `__liq_vid` until it expires naturally
   // (or they clear cookies) — we don't proactively delete it here because
-  // the CookieYes script handles category-tagged cookie cleanup client-side.
+  // the banner removes Google Analytics' cookies client-side (shared/consent/browser.ts).
   const existingVid = request.cookies.get(VISITOR_ID_COOKIE)?.value;
   const hasValidVid = existingVid && VISITOR_ID_REGEX.test(existingVid);
   if (!hasValidVid && hasAnalyticsConsent(request)) {

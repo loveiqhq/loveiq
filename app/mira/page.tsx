@@ -9,7 +9,7 @@ import MiraChat from "@features/mira/ui/MiraChat";
 
 export const metadata: Metadata = {
   title: MIRA_TITLE,
-  robots: { index: false, follow: false },
+  robots: { index: true, follow: true },
   ...miraLinkPreview("/mira"),
 };
 

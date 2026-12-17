@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { supabaseFetch } from "@features/admin/server/supabase";
-import { supabaseAuthUrl } from "@shared/env/supabase-urls";
+import { supabaseAuthIssuer, supabaseAuthUrl } from "@shared/env/supabase-urls";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
 
@@ -190,7 +190,7 @@ export async function resolveCaller(
     !base ||
     !key ||
     !claims ||
-    claims.iss !== `${base}/auth/v1` ||
+    claims.iss !== supabaseAuthIssuer() ||
     typeof claims.client_id !== "string" ||
     typeof claims.exp !== "number" ||
     claims.exp * 1000 <= now
@@ -273,7 +273,7 @@ export function signInChallenge(origin: string): string {
 export function protectedResourceMetadata(origin: string): Record<string, unknown> {
   return {
     resource: `${origin}/api/mcp`,
-    authorization_servers: [`${supabaseAuthUrl()?.replace(/\/+$/, "")}/auth/v1`],
+    authorization_servers: [supabaseAuthIssuer()],
     bearer_methods_supported: ["header"],
     scopes_supported: ["email"],
     resource_name: "LoveIQ Jarvis",

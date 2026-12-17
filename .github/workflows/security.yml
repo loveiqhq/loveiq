@@ -35,7 +35,7 @@ jobs:
           fetch-depth: ${{ github.event_name != 'schedule' && 10 || 0 }}
 
       - name: TruffleHog Secret Scan
-        uses: trufflesecurity/trufflehog@4dd8831c5f12599465d4d45c3c447b4018a34c85 # v3.97.9
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --only-verified
           # The action runs `docker run <image>:<version>`, and `version`
@@ -99,17 +99,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           # Use security-extended query suite for more thorough analysis
           queries: security-extended
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:${{matrix.language}}"
           upload: false # Don't upload SARIF (requires Advanced Security)
@@ -123,7 +123,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -160,7 +160,7 @@ jobs:
         run: npx @cyclonedx/cyclonedx-npm --output-file sbom.json
 
       - name: Upload SBOM as artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: sbom.json
@@ -199,7 +199,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -231,7 +231,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -341,10 +341,16 @@ jobs:
         run: |
           echo "Checking build output for leaked secrets..."
 
-          # Check .next build output for potential secrets (actual values, not just variable names)
-          # Look for patterns like: SUPABASE_SERVICE_ROLE_KEY=actual-secret-value
-          if grep -rE "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|RECAPTCHA_SECRET_KEY)\s*[:=]\s*['\"]?[a-zA-Z0-9_-]{20,}" .next/ 2>/dev/null | grep -v "process.env" | grep -v "undefined"; then
-            echo "⚠️  WARNING: Actual secrets found in build output!"
+          # Check .next build output for secret values, not just variable names: NAME=value,
+          # NAME: "value" and "NAME":"value" (AWS secret keys hold / and +, so the value may too),
+          # and any bare AWS access key id. -o judges each match on its own, so a minified line is
+          # not skipped for holding "undefined" or "process.env" somewhere; a reference
+          # (NAME:process.env.NAME) never matches, as the value class has no dot. Only file names
+          # are printed, never a value: this log is public.
+          LEAKED=$(grep -rEo -e "(SUPABASE_SERVICE_ROLE_KEY|RESEND_API_KEY|SES_ACCESS_KEY_ID|SES_SECRET_ACCESS_KEY|RECAPTCHA_SECRET_KEY)['\"]?\s*[:=]\s*['\"]?[a-zA-Z0-9_/+-]{20,}" -e "A(KIA|SIA)[0-9A-Z]{16}" .next/ 2>/dev/null | cut -d: -f1 | sort -u || true)
+          if [ -n "$LEAKED" ]; then
+            echo "⚠️  WARNING: Actual secrets found in build output (values not printed):"
+            echo "$LEAKED"
             exit 1
           fi
 
@@ -369,7 +375,7 @@ jobs:
           # Excludes:
           #  - staging-* routes (dev-only endpoints that return 404 in production)
           #  - stripe/webhook (verified via Stripe signature header instead of CSRF)
-          #  - resend/webhook (verified via Svix signature header instead of CSRF)
+          #  - ses/webhook (SNS posts Amazon SES events signed; verified via the SNS message signature instead of CSRF)
           #  - calendly/webhook (verified via Calendly signature header instead of CSRF)
           #  - unsubscribe (RFC 8058 one-click; auth via HMAC-signed token in URL — email clients cannot send CSRF cookies)
           #  - csp-report (browsers POST CSP violation reports automatically with no token/cookie; rate-limited + body-bounded instead)
@@ -379,7 +385,7 @@ jobs:
           for file in $(find app/api -name 'route.ts' \
               -not -path "*/staging-*" \
               -not -path "*/stripe/webhook/*" \
-              -not -path "*/resend/webhook/*" \
+              -not -path "*/ses/webhook/*" \
               -not -path "*/calendly/webhook/*" \
               -not -path "*/unsubscribe/*" \
               -not -path "*/csp-report/*" \
@@ -402,13 +408,13 @@ jobs:
           # Excludes:
           #  - staging-* routes (dev-only endpoints that return 404 in production)
           #  - stripe/webhook (Stripe retries delivery; rate-limiting it would drop legitimate events)
-          #  - resend/webhook (Resend retries delivery; rate-limiting drops legitimate events)
+          #  - ses/webhook (SNS retries a failed delivery only a few times; rate-limiting drops legitimate events)
           #  - calendly/webhook (Calendly retries delivery; rate-limiting drops legitimate events)
           #  - unsubscribe (RFC 8058 one-click; HMAC-signed token gates access — brute-force infeasible)
           for file in $(find app/api -name 'route.ts' \
               -not -path "*/staging-*" \
               -not -path "*/stripe/webhook/*" \
-              -not -path "*/resend/webhook/*" \
+              -not -path "*/ses/webhook/*" \
               -not -path "*/calendly/webhook/*" \
               -not -path "*/unsubscribe/*" \
               2>/dev/null); do
@@ -424,7 +430,6 @@ jobs:
           # Excludes:
           #  - staging-* routes (dev-only endpoints that return 404 in production)
           #  - stripe/webhook (validated via stripe.webhooks.constructEvent signature check)
-          #  - resend/webhook (validated via Svix wh.verify signature check)
           #  - calendly/webhook (validated via Calendly signature check; body parsed after signature verify)
           #  - unsubscribe (auth via HMAC-signed token in URL; body is RFC 8058 fixed string)
           #  - admin/logout (no body to validate; just clears the auth session)
@@ -435,7 +440,6 @@ jobs:
           for file in $(find app/api -name 'route.ts' \
               -not -path "*/staging-*" \
               -not -path "*/stripe/webhook/*" \
-              -not -path "*/resend/webhook/*" \
               -not -path "*/calendly/webhook/*" \
               -not -path "*/unsubscribe/*" \
               -not -path "*/admin/logout/*" \

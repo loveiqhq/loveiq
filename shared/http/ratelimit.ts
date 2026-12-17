@@ -1,18 +1,16 @@
 /**
- * Rate limiting using Upstash Redis (Vercel KV).
- *
- * Uses edge-deployed Redis for sub-10ms rate limit checks, replacing the
- * previous Supabase-backed implementation that added 150-400ms RTT for
- * non-US users. Falls back to in-memory rate limiting when Redis is not
- * configured (local dev). Fails open on Redis errors to prevent
- * infrastructure failures from blocking legitimate traffic.
+ * Rate limiting on the KV store: Redis on each AWS host, reached through srh
+ * (serverless-redis-http, Upstash's REST API), so this keeps the @upstash/redis
+ * client (Upstash itself until 6 Dec 2026). Falls back to in-memory rate
+ * limiting when no store is configured (local dev). Fails open on Redis errors
+ * so an infrastructure failure never blocks legitimate traffic.
  */
 
 import { Redis } from "@upstash/redis";
 import { isProdCronHost } from "@shared/http/is-prod-cron-host";
 import logger from "@shared/observability/logger";
 
-// Initialize Redis client from Vercel KV env vars
+// Redis client from the KV_REST_API_* env vars (srh on the host)
 let redis: Redis | null = null;
 
 // Once-per-process gate so the "KV missing in prod" log fires once per cold

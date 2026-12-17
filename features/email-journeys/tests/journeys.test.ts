@@ -125,8 +125,20 @@ vi.mock("@features/email-journeys/logic/catalog", async (importOriginal) => ({
   isEmailSwitchOn: async (key: string) => switches.has(key),
 }));
 const gate = { on: true as boolean | null };
+// The survey's per-question times, as the gate reads them for "you invested N minutes".
+const questionTimes = { value: null as number[] | null };
 vi.mock("@features/report/server/initialGateState", () => ({
   readInitialUnlockGateSwitch: async () => gate.on,
+  readSurveyQuestionTimes: async () => questionTimes.value,
+}));
+// Choose your price's switch, as the gate reads it (isGatePriceEnabled), and how often it is read.
+const choosePrice = { on: false, reads: 0 };
+vi.mock("@features/report/server/gateRevealSwitch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@features/report/server/gateRevealSwitch")>()),
+  isGatePriceEnabled: async () => {
+    choosePrice.reads++;
+    return choosePrice.on;
+  },
 }));
 const suppressed = new Set<string>();
 vi.mock("@shared/emails/suppression", () => ({
@@ -135,8 +147,13 @@ vi.mock("@shared/emails/suppression", () => ({
 vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+// Who Mark's holdout keeps back, as `email:submission` (tests/holdout.test.ts draws it for real).
+const heldOut = new Set<string>();
+vi.mock("@features/email-journeys/logic/holdout", () => ({
+  isHeldOut: (email: string, submissionId: number) => heldOut.has(`${email}:${submissionId}`),
+}));
 
-import { runJourneys } from "../server/journeys";
+import { finishedElsewhere, runJourneys, type JourneyRun } from "../server/journeys";
 
 const resend = {
   emails: {
@@ -190,6 +207,7 @@ function seed(): void {
   refuseOnce.clear();
   badAddress.clear();
   suppressed.clear();
+  heldOut.clear();
   db.personal_report = [
     // I2: gated at T0, never pays.
     reader(1, "gated@example.com", { initial_gate_cohort_at: iso(T0) }),
@@ -229,6 +247,8 @@ function seed(): void {
   db.app_user = [];
   db.scoring_result = [];
   gate.on = true;
+  choosePrice.on = false;
+  choosePrice.reads = 0;
   reads = 0;
   db.survey_submission = [];
   db.survey_partial_save = [
@@ -330,13 +350,16 @@ function world(at: number): void {
     db.prepaid_report_access!.find((p) => p.id === 502)!.survey_started_at = iso(at);
 }
 
-async function runDays(days: number, atHour?: (hour: number) => void): Promise<void> {
+/** Each hour's run, from T0 (hour 0) on. */
+async function runDays(days: number, atHour?: (hour: number) => void): Promise<JourneyRun[]> {
+  const runs: JourneyRun[] = [];
   for (let at = T0; at <= T0 + days * 24 * H; at += H) {
     clock = at;
     world(at);
     atHour?.((at - T0) / H);
-    await runJourneys({ resend, nowMs: at, outOfTime: () => false });
+    runs.push(await runJourneys({ resend, nowMs: at, outOfTime: () => false }));
   }
+  return runs;
 }
 
 const stageOf = (s: (typeof sends)[number]) => s.tags.find((t) => t.name === "stage")?.value;
@@ -403,11 +426,13 @@ describe("the email journeys over eight days", () => {
     await runDays(2);
     const i2 = sentTo("gated@example.com")[0]!;
     expect(i2.tags).toEqual([
+      { name: "template", value: "what_199_opens" },
       { name: "stage", value: "what_199_opens" },
       { name: "sub", value: "1001" },
     ]);
     const s3 = sentTo("never@example.com")[0]!;
     expect(s3.tags).toEqual([
+      { name: "template", value: "pts_survey_waiting" },
       { name: "stage", value: "pts_survey_waiting" },
       { name: "offer", value: "pre" },
     ]);
@@ -463,6 +488,33 @@ describe("the email journeys over eight days", () => {
     expect(sends).toEqual([]);
   });
 
+  it("I2 names the €1.99 while Choose your price is off", async () => {
+    switches.add("i2");
+    await runDays(1);
+    expect(sentTo("gated@example.com").map((s) => s.subject)).toEqual([
+      "Here’s what €1.99 opens for you",
+    ]);
+  });
+
+  it("I2 names no €1.99 while Choose your price is on, its switch read once a run", async () => {
+    switches.add("i2");
+    choosePrice.on = true;
+    const send = (resend as { emails: { send: ReturnType<typeof vi.fn> } }).emails.send;
+    const before = send.mock.calls.length;
+    // One run at the third hour: the gated reader and the payer, whose payment the world hasn't
+    // made yet, both get I2.
+    clock = T0 + 3 * H;
+    await runJourneys({ resend, nowMs: clock, outOfTime: () => false });
+    const i2 = sends.filter((s) => stageOf(s) === "what_199_opens");
+    expect(i2.map((s) => s.to)).toEqual(["gated@example.com", "payer@example.com"]);
+    for (const s of i2) expect(s.subject).toBe("Here’s what your Core Archetype opens for you");
+    for (const [p] of send.mock.calls.slice(before) as Array<[{ html: string; text: string }]>) {
+      expect(p.html).not.toContain("1.99");
+      expect(p.text).not.toContain("1.99");
+    }
+    expect(choosePrice.reads).toBe(1);
+  });
+
   it("I2 leaves out an old reader stamped into the cohort, and a person who bought before", async () => {
     switches.add("i2");
     const gated = db.personal_report!.find((r) => r.id === 1)!;
@@ -496,6 +548,55 @@ describe("the email journeys over eight days", () => {
     });
     await runDays(4);
     expect(sentTo("paused@example.com")).toEqual([]);
+  });
+
+  it("R2 counts a finish in another browser before the draft's last answer (a tab left open saved again)", async () => {
+    switches.add("r2");
+    db.survey_submission!.push({
+      id: 3002,
+      session_id: "99999999-9999-4999-8999-999999999999",
+      created_date_time: iso(T0 - 2 * H),
+      app_user: { email: "paused@example.com" },
+    });
+    await runDays(4);
+    expect(sentTo("paused@example.com")).toEqual([]);
+  });
+
+  it("R2 still reminds a retake: a survey finished more than a day before the draft is not this one", async () => {
+    switches.add("r2");
+    db.survey_submission!.push({
+      id: 3003,
+      session_id: "99999999-9999-4999-8999-999999999999",
+      created_date_time: iso(T0 - 25 * H),
+      app_user: { email: "paused@example.com" },
+    });
+    await runDays(4);
+    expect(sentTo("paused@example.com").map(stageOf)).toEqual(["survey_paused_2"]);
+  });
+
+  it("R2 sends nothing when the finished-elsewhere lookup fails", async () => {
+    switches.add("r2");
+    const realFetch = fakeFetchImpl.current;
+    fakeFetchImpl.current = async (path, opts) =>
+      path.includes("app_user.email=eq.")
+        ? new Response("unavailable", { status: 503 })
+        : realFetch(path, opts);
+    try {
+      await runDays(4);
+    } finally {
+      fakeFetchImpl.current = realFetch;
+    }
+    expect(sentTo("paused@example.com")).toEqual([]);
+  });
+
+  it("finishedElsewhere reads the address trimmed and lower-cased, its plus sign kept", async () => {
+    db.survey_submission!.push({
+      id: 3004,
+      created_date_time: iso(T0),
+      app_user: { email: "pat+walk@example.com" },
+    });
+    await expect(finishedElsewhere(" Pat+Walk@Example.com ", iso(T0))).resolves.toBe(true);
+    await expect(finishedElsewhere("pat@example.com", iso(T0))).resolves.toBe(false);
   });
 
   it("emails nobody whose data is frozen (GDPR Art. 18), on the draft and pay-to-start paths", async () => {
@@ -622,5 +723,267 @@ describe("the email journeys over eight days", () => {
     const run = await runJourneys({ resend, nowMs: clock, outOfTime: () => true });
     expect(run.stoppedEarly).toBe(true);
     expect(sends).toEqual([]);
+  });
+});
+
+// ── Mark's Choose to Pay journey (canvas FyCZBkAZcRG3QrPonPkDy3, 16 Dec 2026) ─────────────────
+
+describe("the Choose to Pay journey over eight days", () => {
+  const CHOOSE_TO_PAY = ["i3Price", "i4Price", "u2", "u3", "u5"];
+
+  function initialPayment(
+    id: number,
+    reportId: number,
+    at: number,
+    metadata: Row = {},
+    extra: Row = {}
+  ): Row {
+    return {
+      id,
+      personal_report_id: reportId,
+      status: "succeeded",
+      is_test: false,
+      payment_date_time: iso(at),
+      metadata: { plan: "initial", ...metadata },
+      ...extra,
+    };
+  }
+
+  /** What readers do during the eight days: a EUR 0 choice at 30 h, a full report at 20 h. */
+  function choices(hour: number): void {
+    if (hour === 20)
+      db.payment!.push({
+        id: 206,
+        personal_report_id: 14,
+        status: "succeeded",
+        is_test: false,
+        payment_date_time: iso(T0 + 20 * H),
+        metadata: { plan: "full_report" },
+      });
+    if (hour === 30)
+      db.payment!.push(initialPayment(207, 12, T0 + 30 * H, { priceOption: "free" }));
+  }
+
+  const at = (to: string) => sentTo(to).map((s) => [stageOf(s), (s.at - T0) / H]);
+  const sentPayload = (to: string, stage: string) =>
+    (resend as { emails: { send: ReturnType<typeof vi.fn> } }).emails.send.mock.calls
+      .map(
+        (c) =>
+          c[0] as {
+            to: string;
+            html: string;
+            text: string;
+            tags: Array<{ name: string; value: string }>;
+          }
+      )
+      .filter((p) => p.to === to && p.tags.some((t) => t.name === "stage" && t.value === stage))
+      .at(-1)!;
+
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_SITE_URL = "https://www.loveiq.org";
+    process.env.UNSUBSCRIBE_SECRET = "a".repeat(64);
+    switches.clear();
+    seed();
+    choosePrice.on = true;
+    questionTimes.value = null;
+    const gated = (id: number, email: string, extra: Row = {}) => {
+      const row = reader(id, email, { initial_gate_seen_at: iso(T0), ...extra });
+      (row.survey_submission as Row).session_id =
+        `${id}`.padStart(8, "0") + "-4444-4444-8444-444444444444";
+      return row;
+    };
+    db.personal_report!.push(
+      // Never chooses a price: You choose the price on day 1, the reminder on day 2.
+      gated(11, "locked@example.com"),
+      // Chooses EUR 0 at 30 h: You choose the price, no reminder; then the Core Archetype's emails.
+      gated(12, "chooser@example.com"),
+      // Pays EUR 3.99 at 2 h: no price emails, the Core Archetype's emails from 2 h.
+      gated(13, "fair@example.com"),
+      // Pays at 1 h and buys the full report at 20 h: The rest of your report alone.
+      gated(14, "fullbuyer@example.com"),
+      // Gifted the Core Archetype (E07) at T0: none of the new emails.
+      gated(15, "giftee@example.com", { initial_gift_arm: "gift", initial_gift_sent_at: iso(T0) }),
+      // A staff test unlock: none.
+      gated(16, "staff2@loveiq.org"),
+      // Unsubscribed: none.
+      gated(17, "optout2@example.com"),
+      // Paid before the survey (pay to start): that journey's emails, none of these.
+      gated(18, "prepaid@example.com")
+    );
+    for (const n of [11, 12, 13, 14, 15, 16, 17, 18])
+      db.report_access_token!.push({
+        survey_submission_id: 1000 + n,
+        token: `rpt_${n}`,
+        revoked_at: null,
+        expires_at: null,
+      });
+    db.payment!.push(
+      initialPayment(201, 13, T0 + 2 * H, { priceOption: "fair" }, { amount: 3.99 }),
+      initialPayment(202, 14, T0 + H, { priceOption: "tight" }),
+      initialPayment(203, 15, T0, { gifted: "e07" }),
+      initialPayment(204, 16, T0, { priceOption: "free" }, { is_test: true }),
+      initialPayment(205, 17, T0, { priceOption: "free" }),
+      initialPayment(208, 18, T0 + H, { journey: "pay_to_start", offer: "pre" })
+    );
+    db.scoring_result = [12, 13, 14].map((n) => ({
+      survey_submission_id: 1000 + n,
+      v5_primary_archetype: "Spark Seeker",
+      primary_archetype: "Spark Seeker",
+    }));
+    suppressed.add("optout2@example.com");
+  });
+
+  it("sends nothing and reads nothing while its switches are off", async () => {
+    await runDays(8, choices);
+    expect(sends).toEqual([]);
+    expect(reads).toBe(0);
+  });
+
+  it("sends each email once, at its hour, and stops each the moment the reader moves on", async () => {
+    for (const k of CHOOSE_TO_PAY) switches.add(k);
+    await runDays(8, choices);
+
+    // Locked: You choose the price a day after the survey, the reminder a day after that.
+    expect(at("locked@example.com")).toEqual([
+      ["choose_your_price", 24],
+      ["price_reminder", 48],
+    ]);
+    // EUR 0 at 30 h: no reminder, and the Core Archetype's emails count from the choice.
+    expect(at("chooser@example.com")).toEqual([
+      ["choose_your_price", 24],
+      ["rest_of_your_report", 33],
+      ["chapter_teaser", 54],
+      ["credit_reminder", 150],
+    ]);
+    // EUR 3.99 at 2 h: 3 h, day 1 and day 5 after it.
+    expect(at("fair@example.com")).toEqual([
+      ["rest_of_your_report", 5],
+      ["chapter_teaser", 26],
+      ["credit_reminder", 122],
+    ]);
+    // The full report bought at 20 h stops the rest.
+    expect(at("fullbuyer@example.com")).toEqual([["rest_of_your_report", 4]]);
+    expect(sentTo("giftee@example.com")).toEqual([]);
+    expect(sentTo("staff2@loveiq.org")).toEqual([]);
+    expect(sentTo("optout2@example.com")).toEqual([]);
+    expect(sentTo("prepaid@example.com")).toEqual([]);
+    expect(sends).toHaveLength(10);
+  });
+
+  // Mark: "Every new email gets a 10–20% holdout"; You choose the price: "no holdout".
+  it("keeps a held-out reader's email back, records it once, and still sends their others", async () => {
+    for (const k of CHOOSE_TO_PAY) switches.add(k);
+    heldOut.add("price_reminder:1011");
+    heldOut.add("rest_of_your_report:1012");
+    heldOut.add("chapter_teaser:1013");
+    heldOut.add("credit_reminder:1013");
+    const runs = await runDays(8, choices);
+
+    expect(at("locked@example.com")).toEqual([["choose_your_price", 24]]);
+    expect(at("chooser@example.com")).toEqual([
+      ["choose_your_price", 24],
+      ["chapter_teaser", 54],
+      ["credit_reminder", 150],
+    ]);
+    expect(at("fair@example.com")).toEqual([["rest_of_your_report", 5]]);
+    expect(at("fullbuyer@example.com")).toEqual([["rest_of_your_report", 4]]);
+    expect(sends).toHaveLength(6);
+
+    // A `held` row from the hour each email would have gone, with no send behind it.
+    const held = db.email_journey_send!.filter((r) => r.status === "held");
+    expect(
+      held.map((r) => [
+        r.email_key,
+        r.target,
+        r.survey_submission_id,
+        (Date.parse(String(r.claimed_at)) - T0) / H,
+      ])
+    ).toEqual([
+      ["chapter_teaser", "sub:1013", 1013, 26],
+      ["rest_of_your_report", "sub:1012", 1012, 33],
+      ["price_reminder", "sub:1011", 1011, 48],
+      ["credit_reminder", "sub:1013", 1013, 122],
+    ]);
+    expect(held.every((r) => r.resend_id === null && r.sent_at === null)).toBe(true);
+    // Counted held the hour it is drawn; the hour after, the row stands and nothing is new.
+    expect(runs[48]!.stages.price_reminder).toMatchObject({ sent: 0, held: 1 });
+    expect(runs[49]!.stages.price_reminder).toMatchObject({ sent: 0, held: 0 });
+  });
+
+  it("tells nobody they choose the price while Choose your price is off, or the gate is", async () => {
+    for (const k of CHOOSE_TO_PAY) switches.add(k);
+    choosePrice.on = false;
+    await runDays(3, choices);
+    gate.on = null;
+    choosePrice.on = true;
+    await runDays(3, choices);
+    expect(
+      sends.filter((s) => ["choose_your_price", "price_reminder"].includes(stageOf(s) ?? ""))
+    ).toEqual([]);
+  });
+
+  it("counts the reminder from the day You choose the price went, not from the price page", async () => {
+    switches.add("i4Price");
+    await runDays(4, (hour) => {
+      choices(hour);
+      if (hour === 40) switches.add("i3Price");
+    });
+    expect(at("locked@example.com")).toEqual([
+      ["choose_your_price", 40],
+      ["price_reminder", 64],
+    ]);
+  });
+
+  // Mark's trigger: "1 day (24 hours) after completing the survey", to readers the price page
+  // stopped. Day 1 counts from the survey's end, not from the first visit to the report.
+  it("counts You choose the price from the survey's end, once the reader has met the price page", async () => {
+    switches.add("i3Price");
+    const report = (id: number) => db.personal_report!.find((r) => r.id === id)!;
+    // Both finished at T0; one first meets the price page at 30 h, the other only at 50 h.
+    report(11).initial_gate_seen_at = null;
+    report(12).initial_gate_seen_at = null;
+    await runDays(3, (hour) => {
+      if (hour === 30) report(11).initial_gate_seen_at = iso(T0 + 30 * H);
+      if (hour === 50) report(12).initial_gate_seen_at = iso(T0 + 50 * H);
+    });
+    expect(at("locked@example.com")).toEqual([["choose_your_price", 30]]);
+    expect(sentTo("chooser@example.com")).toEqual([]);
+  });
+
+  it("names the minutes the reader spent and says Yesterday, from the survey's own tracking", async () => {
+    switches.add("i3Price");
+    questionTimes.value = Array(70).fill(12_000);
+    await runDays(1, choices);
+    const sent = sentPayload("locked@example.com", "choose_your_price");
+    expect(sent.text).toContain("Yesterday you invested 14 minutes");
+    expect(sent.html).toContain("utm_campaign=choose_your_price");
+    expect(sent.tags).toEqual([
+      { name: "template", value: "choose_your_price" },
+      { name: "stage", value: "choose_your_price" },
+      { name: "sub", value: "1011" },
+    ]);
+  });
+
+  it("quotes the reader's own archetype's chapter, and waits when the archetype can't be read", async () => {
+    switches.add("u3");
+    db.scoring_result = db.scoring_result!.filter((r) => r.survey_submission_id !== 1012);
+    await runDays(3, choices);
+    const sent = sentPayload("fair@example.com", "chapter_teaser");
+    expect(sent.text).toContain("Spark Seeker");
+    expect(sent.text).toContain("Sex that feels predictable or obligatory");
+    expect(sent.text).toContain("Teasing and playful challenge");
+    expect(sentTo("chooser@example.com")).toEqual([]);
+  });
+
+  it("links each Core Archetype email to the reader's report with its own campaign", async () => {
+    for (const k of ["u2", "u5"]) switches.add(k);
+    await runDays(6, choices);
+    for (const stage of ["rest_of_your_report", "credit_reminder"]) {
+      const sent = sentPayload("fair@example.com", stage);
+      expect(sent.html).toContain(
+        `/report/rpt_13?from=email&amp;utm_source=email&amp;utm_medium=nurture&amp;utm_campaign=${stage}`
+      );
+      expect(sent.tags).toContainEqual({ name: "sub", value: "1013" });
+    }
   });
 });

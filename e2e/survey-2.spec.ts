@@ -160,7 +160,8 @@ test.describe("Survey 2.0", () => {
       window.sessionStorage.setItem("loveiq-survey-step", "6");
     });
     await instantScroll(page);
-    await page.goto("/survey?order=survey2&sheets=all");
+    // `&price=1`: Choose your price runs, the only page the report map speaks of (8 Dec 2026).
+    await page.goto("/survey?order=survey2&sheets=all&price=1");
     // `next dev` only: its badge sits over the bottom-left corner and takes the taps there.
     await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
 
@@ -183,10 +184,12 @@ test.describe("Survey 2.0", () => {
       answered = q.qId;
     }
     // Mark's spots. The Trustpilot sheet opens only where the site's Trustpilot numbers are set.
-    // Sheet 4 (halfway, after 14021) is out of the survey since 25 Nov 2026.
+    // Sheet 4 (halfway, after 14021) is out of the survey since 25 Nov 2026; the premium survey
+    // upsell opens there now (Mark's card, 9 Dec 2026), passed with standard picked.
     expect(opened.filter(([, id]) => id !== "trustpilot")).toEqual([
       ["02004", "science"],
       ["03012", "expert"],
+      ["14021", "upsell"],
       ["16005", "desire"],
       ["17002", "reportMap"],
     ]);

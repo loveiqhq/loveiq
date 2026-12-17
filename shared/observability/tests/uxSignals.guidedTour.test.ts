@@ -11,7 +11,7 @@ const tracked = vi.hoisted(() => ({
   tabV: vi.fn(),
 }));
 vi.mock("@features/analytics/client", () => ({
-  hasCookieYesConsent: () => true,
+  hasConsent: () => true,
   trackDeadClick: tracked.dead,
   trackRageClick: tracked.rage,
   trackScrollDepth: tracked.scroll,

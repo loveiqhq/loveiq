@@ -8,8 +8,10 @@ vi.mock("@features/analytics/client", () => ({
   getGaMeasurementContext: () => ({ clientId: null, sessionId: null, consent: false }),
   trackBeginCheckout: vi.fn(),
   trackInitialGateCta: vi.fn(),
+  trackInitialGateCheckoutFailed: vi.fn(),
 }));
 
+import { trackInitialGateCheckoutFailed } from "@features/analytics/client";
 import { useInitialUnlockCheckout } from "@features/report/ui/gate/useInitialUnlockCheckout";
 
 /**
@@ -65,5 +67,54 @@ describe("useInitialUnlockCheckout: the hand-off to Stripe", () => {
     await startFromCard();
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_gate");
     expect(replace).not.toHaveBeenCalled();
+    expect(trackInitialGateCheckoutFailed).not.toHaveBeenCalled();
+  });
+});
+
+// A checkout that doesn't open is named with why, beside the press it follows, so a reader who
+// pressed and never reached Stripe is no blind spot.
+describe("useInitialUnlockCheckout: a checkout that fails to open", () => {
+  it.each([
+    [
+      "checkout is off",
+      { ok: true, status: 200, json: async () => ({ enabled: false }) },
+      "checkout_disabled",
+    ],
+    [
+      "no address came back",
+      { ok: true, status: 200, json: async () => ({ enabled: true }) },
+      "no_url",
+    ],
+  ])("names it when %s", async (_why, reply, reason) => {
+    globalThis.fetch = vi.fn().mockResolvedValue(reply as Response);
+    await startFromCard();
+    expect(trackInitialGateCheckoutFailed).toHaveBeenCalledWith({
+      place: "card",
+      reason,
+      amount_cents: 199,
+    });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("names it when the server can't be reached, with the pick it was pressed with", async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    const { result } = renderHook(() =>
+      useInitialUnlockCheckout({
+        priceCents: 199,
+        reportSessionId: null,
+        reportToken: "rpt_x",
+        choice: { option: "fair", cents: 699 },
+      })
+    );
+    await act(async () => {
+      await result.current.start("sticky");
+    });
+    expect(trackInitialGateCheckoutFailed).toHaveBeenCalledWith({
+      place: "sticky",
+      reason: "unreachable",
+      price_option: "fair",
+      amount_cents: 699,
+    });
+    expect(result.current.state.status).toBe("error");
   });
 });

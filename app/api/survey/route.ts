@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { z } from "zod";
 import {
   isSurvey2Run,
@@ -43,7 +43,7 @@ import {
 } from "@features/email-journeys/emails/purchase";
 import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
 import { buildUnsubscribeUrl, UNSUBSCRIBE_CAMPAIGNS } from "@shared/emails/unsubscribe-token";
-import { isEmailSuppressed, suppressionState } from "@shared/emails/suppression";
+import { isEmailSuppressed } from "@shared/emails/suppression";
 import { emailExperimentTags, pickEmailVariant } from "@shared/emails/ab-variant";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { ensurePersonalReportForSubmission } from "@features/report/server/personalReport";
@@ -52,9 +52,13 @@ import {
   isInInitialGateCohort,
   joinInitialGateCohort,
 } from "@features/report/server/initialGateState";
-import { gatePriceArmFor, gateRevealArmFor } from "@features/report/server/gateRevealSwitch";
+import {
+  gatePickerArmFor,
+  gateRevealArmFor,
+  isGatePriceEnabled,
+} from "@features/report/server/gateRevealSwitch";
 import { GATE_REVEAL_ARM_KEY, type GateRevealArm } from "@shared/experiments/gateRevealArm";
-import type { GatePriceArm } from "@shared/experiments/gatePriceArm";
+import type { GatePickerArm } from "@shared/experiments/gatePriceArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import { surveyAnswersSchema } from "@features/survey/server/answersSchema";
 import { expertTalkRequestOf, postExpertTalkRequest } from "@features/survey/server/expertTalkPost";
@@ -92,24 +96,15 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
 
 /**
  * The half the pre-report wizard's map names the EUR 1.99 page's offer by (the reply's
- * `initialGateArm`): Mark's 50/50's own half; in the price test that replaced it, today's page
- * (`fixed`) as that 50/50's `control`, its EUR 1.99, and nothing for the half that chooses its
- * price, whose map then names no price at all (offerForGateArm's "today").
+ * `initialGateArm`): Mark's 50/50's own half. While Choose your price replaces that page (the
+ * picker test, either half), nothing: every reader chooses their price, so the map names none
+ * (offerForGateArm's "today").
  */
 function wizardGateArm(
   revealArm: GateRevealArm | null,
-  priceArm: GatePriceArm | null
+  pickerArm: GatePickerArm | null
 ): GateRevealArm | null {
-  if (priceArm) return priceArm === "fixed" ? "control" : null;
-  return revealArm;
-}
-
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
-  return _resend;
+  return pickerArm ? null : revealArm;
 }
 
 // eslint-disable-next-line no-secrets/no-secrets
@@ -248,21 +243,19 @@ async function replyWithExistingSubmission(
     scheduleAfterResponse("pts-claim-report", () => reportClaimProblem(claim, existing.id));
   }
   const gated = await isInInitialGateCohort(existing.id);
-  const [revealArm, priceArm] =
+  const [revealArm, pickerArm] =
     gated && !prepaidToken
-      ? await Promise.all([gateRevealArmFor(sessionId), gatePriceArmFor(sessionId)])
+      ? await Promise.all([gateRevealArmFor(sessionId), gatePickerArmFor(sessionId)])
       : [null, null];
-  const wizardArm = wizardGateArm(revealArm, priceArm);
+  const wizardArm = wizardGateArm(revealArm, pickerArm);
   const response = NextResponse.json(
     {
       success: true,
       submissionId: existing.id,
       ...(reportToken ? { reportToken } : {}),
       ...(claim ? claimResponseFields(claim) : {}),
-      // No price for the half that chooses its own.
-      ...(gated && priceArm !== "choose"
-        ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS }
-        : {}),
+      // No price while Choose your price runs: every reader chooses their own.
+      ...(gated && !pickerArm ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS } : {}),
       ...(wizardArm ? { initialGateArm: wizardArm } : {}),
     },
     { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
@@ -620,12 +613,13 @@ export async function POST(request: Request) {
    * Mark's 50/50 of his new EUR 1.99 page (gateRevealArm.ts), while its switch is on: from the
    * same session id, so it is the half the browser's sheets followed and the report's gate will
    * follow. A buyer who paid before the survey meets no EUR 1.99 page, so is in neither half.
-   * The price test that replaced it (gatePriceArm.ts) by the same rules, from the same session:
-   * while it runs the 50/50 gives no half, and its own (`fixed`, `choose`) is stamped instead.
+   * Choose your price's picker test that replaced it (gatePriceArm.ts) by the same rules, from
+   * the same session: while it runs the 50/50 gives no half, and its own (`choose_199`,
+   * `choose_399`) is stamped instead.
    */
-  const [gateRevealArm, gatePriceArm] =
+  const [gateRevealArm, gatePickerArm] =
     sessionId && !prepaidToken
-      ? await Promise.all([gateRevealArmFor(sessionId), gatePriceArmFor(sessionId)])
+      ? await Promise.all([gateRevealArmFor(sessionId), gatePickerArmFor(sessionId)])
       : [null, null];
 
   let mergedUtmTracker = await stampLandingArm(utmTracker, { arm: !prepaidToken });
@@ -701,12 +695,12 @@ export async function POST(request: Request) {
     // session id: our survey always sends one, so we can't say what such a caller saw.
     sessionId && !prepaidToken ? EMAIL_QUESTION_WINNER : null
   );
-  // Mark's 50/50, by the same rules: derived, never claimed, never starting a tracker. The price
-  // test's half under the same key, so the tracker gains no key the sparklines don't know.
+  // Mark's 50/50, by the same rules: derived, never claimed, never starting a tracker. The
+  // picker test's half under the same key, so the tracker gains no key the sparklines don't know.
   mergedUtmTracker = mergeTrackerArm(
     mergedUtmTracker,
     GATE_REVEAL_ARM_KEY,
-    gatePriceArm ?? gateRevealArm
+    gatePickerArm ?? gateRevealArm
   );
 
   if (website) {
@@ -767,51 +761,6 @@ export async function POST(request: Request) {
       stateOfDesireTicked: stateOfDesireTicked === true,
     });
     const tSubmit = performance.now();
-
-    // Marketing opt-in → push to the Resend Audience so the cohort exists for
-    // future campaigns. Fire-and-forget — the 200 response must not block on
-    // this. "No" answers do nothing here (option a): nurture emails about the
-    // user's own report stay enabled; standard unsubscribe link still applies.
-    if (marketingOptIn === true && !isExisting) {
-      const audienceId = process.env.RESEND_AUDIENCE_ID;
-      const resendClient = getResend();
-      if (audienceId && resendClient) {
-        scheduleAfterResponse("resend-audience-subscribe", async () => {
-          try {
-            // Creating a contact re-subscribes one Resend has as unsubscribed,
-            // so only an address confirmed NOT on our do-not-send list is added.
-            // A failed lookup skips: a missed push is safer than a re-subscribe.
-            if ((await suppressionState(normalizedEmail)) !== "clear") return;
-            const { error } = await resendClient.contacts.create({
-              email: normalizedEmail,
-              firstName: normalizedFirstName,
-              audienceId,
-              unsubscribed: false,
-            });
-            // The SDK returns API errors instead of throwing, so this is the only
-            // trace of a failed push. A repeat sign-up is not an error: Resend
-            // returns the existing contact.
-            if (error) {
-              logger.warn(
-                { error, submissionId },
-                "marketing-opt-in: Resend contact create failed"
-              );
-            }
-          } catch (err) {
-            // Network failure or timeout; never escalates to the user.
-            logger.warn(
-              { err, submissionId },
-              "marketing-opt-in: Resend contact create non-fatal failure"
-            );
-          }
-        });
-      } else if (!audienceId) {
-        logger.warn(
-          { submissionId },
-          "marketing-opt-in: RESEND_AUDIENCE_ID is not set; skipping audience push"
-        );
-      }
-    }
 
     // Bot signal: a real human cannot complete the assessment in under
     // 15 seconds. Fire a quiet ops ping for visibility — we don't block
@@ -943,9 +892,8 @@ export async function POST(request: Request) {
     scheduleAfterResponse("survey-complete-email", async () => {
       if (isExisting) return;
 
-      const resend = getResend();
-      if (!resend) {
-        logger.warn({ submissionId }, "RESEND_API_KEY missing — skipping survey completion email");
+      if (!sesKeysSet()) {
+        logger.warn({ submissionId }, "SES keys missing — skipping survey completion email");
         return;
       }
 
@@ -994,7 +942,8 @@ export async function POST(request: Request) {
       const unlockedFull = claim?.outcome === "unlocked" && !unlockedInitial;
       /**
        * The reworked emails (features/email-journeys), each behind its switch: I1 for a reader
-       * the EUR 1.99 gate will stop (it names the price), U1 and C1 for a pay-to-start buyer
+       * the EUR 1.99 gate will stop (it names the price, or none while Choose your price is on, by
+       * the switch the gate reads), U1 and C1 for a pay-to-start buyer
        * whose report opened. With the switch on there is one email, not the A/B pair, and it
        * carries the `stage` and `sub` tags, so its delivery, opens and clicks are kept per reader.
        */
@@ -1029,7 +978,7 @@ export async function POST(request: Request) {
           : redesign === EMAIL_STAGES.c1
             ? fullUnlockedEmail({ ...redesignParams, shareUrl: withShareOpen(reportUrl) })
             : redesign === EMAIL_STAGES.i1
-              ? reportReadyEmail(redesignParams)
+              ? reportReadyEmail({ ...redesignParams, choosePrice: await isGatePriceEnabled() })
               : claim?.outcome === "unlocked"
                 ? unlockedInitial
                   ? initialUnlockEmail({
@@ -1060,8 +1009,8 @@ export async function POST(request: Request) {
 
       try {
         const { error } = await Promise.race([
-          resend.emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+          getMailer().emails.send({
+            from: fromAddress(),
             to: normalizedEmail,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
@@ -1071,18 +1020,21 @@ export async function POST(request: Request) {
             // `stage` and `sub` keep this email's own events per reader (email_message_event).
             tags: redesign
               ? [
+                  { name: "template", value: redesign },
                   { name: "stage", value: redesign },
                   { name: "sub", value: String(submissionId) },
                   ...(claim ? [{ name: "journey", value: PAY_TO_START_JOURNEY }] : []),
                 ]
               : experiment
                 ? [
+                    { name: "template", value: EMAIL_STAGES.i1 },
                     ...emailExperimentTags(experiment, variant),
                     // The same stage as the redesign (I1), so it stays one email across the switch.
                     { name: "stage", value: EMAIL_STAGES.i1 },
                     { name: "sub", value: String(submissionId) },
                   ]
                 : [
+                    { name: "template", value: ptsEmail },
                     { name: "journey", value: PAY_TO_START_JOURNEY },
                     { name: "email", value: ptsEmail },
                     { name: "stage", value: ptsEmail },
@@ -1097,7 +1049,7 @@ export async function POST(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {
@@ -1139,16 +1091,14 @@ export async function POST(request: Request) {
         // route tells it, to a reader allowed to see it.
         // Pay to start: whether the report is unlocked, and the wizard its offer shows.
         ...(claim ? claimResponseFields(claim) : {}),
-        // The EUR 1.99 gate will stop this reader: the pre-report map names its price. Not for
-        // the price test's half that chooses its own.
-        ...(gated && gatePriceArm !== "choose"
-          ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS }
-          : {}),
+        // The EUR 1.99 gate will stop this reader: the pre-report map names its price. Not while
+        // Choose your price runs: every reader chooses their own.
+        ...(gated && !gatePickerArm ? { initialGatePriceCents: INITIAL_UNLOCK_PRICE_CENTS } : {}),
         // Which half of Mark's 50/50 that gate is: his new page, or today's. The wizard's map
-        // names that page's offer, as the survey's sheets did (Mark, 13 and 16 Nov); in the
-        // price test, today's page's EUR 1.99, or no price for the other half (wizardGateArm).
-        ...(gated && wizardGateArm(gateRevealArm, gatePriceArm)
-          ? { initialGateArm: wizardGateArm(gateRevealArm, gatePriceArm) }
+        // names that page's offer, as the survey's sheets did (Mark, 13 and 16 Nov); with a
+        // picker, no price at all (wizardGateArm).
+        ...(gated && wizardGateArm(gateRevealArm, gatePickerArm)
+          ? { initialGateArm: wizardGateArm(gateRevealArm, gatePickerArm) }
           : {}),
       },
       {

@@ -50,16 +50,15 @@ vi.mock("@features/pay-to-start/server/claim", async (importOriginal) => {
   };
 });
 const { mockEmailsSend } = vi.hoisted(() => ({ mockEmailsSend: vi.fn() }));
-vi.mock("resend", () => ({
-  Resend: class {
-    contacts = { create: vi.fn() };
-    emails = { send: mockEmailsSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockEmailsSend } }),
 }));
 
 process.env.SUPABASE_URL = "https://db.example";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
-process.env.RESEND_API_KEY = "re_test";
+process.env.SES_ACCESS_KEY_ID = "test";
+process.env.SES_SECRET_ACCESS_KEY = "test";
 
 import { POST } from "@/app/api/survey/route";
 import {
@@ -71,6 +70,7 @@ import {
 import { __resetSurveyStatusCacheForTests } from "@features/survey/server/server";
 import { flushAfterResponse } from "@shared/http/after-response";
 import { checkCooldown, checkRateLimit } from "@shared/http/ratelimit";
+import { isFeatureEnabled } from "@shared/flags/system-flags";
 
 const TOKEN = `rpp_${"g".repeat(32)}`;
 const SESSION = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -165,8 +165,9 @@ describe("a survey submitted without the cookie", () => {
     const payload = mockEmailsSend.mock.calls[0]?.[0] as {
       tags: Array<{ name: string; value: string }>;
     };
-    expect(payload.tags.map((t) => t.name)).toEqual(["exp", "arm", "stage", "sub"]);
-    expect(payload.tags.slice(2)).toEqual([
+    expect(payload.tags.map((t) => t.name)).toEqual(["template", "exp", "arm", "stage", "sub"]);
+    expect(payload.tags[0]).toEqual({ name: "template", value: "report_ready" });
+    expect(payload.tags.slice(3)).toEqual([
       { name: "stage", value: "report_ready" },
       { name: "sub", value: "123" },
     ]);
@@ -186,11 +187,46 @@ describe("a survey submitted without the cookie", () => {
       expect(payload.subject).toBe("Alice, your Core Archetype is ready");
       expect(payload.html).toContain("Or paste this link into your browser");
       expect(payload.tags).toEqual([
+        { name: "template", value: "report_ready" },
         { name: "stage", value: "report_ready" },
         { name: "sub", value: "123" },
       ]);
     } finally {
       mockSwitchOn.mockImplementation(async () => false);
+    }
+  });
+
+  // Choose your price (report_gate_choose_price, every switch on here): the gate sells no
+  // EUR 1.99, so I1 names none; off, it names the EUR 1.99 the gate sells.
+  it.each([
+    [true, "You choose what your Core Archetype costs, paid once."],
+    [
+      false,
+      'Your Core Archetype opens for <strong style="color:#161021;">€1.99</strong>, paid once.',
+    ],
+  ] as const)("I1 follows the gate's Choose your price switch (on: %s)", async (on, line) => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "i1");
+    vi.mocked(isFeatureEnabled).mockImplementation(
+      async (key) => on || key !== "report_gate_choose_price"
+    );
+    try {
+      routeSupabase();
+      await submit();
+      await flushAfterResponse();
+      const payload = mockEmailsSend.mock.calls[0]?.[0] as {
+        subject: string;
+        html: string;
+        text: string;
+      };
+      expect(payload.html).toContain(line);
+      if (on) {
+        for (const part of [payload.subject, payload.html, payload.text]) {
+          expect(part).not.toContain("1.99");
+        }
+      }
+    } finally {
+      mockSwitchOn.mockImplementation(async () => false);
+      vi.mocked(isFeatureEnabled).mockImplementation(async () => true);
     }
   });
 });
@@ -217,6 +253,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
         };
         expect(payload.subject).toBe(subject);
         expect(payload.tags).toEqual([
+          { name: "template", value: stage },
           { name: "stage", value: stage },
           { name: "sub", value: "123" },
           { name: "journey", value: "pay_to_start" },
@@ -347,6 +384,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
     };
     expect(payload.subject).toBe("Your full report is ready, Alice");
     expect(payload.tags).toEqual([
+      { name: "template", value: "pts_report_unlocked" },
       { name: "journey", value: "pay_to_start" },
       { name: "email", value: "pts_report_unlocked" },
       { name: "stage", value: "pts_report_unlocked" },
@@ -374,6 +412,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
     expect(payload.html).toContain("You&rsquo;ve unlocked your Core Archetype.");
     expect(payload.html).not.toMatch(/full report is (ready|unlocked)/i);
     expect(payload.tags).toEqual([
+      { name: "template", value: "pts_initial_unlocked" },
       { name: "journey", value: "pay_to_start" },
       { name: "email", value: "pts_initial_unlocked" },
       { name: "stage", value: "pts_initial_unlocked" },
@@ -417,6 +456,7 @@ describe("a survey submitted by a buyer who paid before it", () => {
     };
     expect(payload.subject).toBe("Your LoveIQ report is ready");
     expect(payload.tags).toEqual([
+      { name: "template", value: "pts_report_ready" },
       { name: "journey", value: "pay_to_start" },
       { name: "email", value: "pts_report_ready" },
       { name: "stage", value: "pts_report_ready" },

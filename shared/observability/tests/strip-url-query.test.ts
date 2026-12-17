@@ -219,3 +219,21 @@ describe("logger", () => {
     expect(out).not.toContain("[REDACTED]");
   });
 });
+
+describe("logger redaction", () => {
+  it("redacts a skipped recipient's address, as test-link and invite log it", async () => {
+    vi.resetModules();
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, "write").mockImplementation((c: unknown) => {
+      lines.push(String(c));
+      return true;
+    });
+    const { default: logger } = await import("@shared/observability/logger");
+    logger.info({ recipient: "reader@example.com" }, "test-link: skip suppressed recipient");
+    logger.info({ send: { recipient: "friend@example.com" } }, "nested");
+    spy.mockRestore();
+    const out = lines.join("");
+    expect(out).not.toMatch(/reader@example\.com|friend@example\.com/);
+    expect(out).toContain('"recipient":"[REDACTED]"');
+  });
+});

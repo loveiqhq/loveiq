@@ -44,10 +44,9 @@ vi.mock("@features/admin/server/supabase-server", () => ({
 }));
 
 const mockSend = vi.fn(async () => ({ error: null }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...a: unknown[]) => mockSend(...(a as [])) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...a: unknown[]) => mockSend(...(a as [])) } }),
 }));
 
 let csrfOk = true;
@@ -97,7 +96,8 @@ beforeEach(() => {
   members = { "mo@loveiq.org": "Mark Oldenburg" };
   otp = "12345678";
   csrfOk = true;
-  process.env.RESEND_API_KEY = "re_test";
+  process.env.SES_ACCESS_KEY_ID = "test";
+  process.env.SES_SECRET_ACCESS_KEY = "test";
   auth.oauth.getAuthorizationDetails.mockResolvedValue(asking());
   auth.oauth.approveAuthorization.mockResolvedValue({
     data: { redirect_url: `${CLAUDE}?code=abc&state=s` },

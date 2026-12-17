@@ -1,0 +1,32 @@
+{
+  "id": "mira-in-new",
+  "device": "phone",
+  "canvas": "mira",
+  "group": "Signed in · copied from staging (same code as live)",
+  "title": "Mira · Signed in · New chat",
+  "note": "",
+  "order": 412,
+  "path": "/mira",
+  "mode": "viewport",
+  "capturedAt": "2026-12-12T22:17:57.328Z",
+  "release": "e6c8a7c6e",
+  "width": 390,
+  "viewportHeight": 844,
+  "fullHeight": 1063,
+  "scrollY": 0,
+  "dpr": 2,
+  "parts": [
+    {
+      "file": "Phone-mira-in-new.dc.html",
+      "offset": 0,
+      "height": 844,
+      "title": "Mira · Signed in · New chat · Phone"
+    }
+  ],
+  "css": ["aff5fd734bbccc75.css", "08e7fffbff7b1835.css"],
+  "warnings": ["shadow root in <next-route-announcer> (light DOM kept)"],
+  "writesStubbed": ["POST /api/mira/event"],
+  "escaped": [],
+  "aborted": [],
+  "apiGets": ["/api/mira/me", "/api/mira/reviews"]
+}

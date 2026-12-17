@@ -15,12 +15,14 @@
 
 **Email Service:**
 
-- Resend - Transactional emails (contact form, invite emails)
-  - SDK/Client: `resend` npm package (exact version in `docs/versions.md` / `package.json`)
-  - Auth: API key in `RESEND_API_KEY` env var
-  - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@send.loveiq.org>`)
-  - Reply-to: `RESEND_REPLY_TO` env var (default: `hello@loveiq.org`)
+- Amazon SES - every email, since 5 Dec 2026
+  - SDK/Client: `@aws-sdk/client-sesv2`, behind `shared/emails/mailer.ts`
+  - Auth: `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY` (a send-only IAM user)
+  - Configuration set `SES_CONFIGURATION_SET` (default `loveiq`), region `SES_REGION`
+  - From address: `RESEND_FROM` env var (default: `LoveIQ <hello@loveiq.org>`), reply-to:
+    `RESEND_REPLY_TO` (default: `hello@loveiq.org`); the names are from Resend's time
   - Used in: `app/api/contact/route.ts`, `app/api/invite/route.ts`, `app/api/admin/login/route.ts`
+- Resend - sent our emails until 5 Dec 2026; the account was closed on 6 Dec 2026
 
 **Spam Protection:**
 
@@ -41,21 +43,22 @@
 
 **Cookie Consent:**
 
-- CookieYes - Cookie consent banner
-  - Integration: External script loaded in `app/layout.tsx`
-  - CSP: `cdn-cookieyes.com` allowed in `proxy.ts`
+- Our own cookie banner (replaced CookieYes on 2026-12-04)
+  - Code: `shared/ui/consent/` (banner, footer "Cookie settings" button), `shared/consent/` (cookie parser, what an answer does)
+  - Proof of consent: `POST /api/consent` writes `cookie_consent_log` (no IP, no user agent)
+  - CSP: no cookie banner host is allowed in `proxy.ts`
   - Decides: GA4 and Google Ads follow the banner. Clarity and PostHog run on all visits (see "Measuring" in [`ARCHITECTURE.md`](ARCHITECTURE.md))
 
 ## Data Storage
 
 **Databases:**
 
-- Supabase PostgreSQL
-  - Connection: REST API via `SUPABASE_URL` env var
+- PostgreSQL 17 on AWS RDS (one instance per stage), behind PostgREST and GoTrue
+  - Connection: REST API via `SUPABASE_URL` env var (on AWS, the host's gateway)
   - Auth: Service role key in `SUPABASE_SERVICE_ROLE_KEY` env var
   - Tables: about 100, created in `supabase/migrations/`. Main groups: survey (`survey_submission`, `survey_submission_answer`, `survey_partial_save`, `survey_behavior_event`), scoring (`scoring_result`), report (`personal_report`, `personal_report_section`, `report_price_quote`, `report_session`), payments (`payment`, `payment_item`, `payment_webhook_event`), email (`email_message_event`, `email_suppression`, `resend_webhook_event`, `invite_event`), analytics (`analytics_event`, `funnel_event`), company brain (`brain_chunk`, `brain_person`, `brain_query`), feature switches (`system_flags`), admin (`admin_users`), plus `waitlist_user` (historical waitlist signups, retired surface)
   - Used in: `app/api/survey/route.ts`, `features/admin/server/supabase.ts`, and every feature that stores data
-  - Staging has its own Supabase project (see [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md))
+  - Staging has its own RDS instance (see [`docs/runbooks/STAGING_DATABASE.md`](../runbooks/STAGING_DATABASE.md))
   - Note: Direct REST API calls, no ORM; also used via `@supabase/supabase-js` + `@supabase/ssr` for admin auth
 
 **File Storage:**
@@ -64,7 +67,7 @@
 
 **Caching and counters:**
 
-- Upstash Redis (Vercel KV)
+- Redis on each AWS host, behind srh (serverless-redis-http: Upstash's REST API, so `@upstash/redis` is unchanged; Upstash itself until 6 Dec 2026)
   - Auth: `KV_REST_API_URL` and `KV_REST_API_TOKEN`
   - Used for: rate limits (`shared/http/ratelimit.ts`) and the counters the security-storm detector reads (`shared/http/csrf.ts`)
   - Fails open on Redis errors, and falls back to in-memory limits when unset (local development and the staging project)
@@ -129,11 +132,11 @@
 
 **CI Pipeline:**
 
-- GitHub Actions - 22 workflows in `.github/workflows/`. GitHub's own schedule starts jobs hours late, so an hourly Vercel Cron (`/api/cron/start-github-jobs`) starts the ones that are due:
-  - Checks: `ci.yml` (lint, test, integration, migration drift, browser tests, build, docs impact; a smoke test runs after a push to main), `security.yml`, `codeql.yml`, `docs-truth.yml`, `lighthouse.yml`, `load-test.yml`, `visual-regression.yml`, `health-monitor.yml`, `probe-guard.yml`, `cloud-setup-smoke.yml`
+- GitHub Actions - 22 workflows in `.github/workflows/`. GitHub's own schedule starts jobs hours late, so an hourly cron on the AWS host (`/api/cron/start-github-jobs`) starts the ones that are due:
+  - Checks: `ci.yml` (lint, test, integration, migration drift, browser tests, build, docs impact; a smoke test runs after a push to main; the migration drift and PostgREST column checks read production's schema, so they run only on main and on PRs into main), `security.yml`, `codeql.yml`, `docs-truth.yml`, `lighthouse.yml`, `load-test.yml`, `visual-regression.yml`, `health-monitor.yml`, `probe-guard.yml`, `cloud-setup-smoke.yml`
   - Company brain: `brain-ingest.yml`, `brain-embed.yml`, `brain-daily.yml`
   - UX review and fix proofs: `persona-walkers.yml`, `ux-review-verify.yml`, `ux-digest-audit.yml`, `generate-fix.yml`, `prove-fix.yml`, `sync-vision-scanners.yml`
-  - Release and housekeeping: `release.yml`, `slack-commits.yml`, `survey-db-sync.yml`
+  - Release and housekeeping: `release.yml`, `slack-commits.yml` (posts each push to main to the commits channel, and the first sentence of each "For Marcus:" line to #release-notes once `SLACK_RELEASE_NOTES_WEBHOOK_URL` is set; skips cleanly without it), `survey-db-sync.yml`
 
 ## Environment Configuration
 
@@ -141,7 +144,7 @@
 
 - Required env vars:
   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
-  - `RESEND_API_KEY`
+  - `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`
   - `RECAPTCHA_SECRET_KEY`
   - `NEXT_PUBLIC_SITE_URL`
 - Optional env vars:
@@ -153,12 +156,12 @@
 
 **Staging:**
 
-- Deployed on Vercel (staging branch)
+- Deployed on AWS on every push to the `staging` branch
 - Protected by staging login gate
 
 **Production:**
 
-- Secrets management: Vercel environment variables
+- Secrets management: AWS SSM Parameter Store, one SecureString per key under `/loveiq/prod/app/` (and `/loveiq/staging/app/`)
 - Security headers: Configured in `proxy.ts`
 
 ## Webhooks & Callbacks
@@ -170,15 +173,15 @@ is idempotent on a replay:
 
 - `app/api/stripe/webhook/route.ts` — payment lifecycle, refunds and disputes. Signed
   with `STRIPE_WEBHOOK_SECRET`; a disputed payment re-locks the report.
-- `app/api/resend/webhook/route.ts` — email delivery, bounces, complaints and sends Resend
-  refused (`email.suppressed`); the last three suppress the address. Svix signature,
-  `RESEND_WEBHOOK_SECRET`.
+- `app/api/ses/webhook/route.ts` — email delivery, opens, clicks, bounces and complaints from
+  Amazon SES, through SNS; a bounce, a complaint or a refused send suppresses the address. SNS
+  message signature, and only `SES_SNS_TOPIC_ARN`'s messages.
 - `app/api/slack/events/route.ts` — inbound Slack events for the company brain. Slack
   signing secret plus a workspace check, so another workspace's events are refused.
 
 Also inbound, and checked another way:
 
-- `app/api/cron/*` — scheduled jobs, started by Vercel Cron. Each checks `Authorization: Bearer ${CRON_SECRET}`.
+- `app/api/cron/*` — scheduled jobs, started by the cron runner on the AWS host. Each checks `Authorization: Bearer ${CRON_SECRET}`.
 - `app/api/mcp/route.ts` — the company brain's MCP endpoint, which Claude connects to. Access rules are in [`docs/runbooks/COMPANY_BRAIN.md`](../runbooks/COMPANY_BRAIN.md).
 
 **Outgoing:**
@@ -187,7 +190,7 @@ Also inbound, and checked another way:
 - Slack notifications for contact submissions (`app/api/contact/route.ts`)
 - Slack notifications for Stripe payments (`app/api/stripe/webhook/route.ts`)
 - Stripe API: Checkout sessions and promotion codes (`features/checkout/server/`)
-- Resend API: sends from the app and from the scheduled jobs
+- Amazon SES API: sends from the app and from the scheduled jobs
 - GA4 Measurement Protocol: server-side `purchase` (`features/analytics/server/ga4.ts`)
 - GitHub API: the hourly workflow dispatch (`app/api/cron/start-github-jobs/route.ts`)
 
@@ -197,7 +200,6 @@ Also inbound, and checked another way:
 
 - Google Tag Manager, Google Analytics and Google Ads tags (`googletagmanager.com`, `google-analytics.com`, `doubleclick.net`, `googleadservices.com`)
 - reCAPTCHA (`google.com/recaptcha`, `gstatic.com/recaptcha`)
-- CookieYes (`cdn-cookieyes.com`, `cookieyes.com`)
 - Microsoft Clarity and Bing (`clarity.ms`, `c.bing.com`)
 - Meta and TikTok hosts (`connect.facebook.net`, `analytics.tiktok.com`); no tag for them is in this repo
 - Trustpilot (`trustpilot.com`; the widget is off by default)

@@ -33,3 +33,45 @@ test("a changed Vector config restarts Vector (a running one never re-reads it)"
       src.indexOf('install -m 0644 "$DIR/vector/vector.yaml"')
   );
 });
+
+test("the cron container's user (nobody) can read its crontab and secret, under umask 077", () => {
+  assert.match(src, /^umask 077$/m);
+  assert.match(src, /chown 65534:65534 "\$RUN\/crontab\.d" "\$RUN\/cron-secrets"; chmod 0500/);
+  // Owner and mode are set on write_atomic's temp file before the rename, so supercronic (which
+  // watches its crontab) never sees it root-only (it logged "fatal: permission denied", 5 Dec 2026).
+  assert.match(src, /write_atomic "\$RUN\/crontab\.d\/crontab" 65534:65534 0400/);
+  assert.match(src, /write_atomic "\$RUN\/cron-secrets\/cron-auth" 65534:65534 0400/);
+  assert.match(src, /chown "\$2" "\$tmp"; chmod "\$3" "\$tmp"; fi\n\s*mv "\$tmp" "\$dst"/);
+});
+
+// Upstash's replacement (6 Dec 2026): Redis behind serverless-redis-http (srh), started with the
+// supporting services. Only srh can reach Redis, and compose needs SRH_TOKEN for every command.
+test("Redis runs with the supporting services, reachable only through srh", () => {
+  assert.match(src, /\ndc up -d --no-build cron vector google-token caddy redis srh\n/);
+  assert.match(src, /grep -q '\^SRH_TOKEN=\.' <<<"\$HOST_KV" \|\| die /);
+  const compose = readFileSync(new URL("./docker-compose.yml", import.meta.url), "utf8");
+  const block = (name) =>
+    compose.split(/\n {2}(?=[a-z][a-z0-9_-]*:\n)/).find((b) => b.startsWith(`${name}:\n`)) ?? "";
+  assert.match(block("redis"), /image: redis:[^@\s]+@sha256:[0-9a-f]{64}\n/);
+  assert.match(block("redis"), /networks: \[kv\]\n/);
+  assert.doesNotMatch(block("redis"), /ports:/);
+  assert.match(block("srh"), /image: hiett\/serverless-redis-http:[^@\s]+@sha256:[0-9a-f]{64}\n/);
+  assert.match(block("srh"), /networks: \[default, kv\]\n/);
+  assert.match(block("srh"), /SRH_TOKEN: \$\{SRH_TOKEN:\?\}\n/);
+  assert.match(compose, /\nnetworks:\n(?: {2}#.*\n)* {2}kv:\n {4}internal: true\n/);
+});
+
+// The Supabase projects were deleted on 6 Dec 2026, so the gateway's pass-through mode can only fail.
+test("the database gateway runs only in local mode", () => {
+  const modeCheck = src
+    .split("\n")
+    .find((l) => l.trim().startsWith("[[ $DB_UPSTREAM == local ]] ||"));
+  assert.ok(modeCheck, "gateway mode check missing");
+  const run = (mode) =>
+    spawnSync("bash", ["-c", `die() { exit 1; }; DB_UPSTREAM=${mode}; ${modeCheck}`]).status;
+  assert.equal(run("local"), 0);
+  for (const bad of ["supabase", "local-x", "''"]) assert.equal(run(bad), 1, bad);
+  const compose = readFileSync(new URL("./docker-compose.yml", import.meta.url), "utf8");
+  assert.doesNotMatch(compose + src, /SUPABASE_ORIGIN/);
+  assert.throws(() => readFileSync(new URL("./gateway/Caddyfile.supabase", import.meta.url)));
+});

@@ -7,6 +7,7 @@ import { shownTitle } from "./chat-titles";
 import type { NavEvent, NavPlace } from "./config";
 import { isStaffEmail } from "./google";
 import type { CoachEvent } from "@features/mira/content/coaches";
+import type { GuideEventName } from "@features/guides/events";
 import { refreshPublicReviews } from "./reviews";
 import type { CitedSource } from "./safety";
 import type { CoachingStyle } from "./prompt";
@@ -286,11 +287,14 @@ export async function addMessages(
     voiceSession?: string | null;
     /** The small goal a reply of Mira's offered (round-2 audit CHAT-9); only sent when there is one. */
     goal?: string | null;
+    /** The coach studio's published version that wrote this reply (null: the settings in code). */
+    configVersion?: number | null;
   }>
 ): Promise<number[]> {
   // Every row of one insert has the same keys (PostgREST refuses others), so the goal key goes
   // on all of them when one has an offer, and on none otherwise.
   const offers = messages.some((m) => m.goal);
+  const versioned = messages.some((m) => m.configVersion);
   const res = await supabaseFetch("/rest/v1/mira_message?select=id", {
     method: "POST",
     headers: { Prefer: "return=representation" },
@@ -303,6 +307,7 @@ export async function addMessages(
         ask: m.ask ?? null,
         ...(m.voiceSession ? { voice_session: m.voiceSession } : {}),
         ...(offers ? { goal: m.goal ?? null } : {}),
+        ...(versioned ? { config_version: m.configVersion ?? null } : {}),
       }))
     ),
   });
@@ -590,6 +595,8 @@ export type MiraEventName =
   | "style_saved"
   // Coaches, Home's picks and search, the guide's "Ask Mira about this" (22 Nov 2026).
   | CoachEvent
+  // The body confidence guide's events (features/guides/events.ts), guide_ and their name.
+  | GuideEventName
   // The sidebar and the phone menu (ui/MiraSidebar.tsx, 29 Nov 2026): a place opened from it (in
   // the name, { surface }), a chat picked there, a new chat, the menu opened, the sidebar closed or
   // opened.

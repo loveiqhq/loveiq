@@ -67,15 +67,13 @@ export interface QuestionRow {
 }
 
 /**
- * The opening-order test (C13): from 6 Oct 2026 (20:46 Berlin) half of the new runs were asked
- * five later questions first and four of the first ones much later. Counted in one order, those
- * runs reach question 6 without question 5, and the funnel rises (21 Oct 2026 call). So each
- * order has its own funnel: `rows` the survey's old order, `test` the test's. The new order won:
- * every run begun from QUESTION_ORDER_TEST_END (21 Nov 2026) is asked it, so a range after that
- * has its runs in `test`.
+ * The question funnel per order. The opening-order test (C13, #4): from 6 Oct 2026 (20:46 Berlin)
+ * half of the new runs were asked five later questions first and four of the first ones much
+ * later. Counted in one order, those runs reach question 6 without question 5, and the funnel
+ * rises (21 Oct 2026 call). So each order has its own funnel: `rows` the survey's old order,
+ * `test` the test's. The new order won: every run begun from QUESTION_ORDER_TEST_END (21 Nov
+ * 2026) is asked it, so a range after that has its runs in `test`.
  */
-export const ORDER_TEST_FROM = "2026-10-06";
-
 export interface SurveyQuestions {
   /**
    * In the survey's old order: every run before the test, its control arm during it, and a
@@ -103,6 +101,14 @@ export interface SurveyQuestions {
    * A run still answering, or whose last step falls after the range, isn't counted yet.
    */
   survey2Test: Record<"control" | "variant", Survey2TestCounts> | null;
+  /**
+   * What each question's median time, went back and skipped are read over beyond a funnel's own
+   * runs (ap_survey_steps reads them per version, never per run), or null. "both orders": the old
+   * and new orders' funnels in a range with runs in both, as a step doesn't record which order a
+   * run was asked; Survey 2.0's funnel and its test's Control always read their own. "all
+   * versions": every funnel, from a reader that gives no versions (before 20261214220000).
+   */
+  pooled: "all versions" | "both orders" | null;
   segment: Segment;
   /** Why the filters could not be applied to the questions, if they could not. */
   blocked: string | null;
@@ -142,6 +148,19 @@ interface Steps {
    */
   texts?: Record<string, string>;
   /**
+   * Each question's time, went back and skipped per version (20261214220000): "survey2", "classic"
+   * (both classic orders) and "control2" (the Survey 2.0 test's Control). Absent from an older
+   * reader: then only `steps`, every version's together.
+   */
+  versions?: Array<{
+    v: string;
+    q_id: string;
+    went_back: number;
+    skipped: number;
+    median_ms: number | null;
+    timed: number;
+  }>;
+  /**
    * Pay to start's buyers' survey drafts (prepaid_report_access.survey_session_id): in no survey
    * test. Null when they couldn't be read; absent from a reader that doesn't say.
    */
@@ -152,6 +171,12 @@ interface Steps {
    * theirs was recorded. Null when they couldn't be read; absent from a reader that doesn't say.
    */
   answeredQ1?: string[] | null;
+  /**
+   * The runs with a completed submission, from the Survey 2.0 test's switch-on: finished, even
+   * when the step that says so was lost (1 of the test's first 84 finishers). Null when they
+   * couldn't be read; absent from a reader that doesn't say.
+   */
+  submitted?: string[] | null;
 }
 
 /**
@@ -199,6 +224,18 @@ export function runOrder(
   if (control !== null && variant !== null && control !== variant)
     return control < variant ? "control" : "variant";
   return questionOrderArmAt(sessionId, startedAt);
+}
+
+/**
+ * What a range's question steps are read over beyond each funnel's own runs (SurveyQuestions.pooled):
+ * with versions, only the classic orders share theirs; without, every order and version does.
+ */
+export function pooledOver(
+  arms: ReadonlySet<QuestionOrderArm>,
+  versioned: boolean
+): SurveyQuestions["pooled"] {
+  if (!versioned) return arms.size > 1 ? "all versions" : null;
+  return arms.has("control") && arms.has("variant") ? "both orders" : null;
 }
 
 /**
@@ -323,7 +360,7 @@ export function furthestAlong(
 async function fetchSteps(from: string, to: string): Promise<Steps> {
   const { since, until } = windowOf({ from, to });
   const s2From = Math.max(since.getTime(), Date.parse(SURVEY_2_TEST_START));
-  const [res, questions, buyers, answeredQ1] = await Promise.all([
+  const [res, questions, buyers, answeredQ1, submitted] = await Promise.all([
     supabaseFetch("/rest/v1/rpc/ap_survey_steps", {
       method: "POST",
       body: JSON.stringify({ p_from: from, p_to: to }),
@@ -366,6 +403,21 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
             return null;
           }
         ),
+    // Who finished, for the same test: unread, a run is finished by its own steps.
+    s2From >= until.getTime()
+      ? Promise.resolve([])
+      : fetchAllRows<{ session_id: string }>(
+          "/rest/v1/survey_submission?status=eq.completed&session_id=not.is.null" +
+            `&created_date_time=gte.${encodeURIComponent(new Date(s2From).toISOString())}` +
+            `&created_date_time=lt.${encodeURIComponent(until.toISOString())}` +
+            "&select=session_id&order=id.asc"
+        ).then(
+          (rows) => rows?.map((r) => r.session_id) ?? null,
+          (err: unknown) => {
+            logger.warn({ err }, "AP: the Survey 2.0 test's finished runs could not be read");
+            return null;
+          }
+        ),
   ]);
   if (!res.ok) throw new Error(`ap_survey_steps failed (${res.status})`);
   const raw = (await res.json()) as Partial<Steps> | null;
@@ -376,6 +428,7 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
     texts: Object.fromEntries(questions.map((q) => [q.frontend_qid, q.question])),
     buyers,
     answeredQ1,
+    submitted,
   };
 }
 
@@ -401,6 +454,11 @@ export function buildSurveyQuestions(
   for (const q of orderAskedQuestions(surveyQuestions, SURVEY_2_ARM))
     if (!meta.has(q.qId)) meta.set(q.qId, q);
   const stepOf = new Map(steps.steps.map((s) => [s.q_id, s]));
+  // Each version's own steps, when the reader gives them: a funnel reads its version's.
+  const versionOf = (v: string) =>
+    steps.versions
+      ? new Map(steps.versions.filter((s) => s.v === v).map((s) => [s.q_id, s]))
+      : stepOf;
   const points = trendBuckets(from, to);
   // When each question was first asked: one first asked after the range wasn't asked in it,
   // one first asked during it was asked only of the runs begun since.
@@ -484,6 +542,9 @@ export function buildSurveyQuestions(
         }
       return { ...r, reached: [...reached], leftAt: exitOf(r) };
     });
+    // The time, went back and skipped of this funnel's version: Survey 2.0's, the Survey 2.0
+    // test's Control's (its runs, `only`), or the classic survey's.
+    const own = versionOf(arm === SURVEY_2_ARM ? "survey2" : only ? "control2" : "classic");
     const tallies = tallyRuns(passed);
     const tally = tallies.get(segment) ?? { people: 0, byQuestion: new Map() };
     const shownTallies = tallyRuns(shown);
@@ -507,7 +568,7 @@ export function buildSurveyQuestions(
       .map(({ id, n }) => {
         const t = tally.byQuestion.get(id) ?? { reached: 0, left: 0 };
         const shownTo = put.byQuestion.get(id)?.reached ?? 0;
-        const s = stepOf.get(id);
+        const s = own.get(id);
         const day = firstDay(id);
         return {
           id,
@@ -544,6 +605,7 @@ export function buildSurveyQuestions(
   const buyers = steps.buyers === null ? null : new Set(steps.buyers ?? []);
   const answeredQ1 = steps.answeredQ1 === null ? null : new Set(steps.answeredQ1 ?? []);
   const inTest2 = (r: DropoffRun) => r.startedAt >= testFrom && !buyers?.has(r.sessionId);
+  const submitted = new Set(steps.submitted ?? []);
   const until = windowOf({ from, to }).until.getTime();
   const half = (arm: QuestionOrderArm): Survey2TestCounts => {
     // eslint-disable-next-line security/detect-object-injection -- arm is a closed union.
@@ -553,8 +615,9 @@ export function buildSurveyQuestions(
     for (const r of kept) {
       if (armOf.get(r.sessionId) !== arm || !inTest2(r) || !segmentsOf(r).includes(segment))
         continue;
-      // Finished, or gone from its last step half an hour ago; one still on a question waits.
-      const done = r.leftAt === null && (r.lastAt ?? 0) < until;
+      // Finished (its survey submitted, even if the step that says so was lost), or gone from its
+      // last step half an hour ago; one still on a question waits.
+      const done = submitted.has(r.sessionId) || (r.leftAt === null && (r.lastAt ?? 0) < until);
       if (!done && !(r.leftAt !== null && gone(r))) continue;
       // Answered question 1: Next pressed on it, a later one reached (an answer on the landing
       // card passed it too), or finished.
@@ -591,6 +654,7 @@ export function buildSurveyQuestions(
     survey2Test: test2
       ? { control: half(QUESTION_ORDER_WINNER), variant: half(SURVEY_2_ARM) }
       : null,
+    pooled: pooledOver(new Set(armOf.values()), Boolean(steps.versions)),
     segment,
     blocked,
     notes,
@@ -631,10 +695,4 @@ export function fetchSurveyQuestions(
   value.catch(() => cache.delete(key));
   if (cache.size > 50) cache.delete(cache.keys().next().value!);
   return value;
-}
-
-/** The question most people left on, for the Overview's survey card. */
-export function topExit(q: SurveyQuestions): { id: string; text: string } | null {
-  const top = [...q.rows].sort((a, b) => b.exits - a.exits)[0];
-  return top && top.exits > 0 ? { id: top.id, text: top.text } : null;
 }

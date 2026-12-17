@@ -1,7 +1,7 @@
 /**
  * Persists top-of-funnel signals to `funnel_event` so the daily Slack digest
- * can render Unique-visitor + Saw-Q1 rows. These events fire BEFORE any
- * survey_submission exists, which is why they can't live in analytics_event
+ * can render its Saw-Q1 row (its visitors are proxy.ts's own count). These
+ * events fire BEFORE any survey_submission exists, which is why they can't live in analytics_event
  * (NOT NULL FK to survey_submission).
  *
  * Strict gates:
@@ -32,16 +32,17 @@ import { PAY_TO_START_JOURNEY, readPrepaidToken } from "@features/pay-to-start/l
 
 // Top-of-funnel signals that all predate survey_submission, so analytics_event
 // can't host them — see funnel_event migrations for the table-level CHECK
-// constraint (which must list the same set):
-//   • unique_visitor / survey_engine_mount      — original
+// constraint (which must list every one of them):
+//   • survey_engine_mount                        — original. unique_visitor was too, until
+//     13 Dec 2026: a visit is a real page load, counted by proxy.ts alone, and a beacon is
+//     never one (nothing has sent it here since the server took the count over, 14 Jun 2026)
 //   • intro_slide_1..4                           — 2026-05-29 longitudinal digest
 //   • the intro cards' own steps (view, back, skip) — 20261014120200, applied first
 //   • prepaid_gate_viewed / prepaid_checkout_started — the June pay-first test's two, which
 //     the CHECK kept; pay to start (/sexual-archetype) sends them again since 18.10
-//   • guide_card_1..3, guide_back_2..3, guide_skip_1..3 — Survey 2.0's short guide in place of
-//     the intro (20261123130000, applied first)
+//   • guide_card_1..3, guide_back_2..3, guide_skip_1..3 — the short guide in place of the intro
+//     (Survey 2.0's runs, and every run while survey_guide_all is on; 20261123130000, applied first)
 const ALLOWED_EVENTS = [
-  "unique_visitor",
   "survey_engine_mount",
   "intro_slide_1",
   "intro_slide_2",
@@ -81,7 +82,7 @@ const PAY_TO_START_EVENTS: ReadonlySet<string> = new Set([
 
 /**
  * The steps added with the intro cards' Back and Skip, on a rate-limit bucket of their own, and
- * Survey 2.0's short guide, which takes the intro's place on it.
+ * the short guide's, which takes the intro's place on it.
  */
 const INTRO_STEPS: ReadonlySet<string> = new Set([
   "intro_view",

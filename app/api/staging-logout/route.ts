@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicUrl } from "@shared/http/public-url";
 
 // CSRF-exempt by design. This endpoint only clears the staging_session
 // cookie — no DB write, no email send, no privileged action. A CSRF attack
@@ -7,7 +8,7 @@ import { NextResponse } from "next/server";
 // button (or external link) to embed a CSRF token without changing risk.
 // See `proxy.ts` for the documented CSRF-exempt route allowlist.
 export async function POST(request: Request) {
-  const loginUrl = new URL("/login", request.url);
+  const loginUrl = new URL("/login", publicUrl(request));
   const response = NextResponse.redirect(loginUrl);
   response.cookies.set("staging_session", "", {
     httpOnly: true,

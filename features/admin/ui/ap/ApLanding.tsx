@@ -21,10 +21,12 @@ import { exportTables } from "./csv";
 import { Info, type Worked } from "./field-info";
 import { bucketTitles, ROW_HOVER, useRowTip, type TipRow } from "./hover";
 import {
+  AllTraffic,
   Bar,
   BlackButton,
   Busy,
   Card,
+  DataTable,
   Failed,
   FilterIcon,
   ICON_BTN,
@@ -36,8 +38,8 @@ import {
   SectionHead,
   SortIcon,
   STANDING,
-  STANDING_WORD,
   standingOf,
+  StatBox,
   TileGrid,
   useHashScroll,
 } from "./kit";
@@ -47,6 +49,7 @@ const STATUS: Record<ArmStatus, string> = {
   Running: "bg-ap-purple/10 text-ap-violet",
   Winner: "bg-ap-good/10 text-ap-good-ink",
   Ended: "bg-ap-track text-ap-muted",
+  Paused: "bg-ap-track text-ap-muted",
 };
 
 type MetricKey =
@@ -91,7 +94,29 @@ function shown(text: string): number {
   return s === undefined ? Number(m) : Number(m) * 60 + Number(s);
 }
 
-/** Shaded from best (green) to worst (red) among the rows shown, as the design shades it. */
+/**
+ * Each test's lowest and highest value as shown, per column: a test's versions are shaded
+ * against each other, never against another test's, which ran on other days.
+ */
+function spans(
+  rows: ArmRow[],
+  columns: Array<(r: ArmRow) => number | null>
+): Map<string, Array<[number, number] | null>> {
+  return new Map(
+    [...new Set(rows.map((r) => r.testKey))].map((key) => {
+      const mine = rows.filter((r) => r.testKey === key);
+      return [
+        key,
+        columns.map((value) => {
+          const vs = mine.map(value).filter((v): v is number => v !== null);
+          return vs.length ? [Math.min(...vs), Math.max(...vs)] : null;
+        }),
+      ];
+    })
+  );
+}
+
+/** Shaded from best (green) to worst (red) among a test's rows, as the design shades it. */
 function heat(t: number) {
   const bg =
     t >= 0.5
@@ -128,18 +153,16 @@ function TestsTable({ data }: { data: LandingPayload }) {
       return (x - y) * sort.dir;
     });
   }, [data.rows, sort, test, statusFilter]);
-  // Shaded among the variants shown, as the heading says: a filter re-shades the rest.
+  // Each test's versions shaded against each other, among the rows the filters leave.
   const ranges = useMemo(
     () =>
-      Object.fromEntries(
-        COLUMNS.map((c) => {
-          const vs = rows
-            .map((r) => r[c.key])
-            .filter((v): v is number => v !== null)
-            .map((v) => shown(cell(c.key, v)));
-          return [c.key, vs.length ? [Math.min(...vs), Math.max(...vs)] : null];
+      spans(
+        rows,
+        COLUMNS.map((c) => (r: ArmRow) => {
+          const v = r[c.key];
+          return v === null ? null : shown(cell(c.key, v));
         })
-      ) as Record<MetricKey, [number, number] | null>,
+      ),
     [rows]
   );
   const filterButton = (label: string) => (
@@ -163,7 +186,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
         id="h-tests"
         title="Tests and variants"
         info="landing.tests"
-        description="Each column is shaded from best (green) to worst (red) among the variants shown. Lower is better for bounce."
+        description="Each test's versions are shaded against each other, from best (green) to worst (red). Lower is better for bounce."
       />
       {filtering && data.rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-ap-body">
@@ -193,6 +216,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
               <option value="Running">Running</option>
               <option value="Winner">Winner</option>
               <option value="Ended">Ended</option>
+              <option value="Paused">Paused</option>
             </select>
           </label>
         </div>
@@ -200,19 +224,27 @@ function TestsTable({ data }: { data: LandingPayload }) {
       {data.rows.length === 0 ? (
         <p className="m-0 text-sm text-ap-muted">No landing test ran in this range.</p>
       ) : (
-        <div className="overflow-x-auto rounded-[14px] border border-ap-line">
+        // A keyboard reaches what scrolls, as on the page's other tables.
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Landing tests and variants, scrolls sideways"
+          className="overflow-x-auto rounded-[14px] border border-ap-line"
+        >
           <div role="table" aria-label="Landing tests and variants" style={{ minWidth: 1040 }}>
+            {/* A heading's icons wrap under its words when the column is narrow, never into the
+                column beside it. */}
             <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
               <span
                 role="columnheader"
-                className="flex items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
+                className="flex flex-wrap items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
               >
                 Test · variant
                 {filterButton("Test · variant")}
               </span>
               <span
                 role="columnheader"
-                className="flex items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
+                className="flex flex-wrap items-center gap-1 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
               >
                 Status
                 {filterButton("Status")}
@@ -224,7 +256,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
                   aria-sort={
                     sort?.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"
                   }
-                  className="flex items-center justify-end gap-1 px-3.5 py-2.5 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
+                  className="flex flex-wrap items-center justify-end gap-1 px-3.5 py-2.5 text-right text-[11px] font-bold uppercase tracking-[0.08em] text-ap-muted"
                 >
                   {c.label}
                   <Info k={c.info} label={c.label} />
@@ -258,9 +290,7 @@ function TestsTable({ data }: { data: LandingPayload }) {
                 style={{ gridTemplateColumns: gtc }}
               >
                 <span role="cell" className="flex min-w-0 flex-col gap-0.5 px-3.5 py-2.5">
-                  <span className="truncate text-sm font-semibold text-ap-ink" title={r.test}>
-                    {r.test}
-                  </span>
+                  <span className="text-sm font-semibold text-ap-ink">{r.test}</span>
                   <span className="text-xs text-ap-muted">{r.label}</span>
                 </span>
                 <span role="cell" className="flex items-center px-3.5 py-3">
@@ -270,10 +300,10 @@ function TestsTable({ data }: { data: LandingPayload }) {
                     {r.status}
                   </span>
                 </span>
-                {COLUMNS.map((c) => {
+                {COLUMNS.map((c, i) => {
                   const v = r[c.key];
                   const text = cell(c.key, v);
-                  const range = ranges[c.key];
+                  const range = ranges.get(r.testKey)?.[i];
                   let style = {};
                   if (c.heat && v !== null && range) {
                     const [mn, mx] = range;
@@ -298,6 +328,16 @@ function TestsTable({ data }: { data: LandingPayload }) {
           </div>
         </div>
       )}
+      {/* Each test's number and state, dated, with what became of it. */}
+      {data.tests.length > 0 && (
+        <div className="flex flex-col gap-1.5 text-xs leading-relaxed text-ap-muted">
+          {data.tests.map((t) => (
+            <p key={t} className="m-0">
+              {t}
+            </p>
+          ))}
+        </div>
+      )}
       {data.unread.length > 0 && (
         <div className="flex flex-col gap-1.5 text-xs leading-relaxed">
           {data.unread.map((u) => (
@@ -312,10 +352,10 @@ function TestsTable({ data }: { data: LandingPayload }) {
 }
 
 /**
- * The design's pay-first landing pages (the price before the survey): each page's Step by step
- * figures on the Pay to start page, so the two pages agree, the better page green and the other
- * red where higher is better. "Saw the price" is no step on these pages: the price is on screen
- * from the first moment on every device, as the note under the table says.
+ * Pay to start's two landing pages (the price before the survey), switched off on 27 Nov 2026:
+ * each page's figures step by step, the better page green and the other red where higher is
+ * better. "Saw the price" was no step on these pages: the price was on screen from the first
+ * moment on every device, as the note under the table says.
  */
 const PAY_FIRST_COLUMNS: Array<{
   label: string;
@@ -353,6 +393,12 @@ const PAY_FIRST_COLUMNS: Array<{
   },
 ];
 
+/** What a cell's colour says on pay to start's two pages, for a screen reader and on hover. */
+const PAGE_WORD = {
+  best: "the better of the two pages",
+  worst: "the worse of the two pages",
+} as const;
+
 function PayToStart({ data }: { data: LandingPayload }) {
   const gtc = "minmax(230px, 2fr) repeat(7, minmax(96px, 1fr))";
   const pf = data.payFirst;
@@ -360,8 +406,8 @@ function PayToStart({ data }: { data: LandingPayload }) {
     <Card id="pay-first" labelledBy="h-pay-first">
       <SectionHead
         id="h-pay-first"
-        title="Pay-to-start landing pages"
-        description="Landing pages with the price shown before the survey. The visitor pays first, then takes the survey. The same figures as the Pay to start page, step by step."
+        title="Pay to start (retired 27 Nov 2026)"
+        description="Two landing pages that showed the price before the survey: the visitor paid first, then took the survey. Switched off on 27 Nov 2026, so these are the range's days up to then."
       />
       {pf && pf.rows.length === 0 ? null : pf ? (
         // `relative`: the cells' sr-only words are placed absolutely, and without a placed box
@@ -369,10 +415,10 @@ function PayToStart({ data }: { data: LandingPayload }) {
         <div
           tabIndex={0}
           role="region"
-          aria-label="Pay-to-start landing pages, scrolls sideways"
+          aria-label="Pay to start's pages, scrolls sideways"
           className="relative overflow-x-auto rounded-[14px] border border-ap-line"
         >
-          <div role="table" aria-label="Pay-to-start landing pages" className="min-w-[980px]">
+          <div role="table" aria-label="Pay to start's pages" className="min-w-[980px]">
             <div role="row" className="grid bg-ap-ground" style={{ gridTemplateColumns: gtc }}>
               <span
                 role="columnheader"
@@ -410,13 +456,11 @@ function PayToStart({ data }: { data: LandingPayload }) {
                     <span
                       key={c.label}
                       role="cell"
-                      title={tone === "plain" ? undefined : STANDING_WORD[tone]}
+                      title={tone === "plain" ? undefined : PAGE_WORD[tone]}
                       className={`px-3 py-2.5 text-right text-[13px] tabular-nums ${STANDING[tone]}`}
                     >
                       {c.cell(r)}
-                      {tone !== "plain" && (
-                        <span className="sr-only"> ({STANDING_WORD[tone]})</span>
-                      )}
+                      {tone !== "plain" && <span className="sr-only"> ({PAGE_WORD[tone]})</span>}
                     </span>
                   );
                 })}
@@ -431,11 +475,11 @@ function PayToStart({ data }: { data: LandingPayload }) {
       )}
       {pf && pf.rows.length > 0 && (
         <p className="m-0 text-xs text-ap-muted">
-          Saw the price: the price is on screen from the first moment on every device (the card
-          beside the text on a computer, the bar at the bottom on a phone), so it is no step of its
-          own here. Started survey: paying buyers whose survey saved an answer or was finished
-          (recorded from 28 Oct 2026). Paid → completed: of the paying buyers, those who finished.
-          Green is the better of the two pages in a column, red the other.
+          Saw the price: the price was on screen from the first moment on every device (the card
+          beside the text on a computer, the bar at the bottom on a phone), so it was no step of its
+          own. Started survey: paying buyers whose survey saved an answer or was finished (recorded
+          from 28 Oct 2026). Paid → completed: of the paying buyers, those who finished. Green is
+          the better of the two pages in a column, red the other.
         </p>
       )}
       {(pf?.notes ?? []).map((x) => (
@@ -477,14 +521,15 @@ function engagementText(i: number, v: number | null): string {
 
 function EngagementTable({ data }: { data: LandingPayload }) {
   const rows = data.rows;
-  // Shaded among the variants, best green to worst red; lower is better for bounce.
-  const ranges = ENG_COLUMNS.map((_, i) => {
-    const vs = rows
-      .map((r) => engagementValues(r)[i])
-      .filter((v): v is number => v !== null && v !== undefined)
-      .map((v) => shown(engagementText(i, v)));
-    return vs.length ? ([Math.min(...vs), Math.max(...vs)] as const) : null;
-  });
+  // Each test's versions shaded against each other, best green to worst red; lower is better
+  // for bounce.
+  const ranges = spans(
+    rows,
+    ENG_COLUMNS.map((_, i) => (r: ArmRow) => {
+      const v = engagementValues(r)[i];
+      return v === null || v === undefined ? null : shown(engagementText(i, v));
+    })
+  );
   const e = data.engagement;
   const avg: Array<number | null> | null =
     e && e.ok
@@ -499,7 +544,7 @@ function EngagementTable({ data }: { data: LandingPayload }) {
         id="h-engage"
         title="Engagement per landing page"
         info="landing.engagement"
-        description="Bounce, time on page, CTA clicks and how far visitors scroll. Each column is shaded from best (green) to worst (red)."
+        description="Bounce, time on page, CTA clicks and how far visitors scroll. Each test's versions are shaded against each other, from best (green) to worst (red)."
       />
       {rows.length === 0 && !avg ? (
         <p className="m-0 text-sm text-ap-muted">No landing test ran in this range.</p>
@@ -552,14 +597,12 @@ function EngagementTable({ data }: { data: LandingPayload }) {
                   style={{ gridTemplateColumns: gtc }}
                 >
                   <span role="cell" className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5">
-                    <span className="truncate text-[13px] font-bold text-ap-ink" title={r.test}>
-                      {r.test}
-                    </span>
+                    <span className="text-[13px] font-bold text-ap-ink">{r.test}</span>
                     <span className="text-xs text-ap-muted">{r.label}</span>
                   </span>
                   {values.map((v, i) => {
                     const text = engagementText(i, v);
-                    const range = ranges[i];
+                    const range = ranges.get(r.testKey)?.[i];
                     let style = {};
                     if (v !== null && range) {
                       const [mn, mx] = range;
@@ -637,8 +680,8 @@ const VIDEO_COLS =
   "grid-cols-[minmax(0,1fr)_56px_96px] sm:grid-cols-[200px_72px_120px_minmax(0,1fr)]";
 
 /**
- * The presenter video (version B's hero), step by step from PostHog: the people who had it on
- * screen, then how many of them tapped play, saw it start, reached each quarter and watched it
+ * The video page's presenter video (its hero), step by step from PostHog: the people who had it
+ * on screen, then how many of them tapped play, saw it start, reached each quarter and watched it
  * to the end, and whose start failed, each with its share of those who saw it.
  */
 function HeroVideoCard({ data }: { data: LandingPayload }) {
@@ -727,7 +770,7 @@ function HeroVideoCard({ data }: { data: LandingPayload }) {
         id="h-video"
         title="Hero video"
         info="landing.hero-video"
-        description="Version B's presenter video, step by step: of the people who had it on screen, how many tapped play, saw it start and watched on. People, not visits, from PostHog."
+        description="The presenter video in the video page's hero (#6's version B; the control, A, of #10 and #12), step by step: of the people who had it on screen, how many tapped play, saw it start and watched on. People, not visits, from PostHog."
       />
       {steps ? (
         <div role="table" aria-label="Hero video, step by step" className="flex flex-col">
@@ -760,6 +803,82 @@ function HeroVideoCard({ data }: { data: LandingPayload }) {
       ) : null}
       {v.notes.map((n) => (
         <p key={n} className="m-0 text-xs leading-relaxed text-ap-muted">
+          {n}
+        </p>
+      ))}
+    </Card>
+  );
+}
+
+/** A table's name column and its value columns from..to (to left out), as a table of its own. */
+function columnsOf(t: Table, from: number, to: number): Table {
+  return {
+    ...t,
+    columns: [t.columns[0]!, ...t.columns.slice(from + 1, to + 1)],
+    rows: t.rows.map((r) => ({ ...r, values: r.values.slice(from, to) })),
+  };
+}
+
+/**
+ * Our own cookie banner, in CookieYes's place since 4 Dec 2026 (cookie-consent.ts): loveiq.org's
+ * first answers and what they allowed, then the later answers, per day, week or month.
+ */
+function CookieBannerCard({ data }: { data: LandingPayload }) {
+  const c = data.cookieBanner;
+  return (
+    <Card id="cookie-banner" labelledBy="h-cookies">
+      <SectionHead
+        id="h-cookies"
+        title="Cookie banner"
+        info="landing.cookie-banner"
+        description="Who sees our own cookie banner on loveiq.org and how many answer and accept, then each browser's first answer and the answers saved later in Cookie settings."
+      />
+      {c.days && !c.read && (
+        <p className="m-0 text-sm text-ap-bad-ink">
+          The cookie banner&rsquo;s answers could not be read just now. Try again in a minute.
+        </p>
+      )}
+      {c.days && c.read && (
+        <>
+          <AllTraffic note={data.narrowed} />
+          {/* The banner's reach (PostHog): of the people who saw it, how many answered it and how
+              many chose Accept all, the figure Google Ads and Analytics depend on. */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {c.reach.map((s) => (
+              <StatBox key={s.label} stat={s} />
+            ))}
+          </div>
+          {/* How they answered (the three choices add up to the answers), then what they
+              allowed and the later answers: two full rows from a tablet up. */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {c.stats.slice(0, 4).map((s) => (
+              <StatBox key={s.label} stat={s} />
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {c.stats.slice(4).map((s) => (
+              <StatBox key={s.label} stat={s} />
+            ))}
+          </div>
+          {/* Two tables, so neither scrolls on a laptop: PostHog's people who saw the banner, then
+              the answers our own log counts per browser. The export keeps them as one. */}
+          <DataTable table={columnsOf(c.table, 0, c.reach.length)} />
+          <DataTable table={columnsOf(c.table, c.reach.length, c.table.columns.length - 1)} />
+          <p className="m-0 text-xs leading-relaxed text-ap-muted">
+            Saw the banner, Answered and Accepted all are PostHog&rsquo;s people, recorded from
+            20:20 on 4 Dec 2026: the share of those who saw the banner who answered it, and who
+            chose Accept all. Answers: each browser&rsquo;s first answer, counted once by what it
+            chose, so Accept all, Reject all and own choice add up to them; analytics and ads
+            allowed include Accept all. Later answers are saved in Cookie settings, whether the
+            choice changed or not, and counted apart. Counted from 4 Dec 2026, when our own banner
+            replaced CookieYes: CookieYes&rsquo;s answers weren&rsquo;t brought over, and a visitor
+            who answered it isn&rsquo;t asked again. Our probes aren&rsquo;t recorded; the
+            team&rsquo;s own answers can&rsquo;t be told apart, so they&rsquo;re in.
+          </p>
+        </>
+      )}
+      {c.notes.map((n) => (
+        <p key={n} className="m-0 text-sm text-ap-muted">
           {n}
         </p>
       ))}
@@ -883,6 +1002,9 @@ function toCsv(data: LandingPayload): Array<{ name: string; table: Table }> {
       table: steps,
     });
   }
+  // The cookie banner's answers, as its table shows them.
+  if (data.cookieBanner.table.rows.length)
+    out.push({ name: "Cookie banner (loveiq.org)", table: data.cookieBanner.table });
   return out;
 }
 
@@ -981,7 +1103,8 @@ export default function ApLanding() {
             ))}
           </TileGrid>
           <TestsTable data={data} />
-          <PayToStart data={data} />
+          {/* History: only for a range reaching back to pay to start's days. */}
+          {data.payFirst !== undefined && <PayToStart data={data} />}
           {/* Assessment A starts on the landing page: its assessment page is this page. */}
           <section
             id="assessment-page"
@@ -991,6 +1114,7 @@ export default function ApLanding() {
             <EngagementTable data={data} />
           </section>
           <HeroVideoCard data={data} />
+          <CookieBannerCard data={data} />
         </Busy>
       )}
     </>

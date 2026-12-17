@@ -28,8 +28,9 @@ Top-level step orchestration lives in `SurveyPage`:
 | `5`        | Consent       | `ConsentScreen` inside [`features/survey/ui/SurveyPage.tsx`](../features/survey/ui/SurveyPage.tsx) | Users must agree before entering the question engine.     |
 | `6`        | Survey engine | [`features/survey/ui/SurveyEngine.tsx`](../features/survey/ui/SurveyEngine.tsx)                    | Question loop, submission, retry, and pre-report handoff. |
 
-A Survey 2.0 run shows its short guide on steps `0` to `2` instead of the intro and the slides
-(see [Survey 2.0](#survey-20)); steps `5` and `6` are the same.
+A Survey 2.0 run shows its short guide on steps `0` to `2` instead of the intro and the slides,
+and so does every run while `survey_guide_all` is on (see [Survey 2.0](#survey-20)); steps `5` and
+`6` are the same.
 
 Inside `SurveyEngine`, the completion path moves through three internal phases:
 
@@ -257,10 +258,10 @@ email sheet on Next") adds a second ask after a No:
   16015 answer split is on AP-Analytics' Survey page; the Yes rows from readers who were shown
   the sheet are those whose `marketing_opt_in_terms_version` contains `+sheet-`, and PostHog's
   `survey_optin_sheet_closed` with `outcome` `yes` counts the Yes given in the sheet itself.
-  Since 2026-11-25 AP-Analytics shows it as the seventh sheet in Survey › Sheets, in the question
-  funnel after the opt-in and as pin 7 on the charts: who saw it, who left with it open, its
-  median time open (its `ms_open`; before 2026-11-25, the time between its two events) and its
-  conversion (that Yes).
+  Since 2026-11-25 AP-Analytics shows it as the last sheet in Survey › Sheets (sheet 8 since the
+  premium survey upsell became sheet 7 in December 2026), in the question funnel after the opt-in
+  and as the last pin on the charts: who saw it, who left with it open, its median time open (its
+  `ms_open`; before 2026-11-25, the time between its two events) and its conversion (that Yes).
 - **Phones and wider.** Mark drew it for phones (390 px). From 640 px it stays a bottom sheet, at
   most 480 px wide.
 
@@ -268,7 +269,8 @@ email sheet on Next") adds a second ask after a No:
 
 Mark's "Survey & Report Components" (Claude Design `NGyoLVAex5vSW4voVs7Tcc`, page "Survey –
 Proposal 10.11.2026", posted 2026-11-11): six short cards at fixed points in the survey, each
-with a "Keep going" that carries on. The rules are in
+with a "Keep going" that carries on, and since Mark's card "Upsell Survey Instruments"
+(2026-12-09) a seventh, the premium survey upsell. The rules are in
 [`surveySheets.ts`](../features/survey/surveySheets.ts), the words in
 [`surveySheetsCopy.ts`](../features/survey/surveySheetsCopy.ts), the drawing in
 `features/survey/ui/sheets/`.
@@ -280,7 +282,8 @@ with a "Keep going" that carries on. The rules are in
 | Expert quote    | before 01005, never within the first 10       | an expert's words                                                |
 | Halfway         | after 11003                                   | the steps ahead; the Core Archetype free, the Light Report €1.99 |
 | State of Desire | after 16005 (where the reader's sexuality is) | "only 15% … steady", the report, and a tick box for a €5 code    |
-| Report map      | after the question that leaves three to go    | the report's 6 parts and 17 chapters, and what is free or €1.99  |
+| Report map      | after the question that leaves three to go    | the 6 parts, 17 chapters; the Light Report at a price you choose |
+| Premium upsell  | after 11001 (question 31 of 62)               | a premium survey for €1.99, or standard, free and picked         |
 
 - **Placed by question, not by position.** C13 asked the questions in two orders, and the
   reorder still to come moves them again. In C13's control order 01005 is question 3, so the
@@ -295,12 +298,14 @@ with a "Keep going" that carries on. The rules are in
   a reviewer sees each again when passing its question (Fatih, 2026-11-15).
 - **Closing.** Keep going carries on (a "before" sheet leaves the reader on its question).
   Tapping outside, Esc or a swipe down do the same: these sheets ask nothing. Back closes it and
-  steps back. The map is a full screen with Previous (back to the question) and Next.
+  steps back. The map and the upsell are full screens with Previous (back to the question) and
+  Next.
 - **Switches.** One `system_flags` row per sheet (`survey_sheet_*`), read with the default off
-  ([`sheetSwitches.ts`](../features/survey/server/sheetSwitches.ts)); no row is seeded. On dev,
+  ([`sheetSwitches.ts`](../features/survey/server/sheetSwitches.ts)); no row is seeded but the
+  upsell's (off, `20261213010000_survey_sheet_upsell_flag.sql`). On dev,
   previews and staging `?sheets=all` (or `?sheets=science,halfway`) shows them without a
   switch; production ignores it. A reader who paid before the survey never sees a sheet with a
-  price (Halfway, State of Desire, the map). The Trustpilot sheet needs the site's Trustpilot
+  price (Halfway, State of Desire, the map, the upsell). The Trustpilot sheet needs the site's Trustpilot
   switch and numbers, or it is skipped.
 - **Sheet 4 is out (Mark, 2026-11-25).** The halfway sheet ("Preliminary Results") opens for no
   reader, in the classic survey and in Survey 2.0, whatever its switch says (`RETIRED_SHEETS`):
@@ -312,15 +317,59 @@ with a "Keep going" that carries on. The rules are in
   C13 orders meet them alike. The expert's sheet waited for the C13 check-in (2026-11-20): C13's
   control order asks 01005 too early for it, so only one C13 half saw it. Fatih and Mark called
   C13 for the new order that day, so every new run is asked it now.
-  Halfway and the map belong to Mark's 50/50 of his new €1.99 page
-  (`docs/runbooks/PRE_UNLOCK.md`), so they need its switch on as well as their own
-  (`GATE_TEST_SHEETS`). Both halves meet them, each in its page's words (Mark's write-up,
-  16 Nov): before his new page the Core Archetype is Free and the Light Report costs €1.99;
-  before today's page the halfway sheet has one locked step, "Unlock your Core Archetype for
-  €1.99", and the map puts the Core Archetype in the €1.99 with three reasons under the legend.
-  The arm is the run's session id (`shared/experiments/gateRevealArm.ts`). A `?sheets=` preview
-  shows them on staging; `?reveal=1` or `0` picks a half on dev and staging. The expert's words
-  need her written agreement.
+  Halfway belongs to Mark's 50/50 of his new €1.99 page (`docs/runbooks/PRE_UNLOCK.md`), so it
+  needs that test's switch on as well as its own (`GATE_TEST_SHEETS`). Both halves met it, each
+  in its page's words (Mark's write-up, 16 Nov): before his new page the Core Archetype is Free
+  and the Light Report costs €1.99; before today's page it has one locked step, "Unlock your Core
+  Archetype for €1.99". The arm is the run's session id (`shared/experiments/gateRevealArm.ts`).
+  A `?sheets=` preview shows it on staging; `?reveal=1` or `0` picks a half on dev and staging.
+  While Choose your price is on (`report_gate_choose_price`), it is off for everyone: no reader
+  meets the €1.99 page it describes (since the picker test's release, neither half does). The
+  expert's words need her written agreement.
+- **Sheet 6 is Mark's "How to read your report" (2026-12-08).** He asked to replace the map that
+  showed a price (#all-loveiq, 8 Dec): the Light Report's four chapters, the Core Archetype among
+  them, carry a price tag where the map said €1.99 or Free, and the legend says "You choose the
+  price … even for free". That is true only of Choose your price, so the map runs only while
+  `report_gate_choose_price` is on (`CHOOSE_PRICE_SHEETS`), for both halves of the picker test,
+  and never before the fixed €1.99 page, whatever its own switch or a preview says. It keeps the
+  id `reportMap`, its switch and its spots, so AP › Survey and PostHog read it on the same row
+  from its deploy. `?sheets=all&price=1` previews it on dev and staging, and on the production
+  build the end-to-end tests run (`SURVEY_SHEETS_PREVIEW=1`). On a desktop (from 640px) the map
+  keeps the board's one column (Mark at the sync, 10 Dec: one column, not scrollable, the shadow as
+  it is) and takes the height the screen leaves it under the heading, 0.46 to 1.2 times the board's
+  size, so the screen doesn't scroll and the card's shadow isn't cut (Mark, 9 Dec: "It is
+  scrollable and then the shadow cuts off on the left"). Only a window under about 600px tall
+  scrolls, and above 500px it draws no scroll bar (Mark at the sync: "Why is it scrollable
+  again?"). Since 11 Dec it is drawn as Hana redesigned it (Mark: "Can we please go with Hana's
+  design"): rows without outlines, the Light Report's four chapters dark with their price tag,
+  the four featured chapters with a filled badge for the part the price opens, the rest grey with
+  a light lock, the card 214px wide in Plus Jakarta Sans, and no lock beside "You choose the
+  price". The site's own Jakarta faces have no medium weight (500 is drawn at 400), so the card
+  asks first for `Plus Jakarta Sans Variable`, the same files over their whole range
+  (`app/fonts.css`). Her board lists the chapters as they were before 16 Oct, so the map keeps the report's
+  own 17. A phone under 375px, narrower than her board, draws the map at 156px instead of her
+  169px, so the legend's pill still fits beside it.
+- **Sheet 7 is the premium survey upsell (Mark's card "Upsell Survey Instruments", 2026-12-09).**
+  A fake door: halfway, where the counter reads 31/62 (after 11001; in Survey 2.0 after 14021,
+  Halfway's old spot, and one sheet opens per spot, so a preview naming both shows Halfway), the
+  reader picks "Upgrade to premium survey" (€1.99, its three points) or "Continue with standard"
+  (Free, picked from the start). Nothing is sold and nothing changes: Next carries on to the next
+  question either way, and `survey_sheet_closed` says which was picked (`ticked`: premium). It is
+  drawn word for word from Mark's board "Halfway · Premium upsell · free first · A" (the canvas
+  above, 390 x 892), except the quote's words: the board had the expert saying she took the
+  premium survey, which nobody can yet, so she gives her view as a researcher instead ("Extra
+  tests are worth every cent. They make a report far more complete.", Fatih, 2026-12-14; she
+  approved these exact words before release, so a change to them needs her approval again). Its
+  top row (Auto-advance, Pause) and footer (Previous, Next, the progress) are the question's own, so
+  on a phone they stay where question 31 had them, with its real count. A pick in the first 400 ms
+  is ignored, as the State of Desire tick is; Auto-advance never moves on from it. Previous and Esc
+  go back to question 31 (`via: "previous"`, no pick sent). Pause opens the pause dialog over it and
+  sends no close, so a reader who leaves from there counts as one who left with it open. Its options
+  hold prices, so they don't move as it arrives. No board draws it on a desktop: from 640px it takes
+  the map's 768px column, its content 60px in. Its switch is `survey_sheet_upsell`; `?sheets=upsell`
+  previews it. AP › Survey › Sheets reads it as sheet 7, "Premium survey upsell": its Conversion is
+  its click-through (picked premium and pressed Next, over everyone it opened for), on its own row
+  and kept out of the Conversion tile.
 - **The State of Desire tick.** Mark, 13 Nov: "just record the tick for now"; he sends the study
   by hand. A tick is kept for its run (`loveiq-survey-desire-tick`) and sent with the answers
   (`stateOfDesireTicked`); the submission's #incoming-surveys message then says "State of
@@ -336,7 +385,10 @@ with a "Keep going" that carries on. The rules are in
   12% in the line under it. It is one message for every reader (Mark's review, 12 Nov); the
   answer-by-answer headlines are gone.
 - **Measuring them.** PostHog and GA4 get `survey_sheet_shown` and `survey_sheet_closed`
-  (`sheet`, `question_id`); how it closed, how long it was open and the tick go to PostHog only.
+  (`sheet`, `question_id`); how it closed, how long it was open and the tick (the upsell's pick)
+  go to PostHog, not GA4. Our own `survey_sheet_event` keeps every opening and closing with all
+  of it, under the survey's session, from 17 Dec 2026 (`/api/survey-sheet-event`); the opt-in's
+  miss-out sheet is `missOut` there.
   AP-Analytics' question funnel shows the drop-off right after each sheet, before and after its
   switch goes on.
 
@@ -430,8 +482,9 @@ live before checking in with us", Mark 2026-11-19).
   [`questionOrderArm.ts`](../shared/experiments/questionOrderArm.ts), its own seed, so the halves
   don't follow C13's; no session id is the control). A `?order=survey2` preview (staging, the e2e
   server) gets 2.0 in either half: `survey2ForVisit` answers `off`, `test` or `forced`. The survey
-  page (its guide and consent) and the questions read the same `freshQuestionOrderArm`, so they
-  always agree. The version is decided
+  page (its consent, and its guide unless `survey_guide_all` shows the guide to every run) and the
+  questions read the same `freshQuestionOrderArm`, so the consent and the questions always agree.
+  The version is decided
   once per run and kept in the draft (`orderArm: "survey2"` or `"variant"`), as C13's order was: a
   classic draft keeps its order when the switch goes on, and a 2.0 draft keeps 2.0 when it goes
   off. A reader who paid before the survey (pay to start) is in no test and gets the classic
@@ -443,9 +496,16 @@ live before checking in with us", Mark 2026-11-19).
   before you start" header (three rules, the perspective of today, privacy) on steps 0 to 2
   ([`features/survey/ui/guide/`](../features/survey/ui/guide/)), then the consent on step 5 in 2.0's
   words: the 18+ and the use of the answers, sex life included, as two ticks, and the terms in a line
-  under the buttons. The page shows the guide and consent of the version the run's questions use. The
+  under the buttons. The page shows the consent of the version the run's questions use. The
   cards record `guide_card_1..3`, `guide_back_2..3` and `guide_skip_1..3` in `funnel_event`;
   `consent_view`, `consent_back` and `survey_engine_mount` are recorded as before.
+- **The short guide for every run.** Mark (8 Dec 2026): "Ideally it is rolled out 100% to gather
+  data faster". While its own switch, `survey_guide_all`, is on, every run opens on the guide
+  ([`guideSwitch.ts`](../features/survey/server/guideSwitch.ts), read default off; `?guide=all`
+  previews it off production). Only the cards change: a classic run keeps today's consent and
+  questions, and its first card says 15 minutes (`CLASSIC_SURVEY_MINUTES`, the figure its progress
+  bar counts from), a 2.0 run's 9 (`SURVEY_2_MINUTES`). The cards record the guide's steps for
+  every run that sees them.
 - **The screens.** 62, in Mark's order (`SURVEY_2_ORDER` in
   [`features/survey/survey2/order.ts`](../features/survey/survey2/order.ts)): his 61 entries with
   16016 split in two. A question a landing card answered is dropped, as in the classic survey: 01002,
@@ -489,10 +549,10 @@ live before checking in with us", Mark 2026-11-19).
   email the server refuses brings the reader back to this page with the email field open. `00010` is
   never submitted.
 - **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
-  after 03012, State of Desire after 16005 and the report map after 17002 (`survey2Placement` in
-  [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
-  out of the survey since 2026-11-25 (see the sheets above). The miss-out sheet opens on the details
-  page.
+  after 03012, State of Desire after 16005 and the report map after 17002 while Choose your price
+  runs (`survey2Placement` in [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
+  out of the survey since 2026-11-25 (see the sheets above), and the premium survey upsell opens
+  there now, at 31/62 with 2.0's own minutes. The miss-out sheet opens on the details page.
 - **Consent records.** A 2.0 submission is filed under `CONSENT_TERMS_VERSION_SURVEY_2` (2026-11-23)
   and a newsletter Yes under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2` (2026-11-24, the switch)
   ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md) A2 and A6).
@@ -505,9 +565,15 @@ live before checking in with us", Mark 2026-11-19).
   Survey 2.0 test section ([`survey2-test.ts`](../features/admin/server/ap/survey2-test.ts)), counts
   per half the runs that answered question 1 (Next pressed on it, a later question reached, or
   finished) and those that finished, each run in the version it was asked, then the opt-in rate,
-  the median time, the expert-talk requests and the pre-unlock per half of the price test (#13).
+  the median time, the expert-talk requests and the pre-unlock per half of the price tests (#13,
+  then the Choose your price test), each test's halves in a range that reaches it.
   The page still opens on the classic order. 2.0 gets its own funnel, time and drop-out charts and its sheets at 2.0's spots, and the
-  short guide as a table of its own, read by `ap_guide_facts`; the intro's consent row leaves the
+  short guide as a section of its own, read by `ap_guide_facts`: the intro's four headline figures
+  for the guide, each with the intro wizard's under it, the day `survey_guide_all` went on (its
+  row's last change, while it is on), and its cards. The intro wizard's figure is for the same
+  dates; once the range reaches that day, it is for as many days just before it (Mark, 8 Dec:
+  "compare with the previous wizard that was live in the last weeks"), and the section moves above
+  the intro's, which then holds only the landing card's visitors. The intro's consent row leaves the
   guide's visitors out. Jarvis's
   `intro_completed` counts the guide's last card as the intro's last slide. The drop-off KPI in
   Notion (its page and its row in 📊 KPI) leaves 2.0's runs out; the digests' drop-off
@@ -517,9 +583,11 @@ live before checking in with us", Mark 2026-11-19).
   questions; on the production database since 23 Nov 2026, because the `survey-db-sync` check reads
   it), `20261124190000_survey_2_expert_question.sql` (the expert question; the same check needs it
   on the production database before a push that carries it),
-  `20261123130000_funnel_event_guide_steps.sql` (the guide's records) and
-  `20261123140000_ap_guide_facts.sql` (AP's reader for them). Each has its rollback in
-  `supabase/rollbacks/`.
+  `20261123130000_funnel_event_guide_steps.sql` (the guide's records),
+  `20261123140000_ap_guide_facts.sql` (AP's reader for them) and
+  `20261208150000_survey_guide_all_flag.sql` (the guide-for-every-run switch's row, seeded off:
+  without it the switch reads off and the admin switch API can't turn it on). Each has its rollback
+  in `supabase/rollbacks/`.
 
 ## Related Coverage
 

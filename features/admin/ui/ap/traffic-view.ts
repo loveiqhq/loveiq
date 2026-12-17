@@ -581,7 +581,7 @@ export function rowValues(r: PerfRow, a: Assumptions): RowValues {
     comp: q(c.completes, c.starts),
     completes: c.completes,
     cpComplete: q(c.spend, c.completes),
-    // Finishers who pre-unlocked (EUR 1.99), as the full unlock's; blank before it was on sale.
+    // Finishers who pre-unlocked (the Initial plan), as the full unlock's; blank before its sale.
     pre: q(c.prePayers ?? null, c.completes),
     full: q(c.fullPayers, c.completes),
     buy: q(c.payers, c.completes),
@@ -731,18 +731,22 @@ export function againstAverage(v: number | null, avg: number | null): string {
 // ---------------------------------------------------------------------------------------------
 // Buyers against curiosity
 
-/** Click-to-paid against the rows' average (1.0); null for every row while nobody has paid. */
+/**
+ * Click-to-paid against the rows' average (1.0); null for every row while nobody has paid, and
+ * for pay to start's keywords, whose clicks went to pages where people paid before the survey
+ * (they're out of the average too).
+ */
 export function buyerIndex(rows: IntentRow[]): Array<number | null> {
   let payers = 0;
   let clicks = 0;
   for (const r of rows) {
-    if (!r.counts.clicks) continue;
+    if (!r.counts.clicks || r.payToStart) continue;
     payers += r.counts.payers;
     clicks += r.counts.clicks;
   }
   const avg = q(payers, clicks);
   return rows.map((r) =>
-    avg === null || avg === 0 ? null : q(q(r.counts.payers, r.counts.clicks), avg)
+    avg === null || avg === 0 || r.payToStart ? null : q(q(r.counts.payers, r.counts.clicks), avg)
   );
 }
 

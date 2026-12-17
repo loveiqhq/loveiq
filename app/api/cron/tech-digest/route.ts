@@ -2,9 +2,9 @@
  * GET /api/cron/tech-digest
  *
  * Daily tech-lead digest at 09:10 UTC. Five sections:
- *   - Service health (Supabase / Resend / etc.)
+ *   - Service health (Supabase / Amazon SES / etc.)
  *   - Stuck payments (paid-but-locked detection)
- *   - Webhook intake (Stripe events processed, Resend opens/clicks)
+ *   - Webhook intake (Stripe events processed, email opens/clicks)
  *   - Cron alerts (cron_slow_run count in window)
  *   - Security signals (CSRF storms, rate-limit storms, circuit trips)
  *
@@ -88,7 +88,7 @@ export function formatWebhooks(m: TechMetrics): string[] {
     );
   }
   if (w.resendOpened > 0 || w.resendClicked > 0) {
-    lines.push(`• Resend: ${w.resendOpened} opened, ${w.resendClicked} clicked`);
+    lines.push(`• Email: ${w.resendOpened} opened, ${w.resendClicked} clicked`);
   }
   return lines;
 }

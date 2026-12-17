@@ -82,6 +82,9 @@
 					# Set (not add) replaces any client-sent X-Real-IP; getClientIp trusts this header only.
 					request_header X-Real-IP {re.vaddr.1}
 
+					# The public Supabase-compatible API host, if this stage has one: written by deploy.sh.
+					import /etc/caddy/active/api-host.caddy
+
 					handle @cron {
 						reverse_proxy 127.0.0.1:3003 { # jobs (published on loopback only)
 							import upstream_headers

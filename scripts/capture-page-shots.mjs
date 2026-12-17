@@ -149,12 +149,7 @@ const NO_TRACE_COOKIES = [
  * 2026-10-07, one that named google.com and google-analytics.com let consent-denied pings
  * through to analytics.google.com and the country domain www.google.ba.
  */
-const ALLOWED_HOSTS = new Set([
-  ORIGIN_URL.hostname,
-  "fonts.googleapis.com",
-  "fonts.gstatic.com",
-  "cdn-cookieyes.com",
-]);
+const ALLOWED_HOSTS = new Set([ORIGIN_URL.hostname, "fonts.googleapis.com", "fonts.gstatic.com"]);
 
 async function main() {
   mkdirSync(OUT_DIR, { recursive: true });

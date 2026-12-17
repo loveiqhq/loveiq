@@ -27,10 +27,9 @@ vi.mock("@features/report/server/personalReport", () => ({
 vi.mock("@features/analytics/server/ga4", () => ({ sendGa4PurchaseEvent: vi.fn() }));
 vi.mock("@features/analytics/server/posthog", () => ({ sendPosthogPurchaseEvent: vi.fn() }));
 const mockResendSend = vi.fn();
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: (...args: unknown[]) => mockResendSend(...args) };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: (...args: unknown[]) => mockResendSend(...args) } }),
 }));
 // U1's switch (features/email-journeys): off unless a test turns it on.
 const mockSwitchOn = vi.fn(async (_key: string) => false);
@@ -188,7 +187,8 @@ beforeEach(() => {
   process.env.SUPABASE_URL = "https://test.supabase.co";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-key";
   process.env.SLACK_PAYMENTS_WEBHOOK_URL = SLACK_URL;
-  process.env.RESEND_API_KEY = "re_test";
+  process.env.SES_ACCESS_KEY_ID = "test";
+  process.env.SES_SECRET_ACCESS_KEY = "test";
   process.env.UNSUBSCRIBE_SECRET = "test-unsubscribe-secret";
   vi.mocked(resolveSubmissionAccessContext).mockResolvedValue({
     submissionId: 70,
@@ -254,6 +254,28 @@ describe("a paid EUR 1.99 Core Archetype", () => {
     });
   });
 
+  // The picker test (7 Dec 2026): Marcus's EUR 3.99 pick and its half are kept the same way.
+  it("keeps Marcus's EUR 3.99 pick and its half on the payment row", async () => {
+    const seen = backend({
+      tracker: JSON.stringify({ landing_path: "/", gate_reveal_arm: "choose_399" }),
+    });
+    await processStripeWebhookEvent({
+      event: completed(),
+      stripe: stripe({
+        amountTotal: 399,
+        metadata: { ...SESSION_METADATA, currentPrice: "3.99", priceOption: "tight399" },
+      }) as never,
+    });
+    const row = seen.find((s) => s.method === "POST" && s.url.endsWith("/rest/v1/payment"))?.body;
+    expect(row).toMatchObject({ amount: 3.99 });
+    expect(row?.metadata).toMatchObject({
+      plan: "initial",
+      priceOption: "tight399",
+      currentPrice: "3.99",
+      gateRevealArm: "choose_399",
+    });
+  });
+
   it("names no pick for today's EUR 1.99", async () => {
     const seen = backend();
     await processStripeWebhookEvent({ event: completed(), stripe: stripe() as never });
@@ -312,6 +334,24 @@ describe("a paid EUR 1.99 Core Archetype", () => {
     });
   });
 
+  // Choose your price: the purchase events say which pick it was paid with and the buyer's half,
+  // as the payment row does, so GA4 and PostHog split the test's sales without a join.
+  it("sends the pick and the buyer's half of the gate's test with the purchase", async () => {
+    backend({ tracker: JSON.stringify({ landing_path: "/", gate_reveal_arm: "choose_399" }) });
+    await processStripeWebhookEvent({
+      event: completed(),
+      stripe: stripe({
+        amountTotal: 399,
+        metadata: { ...SESSION_METADATA, currentPrice: "3.99", priceOption: "tight399" },
+      }) as never,
+    });
+    const picked = { price_option: "tight399", gate_reveal_arm: "choose_399" };
+    expect(vi.mocked(sendGa4PurchaseEvent).mock.calls[0]?.[0]).toMatchObject({ params: picked });
+    expect(vi.mocked(sendPosthogPurchaseEvent).mock.calls[0]?.[0]).toMatchObject({
+      params: picked,
+    });
+  });
+
   it("emails E06 once: its own copy, under no A/B test, its stage and reader, unsubscribable as its own campaign", async () => {
     backend();
     await processStripeWebhookEvent({ event: completed(), stripe: stripe() as never });
@@ -332,6 +372,7 @@ describe("a paid EUR 1.99 Core Archetype", () => {
     );
     // No `exp` or `arm`: E06 is under no test. Its stage and reader keep its own events.
     expect(sent.tags).toEqual([
+      { name: "template", value: "receipt_initial" },
       { name: "stage", value: "receipt_initial" },
       { name: "sub", value: "70" },
     ]);
@@ -355,8 +396,11 @@ describe("a paid EUR 1.99 Core Archetype", () => {
         `/report/${TOKEN}?from=email&amp;utm_source=email&amp;utm_medium=purchase&amp;utm_campaign=receipt`
       );
       expect(sent.html).toContain("Why unlock your");
-      expect(sent.tags[0]).toEqual({ name: "stage", value: "core_unlocked" });
-      expect(sent.tags[1]?.name).toBe("sub");
+      expect(sent.tags.slice(0, 2)).toEqual([
+        { name: "template", value: "core_unlocked" },
+        { name: "stage", value: "core_unlocked" },
+      ]);
+      expect(sent.tags[2]?.name).toBe("sub");
       expect(sent.headers["List-Unsubscribe"]).toContain("src=initial_unlocked");
     } finally {
       mockSwitchOn.mockImplementation(async () => false);

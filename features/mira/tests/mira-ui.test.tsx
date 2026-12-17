@@ -1268,7 +1268,7 @@ describe("Welcome", () => {
 
   // 2 Dec 2026, Eman: the real reviews from the report's old paywall replace the invented examples,
   // with no tags on the cards ("no need for tags") and no Pause button on their row.
-  it("shows the real reviews of the LoveIQ report, with no Pause button on their row", async () => {
+  it("shows the real reviews of the LoveIQ report, and a tap on their row pauses it until the next tap", async () => {
     render(<MiraChat signedIn={false} initialChatId={null} />);
     const [row] = await screen.findAllByRole("region", { name: "Reviews of the LoveIQ report" });
     const list = within(row!).getByRole("list");
@@ -1276,7 +1276,17 @@ describe("Welcome", () => {
       expect(within(list).getByText(name)).toBeInTheDocument();
     }
     expect(screen.queryByText("Example")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Reviews of the LoveIQ report/ })).toBeNull();
+    // No visible button (Eman: "remove pause button from them"): the whole row is the toggle.
+    const [toggle] = screen.getAllByRole("button", { name: "Pause: Reviews of the LoveIQ report" });
+    expect(toggle).toBeEmptyDOMElement();
+    fireEvent.click(toggle!);
+    expect(
+      screen.getAllByRole("button", { name: "Play: Reviews of the LoveIQ report" })[0]
+    ).toHaveAttribute("aria-pressed", "true");
+    // Inline, so the animation's own shorthand can't set it running again (2 Dec 2026).
+    expect(
+      toggle!.parentElement!.querySelector<HTMLElement>("section > div")!.style.animationPlayState
+    ).toBe("paused");
   });
 
   it("hands the logo's link no function outside the chat, so server-rendered pages can use it", () => {
@@ -2017,5 +2027,51 @@ describe("Mira's words as she writes them (29 Nov 2026)", () => {
       await screen.findByText("For example…");
       expect(calls("POST /api/mira/chat").at(-1)).toMatchObject({ message: "Like what?" });
     });
+  });
+});
+
+describe("2 Dec 2026 audit", () => {
+  it("opens on the welcome when the browser's saved chat is broken", async () => {
+    for (const broken of [
+      '{"turns":[null]}',
+      '{"turns":[{"role":"assistant"}]}',
+      '{"turns":[{"role":"user","content":5}]}',
+    ]) {
+      localStorage.setItem("mira.chat.v1", broken);
+      const view = render(<MiraChat signedIn={false} initialChatId={null} />);
+      expect(await screen.findByRole("heading", { level: 1, name: /Talk to/ })).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("moves the keyboard's focus to the message box when the second tick ends the consent step", async () => {
+    const real = Element.prototype.matches;
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+      this: Element,
+      selector: string
+    ) {
+      return selector === ":focus-visible" || real.call(this, selector);
+    });
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    const [first, second] = await screen.findAllByRole("checkbox");
+    fireEvent.click(first!);
+    second!.focus();
+    fireEvent.click(second!);
+    await waitFor(() => expect(screen.getByLabelText("Message Mira")).toHaveFocus());
+  });
+
+  it("keeps a reply still being written out of the browser's saved chat", async () => {
+    replies["POST /api/mira/chat"] = () => ({
+      body: null,
+      stream: [["delta", { t: "Half a" }]],
+      open: true,
+    });
+    render(<MiraChat signedIn={false} initialChatId={null} />);
+    const [first, second] = await screen.findAllByRole("checkbox");
+    fireEvent.click(first!);
+    fireEvent.click(second!);
+    typeAndSend("hi");
+    await screen.findByText("Half a");
+    expect(localStorage.getItem("mira.chat.v1") ?? "").not.toContain("Half a");
   });
 });

@@ -1,0 +1,290 @@
+/**
+ * The daily self-test, run on the Mac Studio by the LaunchAgent org.loveiq.jarvis-meet.selftest
+ * at 07:00. The bot starts a meeting of its own (no one else is invited), a second bot joins it
+ * as a guest named "Test Speaker" and asks a question out loud, and the test passes when the
+ * bot's answer, with a number in it, shows up in the guest's captions. It checks the real Meet
+ * page end to end: joining, captions, the voice, the brain and Claude. About 200 ElevenLabs
+ * credits a day. Result: ~/.local/share/jarvis-meet/selftest.log, plus a ping to
+ * runner.json's "healthcheckUrl" when one is set (".../fail" on a failure).
+ *
+ * `--suite full` (by hand, not daily) walks the whole conversation end to end: small talk, a joke,
+ * an opinion about a page the test speaker shares (its eyes), a draft it makes, asks to share and
+ * shares, a question about the draft, a change to it, and stopping. Each step is checked from the
+ * test speaker's side: what it heard in the captions and what it saw on Jarvis's shared screen.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import {
+  appendFileSync,
+  cpSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { claimCall, releaseCall } from "@features/meet/server/busy";
+
+const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
+const QUESTION = "Jarvis, how many reports did we sell last month?";
+/** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
+const QUICK = [
+  "[wait:Admin]",
+  "[sleep:2]",
+  "Thanks, it's good. How's yours?",
+  "[sleep:10]",
+  QUESTION,
+  "[sleep:15]",
+  "And the month before?",
+].join("|");
+const BOT_NAMES = /^(Admin LoveIQ|Jarvis)/i;
+const FULL =
+  process.argv.includes("--suite") && process.argv[process.argv.indexOf("--suite") + 1] === "full";
+/** A landing page with a carousel, shared by the test speaker for Jarvis to look at. */
+const SLIDE = `<!doctype html><html><head><title>Test Slide</title><style>
+body{margin:0;font-family:Helvetica,Arial,sans-serif;background:#fff;color:#1a1523}
+.hero{padding:48px 64px}h1{font-size:52px;margin:0 0 12px}p{font-size:24px;color:#555}
+.carousel{display:flex;gap:24px;margin:32px 64px}.slide{flex:1;height:260px;border-radius:24px;background:#efe9ff;display:flex;align-items:center;justify-content:center;font-size:30px}
+.dots{margin:0 64px;font-size:40px;color:#9c7dff}.cta{margin:24px 64px;display:inline-block;background:#f26d4f;color:#fff;font-size:28px;padding:18px 36px;border-radius:999px}
+</style></head><body><div class="hero"><h1>Know how you love</h1><p>A 10-minute assessment and a personal report.</p></div>
+<div class="carousel"><div class="slide">Slide 1: Your archetype</div><div class="slide">Slide 2: Your energy</div><div class="slide">Slide 3: Your risks</div></div>
+<div class="dots">• ◦ ◦</div><div class="cta">Get your report</div></body></html>`;
+const fullScript = (slide: string) =>
+  [
+    "[sleep:3]",
+    "Jarvis, how are you?",
+    "Jarvis, tell us a joke.",
+    "[shot:start]",
+    `[present:${slide}]`,
+    "[sleep:5]",
+    "Jarvis, what do you think about this page?",
+    "[sleep:25]",
+    "[stop-present]",
+    "Jarvis, can you sketch a simpler checkout?",
+    "[wait:share my screen]",
+    "Yes, go ahead.",
+    "[sleep:12]",
+    "[shot:draft]",
+    "Why did you put the button there?",
+    "[sleep:20]",
+    "Make the button bigger.",
+    "[sleep:60]",
+    "[shot:draft2]",
+    "Stop sharing.",
+    "[sleep:8]",
+  ].join("|");
+
+const log = (m: string) => {
+  mkdirSync(LOG_DIR, { recursive: true });
+  appendFileSync(join(LOG_DIR, "selftest.log"), new Date().toISOString() + " " + m + "\n");
+  console.log(m);
+};
+type Child = { proc: ChildProcess; out: string[]; done: Promise<void> };
+const start = (args: string[], name: string): Child => {
+  const proc = spawn(
+    join(process.cwd(), "node_modules", ".bin", "tsx"),
+    ["scripts/jarvis-meet.ts", ...args],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      // its own process group, so stopping it also stops its Chrome
+      detached: true,
+    }
+  );
+  const out: string[] = [];
+  const raw = createWriteStream(join(LOG_DIR, `selftest-${name}.log`), { flags: "a" });
+  const keep = (d: Buffer) => {
+    raw.write(d);
+    out.push(...d.toString().split("\n").filter(Boolean));
+  };
+  proc.stdout?.on("data", keep);
+  proc.stderr?.on("data", keep);
+  // "close" comes after the last output is read; "exit" can come before it
+  const done = new Promise<void>((resolve) => proc.once("close", () => resolve()));
+  return { proc, out, done };
+};
+/** Signal a child and everything it started (tsx, node, Chrome). */
+const signal = (proc: ChildProcess, sig: NodeJS.Signals) => {
+  try {
+    if (proc.pid) process.kill(-proc.pid, sig);
+  } catch {
+    // already gone
+  }
+};
+const ended = (c: Child, ms: number) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(() => signal(c.proc, "SIGKILL"), ms);
+    void c.done.then(() => {
+      clearTimeout(t);
+      resolve();
+    });
+  });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The bot's own log of this call (its greetings and answers): the newest "new" call since `since`. */
+function botEvents(since: number): Record<string, unknown>[] {
+  const f = readdirSync(LOG_DIR)
+    .filter((n) => n.endsWith("-new.jsonl"))
+    .map((n) => join(LOG_DIR, n))
+    .filter((p) => statSync(p).mtimeMs >= since)
+    .sort()
+    .pop();
+  if (!f) return [];
+  return readFileSync(f, "utf8")
+    .split("\n")
+    .flatMap((l) => {
+      try {
+        return [JSON.parse(l) as Record<string, unknown>];
+      } catch {
+        return [];
+      }
+    });
+}
+
+async function ping(ok: boolean, detail: string) {
+  let url = "";
+  try {
+    url =
+      (
+        JSON.parse(
+          readFileSync(join(homedir(), ".config", "jarvis-meet", "runner.json"), "utf8")
+        ) as {
+          healthcheckUrl?: string;
+        }
+      ).healthcheckUrl ?? "";
+  } catch {
+    // no config
+  }
+  if (url) await fetch(url + (ok ? "" : "/fail"), { method: "POST", body: detail }).catch(() => {});
+}
+
+async function main() {
+  if (!claimCall("selftest")) return log("skipped: a call is running");
+  const t0 = Date.now();
+  // Meet refuses an automated guest after its first visit, so the test speaker joins as the same
+  // account from a "second device": a fresh copy of the bot's profile (caches left out).
+  const profiles = join(homedir(), ".config", "jarvis-meet");
+  cpSync(join(profiles, "chrome-profile"), join(profiles, "chrome-profile-speaker"), {
+    recursive: true,
+    force: true,
+    filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
+  });
+  const bot = start(
+    ["new", "--admit", "--mode", "correct", ...(FULL ? [] : ["--greet-own-account"])],
+    "bot"
+  );
+  let tester: Child | null = null;
+  let result = "fail: the bot did not start a meeting";
+  try {
+    let url = "";
+    for (let i = 0; i < 90 && !url && bot.proc.exitCode === null; i++) {
+      await sleep(1_000);
+      url = /join: joined (https:\/\/meet\.google\.com\/\S+)/.exec(bot.out.join("\n"))?.[1] ?? "";
+    }
+    if (url) {
+      const slide = join(LOG_DIR, "selftest-slide.html");
+      if (FULL) writeFileSync(slide, SLIDE);
+      tester = start(
+        [
+          url,
+          "--name",
+          "Test Speaker",
+          "--say",
+          FULL ? fullScript(slide) : QUICK,
+          "--listen",
+          "45",
+        ],
+        "speaker"
+      );
+      await ended(tester, (FULL ? 16 : 6) * 60_000);
+      const text = tester.out.join("\n");
+      const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
+      if (FULL) {
+        const botLines = seen.filter((l) => BOT_NAMES.test(l));
+        const checks: [string, boolean][] = [
+          ["it spoke", botLines.length >= 4],
+          [
+            "small talk without 'don't know'",
+            botLines.length > 0 && !/don'?t know/i.test(botLines.slice(0, 2).join(" ")),
+          ],
+          ["the test speaker could share", /speaker presenting: true/.test(text)],
+          ["the test speaker stopped presenting", /speaker stopped presenting: true/.test(text)],
+          ["it asked to share its draft", /waited for "share my screen": seen/.test(text)],
+          [
+            "its draft was on screen",
+            existsSync(join(LOG_DIR, "selftest-shot-draft.jpg")) &&
+              /shot saved: .*draft\.jpg/.test(text),
+          ],
+          ["its changed draft was on screen", /shot saved: .*draft2\.jpg/.test(text)],
+        ];
+        log("full suite bot said: " + botLines.join(" ").slice(0, 1500));
+        for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
+        result = checks.every(([, ok]) => ok)
+          ? "pass: full suite"
+          : "fail: full suite (" +
+            checks
+              .filter(([, ok]) => !ok)
+              .map(([n]) => n)
+              .join("; ") +
+            ")";
+      } else {
+        // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
+        // caption blocks, so their order says little)
+        const events = botEvents(t0);
+        const answered = (re: RegExp, smallTalk?: boolean) =>
+          events.some(
+            (e) =>
+              e.type === "answer" &&
+              re.test(String(e.request ?? "")) &&
+              (smallTalk === undefined || e.smallTalk === smallTalk)
+          );
+        const heard = seen
+          .filter((l) => BOT_NAMES.test(l))
+          .map((l) => l.replace(BOT_NAMES, ""))
+          .join(" ");
+        const checks: [string, boolean][] = [
+          [
+            "it greeted the newcomer by name",
+            events.some((e) => e.type === "greeting") && /\badmin\b/i.test(heard),
+          ],
+          [
+            "it answered the reply to its hello, no name needed",
+            answered(/thanks|good|yours/i, true),
+          ],
+          [
+            "it answered the question with a number",
+            answered(/how many reports/i) && /\d/.test(heard),
+          ],
+          ["it answered the follow-up, no name needed", answered(/month before/i)],
+        ];
+        for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
+        const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
+        result = !failed.length
+          ? "pass: " + checks.length + " checks"
+          : /join: (denied|timeout)/.test(text) || !/captions/i.test(text)
+            ? "fail: the test speaker could not join or see captions"
+            : "fail: " + failed.join("; ") + " (" + seen.length + " caption lines)";
+      }
+    }
+  } finally {
+    signal(bot.proc, "SIGTERM");
+    await ended(bot, 30_000);
+    if (tester) {
+      signal(tester.proc, "SIGTERM");
+      await ended(tester, 15_000);
+    }
+    releaseCall("selftest");
+  }
+  log(result);
+  if (!result.startsWith("pass")) {
+    log("bot said: " + bot.out.slice(-12).join(" | ").slice(-1500));
+    if (tester) log("test speaker said: " + tester.out.slice(-12).join(" | ").slice(-1500));
+  }
+  await ping(result.startsWith("pass"), result);
+  process.exit(result.startsWith("pass") ? 0 : 1);
+}
+
+void main();

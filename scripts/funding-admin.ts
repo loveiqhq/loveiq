@@ -6,6 +6,9 @@
  *   npx tsx scripts/funding-admin.ts sheet-create <email>    create the Sheet, format it, share it with <email>
  *   npx tsx scripts/funding-admin.ts sheet-setup             apply the formats and views to FUNDING_SHEET_ID again
  *   npx tsx scripts/funding-admin.ts sheet-share <email>     share FUNDING_SHEET_ID with <email>, as an editor
+ *   npx tsx scripts/funding-admin.ts tech-sheet-create       create Eman's Tech Credits Sheet (owner ec@) and fill
+ *                                                            its Radar tab once; the hourly sync keeps it after that
+ *   npx tsx scripts/funding-admin.ts tech-sheet-setup        apply the formats and views to FUNDING_TECH_SHEET_ID again
  *   npx tsx scripts/funding-admin.ts seed <file.json>...     import research findings ("seed": never announced as new)
  *   npx tsx scripts/funding-admin.ts sources <file.json>     add funders' feeds, listing pages and newsletters
  *   npx tsx scripts/funding-admin.ts check-sources           re-read every source now; refresh "Check by hand"
@@ -36,14 +39,23 @@ import {
   RADAR_PROPS,
   type NotionPage,
 } from "@features/funding/logic/notion-map";
-import { isPublicWebUrl, parseFindings, type OpportunityRow } from "@features/funding/logic/types";
+import { radarValues } from "@features/funding/logic/sheet";
+import {
+  isPublicWebUrl,
+  isTech,
+  parseFindings,
+  type OpportunityRow,
+} from "@features/funding/logic/types";
 import {
   createSheet,
+  readRadar,
   setupSheet,
   shareSheet,
   sheetId,
   sheetToken,
   sheetUrl,
+  techSheetId,
+  writeRadar,
 } from "@features/funding/server/sheet-api";
 import { collectLeads } from "@features/funding/server/collect";
 import {
@@ -137,6 +149,27 @@ async function main(): Promise<number> {
       if (!id || !args[0]) throw new Error("Usage: FUNDING_SHEET_ID=... sheet-share <email>");
       await shareSheet(id, args[0]);
       console.log(`Shared ${sheetUrl(id)} with ${args[0]} (no notification email)`);
+      return 0;
+    }
+    case "tech-sheet-create": {
+      // Owned by ec@ (FUNDING_SHEET_OWNER), who is Eman: nobody to share it with.
+      const token = await sheetToken();
+      const id = await createSheet(token, true);
+      await setupSheet(id, token, true);
+      // One fill now, read-only on the table, so the Sheet is not empty until the sync takes over.
+      const rows = (await loadRows()).filter(isTech);
+      const empty = { headers: [], byId: new Map() };
+      await writeRadar(id, token, radarValues(rows, new Date(), empty), await readRadar(id, token));
+      console.log(
+        `Created ${sheetUrl(id)} with ${rows.length} rows\nSet FUNDING_TECH_SHEET_ID=${id}`
+      );
+      return 0;
+    }
+    case "tech-sheet-setup": {
+      const id = techSheetId();
+      if (!id) throw new Error("FUNDING_TECH_SHEET_ID is not set");
+      await setupSheet(id, await sheetToken(), true);
+      console.log(`Formatted ${sheetUrl(id)}`);
       return 0;
     }
     case "sheet-setup": {
@@ -338,7 +371,7 @@ async function main(): Promise<number> {
     }
     default:
       console.error(
-        "Usage: npx tsx scripts/funding-admin.ts notion-schema|sheet-create <email>|sheet-setup|seed <file>...|link <row> <page>|sync|preview <dir>"
+        "Usage: npx tsx scripts/funding-admin.ts notion-schema|sheet-create <email>|sheet-setup|tech-sheet-create|tech-sheet-setup|seed <file>...|link <row> <page>|sync|preview <dir>"
       );
       return 2;
   }

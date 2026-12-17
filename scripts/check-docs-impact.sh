@@ -5,6 +5,10 @@
 # 1. a markdown documentation update in the same PR, or
 # 2. an explicit checked "No doc impact" box in the PR body.
 #
+# Also fails a PR that changes product code AP-Analytics may read without its
+# "AP-Analytics checked" line filled in (CLAUDE.md, "AP-Analytics check before
+# every push").
+#
 # Usage:
 #   scripts/check-docs-impact.sh            # compares HEAD against origin/main
 #   scripts/check-docs-impact.sh <base_ref> # compares HEAD against a custom base
@@ -111,6 +115,29 @@ check_requires_docs \
   '^(proxy\.ts|shared/http/csrf\.ts|shared/http/ratelimit\.ts)' \
   "Update docs/runbooks/SECURITY.md, docs/runbooks/DEVELOPMENT.md, or the relevant API documentation."
 
+# The PR template's "AP-Analytics checked" line, ticked and saying what AP now
+# shows differently, or "no AP impact" and why, whenever the PR changes product
+# code AP may read. The product files are the push check's: PRODUCT, less AP_OWN
+# and NEVER, in scripts/ap-push-check.mjs. Keep these patterns in step with it.
+AP_PRODUCT='^(features/|shared/|app/|data/|supabase/migrations/|proxy\.ts$|vercel\.json$)'
+AP_OWN='^(features/admin/|app/admin/|app/api/admin/)'
+AP_PLACEHOLDER='updated in this PR, or no AP impact (say which, and why)'
+AP_FILES=$(echo "$CHANGED_FILES" | grep -E "$AP_PRODUCT" | grep -vE "$AP_OWN" |
+  grep -viE '\.(md|mdx|css|scss|png|jpe?g|gif|svg|webp|avif|ico|woff2?)$' |
+  grep -vE '(^|/)(tests?|__tests__|__snapshots__|__mocks__)/' |
+  grep -vE '\.(test|spec)\.[cm]?[jt]sx?$' || true)
+AP_LINE=$(printf '%s\n' "$PR_BODY" |
+  grep -iE '^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]+AP-Analytics checked' | head -n 1 || true)
+AP_SAID=$(printf '%s' "${AP_LINE#*[Cc]hecked}" | sed -E 's/^[[:space:]:]+//; s/[[:space:]]+$//')
+if [ -n "$AP_FILES" ] && { [ -z "$AP_SAID" ] || [ "$AP_SAID" = "$AP_PLACEHOLDER" ]; }; then
+  print_failure "Product code AP-Analytics may read changed without the 'AP-Analytics checked' line filled in" \
+"Changed files:
+$(echo "$AP_FILES" | sed 's/^/           /')
+         Tick '- [x] AP-Analytics checked:' in the PR description and write after it what
+         AP-Analytics now shows differently, or 'no AP impact' and why (CLAUDE.md,
+         \"AP-Analytics check before every push\")."
+fi
+
 check_requires_docs \
   "Toolchain and environment surface" \
   '^(package\.json|package-lock\.json|\.env\.example|\.github/workflows/|scripts/check-docs-truth\.mjs|scripts/check-docs-impact\.sh)' \
@@ -120,7 +147,7 @@ echo ""
 if [ "$FAILURES" -gt 0 ]; then
   echo "============================================================"
   echo "  ${FAILURES} documentation impact failure(s) found."
-  echo "  Add markdown updates or check 'No doc impact' in the PR."
+  echo "  Fix each one above in the PR or its description."
   echo "============================================================"
   exit 1
 fi

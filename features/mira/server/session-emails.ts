@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import { getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { isUndeliverable } from "@shared/emails/suppression";
@@ -214,8 +214,8 @@ export function sessionEmail(
   return { subject: copy.subject, html, text };
 }
 
-let resend: Resend | null = null;
-const mailer = () => (resend ??= new Resend(process.env.RESEND_API_KEY));
+let resend: Mailer | null = null;
+const mailer = () => (resend ??= getMailer());
 /** The sender's address alone: the invite's organizer. */
 const organizer = () => /<([^>]+)>/.exec(from())?.[1] ?? from();
 
@@ -255,7 +255,7 @@ function message(
   slot: StoredSlot,
   now: Date,
   ics?: { method: "REQUEST" | "CANCEL"; sequence: number }
-) {
+): Parameters<Mailer["emails"]["send"]>[0] {
   const links = sessionLinks(userId);
   const email = sessionEmail(kind, { slot, links, googleUrl: slotView(slot, now).googleUrl, now });
   return {
@@ -264,6 +264,7 @@ function message(
     subject: email.subject,
     html: email.html,
     text: email.text,
+    tags: [{ name: "template", value: `mira_session_${kind.replace(/-/g, "_")}` }],
     // A cancellation is the last email to that address, with nothing left to stop, and after a
     // change of email the address being left must get no token (round-4 security SEC-R4-2).
     ...(isCancellation(kind)
@@ -309,7 +310,7 @@ export async function sendSessionEmail(
   kind: "booked" | "moved" | Cancellation,
   input: { userId: string; email: string; slot: StoredSlot; now?: Date }
 ): Promise<boolean> {
-  if (!process.env.RESEND_API_KEY || !makeToken("session-stop", input.userId)) return false;
+  if (!sesKeysSet() || !makeToken("session-stop", input.userId)) return false;
   if (!(await mayEmail(input.userId))) return false;
   if (await isUndeliverable(input.email)) return false;
   const now = input.now ?? new Date();
@@ -391,10 +392,7 @@ export async function runSessionReminders(
     skipped.set(why, (skipped.get(why) ?? 0) + 1);
     summary.skipped = Object.fromEntries(skipped);
   };
-  if (
-    !process.env.RESEND_API_KEY ||
-    !makeToken("session-stop", "00000000-0000-4000-8000-000000000000")
-  )
+  if (!sesKeysSet() || !makeToken("session-stop", "00000000-0000-4000-8000-000000000000"))
     return (skip("no-email-setup"), summary);
 
   const rows = await fetchAllRows<Candidate>(

@@ -15,11 +15,11 @@
 | ------------------------- | ----------------------- | ---------------------------------------------- | ---------- |
 | Survey submissions        | PII / Business-Critical | Supabase `survey_submission` table             | HIGH       |
 | Historical waitlist data  | PII                     | Supabase `waitlist_user` table (read-only now) | MEDIUM     |
-| Contact form submissions  | PII                     | Resend email + Slack webhook                   | MEDIUM     |
-| Supabase service role key | Secret                  | `.env.local` / Vercel env vars                 | CRITICAL   |
-| Resend API key            | Secret                  | `.env.local` / Vercel env vars                 | HIGH       |
-| reCAPTCHA secret key      | Secret                  | `.env.local` / Vercel env vars                 | MEDIUM     |
-| Slack webhook URLs        | Secret                  | `.env.local` / Vercel env vars                 | MEDIUM     |
+| Contact form submissions  | PII                     | Amazon SES email + Slack webhook               | MEDIUM     |
+| Supabase service role key | Secret                  | `.env.local` / SSM Parameter Store             | CRITICAL   |
+| SES access keys           | Secret                  | `.env.local` / SSM Parameter Store             | HIGH       |
+| reCAPTCHA secret key      | Secret                  | `.env.local` / SSM Parameter Store             | MEDIUM     |
+| Slack webhook URLs        | Secret                  | `.env.local` / SSM Parameter Store             | MEDIUM     |
 | Google Analytics ID       | Public                  | `app/layout.tsx`                               | LOW        |
 | Source code               | Intellectual Property   | Git repository                                 | MEDIUM     |
 
@@ -53,7 +53,7 @@
 | Data                         | Current Status | Risk if Exposed       |
 | ---------------------------- | -------------- | --------------------- |
 | `SUPABASE_SERVICE_ROLE_KEY`  | ✅ Server-only | Full DB access        |
-| `RESEND_API_KEY`             | ✅ Server-only | Email abuse           |
+| `SES_SECRET_ACCESS_KEY`      | ✅ Server-only | Email abuse           |
 | `RECAPTCHA_SECRET_KEY`       | ✅ Server-only | CAPTCHA bypass        |
 | `SLACK_CONTACT_WEBHOOK_URL`  | ✅ Server-only | Notification spoofing |
 | `SLACK_SURVEY_WEBHOOK_URL`   | ✅ Server-only | Notification spoofing |
@@ -127,14 +127,14 @@
 
 ### 3.4 Third-Party Integrations
 
-| Service          | Security Status         | Concerns                                                              |
-| ---------------- | ----------------------- | --------------------------------------------------------------------- |
-| Supabase         | ✅ Secrets server-only  | RLS policy status unknown                                             |
-| Resend           | ✅ Secrets server-only  | Email templates properly escaped (`features/invite/emails/invite.ts`) |
-| Slack webhooks   | ✅ Secrets server-only  | PII masked in survey, contact, and payment notifications              |
-| reCAPTCHA        | ✅ Properly verified    | No score threshold (v2 checkbox)                                      |
-| Google Analytics | ✅ Public ID acceptable | No PII should be sent                                                 |
-| CookieYes        | ✅ External script      | Consent banner integration                                            |
+| Service          | Security Status         | Concerns                                                                  |
+| ---------------- | ----------------------- | ------------------------------------------------------------------------- |
+| Supabase         | ✅ Secrets server-only  | RLS policy status unknown                                                 |
+| Amazon SES       | ✅ Secrets server-only  | Email templates properly escaped (`features/invite/emails/invite.ts`)     |
+| Slack webhooks   | ✅ Secrets server-only  | PII masked in survey, contact, and payment notifications                  |
+| reCAPTCHA        | ✅ Properly verified    | No score threshold (v2 checkbox)                                          |
+| Google Analytics | ✅ Public ID acceptable | No PII should be sent                                                     |
+| Cookie banner    | ✅ Our own code         | `shared/ui/consent/`; answers logged by `/api/consent` (CSRF, rate limit) |
 
 ### 3.5 Security Headers (`proxy.ts`)
 
@@ -169,14 +169,14 @@ _None currently open — CSP nonce implementation still recommended for defense-
 #### RISK-H1: In-Memory Rate Limiting — IMPLEMENTED ✅
 
 - **Status:** RESOLVED (2026-01)
-- **Fix:** Supabase-backed persistent rate limiting in `shared/http/ratelimit.ts`
+- **Fix:** Supabase-backed persistent rate limiting in `shared/http/ratelimit.ts` (since moved to Redis on the AWS hosts)
 - **Verification:** Rate limits persist across server restarts/redeploys
 
 #### RISK-H2: X-Forwarded-For Header Spoofing — MITIGATED ✅
 
 - **Status:** RESOLVED (2026-03)
 - **Location:** `shared/http/ratelimit.ts`
-- **Fix:** `getClientIp()` trusts only `x-real-ip`, which Vercel sets to the actual client IP and strips any client-provided value. `X-Forwarded-For` is intentionally ignored (attacker-controlled).
+- **Fix:** `getClientIp()` trusts only `x-real-ip`, which Caddy on the AWS host sets to the actual client IP, replacing any client-provided value (on Vercel, the platform did). `X-Forwarded-For` is intentionally ignored (attacker-controlled).
 - **Verification:** Unit tests in `shared/http/tests/ratelimit.test.ts` confirm header trust behavior.
 
 #### RISK-H3: npm Dependency Vulnerability — RESOLVED ✅
@@ -242,7 +242,7 @@ _None currently open — CSP nonce implementation still recommended for defense-
 
 #### Configure Supabase RLS Policies
 
-**Location:** Supabase Dashboard
+**Location:** a migration in `supabase/migrations/`, applied as in `infra/db/README.md` (the Supabase dashboard is gone)
 **Priority:** MEDIUM
 
 #### Add Subresource Integrity (RISK-L3)

@@ -296,7 +296,17 @@ export const local = {
   /** A chat saved in another shape (an older page, a hand edit) is no chat: never a broken page. */
   chat: () => {
     const c = read<LocalChat>(LOCAL_CHAT);
-    return c && typeof c === "object" && Array.isArray(c.turns) ? c : null;
+    if (!c || typeof c !== "object" || !Array.isArray(c.turns)) return null;
+    // Only turns the page can show: one broken turn (an old version's, a hand edit) stopped the
+    // page on every load, Try again included (2 Dec 2026 audit).
+    const turns = c.turns.filter(
+      (t) =>
+        !!t &&
+        typeof t === "object" &&
+        (t.role === "user" || t.role === "assistant") &&
+        typeof t.content === "string"
+    );
+    return { ...c, turns };
   },
   saveChat: (v: LocalChat | null) => write(LOCAL_CHAT, v),
   /** A tick from before 21 Nov 2026 was its version alone (a string), so it is asked again. */

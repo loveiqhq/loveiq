@@ -12,12 +12,13 @@ the team is told.
 - `server/review.ts` — reads observations (`fetchFindings`), refuses claims our
   own events contradict (`contradiction`), reads the reader's own screen and the
   element they tapped (`sessionViewport`, `sessionClickTarget`), builds the daily
-  summary (`fetchDailyStats`, `buildDigestMessage`), and compares the live
+  summary (`fetchDailyStats`, `buildDigestMessage`; #prod-alerts, only on a day with something to
+  act on), and compares the live
   scanners against the ones pinned in git (`fetchScannerDrift`,
   `compareScanners`).
 - `server/digest-audit.ts` — re-asks each claim of the last digest that was
   delivered, over its own 24 hours, from a source the digest did not use.
-  Started daily at 08:41 UTC, and 10:41 as a fallback, by Vercel's clock
+  Started daily at 08:41 UTC, and 10:41 as a fallback, by the AWS host's cron
   (`/api/cron/start-github-jobs`) through `.github/workflows/ux-digest-audit.yml`
   and `scripts/audit-ux-digest.mjs`.
 
@@ -37,6 +38,17 @@ So a finding earns a Slack post only by being **reproduced in a real browser at
 the viewport the session reported** — `scripts/verify-ux-findings.mjs`, on a
 hourly schedule in CI. `app/api/cron/ux-review/route.ts` collects and posts
 one summary a day; it cannot open a browser, so it publishes no findings.
+
+**Where it posts: #prod-alerts, all of it.** The people who read #incoming-surveys
+found the UX review there noise (Marcus), so the daily summary moved to
+the #prod-alerts channel on 12 Dec 2026 (#989), and the verifier's verdicts,
+which were replies in the reader's thread, followed on 14 Dec. The summary,
+Monday's scorecard and the drift alerts go through
+`notifySlack({ channel: "ops" })`; the verifier posts
+through the same webhook, held as the repository secret `SLACK_OPS_WEBHOOK_URL`
+(`scripts/lib/verdict-post.mjs`). A verdict no longer sits under the reader's
+message, so it carries a link back to it, found in the channel that message was
+posted in; a reader with no survey entry is still not posted, as before.
 
 **Two windows, and neither may be set from the schedule.** Both were, and both
 lost readers — measured 2026-09-20, six days after the scanners went live.
@@ -88,7 +100,7 @@ SELECT criterion, outcome, count(*) FROM ux_finding GROUP BY 1, 2 ORDER BY 1, 3 
 SELECT outcome, round(avg(confidence)::numeric, 3), count(*) FROM ux_finding
 WHERE confidence IS NOT NULL GROUP BY 1;
 
--- verdicts that were meant for a thread and found none, and which criteria keep
+-- verdicts that were meant for a post and had no survey entry, and which criteria keep
 -- arriving uncheckable. A clear or a contradiction is never posted (#238), so a
 -- bare NOT delivered counts every one of them as "reached nobody".
 SELECT count(*) FILTER (WHERE NOT delivered AND (outcome = 'inconclusive'
@@ -170,7 +182,7 @@ control or a motive. Causation is the probe's job.
 Three rules keep the comparison honest, each with a test:
 
 - **Same trigger event**, or the two are scored on different populations.
-- **A challenger never reaches a Slack thread and never opens a pull request.**
+- **A challenger never reaches Slack and never opens a pull request.**
   Its findings are probed and written to the ledger — it cannot be scored
   otherwise — and nothing more. Promotion is a deliberate edit to `role`.
 - **One probe answers both.** When a champion and a challenger flag the same
@@ -185,7 +197,7 @@ count is no lower than the champion's over the same sessions, the hypothesis is
 wrong and the scanner should be deleted rather than tuned.
 
 Order matters when enabling one: the suppression above must be LIVE before the
-scanner is, or a trial prompt posts into a reader's thread.
+scanner is, or a trial prompt posts to #prod-alerts.
 
 **IT ENDED ON 2026-09-21, and the answer was not the one the rule anticipated.**
 
@@ -222,8 +234,8 @@ opened them, the week's worst sessions among them. Every one passed its tests.
 GitHub and PostHog: exit 1 fails the run and posts the disagreement to the
 commits channel, exit 3 fails it without posting. It re-computes with today's
 code over the digest's window, so it checks the logic the digest runs, not the
-text Slack received; and it cannot see a posted reply inside its thread, since
-the only Slack token CI holds can write but not read.
+text Slack received; and it cannot see a verdict's post in #prod-alerts, since that goes
+through a webhook, which can write but not read.
 
 **The re-queue reads what PostHog did, since 2026-09-25.** PostHog keeps one
 observation per (scanner, session) and `/observe/` does nothing once it exists,

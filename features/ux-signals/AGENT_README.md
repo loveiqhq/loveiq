@@ -17,8 +17,10 @@ blockers.
    - For a proof walk, they come from the same `track()` calls, heard in the walk's own
      browser through `window.__loveiqEventTap`.
 2. **The walk knows the truth.**
-   - A proof walk (`scripts/walkers/walk.ts --proof`) runs production's code on staging's
-     database, at `loveiq-staging-git-main-loveiq.vercel.app`.
+   - A proof walk (`scripts/walkers/walk.ts --proof`) runs on `staging.loveiq.org`: the
+     `staging` branch, which carries main (merged in as main moves) and work not yet
+     released. Until Vercel was retired (3 Dec 2026) it walked Vercel's build of main on
+     staging's database; nothing on AWS serves that.
    - It plants behaviours on purpose (`scripts/walkers/plants.ts`): going back in the
      survey, tapping a disabled button, pausing, rage-tapping, jumping chapters, closing
      the paywall one of four ways, or leaving early.

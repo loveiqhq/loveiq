@@ -1,17 +1,22 @@
 /**
- * Trial sends of the email journeys' emails (features/email-journeys): each one as a reader
- * gets it, with sample data and a trial notice on top, to team addresses only. Mark reviews a
- * trial of every new or redesigned email before its switch goes on (#all-loveiq, 6 Nov 2026).
+ * Trial sends of the email journeys' emails (features/email-journeys) and of newsletter email 4
+ * (features/newsletter): each one as a reader gets it, with sample data and a trial notice on
+ * top, to team addresses only. Mark reviews a trial of every new or redesigned email before its
+ * switch goes on (#all-loveiq, 6 Nov 2026).
  *
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org,mo@loveiq.org             # dry run
  *   npx tsx scripts/email-trials.ts --to ec@loveiq.org --only i2,c1 --send      # sends
  *
- * Needs RESEND_API_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
+ * Needs SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY in the environment (`set -a; . ./.env.local; set +a`). Refuses any
  * address outside @loveiq.org. Links are sample links: they show the real shape and open no
  * real report. Tagged `stage=trial` with no submission, so no metric counts them.
+ *
+ * Images load from www.loveiq.org. An email whose images aren't on production yet (newsletter
+ * email 4 until the guide goes live) needs EMAIL_IMAGE_BASE_URL set to a public copy of /public
+ * for its trial, such as the staging commit on raw.githubusercontent.com.
  */
 
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { CARD_TOP, type KitEmail } from "@features/email-journeys/emails/kit";
 import {
   giftEmail,
@@ -37,11 +42,25 @@ import {
   surveyPausedEmail,
   surveyStillSavedEmail,
 } from "@features/email-journeys/emails/survey-reminders";
+import { choosePriceEmail, priceReminderEmail } from "@features/email-journeys/emails/choose-price";
+import {
+  chapterTeaserEmail,
+  chapterTeaserFor,
+  creditReminderEmail,
+  restOfReportEmail,
+} from "@features/email-journeys/emails/core-archetype";
 import { getOfferDefinition } from "@features/pay-to-start/logic/offer";
+import { GUIDE_LANDING_PATH } from "@features/guide-purchase/logic/journey";
+import { bodyConfidenceEmail } from "@features/newsletter/emails/series";
+import { SENDER_NAME, SERIES } from "@features/newsletter/logic/catalog";
+import { MAIN_LINK, newsletterLink } from "@features/newsletter/logic/links";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { escapeHtml } from "@shared/format/html-escape";
 
 const SITE = "https://www.loveiq.org";
+/** The guide's landing page lives here until it's on production. */
+const STAGING = "https://staging.loveiq.org";
+const NL4 = SERIES.find((s) => s.step === 4)!;
 const UNSUB = `${SITE}/unsubscribe?trial=1`;
 const report = (link: (typeof EMAIL_LINKS)[keyof typeof EMAIL_LINKS]) =>
   tagEmailLink(`${SITE}/report/trial-sample?from=email`, link);
@@ -56,6 +75,10 @@ interface Trial {
   name: string;
   when: string;
   build: () => KitEmail;
+  /** The sender's name readers see, when it isn't LoveIQ's (the newsletter's "Marcus at LoveIQ"). */
+  fromName?: string;
+  /** The notice's last line, when the sample links line doesn't fit. */
+  note?: string;
 }
 
 /** Every email, in the canvas's order, with when it goes out. */
@@ -239,6 +262,35 @@ export const TRIALS: Trial[] = [
         unsubscribeUrl: UNSUB,
       }),
   },
+  // Mark's Choose to Pay journey (7 Dec 2026): I3 and I4 again, without the gift.
+  {
+    key: "i3Price",
+    code: "I3",
+    name: "You choose the price",
+    when: "A day after the survey, to readers the price page stopped who haven't chosen a price. While it's on, nobody gets the gift.",
+    build: () =>
+      choosePriceEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.chooseYourPrice),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+        answeredYesterday: true,
+        surveyMinutes: 14,
+      }),
+  },
+  {
+    key: "i4Price",
+    code: "I4",
+    name: "Price reminder",
+    when: "A day after You choose the price, if they still haven't chosen a price.",
+    build: () =>
+      priceReminderEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.priceReminder),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+      }),
+  },
   {
     key: "u1",
     code: "U1",
@@ -248,6 +300,47 @@ export const TRIALS: Trial[] = [
       coreUnlockedEmail({
         firstName: "Alex",
         reportUrl: report(EMAIL_LINKS.receipt),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+      }),
+  },
+  // Mark's Choose to Pay journey (7 Dec 2026): after the Core Archetype, at any price chosen.
+  {
+    key: "u2",
+    code: "U2",
+    name: "The rest of your report",
+    when: "3 hours after the Core Archetype opens, at any price chosen, €0 included. Not once they've bought the full report.",
+    build: () =>
+      restOfReportEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.restOfYourReport),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+      }),
+  },
+  {
+    key: "u3",
+    code: "U3",
+    name: "A chapter from your full report",
+    when: "A day after the Core Archetype opens. It quotes the reader's own Accelerators & Brakes (here a Spark Seeker's).",
+    build: () =>
+      chapterTeaserEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.chapterTeaser),
+        siteUrl: SITE,
+        unsubscribeUrl: UNSUB,
+        teaser: chapterTeaserFor("Spark Seeker")!,
+      }),
+  },
+  {
+    key: "u5",
+    code: "U5",
+    name: "Your €10 credit",
+    when: "Five days after the Core Archetype opens, if they haven't bought the full report.",
+    build: () =>
+      creditReminderEmail({
+        firstName: "Alex",
+        reportUrl: report(EMAIL_LINKS.creditReminder),
         siteUrl: SITE,
         unsubscribeUrl: UNSUB,
       }),
@@ -311,7 +404,33 @@ export const TRIALS: Trial[] = [
         unsubscribeUrl: UNSUB,
       }),
   },
+  {
+    key: "nl4",
+    code: "NL4",
+    name: "Newsletter email 4 · Body Confidence Guide",
+    when: "Once, apart from the newsletter series: to everyone whose newest test picked “Feeling more confident in my own body”. Newsletter readers see this footer; everyone else gets only the unsubscribe link.",
+    fromName: `${SENDER_NAME} at LoveIQ`,
+    note: "Sample data (Alex). The button opens the guide’s landing page on staging until it goes live.",
+    build: () =>
+      bodyConfidenceEmail({
+        siteUrl: SITE,
+        firstName: "Alex",
+        prefsUrl: `${SITE}/api/email-preferences/open?t=trial&from=topics`,
+        unsubscribeUrl: `${SITE}/api/email-preferences/open?t=trial`,
+        guideUrl: newsletterLink(`${STAGING}${GUIDE_LANDING_PATH}`, NL4.stage, MAIN_LINK),
+        testedAt: "2026-11-03T10:00:00.000Z",
+        timeZone: "Europe/Berlin",
+        nowMs: Date.now(),
+      }),
+  },
 ];
+
+/** Who a trial comes from: its own sender's name, as the newsletter's fromAs writes it, else LoveIQ. */
+export function trialFrom(trial: Trial): string {
+  if (!trial.fromName) return fromAddress();
+  const address = /<([^>]+)>/.exec(fromAddress())?.[1] ?? fromAddress();
+  return `${trial.fromName.replace(/[^\p{L}\p{N} .'-]/gu, "")} <${address}>`;
+}
 
 /** The trial notice: which email, when it goes, and that the data and links are samples. */
 export function withTrialNotice(
@@ -320,12 +439,14 @@ export function withTrialNotice(
   index: number,
   total: number
 ): KitEmail {
-  const notice = `<tr><td style="padding:16px 40px 0;"><div style="padding:12px 16px; border-radius:12px; background-color:#fff7e6; border:1px solid #f2d39b; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:19px; color:#5c4410;"><strong>Trial ${index}/${total} · ${escapeHtml(trial.code)} · ${escapeHtml(trial.name)}</strong><br>${escapeHtml(trial.when)}<br>Sample data (Alex). Buttons open sample links, not a real report.</div></td></tr>`;
+  const note = trial.note ?? "Sample data (Alex). Buttons open sample links, not a real report.";
+  const textNote = trial.note ?? "Sample data (Alex). Links are sample links.";
+  const notice = `<tr><td style="padding:16px 40px 0;"><div style="padding:12px 16px; border-radius:12px; background-color:#fff7e6; border:1px solid #f2d39b; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:19px; color:#5c4410;"><strong>Trial ${index}/${total} · ${escapeHtml(trial.code)} · ${escapeHtml(trial.name)}</strong><br>${escapeHtml(trial.when)}<br>${escapeHtml(note)}</div></td></tr>`;
   if (!email.html.includes(CARD_TOP)) throw new Error(`${trial.key}: no card-top marker`);
   return {
     subject: `[Trial ${trial.code}] ${email.subject}`,
     html: email.html.replace(CARD_TOP, notice),
-    text: `TRIAL ${index}/${total} · ${trial.code} · ${trial.name}\n${trial.when}\nSample data (Alex). Links are sample links.\n\n${email.text}`,
+    text: `TRIAL ${index}/${total} · ${trial.code} · ${trial.name}\n${trial.when}\n${textNote}\n\n${email.text}`,
   };
 }
 
@@ -353,8 +474,9 @@ async function main(): Promise<void> {
     );
   const picked = only.length ? TRIALS.filter((t) => only.includes(t.key)) : TRIALS;
   const send = process.argv.includes("--send");
-  const resend = send ? new Resend(process.env.RESEND_API_KEY) : null;
-  if (send && !process.env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not set");
+  const resend = send ? getMailer() : null;
+  if (send && !sesKeysSet())
+    throw new Error("SES_ACCESS_KEY_ID or SES_SECRET_ACCESS_KEY is not set");
 
   for (const [i, trial] of picked.entries()) {
     const email = withTrialNotice(trial, trial.build(), i + 1, picked.length);
@@ -364,13 +486,16 @@ async function main(): Promise<void> {
         continue;
       }
       const { data, error } = await resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+        from: trialFrom(trial),
         to: address,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: email.subject,
         html: email.html,
         text: email.text,
-        tags: [{ name: "stage", value: "trial" }],
+        tags: [
+          { name: "template", value: "trial" },
+          { name: "stage", value: "trial" },
+        ],
       });
       console.log(
         error

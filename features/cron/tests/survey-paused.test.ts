@@ -4,11 +4,13 @@ const mockFetchWithTimeout = vi.fn();
 const mockCheckCooldown = vi.fn();
 const mockIsEmailSuppressed = vi.fn();
 const mockResendSend = vi.fn();
-// The email journeys (features/email-journeys): R1's switch, its record and the buyer's draft.
+// The email journeys (features/email-journeys): R1's switch, its record, the buyer's draft and a
+// finish in another browser.
 const mockSwitchOn = vi.fn(async (_key: string) => false);
 const mockClaimSend = vi.fn(async (_spec: unknown): Promise<number | null> => 1);
 const mockSettleClaim = vi.fn(async (_id: number, _result: unknown) => undefined);
 const mockIsPurchaseDraft = vi.fn(async (_sessionId: string) => false);
+const mockFinishedElsewhere = vi.fn(async (_email: string, _savedAt: string) => false);
 
 vi.mock("@shared/http/fetch-with-timeout", () => ({
   fetchWithTimeout: (...args: Parameters<typeof mockFetchWithTimeout>) =>
@@ -31,11 +33,9 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("resend", () => ({
-  // Class form so `new Resend(key)` in the route works under vitest mocking.
-  Resend: class {
-    emails = { send: mockResendSend };
-  },
+vi.mock("@shared/emails/mailer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@shared/emails/mailer")>()),
+  getMailer: () => ({ emails: { send: mockResendSend } }),
 }));
 
 vi.mock("@features/email-journeys/logic/catalog", async (importOriginal) => ({
@@ -48,6 +48,7 @@ vi.mock("@features/email-journeys/server/send", () => ({
 }));
 vi.mock("@features/email-journeys/server/journeys", () => ({
   isPurchaseDraft: (sessionId: string) => mockIsPurchaseDraft(sessionId),
+  finishedElsewhere: (email: string, savedAt: string) => mockFinishedElsewhere(email, savedAt),
 }));
 
 // Bypass the prod-cron-host gate in unit tests.
@@ -56,6 +57,8 @@ vi.mock("@shared/http/is-prod-cron-host", () => ({
 }));
 
 import { GET } from "@/app/api/cron/survey-paused/route";
+import logger from "@shared/observability/logger";
+import { __resetSystemFlagsCacheForTests } from "@shared/flags/system-flags";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -71,10 +74,14 @@ describe("GET /api/cron/survey-paused", () => {
     // clearAllMocks keeps implementations: reset the switches and the draft link each test.
     mockSwitchOn.mockImplementation(async () => false);
     mockIsPurchaseDraft.mockImplementation(async () => false);
+    mockFinishedElsewhere.mockReset().mockImplementation(async () => false);
+    // Choose your price off: the gate meets readers at EUR 1.99, and so does R1.
+    __resetSystemFlagsCacheForTests({ report_gate_choose_price: false });
     process.env = {
       ...ORIGINAL_ENV,
       CRON_SECRET: "test-cron-secret",
-      RESEND_API_KEY: "re_test_key",
+      SES_ACCESS_KEY_ID: "test",
+      SES_SECRET_ACCESS_KEY: "test",
       SUPABASE_URL: "https://test.supabase.co",
       SUPABASE_SERVICE_ROLE_KEY: "service-key",
       NEXT_PUBLIC_SITE_URL: "https://test.loveiq.org",
@@ -111,8 +118,8 @@ describe("GET /api/cron/survey-paused", () => {
     expect(tooLong.status).toBe(401);
   });
 
-  it("returns 503 when RESEND_API_KEY is not configured", async () => {
-    delete process.env.RESEND_API_KEY;
+  it("returns 503 when an SES key is not configured", async () => {
+    delete process.env.SES_SECRET_ACCESS_KEY;
     const res = await GET(makeRequest("test-cron-secret"));
     expect(res.status).toBe(503);
   });
@@ -183,6 +190,39 @@ describe("GET /api/cron/survey-paused", () => {
     expect(body.sent).toBe(0);
     expect(mockResendSend).not.toHaveBeenCalled();
     expect(mockCheckCooldown).not.toHaveBeenCalled(); // cooldown is checked AFTER isSubmitted
+  });
+
+  it("skips a draft whose address finished the survey in another browser", async () => {
+    // 5 Dec 2026, prod: R1 reached a reader two hours after they finished in a second browser.
+    // No submission carries the first browser's session, so the address has to decide.
+    mockSupabaseSequence();
+    mockIsEmailSuppressed.mockResolvedValue(false);
+    mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mockResendSend.mockResolvedValue({ data: { id: "re_x" }, error: null });
+    mockFinishedElsewhere.mockResolvedValueOnce(true);
+    const body = await (await GET(makeRequest("test-cron-secret"))).json();
+    expect(body.skippedSubmitted).toBe(1);
+    expect(body.sent).toBe(0);
+    expect(mockResendSend).not.toHaveBeenCalled();
+    expect(mockFinishedElsewhere).toHaveBeenCalledWith("user@example.com", candidateRow.saved_at);
+  });
+
+  it("sends nothing when the finished-elsewhere lookup fails, and logs a warning", async () => {
+    mockSupabaseSequence();
+    mockIsEmailSuppressed.mockResolvedValue(false);
+    mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mockResendSend.mockResolvedValue({ data: { id: "re_y" }, error: null });
+    mockFinishedElsewhere.mockRejectedValueOnce(new Error("journeys_query_failed:500"));
+    const res = await GET(makeRequest("test-cron-secret"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.skippedSubmitted).toBe(1);
+    expect(body.sent).toBe(0);
+    expect(mockResendSend).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "sess-abc" }),
+      expect.stringContaining("finished-elsewhere lookup failed")
+    );
   });
 
   it("never sends a buyer who paid before the survey the free survey's link", async () => {
@@ -414,7 +454,30 @@ describe("GET /api/cron/survey-paused", () => {
     );
     expect(payload.html).toContain("2 of 62 questions");
     expect(payload.html).toContain("Or paste this link into your browser");
-    expect(payload.tags).toEqual([{ name: "stage", value: "survey_paused" }]);
+    expect(payload.html).toContain("€1.99, with a preview of every chapter");
+    expect(payload.tags).toEqual([
+      { name: "template", value: "survey_paused" },
+      { name: "stage", value: "survey_paused" },
+    ]);
+  });
+
+  it("names no €1.99 in the redesigned R1 while Choose your price is on, as the gate sells none", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "r1");
+    __resetSystemFlagsCacheForTests({ report_gate_choose_price: true });
+    mockSupabaseSequence();
+    mockIsEmailSuppressed.mockResolvedValue(false);
+    mockCheckCooldown.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mockResendSend.mockResolvedValue({ data: { id: "re_5" }, error: null });
+    await GET(makeRequest("test-cron-secret"));
+    const payload = mockResendSend.mock.calls[0]?.[0] as {
+      subject: string;
+      html: string;
+      text: string;
+    };
+    expect(payload.html).toContain("A price you choose, with a preview of every chapter");
+    for (const part of [payload.subject, payload.html, payload.text]) {
+      expect(part).not.toContain("1.99");
+    }
   });
 
   it("keeps today's email's A/B tags and names it by its stage, with no reader (no survey yet)", async () => {
@@ -426,9 +489,10 @@ describe("GET /api/cron/survey-paused", () => {
     const payload = mockResendSend.mock.calls[0]?.[0] as {
       tags: Array<{ name: string; value: string }>;
     };
-    expect(payload.tags.map((t) => t.name)).toEqual(["exp", "arm", "stage"]);
-    expect(payload.tags[0]).toEqual({ name: "exp", value: "survey-paused" });
-    expect(payload.tags[2]).toEqual({ name: "stage", value: "survey_paused" });
+    expect(payload.tags.map((t) => t.name)).toEqual(["template", "exp", "arm", "stage"]);
+    expect(payload.tags[0]).toEqual({ name: "template", value: "survey_paused" });
+    expect(payload.tags[1]).toEqual({ name: "exp", value: "survey-paused" });
+    expect(payload.tags[3]).toEqual({ name: "stage", value: "survey_paused" });
   });
 
   it("sends today's R1 when the draft's purchase link can't be read (as before the link existed)", async () => {

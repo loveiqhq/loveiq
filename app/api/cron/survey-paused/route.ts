@@ -9,13 +9,14 @@
  *     — skip anything older to avoid spamming stale abandons
  *     — skip anything newer to give users time to return on their own
  *   - Must have email captured (answers["00000"])
- *   - Must have no matching survey_submission by session_id
+ *   - Must have no matching survey_submission by session_id, nor one by the same address from
+ *     a day before the draft's last answer on (finished in another browser; unreadable: skip)
  *   - Deduped per session AND per email address via checkCooldown (30-day cooldown)
  */
 
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { checkCooldown } from "@shared/http/ratelimit";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import { getBreaker } from "@shared/http/circuit-breaker";
@@ -34,8 +35,9 @@ import { supabaseRestUrl } from "@shared/env/supabase-urls";
 import { EMAIL_LINKS, tagEmailLink } from "@shared/emails/email-link";
 import { surveyPausedEmail as surveyPausedV2Email } from "@features/email-journeys/emails/survey-reminders";
 import { EMAIL_STAGES, isEmailSwitchOn } from "@features/email-journeys/logic/catalog";
-import { isPurchaseDraft } from "@features/email-journeys/server/journeys";
+import { finishedElsewhere, isPurchaseDraft } from "@features/email-journeys/server/journeys";
 import { claimSend, settleClaim } from "@features/email-journeys/server/send";
+import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import { countAnsweredQuestions } from "@features/survey/server/utils";
 
 function safeCompare(a: string, b: string): boolean {
@@ -61,11 +63,10 @@ const CANDIDATE_LIMIT = 100;
 // the Lambda mid-cron.
 let terminated = false;
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
+  if (!sesKeysSet()) return null;
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -175,6 +176,8 @@ export async function GET(request: Request) {
   };
   // R1 redesigned (features/email-journeys), behind its switch: one email, no A/B.
   const redesign = await isEmailSwitchOn("r1");
+  // Choose your price on: its steps name no EUR 1.99, as the gate the reader will meet sells none.
+  const choosePrice = redesign && (await isGatePriceEnabled());
   // A buyer's linked draft is left to pay to start's own reminders only once they are on;
   // until then the draft is treated as today.
   const buyersRemindedElsewhere = await isEmailSwitchOn("ptsReminders");
@@ -200,7 +203,18 @@ export async function GET(request: Request) {
         continue;
       }
 
-      if (await isSubmitted(row.session_id)) {
+      // Finished in another browser: no submission carries this draft's session, the address
+      // does. A lookup that fails sends nothing.
+      if (
+        (await isSubmitted(row.session_id)) ||
+        (await finishedElsewhere(email, row.saved_at).catch((err: unknown) => {
+          logger.warn(
+            { err, sessionId: row.session_id },
+            "survey-paused: finished-elsewhere lookup failed; R1 not sent"
+          );
+          return true;
+        }))
+      ) {
         summary.skippedSubmitted++;
         continue;
       }
@@ -261,6 +275,7 @@ export async function GET(request: Request) {
             resumeUrl,
             siteUrl,
             unsubscribeUrl,
+            choosePrice,
           })
         : variant === "b"
           ? surveyPausedBEmail({ firstName, resumeUrl, siteUrl, unsubscribeUrl })
@@ -269,20 +284,20 @@ export async function GET(request: Request) {
       try {
         const { data, error } = await Promise.race([
           resend.emails.send({
-            from: process.env.RESEND_FROM || "LoveIQ <hello@loveiq.org>",
+            from: fromAddress(),
             to: email,
             replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
             subject: tpl.subject,
             html: tpl.html,
             text: tpl.text,
             // Echoed back on every Resend webhook: `exp` and `arm` count the A/B test per day;
-            // `stage` names the email (no `sub`: no survey yet, so no events kept per reader).
-            tags: experiment
-              ? [
-                  ...emailExperimentTags(experiment, variant),
-                  { name: "stage", value: EMAIL_STAGES.r1 },
-                ]
-              : [{ name: "stage", value: EMAIL_STAGES.r1 }],
+            // `template` and `stage` name the email (no `sub`: no survey yet, so no events kept per
+            // reader).
+            tags: [
+              { name: "template", value: EMAIL_STAGES.r1 },
+              ...(experiment ? emailExperimentTags(experiment, variant) : []),
+              { name: "stage", value: EMAIL_STAGES.r1 },
+            ],
             headers: {
               "X-LoveIQ-Variant": variant,
               // P-06: dedicated list identity for per-list reputation in
@@ -296,7 +311,7 @@ export async function GET(request: Request) {
             },
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+            setTimeout(() => reject(new Error("Email send timeout")), 8_000)
           ),
         ]);
         if (error) {

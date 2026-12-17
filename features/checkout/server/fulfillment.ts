@@ -1,7 +1,7 @@
 import Stripe from "stripe";
 import { isStaffEmail } from "@shared/env/staff-email";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
-import { Resend } from "resend";
+import { fromAddress, getMailer, sesKeysSet, type Mailer } from "@shared/emails/mailer";
 import { getBreaker } from "@shared/http/circuit-breaker";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
 import logger from "@shared/observability/logger";
@@ -51,12 +51,18 @@ import {
   voidEntitlementByPaymentIntent,
   type Entitlement,
 } from "@features/pay-to-start/server/entitlement";
+import { GUIDE_JOURNEY } from "@features/guide-purchase/logic/journey";
+import { confirmGuideSession } from "@features/guide-purchase/server/confirm";
+import {
+  findPurchaseByPaymentIntent,
+  restorePurchaseByPaymentIntent,
+  voidPurchaseByPaymentIntent,
+} from "@features/guide-purchase/server/purchase";
 
-let _resend: Resend | null = null;
-function getResend(): Resend | null {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
+let _resend: Mailer | null = null;
+function getResend(): Mailer | null {
+  if (!sesKeysSet()) return null;
+  if (!_resend) _resend = getMailer();
   return _resend;
 }
 
@@ -302,7 +308,7 @@ async function sendPurchaseEmail({
 
   const resend = getResend();
   if (!resend) {
-    logger.warn({ plan, submissionId }, "RESEND_API_KEY missing — skipping purchase email");
+    logger.warn({ plan, submissionId }, "SES keys missing — skipping purchase email");
     return;
   }
 
@@ -461,7 +467,7 @@ async function sendPurchaseEmail({
   try {
     const { error } = await Promise.race([
       resend.emails.send({
-        from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+        from: fromAddress(),
         to: recipient.email,
         replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
         subject: tpl.subject,
@@ -471,10 +477,12 @@ async function sendPurchaseEmail({
         // `stage` and `sub` keep this email's own events per reader (email_message_event).
         tags: redesign
           ? [
+              { name: "template", value: redesign },
               { name: "stage", value: redesign },
               { name: "sub", value: String(submissionId) },
             ]
           : [
+              { name: "template", value: `receipt_${plan}` },
               ...(purchaseExperiment ? emailExperimentTags(purchaseExperiment, variant) : []),
               { name: "stage", value: `receipt_${plan}` },
               { name: "sub", value: String(submissionId) },
@@ -488,7 +496,7 @@ async function sendPurchaseEmail({
         },
       }),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Resend timeout")), 8_000)
+        setTimeout(() => reject(new Error("Email send timeout")), 8_000)
       ),
     ]);
     if (error) {
@@ -645,12 +653,13 @@ async function mintAndEmailPartnerCode({
   });
   try {
     const { error } = await resend.emails.send({
-      from: process.env.RESEND_FROM || "LoveIQ <hello@send.loveiq.org>",
+      from: fromAddress(),
       to: email,
       replyTo: process.env.RESEND_REPLY_TO || "hello@loveiq.org",
       subject: tpl.subject,
       html: tpl.html,
       text: tpl.text,
+      tags: [{ name: "template", value: "partner_code" }],
       headers: {
         "X-LoveIQ-Stage": "partner",
         ...(unsubscribeUrl && {
@@ -1262,6 +1271,12 @@ async function syncCheckoutSessionPayment({
     return;
   }
 
+  // The body confidence guide: no account and no report, settled on its own purchase row.
+  if (session.metadata?.journey === GUIDE_JOURNEY) {
+    await syncGuideCheckoutSession({ event, eventStatus, session, stripe });
+    return;
+  }
+
   // Legacy white "pay-first" prepaid sessions (feature removed 2026-06-16) keep
   // emitting lifecycle webhooks as the in-flight ones expire. They carry a
   // `prepaidToken` + `plan` but were created BEFORE any survey/report exists, so
@@ -1329,6 +1344,23 @@ async function syncCheckoutSessionPayment({
     reportSessionId: session.metadata?.reportSessionId || null,
     reportToken: session.metadata?.reportToken || null,
   });
+
+  // An expired or failed checkout charged nothing. If its report is gone by then (test data
+  // cleaned up, a deleted submission, a reset staging database), there is nothing to record:
+  // ack it, rather than a 500 that Stripe retries for days. A paid one still throws below.
+  if ((!context?.submissionId || !context.userId) && eventStatus !== "succeeded") {
+    logger.info(
+      { eventId: event.id, eventStatus, sessionId: session.id, type: event.type },
+      "Skipping non-success checkout event whose report is gone"
+    );
+    await upsertWebhookEventRecord({
+      event,
+      processed: true,
+      processingError: null,
+      stripePaymentIntentId: null,
+    });
+    return;
+  }
 
   if (!context?.submissionId) {
     throw new Error("stripe_checkout_missing_submission_context");
@@ -1495,8 +1527,8 @@ async function syncCheckoutSessionPayment({
       (typeof existingPayment?.metadata?.gateRevealArm === "string"
         ? existingPayment.metadata.gateRevealArm
         : null),
-    // The price test's pick on the "Choose your price" half ("tight", "fair", "support", "custom"),
-    // stamped on the session by /api/stripe/initial-unlock; the price is `currentPrice`.
+    // The pick on "Choose your price" ("tight", "tight399", "fair", "support", "custom"), stamped
+    // on the session by /api/stripe/initial-unlock; the price is `currentPrice`.
     priceOption: settledSession.metadata?.priceOption ?? null,
     basePriceBucket: settledSession.metadata?.basePriceBucket ?? null,
     // Which paygate sold this ("3.0" since Pricing 3.0; absent before it).
@@ -1734,11 +1766,9 @@ async function syncCheckoutSessionPayment({
         discount_amount: promotionSummary?.discountAmount ?? undefined,
       };
 
-      // Server-side GA4 purchase — fires for 100% of paid checkouts, unlike the
-      // client event (GTM → GA4) which only catches consented buyers who return
-      // to /checkout/return. Same transaction_id (= session id) as the client,
-      // so GA4 dedupes to one purchase. Consent-gated via the flag captured at
-      // checkout creation. Best-effort: never throws, so it can't break fulfillment.
+      // Server-side GA4 purchase, for every paid checkout. A consented buyer's browser sends
+      // the same transaction_id (= session id) and GA4 keeps one; a declining buyer's sends
+      // none (client.ts), so this is their only copy. Best-effort: never throws.
       await sendGa4PurchaseEvent({
         clientId: getMetadataString(settledSession.metadata?.gaClientId),
         sessionId: getMetadataString(settledSession.metadata?.gaSessionId),
@@ -1760,6 +1790,9 @@ async function syncCheckoutSessionPayment({
           traffic_source: metadata.trafficSource ?? undefined,
           landing_variant: metadata.landingVariant ?? undefined,
           unlock_source: metadata.unlockSource ?? undefined,
+          // The pre-unlock's pick and its buyer's half of the gate's test, as the row keeps them.
+          price_option: metadata.priceOption ?? undefined,
+          gate_reveal_arm: metadata.gateRevealArm ?? undefined,
           ...promoParams,
         },
       });
@@ -1788,6 +1821,8 @@ async function syncCheckoutSessionPayment({
           traffic_source: metadata.trafficSource ?? undefined,
           landing_variant: metadata.landingVariant ?? undefined,
           unlock_source: metadata.unlockSource ?? undefined,
+          price_option: metadata.priceOption ?? undefined,
+          gate_reveal_arm: metadata.gateRevealArm ?? undefined,
           submission_id: context.submissionId ?? undefined,
           ...promoParams,
         },
@@ -2043,6 +2078,8 @@ async function syncRefundEvent({ charge, event }: { charge: Stripe.Charge; event
   if (!existingPayment?.id) {
     // A pay-to-start payment whose survey has not claimed it has no payment row yet.
     if (await syncPayToStartRefundBeforeClaim({ charge, event })) return;
+    // The body confidence guide never writes a payment row either.
+    if (await syncGuideRefund({ charge, event })) return;
     await upsertWebhookEventRecord({
       event,
       processed: false,
@@ -2155,6 +2192,7 @@ async function syncDisputeEvent({
     if (await syncPayToStartDisputeBeforeClaim({ dispute, event, outcome, paymentIntentId })) {
       return;
     }
+    if (await syncGuideDispute({ dispute, event, outcome, paymentIntentId })) return;
     await upsertWebhookEventRecord({
       event,
       processed: false,
@@ -2656,6 +2694,121 @@ async function syncPayToStartDisputeBeforeClaim({
         : `Dispute resolved (${won ? ":trophy: WON" : `:no_entry: ${escapeSlack(dispute.status)}`}) on pay to start, entitlement #${entitlement.id}: ${won ? "it unlocks the report again." : "it stays void."}`,
     username: "ops_alerts",
   });
+  return true;
+}
+
+/**
+ * A body confidence guide session (journey "guide"). Confirming it does everything: it flips the
+ * purchase to paid (or expired, or refunded) and runs the one-time effects once. A throw goes on
+ * to the caller, so Stripe sends the event again.
+ */
+async function syncGuideCheckoutSession({
+  event,
+  eventStatus,
+  session,
+  stripe,
+}: {
+  event: Stripe.Event;
+  eventStatus: PaymentStatus;
+  session: Stripe.Checkout.Session;
+  stripe: Stripe;
+}) {
+  const outcome = await confirmGuideSession({ sessionId: session.id, source: "webhook", stripe });
+  const purchase = outcome.purchase;
+
+  if (eventStatus === "failed" && purchase && outcome.state !== "paid") {
+    await notifySlack({
+      channel: "ops",
+      kind: "guide_async_payment_failed",
+      text: `:credit_card: Body confidence guide: a delayed payment failed for purchase #${purchase.id}, so the guide stays locked.`,
+      username: "ops_alerts",
+    }).catch(() => undefined);
+  }
+
+  logger.info(
+    { eventId: event.id, purchaseId: purchase?.id ?? null, state: outcome.state },
+    "guide purchase: webhook settled"
+  );
+  await upsertWebhookEventRecord({
+    event,
+    processed: true,
+    processingError: null,
+    stripePaymentIntentId: purchase?.stripe_payment_intent_id ?? null,
+  });
+}
+
+/**
+ * A refund on a body confidence guide purchase. A full refund locks the guide again; a partial
+ * one keeps it open, as a partial refund keeps a report open. False when it is not a guide's.
+ */
+async function syncGuideRefund({
+  charge,
+  event,
+}: {
+  charge: Stripe.Charge;
+  event: Stripe.Event;
+}): Promise<boolean> {
+  const paymentIntentId = paymentIntentIdOf(charge.payment_intent);
+  const purchase = paymentIntentId ? await findPurchaseByPaymentIntent(paymentIntentId) : null;
+  if (!purchase) return false;
+
+  const captured = charge.amount_captured ?? charge.amount ?? 0;
+  const refunded = charge.amount_refunded ?? 0;
+  const isPartialRefund = refunded > 0 && refunded < captured;
+  if (!isPartialRefund) await voidPurchaseByPaymentIntent(paymentIntentId);
+
+  await upsertWebhookEventRecord({
+    event,
+    processed: true,
+    processingError: null,
+    stripePaymentIntentId: paymentIntentId,
+  });
+  const amount = toAmount(refunded);
+  await notifySlack({
+    channel: "ops",
+    kind: "guide_refund",
+    text: `:money_with_wings: ${isPartialRefund ? "Partial refund" : "Refund"} on the body confidence guide, purchase #${purchase.id}, ${(charge.currency ?? "eur").toUpperCase()} ${amount?.toFixed(2) ?? "?"}: ${
+      isPartialRefund ? "it still opens the guide." : "it no longer opens the guide."
+    }`,
+    username: "ops_alerts",
+  }).catch(() => undefined);
+  return true;
+}
+
+/** A dispute on a body confidence guide purchase. False when it is not a guide's. */
+async function syncGuideDispute({
+  dispute,
+  event,
+  outcome,
+  paymentIntentId,
+}: {
+  dispute: Stripe.Dispute;
+  event: Stripe.Event;
+  outcome: "opened" | "closed";
+  paymentIntentId: string | null;
+}): Promise<boolean> {
+  const purchase = paymentIntentId ? await findPurchaseByPaymentIntent(paymentIntentId) : null;
+  if (!purchase) return false;
+
+  const won = outcome === "closed" && dispute.status === "won";
+  if (outcome === "opened") await voidPurchaseByPaymentIntent(paymentIntentId);
+  else if (won) await restorePurchaseByPaymentIntent(paymentIntentId);
+
+  await upsertWebhookEventRecord({
+    event,
+    processed: true,
+    processingError: null,
+    stripePaymentIntentId: paymentIntentId,
+  });
+  await notifySlack({
+    channel: "ops",
+    kind: outcome === "opened" ? "stripe_dispute_opened" : "stripe_dispute_resolved",
+    text:
+      outcome === "opened"
+        ? `:rotating_light: Dispute opened on the body confidence guide, purchase #${purchase.id}; it no longer opens the guide. Reason: ${escapeSlack(dispute.reason ?? "unknown")}`
+        : `Dispute resolved (${won ? ":trophy: WON" : `:no_entry: ${escapeSlack(dispute.status)}`}) on the body confidence guide, purchase #${purchase.id}: ${won ? "it opens the guide again." : "it stays locked."}`,
+    username: "ops_alerts",
+  }).catch(() => undefined);
   return true;
 }
 

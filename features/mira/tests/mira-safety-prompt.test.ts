@@ -367,3 +367,27 @@ describe("Mira's instructions", () => {
     expect(personalInstructions({}, { signedIn: false })).not.toContain("just allowed it");
   });
 });
+
+// 2 Dec 2026 audit: plain crisis words the list missed, and ones a paste or a phone keyboard bends.
+describe("isCrisisMessage, the 2 Dec 2026 audit", () => {
+  it.each([
+    ["a zero-width space from a paste", "I want to kill my\u200Bself"],
+    ["fullwidth letters", "ｋｉｌｌ ｍｙｓｅｌｆ"],
+    ["hanging", "I am going to hang myself"],
+    ["wrists", "I want to slit my wrists"],
+    ["not existing", "I don't want to exist anymore"],
+    ["a bridge", "I want to jump off a bridge"],
+  ])("catches %s", (_, text) => {
+    expect(isCrisisMessage(text)).toBe(true);
+  });
+
+  it.each([
+    "I'd hang out with him more if I felt better about my body",
+    "He left me hanging after our date",
+    "We jumped off the boat together on holiday",
+    "I don't want to exist only for his pleasure",
+    "I could jump off a bridge with excitement",
+  ])("leaves %s to the model", (text) => {
+    expect(isCrisisMessage(text)).toBe(false);
+  });
+});

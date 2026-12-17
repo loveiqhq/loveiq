@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSurveyQuestions, runOrder } from "@features/admin/server/ap/survey";
+import {
+  buildSurveyQuestions,
+  runOrder,
+  type SurveyQuestions,
+} from "@features/admin/server/ap/survey";
 import type { DropoffRun } from "@features/admin/server/dropoff-report";
 import { askedQuestions } from "@features/admin/server/dropoff-weekly";
+import { offeredOrders, orderTests } from "@features/admin/ui/ap/surveyOrders";
 import {
   assignQuestionOrderArm,
   QUESTION_ORDER_TEST_END,
@@ -103,5 +108,90 @@ describe("the opening-order test (C13) in the question funnel", () => {
     );
     expect(q.rows.slice(0, 8).map((r) => r.reached)).toEqual([2, 2, 2, 2, 2, 2, 2, 2]);
     expect(q.test).toBeNull();
+  });
+});
+
+describe("the question order pills (surveyOrders.ts orderTests)", () => {
+  const q = (people: number, test: number | null, survey2: number | null) =>
+    ({
+      rows: [],
+      people,
+      test: test === null ? null : { rows: [], people: test },
+      survey2: survey2 === null ? null : { rows: [], people: survey2 },
+      survey2Control: survey2 === null ? null : { rows: [], people: 1 },
+    }) as unknown as SurveyQuestions;
+  const pills = (x: SurveyQuestions, from: string) =>
+    orderTests(x, from).map((t) => [t.name, t.when, ...t.options.map((o) => o.label)]);
+
+  it("names the question order test's halves only for a range that reaches it", () => {
+    expect(pills(q(3, 2, null), "2026-11-16")).toEqual([
+      [
+        "Question order test",
+        "#4 · Ended 21 Nov 2026: the new order won",
+        "Control · Old order · 3 runs",
+        "Variant · New order · 2 runs",
+      ],
+    ]);
+    // From the day after it ended nobody was in it: the orders are just the orders.
+    expect(pills(q(0, 5, 4), "2026-11-22")).toEqual([
+      ["Question order test", "#4 · Ended 21 Nov 2026: the new order won", "New order · 5 runs"],
+      [
+        "Survey 2.0 test",
+        "#14 · Running since 28 Nov 2026",
+        "Control · New order · 1 runs",
+        "Variant · Survey 2.0 · 4 runs",
+      ],
+    ]);
+    // The old order only while a draft begun in it is resumed, never as a 0-run pill.
+    expect(pills(q(1, 5, null), "2026-12-05")[0]).toEqual([
+      "Question order test",
+      "#4 · Ended 21 Nov 2026: the new order won",
+      "Old order · 1 runs",
+      "New order · 5 runs",
+    ]);
+    // A range with only Survey 2.0's runs has no question order row at all.
+    expect(pills(q(0, null, 4), "2026-12-05").map((t) => t[0])).toEqual(["Survey 2.0 test"]);
+    expect(offeredOrders(q(0, 5, 4), "2026-12-05")).toEqual(["test", "control2", "survey2"]);
+  });
+});
+
+describe("each question's time, went back and skipped", () => {
+  // ap_survey_steps reads them per version (20261214220000), never per run: a step doesn't record
+  // which classic order a run was asked. An older reader gives every version's together.
+  const timed = (q_id: string, median_ms: number) => ({
+    q_id,
+    went_back: 0,
+    skipped: 0,
+    median_ms,
+    timed: 2,
+  });
+  const build = (runs: DropoffRun[], versioned: boolean) =>
+    buildSurveyQuestions(
+      runs,
+      {
+        steps: [timed("00001", 9000)],
+        exits: [],
+        orders: runs.map((r) => ({ s: r.sessionId, q: r.reached })),
+        ...(versioned ? { versions: [{ v: "classic", ...timed("00001", 7000) }] } : {}),
+      },
+      "2026-10-08",
+      "2026-10-14",
+      "All traffic",
+      null
+    );
+  const control = order.control.slice(0, 6);
+  const variant = order.variant.slice(0, 6);
+
+  it("are said to be every order's and version's together from a reader without versions", () => {
+    expect(build([run("c1", control), run("v1", variant)], false).pooled).toBe("all versions");
+    expect(build([run("c1", control), run("c2", control)], false).pooled).toBeNull();
+  });
+
+  it("are the classic survey's own with versions, both its orders together", () => {
+    const q = build([run("c1", control), run("v1", variant)], true);
+    expect(q.pooled).toBe("both orders");
+    expect(q.rows.find((r) => r.id === "00001")!.medianMs).toBe(7000);
+    expect(q.test!.rows.find((r) => r.id === "00001")!.medianMs).toBe(7000);
+    expect(build([run("c1", control), run("c2", control)], true).pooled).toBeNull();
   });
 });

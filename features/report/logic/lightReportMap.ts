@@ -1,14 +1,17 @@
 import type { ReportNavAccess } from "@features/report/ui/ReportNavBadge";
 import { isGateRevealArm, type GateRevealArm } from "@shared/experiments/gateRevealArm";
-import { isGatePriceArm } from "@shared/experiments/gatePriceArm";
+import { isGatePickerArm } from "@shared/experiments/gatePriceArm";
 
 /**
  * How each chapter reads on a map of the EUR 1.99 Light Report offer (Mark's board F2): the
  * Core Archetype free, the welcome and the snapshot of the top archetypes in the Light Report,
  * the opening of four featured chapters with it, the rest in the full report. The survey's
- * report map (after Q59) draws it, and so do the pre-report wizard's map and the report's own
- * chapter menu for a reader whose EUR 1.99 page shows the archetype (the new page's half of the
- * test, Mark 13 Nov): one list, so the three can never tell the offer differently.
+ * report map (after Q59) drew it in Mark's 50/50, and so do the pre-report wizard's map and the
+ * report's own chapter menu for a reader whose EUR 1.99 page shows the archetype (the new page's
+ * half of the test, Mark 13 Nov): one list, so the three told the offer alike. Since 8 Dec 2026
+ * the survey's map is Mark's "How to read your report" for Choose your price: the `price` rows,
+ * with a price tag where the amount was. The wizard and the menu tell today's map then
+ * (`today`, tourMenuOffer).
  *
  * The other half of Mark's 50/50 meets today's EUR 1.99 page, which shows no archetype, and his
  * write-up of the test (16 Nov) gives it the same map with the Core Archetype in the EUR 1.99
@@ -35,16 +38,17 @@ export function offerForGateArm(arm: GateRevealArm | null | undefined): "today" 
  * while no test runs). A new-page reader whose page could not be drawn meets today's page, so
  * the menu says today's page's offer.
  *
- * In the price test that replaced that 50/50 (`priceArm`, shared/experiments/gatePriceArm.ts),
- * today's page's half (`fixed`) is told its EUR 1.99, as its survey sheets told it; the half
- * that chooses its price is told no price (`today`), as its survey skipped those sheets.
+ * While Choose your price replaces it (`priceArm`, the reader's half of the picker test,
+ * shared/experiments/gatePriceArm.ts), both halves choose their price, so the menu names none
+ * (`today`), as neither half's survey named EUR 1.99 (its map says they choose, Mark's "How to
+ * read your report", 8 Dec 2026).
  */
 export function tourMenuOffer(
   revealShown: boolean,
   revealArm: unknown,
   priceArm?: unknown
 ): "today" | LightMapOffer {
-  if (isGatePriceArm(priceArm)) return priceArm === "fixed" ? "price" : "today";
+  if (isGatePickerArm(priceArm)) return "today";
   if (revealShown) return "light";
   return offerForGateArm(isGateRevealArm(revealArm) ? "control" : null);
 }

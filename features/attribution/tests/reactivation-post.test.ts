@@ -106,9 +106,18 @@ function journey(overrides: Partial<SubmissionJourney> = {}): SubmissionJourney 
     gateCohort: true,
     paid: [],
     freeUnlocks: ["gift"],
+    paywallPayment: { amount: 0, currency: "EUR", kind: "gift" },
     ...overrides,
   };
 }
+
+/** A reader who reached checkout and has not paid, with no record of either: only a floor says so. */
+const unpaid = () =>
+  journey({
+    freeUnlocks: [],
+    paywallPayment: undefined,
+    milestones: { ...journey().milestones, reportViewedAt: null, paywallInitiatedAt: null },
+  });
 
 const RETURNED_AT = "2026-11-19T07:12:08.268Z";
 const lines = (built: { blocks: unknown[] }) =>
@@ -147,7 +156,7 @@ describe("buildReactivationMessage: Marcus's layout, real values", () => {
       "Landing page design: *Landing Page V4* (Pain Points) _(retired arm)_",
       "Country (self-reported): *New Zealand*",
       "",
-      `${GREEN} Survey done  →  ${GREEN} Report opened  →  ${GREEN} Paywall hit  →  ${RED} Checkout  →  ${RED} Paid`,
+      `${GREEN} Survey done  →  ${GREEN} Report Wizard  →  ${GREEN} Report Tutorial  →  ${GREEN} Paywall hit  →  ${GREEN} Paywall paid €0 (gift)  →  ${GREEN} Report unlocked`,
     ]);
     // The notification text: no address, the id first.
     expect(built.text).toBe(
@@ -254,12 +263,12 @@ describe("buildReactivationMessage: Marcus's layout, real values", () => {
 
   it("keeps the rail's floor: a step the server saw stays green", () => {
     const built = buildReactivationMessage(
-      journey(),
+      unpaid(),
       { submissionId: 2826, source: "email", via: "gift_unopened", returnedAt: RETURNED_AT },
       { floor: "checkout" }
     );
-    expect(lines(built).at(-1)).toContain(`${GREEN} Checkout`);
-    expect(lines(built).at(-1)).toContain(`${RED} Paid`);
+    expect(lines(built).at(-1)).toContain(`${GREEN} Paywall hit`);
+    expect(lines(built).at(-1)).toContain(`${RED} Paywall paid (opened checkout)`);
   });
 
   it("omits the country when the reader gave none", () => {
@@ -270,6 +279,83 @@ describe("buildReactivationMessage: Marcus's layout, real values", () => {
       returnedAt: RETURNED_AT,
     });
     expect(lines(built).some((l) => l.startsWith("Country"))).toBe(false);
+  });
+});
+
+/**
+ * Marcus, #report-reactivations 1 Dec 2026, on #2837's post: "check why this didnt fire in the
+ * payment channel?". #2837 paid EUR 1.99 on 18 Nov, and #payments posted it that day. On 1 Dec
+ * they opened the report through that payment's receipt email and bought nothing, but the post
+ * said "Paid €1.99" with no day, under a green rail: it read as this visit's sale.
+ */
+describe("buildReactivationMessage: each payment, before this visit or on it", () => {
+  const funnel = (paid: SubmissionJourney["paid"], returnedAt: string) =>
+    lines(
+      buildReactivationMessage(journey({ paid, freeUnlocks: [] }), {
+        submissionId: 2837,
+        source: "report",
+        via: "receipt",
+        returnedAt,
+      })
+    ).find((l) => l.startsWith("Funnel:"));
+  const DEC_1 = "2026-12-01T04:45:07.873Z";
+
+  it("gives a payment from before the return its day (#2837)", () => {
+    expect(funnel([{ amount: 1.99, currency: "EUR", at: "2026-11-18T03:13:52.000Z" }], DEC_1)).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* on 18 Nov, before this visit"
+    );
+  });
+
+  it("dates it by Berlin's day: 23:30 UTC on 17 Nov is already 18 Nov there", () => {
+    expect(funnel([{ amount: 1.99, currency: "EUR", at: "2026-11-17T23:30:00.000Z" }], DEC_1)).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* on 18 Nov, before this visit"
+    );
+  });
+
+  it("says a payment after the return was made on this visit (#2962, four minutes after)", () => {
+    expect(
+      funnel(
+        [{ amount: 1.99, currency: "EUR", at: "2026-11-29T23:51:07.000Z" }],
+        "2026-11-29T23:47:52.618Z"
+      )
+    ).toBe("Funnel: *€1.99 after the survey*  |  *Paid €1.99 on this visit*");
+  });
+
+  it("keeps the two apart when they paid before and buy again on this visit", () => {
+    expect(
+      funnel(
+        [
+          { amount: 1.99, currency: "EUR", at: "2026-11-18T03:13:52.000Z" },
+          { amount: 19.99, currency: "EUR", at: "2026-12-01T05:02:00.000Z" },
+        ],
+        DEC_1
+      )
+    ).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* on 18 Nov, before this visit; *€19.99 on this visit*"
+    );
+  });
+
+  it("names each day of the earlier payments once", () => {
+    const earlier = (at2: string) =>
+      funnel(
+        [
+          { amount: 1.99, currency: "EUR", at: "2026-11-18T03:13:52.000Z" },
+          { amount: 19.99, currency: "EUR", at: at2 },
+        ],
+        DEC_1
+      );
+    expect(earlier("2026-11-18T09:00:00.000Z")).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99 + €19.99* on 18 Nov, before this visit"
+    );
+    expect(earlier("2026-11-20T09:00:00.000Z")).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99 + €19.99* on 18 Nov and 20 Nov, before this visit"
+    );
+  });
+
+  it("prints no day it doesn't have", () => {
+    expect(funnel([{ amount: 1.99, currency: "EUR" }], DEC_1)).toBe(
+      "Funnel: *€1.99 after the survey*  |  *Paid €1.99* before this visit"
+    );
   });
 });
 
@@ -325,6 +411,8 @@ function backend(
     /** The day's active minutes, as their email is looked up: none unless given. */
     minutes?: unknown[];
     minutesOk?: boolean;
+    /** The day's minutes' read throws (an open breaker, a timeout). */
+    minutesThrow?: boolean;
     /** The reader's report sessions that day: one unless given. */
     sessions?: unknown[];
     sessionsOk?: boolean;
@@ -348,6 +436,7 @@ function backend(
     if (path.startsWith("/rest/v1/slack_journey_message?"))
       return res(opts.journeyRow ?? [JOURNEY_ROW]);
     if (path.startsWith("/rest/v1/analytics_event?")) {
+      if (opts.minutesThrow) throw new Error("breaker open");
       return res(opts.minutes ?? [], opts.minutesOk ?? true);
     }
     if (path.startsWith("/rest/v1/reader_return?") && init?.method === "PATCH") {
@@ -529,6 +618,49 @@ describe("postReactivationOnRead: a returning reader is posted once they have re
     expect(lines(posted())).toContain("Reactivation source: *Email*");
   });
 
+  // Fatih, 9 Dec 2026: the recording, as on #incoming-surveys, of the visit they came back on.
+  it("links the recording of the day's first minute", async () => {
+    backend({ minutes: [{ metadata: { via: null, session: "019b0c2e-7a1f" } }] });
+    await postReactivationOnRead({ submissionId: 2826, at: AT, via: null });
+    const blocks = JSON.stringify(posted().blocks);
+    expect(blocks).toContain("https://eu.posthog.com/project/244778/replay/019b0c2e-7a1f");
+    expect(blocks).toContain("▶ Watch session recording");
+  });
+
+  it("falls back to this minute's session when the day's minutes can't be read", async () => {
+    backend({ minutesOk: false });
+    await postReactivationOnRead({
+      submissionId: 2826,
+      at: AT,
+      via: null,
+      session: "019b0c2e-aaaa",
+    });
+    expect(JSON.stringify(posted().blocks)).toContain("replay/019b0c2e-aaaa");
+  });
+
+  // The minutes are read for every post now, also for a row that names its own email, which
+  // never needed them: a read that throws must not cost that return its post.
+  it("still posts when the day's minutes can't be read at all, with this minute's session", async () => {
+    backend({ minutesThrow: true });
+    await postReactivationOnRead({
+      submissionId: 2826,
+      at: AT,
+      via: null,
+      session: "019b0c2e-aaaa",
+    });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(lines(posted())).toContain("Reactivation source: *Email*");
+    expect(JSON.stringify(posted().blocks)).toContain("replay/019b0c2e-aaaa");
+  });
+
+  it("posts no button without a session, or with one not id-shaped", async () => {
+    backend({ minutes: [{ metadata: { via: null, session: "bad id!" } }] });
+    await postReactivationOnRead({ submissionId: 2826, at: AT, via: null, session: null });
+    const blocks = posted().blocks as Array<{ type: string }>;
+    expect(blocks.some((b) => b.type === "actions")).toBe(false);
+    expect(JSON.stringify(blocks)).not.toContain("posthog.com");
+  });
+
   it("drops a minute's email that is not utm-shaped", async () => {
     backend({
       claimed: [{ returned_at: RETURNED_AT, source: "report", via: null }],
@@ -558,8 +690,10 @@ describe("postReactivationOnRead: a returning reader is posted once they have re
 
   it("takes the rail's floor from the reader's #incoming-surveys message", async () => {
     backend({ journeyRow: [{ ...JOURNEY_ROW, state: "checkout" }] });
+    mockBuild.mockResolvedValue(unpaid());
     await postReactivationOnRead({ submissionId: 2826, at: AT, via: null });
-    expect(lines(posted()).at(-1)).toContain(`${GREEN} Checkout`);
+    expect(lines(posted()).at(-1)).toContain(`${GREEN} Paywall hit`);
+    expect(lines(posted()).at(-1)).toContain(`${RED} Paywall paid (opened checkout)`);
   });
 
   it("posts with the plain id when the reader has no message, or only a catch-up one", async () => {
@@ -662,6 +796,13 @@ describe("refreshReactivationPost", () => {
     expect(lines(edit)).toContain("Reactivation source: *Email*");
   });
 
+  it("a redraw keeps the first minute's recording", async () => {
+    backend({ reactivations: [ROW], minutes: [{ metadata: { session: "019b0c2e-7a1f" } }] });
+    await refreshReactivationPost(4201);
+    const edit = mockUpdate.mock.calls[0]![0] as { blocks: unknown[] };
+    expect(JSON.stringify(edit.blocks)).toContain("replay/019b0c2e-7a1f");
+  });
+
   it("redraws the stored post in place, the time measured from its return", async () => {
     await refreshReactivationPost(4201);
     expect(mockBuild).toHaveBeenCalledWith(4201, { dwellSince: RETURNED_AT });
@@ -718,7 +859,7 @@ describe("refreshReactivationPost", () => {
     await refreshReactivationPost(4201, "paid");
     expect(mockRateLimit).not.toHaveBeenCalled();
     const edit = mockUpdate.mock.calls[0]![0] as { blocks: unknown[] };
-    expect(lines(edit).at(-1)).toContain(`${GREEN} Paid`);
+    expect(lines(edit).at(-1)).toContain(`${GREEN} Paywall paid`);
   });
 
   it("never redraws a draft's row", async () => {

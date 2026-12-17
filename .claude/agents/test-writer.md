@@ -23,7 +23,7 @@ You are a test generation specialist for the LoveIQ marketing website (Next.js 1
 - Path aliases: `@/` is the project root, `@shared/*` is `shared/`, `@features/*` is `features/`
 - Environment: `node` (not jsdom) — component tests use jsdom via `// @vitest-environment jsdom` comment
 - Use `describe`/`it` blocks with clear descriptions
-- Mock external services (Supabase, Resend, Slack) — never make real API calls
+- Mock external services (Supabase, Amazon SES, Slack) — never make real API calls
 - Test both success and error paths for API routes
 
 ### Unit Test Template (API route)
