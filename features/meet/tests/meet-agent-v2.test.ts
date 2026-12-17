@@ -449,6 +449,20 @@ describe("small talk that holds up in a real call (17 Dec)", () => {
   });
 });
 
+describe("the follow-up window opens when Jarvis stops talking (17 Dec)", () => {
+  it("still takes a follow-up 15 s after a long spoken answer ends", async () => {
+    const h = harness({ mode: "correct" });
+    // a long answer: 20 s of its speech still to play when the answer is written
+    h.io.speakingFor.mockResolvedValue(20);
+    await h.say("Eman Cickusic", "Jarvis, how many reports did we sell last month?");
+    h.io.speakingFor.mockResolvedValue(0);
+    await h.wait(32_000);
+    const before = h.answerer.ask.mock.calls.length;
+    await h.say("Eman Cickusic", "And the month before?");
+    expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
 describe("a meeting with its chat turned off (17 Dec)", () => {
   it("still takes a follow-up without its name when the chat copy of an answer fails", async () => {
     const h = harness({ mode: "correct" });

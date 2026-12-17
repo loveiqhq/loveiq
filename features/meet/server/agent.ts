@@ -554,7 +554,11 @@ export function createAgent(o: AgentOptions) {
       await sayAll(line);
       // their reply ("thanks, how was your day?") is for Jarvis, no name needed; one person only,
       // so it never cuts in when a group greets each other
-      if (names.length === 1) engaged = { speaker: names[0]!, until: now() + CONVERSATION_MS };
+      if (names.length === 1)
+        engaged = {
+          speaker: names[0]!,
+          until: now() + CONVERSATION_MS + (await o.io.speakingFor()) * 1000,
+        };
     });
   };
 
@@ -793,7 +797,8 @@ export function createAgent(o: AgentOptions) {
         if (!deepThink && thin(sources, a.text)) background(digDeeper(speaker, request, a.text));
       }
       if (sharing) sharing.lastAt = now();
-      engaged = { speaker, until: now() + CONVERSATION_MS };
+      // the window opens when it stops talking, not when its answer is queued (17 Dec)
+      engaged = { speaker, until: now() + CONVERSATION_MS + (await o.io.speakingFor()) * 1000 };
       lastAnswer = a.text;
       log({
         type: "answer",
