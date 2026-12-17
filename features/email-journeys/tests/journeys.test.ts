@@ -934,6 +934,34 @@ describe("the Choose to Pay journey over eight days", () => {
     ]);
   });
 
+  // The reminder goes 24 to 48 hours after You choose the price: in the second half of that
+  // window, two calendar days can lie between them (Eman, 17 Dec 2026).
+  it("says Yesterday in the reminder only when You choose the price went the day before", async () => {
+    for (const k of ["i3Price", "i4Price"]) switches.add(k);
+    await runDays(3, choices);
+    // 10 Nov 09:00 and 11 Nov 09:00, Berlin.
+    expect(at("locked@example.com").at(-1)).toEqual(["price_reminder", 48]);
+    expect(sentPayload("locked@example.com", "price_reminder").text).toContain(
+      "Yesterday we wrote that you decide"
+    );
+  });
+
+  it("drops Yesterday when the reminder goes two days after You choose the price", async () => {
+    switches.add("i3Price");
+    await runDays(4, (hour) => {
+      choices(hour);
+      if (hour === 64) switches.add("i4Price");
+    });
+    // 10 Nov 09:00 and 12 Nov 01:00, Berlin.
+    expect(at("locked@example.com")).toEqual([
+      ["choose_your_price", 24],
+      ["price_reminder", 64],
+    ]);
+    const { text } = sentPayload("locked@example.com", "price_reminder");
+    expect(text).toContain("We wrote that you decide");
+    expect(text).not.toContain("esterday");
+  });
+
   // Mark's trigger: "1 day (24 hours) after completing the survey", to readers the price page
   // stopped. Day 1 counts from the survey's end, not from the first visit to the report.
   it("counts You choose the price from the survey's end, once the reader has met the price page", async () => {
