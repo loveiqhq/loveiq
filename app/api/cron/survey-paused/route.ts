@@ -39,6 +39,7 @@ import { finishedElsewhere, isPurchaseDraft } from "@features/email-journeys/ser
 import { claimSend, settleClaim } from "@features/email-journeys/server/send";
 import { isGatePriceEnabled } from "@features/report/server/gateRevealSwitch";
 import { countAnsweredQuestions } from "@features/survey/server/utils";
+import { isSurvey2Run } from "@shared/experiments/questionOrderArm";
 
 function safeCompare(a: string, b: string): boolean {
   const aBuf = Buffer.from(a);
@@ -272,6 +273,7 @@ export async function GET(request: Request) {
         ? surveyPausedV2Email({
             firstName,
             answered: countAnsweredQuestions(row.answers),
+            survey2: isSurvey2Run(Object.keys(answers)),
             resumeUrl,
             siteUrl,
             unsubscribeUrl,

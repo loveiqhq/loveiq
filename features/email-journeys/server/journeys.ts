@@ -48,6 +48,7 @@ import {
   resolveEmailOrigin,
 } from "@features/pay-to-start/server/emails/confirmation";
 import { countAnsweredQuestions, getSurveyContactInfo } from "@features/survey/server/utils";
+import { isSurvey2Run } from "@shared/experiments/questionOrderArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-link";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -439,6 +440,7 @@ export async function runSurveyStillSaved(ctx: JourneyContext): Promise<StageCou
     const tpl = surveyStillSavedEmail({
       firstName: firstName ?? null,
       answered: countAnsweredQuestions(row.answers),
+      survey2: isSurvey2Run(Object.keys(row.answers ?? {})),
       resumeUrl,
       siteUrl: getEmailSiteUrl(),
       unsubscribeUrl,

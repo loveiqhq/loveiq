@@ -908,7 +908,7 @@ export function buildJourneyMessage(
      * it is genuinely useful (57 vs 58 after the survey work order) and costs
      * nothing in a line nobody reads in-channel.
      */
-    text = `:memo: Survey submission #${journey.submissionId} — ${describeQuestionCount(options.questionCount)}${surveyTime ? ` in ${surveyTime}` : ""}`;
+    text = `:memo: Survey submission #${journey.submissionId} — ${describeQuestionCount(options.questionCount, journey.survey2)}${surveyTime ? ` in ${surveyTime}` : ""}`;
     const lines = compactSurveyLines(journey, options.reachedFloor);
     // Mark, 13 Nov: "just record the tick for now"; he sends the study by hand, so the
     // message that announces the submission says who asked for it. Off the row's consent
