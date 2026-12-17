@@ -376,15 +376,22 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // Survey 2.0 asks 16016's topics only inside the areas picked on the screen before it
   // (features/survey/survey2/areas.ts). Keyed by the areas, so only a change to them redraws.
   const areasKey = JSON.stringify(answers[SURVEY_2_AREAS_QID] ?? null);
+  // The expert question is retired (HIDDEN_QIDS). A draft resumes by its saved position, so a run
+  // that had answered it keeps its screen: one screen fewer would put a reader on the details
+  // page past the end, on the pre-report with nothing submitted.
+  const expertAnswered = EXPERT_QID in answers;
   const orderedQuestions = useMemo(
     () =>
       withPickedAreas(
-        askedScreens(surveyQuestions, orderArm, prefilledKey.split(",")).map((q) =>
-          applyEmailQuestionArm(q, emailArm)
-        ),
+        askedScreens(
+          surveyQuestions,
+          orderArm,
+          prefilledKey.split(","),
+          expertAnswered ? [EXPERT_QID] : []
+        ).map((q) => applyEmailQuestionArm(q, emailArm)),
         { [SURVEY_2_AREAS_QID]: JSON.parse(areasKey) as unknown }
       ),
-    [prefilledKey, orderArm, emailArm, areasKey]
+    [prefilledKey, orderArm, emailArm, areasKey, expertAnswered]
   );
   const totalQuestions = orderedQuestions.length;
   const question = orderedQuestions[currentIndex];

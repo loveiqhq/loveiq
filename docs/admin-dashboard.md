@@ -157,8 +157,9 @@ us reach the person again, per channel, as a share of the range's finished surve
 our probes are left out and every filter applies, as on every page's finishers. Email is the
 survey's last question (16015, `survey_submission.marketing_opt_in`), counted from 22 May 2026,
 the first whole day it was asked. A call is a Yes to Survey 2.0's expert question (17004), which
-comes with a phone number, counted from 29 Nov 2026, the first whole day of Survey 2.0; only its
-half of the surveys is asked while test #14 runs, so the card also gives the share of those asked.
+came with a phone number, counted from 29 Nov to 17 Dec 2026, the whole days it was asked: it is
+retired now, and later surveys are left out of the rate. Only Survey 2.0's half of the surveys was
+asked (test #14), so the card also gives the share of those asked.
 WhatsApp is not asked anywhere yet, and Mira's sign-up asks for none of the three. Three cards, the
 rate per day, week or month, and the same as a table with a total. The page reads the expert
 question's option only, never the phone number a Yes leaves.

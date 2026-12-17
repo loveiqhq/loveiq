@@ -18,7 +18,7 @@ import type { FieldDef, FieldRegistry, FieldTable } from "./types";
 const ORDERS = `orders (arm, qs) AS (VALUES
   ('control', ARRAY['00001','01002','01005','01006','02001','02002','02003','02004','03003','03004','03005','03006','03008','03009','03010','03011','03012','03013','08002','08003','08004','08005','08006','08012','09013','10002','10003','10004','10005','11001','11002','11003','11004','14020','14021','15001','15002','15003','15004','15005','15006','15007','15008','15009','15010','16001','16002','16005','16006','16007','16009','16011','16012','16013','16014','16019','16020','16016','16017','16018','00000','16015']),
   ('variant', ARRAY['00001','01002','03011','10005','11004','10004','02002','10003','02004','03003','03004','03005','03006','03008','03009','03010','03012','03013','08002','08003','08004','08005','08006','08012','09013','10002','01005','01006','02001','02003','11001','11002','11003','14020','14021','15001','15002','15003','15004','15005','15006','15007','15008','15009','15010','16001','16002','16005','16006','16007','16009','16011','16012','16013','16014','16019','16020','16016','16017','16018','00000','16015']),
-  ('survey2', ARRAY['10003','11003','11002','11001','03013','10004','02003','10005','10002','11004','01002','02002','02004','03003','03004','03005','03006','03008','03009','03010','03011','03012','08002','08003','08004','08005','08006','08012','09013','14020','14021','01005','02001','01006','15003','15004','15005','15006','15007','15008','15009','15010','16001','16002','16005','16006','16007','16016a','16016','16017','16018','16011','16012','16013','16014','16019','16020','17001','17002','17003','17004','00010'])
+  ('survey2', ARRAY['10003','11003','11002','11001','03013','10004','02003','10005','10002','11004','01002','02002','02004','03003','03004','03005','03006','03008','03009','03010','03011','03012','08002','08003','08004','08005','08006','08012','09013','14020','14021','01005','02001','01006','15003','15004','15005','15006','15007','15008','15009','15010','16001','16002','16005','16006','16007','16016a','16016','16017','16018','16011','16012','16013','16014','16019','16020','17001','17002','17003','00010'])
 )`;
 
 /** The day the opening-order test ended and everyone got the new order, as the page writes it. */
@@ -1325,12 +1325,12 @@ export const fields: FieldRegistry = {
   },
   "survey.s2Expert": {
     label: "Expert talks (Survey 2.0 test)",
-    what: "How many Survey 2.0 finishers asked for a free talk with one of our experts (question 17004 answered Yes), and their share of Survey 2.0's finishers. Today's survey doesn't ask it.",
+    what: "How many Survey 2.0 finishers asked for a free talk with one of our experts (question 17004 answered Yes), and their share of the finishers who were asked. Survey 2.0 asked it until December 2026, when it was retired. Today's survey never did.",
     stat: "Count and share",
     per: "per finished survey",
     formula: {
       num: "Survey 2.0 finishers who answered Yes to 17004",
-      den: "Survey 2.0's finishers",
+      den: "Survey 2.0's finishers who were asked it",
       mult: "× 100",
     },
     caveat: `${S2_CAVEAT} Only the answer is read, never the phone number given with a Yes.`,
@@ -1357,11 +1357,12 @@ export const fields: FieldRegistry = {
     ],
     query: {
       lang: "SQL",
-      text: `${S2_FINISHERS}-- The expert question (17004), which only Survey 2.0 asks: its option, never the phone number
+      text: `${S2_FINISHERS}-- The expert question (17004), which only Survey 2.0 asked: its option, never the phone number
 -- kept with a Yes (answer_text).
 SELECT count(*) AS survey_2_finishers,
+       count(a.id) AS were_asked,
        count(*) FILTER (WHERE ao.option_text ~* '^yes') AS asked_for_a_talk,
-       round(100.0 * count(*) FILTER (WHERE ao.option_text ~* '^yes') / nullif(count(*), 0), 1) AS share_pct
+       round(100.0 * count(*) FILTER (WHERE ao.option_text ~* '^yes') / nullif(count(a.id), 0), 1) AS share_pct
   FROM finishers f
   LEFT JOIN survey_submission_answer a
          ON a.survey_submission_id = f.id

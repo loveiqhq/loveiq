@@ -38,10 +38,10 @@ const COLOR: Record<OptInChannel, string> = {
   call: "#c2650a",
   whatsapp: "#2e7d5b",
 };
-/** The card's pill: asked of everyone, asked in a test, or not asked. */
+/** The card's pill: asked of everyone, or not asked (any more, or yet). */
 const TAG: Record<OptInChannel, string> = {
   email: "bg-ap-good/10 text-ap-good-ink",
-  call: "bg-ap-purple/10 text-ap-plum",
+  call: "bg-ap-track text-ap-label",
   whatsapp: "bg-ap-track text-ap-label",
 };
 /** Each card's info card (fields/opt-ins.ts). */
@@ -52,7 +52,7 @@ const INFO: Record<OptInChannel, { k: string }> = {
 };
 const LINES: Array<{ key: OptInChannel; label: string; style: "solid" | "dashed" }> = [
   { key: "email", label: "Email", style: "solid" },
-  { key: "call", label: "Call · from Survey 2.0", style: "solid" },
+  { key: "call", label: "Call · no longer asked", style: "solid" },
   // No line: nothing asks for it yet.
   { key: "whatsapp", label: "WhatsApp · not asked yet", style: "dashed" },
 ];
@@ -83,9 +83,9 @@ const rate = (c: OptInCount | null) => (c && c.of > 0 ? c.yes / c.of : null);
 const cell = (c: OptInCount | null) =>
   c && c.of > 0 ? `${count(c.yes)} · ${fmt("pct", rate(c))}` : EMPTY;
 
-/** Where and since when each channel is asked, from the page's own first days. */
-function footnote({ email, call }: Data["starts"]): string {
-  return `Email: the survey's last question (16015), first asked on the evening of ${day(addDays(email, -1))}, so it counts from ${day(email)}. Call: Survey 2.0's expert question (17004) takes a phone number on a Yes. Survey 2.0 went live on the evening of ${day(addDays(call, -1))} for half of the new surveys (test #14), so it counts from ${day(call)}. WhatsApp: not asked yet. Mira's sign-up asks for none of the three. The team and our own test runs are left out, as on every AP page.`;
+/** Where and when each channel is asked, from the page's own first and last days. */
+function footnote({ starts: { email, call }, callEnd }: Data): string {
+  return `Email: the survey's last question (16015), first asked on the evening of ${day(addDays(email, -1))}, so it counts from ${day(email)}. Call: Survey 2.0's expert question (17004) took a phone number on a Yes. Survey 2.0 went live on the evening of ${day(addDays(call, -1))} for half of the new surveys (test #14) and no longer asks it, so it counts from ${day(call)} to ${day(callEnd)}. WhatsApp: not asked yet. Mira's sign-up asks for none of the three. The team and our own test runs are left out, as on every AP page.`;
 }
 
 /** Reports › User opt-ins (Marcus's board, 8 Dec 2026). */
@@ -206,7 +206,9 @@ function OverTime({ data }: { data: Data }) {
               </li>
             ))}
           </ul>
-          {data.points.length > 0 && <RateChart points={data.points} starts={data.starts} />}
+          {data.points.length > 0 && (
+            <RateChart points={data.points} starts={data.starts} callEnd={data.callEnd} />
+          )}
         </>
       )}
     </Card>
@@ -223,9 +225,9 @@ function runs(values: Array<number | null>, x: (i: number) => number, y: (v: num
   return out.filter((r) => r.length);
 }
 
-/** The read-out's line for a channel at a point. */
-function tipRow(label: string, c: OptInCount | null, color: string): TipRow {
-  if (!c) return { label, value: "not asked yet", color, mark: "line", muted: true };
+/** The read-out's line for a channel at a point, or why it has none. */
+function tipRow(label: string, c: OptInCount | null, color: string, why = "not asked yet"): TipRow {
+  if (!c) return { label, value: why, color, mark: "line", muted: true };
   if (!c.of) return { label, value: EMPTY, color, mark: "line", muted: true };
   return {
     label,
@@ -240,7 +242,11 @@ function tipRow(label: string, c: OptInCount | null, color: string): TipRow {
  * writes exactly (0 to 60% as drawn). The email line carries its figures, as drawn; the call's
  * are in the read-out and the table under it. Scrolls sideways where narrow.
  */
-function RateChart({ points, starts }: { points: OptInPoint[]; starts: Data["starts"] }) {
+function RateChart({
+  points,
+  starts,
+  callEnd,
+}: { points: OptInPoint[] } & Pick<Data, "starts" | "callEnd">) {
   const n = points.length;
   const email = points.map((p) => rate(p.email));
   const call = points.map((p) => rate(p.call));
@@ -316,16 +322,22 @@ function RateChart({ points, starts }: { points: OptInPoint[]; starts: Data["sta
             }
             tip={(i) => {
               const p = points[i]!;
-              const late = [
+              const cut = [
                 p.email && p.from < starts.email ? `Email counts from ${day(starts.email)}.` : "",
                 p.call && p.from < starts.call ? `Call counts from ${day(starts.call)}.` : "",
+                p.call && p.to > callEnd ? `Call counts to ${day(callEnd)}.` : "",
               ].filter(Boolean);
               return {
                 title: periodTitle(p, p.partial),
                 rows: [
                   { label: "Finished surveys", value: count(p.finished), strong: true },
                   tipRow("Email opt-in", p.email, COLOR.email),
-                  tipRow("Call opt-in", p.call, COLOR.call),
+                  tipRow(
+                    "Call opt-in",
+                    p.call,
+                    COLOR.call,
+                    p.from > callEnd ? "no longer asked" : undefined
+                  ),
                   {
                     label: "WhatsApp opt-in",
                     value: "not asked yet",
@@ -334,7 +346,7 @@ function RateChart({ points, starts }: { points: OptInPoint[]; starts: Data["sta
                     muted: true,
                   },
                 ],
-                note: late.length ? late.join(" ") : null,
+                note: cut.length ? cut.join(" ") : null,
               };
             }}
           />
@@ -414,7 +426,7 @@ function ByPeriod({ data }: { data: Data }) {
           </div>
         </div>
       )}
-      <p className={NOTE}>{footnote(data.starts)}</p>
+      <p className={NOTE}>{footnote(data)}</p>
     </Card>
   );
 }

@@ -4,7 +4,8 @@
  * after the price question).
  *
  * Its own list, never derived from the classic one: a 2.0 draft resumes by its saved position in
- * THIS list, so it must not change while 2.0 is live. Two of its entries are screens, not
+ * THIS list, so it must not change while 2.0 is live: the expert question, retired since, is hidden
+ * instead (HIDDEN_QIDS), and a run that had answered it keeps it. Two of its entries are screens, not
  * questions: the areas of 16016 (`16016a`, Mark's to-do 5 splits 16016 into two steps) and the
  * one-page details (`00010`), which writes the five answers the classic survey asks one by one.
  */
