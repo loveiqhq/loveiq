@@ -22,18 +22,28 @@ import { OPT_IN_QID } from "@features/survey/ui/questionOrder";
 import type { SurveyOrder } from "./surveyOrders";
 
 /**
- * Mark's names for the six sheets, numbered in his order (his boxes 1 to 6, the survey's own
- * order), then the opt-in's miss-out sheet as 7 (Eman, 25 Nov 2026). Two have something to tap,
- * so a conversion: the State of Desire sheet's "Email me a 5€ off code" box and the miss-out
+ * Mark's names for the sheets, numbered in his order (his boxes 1 to 6, the survey's own order;
+ * the premium survey upsell, 7, from his card of 9 Dec 2026), then the opt-in's miss-out sheet as
+ * 8 (Eman, 25 Nov 2026). Three have something to tap, so a conversion: the State of Desire sheet's
+ * "Email me a 5€ off code" box, the upsell's premium survey picked when Next was pressed (its
+ * click-through, Mark: "track the clicks as a click through on the Sheets") and the miss-out
  * sheet's "Yes, I want to keep learning".
+ *
+ * `ownRate`: its conversion is read on its own row and stays out of the Conversion tile. The
+ * upsell's pick is a fake door's, not an ask like the other two, so pooling it with them would
+ * blur the tile.
  */
-export const SHEET_NAMES: Record<ApSheetId, { name: string; kind: string; tap?: true }> = {
+export const SHEET_NAMES: Record<
+  ApSheetId,
+  { name: string; kind: string; tap?: true; ownRate?: true }
+> = {
   science: { name: "Science · responsive desire", kind: "Research note in a bottom sheet" },
   trustpilot: { name: "Trustpilot testimonial", kind: "One real review in a bottom sheet" },
   expert: { name: "Expert quote", kind: "A researcher’s view in a bottom sheet" },
   halfway: { name: "Halfway · profile filling in", kind: "Halfway reward" },
   desire: { name: "State of Desire report promo", kind: "Stats + promo", tap: true },
   reportMap: { name: "How to read your report", kind: "Report map" },
+  upsell: { name: "Premium survey upsell", kind: "Upgrade offer", tap: true, ownRate: true },
   [MISS_OUT_SHEET]: {
     name: "Opt-in · Sure you want to miss out?",
     kind: "Asks again after a No to the hints emails",
@@ -47,7 +57,7 @@ export const SHEET_NAMES: Record<ApSheetId, { name: string; kind: string; tap?: 
  */
 export const SHEET_BADGE_BG = "bg-[linear-gradient(135deg,#c2410c_0%,#8e3fa8_50%,#5b52d6_100%)]";
 
-/** A sheet's number, 1 to 7, as the page writes it. */
+/** A sheet's number, 1 to 8, as the page writes it. */
 export const sheetNumber = (id: ApSheetId) => AP_SHEET_IDS.indexOf(id) + 1;
 
 export interface SheetSpot {
@@ -128,13 +138,15 @@ export const sheetConversion = (f: SheetFigures | undefined) =>
 
 /**
  * The Conversion tile: every tap over everyone the sheets with something to tap opened for (the
- * State of Desire and miss-out sheets), with the taps.
+ * State of Desire and miss-out sheets), with the taps. Not the upsell's (`ownRate`): its row has it.
  */
 export function tapConversion(bySheet: Partial<Record<ApSheetId, SheetFigures>> | undefined): {
   rate: number | null;
   taps: number;
 } {
-  const tapped = AP_SHEET_IDS.filter((id) => SHEET_NAMES[id].tap).map((id) => bySheet?.[id]);
+  const tapped = AP_SHEET_IDS.filter((id) => SHEET_NAMES[id].tap && !SHEET_NAMES[id].ownRate).map(
+    (id) => bySheet?.[id]
+  );
   const saw = tapped.reduce((n, f) => n + (f?.saw ?? 0), 0);
   const taps = tapped.reduce((n, f) => n + (f?.ticked ?? 0), 0);
   return { rate: saw > 0 ? taps / saw : null, taps };

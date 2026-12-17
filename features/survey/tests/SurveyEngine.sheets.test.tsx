@@ -84,6 +84,8 @@ QUESTIONS.push(
   scale("01003", "Filler three."),
   ...Array.from({ length: 8 }, (_, i) => scale(`9000${i + 1}`, `Filler ${i + 4}.`)),
   scale("01005", "I want more variety."),
+  // Question 31 of 62, where the premium survey upsell opens (Mark's card, 9 Dec 2026).
+  scale("11001", "Which power dynamic most naturally turns you on?"),
   scale("11003", "During sex, I focus more on the other person's pleasure."),
   single("16005", "Which of these best describes where your sexuality feels right now?", [
     "Pausing",
@@ -169,6 +171,7 @@ describe("the sheets between questions", () => {
   it("lays the test's questions out where the placements need them", () => {
     expect(at("02004")).toBeGreaterThanOrEqual(0);
     expect(at("01005")).toBeGreaterThanOrEqual(10);
+    expect(at("11001")).toBe(at("11003") - 1);
     expect(ORDER[ORDER.length - 4]!.qId).toBe("90010");
   });
 
@@ -584,5 +587,179 @@ describe("the map without Choose your price", () => {
       expect(analytics.shown).not.toHaveBeenCalled();
       freshRun();
     }
+  });
+});
+
+// Mark's card "Upsell Survey Instruments" (9 Dec 2026): a fake door after question 31. Standard
+// is picked; Next carries on to the next question whichever is picked, and says which (premium
+// is the sheet's click-through on AP). Previous and Esc go back to the question, as the map's do.
+describe("the premium survey upsell", () => {
+  const UPSELL = { sheet: "upsell", question_id: "11001" };
+  const PREMIUM = { name: "Upgrade to premium survey €1.99" };
+  const STANDARD = { name: "Continue with standard Free" };
+  const upsell = () => dialog("Want a deeper survey and a more complete report?");
+  const inUpsell = () => within(upsell()!);
+  const press = (name: string | RegExp) =>
+    fireEvent.click(inUpsell().getByRole("button", { name }));
+  const PAUSED = { name: "You’ve paused the test" };
+  const openIt = () => {
+    onQuestion(at("11001"));
+    engine();
+    fireEvent.click(next());
+  };
+
+  it("opens after 11001, a full screen with the question's own top row and count, standard picked", () => {
+    openIt();
+
+    expect(upsell()).toBeInTheDocument();
+    expect(analytics.shown).toHaveBeenCalledWith(UPSELL);
+    expect(inUpsell().getByRole("radio", STANDARD)).toBeChecked();
+    expect(inUpsell().getByRole("radio", PREMIUM)).not.toBeChecked();
+    expect(inUpsell().getByText(`${at("11001") + 1}/${ORDER.length}`)).toBeInTheDocument();
+    expect(inUpsell().getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(inUpsell().getByRole("button", { name: /^Auto-advance$/ })).toBeInTheDocument();
+    expect(heading(at("11001") + 1)).not.toBeInTheDocument();
+  });
+
+  it("premium, then Next: one click-through, and on to the next question", async () => {
+    openIt();
+    await settle();
+    fireEvent.click(inUpsell().getByRole("radio", PREMIUM));
+    press(/^next$/i);
+    await gone();
+
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledTimes(1);
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "keep_going", ticked: true })
+    );
+  });
+
+  it("standard, then Next: on to the next question, no click-through", async () => {
+    openIt();
+    await settle();
+    press(/^next$/i);
+    await gone();
+
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "keep_going", ticked: false })
+    );
+  });
+
+  it("Previous goes back to the question with no click-through, premium picked or not; Next then moves on", async () => {
+    openIt();
+    await settle();
+    fireEvent.click(inUpsell().getByRole("radio", PREMIUM));
+    press(/^previous$/i);
+    await gone();
+
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001"))).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "previous" })
+    );
+    expect(analytics.closed.mock.calls[0]![1]).not.toHaveProperty("ticked");
+    // Seen once this run: Next goes straight on.
+    fireEvent.click(next());
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.shown).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc goes back to the question, as Previous does", async () => {
+    openIt();
+    fireEvent.keyDown(window, { key: "Escape" });
+    // It fades on the key, then fades away as the question comes back.
+    await waitFor(() => expect(upsell()).not.toBeInTheDocument());
+
+    expect(heading(at("11001"))).toBeInTheDocument();
+    expect(analytics.closed).toHaveBeenCalledWith(
+      UPSELL,
+      expect.objectContaining({ via: "previous" })
+    );
+  });
+
+  // A reader who leaves from the Pause dialog must count as one who left with it open (AP's
+  // bounce), so Pause never closes the screen: the dialog opens over it.
+  it("Pause opens the pause dialog over it and closes nothing; Continue and Esc come back to it", async () => {
+    const user = userEvent.setup();
+    openIt();
+    await settle();
+    const pause = inUpsell().getByRole("button", { name: "Pause" });
+    await user.click(pause);
+
+    expect(await screen.findByRole("dialog", PAUSED)).toBeInTheDocument();
+    const root = document.querySelector('[data-survey-sheet="upsell"]')!;
+    expect(root).toHaveAttribute("inert");
+    await user.click(screen.getByRole("button", { name: /Continue where I left off/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog", PAUSED)).not.toBeInTheDocument());
+    expect(root).not.toHaveAttribute("inert");
+    expect(upsell()).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(pause));
+
+    // Esc answers the dialog on top (Continue), never the screen under it.
+    await user.click(pause);
+    expect(await screen.findByRole("dialog", PAUSED)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", PAUSED)).not.toBeInTheDocument());
+    await gone();
+    expect(upsell()).toBeInTheDocument();
+    expect(analytics.closed).not.toHaveBeenCalled();
+    // Still its one press: Next carries on.
+    press(/^next$/i);
+    await gone();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+  });
+
+  it("ignores a double tap on Next: the second neither moves on nor picks premium", () => {
+    openIt();
+    // The second tap lands on what is under the thumb: the screen's Next, or the premium card.
+    fireEvent.click(inUpsell().getByRole("radio", PREMIUM));
+    press(/^next$/i);
+
+    expect(upsell()).toBeInTheDocument();
+    expect(inUpsell().getByRole("radio", STANDARD)).toBeChecked();
+    expect(analytics.closed).not.toHaveBeenCalled();
+  });
+
+  it("never opens for a reader who paid before the survey, or with its switch off", () => {
+    onQuestion(at("11001"));
+    engine(SURVEY_SHEET_IDS, true);
+    fireEvent.click(next());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    freshRun();
+
+    onQuestion(at("11001"));
+    engine(SURVEY_SHEET_IDS.filter((id) => id !== "upsell"));
+    fireEvent.click(next());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+    expect(analytics.shown).not.toHaveBeenCalled();
+  });
+
+  it("opens once per run, also after a reload, and again after a jump in the staging menu", () => {
+    onQuestion(at("11001"));
+    const first = engine();
+    fireEvent.click(next());
+    expect(upsell()).toBeInTheDocument();
+    first.unmount();
+
+    engine();
+    fireEvent.click(next());
+    expect(upsell()).not.toBeInTheDocument();
+    expect(heading(at("11001") + 1)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Jump to question"), {
+      target: { value: String(at("11001")) },
+    });
+    fireEvent.click(next());
+    expect(upsell()).toBeInTheDocument();
+    expect(analytics.shown).toHaveBeenCalledTimes(2);
   });
 });

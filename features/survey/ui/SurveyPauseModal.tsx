@@ -180,8 +180,9 @@ const SurveyPauseModal: FC<SurveyPauseModalProps> = ({ open, email, onResume, on
   const displayEmail = hasEmail ? email.trim() : "the email you provide";
 
   return createPortal(
+    // One above the sheets (z-60): the upsell's Pause opens this over its screen.
     <div
-      className="fixed inset-0 z-[60] overflow-y-auto overscroll-contain"
+      className="fixed inset-0 z-[61] overflow-y-auto overscroll-contain"
       data-lenis-prevent
       style={{ animation: "survey-fade-in 0.2s ease-out both" }}
     >

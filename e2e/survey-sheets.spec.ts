@@ -177,6 +177,50 @@ async function cutChapterNames(card: Locator) {
   return cut.filter((name) => !name.startsWith("3 Highest Scoring"));
 }
 
+type Tapped = { name: string; props: Record<string, unknown> };
+
+/**
+ * Events read where PostHog is sent them (`window.__loveiqEventTap`, the persona walks' hook), as
+ * e2e/report-gate-back.spec.ts reads them.
+ */
+async function tapEvents(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __tapped: Tapped[];
+      __loveiqEventTap: (name: string, props: Record<string, unknown>) => void;
+    };
+    w.__tapped = [];
+    w.__loveiqEventTap = (name, props) => w.__tapped.push({ name, props });
+  });
+}
+const tapped = (page: Page, name: string) =>
+  page.evaluate(
+    (n) =>
+      (window as unknown as { __tapped: Tapped[] }).__tapped
+        .filter((e) => e.name === n)
+        .map((e) => e.props),
+    name
+  );
+
+/** Where the question's top row and footer sit: its two pills, Previous, Next and the count. */
+async function chromeBoxes(scope: Page | Locator, count: string) {
+  const parts = {
+    autoAdvance: scope.getByRole("button", { name: "Auto-advance", exact: true }),
+    pause: scope.getByRole("button", { name: "Pause", exact: true }),
+    previous: scope.getByRole("button", { name: "Previous" }),
+    next: scope.getByRole("button", { name: "Next", exact: true }),
+    count: scope.getByText(count, { exact: true }),
+  };
+  const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {};
+  for (const [name, part] of Object.entries(parts)) boxes[name] = (await part.boundingBox())!;
+  return boxes;
+}
+
+/** Within `tolerance` px of the expected length. */
+function near(actual: number, expected: number, tolerance = 0.5) {
+  expect(Math.abs(actual - expected), `${actual} vs ${expected}`).toBeLessThanOrEqual(tolerance);
+}
+
 async function saveShot(page: Page, name: string) {
   const dir = process.env.SHEETS_SHOTS_DIR;
   if (!dir) return;
@@ -601,6 +645,260 @@ test.describe("Survey: the sheets between questions", () => {
       page.getByRole("heading", { name: ASKED[at + 1]!.question, exact: true })
     ).toBeVisible();
     await expect(sheetRoot(page, "reportMap").getByRole("dialog")).toHaveCount(0);
+  });
+
+  // Mark's card "Upsell Survey Instruments" (9 Dec 2026), his board "Halfway · Premium upsell ·
+  // free first · A" (390 x 892): sheet 7 after question 31, a full screen with the question's own
+  // top row and footer. Nothing is sold: Next carries on either way and says which was picked.
+  test("upsell: Mark's board at 390px, in the question's own top row and footer", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 892 });
+    const at = indexOf("11001");
+    expect(at + 1).toBe(31);
+    await onQuestion(page, at);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    await animationsDone(page.locator("body"));
+    const count = `${at + 1}/${ASKED.length}`;
+    const question = await chromeBoxes(page, count);
+    await next(page).click();
+    const root = sheetRoot(page, "upsell");
+    const dialog = root.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await animationsDone(root);
+
+    // A phone keeps the pills, Previous, Next and the count where question 31 had them.
+    const screen = await chromeBoxes(root, count);
+    for (const [name, box] of Object.entries(question)) {
+      for (const side of ["x", "y", "width", "height"] as const) {
+        near(screen[name]![side], box[side], 0.5);
+      }
+    }
+
+    // The board: the body 20px in under a 56px top row, then 12, 16, 8 and 18px between blocks.
+    const box = async (l: Locator) => (await l.boundingBox())!;
+    const panel = await box(dialog);
+    near(panel.width, 390);
+    const heading = await box(dialog.getByRole("heading", { level: 1 }));
+    near(heading.y - panel.y, 76);
+    near(heading.x - panel.x, 20);
+    near(heading.width, 350);
+    const helper = await box(root.locator("[data-upsell-helper]"));
+    near(helper.y - (heading.y + heading.height), 12);
+    near(helper.height, 22);
+    const group = await box(root.getByRole("radiogroup", { name: "Choose your survey" }));
+    near(group.y - (helper.y + helper.height), 16);
+    const premiumCard = root.locator('[data-upsell-option="premium"]');
+    const standardCard = root.locator('[data-upsell-option="standard"]');
+    const premium = await box(premiumCard);
+    const standard = await box(standardCard);
+    near(premium.width, 350);
+    near(standard.y - (premium.y + premium.height), 8);
+    const figure = root.locator("figure");
+    const quote = await box(figure);
+    near(quote.y - (standard.y + standard.height), 18);
+    near(quote.width, 350);
+
+    // Its type and colours, the board's own.
+    const title = dialog.getByRole("heading", { level: 1 });
+    await expect(title).toHaveCSS("font-size", "24px");
+    await expect(title).toHaveCSS("font-weight", "500");
+    // 1.2 x 24px: WebKit gives it back as 28.800001px.
+    near(
+      Number.parseFloat(await title.evaluate((el) => getComputedStyle(el).lineHeight)),
+      28.8,
+      0.01
+    );
+    await expect(title).toHaveCSS("color", "rgb(22, 16, 33)");
+    expect(await title.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"?Lora/);
+    await expect(title.locator("span")).toHaveCSS("font-weight", "600");
+    await expect(root.locator("[data-upsell-helper]")).toHaveCSS("color", "rgb(167, 139, 250)");
+    await expect(root.locator("[data-upsell-helper]")).toHaveCSS("font-size", "15px");
+    // Standard picked: orange on peach; premium white with a grey edge.
+    await expect(standardCard).toHaveCSS("border-top-color", "rgb(232, 84, 42)");
+    await expect(standardCard).toHaveCSS("background-color", "rgb(255, 244, 239)");
+    await expect(premiumCard).toHaveCSS("border-top-color", "rgb(230, 227, 235)");
+    await expect(premiumCard).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    for (const card of [premiumCard, standardCard]) {
+      await expect(card).toHaveCSS("border-top-left-radius", "14px");
+      await expect(card).toHaveCSS("padding-top", "14px");
+      const ring = await box(card.locator("span[aria-hidden]").first());
+      near(ring.width, 20);
+      near(ring.height, 20);
+    }
+    const dot = await box(standardCard.locator("span[aria-hidden] > span"));
+    near(dot.width, 10);
+    const price = premiumCard.getByText("€1.99", { exact: true });
+    const free = standardCard.getByText("Free", { exact: true });
+    await expect(price).toHaveCSS("background-color", "rgb(244, 239, 253)");
+    await expect(price).toHaveCSS("color", "rgb(107, 91, 149)");
+    await expect(free).toHaveCSS("background-color", "rgb(227, 243, 234)");
+    await expect(free).toHaveCSS("color", "rgb(46, 125, 91)");
+    near((await box(price)).height, 21);
+    await expect(premiumCard.locator("svg")).toHaveCount(3);
+    await expect(figure).toHaveCSS("background-color", "rgb(250, 248, 253)");
+    await expect(figure).toHaveCSS("border-top-color", "rgb(236, 232, 243)");
+    await expect(figure).toHaveCSS("padding-left", "16px");
+    await expect(figure.locator("blockquote")).toHaveCSS("line-height", "23px");
+    const portrait = await box(figure.locator("img"));
+    near(portrait.width, 32);
+    near(portrait.height, 32);
+    await expect(root.getByRole("radio", { name: "Continue with standard Free" })).toBeChecked();
+    await saveShot(page, "7-upsell");
+  });
+
+  test("upsell: the arrows pick premium; Next counts the click-through and goes on to question 32", async ({
+    page,
+  }) => {
+    await tapEvents(page);
+    const at = indexOf("11001");
+    await onQuestion(page, at);
+    await next(page).click();
+    const root = sheetRoot(page, "upsell");
+    await expect(root.getByRole("dialog")).toBeVisible();
+    await settle(page);
+    const standard = root.getByRole("radio", { name: "Continue with standard Free" });
+    const premium = root.getByRole("radio", { name: "Upgrade to premium survey €1.99" });
+    await standard.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(premium).toBeChecked();
+    await expect(premium).toBeFocused();
+    // Enter is the radio group's, never the survey's Next.
+    await page.keyboard.press("Enter");
+    await expect(root.getByRole("dialog")).toBeVisible();
+    await root.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: ASKED[at + 1]!.question, exact: true })
+    ).toBeVisible();
+    expect(await tapped(page, "survey_sheet_shown")).toEqual([
+      { sheet: "upsell", question_id: "11001" },
+    ]);
+    expect(await tapped(page, "survey_sheet_closed")).toEqual([
+      expect.objectContaining({
+        sheet: "upsell",
+        question_id: "11001",
+        via: "keep_going",
+        ticked: true,
+      }),
+    ]);
+  });
+
+  test("upsell: Previous goes back to question 31 with no click-through, and Next then goes on", async ({
+    page,
+  }) => {
+    await tapEvents(page);
+    const at = indexOf("11001");
+    await onQuestion(page, at);
+    await next(page).click();
+    const root = sheetRoot(page, "upsell");
+    await expect(root.getByRole("dialog")).toBeVisible();
+    await settle(page);
+    await root.getByText("Upgrade to premium survey", { exact: true }).click();
+    await root.getByRole("button", { name: "Previous" }).click();
+    await expect(root.getByRole("dialog")).toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: ASKED[at]!.question, exact: true })
+    ).toBeVisible();
+    await next(page).click();
+    await expect(
+      page.getByRole("heading", { name: ASKED[at + 1]!.question, exact: true })
+    ).toBeVisible();
+    const closed = await tapped(page, "survey_sheet_closed");
+    expect(closed).toEqual([expect.objectContaining({ sheet: "upsell", via: "previous" })]);
+    expect(closed[0]).not.toHaveProperty("ticked");
+    expect(await tapped(page, "survey_sheet_shown")).toHaveLength(1);
+  });
+
+  // On a 320px phone with the cookie banner still up (its height in --liq-consent-h): the body
+  // scrolls under the top row, never sideways, and Previous and Next sit above the banner.
+  test("upsell: fits a 320px phone and clears the cookie banner", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await onQuestion(page, indexOf("11001"));
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("--liq-consent-h", "200px")
+    );
+    await next(page).click();
+    const root = sheetRoot(page, "upsell");
+    await expect(root.getByRole("dialog")).toBeVisible();
+    // The top row wraps on a 320px phone, as question 31's does: the band grows with it, so
+    // Pause sits above the heading, never on it.
+    const pause = (await root.getByRole("button", { name: "Pause", exact: true }).boundingBox())!;
+    const title = (await root.getByRole("heading", { level: 1 }).boundingBox())!;
+    expect(pause.y + pause.height).toBeLessThanOrEqual(title.y);
+    const region = root.locator(".overflow-y-auto");
+    const size = await region.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.clientWidth);
+    expect(size.scrollHeight).toBeGreaterThan(size.clientHeight);
+    const nextBox = (await root.getByRole("button", { name: "Next", exact: true }).boundingBox())!;
+    expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(568 - 200);
+    await region.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(root.locator("figcaption")).toBeInViewport();
+  });
+
+  // No board for a desktop (Fatih's note for Mark): the map's 768px column, its content 60px in,
+  // where question 31's card has its own, at the board's sizes. A laptop's window does not scroll.
+  test("upsell on a desktop: the 768px column, nothing scrolls", async ({ page }) => {
+    test.skip(page.viewportSize()!.width < 640, "a phone gets the board's own layout");
+    await page.setViewportSize({ width: 1366, height: 650 });
+    await onQuestion(page, indexOf("11001"));
+    await next(page).click();
+    const root = sheetRoot(page, "upsell");
+    const dialog = root.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    await animationsDone(root);
+    const panel = (await dialog.boundingBox())!;
+    near(panel.width, 768);
+    const heading = (await dialog.getByRole("heading", { level: 1 }).boundingBox())!;
+    near(heading.x - panel.x, 60);
+    const size = await root
+      .locator(".overflow-y-auto")
+      .evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+    expect(size.scroll).toBeLessThanOrEqual(size.client);
+  });
+
+  test("upsell under reduced motion: nothing moves, axe finds nothing, standard and Next count no click", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await tapEvents(page);
+    const at = indexOf("11001");
+    await onQuestion(page, at);
+    // From the keyboard: a click leaves the pointer where the screen's own Next opens, and that
+    // button's hover shadow (a 150ms transition, every question's Next has it) would count here.
+    await next(page).focus();
+    await page.keyboard.press("Enter");
+    const root = sheetRoot(page, "upsell");
+    await expect(root.getByRole("dialog")).toBeVisible();
+    expect(await sheetAnimations(page, "upsell")).toEqual([]);
+    // The body: the top row and the footer are every question's own. Two of the board's colours
+    // are under axe's 4.5:1 for small text, both left to Mark: "Select one option." in every
+    // question's own purple (#a78bfa on white, 2.7:1) and the Free tag's green (#2e7d5b on
+    // #e3f3ea, 4.35:1), the same tag as the wizard's report map.
+    const freeTag = await root.getByText("Free", { exact: true }).getAttribute("id");
+    const results = await new AxeBuilder({ page })
+      .include('[data-survey-sheet="upsell"] [data-lenis-prevent]')
+      .exclude("[data-upsell-helper]")
+      .exclude(`[id="${freeTag}"]`)
+      .analyze();
+    expect(results.violations).toEqual([]);
+    await settle(page);
+    await root.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: ASKED[at + 1]!.question, exact: true })
+    ).toBeVisible();
+    expect(await tapped(page, "survey_sheet_closed")).toEqual([
+      expect.objectContaining({ sheet: "upsell", via: "keep_going", ticked: false }),
+    ]);
   });
 
   test("under reduced motion nothing moves, the numbers stand, and axe finds nothing", async ({

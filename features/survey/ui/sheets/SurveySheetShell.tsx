@@ -62,6 +62,20 @@ export const SheetButton: FC<
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/**
+ * A radio group is one Tab stop, as the browser makes it: its checked radio, or its first while
+ * none is. The arrows move within it (the upsell's two options).
+ */
+function isTabStop(el: HTMLElement, _i: number, all: HTMLElement[]): boolean {
+  if (!(el instanceof HTMLInputElement) || el.type !== "radio" || !el.name || el.checked)
+    return true;
+  const group = all.filter(
+    (o): o is HTMLInputElement =>
+      o instanceof HTMLInputElement && o.type === "radio" && o.name === el.name
+  );
+  return !group.some((o) => o.checked) && group[0] === el;
+}
+
 export interface SurveySheetShellProps {
   open: boolean;
   /** A bottom sheet over the question, or a full screen (the report map). */
@@ -88,6 +102,11 @@ export interface SurveySheetShellProps {
   exitOnClose?: boolean;
   /** No swipe down (the full-screen map, whose body scrolls). */
   noSwipe?: boolean;
+  /**
+   * Another dialog is up over it (the survey's Pause, from the upsell's own Pause): Esc and Tab
+   * are that dialog's and nothing here can be reached, until it goes and focus comes back here.
+   */
+  suspended?: boolean;
   panelClassName?: string;
   panelStyle?: CSSProperties;
   /** Its buttons press through SheetButton or useSheetPress, the sheet's guard. */
@@ -124,7 +143,7 @@ const SHEET_STYLE: CSSProperties = {
  * (OptInSheet) and the sheets between questions (features/survey/surveySheets.ts). Mark's
  * boards draw them alike at 390 x 844: a scrim over the whole survey and a sheet on the bottom
  * edge with a 1.5px brand-gradient border and no bottom edge; from 640px still a bottom sheet,
- * at most 480px wide (Fatih, 10 Nov). The map is the one full screen.
+ * at most 480px wide (Fatih, 10 Nov). The map and the upsell are the full screens.
  *
  * While open: the page under it holds still, focus stays inside it, Esc and a tap outside
  * close it, and a swipe down closes it as the grabber promises. On close focus returns where
@@ -141,11 +160,15 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
   onDismiss,
   exitOnClose = false,
   noSwipe = false,
+  suspended = false,
   panelClassName = "",
   panelStyle,
   children,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  /** What last had focus inside it, to give it back when a dialog over it goes. */
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const wasSuspended = useRef(false);
   const scrimRef = useRef<HTMLButtonElement | null>(null);
   const openedAt = useRef(0);
   /** Set once a button was pressed or a close began: nothing else may land. */
@@ -234,9 +257,25 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
     pick();
   }, []);
 
-  // Esc closes it; Tab stays inside it while it is open.
+  // A dialog over it (Pause) gives nothing back on closing; focus returns to what had it here.
   useEffect(() => {
     if (!open) return;
+    if (suspended) {
+      wasSuspended.current = true;
+      return;
+    }
+    if (!wasSuspended.current) return;
+    wasSuspended.current = false;
+    const back = lastFocus.current?.isConnected
+      ? lastFocus.current
+      : (initialFocusRef?.current ?? panelRef.current);
+    back?.focus({ preventScroll: true });
+  }, [open, suspended, initialFocusRef]);
+
+  // Esc closes it; Tab stays inside it while it is open, and is the other dialog's while one is
+  // up over it.
+  useEffect(() => {
+    if (!open || suspended) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -249,7 +288,9 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
       // Every step is taken here: Safari skips buttons on Tab by default, so a step left to the
       // browser sent focus out of the sheet to the page behind it (Eman, #722, 13 Nov).
       e.preventDefault();
-      const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        isTabStop
+      );
       if (focusables.length === 0) return;
       const at = focusables.indexOf(document.activeElement as HTMLElement);
       const step = e.shiftKey
@@ -263,7 +304,7 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [open, closeWith]);
+  }, [open, suspended, closeWith]);
 
   // A swipe down closes it, as the grabber promises. Never one that starts on a control: the
   // control moves with the finger, so lifting it there would press it.
@@ -301,6 +342,7 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
       className={`fixed inset-0 z-[60] ${exiting ? "pointer-events-none" : ""}`}
       data-no-swipe
       data-lenis-prevent
+      inert={suspended || undefined}
       {...rootAttributes}
     >
       {screen ? null : (
@@ -331,6 +373,9 @@ const SurveySheetShell: FC<SurveySheetShellProps> = ({
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
         tabIndex={-1}
+        onFocus={(e) => {
+          lastFocus.current = e.target instanceof HTMLElement ? e.target : null;
+        }}
         onPointerDown={screen ? undefined : handlePointerDown}
         onPointerMove={screen ? undefined : handlePointerMove}
         onPointerUp={screen ? undefined : (e) => endDrag(e, false)}

@@ -72,6 +72,7 @@ const ALLOWED_KEYS = new Set([
   "survey_sheet_halfway",
   "survey_sheet_desire",
   "survey_sheet_report_map",
+  "survey_sheet_upsell",
   // The EUR 1.99 page that shows the Core Archetype before payment.
   "report_gate_archetype_reveal",
   // The EUR 1.99 page's price test: half the readers choose their price, EUR 0 included.

@@ -70,6 +70,8 @@ const seen: SurveySheetsSeen = {
     halfway: fig(40, 3, 5679),
     desire: fig(36, 0, 3405, 1),
     reportMap: fig(49, 2, 4874),
+    // The premium survey upsell: 18 of 120 picked premium and pressed Next.
+    upsell: fig(120, 6, 9100, 18),
     missOut: fig(20, 0, 2840, 2),
   },
   all: fig(331, 7, 4129, 3),
@@ -597,7 +599,8 @@ describe("the CSV (every table on the page is in it)", () => {
       "4 · Halfway · profile filling in (taken out on 26 Nov 2026)",
       "5 · State of Desire report promo",
       "6 · How to read your report",
-      "7 · Opt-in · Sure you want to miss out?",
+      // Still 8: the numbers are fixed, so a range before the upsell (7) leaves a gap.
+      "8 · Opt-in · Sure you want to miss out?",
       "All sheets",
     ]);
     expect(fresh.rows[3]!.values).toEqual([
@@ -674,8 +677,10 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
 
   it("draws each only in a range that reaches its days", () => {
     const shownIn = (r: Parameters<typeof sheetsShown>[0]) => AP_SHEET_IDS.filter(sheetsShown(r));
-    // The week the halfway sheet was taken out in: every sheet.
-    expect(shownIn(range("2026-11-20", "2026-11-26"))).toEqual([...AP_SHEET_IDS]);
+    // The week the halfway sheet was taken out in: every sheet but the upsell, which came later.
+    expect(shownIn(range("2026-11-20", "2026-11-26"))).toEqual(
+      AP_SHEET_IDS.filter((id) => id !== "upsell")
+    );
     // After the halfway sheet's last day: every sheet but it.
     expect(shownIn(range("2026-12-05", "2026-12-11"))).not.toContain("halfway");
     expect(shownIn(range("2026-12-05", "2026-12-11"))).toContain("reportMap");
@@ -693,6 +698,9 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
     expect(shownIn(range("2026-12-12", "2026-12-12", off))).toContain("reportMap");
     // A range before a sheet's first day has none of it.
     expect(shownIn(range("2026-11-01", "2026-11-16"))).toEqual(["missOut"]);
+    // The premium survey upsell from its first day (16 Dec 2026), never before it.
+    expect(shownIn(range("2026-12-15", "2026-12-15"))).not.toContain("upsell");
+    expect(shownIn(range("2026-12-16", "2026-12-16"))).toContain("upsell");
   });
 
   it("says why one doesn't open now: taken out, or switched off", () => {
@@ -742,5 +750,93 @@ describe("the sheets that open for nobody now (Eman's audit, 12 Dec 2026)", () =
     expect(map).not.toContain("Shown to nobody");
     expect(map).not.toMatch(/switched off/i);
     expect(document.querySelector('#time-drop [data-sheet="halfway"]')).toBeNull();
+  });
+});
+
+describe("the premium survey upsell, sheet 7, from its first day (16 Dec 2026)", () => {
+  // A week after it went live: the halfway sheet is long gone, the report map opens for readers
+  // who choose their price, and the upsell's switch is on.
+  const afterGoLive = () =>
+    buildSurveyPage({
+      facts: factsFixture({ from: "2026-12-16", to: "2026-12-22" }),
+      previous: null,
+      benchmark: factsFixture(),
+      benchmarkKind: "all",
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-16", to: "2026-12-22" },
+        "2026-12-23"
+      ),
+      today: "2026-12-23",
+      now: new Date("2026-12-23T10:00:00Z"),
+      questions,
+      questionsError: null,
+      introClicks: null,
+      sheetsOn: ["science", "trustpilot", "expert", "desire", "reportMap", "upsell"],
+      sheetsSeen: { ok: true, value: byOrder },
+    });
+
+  it("draws its row after question 31, with its click-through as conversion", () => {
+    view.payload = afterGoLive();
+    render(<ApSurvey />);
+    const upsell = within(sheetsRow("Premium survey upsell")).getAllByRole("cell");
+    expect(upsell[0]!.textContent).toContain("After #31");
+    expect(upsell[0]!.textContent).toContain("11001");
+    expect(upsell[1]!.textContent).toBe("120");
+    // 6 of 120 left the survey with it open.
+    expect(upsell[2]!.textContent).toBe("5.0%");
+    // 18 of 120 picked premium and pressed Next.
+    expect(upsell[4]!.textContent).toBe("15.0%18 clicks");
+  });
+
+  it("sits between question 31 and the next in the funnel, and on both charts", () => {
+    view.payload = afterGoLive();
+    render(<ApSurvey />);
+    expect(neighbours("upsell").before).toContain("11001");
+    expect(neighbours("upsell").after).toContain("11002");
+    expect(sheetRow("upsell")!.textContent).toContain("Conversion 15.0%");
+    const pins = [...document.querySelectorAll("#time-drop [data-sheet]")].map((p) =>
+      p.getAttribute("data-sheet")
+    );
+    const inOrder = ["science", "trustpilot", "expert", "upsell", "desire", "reportMap", "missOut"];
+    expect(pins).toEqual([...inOrder, ...inOrder]);
+  });
+
+  it("counts among the sheets on, and keeps its picks out of the Conversion tile", () => {
+    view.payload = afterGoLive();
+    render(<ApSurvey />);
+    const sheets = within(document.getElementById("sheets")!);
+    const tile = (label: string) => sheets.getAllByText(label)[0]!.closest("div")!.textContent!;
+    // Six switches on, the upsell's among them, and the miss-out sheet, which has none.
+    expect(tile("Sheets in the survey")).toContain("7");
+    // Still the State of Desire tick and the miss-out sheet's Yeses: 3 of 56.
+    expect(tile("Conversion")).toContain("5.4%");
+    expect(tile("Conversion")).toContain("3 clicks");
+  });
+
+  it("is in the CSV, in each order", () => {
+    view.payload = afterGoLive();
+    render(<ApSurvey />);
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+    const upsellRow = (table: string) =>
+      exported.sections
+        .find((s) => s.name === table)!
+        .table.rows.find((r) => r.label === "7 · Premium survey upsell")!;
+    expect(upsellRow("Sheets · new order (C13)").values).toEqual([
+      "After #31 · 11001",
+      120,
+      6 / 120,
+      9100,
+      18 / 120,
+      18,
+    ]);
+    // The old order asks 11001 one question earlier; its runs here never met the upsell.
+    expect(upsellRow("Sheets · old order").values).toEqual([
+      `After #${oldOrder.indexOf("11001") + 1} · 11001`,
+      0,
+      null,
+      null,
+      null,
+      0,
+    ]);
   });
 });

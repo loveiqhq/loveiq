@@ -1701,9 +1701,10 @@ export const trackSurveySheetShown = (params: { sheet: SurveySheetId; question_i
   track("survey_sheet_shown", params);
 
 /**
- * How it closed: `via` (Keep going, the scrim, Esc, a swipe, Back, the map's Previous), how
- * long it was open, and for the State of Desire sheet whether its box was ticked. Those go to
- * PostHog only; GA4 sees only that it closed.
+ * How it closed: `via` (Keep going, the scrim, Esc, a swipe, Back, a full screen's Previous),
+ * how long it was open, and `ticked`: for the State of Desire sheet whether its box was ticked,
+ * for the premium survey upsell whether premium was picked when Next was pressed (its
+ * click-through; nothing is sold). Those go to PostHog only; GA4 sees only that it closed.
  */
 export const trackSurveySheetClosed = (
   params: { sheet: SurveySheetId; question_id: string },

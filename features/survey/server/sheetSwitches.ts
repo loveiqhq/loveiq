@@ -9,7 +9,9 @@
  * every new run is asked the order where it opens); 4 and 6 with Mark's 50/50 of
  * his new EUR 1.99 page, when both halves meet them, each in its page's words (surveySheets.ts,
  * Mark 16 Nov). Since 8 Dec 2026, 6 is Mark's "How to read your report" and runs with Choose
- * your price instead.
+ * your price instead. 7, the premium survey upsell (Mark's card, 9 Dec 2026), is the one sheet
+ * whose row is seeded (off: 20261213010000), so the admin switch API can turn it on; the API
+ * only updates rows that exist.
  */
 
 import { areFeaturesEnabled, type SystemFlagKey } from "@shared/flags/system-flags";
@@ -31,6 +33,7 @@ export const SURVEY_SHEET_SWITCHES = {
   halfway: "survey_sheet_halfway",
   desire: "survey_sheet_desire",
   reportMap: "survey_sheet_report_map",
+  upsell: "survey_sheet_upsell",
 } as const satisfies Record<SurveySheetId, SystemFlagKey>;
 
 /**
@@ -45,7 +48,7 @@ export const SURVEY_SHEET_SWITCHES = {
  * SurveyEngine applies the same rule to the visit's own `gatePrice`, whatever a preview asks.
  */
 export async function enabledSurveySheets(): Promise<SurveySheetId[]> {
-  // One read for the eight switches, not eight (areFeaturesEnabled).
+  // One read for every sheet's switch and the two price switches (areFeaturesEnabled).
   const on = await areFeaturesEnabled(
     [
       ...SURVEY_SHEET_IDS.map((id) => SURVEY_SHEET_SWITCHES[id]),
