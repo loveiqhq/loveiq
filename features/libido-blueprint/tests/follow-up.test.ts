@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@features/mira/server/model", () => ({ askOnce: vi.fn() }));
+vi.mock("@shared/http/ratelimit", () => ({
+  checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 1, resetAt: new Date() }),
+}));
+vi.mock("@shared/observability/logger", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
 
 import {
   FOLLOW_UP_MODEL,
@@ -9,6 +15,7 @@ import {
   supportText,
 } from "@features/libido-blueprint/server/followUp";
 import { askOnce } from "@features/mira/server/model";
+import { checkRateLimit } from "@shared/http/ratelimit";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -47,6 +54,20 @@ describe("Mira's follow-up after AI.1 and AI.2 (L16, AI Prompt · Final §2, §9
     vi.mocked(askOnce).mockResolvedValueOnce("").mockResolvedValueOnce("");
     expect(await followUp("AI.1", "It's fine.", false, null)).toBeNull();
     expect(askOnce).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops at everyone's daily ceiling, counting each model call, and moves on", async () => {
+    vi.mocked(checkRateLimit).mockResolvedValueOnce({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(),
+    });
+    expect(await followUp("AI.1", "It worries me.", true, null)).toBeNull();
+    expect(askOnce).not.toHaveBeenCalled();
+    expect(vi.mocked(checkRateLimit).mock.calls[0]![1]).toMatchObject({
+      bucket: "libido-follow-up-global-day",
+      limit: 400,
+    });
   });
 
   it("checks: under 30 words, ending on the question, plain text", () => {
