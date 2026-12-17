@@ -1,5 +1,6 @@
 import { readFeatureFlag } from "@shared/flags/system-flags";
-import { meetCallRow } from "@features/meet/server/calls";
+import { meetCallRow, meetStatusRow, nextStatus } from "@features/meet/server/calls";
+import { escapeSlack, notifySlack } from "@shared/observability/slack";
 import { NextResponse } from "next/server";
 import { publicUrl } from "@shared/http/public-url";
 import { fetchWithTimeout } from "@shared/http/fetch-with-timeout";
@@ -1144,6 +1145,34 @@ export const TOOLS = [
       "For the Meet bot only (features/meet): ON or OFF, AP's off switch for it (system flag " +
       "meet_bot). It asks before it joins a call.",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "report_meet_status",
+    title: "Tell AP what the Meet bot is doing",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "For the Meet bot only (features/meet): what it is doing right now, for AP's Meet bot page: " +
+      "idle, paused, joining, in_call or stuck, the meeting's title and a short reason. Getting " +
+      "stuck alerts the ops channel once. Never anything anyone said.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        state: {
+          type: "string",
+          enum: ["idle", "paused", "joining", "in_call", "stuck"],
+          description: "What it is doing.",
+        },
+        meeting: { type: "string", description: "The calendar title, or 'ad hoc'." },
+        detail: { type: "string", description: "A short reason, e.g. 'not let in'." },
+        version: { type: "string", description: "The bot's code version." },
+      },
+      required: ["state"],
+    },
   },
   {
     name: "record_decision",
@@ -6039,6 +6068,37 @@ async function callTool(
     );
   }
 
+  if (name === "report_meet_status") {
+    const checked = meetStatusRow(args);
+    if ("error" in checked) return textResult(checked.error, true);
+    let alert = false;
+    try {
+      const cur = await supabaseFetch("/rest/v1/meet_bot_status?select=state,since&id=eq.1");
+      const [prev] = cur.ok ? ((await cur.json()) as { state: string; since: string }[]) : [];
+      const next = nextStatus(prev ?? null, checked.row, new Date());
+      alert = next.alert;
+      const res = await supabaseFetch("/rest/v1/meet_bot_status", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(next.row),
+      });
+      if (!res.ok) throw new Error(`meet_bot_status upsert: HTTP ${res.status}`);
+    } catch (err) {
+      logger.error({ err }, "brain: could not keep the Meet bot's state");
+      return textResult("Could not keep that state. Nothing was written.", true);
+    }
+    const { meeting, detail } = checked.row;
+    if (alert)
+      await notifySlack({
+        channel: "ops",
+        kind: "meet_bot_stuck",
+        text:
+          `Jarvis is stuck${meeting ? ` in "${escapeSlack(meeting)}"` : ""}: ` +
+          `${escapeSlack(detail ?? "no reason given")}. AP › Reports › Meet bot shows its state.`,
+      }).catch(() => {});
+    return textResult(`Kept: ${checked.row.state}.`, false);
+  }
+
   if (name === "record_decision") {
     const decision = typeof args.decision === "string" ? args.decision.trim() : "";
     const actor = typeof args.actor === "string" ? args.actor.trim() : "";
@@ -8422,8 +8482,9 @@ export const MCP_INSTRUCTIONS =
   "from an indexed chunk when query_product_data can read it directly, and never " +
   "conclude something does not exist from an empty search — check list_sources first.\n\n" +
   "THE MEET BOT'S OWN TOOLS: `record_meet_call` logs each call the bot joined (counts only) " +
-  "for AP, and `meet_bot_switch` tells it whether AP has switched it off. People have no " +
-  "reason to call either.\n\n" +
+  "for AP, `meet_bot_switch` tells it whether AP has switched it off, and " +
+  "`report_meet_status` tells AP what it is doing right now. People have no reason to call any " +
+  "of them.\n\n" +
   "IT CAN ALSO ACT. `post_to_slack` posts a message to a channel or sends someone " +
   "a direct message; it cannot be undone, since this bot may write but not delete. " +
   "`write_to_notion` adds a page or a task to the Notion workspace, and " +

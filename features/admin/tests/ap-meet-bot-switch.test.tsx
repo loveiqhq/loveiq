@@ -16,6 +16,49 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("AP Meet bot page: what the bot is doing right now (17 Dec)", () => {
+  const page = (live: unknown) =>
+    vi.fn(async (url: string) =>
+      String(url).startsWith("/api/admin/ap/meet-bot")
+        ? json({ days: 30, switchOn: true, kpis: meetBotKpis([]), calls: [], live })
+        : new Response(null, { status: 404 })
+    );
+  const at = "2026-12-17T09:01:00Z";
+
+  it("shows that it is stuck, and why", async () => {
+    vi.stubGlobal(
+      "fetch",
+      page({
+        state: "stuck",
+        meeting: "LoveIQ Sync",
+        detail: "not let in",
+        since: at,
+        updated_at: at,
+        stale: false,
+      })
+    );
+    render(<ApMeetBot />);
+    expect(await screen.findByText("Stuck")).toBeTruthy();
+    expect(screen.getByText(/LoveIQ Sync · not let in/)).toBeTruthy();
+  });
+
+  it("says so when it has not heard from the bot", async () => {
+    vi.stubGlobal(
+      "fetch",
+      page({
+        state: "in_call",
+        meeting: "LoveIQ Sync",
+        detail: null,
+        since: at,
+        updated_at: at,
+        stale: true,
+      })
+    );
+    render(<ApMeetBot />);
+    expect(await screen.findByText("No signal")).toBeTruthy();
+  });
+});
+
 describe("AP Meet bot page: the off switch", () => {
   it("turns the bot off with the request the flags API accepts (16 Dec: it sent POST, a 405)", async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {

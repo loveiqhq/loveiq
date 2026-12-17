@@ -70,6 +70,18 @@ const switchedOff = async () => {
   return off;
 };
 
+/** AP's live state while no call runs, every 5 minutes: a quiet Mac Studio shows there as "No signal". */
+const report = (state: string, detail?: string) =>
+  void brain.call("report_meet_status", { state, detail }).catch(() => {});
+const heartbeat = () => {
+  if (call) return;
+  const paused = existsSync(join(DIR, "paused"));
+  report(
+    paused || saidOff ? "paused" : "idle",
+    paused ? "paused on the Mac Studio" : saidOff ? "switched off in AP" : undefined
+  );
+};
+
 async function readCalendar(from: Date, to: Date) {
   const res = await fetch(readFileSync(join(DIR, "calendar-ics-url"), "utf8").trim(), {
     signal: AbortSignal.timeout(20_000),
@@ -103,6 +115,7 @@ async function poll() {
   proc.on("exit", (code) => {
     log(`call ended (exit ${code})`);
     if (code === 0 || code === 2) tries[key] = -1;
+    else if ((tries[key] ?? 0) >= MAX_TRIES) report("stuck", `the call crashed ${MAX_TRIES} times`);
     save();
     call = null;
     releaseCall("runner");
@@ -120,3 +133,5 @@ readCalendar(new Date(), new Date(Date.now() + 24 * HOUR))
   .then((m) => log(`runner started; ${m.length} meeting(s) with teamwork@ in the next 24 h`))
   .catch((err: unknown) => log("runner started; calendar not readable: " + String(err)));
 setInterval(() => void poll().catch((err: unknown) => log("poll failed: " + String(err))), POLL_MS);
+setInterval(heartbeat, 5 * 60_000);
+heartbeat();
