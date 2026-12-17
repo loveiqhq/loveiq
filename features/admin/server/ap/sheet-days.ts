@@ -35,9 +35,8 @@ export const SHEET_FIRST_DAYS: Readonly<Record<ApSheetId, string>> = {
   halfway: "2026-11-17",
   desire: "2026-11-18",
   reportMap: "2026-11-17",
-  // The premium survey upsell: the earliest day it can go live (its PR into main, 16 Dec). Set it
-  // to the day its switch went on if that is later.
-  upsell: "2026-12-16",
+  // The premium survey upsell: its switch went on 17 Dec 2026 at 19:10 Berlin.
+  upsell: "2026-12-17",
   [MISS_OUT_SHEET]: SHEETS_FROM,
 };
 
