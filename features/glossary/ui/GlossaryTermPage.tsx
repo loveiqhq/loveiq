@@ -346,6 +346,30 @@ const GlossaryTermPage: FC<GlossaryTermPageProps> = ({ term, relatedTermsWithLin
                     </div>
                   </div>
                 )}
+
+                {/* The studies and pages the text rests on */}
+                {term.sources && term.sources.length > 0 && (
+                  <div className="reveal-on-scroll stagger-5 space-y-4">
+                    <h2 className="font-serif text-xl font-medium text-gray-900">Sources</h2>
+                    <ul className="space-y-3">
+                      {term.sources.map(({ authors, year, title, publication, url }) => (
+                        <li key={url} className="text-sm leading-6 text-gray-600">
+                          {authors}
+                          {year && ` (${year})`}.{" "}
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="focus-visible-ring rounded font-medium text-gray-900 underline underline-offset-2 transition hover:text-gray-600"
+                          >
+                            {title}
+                          </a>
+                          . {publication}.
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               {/* Sidebar */}

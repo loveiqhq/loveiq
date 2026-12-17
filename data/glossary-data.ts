@@ -9,6 +9,14 @@
  * carries its own `updated` day instead.
  */
 export const GLOSSARY_REVISED = "2026-11-03";
+/** A study or web page a term's text rests on, shown under "Sources" on its page. */
+export interface GlossarySource {
+  authors: string;
+  year?: number; // a web page often has none
+  title: string;
+  publication: string;
+  url: string;
+}
 
 export interface GlossaryTerm {
   id: number;
@@ -31,7 +39,106 @@ export interface GlossaryTerm {
    * the next production deploy tells IndexNow.
    */
   updated?: string;
+  sources?: GlossarySource[];
 }
+
+// Each text that rests on these was checked against its abstract on PubMed, or against the page
+// itself, on 17 Dec 2026. PubMed and PMC links open without a login.
+const KINSEY: GlossarySource = {
+  authors: "Kinsey Institute, Indiana University",
+  title: "Dual Control Model of Sexual Response",
+  publication: "kinseyinstitute.org",
+  url: "https://kinseyinstitute.org/research/dual-control-model.html",
+};
+const BANCROFT_2000: GlossarySource = {
+  authors: "Bancroft & Janssen",
+  year: 2000,
+  title:
+    "The dual control model of male sexual response: a theoretical approach to centrally mediated erectile dysfunction",
+  publication: "Neuroscience & Biobehavioral Reviews",
+  url: "https://pubmed.ncbi.nlm.nih.gov/10880822/",
+};
+const SIS_SES_2002: GlossarySource = {
+  authors: "Janssen, Vorst, Finn & Bancroft",
+  year: 2002,
+  title:
+    "The Sexual Inhibition (SIS) and Sexual Excitation (SES) Scales: I. Measuring sexual inhibition and excitation proneness in men",
+  publication: "The Journal of Sex Research",
+  url: "https://pubmed.ncbi.nlm.nih.gov/12476243/",
+};
+const SESII_W_2006: GlossarySource = {
+  authors: "Graham, Sanders & Milhausen",
+  year: 2006,
+  title: "The sexual excitation/sexual inhibition inventory for women: psychometric properties",
+  publication: "Archives of Sexual Behavior",
+  url: "https://pubmed.ncbi.nlm.nih.gov/16900415/",
+};
+const REVIEW_2009: GlossarySource = {
+  authors: "Bancroft, Graham, Janssen & Sanders",
+  year: 2009,
+  title: "The dual control model: current status and future directions",
+  publication: "The Journal of Sex Research",
+  url: "https://pubmed.ncbi.nlm.nih.gov/19308839/",
+};
+const SESII_WM_2010: GlossarySource = {
+  authors: "Milhausen, Graham, Sanders, Yarber & Maitland",
+  year: 2010,
+  title: "Validation of the sexual excitation/sexual inhibition inventory for women and men",
+  publication: "Archives of Sexual Behavior",
+  url: "https://pubmed.ncbi.nlm.nih.gov/19859799/",
+};
+const REVIEW_2023: GlossarySource = {
+  authors: "Janssen & Bancroft",
+  year: 2023,
+  title: "The Dual Control Model of Sexual Response: A Scoping Review, 2009-2022",
+  publication: "The Journal of Sex Research",
+  url: "https://pubmed.ncbi.nlm.nih.gov/37267113/",
+};
+const BASSON_2000: GlossarySource = {
+  authors: "Basson",
+  year: 2000,
+  title: "The female sexual response: a different model",
+  publication: "Journal of Sex & Marital Therapy",
+  url: "https://pubmed.ncbi.nlm.nih.gov/10693116/",
+};
+const SAND_2007: GlossarySource = {
+  authors: "Sand & Fisher",
+  year: 2007,
+  title: "Women's endorsement of models of female sexual response: the nurses' sexuality study",
+  publication: "The Journal of Sexual Medicine",
+  url: "https://pubmed.ncbi.nlm.nih.gov/17498106/",
+};
+const DESIRE_REVIEW_2018: GlossarySource = {
+  authors: "Mark & Lasslo",
+  year: 2018,
+  title:
+    "Maintaining Sexual Desire in Long-Term Relationships: A Systematic Review and Conceptual Model",
+  publication: "The Journal of Sex Research",
+  url: "https://pubmed.ncbi.nlm.nih.gov/29521522/",
+};
+const ESSM_2020: GlossarySource = {
+  authors: "Dewitte and colleagues",
+  year: 2020,
+  title:
+    "Sexual Desire Discrepancy: A Position Statement of the European Society for Sexual Medicine",
+  publication: "Sexual Medicine",
+  url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7261674/",
+};
+const SDI_1996: GlossarySource = {
+  authors: "Spector, Carey & Steinberg",
+  year: 1996,
+  title: "The sexual desire inventory: development, factor structure, and evidence of reliability",
+  publication: "Journal of Sex & Marital Therapy",
+  url: "https://pubmed.ncbi.nlm.nih.gov/8880651/",
+};
+const SDI2_2024: GlossarySource = {
+  authors: "Castro-Calvo and colleagues",
+  year: 2024,
+  title:
+    "Cross-Cultural Validation of the Sexual Desire Inventory (SDI-2) in 42 Countries and 26 Languages",
+  publication: "The Journal of Sex Research",
+  url: "https://pubmed.ncbi.nlm.nih.gov/39560207/",
+};
 
 export const glossaryTerms: GlossaryTerm[] = [
   {
@@ -528,13 +635,13 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Signal & Cue",
     category: "sensitive",
     definition:
-      "Arousal Accelerator refers to internal or external factors that increase, intensify, or support sexual or intimate arousal in certain contexts.",
+      "An arousal accelerator is anything that makes it easier for you to get turned on, such as attraction, a fantasy, or feeling safe and unhurried with someone.",
     extendedNotes:
-      "Arousal Accelerator describes conditions that facilitate arousal rather than initiate desire on their own. It is closely related to Desire Trigger and Responsive Arousal, as emotional connection, safety, or stimulation can amplify arousal once engagement begins. Within a relationship assessment platform, arousal accelerators are identified through recurring contexts where arousal reliably increases. The concept helps explain compatibility dynamics by distinguishing supportive conditions from baseline desire levels.",
+      "“Accelerator” is the everyday word for what researchers call sexual excitation. It comes from the Dual Control Model, developed at the Kinsey Institute in the late 1990s, which compares arousal to a car with a gas pedal and a brake. Accelerators are personal: for one person it’s being wanted, for another it’s novelty or time alone together. Some are about the other person, some about the setting and some about how close you feel. The SESII-W/M, a questionnaire for women and men published in 2010, asks about these areas. If yours don’t seem to work right now, look at the brake too, because stress or pressure can cancel them out.",
     examples: [
       "Arousal increases during emotionally affirming conversations",
       "Feeling relaxed and unpressured amplifies physical responsiveness",
-      "A relationship report highlights emotional closeness as a consistent arousal accelerator",
+      "A weekend away makes it easier to get in the mood",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -544,11 +651,18 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Absence of arousal accelerators means lack of attraction",
     ],
     reality: [
-      "More accurately, Arousal Accelerator refers to internal or external factors that increase, intensify, or support sexual or intimate arousal in certain contexts, and arousal accelerators mean constant readiness for sex doesn’t follow from that.",
-      "More accurately, Arousal Accelerator refers to internal or external factors that increase, intensify, or support sexual or intimate arousal in certain contexts, and arousal accelerators indicate higher libido doesn’t follow from that.",
-      "Arousal Accelerator doesn’t automatically mean lack of attraction, and context still matters.",
+      "They make arousal easier in the right moment. They don’t keep you ready all day, and stress can still get in the way.",
+      "They describe what turns you on, not how often you want sex.",
+      "Stress, tiredness or a strong brake can drown them out. That doesn’t mean the attraction is gone.",
     ],
-    relatedTerms: ["Desire Trigger", "Responsive Arousal", "Arousal Brake", "Sexual Desire"],
+    relatedTerms: [
+      "Dual Control Model of Sexual Response",
+      "Sexual Excitation System (SES)",
+      "Arousal Brake",
+      "Desire Trigger",
+      "Responsive Arousal",
+      "Sexual Desire",
+    ],
     tags: [
       "self-awareness",
       "compatibility-dynamics",
@@ -557,6 +671,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "signal-cue",
     ],
+    sources: [KINSEY, SESII_WM_2010],
   },
   {
     id: 16,
@@ -565,13 +680,13 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Signal & Cue",
     category: "sensitive",
     definition:
-      "Arousal Brake refers to internal or external factors that slow down, inhibit, or interrupt sexual or intimate arousal in certain contexts.",
+      "An arousal brake is anything that makes it harder for you to get turned on, such as stress, feeling watched, or worry about how you’re doing in bed.",
     extendedNotes:
-      "Arousal Brake describes conditions that reduce arousal even when desire or attraction may be present. It is closely related to Desire Inhibition and Emotional Safety, as stress, pressure, or lack of safety can activate inhibitory responses. Within a relationship assessment platform, arousal brakes are identified through patterns where arousal consistently decreases under specific emotional or situational conditions. The concept helps explain compatibility dynamics by distinguishing inhibition from lack of interest or desire.",
+      "“Brake” is the everyday word for what researchers call sexual inhibition. It’s half of the Dual Control Model, developed at the Kinsey Institute in the late 1990s, which compares arousal to a car with a gas pedal and a brake. The brake can be on while you like and want the person you’re with. In men, the model’s authors found two kinds: one tied to fear of not performing, and one that may come from outside, such as trouble in the relationship. Brakes are normal, and they can protect you when something is risky or feels wrong. When arousal stalls, look for what’s pressing the brake before you add more stimulation: an argument that isn’t over, a thin wall, a full head.",
     examples: [
       "Arousal decreases during periods of unresolved conflict",
       "Performance pressure interrupts physical responsiveness",
-      "A relationship report highlights stress as a recurring arousal brake",
+      "A thin bedroom wall makes it hard to relax",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
@@ -581,11 +696,18 @@ export const glossaryTerms: GlossaryTerm[] = [
       "Arousal brakes are permanent and unchangeable",
     ],
     reality: [
-      "Arousal Brake is about internal or external factors that slow down, inhibit, or interrupt sexual or intimate arousal in certain contexts, and it doesn’t imply that arousal brakes mean no sexual attraction.",
-      "Not experiencing Arousal Brake in a moment doesn’t mean something is wrong, and it can shift with context.",
-      "Arousal Brake is about internal or external factors that slow down, inhibit, or interrupt sexual or intimate arousal in certain contexts, and it doesn’t imply that arousal brakes are permanent and unchangeable.",
+      "You can be attracted to someone and still have the brake on. Attraction is about the person, and the brake is often about what’s going on around you.",
+      "A brake is a normal part of arousal. Researchers see ordinary levels of inhibition as useful.",
+      "Scores for this tend to stay similar when people take the test again. What presses the brake, such as stress or too little privacy, can often change.",
     ],
-    relatedTerms: ["Desire Inhibition", "Emotional Safety", "Responsive Arousal", "Sexual Desire"],
+    relatedTerms: [
+      "Dual Control Model of Sexual Response",
+      "Sexual Inhibition System (SIS)",
+      "Arousal Accelerator",
+      "Desire Inhibition",
+      "Emotional Safety",
+      "Responsive Arousal",
+    ],
     tags: [
       "self-awareness",
       "compatibility-dynamics",
@@ -594,6 +716,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "signal-cue",
     ],
+    sources: [KINSEY, BANCROFT_2000, REVIEW_2009, SESII_WM_2010],
   },
   {
     id: 17,
@@ -2230,28 +2353,36 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Pattern & Dynamic",
     category: "sensitive",
     definition:
-      "A difference in levels or patterns of sexual desire between partners or within oneself over time.",
+      "Desire discrepancy means that two partners want different amounts or kinds of sex, or want it at different times. It’s common, and it can change over the years.",
     extendedNotes:
-      "Desire discrepancy describes differences in sexual interest or frequency between partners, which are common in long-term relationships. These differences are not inherently problematic but often require communication and mutual understanding.",
+      "It’s common for one partner to want sex more often than the other, and the roles can switch over the years. The European Society for Sexual Medicine published a statement on it in 2020. It suggests treating differences in desire as normal, talking openly about sex and finding a way of having it that works for both. The authors add that the research is still thin, so their advice is expert opinion more than proof. A 2018 review of 64 articles found that desire in long relationships depends on things in the person, in the couple and in the world around them. It becomes a problem when the gap hurts one of you, and that’s a good moment to talk or to see a sex therapist.",
     examples: [
       "Partners wanting sex at different frequencies",
-      "desire shifting due to stress or life changes",
-      "fluctuating desire within the same relationship.",
+      "Desire shifting due to stress or life changes",
+      "Fluctuating desire within the same relationship",
     ],
     domain: "Relationship Dynamics & Intimacy",
     sensitivityLevel: "Sensitive",
     misinterpretations: [
       "Desire discrepancy means the relationship is broken",
-      "one partner is always at fault",
-      "desire levels should naturally match.",
+      "One partner is always at fault",
+      "Desire levels should naturally match",
     ],
     reality: [
-      "Desire Discrepancy doesn’t automatically mean the relationship is broken, and context still matters.",
-      "one partner can feel like always at fault sometimes, but Desire Discrepancy refers to a difference in levels or patterns of sexual desire between partners or within oneself over time.",
-      "Desire Discrepancy points to a difference in levels or patterns of sexual desire between partners or within oneself over time, so desire levels should naturally match is a misunderstanding.",
+      "A difference in desire is normal. What counts is how you deal with it and whether it hurts one of you.",
+      "It’s a difference between two people, not a fault in one of them. The partner who wants less isn’t broken, and the one who wants more isn’t wrong to want it.",
+      "Two people rarely want the same amount of sex all the time. Desire goes up and down in each of you.",
     ],
-    relatedTerms: ["Desire", "Libido", "Intimacy", "Communication"],
+    relatedTerms: [
+      "Desire",
+      "Libido",
+      "Responsive Desire",
+      "Spontaneous Desire",
+      "Intimacy",
+      "Communication",
+    ],
     tags: ["desire", "relationships", "relationship-dynamics-intimacy", "pattern-dynamic"],
+    sources: [DESIRE_REVIEW_2018, ESSM_2020],
   },
   {
     id: 64,
@@ -2663,11 +2794,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A research-backed model that explains sexual arousal as the balance between excitation (accelerators) and inhibition (brakes), shaped by context, meaning, and safety.",
     extendedNotes:
-      "The Dual Control Model is often used to normalize why desire varies: the same person can feel highly sexual in one context and shut down in another. It supports practical troubleshooting by identifying accelerators to add and brakes to reduce, rather than blaming libido or compatibility. The model is used internationally in sex research and therapy, though it should be applied with cultural humility and individual nuance.",
+      "John Bancroft and Erick Janssen developed the Dual Control Model at the Kinsey Institute in the late 1990s. They compare sexual response to a car with a gas pedal and a brake: one system responds to what turns you on, the other to what holds you back. How sensitive each pedal is differs from person to person, and most people sit near the middle. That’s one reason the same touch can feel exciting on vacation and do little in a week of deadlines. Researchers measure both sides with questionnaires: the SIS/SES for men (2002), the SESII-W for women (2006) and the SESII-W/M for women and men (2010). The scores describe how your arousal tends to work, and they aren’t a diagnosis. In a 2023 review of 152 papers, excitation mattered especially for desire, while inhibition played a part in sexual problems.",
     examples: [
       "A couple improves sex by reducing stress triggers (brakes) and adding playful initiation (accelerators)",
       "Someone notices arousal is easier on vacation than during work deadlines",
-      "A person realizes privacy concerns are a stronger brake than attraction is an accelerator.",
+      "A person realizes privacy concerns are a stronger brake than attraction is an accelerator",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "General",
@@ -2675,13 +2806,13 @@ export const glossaryTerms: GlossaryTerm[] = [
       "The model means arousal is purely mechanical",
       "If you add enough accelerators, consent is automatic",
       "Brakes are always trauma-related",
-      "The model replaces communication about needs and boundaries.",
+      "The model replaces communication about needs and boundaries",
     ],
     reality: [
-      "Dual Control Model of Sexual Response doesn’t automatically mean arousal is purely mechanical, and context still matters.",
-      "Consent and comfort come first, and Dual Control Model of Sexual Response only makes sense when those are respected.",
-      "Dual Control Model of Sexual Response can fluctuate, so “always” or “never” claims don’t hold up.",
-      "Even with Dual Control Model of Sexual Response, clear boundaries still apply.",
+      "The pedals are a picture. What presses them depends on the moment: who you’re with, how safe you feel and what’s on your mind.",
+      "Arousal and consent are two different things. A body that responds hasn’t said yes.",
+      "A brake is a normal part of arousal, and it can protect you. Worry about how you perform, or about being overheard, can press it with no trauma behind it.",
+      "It gives you words for that conversation. You still need to have it.",
     ],
     relatedTerms: [
       "Sexual Excitation System (SES)",
@@ -2697,6 +2828,15 @@ export const glossaryTerms: GlossaryTerm[] = [
       "arousal-accelerators",
       "desire-arousal",
       "framework-model",
+    ],
+    sources: [
+      KINSEY,
+      BANCROFT_2000,
+      SIS_SES_2002,
+      SESII_W_2006,
+      REVIEW_2009,
+      SESII_WM_2010,
+      REVIEW_2023,
     ],
   },
   {
@@ -5245,28 +5385,30 @@ export const glossaryTerms: GlossaryTerm[] = [
     slug: "libido",
     type: "State & Experience",
     category: "sensitive",
-    definition: "A person’s general level of sexual interest over time.",
+    definition:
+      "Libido is your general level of interest in sex. It differs from person to person, and it goes up and down with health, stress, hormones and relationships.",
     extendedNotes:
-      "Libido refers to overall sexual drive and can be affected by health, stress, hormones, relationships, and life circumstances. Changes in libido are common and do not necessarily indicate relational problems.",
+      "There’s no correct amount of libido: what counts is what’s usual for you, and whether a change bothers you. Researchers mostly call it sexual desire and measure it with questionnaires such as the Sexual Desire Inventory by Spector, Carey and Steinberg (1996). It scores desire for sex with a partner and desire for sex on your own, because the two are related but not the same. Its second version, the SDI-2, was tested with 82,243 people in 42 countries in a study published in 2024. A score shows how much desire you report, and it isn’t a diagnosis. If your libido drops and that bothers you, talk to a doctor, since health, hormones and some medicines can play a part.",
     examples: [
       "Noticing shifts in sexual interest during stressful periods",
-      "having a consistently high or low baseline interest",
-      "libido changing with health or life stage.",
+      "Having a consistently high or low baseline interest",
+      "Libido changing with health or life stage",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
     misinterpretations: [
       "Libido should remain constant",
-      "low libido means lack of attraction",
-      "libido and desire are the same thing.",
+      "Low libido means lack of attraction",
+      "Libido and desire are the same thing",
     ],
     reality: [
-      "Libido is about a person’s general level of sexual interest over time, and it doesn’t imply that libido should remain constant.",
-      "Libido doesn’t automatically mean lack of attraction, and context still matters.",
-      "Libido points to a person’s general level of sexual interest over time, so libido and desire are the same thing is a misunderstanding.",
+      "Libido goes up and down through life. Stress, health, sleep and what’s happening between you and a partner can all move it.",
+      "You can find your partner attractive and still want little sex for a while. Tiredness, stress or illness can be behind it.",
+      "They overlap, and many people use the two words for the same thing. Libido is your general level over time, and desire is wanting sex in a given moment.",
     ],
-    relatedTerms: ["Desire", "Arousal", "Desire Discrepancy"],
+    relatedTerms: ["Desire", "Sexual Desire", "Desire Discrepancy", "Responsive Desire", "Arousal"],
     tags: ["variability", "desire-arousal", "state-experience"],
+    sources: [SDI_1996, SDI2_2024],
   },
   {
     id: 144,
@@ -7582,28 +7724,29 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Pattern & Dynamic",
     category: "sensitive",
     definition:
-      "A pattern of desire that emerges in response to emotional connection, touch, or context rather than appearing spontaneously.",
+      "Responsive desire is wanting sex once something has started, such as a kiss, a touch or a close moment, instead of out of the blue. It’s a normal pattern.",
     extendedNotes:
-      "Responsive desire often emerges in response to intimacy or stimulation rather than preceding it. It is a common and normal pattern and should not be treated as lesser than spontaneous desire.",
+      "Some people rarely want sex out of the blue, but the wanting comes once they’re kissing, touching or feeling close. The idea became well known through Rosemary Basson, who published a model of women’s sexual response in 2000 that makes room for this kind of desire. One of her reasons was to stop doctors from calling it a dysfunction when a woman’s response is simply different. In a 2007 study of 133 nurses, about equal numbers recognized themselves in each of three models, hers included. The women who picked hers had lower scores for sexual function on average, so if the pattern bothers you, it’s worth talking to a doctor or a sex therapist. If it doesn’t, it can help to agree on a slow start, with no pressure to go further.",
     examples: [
       "Feeling desire after intimacy begins rather than before",
-      "wanting sex once emotional closeness is established",
-      "desire increasing with safety and connection.",
+      "Wanting sex once emotional closeness is established",
+      "Desire increasing with safety and connection",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
     misinterpretations: [
       "Desire should always come first",
-      "responsive desire means low interest in sex",
-      "responsive desire is abnormal.",
+      "Responsive desire means low interest in sex",
+      "Responsive desire is abnormal",
     ],
     reality: [
-      "Responsive Desire isn’t an all-the-time rule, and it can change with context and timing.",
-      "Responsive Desire doesn’t automatically mean low interest in sex, and context still matters.",
-      "responsive desire isn’t automatically abnormal, and Responsive Desire is about a pattern of desire that emerges in response to emotional connection, touch, or context rather than appearing spontaneously.",
+      "Desire can come before arousal or after it. Both are normal ways to want sex.",
+      "It’s about when desire shows up, not how much you like sex. Once things start, the wanting can be strong.",
+      "It’s a normal pattern. In a 2007 study of 133 nurses, women were as likely to recognize themselves in a model with responsive desire as in two others.",
     ],
-    relatedTerms: ["Desire", "Spontaneous Desire", "Libido", "Arousal"],
+    relatedTerms: ["Spontaneous Desire", "Desire", "Desire Discrepancy", "Libido", "Arousal"],
     tags: ["sexuality", "desire-patterns", "context", "desire-arousal", "pattern-dynamic"],
+    sources: [BASSON_2000, SAND_2007],
   },
   {
     id: 211,
@@ -8305,11 +8448,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The part of the Dual Control Model describing the mechanisms that increase sexual arousal in response to stimulating cues, context, and meaning.",
     extendedNotes:
-      "SES includes what a person’s brain and body interpret as “erotic accelerators,” such as novelty, attraction, safety, or specific fantasies. Excitation is highly individual and can shift with stress, relationship dynamics, and culture. Understanding your SES supports better communication about what helps you get in the mood.",
+      "This is the gas pedal in the Dual Control Model, which John Bancroft and Erick Janssen developed at the Kinsey Institute in the late 1990s. It responds to what you find exciting, such as attraction, novelty, a fantasy or feeling close. How easily it responds differs from person to person. Researchers measure it with the SIS/SES in men (2002), the SESII-W in women (2006) and the SESII-W/M in both (2010). A high score means you tend to get turned on easily. In a 2023 review of 152 papers, this side of the model mattered especially for sexual desire.",
     examples: [
       "A person becomes more aroused with playful flirting and anticipation",
       "Erotic stories or visual novelty increase arousal",
-      "Feeling emotionally connected and safe makes touch feel more exciting.",
+      "Feeling emotionally connected and safe makes touch feel more exciting",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "General",
@@ -8317,13 +8460,13 @@ export const glossaryTerms: GlossaryTerm[] = [
       "High SES means you’re “hypersexual”",
       "SES is the same as sexual desire in all contexts",
       "If your partner’s SES differs, you are incompatible",
-      "SES is fixed and cannot change.",
+      "SES is fixed and cannot change",
     ],
     reality: [
-      "Sexual Excitation System (SES) does not mean you’re “hypersexual”, and it refers to the part of the Dual Control Model describing the mechanisms that increase sexual arousal in response to stimulating cues, context, and meaning.",
-      "Sexual Excitation System (SES) differs from sexual desire in all contexts, and it refers to the part of the Dual Control Model describing the mechanisms that increase sexual arousal in response to stimulating cues, context, and meaning.",
-      "Differences in Sexual Excitation System (SES) can be workable, and they’re often a cue to talk and experiment.",
-      "SES isn’t automatically fixed and cannot change, and Sexual Excitation System (SES) is about the part of the Dual Control Model describing the mechanisms that increase sexual arousal in response to stimulating cues, context, and meaning.",
+      "A high score means you get turned on easily. Research does link the two, but the score alone can’t tell you that sex is out of control or doing you harm.",
+      "They’re related, but not the same. SES is about how easily you get aroused, and desire is about wanting sex.",
+      "Partners can differ here and still have good sex. Knowing the difference helps you plan for both of you.",
+      "Scores tend to stay similar when people take the test again. What excites you can still change with age, stress or a new relationship.",
     ],
     relatedTerms: [
       "Dual Control Model of Sexual Response",
@@ -8340,6 +8483,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    sources: [KINSEY, SIS_SES_2002, SESII_W_2006, SESII_WM_2010, REVIEW_2023],
   },
   {
     id: 230,
@@ -8387,11 +8531,11 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "The part of the Dual Control Model describing the mechanisms that reduce sexual arousal when the brain detects risk, discomfort, or lack of safety.",
     extendedNotes:
-      "SIS reflects “erotic brakes,” such as worry about performance, fear of judgment, feeling unsafe, or practical concerns (privacy, time, stress). Inhibition can be protective, and high inhibition does not mean low attraction. Identifying specific brakes helps partners design contexts that support comfort and consent.",
+      "This is the brake in the Dual Control Model, which John Bancroft and Erick Janssen developed at the Kinsey Institute in the late 1990s. In men, their questionnaire (the SIS/SES) found two kinds of brake: one tied to fear of performance failure, and one that may come from outside threats, such as trouble in the relationship. Inhibition is normal, and it can protect you when something is risky or feels wrong. A very sensitive brake can make arousal harder to reach, also with someone you’re attracted to. The SESII-W (2006) measures inhibition in women, and the SESII-W/M (2010) in women and men. Once you know what presses your brake, such as stress, noise or feeling rushed, you can change some of it together.",
     examples: [
       "A person loses arousal when they feel rushed or overheard",
       "Stress about body image makes it hard to stay present",
-      "Conflict earlier in the day makes touch feel less welcome.",
+      "Conflict earlier in the day makes touch feel less welcome",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "General",
@@ -8399,13 +8543,13 @@ export const glossaryTerms: GlossaryTerm[] = [
       "If you have a strong SIS, you don’t love your partner",
       "Inhibition is purely psychological and can be “willed away”",
       "SIS is always bad and should be removed",
-      "Arousal problems are only about attraction, not brakes.",
+      "Arousal problems are only about attraction, not brakes",
     ],
     reality: [
-      "More accurately, Sexual Inhibition System (SIS) refers to the part of the Dual Control Model describing the mechanisms that reduce sexual arousal when the brain detects risk, discomfort, or lack of, and if you have a strong sis, you don’t love your partner doesn’t follow from that.",
-      "Sexual Inhibition System (SIS) is about the part of the Dual Control Model describing the mechanisms that reduce sexual arousal when the brain detects risk, discomfort, or lack of, and it doesn’t imply that inhibition is purely psychological and can be “willed away”.",
-      "SIS isn’t automatically always bad and should be removed, and Sexual Inhibition System (SIS) is about the part of the Dual Control Model describing the mechanisms that reduce sexual arousal when the brain detects risk, discomfort, or lack of.",
-      "Sexual Inhibition System (SIS) describes the part of the Dual Control Model describing the mechanisms that reduce sexual arousal when the brain detects risk, discomfort, or lack of, so it doesn’t mean that arousal problems are only about attraction, not brakes.",
+      "A sensitive brake isn’t about love. Arousal slows down fast when something feels off, even with someone you love.",
+      "The model describes inhibition as something your brain does, so you can’t simply decide it away. Worry about how you perform is one of the things that can press the brake.",
+      "It can protect you from risk and from sex you don’t want. Researchers see normal levels of inhibition as useful.",
+      "You can be attracted to someone and still have the brake on. A 2023 review found that inhibition plays a part in sexual problems, often together with excitation.",
     ],
     relatedTerms: [
       "Dual Control Model of Sexual Response",
@@ -8422,6 +8566,7 @@ export const glossaryTerms: GlossaryTerm[] = [
       "desire-arousal",
       "framework-model",
     ],
+    sources: [KINSEY, BANCROFT_2000, SESII_W_2006, REVIEW_2009, SESII_WM_2010, REVIEW_2023],
   },
   {
     id: 232,
@@ -9200,27 +9345,28 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Pattern & Dynamic",
     category: "sensitive",
     definition:
-      "A pattern of desire that arises on its own, without needing external stimulation or emotional buildup.",
+      "Spontaneous desire is wanting sex out of the blue, before any touch or close moment. It’s one normal way for desire to work, and not the only one.",
     extendedNotes:
-      "Spontaneous desire arises seemingly without external prompting and is only one of several normal desire patterns. It should not be treated as the default or most valid form of sexual interest.",
+      "Films mostly show this kind of desire: two people suddenly want each other, and the rest follows. Some people feel it often, others rarely. Desire also comes and goes in the same person, as a 2018 review of 64 articles on long-term couples points out. Rarely feeling it out of the blue doesn’t mean something is wrong, because desire can also come once you’re close or touching, which is called responsive desire. A 2020 statement by the European Society for Sexual Medicine calls it a myth that desire has to be spontaneous, and suggests helping couples question it.",
     examples: [
       "Feeling a sudden interest in sex without a specific trigger",
-      "noticing desire appear independently of touch or emotional context.",
+      "Noticing desire appear independently of touch or emotional context",
     ],
     domain: "Desire & Arousal",
     sensitivityLevel: "Sensitive",
     misinterpretations: [
       "Spontaneous desire is the “normal” or ideal form of desire",
-      "lack of spontaneous desire means low libido",
-      "desire should always appear this way.",
+      "Lack of spontaneous desire means low libido",
+      "Desire should always appear this way",
     ],
     reality: [
-      "More accurately, Spontaneous Desire refers to a pattern of desire that arises on its own, without needing external stimulation or emotional buildup, and spontaneous desire is the “normal” or ideal form of desire doesn’t follow from that.",
-      "Spontaneous Desire isn’t defined by low libido, and it’s about a pattern of desire that arises on its own, without needing external stimulation or emotional buildup.",
-      "Spontaneous Desire won’t look the same every time, and it often depends on conditions like safety and stress.",
+      "It’s one normal form. Desire that comes later, once you’re close or touching, is just as real.",
+      "Someone can rarely want sex out of the blue and still enjoy it. Their desire may simply come later.",
+      "Desire comes and goes, and it can show up in different ways for the same person.",
     ],
-    relatedTerms: ["Desire", "Responsive Desire", "Libido", "Arousal"],
+    relatedTerms: ["Responsive Desire", "Desire", "Desire Discrepancy", "Libido", "Arousal"],
     tags: ["sexuality", "desire-patterns", "variability", "desire-arousal", "pattern-dynamic"],
+    sources: [DESIRE_REVIEW_2018, ESSM_2020],
   },
   {
     id: 253,
