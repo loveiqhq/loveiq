@@ -18,6 +18,8 @@ async function engineZip(): Promise<Uint8Array> {
   zip.file("__MACOSX/engine/._engine.py", "binary junk");
   zip.file(".env", "API_KEY=never-index-this");
   zip.file("config/secrets.json", '{"token": "never-index-this"}');
+  zip.file("deploy/key.json", '{"type": "service_account", "private_key_id": "never-index-this"}');
+  zip.file("dump.sql", "INSERT INTO users VALUES ('never-index-this');");
   return zip.generateAsync({ type: "uint8array" });
 }
 
@@ -33,11 +35,20 @@ describe("zipText: the text files inside a Drive zip", () => {
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 
-  it("leaves out images, macOS metadata, hidden files and anything named like a secret", async () => {
+  it("leaves out images, SQL dumps, macOS metadata, hidden files and anything that is or holds a secret", async () => {
     const text = await zipText(await engineZip());
     expect(text).not.toContain("cover.png");
     expect(text).not.toContain("__MACOSX");
     expect(text).not.toContain("never-index-this");
+  });
+
+  it("refuses an entry that says it unpacks to more than 2 MB, before unpacking it", async () => {
+    const zip = new JSZip();
+    zip.file("notes.md", "kept");
+    zip.file("big.txt", "x".repeat(3 * 1024 * 1024));
+    const text = await zipText(await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }));
+    expect(text).toContain("## notes.md\nkept");
+    expect(text).not.toContain("big.txt");
   });
 
   it("an empty file is a dud, not an error", async () => {

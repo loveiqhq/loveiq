@@ -291,7 +291,7 @@ const PLAIN_MIMES = new Set([
 ]);
 
 /**
- * ZIP ARCHIVES, read for the text files inside.
+ * ZIP ARCHIVES, read for the text files inside (`zipText`).
  *
  * Handover packages arrive zipped: the Libido Blueprint's "Engine · Final" (the reference
  * engine, its test profiles and every expected report as JSON) sat in the shared final folder
@@ -897,30 +897,46 @@ async function docText(token: string, fileId: string, mimeType?: string): Promis
   return clean(await res.text());
 }
 
-/** Files inside a zip worth reading: code, data and notes. Everything else (images, binaries) is skipped. */
-const ZIP_TEXT_NAME = /\.(py|json|md|txt|csv|tsv|html?|js|mjs|ya?ml|sql)$/i;
+/** Files inside a zip worth reading: code, data and notes. Everything else (images, binaries, SQL dumps) is skipped. */
+const ZIP_TEXT_NAME = /\.(py|json|md|txt|csv|tsv|html?|js|mjs|ya?ml)$/i;
 /** Never read from an archive: hidden files, macOS metadata, and anything named like a secret. */
 const ZIP_SKIP_NAME = /(^|\/)(\.|__MACOSX\/)|secret|credential|token|password|\.env/i;
+/** Content that is a key, whatever the file is called: such a file is left out whole. */
+const SECRET_IN_TEXT =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bxox[abposr]-[0-9A-Za-z-]{10,}|\b(sk|rk)_(live|test)_[0-9A-Za-z]{16,}|\bsk-ant-[0-9A-Za-z_-]{20,}|"type"\s*:\s*"service_account"/;
+/** A zip bigger than this is not a handover package; it is not downloaded into memory twice over. */
+const ZIP_MAX_BYTES = 20 * 1024 * 1024;
+/** At most this many files are read from one archive, and none whose declared size is bigger. */
+const ZIP_MAX_FILES = 400;
+const ZIP_MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 /**
  * The text files inside a zip, each under its own path (`## engine/engine.py`), in path order and
- * capped like a pdf. An empty or unreadable archive yields "" and lands with the other duds.
+ * capped like a pdf. An empty, oversized or unreadable archive yields "" and lands with the other duds.
+ *
+ * Sizes are checked from the archive's own directory before anything is unpacked, so a small zip
+ * that inflates to gigabytes (a zip bomb) is refused rather than read.
  */
 export async function zipText(bytes: Uint8Array): Promise<string> {
-  if (bytes.byteLength === 0) return "";
+  if (bytes.byteLength === 0 || bytes.byteLength > ZIP_MAX_BYTES) return "";
   // `jszip` already ships with `mammoth` (the .docx reader above); it is named in package.json so
   // this does not depend on mammoth keeping it.
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(bytes);
+  /** The size an entry says it unpacks to, from the zip's central directory (jszip keeps it here). */
+  const declared = (f: unknown): number =>
+    (f as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? Infinity;
   const files = Object.values(zip.files)
     .filter((f) => !f.dir && ZIP_TEXT_NAME.test(f.name) && !ZIP_SKIP_NAME.test(f.name))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .filter((f) => declared(f) <= ZIP_MAX_FILE_BYTES)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, ZIP_MAX_FILES);
   const parts: string[] = [];
   let size = 0;
   for (const f of files) {
     if (size > PDF_TEXT_LIMIT) break;
     const text = clean(await f.async("string"));
-    if (!text.trim()) continue;
+    if (!text.trim() || SECRET_IN_TEXT.test(text)) continue;
     parts.push(`## ${f.name}\n${text}`);
     size += text.length;
   }

@@ -64,9 +64,7 @@ import {
 // 2026-09-23). `expert-talks` carries Survey 2.0 readers' names and whole phone numbers
 // (2026-11-26; the bot isn't a member, this keeps it so). `purgeDenylistedChannels` removes
 // what is already stored on the next run.
-// `brain-breaks` is memes and jokes, "No work talk here" (2026-12-17), and the ingest now joins
-// public channels by itself, so it has to say no to this one.
-const NEVER_INDEX = new Set(["email-inbox", "hr", "expert-talks", "brain-breaks"]);
+const NEVER_INDEX = new Set(["email-inbox", "hr", "expert-talks"]);
 
 /**
  * Remove anything already indexed from a channel that is now on the denylist.
@@ -198,6 +196,10 @@ export interface SlackChannel {
   name?: string;
   is_member?: boolean;
   is_archived?: boolean;
+  /** Shared with another workspace (Slack Connect) or across an org: never named for an invite. */
+  is_shared?: boolean;
+  is_ext_shared?: boolean;
+  is_org_shared?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -212,44 +214,28 @@ export function isIndexedChannel(c: SlackChannel): boolean {
 }
 
 /**
- * Public channels the bot is not in, which it should be: every public channel except the
- * denylist. The app holds `channels:join` and was in all nine when it was installed, but a channel
- * made later was never joined and nothing said so (17 Dec 2026: #new-assessments and #recruiting
- * had never been read). A private channel cannot even be listed until someone invites the bot
- * (#assesment-handover, the same day), so only public ones can be found here.
+ * Public channels the bot is not in, as `#name`: invisible to this ingest, and nothing else said so
+ * (17 Dec 2026: #new-assessments and #recruiting had never been read). Named in each run's log so
+ * someone can invite the bot. Membership stays the boundary: the ingest never joins by itself,
+ * which would override a deliberate removal. Channels shared with other workspaces are left out of
+ * the list too, as are the denylist and archived channels. A private channel cannot be listed at
+ * all until someone invites the bot (#assesment-handover, the same day).
  */
-export function unjoinedPublicChannels(listed: readonly SlackChannel[]): SlackChannel[] {
-  return listed.filter(
-    (c) =>
-      !c.is_member &&
-      !c.is_private &&
-      !c.is_mpim &&
-      !c.is_archived &&
-      Boolean(c.id && c.name) &&
-      !NEVER_INDEX.has(c.name as string)
-  );
-}
-
-/** Joins one public channel (`channels:join`). False when Slack refuses; the run carries on. */
-async function joinChannel(token: string, channel: string): Promise<boolean> {
-  try {
-    const res = await fetchWithTimeout(`${API}/conversations.join`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ channel }).toString(),
-      timeoutMs: TIMEOUT_MS,
-    });
-    const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-    if (json?.ok) return true;
-    logger.warn({ channel, error: json?.error }, "brain-ingest slack: could not join a channel");
-    return false;
-  } catch (err) {
-    logger.warn({ err, channel }, "brain-ingest slack: could not join a channel");
-    return false;
-  }
+export function unjoinedPublicChannels(listed: readonly SlackChannel[]): string[] {
+  return listed
+    .filter(
+      (c) =>
+        !c.is_member &&
+        !c.is_private &&
+        !c.is_mpim &&
+        !c.is_archived &&
+        !c.is_shared &&
+        !c.is_ext_shared &&
+        !c.is_org_shared &&
+        Boolean(c.id && c.name) &&
+        !NEVER_INDEX.has(c.name as string)
+    )
+    .map((c) => `#${c.name}`);
 }
 
 export async function slackGet(
@@ -687,20 +673,11 @@ export async function ingestSlack(
   // survive in the corpus just because the denylist arrived after it did.
   await purgeDenylistedChannels();
 
-  // Every public channel outside the denylist is read, including ones made since the app was
-  // installed: join them first. Taking the bot out of a channel is undone here on the next run;
-  // the denylist is how a channel stays out.
   const unjoined = unjoinedPublicChannels(listed);
-  const notJoined: string[] = [];
-  for (const c of unjoined) {
-    if (isOutOfTime()) break;
-    if (await joinChannel(token, c.id as string)) c.is_member = true;
-    else notJoined.push(`#${c.name}`);
-  }
   if (unjoined.length) {
-    logger.info(
-      { joined: unjoined.filter((c) => c.is_member).map((c) => `#${c.name}`), notJoined },
-      "brain-ingest slack: joined public channels it was not in"
+    logger.warn(
+      { channels: unjoined },
+      "brain-ingest slack: public channels the bot is not in, so not indexed; /invite @LoveIQ Brain to read one"
     );
   }
 

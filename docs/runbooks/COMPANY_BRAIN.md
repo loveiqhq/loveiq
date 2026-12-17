@@ -1052,13 +1052,13 @@ Enabled 2026-08-28. The **LoveIQ Brain** app holds
 channels:read, channels:join, users:read` and is a member of all 9 public channels.
 
 Public channels made after that were never joined, and nothing said so: on 2026-12-17
-`#new-assessments` and `#recruiting` had never been read. Since then each run joins every
-public channel it is not in, except the denylist (`NEVER_INDEX` in `ingest/slack.ts`:
-`#email-inbox`, `#hr`, `#expert-talks`, `#brain-breaks`). Taking the bot out of a public
-channel is undone on the next run, so keep a channel out by adding it to the denylist. A
-**private** channel cannot even be seen until someone invites the bot: `/invite @LoveIQ Brain`
-once, in the channel (the private handover channel for new assessments was invited on
-2026-12-17, after it was missed the same way).
+`#new-assessments` and `#recruiting` had never been read. Since then each run names, in its
+log, every public channel the bot is not in (leaving out the denylist, `NEVER_INDEX` in
+`ingest/slack.ts`, and channels shared with other workspaces). It never joins by itself:
+membership stays the boundary, and joining would undo a deliberate removal. To have one read,
+`/invite @LoveIQ Brain` in it. A **private** channel cannot even be listed until someone
+invites the bot (the private handover channel for new assessments was invited on 2026-12-17,
+after it was missed the same way).
 
 Reads use `SLACK_BRAIN_BOT_TOKEN` first and fall back to `SLACK_BOT_TOKEN`,
 deliberately: adding read scopes to the main bot would force a reinstall of the app
@@ -1762,9 +1762,11 @@ CSV), plain-text formats **download** with `alt=media`, and `.docx` downloads th
 goes through `mammoth`, which was already a dependency.
 
 Since 2026-12-17 code files (`.py`, `.js`) download as plain text too, and a `.zip` is read
-for the text files inside it (code, JSON, Markdown, CSV, HTML, YAML, SQL), each under its
-own path and capped like a PDF; hidden files, macOS metadata and anything named like a
-secret stay out. Handover packages arrive zipped: Sanjin's "Engine · Final" for the Libido
+for the text files inside it (code, JSON, Markdown, CSV, HTML, YAML), each under its own path
+and capped like a PDF. Hidden files, macOS metadata, SQL dumps, anything named like a secret
+and any file holding a key (a private key, an AWS, Slack, Stripe or Anthropic key, a service
+account) stay out. A zip over 20 MB, files past the first 400 and any file that declares more
+than 2 MB unpacked are refused before unpacking, so a zip bomb is never inflated. Handover packages arrive zipped: Sanjin's "Engine · Final" for the Libido
 Blueprint (the reference engine, its test profiles and every expected report) sat in the
 shared final folder unread while the four documents next to it were indexed.
 
