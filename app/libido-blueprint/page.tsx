@@ -1,5 +1,5 @@
 /**
- * /libido-blueprint — the Libido Blueprint survey (Desire Blueprint on the board). Off (404) unless
+ * /libido-blueprint — the Libido Blueprint survey (Desire Blueprint until 15 Dec 2026). Off (404) unless
  * LIBIDO_BLUEPRINT_ENABLED is "true": staging only until launch. The licensed wording comes from the
  * database (libido_blueprint_text), never from this public repo.
  */
@@ -13,7 +13,7 @@ import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprint
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Desire Blueprint | LoveIQ",
+  title: "Libido Blueprint | Applied Psychometrics",
   robots: { index: false, follow: false },
 };
 

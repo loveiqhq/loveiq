@@ -1,17 +1,22 @@
 "use client";
 
 /**
- * The Libido Blueprint survey: intro with consent, every question in the spec's order with its
- * show/skip rules, then the result. Answers stay in the browser until the end; the server scores them.
+ * The Libido Blueprint survey (Survey Spec v1.4, 16 Dec 2026): intro, the consent screen, every
+ * question in the spec's order with its show/skip rules, guide line, "Why we ask this" and "What the
+ * answers mean", the two AI questions with Mira's one follow-up each, the short screens, then the
+ * result. Answers stay in the browser until the end; the server scores them.
  *
  * The question screens wear the main survey's design, built from its own parts in features/survey:
  * the card, answer buttons, ring scale, progress and the Previous / Next footer (LoveIQ Sync,
- * 4 Dec 2026: keep the existing button design for the new survey for now).
+ * 4 Dec 2026: keep the existing button design for the new survey for now). Still to come, waiting
+ * for Mark: the closing questions and the details screen.
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { SurveyQuestion } from "@/data/survey-data";
 import { track } from "@features/analytics/client";
+import ConsentScreen, { ConsentLink } from "@features/survey/ui/ConsentScreen";
+import { GuidanceRow } from "@features/survey/ui/GuidancePanel";
 import SurveyControls from "@features/survey/ui/SurveyControls";
 import SurveyNav from "@features/survey/ui/SurveyNav";
 import SurveyProgress from "@features/survey/ui/SurveyProgress";
@@ -22,39 +27,60 @@ import QuestionHeading from "@features/survey/ui/questions/QuestionHeading";
 import ScaleQuestion from "@features/survey/ui/questions/ScaleQuestion";
 import { getCsrfToken } from "@shared/http/csrf-client";
 
-import { isShown, pruneHidden, toggleC6, type Answers, type Item, type Part } from "../logic/items";
+import {
+  FOLLOW_UP_QUESTION,
+  TEXT_MAX,
+  WHY,
+  hasPartner,
+  isShown,
+  pruneHidden,
+  toggleC6,
+  type Answers,
+  type Item,
+  type Part,
+} from "../logic/items";
 import type { LibidoResult } from "../logic/score";
+import { ExpertSheet, ResearchSheet, SHEET_AFTER, type LibidoSheetId } from "./LibidoSheets";
 import Results from "./Results";
 
 const PART_LABEL: Record<Part, string> = {
   intake: "About you",
   sesii: "Part 1 of 6 · Turning on and off",
   sdi2: "Part 2 of 6 · Your desire",
+  ai1: "In your words",
   desire: "Part 3 of 6 · About your desire",
   body: "Part 4 of 6 · Body and feelings",
   lately: "Part 5 of 6 · How you’ve been lately",
   relationship: "Part 6 of 6 · Your relationship",
+  ai2: "In your words",
 };
 
 /** The spec writes our own answer labels in lower case ("woman", "medication"); the screen shows sentence case. */
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** "About 10 minutes" on the intro: the footer's time left counts down from it. */
-const MINUTES = 10;
+/** "About 8 seconds a screen" (Flow, Screen behaviour, 16 Dec 2026): minutes left = screens left × 8 s. */
+const SECONDS_PER_SCREEN = 8;
 const NEXT_HINT_ID = "lb-next-hint";
 const ANSWER_TYPE = {
   single: "single",
   multi: "multiple",
   number: "open",
   scale: "scale",
+  text: "open",
 } as const;
 
-type Screen = { kind: "part"; part: "sesii" | "sdi2" } | { kind: "item"; item: Item };
-type Stage = "intro" | "survey" | "adults" | "sending" | "error" | "done";
+type AiItem = "AI.1" | "AI.2";
+type Screen =
+  | { kind: "part"; part: "sesii" | "sdi2" }
+  | { kind: "item"; item: Item }
+  /** Mira asked nothing (an answer about self-harm, abuse or feeling unsafe): her support words. */
+  | { kind: "note"; source: AiItem; text: string };
+type Stage = "intro" | "consent" | "survey" | "adults" | "sending" | "error" | "done";
 type OnAnswer = (value: Answers[string] | undefined, advance?: boolean) => void;
+type Notes = Partial<Record<AiItem, string>>;
 
-/** The screens for these answers: every shown question, with the two instruments' instructions first. */
-function screensFor(items: readonly Item[], a: Answers): Screen[] {
+/** The screens for these answers: every shown question, the two instruments' instructions first. */
+function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] {
   const out: Screen[] = [];
   let prev: Part | null = null;
   for (const item of items) {
@@ -64,34 +90,93 @@ function screensFor(items: readonly Item[], a: Answers): Screen[] {
     }
     prev = item.part;
     out.push({ kind: "item", item });
+    const note = notes[item.id as AiItem];
+    if (note && a[item.id] !== undefined)
+      out.push({ kind: "note", source: item.id as AiItem, text: note });
   }
   return out;
 }
 
-/** An item in the main survey's question shape, for its heading and scale. */
-function asQuestion(item: Item): SurveyQuestion {
+/** Mira's two sentences: the warm one, then her question (the beta shows them apart). */
+export function splitMira(text: string): { empathy: string; ask: string } {
+  const m = /^([\s\S]*[.!])\s+([^.!?]*\?)$/.exec(text.trim());
+  return m ? { empathy: m[1]!, ask: m[2]! } : { empathy: "", ask: text.trim() };
+}
+
+/** Mira's follow-up item (AI.1.M) to the AI question it follows (AI.1), and back. */
+const sourceOf = (item: Item): AiItem | null =>
+  item.id === "AI.1.M" ? "AI.1" : item.id === "AI.2.M" ? "AI.2" : null;
+
+/** An item in the main survey's question shape, for its heading, guide lines and scale. */
+function asQuestion(item: Item, a: Answers): SurveyQuestion {
+  const source = sourceOf(item);
+  const asked = source ? String(a[FOLLOW_UP_QUESTION[source]!] ?? "") : "";
   return {
     qId: item.id,
     cId: 0,
     chapter: PART_LABEL[item.part],
-    question: item.text ?? "",
+    question: source ? splitMira(asked).ask : (item.text ?? ""),
     answerType: ANSWER_TYPE[item.type],
     options: [],
     required: item.required,
-    guide: "",
+    guide: item.guide ?? "",
     supportAndGuidance: "",
+    formatGuidance: item.format,
+    howAnswerIsUsed: WHY[item.part] ?? "",
     ...(item.scale && {
       scaleLabels: { low: item.scale.minLabel ?? "", high: item.scale.maxLabel ?? "" },
     }),
   };
 }
 
+/** "What the answers mean": each answer with its explanation, our own questions only. */
+function meanings(item: Item): string {
+  const explain = item.explain;
+  if (!explain) return "";
+  if (item.scale) {
+    const { min, max, minLabel, maxLabel } = item.scale;
+    return Array.from({ length: max - min + 1 }, (_, i) => {
+      const v = min + i;
+      const end = v === min ? minLabel : v === max ? maxLabel : undefined;
+      return `${end ? `${v} = ${end}` : v} · ${explain[String(v)] ?? ""}`;
+    }).join("\n");
+  }
+  return (item.options ?? [])
+    .filter((o) => explain[String(o.value)])
+    .map((o) => `${sentence(o.label ?? String(o.value))} · ${explain[String(o.value)]}`)
+    .join("\n");
+}
+
+/** Mira's follow-up for one AI answer, or null: the survey then simply moves on. */
+async function askMira(
+  item: AiItem,
+  answer: string,
+  partner: boolean
+): Promise<{ kind: "question" | "support"; text: string } | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12_000);
+  try {
+    const res = await fetch("/api/libido-blueprint/follow-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() },
+      body: JSON.stringify({ item, answer, hasPartner: partner }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      followUp?: { kind: "question" | "support"; text: string } | null;
+    };
+    return body.followUp ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The main survey's orange button (its intro's Continue). */
 const cta =
   "inline-flex h-[54px] items-center justify-center gap-3 self-start rounded-full bg-[#fe6839] px-8 text-[16px] font-bold uppercase tracking-[0.1em] text-white shadow-[0_15px_22px_rgba(254,104,57,0.2),0_6px_9px_rgba(254,104,57,0.2)] transition hover:-translate-y-[2px] hover:shadow-[0_18px_28px_rgba(254,104,57,0.28),0_8px_12px_rgba(254,104,57,0.24)] focus-visible-ring disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none sm:h-[60px] sm:gap-4 sm:px-9 sm:text-[18px]";
-const box =
-  "mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded border-ap-field accent-[rgb(var(--ap-purple))]";
-const link = "underline underline-offset-2 hover:text-ap-ink";
 
 const ArrowRight = () => (
   <svg
@@ -133,11 +218,18 @@ export default function LibidoBlueprintSurvey({
   intros: { sesii: string; sdi2: string };
 }) {
   const [stage, setStage] = useState<Stage>("intro");
-  const [ticks, setTicks] = useState({ data: false, terms: false });
+  /** When "I agree" was pressed: stored with the answers (L14). */
+  const [consentAt, setConsentAt] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
+  /** Mira's support words, by the AI question they answer, when she asked nothing. */
+  const [notes, setNotes] = useState<Notes>({});
   const [pos, setPos] = useState(0);
   /** Next was tapped on a required question left empty: the footer says what is missing. */
   const [blocked, setBlocked] = useState(false);
+  /** Waiting for Mira's follow-up after an AI answer. */
+  const [asking, setAsking] = useState(false);
+  const [sheet, setSheet] = useState<LibidoSheetId | null>(null);
+  const seenSheets = useRef(new Set<LibidoSheetId>());
   const [result, setResult] = useState<LibidoResult | null>(null);
   const { autoAdvance, toggleAutoAdvance } = useAutoAdvance();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -145,10 +237,12 @@ export default function LibidoBlueprintSurvey({
   const cardRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const footRef = useRef<HTMLDivElement>(null);
-  const screens = useMemo(() => screensFor(items, answers), [items, answers]);
+  const screens = useMemo(() => screensFor(items, answers, notes), [items, answers, notes]);
   const screen = screens[pos];
+  // The count is the questions this person will see, worked out from their answers (Flow).
   const total = screens.filter((s) => s.kind === "item").length;
   const done = screens.slice(0, pos).filter((s) => s.kind === "item").length;
+  const minutes = Math.max(1, Math.round(((total - done) * SECONDS_PER_SCREEN) / 60));
 
   // Placed as the main survey places its card: from 640px the card sits a little above the middle
   // of the window, on a phone the question a little above the middle of the room over the buttons.
@@ -206,7 +300,7 @@ export default function LibidoBlueprintSurvey({
       const res = await fetch("/api/libido-blueprint", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() },
-        body: JSON.stringify({ answers: a, consent: true }),
+        body: JSON.stringify({ answers: a, consent: true, consentAt }),
       });
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as { result: LibidoResult };
@@ -219,11 +313,15 @@ export default function LibidoBlueprintSurvey({
     }
   }
 
-  /** Next: a required question needs its answer, under 18 ends here, the last screen sends. */
-  function goNext(a: Answers) {
+  /**
+   * Next: a required question needs its answer, under 18 ends here, an AI answer asks Mira for her
+   * follow-up first, a short screen may open over the next question, and the last screen sends.
+   */
+  async function goNext(a: Answers) {
     stopTimer();
-    const after = screensFor(items, a);
-    const cur = after[pos];
+    if (asking) return;
+    let cur = screensFor(items, a, notes)[pos];
+    let nextNotes = notes;
     if (cur?.kind === "item") {
       const v = a[cur.item.id];
       if (v === undefined && cur.item.required) {
@@ -232,14 +330,38 @@ export default function LibidoBlueprintSurvey({
       }
       if (cur.item.id === "INT.A" && typeof v === "number" && v < 18) {
         setAnswers({});
+        setNotes({});
         setPos(0);
         setStage("adults");
         return;
       }
       if (v !== undefined)
         track("libido_blueprint_answer", { item: cur.item.id, part: cur.item.part });
+      const asked = FOLLOW_UP_QUESTION[cur.item.id];
+      const source = cur.item.id as AiItem;
+      if (asked && typeof v === "string" && v.trim() && !a[asked] && !notes[source]) {
+        setAsking(true);
+        const got = await askMira(source, v, hasPartner(a));
+        setAsking(false);
+        if (got?.kind === "question") {
+          a = { ...a, [asked]: got.text };
+          setAnswers(a);
+        } else if (got?.kind === "support") {
+          nextNotes = { ...notes, [source]: got.text };
+          setNotes(nextNotes);
+        }
+        track("libido_blueprint_follow_up", { item: source, outcome: got?.kind ?? "none" });
+      }
+      const opens = SHEET_AFTER[cur.item.id];
+      if (opens && !seenSheets.current.has(opens)) {
+        seenSheets.current.add(opens);
+        setSheet(opens);
+        track("libido_blueprint_sheet", { sheet: opens, action: "open" });
+      }
     }
+    cur = undefined;
     setBlocked(false);
+    const after = screensFor(items, a, nextNotes);
     if (pos + 1 < after.length) setPos(pos + 1);
     else void submit(a);
   }
@@ -252,28 +374,83 @@ export default function LibidoBlueprintSurvey({
   }
 
   /**
-   * Records an answer, or clears it (L11 then drops the answers it hides). With Auto-advance on, a
-   * single choice or a scale point moves on 350 ms later, as in the main survey.
+   * The answers with one changed or cleared (L11 then drops what it hides). A changed AI answer
+   * drops Mira's follow-up to it, so she asks again about what was actually written.
    */
-  function setAnswer(item: Item, value: Answers[string] | undefined, advance = false) {
-    stopTimer();
+  function withAnswer(item: Item, value: Answers[string] | undefined): Answers {
     const next = { ...answers };
     if (value === undefined) delete next[item.id];
     else next[item.id] = value;
-    const pruned = pruneHidden(next);
+    const asked = FOLLOW_UP_QUESTION[item.id];
+    if (asked && value !== answers[item.id]) {
+      delete next[asked];
+      delete next[`${item.id}.M`];
+      if (notes[item.id as AiItem]) {
+        const rest = { ...notes };
+        delete rest[item.id as AiItem];
+        setNotes(rest);
+      }
+    }
+    return pruneHidden(next);
+  }
+
+  /** Records an answer. With Auto-advance on, a single choice or a scale point moves on 350 ms later. */
+  function setAnswer(item: Item, value: Answers[string] | undefined, advance = false) {
+    stopTimer();
+    const pruned = withAnswer(item, value);
     setAnswers(pruned);
     setBlocked(false);
-    if (advance && autoAdvance) timer.current = setTimeout(() => goNext(pruned), 350);
+    if (advance && autoAdvance) timer.current = setTimeout(() => void goNext(pruned), 350);
+  }
+
+  /** "Skip this question" on an AI question: nothing is kept, and Mira asks nothing. */
+  function skip(item: Item) {
+    const pruned = withAnswer(item, undefined);
+    setAnswers(pruned);
+    track("libido_blueprint_skip", { item: item.id });
+    void goNext(pruned);
+  }
+
+  function closeSheet(id: LibidoSheetId, via: string) {
+    setSheet(null);
+    track("libido_blueprint_sheet", { sheet: id, action: "close", via });
   }
 
   if (stage === "done" && result) return <Results result={result} />;
+
+  if (stage === "consent")
+    return (
+      <ConsentScreen
+        survey2
+        dataConsent={
+          <>
+            I agree that Applied Psychometrics processes my answers, including answers about my sex
+            life, to create my report. I can withdraw my consent at any time.{" "}
+            <ConsentLink href="/privacy-policy" nowrap>
+              Privacy Policy
+            </ConsentLink>
+          </>
+        }
+        onView={() => track("libido_blueprint_consent_view")}
+        onAgree={() => {
+          setConsentAt(new Date().toISOString());
+          setStage("survey");
+          setPos(0);
+          track("libido_blueprint_start");
+        }}
+        onReturn={() => setStage("intro")}
+      />
+    );
 
   if (stage === "survey" && screen) {
     const item = screen.kind === "item" ? screen.item : null;
     const value = item ? answers[item.id] : undefined;
     const hasAnswer = value !== undefined;
     const showHint = blocked && !hasAnswer;
-    const label = screen.kind === "part" ? PART_LABEL[screen.part] : "";
+    const label =
+      screen.kind === "part" ? PART_LABEL[screen.part] : screen.kind === "note" ? "Mira" : "";
+    const spoken = item ? asQuestion(item, answers).question : label;
+    const meaning = item ? meanings(item) : "";
     return (
       <Page>
         {/* The main survey's question screen (SurveyEngine): on a phone the card is the screen,
@@ -288,7 +465,7 @@ export default function LibidoBlueprintSurvey({
             className="relative flex flex-1 flex-col bg-white sm:rounded-[22px] sm:border sm:border-[rgba(22,16,33,0.09)]"
           >
             <p className="sr-only" aria-live="polite">
-              {item ? `Question ${done + 1} of ${total}: ${item.text}` : label}
+              {item ? `Question ${done + 1} of ${total}: ${spoken}` : label}
             </p>
             <div className="px-[18.4px] pt-3 sm:px-[35px] sm:pt-[22px]">
               <SurveyControls autoAdvance={autoAdvance} onToggleAutoAdvance={toggleAutoAdvance} />
@@ -299,12 +476,46 @@ export default function LibidoBlueprintSurvey({
               className="ph-no-capture flex flex-1 flex-col gap-5 px-[18.4px] pb-3 pt-[22.4px] motion-safe:animate-[survey-fade-up_0.4s_cubic-bezier(0.16,1,0.3,1)_backwards] sm:px-[35px] sm:pt-[33px]"
             >
               {screen.kind === "item" ? (
-                <Question
-                  item={screen.item}
-                  value={value}
-                  onAnswer={(v, advance) => setAnswer(screen.item, v, advance)}
-                  onEnter={() => goNext(answers)}
-                />
+                <>
+                  <Question
+                    item={screen.item}
+                    answers={answers}
+                    value={value}
+                    onAnswer={(v, advance) => setAnswer(screen.item, v, advance)}
+                    onEnter={() => void goNext(answers)}
+                    onSkip={() => skip(screen.item)}
+                  />
+                  {WHY[screen.item.part] && (
+                    <GuidanceRow
+                      label="Why we ask this"
+                      text={WHY[screen.item.part]!}
+                      questionId={screen.item.id}
+                      onToggle={(expanded) =>
+                        track("libido_blueprint_guidance", {
+                          item: screen.item.id,
+                          section: "why",
+                          expanded,
+                        })
+                      }
+                    />
+                  )}
+                  {meaning && (
+                    <GuidanceRow
+                      label="What the answers mean"
+                      text={meaning}
+                      questionId={screen.item.id}
+                      onToggle={(expanded) =>
+                        track("libido_blueprint_guidance", {
+                          item: screen.item.id,
+                          section: "meanings",
+                          expanded,
+                        })
+                      }
+                    />
+                  )}
+                </>
+              ) : screen.kind === "note" ? (
+                <MiraNote text={screen.text} />
               ) : (
                 <PartIntro
                   part={screen.part}
@@ -320,12 +531,14 @@ export default function LibidoBlueprintSurvey({
                 id={NEXT_HINT_ID}
                 aria-live="polite"
                 className={
-                  showHint
+                  showHint || asking
                     ? "flex items-center gap-1.5 px-[18.4px] pt-5 font-sans text-[13px] font-medium text-[#ef4444] sm:px-[35px]"
                     : "sr-only"
                 }
               >
-                {showHint ? (
+                {asking ? (
+                  <span className="text-[#6b5b95]">Mira is reading your answer…</span>
+                ) : showHint ? (
                   <>
                     <AlertCircleIcon />
                     Answer this question to continue.
@@ -333,18 +546,20 @@ export default function LibidoBlueprintSurvey({
                 ) : null}
               </p>
               <SurveyNav
-                canGoBack
-                canGoNext={!item || hasAnswer || !item.required}
+                canGoBack={!asking}
+                canGoNext={!asking && (!item || hasAnswer || !item.required)}
                 // Drawn ready on an optional question left empty: Next skips it.
                 hasAnswer={hasAnswer || !item?.required}
                 onPrevious={goPrev}
-                onNext={() => goNext(answers)}
+                onNext={() => void goNext(answers)}
                 nextHintId={NEXT_HINT_ID}
-                progress={<SurveyProgress index={done} total={total} totalMinutes={MINUTES} />}
+                progress={<SurveyProgress index={done} total={total} minutes={minutes} />}
               />
             </div>
           </section>
         </div>
+        <ResearchSheet open={sheet === "research"} onClose={(via) => closeSheet("research", via)} />
+        <ExpertSheet open={sheet === "expert"} onClose={(via) => closeSheet("expert", via)} />
       </Page>
     );
   }
@@ -355,71 +570,27 @@ export default function LibidoBlueprintSurvey({
         {stage === "intro" && (
           <section aria-labelledby="lb-title" className="flex flex-col gap-6">
             <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-ap-plum">
-              LoveIQ · Beta
+              Applied Psychometrics · Beta
             </p>
             <h1
               id="lb-title"
               className="font-serif text-[36px] leading-[1.1] text-ap-ink sm:text-[44px]"
             >
-              Desire Blueprint
+              Libido Blueprint
             </h1>
             <p className="text-[18px] leading-relaxed">
               What turns you on, what turns you off, and how much you want right now.
             </p>
             <ul className="flex flex-col gap-1.5 text-[15px] text-ap-muted">
-              <li>About 70 questions, about 10 minutes</li>
-              <li>No name or email needed</li>
+              <li>About 10 minutes</li>
               <li>For adults 18 and over</li>
             </ul>
-            <div className="flex flex-col gap-3 rounded-[22px] border border-ap-field px-4 py-4 text-[14px] leading-snug sm:px-5">
-              <label className="flex cursor-pointer items-start gap-3">
-                <input
-                  type="checkbox"
-                  checked={ticks.data}
-                  onChange={(e) => setTicks({ ...ticks, data: e.target.checked })}
-                  className={box}
-                />
-                <span>
-                  I’m 18 or older, and I agree that LoveIQ may store my answers about my sex life
-                  and health to show me my results and to improve this test.
-                </span>
-              </label>
-              <label className="flex cursor-pointer items-start gap-3">
-                <input
-                  type="checkbox"
-                  checked={ticks.terms}
-                  onChange={(e) => setTicks({ ...ticks, terms: e.target.checked })}
-                  className={box}
-                />
-                <span>
-                  I accept the{" "}
-                  <a href="/terms-and-conditions" target="_blank" className={link}>
-                    Terms &amp; Conditions
-                  </a>{" "}
-                  and{" "}
-                  <a href="/terms-of-use" target="_blank" className={link}>
-                    Terms of Use
-                  </a>
-                  , and I have read the{" "}
-                  <a href="/privacy-policy" target="_blank" className={link}>
-                    Privacy Policy
-                  </a>{" "}
-                  and the{" "}
-                  <a href="/medical-disclaimer" target="_blank" className={link}>
-                    Medical &amp; Psychological Disclaimer
-                  </a>
-                  .
-                </span>
-              </label>
-            </div>
             <button
               type="button"
               className={cta}
-              disabled={!ticks.data || !ticks.terms}
               onClick={() => {
-                setStage("survey");
-                setPos(0);
-                track("libido_blueprint_start");
+                setStage("consent");
+                window.scrollTo(0, 0);
               }}
             >
               Start
@@ -434,7 +605,7 @@ export default function LibidoBlueprintSurvey({
         {stage === "adults" && (
           <section className="flex flex-col gap-5">
             <h1 className="font-serif text-[30px] text-ap-ink">This one is for adults</h1>
-            <p className="text-[17px]">Desire Blueprint is only for people aged 18 and over.</p>
+            <p className="text-[17px]">This survey is only for people aged 18 and over.</p>
             <button type="button" className={cta} onClick={() => setStage("intro")}>
               Back to start
             </button>
@@ -474,16 +645,49 @@ function PartIntro({ part, text }: { part: "sesii" | "sdi2"; text: string }) {
 
 function Question({
   item,
+  answers,
   value,
   onAnswer,
   onEnter,
+  onSkip,
 }: {
   item: Item;
+  answers: Answers;
   value: Answers[string];
   onAnswer: OnAnswer;
   onEnter: () => void;
+  onSkip: () => void;
 }) {
-  const question = asQuestion(item);
+  const question = asQuestion(item, answers);
+  if (item.type === "text") {
+    const source = sourceOf(item);
+    return (
+      <div className="flex flex-col gap-5">
+        {source ? (
+          <MiraAsks
+            wrote={String(answers[source] ?? "")}
+            text={String(answers[FOLLOW_UP_QUESTION[source]!] ?? "")}
+            format={item.format}
+          />
+        ) : (
+          <QuestionHeading question={question} />
+        )}
+        <TextAnswer
+          label={question.question}
+          value={value}
+          onAnswer={onAnswer}
+          max={item.maxLength}
+        />
+        <button
+          type="button"
+          onClick={onSkip}
+          className="min-h-[44px] self-start font-sans text-[14px] font-semibold text-[#6b5b95] underline underline-offset-[3px] focus-visible-ring"
+        >
+          Skip this question
+        </button>
+      </div>
+    );
+  }
   if (item.type === "scale")
     return (
       <ScaleQuestion
@@ -492,6 +696,8 @@ function Question({
         onChange={(v) => onAnswer(v, true)}
         min={item.scale!.min}
         max={item.scale!.max}
+        uniform={item.scale!.uniform}
+        pointLabels={item.scale!.pointLabels}
       />
     );
   const picked: readonly string[] = Array.isArray(value) ? value : [];
@@ -534,6 +740,113 @@ function Question({
       {item.type === "number" && (
         <NumberField label={item.text ?? ""} value={value} onAnswer={onAnswer} onEnter={onEnter} />
       )}
+    </div>
+  );
+}
+
+/** A free-text answer (the AI questions): up to 500 characters, counted under the box. Empty is no answer. */
+function TextAnswer({
+  label,
+  value,
+  onAnswer,
+  max = TEXT_MAX,
+}: {
+  label: string;
+  value: Answers[string];
+  onAnswer: OnAnswer;
+  max?: number;
+}) {
+  const text = typeof value === "string" ? value : "";
+  return (
+    <div>
+      <textarea
+        aria-label={label}
+        value={text}
+        maxLength={max}
+        placeholder="Type your answer"
+        onChange={(e) => onAnswer(e.target.value.trim() ? e.target.value : undefined)}
+        className="block min-h-[150px] w-full resize-y rounded-[14px] border border-[#e8e8ee] bg-[#f3f4f7] px-4 py-[14px] font-sans text-[16.5px] leading-[26px] text-[#161021] placeholder:text-[#6b6678] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#795fc8]"
+      />
+      <p className="mt-1.5 text-right font-sans text-[12px] tabular-nums text-[#6b6678]">
+        {text.length}/{max}
+      </p>
+    </div>
+  );
+}
+
+/** Mira's name and line, as on the beta's AI follow-up screens. */
+function MiraBadge() {
+  return (
+    <div className="flex items-center gap-3">
+      <div
+        aria-hidden
+        className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-gradient-to-br from-[#fe6839] via-[#bf66d9] to-[#958ef6] p-[2px]"
+      >
+        <span className="flex h-full w-full items-center justify-center rounded-full bg-[#fcf9ff] text-[#3a2a55]">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
+            <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+          </svg>
+        </span>
+      </div>
+      <div className="flex flex-col">
+        <span className="font-sans text-[14px] font-bold leading-5 text-[#161021]">Mira</span>
+        <span className="font-sans text-[12px] leading-4 text-[#6b6678]">
+          Our AI · one follow-up, then back to the survey
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Mira's follow-up: what the person wrote, her warm sentence, then her question (L16). */
+function MiraAsks({ wrote, text, format }: { wrote: string; text: string; format?: string }) {
+  const { empathy, ask } = splitMira(text);
+  return (
+    <div className="flex flex-col">
+      {wrote && (
+        <div className="mb-6 flex flex-col items-end gap-1.5">
+          <span className="font-sans text-[12px] font-semibold leading-4 text-[#6b6678]">
+            You wrote
+          </span>
+          <p className="max-w-[82%] whitespace-pre-line rounded-[18px_18px_4px_18px] bg-[#f5f6f8] px-[14px] py-2.5 font-sans text-[14px] leading-[21px] text-[#3f3a4d]">
+            {wrote}
+          </p>
+        </div>
+      )}
+      <MiraBadge />
+      {empathy && (
+        <p className="mt-[14px] font-serif text-[16px] italic leading-6 text-[#3f3a4d]">
+          {empathy}
+        </p>
+      )}
+      <h2 className="mt-2 break-words font-serif text-[22.4px] font-medium leading-[1.2] text-[#161021] sm:text-[28px]">
+        {ask}
+      </h2>
+      {format && (
+        <p className="mt-2 font-sans text-[13px] font-medium leading-[18.583px] text-[#a78bfa]">
+          {format}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Mira asked nothing: her answer was about self-harm, abuse or feeling unsafe (AI Prompt §10). */
+function MiraNote({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col gap-[14px]" role="note">
+      <MiraBadge />
+      <p className="font-sans text-[16px] leading-[25px] text-[#161021]">{text}</p>
     </div>
   );
 }

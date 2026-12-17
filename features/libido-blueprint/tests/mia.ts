@@ -49,7 +49,6 @@ export const MIA: Answers = {
   "C.11": 4,
   "C.12": 4,
   "C.13": 3,
-  "C.14": 3,
   "D.1": 4,
   C1: "too_low",
   C2: "past_year",

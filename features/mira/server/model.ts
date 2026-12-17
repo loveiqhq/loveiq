@@ -412,6 +412,56 @@ export async function askTitle(words: string): Promise<string | null> {
   }
 }
 
+/**
+ * One short reply with its own model and settings, for callers outside Mira's chat (the Libido
+ * Blueprint's survey follow-ups: AI Prompt · Final §2, claude-sonnet-4-6 at temperature 0.3). API
+ * version 2023-06-01, which still takes a temperature. "" when it isn't switched on, slow, refused
+ * or failing, so the caller moves on. Never logs the prompt or the person's words.
+ */
+export async function askOnce(opts: {
+  model: string;
+  system: string;
+  user: string;
+  maxTokens: number;
+  temperature?: number;
+  timeoutMs: number;
+}): Promise<string> {
+  const key = process.env.MIRA_LLM_KEY;
+  if (!key) return "";
+  try {
+    const res = await fetchWithTimeout(apiUrl(), {
+      method: "POST",
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: opts.model,
+        max_tokens: opts.maxTokens,
+        ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }),
+        system: opts.system,
+        messages: [{ role: "user", content: opts.user }],
+      }),
+      timeoutMs: opts.timeoutMs,
+    });
+    if (!res.ok) return "";
+    const data = (await res.json().catch(() => null)) as {
+      content?: ContentBlock[];
+      usage?: Usage;
+      stop_reason?: string;
+    } | null;
+    if (data?.usage) recordUsage(opts.model, data.usage);
+    if (data?.stop_reason === "refusal") return "";
+    return (data?.content ?? [])
+      .filter((b) => b.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
 const FOLLOW_UP_PROMPT =
   "Below are a person's last message to their coach and the coach's reply. Suggest up to three short things the person might want to say next, written as the person (first person), in the language the person writes in, each under eight words, one per line, with no numbering, quotes or emoji. Plain and kind. Never words about crisis or self-harm, never explicit sexual words, never a name.";
 

@@ -2,20 +2,33 @@
 
 # features/libido-blueprint
 
-**Purpose:** the Libido Blueprint survey (Desire Blueprint on the board): its questions, show/skip
-rules and scoring, built from Sanjin's "Libido-Blueprint-Survey-Spec-v1.2" (2 Dec 2026). The spec
-is the source of truth: when it changes, change the code and the test to match.
+**Purpose:** the Libido Blueprint survey (Desire Blueprint until 15 Dec 2026): its questions, show/skip
+rules, screens and scoring, built from Sanjin's "Survey Spec · Final", version 1.4 (16 Dec 2026), with
+the Manual · Final as the authority on scoring. The spec is the source of truth: when it changes,
+change the code and the test to match. The handover package (Manual, Survey Spec, Text Library, AI
+Prompt, Test Profiles and the reference engine) is in the shared "final" Drive folder; the designs are
+on the Master File canvas ("Report / Libido Blueprint master file / Draft").
 
 **Entry:**
 
-- `logic/items.ts` — every question in order, who sees it, and the rules (Logic L1 to L13).
+- `logic/items.ts` — every question in order, who sees it, the rules (Logic L1 to L16), and each
+  screen's lines: guide, answer line, "Why we ask this" (`WHY`, one per section) and "What the
+  answers mean" (our own questions). Licensed items' guide lines come from the database
+  (`guide:<id>` rows), because some carry the licensed examples.
 - `logic/norms.ts` — norms N1, N2, N3 and N4b, and the norm-group lookups (L8, L10).
 - `logic/score.ts` — `scoreLibidoBlueprint`: answers in, the result to store out (S1 to S17, R1 to R11).
-- `server/store.ts` — the two tables: `libido_blueprint_text` (the licensed wording) and
-  `libido_blueprint_response` (one finished survey: answers, result, spec and consent versions).
+- `server/store.ts` — the two tables: `libido_blueprint_text` (the licensed wording and guide lines)
+  and `libido_blueprint_response` (one finished survey: answers, result, spec version, consent version
+  and time).
+- `server/followUp.ts` — Mira's one follow-up after AI.1 and AI.2 (AI Prompt · Final §9, word for
+  word; claude-sonnet-4-6 at temperature 0.3 through `askOnce` in `features/mira/server/model.ts`).
+  Self-harm words never reach the model; when she asks nothing, fixed support words with the
+  country's line are shown. `app/api/libido-blueprint/follow-up/route.ts` serves it.
 - `ui/LibidoBlueprintSurvey.tsx` — the screens. The questions wear the main survey's design, built from
-  its own parts in `features/survey/ui` (card, answer buttons, ring scale, progress, Previous / Next,
-  Auto-advance), as the team agreed on 4 Dec 2026. `ui/Results.tsx` is a first results view.
+  its own parts in `features/survey/ui` (consent screen, card, answer buttons, ring scale, progress,
+  guidance rows, Previous / Next, Auto-advance), as the team agreed on 4 Dec 2026. `ui/LibidoSheets.tsx`
+  holds the short screens (research fact after B1.2, expert quote before C.4). `ui/Results.tsx` is a
+  first results view.
 - `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the server.
 - `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
   Sanjin's sheet, so the wording never enters the repo.
@@ -26,6 +39,13 @@ is the source of truth: when it changes, change the code and the test to match.
 
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
   questions, answer labels and instructions never go in it: only ids, order, answer values and reversals.
-- Report texts and report logic are specified separately and are not built here yet.
+- Report texts and report logic (the Manual's reasons, the 16 chapters, the AI paragraphs) are Fatih's
+  part of the build (17 Dec split) and are not here yet.
+- Not built yet, waiting for Mark: the closing questions (END.1 to END.5; Sanjin's new set awaits his
+  approval) and the details screen (one screen or four, and whether country is asked); then the review,
+  State of Desire and report map short screens, Pause with a saved draft, and the intro wizard (the
+  official instructions stay in the survey until it has a place).
+- Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
+  for word until the AI Prompt changes.
 - Before production: load the wording into its table there, and add the survey to `docs/compliance/ROPA.md`
   and the DPIA (special-category data, explicit consent).
