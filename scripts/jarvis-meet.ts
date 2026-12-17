@@ -38,6 +38,7 @@ import type { Mode } from "@features/meet/server/addressing";
 import { createAgent } from "@features/meet/server/agent";
 import { createBrainClient } from "@features/meet/server/brain";
 import { buildBrief, parseCommitments } from "@features/meet/server/brief";
+import { weatherLine } from "@features/meet/server/weather";
 import { callSummary } from "@features/meet/server/calls";
 import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
@@ -216,6 +217,8 @@ async function main() {
       "write-back": { type: "boolean", default: false },
       "no-share": { type: "boolean", default: false },
       "no-drafts": { type: "boolean", default: false },
+      // the self-test only: greet the bot's own account, which its test speaker joins as
+      "greet-own-account": { type: "boolean", default: false },
     },
   });
   const url = positionals[0] ?? "";
@@ -480,7 +483,11 @@ async function main() {
   thinker.warm();
   drafter.warm();
   const brain = createBrainClient({ url: BRAIN_URL, token: secret("brain-token") });
-  const brief = buildBrief(brain, today, values.topic).catch(() => "");
+  // the notes, plus today's weather in Sarajevo and Berlin for small talk (Eman, 17 Dec)
+  const brief = Promise.all([
+    buildBrief(brain, today, values.topic).catch(() => ""),
+    weatherLine(),
+  ]).then(([b, w]) => [b, w].filter(Boolean).join("\n\n"));
   if (voice)
     for (const s of CACHED)
       void synth(s)
@@ -519,8 +526,7 @@ async function main() {
     mode,
     names: ["jarvis"],
     debug: existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")),
-    // "Admin LoveIQ": the bot's Google account (teamwork@), as Meet names it in join notices
-    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, ""), "Admin LoveIQ"],
+    selfLabels: ["You", values.name, values.name.replace(/\s*\(AI\)$/, "")],
     voice,
     log,
     endsAt,
@@ -531,7 +537,12 @@ async function main() {
   });
   onCaptions = (b, at) => agent.onCaptions(b, at);
   onChat = (s, t) => agent.onChat(s, t);
-  onJoined = (n) => agent.onJoined(n, Date.now());
+  // Meet names the bot's own Google account (teamwork@) "Admin LoveIQ": it never greets itself. Not a
+  // self label: the self-test's speaker is that account on a second device, and must be heard (17 Dec).
+  onJoined = (n) => {
+    if (values["greet-own-account"] || !/^admin loveiq$/i.test(n.trim()))
+      agent.onJoined(n, Date.now());
+  };
 
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));

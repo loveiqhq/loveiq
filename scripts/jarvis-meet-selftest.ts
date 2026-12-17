@@ -19,7 +19,9 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -29,6 +31,16 @@ import { claimCall, releaseCall } from "@features/meet/server/busy";
 
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
 const QUESTION = "Jarvis, how many reports did we sell last month?";
+/** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
+const QUICK = [
+  "[wait:Admin]",
+  "[sleep:2]",
+  "Thanks, it's good. How's yours?",
+  "[sleep:10]",
+  QUESTION,
+  "[sleep:15]",
+  "And the month before?",
+].join("|");
 const BOT_NAMES = /^(Admin LoveIQ|Jarvis)/i;
 const FULL =
   process.argv.includes("--suite") && process.argv[process.argv.indexOf("--suite") + 1] === "full";
@@ -112,6 +124,26 @@ const ended = (c: Child, ms: number) =>
   });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The bot's own log of this call (its greetings and answers): the newest "new" call since `since`. */
+function botEvents(since: number): Record<string, unknown>[] {
+  const f = readdirSync(LOG_DIR)
+    .filter((n) => n.endsWith("-new.jsonl"))
+    .map((n) => join(LOG_DIR, n))
+    .filter((p) => statSync(p).mtimeMs >= since)
+    .sort()
+    .pop();
+  if (!f) return [];
+  return readFileSync(f, "utf8")
+    .split("\n")
+    .flatMap((l) => {
+      try {
+        return [JSON.parse(l) as Record<string, unknown>];
+      } catch {
+        return [];
+      }
+    });
+}
+
 async function ping(ok: boolean, detail: string) {
   let url = "";
   try {
@@ -131,6 +163,7 @@ async function ping(ok: boolean, detail: string) {
 
 async function main() {
   if (!claimCall("selftest")) return log("skipped: a call is running");
+  const t0 = Date.now();
   // Meet refuses an automated guest after its first visit, so the test speaker joins as the same
   // account from a "second device": a fresh copy of the bot's profile (caches left out).
   const profiles = join(homedir(), ".config", "jarvis-meet");
@@ -139,7 +172,10 @@ async function main() {
     force: true,
     filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
   });
-  const bot = start(["new", "--admit", "--mode", FULL ? "correct" : "answer"], "bot");
+  const bot = start(
+    ["new", "--admit", "--mode", "correct", ...(FULL ? [] : ["--greet-own-account"])],
+    "bot"
+  );
   let tester: Child | null = null;
   let result = "fail: the bot did not start a meeting";
   try {
@@ -157,13 +193,13 @@ async function main() {
           "--name",
           "Test Speaker",
           "--say",
-          FULL ? fullScript(slide) : QUESTION,
+          FULL ? fullScript(slide) : QUICK,
           "--listen",
           "45",
         ],
         "speaker"
       );
-      await ended(tester, (FULL ? 16 : 4) * 60_000);
+      await ended(tester, (FULL ? 16 : 6) * 60_000);
       const text = tester.out.join("\n");
       const seen = text.split("CAPTIONS SEEN:")[1]?.split("\n").filter(Boolean) ?? [];
       if (FULL) {
@@ -195,12 +231,42 @@ async function main() {
               .join("; ") +
             ")";
       } else {
-        const answer = seen.find((l) => BOT_NAMES.test(l) && /\d/.test(l.replace(BOT_NAMES, "")));
-        result = answer
-          ? "pass: " + answer.slice(0, 160)
+        // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
+        // caption blocks, so their order says little)
+        const events = botEvents(t0);
+        const answered = (re: RegExp, smallTalk?: boolean) =>
+          events.some(
+            (e) =>
+              e.type === "answer" &&
+              re.test(String(e.request ?? "")) &&
+              (smallTalk === undefined || e.smallTalk === smallTalk)
+          );
+        const heard = seen
+          .filter((l) => BOT_NAMES.test(l))
+          .map((l) => l.replace(BOT_NAMES, ""))
+          .join(" ");
+        const checks: [string, boolean][] = [
+          [
+            "it greeted the newcomer by name",
+            events.some((e) => e.type === "greeting") && /\badmin\b/i.test(heard),
+          ],
+          [
+            "it answered the reply to its hello, no name needed",
+            answered(/thanks|good|yours/i, true),
+          ],
+          [
+            "it answered the question with a number",
+            answered(/how many reports/i) && /\d/.test(heard),
+          ],
+          ["it answered the follow-up, no name needed", answered(/month before/i)],
+        ];
+        for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
+        const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
+        result = !failed.length
+          ? "pass: " + checks.length + " checks"
           : /join: (denied|timeout)/.test(text) || !/captions/i.test(text)
             ? "fail: the test speaker could not join or see captions"
-            : "fail: no answer from the bot in the captions (" + seen.length + " caption lines)";
+            : "fail: " + failed.join("; ") + " (" + seen.length + " caption lines)";
       }
     }
   } finally {

@@ -277,6 +277,14 @@ const FOLLOW_UP =
   /\?\s*$|^(and|but|so why|what|why|how|when|where|who|which|can|could|would|should|is|are|was|were|do|does|did|tell|explain|elaborate|go on|say more|more on)\b/i;
 const CLOSING =
   /^(ok(ay)?|thanks|thank you|great|perfect|got it|cool|nice|that'?s (all|it|enough))\b/i;
+/** "How about you?", "how's yours": a question back, to whoever Jarvis is talking with (17 Dec). */
+const RETURN_QUESTION =
+  /\b(how about you|and you|what about you|how'?s yours|how is yours|how was yours|how'?s your (?:day|morning|week|evening)|how are you(?: doing)?)\b/i;
+/** After a short "thanks", a moment more for the rest of the reply ("Thanks." "It's good, how's yours?"). */
+const CLOSING_GRACE_MS = 6_000;
+/** People gathering: one light line once the room has been quiet this long, in the call's first minutes. */
+const GATHER_QUIET_MS = 20_000;
+const GATHER_WINDOW_MS = 5 * 60_000;
 const NOT_A_NAME =
   /^(ok(ay)?|so|well|yes|yeah|no|right|and|but|hmm|um|oh|also|sure|great|thanks)$/i;
 /** "Eman, what do you think?": a question to a colleague, not to the bot. */
@@ -318,6 +326,16 @@ export function hello(names: string[], hour: number, n = 0): string {
 }
 
 /** A hello for someone who just joined, with their camera picture: kind, short, never personal. */
+/** People are still arriving and the room is quiet: one light line for everyone (Eman, 17 Dec). */
+export function gatheringPrompt(): string {
+  return (
+    "GATHERING. People are still arriving for the meeting and the room has gone quiet. Say one light, " +
+    "friendly line to everyone, at most 20 words, the way a colleague would while waiting: about " +
+    "today's weather where the team is (your notes have it, if anywhere) or the day of the week. A " +
+    "remark, not a question. No names, nothing about work, no business numbers."
+  );
+}
+
 export function greetingPrompt(name: string): string {
   const first = name.trim().split(/\s+/)[0]!;
   return [
@@ -340,6 +358,9 @@ export function createAgent(o: AgentOptions) {
   const arrivals: { name: string; at: number }[] = [];
   const greeted = new Set<string>();
   let greetings = 0;
+  /** Teammates seen this call (joined or spoke): two or more and a quiet room = people gathering. */
+  const seen = new Set<string>();
+  let gathered = false;
   /** The search started while someone is still asking; "earlier" holds the last one that came back. */
   type Prefetch = {
     at: number;
@@ -353,8 +374,9 @@ export function createAgent(o: AgentOptions) {
   let paused = false;
   let gone = false;
   let lastHumanAt = now();
+  const bornAt = now();
   let awaiting: { speaker: string; until: number } | null = null;
-  let engaged: { speaker: string; until: number } | null = null;
+  let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
   let lastAnswer: string | null = null;
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
@@ -533,6 +555,27 @@ export function createAgent(o: AgentOptions) {
       // their reply ("thanks, how was your day?") is for Jarvis, no name needed; one person only,
       // so it never cuts in when a group greets each other
       if (names.length === 1) engaged = { speaker: names[0]!, until: now() + CONVERSATION_MS };
+    });
+  };
+
+  /** People gathering in a quiet room: one light line, once, never with guests (Eman, 17 Dec). */
+  const gatheringLine = async () => {
+    if (paused || policy.mode() !== "correct" || !voiced()) return;
+    if ((await o.io.speakingFor()) > 0) return;
+    gathered = true;
+    // the meeting is under way, or someone from outside is here: no line this call
+    if (transcript.history().filter((u) => !isSelf(u.speaker)).length > 3) return;
+    if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
+    later(async () => {
+      const a = await o.answerer.ask(gatheringPrompt()).catch(() => null);
+      const line = a && !a.isError ? a.text.trim() : "";
+      if (!line || line.length > 240) return;
+      // a guest may join, or Jarvis be paused, switched or talked over, while it writes: check again
+      if (paused || gone || policy.mode() !== "correct" || !voiced()) return;
+      if (now() - lastHumanAt < 3_000) return;
+      if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
+      log({ type: "gathering", line });
+      await sayAll(line);
     });
   };
 
@@ -736,7 +779,12 @@ export function createAgent(o: AgentOptions) {
         .map((s) => s.id)
         .filter(Boolean);
       // small talk stays spoken: a "doing well, thanks" in the chat is noise
-      if (!smallTalk) await o.io.chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""));
+      // the copy in the chat is a nicety: in a meeting with its chat off (17 Dec) the answer must
+      // still count, and still open the window for a follow-up without the name
+      if (!smallTalk)
+        await o.io
+          .chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""))
+          .catch((err: unknown) => log({ type: "chat_failed", error: String(err).slice(0, 160) }));
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
       if (!guests && !smallTalk) {
         background(verify(a.text, sources));
@@ -1131,6 +1179,7 @@ export function createAgent(o: AgentOptions) {
     if (o.debug && !isSelf(u.speaker))
       log({ type: "heard", speaker: u.speaker, text: u.text.slice(0, 300) });
     if (isSelf(u.speaker)) return;
+    seen.add(u.speaker.toLowerCase());
     policy.heard(u);
     if (lastRemark && now() - lastRemark.at < 20_000) {
       const score = LIKED.test(u.text) ? 1 : DISLIKED.test(u.text) ? -1 : 0;
@@ -1202,12 +1251,23 @@ export function createAgent(o: AgentOptions) {
       // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
       if (CLOSING.test(u.text.trim()) && words <= 3 && !/\?\s*$/.test(u.text)) {
         if (/thank/i.test(u.text)) void o.io.react?.("👍")?.catch(() => {});
-        engaged = null;
+        // the rest of a reply may come as its own line ("Thanks." then "It's good, how's yours?"): for a
+        // moment more, a question back from the same person is still for Jarvis, and nothing else
+        engaged = {
+          speaker: engaged.speaker,
+          until: Math.min(engaged.until, t + CLOSING_GRACE_MS),
+          closing: true,
+        };
         return;
       }
       if (
         (engaged.speaker === "*" || u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) &&
-        (FOLLOW_UP.test(u.text.trim()) || /\?\s*$/.test(u.text) || isSmallTalk(u.text))
+        (engaged.closing
+          ? u.speaker === engaged.speaker && RETURN_QUESTION.test(u.text)
+          : FOLLOW_UP.test(u.text.trim()) ||
+            /\?\s*$/.test(u.text) ||
+            RETURN_QUESTION.test(u.text) ||
+            isSmallTalk(u.text))
       )
         request = u.text;
     }
@@ -1320,7 +1380,9 @@ export function createAgent(o: AgentOptions) {
     /** Someone joined the call: Meet's own "<name> joined" notice. */
     onJoined(name: string, at: number) {
       const n = name.trim();
-      if (!n || gone || isSelf(n) || greeted.has(n.toLowerCase())) return;
+      if (!n || gone || isSelf(n)) return;
+      seen.add(n.toLowerCase());
+      if (greeted.has(n.toLowerCase())) return;
       arrivals.push({ name: n, at });
     },
 
@@ -1355,6 +1417,14 @@ export function createAgent(o: AgentOptions) {
         // a moment after the last arrival, so people who join together get one hello
         if (arrivals.length && t - arrivals[arrivals.length - 1]!.at >= 3_000)
           await greetArrivals(t);
+        if (
+          !gathered &&
+          !arrivals.length &&
+          seen.size >= 2 &&
+          t - bornAt < GATHER_WINDOW_MS &&
+          t - lastHumanAt >= GATHER_QUIET_MS
+        )
+          await gatheringLine();
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
           void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
