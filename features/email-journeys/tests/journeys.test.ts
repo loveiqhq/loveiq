@@ -538,6 +538,23 @@ describe("the email journeys over eight days", () => {
     expect(sentTo("retake@example.com")).toEqual([]);
   });
 
+  it("R2 counts a Survey 2.0 draft out of its own 61 questions", async () => {
+    switches.add("r2");
+    // At the details page: Survey 2.0's own 17001 and 17002 (both required), then the email.
+    db.survey_partial_save![0]!.answers = {
+      "17001": "x",
+      "17002": "y",
+      "00000": "paused@example.com",
+      "00001": "Pat",
+    };
+    await runDays(4);
+    const r2 = (resend as { emails: { send: ReturnType<typeof vi.fn> } }).emails.send.mock.calls
+      .map((c) => c[0] as { to: string; html: string })
+      .find((p) => p.to === "paused@example.com")!;
+    // Its two questions and the details page, of the 61 its counter showed.
+    expect(r2.html).toContain("3 of 61 questions");
+  });
+
   it("R2 never tells someone who finished in another browser to finish their survey", async () => {
     switches.add("r2");
     db.survey_submission!.push({
