@@ -2794,7 +2794,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     definition:
       "A research-backed model that explains sexual arousal as the balance between excitation (accelerators) and inhibition (brakes), shaped by context, meaning, and safety.",
     extendedNotes:
-      "John Bancroft and Erick Janssen developed the Dual Control Model at the Kinsey Institute in the late 1990s. They compare sexual response to a car with a gas pedal and a brake: one system responds to what turns you on, the other to what holds you back. How sensitive each pedal is differs from person to person, and most people sit near the middle. That’s one reason the same touch can feel exciting on vacation and do little in a week of deadlines. Researchers measure both sides with questionnaires: the SIS/SES for men (2002), the SESII-W for women (2006) and the SESII-W/M for women and men (2010). The scores describe how your arousal tends to work, and they aren’t a diagnosis. In a 2023 review of 152 papers, excitation mattered especially for desire, while inhibition played a part in sexual problems.",
+      "John Bancroft and Erick Janssen developed the Dual Control Model at the Kinsey Institute in the late 1990s. They compare sexual response to a car with a gas pedal and a brake: one system responds to what turns you on, the other to what holds you back. That’s one reason the same touch can feel exciting on vacation and do little in a week of deadlines. How sensitive each pedal is differs from person to person, and most people sit near the middle. Researchers measure both sides with questionnaires: the SIS/SES for men (2002), the SESII-W for women (2006) and the SESII-W/M for women and men (2010). The scores describe how your arousal tends to work, and they aren’t a diagnosis. In a 2023 review of 152 papers, excitation mattered especially for desire, while inhibition played a part in sexual problems.",
     examples: [
       "A couple improves sex by reducing stress triggers (brakes) and adding playful initiation (accelerators)",
       "Someone notices arousal is easier on vacation than during work deadlines",
@@ -9345,7 +9345,7 @@ export const glossaryTerms: GlossaryTerm[] = [
     type: "Pattern & Dynamic",
     category: "sensitive",
     definition:
-      "Spontaneous desire is wanting sex out of the blue, before any touch or close moment. It’s one normal way for desire to work, and not the only one.",
+      "Spontaneous desire is wanting sex that seems to come out of the blue, before any touch or closeness. It’s one normal way for desire to work, not the only one.",
     extendedNotes:
       "Films mostly show this kind of desire: two people suddenly want each other, and the rest follows. Some people feel it often, others rarely. Desire also comes and goes in the same person, as a 2018 review of 64 articles on long-term couples points out. Rarely feeling it out of the blue doesn’t mean something is wrong, because desire can also come once you’re close or touching, which is called responsive desire. A 2020 statement by the European Society for Sexual Medicine calls it a myth that desire has to be spontaneous, and suggests helping couples question it.",
     examples: [
