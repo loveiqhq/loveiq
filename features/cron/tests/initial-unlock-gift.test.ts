@@ -99,6 +99,7 @@ function routeFetches({
   armElsewhere = false,
   armElsewhereDown = false,
   paidAfterGrant = false,
+  toldTheyChoose = false,
 }: {
   candidates: unknown[];
   payments?: unknown[];
@@ -110,6 +111,8 @@ function routeFetches({
   armElsewhereDown?: boolean;
   /** A EUR 1.99 lands between the cron's first read and its grant. */
   paidAfterGrant?: boolean;
+  /** "You choose the price" (I3) already went to this reader. */
+  toldTheyChoose?: boolean;
 }): Calls {
   const calls: Calls = {
     armWrites: [],
@@ -134,6 +137,13 @@ function routeFetches({
       if (method === "GET" && url.includes("/rest/v1/personal_report?id=neq.")) {
         if (armElsewhereDown) return json({ message: "boom" }, 500);
         return json(armElsewhere ? [{ id: 5, survey_submission: { user_id: 7 } }] : []);
+      }
+      if (
+        method === "GET" &&
+        url.includes("/rest/v1/email_journey_send?email_key=eq.choose_your_price")
+      ) {
+        // A real Response: this read goes through the admin client, which reads its headers.
+        return new Response(JSON.stringify(toldTheyChoose ? [{ id: 1 }] : []), { status: 200 });
       }
       if (method === "GET" && url.includes("/rest/v1/report_access_token")) {
         return json([{ token: TOKEN }]);
@@ -218,6 +228,58 @@ describe("GET /api/cron/initial-unlock-gift (E07, the day-1 gift)", () => {
       status: "success",
       error_message: "skipped: the flag is off",
     });
+  });
+
+  it("gives and mails nothing while You choose the price is on: that email replaces the gift", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "i3Price");
+    try {
+      // It sends only while the readers choose their price: the price page and Choose your price.
+      __resetSystemFlagsCacheForTests({
+        initial_unlock_gift_email: true,
+        report_initial_unlock_gate: true,
+        report_gate_choose_price: true,
+      });
+      const calls = routeFetches({ candidates: [candidate(GIFT_ID)] });
+      const res = await GET(makeRequest("test-cron-secret"));
+      expect(await res.json()).toEqual({ skipped: true, reason: "choose_price_email_on" });
+      expect(calls.candidateUrl).toBeNull();
+      expect(calls.grants).toEqual([]);
+      expect(mockResendSend).not.toHaveBeenCalled();
+      // Recorded as alive, as when its flag is off.
+      const runs = mockFetchWithTimeout.mock.calls.filter(([url]) =>
+        String(url).includes("/rest/v1/cron_run")
+      );
+      expect(runs).toHaveLength(1);
+      expect(JSON.parse(String((runs[0]![1] as { body: string }).body))).toMatchObject({
+        cron_name: "initial-unlock-gift",
+        status: "success",
+        error_message: "skipped: You choose the price replaces the gift",
+      });
+    } finally {
+      mockSwitchOn.mockImplementation(async () => false);
+    }
+  });
+
+  it("still gifts with You choose the price switched on while readers don't choose their price: day 1 keeps its email", async () => {
+    mockSwitchOn.mockImplementation(async (key: string) => key === "i3Price");
+    try {
+      const calls = routeFetches({ candidates: [candidate(GIFT_ID)] });
+      const body = await (await GET(makeRequest("test-cron-secret"))).json();
+      expect(body.summary.gifted).toBe(1);
+      expect(calls.grants).toHaveLength(1);
+      expect(mockResendSend).toHaveBeenCalledTimes(1);
+    } finally {
+      mockSwitchOn.mockImplementation(async () => false);
+    }
+  });
+
+  it("never gifts a reader You choose the price already reached (its switch turned off since)", async () => {
+    const calls = routeFetches({ candidates: [candidate(GIFT_ID)], toldTheyChoose: true });
+    const body = await (await GET(makeRequest("test-cron-secret"))).json();
+    expect(body.summary.skippedChosePrice).toBe(1);
+    expect(calls.armWrites).toHaveLength(0);
+    expect(calls.grants).toHaveLength(0);
+    expect(mockResendSend).not.toHaveBeenCalled();
   });
 
   it("gives and mails nothing without the unsubscribe secret: E07's footer link must work", async () => {

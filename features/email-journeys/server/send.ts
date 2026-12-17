@@ -115,8 +115,8 @@ export interface ClaimSpec {
   prepaidAccessId?: number | null;
 }
 
-/** The claim's id, or null when the email already went (or is going) to this target. */
-export async function claimSend(spec: ClaimSpec): Promise<number | null> {
+/** The email's row for this target: its id, or null when there is one already. */
+async function insertRow(spec: ClaimSpec, held: boolean): Promise<number | null> {
   const res = await supabaseFetch(
     // eslint-disable-next-line no-secrets/no-secrets -- REST path, not a secret
     "/rest/v1/email_journey_send?on_conflict=email_key,target&select=id",
@@ -128,12 +128,26 @@ export async function claimSend(spec: ClaimSpec): Promise<number | null> {
         target: spec.target,
         survey_submission_id: spec.submissionId ?? null,
         prepaid_access_id: spec.prepaidAccessId ?? null,
+        ...(held ? { status: "held" } : {}),
       }),
     }
   );
   if (!res.ok) throw new Error(`journey_claim_failed:${res.status}`);
   const [row] = (await res.json()) as Array<{ id: number }>;
   return row ? row.id : null;
+}
+
+/** The claim's id, or null when the email already went (or is going) to this target. */
+export async function claimSend(spec: ClaimSpec): Promise<number | null> {
+  return insertRow(spec, false);
+}
+
+/**
+ * A reader the holdout keeps this email from (logic/holdout.ts): their row reads `held`, so the
+ * email never goes to them, now or later. True when this call wrote it, false when a row was there.
+ */
+export async function recordHoldout(spec: ClaimSpec): Promise<boolean> {
+  return (await insertRow(spec, true)) !== null;
 }
 
 /** After the send: sent with Resend's id, failed (kept, never retried), or released (a 429). */

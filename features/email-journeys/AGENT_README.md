@@ -20,6 +20,17 @@ approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or
 | S3-5 | Pay to start: survey not started (1/2/4) | `app/api/cron/email-journeys`                 | `email_s3_s5`         |
 | R1/2 | Pay to start: survey paused, paid email  | `app/api/cron/email-journeys`                 | `email_pts_reminders` |
 
+Mark's Choose to Pay journey (canvas `FyCZBkAZcRG3QrPonPkDy3`, 7 Dec 2026), built 16 Dec 2026, all
+switches off until their trials are approved. All five are sent by `app/api/cron/email-journeys`.
+
+| Code | Email                                                  | Switch           |
+| ---- | ------------------------------------------------------ | ---------------- |
+| I3   | You choose the price (day 1 after the survey)          | `email_i3_price` |
+| I4   | Price reminder (a day after I3)                        | `email_i4_price` |
+| U2   | The rest of your report (3 h after the Core Archetype) | `email_u2`       |
+| U3   | A chapter from your full report (day 1)                | `email_u3`       |
+| U5   | Your €10 credit (day 5)                                | `email_u5`       |
+
 ## Pieces
 
 - `emails/kit.ts`: the design (shell, gradient button with its Outlook VML twin, the paste-this-link
@@ -28,6 +39,7 @@ approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or
 - `emails/facts.ts`: every price and count an email states, from the code that makes it true.
 - `emails/*.ts`: the emails, one function each, returning `{ subject, html, text }`.
 - `logic/catalog.ts`: the switches and each email's `stage` tag.
+- `logic/holdout.ts`: Mark's holdout, which readers each Choose to Pay email is kept from.
 - `server/send.ts`: claim in `email_journey_send` before the send, the send (Amazon SES), the record after.
 - `server/journeys.ts`: the new emails' windows and stop rules, run by the hourly job.
 - `scripts/email-trials.ts`: trial sends of every email to team addresses (`--send`, else a dry run).
@@ -40,11 +52,27 @@ approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or
   marks it `failed`, never retried (a lost email beats a double one, or a bad address every hour).
 - **Every email stops when the reader converts**: a payment (any, a staff test one too), a started or
   finished survey, an opened report. Windows close: nobody gets an email days late.
-- **No archetype name in any email**: the €1.99 step sells it; the card is one blurred image.
+- **No archetype name in any email** to a reader who doesn't hold it: the price step sells it; the
+  card is one blurred image. U3 alone names it, and only to a reader who holds their Core Archetype.
 - **A price is what was paid**: pay to start's R1 names the buyer's `amount_cents`, and nothing
   for a 100% code (€0), never a price they did not pay.
 - **No €1.99 while Choose your price is on** (`report_gate_choose_price`, read with the gate's
   own `isGatePriceEnabled`): I1, I2, R1's steps and I3 take `choosePrice` and name no price.
+- **I3 You choose the price replaces the gift**: while `email_i3_price` is on, the gift job
+  stands down (records its run, gifts nobody), so no reader hears both "we unlocked it for free"
+  and "you decide what it's worth". I3 goes 24 h to 48 h after the survey to a reader who has met
+  the price page (Mark: "1 day after completing the survey"); I4 a day after I3 went. Both need
+  Choose your price on, and stop at any unlock, EUR 0 included.
+- **U2, U3, U5 go at any price chosen, EUR 0 included**, counted from the initial unlock's payment,
+  and stop once the full report is held. Never to the E07 gift's readers or pay to start's buyers
+  (dated when they paid, before the survey). U3 names the reader's own archetype (they hold it)
+  and quotes only what their locked report shows: the intro, two rows sharp, the third fading.
+- **Mark's holdout: 2 in 10 readers of I4, U2, U3 and U5 don't get it** (`logic/holdout.ts`; the
+  board: "Every new email gets a 10–20% holdout"). Drawn per email and reader, and only among
+  readers it would go to, so a reader held out of one still gets the others. Their row reads
+  `held`, nothing is sent, and it stays that way. I3 You choose the price has none ("no gift, no
+  holdout"). The readout, per email: readers with a `held` row against those with a `sent` one,
+  on the Core Archetype bought (I4) or the full report (U2, U3, U5), counted from `claimed_at`.
 - **The I3 gift test (80/20) was left as it was** until it ended on 7 Dec 2026: its holdout never got
   I4, and I2 went to both arms. Since then every reader the gate stopped gets the gift.
 - Each email's links carry `utm_campaign` = its stage (or its existing tag for a redesign), so
@@ -67,5 +95,8 @@ approved; all thirteen are on since 18 Nov 2026. Off, today's email goes out (or
 3. The 14-day "every cent back" line (I1, I2, U1, I3) agrees with section 5 of the terms (Fatih
    flagged the clash on 5 Nov).
 4. Its KPI shows on AP-Analytics (the Emails page from Marcus's design).
+5. I4, U2, U3 and U5: the holdout's readout (held against sent) shows on AP-Analytics too, and
+   the test has its row in the Test Repository.
 
-Tests: `tests/emails.test.ts` (every email), `tests/journeys.test.ts` (eight days, hour by hour).
+Tests: `tests/emails.test.ts` (every email), `tests/journeys.test.ts` (eight days, hour by hour),
+`tests/holdout.test.ts` (the holdout's draw).
