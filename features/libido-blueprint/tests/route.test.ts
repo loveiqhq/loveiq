@@ -30,6 +30,8 @@ const post = (body: unknown) =>
     })
   );
 const inserted = () => JSON.parse(String(vi.mocked(supabaseFetch).mock.calls[0]![1]!.body));
+/** When "I agree" was pressed: a minute before the answers arrive. */
+const consentAt = () => new Date(Date.now() - 60_000).toISOString();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -46,33 +48,51 @@ afterEach(() => vi.unstubAllEnvs());
 describe("POST /api/libido-blueprint", () => {
   it("is off unless LIBIDO_BLUEPRINT_ENABLED is true", async () => {
     vi.stubEnv("LIBIDO_BLUEPRINT_ENABLED", "");
-    expect((await post({ answers: MIA, consent: true })).status).toBe(404);
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(404);
     expect(supabaseFetch).not.toHaveBeenCalled();
   });
 
   it("refuses a bad CSRF token, the rate limit, a missing consent and invalid answers", async () => {
     vi.mocked(verifyCsrfToken).mockResolvedValueOnce(false);
-    expect((await post({ answers: MIA, consent: true })).status).toBe(403);
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(403);
     vi.mocked(checkRateLimit).mockResolvedValueOnce({
       allowed: false,
       remaining: 0,
       resetAt: new Date(),
     });
-    expect((await post({ answers: MIA, consent: true })).status).toBe(429);
-    expect((await post({ answers: MIA })).status).toBe(400);
-    expect((await post({ answers: { ...MIA, "A1.1": 9 }, consent: true })).status).toBe(400);
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(429);
+    expect((await post({ answers: MIA, consentAt: consentAt() })).status).toBe(400);
+    expect((await post({ answers: MIA, consent: true })).status).toBe(400);
+    const tooOld = new Date(Date.now() - 8 * 24 * 3600_000).toISOString();
+    expect((await post({ answers: MIA, consent: true, consentAt: tooOld })).status).toBe(400);
+    expect(
+      (await post({ answers: { ...MIA, "A1.1": 9 }, consent: true, consentAt: consentAt() })).status
+    ).toBe(400);
     expect(supabaseFetch).not.toHaveBeenCalled();
   });
 
   it("stores nothing for someone under 18 (L1)", async () => {
-    expect((await post({ answers: { ...MIA, "INT.A": 16 }, consent: true })).status).toBe(403);
+    expect(
+      (await post({ answers: { ...MIA, "INT.A": 16 }, consent: true, consentAt: consentAt() }))
+        .status
+    ).toBe(403);
     expect(supabaseFetch).not.toHaveBeenCalled();
   });
 
   it("stores only real questions the person was shown, and the server's own result", async () => {
+    const at = consentAt();
     const res = await post({
-      answers: { ...MIA, "INT.P": "yes", junk: "x" },
+      answers: {
+        ...MIA,
+        "INT.P": "yes",
+        junk: "x",
+        "AI.1": "I want to feel close again.",
+        "AI.1.M_question": "That matters. If nothing changes, where do you worry this leads?",
+        "AI.1.M": "Further apart.",
+        "AI.2.M_question": "A question with no answer it was for.",
+      },
       consent: true,
+      consentAt: at,
       result: { forged: true },
     });
     expect(res.status).toBe(200);
@@ -83,11 +103,22 @@ describe("POST /api/libido-blueprint", () => {
     expect(row.answers).not.toHaveProperty("junk");
     expect(row.answers).not.toHaveProperty("INT.P");
     expect(row.result.acc.percentile).toBe(88);
-    expect(row).toMatchObject({ spec_version: "v1.2", consent_version: "libido-2026-12-02" });
+    expect(row).toMatchObject({
+      spec_version: "1.4",
+      consent_version: "libido-consent-2026-12-16",
+      consent_at: at,
+    });
+    // The AI answer, Mira's question and the answer to it are kept together (L16, Data sheet).
+    expect(row.answers).toMatchObject({
+      "AI.1": "I want to feel close again.",
+      "AI.1.M_question": "That matters. If nothing changes, where do you worry this leads?",
+      "AI.1.M": "Further apart.",
+    });
+    expect(row.answers).not.toHaveProperty("AI.2.M_question");
   });
 
   it("says so when the save fails", async () => {
     vi.mocked(supabaseFetch).mockResolvedValueOnce(new Response("no", { status: 500 }));
-    expect((await post({ answers: MIA, consent: true })).status).toBe(500);
+    expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(500);
   });
 });

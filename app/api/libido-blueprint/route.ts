@@ -1,14 +1,22 @@
 /**
- * POST /api/libido-blueprint — a finished Libido Blueprint survey: { answers, consent: true }.
+ * POST /api/libido-blueprint — a finished Libido Blueprint survey: { answers, consent: true,
+ * consentAt }. consentAt is when "I agree" was pressed (L14).
  *
  * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true": staging only until launch. Keys that are not
- * questions are dropped, and so are answers to questions the person would not have seen (L11).
- * Under 18 stores nothing (L1). The result is computed here, never taken from the browser.
+ * questions (or Mira's follow-up questions) are dropped, and so are answers to questions the person
+ * would not have seen (L11). Under 18 stores nothing (L1). The result is computed here, never taken
+ * from the browser.
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ITEM, invalidAnswers, isAdult, pruneHidden } from "@features/libido-blueprint/logic/items";
+import {
+  ITEM,
+  invalidAnswers,
+  isAdult,
+  isFollowUpQuestionKey,
+  pruneHidden,
+} from "@features/libido-blueprint/logic/items";
 import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
 import { libidoBlueprintEnabled, saveResponse } from "@features/libido-blueprint/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
@@ -19,12 +27,16 @@ export const dynamic = "force-dynamic";
 
 const value = z.union([
   z.number().int().min(0).max(120),
-  z.string().max(20),
+  // Codes are short; AI.1, AI.2 and Mira's follow-ups hold up to 500 characters (her question less).
+  z.string().max(600),
   z.array(z.string().max(20)).max(9),
 ]);
+/** Consent older than this is from another visit: the survey takes about 10 minutes. */
+const CONSENT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const schema = z.object({
-  answers: z.record(z.string().max(12), value).refine((a) => Object.keys(a).length <= 80),
+  answers: z.record(z.string().max(20), value).refine((a) => Object.keys(a).length <= 100),
   consent: z.literal(true),
+  consentAt: z.string().datetime({ offset: true }),
 });
 
 export async function POST(request: Request) {
@@ -45,8 +57,17 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
 
+  const consentAt = Date.parse(parsed.data.consentAt);
+  const now = Date.now();
+  if (consentAt > now + 5 * 60_000 || now - consentAt > CONSENT_MAX_AGE_MS) {
+    return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+  }
   const answers = pruneHidden(
-    Object.fromEntries(Object.entries(parsed.data.answers).filter(([id]) => ITEM.has(id)))
+    Object.fromEntries(
+      Object.entries(parsed.data.answers).filter(
+        ([id]) => ITEM.has(id) || isFollowUpQuestionKey(id)
+      )
+    )
   );
   if (!isAdult(answers)) {
     return NextResponse.json({ error: "This one is for adults." }, { status: 403 });
@@ -56,7 +77,7 @@ export async function POST(request: Request) {
   }
   try {
     const result = scoreLibidoBlueprint(answers);
-    const id = await saveResponse(answers, result);
+    const id = await saveResponse(answers, result, new Date(consentAt).toISOString());
     return NextResponse.json({ success: true, id, result });
   } catch (err) {
     logger.error({ err }, "libido-blueprint: a response was not saved");

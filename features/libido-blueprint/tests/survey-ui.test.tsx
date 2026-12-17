@@ -50,6 +50,38 @@ const ITEMS: Item[] = [
   },
 ];
 
+/** AI.1, Mira's follow-up to it, and a question after them. */
+const AI_ITEMS: Item[] = [
+  {
+    id: "AI.1",
+    part: "ai1",
+    text: "What made you take this test now, and how is your desire affecting you?",
+    type: "text",
+    maxLength: 500,
+    format: "Write as much or as little as you like.",
+    required: false,
+    shownTo: "everyone",
+  },
+  {
+    id: "AI.1.M",
+    part: "ai1",
+    type: "text",
+    maxLength: 500,
+    format: "Answer in a few words, or skip.",
+    required: false,
+    shownTo: "ai1_followup",
+  },
+  {
+    id: "D.1",
+    part: "desire",
+    text: "Right now, how much does your level of sexual desire bother you?",
+    type: "single",
+    options: [{ value: 1, label: "Not at all" }],
+    required: true,
+    shownTo: "everyone",
+  },
+];
+
 const next = () => screen.getByRole("button", { name: "Next" });
 
 async function start(user: ReturnType<typeof userEvent.setup>) {
@@ -59,10 +91,14 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
       intros={{ sesii: "", sdi2: "Think about the past month." }}
     />
   );
-  const button = screen.getByRole("button", { name: /start/i });
-  expect(button).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /start/i }));
+  // The consent screen: two ticks, then "I agree" (Survey Spec v1.4, Flow step 1).
+  expect(screen.getByText(/Applied Psychometrics processes my answers/)).toBeInTheDocument();
+  const agree = screen.getByRole("button", { name: "I agree" });
+  expect(agree).toBeDisabled();
   for (const box of screen.getAllByRole("checkbox")) await user.click(box);
-  await user.click(button);
+  await user.click(agree);
+  await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
 }
 
 afterEach(() => {
@@ -101,11 +137,10 @@ describe("Libido Blueprint screens", () => {
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect(JSON.parse(String(init.body)).answers).toEqual({
-      "T.G": "woman",
-      "INT.A": 30,
-      "T.S": 0,
-    });
+    const sent = JSON.parse(String(init.body));
+    expect(sent.answers).toEqual({ "T.G": "woman", "INT.A": 30, "T.S": 0 });
+    // When "I agree" was pressed travels with the answers (L14).
+    expect(Date.now() - Date.parse(sent.consentAt)).toBeLessThan(60_000);
     expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
   });
 
@@ -115,6 +150,43 @@ describe("Libido Blueprint screens", () => {
     await user.click(screen.getByRole("button", { name: "Auto-advance" }));
     await user.click(screen.getByRole("radio", { name: "Woman" }));
     expect(await screen.findByRole("textbox", { name: "How old are you?" })).toBeInTheDocument();
+  });
+
+  it("an AI question takes free text, counts it, and can be skipped; Mira's follow-up shows what was written", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          followUp: {
+            kind: "question",
+            text: "That sounds heavy to carry. If nothing changes, where do you worry this leads?",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    const box = await screen.findByRole("textbox", { name: AI_ITEMS[0]!.text }, { timeout: 2000 });
+    await user.type(box, "We barely touch.");
+    expect(screen.getByText("16/500")).toBeInTheDocument();
+    await user.click(next());
+    expect(await screen.findByText("You wrote")).toBeInTheDocument();
+    expect(screen.getByText("We barely touch.")).toBeInTheDocument();
+    expect(screen.getByText("That sounds heavy to carry.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "If nothing changes, where do you worry this leads?" })
+    ).toBeInTheDocument();
+    expect(JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body))).toEqual({
+      item: "AI.1",
+      answer: "We barely touch.",
+      hasPartner: false,
+    });
+    await user.click(screen.getByRole("button", { name: "Skip this question" }));
+    expect(screen.getByText("Why we ask this")).toBeInTheDocument();
   });
 
   it("ends at the age question for anyone under 18", async () => {

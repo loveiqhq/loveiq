@@ -1,11 +1,14 @@
 /**
  * Libido Blueprint: Sanjin's Checks sheet (Mia) reproduced to three decimals, the show/skip rules,
- * and the rarity table against its own rounding rule (spec v1.2, 2 Dec 2026).
+ * and the rarity table against its own rounding rule (Survey Spec · Final, version 1.4, 16 Dec 2026).
  */
 import { describe, expect, it } from "vitest";
 
 import {
+  ITEM,
   ITEMS,
+  WHY,
+  guideKey,
   invalidAnswers,
   isShown,
   pruneHidden,
@@ -88,17 +91,83 @@ describe("Checks sheet: Mia", () => {
 });
 
 describe("show/skip rules", () => {
-  const shown = (a: Answers) => ITEMS.filter((i) => isShown(i, a) && i.part !== "intake").length;
+  /** Questions in Parts 1 to 6, as the Flow sheet counts them: no intake, no AI questions. */
+  const shown = (a: Answers) =>
+    ITEMS.filter((i) => isShown(i, a) && !["intake", "ai1", "ai2"].includes(i.part)).length;
   const single = { ...MIA, "INT.S": "no", "INT.P": "no" };
 
-  it("counts match the Flow sheet: 62, 66 with a partner, 68 with a partner and a gap", () => {
-    expect(shown(single)).toBe(62);
-    expect(shown({ ...MIA, R2: "same" })).toBe(66);
-    expect(shown(MIA)).toBe(68);
+  it("counts match the Flow sheet: 61, 65 with a partner, 67 with a partner and a gap", () => {
+    expect(shown(single)).toBe(61);
+    expect(shown({ ...MIA, R2: "same" })).toBe(65);
+    expect(shown(MIA)).toBe(67);
   });
 
-  it("a regular partner, sometimes, opens Part 6 (L4, L5)", () => {
-    expect(shown({ ...single, "INT.P": "sometimes", R2: "same" })).toBe(66);
+  it("a regular sexual partner opens Part 6, and INT.P is yes or no (L3, L4, L5)", () => {
+    expect(shown({ ...single, "INT.P": "yes", R2: "same" })).toBe(65);
+    expect(invalidAnswers({ ...single, "INT.P": "sometimes" })).toEqual(["INT.P"]);
+    expect(invalidAnswers({ ...MIA, R2: "na" })).toEqual(["R2"]);
+  });
+
+  it("every question is required except the AI questions (L12, 9 Dec 2026)", () => {
+    const optional = ITEMS.filter((i) => !i.required).map((i) => i.id);
+    expect(optional).toEqual(["AI.1", "AI.1.M", "AI.2", "AI.2.M"]);
+    for (const id of ["INT.R", "C6", "R4"]) {
+      const { [id]: _, ...missing } = MIA;
+      expect(invalidAnswers(missing)).toEqual([id]);
+    }
+    expect(ITEM.has("C.14")).toBe(false);
+  });
+
+  it("Mira's follow-up shows only once she has asked it, and goes with the answer it was for (L16)", () => {
+    const followUp = ITEM.get("AI.1.M")!;
+    expect(isShown(followUp, { ...MIA, "AI.1": "It worries me." })).toBe(false);
+    const asked = { ...MIA, "AI.1": "It worries me.", "AI.1.M_question": "Where does it lead?" };
+    expect(isShown(followUp, asked)).toBe(true);
+    const { ["AI.1"]: _, ...skipped } = { ...asked, "AI.1.M": "Somewhere sad." };
+    expect(pruneHidden(skipped)).not.toHaveProperty("AI.1.M_question");
+    expect(pruneHidden(skipped)).not.toHaveProperty("AI.1.M");
+  });
+
+  it("an AI answer is text up to 500 characters, and scoring never reads it", () => {
+    expect(invalidAnswers({ ...MIA, "AI.2": "x".repeat(500) })).toEqual([]);
+    expect(invalidAnswers({ ...MIA, "AI.2": "x".repeat(501) })).toEqual(["AI.2"]);
+    expect(invalidAnswers({ ...MIA, "AI.2": "   " })).toEqual(["AI.2"]);
+    expect(scoreLibidoBlueprint({ ...MIA, "AI.1": "anything" })).toEqual(scoreLibidoBlueprint(MIA));
+  });
+
+  it("each screen has its answer line, and our own questions their guide line (Survey Spec v1.4)", () => {
+    for (const i of ITEMS) {
+      expect(i.format, i.id).toBeTruthy();
+      if (!i.licensed && i.part !== "ai1" && i.part !== "ai2" && i.id !== "INT.A")
+        expect(i.guide, i.id).toBeTruthy();
+    }
+    expect(WHY.intake).toBeNull();
+    for (const part of [
+      "sesii",
+      "sdi2",
+      "desire",
+      "body",
+      "lately",
+      "relationship",
+      "ai1",
+      "ai2",
+    ] as const)
+      expect(WHY[part], part).toBeTruthy();
+  });
+
+  it("dots are one size except on C.9 and C.13, and Part 1 labels every dot", () => {
+    const wide = ITEMS.filter((i) => i.scale && !i.scale.uniform).map((i) => i.id);
+    expect(wide).toEqual(["C.9", "C.13"]);
+    const wording = new Map([
+      ["A2.3", { text: "Statement", labels: ["SD", "D", "A", "SA"] }],
+      [guideKey("A2.3"), { text: "Go with your first reaction.", labels: null }],
+    ]);
+    const [a23] = withWording(
+      ITEMS.filter((i) => i.id === "A2.3"),
+      wording
+    );
+    expect(a23!.scale!.pointLabels).toEqual(["SD", "D", "A", "SA"]);
+    expect(a23!.guide).toBe("Go with your first reaction.");
   });
 
   it("changing an answer drops what is no longer shown (L11)", () => {
@@ -185,9 +254,12 @@ describe("licensed wording joined by id (withWording)", () => {
       i.id,
       {
         text: `text ${i.id}`,
-        labels: i.scale
-          ? ["low", "high"]
-          : i.options!.map((_, k) => sesiiLabels[k] ?? `label ${k}`),
+        labels:
+          i.part === "sesii"
+            ? sesiiLabels
+            : i.scale
+              ? ["low", "high"]
+              : i.options!.map((_, k) => `label ${k}`),
       },
     ])
   );
@@ -195,13 +267,11 @@ describe("licensed wording joined by id (withWording)", () => {
   it("fills every licensed question, its labels and its scale ends, and leaves our own items alone", () => {
     const items = withWording(ITEMS, wording);
     expect(items.find((i) => i.id === "A3.1")).toMatchObject({ text: "text A3.1", reverse: 5 });
-    expect(items.find((i) => i.id === "A3.1")!.options![0]).toEqual({
-      value: 1,
-      label: "Strongly disagree",
-    });
+    expect(items.find((i) => i.id === "A3.1")!.scale!.pointLabels).toEqual(sesiiLabels);
     expect(items.find((i) => i.id === "C.3")!.scale).toEqual({
       min: 0,
       max: 8,
+      uniform: true,
       minLabel: "low",
       maxLabel: "high",
     });

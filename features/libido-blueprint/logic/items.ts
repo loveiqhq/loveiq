@@ -1,14 +1,24 @@
 /**
- * The Libido Blueprint survey: every question in order, who sees it, and the rules that decide
- * (Sanjin's "Libido-Blueprint-Survey-Spec-v1.2", 2 Dec 2026, sheets Items, Flow and Logic).
+ * The Libido Blueprint survey: every question in order, who sees it, the rules that decide and the
+ * lines each screen shows (Sanjin's "Survey Spec · Final", version 1.4 of 16 Dec 2026: sheets
+ * Desire_Blueprint_V1, Flow and Logic).
  *
  * The SESII-W/M and SDI-2 are licensed and their wording is confidential, and this repo is public.
  * So it holds only their ids, order, answer values and reversals. Their questions, answer labels and
  * instructions are kept outside the repo and joined to these items by id.
  */
 
-export type Part = "intake" | "sesii" | "sdi2" | "desire" | "body" | "lately" | "relationship";
-export type ShownTo = "everyone" | "in_relationship" | "single" | "has_partner" | "gap";
+export type Part =
+  "intake" | "sesii" | "sdi2" | "ai1" | "desire" | "body" | "lately" | "relationship" | "ai2";
+export type ShownTo =
+  | "everyone"
+  | "in_relationship"
+  | "single"
+  | "has_partner"
+  | "gap"
+  /** Mira's follow-up: only once she has asked it (L16), so never after a skipped AI question. */
+  | "ai1_followup"
+  | "ai2_followup";
 export type Value = number | string;
 export type Answers = Partial<Record<string, Value | readonly string[]>>;
 
@@ -21,17 +31,59 @@ export interface Option {
 export interface Item {
   id: string;
   part: Part;
-  /** Exact wording. Absent for licensed items. */
+  /** Exact wording. Absent for licensed items (and for Mira's follow-ups: she writes them). */
   text?: string;
-  type: "single" | "multi" | "number" | "scale";
+  type: "single" | "multi" | "number" | "scale" | "text";
   options?: readonly Option[];
-  scale?: { min: number; max: number; minLabel?: string; maxLabel?: string };
+  scale?: {
+    min: number;
+    max: number;
+    minLabel?: string;
+    maxLabel?: string;
+    /** Part 1: every dot carries its answer label underneath (licensed, so from the database). */
+    pointLabels?: readonly string[];
+    /** The dots are one size, except on C.9 and C.13 (much less to much more), whose ends are bigger. */
+    uniform?: boolean;
+  };
+  /** A free-text answer: at most this many characters. */
+  maxLength?: number;
   required: boolean;
   shownTo: ShownTo;
   /** Scoring uses `reverse - answer`. Answers are stored as given. */
   reverse?: 4 | 5;
   licensed?: true;
+  /** The spec's "Info and guidance": one short line under the question. Licensed items' come from the database. */
+  guide?: string;
+  /** The spec's "Answer format guidance", the purple line ("Tap a dot to answer."). */
+  format?: string;
+  /** "What the answers mean", our own questions only: each answer's explanation, by its stored value. */
+  explain?: Readonly<Record<string, string>>;
 }
+
+/**
+ * "Why we ask this", one line per section, so it never gives away what one question measures. The
+ * questions about you have none (Survey Spec v1.4, Read me).
+ */
+export const WHY: Readonly<Record<Part, string | null>> = {
+  intake: null,
+  sesii:
+    "Your answers here go into How your libido works, What turns you on and What turns you off.",
+  sdi2: "Your answers here go into Your profile and Where your desire goes.",
+  ai1: "Not scored and not in your report. It helps us understand what brings people here and what they hope for.",
+  desire:
+    "Your answers here go into How your libido works, Where your desire goes and What’s getting in the way.",
+  body: "Your answers here help us find the reasons behind your desire, in What’s getting in the way.",
+  lately:
+    "Your answers here help us find your reasons and go into What you can stop worrying about.",
+  relationship:
+    "Your answers here go into Where your desire goes, your reasons and What you can stop worrying about.",
+  ai2: "Not scored and not in your report. It helps us understand what brings people here and what they hope for.",
+};
+
+const TAP = "Tap a dot to answer.";
+const ONE = "Select one option.";
+/** Free-text answers (AI.1, AI.2 and Mira's follow-ups): at most 500 characters (Data sheet). */
+export const TEXT_MAX = 500;
 
 const values = (lo: number, hi: number): Option[] =>
   Array.from({ length: hi - lo + 1 }, (_, i) => ({ value: lo + i }));
@@ -70,21 +122,25 @@ export const SESII_ORDER = [
   "B2.2",
 ] as const;
 const SESII_REVERSED = new Set<string>(["A3.1", "B3.3", "A3.2"]);
-/** SDI-2 frequency items, answered 0 to 7. C.3 to C.13 otherwise use a 0 to 8 scale; C.14 is a 0 to 8 choice. */
+/** SDI-2 frequency items, answered 0 to 7. C.3 to C.13 otherwise use a 0 to 8 scale. C.14 is not asked (8 Dec 2026). */
 const SDI_FREQUENCY = new Set<string>(["C.1", "C.2", "C.10"]);
+/** C.9 and C.13 run from much less to much more: the only scales whose end dots are bigger. */
+const SDI_WIDE_ENDS = new Set<string>(["C.9", "C.13"]);
 
+/** Part 1: four dots, each with its licensed answer label underneath; stored 1 to 4 as answered. */
 const sesii = SESII_ORDER.map((id): Item => ({
   id,
   part: "sesii",
-  type: "single",
-  options: values(1, 4),
+  type: "scale",
+  scale: { min: 1, max: 4, uniform: true },
+  format: TAP,
   required: true,
   shownTo: "everyone",
   licensed: true,
   ...(SESII_REVERSED.has(id) ? { reverse: 5 as const } : {}),
 }));
 
-const sdi2 = Array.from({ length: 14 }, (_, i): Item => {
+const sdi2 = Array.from({ length: 13 }, (_, i): Item => {
   const id = `C.${i + 1}`;
   const base = {
     id,
@@ -93,10 +149,51 @@ const sdi2 = Array.from({ length: 14 }, (_, i): Item => {
     shownTo: "everyone" as const,
     licensed: true as const,
   };
-  if (SDI_FREQUENCY.has(id)) return { ...base, type: "single", options: values(0, 7) };
-  if (id === "C.14") return { ...base, type: "single", options: values(0, 8) };
-  return { ...base, type: "scale", scale: { min: 0, max: 8 } };
+  if (SDI_FREQUENCY.has(id)) return { ...base, type: "single", options: values(0, 7), format: ONE };
+  return {
+    ...base,
+    type: "scale",
+    scale: { min: 0, max: 8, uniform: !SDI_WIDE_ENDS.has(id) },
+    format: TAP,
+  };
 });
+
+/** Answer labels and their explanations share these shapes on several of our own questions. */
+const NEVER_TO_VERY_OFTEN = [
+  { value: 0, label: "Never" },
+  { value: 1, label: "Rarely" },
+  { value: 2, label: "Sometimes" },
+  { value: 3, label: "Often" },
+  { value: 4, label: "Very often" },
+] as const;
+const PHQ_GAD = [
+  { value: 0, label: "Not at all" },
+  { value: 1, label: "Several days" },
+  { value: 2, label: "More than half the days" },
+  { value: 3, label: "Nearly every day" },
+] as const;
+const PSS = [
+  { value: 0, label: "Never" },
+  { value: 1, label: "Almost never" },
+  { value: 2, label: "Sometimes" },
+  { value: 3, label: "Fairly often" },
+  { value: 4, label: "Very often" },
+] as const;
+const NEVER_TO_OFTEN = [
+  { value: "never", label: "never" },
+  { value: "rarely", label: "rarely" },
+  { value: "sometimes", label: "sometimes" },
+  { value: "often", label: "often" },
+] as const;
+const DESIRE_START_EXPLAIN = {
+  "0": "This doesn’t happen to you.",
+  "1": "It happens now and then.",
+  "2": "It happens fairly regularly.",
+  "3": "It happens much of the time.",
+  "4": "This is how your desire usually works.",
+};
+const OPEN = "Write as much or as little as you like.";
+const FOLLOW_UP = "Answer in a few words, or skip.";
 
 export const ITEMS: readonly Item[] = [
   {
@@ -109,6 +206,8 @@ export const ITEMS: readonly Item[] = [
       { value: "man", label: "man" },
       { value: "other", label: "another gender" },
     ],
+    guide: "Pick what fits you best.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
@@ -117,6 +216,7 @@ export const ITEMS: readonly Item[] = [
     part: "intake",
     text: "How old are you?",
     type: "number",
+    format: "Enter your age in years.",
     required: true,
     shownTo: "everyone",
   },
@@ -129,6 +229,8 @@ export const ITEMS: readonly Item[] = [
       { value: "yes", label: "yes" },
       { value: "no", label: "no" },
     ],
+    guide: "Living together or not.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
@@ -144,7 +246,9 @@ export const ITEMS: readonly Item[] = [
       { value: "5-10", label: "5–10 years" },
       { value: "10+", label: "10+ years" },
     ],
-    required: false,
+    guide: "Roughly is fine.",
+    format: ONE,
+    required: true,
     shownTo: "in_relationship",
   },
   {
@@ -154,14 +258,34 @@ export const ITEMS: readonly Item[] = [
     type: "single",
     options: [
       { value: "yes", label: "yes" },
-      { value: "sometimes", label: "sometimes" },
       { value: "no", label: "no" },
     ],
-    required: false,
+    guide: "Someone you have sex with, without being in a relationship.",
+    format: ONE,
+    required: true,
     shownTo: "single",
   },
   ...sesii,
   ...sdi2,
+  {
+    id: "AI.1",
+    part: "ai1",
+    text: "What made you take this test now, and how is your desire affecting you?",
+    type: "text",
+    maxLength: TEXT_MAX,
+    format: OPEN,
+    required: false,
+    shownTo: "everyone",
+  },
+  {
+    id: "AI.1.M",
+    part: "ai1",
+    type: "text",
+    maxLength: TEXT_MAX,
+    format: FOLLOW_UP,
+    required: false,
+    shownTo: "ai1_followup",
+  },
   {
     id: "D.1",
     part: "desire",
@@ -174,6 +298,15 @@ export const ITEMS: readonly Item[] = [
       { value: 4, label: "Quite a bit" },
       { value: 5, label: "Very much" },
     ],
+    guide: "Think of these days, not your best or worst day.",
+    format: ONE,
+    explain: {
+      "1": "Your level of desire doesn’t bother you.",
+      "2": "It bothers you now and then, but not much.",
+      "3": "It bothers you some of the time.",
+      "4": "It bothers you often.",
+      "5": "It bothers you a lot, most of the time.",
+    },
     required: true,
     shownTo: "everyone",
   },
@@ -187,6 +320,13 @@ export const ITEMS: readonly Item[] = [
       { value: "about_right", label: "about right" },
       { value: "too_high", label: "too high" },
     ],
+    guide: "Go with your own sense, not what seems normal.",
+    format: ONE,
+    explain: {
+      too_low: "You’d like to want sex more than you do.",
+      about_right: "Your desire feels right for you.",
+      too_high: "You’d like to want sex less than you do, or it feels hard to manage.",
+    },
     required: true,
     shownTo: "everyone",
   },
@@ -200,6 +340,13 @@ export const ITEMS: readonly Item[] = [
       { value: "past_year", label: "changed in the past year" },
       { value: "longer_ago", label: "changed longer ago" },
     ],
+    guide: "Compare it with how it used to be.",
+    format: ONE,
+    explain: {
+      always: "Your desire has been at about this level for as long as you can remember.",
+      past_year: "It’s different from how it was a year ago.",
+      longer_ago: "It changed, but more than a year ago.",
+    },
     required: true,
     shownTo: "everyone",
   },
@@ -208,13 +355,10 @@ export const ITEMS: readonly Item[] = [
     part: "desire",
     text: "How often do you feel like having sex out of the blue, before anything has happened?",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Rarely" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: NEVER_TO_VERY_OFTEN,
+    guide: "Go with what’s usual for you.",
+    format: ONE,
+    explain: DESIRE_START_EXPLAIN,
     required: true,
     shownTo: "everyone",
   },
@@ -223,13 +367,10 @@ export const ITEMS: readonly Item[] = [
     part: "desire",
     text: "How often does wanting sex start once you’re being touched or kissed?",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Rarely" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: NEVER_TO_VERY_OFTEN,
+    guide: "Go with what’s usual for you.",
+    format: ONE,
+    explain: DESIRE_START_EXPLAIN,
     required: true,
     shownTo: "everyone",
   },
@@ -245,6 +386,15 @@ export const ITEMS: readonly Item[] = [
       { value: 3, label: "Often" },
       { value: 4, label: "Always" },
     ],
+    guide: "Think of sex in general these days.",
+    format: ONE,
+    explain: {
+      "0": "It doesn’t cross your mind.",
+      "1": "Now and then, but it passes.",
+      "2": "It comes up fairly regularly.",
+      "3": "It’s on your mind much of the time.",
+      "4": "It’s there almost every time.",
+    },
     required: true,
     shownTo: "everyone",
   },
@@ -253,13 +403,16 @@ export const ITEMS: readonly Item[] = [
     part: "body",
     text: "I feel guilty about my sexual thoughts or desires.",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Rarely" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: NEVER_TO_VERY_OFTEN,
+    guide: "Answer for most of the time.",
+    format: ONE,
+    explain: {
+      "0": "You don’t feel guilty about them.",
+      "1": "Now and then.",
+      "2": "Fairly regularly.",
+      "3": "Much of the time.",
+      "4": "Almost always.",
+    },
     required: true,
     shownTo: "everyone",
   },
@@ -268,13 +421,16 @@ export const ITEMS: readonly Item[] = [
     part: "body",
     text: "Wanting sex feels like something to be ashamed of.",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Rarely" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: NEVER_TO_VERY_OFTEN,
+    guide: "Answer for most of the time.",
+    format: ONE,
+    explain: {
+      "0": "It doesn’t feel shameful.",
+      "1": "Now and then.",
+      "2": "Fairly regularly.",
+      "3": "Much of the time.",
+      "4": "Almost always.",
+    },
     required: true,
     shownTo: "everyone",
   },
@@ -289,6 +445,14 @@ export const ITEMS: readonly Item[] = [
       { value: "neutral", label: "neutral" },
       { value: "positive", label: "something positive" },
     ],
+    guide: "Think of your family and the people around you as a child.",
+    format: ONE,
+    explain: {
+      negative: "Sex was talked about as something bad, dangerous or shameful.",
+      not_talked: "Sex was hardly or never talked about.",
+      neutral: "Sex was talked about matter-of-factly.",
+      positive: "Sex was talked about as something good and natural.",
+    },
     required: true,
     shownTo: "everyone",
   },
@@ -297,12 +461,9 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "Over the last 2 weeks, how often have you been bothered by little interest or pleasure in doing things?",
     type: "single",
-    options: [
-      { value: 0, label: "Not at all" },
-      { value: 1, label: "Several days" },
-      { value: 2, label: "More than half the days" },
-      { value: 3, label: "Nearly every day" },
-    ],
+    options: PHQ_GAD,
+    guide: "Count how often, not how strong it felt.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
@@ -311,12 +472,9 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "Over the last 2 weeks, how often have you been bothered by feeling down, depressed or hopeless?",
     type: "single",
-    options: [
-      { value: 0, label: "Not at all" },
-      { value: 1, label: "Several days" },
-      { value: 2, label: "More than half the days" },
-      { value: 3, label: "Nearly every day" },
-    ],
+    options: PHQ_GAD,
+    guide: "Count how often, not how strong it felt.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
@@ -325,12 +483,9 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "Over the last 2 weeks, how often have you been bothered by feeling nervous, anxious or on edge?",
     type: "single",
-    options: [
-      { value: 0, label: "Not at all" },
-      { value: 1, label: "Several days" },
-      { value: 2, label: "More than half the days" },
-      { value: 3, label: "Nearly every day" },
-    ],
+    options: PHQ_GAD,
+    guide: "Count how often, not how strong it felt.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
@@ -339,12 +494,9 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "Over the last 2 weeks, how often have you been bothered by not being able to stop or control worrying?",
     type: "single",
-    options: [
-      { value: 0, label: "Not at all" },
-      { value: 1, label: "Several days" },
-      { value: 2, label: "More than half the days" },
-      { value: 3, label: "Nearly every day" },
-    ],
+    options: PHQ_GAD,
+    guide: "Count how often, not how strong it felt.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
@@ -353,13 +505,9 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "In the past month, how often have you felt that you were unable to control the important things in your life?",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Almost never" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Fairly often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: PSS,
+    guide: "Think of the past month as a whole.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
@@ -368,13 +516,9 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "In the past month, how often have you felt sure you could handle your personal problems?",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Almost never" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Fairly often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: PSS,
+    guide: "Think of the past month as a whole.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
     reverse: 4,
@@ -384,13 +528,9 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "In the past month, how often have you felt that things were going well for you?",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Almost never" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Fairly often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: PSS,
+    guide: "Think of the past month as a whole.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
     reverse: 4,
@@ -400,20 +540,16 @@ export const ITEMS: readonly Item[] = [
     part: "lately",
     text: "In the past month, how often have you felt that problems were piling up too high to deal with?",
     type: "single",
-    options: [
-      { value: 0, label: "Never" },
-      { value: 1, label: "Almost never" },
-      { value: 2, label: "Sometimes" },
-      { value: 3, label: "Fairly often" },
-      { value: 4, label: "Very often" },
-    ],
+    options: PSS,
+    guide: "Think of the past month as a whole.",
+    format: ONE,
     required: true,
     shownTo: "everyone",
   },
   {
     id: "C6",
     part: "lately",
-    text: "Is anything affecting your desire right now? Choose any that apply.",
+    text: "Is anything affecting your desire right now?",
     type: "multi",
     options: [
       { value: "medication", label: "medication" },
@@ -427,9 +563,11 @@ export const ITEMS: readonly Item[] = [
       { value: "poor_sleep", label: "poor sleep" },
       { value: "big_change", label: "a big life change (e.g. a move, job loss, losing someone)" },
       { value: "alcohol", label: "alcohol or other substances" },
-      { value: "none", label: "none" },
+      { value: "none", label: "none of these" },
     ],
-    required: false,
+    guide: "If nothing applies, choose None of these.",
+    format: "Select all that apply.",
+    required: true,
     shownTo: "everyone",
   },
   {
@@ -444,6 +582,15 @@ export const ITEMS: readonly Item[] = [
       { value: 4, label: "Happy" },
       { value: 5, label: "Very happy" },
     ],
+    guide: "Think of your relationship as a whole.",
+    format: ONE,
+    explain: {
+      "1": "Things between you feel bad most of the time.",
+      "2": "More is hard than good right now.",
+      "3": "Some things are good, some are hard.",
+      "4": "Things are mostly good between you.",
+      "5": "Things are good between you.",
+    },
     required: true,
     shownTo: "has_partner",
   },
@@ -458,8 +605,16 @@ export const ITEMS: readonly Item[] = [
       { value: "same", label: "about the same" },
       { value: "bit_more", label: "a bit more" },
       { value: "much_more", label: "much more" },
-      { value: "na", label: "doesn’t apply" },
     ],
+    guide: "Go with your general sense.",
+    format: ONE,
+    explain: {
+      much_less: "You want sex a lot less often than your partner.",
+      bit_less: "You want sex somewhat less often.",
+      same: "You want it about as often as each other.",
+      bit_more: "You want sex somewhat more often.",
+      much_more: "You want sex a lot more often than your partner.",
+    },
     required: true,
     shownTo: "has_partner",
   },
@@ -468,7 +623,16 @@ export const ITEMS: readonly Item[] = [
     part: "relationship",
     text: "How much does this difference cause tension?",
     type: "scale",
-    scale: { min: 1, max: 5, minLabel: "Not at all", maxLabel: "A lot" },
+    scale: { min: 1, max: 5, minLabel: "Not at all", maxLabel: "A lot", uniform: true },
+    guide: "Think of tension, arguments or hurt feelings.",
+    format: TAP,
+    explain: {
+      "1": "The difference doesn’t cause tension.",
+      "2": "It causes a little tension now and then.",
+      "3": "It causes some tension.",
+      "4": "It causes a lot of tension.",
+      "5": "It’s a constant source of tension.",
+    },
     required: true,
     shownTo: "gap",
   },
@@ -477,13 +641,16 @@ export const ITEMS: readonly Item[] = [
     part: "relationship",
     text: "How often do you have sex mainly to avoid tension or disappointment?",
     type: "single",
-    options: [
-      { value: "never", label: "never" },
-      { value: "rarely", label: "rarely" },
-      { value: "sometimes", label: "sometimes" },
-      { value: "often", label: "often" },
-    ],
-    required: false,
+    options: NEVER_TO_OFTEN,
+    guide: "Answer as honestly as you can. Your answers stay private.",
+    format: ONE,
+    explain: {
+      never: "This doesn’t happen.",
+      rarely: "It has happened once or twice.",
+      sometimes: "It happens now and then.",
+      often: "It happens regularly.",
+    },
+    required: true,
     shownTo: "gap",
   },
   {
@@ -491,12 +658,15 @@ export const ITEMS: readonly Item[] = [
     part: "relationship",
     text: "How often do you and your partner end up in tension or arguments?",
     type: "single",
-    options: [
-      { value: "never", label: "never" },
-      { value: "rarely", label: "rarely" },
-      { value: "sometimes", label: "sometimes" },
-      { value: "often", label: "often" },
-    ],
+    options: NEVER_TO_OFTEN,
+    guide: "Any tension counts, not only big arguments.",
+    format: ONE,
+    explain: {
+      never: "Things stay calm between you.",
+      rarely: "Once in a while.",
+      sometimes: "Now and then.",
+      often: "It happens regularly.",
+    },
     required: true,
     shownTo: "has_partner",
   },
@@ -510,8 +680,34 @@ export const ITEMS: readonly Item[] = [
       { value: "a_little", label: "a little" },
       { value: "a_lot", label: "a lot" },
     ],
+    guide: "Big or small, recent or long ago.",
+    format: ONE,
+    explain: {
+      no: "Nothing is left unresolved.",
+      a_little: "Something small still bothers you.",
+      a_lot: "Something still hurts a lot.",
+    },
     required: true,
     shownTo: "has_partner",
+  },
+  {
+    id: "AI.2",
+    part: "ai2",
+    text: "If one thing about your desire could be different, what would it be?",
+    type: "text",
+    maxLength: TEXT_MAX,
+    format: OPEN,
+    required: false,
+    shownTo: "everyone",
+  },
+  {
+    id: "AI.2.M",
+    part: "ai2",
+    type: "text",
+    maxLength: TEXT_MAX,
+    format: FOLLOW_UP,
+    required: false,
+    shownTo: "ai2_followup",
   },
 ];
 
@@ -519,9 +715,23 @@ export const ITEM = new Map(ITEMS.map((i) => [i.id, i]));
 
 const GAP = new Set(["much_less", "bit_less", "bit_more", "much_more"]);
 
-/** "Has a partner" (L4): in a relationship, or a regular sexual partner yes or sometimes. */
-export const hasPartner = (a: Answers): boolean =>
-  a["INT.S"] === "yes" || a["INT.P"] === "yes" || a["INT.P"] === "sometimes";
+/** "Has a partner" (L4): in a relationship, or a regular sexual partner. */
+export const hasPartner = (a: Answers): boolean => a["INT.S"] === "yes" || a["INT.P"] === "yes";
+
+/**
+ * Mira's follow-up question, stored with the answer to it (L16, Data sheet): `AI.1.M_question`
+ * holds what she asked. Not an item: nobody answers it, and scoring never reads it.
+ */
+export const FOLLOW_UP_QUESTION: Readonly<Record<string, string>> = {
+  "AI.1": "AI.1.M_question",
+  "AI.2": "AI.2.M_question",
+};
+const QUESTION_KEYS = new Set(Object.values(FOLLOW_UP_QUESTION));
+/** Keys stored with the answers that are not items: Mira's follow-up questions. */
+export const isFollowUpQuestionKey = (key: string): boolean => QUESTION_KEYS.has(key);
+
+const asked = (a: Answers, key: string): boolean =>
+  typeof a[key] === "string" && (a[key] as string).trim() !== "";
 
 /** L1: under 18 ends the survey and nothing is stored. */
 export const isAdult = (a: Answers): boolean => typeof a["INT.A"] === "number" && a["INT.A"] >= 18;
@@ -539,15 +749,26 @@ export function isShown(item: Item, a: Answers): boolean {
       return hasPartner(a);
     case "gap":
       return hasPartner(a) && GAP.has(String(a.R2));
+    case "ai1_followup":
+      return asked(a, "AI.1") && asked(a, "AI.1.M_question");
+    case "ai2_followup":
+      return asked(a, "AI.2") && asked(a, "AI.2.M_question");
   }
 }
 
-/** L11: after a changed answer, drop every answer whose "Shown to" rule no longer holds. */
+/**
+ * L11: after a changed answer, drop every answer whose "Shown to" rule no longer holds. Mira's
+ * question goes with the AI answer it was written for.
+ */
 export function pruneHidden(a: Answers): Answers {
   let cur = a;
   for (;;) {
     const next = Object.fromEntries(
       Object.entries(cur).filter(([id]) => {
+        if (isFollowUpQuestionKey(id)) {
+          const source = Object.keys(FOLLOW_UP_QUESTION).find((k) => FOLLOW_UP_QUESTION[k] === id);
+          return source !== undefined && asked(cur, source);
+        }
         const item = ITEM.get(id);
         return !item || isShown(item, cur);
       })
@@ -565,6 +786,8 @@ export function toggleC6(current: readonly string[], code: string): string[] {
 
 function isValid(item: Item, v: Answers[string]): boolean {
   if (v === undefined) return false;
+  if (item.type === "text")
+    return typeof v === "string" && v.trim() !== "" && v.length <= (item.maxLength ?? TEXT_MAX);
   if (item.type === "number")
     return Number.isInteger(v) && (v as number) >= 18 && (v as number) <= 120;
   if (item.type === "scale")
@@ -589,29 +812,46 @@ export interface Wording {
   labels: string[] | null;
 }
 
-/** Joins the licensed wording (kept outside the repo) to its items by id. Throws if any is missing. */
+/** The database key of a licensed item's guide line (its examples come from the licensed wording). */
+export const guideKey = (id: string): string => `guide:${id}`;
+
+/**
+ * Joins the licensed wording (kept outside the repo) to its items by id: the question, its answer
+ * labels (Part 1: one under every dot; a 0 to 8 scale: its two ends) and its guide line. Throws if a
+ * question or a label is missing; a missing guide line only leaves the line out.
+ */
 export function withWording(items: readonly Item[], wording: ReadonlyMap<string, Wording>): Item[] {
   const out = items.map((item): Item => {
     const w = wording.get(item.id);
     if (!item.licensed || !w) return item;
+    const guide = wording.get(guideKey(item.id))?.text || undefined;
     if (item.scale) {
+      const every = item.part === "sesii";
       return {
         ...item,
         text: w.text,
-        scale: { ...item.scale, minLabel: w.labels?.[0], maxLabel: w.labels?.[1] },
+        guide,
+        scale: every
+          ? { ...item.scale, pointLabels: w.labels ?? undefined }
+          : { ...item.scale, minLabel: w.labels?.[0], maxLabel: w.labels?.[1] },
       };
     }
     return {
       ...item,
       text: w.text,
+      guide,
       options: item.options?.map((o, k) => ({ ...o, label: w.labels?.[k] })),
     };
   });
   const missing = out.filter(
     (i) =>
-      !i.text ||
+      (!i.text && i.shownTo !== "ai1_followup" && i.shownTo !== "ai2_followup") ||
       i.options?.some((o) => !o.label) ||
-      (i.scale && (!i.scale.minLabel || !i.scale.maxLabel))
+      (i.scale &&
+        (i.scale.pointLabels
+          ? i.scale.pointLabels.length !== i.scale.max - i.scale.min + 1 ||
+            i.scale.pointLabels.some((l) => !l)
+          : !i.scale.minLabel || !i.scale.maxLabel))
   );
   if (missing.length)
     throw new Error(`Libido Blueprint wording missing for: ${missing.map((i) => i.id).join(", ")}`);

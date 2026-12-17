@@ -11,9 +11,14 @@ import type { LibidoResult } from "../logic/score";
 export const libidoBlueprintEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_ENABLED === "true";
 
-export const SPEC_VERSION = "v1.2";
-/** Bump when the consent wording on the intro screen changes. */
-export const CONSENT_VERSION = "libido-2026-12-02";
+/** Sanjin's "Survey Spec · Final", version 1.4 (16 Dec 2026). */
+export const SPEC_VERSION = "1.4";
+/**
+ * The consent screen's wording, stored as `consent_version` with the time it was given (L14). Bump
+ * when the words change: 16 Dec 2026, "Applied Psychometrics processes my answers, including
+ * answers about my sex life, to create my report. I can withdraw my consent at any time."
+ */
+export const CONSENT_VERSION = "libido-consent-2026-12-16";
 
 export interface LicensedText {
   text: string;
@@ -37,14 +42,19 @@ export async function licensedText(): Promise<Map<string, LicensedText>> {
   return cache.rows;
 }
 
-/** Stores one finished survey and returns its id. */
-export async function saveResponse(answers: Answers, result: LibidoResult): Promise<string> {
+/** Stores one finished survey, with when its consent was given, and returns its id. */
+export async function saveResponse(
+  answers: Answers,
+  result: LibidoResult,
+  consentAt: string
+): Promise<string> {
   const res = await supabaseFetch("/rest/v1/libido_blueprint_response?select=id", {
     method: "POST",
     headers: { Prefer: "return=representation" },
     body: JSON.stringify({
       spec_version: SPEC_VERSION,
       consent_version: CONSENT_VERSION,
+      consent_at: consentAt,
       answers,
       result,
     }),
