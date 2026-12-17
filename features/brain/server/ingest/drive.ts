@@ -283,10 +283,24 @@ const PLAIN_MIMES = new Set([
   "text/csv",
   "application/json",
   "text/html",
+  // Code the team hands over as files (17 Dec 2026: Sanjin's reference engine for the Libido
+  // Blueprint, engine.py and gen.py, was on Drive and invisible to the brain).
+  "text/x-python",
+  "text/javascript",
+  "application/javascript",
 ]);
 
+/**
+ * ZIP ARCHIVES, read for the text files inside.
+ *
+ * Handover packages arrive zipped: the Libido Blueprint's "Engine · Final" (the reference
+ * engine, its test profiles and every expected report as JSON) sat in the shared final folder
+ * next to four indexed documents, and nothing in it could be found (17 Dec 2026).
+ */
+const ZIP_MIMES = new Set(["application/zip", "application/x-zip-compressed"]);
+
 /** Everything the listing asks for, as a Drive `q` fragment. */
-const WANTED_MIMES = [DOC_MIME, SHEET_MIME, DOCX_MIME, PDF_MIME, ...PLAIN_MIMES];
+const WANTED_MIMES = [DOC_MIME, SHEET_MIME, DOCX_MIME, PDF_MIME, ...PLAIN_MIMES, ...ZIP_MIMES];
 
 /**
  * Google Meet does not always put the note IN the meeting folder — for meetings
@@ -878,7 +892,42 @@ async function docText(token: string, fileId: string, mimeType?: string): Promis
     const out = await mammoth.extractRawText({ buffer: buf });
     return clean(out.value);
   }
+
+  if (mimeType && ZIP_MIMES.has(mimeType)) return zipText(new Uint8Array(await res.arrayBuffer()));
   return clean(await res.text());
+}
+
+/** Files inside a zip worth reading: code, data and notes. Everything else (images, binaries) is skipped. */
+const ZIP_TEXT_NAME = /\.(py|json|md|txt|csv|tsv|html?|js|mjs|ya?ml|sql)$/i;
+/** Never read from an archive: hidden files, macOS metadata, and anything named like a secret. */
+const ZIP_SKIP_NAME = /(^|\/)(\.|__MACOSX\/)|secret|credential|token|password|\.env/i;
+
+/**
+ * The text files inside a zip, each under its own path (`## engine/engine.py`), in path order and
+ * capped like a pdf. An empty or unreadable archive yields "" and lands with the other duds.
+ */
+export async function zipText(bytes: Uint8Array): Promise<string> {
+  if (bytes.byteLength === 0) return "";
+  // `jszip` already ships with `mammoth` (the .docx reader above); it is named in package.json so
+  // this does not depend on mammoth keeping it.
+  const { default: JSZip } = await import("jszip");
+  const zip = await JSZip.loadAsync(bytes);
+  const files = Object.values(zip.files)
+    .filter((f) => !f.dir && ZIP_TEXT_NAME.test(f.name) && !ZIP_SKIP_NAME.test(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const parts: string[] = [];
+  let size = 0;
+  for (const f of files) {
+    if (size > PDF_TEXT_LIMIT) break;
+    const text = clean(await f.async("string"));
+    if (!text.trim()) continue;
+    parts.push(`## ${f.name}\n${text}`);
+    size += text.length;
+  }
+  const joined = parts.join("\n\n");
+  return joined.length > PDF_TEXT_LIMIT
+    ? `${joined.slice(0, PDF_TEXT_LIMIT)}\n\n[truncated: this zip is longer than the brain indexes]`
+    : joined;
 }
 
 /**

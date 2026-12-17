@@ -1051,6 +1051,15 @@ Enabled 2026-08-28. The **LoveIQ Brain** app holds
 `app_mentions:read, chat:write, im:write, im:history, im:read, channels:history,
 channels:read, channels:join, users:read` and is a member of all 9 public channels.
 
+Public channels made after that were never joined, and nothing said so: on 2026-12-17
+`#new-assessments` and `#recruiting` had never been read. Since then each run joins every
+public channel it is not in, except the denylist (`NEVER_INDEX` in `ingest/slack.ts`:
+`#email-inbox`, `#hr`, `#expert-talks`, `#brain-breaks`). Taking the bot out of a public
+channel is undone on the next run, so keep a channel out by adding it to the denylist. A
+**private** channel cannot even be seen until someone invites the bot: `/invite @LoveIQ Brain`
+once, in the channel (the private handover channel for new assessments was invited on
+2026-12-17, after it was missed the same way).
+
 Reads use `SLACK_BRAIN_BOT_TOKEN` first and fall back to `SLACK_BOT_TOKEN`,
 deliberately: adding read scopes to the main bot would force a reinstall of the app
 that posts the live journey messages, which `CLAUDE.md` says not to risk.
@@ -1751,6 +1760,13 @@ Text comes out three ways, and asking the wrong one is a 403 that reads like a
 permission error: Google-native files must be **exported** (Docs to text, Sheets to
 CSV), plain-text formats **download** with `alt=media`, and `.docx` downloads then
 goes through `mammoth`, which was already a dependency.
+
+Since 2026-12-17 code files (`.py`, `.js`) download as plain text too, and a `.zip` is read
+for the text files inside it (code, JSON, Markdown, CSV, HTML, YAML, SQL), each under its
+own path and capped like a PDF; hidden files, macOS metadata and anything named like a
+secret stay out. Handover packages arrive zipped: Sanjin's "Engine · Final" for the Libido
+Blueprint (the reference engine, its test profiles and every expected report) sat in the
+shared final folder unread while the four documents next to it were indexed.
 
 ~~**PDFs are the known gap.**~~ Fixed 2026-08-30. Drive still refuses to export
 them ("Export only supports Docs Editors files", HTTP 403), so the bytes are
