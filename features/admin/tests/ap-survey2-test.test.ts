@@ -1,7 +1,8 @@
 /**
- * The Survey 2.0 test (registry #14) in AP-Analytics: read from its switch-on to the range's last
- * day, whatever the range's first, in the halves the runs were actually asked (their order, read
- * from their questions), buyers and the team out.
+ * The Survey 2.0 test (registry #14) in AP-Analytics, closed on 17 Dec 2026 for Survey 2.0: read
+ * from its switch-on to its end (or the range's last day, when that is earlier), whatever the
+ * range's first, in the halves the runs were actually asked (their order, read from their
+ * questions), buyers and the team out.
  */
 import { describe, expect, it } from "vitest";
 
@@ -12,13 +13,18 @@ import { askedQuestions } from "@features/admin/server/dropoff-weekly";
 import { fields } from "@features/admin/ui/ap/fields/survey";
 import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
 import { addDays } from "@features/admin/server/ap/days";
+import { rangeLabel } from "@features/admin/server/ap/filters";
 import { GATE_PICKER_COUNT_FROM_AT, GATE_PICKER_START_AT } from "@shared/experiments/gatePriceArm";
-import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { SURVEY_2_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import { sub } from "./ap-fixtures";
 
 const START = Date.parse(SURVEY_2_TEST_START);
+const END = Date.parse(SURVEY_2_TEST_END);
+/** The test's last day, in Berlin, and how its readout is headed from then on. */
+const LAST_DAY = reportingDay(new Date(END));
+const ENDED = `#14 · Ended ${rangeLabel(LAST_DAY, LAST_DAY)}: Survey 2.0 won`;
 const HOUR = 3_600_000;
 const NOW = START + 6 * HOUR;
 const ids = (arm: "variant" | "survey2") => askedQuestions(400, arm).map((q) => q.qId);
@@ -139,6 +145,56 @@ describe("the Survey 2.0 test's runs", () => {
     // The funnels themselves still read.
     expect(blind.survey2!.people).toBe(4);
   });
+
+  // Called on 17 Dec 2026: from its end every new run gets Survey 2.0, so a later one is in no half.
+  it("counts no run begun from its end, while the funnels keep every run", () => {
+    const startedAt = END + HOUR;
+    const all = [
+      ...RUNS,
+      run("s-later", s2, { ...done, startedAt }),
+      // Survey 2.0 switched off for a while: a classic run, in no half either.
+      run("n-later", newOrder, { ...done, startedAt }),
+    ];
+    const later = buildSurveyQuestions(
+      all,
+      {
+        ...steps(["n-buyer"], ["n-next-q1", "s-next-q1"]),
+        orders: all.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
+      },
+      "2026-11-28",
+      addDays(LAST_DAY, 1),
+      "All traffic",
+      null,
+      END + 3 * HOUR
+    );
+    expect(later.survey2!.people).toBe(5);
+    expect(later.test!.people).toBe(8);
+    expect(later.survey2Control!.people).toBe(5);
+    expect(later.survey2Test).toEqual({
+      // The run still answering in the test's first hours has left since, after question 1.
+      control: { answered: 4, finished: 1 },
+      variant: { answered: 4, finished: 1 },
+    });
+  });
+
+  it("is in no range that starts after its last day, and says nothing of it there", () => {
+    const from = addDays(LAST_DAY, 1);
+    const startedAt = END + 24 * HOUR;
+    const after = buildSurveyQuestions(
+      [run("s-after", s2, { ...done, startedAt })],
+      // Unread buyers would be a note in a range the test is in.
+      { ...steps(null, null), orders: [{ s: "s-after", q: s2.slice(0, 6) }] },
+      from,
+      from,
+      "All traffic",
+      null,
+      startedAt + HOUR
+    );
+    expect(after.survey2!.people).toBe(1);
+    expect(after.survey2Control).toBeNull();
+    expect(after.survey2Test).toBeNull();
+    expect(after.notes.join(" ")).not.toContain("Survey 2.0 test");
+  });
 });
 
 describe("the weekly drop-off KPI's runs", () => {
@@ -234,20 +290,23 @@ const blockOf = (over: Partial<Parameters<typeof buildSurvey2Test>[0]> = {}) =>
     rows: ROWS,
     expert: EXPERT,
     blocked: null,
+    from: "2026-11-28",
     to: "2026-12-02",
-    // Four days after the switch-on.
-    now: START + 96 * HOUR,
     ...over,
   });
 
 describe("the Survey 2.0 test's readout", () => {
   const b = blockOf()!;
 
-  it("reads each half's runs that answered question 1, those that finished, and Survey 2.0 against today's", () => {
-    // A running test: its registry number, since when, and the day it is read to.
-    expect(b.since).toBe("#14 · Running since 28 Nov 2026, 18:01 · counted to 2 Dec 2026");
+  it("says it ended, and to which day it is read when the range stops before its end", () => {
+    expect(b.status).toBe(`${ENDED} · counted to 2 Dec 2026`);
+    expect(blockOf({ to: LAST_DAY })!.status).toBe(ENDED);
+    expect(blockOf({ to: addDays(LAST_DAY, 12) })!.status).toBe(ENDED);
+  });
+
+  it("reads each half's runs that answered question 1, those that finished, and Survey 2.0 against the classic survey", () => {
     expect(b.readout!.rows.map((r) => [r.label, ...r.values.slice(0, 3)])).toEqual([
-      ["Control · today's survey", 400, 260, 0.65],
+      ["Control · classic survey", 400, 260, 0.65],
       ["Variant · Survey 2.0", 400, 300, 0.75],
     ]);
     expect(b.readout!.rows[0]!.values.slice(3)).toEqual([null, null, null]);
@@ -258,9 +317,21 @@ describe("the Survey 2.0 test's readout", () => {
     expect(confidence).toBeGreaterThan(0.997);
   });
 
-  it("says in plain words how far it can be trusted and how many runs a 3-point rise needs", () => {
+  it("leads with how it was called, then both rates and how far the gap can be trusted", () => {
+    const called =
+      "Called on 17 Dec 2026 (Mark and Fatih): Survey 2.0 for every new survey. Survey 2.0: ";
     expect(b.verdict).toBe(
-      "Survey 2.0: 75.0% of the runs that answered question 1 finished (300 of 400). Today's survey: 65.0% (260 of 400). The gap is credible: 95% confidence or more. To tell a 3-point rise from chance takes about 3,885 runs per half (95% confidence, 80% power). The smaller half has 400: around 6 Jan 2027 at this pace."
+      `${called}75.0% of the runs that answered question 1 finished (300 of 400). Classic survey: 65.0% (260 of 400). The gap is credible: 95% confidence or more.`
+    );
+    const close = blockOf({
+      questions: {
+        survey2: { rows: [], people: 400 },
+        survey2Test: counts([400, 260], [400, 270]),
+        blocked: null,
+      },
+    })!;
+    expect(close.verdict).toBe(
+      `${called}67.5% of the runs that answered question 1 finished (270 of 400). Classic survey: 65.0% (260 of 400). The gap could still be chance: under 95% confidence.`
     );
   });
 
@@ -273,11 +344,13 @@ describe("the Survey 2.0 test's readout", () => {
       },
     })!;
     expect(few.readout!.rows[1]!.values.slice(4)).toEqual([null, null]);
-    expect(few.verdict).toContain("Today's survey: 50.0% (5 of 10). Too few to call.");
+    expect(few.verdict).toContain("Classic survey: 50.0% (5 of 10). Too few to call.");
   });
 
-  it("says why it is blank, and is not there before the switch-on", () => {
-    expect(blockOf({ to: "2026-11-27" })).toBeNull();
+  it("says why it is blank, and is not there before the switch-on or after its last day", () => {
+    expect(blockOf({ from: "2026-11-20", to: "2026-11-27" })).toBeNull();
+    expect(blockOf({ from: addDays(LAST_DAY, 1), to: addDays(LAST_DAY, 7) })).toBeNull();
+    expect(blockOf({ from: LAST_DAY, to: addDays(LAST_DAY, 7) })).not.toBeNull();
     expect(
       blockOf({ questions: null, questionsError: "The questions could not be read." })!.readoutWhy
     ).toBe("The questions could not be read.");
@@ -297,9 +370,19 @@ describe("what the Survey 2.0 test is read beside", () => {
 
   it("splits the finishers begun from the switch-on by the version they were asked, buyers out", () => {
     expect(b.guards!.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["Control · today's survey", 3, 1 / 3, 900_000, "Not asked", null],
+      ["Control · classic survey", 3, 1 / 3, 900_000, "Not asked", null],
       ["Variant · Survey 2.0", 3, 2 / 3, 360_000, 1, 1 / 3],
     ]);
+  });
+
+  it("leaves out a finisher whose run began from its end", () => {
+    const at = new Date(END + HOUR).toISOString();
+    const later = blockOf({
+      subs: [...SUBS, finisher(11, { at, startAt: at })],
+      rows: [...ROWS, row(11, V2)],
+      to: addDays(LAST_DAY, 1),
+    })!;
+    expect(later.guards!.rows.map((r) => r.values[0])).toEqual([3, 3]);
   });
 
   // Survey 2.0 stopped asking it in December 2026: a finisher who wasn't asked didn't say no.
@@ -310,8 +393,8 @@ describe("what the Survey 2.0 test is read beside", () => {
 
   it("crosses the pre-unlock with the price test's halves: what each paid first, per finisher", () => {
     expect(b.pre!.rows.map((r) => [r.label, ...r.values])).toEqual([
-      ["Today's survey · €1.99 page (#13)", 1, 1, 1, 1.99],
-      ["Today's survey · Choose your price (#13)", 2, 1, 0.5, 3.495],
+      ["Classic survey · €1.99 page (#13)", 1, 1, 1, 1.99],
+      ["Classic survey · Choose your price (#13)", 2, 1, 0.5, 3.495],
       ["Survey 2.0 · €1.99 page (#13)", 1, 0, 0, 0],
       ["Survey 2.0 · Choose your price (#13)", 1, 1, 1, 19.99],
     ]);
@@ -344,12 +427,12 @@ describe("what the Survey 2.0 test is read beside", () => {
     ];
     // The day before its count starts, only the price test's halves.
     expect(labels(addDays(countDay, -1))).toEqual([
-      ...thirteen("Today's survey"),
+      ...thirteen("Classic survey"),
       ...thirteen("Survey 2.0"),
     ]);
     expect(labels(countDay)).toEqual([
-      ...thirteen("Today's survey"),
-      ...picker("Today's survey"),
+      ...thirteen("Classic survey"),
+      ...picker("Classic survey"),
       ...thirteen("Survey 2.0"),
       ...picker("Survey 2.0"),
     ]);
@@ -359,7 +442,7 @@ describe("what the Survey 2.0 test is read beside", () => {
       s.id === 1 ? { ...s, pays: [[Math.floor(START_MS / 1000) + 60, 1.99, "initial"]] } : s
     ) as typeof SUBS;
     const reached = blockOf({ subs: paidLate, to: countDay })!.pre!.rows;
-    expect(reached.find((r) => r.label === "Today's survey · €1.99 page (#13)")!.values).toEqual([
+    expect(reached.find((r) => r.label === "Classic survey · €1.99 page (#13)")!.values).toEqual([
       1, 0, 0, 0,
     ]);
     // A picker half's reader counts only once they finished from its count's start.
@@ -375,8 +458,8 @@ describe("what the Survey 2.0 test is read beside", () => {
     expect(
       later.pre!.rows.filter((r) => r.label.endsWith("(#1015)")).map((r) => [r.label, ...r.values])
     ).toEqual([
-      ["Today's survey · €1.99 version (#1015)", 0, 0, null, null],
-      ["Today's survey · €3.99 version (#1015)", 1, 1, 1, 6.99],
+      ["Classic survey · €1.99 version (#1015)", 0, 0, null, null],
+      ["Classic survey · €3.99 version (#1015)", 1, 1, 1, 6.99],
       ["Survey 2.0 · €1.99 version (#1015)", 0, 0, null, null],
       ["Survey 2.0 · €3.99 version (#1015)", 0, 0, null, null],
     ]);
@@ -404,7 +487,7 @@ describe("what the Survey 2.0 test is read beside", () => {
 });
 
 describe("the Survey 2.0 test's info cards", () => {
-  it("place a finisher by Survey 2.0's own consent stamp, and a run from the switch-on, as the page does", () => {
+  it("place a finisher by Survey 2.0's own consent stamp, and a run from the switch-on to the end, as the page does", () => {
     for (const k of [
       "survey.s2Finishers",
       "survey.s2OptIn",
@@ -415,6 +498,8 @@ describe("the Survey 2.0 test's info cards", () => {
       const sql = fields[k]!.query.text;
       expect(sql, k).toContain(`s.terms_version = '${CONSENT_TERMS_VERSION_SURVEY_2}'`);
       expect(sql, k).toContain(`s.start_date_time >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`);
+      expect(sql, k).toContain(`s.start_date_time < TIMESTAMPTZ '${SURVEY_2_TEST_END}'`);
+      expect(sql, k).toContain(`least(:to::date, DATE '${LAST_DAY}')`);
     }
     // Both price tests' halves, as the page reads them.
     expect(fields["survey.s2Pre"]!.query.text).toContain(
@@ -426,6 +511,8 @@ describe("the Survey 2.0 test's info cards", () => {
     );
     const finishing = fields["survey.s2Finishing"]!.query.text;
     expect(finishing).toContain(`a.started_at >= TIMESTAMPTZ '${SURVEY_2_TEST_START}'`);
+    expect(finishing).toContain(`a.started_at < TIMESTAMPTZ '${SURVEY_2_TEST_END}'`);
+    expect(finishing).toContain(`least(:to::date, DATE '${LAST_DAY}')`);
     // Answered question 1 as the page counts it: Next pressed on it counts, as a later step does.
     expect(finishing).toContain(
       "count(*) FILTER (WHERE finished OR next_q1 OR hi >= 2) AS answered_q1"

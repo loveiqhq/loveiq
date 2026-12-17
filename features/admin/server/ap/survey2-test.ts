@@ -1,18 +1,19 @@
 /**
- * AP-Analytics, Survey · the Survey 2.0 test (registry #14; Mark, sync of 25 Nov 2026): while the
- * `survey_2` switch is on, half of the new runs get Survey 2.0 and half today's survey (the new
- * order, the question order test's winner). Decided by the share of the runs that answered question
- * 1 that went on to finish, per half, read from the switch-on (SURVEY_2_TEST_START) to the range's
- * last day, whatever the range's first. Read beside it: pre-unlock money per finisher and the share
- * who pay, crossed with the price tests (#13, then #1015), the marketing opt-in rate, the median
- * time and the expert-talk requests (17004 answered Yes).
+ * AP-Analytics, Survey · the Survey 2.0 test (registry #14; Mark, sync of 25 Nov 2026): from the
+ * `survey_2` switch-on (SURVEY_2_TEST_START) half of the new runs got Survey 2.0 and half the
+ * classic survey (the new order, the question order test's winner), until Mark and Fatih called it
+ * for Survey 2.0 on 17 Dec 2026 and every new run got Survey 2.0 (SURVEY_2_TEST_END). Decided by
+ * the share of the runs that answered question 1 that went on to finish, per half, read from the
+ * switch-on to its end, or to the range's last day when that is earlier, whatever the range's
+ * first. Read beside it: pre-unlock money per finisher and the share who pay, crossed with the
+ * price tests (#13, then #1015), the marketing opt-in rate, the median time and the expert-talk
+ * requests (17004 answered Yes).
  *
  * Each half is the version a run was actually asked, never the half its session id drew: a run's
  * order from its questions (survey.ts runOrder) for the runs, Survey 2.0's consent stamp
  * (terms_version) for the finishers. The survey's route stamps question_order_arm only into a
  * tracker that already exists, so most runs carry none. The team and pay to start's buyers are out.
  */
-import { peoplePerArm } from "@features/admin/server/dropoff-report";
 import { isPayToStartTracker } from "@features/pay-to-start/logic/journey";
 import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
 import { EXPERT_QID, isExpertYes } from "@features/survey/survey2/expert";
@@ -22,7 +23,7 @@ import {
   type GatePickerArm,
   type GatePriceArm,
 } from "@shared/experiments/gatePriceArm";
-import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
+import { SURVEY_2_TEST_END, SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import logger from "@shared/observability/logger";
 import { reportingDay } from "@shared/time/reporting-day";
 
@@ -37,6 +38,7 @@ import { fetchSurveyQuestions, type Survey2TestCounts, type SurveyQuestions } fr
 import { proportionTest } from "./traffic";
 
 const TEST_FROM = Date.parse(SURVEY_2_TEST_START);
+const TEST_UNTIL = Date.parse(SURVEY_2_TEST_END);
 /** "22:24": a moment's Berlin time. */
 const berlinTime = (ms: number) =>
   new Intl.DateTimeFormat("en-GB", {
@@ -49,11 +51,15 @@ const berlinTime = (ms: number) =>
  * ending before it has no test to read.
  */
 export const SURVEY_2_DAY = reportingDay(new Date(TEST_FROM));
-/** Registry #14 runs (no decision date set): "#14 · Running since 28 Nov 2026, 18:01". */
-const SINCE = `#14 · Running since ${rangeLabel(SURVEY_2_DAY, SURVEY_2_DAY)}, ${berlinTime(TEST_FROM)}`;
-/** The registry's expected gain (#14: "+3 points finishing"): what the sample is sized for. */
-const EXPECTED_RISE = 0.03;
-const DAY_MS = 86_400_000;
+/**
+ * The Berlin day it ended: the readout's last day, whatever the range's, and a range starting after
+ * it has no test to read.
+ */
+export const SURVEY_2_LAST_DAY = reportingDay(new Date(TEST_UNTIL));
+/** How the section is headed: "#14 · Ended 18 Dec 2026: Survey 2.0 won". */
+const ENDED = `#14 · Ended ${rangeLabel(SURVEY_2_LAST_DAY, SURVEY_2_LAST_DAY)}: Survey 2.0 won`;
+/** How it was called (the registry's outcome): the verdict's first words. */
+const OUTCOME = "Called on 17 Dec 2026 (Mark and Fatih): Survey 2.0 for every new survey.";
 /** When the picker test began (ms): the price test's halves count no payment from then on. */
 const PICKER_START = Date.parse(GATE_PICKER_START_AT);
 /**
@@ -62,9 +68,9 @@ const PICKER_START = Date.parse(GATE_PICKER_START_AT);
  */
 const PICKER_COUNT_FROM = Date.parse(GATE_PICKER_COUNT_FROM_AT);
 
-/** The halves as the page names them; today's survey is the control. */
+/** The halves as the page names them; the classic survey is the control. */
 const HALVES = [
-  { key: "control", name: "Control · today's survey", short: "Today's survey" },
+  { key: "control", name: "Control · classic survey", short: "Classic survey" },
   { key: "variant", name: "Variant · Survey 2.0", short: "Survey 2.0" },
 ] as const;
 
@@ -90,13 +96,13 @@ export interface Survey2Row {
 }
 
 export interface Survey2Readout {
-  /** "#14 · Running since 28 Nov 2026, 18:01 · counted to 11 Dec 2026". */
-  since: string;
+  /** "#14 · Ended 18 Dec 2026: Survey 2.0 won", with " · counted to 11 Dec 2026" for a range that stops sooner. */
+  status: string;
   /** Per half: the runs that answered question 1, those that finished, the rate and the test. */
   readout: Table | null;
   /** Why the readout is blank, or null. */
   readoutWhy: string | null;
-  /** The readout in plain words, with the sample a 3-point rise needs. */
+  /** The readout in plain words, led by how it was called. */
   verdict: string;
   /** Per half: finishers, opt-in rate, median time and expert-talk requests. */
   guards: Table | null;
@@ -159,65 +165,51 @@ export interface Survey2Read {
 }
 
 /**
- * The readout's reads, from the switch-on's day to the range's last, whatever the range's first
- * day, as the registry reads a test from its start: read over a later start's days only, the last
- * 7 days called a gap the whole test didn't show (12 Dec 2026: 96% confidence against the test's
- * 90%). Null for a range that ends before the switch-on.
+ * The readout's reads, from the switch-on's day to its last day, or to the range's last when that
+ * is earlier, whatever the range's first day, as the registry reads a test from its start: read over
+ * a later start's days only, the last 7 days called a gap the whole test didn't show (12 Dec 2026:
+ * 96% confidence against the test's 90%). Null for a range that ends before the switch-on or starts
+ * after the test's last day.
  */
 export async function readSurvey2Test(
   f: ApFilters,
   scope: Parameters<typeof fetchSurveyQuestions>[2]
 ): Promise<Survey2Read | null> {
-  if (f.to < SURVEY_2_DAY) return null;
+  if (f.to < SURVEY_2_DAY || f.from > SURVEY_2_LAST_DAY) return null;
+  const to = f.to < SURVEY_2_LAST_DAY ? f.to : SURVEY_2_LAST_DAY;
   const unread = (what: string) => (err: unknown) => {
     logger.warn({ err }, `AP survey: the Survey 2.0 test's ${what} could not be read`);
     return null;
   };
   const [questions, facts, finishers] = await Promise.all([
-    fetchSurveyQuestions(SURVEY_2_DAY, f.to, scope).catch(unread("runs")),
-    fetchFactsFor(SURVEY_2_DAY, f.to, f).catch(unread("facts")),
-    readSurvey2(SURVEY_2_DAY, f.to),
+    fetchSurveyQuestions(SURVEY_2_DAY, to, scope).catch(unread("runs")),
+    fetchFactsFor(SURVEY_2_DAY, to, f).catch(unread("facts")),
+    readSurvey2(SURVEY_2_DAY, to),
   ]);
   return { questions, facts, ...finishers };
 }
 
-/** The readout in words: both rates, whether the gap can be called, and the sample still needed. */
+/** The readout in words: how it was called, both rates, and how far the gap can be trusted. */
 function verdictOf(
   c: Survey2TestCounts,
   v: Survey2TestCounts,
-  t: ReturnType<typeof proportionTest>,
-  from: number,
-  to: number
+  t: ReturnType<typeof proportionTest>
 ): string {
-  if (c.answered + v.answered === 0) return "No runs in the test yet.";
+  if (c.answered + v.answered === 0) return `${OUTCOME} No runs of the test in this range.`;
   const of = (h: Survey2TestCounts) => `${fmt("count", h.finished)} of ${fmt("count", h.answered)}`;
   const rate = (h: Survey2TestCounts) => fmt("pct", ratio(h.finished, h.answered));
-  const lead = `Survey 2.0: ${rate(v)} of the runs that answered question 1 finished (${of(v)}). Today's survey: ${rate(c)} (${of(c)}).`;
   const call =
     t.confidence === null
       ? `${t.why}.`
       : t.confidence >= 0.95
         ? "The gap is credible: 95% confidence or more."
-        : "No clear winner yet: the gap could still be chance.";
-  const base = ratio(c.finished, c.answered);
-  if (base === null || base + EXPECTED_RISE >= 1) return `${lead} ${call}`;
-  const need = peoplePerArm(base, base + EXPECTED_RISE);
-  const have = Math.min(c.answered, v.answered);
-  const size = `To tell a 3-point rise from chance takes about ${fmt("count", need)} runs per half (95% confidence, 80% power).`;
-  if (have >= need) return `${lead} ${call} ${size} Both halves have them.`;
-  // A day at least, so an hour of runs is not projected as a pace.
-  const perDay = have / Math.max((to - from) / DAY_MS, 1);
-  const days = perDay > 0 ? Math.ceil((need - have) / perDay) : Infinity;
-  const day = days <= 365 ? reportingDay(new Date(to + days * DAY_MS)) : null;
-  const when = day
-    ? `around ${rangeLabel(day, day)} at this pace`
-    : "more than a year away at this pace";
-  return `${lead} ${call} ${size} The smaller half has ${fmt("count", have)}: ${when}.`;
+        : "The gap could still be chance: under 95% confidence.";
+  return `${OUTCOME} Survey 2.0: ${rate(v)} of the runs that answered question 1 finished (${of(v)}). Classic survey: ${rate(c)} (${of(c)}). ${call}`;
 }
 
 /**
  * The readout and what it is read beside, over its reads (readSurvey2Test): from the switch-on's
- * day to the range's last day `to`.
+ * day to its last day, or to the range's last day `to` when that is earlier.
  */
 export function buildSurvey2Test(input: {
   questions: Pick<SurveyQuestions, "survey2" | "survey2Test" | "blocked"> | null;
@@ -230,11 +222,15 @@ export function buildSurvey2Test(input: {
   expert: ReadonlyMap<number, string> | null;
   /** peopleBlocked under the filters from the switch-on's day, or null. */
   blocked: string | null;
+  /** The range's first and last days. */
+  from: string;
   to: string;
-  now: number;
 }): Survey2Readout | null {
-  if (input.to < SURVEY_2_DAY) return null;
-  const since = `${SINCE} · counted to ${rangeLabel(input.to, input.to)}`;
+  if (input.to < SURVEY_2_DAY || input.from > SURVEY_2_LAST_DAY) return null;
+  const status =
+    input.to < SURVEY_2_LAST_DAY
+      ? `${ENDED} · counted to ${rangeLabel(input.to, input.to)}`
+      : ENDED;
   const q = input.questions;
   const counts = q?.survey2Test ?? null;
   const readoutWhy = !q
@@ -278,17 +274,16 @@ export function buildSurvey2Test(input: {
       ],
       ...(q?.blocked ? { note: `All traffic: ${q.blocked}` } : {}),
     };
-    const to = Math.min(input.now, windowOf({ from: SURVEY_2_DAY, to: input.to }).until.getTime());
-    verdict = verdictOf(c, v, t, TEST_FROM, to);
+    verdict = verdictOf(c, v, t);
   }
 
   const guardsWhy =
     input.blocked ??
     (input.rows ? null : "Which survey each finisher took could not be read just now.");
   if (guardsWhy || !input.rows)
-    return { since, readout, readoutWhy, verdict, guards: null, pre: null, guardsWhy };
-  // The finishers whose run began from the switch-on, each in the version it was asked (its
-  // consent stamp); buyers out, and a survey whose stamp failed, as its version can't be read.
+    return { status, readout, readoutWhy, verdict, guards: null, pre: null, guardsWhy };
+  // The finishers whose run began in the test, each in the version it was asked (its consent
+  // stamp); buyers out, and a survey whose stamp failed, as its version can't be read.
   const rowOf = new Map(input.rows.map((r) => [r.id, r]));
   const byHalf = {
     control: [] as Array<[SubFact, Survey2Row]>,
@@ -297,7 +292,8 @@ export function buildSurvey2Test(input: {
   for (const s of input.subs) {
     const r = rowOf.get(s.id);
     if (!r?.terms_version || s.pts || isPayToStartTracker(r.utm_tracker)) continue;
-    if (!(Date.parse(s.startAt ?? "") >= TEST_FROM)) continue;
+    const began = Date.parse(s.startAt ?? "");
+    if (!(began >= TEST_FROM && began < TEST_UNTIL)) continue;
     byHalf[r.terms_version === CONSENT_TERMS_VERSION_SURVEY_2 ? "variant" : "control"].push([s, r]);
   }
   const expert = input.expert;
@@ -372,5 +368,5 @@ export function buildSurvey2Test(input: {
     ),
     note: `#13, the €1.99 page against Choose your price, ended ${GATE_PICKER_WHEN} (Choose your price won): its rows count what was paid before then.${picking ? ` #1015, today's picker against the €3.99 one, counts readers who finished from ${rangeLabel(PICKER_TEST.from, PICKER_TEST.from)}, ${berlinTime(PICKER_COUNT_FROM)}.` : ""}`,
   };
-  return { since, readout, readoutWhy, verdict, guards, pre, guardsWhy: null };
+  return { status, readout, readoutWhy, verdict, guards, pre, guardsWhy: null };
 }

@@ -52,7 +52,10 @@ const test = (
   updated_at: string
 ): RegistryRow => ({ id, name, status, start_date, decision_date, updated_at });
 
-/** Production's registry on 12 Dec 2026: the tests AP reads as running, one ended, one paused. */
+/**
+ * Production's registry on 12 Dec 2026, with the Survey 2.0 test as it was closed on 17 Dec: the
+ * tests AP reads as running, two ended, one paused.
+ */
 const REGISTRY: RegistryRow[] = [
   test(
     10,
@@ -81,10 +84,10 @@ const REGISTRY: RegistryRow[] = [
   test(
     14,
     "Survey 2.0 vs today's survey (Mark's rework)",
-    "active",
+    "completed",
     "2026-11-28",
-    null,
-    "2026-11-28T17:20:03Z"
+    "2026-12-17",
+    "2026-12-18T10:20:00Z"
   ),
   test(
     1015,
@@ -135,6 +138,13 @@ describe("staleLine", () => {
     );
   });
 
+  it("reads the Survey 2.0 test as ended: a registry that still runs it is the one out of date", () => {
+    const open = REGISTRY.map((t) => (t.id === 14 ? { ...t, status: "active" } : t));
+    expect(staleLine(open, LIVE, "2026-12-11")).toBe(
+      "AP may be out of date: #14 “Survey 2.0 vs today's survey (Mark's rework)” is running in the registry (from 28 Nov 2026), and AP doesn't read it."
+    );
+  });
+
   it("names a switch in the other state at its Berlin time, and switches turned together as one change", () => {
     let switches = turned("survey_2", false, "2026-12-15T09:21:00Z");
     switches = switches.map((s) =>
@@ -146,7 +156,7 @@ describe("staleLine", () => {
       s.key === "email_nl_4" ? { ...s, enabled: true, updated_at: "2026-12-17T09:00:00Z" } : s
     );
     expect(staleLine(REGISTRY, switches, "2026-12-11")).toBe(
-      "AP may be out of date: Survey 2.0 (#14) was switched off (15 Dec 2026, 10:21); email I1, email I2 were switched off (16 Dec 2026, 13:00); newsletter email 4 was switched on (17 Dec 2026, 10:00)."
+      "AP may be out of date: Survey 2.0 was switched off (15 Dec 2026, 10:21); email I1, email I2 were switched off (16 Dec 2026, 13:00); newsletter email 4 was switched on (17 Dec 2026, 10:00)."
     );
   });
 
@@ -154,7 +164,7 @@ describe("staleLine", () => {
     const switches = LIVE.filter((s) => s.key !== "pay_to_start_checkout");
     expect(
       staleLine(
-        REGISTRY.filter((t) => t.id !== 14),
+        REGISTRY.filter((t) => t.id !== 12),
         switches,
         "2026-12-11"
       )
@@ -210,9 +220,7 @@ describe("the line on every AP page", () => {
   });
 
   it("shows the state check's line at the top of the page, and nothing while AP matches", () => {
-    mockAdminFetch.mockReturnValue(
-      status("AP may be out of date: Survey 2.0 (#14) was switched off.")
-    );
+    mockAdminFetch.mockReturnValue(status("AP may be out of date: Survey 2.0 was switched off."));
     const shell = () =>
       createElement(
         ApStatusProvider,
@@ -222,7 +230,7 @@ describe("the line on every AP page", () => {
     const { unmount } = render(shell());
     // Inside the page, not above the shell: there it pushed the sidebar's Sign out below the fold.
     expect(within(screen.getByRole("main")).getByRole("status").textContent).toBe(
-      "AP may be out of date: Survey 2.0 (#14) was switched off."
+      "AP may be out of date: Survey 2.0 was switched off."
     );
     unmount();
     mockAdminFetch.mockReturnValue(status(null));

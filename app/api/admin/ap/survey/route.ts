@@ -90,8 +90,9 @@ export async function GET(request: Request) {
       fetchGuideFacts(filters.from, filters.to),
       cmp && !beforeData(cmp) ? fetchGuideFacts(cmp.from, cmp.to) : Promise.resolve(null),
       fetchGuideAllSince(),
-      // The Survey 2.0 test from its switch-on to the range's end, whatever the range's start: its
-      // runs, its finishers (their version, opt-in, price-test half and expert answer).
+      // The Survey 2.0 test from its switch-on to its end, or the range's when that is sooner,
+      // whatever the range's start: its runs, its finishers (their version, opt-in, price-test
+      // half and expert answer).
       readSurvey2Test(filters, scope),
     ]);
     // Once the range reaches the day every run began to see the guide, its tiles read the intro

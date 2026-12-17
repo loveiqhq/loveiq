@@ -20,6 +20,7 @@ import {
   QUESTION_ORDER_WINNER,
   questionOrderArmAt,
   SURVEY_2_ARM,
+  SURVEY_2_TEST_END,
   SURVEY_2_TEST_START,
   type ClassicOrderArm,
   type QuestionOrderArm,
@@ -90,9 +91,10 @@ export interface SurveyQuestions {
    */
   survey2: { rows: QuestionRow[]; people: number } | null;
   /**
-   * The Survey 2.0 test's Control (registry #14), when the range has 2.0 runs: the new order's runs
-   * begun from its switch-on (SURVEY_2_TEST_START), buyers' runs left out. Before the switch every
-   * new run was asked the new order, in no test, so the new order's own funnel holds more.
+   * The Survey 2.0 test's Control (registry #14), when the range has 2.0 runs and starts by its last
+   * day: the new order's runs begun from its switch-on (SURVEY_2_TEST_START) to its end
+   * (SURVEY_2_TEST_END), buyers' runs left out. Outside those times every new run was asked one
+   * version, in no test, so the new order's own funnel holds more.
    */
   survey2Control: { rows: QuestionRow[]; people: number } | null;
   /**
@@ -598,15 +600,20 @@ export function buildSurveyQuestions(
   const test = inTest ? funnel("variant") : null;
   const in2 = kept.some((r) => armOf.get(r.sessionId) === SURVEY_2_ARM);
   const survey2 = in2 ? funnel(SURVEY_2_ARM) : null;
-  // The Survey 2.0 test (registry #14): the runs begun from its switch-on, each in the half it was
-  // asked (its order, read from its questions, never the half its session drew), buyers' runs left
-  // out (a buyer is in no survey test). Unread buyers leave the test out, never in its Control.
+  // The Survey 2.0 test (registry #14): the runs begun from its switch-on to its end, each in the
+  // half it was asked (its order, read from its questions, never the half its session drew),
+  // buyers' runs left out (a buyer is in no survey test). Unread buyers leave the test out, never
+  // in its Control. A range that starts after its end has none of its runs: no test, no note.
   const testFrom = Date.parse(SURVEY_2_TEST_START);
+  const testUntil = Date.parse(SURVEY_2_TEST_END);
   const buyers = steps.buyers === null ? null : new Set(steps.buyers ?? []);
   const answeredQ1 = steps.answeredQ1 === null ? null : new Set(steps.answeredQ1 ?? []);
-  const inTest2 = (r: DropoffRun) => r.startedAt >= testFrom && !buyers?.has(r.sessionId);
+  const inTest2 = (r: DropoffRun) =>
+    r.startedAt >= testFrom && r.startedAt < testUntil && !buyers?.has(r.sessionId);
   const submitted = new Set(steps.submitted ?? []);
-  const until = windowOf({ from, to }).until.getTime();
+  const { since, until: untilAt } = windowOf({ from, to });
+  const until = untilAt.getTime();
+  const reaches2 = in2 && since.getTime() < testUntil;
   const half = (arm: QuestionOrderArm): Survey2TestCounts => {
     // eslint-disable-next-line security/detect-object-injection -- arm is a closed union.
     const at = new Map(asked[arm].map((q, i) => [q.qId, i]));
@@ -631,9 +638,9 @@ export function buildSurveyQuestions(
     }
     return { answered, finished };
   };
-  const test2 = in2 && buyers !== null && answeredQ1 !== null;
+  const test2 = reaches2 && buyers !== null && answeredQ1 !== null;
   const notes: string[] = [];
-  if (in2 && !test2)
+  if (reaches2 && !test2)
     notes.push(
       "Who paid before the survey, or who answered question 1, could not be read just now, so the Survey 2.0 test is left out."
     );

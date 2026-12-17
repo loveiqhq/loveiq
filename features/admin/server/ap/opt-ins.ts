@@ -4,7 +4,7 @@
  *
  * Email is the survey's last question (16015), stored on the submission (marketing_opt_in). A call
  * is Survey 2.0's expert question (17004), which took a phone number on a Yes: Survey 2.0, half of
- * the new runs while its test (#14) runs, asked it until it was retired in December 2026. WhatsApp
+ * the new runs while its test (#14) ran, asked it until it was retired in December 2026. WhatsApp
  * is asked nowhere yet, and Mira's sign-up asks for none of the three. Every rule is here, over the
  * range's finishers (ap_facts, so the team, our probes and the filters are as on every AP page) and
  * the opt-ins read beside them (fetchOptIns), so each one is tested.

@@ -36,6 +36,7 @@ import {
   type SurveySheetId,
 } from "@features/survey/surveySheets";
 import { sheetTipRows, timeDropChart } from "@features/admin/ui/ap/SurveyTimeDrop";
+import { SURVEY_2_TEST_END } from "@shared/experiments/questionOrderArm";
 
 const TEAM_VISIT = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
@@ -393,7 +394,7 @@ describe("the sheets in Survey 2.0's runs", () => {
     expect(query.indexOf("'survey2'")).toBeLessThan(query.indexOf("'test'"));
   });
 
-  it("reads the Survey 2.0 test's Control apart: the new order's runs begun from its switch-on", async () => {
+  it("reads the Survey 2.0 test's Control apart: the new order's runs begun from its switch-on to its end", async () => {
     mockHogql.mockResolvedValue({
       ok: true,
       cut: false,
@@ -411,7 +412,7 @@ describe("the sheets in Survey 2.0's runs", () => {
     expect(r.value.test.bySheet.halfway?.saw).toBe(34);
     const [query] = mockHogql.mock.calls[0]!;
     expect(query.replace(/\s+/g, " ")).toContain(
-      "FROM seen WHERE run_order = 'test' AND began >= toDateTime('2026-11-28 17:01:45', 'UTC')"
+      `FROM seen WHERE run_order = 'test' AND began >= toDateTime('2026-11-28 17:01:45', 'UTC') AND began < toDateTime('${SURVEY_2_TEST_END.slice(0, 19).replace("T", " ")}', 'UTC')`
     );
     // HogQL reads a SELECT alias in WHERE before the column: `'control2' AS run_order` made
     // `run_order = 'test'` false for every row, so the Control's sheets read 0 (live, 28 Nov 2026).
