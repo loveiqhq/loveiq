@@ -779,7 +779,12 @@ export function createAgent(o: AgentOptions) {
         .map((s) => s.id)
         .filter(Boolean);
       // small talk stays spoken: a "doing well, thanks" in the chat is noise
-      if (!smallTalk) await o.io.chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""));
+      // the copy in the chat is a nicety: in a meeting with its chat off (17 Dec) the answer must
+      // still count, and still open the window for a follow-up without the name
+      if (!smallTalk)
+        await o.io
+          .chat(a.text + (ids.length ? "\nSources: " + ids.join(", ") : ""))
+          .catch((err: unknown) => log({ type: "chat_failed", error: String(err).slice(0, 160) }));
       if (whatIf && o.deep) background(whatIfMore(speaker, request, sources));
       if (!guests && !smallTalk) {
         background(verify(a.text, sources));

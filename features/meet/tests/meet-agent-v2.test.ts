@@ -449,6 +449,17 @@ describe("small talk that holds up in a real call (17 Dec)", () => {
   });
 });
 
+describe("a meeting with its chat turned off (17 Dec)", () => {
+  it("still takes a follow-up without its name when the chat copy of an answer fails", async () => {
+    const h = harness({ mode: "correct" });
+    h.io.chat.mockRejectedValue(new Error("chat box not found"));
+    await h.say("Eman Cickusic", "Jarvis, how many reports did we sell last month?");
+    const before = h.answerer.ask.mock.calls.length;
+    await h.say("Eman Cickusic", "And the month before?");
+    expect(h.answerer.ask.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
 describe("a reply to Jarvis's hello needs no name (16 Dec)", () => {
   it("answers the greeted person's reply as a follow-up", async () => {
     const h = harness({ mode: "correct" });

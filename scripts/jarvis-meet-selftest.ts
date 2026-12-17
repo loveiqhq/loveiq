@@ -19,7 +19,9 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -122,6 +124,26 @@ const ended = (c: Child, ms: number) =>
   });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The bot's own log of this call (its greetings and answers): the newest "new" call since `since`. */
+function botEvents(since: number): Record<string, unknown>[] {
+  const f = readdirSync(LOG_DIR)
+    .filter((n) => n.endsWith("-new.jsonl"))
+    .map((n) => join(LOG_DIR, n))
+    .filter((p) => statSync(p).mtimeMs >= since)
+    .sort()
+    .pop();
+  if (!f) return [];
+  return readFileSync(f, "utf8")
+    .split("\n")
+    .flatMap((l) => {
+      try {
+        return [JSON.parse(l) as Record<string, unknown>];
+      } catch {
+        return [];
+      }
+    });
+}
+
 async function ping(ok: boolean, detail: string) {
   let url = "";
   try {
@@ -141,6 +163,7 @@ async function ping(ok: boolean, detail: string) {
 
 async function main() {
   if (!claimCall("selftest")) return log("skipped: a call is running");
+  const t0 = Date.now();
   // Meet refuses an automated guest after its first visit, so the test speaker joins as the same
   // account from a "second device": a fresh copy of the bot's profile (caches left out).
   const profiles = join(homedir(), ".config", "jarvis-meet");
@@ -208,20 +231,34 @@ async function main() {
               .join("; ") +
             ")";
       } else {
-        // in order: its hello, a reply to it, a question, a follow-up; the speaker's own lines are "You"
-        const at = (re: RegExp) => seen.findIndex((l) => /^You\b/.test(l) && re.test(l));
-        const botSaid = (l: string, re: RegExp) =>
-          BOT_NAMES.test(l) && re.test(l.replace(BOT_NAMES, ""));
-        const botAfter = (from: number, to: number, re = /\w/) =>
-          from >= 0 && seen.slice(from + 1, to < 0 ? undefined : to).some((l) => botSaid(l, re));
-        const reply = at(/how'?s yours/i);
-        const question = at(/how many reports/i);
-        const follow = at(/month before/i);
+        // what it did, from its own log of the call; that it was heard, from the captions (Meet merges
+        // caption blocks, so their order says little)
+        const events = botEvents(t0);
+        const answered = (re: RegExp, smallTalk?: boolean) =>
+          events.some(
+            (e) =>
+              e.type === "answer" &&
+              re.test(String(e.request ?? "")) &&
+              (smallTalk === undefined || e.smallTalk === smallTalk)
+          );
+        const heard = seen
+          .filter((l) => BOT_NAMES.test(l))
+          .map((l) => l.replace(BOT_NAMES, ""))
+          .join(" ");
         const checks: [string, boolean][] = [
-          ["it greeted the newcomer by name", seen.some((l) => botSaid(l, /\bAdmin\b/))],
-          ["it answered the reply to its hello, no name needed", botAfter(reply, question)],
-          ["it answered the question with a number", botAfter(question, follow, /\d/)],
-          ["it answered the follow-up, no name needed", botAfter(follow, -1, /\d/)],
+          [
+            "it greeted the newcomer by name",
+            events.some((e) => e.type === "greeting") && /\badmin\b/i.test(heard),
+          ],
+          [
+            "it answered the reply to its hello, no name needed",
+            answered(/thanks|good|yours/i, true),
+          ],
+          [
+            "it answered the question with a number",
+            answered(/how many reports/i) && /\d/.test(heard),
+          ],
+          ["it answered the follow-up, no name needed", answered(/month before/i)],
         ];
         for (const [name, ok] of checks) log(`  ${ok ? "PASS" : "FAIL"} ${name}`);
         const failed = checks.filter(([, ok]) => !ok).map(([n]) => n);
