@@ -376,7 +376,7 @@ export function createAgent(o: AgentOptions) {
   let lastHumanAt = now();
   const bornAt = now();
   let awaiting: { speaker: string; until: number } | null = null;
-  let engaged: { speaker: string; until: number } | null = null;
+  let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
   let lastAnswer: string | null = null;
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
@@ -569,8 +569,11 @@ export function createAgent(o: AgentOptions) {
     later(async () => {
       const a = await o.answerer.ask(gatheringPrompt()).catch(() => null);
       const line = a && !a.isError ? a.text.trim() : "";
-      if (!line || line.length > 240 || paused || gone || policy.mode() !== "correct") return;
-      if (now() - lastHumanAt < 3_000) return; // someone started talking meanwhile
+      if (!line || line.length > 240) return;
+      // a guest may join, or Jarvis be paused, switched or talked over, while it writes: check again
+      if (paused || gone || policy.mode() !== "correct" || !voiced()) return;
+      if (now() - lastHumanAt < 3_000) return;
+      if (o.io.hasOutsiders && (await o.io.hasOutsiders().catch(() => true))) return;
       log({ type: "gathering", line });
       await sayAll(line);
     });
@@ -1243,16 +1246,23 @@ export function createAgent(o: AgentOptions) {
       // "Thanks!" closes; "Thanks! How was your day?" is a reply that wants an answer (16 Dec)
       if (CLOSING.test(u.text.trim()) && words <= 3 && !/\?\s*$/.test(u.text)) {
         if (/thank/i.test(u.text)) void o.io.react?.("👍")?.catch(() => {});
-        // the rest of the reply may come as its own line ("Thanks." "It's good, how's yours?")
-        engaged = { ...engaged, until: Math.min(engaged.until, t + CLOSING_GRACE_MS) };
+        // the rest of a reply may come as its own line ("Thanks." then "It's good, how's yours?"): for a
+        // moment more, a question back from the same person is still for Jarvis, and nothing else
+        engaged = {
+          speaker: engaged.speaker,
+          until: Math.min(engaged.until, t + CLOSING_GRACE_MS),
+          closing: true,
+        };
         return;
       }
       if (
         (engaged.speaker === "*" || u.speaker === engaged.speaker || /\?\s*$/.test(u.text)) &&
-        (FOLLOW_UP.test(u.text.trim()) ||
-          /\?\s*$/.test(u.text) ||
-          RETURN_QUESTION.test(u.text) ||
-          isSmallTalk(u.text))
+        (engaged.closing
+          ? u.speaker === engaged.speaker && RETURN_QUESTION.test(u.text)
+          : FOLLOW_UP.test(u.text.trim()) ||
+            /\?\s*$/.test(u.text) ||
+            RETURN_QUESTION.test(u.text) ||
+            isSmallTalk(u.text))
       )
         request = u.text;
     }

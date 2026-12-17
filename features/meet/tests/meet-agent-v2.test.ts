@@ -433,6 +433,20 @@ describe("small talk that holds up in a real call (17 Dec)", () => {
     await h.wait(40_000);
     expect(gathering(h)).toBe(0);
   });
+
+  it("drops its gathering line when a guest joins while it is being written", async () => {
+    const h = harness({ mode: "correct" });
+    const reply = h.answerer.ask.getMockImplementation()!;
+    h.answerer.ask.mockImplementation(async (p, onText, images) => {
+      if (String(p).startsWith("GATHERING")) h.guestJoins();
+      return reply(p, onText, images);
+    });
+    h.joins("Marcus Börner");
+    h.joins("Mark Oldenburg");
+    await h.wait(30_000);
+    expect(gathering(h)).toBe(1);
+    expect(h.said.join(" ")).not.toContain("Ready when you are");
+  });
 });
 
 describe("a reply to Jarvis's hello needs no name (16 Dec)", () => {
