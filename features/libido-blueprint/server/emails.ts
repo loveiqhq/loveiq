@@ -25,13 +25,22 @@ const H1 = `margin:0; font-family:${EMAIL_FONT}; font-size:26px; font-weight:600
 const SMALL = `margin:0; font-family:${EMAIL_FONT}; font-size:13px; line-height:1.5; color:#6b6678;`;
 
 /**
- * A name goes into the greeting only when it reads as a name: letters, spaces, hyphens and
- * apostrophes, up to 40 characters. Anything else (a link, an address, digits) greets "there": the
- * address isn't verified, so a stranger's text must never travel in our email to someone else.
+ * A name goes into the greeting only when the whole of it reads as a name (letters, spaces, hyphens
+ * and apostrophes, up to 40 characters), and then only its first word. The address isn't verified,
+ * so a stranger's link or phrase must never travel in our email to someone else ("Hi Your account is
+ * suspended…" greets "Hi Your,").
  */
 export function greetingName(name: string | null | undefined): string | null {
   const n = name?.trim().replace(/\s+/g, " ") ?? "";
-  return /^\p{L}[\p{L}\p{M}' -]{0,39}$/u.test(n) ? n : null;
+  return /^\p{L}[\p{L}\p{M}' -]{0,39}$/u.test(n) ? n.split(" ")[0]! : null;
+}
+
+/** One mailbox however it's written, for the daily cap: lower case, no +tag, Gmail's dots ignored. */
+export function mailboxKey(email: string): string {
+  const [local = "", domain = ""] = email.trim().toLowerCase().split("@");
+  const base = local.split("+")[0] ?? "";
+  const gmail = domain === "gmail.com" || domain === "googlemail.com";
+  return gmail ? `${base.replaceAll(".", "")}@gmail.com` : `${base}@${domain}`;
 }
 const hi = (name: string | null) => `Hi ${greetingName(name) ?? "there"},`;
 const greeting = (name: string | null) => escapeHtml(hi(name));
