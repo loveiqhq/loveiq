@@ -811,6 +811,159 @@ describe("POST /api/survey", () => {
     });
   });
 
+  // Mark's A/B test of Survey 2.0's last questions (card "New Survey 2.0 iteration", 17 Dec 2026).
+  // The browser names the version its draft recorded, and the server records it on the submission
+  // (survey_submission.details_arm) for a Survey 2.0 run: the answers can't say, as today's page and
+  // both versions write the same ids and none asks the country since 19 Dec 2026 (#1057).
+  describe("the test of Survey 2.0's last questions", () => {
+    const YES = "Yes, I want to keep learning about myself.";
+    /** Draws version A: a run of B under it shows the version comes from the run. */
+    const SESSION = "00000000-0000-4000-8000-000000000001";
+    const abAnswers = () => ({ ...validBody().answers, "17001": 6, "16015": YES });
+    const tracker = JSON.stringify({ utm_source: "google" });
+    const calls = () =>
+      mockFetchWithTimeout.mock.calls.map((c) => ({
+        url: String(c[0]),
+        method: ((c[1] as { method?: string })?.method || "GET").toUpperCase(),
+        body: (c[1] as { body?: string })?.body,
+      }));
+    const consentPatch = () =>
+      JSON.parse(
+        calls().find(
+          (c) =>
+            c.url.includes("/rest/v1/survey_submission?") &&
+            c.method === "PATCH" &&
+            (c.body ?? "").includes("terms_version")
+        )!.body!
+      ) as Record<string, unknown>;
+    const rpcBody = () =>
+      JSON.parse(calls().find((c) => c.url.includes("/rpc/submit_survey"))!.body!) as {
+        p_answers: Record<string, unknown>;
+      };
+
+    async function submit(body: Record<string, unknown>, headers: Record<string, string> = {}) {
+      allowCsrf();
+      allowRateLimit();
+      allowCooldown();
+      const res = await POST(
+        new Request("http://localhost:3000/api/survey", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify({
+            ...validBody(),
+            sessionId: SESSION,
+            utmTracker: tracker,
+            ...body,
+          }),
+        })
+      );
+      expect(res.status).toBe(200);
+    }
+
+    beforeEach(() => {
+      mockFetchWithTimeout.mockImplementation((async (url: string) =>
+        url.includes("/rpc/submit_survey")
+          ? { ok: true, json: async () => ({ success: true, submission_id: 123 }) }
+          : { ok: true, json: async () => [], text: async () => "" }) as never);
+    });
+
+    it("files its Yes under the A/B newsletter question's version", async () => {
+      await submit({ detailsArm: "a", answers: abAnswers() });
+      expect(consentPatch().marketing_opt_in_terms_version).toBe(
+        MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS
+      );
+    });
+
+    it("files a Yes given after the miss-out sheet under both texts", async () => {
+      await submit({ detailsArm: "b", answers: abAnswers(), marketingOptInVia: "sheet" });
+      expect(consentPatch().marketing_opt_in_terms_version).toBe(
+        MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2_DETAILS
+      );
+    });
+
+    it("keeps today's details page's version for a run that names no version", async () => {
+      await submit({ answers: abAnswers() });
+      expect(consentPatch().marketing_opt_in_terms_version).toBe(
+        MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2
+      );
+      expect(consentPatch()).not.toHaveProperty("details_arm");
+    });
+
+    it.each(["a", "b"])("records the version the run had: %s", async (arm) => {
+      await submit({ detailsArm: arm, answers: abAnswers() });
+      expect(consentPatch().details_arm).toBe(arm);
+    });
+
+    it("records it for a run with no tracker too", async () => {
+      await submit({ detailsArm: "a", answers: abAnswers(), utmTracker: null });
+      expect(consentPatch().details_arm).toBe("a");
+    });
+
+    it("keeps the version beside the country the network gave", async () => {
+      await submit(
+        { detailsArm: "b", answers: abAnswers() },
+        { "cloudfront-viewer-country": "DE" }
+      );
+      expect(rpcBody().p_answers["15001"]).toBe("Germany");
+      expect(consentPatch().details_arm).toBe("b");
+      expect(consentPatch().marketing_opt_in_terms_version).toBe(
+        MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS
+      );
+    });
+
+    it("records no version for a classic run", async () => {
+      await submit({ detailsArm: "a", answers: { ...validBody().answers, "16015": YES } });
+      expect(consentPatch()).not.toHaveProperty("details_arm");
+      expect(consentPatch().marketing_opt_in_terms_version).toBe(MARKETING_OPT_IN_TERMS_VERSION);
+    });
+
+    it("reads anything but a or b as no version, and still takes the survey", async () => {
+      await submit({ detailsArm: "c", answers: abAnswers() });
+      expect(consentPatch()).not.toHaveProperty("details_arm");
+    });
+
+    it("stamps consent without the version while its column is missing (deploy before migration)", async () => {
+      mockFetchWithTimeout.mockImplementation((async (
+        url: string,
+        init?: { method?: string; body?: string }
+      ) => {
+        if (url.includes("/rpc/submit_survey")) {
+          return { ok: true, json: async () => ({ success: true, submission_id: 123 }) };
+        }
+        if (
+          url.includes("/rest/v1/survey_submission?") &&
+          init?.method === "PATCH" &&
+          String(init.body).includes("details_arm")
+        ) {
+          return {
+            ok: false,
+            status: 400,
+            json: async () => ({}),
+            text: async () =>
+              '{"code":"PGRST204","message":"Could not find the \'details_arm\' column of \'survey_submission\' in the schema cache"}',
+          };
+        }
+        return { ok: true, status: 200, json: async () => [], text: async () => "" };
+      }) as never);
+      await submit({ detailsArm: "a", answers: abAnswers() });
+      const patches = calls()
+        .filter(
+          (c) =>
+            c.url.includes("/rest/v1/survey_submission?") &&
+            c.method === "PATCH" &&
+            (c.body ?? "").includes("terms_version")
+        )
+        .map((c) => JSON.parse(c.body!) as Record<string, unknown>);
+      expect(patches).toHaveLength(2);
+      expect(patches[0]).toHaveProperty("details_arm", "a");
+      expect(patches[1]).not.toHaveProperty("details_arm");
+      expect(patches[1]).toMatchObject({
+        marketing_opt_in_terms_version: MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS,
+        terms_version: expect.any(String),
+      });
+    });
+  });
+
   // Eman's switch note on the State of Desire sheet: the tick is kept with its own consent.
   // Mark sends the EUR 5 code by hand (17 Nov), so the record is all the server keeps.
   describe("the State of Desire tick's own consent record", () => {

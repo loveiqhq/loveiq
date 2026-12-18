@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   assignDetailsQuestionsArm,
-  DETAILS_QUESTIONS_ARM_KEY,
   DETAILS_QUESTIONS_EXPERIMENT,
+  detailsQuestionsArmOfSubmission,
   isDetailsQuestionsArm,
   resolveDetailsQuestionsArm,
 } from "@shared/experiments/detailsQuestionsArm";
@@ -61,7 +61,6 @@ describe("assignDetailsQuestionsArm", () => {
   // the draw may never change once the switch is on.
   it("keeps the draw it was built with", () => {
     expect(DETAILS_QUESTIONS_EXPERIMENT).toBe("survey-2-details");
-    expect(DETAILS_QUESTIONS_ARM_KEY).toBe("details_questions_arm");
     expect(
       [
         session(1),
@@ -137,5 +136,35 @@ describe("resolveDetailsQuestionsArm: the last questions a run asks", () => {
 
   it("a fresh run with no session id keeps today's page", () => {
     expect(resolveDetailsQuestionsArm(fresh, true, "test", null)).toBeNull();
+  });
+});
+
+/**
+ * A finished run's version, as its browser recorded it in the draft (resolveDetailsQuestionsArm).
+ * Its answers can't say: today's page and both versions write the same ids, and since 19 Dec 2026
+ * (#1057) none asks the country, which the survey route now fills from the network. Kept only for
+ * a Survey 2.0 run, and only a or b.
+ */
+describe("detailsQuestionsArmOfSubmission", () => {
+  const SURVEY_2_RUN = ["10003", "17001", "17002", "00000", "16015", "00001"];
+
+  it("keeps the version the run's browser recorded", () => {
+    expect(detailsQuestionsArmOfSubmission(SURVEY_2_RUN, "a")).toBe("a");
+    expect(detailsQuestionsArmOfSubmission(SURVEY_2_RUN, "b")).toBe("b");
+  });
+
+  it("keeps it beside the country the network gave, stored as the answer 15001", () => {
+    expect(detailsQuestionsArmOfSubmission([...SURVEY_2_RUN, "15001"], "b")).toBe("b");
+  });
+
+  it("gives none to a run that names none: today's details page", () => {
+    expect(detailsQuestionsArmOfSubmission(SURVEY_2_RUN, null)).toBeNull();
+    expect(detailsQuestionsArmOfSubmission(SURVEY_2_RUN, undefined)).toBeNull();
+  });
+
+  it("gives none to a classic run, or for anything but a or b", () => {
+    expect(detailsQuestionsArmOfSubmission(["10003", "00000", "00001"], "a")).toBeNull();
+    expect(detailsQuestionsArmOfSubmission(SURVEY_2_RUN, "c")).toBeNull();
+    expect(detailsQuestionsArmOfSubmission(SURVEY_2_RUN, "test")).toBeNull();
   });
 });

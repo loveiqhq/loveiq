@@ -23,6 +23,13 @@ export const NAME_QID = "00001";
 export const EMAIL_QID = "00000";
 /** The country answer: no longer asked here; the survey route fills it from the network. */
 export const COUNTRY_QID = "15001";
+
+/**
+ * When the details page stopped asking the country (#1057 went live on production, 19 Dec 2026,
+ * 21:10 Berlin): a Survey 2.0 run begun since names the country its network gave, never one its
+ * reader picked.
+ */
+export const COUNTRY_FROM_NETWORK_SINCE = "2026-12-19T20:10:23Z";
 export const OPT_IN_QID = "16015";
 
 /** A name or nickname: the classic question's limit (OpenResponseQuestion, the route). */

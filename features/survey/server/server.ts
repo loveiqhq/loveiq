@@ -11,6 +11,7 @@ import type { SurveyAnswers } from "./types";
 import { supabaseRestUrl } from "@shared/env/supabase-urls";
 import { OPT_IN_SHEET_COPY_VERSION, type MarketingOptInVia } from "@features/survey/optInSheet";
 import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 
 const SUPABASE_TIMEOUT_MS = 8000;
 /** The submit writes every answer, so it gets longer than a lookup; the browser waits 30 s. */
@@ -149,6 +150,12 @@ export interface SurveySubmissionPayload {
    * so its versions are too.
    */
   survey2?: boolean | null;
+  /**
+   * The run's version of the test of Survey 2.0's last questions (detailsQuestionsArmOfSubmission):
+   * its newsletter question is in the words of 17 Dec 2026, so a Yes is filed under their version.
+   * Kept on `survey_submission.details_arm`, the run's only record of it: its answers can't show it.
+   */
+  detailsArm?: DetailsQuestionsArm | null;
   /**
    * The State of Desire sheet's box was ticked ("Email me a 5€ off code"). Stamps
    * `state_of_desire_opt_in_at` and `state_of_desire_opt_in_version` (the box's words,
@@ -330,14 +337,18 @@ export async function submitSurveyOnce(
       terms_version: termsVersion,
     };
     if (payload.marketingOptIn === true) {
-      const viaSheet = payload.marketingOptInVia === "sheet";
-      consentPatch.marketing_opt_in_terms_version = payload.survey2
-        ? viaSheet
-          ? MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2
-          : MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2
-        : viaSheet
-          ? MARKETING_OPT_IN_SHEET_TERMS_VERSION
-          : MARKETING_OPT_IN_TERMS_VERSION;
+      // The words the Yes was given to: the A/B test's own question, Survey 2.0's details page,
+      // or the classic question. Each with its sheet form for a Yes given after the sheet.
+      const [own, sheet] = payload.detailsArm
+        ? [
+            MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS,
+            MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2_DETAILS,
+          ]
+        : payload.survey2
+          ? [MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2, MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2]
+          : [MARKETING_OPT_IN_TERMS_VERSION, MARKETING_OPT_IN_SHEET_TERMS_VERSION];
+      consentPatch.marketing_opt_in_terms_version =
+        payload.marketingOptInVia === "sheet" ? sheet : own;
     }
     // Session-replay id rides along on the PATCH that already exists rather than in
     // the submit_survey RPC: the RPC's signature would have to change (and with it
@@ -359,6 +370,10 @@ export async function submitSurveyOnce(
     // The time zone rides along for the same reason: one nullable value only the newsletter reads.
     if (payload.timeZone) {
       consentPatch.time_zone = payload.timeZone;
+    }
+    // And the run's version of the last questions, which Slack's journey posts count by.
+    if (payload.detailsArm) {
+      consentPatch.details_arm = payload.detailsArm;
     }
     const patch = (body: object) =>
       supabaseServiceFetch(`/rest/v1/survey_submission?id=eq.${submissionId}`, {
@@ -390,8 +405,9 @@ export async function submitSurveyOnce(
      */
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
-      // The same holds for time_zone (19 Dec 2026), the newest field: each is rejected by name.
-      const blamed = (["option_order", "time_zone"] as const).filter(
+      // The same holds for time_zone (19 Dec 2026) and details_arm, the newest fields: each is
+      // rejected by name.
+      const blamed = (["option_order", "time_zone", "details_arm"] as const).filter(
         (key) => key in consentPatch && detail.includes(key)
       );
 
