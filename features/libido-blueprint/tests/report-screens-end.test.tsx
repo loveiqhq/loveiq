@@ -204,6 +204,17 @@ describe("Track your change (15)", () => {
     expect(screen.getByText("retake on 18 June 2027")).toBeInTheDocument();
   });
 
+  it("counts the studies under the sources' title, and says nothing without them", () => {
+    const rows = { "C15-SOURCES-COUNT": "{n} studies" };
+    render(<Track {...props({ ...payloadOf("Sara", rows), sourceCount: 31 }, "track")} />);
+    expect(
+      screen.getByRole("button", { name: /C15-SOURCES-HEAD\s*31 studies/ })
+    ).toBeInTheDocument();
+    cleanup();
+    render(<Track {...props({ ...payloadOf("Sara", rows), sourceCount: 0 }, "track")} />);
+    expect(screen.queryByText(/studies/)).not.toBeInTheDocument();
+  });
+
   it("names when to get help and leads to the sources", async () => {
     const user = userEvent.setup();
     const go = vi.fn();
@@ -216,15 +227,21 @@ describe("Track your change (15)", () => {
 });
 
 describe("Sources (16)", () => {
-  it("draws the headline, intro and footer; the list waits for the payload's sources", () => {
-    const p = payloadOf("Mia");
+  it("draws the headline, intro and footer, with the payload's sources between", () => {
+    const p = {
+      ...payloadOf("Mia"),
+      sources: [{ group: "Story 3 · a story", entries: ["Author, A. (2001). One."] }],
+    };
     render(<Sources {...props(p, "sources")} />);
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([
       "C16-HEAD",
     ]);
     expect(screen.getByText("C16-INTRO")).toBeInTheDocument();
     expect(screen.getByText("C16-FOOTER")).toBeInTheDocument();
-    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Story 3 · a story" })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("listitem")).toHaveTextContent("Author, A. (2001). One.");
   });
 
   it("the list: one labelled group each, its sources as a list", () => {

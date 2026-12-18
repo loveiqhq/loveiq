@@ -11,6 +11,7 @@
  * fixed closing line after it.
  */
 import { aiFacts } from "../logic/aiFacts";
+import { sourcesFor, type SourceGroup } from "../logic/sources";
 import {
   buildReport,
   engineProfile,
@@ -59,6 +60,10 @@ export interface LibidoReportPayload {
   } & { reason_pages: ReasonPage[] };
   /** Fixed design texts by Text Library id, for the chapters this reader may open. */
   statics: Record<string, string>;
+  /** Story 16's studies and books, story by story; empty before payment. */
+  sources: SourceGroup[];
+  /** How many studies and books that is, each once (C15-SOURCES-COUNT's {n}); 0 before payment. */
+  sourceCount: number;
 }
 
 /** Chapters whose fixed texts are free (01 cover, 02 profile, 06 paywall), then the paid ones. */
@@ -130,6 +135,7 @@ export function payloadFor(
     { key: "sources", title: "Sources", locked: true }
   );
   const screens = all.map((s) => ({ ...s, locked: s.locked && !unlocked }));
+  const sources = unlocked ? sourcesFor(profile, report, all, texts) : { groups: [], count: 0 };
 
   const prefixes = unlocked ? [...FREE_STATICS, ...PAID_STATICS] : FREE_STATICS;
   const statics = Object.fromEntries(
@@ -149,6 +155,8 @@ export function payloadFor(
       ? { ...report, reason_pages: withParagraphs(profile, report, texts, ai) }
       : { ...report, ch7: null, ch8: null, reason_pages: [], ch12: null, ch13: null, guides: [] },
     statics,
+    sources: sources.groups,
+    sourceCount: sources.count,
   };
 }
 

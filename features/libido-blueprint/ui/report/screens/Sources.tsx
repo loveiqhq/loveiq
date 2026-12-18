@@ -17,8 +17,8 @@ export const SourceList: FC<{ groups: SourceGroup[] }> = ({ groups }) =>
       </h2>
       {/* role="list": Safari drops a list's role once its bullets are styled away. */}
       <ul role="list" className="flex flex-col gap-2">
-        {entries.map((entry) => (
-          <li key={entry} className="text-[13px] leading-[1.5] text-[#3f3a4d]">
+        {entries.map((entry, i) => (
+          <li key={i} className="text-[13px] leading-[1.5] text-[#3f3a4d]">
             {entry}
           </li>
         ))}
@@ -27,9 +27,8 @@ export const SourceList: FC<{ groups: SourceGroup[] }> = ({ groups }) =>
   ));
 
 /**
- * Story 16 (board Report-Mia-16): the research behind the report, then the reminder that these are
- * other researchers' findings. The payload does not carry the Evidence list yet, so the list is empty
- * until the server sends it.
+ * Story 16 (board Report-Mia-16): the research behind the report, story by story (the payload's
+ * `sources`, logic/sources.ts), then the reminder that these are other researchers' findings.
  */
 const Sources: FC<ScreenProps> = ({ payload }) => (
   <div className="flex flex-col gap-[22px] px-0.5 pb-2">
@@ -39,7 +38,7 @@ const Sources: FC<ScreenProps> = ({ payload }) => (
     <p className="text-[15px] leading-[23px] text-[#3f3a4d] [text-wrap:pretty]">
       {s(payload, "C16-INTRO")}
     </p>
-    <SourceList groups={[]} />
+    <SourceList groups={payload.sources} />
     <p className="text-[12.5px] leading-[19px] text-[#6b6678] [text-wrap:pretty]">
       {s(payload, "C16-FOOTER")}
     </p>
