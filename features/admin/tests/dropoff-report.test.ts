@@ -427,6 +427,18 @@ describe("buildDropoffRows across the week Survey 2.0 became everyone's survey",
     expect(row(before, "00001")?.n).toBe(classicN);
   });
 
+  it("lists each version's last screens once someone reached them, named with their version", () => {
+    // The test of Survey 2.0's last questions: version B's page, its first last screen.
+    const withB = weeks.map((w) =>
+      reportingDay(w.since) >= SURVEY_2_WEEK ? week("00011", 3) : week("10003", 10)
+    );
+    const b = buildDropoffRows(weeks, classic, today, 0, withB).find(
+      (r) => r.week === SURVEY_2_WEEK && r.segment === "All traffic" && r.qId === "00011"
+    );
+    expect(b).toMatchObject({ n: 61, reached: 100, left: 3 });
+    expect(b!.name).toMatch(/^B · /);
+  });
+
   it("takes the usual from the same survey's weeks before", () => {
     const r = row(SURVEY_2_WEEK, "10003")!;
     expect(r.rate).toBe(0.4);

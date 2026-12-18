@@ -49,6 +49,7 @@ import {
   type SheetSpot,
 } from "./sheets";
 import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheets";
+import DetailsTest, { detailsCsvTables } from "./DetailsTest";
 import Survey2Test, { survey2CsvTables } from "./Survey2Test";
 import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
 import { OrderTests } from "./OrderTests";
@@ -59,12 +60,14 @@ import {
   ORDER_NAMES,
   ORDER_TEST_END_DAY,
   pooledFor,
+  sheetsOrder,
   skipFunnels,
   SURVEY_2_LAST_DAY,
   type SurveyOrder,
 } from "./surveyOrders";
 import { useApFilters } from "./useApFilters";
 import { SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
+import { reportingDay } from "@shared/time/reporting-day";
 
 /** The design's three colours, one per group (at most three). */
 const SEGMENT_COLORS = ["#4000b6", "#fe6839", "#9d8ad7"];
@@ -170,15 +173,21 @@ export default function ApSurvey() {
 
   const questions = data?.questions ?? null;
   // Until one is picked: what every new run was asked on the range's last day, else the version
-  // beside it: Survey 2.0 from the day its test ended, the new order from the day the question
-  // order test ended, the old order before that. A pick the range's pills no longer offer (the
-  // old order, in a range it has no runs in) falls back.
+  // beside it: version A of Survey 2.0's last questions from the day their test went on, Survey 2.0
+  // from the day its test ended, the new order from the day the question order test ended, the old
+  // order before that. A pick the range's pills no longer offer (the old order, in a range it has
+  // no runs in) falls back.
+  const detailsDay = questions?.detailsSince
+    ? reportingDay(new Date(questions.detailsSince))
+    : null;
   const opensOn: Order[] =
     !data || data.range.to < ORDER_TEST_END_DAY
       ? ["survey"]
       : data.range.to < SURVEY_2_LAST_DAY
         ? ["test", "survey2"]
-        : ["survey2", "test"];
+        : detailsDay !== null && data.range.to >= detailsDay
+          ? ["detailsA", "detailsB", "survey2", "test"]
+          : ["survey2", "detailsA", "detailsB", "test"];
   const offered = data ? offeredOrders(questions, data.range.from) : [];
   const order: Order =
     [picked, ...opensOn].find((o): o is Order => o !== null && offered.includes(o)) ?? opensOn[0]!;
@@ -259,6 +268,21 @@ export default function ApSurvey() {
                               },
                             ]
                           : []),
+                        ...(
+                          [
+                            ["detailsA", questions.detailsA],
+                            ["detailsB", questions.detailsB],
+                          ] as const
+                        ).flatMap(([o, f]) =>
+                          f
+                            ? [
+                                {
+                                  name: `Questions · ${ORDER_NAMES[o]}`,
+                                  table: questionTable(f.rows, pooledFor(questions, o)),
+                                },
+                              ]
+                            : []
+                        ),
                         ...(questions.survey2Control
                           ? [
                               {
@@ -272,6 +296,7 @@ export default function ApSurvey() {
                           : []),
                       ]
                     : [{ name: "Questions", table: questionTable(questions?.rows ?? []) }]),
+                  ...(data.detailsReadout ? detailsCsvTables(data.detailsReadout) : []),
                   ...(data.survey2Readout ? survey2CsvTables(data.survey2Readout) : []),
                   {
                     name: "Intro wizard",
@@ -357,6 +382,21 @@ export default function ApSurvey() {
                                 },
                               ]
                             : []),
+                          ...(
+                            [
+                              ["detailsA", questions.detailsA],
+                              ["detailsB", questions.detailsB],
+                            ] as const
+                          ).flatMap(([o, f]) =>
+                            f
+                              ? [
+                                  {
+                                    name: `Sheets · ${ORDER_NAMES[o]}`,
+                                    table: sheetsCsvTable(data, f.rows, o),
+                                  },
+                                ]
+                              : []
+                          ),
                           ...(questions.survey2Control
                             ? [
                                 {
@@ -445,6 +485,8 @@ export default function ApSurvey() {
           {/* Mark's Sheets section (Survey copy board, 17 Nov 2026): above the demographics. */}
           <SheetsSection data={data} rows={rows} order={sheetOrder} />
 
+          {/* The test of Survey 2.0's last questions, for a range that reaches Survey 2.0. */}
+          {data.detailsReadout && <DetailsTest t={data.detailsReadout} />}
           {/* The ended Survey 2.0 test (registry #14), its pills' readout, for a range it reaches. */}
           {data.survey2Readout && <Survey2Test t={data.survey2Readout} />}
 
@@ -1346,7 +1388,7 @@ function FunnelSection({
     }
   // The sheets' figures for this funnel's own runs: begun in the range, in the order shown.
   const sheetsSeen = data.sheets.seen?.ok
-    ? (data.sheets.seen.value[order ?? "survey"] ?? null)
+    ? (data.sheets.seen.value[sheetsOrder(order ?? "survey")] ?? null)
     : null;
   const sheetsKnown = sheetsSeen !== null;
   // A column clicked becomes the first sort and the first becomes the second; the first clicked

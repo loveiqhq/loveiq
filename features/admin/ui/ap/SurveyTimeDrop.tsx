@@ -9,7 +9,13 @@ import { Info } from "./field-info";
 import { IndexHover, type Tip } from "./hover";
 import { AllTraffic, Card, SectionHead } from "./kit";
 import { OrderTests } from "./OrderTests";
-import { hasOrderChoice, ORDER_IN_WORDS, pooledFor, type SurveyOrder } from "./surveyOrders";
+import {
+  hasOrderChoice,
+  ORDER_IN_WORDS,
+  pooledFor,
+  sheetsOrder,
+  type SurveyOrder,
+} from "./surveyOrders";
 import {
   SHEET_BADGE_BG,
   SHEET_NAMES,
@@ -178,7 +184,9 @@ export default function TimeDropSection({
   });
   const title = (c: ChartColumn) => `#${c.row.n} · ${c.row.id} · ${c.band}`;
   // The sheets' figures for the charts' own runs: begun in the range, in the order shown.
-  const seen = data.sheets.seen?.ok ? (data.sheets.seen.value[order ?? "survey"] ?? null) : null;
+  const seen = data.sheets.seen?.ok
+    ? (data.sheets.seen.value[sheetsOrder(order ?? "survey")] ?? null)
+    : null;
   const known = seen !== null;
   // Hovering a pin's question also shows the sheet after it, with its figures from the Sheets
   // section below (Mark, 17 Nov 2026).
