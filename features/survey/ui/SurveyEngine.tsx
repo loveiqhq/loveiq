@@ -838,10 +838,12 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
         latest,
         startedAt,
         utmTracker,
-        viaSheet || desireTicked
+        viaSheet || desireTicked || detailsArm
           ? {
               ...(viaSheet ? { marketingOptInVia: "sheet" as const } : {}),
               ...(desireTicked ? { stateOfDesireTicked: true } : {}),
+              // The run's version of the last questions: its answers can't show it (server.ts).
+              ...(detailsArm ? { detailsArm } : {}),
             }
           : undefined
       );
@@ -899,6 +901,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     savePartial,
     markBase,
     offerOptInSheet,
+    detailsArm,
   ]);
 
   /**

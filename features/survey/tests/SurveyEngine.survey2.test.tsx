@@ -208,6 +208,8 @@ describe("Survey 2.0's details screen", () => {
       "00000": "sam.private@example.com",
       "16015": YES,
     });
+    // Today's page names no version of the A/B test.
+    expect(run.submit.mock.calls[0]![3]?.detailsArm).toBeUndefined();
     expect(submitted).not.toHaveProperty("15001");
     expect(submitted).not.toHaveProperty("15002");
   });
@@ -745,6 +747,8 @@ describe("the last questions in the A/B test", () => {
       expect(sent()).toMatchObject({ "00000": EMAIL, "16015": YES, "00001": "Sam" });
       expect(sent()).not.toHaveProperty("15001");
       expect(sent()).not.toHaveProperty("15002");
+      // The version goes with them: the server files the Yes and counts the run by it.
+      expect(run.submit.mock.calls[0]![3]).toMatchObject({ detailsArm: "a" });
     });
   });
 
@@ -785,6 +789,7 @@ describe("the last questions in the A/B test", () => {
       await waitFor(() => expect(run.submit).toHaveBeenCalledTimes(1));
       expect(sent()).toMatchObject({ "00001": "Sam", "00000": EMAIL, "16015": NO });
       expect(sent()).not.toHaveProperty("15001");
+      expect(run.submit.mock.calls[0]![3]).toMatchObject({ detailsArm: "b" });
     });
   });
 
