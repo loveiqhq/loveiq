@@ -109,22 +109,17 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
 }
 
-// The country list scrolls its highlighted row into view; jsdom draws nothing to scroll.
+// Lists scroll their highlighted row into view; jsdom draws nothing to scroll.
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-/** The details screen, the survey's last: an email and a country, then Next sends. */
+/** The details screen, the survey's last: an email, then Next sends. */
 async function fillDetails(user: ReturnType<typeof userEvent.setup>) {
   await user.type(
     screen.getByRole("textbox", { name: "What’s your email? Feel free to use an anonymous one." }),
     "mia@example.com"
   );
-  await user.type(
-    screen.getByRole("combobox", { name: "Which country do you live in?" }),
-    "Germany"
-  );
-  await user.click(screen.getByRole("option", { name: /Germany/ }));
   await user.click(next());
 }
 
@@ -165,7 +160,7 @@ describe("Libido Blueprint screens", () => {
     // The details screen: Next names what is missing under its field, and sends nothing yet.
     await user.click(next());
     expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(screen.getByText("Select your country.")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     // The newsletter switch starts off (DET.OPTIN).
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
@@ -175,11 +170,10 @@ describe("Libido Blueprint screens", () => {
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     const sent = JSON.parse(String(init.body));
     expect(sent.answers).toEqual({ "T.G": "woman", "INT.A": 30, "T.S": 0 });
-    // The details go as their own part, the country as its ISO code; an empty name as none.
+    // The details go as their own part; an empty name as none, and no country (19 Dec 2026).
     expect(sent.contact).toEqual({
       email: "mia@example.com",
       name: null,
-      country: "DE",
       optin: false,
     });
     // When "I agree" was pressed travels with the answers (L14).

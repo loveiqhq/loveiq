@@ -1,55 +1,33 @@
 "use client";
 
 /**
- * The details screen, the survey's last (Survey Spec v1.5, Flow step 10, DET.NAME to DET.COUNTRY):
- * name (optional), email, the newsletter switch (off until switched on: a switch that starts on isn't
- * valid consent) and country, on one screen. Next on it sends the survey; what is missing is named
- * under its field.
+ * The details screen, the survey's last (Survey Spec v1.5, Flow step 10): name (optional), email and
+ * the newsletter switch (off until switched on: a switch that starts on isn't valid consent), on one
+ * screen. Next on it sends the survey; what is missing is named under its field. No country: dropped
+ * on 19 Dec 2026, as Survey 2.0 dropped it.
  */
 import { useId, type FC } from "react";
-
-import type { SurveyQuestion } from "@/data/survey-data";
-import { COUNTRY_CODE_MAP } from "@/data/countries";
-import CountryQuestion from "@features/survey/ui/questions/CountryQuestion";
 
 export interface DetailsValue {
   name: string;
   email: string;
   optin: boolean;
-  /** The country's name as the list shows it; sent as its ISO code. */
-  country: string;
 }
-export const EMPTY_DETAILS: DetailsValue = { name: "", email: "", optin: false, country: "" };
+export const EMPTY_DETAILS: DetailsValue = { name: "", email: "", optin: false };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The fields still missing or wrong, in screen order. The name may stay empty (16 Dec 2026). */
-export function detailsIssues(d: DetailsValue): ("email" | "country")[] {
-  const out: ("email" | "country")[] = [];
-  if (!EMAIL.test(d.email.trim())) out.push("email");
-  if (!COUNTRY_CODE_MAP[d.country]) out.push("country");
-  return out;
+export function detailsIssues(d: DetailsValue): "email"[] {
+  return EMAIL.test(d.email.trim()) ? [] : ["email"];
 }
 
-/** What the submit route takes: the country as its ISO code, an empty name as none. */
+/** What the submit route takes: an empty name as none. */
 export const asContact = (d: DetailsValue) => ({
   email: d.email.trim(),
   name: d.name.trim() || null,
-  country: COUNTRY_CODE_MAP[d.country] ?? "",
   optin: d.optin,
 });
-
-const COUNTRY_QUESTION: SurveyQuestion = {
-  qId: "DET.COUNTRY",
-  cId: 0,
-  chapter: "Your details",
-  question: "Which country do you live in?",
-  answerType: "single",
-  options: [],
-  required: true,
-  guide: "",
-  supportAndGuidance: "",
-};
 
 const LABEL = "font-serif text-[18px] font-medium leading-[1.3] text-[#161021] sm:text-[20px]";
 const GUIDE = "mt-1 font-sans text-[13px] leading-[19px] text-[#4a4458]";
@@ -67,7 +45,6 @@ const LibidoDetails: FC<{
   const issues = showIssues ? detailsIssues(value) : [];
   const set = (patch: Partial<DetailsValue>) => onChange({ ...value, ...patch });
   const emailBad = issues.includes("email");
-  const countryBad = issues.includes("country");
   return (
     <div className="flex flex-col gap-7">
       <div>
@@ -136,24 +113,6 @@ const LibidoDetails: FC<{
           Insights on desire, intimacy and new tests. We see which emails are opened, to improve
           them.
         </p>
-      </div>
-
-      <div>
-        <p className={LABEL}>Which country do you live in?</p>
-        <p className={GUIDE}>Where you live most of the time.</p>
-        <div className="mt-2">
-          <CountryQuestion
-            question={COUNTRY_QUESTION}
-            value={value.country || null}
-            onChange={(c) => set({ country: c })}
-            heading={false}
-          />
-        </div>
-        {countryBad && (
-          <p role="alert" className={ERROR}>
-            Select your country.
-          </p>
-        )}
       </div>
     </div>
   );

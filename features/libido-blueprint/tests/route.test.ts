@@ -24,7 +24,7 @@ import { checkRateLimit } from "@shared/http/ratelimit";
 
 import { MIA } from "./mia";
 
-const CONTACT = { email: " Mia@Example.com ", name: "Mia", country: "DE", optin: false };
+const CONTACT = { email: " Mia@Example.com ", name: "Mia", optin: false };
 const post = (body: Record<string, unknown>) =>
   POST(
     new Request("http://localhost/api/libido-blueprint", {
@@ -88,15 +88,18 @@ describe("POST /api/libido-blueprint", () => {
     expect(supabaseFetch).not.toHaveBeenCalled();
   });
 
-  it("needs the details: a real email and an ISO country; the name may stay empty", async () => {
+  it("needs the details: a real email; the name may stay empty, and no country is asked", async () => {
     const base = { answers: MIA, consent: true, consentAt: consentAt() };
     expect((await post({ ...base, contact: undefined })).status).toBe(400);
     expect((await post({ ...base, contact: { ...CONTACT, email: "not-an-email" } })).status).toBe(
       400
     );
-    expect((await post({ ...base, contact: { ...CONTACT, country: "Germany" } })).status).toBe(400);
     expect(supabaseFetch).not.toHaveBeenCalled();
     expect((await post({ ...base, contact: { ...CONTACT, name: null } })).status).toBe(200);
+    // A page opened before the country was dropped still sends one: it is accepted and not kept.
+    vi.mocked(supabaseFetch).mockClear();
+    expect((await post({ ...base, contact: { ...CONTACT, country: "DE" } })).status).toBe(200);
+    expect(sent("libido_blueprint_contact")).not.toHaveProperty("country");
   });
 
   it("stores nothing for someone under 18 (L1)", async () => {
@@ -161,7 +164,6 @@ describe("POST /api/libido-blueprint", () => {
       response_id: "r1",
       email: "mia@example.com",
       name: "Mia",
-      country: "DE",
       newsletter_optin: false,
       optin_terms_version: null,
     });
