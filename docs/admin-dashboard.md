@@ -88,6 +88,22 @@ From 17 Dec 2026 Survey 2.0 is everyone's survey: it won its test (#14), closed 
 Survey 2.0 for a range that reaches the test's last day, the dashboard's header counts Survey 2.0's
 61 questions, and the state check no longer lists #14 among the running tests.
 
+The test of Survey 2.0's last questions (Mark's A/B test, switch `survey_2_details`) gets the Survey
+page's "Last questions test" section ([`details-test.ts`](../features/admin/server/ap/details-test.ts)):
+Before (Survey 2.0's runs with today's last page, from 19 Dec 2026, 21:10 Berlin, when it took its
+current form, to the switch-on), Version A and
+Version B, counted from the minute the switch went on (its row's last change, while it is on). The
+main number is the share of the runs that reached the last questions that went on to finish, with
+completion from question 1 and newsletter yeses beside it, each against Before; CSV included. A run
+counts in the version it was asked, read from the last screens it reached; one that left before
+them, in the version its session drew. Version A and B get a pill and a funnel each, and the page
+opens on version A once the range reaches the switch-on. The Sheets section shows all Survey 2.0
+runs together under those pills: PostHog can't tell the version of a run that left early. From
+`20261218120000` AP's step reader (`ap_survey_steps`) knows a classic run by its name question only
+among its first 10 questions, so version A's runs, which ask the name last, aren't filed under the
+classic survey. The state check expects the switch off; the switch-on's follow-up turns that round
+and adds the test to the running tests.
+
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
 the running Choose your price test (#1015, from 9 Dec 2026, decision 22 Dec 2026), then #13 (Choose

@@ -222,7 +222,8 @@ refuse (`isValidSurveyEmail`).
 
 ### The opt-in question and its "miss out" sheet
 
-`16015`, "Would you like to receive free LoveIQ hints and insights?", is the last question. Its
+`16015`, "Would you like to receive free LoveIQ hints and insights?", is the last question (in
+version A of [Survey 2.0](#survey-20)'s last questions the name comes after it). Its
 Yes sets `survey_submission.marketing_opt_in`, and nothing is picked until the reader taps.
 Mark's design of 2026-11-10 (Claude Design `NGyoLVAex5vSW4voVs7Tcc`, board "Opt-in · B · Sample
 email sheet on Next") adds a second ask after a No:
@@ -233,9 +234,10 @@ email sheet on Next") adds a second ask after a No:
   `loveiq-survey-optin-sheet` in localStorage holds the run's `startedAt`, so a reload, a pause
   or a Previous does not ask again, and the next run does.
 - **What its buttons do.** "Yes, I want to keep learning" writes the question's own Yes, word
-  for word, and submits. "Not now" submits the No in one tap. Tapping outside it, Esc or a swipe
-  down closes it and leaves the reader on the question with the No still picked; the next Next
-  submits. Back goes to the email question and the sheet closes with it, as the Pause dialog
+  for word, and goes on. "Not now" keeps the No and goes on, in one tap. Going on submits where
+  the question is last, and opens the name in version A of Survey 2.0's last questions. Tapping
+  outside it, Esc or a swipe down closes it and leaves the reader on the question with the No
+  still picked; the next Next goes on. Back goes to the email question and the sheet closes with it, as the Pause dialog
   does. Taps in its first 400 ms are ignored and focus lands on the sheet, not on Yes, so a
   double tap on Next or a held Enter never gives consent.
 - **What is recorded.** A Yes given once the sheet has been shown, in it or on the question
@@ -544,8 +546,9 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
 - **16016 in two screens.** `16016a` asks for up to two of the 13 areas; 16016 then lists only those
   areas' topics, under small headings, up to three. Going back and changing the areas drops the topics
   outside them. `16016a` is never submitted.
-- **One details page.** `00010`, the last screen, asks for the name, the email (with the privacy tip
-  until there is one), one field at a time
+- **One details page.** `00010`, the last screen (a run in the test of its last questions, below,
+  gets its version's screens instead), asks for the name, the email (with the privacy tip until
+  there is one), one field at a time
   ([`DetailsStep.tsx`](../features/survey/ui/questions/DetailsStep.tsx)). Once there is an email, the
   newsletter switch opens under it (Mark's board 2b, 24 Nov 2026), off until the reader turns it on:
   a switch that starts on is no valid consent. With the switch off, the Next that leaves the email
@@ -557,21 +560,75 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
   browser's time zone on `survey_submission.time_zone`, which times the newsletter. An
   email the server refuses brings the reader back to this page with the email field open. `00010` is
   never submitted.
+- **The test of its last questions.** Mark's A/B test of the screens after the price question (card
+  "New Survey 2.0 iteration", Claude Design canvas boards of 17 Dec 2026): while its switch,
+  `survey_2_details`, is on, every fresh Survey 2.0 run gets version A or B in place of the details
+  page, drawn from its session id (`assignDetailsQuestionsArm` in
+  [`detailsQuestionsArm.ts`](../shared/experiments/detailsQuestionsArm.ts), its own salt, half and
+  half). The draft keeps the version beside its order (`detailsArm`), so a reload, Back or resume
+  keeps it; a draft begun before the switch-on keeps today's page, as does every run while the
+  switch is off. Off production, `?details=a` or `?details=b` previews a version wherever `?order=`
+  works.
+  - **Version A** (63 screens): the email on its own (00000), the newsletter question on its own
+    (16015), then the name (00001).
+  - **Version B** (62 screens): one page with the name, then the email (`00011`, a new id so its
+    numbers stay apart from today's page, `00010`), then the newsletter question (16015).
+  - **Words** are Mark's boards', verbatim, for Survey 2.0 only
+    ([`copy.ts`](../features/survey/survey2/copy.ts)): A's email "What's your email?" with "Feel
+    free to use an anonymous one."; the newsletter question "Would you like to receive free LoveIQ
+    hints and insights?" with "This includes insights on sexuality, intimacy, research papers, news
+    and future advanced tests.", the classic survey's two answers, nothing preselected; A's name the
+    classic question's words; B's page "We use these to send your personalised report to you." The
+    newsletter's line on opens and clicks is not among them.
+  - **The miss-out sheet** opens when the reader leaves the newsletter question with a No, wherever
+    it stands, once per run: in A the name comes after it, in B the end.
+  - **No country or postal code.** Neither version asks them, as today's page hasn't since 19 Dec
+    2026: the server stores the network's country (15001) and the browser's time zone as it does
+    for that page (above).
+  - **The server** takes the version the run's draft recorded (`detailsArm` in the request: its
+    answers can't show it), keeps it only for a Survey 2.0 run and stores it on
+    `survey_submission.details_arm` with the consent record. Slack counts the run out of its
+    version's screens ("of 63", "of 62", also when its journey post is rebuilt; the reminders R1
+    and R2 keep "of 61": a draft can't show its version before its last screens), and a newsletter
+    Yes is filed under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS` (2026-12-17, or its sheet
+    form). Slack labels the country of every Survey 2.0 run begun since 19 Dec 2026 "Country (from
+    network)".
+  - **AP-Analytics.** The Survey page's "Last questions test" section
+    ([`details-test.ts`](../features/admin/server/ap/details-test.ts)) reads Before (Survey 2.0's
+    runs with today's last page, from 19 Dec 2026, 21:10 Berlin, when it took its current form, to
+    the switch-on), Version A and Version B from the minute the switch went on (its row's last
+    change, while it is on). Each run counts in the version it was asked, read from the last
+    screens it reached; one that left before them, in the version its session drew. The main number is the share of the runs that reached the last questions that
+    went on to finish; completion from question 1 and newsletter yeses are read beside it. Each
+    version has its own pill and funnel (the page opens on version A once the range reaches the
+    switch-on); the Sheets section shows all Survey 2.0 runs together under them, since PostHog
+    can't tell an early leaver's version. The Notion drop-off pages list each version's last
+    screens after today's last page.
+  - **Apply before deploying.** `20261218120000_survey_2_details.sql`: the switch's row (off),
+    `survey_submission.details_arm` (Slack's journey posts select it, so it must exist first),
+    `details_questions_arm()` (the same draw in SQL, for AP's explanations) and `ap_survey_steps`,
+    whose name question now marks a classic run only among its first 10 questions (version A asks it
+    last). Check first that production's `ap_survey_steps` is 20261214220000's (the header says
+    how). Its rollback is in `supabase/rollbacks/`.
 - **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
   after 03012, State of Desire after 16005 and the report map after 17002 while Choose your price
   runs (`survey2Placement` in [`surveySheets.ts`](../features/survey/surveySheets.ts)). Halfway's spot was after 14021; it is
   out of the survey since 2026-11-25 (see the sheets above), and the premium survey upsell opens
-  there now, at 31/61 with 2.0's own minutes. The miss-out sheet opens on the details page.
+  there now, at 31/61 with 2.0's own minutes. The miss-out sheet opens on the details page, and in
+  the test of its last questions after a No on the newsletter question.
 - **Counts.** Its counter reads /61 (`SURVEY_2_TOTAL_QUESTIONS` in
   [`server/utils.ts`](../features/survey/server/utils.ts)), its order less the hidden expert
-  question. A 2.0 run counts its screens (`countAnsweredQuestions`): the areas screen (16016a)
+  question (/63 in version A of the test of its last questions, /62 in B). A 2.0 run counts its
+  screens (`countAnsweredQuestions`): the areas screen (16016a)
   through 16016 once the submit drops it, the details page once its email is in. The reminders R1 and R2 count a
   2.0 draft out of 61 at its 9 minutes, the Slack line of a 2.0 submission says "of 61" (every
   rebuild knows it by `CONSENT_TERMS_VERSION_SURVEY_2`), the daily digest names 2.0's own screens by
   their headings, and AP's dashboard header counts its questions.
 - **Consent records.** A 2.0 submission is filed under `CONSENT_TERMS_VERSION_SURVEY_2` (2026-11-23)
-  and a newsletter Yes under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2` (2026-11-24, the switch)
-  ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md) A2 and A6).
+  and a newsletter Yes under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2` (2026-11-24, the switch);
+  in the test of its last questions, under `MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS`
+  (2026-12-17, the question in Mark's words of that day). Each has a sheet form for a Yes given once
+  the miss-out sheet was shown ([LAWFUL_BASIS](compliance/LAWFUL_BASIS.md) A2 and A6).
 - **AP-Analytics.** A run is Survey 2.0's when its first questions follow 2.0's screens (it opens on
   10003 and asks the name last, so no classic run fits it). The Survey page stacks the two tests, as
   Mark set them out (sync, 2026-11-25): the question order test (Control the old order, Variant the
@@ -594,9 +651,11 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
   the intro's, which then holds only the landing card's visitors. The intro's consent row leaves the
   guide's visitors out. Jarvis's
   `intro_completed` counts the guide's last card as the intro's last slide. The drop-off KPI in
-  Notion (its page and its row in 📊 KPI) leaves 2.0's runs out; the digests' drop-off
-  (`get_dropout_funnel`) and the old daily rollup still count them with the classic survey: split
-  them before 2.0 becomes everyone's survey.
+  Notion (its page and its row in 📊 KPI) counts 2.0's runs from the week it became everyone's
+  survey (`SURVEY_2_WEEK`), the classic survey's before; on its page each version of the last
+  questions has rows of its own. The digests' drop-off (`get_dropout_funnel`, by position, each
+  named after its most-seen question) and the old daily rollup still count 2.0's runs with the
+  classic survey's.
 - **Apply before deploying.** `20261123215058_survey_2_feedback_questions.sql` (the three closing
   questions; on the production database since 23 Nov 2026, because the `survey-db-sync` check reads
   it), `20261124190000_survey_2_expert_question.sql` (the expert question; the same check needs it
@@ -604,7 +663,8 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
   `20261123130000_funnel_event_guide_steps.sql` (the guide's records),
   `20261123140000_ap_guide_facts.sql` (AP's reader for them) and
   `20261208150000_survey_guide_all_flag.sql` (the guide-for-every-run switch's row, seeded off:
-  without it the switch reads off and the admin switch API can't turn it on). Each has its rollback
+  without it the switch reads off and the admin switch API can't turn it on), and
+  `20261218120000_survey_2_details.sql` (the test of its last questions, above). Each has its rollback
   in `supabase/rollbacks/`.
 
 ## Related Coverage
