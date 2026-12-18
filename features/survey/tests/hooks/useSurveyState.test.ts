@@ -4,6 +4,7 @@ import { renderHook, act } from "@testing-library/react";
 
 import { useSurveyState } from "@features/survey/ui/hooks/useSurveyState";
 import { QUESTION_ORDER_TEST_END, questionOrderArmAt } from "@shared/experiments/questionOrderArm";
+import { assignDetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 
 // --- localStorage helpers ---
 
@@ -286,6 +287,108 @@ describe("useSurveyState", () => {
       });
       const { result } = renderHook(() => useSurveyState());
       expect(result.current.orderArm).toBe("variant");
+    });
+  });
+
+  /**
+   * The test of Survey 2.0's last questions (shared/experiments/detailsQuestionsArm.ts): the page
+   * answers "test" while its switch is on, or a preview's version, and a run keeps its version in
+   * the draft beside its order, through reloads, resumes and a pending submit.
+   */
+  describe("the last questions' version", () => {
+    const A_ID = "00000000-0000-4000-8000-000000000001"; // draws "a"
+    const B_ID = "00000000-0000-4000-8000-000000000003"; // draws "b"
+    const lastPersisted = () => {
+      const writes = ls.setItem.mock.calls.filter(([key]) => key === STORAGE_KEY);
+      return JSON.parse(writes.at(-1)![1] as string) as Record<string, unknown>;
+    };
+    const begun = (extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        answers: { "10003": 4 },
+        currentIndex: 20,
+        startedAt: "2026-12-17T10:00:00.000Z",
+        prefilled: [],
+        orderArm: "survey2",
+        ...extra,
+      });
+
+    beforeEach(() => sessionStorage.setItem("loveiq-survey-session", A_ID));
+    afterEach(() => sessionStorage.clear());
+
+    it.each([
+      [A_ID, "a"],
+      [B_ID, "b"],
+    ] as const)("draws a fresh run's version while the test runs (%s), and records it", (id, v) => {
+      sessionStorage.setItem("loveiq-survey-session", id);
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: "test" })
+      );
+      expect(result.current.detailsArm).toBe(v);
+      expect(lastPersisted().detailsArm).toBe(v);
+    });
+
+    it("asks a fresh run today's page while the test is off", () => {
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: null })
+      );
+      expect(result.current.detailsArm).toBeNull();
+    });
+
+    it("keeps a run's version through a reload, after the switch goes off too", () => {
+      ls.store[STORAGE_KEY] = begun({ detailsArm: "b" });
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: null })
+      );
+      expect(result.current.detailsArm).toBe("b");
+      expect(result.current.currentIndex).toBe(20);
+      expect(lastPersisted().detailsArm).toBe("b");
+    });
+
+    it("keeps today's page for a run begun before the test", () => {
+      ls.store[STORAGE_KEY] = begun();
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: "test" })
+      );
+      expect(result.current.detailsArm).toBeNull();
+    });
+
+    it("gives a classic run no version", () => {
+      const { result } = renderHook(() => useSurveyState({ detailsVisit: "test" }));
+      expect(result.current.orderArm).toBe("variant");
+      expect(result.current.detailsArm).toBeNull();
+    });
+
+    it("asks a preview's version", () => {
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: "b" })
+      );
+      expect(result.current.detailsArm).toBe("b");
+    });
+
+    it("draws again for the new run after starting over", () => {
+      ls.store[STORAGE_KEY] = begun({ detailsArm: "a" });
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: "test" })
+      );
+      act(() => result.current.clearState());
+      const id = sessionStorage.getItem("loveiq-survey-session");
+      expect(id).not.toBe(A_ID);
+      expect(result.current.detailsArm).toBe(assignDetailsQuestionsArm(id));
+    });
+
+    it("keeps the version of a run whose submit is pending", () => {
+      ls.store[STORAGE_KEY] = begun({ detailsArm: "b" });
+      ls.store["loveiq-survey-pending-completion"] = JSON.stringify({
+        sessionId: A_ID,
+        email: "sam@example.com",
+        startedAt: "2026-12-17T10:00:00.000Z",
+        answers: { "00000": "sam@example.com" },
+        currentIndex: 62,
+      });
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: "test" })
+      );
+      expect(result.current.detailsArm).toBe("b");
     });
   });
 });

@@ -38,9 +38,10 @@ import {
 import { funnelVisitorId } from "@features/analytics/funnelVisitor";
 import { assignSurveyVariant, type SurveyVariant } from "@shared/experiments/surveyVariant";
 import { freshQuestionOrderArm, SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
+import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
 import { pruneTopics, withPickedAreas } from "@features/survey/survey2/areas";
 import { SURVEY_2_AREAS_QID, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
-import { type DetailsField } from "@features/survey/survey2/details";
+import { detailsLayout, NAME_QID, type DetailsField } from "@features/survey/survey2/details";
 import { EXPERT_QID, expertPhoneValid, isExpertYes } from "@features/survey/survey2/expert";
 import DetailsStep, { DETAILS_NEXT_HINT_ID, type DetailsStepHandle } from "./questions/DetailsStep";
 
@@ -148,6 +149,12 @@ interface SurveyEngineProps {
    * (resolveDraftQuestionOrderArm). Off by default.
    */
   survey2?: boolean;
+  /**
+   * The test of Survey 2.0's last questions for a FRESH run (app/survey/page.tsx): "test" while its
+   * switch is on, which draws the run's version from its session id, a preview's version, or null
+   * for today's details page. A draft keeps the version it began with (useSurveyState).
+   */
+  details?: DetailsQuestionsVisit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -203,6 +210,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   sheets: sheetsOffered = NO_SHEETS,
   gatePrice = false,
   survey2 = false,
+  details = null,
 }) => {
   // Mark's 50/50 (shared/experiments/gateRevealArm.ts, his write-up of 16 Nov): the halfway
   // sheet tells the EUR 1.99 offer in the words of the page that follows, the archetype free
@@ -237,13 +245,17 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     startedAt,
     prefilled,
     orderArm,
+    detailsArm,
     setAnswer,
     getAnswer,
     getLatestAnswers,
     setCurrentIndex,
     // A fresh run is Survey 2.0 while its switch is on. A buyer who paid before the survey stays on
     // the classic one.
-  } = useSurveyState({ freshArm: freshQuestionOrderArm(!payToStart && survey2) });
+  } = useSurveyState({
+    freshArm: freshQuestionOrderArm(!payToStart && survey2),
+    detailsVisit: details,
+  });
   const {
     submit: submitSurvey,
     retryPending,
@@ -371,19 +383,22 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // that had answered it keeps its screen: one screen fewer would put a reader on the details
   // page past the end, on the pre-report with nothing submitted.
   const expertAnswered = EXPERT_QID in answers;
-  const orderedQuestions = useMemo(
-    () =>
-      withPickedAreas(
-        askedScreens(
-          surveyQuestions,
-          orderArm,
-          prefilledKey.split(","),
-          expertAnswered ? [EXPERT_QID] : []
-        ).map((q) => applyEmailQuestionArm(q, emailArm)),
-        { [SURVEY_2_AREAS_QID]: JSON.parse(areasKey) as unknown }
-      ),
-    [prefilledKey, orderArm, emailArm, areasKey, expertAnswered]
-  );
+  // A Survey 2.0 run's last screens are its version's of the A/B test (detailsArm, kept in the
+  // draft like the order), and its email question is in its own words: version A's (copy.ts), never
+  // the email test's.
+  const orderedQuestions = useMemo(() => {
+    const screens = askedScreens(
+      surveyQuestions,
+      orderArm,
+      prefilledKey.split(","),
+      expertAnswered ? [EXPERT_QID] : [],
+      detailsArm
+    );
+    return withPickedAreas(
+      orderArm === SURVEY_2_ARM ? screens : screens.map((q) => applyEmailQuestionArm(q, emailArm)),
+      { [SURVEY_2_AREAS_QID]: JSON.parse(areasKey) as unknown }
+    );
+  }, [prefilledKey, orderArm, emailArm, areasKey, expertAnswered, detailsArm]);
   const totalQuestions = orderedQuestions.length;
   const question = orderedQuestions[currentIndex];
   /** Survey 2.0 tells its own time (its guide's), the classic survey the progress's default. */
@@ -697,6 +712,27 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     );
   }, []);
 
+  /**
+   * "Sure you want to miss out?" (Mark's sheet of 10 Nov), once per run: on leaving the newsletter
+   * question with a No, wherever it stands (goNext), and on Survey 2.0's details page on leaving
+   * the email with its newsletter switch off (DetailsStep's onOptInOff). Says whether it opened
+   * (or was open), so the move holds for it.
+   */
+  const offerOptInSheet = useCallback((): boolean => {
+    if (optInSheetOpenRef.current) return true;
+    if (optInSheetShown.current || optInSheetShownFor(startedAt)) return false;
+    const optInYes = optInYesOption(optInQuestion()?.options);
+    if (!optInYes) return false;
+    optInSheetShown.current = true;
+    rememberOptInSheetShown(startedAt);
+    optInSheetYes.current = optInYes;
+    optInSheetOpenRef.current = true;
+    cancelAutoAdvance();
+    setOptInSheetOpen(true);
+    trackOptInSheetShown();
+    return true;
+  }, [startedAt, cancelAutoAdvance]);
+
   const goNext = useCallback(() => {
     // Finished: the same guard as goPrev. A remount onto the retry screen resets
     // hasCompleted, and ArrowRight, Enter or a left swipe there re-ran the whole
@@ -763,30 +799,20 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
       showSheet(sheetAfter, question.qId);
       return;
     }
+    // A No on the newsletter question opens "Sure you want to miss out?" (Mark, 10 Nov) instead
+    // of moving on, once per run (offerOptInSheet), wherever the question stands: last in the
+    // classic survey and in version B of Survey 2.0's last questions, before the name in version
+    // A. Every way off the question lands here (Next, Auto-advance, Enter, ArrowRight, a swipe),
+    // so this one check holds them all, while the sheet is up too (offerOptInSheet answers that it
+    // is open). The answer is read from getLatestAnswers() for the same reason the submit is.
+    if (
+      shouldOfferOptInSheet(question?.qId, getLatestAnswers()[OPT_IN_QID], false) &&
+      offerOptInSheet()
+    ) {
+      return;
+    }
     if (currentIndex >= totalQuestions - 1) {
-      if (hasCompleted.current || optInSheetOpenRef.current) return;
-      // A No on the marketing opt-in opens "Sure you want to miss out?" (Mark, 10 Nov)
-      // instead of submitting, once per run. Every way off the last question lands here
-      // (Next, Auto-advance, Enter, ArrowRight, a swipe), so this one check holds them
-      // all. The answer is read from getLatestAnswers() for the same reason the submit is.
-      const optInYes = optInYesOption(question?.options);
-      if (
-        optInYes &&
-        shouldOfferOptInSheet(
-          question?.qId,
-          getLatestAnswers()[OPT_IN_QID],
-          optInSheetShown.current || optInSheetShownFor(startedAt)
-        )
-      ) {
-        optInSheetShown.current = true;
-        rememberOptInSheetShown(startedAt);
-        optInSheetYes.current = optInYes;
-        optInSheetOpenRef.current = true;
-        cancelAutoAdvance();
-        setOptInSheetOpen(true);
-        trackOptInSheetShown();
-        return;
-      }
+      if (hasCompleted.current) return;
       hasCompleted.current = true;
       trackNavigation("complete");
       const duration = Date.now() - new Date(startedAt).getTime();
@@ -872,7 +898,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     utmTracker,
     savePartial,
     markBase,
-    cancelAutoAdvance,
+    offerOptInSheet,
   ]);
 
   /**
@@ -1048,28 +1074,9 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   // (submit_survey matches the option text), through setAnswer so the submit reads it at
   // once, and the run is submitted as Next would. Then filed with the sheet's version.
   /**
-   * Survey 2.0's details screen: Next leaving the email with the newsletter switch off offers
-   * "Sure you want to miss out?" (Mark's sheet of 10 Nov), once per run like the classic last
-   * step. Says whether it opened (or was open), so the page holds for it.
-   */
-  const offerOptInSheet = useCallback((): boolean => {
-    if (optInSheetOpenRef.current) return true;
-    if (optInSheetShown.current || optInSheetShownFor(startedAt)) return false;
-    const optInYes = optInYesOption(optInQuestion()?.options);
-    if (!optInYes) return false;
-    optInSheetShown.current = true;
-    rememberOptInSheetShown(startedAt);
-    optInSheetYes.current = optInYes;
-    optInSheetOpenRef.current = true;
-    cancelAutoAdvance();
-    setOptInSheetOpen(true);
-    trackOptInSheetShown();
-    return true;
-  }, [startedAt, cancelAutoAdvance]);
-
-  /**
-   * On from the miss-out sheet, as Next would: the submit on the classic last question; on
-   * Survey 2.0's details screen, where the sheet opens on leaving the email, the country.
+   * On from the miss-out sheet, as Next would: the submit where the newsletter question is last
+   * (the classic survey, version B of Survey 2.0's last questions), the name in version A, and on
+   * today's details page, where the sheet opens on leaving the email, the country.
    */
   const carryOnFromOptInSheet = useCallback(() => {
     goNextRef.current();
@@ -1083,7 +1090,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
     carryOnFromOptInSheet();
   }, [closeOptInSheet, setAnswer, carryOnFromOptInSheet]);
 
-  // "Not now": the No stands and the run is submitted, one tap, as Next would.
+  // "Not now": the No stands and the survey goes on, one tap, as Next would.
   const handleOptInSheetNotNow = useCallback(() => {
     closeOptInSheet();
     trackOptInSheetClosed({ outcome: "not_now" });
@@ -1091,7 +1098,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
   }, [closeOptInSheet, carryOnFromOptInSheet]);
 
   // Closed without a choice (outside, Esc, a swipe down): back on the question, the No
-  // still picked. It has been shown, so the next Next submits.
+  // still picked. It has been shown, so the next Next goes on without it.
   const handleOptInSheetDismiss = useCallback(
     (via: OptInSheetDismissVia) => {
       closeOptInSheet();
@@ -1501,6 +1508,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   confirmValue={emailConfirmValue}
                   onConfirmChange={setEmailConfirmValue}
                   emailArm={emailArm}
+                  underline={orderArm === SURVEY_2_ARM && question.qId === NAME_QID}
                 />
               )}
               {question.answerType === "scale" && (
@@ -1546,6 +1554,7 @@ const SurveyEngine: FC<SurveyEngineProps> = ({
                   optInOptions={optInQuestion()?.options ?? []}
                   focusField={detailsFocus}
                   onReadyChange={setDetailsReady}
+                  layout={detailsLayout(question.qId)}
                 />
               )}
 
