@@ -28,6 +28,9 @@ import {
   saveResponse,
   SPEC_VERSION,
 } from "@features/libido-blueprint/server/store";
+import { sendReportReadyEmail } from "@features/libido-blueprint/server/emails";
+import { getEmailSiteUrl } from "@shared/emails/site-url";
+import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -108,7 +111,18 @@ export async function POST(request: Request) {
       country: contact.country,
       optin: contact.optin,
     });
-    return NextResponse.json({ success: true, reportUrl: `/libido-blueprint/report/${token}` });
+    const reportPath = `/libido-blueprint/report/${token}`;
+    // The link by email, once the reader has their answer (off unless LIBIDO_BLUEPRINT_EMAILS).
+    scheduleAfterResponse("libido-blueprint-report-ready-email", async () => {
+      await sendReportReadyEmail({
+        to: contact.email,
+        name: contact.name ?? null,
+        origin: getEmailSiteUrl(),
+        reportPath,
+        responseId: id,
+      });
+    });
+    return NextResponse.json({ success: true, reportUrl: reportPath });
   } catch (err) {
     logger.error({ err }, "libido-blueprint: a response was not saved");
     return NextResponse.json(
