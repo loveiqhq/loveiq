@@ -200,6 +200,16 @@ export interface Step {
   chip?: string;
 }
 
+/**
+ * A round badge (a step's number or tick) in a one-cell table of its own. Drawn straight into a
+ * row's cell, the circle grows with the row's tallest cell and turns into an oval (Mark, 7 Dec
+ * 2026: "not round but stretched out"). `style` sizes the circle; the cell around the table sets
+ * its alignment.
+ */
+export function badge(style: string, content: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="${style}">${content}</td></tr></table>`;
+}
+
 function stepDisc(state: StepState, n: number): string {
   const base = `width:36px; height:36px; border-radius:9999px; text-align:center; vertical-align:middle; font-family:${SERIF}; font-size:16px; font-weight:600; line-height:36px;`;
   if (state === "done")
