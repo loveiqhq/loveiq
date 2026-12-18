@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
-import { PDFDocument, StandardFonts } from "pdf-lib";
+import { crc32, createDeflate, deflateRawSync, inflateRawSync } from "node:zlib";
+import { PDFDocument, PDFName, PDFRawStream, StandardFonts } from "pdf-lib";
 
 vi.mock("@shared/http/ratelimit", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 4, resetAt: new Date() }),
@@ -15,13 +15,13 @@ vi.mock("node:zlib", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:zlib")>();
   return { ...real, inflateRawSync: vi.fn(real.inflateRawSync) };
 });
-const workers = vi.hoisted(() => [] as Array<{ threadId: number }>);
+const workers = vi.hoisted(() => [] as Array<{ threadId: number; input?: { buf: Uint8Array } }>);
 vi.mock("node:worker_threads", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:worker_threads")>();
   class Worker extends real.Worker {
     constructor(...args: ConstructorParameters<typeof real.Worker>) {
       super(...args);
-      workers.push(this);
+      workers.push(Object.assign(this, { input: args[1]?.workerData }));
     }
   }
   return { ...real, Worker };
@@ -30,7 +30,7 @@ vi.mock("node:worker_threads", async (importOriginal) => {
 import { Worker } from "node:worker_threads";
 import * as ratelimit from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
-import { BUSY, GET, POST, readText, zipTooBig } from "@/app/api/novutalent/jd/route";
+import { BUSY, GET, POST, readText, unpackDocx } from "@/app/api/novutalent/jd/route";
 
 const SITE = "https://novutalent.com";
 const JD_TEXT = "Senior Full-stack developer, remote. Must ship React. Five years of TypeScript.";
@@ -343,9 +343,19 @@ describe("POST /api/novutalent/jd", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("refuses a PDF of more than 20 pages", async () => {
-    expect((await upload(await pdfWith([JD_TEXT], 21))).status).toBe(422);
-    expect((await upload(await pdfWith([JD_TEXT], 20))).status).toBe(200);
+  it("reads at most the first 30 pages, and at most 50,000 characters", async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (let p = 1; p <= 31; p++)
+      doc.addPage().drawText(`Marker page ${p}.`, { x: 50, y: 700, size: 12, font });
+    const pages = await readText(await doc.save(), "pdf", "ip-pages");
+    expect(pages).toContain("Marker page 30.");
+    expect(pages).not.toContain("Marker page 31.");
+    const long = await pdfWith(
+      Array.from({ length: 34 }, () => "y".repeat(95)),
+      20
+    );
+    expect(((await readText(long, "pdf", "ip-long")) as string).length).toBe(50_000);
   });
 
   it("sends Claude at most the first 40,000 characters", async () => {
@@ -431,7 +441,7 @@ describe("POST /api/novutalent/jd", () => {
         deflate: true,
       },
     ]);
-    expect(zipTooBig(word)).toBe(false);
+    expect(unpackDocx(word)).not.toBeNull();
     expect((await upload(word, { name: "jd.docx" })).status).toBe(200);
     expect(sentToClaude().messages[0].content).toContain("Deflated QA engineer job.");
   });
@@ -461,10 +471,10 @@ describe("POST /api/novutalent/jd", () => {
     };
     // A declared size over the cap is refused on the header alone, before anything is inflated.
     vi.mocked(inflateRawSync).mockClear();
-    expect(zipTooBig(bombs["a huge declared size"])).toBe(true);
+    expect(unpackDocx(bombs["a huge declared size"])).toBeNull();
     expect(inflateRawSync).not.toHaveBeenCalled();
     for (const [why, zip] of Object.entries(bombs)) {
-      expect(zipTooBig(zip), why).toBe(true);
+      expect(unpackDocx(zip), why).toBeNull();
       expect((await upload(zip, { name: "jd.docx" })).status, why).toBe(422);
     }
     expect(workers).toHaveLength(0);
@@ -505,32 +515,107 @@ describe("POST /api/novutalent/jd", () => {
     };
     workers.length = 0;
     for (const [why, zip] of Object.entries(odd)) {
-      expect(zipTooBig(zip), why).toBe(true);
+      expect(unpackDocx(zip), why).toBeNull();
       expect((await upload(zip, { name: "jd.docx" })).status, why).toBe(422);
     }
     expect(workers).toHaveLength(0);
-    expect(zipTooBig(zipOf([part("a.xml", Buffer.from("<a/>")), doc]))).toBe(false);
+    expect(unpackDocx(zipOf([part("a.xml", Buffer.from("<a/>")), doc]))).not.toBeNull();
   });
 
   it("terminates a read that takes too long, and frees its place", async () => {
     const terminate = vi.spyOn(Worker.prototype, "terminate");
     workers.length = 0;
-    expect(await readText(await pdfWith([JD_TEXT]), "pdf", 1)).toBeNull();
+    vi.mocked(logger.warn).mockClear();
+    expect(await readText(await pdfWith([JD_TEXT]), "pdf", "ip-slow", 1)).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      { kind: "pdf", stopped: "time" },
+      "novutalent jd: stopped reading a file"
+    );
     expect(terminate).toHaveBeenCalled();
     expect(workers).toHaveLength(1);
     expect(workers[0]!.threadId).toBe(-1);
-    expect(await readText(await pdfWith([JD_TEXT]), "pdf")).toContain("Must ship React");
+    expect(await readText(await pdfWith([JD_TEXT]), "pdf", "ip-slow")).toContain("Must ship React");
     terminate.mockRestore();
   });
 
-  it("reads at most two files at once, across all visitors", async () => {
+  it("reads one file at a time per visitor, and two at once in all", async () => {
     const pdf = await pdfWith([JD_TEXT]);
-    const first = readText(pdf, "pdf");
-    const second = readText(pdf, "pdf");
-    expect(await readText(pdf, "pdf")).toBe(BUSY);
+    const first = readText(pdf, "pdf", "ip-a");
+    expect(await readText(pdf, "pdf", "ip-a")).toBe(BUSY);
+    const second = readText(pdf, "pdf", "ip-b");
+    expect(await readText(pdf, "pdf", "ip-c")).toBe(BUSY);
     expect(await first).toContain("Must ship React");
     expect(await second).toContain("Must ship React");
-    expect(await readText(pdf, "pdf")).toContain("Must ship React");
+    expect(await readText(pdf, "pdf", "ip-a")).toContain("Must ship React");
+  });
+
+  it("stops a read once the server's memory has grown 256 MB, long before its time is up", async () => {
+    // A 400 MB run of zeros as a page's content: a few hundred KB of PDF that pdf.js inflates
+    // into ArrayBuffers, which the worker's heap limit doesn't count.
+    const deflated = await new Promise<Buffer>((resolve) => {
+      const z = createDeflate({ level: 9 });
+      const out: Buffer[] = [];
+      z.on("data", (c: Buffer) => out.push(c)).on("end", () => resolve(Buffer.concat(out)));
+      const mb = Buffer.alloc(1024 * 1024);
+      for (let i = 0; i < 400; i++) z.write(mb);
+      z.end();
+    });
+    const doc = await PDFDocument.create();
+    const contents = doc.context.register(
+      PDFRawStream.of(doc.context.obj({ Length: deflated.length, Filter: "FlateDecode" }), deflated)
+    );
+    doc.addPage().node.set(PDFName.of("Contents"), contents);
+    const bomb = await doc.save({ useObjectStreams: false });
+    vi.mocked(logger.warn).mockClear();
+    const started = Date.now();
+    expect(await readText(bomb, "pdf", "ip-bomb")).toBeNull();
+    expect(Date.now() - started).toBeLessThan(4000);
+    expect(logger.warn).toHaveBeenCalledWith(
+      { kind: "pdf", stopped: "memory" },
+      "novutalent jd: stopped reading a file"
+    );
+  });
+
+  it("gives mammoth only stored entries: nothing for it to inflate", async () => {
+    workers.length = 0;
+    const word = zipOf([
+      {
+        name: "[Content_Types].xml",
+        data: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>'
+        ),
+        deflate: true,
+      },
+      {
+        name: "_rels/.rels",
+        data: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+        ),
+        deflate: true,
+      },
+      {
+        name: "word/document.xml",
+        data: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Stored for mammoth.</w:t></w:r></w:p></w:body></w:document>'
+        ),
+        deflate: true,
+      },
+    ]);
+    expect((await upload(word, { name: "jd.docx" })).status).toBe(200);
+    expect(sentToClaude().messages[0].content).toContain("Stored for mammoth.");
+    const given = Buffer.from(workers.at(-1)!.input!.buf);
+    const end = given.length - 22;
+    let at = given.readUInt32LE(end + 16);
+    const methods: number[] = [];
+    while (given.readUInt32LE(at) === 0x02014b50) {
+      methods.push(given.readUInt16LE(at + 10));
+      at +=
+        46 +
+        given.readUInt16LE(at + 28) +
+        given.readUInt16LE(at + 30) +
+        given.readUInt16LE(at + 32);
+    }
+    expect(methods).toEqual([0, 0, 0]);
   });
 
   it("never logs the file's text", async () => {

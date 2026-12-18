@@ -8,8 +8,10 @@ Everything here is off until `NOVUTALENT_LLM_KEY` is set.
 
 1. **Job description upload.** Step 2 of the form shows "Have a job description? Upload it." only
    while `GET /api/novutalent/jd` answers `{"enabled":true}`. `POST` takes one PDF or .docx of at
-   most 5 MB (novutalent.com's exact Origin, 5 a minute per IP), reads its text with `unpdf` or
-   `mammoth`, and `jdAnswers` (`server/ai.ts`) has Claude fill in the form's fields: roles from
+   most 5 MB (novutalent.com's exact Origin, 5 a minute per IP). A .docx is unpacked and checked
+   in the route first, so `mammoth` never inflates anything; a worker thread then reads the text with
+   `unpdf` or `mammoth` (30 pages, 50,000 characters, 5 s, 256 MB of memory growth; one read per
+   visitor, two in all), and `jdAnswers` (`server/ai.ts`) has Claude fill in the form's fields: roles from
    the form's list, seniority, hours, mode, start date, at most 5 must-haves and 20 tools, years of
    experience. The answer is checked with Zod; the page fills in only empty answers and asks the
    client to check each one. The file and its text are never stored or logged.
