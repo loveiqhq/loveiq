@@ -108,3 +108,19 @@ describe("the premium survey upsell's switch", () => {
     expect(off.status).toBe(200);
   });
 });
+
+/**
+ * Mark's A/B test of Survey 2.0's last questions (card "New Survey 2.0 iteration"): it changes
+ * what every new Survey 2.0 run asks last, so it is turned on and off with an admin session once
+ * its row exists (20261218120000). Eman turns it on from the admin page, so AP starts the test's
+ * count at that minute.
+ */
+describe("the switch of the test of Survey 2.0's last questions", () => {
+  it("survey_2_details can be switched on (and off) by an admin", async () => {
+    const on = await toggle("survey_2_details", true);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ ok: true, flag: { key: "survey_2_details" } });
+    const off = await toggle("survey_2_details", false);
+    expect(off.status).toBe(200);
+  });
+});
