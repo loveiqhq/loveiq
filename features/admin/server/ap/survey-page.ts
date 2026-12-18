@@ -6,6 +6,7 @@
 import { assessmentScope } from "./assessment";
 import { deviceClass, type Facts, type IntroFact, type SubFact } from "./facts";
 import { addDays } from "./days";
+import { buildDetailsTest, type DetailsRead, type DetailsReadout } from "./details-test";
 import { withoutGuide } from "./guide";
 import {
   bucketCaption,
@@ -140,6 +141,8 @@ export interface SurveyPayload extends PageHead {
    * from that day to the range's last, whatever the range's first.
    */
   survey2Readout: Survey2Readout | null;
+  /** The test of Survey 2.0's last questions (details-test.ts), or null before Survey 2.0. */
+  detailsReadout: DetailsReadout | null;
   /**
    * The sheets between the questions (Mark's Survey copy board, 17 Nov 2026): which are
    * switched on now, and what PostHog saw of each in the range.
@@ -438,6 +441,8 @@ export function buildSurveyPage(input: {
   beforeAll?: { intro: IntroFact[]; guide: IntroFact[] | null } | null;
   /** The Survey 2.0 test's reads, its switch-on's day to its last (readSurvey2Test); null parts: unread. */
   survey2?: Survey2Read | null;
+  /** The test of Survey 2.0's last questions' reads, from Survey 2.0's switch-on's day (readDetailsTest). */
+  details?: DetailsRead | null;
 }): SurveyPayload {
   const { filters: f, today, now } = input;
   // The intro's rows are the intro's visitors' (and the landing card's): ap_facts counts every
@@ -654,6 +659,12 @@ export function buildSurveyPage(input: {
       rows: input.survey2?.facts ? input.survey2.rows : null,
       expert: input.survey2?.expert ?? null,
       blocked: peopleBlocked(scope, SURVEY_2_DAY),
+      from: f.from,
+      to: f.to,
+    }),
+    detailsReadout: buildDetailsTest({
+      questions: input.details?.questions ?? null,
+      questionsError: input.details?.error ?? null,
       from: f.from,
       to: f.to,
     }),

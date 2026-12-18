@@ -32,7 +32,7 @@ import { offerDefinitionOf } from "@features/pay-to-start/logic/offer";
 import { INITIAL_UNLOCK_GIFT } from "@features/report/logic/initialUnlockGate";
 import { CHOOSE_PRICE_CUSTOM_MAX_CENTS } from "@features/report/logic/choosePrice";
 import { CONSENT_TERMS_VERSION_SURVEY_2 } from "@features/survey/server/server";
-import { COUNTRY_FROM_NETWORK_SINCE } from "@features/survey/survey2/details";
+import { TODAY_DETAILS_SINCE } from "@features/survey/survey2/details";
 import {
   isDetailsQuestionsArm,
   type DetailsQuestionsArm,
@@ -251,13 +251,11 @@ export interface SubmissionJourney {
 
 /**
  * How a message names the country: the reader's own answer, or, for a Survey 2.0 run begun since
- * its details page stopped asking it (COUNTRY_FROM_NETWORK_SINCE), the one its network gave.
+ * its details page stopped asking it (TODAY_DETAILS_SINCE), the one its network gave.
  */
 export function countryLabel(journey: Pick<SubmissionJourney, "survey2" | "timings">): string {
   const startedAt = journey.timings.startedAt;
-  return journey.survey2 &&
-    startedAt &&
-    Date.parse(startedAt) >= Date.parse(COUNTRY_FROM_NETWORK_SINCE)
+  return journey.survey2 && startedAt && Date.parse(startedAt) >= Date.parse(TODAY_DETAILS_SINCE)
     ? "Country (from network)"
     : "Country (self-reported)";
 }

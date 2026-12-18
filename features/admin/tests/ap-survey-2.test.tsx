@@ -623,3 +623,77 @@ describe("the Survey page once Survey 2.0 is everyone's survey", () => {
     expect(screen.queryByRole("link", { name: "See its readout" })).toBeNull();
   });
 });
+
+describe("the Survey page once the test of Survey 2.0's last questions is on", () => {
+  // Its switch went on at 10:00 Berlin, 22 Dec 2026; the range runs from the day before.
+  const since = "2026-12-22T09:00:00.000Z";
+  const versionA = askedQuestions(400, "survey2", "a").map((q) => q.qId);
+  const versionB = askedQuestions(400, "survey2", "b").map((q) => q.qId);
+  const runs = [
+    run("s1", orders.survey2, "2026-12-21T10:00:00Z"),
+    run("a1", versionA, "2026-12-22T11:00:00Z"),
+    run("b1", versionB, "2026-12-22T12:00:00Z"),
+  ];
+  const questions = buildSurveyQuestions(
+    runs,
+    {
+      steps: [],
+      exits: [],
+      orders: runs.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
+      detailsSince: since,
+    },
+    "2026-12-21",
+    "2026-12-23",
+    "All traffic",
+    null
+  );
+  const page = () =>
+    buildSurveyPage({
+      facts: factsFixture({ from: "2026-12-21", to: "2026-12-23" }),
+      previous: null,
+      benchmark: factsFixture(),
+      benchmarkKind: "all",
+      filters: parseFilters(
+        { period: "custom", from: "2026-12-21", to: "2026-12-23" },
+        "2026-12-24"
+      ),
+      today: "2026-12-24",
+      now: new Date("2026-12-24T10:00:00Z"),
+      questions,
+      questionsError: null,
+      introClicks: null,
+      details: { questions, error: null },
+    });
+
+  it("opens on version A, with Survey 2.0 and version B a pill away", () => {
+    view.payload = page();
+    render(<ApSurvey />);
+    expect(funnelOrder().getByRole("button", { name: "Version A · 1 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(funnelOrder().getByRole("button", { name: "Version B · 1 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    expect(funnelOrder().getByRole("button", { name: "Survey 2.0 · 1 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    expect(funnelRows().at(-1)!.textContent).toContain("00001");
+  });
+
+  it("reads the test in its own section, Before, A and B, with its verdict", () => {
+    view.payload = page();
+    render(<ApSurvey />);
+    const section = screen.getByRole("region", { name: "Last questions test" });
+    expect(within(section).getByText("Running since 22 Dec 2026, 10:00")).toBeTruthy();
+    const [readout] = within(section).getAllByRole("table");
+    const labels = within(readout!)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => r.firstElementChild!.textContent);
+    expect(labels).toEqual(["Before · today's last page", "Version A", "Version B"]);
+    expect(within(section).getByText(/^Version A: 100\.0% of the runs that reached/)).toBeTruthy();
+  });
+});

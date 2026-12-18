@@ -1,5 +1,6 @@
 import { rangeLabel } from "@features/admin/server/ap/filters";
 import { fmt } from "@features/admin/server/ap/format";
+import type { SurveySheetsByOrder } from "@features/admin/server/ap/posthog";
 import type { QuestionRow, SurveyQuestions } from "@features/admin/server/ap/survey";
 import {
   QUESTION_ORDER_TEST_END,
@@ -11,10 +12,15 @@ import { reportingDay } from "@shared/time/reporting-day";
 /**
  * Which question order the Survey page's funnel and charts count in: the survey's old order, the
  * opening-order test's new one (C13, everyone's from its end until Survey 2.0's), Survey 2.0's
- * screens (Mark's survey review, everyone's since its test ended), or the new order's runs
- * during the Survey 2.0 test: that test's Control (survey.ts `survey2Control`).
+ * screens (Mark's survey review, everyone's since its test ended), the new order's runs during
+ * the Survey 2.0 test: that test's Control (survey.ts `survey2Control`), or a version of the test
+ * of Survey 2.0's last questions (survey.ts `detailsA`, `detailsB`).
  */
-export type SurveyOrder = "survey" | "test" | "survey2" | "control2";
+export type SurveyOrder = "survey" | "test" | "survey2" | "control2" | "detailsA" | "detailsB";
+
+/** Whether an order is Survey 2.0's screens: its own, or a version of its last questions'. */
+export const isSurvey2Order = (o: SurveyOrder): boolean =>
+  o === "survey2" || o === "detailsA" || o === "detailsB";
 
 /** How the page names an order. */
 export const ORDER_NAMES: Record<SurveyOrder, string> = {
@@ -22,6 +28,8 @@ export const ORDER_NAMES: Record<SurveyOrder, string> = {
   test: "New order (C13)",
   survey2: "Survey 2.0",
   control2: "New order (Survey 2.0 test)",
+  detailsA: "Version A",
+  detailsB: "Version B",
 };
 
 /** How a sentence names an order ("Runs in the old order"). */
@@ -30,11 +38,29 @@ export const ORDER_IN_WORDS: Record<SurveyOrder, string> = {
   test: "the new order (C13)",
   survey2: ORDER_NAMES.survey2,
   control2: "the new order, from Survey 2.0's switch-on",
+  detailsA: "version A of the last questions",
+  detailsB: "version B of the last questions",
 };
+
+/**
+ * Whose sheet figures an order shows. PostHog's events carry no survey session to draw a version
+ * from, so it can't tell which version of Survey 2.0's last questions a run had if it left before
+ * them: a version shows every Survey 2.0 run's figures.
+ */
+export const sheetsOrder = (order: SurveyOrder): keyof SurveySheetsByOrder =>
+  order === "detailsA" || order === "detailsB" ? "survey2" : order;
+
+/** The Sheets section's line on whose runs it counts, when the range has more than one order. */
+export function sheetsRunsWords(order: SurveyOrder, q: SurveyQuestions | null): string | undefined {
+  if (isSurvey2Order(order) && (q?.detailsA || q?.detailsB))
+    return "All Survey 2.0 runs together, whichever last questions they got: PostHog can't tell the version of a run that left before them.";
+  if (q && !hasOrderChoice(q)) return undefined;
+  return `Runs in ${ORDER_IN_WORDS[order]}${q ? ", as picked in the Question funnel" : ""}.`;
+}
 
 /** The orders the range has runs in, beyond the old one: a choice to offer only then. */
 export const hasOrderChoice = (q: SurveyQuestions | null): boolean =>
-  Boolean(q?.test || q?.survey2);
+  Boolean(q?.test || q?.survey2 || q?.detailsA || q?.detailsB);
 
 /** The order's funnel, the old order's when the range has no runs in the one asked for. */
 export function orderFunnel(
@@ -49,7 +75,11 @@ export function orderFunnel(
         ? q.survey2
         : order === "control2"
           ? q.survey2Control
-          : null;
+          : order === "detailsA"
+            ? q.detailsA
+            : order === "detailsB"
+              ? q.detailsB
+              : null;
   return picked ?? q;
 }
 
@@ -59,6 +89,8 @@ const HALF_NAMES: Record<SurveyOrder, string> = {
   test: "New order",
   survey2: "Survey 2.0",
   control2: "New order",
+  detailsA: "Version A",
+  detailsB: "Version B",
 };
 
 /** The Berlin day the question order test (#4) ended: a range from the next day had nobody in it. */
@@ -86,7 +118,9 @@ export interface OrderTest {
  * counts from its switch-on to its end, so its Control is the new order's runs begun then (buyers
  * out), a funnel of its own. In a range from the day after a test ended (`from`), nobody was in
  * it: its pills are just the orders, the old one only while a draft begun in it is resumed, and no
- * readout. A test with no pill isn't listed.
+ * readout. On top, once the range has its runs, the test of Survey 2.0's last questions: a pill
+ * per version, Survey 2.0's own pill keeping the runs with today's last page. A test with no pill
+ * isn't listed.
  */
 export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
   const inC13 = from <= ORDER_TEST_END_DAY;
@@ -115,6 +149,18 @@ export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
       ],
       ...(inS2 ? { readout: "#survey2-test" } : {}),
     });
+  if (q.detailsA || q.detailsB) {
+    const on = q.detailsSince ? reportingDay(new Date(q.detailsSince)) : null;
+    tests.push({
+      name: "Last questions test",
+      when: on ? `Running since ${rangeLabel(on, on)}` : "Switched off",
+      options: [
+        ...(q.detailsA ? [pill(null, "detailsA", q.detailsA.people)] : []),
+        ...(q.detailsB ? [pill(null, "detailsB", q.detailsB.people)] : []),
+      ],
+      readout: "#details-test",
+    });
+  }
   return tests.filter((t) => t.options.length > 0);
 }
 
@@ -124,7 +170,7 @@ export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
  */
 export function pooledFor(q: SurveyQuestions | null, order: SurveyOrder): string | null {
   if (!q?.pooled) return null;
-  return q.pooled === "both orders" && (order === "survey2" || order === "control2")
+  return q.pooled === "both orders" && (isSurvey2Order(order) || order === "control2")
     ? null
     : q.pooled;
 }
@@ -134,8 +180,9 @@ export function skipFunnels(
   q: SurveyQuestions,
   order: SurveyOrder
 ): Array<{ rows: QuestionRow[] } | null> {
-  if (q.pooled === "all versions") return [q, q.test, q.survey2];
-  if (order === "survey2") return [q.survey2];
+  if (q.pooled === "all versions") return [q, q.test, q.survey2, q.detailsA, q.detailsB];
+  // Survey 2.0's skips are read over all its runs, today's last page's and each version's.
+  if (isSurvey2Order(order)) return [q.survey2, q.detailsA, q.detailsB];
   if (order === "control2") return [q.survey2Control];
   return [q, q.test];
 }

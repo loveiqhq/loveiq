@@ -11,6 +11,7 @@ import {
   SURVEY_2_TEST_START,
 } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
+import { TODAY_DETAILS_SINCE } from "@features/survey/survey2/details";
 
 import type { FieldDef, FieldRegistry, FieldTable } from "./types";
 
@@ -54,6 +55,8 @@ const berlinWhen = (iso: string) =>
 const S2_SWITCH = berlinWhen(SURVEY_2_TEST_START);
 /** Its end, as the cards write it: from then every new run got Survey 2.0. */
 const S2_END_WHEN = berlinWhen(SURVEY_2_TEST_END);
+/** When today's last page took its current form (#1057): the last questions test's Before is from then. */
+const PAGE_WHEN = berlinWhen(TODAY_DETAILS_SINCE);
 
 /**
  * The order the page opens on, in SQL: Survey 2.0 for a range reaching the Berlin day its test
@@ -1144,6 +1147,92 @@ const SHEET_PEOPLE =
   "The runs begun in the range, in the order picked above, close to how the question funnel counts them: PostHog's person, once per sheet, by when they first began a survey (up to 30 days back), so someone who began again in the range after an earlier try counts with the earlier one. A run meets a sheet only from its switch-on (17 Nov 2026; the expert's and State of Desire's 18 Nov; the premium survey upsell's 17 Dec; the miss-out sheet, which has no switch, from 16 Nov), and never a sheet with a price after paying before the survey, so fewer may see a sheet than reached its question. The miss-out sheet opens only for a No on the opt-in, the last question. The team's people are left out; all traffic whatever the filters.";
 
 /** The Survey 2.0 test's switch-on and end in SQL. */
+/**
+ * The test of Survey 2.0's last questions (switch survey_2_details), as survey.ts places its runs
+ * (detailsVersion): the version whose last screens a run reached, Before for today's last page or
+ * a run begun before the switch-on, else the version its session draws (details_questions_arm,
+ * 20261218120000). Survey 2.0's runs begun since today's last page took its current form
+ * (TODAY_DETAILS_SINCE) only: no step on the name question among their first 10 screens, which
+ * every classic run opens on.
+ */
+const DETAILS_RUNS = `-- The test of Survey 2.0's last questions: Survey 2.0's runs begun since today's last page took
+-- its current form (${PAGE_WHEN} Berlin) to the range's last day, each in the version it was asked: version B's page (00011), version A's email
+-- or name (00000, 00001), today's last page (00010) for Before, or a run begun before the switch-on
+-- (its row's last change while on) for Before; else the version its session draws. The team's runs
+-- are out, and a run still answering (a step in the last half hour) waits.
+WITH b AS (
+  SELECT (DATE '${reportingDay(new Date(TODAY_DETAILS_SINCE))}'::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
+         ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
+),
+team AS (
+  SELECT s.session_id::text AS session_id FROM survey_submission s
+   WHERE s.user_id IN (SELECT id FROM ap_team_user) AND s.session_id IS NOT NULL
+),
+runs AS (
+  SELECT e.session_id::text AS session_id, min(e.created_at) AS started_at, max(e.created_at) AS last_at,
+         bool_or(e.q_id = '00001' AND coalesce(e.question_index, 0) < 10) AS classic,
+         bool_or(e.q_id = '00011') AS b_page,
+         bool_or(e.q_id IN ('00000', '00001')) AS a_screens,
+         bool_or(e.q_id = '00010') AS today_page,
+         bool_or(e.question_index = 0 AND e.direction = 'forward' AND e.answered) AS next_q1,
+         bool_or(e.question_index >= 1) AS past_q1
+    FROM survey_behavior_event e, b
+   WHERE e.created_at >= b.since_ts AND e.created_at < b.until_ts AND e.session_id IS NOT NULL
+   GROUP BY 1
+),
+finished AS (
+  SELECT x.session_id::text AS session_id, bool_or(x.marketing_opt_in) AS opted_in
+    FROM survey_submission x, b
+   WHERE x.status = 'completed' AND x.session_id IS NOT NULL
+     AND x.created_date_time >= b.since_ts AND x.created_date_time < b.until_ts
+   GROUP BY 1
+),
+switched_on AS (
+  SELECT updated_at AS at FROM system_flags WHERE key = 'survey_2_details' AND enabled
+),
+placed AS (
+  SELECT r.session_id, f.session_id IS NOT NULL AS done, coalesce(f.opted_in, false) AS opted_in,
+         r.next_q1, r.past_q1, r.b_page OR r.a_screens OR r.today_page AS reached,
+         CASE WHEN r.b_page THEN 'Version B'
+              WHEN r.a_screens THEN 'Version A'
+              WHEN r.today_page OR o.at IS NULL OR r.started_at < o.at THEN 'Before · today''s last page'
+              ELSE 'Version ' || upper(details_questions_arm(r.session_id)) END AS version
+    FROM runs r
+    LEFT JOIN finished f ON f.session_id = r.session_id
+    LEFT JOIN switched_on o ON true
+   WHERE NOT r.classic
+     AND r.started_at >= TIMESTAMPTZ '${TODAY_DETAILS_SINCE}'
+     AND r.session_id NOT IN (SELECT session_id FROM team)
+     AND (f.session_id IS NOT NULL OR r.last_at < now() - interval '30 minutes')
+)
+`;
+
+const DETAILS_CAVEAT = `Each run is in the version it was asked, read from its last screens; one that left before them is in the version its session drew from the minute the switch went on (survey_2_details' last change while on), and in Before when it began earlier. Before is Survey 2.0's runs with today's last page, from when it took its current form (${PAGE_WHEN} Berlin: the name, then the email with the newsletter switch; until then it also asked the country and postal code) to this test's switch-on. Read from that day to the range's last day, whatever the range's first. The team's runs are left out, and a run still on a question (a step in the last half hour) waits until it finishes or leaves. The filters narrow it as they narrow the question funnel; the query reads all traffic.`;
+
+const DETAILS_TABLES: FieldDef["tables"] = [
+  {
+    source: "production",
+    table: "survey_behavior_event",
+    columns: "session_id, q_id, question_index, direction, answered, created_at",
+    filters:
+      "From the day today's last page took its current form (19 Dec 2026) to the range's last day. Source and device as the question funnel.",
+  },
+  {
+    source: "production",
+    table: "survey_submission",
+    columns: "session_id, status, created_date_time, marketing_opt_in, user_id",
+    filters: "Finished surveys in the same days; the team's accounts are left out.",
+  },
+  {
+    source: "production",
+    table: "system_flags",
+    columns: "key, enabled, updated_at",
+    filters: "survey_2_details: the minute it went on.",
+    unlisted:
+      "Not in the catalog or the raw data explorer: the team's copy of the data leaves the switches out.",
+  },
+];
+
 const S2_FROM = `TIMESTAMPTZ '${SURVEY_2_TEST_START}'`;
 const S2_UNTIL = `TIMESTAMPTZ '${SURVEY_2_TEST_END}'`;
 /** Its first Berlin day: the readout's first day, whatever the range's. */
@@ -1257,6 +1346,92 @@ const S2_TABLES: FieldDef["tables"] = [
 ];
 
 export const fields: FieldRegistry = {
+  "survey.detailsFinishing": {
+    label: "Finishing rate (last questions test)",
+    what: "What decides the test of Survey 2.0's last questions: of the runs that reached the last questions, the share that went on to finish, per version. Version A asks the email, the newsletter and the name, each on a screen of its own; version B the name and email on one page, then the newsletter. Before is Survey 2.0's runs with today's last page, in its current form since 19 Dec 2026.",
+    good: "up",
+    stat: "Share",
+    per: "per survey run (one browser's go at the survey)",
+    formula: {
+      num: "Runs of the version that finished",
+      den: "Runs of the version that reached its last questions",
+      mult: "× 100",
+    },
+    caveat: `${DETAILS_CAVEAT} A run reached the last questions on any of its version's last screens (a step lost in the background is not a screen skipped), or by finishing.`,
+    tables: DETAILS_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${DETAILS_RUNS}SELECT version,
+       count(*) FILTER (WHERE reached OR done) AS reached_last_questions,
+       count(*) FILTER (WHERE done) AS finished,
+       round(100.0 * count(*) FILTER (WHERE done)
+             / nullif(count(*) FILTER (WHERE reached OR done), 0), 1) AS finishing_rate_pct
+  FROM placed
+ GROUP BY version
+ ORDER BY version;
+`,
+    },
+    related: [
+      "survey.detailsCompletion",
+      "survey.detailsOptIn",
+      "traffic.lift",
+      "traffic.confidence",
+    ],
+  },
+  "survey.detailsCompletion": {
+    label: "Completion (last questions test)",
+    what: "Read beside the test of Survey 2.0's last questions: of each version's runs that answered question 1, the share that finished. Versions A and B ask the same questions until the last ones, so a gap here comes from the last questions.",
+    good: "up",
+    stat: "Share",
+    per: "per survey run (one browser's go at the survey)",
+    formula: {
+      num: "Runs of the version that finished",
+      den: "Runs of the version that answered question 1",
+      mult: "× 100",
+    },
+    caveat: `${DETAILS_CAVEAT} A run answered question 1 once it pressed Next on it with an answer, reached a later screen, or finished.`,
+    tables: DETAILS_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${DETAILS_RUNS}SELECT version,
+       count(*) FILTER (WHERE done OR next_q1 OR past_q1) AS answered_q1,
+       count(*) FILTER (WHERE done) AS finished,
+       round(100.0 * count(*) FILTER (WHERE done)
+             / nullif(count(*) FILTER (WHERE done OR next_q1 OR past_q1), 0), 1) AS completion_pct
+  FROM placed
+ GROUP BY version
+ ORDER BY version;
+`,
+    },
+    related: ["survey.detailsFinishing"],
+  },
+  "survey.detailsOptIn": {
+    label: "Newsletter yes (last questions test)",
+    what: "Read beside the test of Survey 2.0's last questions: of each version's finishers, how many said yes to the newsletter, and their share. Both versions ask it as a question of its own; today's last page asks it as a switch under the email.",
+    good: "up",
+    stat: "Share",
+    per: "per finished survey",
+    formula: {
+      num: "Finishers who said yes (marketing_opt_in)",
+      den: "The version's finishers",
+      mult: "× 100",
+    },
+    caveat: `${DETAILS_CAVEAT} A yes given in the miss-out sheet counts.`,
+    tables: DETAILS_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${DETAILS_RUNS}SELECT version,
+       count(*) FILTER (WHERE done AND opted_in) AS newsletter_yes,
+       count(*) FILTER (WHERE done) AS finished,
+       round(100.0 * count(*) FILTER (WHERE done AND opted_in)
+             / nullif(count(*) FILTER (WHERE done), 0), 1) AS yes_rate_pct
+  FROM placed
+ GROUP BY version
+ ORDER BY version;
+`,
+    },
+    related: ["survey.detailsFinishing", "survey.s2OptIn"],
+  },
   "survey.s2Finishing": {
     label: "Finishing rate (Survey 2.0 test)",
     what: `What decided the Survey 2.0 test (registry #14), which ended on ${S2_ENDED} with Survey 2.0 the winner: of the runs that answered question 1, the share that went on to finish, per half. Survey 2.0 against the classic survey, read from the switch-on to the test's end, or the range's last day when that is sooner, whatever the range's first.`,
@@ -1556,7 +1731,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     stat: "Count",
     per: "per survey run",
     formula: { num: "Survey runs begun in the range, by the order they were asked in" },
-    caveat: `A run's order is read from its first six questions: the order they follow with the fewest questions passed over. A run that left within the opening both orders share goes to the half its session was dealt during the test, and to the new order from ${ORDER_TEST_END_DAY}. Runs begun before the test (6 Oct 2026, evening) were all asked the old order, and a draft begun in it keeps it when resumed. A run is Survey 2.0's when its first questions follow 2.0's screens better than either classic order: 2.0 opens on 10003 and asks the name on its last screen, so no classic run (which opens on the name) fits it. The team's runs are left out.`,
+    caveat: `A run's order is read from its first six questions: the order they follow with the fewest questions passed over. A run that left within the opening both orders share goes to the half its session was dealt during the test, and to the new order from ${ORDER_TEST_END_DAY}. Runs begun before the test (6 Oct 2026, evening) were all asked the old order, and a draft begun in it keeps it when resumed. A run is Survey 2.0's when its first questions follow 2.0's screens better than either classic order: 2.0 opens on 10003 and asks the name only among its last questions, so no classic run (which opens on the name) fits it. From the minute the test of 2.0's last questions went on, a 2.0 run counts under the version it had: read from the last screens it reached, or, if it left before them, the version its session was dealt. This query reads 2.0's runs together; the versions' own query is in the Last questions test's explanations. The team's runs are left out.`,
     tables: FUNNEL_TABLES,
     query: { lang: "SQL", text: ORDER_RUNS },
     related: ["survey.funnel", "survey.firstStep"],
@@ -1753,7 +1928,7 @@ SELECT f.half, f.tag->>'gate_reveal_arm' AS price_half, count(*) AS free_finishe
     formula: {
       num: "People each sheet opened for, those who left with it open, its median time open, and its taps",
     },
-    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the last question (the miss-out sheet). A sheet that opens for nobody now sits there only in a range that reaches its days.`,
+    caveat: `${SHEET_PEOPLE} On the charts and in the question funnel each sheet sits between the questions where it opens, in the order picked: after its question, before the question it opens over (the expert's, from the 11th question on, so never in the old order), with three questions left (the report map), or after the opt-in question (the miss-out sheet; on Survey 2.0's last page, where the opt-in is a switch, on that page). A sheet that opens for nobody now sits there only in a range that reaches its days. Under a version of Survey 2.0's last questions the figures are all Survey 2.0 runs together: PostHog can't tell the version of a run that left before them.`,
     tables: SHEET_EVENTS,
     query: { lang: "HogQL", text: SHEETS },
     related: [
@@ -2016,7 +2191,7 @@ SELECT key, enabled, updated_at
       mult: "× 100",
     },
     caveat:
-      "The four largest countries by name; the rest add up to Other. The profile's country stands in only where the survey recorded none.",
+      "The four largest countries by name; the rest add up to Other. The profile's country stands in only where the survey recorded none. Survey 2.0 asks no country since 19 Dec 2026, 21:10 Berlin: a run begun since answers with the country its connection came from.",
     tables: [
       {
         source: "production",

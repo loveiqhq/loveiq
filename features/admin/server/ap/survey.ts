@@ -14,7 +14,13 @@ import {
 } from "@features/admin/server/dropoff-report";
 import { surveyQuestionNames } from "@features/admin/server/friction-metrics";
 import { fetchAllRows, supabaseFetch } from "@features/admin/server/supabase";
+import { TODAY_DETAILS_SINCE } from "@features/survey/survey2/details";
+import { SURVEY_2_DETAILS_QID, SURVEY_2_ENDINGS } from "@features/survey/survey2/order";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import {
+  assignDetailsQuestionsArm,
+  type DetailsQuestionsArm,
+} from "@shared/experiments/detailsQuestionsArm";
 import {
   QUESTION_ORDER_TEST_END,
   QUESTION_ORDER_WINNER,
@@ -30,6 +36,7 @@ import { reportingDay } from "@shared/time/reporting-day";
 import { surveyQuestions } from "@/data/survey-data";
 
 import { grainOf, rangeLabel, trendBuckets, windowOf, type ApFilters, type Grain } from "./filters";
+import { switchOnSince } from "./guide";
 import { draftsKeptFrom, EVENTS_COMPLETE_FROM, ratio, STEP_DEVICE_FROM } from "./metrics";
 
 export interface QuestionRow {
@@ -104,6 +111,20 @@ export interface SurveyQuestions {
    */
   survey2Test: Record<"control" | "variant", Survey2TestCounts> | null;
   /**
+   * The test of Survey 2.0's last questions (switch survey_2_details): each version's funnel, its
+   * runs each in the version it was asked (detailsVersion), or null when the range has none.
+   */
+  detailsA: { rows: QuestionRow[]; people: number } | null;
+  detailsB: { rows: QuestionRow[]; people: number } | null;
+  /**
+   * Per version, Before (Survey 2.0's runs with today's last page) and A and B: the runs that
+   * answered question 1, reached the last questions, finished, and said yes to the newsletter. A
+   * run still answering isn't counted yet. Null when the range has no Survey 2.0 run.
+   */
+  detailsTest: Record<DetailsVersion, DetailsTestCounts> | null;
+  /** When the test's switch went on (its row's last change), or null while off or unread. */
+  detailsSince: string | null;
+  /**
    * What each question's median time, went back and skipped are read over beyond a funnel's own
    * runs (ap_survey_steps reads them per version, never per run), or null. "both orders": the old
    * and new orders' funnels in a range with runs in both, as a step doesn't record which order a
@@ -119,6 +140,17 @@ export interface SurveyQuestions {
   trendLabels: string[];
   /** What one point of the exits trend is: a day, a week or a month. */
   trendGrain: Grain;
+}
+
+/** A Survey 2.0 run's last questions: today's page (Before), or a version of the test of them. */
+export type DetailsVersion = "before" | DetailsQuestionsArm;
+
+/** One version of the test of the last questions: its runs, by how far they got. */
+export interface DetailsTestCounts {
+  answered: number;
+  reached: number;
+  finished: number;
+  optedIn: number;
 }
 
 /** One half of the Survey 2.0 test: its runs that answered question 1, and of them those that finished. */
@@ -179,6 +211,30 @@ interface Steps {
    * couldn't be read; absent from a reader that doesn't say.
    */
   submitted?: string[] | null;
+  /** Of `submitted`, the runs that said yes to the newsletter (marketing_opt_in). */
+  optedIn?: string[] | null;
+  /** When the switch of the test of Survey 2.0's last questions went on (switchOnSince), or null. */
+  detailsSince?: string | null;
+}
+
+/** Version A's and B's own last screens: the newsletter question (16015) is both's. */
+const A_OWN = SURVEY_2_ENDINGS.a.filter((q) => !SURVEY_2_ENDINGS.b.includes(q));
+const B_OWN = SURVEY_2_ENDINGS.b.filter((q) => !SURVEY_2_ENDINGS.a.includes(q));
+
+/**
+ * A Survey 2.0 run's last questions: the version whose own screens it reached (B's page, A's email
+ * or name), today's page (Before) when it reached that or began before the test's switch-on
+ * (`from`; null: not on), else the version its session draws, as the survey dealt it.
+ */
+export function detailsVersion(
+  r: Pick<DropoffRun, "sessionId" | "reached" | "startedAt">,
+  from: number | null
+): DetailsVersion {
+  if (B_OWN.some((q) => r.reached.includes(q))) return "b";
+  if (A_OWN.some((q) => r.reached.includes(q))) return "a";
+  if (r.reached.includes(SURVEY_2_DETAILS_QID) || from === null || r.startedAt < from)
+    return "before";
+  return assignDetailsQuestionsArm(r.sessionId) ?? "before";
 }
 
 /**
@@ -368,7 +424,7 @@ export function furthestAlong(
 async function fetchSteps(from: string, to: string): Promise<Steps> {
   const { since, until } = windowOf({ from, to });
   const s2From = Math.max(since.getTime(), Date.parse(SURVEY_2_TEST_START));
-  const [res, questions, buyers, answeredQ1, submitted] = await Promise.all([
+  const [res, questions, buyers, answeredQ1, finishers, detailsSince] = await Promise.all([
     supabaseFetch("/rest/v1/rpc/ap_survey_steps", {
       method: "POST",
       body: JSON.stringify({ p_from: from, p_to: to }),
@@ -411,21 +467,21 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
             return null;
           }
         ),
-    // Who finished, for the same test: unread, a run is finished by its own steps.
+    // Who finished, for the same test and the test of its last questions, and who said yes to the
+    // newsletter: unread, a run is finished by its own steps.
     s2From >= until.getTime()
       ? Promise.resolve([])
-      : fetchAllRows<{ session_id: string }>(
+      : fetchAllRows<{ session_id: string; marketing_opt_in: boolean | null }>(
           "/rest/v1/survey_submission?status=eq.completed&session_id=not.is.null" +
             `&created_date_time=gte.${encodeURIComponent(new Date(s2From).toISOString())}` +
             `&created_date_time=lt.${encodeURIComponent(until.toISOString())}` +
-            "&select=session_id&order=id.asc"
-        ).then(
-          (rows) => rows?.map((r) => r.session_id) ?? null,
-          (err: unknown) => {
-            logger.warn({ err }, "AP: the Survey 2.0 test's finished runs could not be read");
-            return null;
-          }
-        ),
+            "&select=session_id,marketing_opt_in&order=id.asc"
+        ).catch((err: unknown) => {
+          logger.warn({ err }, "AP: the Survey 2.0 test's finished runs could not be read");
+          return null;
+        }),
+    // Since when the test of Survey 2.0's last questions runs (null: off, or unread).
+    switchOnSince("survey_2_details"),
   ]);
   if (!res.ok) throw new Error(`ap_survey_steps failed (${res.status})`);
   const raw = (await res.json()) as Partial<Steps> | null;
@@ -436,7 +492,10 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
     texts: Object.fromEntries(questions.map((q) => [q.frontend_qid, q.question])),
     buyers,
     answeredQ1,
-    submitted,
+    submitted: finishers && finishers.map((r) => r.session_id),
+    optedIn:
+      finishers && finishers.filter((r) => r.marketing_opt_in === true).map((r) => r.session_id),
+    detailsSince,
   };
 }
 
@@ -458,8 +517,12 @@ export function buildSurveyQuestions(
   );
   const names = surveyQuestionNames(400);
   const meta = new Map(surveyQuestions.map((q) => [q.qId, q]));
-  // Survey 2.0's own screens (the 16016 areas, the details page), which the data doesn't hold.
-  for (const q of orderAskedQuestions(surveyQuestions, SURVEY_2_ARM))
+  // Survey 2.0's own screens (the 16016 areas, the details page, version B's page of the test of
+  // its last questions), which the data doesn't hold.
+  for (const q of [
+    ...orderAskedQuestions(surveyQuestions, SURVEY_2_ARM),
+    ...orderAskedQuestions(surveyQuestions, SURVEY_2_ARM, "b"),
+  ])
     if (!meta.has(q.qId)) meta.set(q.qId, q);
   const stepOf = new Map(steps.steps.map((s) => [s.q_id, s]));
   // Each version's own steps, when the reader gives them: a funnel reads its version's.
@@ -481,6 +544,11 @@ export function buildSurveyQuestions(
     variant: askedQuestions(400, "variant"),
     survey2: askedQuestions(400, SURVEY_2_ARM),
   };
+  // The test of Survey 2.0's last questions: each version's screens.
+  const askedDetails: Record<DetailsQuestionsArm, typeof asked.survey2> = {
+    a: askedQuestions(400, SURVEY_2_ARM, "a"),
+    b: askedQuestions(400, SURVEY_2_ARM, "b"),
+  };
   const ids = {
     control: asked.control.map((q) => q.qId),
     variant: asked.variant.map((q) => q.qId),
@@ -497,11 +565,18 @@ export function buildSurveyQuestions(
 
   const funnel = (
     arm: QuestionOrderArm,
-    /** Only these of its runs (the Survey 2.0 test's): already counted in the order's own funnel. */
-    only?: (r: DropoffRun) => boolean
+    /**
+     * Only these of its runs: the Survey 2.0 test's (already counted in the order's own funnel), or
+     * one version's of the test of Survey 2.0's last questions.
+     */
+    only?: (r: DropoffRun) => boolean,
+    /** That version, whose screens the funnel's rows are. */
+    details?: DetailsQuestionsArm
   ): { rows: QuestionRow[]; people: number } => {
+    // eslint-disable-next-line security/detect-object-injection -- both are closed unions.
+    const list = details ? askedDetails[details] : asked[arm];
     // Questions first asked after the range weren't asked in it: not rows.
-    const order = asked[arm].filter((q) => !(firstDay(q.qId)! > to));
+    const order = list.filter((q) => !(firstDay(q.qId)! > to));
     // Survey 2.0's rows read as 2.0 asks them (askedQuestions); the classic ones as the data has them.
     const asAsked = new Map(arm === SURVEY_2_ARM ? order.map((q) => [q.qId, q.name]) : []);
     const at = new Map(order.map((q, i) => [q.qId, i]));
@@ -516,7 +591,7 @@ export function buildSurveyQuestions(
     const along = new Map(
       runsOfArm.map((r) => [r.sessionId, furthestAlong(r.reached, at, r.startedAt)])
     );
-    const known = new Set(asked[arm].map((q) => q.qId));
+    const known = new Set(list.map((q) => q.qId));
     const offOrder = (r: DropoffRun) => r.reached.filter((q) => !at.has(q) && !known.has(q));
     const exitOf = (r: DropoffRun): string | null => {
       if (!r.leftAt || !gone(r)) return null;
@@ -605,7 +680,21 @@ export function buildSurveyQuestions(
   const inTest = kept.some((r) => armOf.get(r.sessionId) === "variant");
   const test = inTest ? funnel("variant") : null;
   const in2 = kept.some((r) => armOf.get(r.sessionId) === SURVEY_2_ARM);
-  const survey2 = in2 ? funnel(SURVEY_2_ARM) : null;
+  // The test of Survey 2.0's last questions: each 2.0 run in the version it was asked. Survey 2.0's
+  // own funnel keeps the runs with today's last page; each version has its own.
+  const detailsFrom = steps.detailsSince ? Date.parse(steps.detailsSince) : null;
+  const versionOfRun = new Map(
+    kept
+      .filter((r) => armOf.get(r.sessionId) === SURVEY_2_ARM)
+      .map((r) => [r.sessionId, detailsVersion(r, detailsFrom)] as const)
+  );
+  const inVersion = (v: DetailsVersion) => (r: DropoffRun) => versionOfRun.get(r.sessionId) === v;
+  const versions = new Set(versionOfRun.values());
+  const survey2 = versions.has("before")
+    ? funnel(SURVEY_2_ARM, versions.size > 1 ? inVersion("before") : undefined)
+    : null;
+  const detailsA = versions.has("a") ? funnel(SURVEY_2_ARM, inVersion("a"), "a") : null;
+  const detailsB = versions.has("b") ? funnel(SURVEY_2_ARM, inVersion("b"), "b") : null;
   // The Survey 2.0 test (registry #14): the runs begun from its switch-on to its end, each in the
   // half it was asked (its order, read from its questions, never the half its session drew),
   // buyers' runs left out (a buyer is in no survey test). Unread buyers leave the test out, never
@@ -645,6 +734,37 @@ export function buildSurveyQuestions(
     return { answered, finished };
   };
   const test2 = reaches2 && buyers !== null && answeredQ1 !== null;
+  // Per version of the test of Survey 2.0's last questions, by the Survey 2.0 test's rules: a run
+  // finished or gone, never one still answering. It reached the last questions on any of its
+  // version's last screens (a step lost in the background is not a screen skipped), or finished.
+  const optedIn = new Set(steps.optedIn ?? []);
+  // From today's last page's current form: Before is the page A and B replace (TODAY_DETAILS_SINCE),
+  // and every run of A or B began later, at the switch-on or after.
+  const pageFrom = Date.parse(TODAY_DETAILS_SINCE);
+  const detailsCount = (v: DetailsVersion): DetailsTestCounts => {
+    // eslint-disable-next-line security/detect-object-injection -- v is a closed union.
+    const list = v === "before" ? asked.survey2 : askedDetails[v];
+    const at = new Map(list.map((q, i) => [q.qId, i]));
+    // eslint-disable-next-line security/detect-object-injection -- v is a closed union.
+    const last = v === "before" ? [SURVEY_2_DETAILS_QID] : SURVEY_2_ENDINGS[v];
+    const c: DetailsTestCounts = { answered: 0, reached: 0, finished: 0, optedIn: 0 };
+    for (const r of kept) {
+      if (versionOfRun.get(r.sessionId) !== v || r.startedAt < pageFrom) continue;
+      if (!segmentsOf(r).includes(segment)) continue;
+      const done = submitted.has(r.sessionId) || (r.leftAt === null && (r.lastAt ?? 0) < until);
+      if (!done && !(r.leftAt !== null && gone(r))) continue;
+      if (
+        done ||
+        answeredQ1?.has(r.sessionId) ||
+        (furthestAlong(r.reached, at, r.startedAt)?.high ?? 0) >= 1
+      )
+        c.answered += 1;
+      if (done || last.some((q) => r.reached.includes(q))) c.reached += 1;
+      if (done) c.finished += 1;
+      if (done && optedIn.has(r.sessionId)) c.optedIn += 1;
+    }
+    return c;
+  };
   const notes: string[] = [];
   if (reaches2 && !test2)
     notes.push(
@@ -667,6 +787,12 @@ export function buildSurveyQuestions(
     survey2Test: test2
       ? { control: half(QUESTION_ORDER_WINNER), variant: half(SURVEY_2_ARM) }
       : null,
+    detailsA,
+    detailsB,
+    detailsTest: versionOfRun.size
+      ? { before: detailsCount("before"), a: detailsCount("a"), b: detailsCount("b") }
+      : null,
+    detailsSince: steps.detailsSince ?? null,
     pooled: pooledOver(new Set(armOf.values()), Boolean(steps.versions)),
     segment,
     blocked,
