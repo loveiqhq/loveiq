@@ -200,3 +200,4 @@ xoxb
 maxmemory
 noeviction
 upsell
+lipsync

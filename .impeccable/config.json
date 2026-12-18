@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "helvetica",
+        "files": [
+          "scripts/jarvis-meet-selftest.ts"
+        ],
+        "createdAt": "2026-12-18T19:29:38.359Z",
+        "reason": "Claude decided: Helvetica is in the Meet self-test's fixture slide (SLIDE in scripts/jarvis-meet-selftest.ts, added 16 Dec in d0378820e), a fake page the test speaker shares, not product UI"
+      }
+    ]
+  }
+}

@@ -76,7 +76,8 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
     const t = createTranscript({ settleMs: 1000 });
     t.push(snap("b1", "Mark", "Jarvis, what was", 0));
     expect(t.live()).toEqual([{ speaker: "Mark", text: "Jarvis, what was", changedAt: 0 }]);
-    t.tick(1000);
+    // "what was" can't end a sentence, so it waits longer for the rest (18 Dec) before it settles
+    t.tick(4400);
     expect(t.live()).toEqual([]);
   });
 });
@@ -164,5 +165,50 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     t.push(snap("b1", "Eman", "We sold 29 reports.", 0));
     t.push(snap("b2", "Eman", "Most", 300));
     expect(t.tick(1000).map((u) => u.text)).toEqual(["We sold 29 reports."]);
+  });
+});
+
+describe("meet transcript: a sentence cut after a word that can't end it (18 Dec self-test)", () => {
+  it("waits for 'yours?' after 'How's', and says it as one sentence", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Admin", "Thanks! It's good! How's", 0));
+    // 1.1 s of quiet: an ordinary statement would be finished, this one is not
+    expect(t.tick(1100)).toEqual([]);
+    t.push(snap("b2", "Admin", "yours?", 1300));
+    expect(t.tick(1800)).toEqual([
+      { speaker: "Admin", text: "Thanks! It's good! How's yours?", startedAt: 0, endedAt: 1300 },
+    ]);
+  });
+
+  it("joins the other half even when Meet takes 3 s to show it", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Admin", "Thanks! It's good! How's", 0));
+    expect(t.tick(2500)).toEqual([]);
+    t.push(snap("b2", "Admin", "yours, Jarvis?", 3000));
+    expect(t.tick(3500)).toEqual([
+      {
+        speaker: "Admin",
+        text: "Thanks! It's good! How's yours, Jarvis?",
+        startedAt: 0,
+        endedAt: 3000,
+      },
+    ]);
+  });
+
+  it("still lets it go on its own when nothing follows", () => {
+    const t = createTranscript({ settleMs: 900 });
+    t.push(snap("b1", "Admin", "Can you check the numbers for the", 0));
+    expect(t.tick(1100)).toEqual([]);
+    expect(t.tick(4400)).toEqual([
+      { speaker: "Admin", text: "Can you check the numbers for the", startedAt: 0, endedAt: 0 },
+    ]);
+  });
+
+  it("answers an ordinary statement as quickly as before", () => {
+    const t = createTranscript({ settleMs: 900 });
+    t.push(snap("b1", "Admin", "Thanks, that helps", 0));
+    expect(t.tick(950)).toEqual([
+      { speaker: "Admin", text: "Thanks, that helps", startedAt: 0, endedAt: 0 },
+    ]);
   });
 });
