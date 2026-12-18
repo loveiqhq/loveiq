@@ -33,6 +33,7 @@ import { runOrderArm } from "./hooks/useSurveyState";
 import { GuideScreen } from "./guide/SurveyGuide";
 import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
+import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
 import { pingFunnelEvent } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
@@ -1363,6 +1364,11 @@ interface SurveyPageProps {
    * questions and the minutes the guide tells stay the run's own version's. Off by default.
    */
   guideForAll?: boolean;
+  /**
+   * The test of Survey 2.0's last questions (app/survey/page.tsx): see SurveyEngine's `details`.
+   * Today's details page by default.
+   */
+  details?: DetailsQuestionsVisit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -1373,6 +1379,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
   gatePrice = false,
   survey2 = false,
   guideForAll = false,
+  details = null,
 }) => {
   // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (the short guide: 0–2 its cards)
   const [step, setStep] = useState(0);
@@ -1619,6 +1626,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
         gatePrice={gatePrice}
         // The version this visit's consent showed, so the questions are always the ones agreed to.
         survey2={survey2Run}
+        details={details}
       />
     );
   }

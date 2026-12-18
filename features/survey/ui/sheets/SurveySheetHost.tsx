@@ -94,7 +94,8 @@ const SurveySheetHost: FC<SurveySheetHostProps> = ({
                 key={id}
                 open={isOpen}
                 // The screens after the one it opens over: 3 in the classic survey, where it opens
-                // when three are left; 2 in Survey 2.0, after 17002 (17003, the details page).
+                // when three are left; in Survey 2.0, after 17002, 2 with today's details page
+                // (17003, the page), 4 in version A of its last questions, 3 in version B.
                 left={Math.max(1, total - 1 - progressIndex)}
                 progressIndex={progressIndex}
                 total={total}
