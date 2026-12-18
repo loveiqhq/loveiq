@@ -29,7 +29,7 @@ import {
   saveResponse,
   SPEC_VERSION,
 } from "@features/libido-blueprint/server/store";
-import { sendReportReadyEmail } from "@features/libido-blueprint/server/emails";
+import { mailboxKey, sendReportReadyEmail } from "@features/libido-blueprint/server/emails";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { scheduleAfterResponse } from "@shared/http/after-response";
 import { verifyCsrfToken } from "@shared/http/csrf";
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
     // The link by email, once the reader has their answer (off unless LIBIDO_BLUEPRINT_EMAILS).
     scheduleAfterResponse("libido-blueprint-report-ready-email", async () => {
       // At most 3 a day to one address, whatever the IP: the address isn't verified.
-      const perAddress = await checkRateLimit(hashToken(contact.email.trim().toLowerCase()), {
+      const perAddress = await checkRateLimit(hashToken(mailboxKey(contact.email)), {
         bucket: "libido-blueprint-email-to",
         limit: 3,
         windowMs: 24 * 60 * 60 * 1000,

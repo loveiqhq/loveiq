@@ -445,4 +445,19 @@ describe("refunds and disputes", () => {
     expect(restorePaymentByIntent).not.toHaveBeenCalled();
     expect(unlockResponse).not.toHaveBeenCalled();
   });
+
+  it("a won dispute on a charge refunded in full leaves the report locked", async () => {
+    await syncLibidoDispute({
+      dispute: {
+        status: "won",
+        reason: "fraudulent",
+        charge: { refunded: true },
+      } as unknown as Stripe.Dispute,
+      outcome: "closed",
+      paymentIntentId: "pi_test_1",
+    });
+    expect(restorePaymentByIntent).not.toHaveBeenCalled();
+    expect(unlockResponse).not.toHaveBeenCalled();
+    expect(slackOf("stripe_dispute_resolved")?.text).toContain("refunded in full");
+  });
 });

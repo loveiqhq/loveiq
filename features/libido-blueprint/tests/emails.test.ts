@@ -75,7 +75,9 @@ describe("a name in the greeting (the address isn't verified)", () => {
   it("only when it reads as a name: no links, addresses, digits or long text", async () => {
     const { greetingName } = await import("@features/libido-blueprint/server/emails");
     expect(greetingName("Mia")).toBe("Mia");
-    expect(greetingName("  Anne-Marie  O'Neil ")).toBe("Anne-Marie O'Neil");
+    expect(greetingName("  Anne-Marie  O'Neil ")).toBe("Anne-Marie");
+    // Only the first word: a stranger's phrase never rides in our greeting.
+    expect(greetingName("Your account is suspended call us now")).toBe("Your");
     expect(greetingName("Željka")).toBe("Željka");
     for (const bad of [
       "visit evil.com",
@@ -100,5 +102,15 @@ describe("a name in the greeting (the address isn't verified)", () => {
     expect(reportPaidEmail({ name: null, amountText: "€1" }).subject).toBe(
       "Your full report is open"
     );
+  });
+});
+
+describe("mailboxKey (the daily cap counts one mailbox once)", () => {
+  it("ignores case, +tags and Gmail's dots, and keeps other domains' dots", async () => {
+    const { mailboxKey } = await import("@features/libido-blueprint/server/emails");
+    expect(mailboxKey(" Mia+one@Example.com ")).toBe("mia@example.com");
+    expect(mailboxKey("m.i.a+x@gmail.com")).toBe("mia@gmail.com");
+    expect(mailboxKey("mia@googlemail.com")).toBe("mia@gmail.com");
+    expect(mailboxKey("m.ia@example.com")).toBe("m.ia@example.com");
   });
 });
