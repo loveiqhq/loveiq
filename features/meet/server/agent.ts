@@ -10,7 +10,9 @@ import {
   deeperPrompt,
   missingFigures,
   recapPrompt,
-  FILLER,
+  FILLERS,
+  freshLine,
+  THINK_FILLERS,
   MODE_LINES,
   answerPrompt,
   briefMessage,
@@ -229,7 +231,6 @@ const CHANGE_START =
 /** Talk that sounds like a design idea, for an unasked draft. */
 const DESIGN_IDEA =
   /\b(?:we could|what if|how about|let'?s|maybe|idea|instead|redesign|new version|different|i'?d like|imagine|it should|it would be (?:nice|cool|better))\b/i;
-const THINK_FILLER = "Let me look into that.";
 const MAX_DRAFT_OFFERS = 2;
 const SHARING_IDLE_MS = 5 * 60_000;
 const SHARING_FOLLOW_MS = 90_000;
@@ -377,6 +378,9 @@ export function createAgent(o: AgentOptions) {
   const bornAt = now();
   let awaiting: { speaker: string; until: number } | null = null;
   let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
+  // the last fillers said, so the next one is a different line
+  let lastFiller: string | null = null;
+  let lastThink: string | null = null;
   let lastAnswer: string | null = null;
   let floor: { d: Delivery; since: number } | null = null;
   let toldMuted = false;
@@ -652,7 +656,7 @@ export function createAgent(o: AgentOptions) {
     let gap: Promise<boolean> | null = null;
     const speak = (s: string) => {
       if (!voiced() || muted) return;
-      if (s !== FILLER && firstSpokenAt === null) firstSpokenAt = now();
+      if (!FILLERS.includes(s) && firstSpokenAt === null) firstSpokenAt = now();
       gap ??= waitForGap();
       if (!started_talking) {
         started_talking = true;
@@ -665,7 +669,10 @@ export function createAgent(o: AgentOptions) {
     };
     const filler =
       voiced() && !muted && !viaChat
-        ? setTimeout(() => !started_talking && speak(FILLER), o.fillerAfterMs ?? 900)
+        ? setTimeout(
+            () => !started_talking && speak((lastFiller = freshLine(FILLERS, lastFiller))),
+            o.fillerAfterMs ?? 900
+          )
         : null;
     try {
       const pre = prefetched.get(speaker);
@@ -715,7 +722,7 @@ export function createAgent(o: AgentOptions) {
       const asker = deepThink ? o.thinker! : o.answerer;
       if (deepThink && voiced() && !muted)
         filler2 = setTimeout(() => {
-          if (!gotText) speak(THINK_FILLER);
+          if (!gotText) speak((lastThink = freshLine(THINK_FILLERS, lastThink)));
         }, 6_000);
       const splitter = createSentenceSplitter();
       const a = await asker.ask(

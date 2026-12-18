@@ -34,11 +34,17 @@ const QUESTION = "Jarvis, how many reports did we sell last month?";
 /** The daily run: its hello by name, a reply to it without the name, a question, a follow-up without the name. */
 const QUICK = [
   "[wait:Admin]",
+  // pictures of her face as the others see it: greeting, reply, answer (only test accounts are in this call)
+  "[shot:face-greeting]",
   "[sleep:2]",
   "Thanks, it's good. How's yours?",
-  "[sleep:10]",
+  "[sleep:3]",
+  "[shot:face-reply]",
+  "[sleep:7]",
   QUESTION,
-  "[sleep:15]",
+  "[sleep:5]",
+  "[shot:face-answer]",
+  "[sleep:10]",
   "And the month before?",
 ].join("|");
 const BOT_NAMES = /^(Admin LoveIQ|Jarvis)/i;

@@ -44,7 +44,8 @@ import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
   followUpPrompt,
-  FILLER,
+  FILLERS,
+  THINK_FILLERS,
   INTRO_CHAT,
   INTRO_SPOKEN,
   answerSystemPrompt,
@@ -55,6 +56,13 @@ import {
 import { localVoice } from "@features/meet/server/local-voice";
 import { speakable } from "@features/meet/server/speakable";
 import { SAMPLE_RATE, speechStream } from "@features/meet/server/tts";
+import {
+  buildLibrary,
+  Lipsync,
+  looksFromBin,
+  pcmFromWav,
+  type Library,
+} from "@features/meet/server/lipsync";
 
 const DIR = join(homedir(), ".config", "jarvis-meet");
 const LOG_DIR = join(homedir(), ".local", "share", "jarvis-meet");
@@ -64,7 +72,8 @@ const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
 const CACHED = [
-  FILLER,
+  ...FILLERS,
+  ...THINK_FILLERS,
   "Yes?",
   "Sure, I'll put it in the chat.",
   "Hi!",
@@ -73,7 +82,6 @@ const CACHED = [
   "Give me a minute.",
   "Done.",
   "May I share my screen?",
-  "Let me look into that.",
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();
@@ -206,6 +214,8 @@ async function main() {
       voice: { type: "string", default: VOICE },
       "no-voice": { type: "boolean", default: false },
       headless: { type: "boolean", default: false },
+      // her face: the files scripts/jarvis-avatar/avatar.py makes; no folder = the drawn orb
+      avatar: { type: "string", default: join(homedir(), "jarvis-meet", "avatar") },
       admit: { type: "boolean", default: false },
       model: { type: "string", default: "haiku" },
       "deep-model": { type: "string", default: "sonnet" },
@@ -296,12 +306,34 @@ async function main() {
   let onCaptions: (blocks: CaptionBlock[], at: number) => void = () => {};
   let onChat: (sender: string, text: string) => void = () => {};
   let onJoined: (name: string) => void = () => {};
+  // Her face (Eman, 18 Dec): with the avatar folder there, her lips follow her speech (lipsync.ts).
+  let lips: Library | null = null;
+  if (!tester && values.avatar && existsSync(join(values.avatar, "manifest.json"))) {
+    try {
+      const man = JSON.parse(readFileSync(join(values.avatar, "manifest.json"), "utf8")) as {
+        look?: { file: string; dims: number };
+      };
+      // how each frame looks: jumps land on frames that look like where she was going
+      const looks = man.look
+        ? looksFromBin(readFileSync(join(values.avatar, man.look.file)), man.look.dims)
+        : undefined;
+      lips = buildLibrary(
+        pcmFromWav(readFileSync(join(values.avatar, "library.wav")), SAMPLE_RATE),
+        SAMPLE_RATE,
+        looks
+      );
+      log({ type: "avatar", frames: lips.size });
+    } catch (err) {
+      say("her face is off: " + String(err));
+    }
+  }
   const meet = await openMeet({
     url,
     botName: values.name,
     // the test speaker: a copy of the bot's signed-in profile (a guest bot gets refused by Meet)
     profileDir: join(DIR, tester ? "chrome-profile-speaker" : "chrome-profile"),
     headless: values.headless,
+    avatarDir: lips ? values.avatar : undefined,
     onCaptions: (b, at) => onCaptions(b, at),
     onChat: (s, t) => onChat(s, t),
     onJoined: (n) => onJoined(n),
@@ -313,22 +345,36 @@ async function main() {
     if (existsSync(join(homedir(), ".config/jarvis-meet/debug-shots")))
       void meet.page.screenshot({ path: join(LOG_DIR, "live.png") }).catch(() => {});
   }, 10_000).unref();
-  const speak = async (sentence: string) => {
-    const hit = cache.get(sentence);
-    if (hit) {
-      for (const pcm of hit) await meet.play(pcm, SAMPLE_RATE);
+  /** One sentence's audio; with her face, in blocks that carry her lips' frames. */
+  const talk = async (chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) => {
+    if (!lips) {
+      for await (const pcm of chunks) await meet.play(pcm, SAMPLE_RATE);
       return;
     }
+    const sync = new Lipsync(lips, SAMPLE_RATE);
+    const send = async (out: { pcm: Int16Array; frames: number[] }) => {
+      if (out.frames.length)
+        await meet.play(
+          new Uint8Array(out.pcm.buffer, out.pcm.byteOffset, out.pcm.byteLength),
+          SAMPLE_RATE,
+          out.frames
+        );
+    };
+    for await (const pcm of chunks)
+      await send(
+        sync.push(new Int16Array(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength)))
+      );
+    await send(sync.flush());
+  };
+  const speak = async (sentence: string) => {
+    const hit = cache.get(sentence);
+    if (hit) return talk(hit);
     try {
-      for await (const pcm of speechStream(speakable(sentence, pron), {
-        apiKey,
-        voiceId: values.voice,
-      }))
-        await meet.play(pcm, SAMPLE_RATE);
+      await talk(speechStream(speakable(sentence, pron), { apiKey, voiceId: values.voice }));
     } catch (err) {
       // ElevenLabs failed: the Mac's own voice says it instead.
       log({ type: "voice_fallback", error: String(err) });
-      await meet.play(await localVoice(speakable(sentence, pron)), SAMPLE_RATE);
+      await talk([await localVoice(speakable(sentence, pron))]);
     }
   };
 

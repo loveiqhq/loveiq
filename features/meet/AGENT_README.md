@@ -44,6 +44,7 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 - `server/calendar.ts`: reads the bot's Google Calendar feed, repeating meetings included.
 - `server/runner.ts`: which of those meetings to join now; `scripts/jarvis-meet-runner.ts`
   runs it every minute.
+- `server/lipsync.ts`, `server/avatar-page.ts`: her face (below).
 
 ## Measured
 
@@ -51,6 +52,33 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 the first sound came 2.7 to 4.3 s after the question's last word. Claude's first words came
 after about 0.5 s and the voice after 0.2 to 0.3 s. The brain search (1.5 to 3 s) starts
 while the question is still being said.
+
+## Her face
+
+Jarvis's camera shows a woman who listens, nods, smiles, looks away while she thinks and talks
+with her lips in time (Eman, 18 Dec). She is synthetic: one portrait made with Z-Image-Turbo,
+animated by Ampixa talkinghead (both Apache-2.0).
+
+The Studio's M1 Max can't draw a talking face live: Ampixa took 405 ms a frame and MuseTalk on
+MLX managed 9.6 frames a second, where live video needs 25. So `scripts/jarvis-avatar/avatar.py`
+draws everything ahead of time, and during a call the page only shows pictures:
+
+- **While she talks:** `server/lipsync.ts` matches every 40 ms of her speech to the moment that
+  sounds most alike in a 79-second recording of her face saying a passage in the same ElevenLabs
+  voice. It keeps that recording playing frame after frame and jumps only to frames that look like
+  the one that would have come next. `server/avatar-page.ts` lays those frames' face over her
+  picture on the audio's own clock.
+- **While she listens:** short clips, each from and back to her rest pose: idle drift and blinks,
+  a nod every 6 to 12 seconds of someone else's talk, a smile at laughter, a look away while she
+  thinks.
+- **Labelled as AI the whole call:** an "AI" badge top right and "Jarvis · AI assistant" along the
+  bottom. The EU AI Act (Art. 50, applying since 2 Aug 2026) treats a realistic synthetic person
+  as a deep fake that needs a visible label, and Google's terms ban passing AI content off as
+  human-made.
+
+On the Studio, `~/jarvis-avatar` holds the renders and `~/jarvis-meet/avatar/` what the bot shows
+(101 MB); without that folder the camera is the drawn orb. A new face: `avatar.py library`,
+`clips`, then `pack` (about 20 minutes), and copy `dist/` to `~/jarvis-meet/avatar/`.
 
 ## Where it runs
 

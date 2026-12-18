@@ -1,4 +1,7 @@
 import { chromium, type Browser, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { AVATAR_SCRIPT } from "./avatar-page";
 import { PAGE_SCRIPT } from "./page-script";
 
 /**
@@ -31,17 +34,56 @@ export interface MeetPageOptions {
   /** Meet's own "<name> joined" notice. */
   onJoined?: (name: string) => void;
   log: (message: string) => void;
+  /** Her face's files (scripts/jarvis-avatar/avatar.py, dist/); without them the camera is the drawn orb. */
+  avatarDir?: string;
 }
 
 type TileState = "listening" | "thinking" | "speaking" | "paused";
 type Jm = {
-  play: (d: string, r: number) => number;
+  play: (d: string, r: number, f?: number[]) => number;
   stop: () => void;
   queued: () => number;
   show: (s: TileState, c: { title: string; lines: string[] } | null) => void;
   autoAdmit: (on: boolean) => void;
   dump: () => string | null;
 };
+
+type Avatar = {
+  init: (m: unknown, base: string, mask: string) => Promise<void>;
+  clip: (kind: string, b64: string) => void;
+  faces: (map: Record<number, string>) => void;
+};
+
+/**
+ * Her face's files (avatar.py's dist/), read once. The bot pushes them into the page on every page
+ * load and sends each library frame's face with the first speech that needs it: nothing goes over
+ * the network for Meet to see, and nothing is served on Meet's origin.
+ */
+function readFace(dir: string) {
+  const man = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as {
+    fps: number;
+    size: number[];
+    region: number[];
+    frames: number;
+    base: string;
+    mask: string;
+    face: string;
+    offsets: number[];
+    clips: Record<string, string[]>;
+  };
+  // her own folder only: file names, never paths
+  const file = (name: string) => readFileSync(join(dir, name.replace(/[^\w.-]/g, "")));
+  return {
+    lite: { fps: man.fps, size: man.size, region: man.region, frames: man.frames },
+    base: file(man.base).toString("base64"),
+    mask: file(man.mask).toString("base64"),
+    clips: Object.entries(man.clips).flatMap(([kind, names]) =>
+      names.map((n) => [kind, file(n).toString("base64")] as const)
+    ),
+    face: file(man.face),
+    offsets: man.offsets,
+  };
+}
 
 const DENIED =
   /denied your request|can't join this video call|cannot join this video call|removed you|been removed|meeting has ended|call has ended/i;
@@ -111,6 +153,26 @@ export async function openMeet(o: MeetPageOptions) {
   });
   await page.addInitScript(`window.__jmName = ${JSON.stringify(o.botName)};`);
   await page.addInitScript(PAGE_SCRIPT);
+  // her face: pushed into every page load; library frames go with the speech that needs them (play)
+  const face = o.avatarDir ? readFace(o.avatarDir) : null;
+  let sent = new Set<number>();
+  if (face) {
+    await page.addInitScript(AVATAR_SCRIPT);
+    page.on("load", () => {
+      sent = new Set();
+      void (async () => {
+        await page.evaluate(
+          ([m, b, k]) => (window as unknown as { __jmAvatar?: Avatar }).__jmAvatar?.init(m, b, k),
+          [face.lite, face.base, face.mask] as const
+        );
+        for (const [kind, b64] of face.clips)
+          await page.evaluate(
+            ([k, d]) => (window as unknown as { __jmAvatar?: Avatar }).__jmAvatar?.clip(k, d),
+            [kind, b64] as const
+          );
+      })().catch(() => {});
+    });
+  }
 
   const isVisible = (selector: string) =>
     page
@@ -425,12 +487,29 @@ export async function openMeet(o: MeetPageOptions) {
       await box.press("Enter");
     },
 
-    /** Queue 16-bit mono PCM; returns the seconds of speech now queued. */
-    async play(pcm: Uint8Array, sampleRate: number): Promise<number> {
-      return page.evaluate(([d, r]) => (window as unknown as { __jm: Jm }).__jm.play(d, r), [
-        Buffer.from(pcm).toString("base64"),
-        sampleRate,
-      ] as const);
+    /**
+     * Queue 16-bit mono PCM, with her face's lip-sync frames for it (one per 40 ms) when she has
+     * one; returns the seconds of speech now queued.
+     */
+    async play(pcm: Uint8Array, sampleRate: number, frames?: number[]): Promise<number> {
+      // the faces of library frames this page hasn't had yet, with the speech that needs them
+      let faces: Record<number, string> | null = null;
+      if (face && frames)
+        for (const i of frames)
+          if (!sent.has(i) && i >= 0 && i < face.lite.frames) {
+            (faces ??= {})[i] = face.face
+              .subarray(face.offsets[i]!, face.offsets[i + 1]!)
+              .toString("base64");
+            sent.add(i);
+          }
+      return page.evaluate(
+        ([d, r, f, fc]) => {
+          const w = window as unknown as { __jm: Jm; __jmAvatar?: Avatar };
+          if (fc && w.__jmAvatar) w.__jmAvatar.faces(fc);
+          return w.__jm.play(d, r, f ?? undefined);
+        },
+        [Buffer.from(pcm).toString("base64"), sampleRate, frames ?? null, faces] as const
+      );
     },
     async stopAudio(): Promise<void> {
       await page.evaluate(() => (window as unknown as { __jm: Jm }).__jm.stop()).catch(() => {});
