@@ -10,13 +10,18 @@ import { instantScroll } from "./fixtures/instant-scroll";
  * `?order=survey2` preview (the production build allows it only where the test server sets
  * SURVEY_SHEETS_PREVIEW=1, see playwright.config.ts): its short guide and two-tick consent, then
  * every one of its 61 screens in Mark's order with the six sheets at his spots, the one-page
- * details screen, and what the submission carries.
+ * details screen, and what the submission carries. Then each version of the test of its last
+ * questions (`survey_2_details`, through `?details=a|b`, which the same server allows): the same
+ * screens, then the version's own last ones, with no country or postal code.
  *
  * NOTHING IS WRITTEN. Every survey write is answered locally.
  */
 
 const SCREENS = orderAskedQuestions(surveyQuestions, "survey2").filter((q) => !isHidden(q.qId));
 type Screen = (typeof SCREENS)[number];
+/** A version's screens: today's first 60, then its own last ones. */
+const versionScreens = (details: "a" | "b") =>
+  orderAskedQuestions(surveyQuestions, "survey2", details).filter((q) => !isHidden(q.qId));
 
 const DETAILS = "Last step to your report to become a more intelligent lover";
 const NAME = "E2E";
@@ -57,6 +62,7 @@ async function catchSubmit(page: Page): Promise<() => Record<string, unknown> | 
 }
 
 const next = (page: Page) => page.getByRole("button", { name: "Next", exact: true });
+const progress = (page: Page) => page.locator('[role="progressbar"][aria-label="Survey progress"]');
 const continueCard = (page: Page) =>
   page
     .getByRole("button", { name: /continue to next slide/i })
@@ -85,6 +91,51 @@ async function pressFirst(page: Page, role: "radio" | "checkbox"): Promise<void>
   const closed = await option.evaluate((el) => el.closest("[inert]")?.id ?? null);
   if (closed) await page.locator(`button[aria-controls="${closed}"]`).click();
   await option.click();
+}
+
+/**
+ * Answers the screens in order and stops on `last`, unanswered, reading past every sheet: which
+ * sheet opened after which screen.
+ */
+async function walk(
+  page: Page,
+  screens: readonly Screen[],
+  last: string
+): Promise<Array<[string, string]>> {
+  const opened: Array<[string, string]> = [];
+  let answered = "";
+  for (const [i, q] of screens.entries()) {
+    // A title's line break reads as a space (QuestionHeading).
+    const name = q.question.replace(/\s+/g, " ");
+    const heading = page.getByRole("heading", { name, exact: true });
+    // A sheet after the last screen's question holds the move: read past it first.
+    for (let tries = 0; !(await heading.isVisible().catch(() => false)); tries += 1) {
+      const sheet = await pastSheet(page);
+      if (sheet) opened.push([answered, sheet]);
+      else await page.waitForTimeout(300);
+      if (tries > 60) throw new Error(`screen ${i + 1} (${q.qId}) never appeared`);
+    }
+    if (q.qId === last) break;
+    await answer(page, q);
+    await next(page).click();
+    answered = q.qId;
+  }
+  return opened;
+}
+
+/** A fresh run of the survey at `path`, past its guide and consent, every write answered here. */
+async function openSurvey(page: Page, path: string): Promise<() => Record<string, unknown> | null> {
+  await quietWrites(page);
+  const submitted = await catchSubmit(page);
+  await page.addInitScript(() => {
+    window.localStorage.setItem("loveiq-survey-consent", new Date().toISOString());
+    window.sessionStorage.setItem("loveiq-survey-step", "6");
+  });
+  await instantScroll(page);
+  await page.goto(path);
+  // `next dev` only: its badge sits over the bottom-left corner and takes the taps there.
+  await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+  return submitted;
 }
 
 async function answer(page: Page, q: Screen): Promise<void> {
@@ -144,36 +195,12 @@ test.describe("Survey 2.0", () => {
     page,
   }) => {
     test.setTimeout(420_000);
-    await quietWrites(page);
-    const submitted = await catchSubmit(page);
-    await page.addInitScript(() => {
-      window.localStorage.setItem("loveiq-survey-consent", new Date().toISOString());
-      window.sessionStorage.setItem("loveiq-survey-step", "6");
-    });
-    await instantScroll(page);
     // `&price=1`: Choose your price runs, the only page the report map speaks of (8 Dec 2026).
-    await page.goto("/survey?order=survey2&sheets=all&price=1");
-    // `next dev` only: its badge sits over the bottom-left corner and takes the taps there.
-    await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+    const submitted = await openSurvey(page, "/survey?order=survey2&sheets=all&price=1");
 
     expect(SCREENS.map((q) => q.qId)).toHaveLength(61);
     // Which sheet opened after which screen.
-    const opened: Array<[string, string]> = [];
-    let answered = "";
-    for (const [i, q] of SCREENS.entries()) {
-      const heading = page.getByRole("heading", { name: q.question, exact: true });
-      // A sheet after the last screen's question holds the move: read past it first.
-      for (let tries = 0; !(await heading.isVisible().catch(() => false)); tries += 1) {
-        const sheet = await pastSheet(page);
-        if (sheet) opened.push([answered, sheet]);
-        else await page.waitForTimeout(300);
-        if (tries > 60) throw new Error(`screen ${i + 1} (${q.qId}) never appeared`);
-      }
-      if (q.qId === "00010") break;
-      await answer(page, q);
-      await next(page).click();
-      answered = q.qId;
-    }
+    const opened = await walk(page, SCREENS, "00010");
     // Mark's spots. The Trustpilot sheet opens only where the site's Trustpilot numbers are set.
     // Sheet 4 (halfway, after 14021) is out of the survey since 25 Nov 2026; the premium survey
     // upsell opens there now (Mark's card, 9 Dec 2026), passed with standard picked.
@@ -214,6 +241,8 @@ test.describe("Survey 2.0", () => {
       "17002": 4,
     });
     expect(String(answers["16015"]).toLowerCase()).toMatch(/^no/);
+    // Today's last page is in no version of the test of the last questions.
+    expect(body).not.toHaveProperty("detailsArm");
     expect(answers["17003"]).toBeTruthy();
     // Its own two screens are never submitted; 16009 is not asked, nor the expert question any more.
     expect(answers).not.toHaveProperty("16016a");
@@ -225,5 +254,105 @@ test.describe("Survey 2.0", () => {
     expect(answers).not.toHaveProperty("15001");
     expect(answers).not.toHaveProperty("15002");
     expect(body.timeZone).toBe("Europe/Berlin");
+  });
+});
+
+// Mark's test of the last questions (card "New Survey 2.0 iteration", boards of 17 Dec 2026).
+test.describe("Survey 2.0's last questions, versions A and B", () => {
+  const NEWSLETTER = "Would you like to receive free LoveIQ hints and insights?";
+  const NEWSLETTER_HELP =
+    "This includes insights on sexuality, intimacy, research papers, news and future advanced tests.";
+  const NAME_QUESTION = surveyQuestions.find((q) => q.qId === "00001")!.question;
+
+  /**
+   * What a version's submission carries, and what it never asks: its version, which its answers
+   * can't show (the server keeps it on survey_submission.details_arm), beside the time zone.
+   */
+  function expectVersionAnswers(
+    body: Record<string, unknown>,
+    optIn: RegExp,
+    details: "a" | "b"
+  ): void {
+    expect(body).toMatchObject({
+      email: EMAIL,
+      firstName: NAME,
+      timeZone: "Europe/Berlin",
+      detailsArm: details,
+    });
+    const answers = body.answers as Record<string, unknown>;
+    expect(answers).toMatchObject({ "00000": EMAIL, "00001": NAME });
+    expect(String(answers["16015"])).toMatch(optIn);
+    for (const unasked of ["15001", "15002", "00010", "00011"])
+      expect(answers).not.toHaveProperty(unasked);
+  }
+
+  test("A asks the email, the newsletter question and then the name, each on its own", async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const submitted = await openSurvey(page, "/survey?order=survey2&details=a");
+    const screens = versionScreens("a");
+    expect(screens.map((q) => q.qId).slice(-3)).toEqual(["00000", "16015", "00001"]);
+    await walk(page, screens, "00000");
+
+    // The email on its own, in Mark's words; the counter counts A's 63 screens.
+    await expect(
+      page.getByRole("heading", { name: "What’s your email? Feel free to use an anonymous one." })
+    ).toBeVisible();
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /Question 61 of 63/);
+    await page.getByPlaceholder("e.g. nickname@example.com").fill(EMAIL);
+    await next(page).click();
+
+    // The newsletter question on its own, without the line on opens and clicks. A No opens the
+    // miss-out sheet; Not now keeps it, and the name comes next, not the submit.
+    await expect(page.getByRole("heading", { name: NEWSLETTER })).toBeVisible();
+    await expect(page.getByText(NEWSLETTER_HELP, { exact: true })).toBeVisible();
+    await expect(page.getByText(/opened and which links are clicked/)).toHaveCount(0);
+    await page.getByRole("radio", { name: /^No, I am not interested/ }).click();
+    await next(page).click();
+    const missOut = page.getByRole("dialog", { name: "Sure you want to miss out?" });
+    await expect(missOut).toBeVisible();
+    await page.waitForTimeout(450);
+    await missOut.getByRole("button", { name: "Not now" }).click();
+
+    await expect(page.getByRole("heading", { name: NAME_QUESTION })).toBeVisible();
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /Question 63 of 63/);
+    expect(submitted()).toBeNull();
+    await page.getByPlaceholder("e.g. Banana Bandit").fill(NAME);
+    await next(page).click();
+
+    await expect.poll(() => submitted(), { timeout: 20_000 }).not.toBeNull();
+    expectVersionAnswers(submitted()!, /^No/, "a");
+  });
+
+  test("B asks the name and the email on one page, then the newsletter question", async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const submitted = await openSurvey(page, "/survey?order=survey2&details=b");
+    const screens = versionScreens("b");
+    expect(screens.map((q) => q.qId).slice(-2)).toEqual(["00011", "16015"]);
+    await walk(page, screens, "00011");
+
+    // Today's page with only the name and email rows and its own line; the counter counts 62.
+    await expect(page.getByRole("heading", { name: DETAILS })).toBeVisible();
+    await expect(
+      page.getByText("We use these to send your personalised report to you.", { exact: true })
+    ).toBeVisible();
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /Question 61 of 62/);
+    await page.getByLabel("Name or nickname").fill(NAME);
+    await next(page).click();
+    await page.getByLabel("Email", { exact: true }).fill(EMAIL);
+    // No newsletter switch and no country: the email's Next leaves the page.
+    await expect(page.getByRole("switch")).toHaveCount(0);
+    await next(page).click();
+
+    await expect(page.getByRole("heading", { name: NEWSLETTER })).toBeVisible();
+    await expect(page.getByPlaceholder(/search for a country/i)).toHaveCount(0);
+    await page.getByRole("radio", { name: /^Yes, I want to keep learning/ }).click();
+    await next(page).click();
+
+    await expect.poll(() => submitted(), { timeout: 20_000 }).not.toBeNull();
+    expectVersionAnswers(submitted()!, /^Yes/, "b");
   });
 });
