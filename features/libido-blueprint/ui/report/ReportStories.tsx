@@ -213,7 +213,7 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
                   <span className="text-[10px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]">
                     Next chapter
                   </span>
-                  <span className="truncate font-serif text-[16px] font-bold leading-5 text-[#161021]">
+                  <span className="max-w-full truncate font-serif text-[16px] font-bold leading-5 text-[#161021]">
                     {next.title}
                   </span>
                 </>
