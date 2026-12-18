@@ -58,6 +58,12 @@ import {
   restorePurchaseByPaymentIntent,
   voidPurchaseByPaymentIntent,
 } from "@features/guide-purchase/server/purchase";
+import { LIBIDO_JOURNEY } from "@features/libido-blueprint/logic/payment";
+import {
+  confirmLibidoSession,
+  syncLibidoDispute,
+  syncLibidoRefund,
+} from "@features/libido-blueprint/server/confirm";
 
 let _resend: Mailer | null = null;
 function getResend(): Mailer | null {
@@ -1277,6 +1283,12 @@ async function syncCheckoutSessionPayment({
     return;
   }
 
+  // The Libido Blueprint's full report: settled on its own payment row, which opens the report.
+  if (session.metadata?.journey === LIBIDO_JOURNEY) {
+    await syncLibidoCheckoutSession({ event, eventStatus, session, stripe });
+    return;
+  }
+
   // Legacy white "pay-first" prepaid sessions (feature removed 2026-06-16) keep
   // emitting lifecycle webhooks as the in-flight ones expire. They carry a
   // `prepaidToken` + `plan` but were created BEFORE any survey/report exists, so
@@ -2080,6 +2092,16 @@ async function syncRefundEvent({ charge, event }: { charge: Stripe.Charge; event
     if (await syncPayToStartRefundBeforeClaim({ charge, event })) return;
     // The body confidence guide never writes a payment row either.
     if (await syncGuideRefund({ charge, event })) return;
+    // Nor does the Libido Blueprint.
+    if (await syncLibidoRefund(charge)) {
+      await upsertWebhookEventRecord({
+        event,
+        processed: true,
+        processingError: null,
+        stripePaymentIntentId: paymentIntentIdOf(charge.payment_intent),
+      });
+      return;
+    }
     await upsertWebhookEventRecord({
       event,
       processed: false,
@@ -2193,6 +2215,15 @@ async function syncDisputeEvent({
       return;
     }
     if (await syncGuideDispute({ dispute, event, outcome, paymentIntentId })) return;
+    if (await syncLibidoDispute({ dispute, outcome, paymentIntentId })) {
+      await upsertWebhookEventRecord({
+        event,
+        processed: true,
+        processingError: null,
+        stripePaymentIntentId: paymentIntentId,
+      });
+      return;
+    }
     await upsertWebhookEventRecord({
       event,
       processed: false,
@@ -2734,6 +2765,47 @@ async function syncGuideCheckoutSession({
     processed: true,
     processingError: null,
     stripePaymentIntentId: purchase?.stripe_payment_intent_id ?? null,
+  });
+}
+
+/**
+ * A Libido Blueprint session (journey "libido_blueprint"). Confirming it does everything: it flips
+ * the payment row (paid, expired, failed or refunded), opens the report and runs the one-time
+ * effects once (features/libido-blueprint/server/confirm.ts). A throw goes on to the caller, so
+ * Stripe sends the event again.
+ */
+async function syncLibidoCheckoutSession({
+  event,
+  eventStatus,
+  session,
+  stripe,
+}: {
+  event: Stripe.Event;
+  eventStatus: PaymentStatus;
+  session: Stripe.Checkout.Session;
+  stripe: Stripe;
+}) {
+  const outcome = await confirmLibidoSession({ sessionId: session.id, source: "webhook", stripe });
+  const payment = outcome.payment;
+
+  if (eventStatus === "failed" && payment && outcome.state !== "paid") {
+    await notifySlack({
+      channel: "ops",
+      kind: "libido_blueprint_async_payment_failed",
+      text: `:credit_card: Libido Blueprint: a delayed payment failed (payment ${payment.id.slice(0, 8)}), so the report stays locked.`,
+      username: "ops_alerts",
+    }).catch(() => undefined);
+  }
+
+  logger.info(
+    { eventId: event.id, paymentId: payment?.id ?? null, state: outcome.state },
+    "libido payment: webhook settled"
+  );
+  await upsertWebhookEventRecord({
+    event,
+    processed: true,
+    processingError: null,
+    stripePaymentIntentId: payment?.stripe_payment_intent_id ?? null,
   });
 }
 
