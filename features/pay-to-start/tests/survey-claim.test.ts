@@ -184,7 +184,8 @@ describe("a survey submitted without the cookie", () => {
         html: string;
         tags: Array<{ name: string; value: string }>;
       };
-      expect(payload.subject).toBe("Alice, your Core Archetype is ready");
+      // Every switch is on here, Choose your price too: €0 first (Mark, 18 Dec 2026).
+      expect(payload.subject).toBe("Alice, open your Core Archetype for €0");
       expect(payload.html).toContain("Or paste this link into your browser");
       expect(payload.tags).toEqual([
         { name: "template", value: "report_ready" },
@@ -199,12 +200,17 @@ describe("a survey submitted without the cookie", () => {
   // Choose your price (report_gate_choose_price, every switch on here): the gate sells no
   // EUR 1.99, so I1 names none; off, it names the EUR 1.99 the gate sells.
   it.each([
-    [true, "You choose what your Core Archetype costs, paid once."],
+    [
+      true,
+      "Alice, open your Core Archetype for €0",
+      'Your Core Archetype opens at <strong style="color:#161021;">a price you choose</strong>, even €0.',
+    ],
     [
       false,
+      "Alice, your Core Archetype is ready",
       'Your Core Archetype opens for <strong style="color:#161021;">€1.99</strong>, paid once.',
     ],
-  ] as const)("I1 follows the gate's Choose your price switch (on: %s)", async (on, line) => {
+  ] as const)("I1 follows the gate's Choose your price switch (on: %s)", async (on, subj, line) => {
     mockSwitchOn.mockImplementation(async (key: string) => key === "i1");
     vi.mocked(isFeatureEnabled).mockImplementation(
       async (key) => on || key !== "report_gate_choose_price"
@@ -218,6 +224,7 @@ describe("a survey submitted without the cookie", () => {
         html: string;
         text: string;
       };
+      expect(payload.subject).toBe(subj);
       expect(payload.html).toContain(line);
       if (on) {
         for (const part of [payload.subject, payload.html, payload.text]) {
