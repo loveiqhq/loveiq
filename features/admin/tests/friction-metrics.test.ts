@@ -4,10 +4,15 @@ import {
   buildFrictionWatchList,
   buildReportSignals,
   buildSurveySignals,
+  surveyQuestionNames,
   type FrictionQuestion,
   type FrictionSnapshot,
   type ReportFrictionSnapshot,
 } from "@features/admin/server/friction-metrics";
+import { surveyQuestions } from "@/data/survey-data";
+import { SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
+import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
+import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 
 function q(over: Partial<FrictionQuestion> & { question_index: number }): FrictionQuestion {
   return {
@@ -281,5 +286,20 @@ describe("buildFrictionWatchList", () => {
     // Flagged but cut are not "normal": they are counted as still needing a look.
     expect(text).toContain("_3 more need a look._");
     expect(text).not.toContain("look normal");
+  });
+});
+
+describe("surveyQuestionNames", () => {
+  // Survey 2.0's own screens aren't in the survey data: without them the daily digest called the
+  // details page by its number alone.
+  it("names Survey 2.0's own screens by their words, as every question is named", () => {
+    const names = surveyQuestionNames(400);
+    const screens = orderAskedQuestions(surveyQuestions, SURVEY_2_ARM);
+    for (const qId of [SURVEY_2_AREAS_QID, SURVEY_2_DETAILS_QID]) {
+      const words = screens.find((q) => q.qId === qId)?.question ?? "";
+      expect(words.length).toBeGreaterThan(0);
+      expect(names.get(qId)).toBe(words);
+    }
+    expect(names.get("00000")).toBe("What is your email?");
   });
 });

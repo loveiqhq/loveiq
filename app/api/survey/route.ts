@@ -70,7 +70,11 @@ import {
   SUBMIT_OUTCOME_UNKNOWN,
   submitSurveyOnce,
 } from "@features/survey/server/server";
-import { describeQuestionCount, dropBlankOptionalAnswers } from "@features/survey/server/utils";
+import {
+  countAnsweredQuestions,
+  describeQuestionCount,
+  dropBlankOptionalAnswers,
+} from "@features/survey/server/utils";
 import { SURVEY_EMAIL_RE, tidySurveyEmail } from "@features/survey/email";
 import { isFeatureEnabled } from "@shared/flags/system-flags";
 import {
@@ -384,6 +388,7 @@ const notifySlackSurvey = async ({
   email,
   firstName,
   questionCount,
+  survey2,
   durationMs,
   stateOfDesireTicked = false,
 }: {
@@ -392,6 +397,7 @@ const notifySlackSurvey = async ({
   email: string;
   firstName: string;
   questionCount: number;
+  survey2: boolean;
   durationMs: number;
   stateOfDesireTicked?: boolean;
 }) => {
@@ -406,7 +412,7 @@ const notifySlackSurvey = async ({
     await notifySlack({
       channel: "survey",
       kind: "survey_completed",
-      text: `:memo: Survey completed #${submissionId} — ${escapeSlack(firstName)} (${codeSpan(maskEmail(email))}) — ${describeQuestionCount(questionCount)} in ~${Math.round(durationMs / 60_000)} min${stateOfDesireTicked ? " — State of Desire: *ticked* (send the study)" : ""}`,
+      text: `:memo: Survey completed #${submissionId} — ${escapeSlack(firstName)} (${codeSpan(maskEmail(email))}) — ${describeQuestionCount(questionCount, survey2)} in ~${Math.round(durationMs / 60_000)} min${stateOfDesireTicked ? " — State of Desire: *ticked* (send the study)" : ""}`,
       username: "survey_response",
       context: { submissionId, sessionId },
     });
@@ -733,7 +739,12 @@ export async function POST(request: Request) {
   // End of gate (CSRF + rate limit + parse + cooldown). Scoring is sync.
   const tGate = performance.now();
 
-  const questionCount = Object.keys(answers).filter((key) => !key.endsWith("_other")).length;
+  // A Survey 2.0 run, known by its own questions: its consent and its count are its own (its
+  // screens, out of its 61).
+  const survey2 = isSurvey2Run(Object.keys(answers));
+  const questionCount = survey2
+    ? countAnsweredQuestions(answers)
+    : Object.keys(answers).filter((key) => !key.endsWith("_other")).length;
   const scoringResult = computeSurveyScoring(answers as SurveyAnswers);
 
   // Q16015 ("Would you like to receive free LoveIQ hints and insights?") —
@@ -757,7 +768,7 @@ export async function POST(request: Request) {
       optionOrder,
       marketingOptIn,
       marketingOptInVia,
-      survey2: isSurvey2Run(Object.keys(answers)),
+      survey2,
       stateOfDesireTicked: stateOfDesireTicked === true,
     });
     const tSubmit = performance.now();
@@ -858,6 +869,7 @@ export async function POST(request: Request) {
         email: normalizedEmail,
         firstName: normalizedFirstName,
         questionCount,
+        survey2,
         durationMs,
         stateOfDesireTicked: stateOfDesireTicked === true,
       });

@@ -28,7 +28,7 @@ import {
   SURVEY_TESTS,
   tallyRuns,
 } from "@features/admin/server/dropoff-report";
-import { classicRuns } from "@features/admin/server/ap/survey";
+import { classicRuns, survey2Runs } from "@features/admin/server/ap/survey";
 import {
   applySync,
   DROPOFF_DATA_DATABASE_ID,
@@ -41,6 +41,7 @@ import {
   dropoffWeeks,
   MAX_WEEKS,
   shortDate,
+  weekArm,
 } from "@features/admin/server/dropoff-weekly";
 import {
   uploadNotionPng,
@@ -49,6 +50,7 @@ import {
   withNotionDeadline,
 } from "@features/brain/server/act/notion";
 import { chartPng } from "@features/brain/server/chart";
+import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
 import { isProdCronHost } from "@shared/http/is-prod-cron-host";
 import { recordCronRun, verifyCronAuth } from "@shared/observability/slack-alert-dedup";
 import logger from "@shared/observability/logger";
@@ -106,14 +108,25 @@ export async function GET(request: Request) {
       fetchDropoffRuns(new Date(firstLaunch), reportingDayStart(today)),
       Promise.all(weeks.map((w) => fetchDropoffRuns(w.since, w.until))),
     ]);
-    // Survey 2.0's runs ask the questions in its own order and words: out of the classic rows.
-    const classicByWeek = runsByWeek.map(classicRuns);
-    const tallies = classicByWeek.map(tallyRuns);
-    const survey2 = runsByWeek
+    // Each week counts the survey its people had (weekArm): Survey 2.0, in its own order and
+    // words, from the week it became everyone's survey, the classic survey before. The other
+    // version's runs are left out of that week.
+    const classic = runsByWeek.map((runs) => tallyRuns(classicRuns(runs)));
+    const survey2 = runsByWeek.map((runs) => tallyRuns(survey2Runs(runs)));
+    const counted = weeks.map((w, i) =>
+      (weekArm(reportingDay(w.since)) === SURVEY_2_ARM ? survey2 : classic).at(i)!
+    );
+    const leftOut = runsByWeek
       .slice(showFrom)
-      .reduce((n, runs, i) => n + runs.length - classicByWeek[showFrom + i]!.length, 0);
-    const shownTallies = tallies.slice(showFrom);
-    const rows = buildDropoffRows(weeks, tallies, today, showFrom);
+      .reduce(
+        (n, runs, i) => n + runs.length - (counted[showFrom + i]!.get("All traffic")?.people ?? 0),
+        0
+      );
+    const shownTallies = counted.slice(showFrom);
+    const rows = buildDropoffRows(weeks, classic, today, showFrom, survey2);
+    // The picture: the questions of the survey asked now, in every week shown.
+    const pictureArm = weekArm(reportingDay(shown.at(-1)!.since));
+    const picture = (pictureArm === SURVEY_2_ARM ? survey2 : classic).slice(showFrom);
 
     const problems: string[] = [];
     const part = async <T>(name: string, run: () => Promise<T>): Promise<T | null> => {
@@ -137,7 +150,7 @@ export async function GET(request: Request) {
           tests: readSurveyTests(testRuns, today),
           today,
           marker: CHART_MARKER,
-          survey2,
+          survey2: leftOut,
         }),
         token,
       })
@@ -148,8 +161,9 @@ export async function GET(request: Request) {
       if (isOutOfTime()) throw new Error("out of time, left for tomorrow");
       const payload = buildDropoffWeeklyPayload(
         shown,
-        shownTallies.map(allTrafficEnds),
-        shortDate(today)
+        picture.map(allTrafficEnds),
+        shortDate(today),
+        pictureArm
       );
       const { d, s } = await signImagePayload(payload);
       const url = new URL("/api/admin/digest-image/dropout-weekly", base);

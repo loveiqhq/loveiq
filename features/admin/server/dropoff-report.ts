@@ -19,6 +19,8 @@ import {
   askedQuestions,
   DROPOFF_FLOOR,
   shortDate,
+  SURVEY_2_WEEK,
+  weekArm,
   type DropoffWeek,
   type QuestionEnds,
 } from "@features/admin/server/dropoff-weekly";
@@ -33,6 +35,8 @@ import {
 import {
   assignQuestionOrderArm,
   QUESTION_ORDER_TEST_END,
+  SURVEY_2_ARM,
+  SURVEY_2_TEST_END,
 } from "@shared/experiments/questionOrderArm";
 import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 import { surveyQuestions } from "@/data/survey-data";
@@ -214,7 +218,7 @@ export interface DropoffRow {
   week: string;
   /** Days of that week counted: 7, or fewer for the week in progress (through yesterday). */
   days: number;
-  /** The question's number in today's order. */
+  /** The question's number in the order of the survey its week counts (weekArm). */
   n: number;
   qId: string;
   /** "61 · What is your email?": numbered, so Notion sorts the questions in survey order. */
@@ -271,26 +275,30 @@ export function isWorseThanUsual(left: number, reached: number, usual: number | 
 }
 
 /**
- * Every row the page shows: one per question asked today, per slice, where at least one
- * person in that slice reached it, for the weeks from `showFrom` on. The weeks before it
- * only feed the usual level, so a week's usual does not change as the window moves on
- * (otherwise every Monday would rewrite four weeks of rows). `today` is the Berlin day
- * the numbers run up to (exclusive).
+ * Every row the page shows: one per question of the survey a week counts (weekArm: the classic
+ * survey's `tallies`, then `survey2`'s from the week Survey 2.0 became everyone's), per slice,
+ * where at least one person in that slice reached it, for the weeks from `showFrom` on. The weeks
+ * before it only feed the usual level, read from the same survey's weeks, so a week's usual does
+ * not change as the window moves on (otherwise every Monday would rewrite four weeks of rows).
+ * `today` is the Berlin day the numbers run up to (exclusive).
  */
 export function buildDropoffRows(
   weeks: DropoffWeek[],
   tallies: Array<Map<Segment, Tally>>,
   today: string,
-  showFrom = 0
+  showFrom = 0,
+  survey2: Array<Map<Segment, Tally>> = []
 ): DropoffRow[] {
-  const questions = askedQuestions(60);
   const rows: DropoffRow[] = [];
   weeks.forEach((week, i) => {
     if (i < showFrom) return;
     const monday = reportingDay(week.since);
     const days = week.partial ? daysBetween(monday, today) : 7;
-    const before = tallies.slice(Math.max(0, i - 4), i);
-    const tally = tallies.at(i) ?? new Map<Segment, Tally>();
+    const arm = weekArm(monday);
+    const series = arm === SURVEY_2_ARM ? survey2 : tallies;
+    const questions = askedQuestions(60, arm);
+    const before = series.slice(Math.max(0, i - 4), i);
+    const tally = series.at(i) ?? new Map<Segment, Tally>();
     for (const segment of SEGMENTS) {
       const t = tally.get(segment);
       if (!t) continue;
@@ -523,7 +531,10 @@ export function buildHeadline(input: {
   tests: TestReadout[];
   today: string;
   marker: string;
-  /** Survey 2.0's people in the weeks shown, left out of every row (its own order and words). */
+  /**
+   * The people left out of the weeks shown for having the other version: Survey 2.0's before the
+   * week it became everyone's survey (its own order and words), the classic survey's from it.
+   */
   survey2?: number;
 }): Span[][] {
   const lines: Span[][] = [];
@@ -627,7 +638,19 @@ export function buildHeadline(input: {
       },
     ]);
   }
-  if (input.survey2) {
+  if (input.weeks.some((w) => weekArm(reportingDay(w.since)) === SURVEY_2_ARM)) {
+    const ended = reportingDay(new Date(SURVEY_2_TEST_END));
+    lines.push([
+      { text: `Survey 2.0 from the week of ${shortDate(SURVEY_2_WEEK)}: `, bold: true },
+      {
+        text:
+          `everyone has got it since ${shortDate(ended)} ${ended.slice(0, 4)}. From that week the table counts Survey 2.0, in its own order and words, and before it the classic survey; the picture shows Survey 2.0's questions in every week.` +
+          (input.survey2
+            ? ` Left out of the table: ${input.survey2} people who had the other version in their week.`
+            : ""),
+      },
+    ]);
+  } else if (input.survey2) {
     lines.push([
       { text: "Survey 2.0 is left out of this page: ", bold: true },
       {

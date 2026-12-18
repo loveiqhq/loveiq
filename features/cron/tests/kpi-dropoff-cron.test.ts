@@ -46,7 +46,15 @@ vi.mock("@features/brain/server/act/notion", () => ({
 
 import { CHART_MARKER, GET } from "@/app/api/cron/kpi-dropoff/route";
 import { DROPOFF_DATA_DATABASE_ID, type SyncPlan } from "@features/admin/server/dropoff-notion";
-import { DROPOFF_KPI_PAGE_ID } from "@features/admin/server/dropoff-weekly";
+import {
+  addDays,
+  askedQuestions,
+  DROPOFF_KPI_PAGE_ID,
+  SURVEY_2_WEEK,
+  type DropoffWeeklyPayload,
+} from "@features/admin/server/dropoff-weekly";
+import { SURVEY_2_ARM } from "@shared/experiments/questionOrderArm";
+import { verifyImagePayload } from "@shared/url/signed-image-url";
 
 const call = (auth = "Bearer s") =>
   GET(new Request("https://loveiq.org/api/cron/kpi-dropoff", { headers: { authorization: auth } }));
@@ -58,6 +66,14 @@ const someone = {
   leftAt: "00000",
   source: "google_ads" as const,
   device: null,
+};
+
+/** Begun after Survey 2.0's switch-on, in its order: nobody was asked it before. */
+const inSurvey2 = {
+  ...someone,
+  startedAt: Date.parse("2026-11-28T18:00:00Z"),
+  reached: ["10003", "11003"],
+  leftAt: "11003",
 };
 
 describe("GET /api/cron/kpi-dropoff", () => {
@@ -164,16 +180,9 @@ describe("GET /api/cron/kpi-dropoff", () => {
   });
 
   it("keeps Survey 2.0's runs out of the classic rows, and says so", async () => {
-    // Begun after Survey 2.0's switch-on: nobody was asked it before.
-    const survey2 = {
-      ...someone,
-      startedAt: Date.parse("2026-11-28T18:00:00Z"),
-      reached: ["10003", "11003"],
-      leftAt: "11003",
-    };
     mockRuns.mockResolvedValue([
       ...Array.from({ length: 30 }, () => someone),
-      ...Array.from({ length: 10 }, () => survey2),
+      ...Array.from({ length: 10 }, () => inSurvey2),
     ]);
     expect((await call()).status).toBe(200);
     const [, plan] = mockApply.mock.calls[0] as [string, SyncPlan];
@@ -190,6 +199,46 @@ describe("GET /api/cron/kpi-dropoff", () => {
     ).toContain("Survey 2.0 is left out of this page: 30 people in these weeks.");
   });
 
+  it("counts Survey 2.0 from the week it became everyone's survey, the classic survey before", async () => {
+    vi.setSystemTime(new Date(`${addDays(SURVEY_2_WEEK, 8)}T08:30:00Z`)); // the Tuesday after
+    mockRuns.mockResolvedValue([
+      ...Array.from({ length: 30 }, () => someone),
+      ...Array.from({ length: 10 }, () => inSurvey2),
+    ]);
+    expect((await call()).status).toBe(200);
+    const [, plan] = mockApply.mock.calls[0] as [string, SyncPlan];
+    const row = (week: string, qId: string) =>
+      plan.create.find((r) => r.week === week && r.qId === qId && r.segment === "All traffic");
+    const before = addDays(SURVEY_2_WEEK, -7);
+    expect(row(before, "00001")?.reached).toBe(30);
+    expect(row(before, "10003")).toBeUndefined();
+    expect(row(SURVEY_2_WEEK, "10003")).toMatchObject({ n: 1, reached: 10 });
+    expect(row(SURVEY_2_WEEK, "00001")).toBeUndefined();
+
+    // The picture: Survey 2.0's questions, in its own order and words.
+    const chartUrl = new URL(String(mockPng.mock.calls[0]![0]));
+    const payload = await verifyImagePayload<DropoffWeeklyPayload>(
+      chartUrl.searchParams.get("d")!,
+      chartUrl.searchParams.get("s")!
+    );
+    expect(payload?.rows.map((r) => r.q)).toEqual(
+      askedQuestions(46, SURVEY_2_ARM).map((q) => q.name)
+    );
+
+    // Shown: seven weeks of the classic survey, then Survey 2.0's own week and its week in
+    // progress. The mock gives every week the same 40, so each leaves out the other version's:
+    // 7 x 10 of Survey 2.0's and 2 x 30 of the classic survey's.
+    const text = (mockCallout.mock.calls[0]![1] as { lines: Array<Array<{ text: string }>> }).lines
+      .flat()
+      .map((s) => s.text)
+      .join("");
+    expect(text).toContain(`Survey 2.0 from the week of `);
+    expect(text).toContain(
+      "Left out of the table: 130 people who had the other version in their week."
+    );
+    expect(text).not.toContain("Survey 2.0 is left out of this page");
+  });
+
   it("writes nothing without its own Notion connection", async () => {
     delete process.env.NOTION_KPI_TOKEN;
     expect((await call()).status).toBe(500);
@@ -201,6 +250,11 @@ describe("GET /api/cron/kpi-dropoff", () => {
 
   it("reads four weeks before the eight it shows, and writes only the eight", async () => {
     vi.setSystemTime(new Date("2026-12-21T08:30:00Z")); // a Monday: thirteen complete weeks
+    // Survey 2.0's runs too: the week it became everyone's survey (14 Dec) counts only them.
+    mockRuns.mockResolvedValue([
+      ...Array.from({ length: 30 }, () => someone),
+      ...Array.from({ length: 10 }, () => inSurvey2),
+    ]);
     expect((await call()).status).toBe(200);
     // Twelve complete weeks and the tests' window; 21 Sep is too old even for the usual.
     expect(mockRuns).toHaveBeenCalledTimes(13);

@@ -14,19 +14,19 @@ export function survey2CsvTables(t: Survey2Readout): Array<{ name: string; table
 }
 
 /**
- * The Survey 2.0 test (registry #14; features/admin/server/ap/survey2-test.ts): per half, the runs
- * that answered question 1 and how many finished, Survey 2.0 against today's survey, then what it
- * is read beside. The test's row in the question order pills links here, as Traffic's Experiments
- * section does.
+ * The Survey 2.0 test (registry #14; features/admin/server/ap/survey2-test.ts), ended on 17 Dec 2026
+ * for Survey 2.0: per half, the runs that answered question 1 and how many finished, Survey 2.0
+ * against the classic survey, then what it is read beside. The test's row in the question order
+ * pills links here, as Traffic's Experiments section does.
  */
 export default function Survey2Test({ t }: { t: Survey2Readout }) {
   return (
     <Card id="survey2-test" labelledBy="h-survey2-test">
       <SectionHead
         id="h-survey2-test"
-        eyebrow={t.since}
+        eyebrow={t.status}
         title="Survey 2.0 test"
-        description="Half of the new survey runs get Survey 2.0, half today's survey. It's decided by the share of runs that answered question 1 and went on to finish. Each run counts in the version it was asked, read from its questions, not in the half its session was dealt. Read from the switch-on to the range's last day, whatever the range's first, without the team or anyone who paid before the survey."
+        description="From 28 Nov 2026 until the test ended, half of the new survey runs got Survey 2.0 and half the classic survey; since then every new run gets Survey 2.0. It was decided by the share of runs that answered question 1 and went on to finish. Each run counts in the version it was asked, read from its questions, not in the half its session was dealt. Read from the switch-on to the test's end, or to the range's last day when that is earlier, whatever the range's first, without the team or anyone who paid before the survey."
       />
       {t.readoutWhy ? (
         <p className="m-0 text-sm leading-relaxed text-ap-muted">{t.readoutWhy}</p>
@@ -42,7 +42,7 @@ export default function Survey2Test({ t }: { t: Survey2Readout }) {
         id="h-survey2-beside"
         level={3}
         title="Read beside it"
-        description="Per half, the surveys finished from runs begun since the switch-on, to the range's last day: their opt-in rate, median time and expert-talk requests, then what they paid for the pre-unlock in each half of the price tests that ran meanwhile."
+        description="Per half, the surveys finished from runs begun during the test, to its end or the range's last day: their opt-in rate, median time and expert-talk requests, then what they paid for the pre-unlock in each half of the price tests that ran meanwhile."
       />
       {t.guardsWhy ? (
         <p className="m-0 text-sm leading-relaxed text-ap-muted">{t.guardsWhy}</p>

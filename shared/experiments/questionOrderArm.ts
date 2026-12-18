@@ -1,7 +1,7 @@
 /**
  * C13 — the first five questions. A 50/50 test of the survey's OPENING ORDER, from
- * 6 Oct 2026 to QUESTION_ORDER_TEST_END. Since then every new survey run is asked the
- * new order (QUESTION_ORDER_WINNER). What follows describes the test while it ran, which is
+ * 6 Oct 2026 to QUESTION_ORDER_TEST_END. Since then every new run of the classic survey is asked
+ * the new order (QUESTION_ORDER_WINNER). What follows describes the test while it ran, which is
  * how its readouts still recompute each run's arm.
  *
  * The teardown's case: the current opening spends slots 3-7 on questions that
@@ -53,10 +53,10 @@ import { sessionArmHash } from "@shared/experiments/sessionHash";
 
 /**
  * The order a run is asked. `control` and `variant` are C13's two (the old order, and the test's,
- * everyone's since it ended). `survey2` is Mark's Survey 2.0 (Survey Review, 19 Nov 2026): its own
- * screens, wording, closing questions and details page (features/survey/survey2/). Half of the
- * runs that start while the `survey_2` switch is on get it (the Survey 2.0 test,
- * survey2TestOrder), and a run keeps whichever order it began in.
+ * the classic survey's since it ended). `survey2` is Mark's Survey 2.0 (Survey Review, 19 Nov
+ * 2026): its own screens, wording, closing questions and details page (features/survey/survey2/).
+ * Every run that starts while the `survey_2` switch is on gets it (freshQuestionOrderArm), and a run
+ * keeps whichever order it began in.
  */
 export type QuestionOrderArm = "control" | "variant" | "survey2";
 
@@ -67,9 +67,9 @@ export type ClassicOrderArm = Exclude<QuestionOrderArm, "survey2">;
 export const SURVEY_2_ARM = "survey2" satisfies QuestionOrderArm;
 
 /**
- * The questions only Survey 2.0 asks: its three closing questions and the expert question after
- * them (17004, Mark, 24 Nov), which every 2.0 run answers (they are required), so a submitted run
- * that holds one was a 2.0 run (questionOrderArmOfSubmission).
+ * The questions only Survey 2.0 asks: its three closing questions, which every 2.0 run answers
+ * (they are required), and the expert question after them (17004, Mark, 24 Nov; retired in December
+ * 2026), so a submitted run that holds one was a 2.0 run (questionOrderArmOfSubmission).
  */
 export const SURVEY_2_ONLY_QIDS = ["17001", "17002", "17003", "17004"] as const;
 
@@ -86,7 +86,7 @@ export const QUESTION_ORDER_ARM_KEY = "question_order_arm";
  */
 export const QUESTION_ORDER_TEST_END = "2026-11-21T11:43:00Z";
 
-/** The order every new survey run is asked since the test ended. */
+/** The order every new run of the classic survey is asked since the test ended. */
 export const QUESTION_ORDER_WINNER = "variant" satisfies ClassicOrderArm;
 
 export function isQuestionOrderArm(value: unknown): value is QuestionOrderArm {
@@ -159,53 +159,30 @@ export function isSurvey2Run(answeredQIds: readonly string[]): boolean {
 }
 
 /**
- * The Survey 2.0 test (Mark, sync of 25 Nov 2026): a new test stacked on the question order test.
- * Its control is that test's winner, the new order (QUESTION_ORDER_WINNER), and its variant is
- * Survey 2.0. While the `survey_2` switch is on, a fresh run is dealt a half by its session id,
- * so a reload keeps it; the seed carries the test's own name, so its halves don't line up with
- * C13's. No session id (storage blocked) is the control, as it was in C13. With the switch off
- * nobody is dealt a half: every fresh run is asked the new order.
- */
-export type Survey2TestArm = "control" | "variant";
-
-/**
- * The Survey 2.0 test's start: the `survey_2` switch went on in production at 18:01:45 Berlin on
- * 28 Nov 2026 (registry #14). Its readouts count the runs begun from here: before it every new run
- * was asked the new order, in no test. Moved only with the switch itself.
+ * The Survey 2.0 test (registry #14, Mark, sync of 25 Nov 2026), stacked on the question order test:
+ * its control was that test's winner, the new order (QUESTION_ORDER_WINNER), and its variant Survey
+ * 2.0, dealt 50/50 by the session id. It began when the `survey_2` switch went on in production, at
+ * 18:01:45 Berlin on 28 Nov 2026: before it every new run was asked the new order, in no test.
  */
 export const SURVEY_2_TEST_START = "2026-11-28T17:01:45Z";
 
-/** The half of the Survey 2.0 test this session draws. Pure and deterministic, like C13's. */
-export function assignSurvey2TestArm(sessionId: string | null | undefined): Survey2TestArm {
-  if (!sessionId?.trim()) return "control";
-  return sessionArmHash(`survey-2-test:${sessionId}`) % 2 === 0 ? "control" : "variant";
-}
-
-/** The order the Survey 2.0 test asks a fresh run: Survey 2.0 for its variant, the new order else. */
-export function survey2TestOrder(sessionId: string | null | undefined): QuestionOrderArm {
-  return assignSurvey2TestArm(sessionId) === "variant" ? SURVEY_2_ARM : QUESTION_ORDER_WINNER;
-}
+/**
+ * The Survey 2.0 test's end. Mark and Fatih called it on 17 Dec 2026 for Survey 2.0. Set just before
+ * the release merges, never after the moment it goes live: every run begun from here on is asked
+ * Survey 2.0, so it is outside every readout of the test.
+ */
+export const SURVEY_2_TEST_END = "2026-12-18T10:00:00Z";
 
 /**
- * What a visit to /survey does with Survey 2.0 (features/survey/server/survey2Switch.ts): `off`
- * (today's survey), `test` (the `survey_2` switch is on: the Survey 2.0 test deals the run a
- * half) or `forced` (a `?order=survey2` preview, where previews are allowed: always 2.0).
+ * The order a fresh run is asked: Survey 2.0 while the `survey_2` switch is on
+ * (features/survey/server/survey2Switch.ts), the classic survey otherwise. A buyer who paid before
+ * the survey (pay to start, retired 27 Nov 2026) keeps the classic survey: the caller passes false
+ * for them. The survey page (its consent, and its guide unless survey_guide_all shows the guide to
+ * every run) and the questions (useSurveyState) both read it, so the consent and the questions
+ * always agree.
  */
-export type Survey2Visit = "off" | "test" | "forced";
-
-/**
- * The order a fresh run is asked: Survey 2.0 on a preview that asks for it, its half of the
- * Survey 2.0 test while that test runs, the new order otherwise. A buyer who paid before the
- * survey is in no survey test: the caller passes `off` for them. The survey page (its consent,
- * and its guide unless survey_guide_all shows the guide to every run) and the questions
- * (useSurveyState) both read it, so the consent and the questions always agree.
- */
-export function freshQuestionOrderArm(
-  visit: Survey2Visit,
-  sessionId: string | null | undefined
-): QuestionOrderArm {
-  if (visit === "forced") return SURVEY_2_ARM;
-  return visit === "test" ? survey2TestOrder(sessionId) : QUESTION_ORDER_WINNER;
+export function freshQuestionOrderArm(survey2: boolean): QuestionOrderArm {
+  return survey2 ? SURVEY_2_ARM : QUESTION_ORDER_WINNER;
 }
 
 /**
@@ -224,15 +201,11 @@ export function freshQuestionOrderArm(
  * once per run.
  *
  * A FRESH RUN (no arm recorded, and nothing answered or only the landing card's question) IS
- * ASKED THE WINNER. While the test ran it was bucketed by its session id; since the end every
- * new run gets the new order, whatever its id. A draft that recorded an arm during the test
- * keeps it, even with nothing answered, for the same reason a draft from before C13 does.
- *
- * `freshArm` is what a fresh run gets: its half of the Survey 2.0 test while the `survey_2`
- * switch is on (freshQuestionOrderArm; features/survey/server/survey2Switch.ts), the winner
- * otherwise. Only a fresh run reads it: a
- * draft in a classic order keeps that order when the switch comes on, and a 2.0 draft keeps 2.0
- * when it goes off.
+ * ASKED `freshArm`: Survey 2.0 while the `survey_2` switch is on, C13's winner otherwise
+ * (freshQuestionOrderArm; features/survey/server/survey2Switch.ts), whatever its session id. A
+ * draft that recorded an arm during a test keeps it, even with nothing answered, for the same
+ * reason a draft from before C13 does: a draft in a classic order keeps that order when the switch
+ * comes on, and a 2.0 draft keeps 2.0 when it goes off.
  */
 export function resolveDraftQuestionOrderArm(
   draft: DraftOrder,

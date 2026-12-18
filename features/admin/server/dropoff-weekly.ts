@@ -19,6 +19,7 @@ import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
 import {
   QUESTION_ORDER_WINNER,
   SURVEY_2_ARM,
+  SURVEY_2_TEST_END,
   type QuestionOrderArm,
 } from "@shared/experiments/questionOrderArm";
 import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
@@ -52,7 +53,20 @@ export interface DropoffWeek {
   partial: boolean;
 }
 
-/** `YYYY-MM-DD` plus n days, on the calendar (no time zone involved). */
+/** The Monday of a `YYYY-MM-DD` day's week, on the calendar. */
+const mondayOf = (day: string) =>
+  addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+
+/**
+ * The Monday of the week Survey 2.0 became everyone's survey (its test ended, Survey 2.0 the
+ * winner): from that week the pages count Survey 2.0, in its own order and words, and before it
+ * the classic survey. A week's people who had the other version are left out of it.
+ */
+export const SURVEY_2_WEEK = mondayOf(reportingDay(new Date(SURVEY_2_TEST_END)));
+
+/** The survey a week counts, by its Monday: Survey 2.0 from SURVEY_2_WEEK, the classic before. */
+export const weekArm = (monday: string): QuestionOrderArm =>
+  monday >= SURVEY_2_WEEK ? SURVEY_2_ARM : QUESTION_ORDER_WINNER;
 
 /**
  * Up to `completeWeeks` (eight) complete Monday-to-Sunday weeks (Berlin days) from
@@ -66,8 +80,7 @@ export function dropoffWeeks(
   firstMonday = FIRST_TRACKED_MONDAY
 ): DropoffWeek[] {
   const today = reportingDay(now);
-  const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
-  const thisMonday = addDays(today, -weekday);
+  const thisMonday = mondayOf(today);
   const weeks: DropoffWeek[] = [];
   for (let i = completeWeeks; i >= 1; i--) {
     const monday = addDays(thisMonday, -7 * i);
@@ -79,7 +92,7 @@ export function dropoffWeeks(
       partial: false,
     });
   }
-  if (weekday > 0 && thisMonday >= firstMonday) {
+  if (today > thisMonday && thisMonday >= firstMonday) {
     weeks.push({
       label: shortDate(thisMonday),
       since: reportingDayStart(thisMonday),
@@ -94,9 +107,10 @@ export function dropoffWeeks(
 export type QuestionEnds = Map<string, { sessions: number; quits: number }>;
 
 /**
- * The questions people are asked today, in the order they are asked (the new order, which
- * every run gets since the question-order test ended), numbered the way the survey counts
- * them. Hidden questions are still defined but no longer asked, so they are left out.
+ * The questions a survey asks, in the order it asks them, numbered the way the survey counts
+ * them: by default the classic survey's (the new order, which every classic run gets since the
+ * question-order test ended). Hidden questions are still defined but no longer asked, so they are
+ * left out.
  *
  * Survey 2.0's screens (`arm` "survey2") are named as 2.0 asks them: Mark's simpler wording, and
  * its own screens (the 16016 areas, the details page), which the survey's data doesn't hold.
@@ -124,23 +138,27 @@ export interface DropoffWeeklyPayload {
   weeks: string[];
   /** Whether the last column is the week in progress. */
   partialLast: boolean;
-  /** n = the question's number in today's order (the new one, C13's); r = % per week, null under the floor. */
+  /** n = the question's number in the survey's order; r = % per week, null under the floor. */
   rows: Array<{ n: number; q: string; r: Array<number | null> }>;
   floor: number;
   updated: string;
 }
 
-/** One row per question asked today, in today's order (`askedQuestions`). */
+/**
+ * One row per question a survey asks, in its order (`askedQuestions`): the classic survey's by
+ * default, Survey 2.0's for `SURVEY_2_ARM`. `ends` must be that survey's runs, per week.
+ */
 export function buildDropoffWeeklyPayload(
   weeks: DropoffWeek[],
   ends: QuestionEnds[],
-  updated: string
+  updated: string,
+  arm: QuestionOrderArm = QUESTION_ORDER_WINNER
 ): DropoffWeeklyPayload {
   return {
     kind: "dropout-weekly",
     weeks: weeks.map((w) => w.label),
     partialLast: weeks.at(-1)?.partial ?? false,
-    rows: askedQuestions(46).map((q) => ({
+    rows: askedQuestions(46, arm).map((q) => ({
       n: q.n,
       q: q.name,
       r: ends.map((week) => {

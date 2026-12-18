@@ -11,7 +11,7 @@ import {
   type SetStateAction,
 } from "react";
 
-import { type Grain } from "@features/admin/server/ap/filters";
+import { rangeLabel, type Grain } from "@features/admin/server/ap/filters";
 import { EMPTY, fmt, lowerFirst, tenths } from "@features/admin/server/ap/format";
 import type {
   AdSeenRow,
@@ -33,11 +33,11 @@ import {
 } from "@features/admin/server/ap/traffic-math";
 import { useAdminFetch } from "@features/admin/ui/hooks/useAdminFetch";
 import { GATE_PICKER_COUNT_FROM_AT } from "@shared/experiments/gatePriceArm";
-import { SURVEY_2_TEST_START } from "@shared/experiments/questionOrderArm";
 import { reportingDay } from "@shared/time/reporting-day";
 
 import ApFilterBar from "./ApFilterBar";
 import { ASSESSMENT_A } from "./nav";
+import { SURVEY_2_DAY, SURVEY_2_LAST_DAY } from "./surveyOrders";
 import { exportTables } from "./csv";
 import { Info } from "./field-info";
 import { bucketTitles, IndexHover, periodTitle, PointHover, ROW_HOVER, type TipRow } from "./hover";
@@ -102,8 +102,6 @@ import {
 } from "./traffic-view";
 import { useApFilters } from "./useApFilters";
 
-/** The Berlin day the Survey 2.0 test went on: a range ending earlier has no readout to link to. */
-const SURVEY_2_DAY = reportingDay(new Date(SURVEY_2_TEST_START));
 /** The Berlin day the picker test's readout counts from (#1015), as the Payment page reads it. */
 const PICKER_DAY = reportingDay(new Date(GATE_PICKER_COUNT_FROM_AT));
 
@@ -160,11 +158,11 @@ export default function ApTraffic() {
   const a = useMemo(() => assumptionsOf(inputs), [inputs]);
   const [bd, setBd] = useState<BreakdownKey>("channel");
   const tiles = data ? trafficTiles(data.tiles, a) : [];
-  // The Survey 2.0 test's readout lives on the Survey page, beside its question funnel, for a
-  // range that reaches its switch-on day.
+  // The ended Survey 2.0 test's readout lives on the Survey page, under its question funnel, for
+  // a range that reaches its days.
   const range = new URLSearchParams(params).toString();
   const survey2Href =
-    data && data.range.to >= SURVEY_2_DAY
+    data && data.range.to >= SURVEY_2_DAY && data.range.from <= SURVEY_2_LAST_DAY
       ? `${ASSESSMENT_A}/survey${range ? `?${range}` : ""}#survey2-test`
       : null;
   // The Choose your price picker test's readout (#1015) is on the Payment page.
@@ -2030,7 +2028,7 @@ function Experiments({
   pickerHref,
 }: {
   experiments: TrafficPayload["experiments"];
-  /** The Survey 2.0 test's readout (registry #14), on the Survey page; null before it began. */
+  /** The ended Survey 2.0 test's readout (registry #14), on the Survey page; null outside its days. */
   survey2Href: string | null;
   /** The picker test's readout (registry #1015), on the Payment page; null before it counts. */
   pickerHref: string | null;
@@ -2117,14 +2115,15 @@ function Experiments({
       <Note>{experiments.note}</Note>
       {survey2Href && (
         <p className="m-0 text-[13px] leading-relaxed text-ap-body">
-          The Survey 2.0 test (#14) is read on the{" "}
+          The Survey 2.0 test (#14, ended {rangeLabel(SURVEY_2_LAST_DAY, SURVEY_2_LAST_DAY)}) is
+          read on the{" "}
           <a
             href={survey2Href}
             className="font-semibold text-ap-violet underline-offset-2 hover:underline"
           >
             Survey page
           </a>
-          , beside its question funnel: its halves are told apart by the questions each run was
+          , under its question funnel: its halves are told apart by the questions each run was
           asked.
         </p>
       )}

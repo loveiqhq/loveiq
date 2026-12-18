@@ -13,8 +13,11 @@ import { reportingDateTime, reportingDay } from "@shared/time/reporting-day";
 
 import { rangeLabel } from "./filters";
 
-/** The registry tests AP's pages read as running: the landing page (#12), Survey 2.0, the picker. */
-export const RUNNING_TESTS: readonly number[] = [12, 14, 1015];
+/**
+ * The registry tests AP's pages read as running: the landing page (#12) and the picker (#1015).
+ * The Survey 2.0 test (#14) ended on 17 Dec 2026, Survey 2.0 the winner.
+ */
+export const RUNNING_TESTS: readonly number[] = [12, 1015];
 
 /** Each switch whose state AP's pages assume: its key, on or off, and its name for the team. */
 export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: string]> = [
@@ -23,7 +26,7 @@ export const SWITCHES: ReadonlyArray<readonly [key: string, on: boolean, name: s
   ["report_gate_archetype_reveal", false, "Mark's Core Archetype €1.99 page (#11)"],
   ["report_gate_choose_price", true, "Choose your price"],
   ["report_initial_unlock_gate", true, "the pre-unlock page"],
-  ["survey_2", true, "Survey 2.0 (#14)"],
+  ["survey_2", true, "Survey 2.0"],
   ["survey_guide_all", true, "the short guide for every survey run"],
   ["guide_paywall", true, "the body confidence guide's sale"],
   ["initial_unlock_gift_email", true, "the gift email (E07)"],
