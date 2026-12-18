@@ -212,6 +212,40 @@ export interface StoredResponse {
   ai: StoredAi | null;
 }
 
+/** What a reader can ask for on the report's last pages (libido_blueprint_request.kind). */
+export const REQUEST_KINDS = [
+  "retake_reminder",
+  "stress_guide",
+  "therapist",
+  "novelty_guide",
+] as const;
+export type RequestKind = (typeof REQUEST_KINDS)[number];
+
+/**
+ * A reader's reminder or notify-me request, one row per report and kind. Turning it off stamps
+ * cancelled_at and leaves the day and price as they were.
+ */
+export async function saveRequest(
+  responseId: string,
+  kind: RequestKind,
+  on: boolean,
+  extra: { remindOn: string | null; price: string | null }
+): Promise<void> {
+  const now = new Date().toISOString();
+  const row = on
+    ? { remind_on: extra.remindOn, price: extra.price, cancelled_at: null }
+    : { cancelled_at: now };
+  const res = await supabaseFetch(
+    "/rest/v1/libido_blueprint_request?on_conflict=response_id,kind",
+    {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ response_id: responseId, kind, ...row, updated_at: now }),
+    }
+  );
+  if (!res.ok) throw new Error(`libido_blueprint_request write failed: ${res.status}`);
+}
+
 /** Stores a report's paragraphs, only while the report is unlocked (none are written before). */
 export async function saveReasonParagraphs(responseId: string, ai: StoredAi): Promise<void> {
   const res = await supabaseFetch(

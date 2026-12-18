@@ -103,6 +103,8 @@ describe("Your next step (14)", () => {
 
     await user.click(screen.getByRole("button", { name: "buy for €2" }));
     expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "NP", price: "€2" });
+    // The Novelty and Play guide isn't written yet: the card says so instead of going quiet.
+    expect(screen.getByRole("status")).toHaveTextContent("This guide is still being written.");
 
     // Their own amount: a field, and the button waits for a sum.
     await user.click(screen.getByRole("radio", { name: "own" }));
@@ -113,7 +115,7 @@ describe("Your next step (14)", () => {
     expect(onAction).toHaveBeenLastCalledWith({ kind: "guide", guide: "NP", price: "€4,50" });
   });
 
-  it("Lena: the therapist and the stress guide wait for a backend, through onAction", async () => {
+  it("Lena: the therapist and the stress guide, through onAction", async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     const p = payloadOf("Lena", {

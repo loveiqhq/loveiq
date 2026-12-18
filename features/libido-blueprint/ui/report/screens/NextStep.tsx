@@ -2,17 +2,22 @@ import { useId, useState, type FC, type ReactNode } from "react";
 
 import { IconTile } from "@features/survey/ui/sheets/parts";
 
+import { nextStepAction } from "../actions";
 import { Md } from "../Md";
 import { s, type ScreenProps } from "../types";
 import { nextStepCards, type CardIds, type NextStepCard } from "./nextStepCards";
 
-/** What a card's button asks for. None has a backend yet: the page passes `onAction` once one does. */
+/** What a card's button asks for (ui/report/actions.ts does it unless a test passes `onAction`). */
 export type NextStepAction =
   | { kind: "guide"; guide: "BC" | "NP"; price: string }
   | { kind: "soon"; key: "A" | "B"; on: boolean }
   | { kind: "explore" };
 
 type Text = (id?: string) => string;
+
+/** Our words, not the Text Library's: the library has no row for a guide that isn't ready. */
+const GUIDE_NOT_READY =
+  "Thanks. This guide is still being written. We’ll email you the day it’s ready.";
 type Act = (a: NextStepAction) => void;
 
 const CARD =
@@ -103,6 +108,7 @@ const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = (
     )
   );
   const [own, setOwn] = useState("");
+  const [asked, setAsked] = useState(false);
   const chosen = prices[pick];
   const price = chosen?.price ?? (own ? `${currency}${own}` : "");
   return (
@@ -171,11 +177,20 @@ const GuideCard: FC<{ guide: "BC" | "NP"; ids: CardIds; t: Text; act: Act }> = (
           <button
             type="button"
             disabled={!chosen?.price && !OWN_AMOUNT.test(own)}
-            onClick={() => act({ kind: "guide", guide, price })}
+            onClick={() => {
+              act({ kind: "guide", guide, price });
+              setAsked(true);
+            }}
             className={`${BUTTON} mt-3`}
           >
             {t(ids.button).replace("{price}", price).trim()}
           </button>
+          {/* The Novelty and Play guide isn't written yet: the press is kept (with the price) instead. */}
+          {asked && guide === "NP" && (
+            <p role="status" className="mt-2 text-center text-[13px] leading-[19px] text-[#3f3a4d]">
+              {GUIDE_NOT_READY}
+            </p>
+          )}
           <p className="mt-2 text-center text-[12px] leading-[17px] text-[#6b6678]">
             {t(ids.foot)}
           </p>
@@ -366,7 +381,7 @@ const Card: FC<{ card: NextStepCard; t: Text; act: Act }> = ({ card, t, act }) =
  * stress guide opens, exploring the other tests): each calls `onAction`, a no-op until the page
  * passes one.
  */
-const NextStep: FC<ScreenProps & { onAction?: Act }> = ({ payload, onAction = () => {} }) => {
+const NextStep: FC<ScreenProps & { onAction?: Act }> = ({ payload, onAction = nextStepAction }) => {
   const t: Text = (id) => (id ? s(payload, id) : "");
   const cards = nextStepCards(payload.report.shown, payload.report.fired, payload.hasPartner);
   return (
