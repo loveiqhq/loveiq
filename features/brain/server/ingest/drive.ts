@@ -283,10 +283,24 @@ const PLAIN_MIMES = new Set([
   "text/csv",
   "application/json",
   "text/html",
+  // Code the team hands over as files (17 Dec 2026: Sanjin's reference engine for the Libido
+  // Blueprint, engine.py and gen.py, was on Drive and invisible to the brain).
+  "text/x-python",
+  "text/javascript",
+  "application/javascript",
 ]);
 
+/**
+ * ZIP ARCHIVES, read for the text files inside (`zipText`).
+ *
+ * Handover packages arrive zipped: the Libido Blueprint's "Engine · Final" (the reference
+ * engine, its test profiles and every expected report as JSON) sat in the shared final folder
+ * next to four indexed documents, and nothing in it could be found (17 Dec 2026).
+ */
+const ZIP_MIMES = new Set(["application/zip", "application/x-zip-compressed"]);
+
 /** Everything the listing asks for, as a Drive `q` fragment. */
-const WANTED_MIMES = [DOC_MIME, SHEET_MIME, DOCX_MIME, PDF_MIME, ...PLAIN_MIMES];
+const WANTED_MIMES = [DOC_MIME, SHEET_MIME, DOCX_MIME, PDF_MIME, ...PLAIN_MIMES, ...ZIP_MIMES];
 
 /**
  * Google Meet does not always put the note IN the meeting folder — for meetings
@@ -878,7 +892,117 @@ async function docText(token: string, fileId: string, mimeType?: string): Promis
     const out = await mammoth.extractRawText({ buffer: buf });
     return clean(out.value);
   }
+
+  if (mimeType && ZIP_MIMES.has(mimeType)) return zipText(new Uint8Array(await res.arrayBuffer()));
   return clean(await res.text());
+}
+
+/** Files inside a zip worth reading: code, data and notes. Everything else (images, binaries, SQL dumps) is skipped. */
+const ZIP_TEXT_NAME = /\.(py|json|md|txt|csv|tsv|html?|js|mjs|ya?ml)$/i;
+/** Never read from an archive: hidden files, macOS metadata, and anything named like a secret. */
+const ZIP_SKIP_NAME = /(^|\/)(\.|__MACOSX\/)|secret|credential|token|password|\.env/i;
+/** Content that is a key, whatever the file is called: such a file is left out whole. */
+const SECRET_IN_TEXT =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bxox[abposr]-[0-9A-Za-z-]{10,}|\b(sk|rk)_(live|test)_[0-9A-Za-z]{16,}|\bsk-ant-[0-9A-Za-z_-]{20,}|"type"\s*:\s*"service_account"/;
+/** A zip bigger than this is not a handover package; it is not downloaded into memory twice over. */
+const ZIP_MAX_BYTES = 20 * 1024 * 1024;
+/** At most this many files are read from one archive, none past 2 MB unpacked, 8 MB in all. */
+const ZIP_MAX_FILES = 400;
+const ZIP_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const ZIP_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
+
+type ZipEntry = { internalStream(type: "uint8array"): ZipStream };
+type ZipStream = {
+  on(event: "data", cb: (chunk: Uint8Array) => void): ZipStream;
+  on(event: "error", cb: (err: Error) => void): ZipStream;
+  on(event: "end", cb: () => void): ZipStream;
+  resume(): ZipStream;
+  pause(): ZipStream;
+};
+
+/**
+ * One entry, unpacked while COUNTING the bytes that really come out, and stopped past `max`: a
+ * zip's header can lie about an entry's size, the inflated stream cannot. null when it is too big
+ * or unreadable.
+ */
+function readCapped(entry: ZipEntry, max: number): Promise<Uint8Array | null> {
+  return new Promise((resolve) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let settled = false;
+    const settle = (value: Uint8Array | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const stream = entry.internalStream("uint8array");
+    stream
+      .on("data", (chunk) => {
+        if (settled) return;
+        size += chunk.length;
+        if (size > max) {
+          stream.pause();
+          settle(null);
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on("error", () => settle(null))
+      .on("end", () => {
+        const out = new Uint8Array(size);
+        let at = 0;
+        for (const c of chunks) {
+          out.set(c, at);
+          at += c.length;
+        }
+        settle(out);
+      });
+    stream.resume();
+  });
+}
+
+/**
+ * The text files inside a zip, each under its own path (`## engine/engine.py`), in path order and
+ * capped like a pdf. An empty, oversized or unreadable archive yields "" and lands with the other duds.
+ *
+ * A small zip that inflates to gigabytes (a zip bomb) is refused: the declared size is checked
+ * first, and the bytes that really come out are counted and cut off past the limit.
+ */
+export async function zipText(bytes: Uint8Array): Promise<string> {
+  if (bytes.byteLength === 0 || bytes.byteLength > ZIP_MAX_BYTES) return "";
+  // `jszip` already ships with `mammoth` (the .docx reader above); it is named in package.json so
+  // this does not depend on mammoth keeping it.
+  const { default: JSZip } = await import("jszip");
+  const zip = await JSZip.loadAsync(bytes);
+  /** The size an entry says it unpacks to, from the zip's central directory (jszip keeps it here). */
+  const declared = (f: unknown): number =>
+    (f as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? Infinity;
+  const files = Object.values(zip.files)
+    .filter((f) => !f.dir && ZIP_TEXT_NAME.test(f.name) && !ZIP_SKIP_NAME.test(f.name))
+    .filter((f) => declared(f) <= ZIP_MAX_FILE_BYTES)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, ZIP_MAX_FILES);
+  const parts: string[] = [];
+  const utf8 = new TextDecoder("utf-8");
+  let size = 0;
+  let unpacked = 0;
+  for (const f of files) {
+    if (size > PDF_TEXT_LIMIT || unpacked >= ZIP_MAX_TOTAL_BYTES) break;
+    const bytes = await readCapped(
+      f as unknown as ZipEntry,
+      Math.min(ZIP_MAX_FILE_BYTES, ZIP_MAX_TOTAL_BYTES - unpacked)
+    );
+    if (!bytes) continue;
+    unpacked += bytes.byteLength;
+    const text = clean(utf8.decode(bytes));
+    if (!text.trim() || SECRET_IN_TEXT.test(text)) continue;
+    parts.push(`## ${f.name}\n${text}`);
+    size += text.length;
+  }
+  const joined = parts.join("\n\n");
+  return joined.length > PDF_TEXT_LIMIT
+    ? `${joined.slice(0, PDF_TEXT_LIMIT)}\n\n[truncated: this zip is longer than the brain indexes]`
+    : joined;
 }
 
 /**
