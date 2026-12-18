@@ -18,6 +18,11 @@ interface OpenResponseQuestionProps {
   onConfirmChange?: (value: string) => void;
   /** The email question test's arm: "anonymous" draws Figma 11600:15119's single field. */
   emailArm?: EmailQuestionArm;
+  /**
+   * Draws that single underlined field for this question too: Survey 2.0's name screen in version A
+   * of its last questions (Mark's board "Q1 · 00001", underlined like the email's).
+   */
+  underline?: boolean;
 }
 
 const MAX_LENGTH = 500;
@@ -62,6 +67,7 @@ const OpenResponseQuestion: FC<OpenResponseQuestionProps> = ({
   confirmValue,
   onConfirmChange,
   emailArm,
+  underline = false,
 }) => {
   const [touched, setTouched] = useState(false);
   const [confirmTouched, setConfirmTouched] = useState(false);
@@ -78,6 +84,7 @@ const OpenResponseQuestion: FC<OpenResponseQuestionProps> = ({
 
   const isEmailField = question.inputType === "email";
   const anonymous = isEmailField && emailArm === "anonymous";
+  const single = anonymous || (underline && !multiline);
   const confirmCurrent = confirmValue ?? "";
   const emailMismatch =
     isEmailField &&
@@ -113,8 +120,9 @@ const OpenResponseQuestion: FC<OpenResponseQuestionProps> = ({
       <QuestionHeading question={question} />
 
       {/* Input */}
-      {anonymous ? (
-        /* The email question test's anonymous arm, Figma 11600:15119: one underline field,
+      {single ? (
+        /* The email question test's anonymous arm, Figma 11600:15119 (and, with `underline`,
+           Survey 2.0's name screen in version A of its last questions): one underline field,
            523.5 x 48 from 640px but never wider than the column, which is narrower up to
            about 660px (the full column on a phone), and no confirm box. The frame
            draws only the empty field: typed text takes the placeholder's size in the
@@ -126,7 +134,7 @@ const OpenResponseQuestion: FC<OpenResponseQuestionProps> = ({
            shadow keeps the fraction. Forced colours drop shadows, so a border stands in. */
         <div className="flex flex-col">
           <input
-            type="email"
+            type={isEmailField ? "email" : "text"}
             name={question.qId}
             aria-label={question.question}
             aria-invalid={error ? true : undefined}
@@ -134,8 +142,9 @@ const OpenResponseQuestion: FC<OpenResponseQuestionProps> = ({
             onChange={(e) => onChange(e.target.value)}
             onBlur={() => setTouched(true)}
             placeholder={question.placeholder || "Type your answer…"}
-            autoComplete="email"
-            spellCheck={false}
+            autoComplete={isEmailField ? "email" : "off"}
+            spellCheck={isEmailField ? false : undefined}
+            maxLength={limit ?? (question.qId === NAME_QID ? NAME_MAX_LENGTH : undefined)}
             className={`h-[48px] w-full max-w-full bg-transparent font-sans text-[17.45px] font-light leading-[23.84px] text-[#161021] placeholder:text-[rgba(52,52,52,0.54)] focus:outline-none forced-colors:border-b-[1.454px] sm:w-[523.5px] ${
               error
                 ? "shadow-[inset_0_-1.454px_0_0_#ef4444]"

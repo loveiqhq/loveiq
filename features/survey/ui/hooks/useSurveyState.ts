@@ -7,8 +7,15 @@ import {
   QUESTION_ORDER_WINNER,
   resolveDraftQuestionOrderArm,
   resolveQuestionOrderOverride,
+  SURVEY_2_ARM,
   type QuestionOrderArm,
 } from "@shared/experiments/questionOrderArm";
+import {
+  resolveDetailsQuestionsArm,
+  type DetailsQuestionsArm,
+  type DetailsQuestionsVisit,
+} from "@shared/experiments/detailsQuestionsArm";
+import { getSessionId } from "./surveySession";
 import {
   SURVEY_STATE_KEY,
   clearPersistedSurveyState,
@@ -32,13 +39,22 @@ interface SurveyState {
    * answered in. Decided once, when the draft loads — see resolveDraftQuestionOrderArm.
    */
   orderArm: QuestionOrderArm;
+  /**
+   * The run's version of Survey 2.0's last questions (detailsQuestionsArm.ts), kept with the draft
+   * so a resume reopens the screens it was answered on: null for today's details page, and for
+   * every classic run. Decided once, when the draft loads (resolveDetailsQuestionsArm).
+   */
+  detailsArm: DetailsQuestionsArm | null;
 }
 
-/** A draft as stored: its arm is whatever the device holds, if anything. */
-type Draft = Omit<SurveyState, "orderArm"> & { orderArm?: unknown };
+/** A draft as stored: its arms are whatever the device holds, if anything. */
+type Draft = Omit<SurveyState, "orderArm" | "detailsArm"> & {
+  orderArm?: unknown;
+  detailsArm?: unknown;
+};
 
-/** Prefilled qIds and the C13 arm live alongside the answers, so they survive a resume. */
-function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm"> {
+/** Prefilled qIds and the runs' versions live alongside the answers, so they survive a resume. */
+function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm" | "detailsArm"> {
   try {
     const raw = localStorage.getItem(SURVEY_STATE_KEY);
     if (!raw) return { prefilled: [] };
@@ -46,6 +62,7 @@ function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm"> {
     return {
       prefilled: Array.isArray(parsed?.prefilled) ? parsed.prefilled.filter(Boolean) : [],
       orderArm: parsed?.orderArm,
+      detailsArm: parsed?.detailsArm,
     };
   } catch {
     return { prefilled: [] };
@@ -68,6 +85,20 @@ function orderArmFor(draft: Draft, freshArm: QuestionOrderArm): QuestionOrderArm
 }
 
 /**
+ * A Survey 2.0 run's version of its last questions: what the draft recorded, else, for a run not
+ * begun, the page's answer (`visit`: "test" draws one from the session id while the test's switch
+ * is on, a preview names one), else today's page (resolveDetailsQuestionsArm). Server: none.
+ */
+function detailsArmFor(
+  draft: Draft,
+  orderArm: QuestionOrderArm,
+  visit: DetailsQuestionsVisit
+): DetailsQuestionsArm | null {
+  if (typeof window === "undefined") return null;
+  return resolveDetailsQuestionsArm(draft, orderArm === SURVEY_2_ARM, visit, getSessionId());
+}
+
+/**
  * The order arm the questions open on now, decided as `useSurveyState` decides it: the page reads
  * it to show the consent of that version (Survey 2.0's or today's), and the guide unless
  * survey_guide_all shows it to every run, so a run is never asked to agree to one version's words
@@ -77,12 +108,13 @@ export function runOrderArm(freshArm: QuestionOrderArm): QuestionOrderArm {
   return orderArmFor(loadDraft(), freshArm);
 }
 
-function loadState(freshArm: QuestionOrderArm): SurveyState {
+function loadState(freshArm: QuestionOrderArm, detailsVisit: DetailsQuestionsVisit): SurveyState {
   const saved = loadDraft();
   // A fresh run on a draft dated before C13 ended (a landing card answered then) begins now,
   // so the server stamps it with the order it is asked (beginsNow).
   const draft = beginsNow(saved) ? { ...saved, startedAt: new Date().toISOString() } : saved;
-  return { ...draft, orderArm: orderArmFor(draft, freshArm) };
+  const orderArm = orderArmFor(draft, freshArm);
+  return { ...draft, orderArm, detailsArm: detailsArmFor(draft, orderArm, detailsVisit) };
 }
 
 function loadDraft(): Draft {
@@ -112,6 +144,7 @@ function loadDraft(): Draft {
         startedAt: parsed.startedAt || new Date().toISOString(),
         prefilled: Array.isArray(parsed.prefilled) ? parsed.prefilled.filter(Boolean) : [],
         orderArm: parsed.orderArm,
+        detailsArm: parsed.detailsArm,
       };
     }
   } catch {
@@ -124,10 +157,18 @@ function loadDraft(): Draft {
 export interface SurveyStateOptions {
   /** What a fresh run is asked: Survey 2.0 while its switch is on, the C13 winner otherwise. */
   freshArm?: QuestionOrderArm;
+  /**
+   * The page's answer for the test of Survey 2.0's last questions (detailsQuestionsForVisit):
+   * "test" while its switch is on, a preview's version, or null for today's details page.
+   */
+  detailsVisit?: DetailsQuestionsVisit;
 }
 
-export function useSurveyState({ freshArm = QUESTION_ORDER_WINNER }: SurveyStateOptions = {}) {
-  const [state, setState] = useState<SurveyState>(() => loadState(freshArm));
+export function useSurveyState({
+  freshArm = QUESTION_ORDER_WINNER,
+  detailsVisit = null,
+}: SurveyStateOptions = {}) {
+  const [state, setState] = useState<SurveyState>(() => loadState(freshArm, detailsVisit));
 
   /**
    * The answers, readable SYNCHRONOUSLY — before React has committed the render that
@@ -193,8 +234,9 @@ export function useSurveyState({ freshArm = QUESTION_ORDER_WINNER }: SurveyState
       startedAt: new Date().toISOString(),
       prefilled: [],
     };
-    setState({ ...fresh, orderArm: orderArmFor(fresh, freshArm) });
-  }, [freshArm]);
+    const orderArm = orderArmFor(fresh, freshArm);
+    setState({ ...fresh, orderArm, detailsArm: detailsArmFor(fresh, orderArm, detailsVisit) });
+  }, [freshArm, detailsVisit]);
 
   return {
     answers: state.answers,
@@ -202,6 +244,7 @@ export function useSurveyState({ freshArm = QUESTION_ORDER_WINNER }: SurveyState
     startedAt: state.startedAt,
     prefilled: state.prefilled,
     orderArm: state.orderArm,
+    detailsArm: state.detailsArm,
     setAnswer,
     getAnswer,
     getLatestAnswers,
