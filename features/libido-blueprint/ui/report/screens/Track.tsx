@@ -134,7 +134,6 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
         <p className="text-[13.5px] leading-5 text-[#3f3a4d]">{t("C15-HELP-TEXT")}</p>
       </section>
 
-      {/* C15-SOURCES-COUNT ("{n} studies and books") waits for the payload's sources. */}
       <button
         type="button"
         onClick={() => go("sources")}
@@ -147,8 +146,15 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
             <path d="M7.2 15h9.6" />
           </svg>
         </span>
-        <span className="flex-1 text-[15px] font-bold leading-5 text-[#161021]">
-          {t("C15-SOURCES-HEAD")}
+        <span className="flex flex-1 flex-col gap-0.5">
+          <span className="text-[15px] font-bold leading-5 text-[#161021]">
+            {t("C15-SOURCES-HEAD")}
+          </span>
+          {payload.sourceCount > 0 && (
+            <span className="text-[12.5px] leading-[18px] text-[#6b6678]">
+              {t("C15-SOURCES-COUNT").replace("{n}", String(payload.sourceCount))}
+            </span>
+          )}
         </span>{" "}
         <span className="inline-flex flex-none items-center gap-1 rounded-full bg-[#f3f1f6] px-2.5 py-1.5 text-[12.5px] font-bold text-[#3f3a4d]">
           {t("C15-SOURCES-BTN")}

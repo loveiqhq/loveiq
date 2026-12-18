@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { supabaseFetch } from "@features/admin/server/supabase";
 
 import type { Answers } from "../logic/items";
-import type { RarityRow, ReportTexts, TextRow } from "../logic/report";
+import type { EvidenceRow, RarityRow, ReportTexts, TextRow } from "../logic/report";
 import type { LibidoResult } from "../logic/score";
 
 /** Staging only until launch: the page and the submit route answer 404 unless this is "true". */
@@ -94,6 +94,8 @@ export async function reportTexts(): Promise<ReportTexts & { version: string }> 
 export function reportTextsFromRows(rows: readonly TextDbRow[]): ReportTexts & { version: string } {
   const blocks = new Map<string, TextRow>();
   const rarity = new Map<string, RarityRow>();
+  const evidence: [string, EvidenceRow][] = [];
+  const mythEvidence = new Map<string, string>();
   let version = "unknown";
   for (const { key, text, labels } of rows) {
     if (!key.startsWith("report:")) continue;
@@ -101,12 +103,18 @@ export function reportTextsFromRows(rows: readonly TextDbRow[]): ReportTexts & {
     if (k === "_version") version = text;
     else if (k.startsWith("rarity|"))
       rarity.set(k.slice("rarity|".length), { share: Number(labels?.[0]), text });
+    // The Evidence sheet, "ev|<row order>|<id>" with "Used in" as its label, and the myths' evidence ids.
+    else if (k.startsWith("ev|")) {
+      const [, order = "", id = ""] = k.split("|");
+      evidence.push([order, { id, source: text, usedIn: labels?.[0] ?? "" }]);
+    } else if (k.startsWith("mythev|")) mythEvidence.set(k.slice("mythev|".length), text);
     else if (k.endsWith(":men")) {
       const id = k.slice(0, -":men".length);
       blocks.set(id, { w: blocks.get(id)?.w ?? "", m: text });
     } else blocks.set(k, { w: text, m: blocks.get(k)?.m ?? null });
   }
-  return { blocks, rarity, version };
+  evidence.sort(([a], [b]) => a.localeCompare(b));
+  return { blocks, rarity, version, evidence: evidence.map(([, row]) => row), mythEvidence };
 }
 
 /** A private report link's token, and the hash that is all we keep of it. */

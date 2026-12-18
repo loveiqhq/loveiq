@@ -58,9 +58,19 @@ export interface RarityRow {
   share: number;
   text: string;
 }
+/** One row of the Text Library's Evidence sheet: its id, the citation and where it is used. */
+export interface EvidenceRow {
+  id: string;
+  source: string;
+  usedIn: string;
+}
 export interface ReportTexts {
   blocks: ReadonlyMap<string, TextRow>;
   rarity: ReadonlyMap<string, RarityRow>;
+  /** The Evidence sheet in its own order (story 16's sources); absent where no rows were loaded. */
+  evidence?: readonly EvidenceRow[];
+  /** The Evidence column of the myths' TRUE blocks, by block id ("E-M2-1 · E-M2-3 (W)"). */
+  mythEvidence?: ReadonlyMap<string, string>;
 }
 
 // ---------- tables (engine.py) ----------
@@ -137,7 +147,7 @@ export const SRC_NAME: Readonly<Record<Src, string>> = {
   B2: "Out of sync",
   B3: "Needing to feel safe",
 };
-const SRC_KEY: Readonly<Record<Src, string>> = {
+export const SRC_KEY: Readonly<Record<Src, string>> = {
   A1: "MIND",
   A2: "PARTNER",
   A3: "NEW",
@@ -350,6 +360,18 @@ export function resolveText(
 }
 
 /** One person's report, every text filled in (engine.py's `rep`, with the same keys). */
+/** The research rows chapter 3 shows for a desire style (C03-RES-L1 to L6), as run.py and gen.py pick them. */
+export function stylePool(P: Pick<EngineProfile, "style" | "gender">): string[] {
+  return {
+    S1: ["L4", "L1"],
+    S2: ["L4", "L2"],
+    S3: ["L1", "L2"],
+    S4: ["L3", "L2"],
+    S5: ["L1", "L3"],
+    S0: P.gender === "W" ? ["L5", "L6"] : ["L5", "L2"],
+  }[P.style];
+}
+
 export function buildReport(P: EngineProfile, texts: ReportTexts) {
   const people = peopleWord(P.gender);
   const T = (id: string, vars: Vars = {}): string => resolveText(P.gender, texts, id, vars);
@@ -584,14 +606,7 @@ export function buildReport(P: EngineProfile, texts: ReportTexts) {
   // ---------- chapter 3 ----------
   const mix = band3(ACC)[0]!.toUpperCase() + band3(BRK)[0]!.toUpperCase();
   const st = P.style;
-  const pool = {
-    S1: ["L4", "L1"],
-    S2: ["L4", "L2"],
-    S3: ["L1", "L2"],
-    S4: ["L3", "L2"],
-    S5: ["L1", "L3"],
-    S0: P.gender === "W" ? ["L5", "L6"] : ["L5", "L2"],
-  }[st];
+  const pool = stylePool(P);
   const rar = rarity(P, results.agegroup, texts, people);
   const ch3 = {
     head: T(`C03-HEAD-${st}`),
