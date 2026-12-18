@@ -22,6 +22,7 @@ export type Survey2Copy = Partial<
     | "maxSelections"
     | "optionLabels"
     | "optionLayout"
+    | "placeholder"
   >
 >;
 
@@ -103,6 +104,30 @@ export const SURVEY_2_COPY: Readonly<Record<string, Survey2Copy>> = {
       "I struggle to keep going with things over time":
         "I try things, but lose motivation over time",
     },
+  },
+  // The last questions of the A/B test (Mark's boards of 17 Dec 2026; order.ts, SURVEY_2_ENDINGS).
+  // Version A asks the email ("New details · 1 · Email · helper option 2") and the name ("Q1 ·
+  // 00001") on screens of their own, A and B the newsletter ("New details 2 Opt-in"); today's page
+  // asks all three on one screen (00010), so a run with it never shows these. The heading's line
+  // break is the board's. The newsletter's words are consent text: the version they are filed
+  // under, MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS (features/survey/server/server.ts),
+  // dates them, so a change here bumps it in the same commit.
+  "00000": {
+    question: "What’s your email?\nFeel free to use an anonymous one.",
+    guide:
+      "We send your report link here, so pick an inbox you check. For more privacy, choose an anonymous, private address that isn't a work or shared inbox.",
+    supportAndGuidance:
+      "We send your report link here, so pick an inbox you check. For more privacy, choose an anonymous, private address that isn't a work or shared inbox.",
+    placeholder: "e.g. nickname@example.com",
+  },
+  "16015": {
+    guide:
+      "This includes insights on sexuality, intimacy, research papers, news and future advanced tests.",
+    supportAndGuidance:
+      "This includes insights on sexuality, intimacy, research papers, news and future advanced tests.",
+  },
+  "00001": {
+    placeholder: "e.g. Banana Bandit",
   },
   // The topics screen of 16016 (Mark's board "16016 step 2"): only the topics inside the areas
   // picked on the screen before (`16016a`), up to three.

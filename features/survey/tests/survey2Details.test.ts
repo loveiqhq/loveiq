@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { surveyQuestions } from "@/data/survey-data";
+import { INVALID_EMAIL_MESSAGE } from "@features/survey/email";
 import {
   advanceDetails,
   DETAILS_COPY,
   DETAILS_FIELDS,
+  detailsLayout,
   fieldDone,
   firstOpenField,
   firstOpenStep,
+  missingLine,
   optInLabels,
 } from "@features/survey/survey2/details";
 
@@ -89,5 +92,59 @@ describe("Next on the details screen", () => {
     expect(advanceDetails("email", { "00001": "Sam", "00000": EMAIL })).toEqual({ kind: "done" });
     expect(advanceDetails("email", all)).toEqual({ kind: "done" });
     expect(advanceDetails("email", { ...all, "16015": YES })).toEqual({ kind: "done" });
+  });
+});
+
+/**
+ * Version B's page (`00011`, Mark's boards "One page F1", "Details · step a · before the email",
+ * "Default-on D2"): only the name and the email, no newsletter switch: B asks the newsletter on
+ * the next screen. Its line under the title is the first board's, on all three.
+ */
+describe("version B's page", () => {
+  const B = detailsLayout("00011");
+
+  it("asks the name and the email, with no newsletter switch", () => {
+    expect(B).toEqual({
+      fields: ["name", "email"],
+      optIn: false,
+      sub: "We use these to send your personalised report to you.",
+    });
+  });
+
+  it("leaves today's page as it is", () => {
+    expect(detailsLayout("00010")).toEqual({
+      fields: ["name", "email"],
+      optIn: true,
+      sub: "We use these to personalise your report and send it to you.",
+    });
+  });
+
+  it("is done once the email is in", () => {
+    const both = { "00001": "Sam", "00000": EMAIL };
+    expect(firstOpenStep(both, undefined, B)).toBeNull();
+    expect(advanceDetails("email", both, B)).toEqual({ kind: "done" });
+    expect(advanceDetails("name", { "00001": "Sam" }, B)).toEqual({ kind: "moved", to: "email" });
+    expect(advanceDetails("email", { "00000": EMAIL }, B)).toEqual({ kind: "moved", to: "name" });
+    expect(advanceDetails("email", { "00001": "Sam", "00000": "sam@" }, B)).toEqual({
+      kind: "blocked",
+      field: "email",
+    });
+  });
+});
+
+describe("the line a refused Next shows", () => {
+  it("says what is missing", () => {
+    expect(missingLine("name", {})).toBe("Add a name or nickname to continue.");
+    expect(missingLine("email", {})).toBe("Add an email address we can send your report to.");
+    expect(missingLine("email", { "00000": "  " })).toBe(
+      "Add an email address we can send your report to."
+    );
+  });
+
+  it("tells a mistyped email so, in the email question's words", () => {
+    expect(missingLine("email", { "00000": "sam@" })).toBe(INVALID_EMAIL_MESSAGE);
+    expect(INVALID_EMAIL_MESSAGE).toBe(
+      "Hmm, that doesn’t look like a valid email. Make sure it follows the format: name@example.com"
+    );
   });
 });

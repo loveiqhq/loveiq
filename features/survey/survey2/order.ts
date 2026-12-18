@@ -10,8 +10,27 @@
  * one-page details (`00010`), which writes the five answers the classic survey asks one by one.
  */
 
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+
 /** The details page: name, email, opt-in, country and postal code on one screen. */
 export const SURVEY_2_DETAILS_QID = "00010";
+
+/**
+ * Version B's page in the test of Survey 2.0's last questions: name and email on one screen. Its
+ * own id, so its numbers never mix with today's page's.
+ */
+export const SURVEY_2_DETAILS_B_QID = "00011";
+
+/**
+ * The last screens each version of that test asks in the details page's place
+ * (shared/experiments/detailsQuestionsArm.ts, Mark's boards of 17 Dec 2026): A the email, the
+ * newsletter and the name, each on its own screen; B its page, then the newsletter. Neither asks
+ * for country or postal code.
+ */
+export const SURVEY_2_ENDINGS: Readonly<Record<DetailsQuestionsArm, readonly string[]>> = {
+  a: ["00000", "16015", "00001"],
+  b: [SURVEY_2_DETAILS_B_QID, "16015"],
+};
 
 /**
  * How long Survey 2.0 takes, as Mark's short guide tells it ("It takes about 9 minutes from start
@@ -46,3 +65,15 @@ export const SURVEY_2_ORDER: readonly string[] = [
   "16017", "16018", "16011", "16012", "16013", "16014", "16019", "16020", "17001", "17002",
   "17003", "17004", SURVEY_2_DETAILS_QID,
 ];
+
+/**
+ * Survey 2.0's order for a run: SURVEY_2_ORDER, its version's last screens in the details page's
+ * place (null: today's page). Every screen before them keeps its position, so a run resumes by it;
+ * a run keeps its version (resolveDetailsQuestionsArm).
+ */
+export function survey2Order(details: DetailsQuestionsArm | null): readonly string[] {
+  if (!details) return SURVEY_2_ORDER;
+  return SURVEY_2_ORDER.flatMap((qId) =>
+    qId === SURVEY_2_DETAILS_QID ? SURVEY_2_ENDINGS[details] : [qId]
+  );
+}

@@ -86,3 +86,59 @@ describe("the classic screens", () => {
     expect(asked).toHaveLength(61);
   });
 });
+
+/**
+ * The test of Survey 2.0's last questions (Mark, card "New Survey 2.0 iteration", 17 Dec 2026):
+ * each version asks its own last screens in the details page's place, after the same screens as
+ * today, so a run resumes by its position.
+ */
+describe("Survey 2.0's last screens in the A/B test", () => {
+  const visible = (details: "a" | "b" | null) =>
+    ids(askedScreens(surveyQuestions, "survey2", [], [], details));
+
+  it("version A asks the email, the newsletter and the name, each on its own screen", () => {
+    expect(visible("a").slice(-4)).toEqual(["17003", "00000", "16015", "00001"]);
+  });
+
+  it("version B asks the name and email on one page, then the newsletter", () => {
+    expect(visible("b").slice(-3)).toEqual(["17003", "00011", "16015"]);
+  });
+
+  it("neither asks for the country or the postal code, nor shows today's page", () => {
+    for (const details of ["a", "b"] as const) {
+      for (const qId of ["15001", "15002", "00010"]) {
+        expect(visible(details), `${details}: ${qId}`).not.toContain(qId);
+      }
+    }
+  });
+
+  it("count 63 screens in A, 62 in B and 61 with today's page", () => {
+    expect(visible("a")).toHaveLength(63);
+    expect(visible("b")).toHaveLength(62);
+    expect(visible(null)).toHaveLength(61);
+  });
+
+  it("keep every screen before the last ones in its place", () => {
+    const before = visible(null).slice(0, -1);
+    expect(visible("a").slice(0, before.length)).toEqual(before);
+    expect(visible("b").slice(0, before.length)).toEqual(before);
+  });
+
+  it("show B's page as one required screen of its own", () => {
+    const page = orderAskedQuestions(surveyQuestions, "survey2", "b").find(
+      (q) => q.qId === "00011"
+    );
+    expect(page).toMatchObject({ answerType: "details", required: true });
+  });
+
+  it("keep the expert question for a run that already answered it", () => {
+    const kept = ids(askedScreens(surveyQuestions, "survey2", [], ["17004"], "a"));
+    expect(kept.slice(-5)).toEqual(["17003", "17004", "00000", "16015", "00001"]);
+  });
+
+  it("leave the classic survey as it is", () => {
+    expect(ids(askedScreens(surveyQuestions, "variant", [], [], "a"))).toEqual(
+      ids(askedScreens(surveyQuestions, "variant", []))
+    );
+  });
+});
