@@ -20,6 +20,7 @@ import {
 } from "@features/libido-blueprint/logic/items";
 import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
 import {
+  hashToken,
   libidoBlueprintEnabled,
   newReportToken,
   previousResponseId,
@@ -114,6 +115,13 @@ export async function POST(request: Request) {
     const reportPath = `/libido-blueprint/report/${token}`;
     // The link by email, once the reader has their answer (off unless LIBIDO_BLUEPRINT_EMAILS).
     scheduleAfterResponse("libido-blueprint-report-ready-email", async () => {
+      // At most 3 a day to one address, whatever the IP: the address isn't verified.
+      const perAddress = await checkRateLimit(hashToken(contact.email.trim().toLowerCase()), {
+        bucket: "libido-blueprint-email-to",
+        limit: 3,
+        windowMs: 24 * 60 * 60 * 1000,
+      });
+      if (!perAddress.allowed) return;
       await sendReportReadyEmail({
         to: contact.email,
         name: contact.name ?? null,

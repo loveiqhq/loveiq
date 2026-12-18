@@ -24,7 +24,17 @@ const P = `margin:0 0 16px 0; font-family:${EMAIL_FONT}; font-size:17px; line-he
 const H1 = `margin:0; font-family:${EMAIL_FONT}; font-size:26px; font-weight:600; line-height:1.35; color:#000000; letter-spacing:-0.3px;`;
 const SMALL = `margin:0; font-family:${EMAIL_FONT}; font-size:13px; line-height:1.5; color:#6b6678;`;
 
-const greeting = (name: string | null) => `Hi ${name ? escapeHtml(name) : "there"},`;
+/**
+ * A name goes into the greeting only when it reads as a name: letters, spaces, hyphens and
+ * apostrophes, up to 40 characters. Anything else (a link, an address, digits) greets "there": the
+ * address isn't verified, so a stranger's text must never travel in our email to someone else.
+ */
+export function greetingName(name: string | null | undefined): string | null {
+  const n = name?.trim().replace(/\s+/g, " ") ?? "";
+  return /^\p{L}[\p{L}\p{M}' -]{0,39}$/u.test(n) ? n : null;
+}
+const hi = (name: string | null) => `Hi ${greetingName(name) ?? "there"},`;
+const greeting = (name: string | null) => escapeHtml(hi(name));
 
 function shell(title: string, previewText: string, rows: string) {
   return wrapEmailShell({
@@ -37,12 +47,13 @@ function shell(title: string, previewText: string, rows: string) {
 }
 
 export function reportReadyEmail({ name, reportUrl }: { name: string | null; reportUrl: string }) {
-  const subject = "Your Libido Blueprint is ready";
+  // Discreet on purpose: an inbox list shows the subject to anyone looking at the screen.
+  const subject = "Your report is ready";
   const previewText = "Keep this email: its button opens your report on any device.";
   const html = shell(
     subject,
     previewText,
-    `<tr><td style="padding:24px 32px 8px;"><h1 style="${H1}">Your Libido Blueprint is ready</h1></td></tr>
+    `<tr><td style="padding:24px 32px 8px;"><h1 style="${H1}">Your report is ready</h1></td></tr>
   <tr><td style="padding:16px 32px 0;">
     <p style="${P}">${greeting(name)}</p>
     <p style="${P}">Thank you for taking the Libido Blueprint. Your first results are free: your profile, how your libido works, where your desire goes, and what may be getting in the way.</p>
@@ -52,7 +63,7 @@ export function reportReadyEmail({ name, reportUrl }: { name: string | null; rep
   <tr><td style="padding:0 32px 24px;"><p style="${SMALL}">If the button doesn’t work, paste this link into your browser:<br><a href="${escapeHtml(reportUrl)}" style="color:#6b5b95; word-break:break-all;">${escapeHtml(reportUrl)}</a></p></td></tr>`
   );
   const text = [
-    `${name ? `Hi ${name},` : "Hi there,"}`,
+    hi(name),
     "",
     "Thank you for taking the Libido Blueprint. Your first results are free: your profile, how your libido works, where your desire goes, and what may be getting in the way.",
     "",
@@ -63,7 +74,7 @@ export function reportReadyEmail({ name, reportUrl }: { name: string | null; rep
 }
 
 export function reportPaidEmail({ name, amountText }: { name: string | null; amountText: string }) {
-  const subject = "Your full Libido Blueprint is open";
+  const subject = "Your full report is open";
   const previewText = "Payment received. Your full report opens with the same link as before.";
   const html = shell(
     subject,
@@ -76,7 +87,7 @@ export function reportPaidEmail({ name, amountText }: { name: string | null; amo
   </td></tr>`
   );
   const text = [
-    `${name ? `Hi ${name},` : "Hi there,"}`,
+    hi(name),
     "",
     `Thank you for your payment of ${amountText}.`,
     "",

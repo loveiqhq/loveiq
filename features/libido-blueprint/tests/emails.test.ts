@@ -55,9 +55,11 @@ describe("Libido Blueprint emails", () => {
   });
 
   it("escapes a name, and greets without one", () => {
+    // Markup never reaches the email: not a name, so it greets "there".
     expect(reportReadyEmail({ name: "<b>x</b>", reportUrl: "https://x" }).html).toContain(
-      "Hi &lt;b&gt;x&lt;/b&gt;,"
+      "Hi there,"
     );
+    expect(reportReadyEmail({ name: "Mia", reportUrl: "https://x" }).html).toContain("Hi Mia,");
     expect(reportReadyEmail({ name: null, reportUrl: "https://x" }).html).toContain("Hi there,");
   });
 
@@ -66,5 +68,37 @@ describe("Libido Blueprint emails", () => {
     expect(e.html).toContain("€6.99");
     expect(e.text).toContain("the email we sent when you finished the survey");
     expect(e.html).not.toMatch(/report\/[A-Za-z0-9_-]{20,}/);
+  });
+});
+
+describe("a name in the greeting (the address isn't verified)", () => {
+  it("only when it reads as a name: no links, addresses, digits or long text", async () => {
+    const { greetingName } = await import("@features/libido-blueprint/server/emails");
+    expect(greetingName("Mia")).toBe("Mia");
+    expect(greetingName("  Anne-Marie  O'Neil ")).toBe("Anne-Marie O'Neil");
+    expect(greetingName("Željka")).toBe("Željka");
+    for (const bad of [
+      "visit evil.com",
+      "http://x.co",
+      "a@b.co",
+      "Mia 2",
+      "Call: now",
+      "x".repeat(41),
+      "",
+      null,
+    ])
+      expect(greetingName(bad)).toBeNull();
+    expect(reportReadyEmail({ name: "click evil.com", reportUrl: "https://x" }).text).toMatch(
+      /^Hi there,/
+    );
+  });
+
+  it("keeps the topic out of the subject line", () => {
+    expect(reportReadyEmail({ name: null, reportUrl: "https://x" }).subject).toBe(
+      "Your report is ready"
+    );
+    expect(reportPaidEmail({ name: null, amountText: "€1" }).subject).toBe(
+      "Your full report is open"
+    );
   });
 });
