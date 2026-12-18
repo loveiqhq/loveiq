@@ -58,25 +58,28 @@ export async function fetchGuideFacts(from: string, to: string): Promise<IntroFa
 }
 
 /**
- * Since when every run sees the guide: survey_guide_all's last change (`updated_at`, which the
- * admin switch API stamps on every change) while the switch is on; null while it is off, has no
- * row, or can't be read. A change made by hand in SQL leaves `updated_at` as it was, and a switch
- * forced on in a deployment's settings (its SYSTEM_FLAG_ variable) has no row to show.
+ * Since when a switch is on: its last change (`updated_at`, which the admin switch API stamps on
+ * every change) while it is on; null while it is off, has no row, or can't be read. A change made
+ * by hand in SQL leaves `updated_at` as it was, and a switch forced on in a deployment's settings
+ * (its SYSTEM_FLAG_ variable) has no row to show.
  */
-export async function fetchGuideAllSince(): Promise<string | null> {
+export async function switchOnSince(key: string): Promise<string | null> {
   try {
     const res = await supabaseFetch(
-      "/rest/v1/system_flags?key=eq.survey_guide_all&select=enabled,updated_at&limit=1"
+      `/rest/v1/system_flags?key=eq.${encodeURIComponent(key)}&select=enabled,updated_at&limit=1`
     );
     if (!res.ok) return null;
     const rows: unknown = await res.json();
     const row = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
     return row?.enabled === true && typeof row.updated_at === "string" ? row.updated_at : null;
   } catch (err) {
-    logger.warn({ err }, "AP survey: the short guide's switch could not be read");
+    logger.warn({ err, key }, "AP survey: a switch could not be read");
     return null;
   }
 }
+
+/** Since when every run sees the guide: survey_guide_all's switch-on (switchOnSince). */
+export const fetchGuideAllSince = (): Promise<string | null> => switchOnSince("survey_guide_all");
 
 /** The steps the guide shares with the intro: ap_facts counts them for every visitor. */
 const SHARED = new Set(["consent_view", "consent_back", "survey_engine_mount"]);

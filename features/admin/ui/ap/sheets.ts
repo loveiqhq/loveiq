@@ -19,7 +19,7 @@ import { SURVEY_2_DETAILS_QID } from "@features/survey/survey2/order";
 import { isRetiredSheet, placementFor, SURVEY_SHEETS } from "@features/survey/surveySheets";
 import { OPT_IN_QID } from "@features/survey/ui/questionOrder";
 
-import type { SurveyOrder } from "./surveyOrders";
+import { isSurvey2Order, type SurveyOrder } from "./surveyOrders";
 
 /**
  * Mark's names for the sheets, numbered in his order (his boxes 1 to 6, the survey's own order;
@@ -76,10 +76,11 @@ export interface SheetSpot {
  * its question, before its question (only from the survey's `minIndex` on, so the expert's
  * sheet has no place in the old order, which asks its question third), or after the question
  * that leaves three to go. A sheet whose question is not asked in the order has none. Survey
- * 2.0's funnel (`order` "survey2") places them at its own spots (survey2Placement). The
- * miss-out sheet opens on leaving the opt-in (16015) with a No, which the survey asks last: after
- * it, while it is the order's last question. Survey 2.0 asks the opt-in on its details page
- * (00010), its last screen, and opens the sheet there, on leaving the email: on that screen.
+ * 2.0's funnels (today's last page and each version of the test of its last questions) place
+ * them at its own spots (survey2Placement). The miss-out sheet opens on leaving the opt-in (16015)
+ * with a No: after it, wherever it stands (the classic survey's last question; versions A and B
+ * ask it on a screen of its own). Today's Survey 2.0 asks the opt-in on its details page (00010),
+ * its last screen, and opens the sheet there, on leaving the email: on that screen.
  */
 export function sheetSpots(
   rows: QuestionRow[],
@@ -92,7 +93,7 @@ export function sheetSpots(
   const spots: SheetSpot[] = [];
   SURVEY_SHEETS.forEach((def, k) => {
     if (!keep(def.id)) return;
-    const p = placementFor(def, order === "survey2" ? "survey2" : undefined);
+    const p = placementFor(def, isSurvey2Order(order) ? "survey2" : undefined);
     if (p.kind === "after") {
       const i = at.get(p.qId);
       if (i !== undefined)
@@ -109,13 +110,14 @@ export function sheetSpots(
   });
   const last = asked.length - 1;
   if (!keep(MISS_OUT_SHEET)) return spots;
-  if (last >= 0 && asked[last]!.id === OPT_IN_QID)
+  const optIn = at.get(OPT_IN_QID);
+  if (optIn !== undefined)
     spots.push({
       id: MISS_OUT_SHEET,
       n: sheetNumber(MISS_OUT_SHEET),
-      after: last,
-      q: last,
-      where: `After #${asked[last]!.n}`,
+      after: optIn,
+      q: optIn,
+      where: `After #${asked[optIn]!.n}`,
     });
   else if (last >= 0 && asked[last]!.id === SURVEY_2_DETAILS_QID)
     spots.push({

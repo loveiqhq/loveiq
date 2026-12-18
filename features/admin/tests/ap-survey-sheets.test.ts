@@ -247,12 +247,14 @@ describe("where the sheets sit", () => {
     });
   });
 
-  it("places the miss-out sheet only while the opt-in is the last question", () => {
-    // The survey opens it only on its last question (SurveyEngine), where both orders ask 16015.
+  it("places the miss-out sheet after the opt-in, wherever it stands", () => {
+    // The survey opens it on leaving 16015 with a No (SurveyEngine): the classic orders' last
+    // question, and version A's and B's next to last (the test of Survey 2.0's last questions).
     expect(newOrder.at(-1)).toBe("16015");
     expect(oldOrder.at(-1)).toBe("16015");
     const notLast = [...newOrder.slice(0, -2), "16015", newOrder.at(-2)!];
-    expect(sheetSpots(rowsOf(notLast)).some((s) => s.id === "missOut")).toBe(false);
+    const spot = sheetSpots(rowsOf(notLast)).find((s) => s.id === "missOut")!;
+    expect(spot.where).toBe(`After #${notLast.length - 1}`);
   });
 
   it("gives the expert's no place in the old order, which asks its question third", () => {

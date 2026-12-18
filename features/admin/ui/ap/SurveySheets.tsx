@@ -19,7 +19,7 @@ import {
   sheetStatus,
   tapConversion,
 } from "./sheets";
-import { hasOrderChoice, ORDER_IN_WORDS, type SurveyOrder } from "./surveyOrders";
+import { sheetsOrder, sheetsRunsWords, type SurveyOrder } from "./surveyOrders";
 import { overFive } from "./SurveyTimeDrop";
 
 /** The table's columns, as drawn: badge and name, where it sits, then the four figures. */
@@ -46,7 +46,7 @@ export default function SheetsSection({
   const shown = sheetsShown(data);
   const spots = new Map(sheetSpots(rows, order, shown).map((s) => [s.id, s]));
   const asked = rows.filter((r) => r.n > 0);
-  const figures = seen?.ok ? (seen.value[order] ?? null) : null;
+  const figures = seen?.ok ? (seen.value[sheetsOrder(order)] ?? null) : null;
   // Without the questions (their read failed) there is nothing to place a sheet against.
   const placed = asked.length > 0;
   const all = figures?.all;
@@ -59,12 +59,8 @@ export default function SheetsSection({
         info="survey.sheets"
         // Which runs these are, when the range has both orders: the funnel's pick, two sections up
         // (review, 22 Nov 2026).
-        description={
-          // More than one order in the range, or the questions unread (the order is then the page's pick).
-          !data.questions || hasOrderChoice(data.questions)
-            ? `Runs in ${ORDER_IN_WORDS[order]}${data.questions ? ", as picked in the Question funnel" : ""}.`
-            : undefined
-        }
+        // More than one order in the range, or the questions unread (the order is then the page's pick).
+        description={sheetsRunsWords(order, data.questions)}
       />
       <AllTraffic
         note={
@@ -215,7 +211,7 @@ export function sheetsCsvTable(
   rows: QuestionRow[],
   order: SurveyOrder
 ): Table {
-  const figures = data.sheets.seen?.ok ? data.sheets.seen.value[order] : null;
+  const figures = data.sheets.seen?.ok ? data.sheets.seen.value[sheetsOrder(order)] : null;
   const asked = rows.filter((r) => r.n > 0);
   const shown = sheetsShown(data);
   const spots = new Map(sheetSpots(rows, order, shown).map((s) => [s.id, s]));
