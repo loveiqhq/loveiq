@@ -157,7 +157,6 @@ export async function saveResponse(
 export interface Contact {
   email: string;
   name: string | null;
-  country: string;
   optin: boolean;
 }
 
@@ -170,7 +169,6 @@ export async function saveContact(responseId: string, c: Contact): Promise<void>
       response_id: responseId,
       email: c.email.trim().toLowerCase(),
       name: c.name?.trim() || null,
-      country: c.country,
       newsletter_optin: c.optin,
       optin_terms_version: c.optin ? OPTIN_TERMS_VERSION : null,
     }),

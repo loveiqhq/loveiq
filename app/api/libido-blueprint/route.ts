@@ -50,11 +50,11 @@ const schema = z.object({
   answers: z.record(z.string().max(20), value).refine((a) => Object.keys(a).length <= 100),
   consent: z.literal(true),
   consentAt: z.string().datetime({ offset: true }),
-  // The details screen (DET.NAME optional, DET.EMAIL, DET.OPTIN, DET.COUNTRY as ISO 3166-1 alpha-2).
+  // The details screen (DET.NAME optional, DET.EMAIL, DET.OPTIN). No country since 19 Dec 2026: a
+  // page opened before then still sends one, which zod drops here.
   contact: z.object({
     email: z.string().trim().email().max(254),
     name: z.string().trim().max(80).nullish(),
-    country: z.string().regex(/^[A-Z]{2}$/),
     optin: z.boolean(),
   }),
 });
@@ -109,7 +109,6 @@ export async function POST(request: Request) {
     await saveContact(id, {
       email: contact.email,
       name: contact.name ?? null,
-      country: contact.country,
       optin: contact.optin,
     });
     const reportPath = `/libido-blueprint/report/${token}`;

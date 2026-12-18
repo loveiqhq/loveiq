@@ -89,7 +89,7 @@ type Screen =
   | { kind: "item"; item: Item }
   /** Mira asked nothing (an answer about self-harm, abuse or feeling unsafe): her support words. */
   | { kind: "note"; source: AiItem; text: string }
-  /** The last screen: name, email, newsletter switch and country (Flow step 10). */
+  /** The last screen: name, email and the newsletter switch (Flow step 10). */
   | { kind: "details" };
 type Stage = "intro" | "consent" | "survey" | "adults" | "sending" | "error";
 type OnAnswer = (value: Answers[string] | undefined, advance?: boolean) => void;
@@ -629,7 +629,7 @@ export default function LibidoBlueprintSurvey({
                 canGoBack={!asking}
                 canGoNext={!asking && (!item || hasAnswer || !item.required)}
                 // Drawn ready on an optional question left empty: Next skips it. The details
-                // screen is drawn ready once its email and country are there.
+                // screen is drawn ready once its email is there.
                 hasAnswer={onDetails ? hasAnswer : hasAnswer || !item?.required}
                 onPrevious={goPrev}
                 onNext={() => void goNext(answers)}
