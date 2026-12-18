@@ -835,7 +835,12 @@ function unknownDefs(data: EmailsData): EmailDef[] {
 const ENDED_TESTS = new Set(EMAILS.filter((d) => d.testEnded).map((d) => d.key));
 
 /** Templates of emails to the team, not to readers (and every trial send). */
-const TEAM_TEMPLATES = new Set(["contact_team", "funding_radar", "jarvis_connect"]);
+const TEAM_TEMPLATES = new Set([
+  "contact_team",
+  "funding_radar",
+  "jarvis_connect",
+  "novutalent_brief",
+]);
 const toTeam = (template: string) => TEAM_TEMPLATES.has(template) || /(^|_)trial$/.test(template);
 
 const rate = {

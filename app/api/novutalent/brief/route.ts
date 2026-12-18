@@ -1,0 +1,197 @@
+/**
+ * A client's brief from novutalent.com/start, the "Start a search" form: one email to the novutalent
+ * team (hr@novutalent.com, a Google Group in novutalent's own Workspace) with every answer, and the
+ * client as Reply-To, so a reply goes straight to them.
+ *
+ * Strict gates:
+ *   - Only novutalent.com may post it: its exact Origin, as /api/consent takes the sister site's
+ *     cookie answers. The page sends text/plain, so the browser needs no preflight. Anything else
+ *     gets 403.
+ *   - IP rate-limited at 5 a minute.
+ *   - Zod, strict: the contact fields and at most 120 answers, every string capped.
+ *   - A filled honeypot (hp) or one of our probes is answered 204 and sends nothing.
+ *
+ * Nothing is stored here: the email is the record. Its SES tag is novutalent_brief, which AP counts
+ * as an email to the team (features/admin/server/ap/emails.ts, TEAM_TEMPLATES).
+ */
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
+import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
+import { isProbeRequest } from "@shared/http/probe-cookie";
+import logger from "@shared/observability/logger";
+
+const SITES = new Set(["https://novutalent.com", "https://www.novutalent.com"]);
+const TO = "hr@novutalent.com";
+const SEND_TIMEOUT_MS = 8_000;
+const MAX_BODY = 200_000;
+
+/** No line break or NUL may reach a header (the subject, the Reply-To). */
+const oneLine = (s: string) => s.replace(/[\r\n\0]+/g, " ").trim();
+const field = (max: number) => z.string().trim().max(max);
+
+const schema = z
+  .object({
+    v: z.literal(1),
+    company: field(200).min(1),
+    website: field(300).default(""),
+    name: field(200).min(1),
+    role: field(200).default(""),
+    email: z.string().trim().email().max(320),
+    phone: field(60).default(""),
+    heard: field(80).default(""),
+    hp: z.string().max(500).default(""),
+    answers: z
+      .array(z.object({ s: field(80), q: field(200).min(1), a: field(4000).min(1) }).strict())
+      .max(120),
+  })
+  .strict();
+
+export type Brief = z.infer<typeof schema>;
+
+const ESC: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]!);
+const answer = (b: Brief, q: string) => b.answers.find((a) => a.q === q)?.a ?? "";
+
+/** The email: what the team needs first, then every answer, grouped by the form's steps. */
+export function briefEmail(b: Brief): { subject: string; text: string; html: string } {
+  const roles = answer(b, "Roles");
+  const subject = oneLine(`New brief · ${b.company} · ${roles || "a new role"}`).slice(0, 200);
+  const facts = (
+    [
+      ["Contact", [b.name, b.role].filter(Boolean).join(", ")],
+      ["Email", b.email],
+      ["Phone", b.phone],
+      ["Website", b.website],
+      ["Seniority", answer(b, "Seniority")],
+      ["Start", answer(b, "Ideal start date")],
+      ["Budget", answer(b, "Rough monthly budget per person")],
+      ["Way of working", answer(b, "Way of working")],
+      ["Heard of us", b.heard],
+    ] as Array<[string, string]>
+  ).filter(([, v]) => v);
+  const steps = new Map<string, Array<{ q: string; a: string }>>();
+  for (const a of b.answers) steps.set(a.s, [...(steps.get(a.s) ?? []), { q: a.q, a: a.a }]);
+
+  const lead = `${b.company} wants ${roles || "a new hire"}.`;
+  const text = [
+    lead,
+    "",
+    ...facts.map(([k, v]) => `${k}: ${v}`),
+    ...[...steps].flatMap(([s, list]) => [
+      "",
+      s.toUpperCase(),
+      ...list.map((x) => `${x.q}: ${x.a}`),
+    ]),
+    "",
+    `Reply to this email to answer ${b.name} directly.`,
+  ].join("\n");
+
+  const row = (k: string, v: string) =>
+    `<tr><th style="text-align:left;vertical-align:top;padding:6px 16px 6px 0;color:#45454d;font-weight:500;white-space:nowrap">${esc(k)}</th><td style="padding:6px 0;color:#0a0a0b;white-space:pre-wrap">${esc(v)}</td></tr>`;
+  // eslint-disable-next-line no-secrets/no-secrets -- inline email CSS, not a secret
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f5f5f6;font-family:Manrope,Arial,sans-serif;font-size:14px;line-height:1.5;color:#0a0a0b">
+<div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e6e6e8;padding:28px">
+<p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#14245c">New brief</p>
+<h1 style="margin:0 0 20px;font-size:22px;line-height:1.3">${esc(lead)}</h1>
+<table style="border-collapse:collapse;width:100%">${facts.map(([k, v]) => row(k, v)).join("")}</table>
+${[...steps]
+  .map(
+    ([s, list]) =>
+      `<h2 style="margin:28px 0 8px;font-size:15px;border-top:1px solid #e6e6e8;padding-top:16px">${esc(s)}</h2><table style="border-collapse:collapse;width:100%">${list.map((x) => row(x.q, x.a)).join("")}</table>`
+  )
+  .join("")}
+<p style="margin:28px 0 0;color:#45454d">Reply to this email to answer ${esc(b.name)} directly.</p>
+</div></body></html>`;
+  return { subject, text, html };
+}
+
+/** The bare address of the sender every LoveIQ email uses: SES sends only from @loveiq.org. */
+const senderAddress = () => {
+  const from = fromAddress();
+  return /<([^>]+)>/.exec(from)?.[1] ?? from;
+};
+
+async function sendWithin<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timed out")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function POST(request: Request) {
+  const origin = request.headers.get("origin");
+  const allowed = origin !== null && SITES.has(origin);
+  const cors: Record<string, string> = allowed
+    ? { "access-control-allow-origin": origin, vary: "Origin" }
+    : {};
+  const reply = (status: number, error?: string) =>
+    error
+      ? NextResponse.json({ error }, { status, headers: cors })
+      : new NextResponse(null, { status, headers: cors });
+
+  if (!allowed) return reply(403, "Invalid request.");
+
+  const rateLimit = await checkRateLimit(getClientIp(request), {
+    bucket: "novutalent-brief",
+    limit: 5,
+    windowMs: 60_000,
+  });
+  if (!rateLimit.allowed) return reply(429, "Please try again later.");
+
+  const raw = await request.text();
+  if (raw.length > MAX_BODY) return reply(413, "Invalid input.");
+  let body: unknown = null;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    // Not JSON: refused below.
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) return reply(400, "Invalid input.");
+  const brief = parsed.data;
+
+  if (brief.hp || isProbeRequest(request.headers.get("cookie"))) return reply(204);
+  if (!sesKeysSet()) {
+    logger.error("novutalent brief: no SES keys, nothing sent");
+    return reply(503, "Service unavailable.");
+  }
+
+  const { subject, text, html } = briefEmail(brief);
+  try {
+    const sent = await sendWithin(
+      SEND_TIMEOUT_MS,
+      getMailer().emails.send({
+        from: `novutalent briefs <${senderAddress()}>`,
+        to: TO,
+        replyTo: oneLine(brief.email),
+        subject,
+        text,
+        html,
+        tags: [{ name: "template", value: "novutalent_brief" }],
+      })
+    );
+    if (sent.error) {
+      logger.error({ error: sent.error }, "novutalent brief: the email was refused");
+      return reply(502, "Unable to send your brief.");
+    }
+  } catch (err) {
+    logger.error({ err }, "novutalent brief: the email failed");
+    return reply(502, "Unable to send your brief.");
+  }
+  logger.info({ answers: brief.answers.length }, "novutalent brief: emailed to the team");
+  return reply(204);
+}
