@@ -1150,16 +1150,16 @@ const SHEET_PEOPLE =
 /**
  * The test of Survey 2.0's last questions (switch survey_2_details), as survey.ts places its runs
  * (detailsVersion): the version whose last screens a run reached, Before for today's last page or
- * a run begun before the switch-on, else the version its session draws (details_questions_arm,
- * 20261218120000). Survey 2.0's runs begun since today's last page took its current form
- * (TODAY_DETAILS_SINCE) only: no step on the name question among their first 10 screens, which
- * every classic run opens on.
+ * a run begun while the switch was off (switchSpell), else the version its session draws
+ * (details_questions_arm, 20261218120000). Survey 2.0's runs begun since today's last page took
+ * its current form (TODAY_DETAILS_SINCE) only: no step on the name question among their first 10
+ * screens, which every classic run opens on.
  */
 const DETAILS_RUNS = `-- The test of Survey 2.0's last questions: Survey 2.0's runs begun since today's last page took
--- its current form (${PAGE_WHEN} Berlin) to the range's last day, each in the version it was asked: version B's page (00011), version A's email
--- or name (00000, 00001), today's last page (00010) for Before, or a run begun before the switch-on
--- (its row's last change while on) for Before; else the version its session draws. The team's runs
--- are out, and a run still answering (a step in the last half hour) waits.
+-- its current form (${PAGE_WHEN} Berlin) to the range's last day, each in the version it was asked:
+-- version B's page (00011), version A's email or name (00000, 00001), today's last page (00010) for
+-- Before, or a run begun while the switch was off for Before; else the version its session draws.
+-- The team's runs are out, and a run still answering (a step in the last half hour) waits.
 WITH b AS (
   SELECT (DATE '${reportingDay(new Date(TODAY_DETAILS_SINCE))}'::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
          ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
@@ -1187,19 +1187,31 @@ finished AS (
      AND x.created_date_time >= b.since_ts AND x.created_date_time < b.until_ts
    GROUP BY 1
 ),
-switched_on AS (
-  SELECT updated_at AS at FROM system_flags WHERE key = 'survey_2_details' AND enabled
+-- When the switch was on: from its first switch-on on the admin page (its log of switch changes
+-- keeps each change's new value; only the time is read), else, switched on by hand in SQL, its
+-- row's last change while on; to its switch-off, the row's last change while off.
+details_switch AS (
+  SELECT coalesce(
+           (SELECT min(l.created_at) FROM admin_audit_log l
+             WHERE l.action = 'toggle_system_flag' AND l.resource_id = 'survey_2_details'
+               AND l.metadata ->> 'next' = 'true'),
+           CASE WHEN f.enabled THEN f.updated_at END) AS on_at,
+         CASE WHEN NOT f.enabled THEN f.updated_at END AS off_at
+    FROM system_flags f
+   WHERE f.key = 'survey_2_details'
 ),
 placed AS (
   SELECT r.session_id, f.session_id IS NOT NULL AS done, coalesce(f.opted_in, false) AS opted_in,
          r.next_q1, r.past_q1, r.b_page OR r.a_screens OR r.today_page AS reached,
          CASE WHEN r.b_page THEN 'Version B'
               WHEN r.a_screens THEN 'Version A'
-              WHEN r.today_page OR o.at IS NULL OR r.started_at < o.at THEN 'Before · today''s last page'
+              WHEN r.today_page OR o.on_at IS NULL OR r.started_at < o.on_at
+                OR (o.off_at IS NOT NULL AND r.started_at >= greatest(o.off_at, o.on_at))
+                THEN 'Before · today''s last page'
               ELSE 'Version ' || upper(details_questions_arm(r.session_id)) END AS version
     FROM runs r
     LEFT JOIN finished f ON f.session_id = r.session_id
-    LEFT JOIN switched_on o ON true
+    LEFT JOIN details_switch o ON true
    WHERE NOT r.classic
      AND r.started_at >= TIMESTAMPTZ '${TODAY_DETAILS_SINCE}'
      AND r.session_id NOT IN (SELECT session_id FROM team)
@@ -1207,7 +1219,7 @@ placed AS (
 )
 `;
 
-const DETAILS_CAVEAT = `Each run is in the version it was asked, read from its last screens; one that left before them is in the version its session drew from the minute the switch went on (survey_2_details' last change while on), and in Before when it began earlier. Before is Survey 2.0's runs with today's last page, from when it took its current form (${PAGE_WHEN} Berlin: the name, then the email with the newsletter switch; until then it also asked the country and postal code) to this test's switch-on. Read from that day to the range's last day, whatever the range's first. The team's runs are left out, and a run still on a question (a step in the last half hour) waits until it finishes or leaves. The filters narrow it as they narrow the question funnel; the query reads all traffic.`;
+const DETAILS_CAVEAT = `Each run is in the version it was asked, read from its last screens; one that left before them is in the version its session drew while the switch was on (from its first switch-on on the admin page to its switch-off), and in Before when it began outside that. A switch turned off and on again counts as on in between, as it is read from its first switch-on to its last switch-off. Before is Survey 2.0's runs with today's last page, from when it took its current form (${PAGE_WHEN} Berlin: the name, then the email with the newsletter switch; until then it also asked the country and postal code) to this test's switch-on. Read from that day to the range's last day, whatever the range's first. The team's runs are left out, and a run still on a question (a step in the last half hour) waits until it finishes or leaves. The filters narrow it as they narrow the question funnel; the query reads all traffic.`;
 
 const DETAILS_TABLES: FieldDef["tables"] = [
   {
@@ -1227,9 +1239,17 @@ const DETAILS_TABLES: FieldDef["tables"] = [
     source: "production",
     table: "system_flags",
     columns: "key, enabled, updated_at",
-    filters: "survey_2_details: the minute it went on.",
+    filters:
+      "survey_2_details: whether it is on, and its last change (its switch-off while it is off).",
     unlisted:
       "Not in the catalog or the raw data explorer: the team's copy of the data leaves the switches out.",
+  },
+  {
+    source: "production",
+    table: "admin_audit_log",
+    columns: "action, resource_id, metadata, created_at",
+    filters:
+      "survey_2_details' changes to on from the admin page (toggle_system_flag, metadata next true): the first one's time only.",
   },
 ];
 

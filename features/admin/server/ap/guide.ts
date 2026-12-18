@@ -78,6 +78,55 @@ export async function switchOnSince(key: string): Promise<string | null> {
   }
 }
 
+/**
+ * When a test's switch was on, kept after it goes off: `since`, its first switch-on from the admin
+ * page (whose log of switch changes, admin_audit_log, records each change's new value; only the
+ * time of that row is read), else, for one switched on by hand in SQL, its row's last change while
+ * on; `until`, its switch-off (the row's last change while off), null while on. Null when it never
+ * went on, has no row, or can't be read.
+ * ponytail: one span, first switch-on to last switch-off; spans of a switch turned off and on again
+ * merge (an early leaver begun while it was off reads by its draw). Read every change if that
+ * ever happens.
+ */
+export async function switchSpell(
+  key: string
+): Promise<{ since: string; until: string | null } | null> {
+  const firstOn = supabaseFetch(
+    `/rest/v1/admin_audit_log?action=eq.toggle_system_flag&resource_id=eq.${encodeURIComponent(key)}&metadata->>next=eq.true&select=created_at&order=created_at.asc&limit=1`
+  )
+    .then(async (res) => {
+      const rows: unknown = res.ok ? await res.json() : null;
+      const at = Array.isArray(rows)
+        ? (rows[0] as { created_at?: unknown } | undefined)
+        : undefined;
+      return typeof at?.created_at === "string" ? at.created_at : null;
+    })
+    .catch((err: unknown) => {
+      logger.warn({ err, key }, "AP survey: a switch's first switch-on could not be read");
+      return null;
+    });
+  try {
+    const res = await supabaseFetch(
+      `/rest/v1/system_flags?key=eq.${encodeURIComponent(key)}&select=enabled,updated_at&limit=1`
+    );
+    if (!res.ok) return null;
+    const rows: unknown = await res.json();
+    const row = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
+    if (typeof row?.updated_at !== "string") return null;
+    const on = row.enabled === true;
+    const since = (await firstOn) ?? (on ? row.updated_at : null);
+    if (!since) return null;
+    if (on) return { since, until: null };
+    return {
+      since,
+      until: Date.parse(row.updated_at) > Date.parse(since) ? row.updated_at : since,
+    };
+  } catch (err) {
+    logger.warn({ err, key }, "AP survey: a switch could not be read");
+    return null;
+  }
+}
+
 /** Since when every run sees the guide: survey_guide_all's switch-on (switchOnSince). */
 export const fetchGuideAllSince = (): Promise<string | null> => switchOnSince("survey_guide_all");
 

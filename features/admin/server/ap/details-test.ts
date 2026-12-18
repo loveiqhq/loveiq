@@ -104,10 +104,13 @@ function verdictOf(counts: Record<DetailsVersion, DetailsTestCounts>, on: boolea
 
 /**
  * The section over its reads (readDetailsTest), or null for a range ending before PAGE_DAY.
- * Until its switch goes on, only Before.
+ * Until its switch goes on, only Before; once it went off, versions A and B stay, as it ran.
  */
 export function buildDetailsTest(input: {
-  questions: Pick<SurveyQuestions, "detailsTest" | "detailsSince" | "blocked"> | null;
+  questions: Pick<
+    SurveyQuestions,
+    "detailsTest" | "detailsSince" | "detailsUntil" | "blocked"
+  > | null;
   questionsError: string | null;
   /** The range's first and last days. */
   from: string;
@@ -116,11 +119,16 @@ export function buildDetailsTest(input: {
   if (input.to < PAGE_DAY) return null;
   const q = input.questions;
   const since = q?.detailsSince ?? null;
-  const day = since && reportingDay(new Date(since));
-  const status =
-    since && day
-      ? `Running since ${rangeLabel(day, day)}, ${berlinTime(Date.parse(since))}`
-      : "Not on yet";
+  const until = q?.detailsUntil ?? null;
+  const at = (iso: string) => {
+    const day = reportingDay(new Date(iso));
+    return `${rangeLabel(day, day)}, ${berlinTime(Date.parse(iso))}`;
+  };
+  const status = !since
+    ? "Not on yet"
+    : until
+      ? `Switched off ${at(until)} (on from ${at(since)})`
+      : `Running since ${at(since)}`;
   const counts = q?.detailsTest ?? null;
   if (!counts)
     return {

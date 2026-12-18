@@ -36,7 +36,7 @@ import { reportingDay } from "@shared/time/reporting-day";
 import { surveyQuestions } from "@/data/survey-data";
 
 import { grainOf, rangeLabel, trendBuckets, windowOf, type ApFilters, type Grain } from "./filters";
-import { switchOnSince } from "./guide";
+import { switchSpell } from "./guide";
 import { draftsKeptFrom, EVENTS_COMPLETE_FROM, ratio, STEP_DEVICE_FROM } from "./metrics";
 
 export interface QuestionRow {
@@ -122,8 +122,13 @@ export interface SurveyQuestions {
    * run still answering isn't counted yet. Null when the range has no Survey 2.0 run.
    */
   detailsTest: Record<DetailsVersion, DetailsTestCounts> | null;
-  /** When the test's switch went on (its row's last change), or null while off or unread. */
+  /**
+   * When the test's switch first went on (switchSpell), kept once it is off, or null: never on, or
+   * unread.
+   */
   detailsSince: string | null;
+  /** When it went off again, or null: on, or never on. */
+  detailsUntil: string | null;
   /**
    * What each question's median time, went back and skipped are read over beyond a funnel's own
    * runs (ap_survey_steps reads them per version, never per run), or null. "both orders": the old
@@ -213,8 +218,10 @@ interface Steps {
   submitted?: string[] | null;
   /** Of `submitted`, the runs that said yes to the newsletter (marketing_opt_in). */
   optedIn?: string[] | null;
-  /** When the switch of the test of Survey 2.0's last questions went on (switchOnSince), or null. */
+  /** When the switch of the test of Survey 2.0's last questions first went on (switchSpell), or null. */
   detailsSince?: string | null;
+  /** When it went off again (switchSpell), or null: on, or never on. */
+  detailsUntil?: string | null;
 }
 
 /** Version A's and B's own last screens: the newsletter question (16015) is both's. */
@@ -223,16 +230,23 @@ const B_OWN = SURVEY_2_ENDINGS.b.filter((q) => !SURVEY_2_ENDINGS.a.includes(q));
 
 /**
  * A Survey 2.0 run's last questions: the version whose own screens it reached (B's page, A's email
- * or name), today's page (Before) when it reached that or began before the test's switch-on
- * (`from`; null: not on), else the version its session draws, as the survey dealt it.
+ * or name), today's page (Before) when it reached that or began while the test's switch was off
+ * (before `from`, its switch-on, null: never on; from `until`, its switch-off, null: still on),
+ * else the version its session draws, as the survey dealt it.
  */
 export function detailsVersion(
   r: Pick<DropoffRun, "sessionId" | "reached" | "startedAt">,
-  from: number | null
+  from: number | null,
+  until: number | null = null
 ): DetailsVersion {
   if (B_OWN.some((q) => r.reached.includes(q))) return "b";
   if (A_OWN.some((q) => r.reached.includes(q))) return "a";
-  if (r.reached.includes(SURVEY_2_DETAILS_QID) || from === null || r.startedAt < from)
+  if (
+    r.reached.includes(SURVEY_2_DETAILS_QID) ||
+    from === null ||
+    r.startedAt < from ||
+    (until !== null && r.startedAt >= until)
+  )
     return "before";
   return assignDetailsQuestionsArm(r.sessionId) ?? "before";
 }
@@ -424,7 +438,7 @@ export function furthestAlong(
 async function fetchSteps(from: string, to: string): Promise<Steps> {
   const { since, until } = windowOf({ from, to });
   const s2From = Math.max(since.getTime(), Date.parse(SURVEY_2_TEST_START));
-  const [res, questions, buyers, answeredQ1, finishers, detailsSince] = await Promise.all([
+  const [res, questions, buyers, answeredQ1, finishers, details] = await Promise.all([
     supabaseFetch("/rest/v1/rpc/ap_survey_steps", {
       method: "POST",
       body: JSON.stringify({ p_from: from, p_to: to }),
@@ -480,8 +494,8 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
           logger.warn({ err }, "AP: the Survey 2.0 test's finished runs could not be read");
           return null;
         }),
-    // Since when the test of Survey 2.0's last questions runs (null: off, or unread).
-    switchOnSince("survey_2_details"),
+    // When the test of Survey 2.0's last questions was on (null: never, or unread).
+    switchSpell("survey_2_details"),
   ]);
   if (!res.ok) throw new Error(`ap_survey_steps failed (${res.status})`);
   const raw = (await res.json()) as Partial<Steps> | null;
@@ -495,7 +509,8 @@ async function fetchSteps(from: string, to: string): Promise<Steps> {
     submitted: finishers && finishers.map((r) => r.session_id),
     optedIn:
       finishers && finishers.filter((r) => r.marketing_opt_in === true).map((r) => r.session_id),
-    detailsSince,
+    detailsSince: details?.since ?? null,
+    detailsUntil: details?.until ?? null,
   };
 }
 
@@ -683,10 +698,11 @@ export function buildSurveyQuestions(
   // The test of Survey 2.0's last questions: each 2.0 run in the version it was asked. Survey 2.0's
   // own funnel keeps the runs with today's last page; each version has its own.
   const detailsFrom = steps.detailsSince ? Date.parse(steps.detailsSince) : null;
+  const detailsTo = steps.detailsUntil ? Date.parse(steps.detailsUntil) : null;
   const versionOfRun = new Map(
     kept
       .filter((r) => armOf.get(r.sessionId) === SURVEY_2_ARM)
-      .map((r) => [r.sessionId, detailsVersion(r, detailsFrom)] as const)
+      .map((r) => [r.sessionId, detailsVersion(r, detailsFrom, detailsTo)] as const)
   );
   const inVersion = (v: DetailsVersion) => (r: DropoffRun) => versionOfRun.get(r.sessionId) === v;
   const versions = new Set(versionOfRun.values());
@@ -793,6 +809,7 @@ export function buildSurveyQuestions(
       ? { before: detailsCount("before"), a: detailsCount("a"), b: detailsCount("b") }
       : null,
     detailsSince: steps.detailsSince ?? null,
+    detailsUntil: steps.detailsUntil ?? null,
     pooled: pooledOver(new Set(armOf.values()), Boolean(steps.versions)),
     segment,
     blocked,

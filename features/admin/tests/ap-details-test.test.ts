@@ -10,6 +10,7 @@ import { buildDetailsTest } from "@features/admin/server/ap/details-test";
 import { buildSurveyQuestions } from "@features/admin/server/ap/survey";
 import type { DropoffRun } from "@features/admin/server/dropoff-report";
 import { askedQuestions, weeklyQuestions } from "@features/admin/server/dropoff-weekly";
+import { assignDetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 import { surveyQuestionNames } from "@features/admin/server/friction-metrics";
 import { MISS_OUT_SHEET } from "@features/admin/server/ap/sheet-days";
 import { sheetSpots } from "@features/admin/ui/ap/sheets";
@@ -33,6 +34,8 @@ const FROM = "2026-12-21";
 const TO = "2026-12-23";
 /** Session ids whose draw is known: 1 draws version A, 3 version B. */
 const session = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+/** The minute its switch went off again (Berlin 13:00, 22 Dec 2026). */
+const OFF = new Date(ON + 3 * HOUR).toISOString();
 const today = askedQuestions(400, "survey2").map((q) => q.qId);
 const versionA = askedQuestions(400, "survey2", "a").map((q) => q.qId);
 const versionB = askedQuestions(400, "survey2", "b").map((q) => q.qId);
@@ -72,18 +75,23 @@ const RUNS = [
   run(session(3), shared.slice(0, 3)),
 ];
 
-const questionsWith = (detailsSince: string | null) =>
+const questionsWith = (
+  detailsSince: string | null,
+  detailsUntil: string | null = null,
+  runs: DropoffRun[] = RUNS
+) =>
   buildSurveyQuestions(
-    RUNS,
+    runs,
     {
       steps: [],
       exits: [],
-      orders: RUNS.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
+      orders: runs.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
       buyers: [],
       answeredQ1: [],
       submitted: ["before-done", "a-done", "b-done"],
       optedIn: ["a-done"],
       detailsSince,
+      detailsUntil,
     },
     FROM,
     TO,
@@ -158,6 +166,21 @@ describe("the runs of the test of Survey 2.0's last questions", () => {
     expect(off.detailsSince).toBeNull();
   });
 
+  it("keeps the test's runs in their versions once its switch is off; one begun after is Before", () => {
+    // Left early, begun after the switch-off: today's last page was ahead of it, whatever it draws.
+    const drawsA = Array.from({ length: 40 }, (_, i) => session(i + 10)).find(
+      (id) => assignDetailsQuestionsArm(id) === "a"
+    )!;
+    const late = run(drawsA, shared.slice(0, 3), { startedAt: ON + 4 * HOUR });
+    const off = questionsWith(SINCE, OFF, [...RUNS, late]);
+    expect(off.detailsTest).toEqual({
+      before: { answered: 4, reached: 2, finished: 1, optedIn: 0 },
+      a: { answered: 3, reached: 2, finished: 1, optedIn: 1 },
+      b: { answered: 3, reached: 2, finished: 1, optedIn: 0 },
+    });
+    expect([off.detailsSince, off.detailsUntil]).toEqual([SINCE, OFF]);
+  });
+
   it("has no version funnels in a range none of its runs reached", () => {
     const old = buildSurveyQuestions(
       RUNS.slice(0, 3),
@@ -196,6 +219,12 @@ describe("the question order pills with the test of the last questions", () => {
       expect.arrayContaining(["survey2", "detailsA", "detailsB"])
     );
     expect(hasOrderChoice({ ...q, test: null, survey2: null })).toBe(true);
+  });
+
+  it("says since when the test is switched off once it is", () => {
+    expect(orderTests(questionsWith(SINCE, OFF), FROM).at(-1)!.when).toBe(
+      "Switched off 22 Dec 2026"
+    );
   });
 
   // Skipped is read per version, and every Survey 2.0 run is the "survey2" version's: its base is
@@ -256,9 +285,9 @@ function versionNameOfB(): string {
 }
 
 describe("the test's section", () => {
-  const section = (detailsSince: string | null, to = TO) =>
+  const section = (detailsSince: string | null, to = TO, detailsUntil: string | null = null) =>
     buildDetailsTest({
-      questions: questionsWith(detailsSince),
+      questions: questionsWith(detailsSince, detailsUntil),
       questionsError: null,
       from: FROM,
       to,
@@ -290,6 +319,17 @@ describe("the test's section", () => {
       "Yes rate",
     ]);
     expect(t.beside!.rows[1]!.values).toEqual([3, 1, 1 / 3, 1, 1]);
+  });
+
+  it("keeps Before, A and B once its switch goes off, and says when it went off", () => {
+    const t = section(SINCE, TO, OFF)!;
+    expect(t.status).toBe("Switched off 22 Dec 2026, 13:00 (on from 22 Dec 2026, 10:00)");
+    expect(t.readout!.rows.map((r) => r.label)).toEqual([
+      "Before · today's last page",
+      "Version A",
+      "Version B",
+    ]);
+    expect(t.verdict).toMatch(/^Version A: 50\.0% of the runs that reached the last questions/);
   });
 
   it("shows only Before until its switch goes on", () => {
