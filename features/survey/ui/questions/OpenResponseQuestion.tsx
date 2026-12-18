@@ -6,7 +6,7 @@ import { isMultiline } from "@features/survey/questionFlags";
 import AlertCircleIcon from "./AlertCircleIcon";
 import QuestionHeading from "./QuestionHeading";
 import { useSurveyTheme } from "../SurveyThemeContext";
-import { isValidSurveyEmail, tidySurveyEmail } from "@features/survey/email";
+import { INVALID_EMAIL_MESSAGE, isValidSurveyEmail, tidySurveyEmail } from "@features/survey/email";
 import type { EmailQuestionArm } from "@shared/experiments/emailQuestionArm";
 
 interface OpenResponseQuestionProps {
@@ -39,8 +39,7 @@ function getValidationError(
 ): string | null {
   if (!value) return null;
   if (inputType === "email") {
-    if (!isValidSurveyEmail(value))
-      return "Hmm, that doesn\u2019t look like a valid email. Make sure it follows the format: name@example.com";
+    if (!isValidSurveyEmail(value)) return INVALID_EMAIL_MESSAGE;
   }
   if (limit !== null && value.length > limit) return `Maximum ${limit} characters allowed`;
   return null;
