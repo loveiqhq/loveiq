@@ -16,6 +16,7 @@
  *     - survey_submission      (via user_id)
  *       - survey_submission_answer + history + options
  *       - survey_behavior_event (by submission session_id) [Audit M3]
+ *       - survey_sheet_event (by submission session_id; from 17 Dec 2026)
  *       - scoring_result
  *       - analytics_event (with the paygate exit pages' "Something else" sentences, in
  *         metadata.answer_text, since 28.10; kept until erased here: purge-old-data would
@@ -402,6 +403,10 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
       `/rest/v1/survey_behavior_event?session_id=in.(${exportSessionIds.join(",")})&select=*`,
       "sbe"
     );
+    result.exportData!.survey_sheet_event = await fetchRows(
+      `/rest/v1/survey_sheet_event?session_id=in.(${exportSessionIds.join(",")})&select=*`,
+      "sse"
+    );
   }
   // Mirror the delete path's by-submission booking_event coverage so Art. 15
   // export discloses bookings linked to a submission even if booked under a
@@ -623,6 +628,12 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
       result.rowsAffected.survey_behavior_event = await deleteWhere(
         `/rest/v1/survey_behavior_event?session_id=in.(${sessionIds.join(",")})`,
         "sbe",
+        result
+      );
+      // The survey's sheets (survey_sheet_event, 17 Dec 2026): the same session key, the same erasure.
+      result.rowsAffected.survey_sheet_event = await deleteWhere(
+        `/rest/v1/survey_sheet_event?session_id=in.(${sessionIds.join(",")})`,
+        "sse",
         result
       );
     }

@@ -389,10 +389,12 @@ export class HostStack extends Stack {
       "ContainerNearMemoryCap",
       "ContainerMemoryMaxPercent",
       "Maximum",
-      90,
+      80,
       gt,
       3,
-      "a container above 90% of its memory cap for 15 min (next: killed)"
+      // 80, not 90: on 17 Dec 2026 embed sat at 81-86% for a day, then went from 84% to killed
+      // inside 5 minutes, so a 90% alarm never fired before the kill.
+      "a container above 80% of its memory cap for 15 min (next: killed)"
     );
     watch("ContainerKilled", "OomKills", "Sum", 0, gt, 1, "a container was killed for memory");
     watch(

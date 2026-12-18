@@ -386,7 +386,9 @@ with a "Keep going" that carries on, and since Mark's card "Upsell Survey Instru
   answer-by-answer headlines are gone.
 - **Measuring them.** PostHog and GA4 get `survey_sheet_shown` and `survey_sheet_closed`
   (`sheet`, `question_id`); how it closed, how long it was open and the tick (the upsell's pick)
-  go to PostHog only.
+  go to PostHog, not GA4. Our own `survey_sheet_event` keeps every opening and closing with all
+  of it, under the survey's session, from 17 Dec 2026 (`/api/survey-sheet-event`); the opt-in's
+  miss-out sheet is `missOut` there.
   AP-Analytics' question funnel shows the drop-off right after each sheet, before and after its
   switch goes on.
 

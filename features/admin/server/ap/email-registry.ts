@@ -542,8 +542,9 @@ export const EMAILS: EmailDef[] = [
     live: true,
   },
   // The LoveIQ newsletter's first six issues (features/newsletter), sent to readers who asked for
-  // hints and insights in the survey, whatever their funnel, so tied to no assessment: built and
-  // switched off until Mark approves the test sends; each is listed from its first send.
+  // hints and insights in the survey, whatever their funnel, so tied to no assessment. Each is
+  // listed from its first send. On since 14 Dec 2026 but email 4, sent once, and email 6, built
+  // and switched off until the State of Desire page exists.
   ...SERIES.map((s): EmailDef => ({
     key: s.stage,
     name: s.name,
@@ -557,7 +558,8 @@ export const EMAILS: EmailDef[] = [
     goalKind: s.goal ?? undefined,
     unsub: [s.stage],
     live: false,
-    switchedOff: true,
+    ...(s.step === 4 ? { ended: "sent once, 14 to 16 Dec 2026" } : {}),
+    ...(s.step === 6 ? { switchedOff: true as const } : {}),
   })),
 ];
 
