@@ -6,31 +6,52 @@
  * chapter. A tap on the left third goes back, anywhere else forward (not on a link or a button), and
  * so do the arrow keys. The paywall (story 6) has no top or bottom bar since 18 Dec 2026. Locked
  * stories show their name and the way to the paywall; their texts never reach the browser.
+ *
+ * The paywall's button opens the price sheet (PriceSheet.tsx), which this owns. Paid, the same button
+ * goes on to the next chapter, and a reader back from paying (?paid=1, from the page Stripe returns
+ * to) lands past the paywall with a line saying the payment went through.
  */
 import { useCallback, useEffect, useRef, useState, type FC, type MouseEvent } from "react";
 
 import { track } from "@features/analytics/client";
 
+import { LIBIDO_PAID_PARAM } from "../../logic/payment";
+import { LibidoPriceSheet } from "./PriceSheet";
 import { ReportScreenView } from "./screens";
 import type { LibidoReportPayload, ScreenKey } from "./types";
 
 const INTERACTIVE =
   "a, button, input, select, textarea, label, summary, [role='button'], [role='switch'], [data-no-tap]";
 
-const LibidoReportStories: FC<{ payload: LibidoReportPayload; onUnlock?: () => void }> = ({
-  payload,
-  onUnlock,
-}) => {
+export const PAID_NOTE = "Payment complete. Your full report is open.";
+
+const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) => {
   const screens = payload.screens;
   const n = screens.length;
+  const paywall = screens.findIndex((sc) => sc.key === "unlock");
   const [i, setI] = useState(0);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  /** The story a reader back from paying landed on: it says the payment went through. */
+  const [paidStory, setPaidStory] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // A link may open a given story: #k.
+  // A link may open a given story: #k. Back from paying, the report opens past the paywall (or on
+  // the locked story the reader paid from), and ?paid=1 leaves the address.
   useEffect(() => {
     const k = Number(window.location.hash.slice(1));
-    if (Number.isInteger(k) && k >= 1 && k <= n) setI(k - 1);
-  }, [n]);
+    let start = Number.isInteger(k) && k >= 1 && k <= n ? k - 1 : null;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(LIBIDO_PAID_PARAM)) {
+      url.searchParams.delete(LIBIDO_PAID_PARAM);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      if (payload.unlocked) {
+        if (paywall >= 0 && (start ?? 0) <= paywall) start = Math.min(paywall + 1, n - 1);
+        setPaidStory(start ?? 0);
+        track("libido_report_paid_return", { index: (start ?? 0) + 1, of: n });
+      }
+    }
+    if (start !== null) setI(start);
+  }, [n, paywall, payload.unlocked]);
 
   useEffect(() => {
     const sc = screens[i]!;
@@ -48,7 +69,9 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload; onUnlock?: () => v
     [goTo, screens]
   );
 
+  // The arrows step the stories, never while the price sheet is up over them.
   useEffect(() => {
+    if (sheetOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
       if (e.key === "ArrowRight") goTo(i + 1);
@@ -56,7 +79,17 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload; onUnlock?: () => v
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goTo, i]);
+  }, [goTo, i, sheetOpen]);
+
+  // The paywall's button: the price sheet, or once paid, the next chapter.
+  const onUnlock = useCallback(() => {
+    if (payload.unlocked) {
+      goTo(paywall + 1);
+      return;
+    }
+    track("libido_price_sheet_opened", { from: screens[i]!.key, index: i + 1 });
+    setSheetOpen(true);
+  }, [goTo, i, payload.unlocked, paywall, screens]);
 
   const onTap = (e: MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
@@ -75,9 +108,9 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload; onUnlock?: () => v
   return (
     <main
       id="main-content"
-      className="flex min-h-dvh justify-center bg-[#f6f3fb] font-sans text-[#3f3a4d]"
+      className="flex h-dvh justify-center overflow-hidden bg-[#f6f3fb] font-sans text-[#3f3a4d]"
     >
-      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white sm:my-6 sm:min-h-[calc(100dvh-48px)] sm:rounded-[28px] sm:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
+      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white sm:my-6 sm:h-[calc(100dvh-48px)] sm:rounded-[28px] sm:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(420px_360px_at_100%_8%,rgba(254,104,57,0.14),rgba(254,104,57,0)_70%),radial-gradient(440px_420px_at_0%_62%,rgba(149,142,246,0.18),rgba(149,142,246,0)_70%)]"
@@ -114,10 +147,32 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload; onUnlock?: () => v
             </header>
           </>
         )}
+        {paidStory === i && (
+          <p
+            role="status"
+            className="relative z-10 mx-4 mt-3 flex items-center gap-2 rounded-[14px] border border-[#cfe8dc] bg-[#eef8f2] px-3.5 py-2.5 text-[14px] font-semibold leading-5 text-[#1f5c43]"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+              className="flex-none"
+            >
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+            {PAID_NOTE}
+          </p>
+        )}
         <div
           ref={scroller}
           onClick={onTap}
-          className="relative z-[1] flex flex-1 flex-col overflow-y-auto px-6 py-6"
+          className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6"
         >
           <ReportScreenView
             payload={payload}
@@ -191,6 +246,10 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload; onUnlock?: () => v
           </footer>
         )}
       </div>
+      {/* Outside the story's tap area: a portal's clicks still bubble through React's tree. */}
+      {!payload.unlocked && (
+        <LibidoPriceSheet open={sheetOpen} onClose={() => setSheetOpen(false)} />
+      )}
     </main>
   );
 };
