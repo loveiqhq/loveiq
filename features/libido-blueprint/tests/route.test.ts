@@ -1,6 +1,7 @@
 /**
  * POST /api/libido-blueprint: off unless switched on, the usual CSRF / rate / input gates, nothing stored
- * under 18, only real and shown questions stored, and the result computed on the server.
+ * under 18, only real and shown questions stored, the result computed on the server, the details kept
+ * apart from the answers, and a private report link whose token is never stored.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,8 @@ vi.mock("@shared/observability/logger", () => ({
 }));
 vi.mock("@features/admin/server/supabase", () => ({ supabaseFetch: vi.fn() }));
 
+import { createHash } from "node:crypto";
+
 import { POST } from "@/app/api/libido-blueprint/route";
 import { supabaseFetch } from "@features/admin/server/supabase";
 import { verifyCsrfToken } from "@shared/http/csrf";
@@ -21,27 +24,41 @@ import { checkRateLimit } from "@shared/http/ratelimit";
 
 import { MIA } from "./mia";
 
-const post = (body: unknown) =>
+const CONTACT = { email: " Mia@Example.com ", name: "Mia", country: "DE", optin: false };
+const post = (body: Record<string, unknown>) =>
   POST(
     new Request("http://localhost/api/libido-blueprint", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-csrf-token": "t" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ contact: CONTACT, ...body }),
     })
   );
-const inserted = () => JSON.parse(String(vi.mocked(supabaseFetch).mock.calls[0]![1]!.body));
+/** The body of the call to this table with this method. */
+const sent = (table: string, method = "POST") => {
+  const call = vi
+    .mocked(supabaseFetch)
+    .mock.calls.find(
+      ([url, init]) => String(url).includes(`/${table}`) && (init?.method ?? "GET") === method
+    );
+  return call ? JSON.parse(String(call[1]!.body)) : undefined;
+};
 /** When "I agree" was pressed: a minute before the answers arrive. */
 const consentAt = () => new Date(Date.now() - 60_000).toISOString();
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
+let earlier: { response_id: string }[] = [];
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("LIBIDO_BLUEPRINT_ENABLED", "true");
-  vi.mocked(supabaseFetch).mockResolvedValue(
-    new Response(JSON.stringify([{ id: "r1" }]), {
-      status: 201,
-      headers: { "Content-Type": "application/json" },
-    })
-  );
+  earlier = [];
+  vi.mocked(supabaseFetch).mockImplementation(async (url, init) => {
+    const u = String(url);
+    if (u.includes("/libido_blueprint_text")) return json([]);
+    if (u.includes("/libido_blueprint_contact") && !init?.method) return json(earlier);
+    if (u.includes("/libido_blueprint_contact")) return new Response(null, { status: 201 });
+    return json([{ id: "r1" }], 201);
+  });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -71,6 +88,17 @@ describe("POST /api/libido-blueprint", () => {
     expect(supabaseFetch).not.toHaveBeenCalled();
   });
 
+  it("needs the details: a real email and an ISO country; the name may stay empty", async () => {
+    const base = { answers: MIA, consent: true, consentAt: consentAt() };
+    expect((await post({ ...base, contact: undefined })).status).toBe(400);
+    expect((await post({ ...base, contact: { ...CONTACT, email: "not-an-email" } })).status).toBe(
+      400
+    );
+    expect((await post({ ...base, contact: { ...CONTACT, country: "Germany" } })).status).toBe(400);
+    expect(supabaseFetch).not.toHaveBeenCalled();
+    expect((await post({ ...base, contact: { ...CONTACT, name: null } })).status).toBe(200);
+  });
+
   it("stores nothing for someone under 18 (L1)", async () => {
     expect(
       (await post({ answers: { ...MIA, "INT.A": 16 }, consent: true, consentAt: consentAt() }))
@@ -96,10 +124,7 @@ describe("POST /api/libido-blueprint", () => {
       result: { forged: true },
     });
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.id).toBe("r1");
-    expect(body.result.lines.P.score).toBe(22);
-    const row = inserted();
+    const row = sent("libido_blueprint_response");
     expect(row.answers).not.toHaveProperty("junk");
     expect(row.answers).not.toHaveProperty("INT.P");
     expect(row.result.acc.percentile).toBe(88);
@@ -117,8 +142,55 @@ describe("POST /api/libido-blueprint", () => {
     expect(row.answers).not.toHaveProperty("AI.2.M_question");
   });
 
+  it("answers with the private link, and keeps only its token's hash", async () => {
+    const res = await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual(["reportUrl", "success"]);
+    const token = String(body.reportUrl).replace("/libido-blueprint/report/", "");
+    expect(token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    const row = sent("libido_blueprint_response");
+    expect(row.report_token_hash).toBe(createHash("sha256").update(token).digest("hex"));
+    expect(JSON.stringify(row)).not.toContain(token);
+    expect(row.report_version).toBe("spec 1.5 · texts not loaded");
+    expect(row.previous_response_id).toBeNull();
+  });
+
+  it("keeps the details apart: email in lower case, the opt-in's terms only with a yes", async () => {
+    await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    expect(sent("libido_blueprint_contact")).toEqual({
+      response_id: "r1",
+      email: "mia@example.com",
+      name: "Mia",
+      country: "DE",
+      newsletter_optin: false,
+      optin_terms_version: null,
+    });
+    expect(sent("libido_blueprint_response")).not.toHaveProperty("email");
+    vi.mocked(supabaseFetch).mockClear();
+    await post({
+      answers: MIA,
+      consent: true,
+      consentAt: consentAt(),
+      contact: { ...CONTACT, optin: true },
+    });
+    expect(sent("libido_blueprint_contact")).toMatchObject({
+      newsletter_optin: true,
+      optin_terms_version: "libido-optin-2026-12-16",
+    });
+  });
+
+  it("ties a retake to the earlier report of the same email", async () => {
+    earlier = [{ response_id: "r0" }];
+    await post({ answers: MIA, consent: true, consentAt: consentAt() });
+    expect(sent("libido_blueprint_response").previous_response_id).toBe("r0");
+  });
+
   it("says so when the save fails", async () => {
-    vi.mocked(supabaseFetch).mockResolvedValueOnce(new Response("no", { status: 500 }));
+    vi.mocked(supabaseFetch).mockImplementation(async (url) =>
+      String(url).includes("/libido_blueprint_response")
+        ? new Response("no", { status: 500 })
+        : json([])
+    );
     expect((await post({ answers: MIA, consent: true, consentAt: consentAt() })).status).toBe(500);
   });
 });

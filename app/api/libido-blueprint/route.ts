@@ -1,6 +1,7 @@
 /**
  * POST /api/libido-blueprint — a finished Libido Blueprint survey: { answers, consent: true,
- * consentAt }. consentAt is when "I agree" was pressed (L14).
+ * consentAt, contact }. consentAt is when "I agree" was pressed (L14); contact is the details screen,
+ * stored apart from the answers. Answers { success, reportUrl }: the private link to the report.
  *
  * Off (404) unless LIBIDO_BLUEPRINT_ENABLED is "true": staging only until launch. Keys that are not
  * questions (or Mira's follow-up questions) are dropped, and so are answers to questions the person
@@ -18,7 +19,15 @@ import {
   pruneHidden,
 } from "@features/libido-blueprint/logic/items";
 import { scoreLibidoBlueprint } from "@features/libido-blueprint/logic/score";
-import { libidoBlueprintEnabled, saveResponse } from "@features/libido-blueprint/server/store";
+import {
+  libidoBlueprintEnabled,
+  newReportToken,
+  previousResponseId,
+  reportTexts,
+  saveContact,
+  saveResponse,
+  SPEC_VERSION,
+} from "@features/libido-blueprint/server/store";
 import { verifyCsrfToken } from "@shared/http/csrf";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
@@ -37,6 +46,13 @@ const schema = z.object({
   answers: z.record(z.string().max(20), value).refine((a) => Object.keys(a).length <= 100),
   consent: z.literal(true),
   consentAt: z.string().datetime({ offset: true }),
+  // The details screen (DET.NAME optional, DET.EMAIL, DET.OPTIN, DET.COUNTRY as ISO 3166-1 alpha-2).
+  contact: z.object({
+    email: z.string().trim().email().max(254),
+    name: z.string().trim().max(80).nullish(),
+    country: z.string().regex(/^[A-Z]{2}$/),
+    optin: z.boolean(),
+  }),
 });
 
 export async function POST(request: Request) {
@@ -77,8 +93,22 @@ export async function POST(request: Request) {
   }
   try {
     const result = scoreLibidoBlueprint(answers);
-    const id = await saveResponse(answers, result, new Date(consentAt).toISOString());
-    return NextResponse.json({ success: true, id, result });
+    const { contact } = parsed.data;
+    // The texts' version goes with the report, so a later library change is traceable.
+    const texts = await reportTexts().catch(() => null);
+    const { token, hash } = newReportToken();
+    const id = await saveResponse(answers, result, new Date(consentAt).toISOString(), {
+      tokenHash: hash,
+      reportVersion: `spec ${SPEC_VERSION} · ${texts?.version ?? "texts not loaded"}`,
+      previousResponseId: await previousResponseId(contact.email),
+    });
+    await saveContact(id, {
+      email: contact.email,
+      name: contact.name ?? null,
+      country: contact.country,
+      optin: contact.optin,
+    });
+    return NextResponse.json({ success: true, reportUrl: `/libido-blueprint/report/${token}` });
   } catch (err) {
     logger.error({ err }, "libido-blueprint: a response was not saved");
     return NextResponse.json(

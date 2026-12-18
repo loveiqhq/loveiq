@@ -1,10 +1,15 @@
 /**
- * The Libido Blueprint's tables: the licensed wording (libido_blueprint_text, filled from Sanjin's sheet,
- * never from this public repo) and finished surveys (libido_blueprint_response).
+ * The Libido Blueprint's tables: the private texts (libido_blueprint_text: the licensed questions, and
+ * the report's Text Library under "report:" keys, both filled from local files, never from this public
+ * repo), finished surveys with their private report link (libido_blueprint_response), and the details
+ * screen kept apart from the answers (libido_blueprint_contact).
  */
+import { createHash, randomBytes } from "node:crypto";
+
 import { supabaseFetch } from "@features/admin/server/supabase";
 
 import type { Answers } from "../logic/items";
+import type { RarityRow, ReportTexts, TextRow } from "../logic/report";
 import type { LibidoResult } from "../logic/score";
 
 /** Staging only until launch: the page and the submit route answer 404 unless this is "true". */
@@ -20,34 +25,95 @@ export const SPEC_VERSION = "1.5";
  * consent at any time.", and under the ticks the research line (Flow, step 1).
  */
 export const CONSENT_VERSION = "libido-consent-2026-12-17";
+/** The newsletter switch's wording (DET.OPTIN, Applied Psychometrics since 16 Dec 2026), kept with a yes. */
+export const OPTIN_TERMS_VERSION = "libido-optin-2026-12-16";
 
 export interface LicensedText {
   text: string;
   /** Answer labels in value order; for a 0 to 8 scale, its two ends. */
   labels: string[] | null;
 }
+interface TextDbRow {
+  key: string;
+  text: string;
+  labels: string[] | null;
+}
 
 const TTL_MS = 5 * 60_000;
-let cache: { at: number; rows: Map<string, LicensedText> } | null = null;
+const PAGE = 500;
+/** Far above the ~900 rows there are; an API that ignored the offset would otherwise page forever. */
+const MAX_ROWS = 20_000;
+
+/** Every matching row, page by page, so a row cap on the API can never cut the texts short. */
+async function readTexts(filter: string): Promise<TextDbRow[]> {
+  const out: TextDbRow[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    if (offset >= MAX_ROWS) throw new Error("libido_blueprint_text read did not end");
+    const res = await supabaseFetch(
+      `/rest/v1/libido_blueprint_text?select=key,text,labels&${filter}&order=key&limit=${PAGE}&offset=${offset}`
+    );
+    if (!res.ok) throw new Error(`libido_blueprint_text read failed: ${res.status}`);
+    const rows = (await res.json()) as TextDbRow[];
+    if (!rows.length) return out;
+    out.push(...rows);
+  }
+}
+
+let licensed: { at: number; rows: Map<string, LicensedText> } | null = null;
 
 /** The licensed questions, labels and instructions, by item id or "intro.sesii" / "intro.sdi2". */
 export async function licensedText(): Promise<Map<string, LicensedText>> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.rows;
-  const res = await supabaseFetch("/rest/v1/libido_blueprint_text?select=key,text,labels");
-  if (!res.ok) throw new Error(`libido_blueprint_text read failed: ${res.status}`);
-  const rows = (await res.json()) as { key: string; text: string; labels: string[] | null }[];
-  cache = {
+  if (licensed && Date.now() - licensed.at < TTL_MS) return licensed.rows;
+  const rows = await readTexts("key=not.like.report%3A*");
+  licensed = {
     at: Date.now(),
     rows: new Map(rows.map((r) => [r.key, { text: r.text, labels: r.labels }])),
   };
-  return cache.rows;
+  return licensed.rows;
 }
 
-/** Stores one finished survey, with when its consent was given, and returns its id. */
+let report: { at: number; texts: ReportTexts & { version: string } } | null = null;
+
+/**
+ * The report's texts (Text Library · Final): "report:<block id>" holds the text, "report:<id>:men"
+ * the men's version where it differs, "report:rarity|Women|18-39|<mix>" a Rarity table row with its
+ * share as the label, and "report:_version" which library the rows came from.
+ */
+export async function reportTexts(): Promise<ReportTexts & { version: string }> {
+  if (report && Date.now() - report.at < TTL_MS) return report.texts;
+  const rows = await readTexts("key=like.report%3A*");
+  const blocks = new Map<string, TextRow>();
+  const rarity = new Map<string, RarityRow>();
+  let version = "unknown";
+  for (const { key, text, labels } of rows) {
+    const k = key.slice("report:".length);
+    if (k === "_version") version = text;
+    else if (k.startsWith("rarity|"))
+      rarity.set(k.slice("rarity|".length), { share: Number(labels?.[0]), text });
+    else if (k.endsWith(":men")) {
+      const id = k.slice(0, -":men".length);
+      blocks.set(id, { w: blocks.get(id)?.w ?? "", m: text });
+    } else blocks.set(k, { w: text, m: blocks.get(k)?.m ?? null });
+  }
+  if (!blocks.size) throw new Error("libido_blueprint_text holds no report texts");
+  report = { at: Date.now(), texts: { blocks, rarity, version } };
+  return report.texts;
+}
+
+/** A private report link's token, and the hash that is all we keep of it. */
+export function newReportToken(): { token: string; hash: string } {
+  const token = randomBytes(24).toString("base64url");
+  return { token, hash: hashToken(token) };
+}
+export const hashToken = (token: string): string =>
+  createHash("sha256").update(token).digest("hex");
+
+/** Stores one finished survey, with when its consent was given and its private link, and returns its id. */
 export async function saveResponse(
   answers: Answers,
   result: LibidoResult,
-  consentAt: string
+  consentAt: string,
+  link?: { tokenHash: string; reportVersion: string; previousResponseId?: string | null }
 ): Promise<string> {
   const res = await supabaseFetch("/rest/v1/libido_blueprint_response?select=id", {
     method: "POST",
@@ -58,10 +124,70 @@ export async function saveResponse(
       consent_at: consentAt,
       answers,
       result,
+      ...(link && {
+        report_token_hash: link.tokenHash,
+        report_version: link.reportVersion,
+        previous_response_id: link.previousResponseId ?? null,
+      }),
     }),
   });
   if (!res.ok) throw new Error(`libido_blueprint_response insert failed: ${res.status}`);
   const [row] = (await res.json()) as { id: string }[];
   if (!row) throw new Error("libido_blueprint_response insert returned no row");
   return row.id;
+}
+
+export interface Contact {
+  email: string;
+  name: string | null;
+  country: string;
+  optin: boolean;
+}
+
+/** The details screen, kept apart from the answers. The email is stored trimmed and in lower case. */
+export async function saveContact(responseId: string, c: Contact): Promise<void> {
+  const res = await supabaseFetch("/rest/v1/libido_blueprint_contact", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({
+      response_id: responseId,
+      email: c.email.trim().toLowerCase(),
+      name: c.name?.trim() || null,
+      country: c.country,
+      newsletter_optin: c.optin,
+      optin_terms_version: c.optin ? OPTIN_TERMS_VERSION : null,
+    }),
+  });
+  if (!res.ok) throw new Error(`libido_blueprint_contact insert failed: ${res.status}`);
+}
+
+/** The newest earlier report for this email, so a retake sits next to it (Fatih's table: Retake). */
+export async function previousResponseId(email: string): Promise<string | null> {
+  const e = encodeURIComponent(email.trim().toLowerCase());
+  const res = await supabaseFetch(
+    `/rest/v1/libido_blueprint_contact?select=response_id&email=eq.${e}&order=created_at.desc&limit=1`
+  );
+  if (!res.ok) return null;
+  const [row] = (await res.json()) as { response_id: string }[];
+  return row?.response_id ?? null;
+}
+
+export interface StoredResponse {
+  id: string;
+  created_at: string;
+  answers: Answers;
+  result: LibidoResult;
+  unlocked_at: string | null;
+  ai: Record<string, { text: string; source: string }> | null;
+}
+
+/** The response behind a private report link, or null for an unknown or malformed token. */
+export async function responseByToken(token: string): Promise<StoredResponse | null> {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  const res = await supabaseFetch(
+    `/rest/v1/libido_blueprint_response?select=id,created_at,answers,result,unlocked_at,ai&report_token_hash=eq.${hashToken(token)}&limit=1`
+  );
+  if (!res.ok) throw new Error(`libido_blueprint_response read failed: ${res.status}`);
+  const [row] = (await res.json()) as StoredResponse[];
+  return row ?? null;
 }

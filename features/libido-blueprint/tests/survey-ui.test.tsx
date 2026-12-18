@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ITEMS as SURVEY, type Item } from "@features/libido-blueprint/logic/items";
 import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprintSurvey";
@@ -109,6 +109,25 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
 }
 
+// The country list scrolls its highlighted row into view; jsdom draws nothing to scroll.
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+
+/** The details screen, the survey's last: an email and a country, then Next sends. */
+async function fillDetails(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(
+    screen.getByRole("textbox", { name: "What’s your email? Feel free to use an anonymous one." }),
+    "mia@example.com"
+  );
+  await user.type(
+    screen.getByRole("combobox", { name: "Which country do you live in?" }),
+    "Germany"
+  );
+  await user.click(screen.getByRole("option", { name: /Germany/ }));
+  await user.click(next());
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -143,13 +162,57 @@ describe("Libido Blueprint screens", () => {
     await user.click(screen.getByRole("button", { name: "0 of 8" }));
     await user.click(next());
 
+    // The details screen: Next names what is missing under its field, and sends nothing yet.
+    await user.click(next());
+    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
+    expect(screen.getByText("Select your country.")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The newsletter switch starts off (DET.OPTIN).
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    await fillDetails(user);
+
     expect(fetchMock).toHaveBeenCalledOnce();
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     const sent = JSON.parse(String(init.body));
     expect(sent.answers).toEqual({ "T.G": "woman", "INT.A": 30, "T.S": 0 });
+    // The details go as their own part, the country as its ISO code; an empty name as none.
+    expect(sent.contact).toEqual({
+      email: "mia@example.com",
+      name: null,
+      country: "DE",
+      optin: false,
+    });
     // When "I agree" was pressed travels with the answers (L14).
     expect(Date.now() - Date.parse(sent.consentAt)).toBeLessThan(60_000);
     expect(await screen.findByText("Your answers didn’t save")).toBeInTheDocument();
+  });
+
+  it("opens the report's private link once the answers are saved", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ success: true, reportUrl: "/libido-blueprint/report/abc" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", {
+      value: { ...original, assign },
+      configurable: true,
+    });
+    try {
+      const user = userEvent.setup();
+      render(<LibidoBlueprintSurvey items={[]} intros={{ sesii: "", sdi2: "" }} />);
+      await user.click(screen.getByRole("button", { name: /start/i }));
+      for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+      await user.click(screen.getByRole("button", { name: "I agree" }));
+      await screen.findByRole("button", { name: "Next" }, { timeout: 2000 });
+      await fillDetails(user);
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/libido-blueprint/report/abc"));
+    } finally {
+      Object.defineProperty(window, "location", { value: original, configurable: true });
+    }
   });
 
   it("moves on by itself after a pick when Auto-advance is on", async () => {
@@ -215,8 +278,9 @@ describe("Libido Blueprint screens", () => {
     await user.click(screen.getByRole("radio", { name: "No" }));
     await user.click(next());
 
-    // END.6, without a partner and as a man (L18). Seven screens: three about you, four closing.
-    expect(screen.getByRole("region", { name: "Question 4 of 7" })).toBeInTheDocument();
+    // END.6, without a partner and as a man (L18).
+    // Eight screens: three about you, four closing, the details.
+    expect(screen.getByRole("region", { name: "Question 4 of 8" })).toBeInTheDocument();
     expect(
       screen.queryByRole("radio", { name: "Want sex about as much as my partner does" })
     ).not.toBeInTheDocument();
@@ -242,13 +306,17 @@ describe("Libido Blueprint screens", () => {
     // "Nothing, I’m just curious" skips END.7, and the count drops by one.
     await user.click(screen.getByRole("button", { name: "Previous" }));
     await user.click(screen.getByRole("radio", { name: "Nothing, I’m just curious" }));
-    expect(screen.getByRole("region", { name: "Question 4 of 6" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Question 4 of 7" })).toBeInTheDocument();
     await user.click(next());
     await user.click(screen.getByRole("checkbox", { name: /^A short guide/ }));
     await user.click(screen.getByRole("checkbox", { name: "None of these" }));
     await user.click(next());
     await user.click(screen.getByRole("button", { name: "6 of 7" }));
     await user.click(next());
+    // The report map opens right before the details screen (Flow 9b).
+    expect(screen.getByText("3 questions left")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /keep going/i }));
+    await fillDetails(user);
 
     const sent = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body));
     expect(sent.answers).toEqual({
@@ -268,10 +336,10 @@ describe("Libido Blueprint screens", () => {
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
     await user.click(screen.getByRole("button", { name: "I agree" }));
     expect(
-      await screen.findByRole("region", { name: "Question 1 of 3" }, { timeout: 2000 })
+      await screen.findByRole("region", { name: "Question 1 of 4" }, { timeout: 2000 })
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Skip this question" }));
-    expect(screen.getByRole("region", { name: "Question 2 of 2" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Question 2 of 3" })).toBeInTheDocument();
   });
 
   it("ends at the age question for anyone under 18", async () => {
