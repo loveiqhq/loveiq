@@ -3,7 +3,7 @@
 -- Written by the bot through the brain's report_meet_status tool, read by AP's Meet bot page.
 -- Never anything anyone said.
 --
--- Rollback: supabase/rollbacks/20261217190000_meet_bot_status_down.sql.
+-- Rollback: supabase/rollbacks/20261218140000_meet_bot_status_down.sql.
 
 BEGIN;
 

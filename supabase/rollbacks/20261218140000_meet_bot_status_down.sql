@@ -1,4 +1,4 @@
--- Rollback of 20261217190000_meet_bot_status.sql: AP's Meet bot page then shows no live state,
+-- Rollback of 20261218140000_meet_bot_status.sql: AP's Meet bot page then shows no live state,
 -- and the bot's reports fail quietly.
 
 BEGIN;
