@@ -29,6 +29,9 @@
  *                              admin switch API)
  *   survey_2                   — Survey 2.0 for fresh runs (read default OFF, no row needed:
  *                              features/survey/server/survey2Switch.ts)
+ *   survey_2_details           — the test of Survey 2.0's last questions, versions A and B
+ *                              (20261218120000, seeded off; read default OFF:
+ *                              features/survey/server/survey2Switch.ts)
  *   survey_guide_all           — the short guide for every run, each keeping its own consent and
  *                              questions (20261208150000, seeded off; read default OFF:
  *                              features/survey/server/guideSwitch.ts)
@@ -101,8 +104,10 @@ export type SystemFlagKey =
   // The EUR 1.99 page's price test (24 Nov 2026): half the readers choose their price. Off.
   | "report_gate_choose_price"
   // Survey 2.0 (Mark's Survey Review, 19 Nov 2026): fresh runs get the new guide and the 2.0
-  // screens. Off until Mark and Marcus check in.
+  // screens. Every fresh run since it won its test (17 Dec 2026).
   | "survey_2"
+  // The test of Survey 2.0's last questions (Mark, 17 Dec 2026): versions A and B. Off.
+  | "survey_2_details"
   // The body confidence guide (2 Dec 2026): its paywall, off until the checkout is built, and
   // its specialist lead form in production, off until leads are cleared.
   | "guide_paywall"
