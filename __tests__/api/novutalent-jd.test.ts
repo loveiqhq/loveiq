@@ -15,20 +15,22 @@ vi.mock("node:zlib", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:zlib")>();
   return { ...real, inflateRawSync: vi.fn(real.inflateRawSync) };
 });
-vi.mock("mammoth", async (importOriginal) => {
-  const real = await importOriginal<typeof import("mammoth")>();
-  return { ...real, extractRawText: vi.fn(real.extractRawText) };
-});
-vi.mock("unpdf", async (importOriginal) => {
-  const real = await importOriginal<typeof import("unpdf")>();
-  return { ...real, getDocumentProxy: vi.fn(real.getDocumentProxy) };
+const workers = vi.hoisted(() => [] as Array<{ threadId: number }>);
+vi.mock("node:worker_threads", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:worker_threads")>();
+  class Worker extends real.Worker {
+    constructor(...args: ConstructorParameters<typeof real.Worker>) {
+      super(...args);
+      workers.push(this);
+    }
+  }
+  return { ...real, Worker };
 });
 
-import * as mammoth from "mammoth";
-import * as unpdf from "unpdf";
+import { Worker } from "node:worker_threads";
 import * as ratelimit from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
-import { GET, POST, zipTooBig } from "@/app/api/novutalent/jd/route";
+import { BUSY, GET, POST, readText, zipTooBig } from "@/app/api/novutalent/jd/route";
 
 const SITE = "https://novutalent.com";
 const JD_TEXT = "Senior Full-stack developer, remote. Must ship React. Five years of TypeScript.";
@@ -434,8 +436,8 @@ describe("POST /api/novutalent/jd", () => {
     expect(sentToClaude().messages[0].content).toContain("Deflated QA engineer job.");
   });
 
-  it("refuses a .docx that would unpack too big, before mammoth opens it", async () => {
-    vi.mocked(mammoth.extractRawText).mockClear();
+  it("refuses a .docx that would unpack too big, before any reader starts", async () => {
+    workers.length = 0;
     const small = Buffer.from("<w:document/>");
     const zeros = (mb: number) => Buffer.alloc(mb * 1024 * 1024);
     const bombs = {
@@ -465,25 +467,70 @@ describe("POST /api/novutalent/jd", () => {
       expect(zipTooBig(zip), why).toBe(true);
       expect((await upload(zip, { name: "jd.docx" })).status, why).toBe(422);
     }
-    expect(mammoth.extractRawText).not.toHaveBeenCalled();
+    expect(workers).toHaveLength(0);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("gives up on a file that takes more than 10 seconds to read", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      vi.mocked(unpdf.getDocumentProxy).mockImplementationOnce(() => new Promise(() => {}));
-      let done = false;
-      const pending = upload(await pdfWith([JD_TEXT])).then((r) => {
-        done = true;
-        return r;
-      });
-      for (let s = 0; s < 30 && !done; s++) await vi.advanceTimersByTimeAsync(1000);
-      expect((await pending).status).toBe(422);
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
+  it("refuses a zip built so mammoth's reader would see other entries than the check", async () => {
+    const part = (name: string, data: Buffer, deflate = true) => ({ name, data, deflate });
+    const doc = part("word/document.xml", Buffer.from("<w:document/>"));
+    const bomb = part("word/document.xml", Buffer.alloc(25 * 1024 * 1024));
+    const withCount = (zip: Uint8Array, count: number) => {
+      const out = Buffer.from(zip);
+      out.writeUInt16LE(count, out.length - 22 + 8);
+      out.writeUInt16LE(count, out.length - 22 + 10);
+      return new Uint8Array(out);
+    };
+    const junkBeforeEnd = (zip: Uint8Array) => {
+      const end = zip.length - 22;
+      return new Uint8Array(
+        Buffer.concat([zip.subarray(0, end), Buffer.from("junk"), zip.subarray(end)])
+      );
+    };
+    const encrypted = Buffer.from(zipOf([doc]));
+    encrypted.writeUInt16LE(1, encrypted.readUInt32LE(encrypted.length - 22 + 16) + 8);
+    const odd = {
+      "an end record that hides a bomb behind its count": withCount(
+        zipOf([part("[Content_Types].xml", Buffer.from("<Types/>")), bomb]),
+        1
+      ),
+      "an end record that understates its entries": withCount(
+        zipOf([part("a.xml", Buffer.from("<a/>")), doc]),
+        1
+      ),
+      "an end record that overstates them": withCount(zipOf([doc]), 2),
+      "no entries counted, one there": withCount(zipOf([doc]), 0),
+      "bytes between the directory and its end record": junkBeforeEnd(zipOf([doc])),
+      "an encrypted entry": new Uint8Array(encrypted),
+    };
+    workers.length = 0;
+    for (const [why, zip] of Object.entries(odd)) {
+      expect(zipTooBig(zip), why).toBe(true);
+      expect((await upload(zip, { name: "jd.docx" })).status, why).toBe(422);
     }
+    expect(workers).toHaveLength(0);
+    expect(zipTooBig(zipOf([part("a.xml", Buffer.from("<a/>")), doc]))).toBe(false);
+  });
+
+  it("terminates a read that takes too long, and frees its place", async () => {
+    const terminate = vi.spyOn(Worker.prototype, "terminate");
+    workers.length = 0;
+    expect(await readText(await pdfWith([JD_TEXT]), "pdf", 1)).toBeNull();
+    expect(terminate).toHaveBeenCalled();
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.threadId).toBe(-1);
+    expect(await readText(await pdfWith([JD_TEXT]), "pdf")).toContain("Must ship React");
+    terminate.mockRestore();
+  });
+
+  it("reads at most two files at once, across all visitors", async () => {
+    const pdf = await pdfWith([JD_TEXT]);
+    const first = readText(pdf, "pdf");
+    const second = readText(pdf, "pdf");
+    expect(await readText(pdf, "pdf")).toBe(BUSY);
+    expect(await first).toContain("Must ship React");
+    expect(await second).toContain("Must ship React");
+    expect(await readText(pdf, "pdf")).toContain("Must ship React");
   });
 
   it("never logs the file's text", async () => {

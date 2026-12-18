@@ -15,15 +15,11 @@
  *
  * The file and its text are never stored or logged.
  *
- * A .docx is a zip, so before mammoth inflates one, every entry is checked: its size as the zip
- * declares it and as it really inflates (bounded, so a header that lies can't get past), 20 MB in
- * all, and no compression ratio a Word file has. Reading either kind gets 10 seconds.
- *
- * ponytail: unpdf decompresses a PDF's streams in this server's process with no such bound, so a
- * crafted PDF can still take memory and CPU before it fails; the size and page caps, the time
- * limit and the rate limit bound how often. If it ever bites, read PDFs in a worker with a
- * memory cap.
+ * A .docx is a zip, so before mammoth inflates one, zipTooBig checks it the way mammoth's zip
+ * reader will see it. The text is then read in a worker thread with 256 MB of heap, terminated
+ * after 10 seconds, and at most two files are read at once across all visitors (429 past that).
  */
+import { Worker } from "node:worker_threads";
 import { inflateRawSync } from "node:zlib";
 import { NextResponse } from "next/server";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
@@ -40,6 +36,7 @@ const MAX_TEXT = 40_000;
 const MAX_UNZIPPED = 20 * 1024 * 1024;
 const MAX_RATIO = 100;
 const READ_MS = 10_000;
+const MAX_READING = 2;
 
 function corsFor(request: Request): Record<string, string> | null {
   const origin = request.headers.get("origin");
@@ -62,9 +59,15 @@ const startsWith = (buf: Uint8Array, magic: string) =>
   [...magic].every((c, i) => buf[i] === c.charCodeAt(0));
 
 /**
- * Whether a zip would unpack too big: an entry or all of them over MAX_UNZIPPED, as declared or as
- * they really inflate (never past what is left of the budget), a ratio over MAX_RATIO on an entry
- * over 1 MB, an encrypted, Zip64 or unknown entry, or a directory that doesn't add up.
+ * Whether a zip would unpack too big, or is built so that mammoth's zip reader (JSZip) could see
+ * other entries than this check does. JSZip finds the end record from the file's end, then reads
+ * entry headers from the directory's offset for as long as their signature runs, and shifts every
+ * offset when the directory doesn't end right at the end record. So this walks the same way and
+ * also requires: one disk, no Zip64, the directory exactly [offset, offset + size) ending at the
+ * end record, and as many entries as the end record says. Each entry: not encrypted, stored or
+ * deflated, its local header where the directory says, its data before the directory, and its
+ * size as declared and as it really inflates (bounded, so a header that lies can't get past)
+ * within MAX_UNZIPPED in all, with no ratio over MAX_RATIO on an entry over 1 MB.
  */
 export function zipTooBig(buf: Uint8Array): boolean {
   const zip = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -77,19 +80,29 @@ export function zipTooBig(buf: Uint8Array): boolean {
       }
     }
     if (end < 0) return true;
-    let at = zip.readUInt32LE(end + 16);
+    const count = zip.readUInt16LE(end + 10);
+    const dirSize = zip.readUInt32LE(end + 12);
+    const dirStart = zip.readUInt32LE(end + 16);
+    if (zip.readUInt16LE(end + 4) !== 0 || zip.readUInt16LE(end + 6) !== 0) return true;
+    if (zip.readUInt16LE(end + 8) !== count || count === 0 || count === 0xffff) return true;
+    if (dirSize === 0xffffffff || dirStart === 0xffffffff || dirStart + dirSize !== end)
+      return true;
+    let at = dirStart;
+    let entries = 0;
     let declared = 0;
     let inflated = 0;
-    for (let k = zip.readUInt16LE(end + 10); k > 0; k--) {
-      if (zip.readUInt32LE(at) !== 0x02014b50) return true;
+    while (zip.readUInt32LE(at) === 0x02014b50) {
+      entries++;
       const method = zip.readUInt16LE(at + 10);
       const packed = zip.readUInt32LE(at + 20);
       const size = zip.readUInt32LE(at + 24);
       const local = zip.readUInt32LE(at + 42);
       declared += size;
-      if (zip.readUInt16LE(at + 8) & 1 || (method !== 0 && method !== 8)) return true;
-      if (size === 0xffffffff || declared > MAX_UNZIPPED) return true;
+      if (zip.readUInt16LE(at + 8) & 0x41 || (method !== 0 && method !== 8)) return true;
+      if ([packed, size, local].includes(0xffffffff) || declared > MAX_UNZIPPED) return true;
+      if (zip.readUInt32LE(local) !== 0x04034b50) return true;
       const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+      if (start + packed > dirStart) return true;
       const real =
         method === 0
           ? packed
@@ -102,54 +115,77 @@ export function zipTooBig(buf: Uint8Array): boolean {
         return true;
       at += 46 + zip.readUInt16LE(at + 28) + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
     }
-    return false;
+    return at !== end || entries !== count;
   } catch {
     // Past its end, or inflating past the budget (RangeError): too big, or not a zip at all.
     return true;
   }
 }
 
-/** `work`'s result, or null once `ms` have passed (the work itself runs on, unawaited). */
-async function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Reads a file's text in a worker thread, so a slow or greedy file is stopped: it gets READ_MS,
+ * then is terminated, and at most 256 MB of heap. unpdf and mammoth load there from node_modules
+ * (next.config.js traces them for this route).
+ */
+const READER = `
+const { parentPort, workerData } = require("node:worker_threads");
+const load = require("node:module").createRequire(process.cwd() + "/");
+(async () => {
+  const { buf, kind, maxPages } = workerData;
+  let text = null;
   try {
-    return await Promise.race([
-      work,
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), ms);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** The file's text, or null unless it is a PDF or a .docx that can be read. */
-async function textOf(buf: Uint8Array): Promise<string | null> {
-  try {
-    if (startsWith(buf, "%PDF-")) {
-      const { extractText, getDocumentProxy } = await import("unpdf");
+    if (kind === "pdf") {
+      const { extractText, getDocumentProxy } = load("unpdf");
       const pdf = await getDocumentProxy(buf);
-      try {
-        if (pdf.numPages > MAX_PAGES) return null;
-        const { text } = await extractText(pdf, { mergePages: true });
-        return Array.isArray(text) ? text.join("\n") : text;
-      } finally {
-        pdf.loadingTask.destroy().catch(() => {});
+      if (pdf.numPages <= maxPages) {
+        const out = await extractText(pdf, { mergePages: true });
+        text = Array.isArray(out.text) ? out.text.join("\\n") : out.text;
       }
-    }
-    if (startsWith(buf, "PK\x03\x04")) {
-      if (zipTooBig(buf)) {
-        logger.warn("novutalent jd: refused a .docx that would unpack too big");
-        return null;
-      }
-      const mammoth = await import("mammoth");
-      return (await mammoth.extractRawText({ buffer: Buffer.from(buf) })).value;
+    } else {
+      text = (await load("mammoth").extractRawText({ buffer: Buffer.from(buf) })).value;
     }
   } catch {
     // Broken, encrypted, or a zip that is no Word document: unreadable, like any other file.
   }
-  return null;
+  parentPort.postMessage(text);
+})();
+`;
+
+/** Files read at once, across all visitors: past MAX_READING the upload waits its turn (429). */
+let reading = 0;
+export const BUSY = "busy";
+
+/** The file's text; null when it can't be read in time; BUSY when MAX_READING files are being read. */
+export async function readText(
+  buf: Uint8Array,
+  kind: "pdf" | "docx",
+  ms = READ_MS
+): Promise<string | null | typeof BUSY> {
+  if (reading >= MAX_READING) return BUSY;
+  reading++;
+  try {
+    return await new Promise<string | null>((resolve) => {
+      let text: string | null = null;
+      const worker = new Worker(READER, {
+        eval: true,
+        workerData: { buf, kind, maxPages: MAX_PAGES },
+        resourceLimits: { maxOldGenerationSizeMb: 256 },
+      });
+      const timer = setTimeout(() => void worker.terminate(), ms);
+      worker.once("message", (t: unknown) => {
+        text = typeof t === "string" ? t : null;
+        void worker.terminate();
+      });
+      // Out of memory or crashed: unreadable. Listening keeps it from taking the server down.
+      worker.on("error", () => {});
+      worker.once("exit", () => {
+        clearTimeout(timer);
+        resolve(text);
+      });
+    });
+  } finally {
+    reading--;
+  }
 }
 
 export async function POST(request: Request) {
@@ -179,7 +215,16 @@ export async function POST(request: Request) {
   }
   if (file.size > MAX_FILE) return reply(413, { error: "File too large." });
 
-  const text = (await within(READ_MS, textOf(new Uint8Array(await file.arrayBuffer()))))
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const kind = startsWith(buf, "%PDF-") ? "pdf" : startsWith(buf, "PK\x03\x04") ? "docx" : null;
+  if (!kind) return reply(422, { error: "Unreadable file." });
+  if (kind === "docx" && zipTooBig(buf)) {
+    logger.warn("novutalent jd: refused a .docx that would unpack too big, or oddly built");
+    return reply(422, { error: "Unreadable file." });
+  }
+  const read = await readText(buf, kind);
+  if (read === BUSY) return reply(429, { error: "Please try again later." });
+  const text = read
     ?.replace(/[^\S\n]+/g, " ")
     .replace(/\n\s*\n\s*/g, "\n\n")
     .trim();
