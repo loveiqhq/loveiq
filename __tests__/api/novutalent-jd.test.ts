@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { crc32 } from "node:zlib";
+import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 
 vi.mock("@shared/http/ratelimit", () => ({
@@ -11,9 +11,24 @@ vi.mock("@shared/observability/logger", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock("node:zlib", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:zlib")>();
+  return { ...real, inflateRawSync: vi.fn(real.inflateRawSync) };
+});
+vi.mock("mammoth", async (importOriginal) => {
+  const real = await importOriginal<typeof import("mammoth")>();
+  return { ...real, extractRawText: vi.fn(real.extractRawText) };
+});
+vi.mock("unpdf", async (importOriginal) => {
+  const real = await importOriginal<typeof import("unpdf")>();
+  return { ...real, getDocumentProxy: vi.fn(real.getDocumentProxy) };
+});
+
+import * as mammoth from "mammoth";
+import * as unpdf from "unpdf";
 import * as ratelimit from "@shared/http/ratelimit";
 import logger from "@shared/observability/logger";
-import { GET, POST } from "@/app/api/novutalent/jd/route";
+import { GET, POST, zipTooBig } from "@/app/api/novutalent/jd/route";
 
 const SITE = "https://novutalent.com";
 const JD_TEXT = "Senior Full-stack developer, remote. Must ship React. Five years of TypeScript.";
@@ -75,6 +90,50 @@ function zip(files: Record<string, string>): Uint8Array {
   end.writeUInt32LE(0x06054b50, 0);
   end.writeUInt16LE(central.length / 2, 8);
   end.writeUInt16LE(central.length / 2, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...parts, dir, end]));
+}
+
+/** A zip whose entries may be deflated, and may declare a size they don't have. */
+function zipOf(
+  entries: Array<{ name: string; data: Buffer; deflate?: boolean; declared?: number }>
+) {
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const e of entries) {
+    const packed = e.deflate ? deflateRawSync(e.data) : e.data;
+    const n = Buffer.from(e.name);
+    const crc = crc32(e.data);
+    const size = e.declared ?? e.data.length;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(e.deflate ? 8 : 0, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(packed.length, 18);
+    local.writeUInt32LE(size, 22);
+    local.writeUInt16LE(n.length, 26);
+    parts.push(local, n, packed);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(e.deflate ? 8 : 0, 10);
+    cd.writeUInt32LE(crc, 16);
+    cd.writeUInt32LE(packed.length, 20);
+    cd.writeUInt32LE(size, 24);
+    cd.writeUInt16LE(n.length, 28);
+    cd.writeUInt32LE(offset, 42);
+    central.push(cd, n);
+    offset += 30 + n.length + packed.length;
+  }
+  const dir = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
   end.writeUInt32LE(dir.length, 12);
   end.writeUInt32LE(offset, 16);
   return new Uint8Array(Buffer.concat([...parts, dir, end]));
@@ -342,6 +401,89 @@ describe("POST /api/novutalent/jd", () => {
     expect(got.mustHaves).toEqual(["a b", "c", "d", "e", "f"]);
     expect(got.tools).toHaveLength(20);
     expect(got.tools).not.toContain("t0");
+  });
+
+  it("reads a .docx whose parts are deflated, as Word writes them", async () => {
+    const parts = new TextDecoder().decode(docx("x"));
+    expect(parts).toContain("word/document.xml");
+    const xml = (t: string) =>
+      `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:body></w:document>`;
+    const word = zipOf([
+      {
+        name: "[Content_Types].xml",
+        data: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>'
+        ),
+        deflate: true,
+      },
+      {
+        name: "_rels/.rels",
+        data: Buffer.from(
+          '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+        ),
+        deflate: true,
+      },
+      {
+        name: "word/document.xml",
+        data: Buffer.from(xml("Deflated QA engineer job.")),
+        deflate: true,
+      },
+    ]);
+    expect(zipTooBig(word)).toBe(false);
+    expect((await upload(word, { name: "jd.docx" })).status).toBe(200);
+    expect(sentToClaude().messages[0].content).toContain("Deflated QA engineer job.");
+  });
+
+  it("refuses a .docx that would unpack too big, before mammoth opens it", async () => {
+    vi.mocked(mammoth.extractRawText).mockClear();
+    const small = Buffer.from("<w:document/>");
+    const zeros = (mb: number) => Buffer.alloc(mb * 1024 * 1024);
+    const bombs = {
+      "a huge declared size": zipOf([
+        { name: "word/document.xml", data: small, deflate: true, declared: 100 * 1024 * 1024 },
+      ]),
+      "more than 20 MB in all": zipOf(
+        Array.from({ length: 3 }, (_, i) => ({
+          name: `word/part${i}.xml`,
+          data: small,
+          declared: 8 * 1024 * 1024,
+        }))
+      ),
+      "a header that lies about its size": zipOf([
+        { name: "word/document.xml", data: zeros(25), deflate: true, declared: 1000 },
+      ]),
+      "a compression ratio no Word file has": zipOf([
+        { name: "word/document.xml", data: zeros(2), deflate: true },
+      ]),
+      "a broken directory": docx("x").subarray(0, 200),
+    };
+    // A declared size over the cap is refused on the header alone, before anything is inflated.
+    vi.mocked(inflateRawSync).mockClear();
+    expect(zipTooBig(bombs["a huge declared size"])).toBe(true);
+    expect(inflateRawSync).not.toHaveBeenCalled();
+    for (const [why, zip] of Object.entries(bombs)) {
+      expect(zipTooBig(zip), why).toBe(true);
+      expect((await upload(zip, { name: "jd.docx" })).status, why).toBe(422);
+    }
+    expect(mammoth.extractRawText).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a file that takes more than 10 seconds to read", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.mocked(unpdf.getDocumentProxy).mockImplementationOnce(() => new Promise(() => {}));
+      let done = false;
+      const pending = upload(await pdfWith([JD_TEXT])).then((r) => {
+        done = true;
+        return r;
+      });
+      for (let s = 0; s < 30 && !done; s++) await vi.advanceTimersByTimeAsync(1000);
+      expect((await pending).status).toBe(422);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never logs the file's text", async () => {

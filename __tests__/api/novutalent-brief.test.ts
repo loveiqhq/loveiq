@@ -387,6 +387,26 @@ describe("profileBriefPdf", () => {
     expect(await pdfText(bytes)).toContain(`Page ${pages} of ${pages}`);
   });
 
+  it("draws 4,000-character unbroken answers fast, each cut to a word's length", async () => {
+    const blob = "x".repeat(4000);
+    const started = performance.now();
+    const bytes = await profileBriefPdf({
+      company: blob,
+      answers: [
+        A("The role", "Roles", "Other"),
+        A("The role", "Other role", blob),
+        A("The role", "What will they work on?", blob),
+        A("Must-haves and skills", "Must-have 1", blob),
+        A("Must-haves and skills", "Tools and programming languages", blob),
+        A("Budget and hiring", "Anything else?", blob),
+      ],
+    });
+    expect(performance.now() - started).toBeLessThan(2000);
+    // Each blob is cut to MAX_WORD characters: uncut, they would run to many more pages.
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeLessThanOrEqual(4);
+    expect(await pdfText(bytes)).toContain("x…");
+  });
+
   it("names the file after the company", () => {
     expect(profileBriefName("Acme GmbH")).toBe("Profile-brief-Acme-GmbH.pdf");
     expect(profileBriefName("Čolić & Söhne")).toBe("Profile-brief-Colic-Sohne.pdf");

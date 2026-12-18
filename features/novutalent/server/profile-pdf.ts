@@ -29,6 +29,8 @@ const W = PW - 2 * X0;
 const TOP = PH - 42;
 const BOTTOM = 36 + 20; // the footer's band
 const GAP = 10.5;
+/** The longest word drawn whole; a longer one (a pasted blob, not a word) is cut. */
+const MAX_WORD = 200;
 
 const hex = (h: string) =>
   rgb(...([1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number]));
@@ -206,6 +208,16 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
   const width = (t: string, s: Style | { f: PDFFont; size: number; track?: number }) =>
     s.f.widthOfTextAtSize(t, s.size) + (s.track ?? 0) * t.length;
 
+  /** How many of `t`'s characters fit in `max` (at least one), adding their widths once. */
+  function fits(t: string, s: Style, max: number) {
+    let used = 0;
+    for (let i = 0; i < t.length; i++) {
+      used += width(t[i]!, s);
+      if (used > max) return Math.max(1, i);
+    }
+    return t.length;
+  }
+
   /** Lines of words no wider than `max`, a word too long for a line split across lines. */
   function wrap(runs: Array<[string, PDFFont, RGB?]>, s: Style, max: number): Word[][] {
     const lines: Word[][] = [];
@@ -230,10 +242,11 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
           used = 0;
         }
         for (const raw of para.split(/\s+/).filter(Boolean)) {
-          let t = clean(raw);
+          // A word longer than any real one (a pasted blob) is cut, so no answer costs more
+          // than its length to draw; a long one is split where it reaches the edge, in one walk.
+          let t = clean(raw.length > MAX_WORD ? raw.slice(0, MAX_WORD) + "…" : raw);
           while (width(t, st) > max) {
-            let n = t.length - 1;
-            while (n > 1 && width(t.slice(0, n), st) > max) n--;
+            const n = fits(t, st, max);
             push({ t: t.slice(0, n), f, c: c ?? s.c ?? INK, w: width(t.slice(0, n), st) });
             t = t.slice(n);
           }
@@ -280,9 +293,8 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
 
   /** One line of `t`, cut with "…" when it is wider than `max`. */
   function fit(t: string, s: Style, max: number) {
-    let out = clean(t);
-    while (out.length > 1 && width(out, s) > max) out = out.slice(0, -2) + "…";
-    return out;
+    const out = clean(t);
+    return width(out, s) <= max ? out : out.slice(0, fits(out, s, max - width("…", s))) + "…";
   }
 
   const text = (
