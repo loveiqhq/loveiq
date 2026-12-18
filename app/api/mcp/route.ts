@@ -8332,7 +8332,7 @@ export const MCP_INSTRUCTIONS =
   "the website of Applied Psychometrics UG, the company that operates LoveIQ, and novutalent.com, " +
   "its recruiting brand. For each, its daily, weekly and monthly visits, channels and most-read " +
   "pages, its clicks out to other sites (from appliedpsychometrics.org, loveiq.org above all), " +
-  "novutalent.com's leads (clicks on its hr@novutalent.com email links), and the Google searches " +
+  "novutalent.com's leads (briefs sent from its form, and clicks on its hr@novutalent.com email links), and the Google searches " +
   'that find it, refreshed nightly. Pass `sources: ["corporate"]`, and `meta: {site: ' +
   '"novutalent.com"}` (or "appliedpsychometrics.org") for one site; an ordinary search never ' +
   "returns them, so a question about LoveIQ's traffic is answered with LoveIQ's. Their visits " +
