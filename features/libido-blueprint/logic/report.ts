@@ -327,18 +327,32 @@ const low1 = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 type Vars = Readonly<Record<string, string | number>>;
 
+const peopleWord = (g: EngineProfile["gender"]) =>
+  g === "W" ? "women" : g === "M" ? "men" : "people";
+
+/**
+ * One Text Library row for this person: the men's version where it differs (a cell in brackets is a
+ * note, not a text), {women_men} filled, then the placeholders. Throws on a missing row.
+ */
+export function resolveText(
+  gender: EngineProfile["gender"],
+  texts: ReportTexts,
+  id: string,
+  vars: Vars = {}
+): string {
+  const row = texts.blocks.get(id);
+  if (!row) throw new Error(`Libido Blueprint text missing: ${id}`);
+  let t = row.w;
+  if (gender === "M" && row.m && !row.m.startsWith("(")) t = row.m;
+  t = replaceAll(t, "{women_men}", peopleWord(gender));
+  for (const [k, v] of Object.entries(vars)) t = replaceAll(t, `{${k}}`, String(v));
+  return t;
+}
+
 /** One person's report, every text filled in (engine.py's `rep`, with the same keys). */
 export function buildReport(P: EngineProfile, texts: ReportTexts) {
-  const people = P.gender === "W" ? "women" : P.gender === "M" ? "men" : "people";
-  const T = (id: string, vars: Vars = {}): string => {
-    const row = texts.blocks.get(id);
-    if (!row) throw new Error(`Libido Blueprint text missing: ${id}`);
-    let t = row.w;
-    if (P.gender === "M" && row.m && !row.m.startsWith("(")) t = row.m;
-    t = replaceAll(t, "{women_men}", people);
-    for (const [k, v] of Object.entries(vars)) t = replaceAll(t, `{${k}}`, String(v));
-    return t;
-  };
+  const people = peopleWord(P.gender);
+  const T = (id: string, vars: Vars = {}): string => resolveText(P.gender, texts, id, vars);
 
   // ---------- scores to results (engine.py score) ----------
   const z = P.z;

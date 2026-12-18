@@ -1,0 +1,198 @@
+"use client";
+
+/**
+ * The Libido Blueprint report as stories (the Master File's Mia boards, 393 × 844): a bar of one
+ * segment per story at the top, "Your results · k of n", the story, and a footer naming the next
+ * chapter. A tap on the left third goes back, anywhere else forward (not on a link or a button), and
+ * so do the arrow keys. The paywall (story 6) has no top or bottom bar since 18 Dec 2026. Locked
+ * stories show their name and the way to the paywall; their texts never reach the browser.
+ */
+import { useCallback, useEffect, useRef, useState, type FC, type MouseEvent } from "react";
+
+import { track } from "@features/analytics/client";
+
+import { ReportScreenView } from "./screens";
+import type { LibidoReportPayload, ScreenKey } from "./types";
+
+const INTERACTIVE =
+  "a, button, input, select, textarea, label, summary, [role='button'], [role='switch'], [data-no-tap]";
+
+const LibidoReportStories: FC<{ payload: LibidoReportPayload; onUnlock?: () => void }> = ({
+  payload,
+  onUnlock,
+}) => {
+  const screens = payload.screens;
+  const n = screens.length;
+  const [i, setI] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // A link may open a given story: #k.
+  useEffect(() => {
+    const k = Number(window.location.hash.slice(1));
+    if (Number.isInteger(k) && k >= 1 && k <= n) setI(k - 1);
+  }, [n]);
+
+  useEffect(() => {
+    const sc = screens[i]!;
+    window.history.replaceState(null, "", `#${i + 1}`);
+    if (scroller.current) scroller.current.scrollTop = 0;
+    track("libido_report_screen", { screen: sc.key, index: i + 1, of: n, locked: sc.locked });
+  }, [i, n, screens]);
+
+  const goTo = useCallback((k: number) => setI(Math.max(0, Math.min(n - 1, k))), [n]);
+  const go = useCallback(
+    (key: ScreenKey) => {
+      const k = screens.findIndex((sc) => sc.key === key);
+      if (k >= 0) goTo(k);
+    },
+    [goTo, screens]
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
+      if (e.key === "ArrowRight") goTo(i + 1);
+      else if (e.key === "ArrowLeft") goTo(i - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [goTo, i]);
+
+  const onTap = (e: MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest(INTERACTIVE)) return;
+    if (window.getSelection()?.toString()) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    goTo(e.clientX - box.left < box.width * 0.3 ? i - 1 : i + 1);
+  };
+
+  const screen = screens[i]!;
+  const next = screens[i + 1];
+  const bars = screen.key !== "unlock";
+  const reasonIndex = screen.key.startsWith("reason_")
+    ? Number(screen.key.slice(7)) - 1
+    : undefined;
+
+  return (
+    <main
+      id="main-content"
+      className="flex min-h-dvh justify-center bg-[#f6f3fb] font-sans text-[#3f3a4d]"
+    >
+      <div className="relative flex min-h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white sm:my-6 sm:min-h-[calc(100dvh-48px)] sm:rounded-[28px] sm:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(420px_360px_at_100%_8%,rgba(254,104,57,0.14),rgba(254,104,57,0)_70%),radial-gradient(440px_420px_at_0%_62%,rgba(149,142,246,0.18),rgba(149,142,246,0)_70%)]"
+        />
+        {bars && (
+          <>
+            <nav
+              aria-label="Stories"
+              className="relative z-10 grid gap-1 px-3 pt-2"
+              style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
+            >
+              {screens.map((sc, k) => (
+                <button
+                  key={sc.key}
+                  type="button"
+                  aria-label={`Go to story ${k + 1}: ${sc.title}${sc.locked ? " (in the full report)" : ""}`}
+                  aria-current={k === i ? "step" : undefined}
+                  onClick={() => goTo(k)}
+                  className="flex h-[14px] items-center focus-visible-ring"
+                >
+                  <span
+                    className={`block h-[3px] w-full rounded-full ${k <= i ? "bg-[#795fc8]" : "bg-[rgba(22,16,33,0.12)]"}`}
+                  />
+                </button>
+              ))}
+            </nav>
+            <header className="relative z-10 flex items-center gap-2.5 px-4 pt-1.5">
+              <span className="flex min-w-0 flex-col">
+                <span className="text-[13px] font-bold text-[#161021]">Your results</span>
+                <span className="text-[11px] text-[#6b6678]" aria-live="polite">
+                  {i + 1} of {n}
+                </span>
+              </span>
+            </header>
+          </>
+        )}
+        <div
+          ref={scroller}
+          onClick={onTap}
+          className="relative z-[1] flex flex-1 flex-col overflow-y-auto px-6 py-6"
+        >
+          <ReportScreenView
+            payload={payload}
+            screen={screen}
+            reasonIndex={reasonIndex}
+            go={go}
+            onUnlock={onUnlock}
+          />
+        </div>
+        {bars && (
+          <footer
+            aria-label="Chapter navigation"
+            className="relative z-10 flex h-[86px] items-center gap-3 border-t border-[#e9e6ee] bg-white px-4 pb-[26px] pt-3"
+          >
+            <button
+              type="button"
+              aria-label="Back to the start of the report"
+              onClick={() => goTo(0)}
+              className="flex h-11 w-11 flex-none items-center justify-center rounded-full border border-[#e9e6ee] bg-white focus-visible-ring"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#3a2a55"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+            <span className="mx-auto flex min-w-0 flex-col items-start gap-0.5">
+              {next ? (
+                <>
+                  <span className="text-[10px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]">
+                    Next chapter
+                  </span>
+                  <span className="truncate font-serif text-[16px] font-bold leading-5 text-[#161021]">
+                    {next.title}
+                  </span>
+                </>
+              ) : (
+                <span className="font-serif text-[16px] font-bold leading-5 text-[#161021]">
+                  The end of your report
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              aria-label={next ? `Next story: ${next.title}` : "Back to the start of the report"}
+              onClick={() => goTo(next ? i + 1 : 0)}
+              className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-gradient-to-br from-[#fe6839] via-[#bf66d9] to-[#958ef6] shadow-[0_6px_16px_rgba(191,102,217,0.35)] focus-visible-ring"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M9 18l6-6-6-6" />
+              </svg>
+            </button>
+          </footer>
+        )}
+      </div>
+    </main>
+  );
+};
+
+export default LibidoReportStories;
