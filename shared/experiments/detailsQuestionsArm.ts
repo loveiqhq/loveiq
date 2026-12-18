@@ -19,7 +19,11 @@
  * page. AP counts the test from the minute the switch went on.
  */
 
-import { hasProgress, type DraftProgress } from "@shared/experiments/questionOrderArm";
+import {
+  hasProgress,
+  isSurvey2Run,
+  type DraftProgress,
+} from "@shared/experiments/questionOrderArm";
 import { sessionArmHash } from "@shared/experiments/sessionHash";
 
 export type DetailsQuestionsArm = "a" | "b";
@@ -32,9 +36,6 @@ export type DetailsQuestionsVisit = DetailsQuestionsArm | "test" | null;
 
 /** The experiment's name in analytics and its salt. */
 export const DETAILS_QUESTIONS_EXPERIMENT = "survey-2-details";
-
-/** The version's key in `utm_tracker` (`survey_submission`, `survey_partial_save`). */
-export const DETAILS_QUESTIONS_ARM_KEY = "details_questions_arm";
 
 export function isDetailsQuestionsArm(value: unknown): value is DetailsQuestionsArm {
   return value === "a" || value === "b";
@@ -70,4 +71,18 @@ export function resolveDetailsQuestionsArm(
   if (isDetailsQuestionsArm(draft.detailsArm)) return draft.detailsArm;
   if (hasProgress(draft)) return null;
   return visit === "test" ? assignDetailsQuestionsArm(sessionId) : null;
+}
+
+/**
+ * A submitted run's version: the one its browser recorded in the draft (resolveDetailsQuestionsArm),
+ * which a run keeps through reload, resume and a switch-off. Its answers can't say: today's page and
+ * both versions write the same ids, and since 19 Dec 2026 (#1057) none asks the country, which the
+ * survey route fills from the network. Kept only for a Survey 2.0 run, and only a or b. A wrong
+ * claim can mislabel only its own run: AP places runs by the screens they reached, never by this.
+ */
+export function detailsQuestionsArmOfSubmission(
+  answeredQIds: readonly string[],
+  claimed: unknown
+): DetailsQuestionsArm | null {
+  return isSurvey2Run(answeredQIds) && isDetailsQuestionsArm(claimed) ? claimed : null;
 }
