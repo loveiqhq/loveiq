@@ -5,6 +5,7 @@
  * the price on the gate (9 Dec 2026).
  */
 
+import { ZERO_SHEET_PARAM } from "@features/report/logic/choosePrice";
 import { greetingName } from "@features/unlock-feedback/logic/audience";
 import { chapterMap } from "./chapters";
 import { ARCHETYPES, CREDIT, GUARANTEE_DAYS, PRICE, eur } from "./facts";
@@ -86,6 +87,13 @@ export function reportReadyEmail(params: ReaderEmailParams): KitEmail {
 /** The free pick on Choose your price: an own amount of 0, after "Are you sure?" (choosePrice.ts). */
 const ZERO = eur(0);
 
+/** The report link that opens the price page with “Are you sure?” up (`free=1`, choosePrice.ts). */
+function withZeroSheet(reportUrl: string): string {
+  const url = new URL(reportUrl);
+  url.searchParams.set(ZERO_SHEET_PARAM, "1");
+  return url.toString();
+}
+
 /**
  * I1 while Choose your price is on: €0 first (Mark's board "I1 · Your report is ready · €0
  * first", 18 Dec 2026). Since #967 the gate takes €0 with the same credit as any price, so €0
@@ -103,6 +111,8 @@ function zeroFirstReportReadyEmail({
   const h1 = ["Your result is ready. ", "Open it for free."] as const;
   const fair = "If your result helps you, pay what feels fair. If money is tight, keep it free.";
   const fairNote = `${GUARANTEE_DAYS}-day money-back guarantee on paid unlocks`;
+  // Fatih, 18 Dec 2026: the button lands on "Are you sure?", as the exit page's €0 card does.
+  const openUrl = withZeroSheet(reportUrl);
   const list = i1Steps({
     title: "Open your Core Archetype",
     detail: `For ${ZERO}, or a price you choose`,
@@ -130,7 +140,7 @@ function zeroFirstReportReadyEmail({
         })
       ),
       button({
-        href: reportUrl,
+        href: openUrl,
         label: `Open it for ${ZERO}`,
         notes: [`Or pay what feels fair &middot; ${fairNote}`],
       }),
@@ -145,7 +155,7 @@ function zeroFirstReportReadyEmail({
     "You answered every question, which took honesty. It shows in your result.",
     MATCHED,
     `Your Core Archetype opens at a price you choose, even ${ZERO}. ${fair} Either way, you'll receive ${CREDIT} off the full report.`,
-    [`Open it for ${ZERO} (or pay what feels fair, ${fairNote}):`, reportUrl],
+    [`Open it for ${ZERO} (or pay what feels fair, ${fairNote}):`, openUrl],
     textSteps(list),
     textFooter(FINISHED_REASON, unsubscribeUrl),
   ]);

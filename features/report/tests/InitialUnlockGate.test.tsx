@@ -1242,6 +1242,51 @@ describe("Choose your price, today's picker", () => {
     expect(html.style.scrollBehavior).toBe(before);
   });
 
+  // Fatih, 18 Dec 2026: I1's "Open it for €0" leads to the same sheet. Its link (`?free=1`, read by
+  // ReportPage) opens the page with the sheet up, over the picker brought into view at once. No
+  // button on the page was pressed, so none is counted.
+  it("opens “Are you sure?” as the page opens from I1's €0 link: the picker in view under it at once, no press counted, the card's button focused as it closes, and only once", () => {
+    const html = document.documentElement;
+    const seen: Array<{ options: unknown; scrollBehavior: string }> = [];
+    Element.prototype.scrollIntoView = vi.fn((options?: unknown) => {
+      seen.push({ options, scrollBehavior: html.style.scrollBehavior });
+    }) as unknown as Element["scrollIntoView"];
+    const gate = { ...GATE, priceArm: "choose_199" };
+    const page = (
+      <InitialUnlockGate
+        gate={gate}
+        reportToken={gate.reportToken}
+        reportSessionId={null}
+        openZeroSheet
+      />
+    );
+    const { rerender } = render(page);
+    const sheet = screen.getByRole("dialog", { name: "Are You Sure? €0.00 Means Free." });
+    expect(seen).toEqual([
+      { options: { block: "center", behavior: "instant" }, scrollBehavior: "auto" },
+    ]);
+    expect(mockTrackCta).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(cta());
+    expect(screen.getByRole("radio", { name: /€6\.99/ })).toBeChecked();
+    rerender(page);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves the EUR 1.99 page alone when it opens from I1's €0 link", () => {
+    render(
+      <InitialUnlockGate
+        gate={GATE}
+        reportToken={GATE.reportToken}
+        reportSessionId={null}
+        openZeroSheet
+      />
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("leaves the EUR 1.99 page alone when the €0 sheet is asked for", () => {
     renderGate(GATE);
     act(() => {
