@@ -1,5 +1,6 @@
 import { useId, useState, type FC } from "react";
 
+import { remindAction } from "../actions";
 import { s, type ScreenProps } from "../types";
 
 /** The board's retake times for its three options (4 weeks, 3 months, 6 months), in weeks. */
@@ -30,13 +31,13 @@ const CARD =
  * Story 15 (board Report-Mia-15): take the test again (4 weeks, 3 months or 6 months; the date
  * follows the choice), a reminder, when to get help, and the way to the sources.
  *
- * The reminder has no backend yet: `onRemind` gets the date when it is set and null when it is
- * taken off, and does nothing until the page passes one.
+ * The reminder is stored with its day (ui/report/actions.ts): `onRemind` gets the date when it is
+ * set and null when it is taken off.
  */
 const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
   payload,
   go,
-  onRemind = () => {},
+  onRemind = remindAction,
 }) => {
   const t = (id: string) => s(payload, id);
   const uid = useId();
