@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+/**
+ * The reason pages and chapters 12 and 13, drawn from the payloads of Sanjin's test people with
+ * every text replaced by its Text Library id: each slot lands where the boards put it, a design
+ * text the payload doesn't send yet stays out, and the links lead to the next step page. Texts
+ * shaped like the library's ("**Title.** Body", "None…", "{page}") are made up here, never copied.
+ */
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import InTheWay from "@features/libido-blueprint/ui/report/screens/InTheWay";
+import Reason from "@features/libido-blueprint/ui/report/screens/Reason";
+import StopWorrying from "@features/libido-blueprint/ui/report/screens/StopWorrying";
+import type { LibidoReportPayload, ScreenKey } from "@features/libido-blueprint/ui/report/types";
+
+import { testPayload } from "./reportFixture";
+
+vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
+
+afterEach(cleanup);
+
+const withStatics = (
+  p: LibidoReportPayload,
+  extra: Record<string, string>
+): LibidoReportPayload => ({
+  ...p,
+  statics: { ...p.statics, ...extra },
+});
+
+/** Draws one screen of a payload; reason pages by their index (0 for the first). */
+function draw(p: LibidoReportPayload, key: ScreenKey, reasonIndex?: number) {
+  const go = vi.fn<(key: ScreenKey) => void>();
+  const sc = p.screens.find((x) => x.key === key) ?? { key, title: "", locked: false };
+  const props = { payload: p, screen: sc, go, reasonIndex };
+  const View = key === "stop_worrying" ? StopWorrying : key === "in_the_way" ? InTheWay : Reason;
+  const { container } = render(<View {...props} />);
+  return { go, container };
+}
+const drawReason = (p: LibidoReportPayload, k: number) => draw(p, `reason_${k + 1}`, k);
+
+const h1 = () => screen.getAllByRole("heading", { level: 1 });
+
+describe("a reason page", () => {
+  it("Mia, reason 1 (D1): every slot in its place, the meter at High, the three headings", () => {
+    const p = testPayload("Mia");
+    drawReason(p, 0);
+    expect(h1().map((h) => h.textContent)).toEqual([p.report.reason_pages[0]!.name]);
+    for (const slot of ["WH", "WI", "WHY", "R1", "R2", "NUDGE", "HR", "PROD"])
+      expect(screen.getByText(`C09-D1-${slot}`)).toBeInTheDocument();
+    const meter = screen.getByRole("meter", { name: "C09-D1-MTR" });
+    expect(meter).toHaveAttribute("aria-valuetext", "High");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "What it is",
+      "Why it happens",
+      "What helps",
+    ]);
+    // Why it happens: the reason, then the two research lines, as a list.
+    const why = screen.getByText("C09-D1-WHY").closest("ul")!;
+    expect(within(why).getAllByRole("listitem")).toHaveLength(3);
+    // No counter, pointer or AI paragraph while the payload doesn't send them.
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText(/C09-COUNT|C09-PTR/)).not.toBeInTheDocument();
+  });
+
+  it("Mia, reason 2 (D7): Mark's diagram under its title, stepping with the button", async () => {
+    const user = userEvent.setup();
+    const p = testPayload("Mia");
+    drawReason(p, 1);
+    expect(screen.getByText("C09-D7-DIAG")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "C09-D7-DIAG" })).toBeInTheDocument();
+    // The meter's label also names the familiarity curve.
+    expect(screen.getAllByText("C09-D7-MTR")).toHaveLength(2);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    cleanup();
+
+    drawReason(
+      withStatics(p, {
+        "C09-D7-DIAG-AXIS": "axis-1 · axis-2 · axis-3",
+        "C09-D7-DIAG-CAP1": "cap-1",
+        "C09-D7-DIAG-CAP2": "cap-2",
+        "C09-D7-DIAG-CAP3": "cap-3",
+        "C09-D7-DIAG-CAP4": "cap-4",
+        "C09-D7-DIAG-BTN": "add · again",
+      }),
+      1
+    );
+    for (const a of ["axis-1", "axis-2", "axis-3", "cap-1"])
+      expect(screen.getByText(a)).toBeInTheDocument();
+    const img = screen.getByRole("img", { name: "C09-D7-DIAG" });
+    expect(img).toHaveAccessibleDescription("cap-1");
+    await user.click(screen.getByRole("button", { name: "add" }));
+    expect(screen.getByText("cap-2")).toBeInTheDocument();
+    expect(screen.getAllByText("new")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "add" }));
+    await user.click(screen.getByRole("button", { name: "add" }));
+    expect(screen.getByText("cap-4")).toBeInTheDocument();
+    expect(screen.getAllByText("new")).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "again" }));
+    expect(screen.getByText("cap-1")).toBeInTheDocument();
+    expect(screen.queryByText("new")).not.toBeInTheDocument();
+  });
+
+  it("Mia, reason 3 (D2): Mira's card", () => {
+    drawReason(testPayload("Mia"), 2);
+    expect(screen.getByRole("img", { name: "Mira" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "On WhatsApp" })).toBeInTheDocument();
+    expect(screen.getByText("C09-D2-PROD")).toBeInTheDocument();
+  });
+
+  it("fills the counter, the meter's words, the guide and its page once the payload sends them", async () => {
+    const user = userEvent.setup();
+    const p = withStatics(testPayload("Mia"), {
+      "C09-COUNT": "R {n}/{total}",
+      "C09-METER-LOW": "lo",
+      "C09-METER-MED": "mid",
+      "C09-METER-HIGH": "hi",
+      "C09-PTR-GUIDE": "guide on {page}.",
+    });
+    const [guide] = p.report.guides[0]!;
+    p.report.reason_pages[0]!.texts.PROD = `Read our ${guide} guide.`;
+    (p.report.reason_pages[0] as { ai?: string }).ai = "AI-PARAGRAPH";
+    const { go } = drawReason(p, 0);
+    expect(screen.getByText("R 1/3")).toBeInTheDocument();
+    expect(screen.getByText("AI-PARAGRAPH")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "C09-D1-MTR" })).toHaveAttribute(
+      "aria-valuetext",
+      "hi"
+    );
+    for (const w of ["lo", "mid", "hi"]) expect(screen.getByText(w)).toBeInTheDocument();
+    // The guide's name stands on its own (set in Lora italic), inside its line.
+    expect(screen.getByText(guide).tagName).toBe("SPAN");
+    // The next step is story 14 in Mia's report.
+    await user.click(screen.getByRole("button", { name: "Page 14" }));
+    expect(go).toHaveBeenCalledWith("next_step");
+  });
+
+  it("Lena, reason 4 (D10): a safety page, with the doctor and no pointer", () => {
+    const p = withStatics(testPayload("Lena"), {
+      "C09-COUNT": "R {n}/{total}",
+      "C09-PTR-GUIDE": "guide on {page}.",
+      "C09-PTR-NEXT": "next on {page}.",
+    });
+    expect(p.report.reason_pages[3]).toMatchObject({ code: "D10", safety: true });
+    drawReason(p, 3);
+    expect(h1()).toHaveLength(1);
+    expect(screen.getByText("R 4/4")).toBeInTheDocument();
+    expect(screen.getByText("C09-D10-PROD")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "C09-D10-MTR" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("Lena, reason 3 (D9): nothing to offer yet, so the library's note stays out and the pointer shows", () => {
+    const p = withStatics(testPayload("Lena"), { "C09-PTR-NEXT": "next on {page}." });
+    p.report.reason_pages[2]!.texts.PROD = "None yet (a note for the team).";
+    drawReason(p, 2);
+    expect(screen.queryByText(/None yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Page 14" })).toBeInTheDocument();
+  });
+
+  it("Jonas, reason 2 (D8) and 3 (D7): the men's texts, and a meter at Medium", () => {
+    const p = testPayload("Jonas");
+    drawReason(p, 1);
+    expect(h1()[0]).toHaveTextContent(p.report.reason_pages[1]!.name);
+    expect(screen.getByText("C09-D8-WH:men")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "C09-D8-MTR:men" })).toHaveAttribute(
+      "aria-valuetext",
+      "High"
+    );
+    cleanup();
+    drawReason(p, 2);
+    expect(screen.getByRole("meter", { name: "C09-D7-MTR:men" })).toHaveAttribute(
+      "aria-valuetext",
+      "Medium"
+    );
+    expect(screen.getByRole("img", { name: "C09-D7-DIAG:men" })).toBeInTheDocument();
+  });
+
+  it("Nina (D0): no counter, no meter, Why it matters", () => {
+    const p = withStatics(testPayload("Nina"), { "C09-COUNT": "R {n}/{total}" });
+    drawReason(p, 0);
+    expect(h1()).toHaveLength(1);
+    expect(screen.queryByText(/^R /)).not.toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Why it matters" })).toBeInTheDocument();
+    expect(screen.getByText("C09-D0-WH")).toBeInTheDocument();
+  });
+});
+
+describe("What you can stop worrying about", () => {
+  it("Mia: the intro and count, one ticked item per rule-out, the closing lines", () => {
+    const p = testPayload("Mia");
+    draw(p, "stop_worrying");
+    expect(h1().map((h) => h.textContent)).toEqual(["C12-HEAD"]);
+    expect(screen.getByText("C12-INTRO C12-COUNT-N")).toBeInTheDocument();
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual(p.report.ch12!.item_ids);
+    expect(screen.getByText("C12-CLOSE-FIX C12-CLOSE-WORK")).toBeInTheDocument();
+  });
+
+  it("Jonas: the closing lines with his safety reason", () => {
+    draw(testPayload("Jonas"), "stop_worrying");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByText("C12-CLOSE-FIX:men C12-CLOSE-WORK-SAFE:men")).toBeInTheDocument();
+  });
+
+  it("Lena: nothing ruled out, so no page", () => {
+    const p = testPayload("Lena");
+    expect(p.report.ch12).toMatchObject({ skip: true, item_ids: [] });
+    expect(p.screens.map((sc) => sc.key)).not.toContain("stop_worrying");
+    expect(draw(p, "stop_worrying").container).toBeEmptyDOMElement();
+  });
+
+  it("Nina (D0): no closing lines; a library item's title stands on its own", () => {
+    const p = testPayload("Nina");
+    p.report.ch12!.items[0] = "**A made-up title.** A made-up body.";
+    draw(p, "stop_worrying");
+    expect(screen.getByRole("heading", { level: 2, name: "A made-up title" })).toBeInTheDocument();
+    expect(screen.getByText("A made-up body.")).toBeInTheDocument();
+    expect(screen.queryByText(/C12-CLOSE/)).not.toBeInTheDocument();
+  });
+});
+
+describe("What’s in the way", () => {
+  it("Mia: the reasons numbered on one card, then the good news", () => {
+    const p = testPayload("Mia");
+    draw(p, "in_the_way");
+    expect(h1().map((h) => h.textContent)).toEqual(["C13-HEAD"]);
+    expect(screen.getByText("C13-INTRO-N")).toBeInTheDocument();
+    const lines = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(lines.map((li) => li.textContent)).toEqual(
+      p.report.ch13!.lines.map((l, k) => `${k + 1}${l}`)
+    );
+    const news = screen.getByRole("region", { name: "C13-GN-HEAD" });
+    expect(within(news).getByText("C13-GN-D1, C13-GN-D7 and C13-GN-D2.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("Lena: four reasons, and the link to the next step once the payload sends it", async () => {
+    const user = userEvent.setup();
+    const p = withStatics(testPayload("Lena"), { "C13-TEASER": "teaser" });
+    const { go } = draw(p, "in_the_way");
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "1C13-LINE-D3",
+      "2C13-LINE-D4",
+      "3C13-LINE-D9",
+      "4C13-LINE-D10",
+    ]);
+    await user.click(screen.getByRole("button", { name: "teaser" }));
+    expect(go).toHaveBeenCalledWith("next_step");
+  });
+
+  it("Nina (D0): no page", () => {
+    expect(draw(testPayload("Nina"), "in_the_way").container).toBeEmptyDOMElement();
+  });
+});

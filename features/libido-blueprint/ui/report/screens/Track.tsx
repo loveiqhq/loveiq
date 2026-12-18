@@ -1,8 +1,164 @@
-import type { FC } from "react";
+import { useId, useState, type FC } from "react";
 
-import type { ScreenProps } from "../types";
-import Stub from "./Stub";
+import { s, type ScreenProps } from "../types";
 
-const Track: FC<ScreenProps> = (props) => <Stub {...props} />;
+/** The board's retake times for its three options (4 weeks, 3 months, 6 months), in weeks. */
+const RETAKE_WEEKS = [4, 13, 26];
+
+const longDate = (d: Date) =>
+  d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+const ICON = {
+  width: 20,
+  height: 20,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "#795fc8",
+  strokeWidth: 2,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+
+const TILE =
+  "flex h-9 w-9 flex-none items-center justify-center rounded-[13px] bg-[#f3ecff] text-[#795fc8]";
+
+const CARD =
+  "rounded-[20px] border border-[#e9e6ee] bg-white shadow-[0_2px_5px_rgba(20,15,33,0.05)]";
+
+/**
+ * Story 15 (board Report-Mia-15): take the test again (4 weeks, 3 months or 6 months; the date
+ * follows the choice), a reminder, when to get help, and the way to the sources.
+ *
+ * The reminder has no backend yet: `onRemind` gets the date when it is set and null when it is
+ * taken off, and does nothing until the page passes one.
+ */
+const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
+  payload,
+  go,
+  onRemind = () => {},
+}) => {
+  const t = (id: string) => s(payload, id);
+  const uid = useId();
+  const [k, setK] = useState(0);
+  const [set, setSet] = useState(false);
+  const when = new Date();
+  when.setDate(when.getDate() + 7 * (RETAKE_WEEKS[k] ?? 4));
+  const date = longDate(when);
+  // "Remind me · Reminder set for {date} ✓": the button before and after it is pressed.
+  const [remind = "", reminded = remind] = t("C15-REMIND").split(" · ");
+
+  const pick = (i: number) => {
+    setK(i);
+    if (set) onRemind(null);
+    setSet(false);
+  };
+  const toggle = () => {
+    onRemind(set ? null : when);
+    setSet(!set);
+  };
+
+  return (
+    <div className="flex flex-col gap-[22px] px-0.5 pb-2">
+      <h1 className="font-serif text-[24px] font-semibold leading-[1.18] tracking-[-0.3px] text-[#161021] [text-wrap:balance]">
+        {t("C15-HEAD")}
+      </h1>
+      <p className="text-[15px] leading-[23px] text-[#3f3a4d] [text-wrap:pretty]">
+        {t("C15-INTRO")}
+      </p>
+
+      <section aria-labelledby={`${uid}-checkin`} className={`flex flex-col gap-3 p-4 ${CARD}`}>
+        <div className="flex items-center gap-3">
+          <span aria-hidden className={TILE}>
+            <svg {...ICON}>
+              <rect x="3" y="5" width="18" height="16" rx="2.5" />
+              <path d="M3 10h18M8 3v4M16 3v4" />
+              <path d="M9 15.5l2 2 4-4" />
+            </svg>
+          </span>
+          <h2
+            id={`${uid}-checkin`}
+            className="font-serif text-[18px] font-bold leading-[21.6px] tracking-[-0.01em] text-[#161021] [text-wrap:balance]"
+          >
+            {t("C15-CHECKIN-HEAD")}
+          </h2>
+        </div>
+        <p className="text-[14px] leading-[1.55] text-[#3f3a4d]">{t("C15-CHECKIN-TEXT")}</p>
+        <div
+          role="radiogroup"
+          aria-labelledby={`${uid}-checkin`}
+          className="flex gap-[3px] rounded-full bg-[#f3f1f6] p-[3px]"
+        >
+          {t("C15-CHECKIN-OPTIONS")
+            .split(" · ")
+            .map((option, i) => (
+              <label key={option} className="flex flex-1">
+                <input
+                  type="radio"
+                  name={`${uid}-retake`}
+                  checked={i === k}
+                  onChange={() => pick(i)}
+                  className="peer sr-only"
+                />
+                <span className="flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-full px-1 text-center text-[13px] font-bold text-[#6b6678] peer-checked:bg-white peer-checked:text-[#795fc8] peer-checked:shadow-[0_1px_3px_rgba(22,16,33,0.08)] peer-focus-visible:ring-2 peer-focus-visible:ring-[#795fc8] motion-safe:transition-colors">
+                  {option}
+                </span>
+              </label>
+            ))}
+        </div>
+        <p aria-live="polite" className="text-[13.5px] leading-5 text-[#3f3a4d]">
+          {t("C15-CHECKIN-WHEN").replace("{date}", date)}
+        </p>
+        <button
+          type="button"
+          aria-pressed={set}
+          onClick={toggle}
+          className={`min-h-11 rounded-full border-[1.5px] bg-white px-5 py-2.5 text-[14.5px] font-extrabold focus-visible-ring motion-safe:transition-colors ${
+            set ? "border-[#bf66d9] text-[#795fc8]" : "border-[#d9d3e3] text-[#3a2a55]"
+          }`}
+        >
+          {(set ? reminded : remind).replace("{date}", date)}
+        </button>
+      </section>
+
+      <section
+        aria-labelledby={`${uid}-help`}
+        className="flex flex-col gap-1 rounded-[14px] bg-[#f7f6f9] px-3.5 py-3"
+      >
+        <h2
+          id={`${uid}-help`}
+          className="text-[10.5px] font-bold uppercase leading-[14px] tracking-[0.8px] text-[#5f6675]"
+        >
+          {t("C15-HELP-HEAD")}
+        </h2>
+        <p className="text-[13.5px] leading-5 text-[#3f3a4d]">{t("C15-HELP-TEXT")}</p>
+      </section>
+
+      {/* C15-SOURCES-COUNT ("{n} studies and books") waits for the payload's sources. */}
+      <button
+        type="button"
+        onClick={() => go("sources")}
+        className={`flex items-center gap-3 px-4 py-3.5 text-left focus-visible-ring ${CARD}`}
+      >
+        <span aria-hidden className={TILE}>
+          <svg {...ICON}>
+            <path d="M9 3h6" />
+            <path d="M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3" />
+            <path d="M7.2 15h9.6" />
+          </svg>
+        </span>
+        <span className="flex-1 text-[15px] font-bold leading-5 text-[#161021]">
+          {t("C15-SOURCES-HEAD")}
+        </span>{" "}
+        <span className="inline-flex flex-none items-center gap-1 rounded-full bg-[#f3f1f6] px-2.5 py-1.5 text-[12.5px] font-bold text-[#3f3a4d]">
+          {t("C15-SOURCES-BTN")}
+          <svg {...ICON} width={14} height={14} stroke="#3f3a4d" strokeWidth={2.2}>
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </span>
+      </button>
+    </div>
+  );
+};
 
 export default Track;
