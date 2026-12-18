@@ -1,0 +1,352 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { crc32 } from "node:zlib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+
+vi.mock("@shared/http/ratelimit", () => ({
+  checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 4, resetAt: new Date() }),
+  getClientIp: vi.fn().mockReturnValue("127.0.0.1"),
+}));
+
+vi.mock("@shared/observability/logger", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+import * as ratelimit from "@shared/http/ratelimit";
+import logger from "@shared/observability/logger";
+import { GET, POST } from "@/app/api/novutalent/jd/route";
+
+const SITE = "https://novutalent.com";
+const JD_TEXT = "Senior Full-stack developer, remote. Must ship React. Five years of TypeScript.";
+
+/** What Claude answers: the form's fields, as the route's schema asks for them. */
+const ANSWERS = {
+  roles: ["Full-stack developer"],
+  seniority: "Senior",
+  hours: "Full time",
+  mode: "Remote",
+  start: "2027-02-01",
+  mustHaves: ["Ships production React", "Explains trade-offs"],
+  tools: ["TypeScript", "React"],
+  yearsFrom: "5 years",
+  yearsTo: "",
+};
+
+async function pdfWith(lines: string[], pages = 1): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (let p = 0; p < pages; p++) {
+    const page = doc.addPage();
+    lines.forEach((t, i) => page.drawText(t, { x: 50, y: 700 - i * 20, size: 12, font }));
+  }
+  return doc.save();
+}
+
+/** A stored (uncompressed) zip: enough of a .docx for mammoth. */
+function zip(files: Record<string, string>): Uint8Array {
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text);
+    const n = Buffer.from(name);
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(n.length, 26);
+    parts.push(local, n, data);
+    const cd = Buffer.alloc(46);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt32LE(crc, 16);
+    cd.writeUInt32LE(data.length, 20);
+    cd.writeUInt32LE(data.length, 24);
+    cd.writeUInt16LE(n.length, 28);
+    cd.writeUInt32LE(offset, 42);
+    central.push(cd, n);
+    offset += 30 + n.length + data.length;
+  }
+  const dir = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(central.length / 2, 8);
+  end.writeUInt16LE(central.length / 2, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...parts, dir, end]));
+}
+
+const docx = (text: string) =>
+  zip({
+    "[Content_Types].xml":
+      '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    "_rels/.rels":
+      '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    "word/document.xml": `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`,
+  });
+
+/** A multipart upload as the page sends it, with the length the browser declares. */
+async function upload(
+  bytes: Uint8Array | null,
+  opts: { origin?: string | null; name?: string; length?: string; field?: string } = {}
+) {
+  const form = new FormData();
+  if (bytes) form.append(opts.field ?? "file", new Blob([bytes]), opts.name ?? "jd.pdf");
+  const encoded = new Response(form);
+  const body = new Uint8Array(await encoded.arrayBuffer());
+  const headers: Record<string, string> = {
+    "content-type": encoded.headers.get("content-type")!,
+    "content-length": opts.length ?? String(body.length),
+  };
+  if (opts.origin !== null) headers.origin = opts.origin ?? SITE;
+  return POST(new Request("http://localhost/api/novutalent/jd", { method: "POST", headers, body }));
+}
+
+const claude = (answer: unknown, stop = "end_turn", status = 200) =>
+  new Response(
+    JSON.stringify({
+      content: [
+        { type: "thinking", thinking: "" },
+        { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) },
+      ],
+      stop_reason: stop,
+    }),
+    { status }
+  );
+
+let fetchSpy: ReturnType<typeof vi.spyOn>;
+const sentToClaude = () => JSON.parse(String(fetchSpy.mock.calls[0]![1]!.body));
+
+describe("GET /api/novutalent/jd", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("tells novutalent.com whether the upload is on: off until NOVUTALENT_LLM_KEY is set", async () => {
+    vi.stubEnv("NOVUTALENT_LLM_KEY", "");
+    const off = await GET(
+      new Request("http://localhost/api/novutalent/jd", { headers: { origin: SITE } })
+    );
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ enabled: false });
+    expect(off.headers.get("access-control-allow-origin")).toBe(SITE);
+    expect(off.headers.get("cache-control")).toBe("no-store");
+
+    vi.stubEnv("NOVUTALENT_LLM_KEY", "test-key");
+    const on = await GET(
+      new Request("http://localhost/api/novutalent/jd", {
+        headers: { origin: "https://www.novutalent.com" },
+      })
+    );
+    expect(await on.json()).toEqual({ enabled: true });
+  });
+
+  it("refuses any other origin, or none", async () => {
+    for (const origin of ["https://evil.example", "https://novutalent.com.evil.example", null]) {
+      const res = await GET(
+        new Request("http://localhost/api/novutalent/jd", { headers: origin ? { origin } : {} })
+      );
+      expect(res.status).toBe(403);
+      expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
+});
+
+describe("POST /api/novutalent/jd", () => {
+  beforeEach(() => {
+    vi.stubEnv("NOVUTALENT_LLM_KEY", "test-key");
+    vi.stubEnv("NOVUTALENT_LLM_MODEL", "");
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(claude(ANSWERS));
+    vi.mocked(ratelimit.checkRateLimit).mockResolvedValue({
+      allowed: true,
+      remaining: 4,
+      resetAt: new Date(),
+    });
+    vi.mocked(logger.info).mockClear();
+  });
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it("reads a PDF's text and answers the form's fields, as Claude filled them in", async () => {
+    const res = await upload(await pdfWith([JD_TEXT]));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe(SITE);
+    expect(await res.json()).toEqual(ANSWERS);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0]!;
+    expect(url).toBe("https://api.anthropic.com/v1/messages");
+    expect((init!.headers as Record<string, string>)["x-api-key"]).toBe("test-key");
+    const body = sentToClaude();
+    expect(body.model).toBe("claude-sonnet-5-5");
+    expect(body.output_config).toMatchObject({ effort: "low", format: { type: "json_schema" } });
+    expect(body.output_config.format.schema.properties.roles.items.enum).toContain(
+      "Full-stack developer"
+    );
+    expect(body.messages[0].content).toContain("Must ship React");
+  });
+
+  it("reads a Word file (.docx) too, and takes NOVUTALENT_LLM_MODEL", async () => {
+    vi.stubEnv("NOVUTALENT_LLM_MODEL", "claude-opus-5-5");
+    const res = await upload(docx("Senior QA engineer in Berlin, hybrid."), { name: "jd.docx" });
+    expect(res.status).toBe(200);
+    expect(sentToClaude().model).toBe("claude-opus-5-5");
+    expect(sentToClaude().messages[0].content).toContain("Senior QA engineer in Berlin, hybrid.");
+  });
+
+  it("answers 503 while NOVUTALENT_LLM_KEY is unset, and reads nothing", async () => {
+    vi.stubEnv("NOVUTALENT_LLM_KEY", "");
+    const res = await upload(await pdfWith([JD_TEXT]));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("access-control-allow-origin")).toBe(SITE);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(ratelimit.checkRateLimit).not.toHaveBeenCalled();
+  });
+
+  it("refuses any other origin, or none, before anything else", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockClear();
+    for (const origin of ["https://evil.example", "https://novutalent.com.evil.example", null]) {
+      const res = await upload(await pdfWith([JD_TEXT]), { origin });
+      expect(res.status).toBe(403);
+      expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(ratelimit.checkRateLimit).not.toHaveBeenCalled();
+  });
+
+  it("rate-limits at 5 a minute per IP, and still lets the page read the answer", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockResolvedValue({
+      allowed: false,
+      remaining: 0,
+      resetAt: new Date(),
+    });
+    const res = await upload(await pdfWith([JD_TEXT]));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("access-control-allow-origin")).toBe(SITE);
+    expect(ratelimit.checkRateLimit).toHaveBeenCalledWith("127.0.0.1", {
+      bucket: "novutalent-jd",
+      limit: 5,
+      windowMs: 60_000,
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file over 5 MB, by its declared length and by its own size", async () => {
+    const pdf = await pdfWith([JD_TEXT]);
+    expect((await upload(pdf, { length: String(5 * 1024 * 1024 + 16 * 1024 + 1) })).status).toBe(
+      413
+    );
+    expect((await upload(pdf, { length: "0" })).status).toBe(413);
+    const big = new Uint8Array(5 * 1024 * 1024 + 1);
+    big.set(pdf);
+    expect((await upload(big, { length: "1000" })).status).toBe(413);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("allows exactly 5 MB", async () => {
+    const pdf = await pdfWith([JD_TEXT]);
+    const full = new Uint8Array(5 * 1024 * 1024);
+    full.set(pdf);
+    // pdf.js reads the PDF from its end, so the padding after it is not read as part of it.
+    const res = await upload(full);
+    expect(res.status).not.toBe(413);
+  });
+
+  it("wants one file, sent as multipart", async () => {
+    expect((await upload(null)).status).toBe(400);
+    expect((await upload(await pdfWith([JD_TEXT]), { field: "other" })).status).toBe(400);
+    expect((await upload(new Uint8Array(0))).status).toBe(400);
+    const res = await POST(
+      new Request("http://localhost/api/novutalent/jd", {
+        method: "POST",
+        headers: { origin: SITE, "content-type": "text/plain", "content-length": "5" },
+        body: "hello",
+      })
+    );
+    expect(res.status).toBe(400);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses what is no PDF or .docx, whatever its name, and a PDF with no text", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    expect((await upload(png, { name: "jd.pdf" })).status).toBe(422);
+    expect((await upload(new TextEncoder().encode("%PDF-1.7 not really"))).status).toBe(422);
+    expect(
+      (await upload(zip({ "a.txt": "a zip, but no Word file" }), { name: "jd.docx" })).status
+    ).toBe(422);
+    expect((await upload(await pdfWith([]))).status).toBe(422);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a PDF of more than 20 pages", async () => {
+    expect((await upload(await pdfWith([JD_TEXT], 21))).status).toBe(422);
+    expect((await upload(await pdfWith([JD_TEXT], 20))).status).toBe(200);
+  });
+
+  it("sends Claude at most the first 40,000 characters", async () => {
+    const lines = Array.from({ length: 34 }, (_, i) => `${i} ${"x".repeat(90)}`);
+    await upload(await pdfWith(lines, 16));
+    const content: string = sentToClaude().messages[0].content;
+    expect(content.length).toBeLessThan(40_200);
+    expect(content.length).toBeGreaterThan(39_000);
+  });
+
+  it("says so when Claude can't answer: an error, a refusal, a cut-off answer, a timeout", async () => {
+    const pdf = await pdfWith([JD_TEXT]);
+    for (const answer of [
+      claude(ANSWERS, "end_turn", 500),
+      claude(ANSWERS, "refusal"),
+      claude(ANSWERS, "max_tokens"),
+      claude("{not json"),
+    ]) {
+      fetchSpy.mockResolvedValueOnce(answer);
+      const res = await upload(pdf);
+      expect(res.status).toBe(502);
+      expect(res.headers.get("access-control-allow-origin")).toBe(SITE);
+    }
+    fetchSpy.mockRejectedValueOnce(Object.assign(new Error("aborted"), { name: "AbortError" }));
+    expect((await upload(pdf)).status).toBe(502);
+  });
+
+  it("checks Claude's answer with Zod: only the form's choices, no extra fields", async () => {
+    const pdf = await pdfWith([JD_TEXT]);
+    for (const bad of [
+      { ...ANSWERS, roles: ["Astronaut"] },
+      { ...ANSWERS, seniority: "Principal" },
+      { ...ANSWERS, yearsFrom: "7 years" },
+      { ...ANSWERS, extra: "x" },
+      { ...ANSWERS, tools: "TypeScript" },
+    ]) {
+      fetchSpy.mockResolvedValueOnce(claude(bad));
+      expect((await upload(pdf)).status).toBe(502);
+    }
+  });
+
+  it("keeps at most 5 must-haves and 20 tools, one line each, without repeats or a bad date", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      claude({
+        ...ANSWERS,
+        start: "1 Feb",
+        roles: ["SDR", "SDR"],
+        mustHaves: ["a\nb", "", "c", "d", "e", "f", "g"],
+        tools: [...Array.from({ length: 25 }, (_, i) => `T${i}`), "t0"],
+      })
+    );
+    const got = await (await upload(await pdfWith([JD_TEXT]))).json();
+    expect(got.start).toBe("");
+    expect(got.roles).toEqual(["SDR"]);
+    expect(got.mustHaves).toEqual(["a b", "c", "d", "e", "f"]);
+    expect(got.tools).toHaveLength(20);
+    expect(got.tools).not.toContain("t0");
+  });
+
+  it("never logs the file's text", async () => {
+    await upload(await pdfWith([JD_TEXT]));
+    const logged = JSON.stringify(vi.mocked(logger.info).mock.calls);
+    expect(logged).not.toContain("Must ship React");
+  });
+});

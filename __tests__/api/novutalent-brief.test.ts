@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@shared/http/ratelimit", () => ({
   checkRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 4, resetAt: new Date() }),
@@ -17,8 +17,15 @@ vi.mock("@shared/emails/mailer", () => ({
   fromAddress: () => "LoveIQ <hello@loveiq.org>",
 }));
 
+vi.mock("@features/novutalent/server/profile-pdf", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@features/novutalent/server/profile-pdf")>();
+  return { ...real, profileBriefPdf: vi.fn(real.profileBriefPdf) };
+});
+
+import { PDFDocument } from "pdf-lib";
 import * as ratelimit from "@shared/http/ratelimit";
 import { POST, briefEmail, type Brief } from "@/app/api/novutalent/brief/route";
+import { profileBriefName, profileBriefPdf } from "@features/novutalent/server/profile-pdf";
 
 const BRIEF: Brief = {
   v: 1,
@@ -53,8 +60,34 @@ function post(body: unknown, origin: string | null = "https://novutalent.com", c
 
 const sent = () => mockSend.mock.calls[0]![0];
 
+let fetchSpy: ReturnType<typeof vi.spyOn>;
+/** Claude's answer as the Messages API sends it, JSON in a text block. */
+const claude = (answer: unknown, stop = "end_turn", status = 200) =>
+  new Response(
+    JSON.stringify({
+      content: [
+        { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) },
+      ],
+      stop_reason: stop,
+    }),
+    { status }
+  );
+const pdfText = async (bytes: Uint8Array) => {
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const { text } = await extractText(await getDocumentProxy(new Uint8Array(bytes)), {
+    mergePages: true,
+  });
+  return String(text).replace(/\s+/g, " ");
+};
+
 describe("POST /api/novutalent/brief", () => {
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+  });
   beforeEach(() => {
+    vi.stubEnv("NOVUTALENT_LLM_KEY", "");
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(claude({ flags: [] }));
     mockSend.mockReset();
     mockSend.mockResolvedValue({ data: { id: "m1" }, error: null, headers: null });
     mockKeysSet.mockReturnValue(true);
@@ -79,6 +112,10 @@ describe("POST /api/novutalent/brief", () => {
     });
     expect(sent().text).toContain("Budget: €4,000 to €5,500");
     expect(sent().text).toContain("Interpersonal style: 4 of 5");
+    // Phase 2 is off without NOVUTALENT_LLM_KEY: no model call, no flags, no PDF.
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(sent().attachments).toBeUndefined();
+    expect(sent().html).not.toContain("AI flags");
   });
 
   it("takes www.novutalent.com too", async () => {
@@ -163,5 +200,197 @@ describe("briefEmail", () => {
     const { text } = briefEmail(BRIEF);
     expect(text.indexOf("THE ROLE")).toBeLessThan(text.indexOf("BUDGET AND HIRING"));
     expect(text.startsWith("Test GmbH wants Full-stack developer.")).toBe(true);
+  });
+});
+
+describe("phase 2, with NOVUTALENT_LLM_KEY set: the AI flags and the profile brief PDF", () => {
+  const FULL: Brief = {
+    ...BRIEF,
+    answers: [
+      ...BRIEF.answers,
+      { s: "Your team", q: "Reports to", a: "Jonas Klein, CTO" },
+      { s: "Budget and hiring", q: "Who joins the interviews?", a: "Lena Weber" },
+    ],
+  };
+  beforeEach(() => {
+    vi.stubEnv("NOVUTALENT_LLM_KEY", "test-key");
+    vi.stubEnv("NOVUTALENT_LLM_MODEL", "");
+    mockSend.mockReset();
+    mockSend.mockResolvedValue({ data: { id: "m1" }, error: null, headers: null });
+    mockKeysSet.mockReturnValue(true);
+    vi.mocked(ratelimit.checkRateLimit).mockResolvedValue({
+      allowed: true,
+      remaining: 4,
+      resetAt: new Date(),
+    });
+    fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        claude({ flags: ["Budget is low for a <senior> developer.", "Ask if 1 Feb is fixed."] })
+      );
+  });
+  afterEach(() => {
+    fetchSpy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it("shows Claude's flags in the email and attaches the 3-page profile brief", async () => {
+    expect((await post(FULL)).status).toBe(204);
+    const email = sent();
+    expect(email.html).toContain("AI flags");
+    expect(email.html).toContain(
+      '<li style="margin:0 0 4px">Budget is low for a &lt;senior&gt; developer.</li>'
+    );
+    expect(email.text).toContain(
+      "AI FLAGS\n- Budget is low for a <senior> developer.\n- Ask if 1 Feb is fixed."
+    );
+    expect(email.attachments).toHaveLength(1);
+    const [file] = email.attachments;
+    expect(file.filename).toBe("Profile-brief-Test-GmbH.pdf");
+    expect(file.contentType).toBe("application/pdf");
+    expect(Buffer.from(file.content).subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await PDFDocument.load(file.content)).getPageCount()).toBe(3);
+  });
+
+  it("sends Claude the answers only: never the contact, nor the answers that name people", async () => {
+    await post(FULL);
+    const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]!.body));
+    const prompt = JSON.stringify(body);
+    expect(body.model).toBe("claude-sonnet-5-5");
+    expect(prompt).toContain("Rough monthly budget per person: €4,000 to €5,500");
+    for (const kept of [
+      "probe@example.com",
+      "Probe Person",
+      "Test GmbH",
+      "test.example",
+      "Jonas Klein",
+      "Lena Weber",
+    ]) {
+      expect(prompt).not.toContain(kept);
+    }
+  });
+
+  it("keeps the flags to three, each on one line", async () => {
+    fetchSpy.mockResolvedValueOnce(claude({ flags: ["one\ntwo", "three", "four", "five"] }));
+    await post(FULL);
+    expect(sent().html.match(/<li /g)).toHaveLength(3);
+    expect(sent().text).toContain("- one two\n- three\n- four\n");
+    expect(sent().text).not.toContain("five");
+  });
+
+  it("shows no flag box when Claude has none", async () => {
+    fetchSpy.mockResolvedValueOnce(claude({ flags: [] }));
+    await post(FULL);
+    expect(sent().html).not.toContain("AI flags");
+    expect(sent().attachments).toHaveLength(1);
+  });
+
+  it("never lets a model failure block the email: it goes without flags, with the PDF", async () => {
+    const failures = [
+      () => fetchSpy.mockResolvedValueOnce(claude({ flags: ["x"] }, "end_turn", 529)),
+      () => fetchSpy.mockResolvedValueOnce(claude({ flags: ["x"] }, "refusal")),
+      () => fetchSpy.mockResolvedValueOnce(claude("{not json")),
+      () => fetchSpy.mockResolvedValueOnce(claude({ notes: ["x"] })),
+      () => fetchSpy.mockRejectedValueOnce(new Error("Request timeout after 8000ms")),
+    ];
+    for (const fail of failures) {
+      mockSend.mockClear();
+      fail();
+      expect((await post(FULL)).status).toBe(204);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      expect(sent().html).not.toContain("AI flags");
+      expect(sent().attachments).toHaveLength(1);
+    }
+  });
+
+  it("never lets a PDF failure block the email: it goes without the PDF", async () => {
+    vi.mocked(profileBriefPdf).mockRejectedValueOnce(new Error("pdf-lib broke"));
+    expect((await post(FULL)).status).toBe(204);
+    expect(sent().attachments).toBeUndefined();
+    expect(sent().html).toContain("AI flags");
+  });
+
+  it("still sends nothing for a honeypot or a probe", async () => {
+    expect((await post({ ...FULL, hp: "x" })).status).toBe(204);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("profileBriefPdf", () => {
+  const A = (s: string, q: string, a: string) => ({ s, q, a });
+  const RICH = {
+    company: "Acme GmbH",
+    answers: [
+      A("The role", "Roles", "Full-stack developer, Other"),
+      A("The role", "Other role", "Data analyst"),
+      A("The role", "Seniority", "Senior"),
+      A("The role", "Ideal start date", "2027-02-01"),
+      A("The role", "Where they work", "Hybrid"),
+      A("The role", "Your location", "Berlin, Germany"),
+      A("The role", "Working hours overlap", "Central European Time ±2 h"),
+      A("Must-haves and skills", "Must-have 1", "Ships production React"),
+      A("Must-haves and skills", "Tools and programming languages", "TypeScript, React"),
+      A("Must-haves and skills", "Years of experience, from", "4 years"),
+      A("Must-haves and skills", "Years of experience, to", "8 years"),
+      A("Working style", "Interpersonal style", "3 of 5"),
+      A("Working style", "Influence style", "Any"),
+      A("Budget and hiring", "Rough monthly budget per person", "€4,000 to €5,500"),
+      A("Budget and hiring", "Budget approved", "Yes"),
+      A("Budget and hiring", "Way of working", "Freelance, through us"),
+    ],
+  };
+
+  it("draws Mark's three pages from the answers", async () => {
+    const bytes = await profileBriefPdf(RICH);
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(3);
+    const text = await pdfText(bytes);
+    for (const shown of [
+      "Profile brief · Acme GmbH",
+      "Senior full-stack developer and data analyst.",
+      "Senior · 4 to 8 years",
+      "1 Feb 2027",
+      "Hybrid · Berlin, Germany · CET ±2 h",
+      "€4,000 to €5,500 a month · approved",
+      "Freelance, through novutalent",
+      "Ships production React",
+      "Up to €5,500 a month",
+      "Page 1 of 3",
+      "Page 3 of 3",
+    ]) {
+      expect(text).toContain(shown);
+    }
+  });
+
+  it("spells letters the PDF fonts lack, and doesn't break on emoji", async () => {
+    const bytes = await profileBriefPdf({
+      company: "Čolić d.o.o.",
+      answers: [A("Budget and hiring", "Anything else?", "Đorđe says hi 🙂, Ж")],
+    });
+    const text = await pdfText(bytes);
+    expect(text).toContain("Colic d.o.o.");
+    expect(text).toContain("Djordje says hi ?, ?");
+  });
+
+  it("flows long answers onto more pages, and counts them all", async () => {
+    const long = "word ".repeat(800);
+    const bytes = await profileBriefPdf({
+      company: "Acme GmbH",
+      answers: [
+        A("The role", "What will they work on?", long),
+        A("Why the role matters", "Why would a great candidate want this job?", long),
+        A("Budget and hiring", "Anything else?", long),
+      ],
+    });
+    const pages = (await PDFDocument.load(bytes)).getPageCount();
+    expect(pages).toBeGreaterThan(3);
+    expect(await pdfText(bytes)).toContain(`Page ${pages} of ${pages}`);
+  });
+
+  it("names the file after the company", () => {
+    expect(profileBriefName("Acme GmbH")).toBe("Profile-brief-Acme-GmbH.pdf");
+    expect(profileBriefName("Čolić & Söhne")).toBe("Profile-brief-Colic-Sohne.pdf");
+    expect(profileBriefName("../../etc")).toBe("Profile-brief-etc.pdf");
+    expect(profileBriefName("!!!")).toBe("Profile-brief-client.pdf");
   });
 });

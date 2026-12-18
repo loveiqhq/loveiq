@@ -13,6 +13,11 @@
  *
  * Nothing is stored here: the email is the record. Its SES tag is novutalent_brief, which AP counts
  * as an email to the team (features/admin/server/ap/emails.ts, TEAM_TEMPLATES).
+ *
+ * Phase 2 (18 Dec 2026), only while NOVUTALENT_LLM_KEY is set: Claude writes at most three flags
+ * for the team (features/novutalent/server/ai.ts), shown in the email as InternalBriefEmail draws
+ * them, and the email carries the "Profile brief" PDF (features/novutalent/server/profile-pdf.ts).
+ * Neither may cost the client their brief: a flag or PDF that fails is left out and the email goes.
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -20,8 +25,11 @@ import { fromAddress, getMailer, sesKeysSet } from "@shared/emails/mailer";
 import { checkRateLimit, getClientIp } from "@shared/http/ratelimit";
 import { isProbeRequest } from "@shared/http/probe-cookie";
 import logger from "@shared/observability/logger";
+import { aiEnabled, briefFlags } from "@features/novutalent/server/ai";
+import { profileBriefName, profileBriefPdf } from "@features/novutalent/server/profile-pdf";
 
-const SITES = new Set(["https://novutalent.com", "https://www.novutalent.com"]);
+/** The sites that may post to novutalent's routes (this one and ../jd). */
+export const SITES = new Set(["https://novutalent.com", "https://www.novutalent.com"]);
 const TO = "hr@novutalent.com";
 const SEND_TIMEOUT_MS = 8_000;
 const MAX_BODY = 200_000;
@@ -59,8 +67,11 @@ const ESC: Record<string, string> = {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]!);
 const answer = (b: Brief, q: string) => b.answers.find((a) => a.q === q)?.a ?? "";
 
-/** The email: what the team needs first, then every answer, grouped by the form's steps. */
-export function briefEmail(b: Brief): { subject: string; text: string; html: string } {
+/** The email: what the team needs first, the AI flags if any, then every answer by the form's steps. */
+export function briefEmail(
+  b: Brief,
+  flags: string[] = []
+): { subject: string; text: string; html: string } {
   const roles = answer(b, "Roles");
   const subject = oneLine(`New brief · ${b.company} · ${roles || "a new role"}`).slice(0, 200);
   const facts = (
@@ -84,6 +95,7 @@ export function briefEmail(b: Brief): { subject: string; text: string; html: str
     lead,
     "",
     ...facts.map(([k, v]) => `${k}: ${v}`),
+    ...(flags.length ? ["", "AI FLAGS", ...flags.map((f) => `- ${f}`)] : []),
     ...[...steps].flatMap(([s, list]) => [
       "",
       s.toUpperCase(),
@@ -95,12 +107,17 @@ export function briefEmail(b: Brief): { subject: string; text: string; html: str
 
   const row = (k: string, v: string) =>
     `<tr><th style="text-align:left;vertical-align:top;padding:6px 16px 6px 0;color:#45454d;font-weight:500;white-space:nowrap">${esc(k)}</th><td style="padding:6px 0;color:#0a0a0b;white-space:pre-wrap">${esc(v)}</td></tr>`;
+  const flagBox = flags.length
+    ? // eslint-disable-next-line no-secrets/no-secrets -- inline email CSS, not a secret
+      `<div style="margin:24px 0 0;border:1px dashed #b42318;padding:14px 18px"><p style="margin:0 0 6px;font-size:10px;line-height:14px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:#b42318">AI flags</p><ul style="margin:0;padding-left:18px">${flags.map((f) => `<li style="margin:0 0 4px">${esc(f)}</li>`).join("")}</ul></div>`
+    : "";
   // eslint-disable-next-line no-secrets/no-secrets -- inline email CSS, not a secret
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f5f5f6;font-family:Manrope,Arial,sans-serif;font-size:14px;line-height:1.5;color:#0a0a0b">
 <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e6e6e8;padding:28px">
 <p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:#14245c">New brief</p>
 <h1 style="margin:0 0 20px;font-size:22px;line-height:1.3">${esc(lead)}</h1>
 <table style="border-collapse:collapse;width:100%">${facts.map(([k, v]) => row(k, v)).join("")}</table>
+${flagBox}
 ${[...steps]
   .map(
     ([s, list]) =>
@@ -170,7 +187,17 @@ export async function POST(request: Request) {
     return reply(503, "Service unavailable.");
   }
 
-  const { subject, text, html } = briefEmail(brief);
+  const ai = aiEnabled();
+  const [flags, pdf] = ai
+    ? await Promise.all([
+        briefFlags(brief.answers),
+        profileBriefPdf(brief).catch((err: unknown) => {
+          logger.error({ err }, "novutalent brief: the profile brief PDF failed, sent without it");
+          return null;
+        }),
+      ])
+    : [[], null];
+  const { subject, text, html } = briefEmail(brief, flags);
   try {
     const sent = await sendWithin(
       SEND_TIMEOUT_MS,
@@ -182,6 +209,17 @@ export async function POST(request: Request) {
         text,
         html,
         tags: [{ name: "template", value: "novutalent_brief" }],
+        ...(pdf
+          ? {
+              attachments: [
+                {
+                  filename: profileBriefName(brief.company),
+                  content: Buffer.from(pdf),
+                  contentType: "application/pdf",
+                },
+              ],
+            }
+          : {}),
       })
     );
     if (sent.error) {
@@ -192,6 +230,9 @@ export async function POST(request: Request) {
     logger.error({ err }, "novutalent brief: the email failed");
     return reply(502, "Unable to send your brief.");
   }
-  logger.info({ answers: brief.answers.length }, "novutalent brief: emailed to the team");
+  logger.info(
+    { answers: brief.answers.length, flags: flags.length, pdf: pdf !== null },
+    "novutalent brief: emailed to the team"
+  );
   return reply(204);
 }
