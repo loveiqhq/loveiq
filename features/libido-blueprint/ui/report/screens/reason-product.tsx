@@ -110,7 +110,7 @@ export const Product: FC<Pick<ScreenProps, "payload" | "screen" | "go"> & { page
       <div className="flex items-center gap-3">
         <Book />
         <div className="flex min-w-0 flex-col gap-[22px]">
-          <p className="text-[14px] leading-[19px] text-[#3f3a4d]">
+          <p className="text-[14px] leading-[19px] text-[#3f3a4d] [overflow-wrap:anywhere]">
             <Md text={before} />
             <span className="font-serif text-[15px] font-semibold italic leading-[19px] text-[#161021]">
               {guide}

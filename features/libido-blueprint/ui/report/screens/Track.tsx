@@ -88,12 +88,12 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
         <div
           role="radiogroup"
           aria-labelledby={`${uid}-checkin`}
-          className="flex gap-[3px] rounded-full bg-[#f3f1f6] p-[3px]"
+          className="flex flex-wrap gap-[3px] rounded-[25px] bg-[#f3f1f6] p-[3px]"
         >
           {t("C15-CHECKIN-OPTIONS")
             .split(" · ")
             .map((option, i) => (
-              <label key={option} className="flex flex-1">
+              <label key={option} className="flex flex-1 basis-[4.5rem]">
                 <input
                   type="radio"
                   name={`${uid}-retake`}
@@ -138,7 +138,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
       <button
         type="button"
         onClick={() => go("sources")}
-        className={`flex items-center gap-3 px-4 py-3.5 text-left focus-visible-ring ${CARD}`}
+        className={`flex flex-wrap items-center gap-3 px-4 py-3.5 text-left focus-visible-ring ${CARD}`}
       >
         <span aria-hidden className={TILE}>
           <svg {...ICON}>
@@ -147,7 +147,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
             <path d="M7.2 15h9.6" />
           </svg>
         </span>
-        <span className="flex flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-1 basis-[7rem] flex-col gap-0.5">
           <span className="text-[15px] font-bold leading-5 text-[#161021]">
             {t("C15-SOURCES-HEAD")}
           </span>
@@ -157,7 +157,7 @@ const Track: FC<ScreenProps & { onRemind?: (date: Date | null) => void }> = ({
             </span>
           )}
         </span>{" "}
-        <span className="inline-flex flex-none items-center gap-1 rounded-full bg-[#f3f1f6] px-2.5 py-1.5 text-[12.5px] font-bold text-[#3f3a4d]">
+        <span className="ml-auto inline-flex flex-none items-center gap-1 rounded-full bg-[#f3f1f6] px-2.5 py-1.5 text-[12.5px] font-bold text-[#3f3a4d]">
           {t("C15-SOURCES-BTN")}
           <svg {...ICON} width={14} height={14} stroke="#3f3a4d" strokeWidth={2.2}>
             <path d="M9 18l6-6-6-6" />
