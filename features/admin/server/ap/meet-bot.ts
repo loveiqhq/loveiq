@@ -3,12 +3,24 @@ import { meetBotKpis, type MeetCall } from "@features/meet/server/calls";
 import { readFeatureFlag } from "@shared/flags/system-flags";
 
 export type MeetBotCall = MeetCall & { ended_at: string };
+/** What the bot is doing right now (meet_bot_status), as it last reported. */
+export type MeetBotLive = {
+  state: string;
+  meeting: string | null;
+  detail: string | null;
+  since: string;
+  updated_at: string;
+  /** Quiet for longer than it reports: 6 minutes in a call (it reports every 2), 15 otherwise (5). */
+  stale: boolean;
+};
 export type MeetBotPayload = {
   days: number;
   /** AP's off switch: null when it could not be read. */
   switchOn: boolean | null;
   kpis: ReturnType<typeof meetBotKpis>;
   calls: MeetBotCall[];
+  /** Null until the bot has reported, or when it can't be read. */
+  live: MeetBotLive | null;
 };
 
 const COLUMNS =
@@ -27,5 +39,21 @@ export async function loadMeetBot(days = 30, now = new Date()): Promise<MeetBotP
     switchOn: await readFeatureFlag("meet_bot", true),
     kpis: meetBotKpis(rows),
     calls: rows.slice(0, 25),
+    live: await readLive(now),
   };
+}
+
+async function readLive(now: Date): Promise<MeetBotLive | null> {
+  try {
+    const res = await supabaseFetch(
+      "/rest/v1/meet_bot_status?select=state,meeting,detail,since,updated_at&id=eq.1"
+    );
+    if (!res.ok) return null;
+    const [r] = (await res.json()) as Omit<MeetBotLive, "stale">[];
+    if (!r) return null;
+    const quietMs = now.getTime() - Date.parse(r.updated_at);
+    return { ...r, stale: quietMs > (r.state === "in_call" ? 6 : 15) * 60_000 };
+  } catch {
+    return null;
+  }
 }

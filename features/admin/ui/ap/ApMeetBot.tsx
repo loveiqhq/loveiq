@@ -19,14 +19,46 @@ const when = (iso: string) =>
 const HEAD = "px-3 py-2.5 text-left text-[11px] font-bold tracking-[0.04em] text-ap-muted";
 const CELL = "px-3 py-2.5 text-sm text-ap-ink";
 
-function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
+function Tile({
+  label,
+  value,
+  note,
+  bad,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  bad?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-1 rounded-2xl border border-ap-line bg-white p-4">
       <span className="text-[13px] text-ap-muted">{label}</span>
-      <span className="text-2xl font-semibold text-ap-ink">{value}</span>
+      <span className={`text-2xl font-semibold ${bad ? "text-ap-bad" : "text-ap-ink"}`}>
+        {value}
+      </span>
       {note && <span className="text-xs text-ap-muted">{note}</span>}
     </div>
   );
+}
+
+const NOW: Record<string, string> = {
+  idle: "Idle",
+  paused: "Paused",
+  joining: "Joining",
+  in_call: "In a call",
+  stuck: "Stuck",
+};
+
+/** What the bot is doing right now, from its last report; a quiet bot reads "No signal". */
+function nowTile(live: MeetBotPayload["live"]) {
+  if (!live) return { value: "Unknown", note: "No report from the bot yet" };
+  if (live.stale)
+    return { value: "No signal", note: `Last heard ${when(live.updated_at)}`, bad: true };
+  return {
+    value: NOW[live.state] ?? live.state,
+    note: [live.meeting, live.detail, `since ${when(live.since)}`].filter(Boolean).join(" · "),
+    bad: live.state === "stuck",
+  };
 }
 
 /** AP's off switch for the bot: it asks before joining a call, so a flip takes effect within a minute. */
@@ -84,6 +116,7 @@ export default function ApMeetBot() {
         actions={<Switch on={on} onChange={setSwitchOn} />}
       />
       <TileGrid>
+        <Tile label="Right now" {...nowTile(data.live)} />
         <Tile label={`Calls, last ${data.days} days`} value={String(k.calls)} />
         <Tile
           label="Questions answered"

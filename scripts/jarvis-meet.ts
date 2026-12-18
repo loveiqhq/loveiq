@@ -544,9 +544,19 @@ async function main() {
       agent.onJoined(n, Date.now());
   };
 
+  // AP's live state (Reports › Meet bot); not for the test calls it starts itself (17 Dec)
+  const status = (state: string, detail?: string) =>
+    url === "new"
+      ? Promise.resolve()
+      : brain.call("report_meet_status", { state, meeting: values.topic ?? "ad hoc", detail }).then(
+          () => {},
+          () => {}
+        );
+  await status("joining");
   const joined = await meet.join();
   say("join: " + joined + (url === "new" ? " " + meet.url() : ""));
   if (joined !== "joined") {
+    await status("stuck", joined === "denied" ? "not let in" : "could not join: " + joined);
     answerer.close();
     checker.close();
     deep.close();
@@ -566,6 +576,9 @@ async function main() {
     captions = await meet.captionsOn();
   }
   say("captions: " + (captions ? "on" : "NOT ON"));
+  await status(captions ? "in_call" : "stuck", captions ? undefined : "captions would not turn on");
+  // in a call, every 2 minutes: AP shows "No signal" when these stop
+  const beat = captions ? setInterval(() => void status("in_call"), 120_000) : undefined;
   // the chat is a Google Chat frame that loads, and can be read, only while its panel is open
   await meet.openChat().catch(() => {});
   const code = meet.url().split("/").pop()?.split("?")[0] ?? "";
@@ -593,6 +606,7 @@ async function main() {
     stopping = true;
     clearInterval(ticker);
     clearInterval(watcher);
+    clearInterval(beat);
     await agent.idle();
     // Follow-up drafts for Eman to look over; never sent from here.
     const said = agent.history().map((u) => `${u.speaker}: ${u.text}`);
@@ -617,6 +631,7 @@ async function main() {
     await brain
       .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
       .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
+    await status("idle", "left: " + why);
     answerer.close();
     checker.close();
     deep.close();

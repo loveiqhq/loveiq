@@ -104,3 +104,48 @@ export function callSummary(
     version: version ?? null,
   };
 }
+
+/** What the bot is doing right now, as AP's Meet bot page shows it (17 Dec). */
+export const MEET_STATES = ["idle", "paused", "joining", "in_call", "stuck"] as const;
+export type MeetStatus = {
+  state: (typeof MEET_STATES)[number];
+  meeting: string | null;
+  detail: string | null;
+  version: string | null;
+};
+const clean = (v: unknown, max: number) =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+
+/** report_meet_status's arguments, checked: the state to keep, or why it is refused. */
+export function meetStatusRow(
+  args: Record<string, unknown>
+): { row: MeetStatus } | { error: string } {
+  const state = MEET_STATES.find((s) => s === args.state);
+  if (!state) return { error: `state is one of: ${MEET_STATES.join(", ")}.` };
+  return {
+    row: {
+      state,
+      meeting: clean(args.meeting, 200),
+      detail: clean(args.detail, 300),
+      version: clean(args.version, 40),
+    },
+  };
+}
+
+/** The one row to keep: "since" holds while the state holds; getting stuck alerts once. */
+export function nextStatus(
+  prev: { state: string; since: string } | null,
+  s: MeetStatus,
+  now: Date
+): { row: MeetStatus & { id: 1; since: string; updated_at: string }; alert: boolean } {
+  const same = prev?.state === s.state;
+  return {
+    row: {
+      id: 1,
+      ...s,
+      since: same && prev ? prev.since : now.toISOString(),
+      updated_at: now.toISOString(),
+    },
+    alert: s.state === "stuck" && !same,
+  };
+}

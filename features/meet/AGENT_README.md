@@ -68,6 +68,10 @@ answered, how fast it started answering, its remarks and how they were taken. At
 call the bot sends those counts through the brain's `record_meet_call` tool (table
 `meet_bot_call`, counts and timings only). The page's switch is the system flag `meet_bot`: the
 runner asks `meet_bot_switch` before each call and joins nothing while it is off.
+What it is doing right now goes to `report_meet_status` (table `meet_bot_status`, one row): the runner
+says idle or paused every 5 minutes, a call says joining, then in a call every 2 minutes, or stuck
+(not let in, no captions, three crashes), which alerts #prod-alerts once. AP's "Right now" tile
+reads it, and shows "No signal" when the reports stop.
 
 ## Not done yet
 

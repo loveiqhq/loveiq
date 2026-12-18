@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { callSummary, meetBotKpis, meetCallRow, type MeetCall } from "@features/meet/server/calls";
+import {
+  callSummary,
+  meetBotKpis,
+  meetCallRow,
+  meetStatusRow,
+  nextStatus,
+  type MeetCall,
+  type MeetStatus,
+} from "@features/meet/server/calls";
 
 const row = (o: Partial<MeetCall> = {}): MeetCall => ({
   started_at: "2026-12-16T09:00:00.000Z",
@@ -13,6 +21,50 @@ const row = (o: Partial<MeetCall> = {}): MeetCall => ({
   errors: 0,
   version: "abc1234",
   ...o,
+});
+
+describe("meet status: what the bot is doing right now, for AP (17 Dec)", () => {
+  const status = (state: string, detail?: string) =>
+    (meetStatusRow({ state, meeting: "LoveIQ Sync", detail }) as { row: MeetStatus }).row;
+
+  it("checks a report before it is kept", () => {
+    expect(
+      meetStatusRow({ state: "in_call", meeting: " LoveIQ Sync ", detail: "listening" })
+    ).toEqual({
+      row: { state: "in_call", meeting: "LoveIQ Sync", detail: "listening", version: null },
+    });
+    expect(meetStatusRow({ state: "dancing" })).toHaveProperty("error");
+    expect(meetStatusRow({})).toHaveProperty("error");
+  });
+
+  it("keeps 'since' while the state holds, and alerts once, when it gets stuck", () => {
+    const now = new Date("2026-12-17T10:00:00Z");
+    const holding = nextStatus(
+      { state: "in_call", since: "2026-12-17T09:00:00.000Z" },
+      status("in_call"),
+      now
+    );
+    expect(holding.row.since).toBe("2026-12-17T09:00:00.000Z");
+    expect(holding.row.updated_at).toBe("2026-12-17T10:00:00.000Z");
+    expect(holding.alert).toBe(false);
+    const stuck = nextStatus(
+      { state: "joining", since: "2026-12-17T09:59:00.000Z" },
+      status("stuck", "not let in"),
+      now
+    );
+    expect(stuck.row).toMatchObject({
+      id: 1,
+      state: "stuck",
+      detail: "not let in",
+      since: "2026-12-17T10:00:00.000Z",
+    });
+    expect(stuck.alert).toBe(true);
+    expect(
+      nextStatus({ state: "stuck", since: stuck.row.since }, status("stuck", "not let in"), now)
+        .alert
+    ).toBe(false);
+    expect(nextStatus(null, status("idle"), now).row.since).toBe("2026-12-17T10:00:00.000Z");
+  });
 });
 
 describe("meet calls: the bot's call summaries for AP", () => {
