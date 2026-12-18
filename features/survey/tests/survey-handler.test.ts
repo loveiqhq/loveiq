@@ -70,6 +70,8 @@ import {
   MARKETING_OPT_IN_SHEET_TERMS_VERSION,
   MARKETING_OPT_IN_TERMS_VERSION,
   MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2,
+  MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2_DETAILS,
+  MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS,
   SUBMIT_WORST_CASE_MS,
 } from "@features/survey/server/server";
 import { SUBMIT_TIMEOUT_MS } from "@features/survey/ui/hooks/useSubmitSurvey";
@@ -765,6 +767,15 @@ describe("POST /api/survey", () => {
     it("dates the details screen's newsletter text", () => {
       // 24 Nov 2026: the switch under the email (Mark's board 2b) replaced the Yes/No question.
       expect(MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2).toBe("2026-11-24");
+    });
+
+    // The test of Survey 2.0's last questions asks the newsletter on a screen of its own, in Mark's
+    // words of 17 Dec 2026 (without the line on opens and clicks), so its Yes has its own version.
+    it("dates the A/B test's newsletter question", () => {
+      expect(MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS).toBe("2026-12-17");
+      expect(MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2_DETAILS).toBe(
+        "2026-12-17+sheet-2026-11-10"
+      );
     });
 
     it("files a Survey 2.0 Yes under the details screen's version", async () => {

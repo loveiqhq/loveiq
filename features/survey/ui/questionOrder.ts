@@ -1,5 +1,6 @@
 import { optionGroupsFor, type OptionGroup } from "@features/survey/optionGroups";
 import { isHidden, isRandomised } from "@features/survey/questionFlags";
+import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
 import { SURVEY_2_ONLY_QIDS, type QuestionOrderArm } from "@shared/experiments/questionOrderArm";
 import { survey2Screens } from "@features/survey/survey2/steps";
 
@@ -216,14 +217,19 @@ export function orderC13Opening(questions: SurveyQuestion[]): SurveyQuestion[] {
  * The C13 reorder runs LAST but still before any filtering, so it always sees the full
  * set it was specified against; applying it after a filter would let one prefilled or
  * hidden question turn the whole reorder into a no-op via its completeness guard.
+ *
+ * `details` is a Survey 2.0 run's version of its last questions (detailsQuestionsArm.ts); null,
+ * the default, is today's details page. Anything that shows or counts one run's screens passes
+ * the run's version: the engine does (askedScreens).
  */
 export function orderAskedQuestions(
   questions: SurveyQuestion[],
-  arm: QuestionOrderArm
+  arm: QuestionOrderArm,
+  details: DetailsQuestionsArm | null = null
 ): SurveyQuestion[] {
   // Survey 2.0 is its own list of screens (features/survey/survey2), never derived from the
   // classic pipeline below.
-  if (arm === "survey2") return survey2Screens(questions);
+  if (arm === "survey2") return survey2Screens(questions, details);
   // The questions only Survey 2.0 asks never reach a classic order: these lists are what a
   // classic draft resumes under, by saved position, so they must not grow.
   const classic = questions.filter((q) => !SURVEY_2_ONLY.has(q.qId));
@@ -246,9 +252,11 @@ export function askedScreens(
   arm: QuestionOrderArm,
   prefilled: readonly string[],
   /** Hidden questions this run answered before they were hidden: they keep their screens. */
-  kept: readonly string[] = []
+  kept: readonly string[] = [],
+  /** A Survey 2.0 run's version of its last questions; null: today's details page. */
+  details: DetailsQuestionsArm | null = null
 ): SurveyQuestion[] {
-  return orderAskedQuestions(questions, arm)
+  return orderAskedQuestions(questions, arm, details)
     .filter((q) => !isHidden(q.qId) || kept.includes(q.qId))
     .filter((q) => !prefilled.includes(q.qId));
 }

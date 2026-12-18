@@ -74,6 +74,18 @@ export const MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2 = "2026-11-24";
 export const MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2 = `${MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2}+sheet-${OPT_IN_SHEET_COPY_VERSION}`;
 
 /**
+ * T-11 for the newsletter question of the test of Survey 2.0's last questions (versions A and B,
+ * shared/experiments/detailsQuestionsArm.ts), asked on a screen of its own in Mark's words of 17
+ * Dec 2026 (SURVEY_2_COPY["16015"] in features/survey/survey2/copy.ts): "Would you like to receive
+ * free LoveIQ hints and insights?" · "This includes insights on sexuality, intimacy, research
+ * papers, news and future advanced tests." Today's line on opens and clicks is not among them.
+ * Bump it with them. A Yes once the miss-out sheet has been shown names both texts, as
+ * MARKETING_OPT_IN_SHEET_TERMS_VERSION does.
+ */
+export const MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS = "2026-12-17";
+export const MARKETING_OPT_IN_SHEET_TERMS_VERSION_SURVEY_2_DETAILS = `${MARKETING_OPT_IN_TERMS_VERSION_SURVEY_2_DETAILS}+sheet-${OPT_IN_SHEET_COPY_VERSION}`;
+
+/**
  * Audit M2: GDPR Art. 5(2)/9(2)(a) accountability. Version of the consent terms
  * shown on the survey ConsentScreen (age confirmation + terms acceptance).
  * Stored on `survey_submission.terms_version` alongside `consent_at` so a
