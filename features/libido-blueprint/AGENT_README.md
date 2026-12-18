@@ -47,8 +47,13 @@ before building on any core file.
 
 - The SESII-W/M and SDI-2 are licensed and their wording is confidential. This repo is public, so their
   questions, answer labels and instructions never go in it: only ids, order, answer values and reversals.
-- Report texts and report logic (the Manual's reasons, the 16 chapters, the AI paragraphs) are Fatih's
-  part of the build (17 Dec split) and are not here yet.
+- The report (owned by Eman since 18 Dec): `logic/report.ts` ports Sanjin's Engine · Final, word for
+  word on his seven people; its texts are `report:` rows in `libido_blueprint_text`, never in the repo.
+  `/libido-blueprint/report/<token>` shows it as stories; before payment `server/reportView.ts` sends
+  only the free part. Payment (`server/confirm.ts`, `app/api/stripe/libido-blueprint`) sets
+  `unlocked_at`; a full refund or an opened dispute clears it. Each reason page's paragraph is written
+  by the model once, after payment (`server/aiParagraphs.ts`: AI Prompt · Final, the `checks.py`
+  rules, 1,000 calls a day at most), else our stand-in sentences show.
 - The closing questions are END.6, END.7, END.1 and END.3 (v1.5, 17 Dec 2026): END.7 names the END.6
   choice and is skipped after "Nothing, I’m just curious" (L17); END.6's partner option needs a
   partner, and men read "Have more sex drive" (L18). END.2, END.4 (with its phone number) and END.5
@@ -57,9 +62,9 @@ before building on any core file.
   without anything that identifies the person, may be used for research and published statistics
   (`CONSENT_VERSION` libido-consent-2026-12-17).
   Mark checks those words against the privacy policy update on the canvas, which must be live first.
-- Not built yet: the details screen (one screen: name, optional; email; opt-in; country) with the report
-  map just before it, the review and State of Desire short screens, Pause with a saved draft, and the
-  intro wizard (the official instructions stay in the survey until it has a place).
+- Not built yet: the review and State of Desire short screens, Pause with a saved draft, the intro
+  wizard (the official instructions stay in the survey until it has a place), and the sources list
+  (it needs the Evidence sheet as private rows).
 - Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
   for word until the AI Prompt changes.
 - Before production: load the wording into its table there, and add the survey to `docs/compliance/ROPA.md`
