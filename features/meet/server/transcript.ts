@@ -93,6 +93,8 @@ const ENDS_SENTENCE = /[.?!…]["')\]]*\s*$/;
  * Words a sentence almost never ends on: text cut after one is waiting for its other half, which
  * Meet may put in a new block after a short pause ("How's" ... "yours?", 18 Dec self-test).
  */
+/** Meet can take a few seconds to show that other half in its new block (18 Dec self-test). */
+const DANGLING_GAP_MS = 4_000;
 const DANGLING =
   /\b(?:(?:how|what|where|who|that|it)['’]s|how|what|why|where|which|and|but|or|because|the|a|an|to|of|for|with|from|about|into|your|my|our|their|its|is|are|was|were|if|than)\s*$/i;
 
@@ -110,7 +112,8 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
     next.startedAt > first.startedAt &&
     !ENDS_SENTENCE.test(first.text) &&
     next.startedAt >= first.changedAt - 300 &&
-    next.startedAt - first.changedAt <= SPLIT_GAP_MS;
+    next.startedAt - first.changedAt <=
+      (DANGLING.test(first.text) ? DANGLING_GAP_MS : SPLIT_GAP_MS);
   const open = (x: Block) => x.text !== x.emitted;
   /** This speaker's words in their other blocks of the last three minutes, in order. */
   const recentWords = (speaker: string, at: number, except?: Block) =>
@@ -186,7 +189,7 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
           opts.questionSettleMs !== undefined && /\?\s*$/.test(b.text)
             ? opts.questionSettleMs
             : !ENDS_SENTENCE.test(b.text) && DANGLING.test(b.text)
-              ? Math.max(opts.settleMs, SPLIT_GAP_MS + 300)
+              ? Math.max(opts.settleMs, DANGLING_GAP_MS + 300)
               : opts.settleMs;
         if (now - b.changedAt < settle) continue;
         // a sentence cut off mid-way waits for its other half, and is said with it

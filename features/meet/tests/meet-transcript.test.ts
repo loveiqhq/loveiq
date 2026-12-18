@@ -77,7 +77,7 @@ describe("meet transcript: caption snapshots become finished utterances", () => 
     t.push(snap("b1", "Mark", "Jarvis, what was", 0));
     expect(t.live()).toEqual([{ speaker: "Mark", text: "Jarvis, what was", changedAt: 0 }]);
     // "what was" can't end a sentence, so it waits longer for the rest (18 Dec) before it settles
-    t.tick(1900);
+    t.tick(4400);
     expect(t.live()).toEqual([]);
   });
 });
@@ -180,11 +180,26 @@ describe("meet transcript: a sentence cut after a word that can't end it (18 Dec
     ]);
   });
 
+  it("joins the other half even when Meet takes 3 s to show it", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Admin", "Thanks! It's good! How's", 0));
+    expect(t.tick(2500)).toEqual([]);
+    t.push(snap("b2", "Admin", "yours, Jarvis?", 3000));
+    expect(t.tick(3500)).toEqual([
+      {
+        speaker: "Admin",
+        text: "Thanks! It's good! How's yours, Jarvis?",
+        startedAt: 0,
+        endedAt: 3000,
+      },
+    ]);
+  });
+
   it("still lets it go on its own when nothing follows", () => {
     const t = createTranscript({ settleMs: 900 });
     t.push(snap("b1", "Admin", "Can you check the numbers for the", 0));
     expect(t.tick(1100)).toEqual([]);
-    expect(t.tick(2000)).toEqual([
+    expect(t.tick(4400)).toEqual([
       { speaker: "Admin", text: "Can you check the numbers for the", startedAt: 0, endedAt: 0 },
     ]);
   });
