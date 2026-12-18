@@ -49,6 +49,8 @@ import { TRIALS, trialFrom, withTrialNotice } from "../../../scripts/email-trial
 
 const SITE = "https://www.loveiq.org";
 const REPORT = `${SITE}/report/tok_abc?from=email&utm_source=email&utm_medium=report&utm_campaign=report_ready`;
+/** I1's link while Choose your price is on: the price page opens with “Are you sure?” up. */
+const REPORT_ZERO = `${REPORT}&free=1`;
 const RESUME = `${SITE}/survey?utm_source=email&utm_medium=nurture&utm_campaign=survey_paused`;
 const CONTINUE = `${SITE}/sexual-archetype/continue?t=rpp_x&utm_source=email&utm_medium=nurture&utm_campaign=pts_survey_waiting`;
 const UNSUB = `${SITE}/api/unsubscribe?t=signed`;
@@ -652,7 +654,7 @@ describe("while Choose your price is on", () => {
     expect(html).toContain(
       `Your Core Archetype opens at <strong style="color:#161021;">a price you choose</strong>, even €0.<br>If your result helps you, pay what feels fair. If money is tight, keep it free. Either way, you’ll receive <strong style="color:#161021;">${CREDIT} off the full report</strong>.`
     );
-    expect(html).toContain(`<a class="btn" href="${e(REPORT)}"`);
+    expect(html).toContain(`<a class="btn" href="${e(REPORT_ZERO)}"`);
     expect(html).toContain("Open it for €0&nbsp;&rarr;");
     expect(html).toContain(
       `Or pay what feels fair &middot; ${GUARANTEE_DAYS}-day money-back guarantee on paid unlocks`
@@ -683,6 +685,22 @@ describe("while Choose your price is on", () => {
     expect(panel).not.toContain('bgcolor="#f3ecff"');
   });
 
+  // Fatih, 18 Dec 2026: "Open it for €0" lands on the price page's “Are you sure?” sheet, as the
+  // exit page's €0 card does, not on the picker with EUR 6.99 picked.
+  it("I1: “Open it for €0” opens the price page's “Are you sure?” sheet: free=1 on every report link, and only in the €0 email", () => {
+    const htmlLinks = (html: string) =>
+      [...html.matchAll(/href="([^"]*\/report\/[^"]*)"/g)].map((m) => m[1]);
+    const textLinks = (text: string) =>
+      [...text.matchAll(/https:\/\/\S*\/report\/\S+/g)].map((m) => m[0]);
+    const { html, text } = chosen.I1;
+    expect(htmlLinks(html).length).toBeGreaterThan(1);
+    expect(new Set(htmlLinks(html))).toEqual(new Set([e(REPORT_ZERO)]));
+    expect(textLinks(text)).toEqual([REPORT_ZERO]);
+    const priced = reportReadyEmail({ ...reader, choosePrice: false });
+    expect(new Set(htmlLinks(priced.html))).toEqual(new Set([e(REPORT)]));
+    expect(textLinks(priced.text)).toEqual([REPORT]);
+  });
+
   it("I1: the €0 keeps a real zero: Times New Roman first, lining figures", () => {
     // No web fonts load in an email, and Georgia's old-style 0 reads as an o.
     expect(chosen.I1.html).toMatch(
@@ -701,7 +719,7 @@ describe("while Choose your price is on", () => {
       `Your Core Archetype opens at a price you choose, even €0. If your result helps you, pay what feels fair. If money is tight, keep it free. Either way, you'll receive ${CREDIT} off the full report.`
     );
     expect(text).toContain(
-      `Open it for €0 (or pay what feels fair, ${GUARANTEE_DAYS}-day money-back guarantee on paid unlocks):\n${REPORT}`
+      `Open it for €0 (or pay what feels fair, ${GUARANTEE_DAYS}-day money-back guarantee on paid unlocks):\n${REPORT_ZERO}`
     );
     expect(text).toContain("3. Open your Core Archetype (next): for €0, or a price you choose");
   });

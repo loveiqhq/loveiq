@@ -133,3 +133,11 @@ export function parseAmountCents(text: string): number | null {
 export function isFreeOwnAmount(text: string): boolean {
   return parseAmountCents(text) === 0;
 }
+
+/**
+ * A link's way to "Are you sure?" (Fatih, 18 Dec 2026, for I1's "Open it for €0"): `?free=1` on
+ * the report opens a picker's page with that sheet up, as the exit page's "Unlock for €0" opens
+ * it. It takes nothing itself: only the sheet's "Yes, continue for free" takes EUR 0. ReportPage
+ * reads it, and drops it from the address once the page has used it.
+ */
+export const ZERO_SHEET_PARAM = "free";

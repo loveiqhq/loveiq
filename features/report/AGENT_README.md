@@ -226,6 +226,9 @@ page `1604:2374`, its sticky bar `1650:2667`; Notion "RFD > Pre-Unlock"). Runboo
     sits between the guarantee and that box (9 Dec): its "Unlock for €0" counts a press
     (`exit_zero`), goes back, and the gate opens its "Are you sure?" sheet
     (`GATE_ZERO_SHEET_EVENT`); it never claims EUR 0 itself (`docs/runbooks/PRE_UNLOCK.md`).
+    I1's "Open it for €0" (18 Dec 2026) links with `?free=1` (`ZERO_SHEET_PARAM`): the gate opens
+    with the same sheet up (`openZeroSheet`, read once), no tour first, and `ReportPage` drops the
+    parameter in a layout effect ahead of the gate's Back catch, so no history entry keeps it.
   - `full` is a dialog over the report for a EUR 1.99 holder (`FullReportExit`; the full-report
     quote's `creditKind: "initial"`), opened by the plan picker's "Not ready to unlock yet",
     which takes the place of its × for them (`onNotReady`). Tapping outside, Escape and Back
