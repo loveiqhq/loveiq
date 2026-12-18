@@ -634,20 +634,22 @@ describe("the Survey page once the test of Survey 2.0's last questions is on", (
     run("a1", versionA, "2026-12-22T11:00:00Z"),
     run("b1", versionB, "2026-12-22T12:00:00Z"),
   ];
-  const questions = buildSurveyQuestions(
-    runs,
-    {
-      steps: [],
-      exits: [],
-      orders: runs.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
-      detailsSince: since,
-    },
-    "2026-12-21",
-    "2026-12-23",
-    "All traffic",
-    null
-  );
-  const page = () =>
+  const questionsOf = (detailsUntil: string | null) =>
+    buildSurveyQuestions(
+      runs,
+      {
+        steps: [],
+        exits: [],
+        orders: runs.map((r) => ({ s: r.sessionId, q: r.reached.slice(0, 6) })),
+        detailsSince: since,
+        detailsUntil,
+      },
+      "2026-12-21",
+      "2026-12-23",
+      "All traffic",
+      null
+    );
+  const page = (questions = questionsOf(null)) =>
     buildSurveyPage({
       facts: factsFixture({ from: "2026-12-21", to: "2026-12-23" }),
       previous: null,
@@ -681,6 +683,20 @@ describe("the Survey page once the test of Survey 2.0's last questions is on", (
       "false"
     );
     expect(funnelRows().at(-1)!.textContent).toContain("00001");
+  });
+
+  it("opens on Survey 2.0 again once the test's switch went off within the range", () => {
+    // Off at 14:00 Berlin, 22 Dec: on the range's last day every new run got today's last page.
+    view.payload = page(questionsOf("2026-12-22T13:00:00.000Z"));
+    render(<ApSurvey />);
+    expect(funnelOrder().getByRole("button", { name: "Survey 2.0 · 1 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(funnelOrder().getByRole("button", { name: "Version A · 1 runs" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
   });
 
   it("reads the test in its own section, Before, A and B, with its verdict", () => {

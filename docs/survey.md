@@ -596,14 +596,16 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
   - **AP-Analytics.** The Survey page's "Last questions test" section
     ([`details-test.ts`](../features/admin/server/ap/details-test.ts)) reads Before (Survey 2.0's
     runs with today's last page, from 19 Dec 2026, 21:10 Berlin, when it took its current form, to
-    the switch-on), Version A and Version B from the minute the switch went on (its row's last
-    change, while it is on). Each run counts in the version it was asked, read from the last
-    screens it reached; one that left before them, in the version its session drew. The main number is the share of the runs that reached the last questions that
-    went on to finish; completion from question 1 and newsletter yeses are read beside it. Each
-    version has its own pill and funnel (the page opens on version A once the range reaches the
-    switch-on); the Sheets section shows all Survey 2.0 runs together under them, since PostHog
-    can't tell an early leaver's version. The Notion drop-off pages list each version's last
-    screens after today's last page.
+    the switch-on), Version A and Version B from
+    the switch's first switch-on on the admin page (its log of switch changes, `admin_audit_log`) to
+    its switch-off, so the result stays on the page once the switch is off. Each run counts in the
+    version it was asked, read from the last screens it reached; one that left before them, in the
+    version its session drew while the switch was on. The main number is the share of the runs that
+    reached the last questions that went on to finish; completion from question 1 and newsletter
+    yeses are read beside it. Each version has its own pill and funnel (the page opens on version A
+    for a range ending between the switch-on and the switch-off); the Sheets section shows all
+    Survey 2.0 runs together under them, since PostHog can't tell an early leaver's version. The
+    Notion drop-off pages list each version's last screens after today's last page.
   - **Apply before deploying.** `20261218120000_survey_2_details.sql`: the switch's row (off),
     `survey_submission.details_arm` (Slack's journey posts select it, so it must exist first),
     `details_questions_arm()` (the same draw in SQL, for AP's explanations) and `ap_survey_steps`,

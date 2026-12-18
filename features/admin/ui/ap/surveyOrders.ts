@@ -150,10 +150,16 @@ export function orderTests(q: SurveyQuestions, from: string): OrderTest[] {
       ...(inS2 ? { readout: "#survey2-test" } : {}),
     });
   if (q.detailsA || q.detailsB) {
-    const on = q.detailsSince ? reportingDay(new Date(q.detailsSince)) : null;
+    const day = (iso: string | null) => (iso ? reportingDay(new Date(iso)) : null);
+    const on = day(q.detailsSince);
+    const off = day(q.detailsUntil);
     tests.push({
       name: "Last questions test",
-      when: on ? `Running since ${rangeLabel(on, on)}` : "Switched off",
+      when: off
+        ? `Switched off ${rangeLabel(off, off)}`
+        : on
+          ? `Running since ${rangeLabel(on, on)}`
+          : "Switched off",
       options: [
         ...(q.detailsA ? [pill(null, "detailsA", q.detailsA.people)] : []),
         ...(q.detailsB ? [pill(null, "detailsB", q.detailsB.people)] : []),
