@@ -3,15 +3,17 @@
 # features/libido-blueprint
 
 **Purpose:** the Libido Blueprint survey (Desire Blueprint until 15 Dec 2026): its questions, show/skip
-rules, screens and scoring, built from Sanjin's "Survey Spec · Final", version 1.4 (16 Dec 2026), with
+rules, screens and scoring, built from Sanjin's "Survey Spec · Final", version 1.5 (17 Dec 2026), with
 the Manual · Final as the authority on scoring. The spec is the source of truth: when it changes,
 change the code and the test to match. The handover package (Manual, Survey Spec, Text Library, AI
 Prompt, Test Profiles and the reference engine) is in the shared "final" Drive folder; the designs are
-on the Master File canvas ("Report / Libido Blueprint master file / Draft").
+on the Master File canvas ("Report / Libido Blueprint master file / Draft"). Sanjin logs every change
+made after the 16 Dec handover on the canvas board "Changes since handover", newest first: read it
+before building on any core file.
 
 **Entry:**
 
-- `logic/items.ts` — every question in order, who sees it, the rules (Logic L1 to L16), and each
+- `logic/items.ts` — every question in order, who sees it, the rules (Logic L1 to L18), and each
   screen's lines: guide, answer line, "Why we ask this" (`WHY`, one per section) and "What the
   answers mean" (our own questions). Licensed items' guide lines come from the database
   (`guide:<id>` rows), because some carry the licensed examples.
@@ -41,11 +43,18 @@ on the Master File canvas ("Report / Libido Blueprint master file / Draft").
   questions, answer labels and instructions never go in it: only ids, order, answer values and reversals.
 - Report texts and report logic (the Manual's reasons, the 16 chapters, the AI paragraphs) are Fatih's
   part of the build (17 Dec split) and are not here yet.
-- Not built yet, waiting for Mark: the closing questions (END.1 to END.5; Sanjin's new set awaits his
-  approval) and the details screen (one screen or four, and whether country is asked); then the review,
-  State of Desire and report map short screens, Pause with a saved draft, and the intro wizard (the
-  official instructions stay in the survey until it has a place).
+- The closing questions are END.6, END.7, END.1 and END.3 (v1.5, 17 Dec 2026): END.7 names the END.6
+  choice and is skipped after "Nothing, I’m just curious" (L17); END.6's partner option needs a
+  partner, and men read "Have more sex drive" (L18). END.2, END.4 (with its phone number) and END.5
+  are gone. Scoring never needs them.
+- The consent names mood, worry and stress next to sex life, and a line under the ticks says answers,
+  without anything that identifies the person, may be used for research and published statistics
+  (`CONSENT_VERSION` libido-consent-2026-12-17).
+  Mark checks those words against the privacy policy update on the canvas, which must be live first.
+- Not built yet: the details screen (one screen: name, optional; email; opt-in; country) with the report
+  map just before it, the review and State of Desire short screens, Pause with a saved draft, and the
+  intro wizard (the official instructions stay in the survey until it has a place).
 - Mira's prompt still says "LoveIQ's AI" (Sanjin's fix list asks for Applied Psychometrics): kept word
   for word until the AI Prompt changes.
 - Before production: load the wording into its table there, and add the survey to `docs/compliance/ROPA.md`
-  and the DPIA (special-category data, explicit consent).
+  and the DPIA (special-category data, explicit consent, the research use).

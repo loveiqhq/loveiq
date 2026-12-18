@@ -36,9 +36,11 @@ const ConsentScreen: FC<{
   onReturn: () => void;
   /**
    * The words of the second tick, in place of Survey 2.0's: the Libido Blueprint names Applied
-   * Psychometrics and the withdrawal in its own words (Survey Spec v1.4, Flow step 1).
+   * Psychometrics and the withdrawal in its own words (Survey Spec v1.5, Flow step 1).
    */
   dataConsent?: ReactNode;
+  /** A line under the ticks, not a tick of its own (the Libido Blueprint's research line). */
+  note?: ReactNode;
   /** In place of the main survey's consent_view funnel ping: another survey counts its own views. */
   onView?: () => void;
   /**
@@ -47,7 +49,7 @@ const ConsentScreen: FC<{
    * under the buttons. Filed under CONSENT_TERMS_VERSION_SURVEY_2 (features/survey/server).
    */
   survey2?: boolean;
-}> = ({ onAgree, onReturn, survey2 = false, dataConsent, onView }) => {
+}> = ({ onAgree, onReturn, survey2 = false, dataConsent, note, onView }) => {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
@@ -270,6 +272,7 @@ const ConsentScreen: FC<{
             )}
           </div>
         </div>
+        {note && <p className="mt-3 text-[13px] font-light leading-[20px] text-white/60">{note}</p>}
 
         {/* Action buttons */}
         <div className="mt-6 sm:mt-8 flex gap-4">

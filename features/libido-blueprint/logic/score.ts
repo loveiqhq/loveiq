@@ -246,7 +246,8 @@ export interface LibidoResult {
 
 export function scoreLibidoBlueprint(answers: Answers): LibidoResult {
   if (!isAdult(answers)) throw new Error("Under 18: the survey ends and nothing is scored (L1)");
-  const invalid = invalidAnswers(answers);
+  // The closing questions are not scored, so answers without them still score (the engine checks).
+  const invalid = invalidAnswers(answers).filter((id) => ITEM.get(id)!.part !== "closing");
   if (invalid.length) throw new Error(`Missing or invalid answers: ${invalid.join(", ")}`);
 
   const num = (id: string) => answers[id] as number;
