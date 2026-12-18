@@ -4,8 +4,8 @@
  * The Libido Blueprint survey (Survey Spec v1.5, 17 Dec 2026): intro, the consent screen, every
  * question in the spec's order with its show/skip rules, guide line, "Why we ask this" and "What the
  * answers mean", the two AI questions with Mira's one follow-up each, the short screens, the four
- * closing questions, then the result. Answers stay in the browser until the end; the server scores
- * them.
+ * closing questions and the details screen, then the private report link. Answers stay in the
+ * browser until the end; the server scores them.
  *
  * The question screens wear the main survey's design, built from its own parts in features/survey:
  * the card, answer buttons, ring scale, progress and the Previous / Next footer (LoveIQ Sync,
@@ -42,9 +42,19 @@ import {
   type Item,
   type Part,
 } from "../logic/items";
-import type { LibidoResult } from "../logic/score";
-import { ExpertSheet, ResearchSheet, SHEET_AFTER, type LibidoSheetId } from "./LibidoSheets";
-import Results from "./Results";
+import LibidoDetails, {
+  asContact,
+  detailsIssues,
+  EMPTY_DETAILS,
+  type DetailsValue,
+} from "./LibidoDetails";
+import {
+  ExpertSheet,
+  ReportMapSheet,
+  ResearchSheet,
+  SHEET_AFTER,
+  type LibidoSheetId,
+} from "./LibidoSheets";
 
 const PART_LABEL: Record<Part, string> = {
   intake: "About you",
@@ -78,12 +88,17 @@ type Screen =
   | { kind: "part"; part: "sesii" | "sdi2" }
   | { kind: "item"; item: Item }
   /** Mira asked nothing (an answer about self-harm, abuse or feeling unsafe): her support words. */
-  | { kind: "note"; source: AiItem; text: string };
-type Stage = "intro" | "consent" | "survey" | "adults" | "sending" | "error" | "done";
+  | { kind: "note"; source: AiItem; text: string }
+  /** The last screen: name, email, newsletter switch and country (Flow step 10). */
+  | { kind: "details" };
+type Stage = "intro" | "consent" | "survey" | "adults" | "sending" | "error";
 type OnAnswer = (value: Answers[string] | undefined, advance?: boolean) => void;
 type Notes = Partial<Record<AiItem, string>>;
 
-/** The screens for these answers: every shown question, the two instruments' instructions first. */
+/**
+ * The screens for these answers: every shown question, the two instruments' instructions first, and
+ * the details screen last.
+ */
 function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] {
   const out: Screen[] = [];
   let prev: Part | null = null;
@@ -98,6 +113,7 @@ function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] 
     if (note && a[item.id] !== undefined)
       out.push({ kind: "note", source: item.id as AiItem, text: note });
   }
+  out.push({ kind: "details" });
   return out;
 }
 
@@ -255,7 +271,9 @@ export default function LibidoBlueprintSurvey({
   const [asking, setAsking] = useState(false);
   const [sheet, setSheet] = useState<LibidoSheetId | null>(null);
   const seenSheets = useRef(new Set<LibidoSheetId>());
-  const [result, setResult] = useState<LibidoResult | null>(null);
+  const [details, setDetails] = useState<DetailsValue>(EMPTY_DETAILS);
+  /** The server refused the details (its email check is stricter): back on the details screen. */
+  const [refused, setRefused] = useState(false);
   const { autoAdvance, toggleAutoAdvance } = useAutoAdvance();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -323,14 +341,18 @@ export default function LibidoBlueprintSurvey({
       const res = await fetch("/api/libido-blueprint", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() },
-        body: JSON.stringify({ answers: a, consent: true, consentAt }),
+        body: JSON.stringify({ answers: a, consent: true, consentAt, contact: asContact(details) }),
       });
+      if (res.status === 400) {
+        setRefused(true);
+        setStage("survey");
+        track("libido_blueprint_details_refused");
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { result: LibidoResult };
-      setResult(body.result);
-      setStage("done");
+      const body = (await res.json()) as { reportUrl: string };
       track("libido_blueprint_finish");
-      window.scrollTo(0, 0);
+      window.location.assign(body.reportUrl);
     } catch {
       setStage("error");
     }
@@ -345,6 +367,15 @@ export default function LibidoBlueprintSurvey({
     if (asking) return;
     let cur = screensFor(items, a, notes)[pos];
     let nextNotes = notes;
+    if (cur?.kind === "details") {
+      const issues = detailsIssues(details);
+      if (issues.length) {
+        setBlocked(true);
+        track("libido_blueprint_details_missing", { fields: issues.join(",") });
+        return;
+      }
+      setRefused(false);
+    }
     if (cur?.kind === "item") {
       const v = a[cur.item.id];
       if (v === undefined && cur.item.required) {
@@ -441,8 +472,6 @@ export default function LibidoBlueprintSurvey({
     track("libido_blueprint_sheet", { sheet: id, action: "close", via });
   }
 
-  if (stage === "done" && result) return <Results result={result} />;
-
   if (stage === "consent")
     return (
       <ConsentScreen
@@ -472,10 +501,18 @@ export default function LibidoBlueprintSurvey({
   if (stage === "survey" && screen) {
     const item = screen.kind === "item" ? screen.item : null;
     const value = item ? answers[item.id] : undefined;
-    const hasAnswer = value !== undefined;
-    const showHint = blocked && !hasAnswer;
+    const onDetails = screen.kind === "details";
+    const hasAnswer = onDetails ? detailsIssues(details).length === 0 : value !== undefined;
+    // The details screen names what is missing under each field, not in the footer.
+    const showHint = blocked && !hasAnswer && !onDetails;
     const label =
-      screen.kind === "part" ? PART_LABEL[screen.part] : screen.kind === "note" ? "Mira" : "";
+      screen.kind === "part"
+        ? PART_LABEL[screen.part]
+        : screen.kind === "note"
+          ? "Mira"
+          : onDetails
+            ? "Your details"
+            : "";
     const spoken = item ? asQuestion(item, answers).question : label;
     const meaning = item ? meanings(item) : "";
     return (
@@ -543,6 +580,22 @@ export default function LibidoBlueprintSurvey({
                 </>
               ) : screen.kind === "note" ? (
                 <MiraNote text={screen.text} />
+              ) : screen.kind === "details" ? (
+                <>
+                  <LibidoDetails
+                    value={details}
+                    onChange={(d) => {
+                      setDetails(d);
+                      setBlocked(false);
+                    }}
+                    showIssues={blocked}
+                  />
+                  {refused && (
+                    <p role="alert" className="font-sans text-[13px] font-medium text-[#d93a3a]">
+                      That email address didn’t go through. Check it and try again.
+                    </p>
+                  )}
+                </>
               ) : (
                 <PartIntro
                   part={screen.part}
@@ -575,8 +628,9 @@ export default function LibidoBlueprintSurvey({
               <SurveyNav
                 canGoBack={!asking}
                 canGoNext={!asking && (!item || hasAnswer || !item.required)}
-                // Drawn ready on an optional question left empty: Next skips it.
-                hasAnswer={hasAnswer || !item?.required}
+                // Drawn ready on an optional question left empty: Next skips it. The details
+                // screen is drawn ready once its email and country are there.
+                hasAnswer={onDetails ? hasAnswer : hasAnswer || !item?.required}
                 onPrevious={goPrev}
                 onNext={() => void goNext(answers)}
                 nextHintId={NEXT_HINT_ID}
@@ -587,6 +641,10 @@ export default function LibidoBlueprintSurvey({
         </div>
         <ResearchSheet open={sheet === "research"} onClose={(via) => closeSheet("research", via)} />
         <ExpertSheet open={sheet === "expert"} onClose={(via) => closeSheet("expert", via)} />
+        <ReportMapSheet
+          open={sheet === "reportmap"}
+          onClose={(via) => closeSheet("reportmap", via)}
+        />
       </Page>
     );
   }

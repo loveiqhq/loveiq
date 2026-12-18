@@ -29,9 +29,15 @@ before building on any core file.
 - `ui/LibidoBlueprintSurvey.tsx` — the screens. The questions wear the main survey's design, built from
   its own parts in `features/survey/ui` (consent screen, card, answer buttons, ring scale, progress,
   guidance rows, Previous / Next, Auto-advance), as the team agreed on 4 Dec 2026. `ui/LibidoSheets.tsx`
-  holds the short screens (research fact after B1.2, expert quote before C.4). `ui/Results.tsx` is a
-  first results view.
-- `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the server.
+  holds the short screens (research fact after B1.2, expert quote before C.4, the report map
+  before the details screen). `ui/LibidoDetails.tsx` is the details screen, the survey's last.
+- `app/api/libido-blueprint/route.ts` — the submit: off unless `LIBIDO_BLUEPRINT_ENABLED=true`, scores on the
+  server, keeps the details apart (`libido_blueprint_contact`), ties a retake to the same email's
+  earlier report, and answers with the private report link (only its token's sha256 is stored).
+- `logic/report.ts` — the report: Sanjin's Engine · Final ported line by line (reasons, pattern,
+  myth, chapters 2 to 13, rule-outs, guides, the paywall's count). Texts come in from the private
+  `report:` rows; `tests/report-parity.test.ts` checks every word against the engine's answer key
+  where the private files are (`LIBIDO_TEXTS`, `LIBIDO_ENGINE`), `report-engine.test.ts` by ids in CI.
 - `scripts/libido-blueprint/load-licensed-text.ts` — fills `libido_blueprint_text` from a local JSON copy of
   Sanjin's sheet, so the wording never enters the repo.
 - `tests/` — the spec's Checks sheet (Mia) to three decimals, the show/skip rules, band edges and the
