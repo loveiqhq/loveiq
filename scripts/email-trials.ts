@@ -212,13 +212,14 @@ export const TRIALS: Trial[] = [
     key: "i1",
     code: "I1",
     name: "Your report is ready",
-    when: "The moment a reader the €1.99 step will stop submits the survey.",
+    when: "The moment a reader the gate will stop submits the survey. Choose your price is on: €0 first.",
     build: () =>
       reportReadyEmail({
         firstName: "Alex",
         reportUrl: report(EMAIL_LINKS.reportReady),
         siteUrl: SITE,
         unsubscribeUrl: UNSUB,
+        choosePrice: true,
       }),
   },
   {

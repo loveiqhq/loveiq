@@ -17,6 +17,12 @@ import { EMAIL_LOGO_PATH } from "@shared/emails/shared";
 import { getEmailImageBaseUrl } from "@shared/emails/site-url";
 
 export const SERIF = "Lora, Georgia, 'Times New Roman', serif";
+/**
+ * For a figure standing alone, as the €0 in I1: Georgia draws a 0 like an o (old-style
+ * figures), so Times New Roman comes first, as on Mark's boards, and lining figures are asked
+ * for where Georgia draws it anyway.
+ */
+const SERIF_FIGURES = "Lora, 'Times New Roman', Georgia, serif";
 export const SANS =
   "Manrope, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
@@ -100,6 +106,17 @@ export function gradientTextStyle(color: string, gradient = TEXT_GRADIENT): stri
 export function accentHeading(before: string, accent: string, after = ""): string {
   return row(
     `<h1 style="${H1_STYLE}">${e(before)}<em style="font-style:italic; font-weight:500; ${gradientTextStyle("#c167cf")}">${e(accent)}</em>${e(after)}</h1>`,
+    "32px 40px 20px"
+  );
+}
+
+/**
+ * A heading whose last words are upright gradient text a weight up: "Your result is ready. Open
+ * it for free." (I1 €0 first, Mark, 18 Dec 2026). accentHeading's accent is italic.
+ */
+export function gradientEndHeading(before: string, accent: string): string {
+  return row(
+    `<h1 style="${H1_STYLE}">${e(before)}<span style="font-weight:600; ${gradientTextStyle("#c167cf")}">${e(accent)}</span></h1>`,
     "32px 40px 20px"
   );
 }
@@ -316,8 +333,9 @@ function gradientKicker(text: string, caps = true): string {
  * The lilac card with the reader's Core Archetype, its name blurred, as on every board that
  * draws it. Email apps ignore CSS blur, so it is one image for everyone (the same blurred
  * words for every archetype: the €1.99 step sells the name, so no email may carry it).
+ * `below` goes under the card inside the same panel (I1's €0 choices, `priceChoices`).
  */
-export function archetypeCard(siteUrl: string): string {
+export function archetypeCard(siteUrl: string, below = ""): string {
   return row(`
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.lilac}" style="background-color:${C.lilac}; border-radius:24px;">
   <tr><td class="panel-pad" style="padding:32px 28px;">
@@ -327,9 +345,53 @@ export function archetypeCard(siteUrl: string): string {
         <div style="height:14px; line-height:14px; font-size:0;">&nbsp;</div>
         <img src="${e(`${getEmailImageBaseUrl(siteUrl)}${EMAIL_IMAGES.archetypeHidden}`)}" width="300" alt="Your Core Archetype, revealed in your report" style="display:block; border:0; outline:none; width:100%; max-width:300px; height:auto; margin:0 auto;">
       </td></tr>
-    </table>
+    </table>${below}
   </td></tr>
 </table>`);
+}
+
+export interface PriceChoices {
+  /** The ticked choice: its price, large, and what it does ("€0", "Open it free"). */
+  price: string;
+  label: string;
+  /** The choice beside it, plainer ("Or pay what feels fair", "Only if it helped you"). */
+  other: string;
+  otherLine: string;
+}
+
+/**
+ * Two choices under the Core Archetype card, inside its panel (Mark's board "I1 · Your report is
+ * ready · €0 first", 18 Dec 2026): the ticked one in a gradient frame (solid pink where a mail
+ * app draws no gradient), the other beside it. Cells of one row, so both are as tall as the
+ * taller; on a phone they stack.
+ */
+export function priceChoices({ price, label, other, otherLine }: PriceChoices): string {
+  const tick = badge(
+    `width:26px; height:26px; border-radius:9999px; text-align:center; vertical-align:middle; font-family:${SANS}; font-size:14px; font-weight:800; line-height:26px; color:#ffffff; background-color:${C.pink}; background-image:${GRADIENT};`,
+    "&#10003;"
+  );
+  return `
+    <div style="height:16px; line-height:16px; font-size:0;">&nbsp;</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td class="choice" width="57%" bgcolor="${C.pink}" style="padding:2px; vertical-align:top; background-color:${C.pink}; background-image:${GRADIENT}; border-radius:20px; box-shadow:0 12px 30px -14px rgba(191,102,217,0.6);">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff; border-radius:18px;">
+          <tr><td style="padding:16px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td width="26" style="width:26px; vertical-align:middle;">${tick}</td>
+              <td style="padding-left:14px; vertical-align:middle;">
+                <div style="font-family:${SERIF_FIGURES}; font-variant-numeric:lining-nums; font-size:34px; line-height:36px; font-weight:600; ${gradientTextStyle("#c167cf")}">${e(price)}</div>
+                <div style="font-family:${SANS}; font-size:14px; line-height:20px; font-weight:700; color:${C.ink};">${e(label)}</div>
+              </td>
+            </tr></table>
+          </td></tr>
+        </table>
+      </td>
+      <td class="choice-gap" width="12" style="width:12px; font-size:0; line-height:0;">&nbsp;</td>
+      <td class="choice" bgcolor="#ffffff" style="padding:16px; vertical-align:middle; background-color:#ffffff; border:1.5px solid #e2d6fb; border-radius:20px;">
+        <div style="font-family:${SANS}; font-size:14px; line-height:20px; font-weight:700; color:${C.body};">${e(other)}</div>
+        <div style="font-family:${SANS}; font-size:13px; line-height:19px; color:${C.muted};">${e(otherLine)}</div>
+      </td>
+    </tr></table>`;
 }
 
 export interface Tile {
@@ -548,6 +610,8 @@ export function shell({
     .panel-pad { padding-left: 16px !important; padding-right: 16px !important; }
     .btn { padding: 14px 22px !important; }
     .stack-start { text-align: left !important; }
+    .choice { display: block !important; width: 100% !important; box-sizing: border-box; }
+    .choice-gap { display: block !important; width: 100% !important; height: 12px !important; }
   }
 </style>
 </head>
