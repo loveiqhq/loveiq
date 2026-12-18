@@ -53,7 +53,7 @@ import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-
 import { getEmailSiteUrl } from "@shared/emails/site-url";
 import { suppressionState } from "@shared/emails/suppression";
 import { buildUnsubscribeUrl } from "@shared/emails/unsubscribe-token";
-import { reportingDay } from "@shared/time/reporting-day";
+import { reportingDay, reportingDayStart } from "@shared/time/reporting-day";
 import { giftUnopenedEmail, whatPriceOpensEmail } from "../emails/free-funnel";
 import { backIntoReportEmail } from "../emails/purchase";
 import { choosePriceEmail, priceReminderEmail } from "../emails/choose-price";
@@ -765,8 +765,11 @@ export async function runPriceReminder(ctx: JourneyContext): Promise<StageCounts
       `&select=survey_submission_id,claimed_at&order=claimed_at.asc&limit=${CANDIDATE_LIMIT}`
   );
   counts.candidates = sent.length;
-  // The Berlin day 24 hours ago: an I3 of that day went yesterday, an earlier one didn't.
-  const yesterday = reportingDay(new Date(ctx.nowMs - 24 * HOUR));
+  // The Berlin day before today: an I3 of that day went yesterday, any other didn't. Not the day
+  // 24 hours ago, which is today or two days ago on the nights the clocks change.
+  const yesterday = reportingDay(
+    new Date(reportingDayStart(reportingDay(new Date(ctx.nowMs))).getTime() - 1)
+  );
   await eachCandidate(ctx, counts, sent, async (i3) => {
     const submissionId = i3.survey_submission_id;
     const [row] = submissionId
