@@ -33,7 +33,7 @@ export interface LicensedText {
   /** Answer labels in value order; for a 0 to 8 scale, its two ends. */
   labels: string[] | null;
 }
-interface TextDbRow {
+export interface TextDbRow {
   key: string;
   text: string;
   labels: string[] | null;
@@ -81,11 +81,22 @@ let report: { at: number; texts: ReportTexts & { version: string } } | null = nu
  */
 export async function reportTexts(): Promise<ReportTexts & { version: string }> {
   if (report && Date.now() - report.at < TTL_MS) return report.texts;
-  const rows = await readTexts("key=like.report%3A*");
+  const texts = reportTextsFromRows(await readTexts("key=like.report%3A*"));
+  if (!texts.blocks.size) throw new Error("libido_blueprint_text holds no report texts");
+  report = { at: Date.now(), texts };
+  return report.texts;
+}
+
+/**
+ * The "report:" rows as the engine reads them. The AI paragraph's material (Text Library, sheet "AI ·
+ * Reason material") comes along as blocks "ai|<row id>" and "ai|<row id>:men" (logic/aiFacts.ts).
+ */
+export function reportTextsFromRows(rows: readonly TextDbRow[]): ReportTexts & { version: string } {
   const blocks = new Map<string, TextRow>();
   const rarity = new Map<string, RarityRow>();
   let version = "unknown";
   for (const { key, text, labels } of rows) {
+    if (!key.startsWith("report:")) continue;
     const k = key.slice("report:".length);
     if (k === "_version") version = text;
     else if (k.startsWith("rarity|"))
@@ -95,9 +106,7 @@ export async function reportTexts(): Promise<ReportTexts & { version: string }> 
       blocks.set(id, { w: blocks.get(id)?.w ?? "", m: text });
     } else blocks.set(k, { w: text, m: blocks.get(k)?.m ?? null });
   }
-  if (!blocks.size) throw new Error("libido_blueprint_text holds no report texts");
-  report = { at: Date.now(), texts: { blocks, rarity, version } };
-  return report.texts;
+  return { blocks, rarity, version };
 }
 
 /** A private report link's token, and the hash that is all we keep of it. */
@@ -172,13 +181,40 @@ export async function previousResponseId(email: string): Promise<string | null> 
   return row?.response_id ?? null;
 }
 
+/**
+ * One reason page's paragraph once written (server/aiParagraphs.ts): the model's ("ai"), or our
+ * stand-in sentences after three paragraphs failed the checks ("stand-in"), with the calls it took.
+ */
+export interface StoredParagraph {
+  text: string;
+  source: "ai" | "stand-in";
+  attempts: number;
+  model: string;
+  at: string;
+}
+/** libido_blueprint_response.ai: the paragraphs by reason code ({ D1: { text, source, … } }). */
+export type StoredAi = Partial<Record<string, StoredParagraph>>;
+
 export interface StoredResponse {
   id: string;
   created_at: string;
   answers: Answers;
   result: LibidoResult;
   unlocked_at: string | null;
-  ai: Record<string, { text: string; source: string }> | null;
+  ai: StoredAi | null;
+}
+
+/** Stores a report's paragraphs, only while the report is unlocked (none are written before). */
+export async function saveReasonParagraphs(responseId: string, ai: StoredAi): Promise<void> {
+  const res = await supabaseFetch(
+    `/rest/v1/libido_blueprint_response?id=eq.${encodeURIComponent(responseId)}&unlocked_at=not.is.null`,
+    {
+      method: "PATCH",
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ ai }),
+    }
+  );
+  if (!res.ok) throw new Error(`libido_blueprint_response ai update failed: ${res.status}`);
 }
 
 /** The response behind a private report link, or null for an unknown or malformed token. */

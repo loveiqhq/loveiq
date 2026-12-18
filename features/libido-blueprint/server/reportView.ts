@@ -5,7 +5,12 @@
  * Before payment only the free part goes out: the cover, the profile, chapters 3 to 5 and the paywall
  * (chapter 6). Chapters 7 to 16 stay on the server, texts included, so nothing locked can be read
  * from the page source (as the main report's tourFirstReport does).
+ *
+ * Each reason page carries its paragraph "How it shows up for you" as `ai`: the stored one
+ * (server/aiParagraphs.ts) or, until it is written, our stand-in sentences, with D10's and D11's
+ * fixed closing line after it.
  */
+import { aiFacts } from "../logic/aiFacts";
 import {
   buildReport,
   engineProfile,
@@ -14,7 +19,7 @@ import {
   type LibidoReport,
   type ReportTexts,
 } from "../logic/report";
-import type { StoredResponse } from "./store";
+import type { StoredAi, StoredResponse } from "./store";
 
 export type ScreenKey =
   | "cover"
@@ -41,29 +46,47 @@ export interface ReportScreen {
 }
 
 type Locked = "ch7" | "ch8" | "ch12";
+/** A reason page, with its paragraph "How it shows up for you" once the report is unlocked. */
+export type ReasonPage = LibidoReport["reason_pages"][number] & { ai?: string };
 export interface LibidoReportPayload {
   unlocked: boolean;
   gender: EngineProfile["gender"];
   hasPartner: boolean;
   screens: ReportScreen[];
   /** The engine's report; before payment, chapters 7 to 16 are left out (empty or null). */
-  report: Omit<LibidoReport, Locked> & { [K in Locked]: LibidoReport[K] | null };
+  report: Omit<LibidoReport, Locked | "reason_pages"> & {
+    [K in Locked]: LibidoReport[K] | null;
+  } & { reason_pages: ReasonPage[] };
   /** Fixed design texts by Text Library id, for the chapters this reader may open. */
   statics: Record<string, string>;
 }
 
 /** Chapters whose fixed texts are free (01 cover, 02 profile, 06 paywall), then the paid ones. */
-const FREE_STATICS = ["C01-", "C02-", "C06-"];
-const PAID_STATICS = ["C14-", "C15-", "C16-"];
+const FREE_STATICS = ["C01-", "C02-", "C06-", "C04-MYTH-LABEL", "NAV-"];
+/** After payment: chapters 14 to 16, and the fixed labels of the paid pages (exact ids, not chapters). */
+const PAID_STATICS = [
+  "C14-",
+  "C15-",
+  "C16-",
+  "C07-KIND-LABEL",
+  "C09-COUNT",
+  "C09-METER-",
+  "C09-PTR-",
+  "C09-D7-DIAG",
+  ...["D2", "D4", "D6", "D8", "D17", "D18"].map((d) => `C09-${d}-PTITLE`),
+  "C13-TEASER",
+];
 
 export function libidoReportPayload(
-  stored: Pick<StoredResponse, "answers" | "result" | "unlocked_at">,
+  stored: Pick<StoredResponse, "answers" | "result" | "unlocked_at"> &
+    Partial<Pick<StoredResponse, "ai">>,
   texts: ReportTexts
 ): LibidoReportPayload {
   return payloadFor(
     engineProfile(stored.answers, stored.result),
     stored.unlocked_at !== null,
-    texts
+    texts,
+    stored.ai ?? null
   );
 }
 
@@ -71,7 +94,8 @@ export function libidoReportPayload(
 export function payloadFor(
   profile: EngineProfile,
   unlocked: boolean,
-  texts: ReportTexts
+  texts: ReportTexts,
+  ai: StoredAi | null = null
 ): LibidoReportPayload {
   const report = buildReport(profile, texts);
   const T = (id: string) => resolveText(profile.gender, texts, id);
@@ -122,8 +146,24 @@ export function payloadFor(
     // The teaser names the reasons in its own lines and the paywall counts the pages behind it, so
     // `shown` stays; the pages' own texts do not go out.
     report: unlocked
-      ? report
+      ? { ...report, reason_pages: withParagraphs(profile, report, texts, ai) }
       : { ...report, ch7: null, ch8: null, reason_pages: [], ch12: null, ch13: null, guides: [] },
     statics,
   };
+}
+
+/** Each reason page with its paragraph: the stored one, else the stand-in, then the closing line. */
+function withParagraphs(
+  profile: EngineProfile,
+  report: LibidoReport,
+  texts: ReportTexts,
+  ai: StoredAi | null
+): ReasonPage[] {
+  const facts = aiFacts(profile, report, texts);
+  return report.reason_pages.map((page, i) => {
+    const f = facts[i];
+    const text = ai?.[page.code]?.text || f?.standIn;
+    if (!text) return page;
+    return { ...page, ai: f?.closing ? `${text} ${f.closing}` : text };
+  });
 }
