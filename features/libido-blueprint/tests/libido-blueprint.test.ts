@@ -1,6 +1,6 @@
 /**
  * Libido Blueprint: Sanjin's Checks sheet (Mia) reproduced to three decimals, the show/skip rules,
- * and the rarity table against its own rounding rule (Survey Spec · Final, version 1.4, 16 Dec 2026).
+ * and the rarity table against its own rounding rule (Survey Spec · Final, version 1.5, 17 Dec 2026).
  */
 import { describe, expect, it } from "vitest";
 
@@ -11,8 +11,10 @@ import {
   guideKey,
   invalidAnswers,
   isShown,
+  optionsFor,
   pruneHidden,
-  toggleC6,
+  textOf,
+  toggleNone,
   withWording,
   type Answers,
 } from "@features/libido-blueprint/logic/items";
@@ -93,7 +95,8 @@ describe("Checks sheet: Mia", () => {
 describe("show/skip rules", () => {
   /** Questions in Parts 1 to 6, as the Flow sheet counts them: no intake, no AI questions. */
   const shown = (a: Answers) =>
-    ITEMS.filter((i) => isShown(i, a) && !["intake", "ai1", "ai2"].includes(i.part)).length;
+    ITEMS.filter((i) => isShown(i, a) && !["intake", "ai1", "ai2", "closing"].includes(i.part))
+      .length;
   const single = { ...MIA, "INT.S": "no", "INT.P": "no" };
 
   it("counts match the Flow sheet: 61, 65 with a partner, 67 with a partner and a gap", () => {
@@ -135,13 +138,15 @@ describe("show/skip rules", () => {
     expect(scoreLibidoBlueprint({ ...MIA, "AI.1": "anything" })).toEqual(scoreLibidoBlueprint(MIA));
   });
 
-  it("each screen has its answer line, and our own questions their guide line (Survey Spec v1.4)", () => {
+  it("each screen has its answer line, and our own questions their guide line (Survey Spec v1.5)", () => {
     for (const i of ITEMS) {
       expect(i.format, i.id).toBeTruthy();
-      if (!i.licensed && i.part !== "ai1" && i.part !== "ai2" && i.id !== "INT.A")
+      // The spec gives AI questions, the age and END.1 no guide line.
+      if (!i.licensed && !["ai1", "ai2"].includes(i.part) && !["INT.A", "END.1"].includes(i.id))
         expect(i.guide, i.id).toBeTruthy();
     }
     expect(WHY.intake).toBeNull();
+    expect(WHY.closing).toBeNull();
     for (const part of [
       "sesii",
       "sdi2",
@@ -178,8 +183,8 @@ describe("show/skip rules", () => {
   });
 
   it('"none" clears the other C6 options and the others clear "none" (L7)', () => {
-    expect(toggleC6(["poor_sleep", "alcohol"], "none")).toEqual(["none"]);
-    expect(toggleC6(["none"], "poor_sleep")).toEqual(["poor_sleep"]);
+    expect(toggleNone(["poor_sleep", "alcohol"], "none")).toEqual(["none"]);
+    expect(toggleNone(["none"], "poor_sleep")).toEqual(["poor_sleep"]);
   });
 
   it("required items cannot be skipped and under 18 ends the survey (L1, L12)", () => {
@@ -188,6 +193,69 @@ describe("show/skip rules", () => {
     expect(invalidAnswers(missing)).toEqual(["B1.4"]);
     expect(invalidAnswers({ ...MIA, "A1.1": 5 })).toEqual(["A1.1"]);
     expect(() => scoreLibidoBlueprint({ ...MIA, "INT.A": 17 })).toThrow(/Under 18/);
+  });
+});
+
+describe("closing questions (Survey Spec v1.5, L12, L17, L18)", () => {
+  const end6 = ITEM.get("END.6")!;
+  const end7 = ITEM.get("END.7")!;
+  const single = { ...MIA, "INT.S": "no", "INT.P": "no" };
+  const closing = (a: Answers) =>
+    ITEMS.filter((i) => i.part === "closing" && isShown(i, a)).map((i) => i.id);
+
+  it("four in this order, END.7 skipped after “Nothing, I’m just curious” (L17)", () => {
+    expect(closing(MIA)).toEqual(["END.6", "END.7", "END.1", "END.3"]);
+    expect(closing({ ...MIA, "END.6": "nothing" })).toEqual(["END.6", "END.1", "END.3"]);
+    expect(pruneHidden({ ...MIA, "END.6": "nothing" })).not.toHaveProperty("END.7");
+    const { ["END.7"]: _, ...unrated } = MIA;
+    expect(invalidAnswers(unrated)).toEqual(["END.7"]);
+    expect(invalidAnswers({ ...unrated, "END.6": "nothing" })).toEqual([]);
+  });
+
+  it("END.7 names the change chosen in END.6, in men's words too (L17)", () => {
+    const asked = (a: Answers) => textOf(end7, { ...MIA, ...a });
+    expect(asked({ "END.6": "less_pressure" })).toBe(
+      "How important is it to you to feel less pressure around sex?"
+    );
+    expect(asked({ "END.6": "more_desire" })).toBe(
+      "How important is it to you to feel more desire?"
+    );
+    expect(asked({ "INT.G": "man", "END.6": "more_desire" })).toBe(
+      "How important is it to you to have more sex drive?"
+    );
+    expect(asked({ "END.6": "match_partner" })).toBe(
+      "How important is it to you to want sex about as much as your partner does?"
+    );
+  });
+
+  it("the partner option shows only with a partner, and men read “Have more sex drive” (L18)", () => {
+    const labels = (a: Answers) => optionsFor(end6, a).map((o) => o.label);
+    expect(labels(MIA)).toEqual([
+      "Feel more desire",
+      "Feel less pressure around sex",
+      "Want sex about as much as my partner does",
+      "Understand my desire better",
+      "Feel better in my body during sex",
+      "Nothing, I’m just curious",
+    ]);
+    expect(labels(single)).not.toContain("Want sex about as much as my partner does");
+    expect(labels({ ...MIA, "INT.G": "man" })[0]).toBe("Have more sex drive");
+    expect(invalidAnswers({ ...single, "END.6": "match_partner" })).toEqual(["END.6"]);
+    // Going back and leaving the partner drops that choice, so END.6 is asked again (L11).
+    expect(pruneHidden({ ...single, "END.6": "match_partner" })).not.toHaveProperty("END.6");
+  });
+
+  it("are required, END.1 takes several answers, and scoring never needs them", () => {
+    for (const id of ["END.6", "END.1", "END.3"]) {
+      const { [id]: _, ...missing } = MIA;
+      expect(invalidAnswers(missing)).toEqual([id]);
+    }
+    expect(invalidAnswers({ ...MIA, "END.1": ["guide", "ai_coach"] })).toEqual([]);
+    expect(toggleNone(["guide", "ai_coach"], "none")).toEqual(["none"]);
+    const scoredOnly = Object.fromEntries(
+      Object.entries(MIA).filter(([id]) => !id.startsWith("END."))
+    );
+    expect(scoreLibidoBlueprint(scoredOnly)).toEqual(scoreLibidoBlueprint(MIA));
   });
 });
 

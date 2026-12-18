@@ -1,15 +1,16 @@
 "use client";
 
 /**
- * The Libido Blueprint survey (Survey Spec v1.4, 16 Dec 2026): intro, the consent screen, every
+ * The Libido Blueprint survey (Survey Spec v1.5, 17 Dec 2026): intro, the consent screen, every
  * question in the spec's order with its show/skip rules, guide line, "Why we ask this" and "What the
- * answers mean", the two AI questions with Mira's one follow-up each, the short screens, then the
- * result. Answers stay in the browser until the end; the server scores them.
+ * answers mean", the two AI questions with Mira's one follow-up each, the short screens, the four
+ * closing questions, then the result. Answers stay in the browser until the end; the server scores
+ * them.
  *
  * The question screens wear the main survey's design, built from its own parts in features/survey:
  * the card, answer buttons, ring scale, progress and the Previous / Next footer (LoveIQ Sync,
- * 4 Dec 2026: keep the existing button design for the new survey for now). Still to come, waiting
- * for Mark: the closing questions and the details screen.
+ * 4 Dec 2026: keep the existing button design for the new survey for now). Still to come: the
+ * details screen, with the report map before it.
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -33,8 +34,10 @@ import {
   WHY,
   hasPartner,
   isShown,
+  optionsFor,
   pruneHidden,
-  toggleC6,
+  textOf,
+  toggleNone,
   type Answers,
   type Item,
   type Part,
@@ -53,6 +56,7 @@ const PART_LABEL: Record<Part, string> = {
   lately: "Part 5 of 6 · How you’ve been lately",
   relationship: "Part 6 of 6 · Your relationship",
   ai2: "In your words",
+  closing: "Closing questions",
 };
 
 /** The spec writes our own answer labels in lower case ("woman", "medication"); the screen shows sentence case. */
@@ -97,6 +101,27 @@ function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] 
   return out;
 }
 
+/**
+ * The progress count: the screens this person will see, worked out from their answers (Flow,
+ * Counts: 74, 78 or 80 with the details screen). Questions and Mira's words count, the instructions
+ * don't, and her follow-up counts while its AI question is still ahead: she may yet ask it.
+ */
+function progressOf(screens: readonly Screen[], pos: number): { done: number; total: number } {
+  const counted = (s: Screen) => s.kind !== "part";
+  const pending = (["AI.1", "AI.2"] as const).filter((id) => {
+    const at = screens.findIndex((s) => s.kind === "item" && s.item.id === id);
+    const followed = screens.some(
+      (s) =>
+        (s.kind === "item" && s.item.id === `${id}.M`) || (s.kind === "note" && s.source === id)
+    );
+    return at >= pos && !followed;
+  }).length;
+  return {
+    done: screens.slice(0, pos).filter(counted).length,
+    total: screens.filter(counted).length + pending,
+  };
+}
+
 /** Mira's two sentences: the warm one, then her question (the beta shows them apart). */
 export function splitMira(text: string): { empathy: string; ask: string } {
   const m = /^([\s\S]*[.!])\s+([^.!?]*\?)$/.exec(text.trim());
@@ -115,7 +140,7 @@ function asQuestion(item: Item, a: Answers): SurveyQuestion {
     qId: item.id,
     cId: 0,
     chapter: PART_LABEL[item.part],
-    question: source ? splitMira(asked).ask : (item.text ?? ""),
+    question: source ? splitMira(asked).ask : (textOf(item, a) ?? ""),
     answerType: ANSWER_TYPE[item.type],
     options: [],
     required: item.required,
@@ -239,9 +264,7 @@ export default function LibidoBlueprintSurvey({
   const footRef = useRef<HTMLDivElement>(null);
   const screens = useMemo(() => screensFor(items, answers, notes), [items, answers, notes]);
   const screen = screens[pos];
-  // The count is the questions this person will see, worked out from their answers (Flow).
-  const total = screens.filter((s) => s.kind === "item").length;
-  const done = screens.slice(0, pos).filter((s) => s.kind === "item").length;
+  const { done, total } = progressOf(screens, pos);
   const minutes = Math.max(1, Math.round(((total - done) * SECONDS_PER_SCREEN) / 60));
 
   // Placed as the main survey places its card: from 640px the card sits a little above the middle
@@ -381,6 +404,8 @@ export default function LibidoBlueprintSurvey({
     const next = { ...answers };
     if (value === undefined) delete next[item.id];
     else next[item.id] = value;
+    // L17: END.7's question named the earlier END.6 choice.
+    if (item.id === "END.6" && value !== answers["END.6"]) delete next["END.7"];
     const asked = FOLLOW_UP_QUESTION[item.id];
     if (asked && value !== answers[item.id]) {
       delete next[asked];
@@ -425,12 +450,14 @@ export default function LibidoBlueprintSurvey({
         dataConsent={
           <>
             I agree that Applied Psychometrics processes my answers, including answers about my sex
-            life, to create my report. I can withdraw my consent at any time.{" "}
+            life and my mood, worry and stress, to create my report. I can withdraw my consent at
+            any time.{" "}
             <ConsentLink href="/privacy-policy" nowrap>
               Privacy Policy
             </ConsentLink>
           </>
         }
+        note="Without anything that identifies you, your answers may also be used for research and published statistics."
         onView={() => track("libido_blueprint_consent_view")}
         onAgree={() => {
           setConsentAt(new Date().toISOString());
@@ -707,8 +734,8 @@ function Question({
       <QuestionHeading question={question} />
 
       {item.type === "single" && (
-        <div className="flex flex-col gap-3" role="radiogroup" aria-label={item.text}>
-          {item.options!.map((o) => (
+        <div className="flex flex-col gap-3" role="radiogroup" aria-label={question.question}>
+          {optionsFor(item, answers).map((o) => (
             <ChoiceCard
               key={String(o.value)}
               label={sentence(o.label ?? String(o.value))}
@@ -721,15 +748,15 @@ function Question({
       )}
 
       {item.type === "multi" && (
-        <div className="flex flex-col gap-3" role="group" aria-label={item.text}>
-          {item.options!.map((o) => (
+        <div className="flex flex-col gap-3" role="group" aria-label={question.question}>
+          {optionsFor(item, answers).map((o) => (
             <ChoiceCard
               key={String(o.value)}
               multi
               label={sentence(o.label ?? String(o.value))}
               selected={picked.includes(String(o.value))}
               onClick={() => {
-                const next = toggleC6(picked, String(o.value));
+                const next = toggleNone(picked, String(o.value));
                 onAnswer(next.length ? next : undefined);
               }}
             />

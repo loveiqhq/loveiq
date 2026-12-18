@@ -1,6 +1,6 @@
 /**
  * The Libido Blueprint survey: every question in order, who sees it, the rules that decide and the
- * lines each screen shows (Sanjin's "Survey Spec · Final", version 1.4 of 16 Dec 2026: sheets
+ * lines each screen shows (Sanjin's "Survey Spec · Final", version 1.5 of 17 Dec 2026: sheets
  * Desire_Blueprint_V1, Flow and Logic).
  *
  * The SESII-W/M and SDI-2 are licensed and their wording is confidential, and this repo is public.
@@ -9,7 +9,16 @@
  */
 
 export type Part =
-  "intake" | "sesii" | "sdi2" | "ai1" | "desire" | "body" | "lately" | "relationship" | "ai2";
+  | "intake"
+  | "sesii"
+  | "sdi2"
+  | "ai1"
+  | "desire"
+  | "body"
+  | "lately"
+  | "relationship"
+  | "ai2"
+  | "closing";
 export type ShownTo =
   | "everyone"
   | "in_relationship"
@@ -18,7 +27,9 @@ export type ShownTo =
   | "gap"
   /** Mira's follow-up: only once she has asked it (L16), so never after a skipped AI question. */
   | "ai1_followup"
-  | "ai2_followup";
+  | "ai2_followup"
+  /** END.7: unless END.6 is "Nothing, I’m just curious" (L17). */
+  | "wants_change";
 export type Value = number | string;
 export type Answers = Partial<Record<string, Value | readonly string[]>>;
 
@@ -26,6 +37,10 @@ export interface Option {
   value: Value;
   /** Absent for licensed items: the label comes with their wording. */
   label?: string;
+  /** Only these people see the option (L18: END.6's partner option). */
+  shownTo?: ShownTo;
+  /** What men (INT.G = man) see instead (L18). */
+  labelMen?: string;
 }
 
 export interface Item {
@@ -62,7 +77,7 @@ export interface Item {
 
 /**
  * "Why we ask this", one line per section, so it never gives away what one question measures. The
- * questions about you have none (Survey Spec v1.4, Read me).
+ * questions about you and the closing questions have none (Survey Spec v1.5, Read me).
  */
 export const WHY: Readonly<Record<Part, string | null>> = {
   intake: null,
@@ -78,6 +93,7 @@ export const WHY: Readonly<Record<Part, string | null>> = {
   relationship:
     "Your answers here go into Where your desire goes, your reasons and What you can stop worrying about.",
   ai2: "Not scored and not in your report. It helps us understand what brings people here and what they hope for.",
+  closing: null,
 };
 
 const TAP = "Tap a dot to answer.";
@@ -709,6 +725,87 @@ export const ITEMS: readonly Item[] = [
     required: false,
     shownTo: "ai2_followup",
   },
+  // The four closing questions (17 Dec 2026), not scored. END.2, END.4 and END.5 are gone.
+  {
+    id: "END.6",
+    part: "closing",
+    text: "What would you most like to change right now?",
+    type: "single",
+    options: [
+      { value: "more_desire", label: "Feel more desire", labelMen: "Have more sex drive" },
+      { value: "less_pressure", label: "Feel less pressure around sex" },
+      {
+        value: "match_partner",
+        label: "Want sex about as much as my partner does",
+        shownTo: "has_partner",
+      },
+      { value: "understand", label: "Understand my desire better" },
+      { value: "body", label: "Feel better in my body during sex" },
+      { value: "nothing", label: "Nothing, I’m just curious" },
+    ],
+    guide: "Choose the one that matters most to you.",
+    format: ONE,
+    required: true,
+    shownTo: "everyone",
+  },
+  {
+    id: "END.7",
+    part: "closing",
+    // textOf names the change chosen in END.6, which comes first and is required: this is a fallback.
+    text: "How important is this change to you?",
+    type: "scale",
+    scale: {
+      min: 1,
+      max: 7,
+      minLabel: "Not at all important",
+      maxLabel: "Extremely important",
+      uniform: true,
+    },
+    guide: "Think about the next few months.",
+    format: TAP,
+    required: true,
+    shownTo: "wants_change",
+  },
+  {
+    id: "END.1",
+    part: "closing",
+    text: "If you could get help with what you want to work on, which would you choose?",
+    type: "multi",
+    options: [
+      { value: "guide", label: "A short guide (read at your own pace, with steps to improve)" },
+      {
+        value: "program_4w",
+        label: "A 4-week program (guided weekly exercises, alone or with a partner)",
+      },
+      {
+        value: "ai_coach",
+        label: "An AI coach (talk it through any time and get tips that fit you)",
+      },
+      {
+        value: "expert_session",
+        label: "A session with an expert (one hour, one-to-one, with a sex therapist or coach)",
+      },
+      {
+        value: "small_group",
+        label: "A small group (four live sessions with a few others and a facilitator)",
+      },
+      { value: "none", label: "None of these" },
+    ],
+    format: "Select all that apply.",
+    required: true,
+    shownTo: "everyone",
+  },
+  {
+    id: "END.3",
+    part: "closing",
+    text: "How much did you enjoy taking this survey?",
+    type: "scale",
+    scale: { min: 1, max: 7, minLabel: "Not at all", maxLabel: "Extremely", uniform: true },
+    guide: "Go with your overall feeling, not just the last few questions.",
+    format: TAP,
+    required: true,
+    shownTo: "everyone",
+  },
 ];
 
 export const ITEM = new Map(ITEMS.map((i) => [i.id, i]));
@@ -736,9 +833,9 @@ const asked = (a: Answers, key: string): boolean =>
 /** L1: under 18 ends the survey and nothing is stored. */
 export const isAdult = (a: Answers): boolean => typeof a["INT.A"] === "number" && a["INT.A"] >= 18;
 
-/** L2 to L6: whether an item is shown, given the answers so far. */
-export function isShown(item: Item, a: Answers): boolean {
-  switch (item.shownTo) {
+/** Whether these answers put a person in a "Shown to" group (L2 to L6, L16 to L18). */
+function audience(to: ShownTo, a: Answers): boolean {
+  switch (to) {
     case "everyone":
       return true;
     case "in_relationship":
@@ -753,7 +850,39 @@ export function isShown(item: Item, a: Answers): boolean {
       return asked(a, "AI.1") && asked(a, "AI.1.M_question");
     case "ai2_followup":
       return asked(a, "AI.2") && asked(a, "AI.2.M_question");
+    case "wants_change":
+      return a["END.6"] !== "nothing";
   }
+}
+
+/** Whether an item is shown, given the answers so far. */
+export const isShown = (item: Item, a: Answers): boolean => audience(item.shownTo, a);
+
+/** The options this person sees, in the words for them (L18). */
+export function optionsFor(item: Item, a: Answers): Option[] {
+  const man = a["INT.G"] === "man";
+  return (item.options ?? [])
+    .filter((o) => !o.shownTo || audience(o.shownTo, a))
+    .map((o) => (man && o.labelMen ? { ...o, label: o.labelMen } : o));
+}
+
+/** END.7 names the END.6 choice (L17). */
+const CHANGE: ReadonlyMap<unknown, string> = new Map([
+  ["more_desire", "feel more desire"],
+  ["less_pressure", "feel less pressure around sex"],
+  ["match_partner", "want sex about as much as your partner does"],
+  ["understand", "understand your desire better"],
+  ["body", "feel better in your body during sex"],
+]);
+
+/** The question as this person reads it: END.7 names the change chosen in END.6 (L17). */
+export function textOf(item: Item, a: Answers): string | undefined {
+  if (item.id !== "END.7") return item.text;
+  const change =
+    a["END.6"] === "more_desire" && a["INT.G"] === "man"
+      ? "have more sex drive"
+      : CHANGE.get(a["END.6"]);
+  return change ? `How important is it to you to ${change}?` : item.text;
 }
 
 /**
@@ -770,7 +899,13 @@ export function pruneHidden(a: Answers): Answers {
           return source !== undefined && asked(cur, source);
         }
         const item = ITEM.get(id);
-        return !item || isShown(item, cur);
+        if (!item) return true;
+        // An option that is no longer offered goes too (L18: END.6's partner option).
+        const v = cur[id];
+        return (
+          isShown(item, cur) &&
+          !item.options?.some((o) => o.value === v && o.shownTo && !audience(o.shownTo, cur))
+        );
       })
     );
     if (Object.keys(next).length === Object.keys(cur).length) return next;
@@ -778,13 +913,13 @@ export function pruneHidden(a: Answers): Answers {
   }
 }
 
-/** L7: "none" clears every other C6 option, and any other option clears "none". */
-export function toggleC6(current: readonly string[], code: string): string[] {
+/** L7 (C6) and END.1: "none" clears every other option, and any other option clears "none". */
+export function toggleNone(current: readonly string[], code: string): string[] {
   if (current.includes(code)) return current.filter((c) => c !== code);
   return code === "none" ? ["none"] : [...current.filter((c) => c !== "none"), code];
 }
 
-function isValid(item: Item, v: Answers[string]): boolean {
+function isValid(item: Item, v: Answers[string], a: Answers): boolean {
   if (v === undefined) return false;
   if (item.type === "text")
     return typeof v === "string" && v.trim() !== "" && v.length <= (item.maxLength ?? TEXT_MAX);
@@ -794,7 +929,7 @@ function isValid(item: Item, v: Answers[string]): boolean {
     return (
       Number.isInteger(v) && (v as number) >= item.scale!.min && (v as number) <= item.scale!.max
     );
-  const allowed = new Set(item.options!.map((o) => o.value));
+  const allowed = new Set(optionsFor(item, a).map((o) => o.value));
   if (item.type === "multi") return Array.isArray(v) && v.every((c) => allowed.has(c));
   return allowed.has(v as Value);
 }
@@ -802,7 +937,7 @@ function isValid(item: Item, v: Answers[string]): boolean {
 /** L12: shown, required items without a valid answer. Shown, optional items with an invalid one count too. */
 export function invalidAnswers(a: Answers): string[] {
   return ITEMS.filter(
-    (i) => isShown(i, a) && (i.required || a[i.id] !== undefined) && !isValid(i, a[i.id])
+    (i) => isShown(i, a) && (i.required || a[i.id] !== undefined) && !isValid(i, a[i.id], a)
   ).map((i) => i.id);
 }
 

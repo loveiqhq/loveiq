@@ -104,8 +104,8 @@ describe("POST /api/libido-blueprint", () => {
     expect(row.answers).not.toHaveProperty("INT.P");
     expect(row.result.acc.percentile).toBe(88);
     expect(row).toMatchObject({
-      spec_version: "1.4",
-      consent_version: "libido-consent-2026-12-16",
+      spec_version: "1.5",
+      consent_version: "libido-consent-2026-12-17",
       consent_at: at,
     });
     // The AI answer, Mira's question and the answer to it are kept together (L16, Data sheet).

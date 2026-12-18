@@ -73,4 +73,9 @@ export const MIA: Answers = {
   R4: "rarely",
   R5: "sometimes",
   R6: "a_little",
+  // The closing questions are not on the sheet (not scored); answered so the survey is complete.
+  "END.6": "less_pressure",
+  "END.7": 5,
+  "END.1": ["guide"],
+  "END.3": 6,
 };

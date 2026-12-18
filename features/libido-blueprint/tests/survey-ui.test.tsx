@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Item } from "@features/libido-blueprint/logic/items";
+import { ITEMS as SURVEY, type Item } from "@features/libido-blueprint/logic/items";
 import LibidoBlueprintSurvey from "@features/libido-blueprint/ui/LibidoBlueprintSurvey";
 
 vi.mock("@features/analytics/client", () => ({ track: vi.fn() }));
@@ -92,8 +92,16 @@ async function start(user: ReturnType<typeof userEvent.setup>) {
     />
   );
   await user.click(screen.getByRole("button", { name: /start/i }));
-  // The consent screen: two ticks, then "I agree" (Survey Spec v1.4, Flow step 1).
-  expect(screen.getByText(/Applied Psychometrics processes my answers/)).toBeInTheDocument();
+  // The consent screen: two ticks, then "I agree", and the research line under the ticks
+  // (Survey Spec v1.5, Flow step 1).
+  expect(
+    screen.getByText(/including answers about my sex life and my mood, worry and stress/)
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Without anything that identifies you, your answers may also be used for research and published statistics."
+    )
+  ).toBeInTheDocument();
   const agree = screen.getByRole("button", { name: "I agree" });
   expect(agree).toBeDisabled();
   for (const box of screen.getAllByRole("checkbox")) await user.click(box);
@@ -187,6 +195,83 @@ describe("Libido Blueprint screens", () => {
     });
     await user.click(screen.getByRole("button", { name: "Skip this question" }));
     expect(screen.getByText("Why we ask this")).toBeInTheDocument();
+  });
+
+  it("the closing questions: the partner option, men's words, END.7 naming the change and its skip", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetchMock);
+    const items = SURVEY.filter(
+      (i) => ["INT.G", "INT.S", "INT.P"].includes(i.id) || i.part === "closing"
+    );
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={items} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    await user.click(await screen.findByRole("radio", { name: "Man" }, { timeout: 2000 }));
+    await user.click(next());
+    await user.click(screen.getByRole("radio", { name: "No" }));
+    await user.click(next());
+    await user.click(screen.getByRole("radio", { name: "No" }));
+    await user.click(next());
+
+    // END.6, without a partner and as a man (L18). Seven screens: three about you, four closing.
+    expect(screen.getByRole("region", { name: "Question 4 of 7" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: "Want sex about as much as my partner does" })
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Have more sex drive" }));
+    await user.click(next());
+    expect(
+      screen.getByRole("heading", { name: "How important is it to you to have more sex drive?" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "5 of 7" }));
+
+    // A new END.6 answer clears END.7, whose question named the old one (L17).
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    await user.click(screen.getByRole("radio", { name: "Feel less pressure around sex" }));
+    await user.click(next());
+    expect(
+      screen.getByRole("heading", {
+        name: "How important is it to you to feel less pressure around sex?",
+      })
+    ).toBeInTheDocument();
+    await user.click(next());
+    expect(screen.getByText("Answer this question to continue.")).toBeInTheDocument();
+
+    // "Nothing, I’m just curious" skips END.7, and the count drops by one.
+    await user.click(screen.getByRole("button", { name: "Previous" }));
+    await user.click(screen.getByRole("radio", { name: "Nothing, I’m just curious" }));
+    expect(screen.getByRole("region", { name: "Question 4 of 6" })).toBeInTheDocument();
+    await user.click(next());
+    await user.click(screen.getByRole("checkbox", { name: /^A short guide/ }));
+    await user.click(screen.getByRole("checkbox", { name: "None of these" }));
+    await user.click(next());
+    await user.click(screen.getByRole("button", { name: "6 of 7" }));
+    await user.click(next());
+
+    const sent = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body));
+    expect(sent.answers).toEqual({
+      "INT.G": "man",
+      "INT.S": "no",
+      "INT.P": "no",
+      "END.6": "nothing",
+      "END.1": ["none"],
+      "END.3": 6,
+    });
+  });
+
+  it("counts Mira's follow-up while its AI question is ahead, and drops it after a skip", async () => {
+    const user = userEvent.setup();
+    render(<LibidoBlueprintSurvey items={AI_ITEMS} intros={{ sesii: "", sdi2: "" }} />);
+    await user.click(screen.getByRole("button", { name: /start/i }));
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "I agree" }));
+    expect(
+      await screen.findByRole("region", { name: "Question 1 of 3" }, { timeout: 2000 })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Skip this question" }));
+    expect(screen.getByRole("region", { name: "Question 2 of 2" })).toBeInTheDocument();
   });
 
   it("ends at the age question for anyone under 18", async () => {

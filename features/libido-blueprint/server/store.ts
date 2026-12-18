@@ -11,14 +11,15 @@ import type { LibidoResult } from "../logic/score";
 export const libidoBlueprintEnabled = (): boolean =>
   process.env.LIBIDO_BLUEPRINT_ENABLED === "true";
 
-/** Sanjin's "Survey Spec · Final", version 1.4 (16 Dec 2026). */
-export const SPEC_VERSION = "1.4";
+/** Sanjin's "Survey Spec · Final", version 1.5 (17 Dec 2026). */
+export const SPEC_VERSION = "1.5";
 /**
  * The consent screen's wording, stored as `consent_version` with the time it was given (L14). Bump
- * when the words change: 16 Dec 2026, "Applied Psychometrics processes my answers, including
- * answers about my sex life, to create my report. I can withdraw my consent at any time."
+ * when the words change: 17 Dec 2026, "Applied Psychometrics processes my answers, including
+ * answers about my sex life and my mood, worry and stress, to create my report. I can withdraw my
+ * consent at any time.", and under the ticks the research line (Flow, step 1).
  */
-export const CONSENT_VERSION = "libido-consent-2026-12-16";
+export const CONSENT_VERSION = "libido-consent-2026-12-17";
 
 export interface LicensedText {
   text: string;
