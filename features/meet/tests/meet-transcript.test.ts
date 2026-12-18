@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTranscript } from "@features/meet/server/transcript";
+import { createTranscript, newWords } from "@features/meet/server/transcript";
 
 const snap = (blockId: string, speaker: string, text: string, at: number) => ({
   blockId,
@@ -164,5 +164,68 @@ describe("meet transcript: split sentences and old text in new blocks (15 Dec li
     t.push(snap("b1", "Eman", "We sold 29 reports.", 0));
     t.push(snap("b2", "Eman", "Most", 300));
     expect(t.tick(1000).map((u) => u.text)).toEqual(["We sold 29 reports."]);
+  });
+});
+
+describe("meet transcript: Meet's late fixes to words already said (19 Dec debug call)", () => {
+  it("does not count a late fix of the last word as new speech", () => {
+    expect(newWords("Thanks! It's good. How's your?", "Thanks! It's good. How's yours?")).toBe("");
+  });
+
+  it("still counts the words that come after the fix", () => {
+    expect(
+      newWords(
+        "Thanks! It's good. How's your?",
+        "Thanks! It's good. How's yours, Jarvis? How many reports?"
+      )
+    ).toBe("Jarvis? How many reports?");
+  });
+
+  it("answers once when Meet turns 'your?' into 'yours?' twenty seconds later", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Admin", "Thanks! It's good. How's your?", 0));
+    expect(t.tick(500).map((u) => u.text)).toEqual(["Thanks! It's good. How's your?"]);
+    t.push(snap("b1", "Admin", "Thanks! It's good. How's yours?", 20_000));
+    expect(t.tick(20_600)).toEqual([]);
+  });
+
+  it("answers once when Meet adds the end of a sentence it already showed, when they talk again", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Admin", "Thanks! It's good! How's", 0));
+    expect(t.tick(1000).map((u) => u.text)).toEqual(["Thanks! It's good! How's"]);
+    t.push(
+      snap("b1", "Admin", "Thanks! It's good! How's yours, Jarvis? How many reports?", 20_000)
+    );
+    expect(t.tick(20_600).map((u) => u.text)).toEqual(["How many reports?"]);
+  });
+
+  it("keeps the rest of a sentence said after a short pause", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Mark", "Jarvis, what was", 0));
+    expect(t.tick(1000).map((u) => u.text)).toEqual(["Jarvis, what was"]);
+    t.push(snap("b1", "Mark", "Jarvis, what was the revenue?", 2500));
+    expect(t.tick(3000).map((u) => u.text)).toEqual(["the revenue?"]);
+  });
+
+  it("keeps a new sentence after an unfinished one", () => {
+    const t = createTranscript({ settleMs: 900 });
+    t.push(snap("b1", "Mark", "We should update the pricing page", 0));
+    t.tick(1000);
+    t.push(snap("b1", "Mark", "We should update the pricing page Yes.", 20_000));
+    expect(t.tick(21_000).map((u) => u.text)).toEqual(["Yes."]);
+  });
+});
+
+describe("meet transcript: Meet moves its own question mark (19 Dec self-test)", () => {
+  it("answers 'last month' once when Meet first heard 'last?'", () => {
+    const t = createTranscript({ settleMs: 900, questionSettleMs: 450 });
+    t.push(snap("b1", "Admin", "How many reports did we sell last?", 0));
+    expect(t.tick(500).map((u) => u.text)).toEqual(["How many reports did we sell last?"]);
+    t.push(snap("b1", "Admin", "How many reports did we sell last month and?", 20_000));
+    expect(t.tick(20_600)).toEqual([]);
+    t.push(
+      snap("b1", "Admin", "How many reports did we sell last month and the month before?", 21_000)
+    );
+    expect(t.tick(21_600).map((u) => u.text)).toEqual(["the month before?"]);
   });
 });

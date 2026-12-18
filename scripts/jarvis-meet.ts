@@ -44,7 +44,8 @@ import { createClaudeSession } from "@features/meet/server/claude";
 import { openMeet, signedInAs, type CaptionBlock } from "@features/meet/server/meet-page";
 import {
   followUpPrompt,
-  FILLER,
+  FILLERS,
+  THINK_FILLERS,
   INTRO_CHAT,
   INTRO_SPOKEN,
   answerSystemPrompt,
@@ -64,7 +65,8 @@ const VOICE = "EXAVITQu4vr4xnSDxMaL";
 const MODES: Mode[] = ["quiet", "answer", "suggest", "correct"];
 /** Said often: made once at start, played from memory with no wait. */
 const CACHED = [
-  FILLER,
+  ...FILLERS,
+  ...THINK_FILLERS,
   "Yes?",
   "Sure, I'll put it in the chat.",
   "Hi!",
@@ -73,7 +75,6 @@ const CACHED = [
   "Give me a minute.",
   "Done.",
   "May I share my screen?",
-  "Let me look into that.",
 ];
 
 const secret = (name: string) => readFileSync(join(DIR, name), "utf8").trim();

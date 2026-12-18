@@ -30,6 +30,8 @@ interface Block {
   speaker: string;
   text: string;
   emitted: string;
+  /** When it was last said, to tell Meet's late endings from new speech. */
+  emittedAt: number;
   startedAt: number;
   changedAt: number;
   /** Opened with words its speaker had already said: those are not new. */
@@ -65,8 +67,46 @@ export function newWords(emitted: string, text: string): string {
   let k = 0;
   let spelled = "";
   while (k < now.length && now[k] && was.startsWith(spelled + now[k])) spelled += now[k++];
+  // the word Meet rewrote ("your?" became "yours?", 19 Dec) is the same word said again, not a new one
+  const rest = was.slice(spelled.length);
+  if (rest && k < now.length && close(rest, now[k]!)) k++;
   if (spelled.length >= Math.min(12, was.length)) return raw.slice(k).join(" ");
   return raw.join(" ");
+}
+
+/** One word written two ways: one is the start of the other, or they differ by a letter or two. */
+function close(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) return true;
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(
+        prev[j]! + 1,
+        row[j - 1]! + 1,
+        prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    prev = row;
+  }
+  return prev[b.length]! <= 2;
+}
+
+/** Meet often finishes a sentence it already showed only when its speaker talks again. */
+const LATE_MS = 6_000;
+
+/**
+ * The late end of a sentence already said ("How's" ... "yours?", 20 s later, 19 Dec debug call) is
+ * not new speech: lowercase words up to the end of that sentence, at most two, are dropped.
+ */
+function lateEnd(emitted: string, next: string, text: string): string {
+  const words = wordsOf(next);
+  // a sentence end that still stands means a new sentence; Meet also moves its own question
+  // marks ("last?" became "last month", 19 Dec), and then the sentence was not over
+  const ended = ENDS_SENTENCE.test(emitted) && text.startsWith(emitted);
+  if (ended || !words[0] || !/^\p{Ll}/u.test(words[0])) return next;
+  const end = words.slice(0, 2).findIndex((w) => ENDS_SENTENCE.test(w));
+  return end < 0 ? next : words.slice(end + 1).join(" ");
 }
 
 /** A new block that opens with this many words its speaker said in the last three minutes holds
@@ -115,7 +155,11 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
   /** What a block says that was not said before; one holding old text first unrolls words heard. */
   const fresh = (b: Block) => {
     const next = newWords(b.emitted, b.text);
-    if (!b.redrawn || !next) return next;
+    if (!b.redrawn)
+      return b.emitted && b.changedAt - b.emittedAt >= LATE_MS
+        ? lateEnd(b.emitted, next, b.text)
+        : next;
+    if (!next) return next;
     const head = tokens(b.emitted).map(norm);
     const tail = tokens(next);
     const k = heardPrefix(recentWords(b.speaker, b.changedAt, b), [...head, ...tail.map(norm)]);
@@ -156,6 +200,7 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
           speaker: s.speaker,
           text: s.text,
           emitted,
+          emittedAt: carried?.emittedAt ?? 0,
           startedAt: s.at,
           changedAt: s.at,
           redrawn,
@@ -192,7 +237,10 @@ export function createTranscript(opts: { settleMs: number; questionSettleMs?: nu
         )
           parts.unshift(p);
         const text = parts.map(fresh).filter(Boolean).join(" ");
-        for (const p of parts) p.emitted = p.text;
+        for (const p of parts) {
+          p.emitted = p.text;
+          p.emittedAt = now;
+        }
         if (text)
           out.push({
             speaker: b.speaker,
