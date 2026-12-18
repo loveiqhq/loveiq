@@ -3416,6 +3416,99 @@ describe("ReportPage", () => {
       }
     });
 
+    // Fatih, 18 Dec 2026: I1's "Open it for €0" (`?free=1`) opens a picker's page with “Are you
+    // sure?” up. The parameter leaves the address before the gate's Back catch copies it into an
+    // entry of its own, so no reload, Back or Forward opens the sheet again.
+    describe("from I1's “Open it for €0” (free=1)", () => {
+      const SHEET = "Are You Sure? €0.00 Means Free.";
+      const arrive = (query: string) => {
+        window.history.replaceState(null, "", `/report/rpt_abcdefghij0123456789?${query}`);
+        mockSearchParams.mockImplementation(() => new URLSearchParams(query));
+      };
+      let before = "";
+      beforeEach(() => {
+        before = `${window.location.pathname}${window.location.search}`;
+        Element.prototype.scrollIntoView = vi.fn();
+      });
+      afterEach(() => {
+        window.history.replaceState(null, "", before);
+        mockSearchParams.mockImplementation(() => new URLSearchParams("v2=1"));
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      });
+
+      it("opens a picker's page with the sheet up, and no history entry keeps free=1", () => {
+        arrive("from=email&utm_campaign=report_ready&free=1");
+        mockUseReportData.mockReturnValue({
+          ...gated(),
+          gate: { ...GATE, priceArm: "choose_199" },
+        });
+        const pushedAt: string[] = [];
+        const push = window.history.pushState.bind(window.history);
+        const spy = vi
+          .spyOn(window.history, "pushState")
+          .mockImplementation((state, unused, url) => {
+            pushedAt.push(
+              url == null
+                ? window.location.search
+                : new URL(String(url), window.location.href).search
+            );
+            push(state, unused, url);
+          });
+        try {
+          render(<ReportPage />);
+          expect(screen.getByRole("dialog", { name: SHEET })).toBeInTheDocument();
+          expect(window.location.search).toBe("?from=email&utm_campaign=report_ready");
+          expect(pushedAt.length, "the Back catch's entry").toBeGreaterThan(0);
+          expect(pushedAt.filter((search) => search.includes("free="))).toEqual([]);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+
+      it("opens nothing on the EUR 1.99 page, and drops free=1 all the same", () => {
+        arrive("from=email&free=1");
+        mockUseReportData.mockReturnValue(gated());
+        render(<ReportPage />);
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(window.location.search).toBe("?from=email");
+      });
+
+      it("drops free=1 from a report already open: there is no gate to open", () => {
+        arrive("from=email&free=1");
+        mockUseReportData.mockReturnValue(buildSuccessResponse());
+        render(<ReportPage />);
+        expect(screen.queryByRole("dialog", { name: SHEET })).toBeNull();
+        expect(window.location.search).toBe("?from=email");
+      });
+
+      // The reader came to open it for €0: no tour over the report before the gate, as for a
+      // newsletter email's chapter link. The gate comes at once.
+      it("starts no tour over the report before the gate: the gate comes at once", () => {
+        const tourFirst = (query: string) => {
+          window.localStorage.removeItem(guidedTourKey(55));
+          window.sessionStorage.removeItem(guidedTourKey(55));
+          arrive(query);
+          const response = buildSuccessResponse();
+          // Just finished, as when I1 goes out: no discount step yet, so the plans don't open by
+          // themselves (which would send the reader to the gate, tour or not).
+          Object.assign(response.data as Record<string, unknown>, {
+            viewMode: "owner",
+            submissionId: 55,
+            initialGate: GATE,
+            pricingQuotes: null,
+          });
+          const meetInitialGate = vi.fn();
+          mockUseReportData.mockReturnValue({ ...response, meetInitialGate });
+          const { unmount } = render(<ReportPage />);
+          unmount();
+          return meetInitialGate;
+        };
+        // Without the link the gate waits for the tour, which has not started yet.
+        expect(tourFirst("from=email&v4=1"), "no free=1: the tour first").not.toHaveBeenCalled();
+        expect(tourFirst("from=email&v4=1&free=1"), "free=1: no tour").toHaveBeenCalled();
+      });
+    });
+
     it("takes no Back catch while its exit page is up", () => {
       mockSearchParams.mockImplementation(() => new URLSearchParams("leave=pre"));
       mockUseReportData.mockReturnValue(gated());

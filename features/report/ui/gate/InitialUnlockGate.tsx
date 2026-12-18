@@ -52,7 +52,15 @@ export interface InitialUnlockGateProps {
   reportSessionId: string | null;
   /** `?preview=1`: nothing to buy, so its buttons open the report's preview after the EUR 1.99. */
   preview?: boolean;
+  /**
+   * I1's "Open it for €0" (`?free=1`, logic/choosePrice.ts, read by ReportPage): a picker's page
+   * opens with its "Are you sure?" sheet up. Read once, as the page opens.
+   */
+  openZeroSheet?: boolean;
 }
+
+/** What opened "Are you sure?": a button, by its place, or I1's link as the page opened. */
+type ZeroOpener = GateCtaPlace | "link";
 
 /**
  * The EUR 1.99 pre-unlock gate (Notion "RFD > Pre-Unlock", Figma Report-3.0 1604:2374, its
@@ -67,6 +75,7 @@ export default function InitialUnlockGate({
   reportToken,
   reportSessionId,
   preview = false,
+  openZeroSheet = false,
 }: InitialUnlockGateProps) {
   // The page takes the focus as it opens, unless something holds it: it may have just replaced
   // the report the guided tour ran over (tour first), whose bubble had it, and a screen reader
@@ -102,10 +111,10 @@ export default function InitialUnlockGate({
 
   // The "Are you sure?" sheet (GateZeroConfirm, Marcus's hotfix of 27 Nov): open from the button
   // that asked for the result with an own amount of EUR 0, which takes the focus back when it
-  // closes, or from the exit page's "Unlock for €0" (`exit_zero`), whose focus goes to the card's
-  // button.
-  const [zeroFrom, setZeroFrom] = useState<GateCtaPlace | null>(null);
-  const refocus = useRef<GateCtaPlace | null>(null);
+  // closes, or from the exit page's "Unlock for €0" (`exit_zero`) or I1's link (`link`), whose
+  // focus goes to the card's button.
+  const [zeroFrom, setZeroFrom] = useState<ZeroOpener | null>(null);
+  const refocus = useRef<ZeroOpener | null>(null);
   const closeZero = useCallback(() => {
     refocus.current = zeroFrom;
     setZeroFrom(null);
@@ -190,27 +199,39 @@ export default function InitialUnlockGate({
     window.addEventListener(GATE_PICK_PRICE_EVENT, onPick);
     return () => window.removeEventListener(GATE_PICK_PRICE_EVENT, onPick);
   }, [choosing, toPicker]);
-  // The exit page's "Unlock for €0" (GATE_ZERO_SHEET_EVENT): the sheet opens over the picker,
-  // brought into view under it so it is there as the sheet closes. The pick stays the reader's;
-  // shielded, as the sheet opens under the finger that pressed.
+  // The picker brought into view under a sheet about to open, so it is there as the sheet closes.
+  // Instantly, or the page glides (html { scroll-behavior: smooth }, on every engine) and the
+  // sheet's scroll lock pins it where the glide began, the picker out of view as the sheet
+  // closes. An inline `scroll-behavior: auto` outranks the stylesheet for the one call, as in
+  // shared/ui/restore-scroll.ts.
+  const pickerUnderSheet = useCallback(() => {
+    const html = document.documentElement;
+    const previous = html.style.scrollBehavior;
+    html.style.scrollBehavior = "auto";
+    pricingRef.current?.scrollIntoView({ block: "center", behavior: "instant" });
+    html.style.scrollBehavior = previous;
+  }, []);
+  // The exit page's "Unlock for €0" (GATE_ZERO_SHEET_EVENT): the sheet opens over the picker. The
+  // pick stays the reader's; shielded, as the sheet opens under the finger that pressed.
   useEffect(() => {
     if (!choosing) return;
     const onZero = () => {
-      // Instantly, or the page glides (html { scroll-behavior: smooth }, on every engine) and the
-      // sheet's scroll lock pins it where the glide began, the picker out of view as the sheet
-      // closes. An inline `scroll-behavior: auto` outranks the stylesheet for the one call, as in
-      // shared/ui/restore-scroll.ts.
-      const html = document.documentElement;
-      const previous = html.style.scrollBehavior;
-      html.style.scrollBehavior = "auto";
-      pricingRef.current?.scrollIntoView({ block: "center", behavior: "instant" });
-      html.style.scrollBehavior = previous;
+      pickerUnderSheet();
       shieldTaps();
       setZeroFrom("exit_zero");
     };
     window.addEventListener(GATE_ZERO_SHEET_EVENT, onZero);
     return () => window.removeEventListener(GATE_ZERO_SHEET_EVENT, onZero);
-  }, [choosing]);
+  }, [choosing, pickerUnderSheet]);
+  // I1's "Open it for €0" (`openZeroSheet`): the same sheet as the page opens, once. Nothing on
+  // the page was pressed, so nothing is counted, and no finger is there to shield.
+  const zeroOnArrival = useRef(openZeroSheet);
+  useEffect(() => {
+    if (!choosing || !zeroOnArrival.current) return;
+    zeroOnArrival.current = false;
+    pickerUnderSheet();
+    setZeroFrom("link");
+  }, [choosing, pickerUnderSheet]);
 
   // Both buttons: an own amount of EUR 0 asks "Are you sure?" first, and one that can't be
   // charged sends the reader to its field instead, named with why.

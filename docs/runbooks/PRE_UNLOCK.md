@@ -244,6 +244,13 @@ boards win.
   sheet leaves the focus on the card's button. Never on the EUR 1.99 page (switch off) or the
   full report's exit page. Code: `features/report/ui/gate/exit/PaygateExitPage.tsx` and
   `PreUnlockExit.tsx`; words: `exitContent.ts`.
+- **The report-ready email's "Open it for €0" (both halves, from 18 Dec 2026):** I1's button
+  links to the report with `?free=1` (`ZERO_SHEET_PARAM`, `features/report/logic/choosePrice.ts`),
+  and the gate opens with the same "Are you sure?" sheet up, over the picker brought into view.
+  The link takes nothing itself, and no press is counted: nothing on the page was pressed. No
+  tour starts before the gate for it, as for a newsletter chapter link. `ReportPage` drops
+  `free` from the address before the gate's Back catch copies it, so a reload, Back or Forward
+  opens nothing; on the EUR 1.99 page (switch off) it opens nothing either.
 - **The own amount (both halves):** drawn as a fourth price tile: its radio top right, a framed
   "€ 0.00" box (a caret blinks in it while it is empty and not picked, and holds still under
   reduced motion) and "Or set your own" under it, which is the radio's name. The field keeps its label, "Your
