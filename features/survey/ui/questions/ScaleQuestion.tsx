@@ -15,6 +15,8 @@ interface ScaleQuestionProps {
   uniform?: boolean;
   /** A label under every dot, in place of the two end labels (the Libido Blueprint's Part 1). */
   pointLabels?: readonly string[];
+  /** Mark's micro-rewards: locked while the statistics show. */
+  locked?: boolean;
 }
 
 /**
@@ -77,6 +79,7 @@ const ScaleQuestion: FC<ScaleQuestionProps> = ({
   max = 7,
   uniform = false,
   pointLabels,
+  locked = false,
 }) => {
   const points = max - min + 1;
   const rings = uniform ? Array<number>(points).fill(UNIFORM_RING_PX) : ringSizes(points, RING_PX);
@@ -118,8 +121,11 @@ const ScaleQuestion: FC<ScaleQuestionProps> = ({
                 type="button"
                 aria-label={pointLabels?.[i] ?? `${v} of ${max}`}
                 aria-pressed={isSelected}
+                aria-disabled={locked || undefined}
                 onClick={() => onChange(v)}
-                className="group relative z-10 flex h-12 flex-1 cursor-pointer items-center justify-center focus-visible:outline-none"
+                className={`group relative z-10 flex h-12 flex-1 items-center justify-center focus-visible:outline-none ${
+                  locked ? "cursor-default" : "cursor-pointer"
+                }`}
                 style={
                   { "--ring": `${ring}px`, "--ring-sm": `${phoneRings[i]}px` } as CSSProperties
                 }
@@ -128,7 +134,7 @@ const ScaleQuestion: FC<ScaleQuestionProps> = ({
                   className={`flex size-[var(--ring-sm)] items-center justify-center rounded-full border-2 bg-white transition-[border-color,box-shadow] duration-300 ease-out group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-[6px] group-focus-visible:outline-[#6b5b95] sm:size-[var(--ring)] ${
                     isLit
                       ? "border-[#6b5b95]"
-                      : "border-[rgba(22,16,33,0.16)] group-hover:border-[rgba(107,91,149,0.55)]"
+                      : `border-[rgba(22,16,33,0.16)] ${locked ? "" : "group-hover:border-[rgba(107,91,149,0.55)]"}`
                   } ${
                     isSelected
                       ? "shadow-[0_0_0_4px_rgba(107,91,149,0.35),0_0_26px_rgba(107,91,149,0.45)]"
