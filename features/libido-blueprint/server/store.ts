@@ -7,6 +7,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { supabaseFetch } from "@features/admin/server/supabase";
+import { DESIRE_SHEET_COPY_VERSION } from "@features/survey/surveySheetsCopy";
 
 import type { Answers } from "../logic/items";
 import type { EvidenceRow, RarityRow, ReportTexts, TextRow } from "../logic/report";
@@ -158,9 +159,15 @@ export interface Contact {
   email: string;
   name: string | null;
   optin: boolean;
+  /** The State of Desire box was ticked ("Email me a 5€ off code"). Nothing sends the code: Mark does. */
+  stateOfDesire?: boolean;
 }
 
-/** The details screen, kept apart from the answers. The email is stored trimmed and in lower case. */
+/**
+ * The details screen, kept apart from the answers. The email is stored trimmed and in lower case. A
+ * State of Desire tick is stamped with its time and the version of the box's words, which are the
+ * main survey's sheet's.
+ */
 export async function saveContact(responseId: string, c: Contact): Promise<void> {
   const res = await supabaseFetch("/rest/v1/libido_blueprint_contact", {
     method: "POST",
@@ -171,6 +178,10 @@ export async function saveContact(responseId: string, c: Contact): Promise<void>
       name: c.name?.trim() || null,
       newsletter_optin: c.optin,
       optin_terms_version: c.optin ? OPTIN_TERMS_VERSION : null,
+      ...(c.stateOfDesire && {
+        state_of_desire_opt_in_at: new Date().toISOString(),
+        state_of_desire_opt_in_version: DESIRE_SHEET_COPY_VERSION,
+      }),
     }),
   });
   if (!res.ok) throw new Error(`libido_blueprint_contact insert failed: ${res.status}`);

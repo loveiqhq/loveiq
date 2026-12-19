@@ -5,14 +5,14 @@
  * question in the spec's order with its show/skip rules, guide line, "Why we ask this" and "What the
  * answers mean", the two AI questions with Mira's one follow-up each, the short screens, the four
  * closing questions and the details screen, then the private report link. Answers stay in the
- * browser until the end; the server scores them.
+ * browser until the end, and stay on the device only once Pause is pressed (logic/draft.ts); the
+ * server scores them.
  *
  * The question screens wear the main survey's design, built from its own parts in features/survey:
- * the card, answer buttons, ring scale, progress and the Previous / Next footer (LoveIQ Sync,
- * 4 Dec 2026: keep the existing button design for the new survey for now). Still to come: the
- * details screen, with the report map before it.
+ * the card, answer buttons, ring scale, progress, Auto-advance and Pause, and the Previous / Next
+ * footer (LoveIQ Sync, 4 Dec 2026: keep the existing button design for the new survey for now).
  */
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { SurveyQuestion } from "@/data/survey-data";
 import { track } from "@features/analytics/client";
@@ -42,6 +42,7 @@ import {
   type Item,
   type Part,
 } from "../logic/items";
+import { DRAFT_KEY, openDraft, type Draft } from "../logic/draft";
 import LibidoDetails, {
   asContact,
   detailsIssues,
@@ -49,6 +50,7 @@ import LibidoDetails, {
   type DetailsValue,
 } from "./LibidoDetails";
 import {
+  DesireSheet,
   ExpertSheet,
   ReportMapSheet,
   ResearchSheet,
@@ -91,7 +93,7 @@ type Screen =
   | { kind: "note"; source: AiItem; text: string }
   /** The last screen: name, email and the newsletter switch (Flow step 10). */
   | { kind: "details" };
-type Stage = "intro" | "consent" | "survey" | "adults" | "sending" | "error";
+type Stage = "intro" | "consent" | "survey" | "paused" | "adults" | "sending" | "error";
 type OnAnswer = (value: Answers[string] | undefined, advance?: boolean) => void;
 type Notes = Partial<Record<AiItem, string>>;
 
@@ -115,6 +117,37 @@ function screensFor(items: readonly Item[], a: Answers, notes: Notes): Screen[] 
   }
   out.push({ kind: "details" });
   return out;
+}
+
+/** A screen's name in a draft. Mira's words never are one: a draft doesn't keep them. */
+const keyOf = (s: Screen): string =>
+  s.kind === "item" ? s.item.id : s.kind === "part" ? `part:${s.part}` : s.kind;
+
+/** The draft Pause kept on this device, or null. One that can't be used any more is removed. */
+function loadDraft(): Draft | null {
+  try {
+    const draft = openDraft(localStorage.getItem(DRAFT_KEY), Date.now());
+    if (!draft) localStorage.removeItem(DRAFT_KEY);
+    return draft;
+  } catch {
+    return null;
+  }
+}
+
+function saveDraft(draft: Draft) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Storage refused (private mode): the run goes on, only without a draft.
+  }
+}
+
+function dropDraft() {
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Storage refused: nothing was kept.
+  }
 }
 
 /**
@@ -219,6 +252,10 @@ async function askMira(
 const cta =
   "inline-flex h-[54px] items-center justify-center gap-3 self-start rounded-full bg-[#fe6839] px-8 text-[16px] font-bold uppercase tracking-[0.1em] text-white shadow-[0_15px_22px_rgba(254,104,57,0.2),0_6px_9px_rgba(254,104,57,0.2)] transition hover:-translate-y-[2px] hover:shadow-[0_18px_28px_rgba(254,104,57,0.28),0_8px_12px_rgba(254,104,57,0.24)] focus-visible-ring disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none sm:h-[60px] sm:gap-4 sm:px-9 sm:text-[18px]";
 
+/** A quiet button that reads as a link ("Skip this question", "Start over"). */
+const quiet =
+  "min-h-[44px] self-start font-sans text-[14px] font-semibold text-[#6b5b95] underline underline-offset-[3px] focus-visible-ring";
+
 const ArrowRight = () => (
   <svg
     aria-hidden
@@ -271,6 +308,12 @@ export default function LibidoBlueprintSurvey({
   const [asking, setAsking] = useState(false);
   const [sheet, setSheet] = useState<LibidoSheetId | null>(null);
   const seenSheets = useRef(new Set<LibidoSheetId>());
+  /** The State of Desire box was ticked (the sheet after C7): sent with the answers. */
+  const [stateOfDesire, setStateOfDesire] = useState(false);
+  /** Pause was pressed in this run, or it picked up a draft: the draft follows every move. */
+  const [keepDraft, setKeepDraft] = useState(false);
+  /** A draft found on this device as the page opened: the intro offers it. */
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [details, setDetails] = useState<DetailsValue>(EMPTY_DETAILS);
   /** The server refused the details (its email check is stricter): back on the details screen. */
   const [refused, setRefused] = useState(false);
@@ -330,6 +373,24 @@ export default function LibidoBlueprintSurvey({
     return () => window.removeEventListener("resize", onResize);
   }, [stage, pos, total]);
 
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- this device's storage, after mount
+    setDraft(loadDraft());
+  }, []);
+
+  // Once Pause was pressed, the draft keeps up: the answers, the screen (past Mira's words, which it
+  // doesn't keep), when consent was given and the State of Desire tick. Nothing else.
+  useEffect(() => {
+    if (!keepDraft || !consentAt || (stage !== "survey" && stage !== "paused")) return;
+    const at = screens.slice(pos).find((s) => s.kind !== "note");
+    saveDraft({
+      answers,
+      at: at ? keyOf(at) : "details",
+      consentAt,
+      ...(stateOfDesire && { stateOfDesire: true as const }),
+    });
+  }, [keepDraft, stage, screens, pos, answers, consentAt, stateOfDesire]);
+
   const stopTimer = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -341,7 +402,13 @@ export default function LibidoBlueprintSurvey({
       const res = await fetch("/api/libido-blueprint", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-csrf-token": getCsrfToken() },
-        body: JSON.stringify({ answers: a, consent: true, consentAt, contact: asContact(details) }),
+        body: JSON.stringify({
+          answers: a,
+          consent: true,
+          consentAt,
+          contact: asContact(details),
+          ...(stateOfDesire && { stateOfDesire: true }),
+        }),
       });
       if (res.status === 400) {
         setRefused(true);
@@ -351,6 +418,7 @@ export default function LibidoBlueprintSurvey({
       }
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as { reportUrl: string };
+      dropDraft();
       track("libido_blueprint_finish");
       window.location.assign(body.reportUrl);
     } catch {
@@ -386,6 +454,10 @@ export default function LibidoBlueprintSurvey({
         setAnswers({});
         setNotes({});
         setPos(0);
+        // Under 18 keeps nothing (L1), on this device either.
+        dropDraft();
+        setKeepDraft(false);
+        setStateOfDesire(false);
         setStage("adults");
         return;
       }
@@ -467,9 +539,61 @@ export default function LibidoBlueprintSurvey({
     void goNext(pruned);
   }
 
-  function closeSheet(id: LibidoSheetId, via: string) {
+  /** A sheet closed; the State of Desire sheet says whether its box was ticked, however it closed. */
+  function closeSheet(id: LibidoSheetId, via: string, ticked?: boolean) {
     setSheet(null);
-    track("libido_blueprint_sheet", { sheet: id, action: "close", via });
+    if (ticked !== undefined) setStateOfDesire(ticked);
+    track("libido_blueprint_sheet", {
+      sheet: id,
+      action: "close",
+      via,
+      ...(ticked !== undefined && { ticked }),
+    });
+  }
+
+  /** Pause: the draft is kept on this device from now on, and the survey waits. */
+  function pause() {
+    stopTimer();
+    setBlocked(false);
+    setKeepDraft(true);
+    setStage("paused");
+    track("libido_blueprint_pause", { item: screen ? keyOf(screen) : null, done, total });
+  }
+
+  function resume() {
+    setStage("survey");
+    track("libido_blueprint_resume", { via: "pause" });
+  }
+
+  /** "Continue" on a draft kept on this device: its answers, consent, tick and screen. */
+  function pickUp(d: Draft) {
+    const restored = screensFor(items, d.answers, {});
+    const at = Math.max(
+      0,
+      restored.findIndex((s) => keyOf(s) === d.at)
+    );
+    // The short screens before it were seen: they don't open again.
+    for (const s of restored.slice(0, at)) {
+      const seen = s.kind === "item" ? SHEET_AFTER[s.item.id] : undefined;
+      if (seen) seenSheets.current.add(seen);
+    }
+    setAnswers(d.answers);
+    setConsentAt(d.consentAt);
+    setStateOfDesire(d.stateOfDesire === true);
+    setPos(at);
+    setKeepDraft(true);
+    setDraft(null);
+    setStage("survey");
+    track("libido_blueprint_resume", { via: "draft", item: d.at });
+  }
+
+  /** "Start over" on a kept draft: it goes, and a new run begins at the consent screen. */
+  function startOver() {
+    dropDraft();
+    setDraft(null);
+    setStage("consent");
+    window.scrollTo(0, 0);
+    track("libido_blueprint_start_over");
   }
 
   if (stage === "consent")
@@ -532,7 +656,11 @@ export default function LibidoBlueprintSurvey({
               {item ? `Question ${done + 1} of ${total}: ${spoken}` : label}
             </p>
             <div className="px-[18.4px] pt-3 sm:px-[35px] sm:pt-[22px]">
-              <SurveyControls autoAdvance={autoAdvance} onToggleAutoAdvance={toggleAutoAdvance} />
+              <SurveyControls
+                onPause={pause}
+                autoAdvance={autoAdvance}
+                onToggleAutoAdvance={toggleAutoAdvance}
+              />
             </div>
             <div
               key={pos}
@@ -641,6 +769,11 @@ export default function LibidoBlueprintSurvey({
         </div>
         <ResearchSheet open={sheet === "research"} onClose={(via) => closeSheet("research", via)} />
         <ExpertSheet open={sheet === "expert"} onClose={(via) => closeSheet("expert", via)} />
+        <DesireSheet
+          open={sheet === "desire"}
+          onKeepGoing={(extra) => closeSheet("desire", "keep_going", extra?.ticked === true)}
+          onDismiss={(via, extra) => closeSheet("desire", via, extra?.ticked === true)}
+        />
         <ReportMapSheet
           open={sheet === "reportmap"}
           onClose={(via) => closeSheet("reportmap", via)}
@@ -670,20 +803,57 @@ export default function LibidoBlueprintSurvey({
               <li>About 10 minutes</li>
               <li>For adults 18 and over</li>
             </ul>
-            <button
-              type="button"
-              className={cta}
-              onClick={() => {
-                setStage("consent");
-                window.scrollTo(0, 0);
-              }}
-            >
-              Start
-              <ArrowRight />
-            </button>
+            {draft ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-[15px] font-semibold text-ap-ink">
+                  Your answers so far are kept on this device.
+                </p>
+                <button type="button" className={cta} onClick={() => pickUp(draft)}>
+                  Continue
+                  <ArrowRight />
+                </button>
+                <button type="button" className={quiet} onClick={startOver}>
+                  Start over
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={cta}
+                onClick={() => {
+                  setStage("consent");
+                  window.scrollTo(0, 0);
+                }}
+              >
+                Start
+                <ArrowRight />
+              </button>
+            )}
             <p className="text-[13px] text-ap-muted">
               This test screens and describes. It’s not a diagnosis.
             </p>
+          </section>
+        )}
+
+        {stage === "paused" && (
+          <section aria-labelledby="lb-paused" className="flex flex-col gap-5">
+            <h1 id="lb-paused" className="font-serif text-[30px] text-ap-ink">
+              Paused
+            </h1>
+            <p id="lb-paused-kept" className="text-[17px]">
+              Your answers so far are kept on this device for up to 7 days.
+            </p>
+            {/* Focus on Resume: the Pause button that had it is gone. */}
+            <button
+              type="button"
+              className={cta}
+              onClick={resume}
+              aria-describedby="lb-paused-kept"
+              autoFocus
+            >
+              Resume
+              <ArrowRight />
+            </button>
           </section>
         )}
 
@@ -763,11 +933,7 @@ function Question({
           onAnswer={onAnswer}
           max={item.maxLength}
         />
-        <button
-          type="button"
-          onClick={onSkip}
-          className="min-h-[44px] self-start font-sans text-[14px] font-semibold text-[#6b5b95] underline underline-offset-[3px] focus-visible-ring"
-        >
+        <button type="button" onClick={onSkip} className={quiet}>
           Skip this question
         </button>
       </div>
