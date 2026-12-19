@@ -81,6 +81,8 @@ const ALLOWED_KEYS = new Set([
   "survey_2",
   // The test of Survey 2.0's last questions: changes what every new survey taker is asked last.
   "survey_2_details",
+  // The six micro-rewards: change what half of every new survey taker sees, and when.
+  "survey_2_micro_rewards",
   // The body confidence guide's paywall: when on, the guide closes to readers who haven't bought it.
   "guide_paywall",
   // The guide's specialist lead form in production: it asks readers for their email.
