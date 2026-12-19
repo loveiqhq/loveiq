@@ -383,6 +383,35 @@ describe("POST /api/novutalent/jd", () => {
     expect((await upload(pdf)).status).toBe(502);
   });
 
+  it("keeps email addresses and phone numbers in the file out of what Claude reads", async () => {
+    const res = await upload(
+      await pdfWith([
+        JD_TEXT,
+        "Questions? Jane Doe, jane.doe@acme.example, +49 (0)30 1234 5678.",
+        "Apply by 2027-01-15 at careers@acme.example.",
+      ])
+    );
+    expect(res.status).toBe(200);
+    const content: string = sentToClaude().messages[0].content;
+    for (const kept of ["jane.doe@acme.example", "careers@acme.example", "1234 5678"]) {
+      expect(content).not.toContain(kept);
+    }
+    expect(content).toContain("Must ship React");
+    expect(content).toContain("Apply by 2027-01-15");
+  });
+
+  it("answers 502 and calls no model once everyone's daily ceiling is spent", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockImplementation(async (_key, { bucket }) => ({
+      allowed: bucket !== "novutalent-ai-day",
+      remaining: 0,
+      resetAt: new Date(),
+    }));
+    const res = await upload(await pdfWith([JD_TEXT]));
+    expect(res.status).toBe(502);
+    expect(res.headers.get("access-control-allow-origin")).toBe(SITE);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("checks Claude's answer with Zod: only the form's choices, no extra fields", async () => {
     const pdf = await pdfWith([JD_TEXT]);
     for (const bad of [

@@ -190,7 +190,13 @@ export async function POST(request: Request) {
   const ai = aiEnabled();
   const [flags, pdf] = ai
     ? await Promise.all([
-        briefFlags(brief.answers),
+        briefFlags(brief.answers, [
+          brief.name,
+          brief.email,
+          brief.phone,
+          brief.website,
+          brief.company,
+        ]),
         profileBriefPdf(brief).catch((err: unknown) => {
           logger.error({ err }, "novutalent brief: the profile brief PDF failed, sent without it");
           return null;

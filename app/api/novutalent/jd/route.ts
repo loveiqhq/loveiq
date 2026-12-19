@@ -9,7 +9,7 @@
  *   - IP rate-limited at 5 a minute.
  *   - One file, as multipart (a simple request: no preflight), at most 5 MB, refused by its
  *     declared length before it is read. Told apart by its first bytes, not its name: a PDF
- *     (unpdf, at most 20 pages) or a .docx (mammoth). Anything else is unreadable (422).
+ *     (unpdf, at most 30 pages) or a .docx (mammoth). Anything else is unreadable (422).
  *   - Claude reads at most the first 40,000 characters, and its answer is checked with Zod
  *     (features/novutalent/server/ai.ts) before the page sees it.
  *
