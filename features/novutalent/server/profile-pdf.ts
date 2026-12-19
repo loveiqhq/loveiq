@@ -134,8 +134,9 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
   const SM: Style = { f: fonts.reg, size: 7.5, lead: 10.5, c: GREY };
 
   // ---- the answers, worded as the design words them ----
-  const roles = a("Roles")
-    .split(", ")
+  // Each choice once, so "Other" turns into its answer once: 571 "Other"s copied a 4,000-character
+  // answer 571 times and held the server for seconds.
+  const roles = [...new Set(a("Roles").split(", "))]
     .map((r) => (r === "Other" ? a("Other role") : r))
     .filter(Boolean);
   const yearsTo = a("Years of experience, to") || a("to");
@@ -185,8 +186,7 @@ export async function profileBriefPdf(b: ProfileBrief): Promise<Uint8Array> {
     })
     .filter(Boolean)
     .join(" · ");
-  const fields = a("Fields of study")
-    .split(", ")
+  const fields = [...new Set(a("Fields of study").split(", "))]
     .map((f) => (f === "Other" ? a("Other field of study") : f))
     .filter(Boolean)
     .join(", ");

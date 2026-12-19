@@ -383,6 +383,53 @@ describe("POST /api/novutalent/jd", () => {
     expect((await upload(pdf)).status).toBe(502);
   });
 
+  it("keeps email addresses and phone numbers in the file out of what Claude reads", async () => {
+    const res = await upload(
+      await pdfWith([
+        JD_TEXT,
+        "Questions? Jane Doe, jane.doe@acme.example, +49 (0)30 1234 5678.",
+        "Apply by 2027-01-15 at careers@acme.example.",
+      ])
+    );
+    expect(res.status).toBe(200);
+    const content: string = sentToClaude().messages[0].content;
+    for (const kept of ["jane.doe@acme.example", "careers@acme.example", "1234 5678"]) {
+      expect(content).not.toContain(kept);
+    }
+    expect(content).toContain("Must ship React");
+    expect(content).toContain("Apply by 2027-01-15");
+  });
+
+  it("answers 502 and calls no model once everyone's daily ceiling is spent", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockImplementation(async (_key, { bucket }) => ({
+      allowed: bucket !== "novutalent-ai-day",
+      remaining: 0,
+      resetAt: new Date(),
+    }));
+    const res = await upload(await pdfWith([JD_TEXT]));
+    expect(res.status).toBe(502);
+    expect(res.headers.get("access-control-allow-origin")).toBe(SITE);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("caps one visitor at 20 model calls a day, before they can spend everyone's", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockImplementation(async (_key, { bucket }) => ({
+      allowed: bucket !== "novutalent-ai-ip-day",
+      remaining: 0,
+      resetAt: new Date(),
+    }));
+    const res = await upload(await pdfWith([JD_TEXT]));
+    expect(res.status).toBe(502);
+    expect(ratelimit.checkRateLimit).toHaveBeenCalledWith("127.0.0.1", {
+      bucket: "novutalent-ai-ip-day",
+      limit: 20,
+      windowMs: 86_400_000,
+    });
+    const buckets = vi.mocked(ratelimit.checkRateLimit).mock.calls.map(([, c]) => c.bucket);
+    expect(buckets).not.toContain("novutalent-ai-day");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("checks Claude's answer with Zod: only the form's choices, no extra fields", async () => {
     const pdf = await pdfWith([JD_TEXT]);
     for (const bad of [
@@ -574,6 +621,72 @@ describe("POST /api/novutalent/jd", () => {
       { kind: "pdf", stopped: "memory" },
       "novutalent jd: stopped reading a file"
     );
+  });
+
+  it("refuses a .docx with more parts than any Word file has", () => {
+    const parts = (n: number) =>
+      zipOf(
+        Array.from({ length: n }, (_, i) => ({
+          name: `word/p${i}.xml`,
+          data: Buffer.from("<a/>"),
+          deflate: true,
+        }))
+      );
+    expect(unpackDocx(parts(1_000))).not.toBeNull();
+    // Each part is a zlib call that keeps its own output buffer: 65,534 of them held 1.4 GB.
+    expect(unpackDocx(parts(1_001))).toBeNull();
+  });
+
+  it("stops at the end record's count: no inflating the directory's extra entries first", () => {
+    const parts = Array.from({ length: 1_500 }, (_, i) => ({
+      name: `word/p${i}.xml`,
+      data: Buffer.from("<a/>"),
+      deflate: true,
+    }));
+    const zip = Buffer.from(zipOf(parts));
+    zip.writeUInt16LE(1, zip.length - 22 + 8); // the end record says one entry
+    zip.writeUInt16LE(1, zip.length - 22 + 10);
+    vi.mocked(inflateRawSync).mockClear();
+    expect(unpackDocx(new Uint8Array(zip))).toBeNull();
+    expect(vi.mocked(inflateRawSync).mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it("refuses two directory records that point at the same local entry", () => {
+    const part = (name: string) => ({ name, data: Buffer.from("<w:document/>"), deflate: true });
+    const zip = Buffer.from(zipOf([part("word/a.xml"), part("word/b.xml")]));
+    const dir = zip.readUInt32LE(zip.length - 22 + 16);
+    const second = dir + 46 + zip.readUInt16LE(dir + 28);
+    zip.writeUInt32LE(0, second + 42); // b's record now points at a's local header too
+    expect(unpackDocx(new Uint8Array(zip))).toBeNull();
+  });
+
+  it("measures every read from when reading began, so a second read gets no fresh 256 MB", async () => {
+    let fake = 1e12;
+    const rss = vi.spyOn(process.memoryUsage, "rss").mockImplementation(() => fake);
+    vi.mocked(logger.warn).mockClear();
+    const pdf = await pdfWith([JD_TEXT]);
+    const first = readText(pdf, "pdf", "ip-first");
+    fake += 300 * 1024 * 1024; // the first read has grown the server 300 MB
+    const second = readText(pdf, "pdf", "ip-second");
+    expect(await first).toBeNull();
+    expect(await second).toBeNull();
+    const memory = vi
+      .mocked(logger.warn)
+      .mock.calls.filter(([o]) => (o as { stopped?: string }).stopped === "memory");
+    expect(memory).toHaveLength(2);
+    rss.mockRestore();
+  });
+
+  it("stops a read from inside its worker too, where a busy event loop can't watch", async () => {
+    // The main thread's watch sees no growth at all; only the worker's own check can stop it.
+    const rss = vi.spyOn(process.memoryUsage, "rss").mockReturnValue(-1e12);
+    vi.mocked(logger.warn).mockClear();
+    expect(await readText(await pdfWith([JD_TEXT]), "pdf", "ip-inside")).toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      { kind: "pdf", stopped: "memory" },
+      "novutalent jd: stopped reading a file"
+    );
+    rss.mockRestore();
   });
 
   it("gives mammoth only stored entries: nothing for it to inflate", async () => {

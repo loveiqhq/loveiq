@@ -270,6 +270,88 @@ describe("phase 2, with NOVUTALENT_LLM_KEY set: the AI flags and the profile bri
     }
   });
 
+  it("keeps contact details out of what Claude reads, even inside an answer", async () => {
+    await post({
+      ...FULL,
+      phone: "+49 170 1234567",
+      answers: [
+        ...FULL.answers,
+        {
+          s: "Budget and hiring",
+          q: "Anything else?",
+          a: "Call probe person on 0170 1234567, or write to probe@example.com or jobs@acme.example. TEST GMBH (test.example) starts 2027-02-01.",
+        },
+        {
+          s: "Your team",
+          q: "Who was your best hire, and what made them good?",
+          a: "Mara Lindqvist: owned problems end to end.",
+        },
+      ],
+    });
+    const prompt = JSON.parse(String(fetchSpy.mock.calls[0]![1]!.body)).messages[0].content;
+    for (const kept of [
+      "probe person",
+      "1234567",
+      "probe@example.com",
+      "jobs@acme.example",
+      "TEST GMBH",
+      "test.example",
+      "Mara Lindqvist",
+    ]) {
+      expect(prompt).not.toContain(kept);
+    }
+    // What the flags need stays: the budget, the date, the rest of the sentence.
+    expect(prompt).toContain("Rough monthly budget per person: €4,000 to €5,500");
+    expect(prompt).toContain("starts 2027-02-01");
+  });
+
+  it("sends Claude at most the first 40,000 characters of the answers", async () => {
+    const answers = Array.from({ length: 100 }, (_, i) => ({
+      s: "The role",
+      q: `Question ${i}`,
+      a: "word ".repeat(380),
+    }));
+    expect((await post({ ...BRIEF, answers })).status).toBe(204);
+    const prompt: string = JSON.parse(String(fetchSpy.mock.calls[0]![1]!.body)).messages[0].content;
+    expect(prompt.length).toBeLessThan(40_200);
+  });
+
+  it("calls Claude no more once everyone's daily ceiling is spent: the email goes without flags", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockImplementation(async (_key, { bucket }) => ({
+      allowed: bucket !== "novutalent-ai-day",
+      remaining: 0,
+      resetAt: new Date(),
+    }));
+    expect((await post(FULL)).status).toBe(204);
+    expect(ratelimit.checkRateLimit).toHaveBeenCalledWith(
+      expect.stringMatching(/^all:\d{4}-\d{2}-\d{2}$/),
+      { bucket: "novutalent-ai-day", limit: 200, windowMs: 86_400_000 }
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(sent().html).not.toContain("AI flags");
+    expect(sent().attachments).toHaveLength(1);
+  });
+
+  it("caps one visitor at 20 model calls a day, before they can spend everyone's", async () => {
+    vi.mocked(ratelimit.checkRateLimit).mockImplementation(async (_key, { bucket }) => ({
+      allowed: bucket !== "novutalent-ai-ip-day",
+      remaining: 0,
+      resetAt: new Date(),
+    }));
+    expect((await post(FULL)).status).toBe(204);
+    expect(ratelimit.checkRateLimit).toHaveBeenCalledWith("127.0.0.1", {
+      bucket: "novutalent-ai-ip-day",
+      limit: 20,
+      windowMs: 86_400_000,
+    });
+    // Refused on their own cap, the shared one is never charged.
+    const buckets = vi.mocked(ratelimit.checkRateLimit).mock.calls.map(([, c]) => c.bucket);
+    expect(buckets).not.toContain("novutalent-ai-day");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(sent().html).not.toContain("AI flags");
+    expect(sent().attachments).toHaveLength(1);
+  });
+
   it("keeps the flags to three, each on one line", async () => {
     fetchSpy.mockResolvedValueOnce(claude({ flags: ["one\ntwo", "three", "four", "five"] }));
     await post(FULL);
@@ -405,6 +487,27 @@ describe("profileBriefPdf", () => {
     // Each blob is cut to MAX_WORD characters: uncut, they would run to many more pages.
     expect((await PDFDocument.load(bytes)).getPageCount()).toBeLessThanOrEqual(4);
     expect(await pdfText(bytes)).toContain("x…");
+  });
+
+  it("draws an 'Other' choice once, however often the list repeats it", async () => {
+    const other = "Senior storefront engineer ".repeat(80).slice(0, 2000).trim();
+    for (const [list, q] of [
+      ["Roles", "Other role"],
+      ["Fields of study", "Other field of study"],
+    ] as const) {
+      const started = performance.now();
+      const bytes = await profileBriefPdf({
+        company: "Acme GmbH",
+        answers: [
+          A("The role", list, Array(571).fill("Other").join(", ")),
+          A("The role", q, other),
+          A("Must-haves and skills", "Degree", "Required"),
+        ],
+      });
+      // Each copy of the answer was drawn again: 571 of them made a 1.7 MB PDF in 5.7 s.
+      expect(bytes.length, list).toBeLessThan(100_000);
+      expect(performance.now() - started, list).toBeLessThan(1_000);
+    }
   });
 
   it("names the file after the company", () => {
