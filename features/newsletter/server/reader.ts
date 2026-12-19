@@ -25,12 +25,30 @@ export async function mayEmail(email: string): Promise<boolean> {
 }
 
 /**
- * zoneOf for many surveys at once (email 4's run): two reads for a few hundred, not one each.
+ * The zone each browser sent with its survey (survey_submission.time_zone, from 19 Dec 2026):
+ * better than the answers, which only ever gave a country's zone or a postcode's.
+ */
+async function browserZones(ids: number[]): Promise<Map<number, string>> {
+  const rows = await getJson<Array<{ id: number; time_zone: string | null }>>(
+    `/rest/v1/survey_submission?id=in.(${ids.join(",")})&time_zone=not.is.null&select=id,time_zone`
+  );
+  return new Map(
+    rows.flatMap((r) =>
+      r.time_zone && isTimeZone(r.time_zone) ? [[r.id, r.time_zone] as const] : []
+    )
+  );
+}
+
+/**
+ * zoneOf for many surveys at once (email 4's run): a few reads for a few hundred, not one each.
  */
 export async function zonesOf(submissionIds: number[]): Promise<Map<number, string>> {
   const zones = new Map<number, string>();
   for (let i = 0; i < submissionIds.length; i += 200) {
-    const part = submissionIds.slice(i, i + 200);
+    const browser = await browserZones(submissionIds.slice(i, i + 200));
+    for (const [id, zone] of browser) zones.set(id, zone);
+    const part = submissionIds.slice(i, i + 200).filter((id) => !browser.has(id));
+    if (part.length === 0) continue;
     const rows = await getJson<
       Array<{
         survey_submission_id: number;
@@ -56,8 +74,10 @@ export async function zonesOf(submissionIds: number[]): Promise<Map<number, stri
   return zones;
 }
 
-/** The reader's zone, from their country and postcode answers. */
+/** The reader's zone: their browser's, else the one their country and postcode answers give. */
 export async function zoneOf(submissionId: number): Promise<string> {
+  const browser = (await browserZones([submissionId])).get(submissionId);
+  if (browser) return browser;
   const rows = await getJson<
     Array<{
       answer_text: string | null;

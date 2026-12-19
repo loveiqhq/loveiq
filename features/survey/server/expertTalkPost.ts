@@ -34,7 +34,7 @@ import { escapeSlack, maskEmail, type SlackBlock } from "@shared/observability/s
 import { codeSpan, context, linkButton, section } from "@shared/observability/slack-blocks";
 import { isSlackBotConfigured, postJourneyMessage } from "@shared/observability/slack-bot";
 
-/** The country question on the details page (15001), as the reader chose it. */
+/** The country (15001): the reader's network's since 19 Dec 2026, their own pick before. */
 const COUNTRY_QID = "15001";
 
 /** A reader's words go on one line each, and no line runs on: a number fits in 40. */
@@ -148,7 +148,7 @@ export function buildExpertTalkMessage(request: ExpertTalkRequest): {
       [
         `Name: *${shown(request.firstName, NAME_MAX)}*`,
         `Phone: *${shown(request.phone, PHONE_MAX)}*`,
-        `Country (self-reported): *${shown(request.country, COUNTRY_MAX)}*`,
+        `Country: *${shown(request.country, COUNTRY_MAX)}*`,
         `Email: ${codeSpan(maskEmail(request.email))}`,
       ].join("\n"),
       { verbatim: true }

@@ -255,9 +255,8 @@ export function answerFor(
   email: string,
   firstName: string
 ): unknown {
-  // Survey 2.0's details screen: the five answers it writes, filled one field at a time.
-  if (q.answerType === "details")
-    return { name: firstName, email, optIn: answers["16015"], country: "Germany", postal: "10967" };
+  // Survey 2.0's details screen: the three answers it writes, filled one field at a time.
+  if (q.answerType === "details") return { name: firstName, email, optIn: answers["16015"] };
   // Survey 2.0's areas screen (16016a, never submitted): the areas the persona's topics are in.
   if (q.qId === "16016a") {
     const topics = Array.isArray(answers["16016"]) ? (answers["16016"] as string[]) : [];
@@ -997,9 +996,14 @@ async function main(argv: string[]): Promise<number> {
         log.commits.push({ at: Date.now(), questionId: q?.qId ?? "?", position });
         await next.click();
       }
-      // A No to the newsletter (16015) in the classic survey opens "Sure you want to miss out?":
-      // the persona keeps its No, past the sheet's tap guard (Survey 2.0's is in answerQuestion).
-      if (q?.qId === "16015" && !/^yes/i.test(String(answer))) {
+      // A No to the newsletter opens "Sure you want to miss out?" on the Next that passes it: the
+      // classic survey's 16015, and Survey 2.0's details screen with its switch left off. The
+      // persona keeps its No, past the sheet's tap guard.
+      const newsletterNo =
+        q?.answerType === "details"
+          ? !/^yes/i.test(String((answer as { optIn?: unknown }).optIn ?? ""))
+          : q?.qId === "16015" && !/^yes/i.test(String(answer));
+      if (newsletterNo) {
         const notNow = page
           .getByRole("dialog", { name: /sure you want to miss out/i })
           .getByRole("button", { name: /^not now$/i });
@@ -1956,33 +1960,16 @@ async function answerQuestion(
       return missing.length ? `option not on screen: ${missing.join(" | ")}` : undefined;
     }
     case "details": {
-      // Survey 2.0's details screen: one field at a time, each opened by Next; the last Next,
-      // which submits, is the walk's own.
-      const a = answer as { name: string; email: string; optIn: unknown; postal: string };
-      const country = (answer as { country: string }).country;
-      const next = page.getByRole("button", { name: /^next$/i });
+      // Survey 2.0's details screen: the name, Next, then the email with the newsletter switch
+      // under it (no country or postal code since 19 Dec 2026). The last Next, which passes the
+      // switch and submits, is the walk's own; with the switch off it opens the miss-out sheet.
+      const a = answer as { name: string; email: string; optIn: unknown };
       await page.getByLabel("Name or nickname").fill(a.name);
-      await next.click();
+      await page.getByRole("button", { name: /^next$/i }).click();
       await page.getByLabel("Email", { exact: true }).fill(a.email);
       // The newsletter switch under the email, off until turned on: on for the persona's Yes.
-      // Next past the email with it off opens the "Sure you want to miss out?" sheet, where the
-      // persona keeps its No (past the sheet's 400 ms tap guard).
       const yes = typeof a.optIn === "string" && a.optIn.trim().toLowerCase().startsWith("yes");
       if (yes) await page.getByRole("switch", { name: "Keep learning after your report" }).click();
-      await next.click();
-      const notNow = page.getByRole("button", { name: "Not now" });
-      if (
-        await notNow.waitFor({ state: "visible", timeout: 2_000 }).then(
-          () => true,
-          () => false
-        )
-      ) {
-        await page.waitForTimeout(450);
-        await notNow.click();
-      }
-      await page.getByPlaceholder(/search for a country/i).fill(country);
-      await page.getByRole("option", { name: country }).first().click();
-      await page.getByLabel(/^Postal code in/).fill(a.postal);
       return a.optIn == null ? "no persona answer for the newsletter; said No" : undefined;
     }
     case "country":

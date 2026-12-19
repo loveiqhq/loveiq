@@ -956,7 +956,7 @@ const KEPT_ELSEWHERE = new Map([
   ],
   [
     SURVEY_2_DETAILS_QID,
-    "Survey 2.0's details page keeps its answers under their own questions: the name (00001), the email (00000), the country (15001), the postal code (15002) and the hints opt-in (16015).",
+    "Survey 2.0's details page keeps its answers under their own questions: the name (00001), the email (00000) and the hints opt-in (16015). Until 19 Dec 2026 it also asked the country (15001) and the postal code; the country now comes from the reader's network, under the same id.",
   ],
 ]);
 

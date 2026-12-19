@@ -27,7 +27,7 @@ the series before goes on to email 5.
   the backlog's batch sizes and `STATE_OF_DESIRE_URL`.
 - `logic/schedule.ts`: when an email is due (`nextSend`). The welcome at once; each later email on
   the first Tuesday at least two local days after the last, at the reader's hour.
-- `logic/time-zone.ts`: the reader's zone, from the country and postcode answers (15001, 15002).
+- `logic/time-zone.ts`: the reader's zone, from the country and postcode answers (15001, 15002). Since 19 Dec 2026 the browser's own zone comes first (`survey_submission.time_zone`, `server/reader.ts`); the answers serve the readers from before.
 - `logic/links.ts`: the UTM tags on every link, `utm_content=main` on the main button, and how the
   webhook reads a click back (main, other or admin).
 - `emails/kit.ts`: the blocks from Mark's component library, email-safe like the email journeys'.
