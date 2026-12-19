@@ -159,6 +159,21 @@ export function isSurvey2Run(answeredQIds: readonly string[]): boolean {
 }
 
 /**
+ * Whether a saved draft is a Survey 2.0 run, for the reminders that count its questions and minutes
+ * left: its closing questions say so, or it began once Survey 2.0 was every new run's survey
+ * (SURVEY_2_TEST_END). A draft carries no arm of its own, and most stop long before 17001.
+ * ponytail: assumes `survey_2` stays on; store the arm on the draft if it is ever switched off.
+ */
+export function isSurvey2Draft(
+  answeredQIds: readonly string[],
+  startedAt: string | null | undefined
+): boolean {
+  if (isSurvey2Run(answeredQIds)) return true;
+  const began = startedAt ? Date.parse(startedAt) : NaN;
+  return Number.isFinite(began) && began >= Date.parse(SURVEY_2_TEST_END);
+}
+
+/**
  * The Survey 2.0 test (registry #14, Mark, sync of 25 Nov 2026), stacked on the question order test:
  * its control was that test's winner, the new order (QUESTION_ORDER_WINNER), and its variant Survey
  * 2.0, dealt 50/50 by the session id. It began when the `survey_2` switch went on in production, at
@@ -171,7 +186,7 @@ export const SURVEY_2_TEST_START = "2026-11-28T17:01:45Z";
  * the release merges, never after the moment it goes live: every run begun from here on is asked
  * Survey 2.0, so it is outside every readout of the test.
  */
-export const SURVEY_2_TEST_END = "2026-12-18T10:00:00Z";
+export const SURVEY_2_TEST_END = "2026-12-19T19:30:00Z";
 
 /**
  * The order a fresh run is asked: Survey 2.0 while the `survey_2` switch is on

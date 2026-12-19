@@ -48,7 +48,7 @@ import {
   resolveEmailOrigin,
 } from "@features/pay-to-start/server/emails/confirmation";
 import { countAnsweredQuestions, getSurveyContactInfo } from "@features/survey/server/utils";
-import { isSurvey2Run } from "@shared/experiments/questionOrderArm";
+import { isSurvey2Draft } from "@shared/experiments/questionOrderArm";
 import type { SurveyAnswers } from "@features/survey/server/types";
 import { EMAIL_LINKS, tagEmailLink, type EmailLink } from "@shared/emails/email-link";
 import { getEmailSiteUrl } from "@shared/emails/site-url";
@@ -384,6 +384,7 @@ interface DraftRow {
   session_id: string;
   answers: Record<string, unknown> | null;
   saved_at: string;
+  started_at?: string | null;
 }
 
 async function isSubmitted(sessionId: string): Promise<boolean> {
@@ -417,7 +418,7 @@ export async function runSurveyStillSaved(ctx: JourneyContext): Promise<StageCou
   const counts = emptyCounts();
   const rows = await getJson<DraftRow[]>(
     `/rest/v1/survey_partial_save?saved_at=lte.${iso(ctx.nowMs - 48 * HOUR)}&saved_at=gt.${iso(ctx.nowMs - 72 * HOUR)}` +
-      `&select=session_id,answers,saved_at&order=saved_at.asc&limit=${3 * CANDIDATE_LIMIT}`
+      `&select=session_id,answers,saved_at,started_at&order=saved_at.asc&limit=${3 * CANDIDATE_LIMIT}`
   );
   counts.candidates = rows.length;
   const resumeUrl = tagEmailLink(`${getEmailSiteUrl()}/survey`, EMAIL_LINKS.surveyPaused2);
@@ -441,7 +442,7 @@ export async function runSurveyStillSaved(ctx: JourneyContext): Promise<StageCou
     const tpl = surveyStillSavedEmail({
       firstName: firstName ?? null,
       answered: countAnsweredQuestions(row.answers),
-      survey2: isSurvey2Run(Object.keys(row.answers ?? {})),
+      survey2: isSurvey2Draft(Object.keys(row.answers ?? {}), row.started_at),
       resumeUrl,
       siteUrl: getEmailSiteUrl(),
       unsubscribeUrl,
