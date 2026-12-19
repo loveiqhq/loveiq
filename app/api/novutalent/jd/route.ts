@@ -114,7 +114,7 @@ function storedZip(entries: Array<{ name: Buffer; utf8: number; data: Buffer }>)
  * runs, and shifts the offsets when the directory doesn't end at the end record. So this walks the
  * same way and also requires one disk, no Zip64, the directory exactly [offset, offset + size)
  * ending at the end record, as many entries as it counts, no encryption, local headers where the
- * directory says, and all data before the directory.
+ * directory says, each record its own, and all data before the directory.
  */
 export function unpackDocx(buf: Uint8Array): Uint8Array | null {
   const zip = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -136,16 +136,22 @@ export function unpackDocx(buf: Uint8Array): Uint8Array | null {
       return null;
     }
     const entries: Array<{ name: Buffer; utf8: number; data: Buffer }> = [];
+    const locals = new Set<number>();
     let at = dirStart;
     let declared = 0;
     let inflated = 0;
     while (zip.readUInt32LE(at) === 0x02014b50) {
+      // More records than the end record counts: refused before any of them is inflated.
+      if (entries.length >= count) return null;
       const flags = zip.readUInt16LE(at + 8);
       const method = zip.readUInt16LE(at + 10);
       const packed = zip.readUInt32LE(at + 20);
       const size = zip.readUInt32LE(at + 24);
       const nameLength = zip.readUInt16LE(at + 28);
       const local = zip.readUInt32LE(at + 42);
+      // One local entry per record: two records on one entry would inflate it twice.
+      if (locals.has(local)) return null;
+      locals.add(local);
       declared += size;
       if (flags & 0x41 || (method !== 0 && method !== 8)) return null;
       if ([packed, size, local].includes(0xffffffff) || declared > MAX_UNZIPPED) return null;

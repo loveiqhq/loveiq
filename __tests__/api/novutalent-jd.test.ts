@@ -637,6 +637,29 @@ describe("POST /api/novutalent/jd", () => {
     expect(unpackDocx(parts(1_001))).toBeNull();
   });
 
+  it("stops at the end record's count: no inflating the directory's extra entries first", () => {
+    const parts = Array.from({ length: 1_500 }, (_, i) => ({
+      name: `word/p${i}.xml`,
+      data: Buffer.from("<a/>"),
+      deflate: true,
+    }));
+    const zip = Buffer.from(zipOf(parts));
+    zip.writeUInt16LE(1, zip.length - 22 + 8); // the end record says one entry
+    zip.writeUInt16LE(1, zip.length - 22 + 10);
+    vi.mocked(inflateRawSync).mockClear();
+    expect(unpackDocx(new Uint8Array(zip))).toBeNull();
+    expect(vi.mocked(inflateRawSync).mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it("refuses two directory records that point at the same local entry", () => {
+    const part = (name: string) => ({ name, data: Buffer.from("<w:document/>"), deflate: true });
+    const zip = Buffer.from(zipOf([part("word/a.xml"), part("word/b.xml")]));
+    const dir = zip.readUInt32LE(zip.length - 22 + 16);
+    const second = dir + 46 + zip.readUInt16LE(dir + 28);
+    zip.writeUInt32LE(0, second + 42); // b's record now points at a's local header too
+    expect(unpackDocx(new Uint8Array(zip))).toBeNull();
+  });
+
   it("measures every read from when reading began, so a second read gets no fresh 256 MB", async () => {
     let fake = 1e12;
     const rss = vi.spyOn(process.memoryUsage, "rss").mockImplementation(() => fake);
