@@ -129,6 +129,7 @@ const PERSISTED_EVENTS = new Set([
   // went, and a checkout it could not open
   "initial_gate_amount_invalid",
   "initial_gate_zero_sheet_price",
+  "initial_gate_zero_sheet_opened",
   "initial_gate_zero_sheet_closed",
   "initial_gate_checkout_failed",
   // The paygate's exit pages (features/report/ui/gate/exit): seen, the reason, the sentence,
@@ -973,6 +974,15 @@ export const trackInitialGateZeroSheetPrice = (params: InitialGatePick) => {
  * (`initial_gate_cta_click`, `zero_sheet`).
  */
 export type InitialGateZeroSheetVia = "handle" | "backdrop" | "escape" | "browser_back";
+
+/**
+ * "Are you sure?" shown, with what opened it: a button by its place, or I1's "Open it for €0"
+ * link (`link`), which opens it as the page opens and is no press, so no other event counts it.
+ */
+export const trackInitialGateZeroSheetOpened = (params: { from: InitialGateCtaPlace | "link" }) => {
+  track("initial_gate_zero_sheet_opened", params);
+  persistAnalyticsEvent("initial_gate_zero_sheet_opened", params);
+};
 
 export const trackInitialGateZeroSheetClosed = (params: { via: InitialGateZeroSheetVia }) => {
   track("initial_gate_zero_sheet_closed", params);
