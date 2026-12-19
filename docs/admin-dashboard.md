@@ -105,6 +105,20 @@ only among its first 10 questions, so version A's runs, which ask the name last,
 the classic survey. The state check expects the switch off; the switch-on's follow-up turns that
 round and adds the test to the running tests.
 
+The micro-rewards test (Mark's six statistics after an answer, switch `survey_2_micro_rewards`)
+gets the Survey page's "Micro-rewards test" section
+([`micro-rewards-test.ts`](../features/admin/server/ap/micro-rewards-test.ts)): With against
+Without, each Survey 2.0 run begun from the switch's first switch-on to its switch-off placed by its
+session's draw (`assignMicroRewardsArm`; nothing is stamped on the submission). The main number is
+the share of the runs that answered question 1 that reached question 10, the same ten questions in
+both halves, with lift, chance to beat, confidence and a verdict; completion and the paid
+pre-unlock rate of each half's finished surveys are read beside it, and its three tables go into
+the CSV. The runs with micro-rewards ask three questions later, so they get funnels in their own
+order, one per version of the last questions, as pills in a "Micro-rewards test" row; Survey 2.0's
+and the versions' pills keep the runs without them. Time, went back and skipped stay pooled over
+both halves (`ap_survey_steps` has no half), and the funnels say so. The explanations' SQL draws
+the half with `micro_rewards_arm()` (`20261219120000`). The state check expects the switch off.
+
 Funnel and paywall is the Pay to start page, renamed by Marcus on 19 Nov 2026; pay to start was
 retired on 27 Nov 2026 and isn't shown there. On top are Payment's own cards for the paywall tests:
 the running Choose your price test (#1015, from 9 Dec 2026, decision 22 Dec 2026), then #13 (Choose
@@ -125,7 +139,10 @@ PostHog. The opt-in's "Sure you want to miss out?" sheet is the last (since 25 N
 since the premium survey upsell became sheet 7 in December 2026), from its own events
 (`survey_optin_sheet_shown`, `survey_optin_sheet_closed`, whose `outcome` `yes` is its tap). The
 upsell's Conversion is its click-through (picked premium and pressed Next), on its own row: the
-Conversion tile pools only the State of Desire and miss-out taps. The page's CSV carries the Sheets table too, one per question order in the range. The
+Conversion tile pools only the State of Desire and miss-out taps. The micro-rewards test's six
+statistics follow, "Micro-Reward 1 · 11003" to "Micro-Reward 6 · 09013", listed from their switch's
+first switch-on, without a number or a Conversion and outside the tiles; their spots are in the
+funnels with micro-rewards only, and Science's only in those without them. The page's CSV carries the Sheets table too, one per question order in the range. The
 question funnel sorts by two columns, and Question detail has a question dropdown.
 Landing's pay-to-start table (history: pay to start was retired on 27 Nov 2026) counts "Started
 survey" from `prepaid_report_access.survey_started_at`, recorded from 28 Oct 2026. Landing ends with the Cookie banner section: loveiq.org's answers to our
