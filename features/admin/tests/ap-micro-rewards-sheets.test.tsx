@@ -19,12 +19,18 @@ import { SHEET_NAMES, sheetCountedFrom, sheetNumber } from "@features/admin/ui/a
 import { ORDER_NAMES } from "@features/admin/ui/ap/surveyOrders";
 import { sheetTipRows } from "@features/admin/ui/ap/SurveyTimeDrop";
 import { MICRO_REWARDS } from "@features/survey/survey2/microRewards";
+import { assignMicroRewardsArm } from "@shared/experiments/microRewardsArm";
 
 import { factsFixture } from "./ap-fixtures";
 
-const s2 = askedQuestions(400, "survey2").map((q) => q.qId);
+/** The micro-rewards half's order: they sit in the funnels of the runs with them. */
+const s2 = askedQuestions(400, "survey2", null, "on").map((q) => q.qId);
 /** The micro-rewards' switch went on that morning (Berlin 10:00). */
 const ON = "2026-12-21T09:00:00Z";
+/** Two sessions that draw the half with micro-rewards. */
+const [S1, S2] = Array.from({ length: 40 }, (_, i) => `s${i}`).filter(
+  (id) => assignMicroRewardsArm(id) === "on"
+);
 
 const run = (sessionId: string, reached: string[]): DropoffRun => ({
   sessionId,
@@ -36,13 +42,13 @@ const run = (sessionId: string, reached: string[]): DropoffRun => ({
 });
 const questionsOf = (spell: { since: string; until: string | null } | null) =>
   buildSurveyQuestions(
-    [run("s1", s2.slice(0, 30)), run("s2", s2.slice(0, 12))],
+    [run(S1!, s2.slice(0, 30)), run(S2!, s2.slice(0, 12))],
     {
       steps: [],
       exits: [],
       orders: [
-        { s: "s1", q: s2.slice(0, 6) },
-        { s: "s2", q: s2.slice(0, 6) },
+        { s: S1!, q: s2.slice(0, 6) },
+        { s: S2!, q: s2.slice(0, 6) },
       ],
       rewardsSince: spell?.since ?? null,
       rewardsUntil: spell?.until ?? null,
@@ -214,7 +220,9 @@ describe("the micro-rewards in the Sheets section", () => {
     render(<ApSurvey />);
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     const table = (name: string) => exported.sections.find((s) => s.name === name)!.table;
-    const row = table(`Sheets · ${ORDER_NAMES.survey2}`).rows.find((r) => r.label === NAMES[0]);
+    const row = table(`Sheets · ${ORDER_NAMES.survey2Rewards}`).rows.find(
+      (r) => r.label === NAMES[0]
+    );
     expect(row?.values).toEqual(["On #2 · 11003", 50, 2 / 50, 4100, null, null]);
     // The classic survey has none.
     const classic = table("Sheets · old order").rows.find((r) => r.label === NAMES[0]);

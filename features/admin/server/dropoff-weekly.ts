@@ -17,6 +17,7 @@ import { surveyQuestionNames } from "@features/admin/server/friction-metrics";
 import { HIDDEN_QIDS } from "@features/survey/questionFlags";
 import { orderAskedQuestions } from "@features/survey/ui/questionOrder";
 import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsArm } from "@shared/experiments/microRewardsArm";
 import {
   QUESTION_ORDER_WINNER,
   SURVEY_2_ARM,
@@ -122,14 +123,16 @@ export function askedQuestions(
   /** The order to give: C13's arms, or Survey 2.0's; the survey's own by default. */
   arm: QuestionOrderArm = QUESTION_ORDER_WINNER,
   /** Survey 2.0's version of the test of its last questions; null: today's last page. */
-  details: DetailsQuestionsArm | null = null
+  details: DetailsQuestionsArm | null = null,
+  /** Survey 2.0's half of the micro-rewards test: "on" asks three questions later. */
+  rewards: MicroRewardsArm | null = null
 ): Array<{ qId: string; n: number; name: string }> {
   const names = surveyQuestionNames(nameLength);
   const shortened = (text: string) => {
     const line = text.replace(/\s*\n\s*/g, " ");
     return line.length > nameLength ? `${line.slice(0, nameLength - 1)}…` : line;
   };
-  return orderAskedQuestions(surveyQuestions, arm, details)
+  return orderAskedQuestions(surveyQuestions, arm, details, rewards)
     .filter((q) => q.qId && !HIDDEN_QIDS.has(q.qId))
     .map((q, i) => ({
       qId: q.qId,

@@ -232,8 +232,10 @@ describe("the question order pills with the test of the last questions", () => {
   it("shows the version picked and counts its skips over every Survey 2.0 run", () => {
     expect(orderFunnel(q, "detailsA")).toBe(q.detailsA);
     expect(orderFunnel(q, "detailsB")).toBe(q.detailsB);
-    expect(skipFunnels(q, "detailsB")).toEqual([q.survey2, q.detailsA, q.detailsB]);
-    expect(skipFunnels(q, "survey2")).toEqual([q.survey2, q.detailsA, q.detailsB]);
+    // With the funnels of the runs with micro-rewards: none in this range.
+    const all = [q.survey2, q.detailsA, q.detailsB, null, null, null];
+    expect(skipFunnels(q, "detailsB")).toEqual(all);
+    expect(skipFunnels(q, "survey2")).toEqual(all);
   });
 
   it("places the miss-out sheet after the newsletter question in both versions", () => {

@@ -21,6 +21,7 @@ import {
   assignDetailsQuestionsArm,
   type DetailsQuestionsArm,
 } from "@shared/experiments/detailsQuestionsArm";
+import { assignMicroRewardsArm, type MicroRewardsArm } from "@shared/experiments/microRewardsArm";
 import {
   QUESTION_ORDER_TEST_END,
   QUESTION_ORDER_WINNER,
@@ -116,6 +117,14 @@ export interface SurveyQuestions {
    */
   detailsA: { rows: QuestionRow[]; people: number } | null;
   detailsB: { rows: QuestionRow[]; people: number } | null;
+  /**
+   * The micro-rewards test (switch survey_2_micro_rewards): the funnels of the runs with them, in
+   * their own order (three questions later), one per version of the last questions, or null when
+   * the range has none. Survey 2.0's and the versions' own funnels keep the runs without.
+   */
+  survey2Rewards: { rows: QuestionRow[]; people: number } | null;
+  detailsARewards: { rows: QuestionRow[]; people: number } | null;
+  detailsBRewards: { rows: QuestionRow[]; people: number } | null;
   /**
    * Per version, Before (Survey 2.0's runs with today's last page) and A and B: the runs that
    * answered question 1, reached the last questions, finished, and said yes to the newsletter. A
@@ -260,6 +269,20 @@ export function detailsVersion(
   )
     return "before";
   return assignDetailsQuestionsArm(r.sessionId) ?? "before";
+}
+
+/**
+ * A Survey 2.0 run's half of the micro-rewards test: the half its session draws, as the survey
+ * dealt it, when it began while the switch was on (from `from`, its switch-on, null: never on; to
+ * `until`, its switch-off, null: still on); else none.
+ */
+export function rewardsHalf(
+  r: Pick<DropoffRun, "sessionId" | "startedAt">,
+  from: number | null,
+  until: number | null = null
+): MicroRewardsArm {
+  if (from === null || r.startedAt < from || (until !== null && r.startedAt >= until)) return "off";
+  return assignMicroRewardsArm(r.sessionId) ?? "off";
 }
 
 /**
@@ -579,6 +602,12 @@ export function buildSurveyQuestions(
     a: askedQuestions(400, SURVEY_2_ARM, "a"),
     b: askedQuestions(400, SURVEY_2_ARM, "b"),
   };
+  // The micro-rewards half's screens: today's last page's, or each version's.
+  const askedWith: Record<DetailsVersion, typeof asked.survey2> = {
+    before: askedQuestions(400, SURVEY_2_ARM, null, "on"),
+    a: askedQuestions(400, SURVEY_2_ARM, "a", "on"),
+    b: askedQuestions(400, SURVEY_2_ARM, "b", "on"),
+  };
   const ids = {
     control: asked.control.map((q) => q.qId),
     variant: asked.variant.map((q) => q.qId),
@@ -601,10 +630,13 @@ export function buildSurveyQuestions(
      */
     only?: (r: DropoffRun) => boolean,
     /** That version, whose screens the funnel's rows are. */
-    details?: DetailsQuestionsArm
+    details?: DetailsQuestionsArm,
+    /** The half of the micro-rewards test: "on" asks in its own order. */
+    half: MicroRewardsArm = "off"
   ): { rows: QuestionRow[]; people: number } => {
     // eslint-disable-next-line security/detect-object-injection -- both are closed unions.
-    const list = details ? askedDetails[details] : asked[arm];
+    const without = details ? askedDetails[details] : asked[arm];
+    const list = half === "on" ? askedWith[details ?? "before"] : without;
     // Questions first asked after the range weren't asked in it: not rows.
     const order = list.filter((q) => !(firstDay(q.qId)! > to));
     // Survey 2.0's rows read as 2.0 asks them (askedQuestions); the classic ones as the data has them.
@@ -714,18 +746,30 @@ export function buildSurveyQuestions(
   // own funnel keeps the runs with today's last page; each version has its own.
   const detailsFrom = steps.detailsSince ? Date.parse(steps.detailsSince) : null;
   const detailsTo = steps.detailsUntil ? Date.parse(steps.detailsUntil) : null;
+  const runs2 = kept.filter((r) => armOf.get(r.sessionId) === SURVEY_2_ARM);
   const versionOfRun = new Map(
-    kept
-      .filter((r) => armOf.get(r.sessionId) === SURVEY_2_ARM)
-      .map((r) => [r.sessionId, detailsVersion(r, detailsFrom, detailsTo)] as const)
+    runs2.map((r) => [r.sessionId, detailsVersion(r, detailsFrom, detailsTo)] as const)
   );
-  const inVersion = (v: DetailsVersion) => (r: DropoffRun) => versionOfRun.get(r.sessionId) === v;
-  const versions = new Set(versionOfRun.values());
-  const survey2 = versions.has("before")
-    ? funnel(SURVEY_2_ARM, versions.size > 1 ? inVersion("before") : undefined)
-    : null;
-  const detailsA = versions.has("a") ? funnel(SURVEY_2_ARM, inVersion("a"), "a") : null;
-  const detailsB = versions.has("b") ? funnel(SURVEY_2_ARM, inVersion("b"), "b") : null;
+  // The micro-rewards test: each 2.0 run in the half its session drew while the switch was on.
+  // Measured in today's order, a run with them would pass 01002 before it was asked it, so the
+  // runs with them have funnels of their own, in their order, per version.
+  const rewardsFrom = steps.rewardsSince ? Date.parse(steps.rewardsSince) : null;
+  const rewardsTo = steps.rewardsUntil ? Date.parse(steps.rewardsUntil) : null;
+  const cellOf = (r: DropoffRun) =>
+    `${versionOfRun.get(r.sessionId)}:${rewardsHalf(r, rewardsFrom, rewardsTo)}`;
+  const cells = new Set(runs2.map(cellOf));
+  const funnel2 = (v: DetailsVersion, half: MicroRewardsArm) =>
+    cells.has(`${v}:${half}`)
+      ? funnel(
+          SURVEY_2_ARM,
+          v === "before" && cells.size === 1 ? undefined : (r) => cellOf(r) === `${v}:${half}`,
+          v === "before" ? undefined : v,
+          half
+        )
+      : null;
+  const survey2 = funnel2("before", "off");
+  const detailsA = funnel2("a", "off");
+  const detailsB = funnel2("b", "off");
   // The Survey 2.0 test (registry #14): the runs begun from its switch-on to its end, each in the
   // half it was asked (its order, read from its questions, never the half its session drew),
   // buyers' runs left out (a buyer is in no survey test). Unread buyers leave the test out, never
@@ -820,6 +864,9 @@ export function buildSurveyQuestions(
       : null,
     detailsA,
     detailsB,
+    survey2Rewards: funnel2("before", "on"),
+    detailsARewards: funnel2("a", "on"),
+    detailsBRewards: funnel2("b", "on"),
     detailsTest: versionOfRun.size
       ? { before: detailsCount("before"), a: detailsCount("a"), b: detailsCount("b") }
       : null,
