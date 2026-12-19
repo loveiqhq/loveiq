@@ -236,6 +236,7 @@ Submits a completed survey and schedules downstream scoring/notification work af
 | `sessionId`         | string | No       | UUID-like submission/session identifier.                                                                                                                                                              |
 | `optionOrder`       | object | No       | Order options were shown in, per question ID. See below.                                                                                                                                              |
 | `landingPath`       | string | No       | First page this browser opened; a bare path, max 200. See below.                                                                                                                                      |
+| `timeZone`          | string | No       | Browser time zone (`Intl`), e.g. `Europe/Berlin`; times the newsletter. See below.                                                                                                                    |
 | `marketingOptInVia` | string | No       | `"sheet"` when the `16015` Yes came once the opt-in's "miss out" sheet had been shown ([survey.md](survey.md)): picks the consent version it is filed under. Anything else is dropped, never refused. |
 | `website`           | string | No       | Honeypot field and must stay empty.                                                                                                                                                                   |
 
@@ -316,6 +317,8 @@ users reach.
 | 500    | `{ "error": "Unable to process request." }`                          | Survey RPC failed after configuration checks passed.                                                  |
 | 503    | `{ "error": "Service unavailable." }`                                | Required Supabase config is missing.                                                                  |
 | 503    | `{ "error": "Service temporarily unavailable." }`                    | Backend submission path is temporarily unavailable.                                                   |
+
+**`timeZone`** is the browser's IANA time zone, stored on `survey_submission.time_zone`; the newsletter sends at 10:00 or 20:00 in it. It replaced the postal code on 19 Dec 2026, when the details page stopped asking for the country and the postal code. A value that is not a zone is dropped, never refused. Since then the route also stores the country the request came from (CloudFront's `cloudfront-viewer-country`) as the country answer (15001) when the reader gave none: it sets the price tier.
 
 **`optionOrder`** records the order answer options were displayed in, so rankings drawn
 from multi-select questions can be corrected for primacy bias. Keys are question IDs (max
