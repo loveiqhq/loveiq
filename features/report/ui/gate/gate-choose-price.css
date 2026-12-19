@@ -149,7 +149,7 @@
   color: var(--rpg-ink-strong);
 }
 
-/* "0.00" in ink, as an amount reads, where a hint would be grey (the board's). */
+/* "–.––" in ink, as an amount reads, where a hint would be grey (the board's). */
 .iug-choose__input::placeholder {
   color: var(--rpg-ink-strong);
   opacity: 1;
@@ -197,7 +197,7 @@
 }
 
 /* Under 360px (an iPhone SE, 200% zoom) the tile is narrow: a slimmer field and type keep
- * "0.00", or a typed amount, whole in the box. 16px is as small as iOS lets a field go without
+ * "–.––", or a typed amount, whole in the box. 16px is as small as iOS lets a field go without
  * zooming the page when it is tapped. */
 @media (max-width: 359px) {
   .iug-choose__field {
@@ -218,6 +218,16 @@
   line-height: 16px;
   color: #a62700;
   text-align: center;
+}
+
+/* "€0 is a valid price too.", under the tiles on both halves (Fatih's hotfix, board "copy 2",
+ * 19 Dec 2026): the board's grey 12px line, 10px under the grid as the hint sits. */
+.iug-choose__zero-note {
+  margin: -6px 0 0;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  color: #6b6678;
 }
 
 /* Trustpilot under the card (TrustpilotBadge, trustpilot-badge.css; boards "copy 3" and "copy 4",
