@@ -176,7 +176,7 @@ Cross-reference to the security runbook (`docs/runbooks/SECURITY.md`) and the re
 
 ## 6. Outstanding gaps (re-review when these change)
 
-- **The Libido Blueprint (staging, §8)**: the open points in §8.7 are to settle before launch, among them no export, erasure or retention rule for its tables, the research use, and a working report link in the analytics tools.
+- **The Libido Blueprint (staging, §8)**: the open points in §8.7 are to settle before launch, among them no retention rule for its tables, the research use, and what the analytics tools record (export and erasure since 19 Dec 2026).
 - **Mira's on-device voice downloads from Hugging Face (2026-11-30)**: for English, when ElevenLabs' voice isn't used, the browser fetches Phonon's model files (about 65 MB) from Hugging Face's servers, which see the IP address and user agent. Named on /mira/privacy; self-hosting the files on our own domain removes the recipient.
 - **Off-Supabase backup — CLOSED 2026-10-29**: a weekly encrypted copy, since 6 Dec 2026 in an S3 bucket with Object Lock in AWS Frankfurt (management account), kept 30 days ([DISASTER_RECOVERY.md](../runbooks/DISASTER_RECOVERY.md) §1).
 - **F-09 pre-consent third-party loads — PARTIALLY CLOSED (2026-08-10).** Session
@@ -1274,7 +1274,7 @@ payment that failed. Never a name, an email or a report link.
   report. In place: 24 random bytes, only the hash kept; the report page sends no referrer and
   isn't indexed; never sent to Stripe or Slack; at most 3 emails a day to one mailbox; a plain
   subject ("Your report is ready"). Residual: medium, and LB3.
-- **LB3, analytics see the report and a working link (HIGH, an open decision)**: PostHog records
+- **LB3, analytics see the report and a working link (HIGH; Eman, 19 Dec 2026: the link stays as the main report's)**: PostHog records
   the report pages, and every event there carries the token; on production Google Analytics' page
   path and Clarity carry it too, and Clarity records the screens unmasked, typed answers included.
   Clarity runs without consent (owner decision 2026-08-10, §6), and Microsoft is an independent
@@ -1305,8 +1305,9 @@ payment that failed. Never a name, an email or a report link.
 
 - No rule yet: nothing in the code deletes a response, its details, its requests or its payments,
   and the retention purge (postponed) doesn't name these tables.
-- A payment row goes with its response (`ON DELETE CASCADE`), so deleting a response deletes the
-  payment record that accounting may need.
+- Erasure doesn't delete a survey row: the staff tool empties it (8.7, 1), so its payments, kept for
+  accounting, stay. Deleting a survey row by hand would still take its payments with it
+  (`ON DELETE CASCADE`).
 - The draft: 7 days from the last "I agree" (8.2, Flow). The tab's note for checkout: until the tab
   closes.
 - Rate-limit keys: a minute to a day.
@@ -1316,12 +1317,14 @@ payment that failed. Never a name, an email or a report link.
 
 ### 8.7 Open points (before launch)
 
-1. **Export and erasure**: the staff data-subject tool (`features/admin/server/data-subject.ts`)
-   doesn't touch any `libido_blueprint_*` table, so a request for a copy or a deletion can't be
-   answered. The contact's email can find the rows. Decide what an erasure keeps of a payment, as
-   the cascade deletes it.
-2. **Withdrawal**: the tick says "I can withdraw my consent at any time", and no page, route or
-   staff tool does it yet.
+1. **Export and erasure (done 19 Dec 2026)**: the staff data-subject tool
+   (`features/admin/server/data-subject.ts`) finds a person's surveys by the email on their details
+   and exports the details, answers and report, requests and payments. Erasure empties each survey
+   row (answers, scores, AI paragraphs, the link's hash, the retake link) and deletes its requests
+   and details; the payments stay for accounting, like `payment`.
+2. **Withdrawal**: the tick says "I can withdraw my consent at any time", and there's no page for
+   it. Until there is, a person writes to us and staff run the erasure (1); the privacy policy
+   should say so.
 3. **Retention**: a period for responses, contacts, requests and payments (8.6).
 4. **The research use**: which basis covers it (a tick of its own under Art. 9(2)(a), or research
    under Art. 9(2)(j) with Art. 89(1) safeguards), who does it, how "Without anything that
@@ -1329,20 +1332,22 @@ payment that failed. Never a name, an email or a report link.
    how small groups stay out of published statistics.
 5. **Purposes past the report**: the two free-text answers, Mira's follow-up on them and the closing
    questions; the tick names the report only.
-6. **Analytics**: whether a working report link may sit in PostHog, Google Analytics and Clarity;
-   masking the report pages and the text boxes; and whether the follow-up's `support` outcome may go
-   to them.
+6. **Analytics**: the working report link stays in PostHog, Google Analytics and Clarity as the
+   main report's (Eman, 19 Dec 2026). Still open: masking the report pages and the text boxes in
+   Clarity (the main survey is left unmasked by the owner decision of 2026-08-10, §6, but this
+   survey also shows licensed wording), and whether the follow-up's `support` outcome may go to them.
 7. **Anthropic**: its DPA lists no special categories, and the key is Mira's, on Eman's own
    organization (§7.7, items 4 and 5; §7.9, point 1).
-8. **Staff access**: leave `libido_blueprint_*` out of Jarvis's live-data tool and the team export,
-   as `mira_*` is left out of the export, or classify them. Once the tables are on production, the
-   export stops on `libido_blueprint_contact.name` and `libido_blueprint_response.report_token_hash`
-   until someone decides.
+8. **Staff access (done 19 Dec 2026)**: the answers, details, requests and licensed wording
+   (`LIBIDO_PRIVATE_TABLES`) are left out of the team export and refused by Jarvis's live-data tool;
+   the payments stay in both.
 9. **The privacy policy**: its update for the Libido Blueprint goes live first.
 10. **Promises without a sender**: nothing tells Mark about a State of Desire tick (no Slack post, no
     AP figure). The newsletter switch and the report's requests have no email yet, and the requests
     have no settled basis (a "therapist" request hints at health).
-11. **Emails**: they don't check our suppression list before sending.
+11. **Emails (done 19 Dec 2026)**: they skip an address that bounced hard or marked our mail as
+    spam, as transactional mail does (`isUndeliverable`); an unsubscribe from marketing doesn't stop
+    them.
 12. **The report link**: no expiry or revocation; deleting the response is the only way.
 13. **Medical device question**: the survey uses the PHQ-2 and GAD-2, and its intro says "This test
     screens and describes."; §7.16's question applies here too.
