@@ -115,6 +115,11 @@ export interface SurveySubmissionPayload {
    */
   optionOrder?: Record<string, string[]> | null;
   /**
+   * The browser's time zone (Intl), validated by the route. Stored on
+   * `survey_submission.time_zone`: the newsletter's send hour since the postal code went.
+   */
+  timeZone?: string | null;
+  /**
    * Marketing-opt-in answer (Q16015). `true` = user picked "Yes", `false` =
    * "No", `null` (or absent) = unknown / question not answered. Stored on
    * `survey_submission.marketing_opt_in`; when true, the row also gets a
@@ -339,6 +344,10 @@ export async function submitSurveyOnce(
     if (payload.optionOrder && Object.keys(payload.optionOrder).length > 0) {
       consentPatch.option_order = payload.optionOrder;
     }
+    // The time zone rides along for the same reason: one nullable value only the newsletter reads.
+    if (payload.timeZone) {
+      consentPatch.time_zone = payload.timeZone;
+    }
     const patch = (body: object) =>
       supabaseServiceFetch(`/rest/v1/survey_submission?id=eq.${submissionId}`, {
         method: "PATCH",
@@ -369,17 +378,23 @@ export async function submitSurveyOnce(
      */
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
-      const blamesOptionOrder = "option_order" in consentPatch && detail.includes("option_order");
+      // The same holds for time_zone (19 Dec 2026), the newest field: each is rejected by name.
+      const blamed = (["option_order", "time_zone"] as const).filter(
+        (key) => key in consentPatch && detail.includes(key)
+      );
 
-      if (blamesOptionOrder) {
-        const { option_order: droppedOrder, ...consentOnly } = consentPatch;
-        void droppedOrder;
+      if (blamed.length > 0) {
+        const consentOnly = Object.fromEntries(
+          Object.entries(consentPatch).filter(
+            ([key]) => !(blamed as readonly string[]).includes(key)
+          )
+        );
         response = await patch(consentOnly);
         logger.warn(
-          { submissionId, status: response.status },
+          { submissionId, status: response.status, dropped: blamed },
           response.ok
-            ? "option_order rejected by PostgREST (migration not applied?) — consent stamped without it"
-            : "consent patch failed even without option_order"
+            ? `${blamed.join(" and ")} rejected by PostgREST (migration not applied?) — consent stamped without it`
+            : `consent patch failed even without ${blamed.join(" and ")}`
         );
       }
 

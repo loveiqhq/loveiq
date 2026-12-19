@@ -1,24 +1,26 @@
 import { isValidSurveyEmail } from "@features/survey/email";
 
 /**
- * Survey 2.0's one-page details screen (`00010`; Mark's boards "Details · 1 · Name", "2a · Email",
- * "2b · Email entered · opt-in opens" and "3 · Country picked · postal code opens"). Three fields
- * in turn, name, email, then country with its postal code. The newsletter switch opens under the
- * email once there is one, and the country comes only after the Next that passes it (Mark, 24 Nov).
+ * Survey 2.0's one-page details screen (`00010`; Mark's boards "Details · 1 · Name", "2a · Email"
+ * and "2b · Email entered · opt-in opens"). Two fields in turn, name then email; the newsletter
+ * switch opens under the email once there is one.
  *
- * Every answer is written under the id today's survey asks it by (00001, 00000, 15001, 15002,
- * 16015), so the report's name, the emails, the price tier, Slack, AP and the data export read
- * them as they always have.
+ * No country or postal code since 19 Dec 2026 (Mark, 16 Dec: fewer questions, fewer readers lost
+ * here). The survey route stores the country the reader's network gives under 15001, and the
+ * browser's time zone times the newsletter (survey_submission.time_zone).
+ *
+ * Every answer is written under the id today's survey asks it by (00001, 00000, 16015), so the
+ * report's name, the emails, Slack, AP and the data export read them as they always have.
  */
 
-export type DetailsField = "name" | "email" | "country";
+export type DetailsField = "name" | "email";
 
-export const DETAILS_FIELDS: readonly DetailsField[] = ["name", "email", "country"];
+export const DETAILS_FIELDS: readonly DetailsField[] = ["name", "email"];
 
 export const NAME_QID = "00001";
 export const EMAIL_QID = "00000";
+/** The country answer: no longer asked here; the survey route fills it from the network. */
 export const COUNTRY_QID = "15001";
-export const POSTAL_QID = "15002";
 export const OPT_IN_QID = "16015";
 
 /** A name or nickname: the classic question's limit (OpenResponseQuestion, the route). */
@@ -34,12 +36,10 @@ export function fieldDone(field: DetailsField, answers: Answers): boolean {
       return text(answers[NAME_QID]).length > 0;
     case "email":
       return isValidSurveyEmail(text(answers[EMAIL_QID]));
-    case "country":
-      return text(answers[COUNTRY_QID]).length > 0 && text(answers[POSTAL_QID]).length > 0;
   }
 }
 
-/** The first field still to fill, or null when all three are. */
+/** The first field still to fill, or null when both are. */
 export function firstOpenField(answers: Answers): DetailsField | null {
   return DETAILS_FIELDS.find((field) => !fieldDone(field, answers)) ?? null;
 }
@@ -69,8 +69,8 @@ export function firstOpenStep(
   passedOptIn: boolean = optInAnswered(answers)
 ): DetailsField | null {
   const open = firstOpenField(answers);
-  if (open === "name" || open === "email") return open;
-  return passedOptIn ? open : "email";
+  if (open) return open;
+  return passedOptIn ? null : "email";
 }
 
 export type DetailsStep =
@@ -116,20 +116,9 @@ export const DETAILS_COPY = {
       placeholder: "e.g. nickname@example.com",
       missing: "Add an email address we can send your report to.",
     },
-    country: {
-      row: "Country",
-      prompt: "Where do you live?",
-      label: "Country",
-      placeholder: "",
-      missing: "Pick your country and add your postal code.",
-    },
   },
   privacyTipLead: "Prefer privacy?",
   privacyTip: "Use an anonymous email, which isn't linked to your name.",
-  postalLabel: (country: string) => `Postal code in ${country}`,
-  /** Mark's example is a German one; other countries get no example. */
-  postalExample: { Germany: "e.g. 10115" } as Readonly<Record<string, string>>,
-  postalHelper: "The first 3 digits are enough",
   /**
    * The newsletter switch under the email (Mark's board "Details · 2b"): his title and three
    * points, then a line his board leaves out, which makes a Yes informed: the emails are free,

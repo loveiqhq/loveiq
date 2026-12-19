@@ -411,3 +411,14 @@ export function getCountryFlagUrl(name: string): string {
   if (!code) return "";
   return `https://flagcdn.com/w40/${code.toLowerCase()}.png`;
 }
+
+/**
+ * The survey's name for a two-letter country code ("DE" is "Germany"), or null for a code the
+ * survey's list lacks: the name the country answer (15001) has always stored.
+ */
+export function countryNameForCode(code: string | null | undefined): string | null {
+  if (!code) return null;
+  const upper = code.toUpperCase();
+  const name = Object.entries(COUNTRY_CODE_MAP).find(([, c]) => c === upper)?.[0];
+  return name && COUNTRIES.includes(name) ? name : null;
+}

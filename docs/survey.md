@@ -545,13 +545,16 @@ Mark and Fatih closed it on 17 Dec) and is everyone's survey since, while its sw
   areas' topics, under small headings, up to three. Going back and changing the areas drops the topics
   outside them. `16016a` is never submitted.
 - **One details page.** `00010`, the last screen, asks for the name, the email (with the privacy tip
-  until there is one), then the country and the postal code, one field at a time
+  until there is one), one field at a time
   ([`DetailsStep.tsx`](../features/survey/ui/questions/DetailsStep.tsx)). Once there is an email, the
   newsletter switch opens under it (Mark's board 2b, 24 Nov 2026), off until the reader turns it on:
-  a switch that starts on is no valid consent. The country opens only on the Next that leaves the
-  email; with the switch off, that Next stores a No and first opens the miss-out sheet, once per run.
+  a switch that starts on is no valid consent. With the switch off, the Next that leaves the email
+  stores a No and first opens the miss-out sheet, once per run.
   A step still to come opens only through Next, never by a tap on its row. It writes today's ids
-  (00001, 00000, 16015, 15001, 15002), so emails, Slack, pricing and exports read them as before. An
+  (00001, 00000, 16015), so emails, Slack, pricing and exports read them as before. Since 19 Dec
+  2026 it asks no country or postal code (Mark, 16 Dec): `/api/survey` stores the country the
+  reader's network gives (CloudFront's header) under 15001, which sets the price tier, and the
+  browser's time zone on `survey_submission.time_zone`, which times the newsletter. An
   email the server refuses brings the reader back to this page with the email field open. `00010` is
   never submitted.
 - **Sheets.** The same, at Mark's spots: Science after 02004, Trustpilot after 03013, the expert
