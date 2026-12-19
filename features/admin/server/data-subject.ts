@@ -58,6 +58,14 @@
  *     mira_session_reminder rows (through the slot); erased by the same deletion (ON DELETE
  *     CASCADE from mira_user, then from the slot).
  *
+ *   - The Libido Blueprint (features/libido-blueprint, DPIA §8): libido_blueprint_contact (by
+ *     email, one details row per survey), and through its response_id each survey's
+ *     libido_blueprint_response (answers, scores, AI paragraphs), libido_blueprint_request and
+ *     libido_blueprint_payment rows. Erasure empties the survey row (answers, scores, AI
+ *     paragraphs, the link's hash, the retake link) and deletes the requests and details, the
+ *     details last, as they are how a run finds the rest. The payments stay for accounting, like
+ *     `payment`, pointing at a row with nothing personal left in it.
+ *
  * Skipped (intentional, see above):
  *   - payment, payment_item, payment_webhook_event
  *   - survey_partial_save (no direct email link; auto-purged by F-02)
@@ -170,14 +178,24 @@ const PREPAID_BY_SUBMISSION_COLUMNS =
   "payment_id,consumed_submission_id,created_at,paid_at,consumed_at";
 
 async function pseudonymizePrepaid(path: string, ctx: string, result: DsrResult): Promise<number> {
+  return patchWhere(path, { customer_email: null, utm_tracker: null }, ctx, result);
+}
+
+/** PATCH by filter; the number of rows changed. A failure marks the run partial, as deleteWhere does. */
+async function patchWhere(
+  path: string,
+  body: Record<string, unknown>,
+  ctx: string,
+  result: DsrResult
+): Promise<number> {
   try {
     const res = await supabaseFetch(path, {
       method: "PATCH",
       headers: { Prefer: "return=minimal,count=exact" },
-      body: JSON.stringify({ customer_email: null, utm_tracker: null }),
+      body: JSON.stringify(body),
     });
     if (!res.ok) {
-      logger.warn({ status: res.status, ctx }, "DSR prepaid pseudonymize non-ok");
+      logger.warn({ status: res.status, ctx }, "DSR patch non-ok");
       result.ok = false;
       result.warnings.push(`${ctx}: HTTP ${res.status}`);
       return 0;
@@ -186,7 +204,7 @@ async function pseudonymizePrepaid(path: string, ctx: string, result: DsrResult)
     const count = total && total !== "*" ? parseInt(total, 10) : 0;
     return Number.isFinite(count) ? count : 0;
   } catch (err) {
-    logger.warn({ err, ctx }, "DSR prepaid pseudonymize threw");
+    logger.warn({ err, ctx }, "DSR patch threw");
     result.ok = false;
     result.warnings.push(`${ctx}: threw`);
     return 0;
@@ -331,6 +349,77 @@ async function deleteMira(emailNorm: string, result: DsrResult): Promise<void> {
   result.rowsAffected.mira_user = deleted;
 }
 
+/** The Libido Blueprint surveys this address gave (one details row each), or null if unreadable. */
+async function libidoResponseIds(emailNorm: string, result: DsrResult): Promise<string[] | null> {
+  try {
+    const res = await supabaseFetch(
+      `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(emailNorm)}&select=response_id`
+    );
+    if (res.ok) {
+      return ((await res.json()) as Array<{ response_id: string }>).map((r) => r.response_id);
+    }
+  } catch (err) {
+    logger.warn({ err }, "DSR: Libido Blueprint lookup threw");
+  }
+  result.ok = false;
+  result.warnings.push("libido_blueprint_contact: could not be read; run the request again");
+  return null;
+}
+
+/** The Libido Blueprint: each survey's details, answers and report, requests and payments. */
+async function exportLibido(emailNorm: string, result: DsrResult): Promise<void> {
+  const ids = await libidoResponseIds(emailNorm, result);
+  if (!ids) return;
+  result.exportData!.libido_blueprint_contact = await fetchRows(
+    `/rest/v1/libido_blueprint_contact?email=eq.${encodeURIComponent(emailNorm)}&select=*`,
+    "libido-contact"
+  );
+  const inIds = `in.(${ids.join(",")})`;
+  for (const [table, key] of [
+    ["libido_blueprint_response", "id"],
+    ["libido_blueprint_request", "response_id"],
+    ["libido_blueprint_payment", "response_id"],
+  ] as const) {
+    result.exportData![table] = ids.length
+      ? await fetchRows(`/rest/v1/${table}?${key}=${inIds}&select=*`, table)
+      : [];
+  }
+}
+
+/**
+ * The Libido Blueprint, erased: each survey row emptied (its payments stay for accounting and
+ * point at it), then its requests, then its details. The details go last: they are how a run
+ * finds the rest, so a run that stops early can be run again.
+ */
+async function deleteLibido(emailNorm: string, result: DsrResult): Promise<void> {
+  const ids = await libidoResponseIds(emailNorm, result);
+  if (!ids?.length) return;
+  const inIds = `in.(${ids.join(",")})`;
+  const before = result.ok;
+  result.ok = true;
+  result.rowsAffected.libido_blueprint_response_emptied = await patchWhere(
+    `/rest/v1/libido_blueprint_response?id=${inIds}`,
+    { answers: {}, result: {}, ai: null, report_token_hash: null, previous_response_id: null },
+    "libido-response",
+    result
+  );
+  if (result.ok) {
+    result.rowsAffected.libido_blueprint_request = await deleteWhere(
+      `/rest/v1/libido_blueprint_request?response_id=${inIds}`,
+      "libido-request",
+      result
+    );
+  }
+  if (result.ok) {
+    result.rowsAffected.libido_blueprint_contact = await deleteWhere(
+      `/rest/v1/libido_blueprint_contact?response_id=${inIds}`,
+      "libido-contact",
+      result
+    );
+  }
+  result.ok = before && result.ok;
+}
+
 export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
   const result: DsrResult = { ok: true, rowsAffected: {}, exportData: {}, warnings: [] };
   const enc = encodeURIComponent;
@@ -371,6 +460,7 @@ export async function exportDataSubject(emailNorm: string): Promise<DsrResult> {
   result.rowsAffected.prepaid_report_access = prepaid.length;
 
   await exportMira(emailNorm, result);
+  await exportLibido(emailNorm, result);
 
   const users = await fetchRows<AppUserRow>(
     `/rest/v1/app_user?email=eq.${enc(emailNorm)}&select=*`,
@@ -570,6 +660,7 @@ export async function deleteDataSubject(emailNorm: string): Promise<DsrResult> {
     result
   );
   await deleteMira(emailNorm, result);
+  await deleteLibido(emailNorm, result);
 
   // Tier 2: app_user-rooted cascade.
   const users = await fetchRows<AppUserRow>(

@@ -1,0 +1,128 @@
+// The admin export/erasure tool (F-01) covers the Libido Blueprint (DPIA §8): a person's surveys
+// are found by the email on their details, exported whole, and erased by deleting the details and
+// requests and emptying the survey row, whose payments stay for accounting.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({ fetch: vi.fn(), all: vi.fn() }));
+vi.mock("@features/admin/server/supabase", () => ({
+  supabaseFetch: db.fetch,
+  fetchAllRows: db.all,
+}));
+vi.mock("@features/mira/server/store", () => ({ deleteAccount: vi.fn() }));
+vi.mock("@shared/observability/logger", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+import { deleteDataSubject, exportDataSubject } from "@features/admin/server/data-subject";
+
+const R1 = "11111111-2222-4333-8444-555555555555";
+const R2 = "66666666-7777-4888-9999-aaaaaaaaaaaa";
+const IDS = `in.(${R1},${R2})`;
+const CONTACTS = [
+  { response_id: R1, email: "mia@example.com", name: "Mia" },
+  { response_id: R2, email: "mia@example.com", name: "Mia" },
+];
+const ok = (rows: unknown, count = 0) =>
+  new Response(JSON.stringify(rows), {
+    status: 200,
+    headers: { "content-range": `*/${count}` },
+  });
+
+let contactsOk: boolean;
+const calls = () =>
+  db.fetch.mock.calls.map(([path, init]) => ({
+    method: (init?.method as string | undefined) ?? "GET",
+    path: path as string,
+    body: init?.body ? JSON.parse(init.body as string) : undefined,
+  }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  contactsOk = true;
+  db.fetch.mockImplementation(async (path: string, init?: { method?: string }) => {
+    const method = init?.method ?? "GET";
+    if (path.startsWith("/rest/v1/libido_blueprint_contact?email=eq.mia%40example.com")) {
+      if (!contactsOk) return new Response("{}", { status: 500 });
+      return ok(
+        path.includes("select=response_id")
+          ? CONTACTS.map(({ response_id }) => ({ response_id }))
+          : CONTACTS
+      );
+    }
+    if (path.startsWith("/rest/v1/libido_blueprint_") && method === "GET") {
+      return ok([{ from: path.split("?")[0] }]);
+    }
+    if (path.startsWith("/rest/v1/libido_blueprint_") && method !== "GET") return ok(null, 2);
+    return ok([]);
+  });
+  db.all.mockImplementation(async () => []);
+});
+
+describe("DSAR export covers the Libido Blueprint (Art. 15)", () => {
+  it("exports every survey's details, answers and report, requests and payments", async () => {
+    const result = await exportDataSubject("mia@example.com");
+    expect(result.ok).toBe(true);
+    expect(result.exportData?.libido_blueprint_contact).toEqual(CONTACTS);
+    for (const table of [
+      "libido_blueprint_response",
+      "libido_blueprint_request",
+      "libido_blueprint_payment",
+    ]) {
+      expect(result.exportData?.[table], table).toEqual([{ from: `/rest/v1/${table}` }]);
+    }
+    const paths = calls().map((c) => c.path);
+    expect(paths).toContain(`/rest/v1/libido_blueprint_response?id=${IDS}&select=*`);
+    expect(paths).toContain(`/rest/v1/libido_blueprint_request?response_id=${IDS}&select=*`);
+    expect(paths).toContain(`/rest/v1/libido_blueprint_payment?response_id=${IDS}&select=*`);
+  });
+
+  it("says so when the details can't be read, instead of exporting nothing", async () => {
+    contactsOk = false;
+    const result = await exportDataSubject("mia@example.com");
+    expect(result.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/libido_blueprint_contact/);
+  });
+});
+
+describe("DSAR erasure covers the Libido Blueprint (Art. 17)", () => {
+  it("deletes the details and requests, empties each survey and its link, and keeps the payments", async () => {
+    const result = await deleteDataSubject("mia@example.com");
+    expect(result.ok).toBe(true);
+    const writes = calls().filter((c) => c.method !== "GET");
+    expect(writes).toContainEqual(
+      expect.objectContaining({
+        method: "DELETE",
+        path: `/rest/v1/libido_blueprint_request?response_id=${IDS}`,
+      })
+    );
+    expect(writes).toContainEqual(
+      expect.objectContaining({
+        method: "DELETE",
+        path: `/rest/v1/libido_blueprint_contact?response_id=${IDS}`,
+      })
+    );
+    expect(writes).toContainEqual({
+      method: "PATCH",
+      path: `/rest/v1/libido_blueprint_response?id=${IDS}`,
+      body: {
+        answers: {},
+        result: {},
+        ai: null,
+        report_token_hash: null,
+        previous_response_id: null,
+      },
+    });
+    // Payments stay, for accounting, pointing at a survey row with nothing personal left in it.
+    expect(writes.some((c) => c.path.startsWith("/rest/v1/libido_blueprint_payment"))).toBe(false);
+    expect(result.rowsAffected.libido_blueprint_response_emptied).toBe(2);
+  });
+
+  it("erases nothing, and says so, when the details can't be read", async () => {
+    contactsOk = false;
+    const result = await deleteDataSubject("mia@example.com");
+    expect(result.ok).toBe(false);
+    expect(
+      calls().some((c) => c.method !== "GET" && c.path.startsWith("/rest/v1/libido_blueprint_"))
+    ).toBe(false);
+  });
+});
