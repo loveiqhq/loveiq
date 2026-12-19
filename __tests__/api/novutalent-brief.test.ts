@@ -489,6 +489,27 @@ describe("profileBriefPdf", () => {
     expect(await pdfText(bytes)).toContain("x…");
   });
 
+  it("draws an 'Other' choice once, however often the list repeats it", async () => {
+    const other = "Senior storefront engineer ".repeat(80).slice(0, 2000).trim();
+    for (const [list, q] of [
+      ["Roles", "Other role"],
+      ["Fields of study", "Other field of study"],
+    ] as const) {
+      const started = performance.now();
+      const bytes = await profileBriefPdf({
+        company: "Acme GmbH",
+        answers: [
+          A("The role", list, Array(571).fill("Other").join(", ")),
+          A("The role", q, other),
+          A("Must-haves and skills", "Degree", "Required"),
+        ],
+      });
+      // Each copy of the answer was drawn again: 571 of them made a 1.7 MB PDF in 5.7 s.
+      expect(bytes.length, list).toBeLessThan(100_000);
+      expect(performance.now() - started, list).toBeLessThan(1_000);
+    }
+  });
+
   it("names the file after the company", () => {
     expect(profileBriefName("Acme GmbH")).toBe("Profile-brief-Acme-GmbH.pdf");
     expect(profileBriefName("Čolić & Söhne")).toBe("Profile-brief-Colic-Sohne.pdf");
