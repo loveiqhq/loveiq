@@ -11,6 +11,7 @@
  */
 
 import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsArm } from "@shared/experiments/microRewardsArm";
 
 /** The details page: name, email, opt-in, country and postal code on one screen. */
 export const SURVEY_2_DETAILS_QID = "00010";
@@ -67,13 +68,35 @@ export const SURVEY_2_ORDER: readonly string[] = [
 ];
 
 /**
- * Survey 2.0's order for a run: SURVEY_2_ORDER, its version's last screens in the details page's
- * place (null: today's page). Every screen before them keeps its position, so a run resumes by it;
- * a run keeps its version (resolveDetailsQuestionsArm).
+ * Survey 2.0's order in the half that sees Mark's six micro-rewards (card "Six micro-rewards in
+ * survey", plan board of 17 Dec 2026): three of their questions sit later, "to spread the echoes
+ * out", 01002 after 08005, 03010 after 15006 and 09013 after the topics of 16016, so a fresh run
+ * asks them as questions 25, 37 and 49 (from 11, 20 and 29). Moved, not swapped: the questions
+ * between move up one or two. Its own list for the same reason as SURVEY_2_ORDER: a draft in this
+ * half resumes by its position in it (resolveMicroRewardsArm keeps the half).
  */
-export function survey2Order(details: DetailsQuestionsArm | null): readonly string[] {
-  if (!details) return SURVEY_2_ORDER;
-  return SURVEY_2_ORDER.flatMap((qId) =>
-    qId === SURVEY_2_DETAILS_QID ? SURVEY_2_ENDINGS[details] : [qId]
-  );
+// prettier-ignore
+export const SURVEY_2_MICRO_REWARDS_ORDER: readonly string[] = [
+  "10003", "11003", "11002", "11001", "03013", "10004", "02003", "10005", "10002", "11004",
+  "02002", "02004", "03003", "03004", "03005", "03006", "03008", "03009", "03011", "03012",
+  "08002", "08003", "08004", "08005", "01002", "08006", "08012", "14020", "14021", "01005",
+  "02001", "01006", "15003", "15004", "15005", "15006", "03010", "15007", "15008", "15009",
+  "15010", "16001", "16002", "16005", "16006", "16007", SURVEY_2_AREAS_QID, "16016", "09013",
+  "16017", "16018", "16011", "16012", "16013", "16014", "16019", "16020", "17001", "17002",
+  "17003", "17004", SURVEY_2_DETAILS_QID,
+];
+
+/**
+ * Survey 2.0's order for a run: SURVEY_2_ORDER, or the micro-rewards half's order (`rewards`
+ * "on"), with its version's last screens in the details page's place (null: today's page). Every
+ * screen before them keeps its position, so a run resumes by it; a run keeps its version and its
+ * half (resolveDetailsQuestionsArm, resolveMicroRewardsArm).
+ */
+export function survey2Order(
+  details: DetailsQuestionsArm | null,
+  rewards: MicroRewardsArm | null = null
+): readonly string[] {
+  const order = rewards === "on" ? SURVEY_2_MICRO_REWARDS_ORDER : SURVEY_2_ORDER;
+  if (!details) return order;
+  return order.flatMap((qId) => (qId === SURVEY_2_DETAILS_QID ? SURVEY_2_ENDINGS[details] : [qId]));
 }

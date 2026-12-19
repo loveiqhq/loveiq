@@ -856,3 +856,59 @@ describe("the last questions in the A/B test", () => {
     await waitFor(() => expect((draft() as { detailsArm?: unknown }).detailsArm).toBe("b"));
   });
 });
+
+/**
+ * Mark's six micro-rewards (card "Six micro-rewards in survey"): the half that sees them is asked
+ * 01002, 03010 and 09013 later, and keeps that order in its draft, so a reload resumes on the
+ * screen it left. The other half resumes on Survey 2.0's order.
+ */
+describe("the micro-rewards half's order", () => {
+  const MICRO = askedScreens(surveyQuestions, "survey2", [], [], null, "on");
+  const title = (qId: string) => SCREENS.find((q) => q.qId === qId)!.question;
+  const resume = (rewardsArm: "on" | "off", index: number) =>
+    localStorage.setItem(
+      "loveiq-survey-answers",
+      JSON.stringify({
+        answers: { "10003": 4 },
+        currentIndex: index,
+        startedAt: new Date().toISOString(),
+        prefilled: [],
+        orderArm: "survey2",
+        rewardsArm,
+      })
+    );
+  const engine = (rewards: "test" | "on" | "off" | null = null) =>
+    render(<SurveyEngine onExit={() => {}} onComplete={() => {}} survey2 rewards={rewards} />);
+
+  it("asks 02002 as question 11 and 01002 as question 25", async () => {
+    resume("on", 10);
+    engine();
+    expect(await screen.findByRole("heading", { level: 2, name: title("02002") })).toBeTruthy();
+    expect(screen.getByText("11/61")).toBeTruthy();
+    cleanup();
+    resume(
+      "on",
+      MICRO.findIndex((q) => q.qId === "01002")
+    );
+    engine();
+    expect(await screen.findByRole("heading", { level: 2, name: title("01002") })).toBeTruthy();
+    expect(screen.getByText("25/61")).toBeTruthy();
+  });
+
+  it("resumes the other half on Survey 2.0's order", async () => {
+    resume("off", 10);
+    engine("test");
+    expect(await screen.findByRole("heading", { level: 2, name: title("01002") })).toBeTruthy();
+    expect(screen.getByText("11/61")).toBeTruthy();
+  });
+
+  it("draws a fresh run's half while the test runs, and keeps it in the draft", async () => {
+    localStorage.clear();
+    engine("test");
+    expect(await screen.findByRole("heading", { level: 2, name: title("10003") })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("loveiq-survey-answers")!)).toMatchObject({
+      orderArm: "survey2",
+      rewardsArm: "on",
+    });
+  });
+});

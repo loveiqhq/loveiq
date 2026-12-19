@@ -15,6 +15,11 @@ import {
   type DetailsQuestionsArm,
   type DetailsQuestionsVisit,
 } from "@shared/experiments/detailsQuestionsArm";
+import {
+  resolveMicroRewardsArm,
+  type MicroRewardsArm,
+  type MicroRewardsVisit,
+} from "@shared/experiments/microRewardsArm";
 import { getSessionId } from "./surveySession";
 import {
   SURVEY_STATE_KEY,
@@ -45,16 +50,23 @@ interface SurveyState {
    * every classic run. Decided once, when the draft loads (resolveDetailsQuestionsArm).
    */
   detailsArm: DetailsQuestionsArm | null;
+  /**
+   * The run's half of the micro-rewards test (microRewardsArm.ts), kept with the draft so a resume
+   * reopens the order it was asked in ("on" asks three questions later): null when the run is not
+   * in the test, and for every classic run. Decided once, when the draft loads.
+   */
+  rewardsArm: MicroRewardsArm | null;
 }
 
 /** A draft as stored: its arms are whatever the device holds, if anything. */
-type Draft = Omit<SurveyState, "orderArm" | "detailsArm"> & {
+type Draft = Omit<SurveyState, "orderArm" | "detailsArm" | "rewardsArm"> & {
   orderArm?: unknown;
   detailsArm?: unknown;
+  rewardsArm?: unknown;
 };
 
 /** Prefilled qIds and the runs' versions live alongside the answers, so they survive a resume. */
-function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm" | "detailsArm"> {
+function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm" | "detailsArm" | "rewardsArm"> {
   try {
     const raw = localStorage.getItem(SURVEY_STATE_KEY);
     if (!raw) return { prefilled: [] };
@@ -63,6 +75,7 @@ function readDraftExtras(): Pick<Draft, "prefilled" | "orderArm" | "detailsArm">
       prefilled: Array.isArray(parsed?.prefilled) ? parsed.prefilled.filter(Boolean) : [],
       orderArm: parsed?.orderArm,
       detailsArm: parsed?.detailsArm,
+      rewardsArm: parsed?.rewardsArm,
     };
   } catch {
     return { prefilled: [] };
@@ -98,6 +111,32 @@ function detailsArmFor(
   return resolveDetailsQuestionsArm(draft, orderArm === SURVEY_2_ARM, visit, getSessionId());
 }
 
+/** A Survey 2.0 run's half of the micro-rewards test, decided as its version is. Server: none. */
+function rewardsArmFor(
+  draft: Draft,
+  orderArm: QuestionOrderArm,
+  visit: MicroRewardsVisit
+): MicroRewardsArm | null {
+  if (typeof window === "undefined") return null;
+  return resolveMicroRewardsArm(draft, orderArm === SURVEY_2_ARM, visit, getSessionId());
+}
+
+/** What the page answers for the two tests that run on Survey 2.0. */
+interface Visits {
+  detailsVisit: DetailsQuestionsVisit;
+  rewardsVisit: MicroRewardsVisit;
+}
+
+/** A run's arms: its order, and in Survey 2.0 its version of the last questions and its half. */
+function armsFor(draft: Draft, freshArm: QuestionOrderArm, visits: Visits) {
+  const orderArm = orderArmFor(draft, freshArm);
+  return {
+    orderArm,
+    detailsArm: detailsArmFor(draft, orderArm, visits.detailsVisit),
+    rewardsArm: rewardsArmFor(draft, orderArm, visits.rewardsVisit),
+  };
+}
+
 /**
  * The order arm the questions open on now, decided as `useSurveyState` decides it: the page reads
  * it to show the consent of that version (Survey 2.0's or today's), and the guide unless
@@ -108,13 +147,12 @@ export function runOrderArm(freshArm: QuestionOrderArm): QuestionOrderArm {
   return orderArmFor(loadDraft(), freshArm);
 }
 
-function loadState(freshArm: QuestionOrderArm, detailsVisit: DetailsQuestionsVisit): SurveyState {
+function loadState(freshArm: QuestionOrderArm, visits: Visits): SurveyState {
   const saved = loadDraft();
   // A fresh run on a draft dated before C13 ended (a landing card answered then) begins now,
   // so the server stamps it with the order it is asked (beginsNow).
   const draft = beginsNow(saved) ? { ...saved, startedAt: new Date().toISOString() } : saved;
-  const orderArm = orderArmFor(draft, freshArm);
-  return { ...draft, orderArm, detailsArm: detailsArmFor(draft, orderArm, detailsVisit) };
+  return { ...draft, ...armsFor(draft, freshArm, visits) };
 }
 
 function loadDraft(): Draft {
@@ -145,6 +183,7 @@ function loadDraft(): Draft {
         prefilled: Array.isArray(parsed.prefilled) ? parsed.prefilled.filter(Boolean) : [],
         orderArm: parsed.orderArm,
         detailsArm: parsed.detailsArm,
+        rewardsArm: parsed.rewardsArm,
       };
     }
   } catch {
@@ -162,13 +201,21 @@ export interface SurveyStateOptions {
    * "test" while its switch is on, a preview's version, or null for today's details page.
    */
   detailsVisit?: DetailsQuestionsVisit;
+  /**
+   * The page's answer for the micro-rewards test (microRewardsForVisit): "test" while its switch
+   * is on, a preview's half, or null for none.
+   */
+  rewardsVisit?: MicroRewardsVisit;
 }
 
 export function useSurveyState({
   freshArm = QUESTION_ORDER_WINNER,
   detailsVisit = null,
+  rewardsVisit = null,
 }: SurveyStateOptions = {}) {
-  const [state, setState] = useState<SurveyState>(() => loadState(freshArm, detailsVisit));
+  const [state, setState] = useState<SurveyState>(() =>
+    loadState(freshArm, { detailsVisit, rewardsVisit })
+  );
 
   /**
    * The answers, readable SYNCHRONOUSLY — before React has committed the render that
@@ -234,9 +281,8 @@ export function useSurveyState({
       startedAt: new Date().toISOString(),
       prefilled: [],
     };
-    const orderArm = orderArmFor(fresh, freshArm);
-    setState({ ...fresh, orderArm, detailsArm: detailsArmFor(fresh, orderArm, detailsVisit) });
-  }, [freshArm, detailsVisit]);
+    setState({ ...fresh, ...armsFor(fresh, freshArm, { detailsVisit, rewardsVisit }) });
+  }, [freshArm, detailsVisit, rewardsVisit]);
 
   return {
     answers: state.answers,
@@ -245,6 +291,7 @@ export function useSurveyState({
     prefilled: state.prefilled,
     orderArm: state.orderArm,
     detailsArm: state.detailsArm,
+    rewardsArm: state.rewardsArm,
     setAnswer,
     getAnswer,
     getLatestAnswers,

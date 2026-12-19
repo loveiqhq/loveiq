@@ -1,6 +1,7 @@
 import { optionGroupsFor, type OptionGroup } from "@features/survey/optionGroups";
 import { isHidden, isRandomised } from "@features/survey/questionFlags";
 import type { DetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsArm } from "@shared/experiments/microRewardsArm";
 import { SURVEY_2_ONLY_QIDS, type QuestionOrderArm } from "@shared/experiments/questionOrderArm";
 import { survey2Screens } from "@features/survey/survey2/steps";
 
@@ -219,17 +220,20 @@ export function orderC13Opening(questions: SurveyQuestion[]): SurveyQuestion[] {
  * hidden question turn the whole reorder into a no-op via its completeness guard.
  *
  * `details` is a Survey 2.0 run's version of its last questions (detailsQuestionsArm.ts); null,
- * the default, is today's details page. Anything that shows or counts one run's screens passes
- * the run's version: the engine does (askedScreens).
+ * the default, is today's details page. `rewards` is its half of the micro-rewards test
+ * (microRewardsArm.ts): "on" asks three questions later; "off" and null, the default, keep
+ * Survey 2.0's order. Anything that shows or orders one run's screens passes the run's version
+ * and half: the engine does (askedScreens).
  */
 export function orderAskedQuestions(
   questions: SurveyQuestion[],
   arm: QuestionOrderArm,
-  details: DetailsQuestionsArm | null = null
+  details: DetailsQuestionsArm | null = null,
+  rewards: MicroRewardsArm | null = null
 ): SurveyQuestion[] {
   // Survey 2.0 is its own list of screens (features/survey/survey2), never derived from the
   // classic pipeline below.
-  if (arm === "survey2") return survey2Screens(questions, details);
+  if (arm === "survey2") return survey2Screens(questions, details, rewards);
   // The questions only Survey 2.0 asks never reach a classic order: these lists are what a
   // classic draft resumes under, by saved position, so they must not grow.
   const classic = questions.filter((q) => !SURVEY_2_ONLY.has(q.qId));
@@ -254,9 +258,11 @@ export function askedScreens(
   /** Hidden questions this run answered before they were hidden: they keep their screens. */
   kept: readonly string[] = [],
   /** A Survey 2.0 run's version of its last questions; null: today's details page. */
-  details: DetailsQuestionsArm | null = null
+  details: DetailsQuestionsArm | null = null,
+  /** A Survey 2.0 run's half of the micro-rewards test; "on" asks three questions later. */
+  rewards: MicroRewardsArm | null = null
 ): SurveyQuestion[] {
-  return orderAskedQuestions(questions, arm, details)
+  return orderAskedQuestions(questions, arm, details, rewards)
     .filter((q) => !isHidden(q.qId) || kept.includes(q.qId))
     .filter((q) => !prefilled.includes(q.qId));
 }

@@ -5,6 +5,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useSurveyState } from "@features/survey/ui/hooks/useSurveyState";
 import { QUESTION_ORDER_TEST_END, questionOrderArmAt } from "@shared/experiments/questionOrderArm";
 import { assignDetailsQuestionsArm } from "@shared/experiments/detailsQuestionsArm";
+import { assignMicroRewardsArm } from "@shared/experiments/microRewardsArm";
 
 // --- localStorage helpers ---
 
@@ -389,6 +390,117 @@ describe("useSurveyState", () => {
         useSurveyState({ freshArm: "survey2", detailsVisit: "test" })
       );
       expect(result.current.detailsArm).toBe("b");
+    });
+  });
+  /**
+   * Mark's six micro-rewards (shared/experiments/microRewardsArm.ts): the page answers "test"
+   * while their switch is on, or a preview's half, and a run keeps its half in the draft beside its
+   * version of the last questions, through reloads, resumes and a pending submit, so the screens
+   * it resumes on are the ones it was asked in.
+   */
+  describe("the micro-rewards half", () => {
+    const ON_ID = "00000000-0000-4000-8000-000000000001"; // draws "on" (and version "a")
+    const OFF_ID = "00000000-0000-4000-8000-000000000003"; // draws "off" (and version "b")
+    const lastPersisted = () => {
+      const writes = ls.setItem.mock.calls.filter(([key]) => key === STORAGE_KEY);
+      return JSON.parse(writes.at(-1)![1] as string) as Record<string, unknown>;
+    };
+    const begun = (extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        answers: { "10003": 4 },
+        currentIndex: 20,
+        startedAt: "2026-12-19T10:00:00.000Z",
+        prefilled: [],
+        orderArm: "survey2",
+        ...extra,
+      });
+
+    beforeEach(() => sessionStorage.setItem("loveiq-survey-session", ON_ID));
+    afterEach(() => sessionStorage.clear());
+
+    it.each([
+      [ON_ID, "on"],
+      [OFF_ID, "off"],
+    ] as const)("draws a fresh run's half while the test runs (%s), and records it", (id, half) => {
+      sessionStorage.setItem("loveiq-survey-session", id);
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", rewardsVisit: "test" })
+      );
+      expect(result.current.rewardsArm).toBe(half);
+      expect(lastPersisted().rewardsArm).toBe(half);
+    });
+
+    it("records the half beside the version of the last questions", () => {
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", detailsVisit: "test", rewardsVisit: "test" })
+      );
+      expect(result.current.detailsArm).toBe("a");
+      expect(result.current.rewardsArm).toBe("on");
+      expect(lastPersisted()).toMatchObject({ detailsArm: "a", rewardsArm: "on" });
+    });
+
+    it("gives none while the test is off", () => {
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", rewardsVisit: null })
+      );
+      expect(result.current.rewardsArm).toBeNull();
+    });
+
+    it("keeps a run's half through a reload, after the switch goes off too", () => {
+      ls.store[STORAGE_KEY] = begun({ rewardsArm: "off" });
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", rewardsVisit: null })
+      );
+      expect(result.current.rewardsArm).toBe("off");
+      expect(result.current.currentIndex).toBe(20);
+      expect(lastPersisted().rewardsArm).toBe("off");
+    });
+
+    it("gives none to a run begun before the test", () => {
+      ls.store[STORAGE_KEY] = begun();
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", rewardsVisit: "test" })
+      );
+      expect(result.current.rewardsArm).toBeNull();
+    });
+
+    it("gives a classic run none", () => {
+      const { result } = renderHook(() => useSurveyState({ rewardsVisit: "test" }));
+      expect(result.current.orderArm).toBe("variant");
+      expect(result.current.rewardsArm).toBeNull();
+    });
+
+    it("shows a preview's half", () => {
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", rewardsVisit: "off" })
+      );
+      expect(result.current.rewardsArm).toBe("off");
+    });
+
+    it("draws again for the new run after starting over", () => {
+      ls.store[STORAGE_KEY] = begun({ rewardsArm: "on" });
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", rewardsVisit: "test" })
+      );
+      act(() => result.current.clearState());
+      const id = sessionStorage.getItem("loveiq-survey-session");
+      expect(id).not.toBe(ON_ID);
+      expect(result.current.rewardsArm).toBe(assignMicroRewardsArm(id));
+    });
+
+    it("keeps the half of a run whose submit is pending", () => {
+      ls.store[STORAGE_KEY] = begun({ rewardsArm: "off" });
+      ls.store["loveiq-survey-pending-completion"] = JSON.stringify({
+        sessionId: ON_ID,
+        email: "sam@example.com",
+        startedAt: "2026-12-19T10:00:00.000Z",
+        answers: { "00000": "sam@example.com" },
+        currentIndex: 60,
+      });
+      const { result } = renderHook(() =>
+        useSurveyState({ freshArm: "survey2", rewardsVisit: "test" })
+      );
+      expect(result.current.rewardsArm).toBe("off");
     });
   });
 });

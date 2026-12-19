@@ -35,6 +35,7 @@ import { GuideScreen } from "./guide/SurveyGuide";
 import { GUIDE_CARD_COUNT } from "./guide/guideContent";
 import { CLASSIC_SURVEY_MINUTES, SURVEY_2_MINUTES } from "@features/survey/survey2/order";
 import type { DetailsQuestionsVisit } from "@shared/experiments/detailsQuestionsArm";
+import type { MicroRewardsVisit } from "@shared/experiments/microRewardsArm";
 import { pingFunnelEvent } from "@features/analytics/client";
 import type { SurveyJourney } from "@features/pay-to-start/logic/journey";
 import type { SurveySheetId } from "@features/survey/surveySheets";
@@ -1047,6 +1048,8 @@ interface SurveyPageProps {
    * Today's details page by default.
    */
   details?: DetailsQuestionsVisit;
+  /** The micro-rewards test (app/survey/page.tsx): see SurveyEngine's `rewards`. None by default. */
+  rewards?: MicroRewardsVisit;
 }
 
 const NO_SHEETS: readonly SurveySheetId[] = [];
@@ -1058,6 +1061,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
   survey2 = false,
   guideForAll = false,
   details = null,
+  rewards = null,
 }) => {
   // 0 = intro, 1–4 = slides, 5 = consent, 6 = engine (the short guide: 0–2 its cards)
   const [step, setStep] = useState(0);
@@ -1305,6 +1309,7 @@ const SurveyPage: FC<SurveyPageProps> = ({
         // The version this visit's consent showed, so the questions are always the ones agreed to.
         survey2={survey2Run}
         details={details}
+        rewards={rewards}
       />
     );
   }
