@@ -475,3 +475,45 @@ export function parseDraft(text: string): Draft | null {
     .filter(Boolean);
   return { spoken: part("SPOKEN"), why, html };
 }
+
+/** What a call agreed, for the team's Board and the decision log. */
+export type FollowUps = {
+  todos: { owner: string; task: string }[];
+  decisions: { decision: string; by: string }[];
+};
+
+/** The to-dos and decisions of a meeting, as JSON (offered at the recap, written after a yes). */
+export const todosPrompt = (said: string) =>
+  [
+    "Here is what was said in a meeting:",
+    said,
+    "",
+    "List the tasks someone clearly agreed to do and the decisions clearly made. Leave out ideas, maybes and anything already done.",
+    'Reply with JSON only: {"todos":[{"owner":"their name as said","task":"a short title that starts with a verb"}],"decisions":[{"decision":"one plain sentence someone would recognise months later","by":"who decided, their name as said"}]}',
+    "At most 6 to-dos and 4 decisions; empty lists when there are none.",
+  ].join("\n");
+
+/** The model's reply to todosPrompt, checked and clipped; null when it is not that JSON. */
+export function parseTodos(text: string): FollowUps | null {
+  const json = /\{[\s\S]*\}/.exec(text)?.[0];
+  if (!json) return null;
+  let v: { todos?: unknown; decisions?: unknown };
+  try {
+    v = JSON.parse(json) as typeof v;
+  } catch {
+    return null;
+  }
+  const str = (x: unknown, max: number) =>
+    typeof x === "string" && x.trim() ? x.trim().slice(0, max) : "";
+  const rows = (x: unknown) => (Array.isArray(x) ? (x as Record<string, unknown>[]) : []);
+  return {
+    todos: rows(v.todos)
+      .map((t) => ({ owner: str(t?.owner, 60), task: str(t?.task, 140) }))
+      .filter((t) => t.task)
+      .slice(0, 6),
+    decisions: rows(v.decisions)
+      .map((d) => ({ decision: str(d?.decision, 300), by: str(d?.by, 60) }))
+      .filter((d) => d.decision.length >= 12)
+      .slice(0, 4),
+  };
+}

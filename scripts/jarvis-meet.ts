@@ -362,7 +362,8 @@ async function main() {
     onCaptions = (blocks) => blocks.forEach((b) => seen.set(b.id, b.speaker + ": " + b.text));
     await sleep(3_000);
     // Lines to say, plus test steps in brackets: [present:file.html] [stop-present]
-    // [wait:words] (until someone else's caption has them, up to 3 min) [shot:name] [sleep:seconds]
+    // [wait:words] (until someone else's caption has them, up to 3 min), [wait-new:words] (only
+    // words said after it starts) [shot:name] [sleep:seconds] [chat:text]
     for (const line of values
       .say!.split("|")
       .map((s) => s.trim())
@@ -380,7 +381,12 @@ async function main() {
           say("speaker presenting: " + ok);
         } else if (kind === "stop-present") {
           say("speaker stopped presenting: " + (await meet.stopPresenting()));
-        } else if (kind === "wait") {
+        } else if (kind === "chat") {
+          await meet.chat(arg).then(
+            () => say("speaker chat sent"),
+            (err: unknown) => say("speaker chat failed: " + String(err).slice(0, 120))
+          );
+        } else if (kind === "wait" || kind === "wait-new") {
           const want = new RegExp(arg, "i");
           const until = Date.now() + 180_000;
           let hit = false;
@@ -390,7 +396,8 @@ async function main() {
               .filter((l) => !/^(You|Test Speaker)\b/.test(l))
               .map((l) => l.replace(/^[^:]*:\s*/, ""))
               .join(" ");
-          while (Date.now() < until && !(hit = want.test(others()))) await sleep(500);
+          const from = kind === "wait-new" ? others().length : 0;
+          while (Date.now() < until && !(hit = want.test(others().slice(from)))) await sleep(500);
           say(`waited for "${arg}": ${hit ? "seen" : "NOT SEEN"}`);
         } else if (kind === "shot") {
           // what this participant sees: the whole page, and the shared screen alone when someone presents

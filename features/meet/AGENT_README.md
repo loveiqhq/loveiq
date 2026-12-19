@@ -51,9 +51,16 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
 - `server/occasions.ts`: a birthday or work-anniversary wish in someone's hello, from a private
   file on the Studio (`~/.config/jarvis-meet/people.json`: name, birthday as MM-DD, first working
   day), never this public repository. Never an age; never with guests.
-- `scripts/jarvis-meet-selftest.ts`: the daily test call (07:00 on the Studio). Its speaker is the
-  bot's own account on a second device, called Sam (`--own-account-as`), with faint room noise: with
-  a digitally silent mic, Meet left out a sentence's last word until more sound came.
+- `scripts/jarvis-meet-selftest.ts`: the daily test call (07:00 on the Studio) and the nightly full one
+  (03:30): small talk, a shared page, a draft on screen, the weather, a question typed in the chat,
+  and talking over Jarvis, which must stop. Its speaker is the bot's own account on a second device,
+  called Sam (`--own-account-as`), with faint room noise: with a digitally silent mic, Meet left out a
+  sentence's last word until more sound came. Each result goes to `selftest-history.jsonl`; the
+  runner shows a failure in AP, and a failed daily test as "stuck" for two hours (one #ops alert).
+- Write-back (`--write-back`, on for calls without guests): "Jarvis, add a task for …" goes to the
+  team's Board backlog, by id (two Notion databases are called "Board"), and the chat says so only
+  when Notion took it. After a recap, Jarvis lists the call's to-dos and decisions in the chat and
+  adds them after a yes from anyone.
 
 ## Measured
 

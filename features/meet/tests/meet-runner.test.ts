@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Meeting } from "@features/meet/server/calendar";
-import { toJoin } from "@features/meet/server/runner";
+import { toJoin, selfTestStatus } from "@features/meet/server/runner";
 
 const meeting = (o: Partial<Meeting> = {}): Meeting => ({
   uid: "u1",
@@ -84,5 +84,64 @@ describe("meet runner: write-back", () => {
       toJoin([meeting({ attendees: [...meeting().attendees, guest] })], now, new Set(), on)[0]!.args
     ).not.toContain("--write-back");
     expect(toJoin([meeting()], now, new Set(), CFG)[0]!.args).not.toContain("--write-back");
+  });
+});
+
+describe("meet runner: the self-tests' results in AP", () => {
+  const run = (
+    suite: "daily" | "full",
+    pass: boolean,
+    at: string,
+    result = pass ? "pass" : "fail: it answered twice"
+  ) => ({ suite, pass, at, result });
+  const now = new Date("2026-12-20T06:30:00Z"); // 07:30 in Berlin
+
+  it("is idle with no results", () => {
+    expect(selfTestStatus([], now)).toEqual({ state: "idle" });
+  });
+
+  it("is stuck for two hours after a failed daily test, which alerts the team once", () => {
+    const s = selfTestStatus([run("daily", false, "2026-12-20T06:00:00Z")], now);
+    expect(s.state).toBe("stuck");
+    expect(s.detail).toBe("Daily self-test failed at 07:00: it answered twice");
+  });
+
+  it("keeps a failed daily test in the detail after that, idle", () => {
+    const later = new Date("2026-12-20T09:30:00Z");
+    expect(selfTestStatus([run("daily", false, "2026-12-20T06:00:00Z")], later)).toEqual({
+      state: "idle",
+      detail: "Daily self-test failed at 07:00: it answered twice",
+    });
+  });
+
+  it("shows a failed nightly full test without calling the bot stuck", () => {
+    const s = selfTestStatus(
+      [
+        run(
+          "full",
+          false,
+          "2026-12-20T02:30:00Z",
+          "fail: full suite (it stopped when talked over)"
+        ),
+        run("daily", true, "2026-12-20T06:00:00Z"),
+      ],
+      now
+    );
+    expect(s).toEqual({
+      state: "idle",
+      detail: "Nightly full self-test failed at 03:30: full suite (it stopped when talked over)",
+    });
+  });
+
+  it("forgets a failure after a day, or once the same test passes again", () => {
+    expect(selfTestStatus([run("daily", false, "2026-12-18T06:00:00Z")], now)).toEqual({
+      state: "idle",
+    });
+    expect(
+      selfTestStatus(
+        [run("daily", false, "2026-12-19T06:00:00Z"), run("daily", true, "2026-12-20T06:00:00Z")],
+        now
+      )
+    ).toEqual({ state: "idle" });
   });
 });

@@ -9,7 +9,10 @@ import {
   whatIfPrompt,
   deeperPrompt,
   missingFigures,
+  parseTodos,
   recapPrompt,
+  todosPrompt,
+  type FollowUps,
   FILLERS,
   freshLine,
   THINK_FILLERS,
@@ -231,6 +234,8 @@ const SHOW_NOW =
 const SHARE_OK =
   /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|go for it|please|please do|do it|of course|absolutely|share it|show (?:us|me|it)|let'?s see(?: it)?|why not)\b/i;
 const SHARE_NO = /^(?:no|nope|not now|not yet|later|don'?t|skip it|no thanks)\b/i;
+/** The team's task board, Notion's "Board": two databases share that name, so it goes by id (19 Dec). */
+export const BOARD = "398e0cbe-f1a3-8060-bba4-e2e14e170454";
 const STOP_SHARE =
   /\b(?:stop (?:sharing|presenting|showing|the share)|(?:close|hide|take down) (?:it|that|the (?:screen|share|draft))|we'?re done with (?:it|that|the draft))\b/i;
 /** A change to the draft on screen, said without the name ("make the button bigger"). */
@@ -427,6 +432,8 @@ export function createAgent(o: AgentOptions) {
   };
   /** A draft waiting for "yes" before it is shared, and the one on screen. */
   let pendingShare: { draft: Draft; until: number } | null = null;
+  /** "Shall I add them?": the call's to-dos and decisions, waiting for a yes. */
+  let pendingFollowUps: { f: FollowUps; until: number } | null = null;
   let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
   let stoppingShare = false;
   let lastGuestCheckAt = -Infinity;
@@ -1038,18 +1045,88 @@ export function createAgent(o: AgentOptions) {
         (await ask(
           `Name the task just agreed for ${wb.owner} as a short title. Reply with only the title.`
         ));
-      const page = {
-        parent: "Board",
-        title,
-        content: `For ${wb.owner}. Agreed in a call on ${today()}.`,
-      };
-      const res = await o.brain
-        .call("write_to_notion", { ...page, properties: { Status: "Backlog" } })
-        .catch((err: unknown) => String(err));
-      if (/accept|refus|error/i.test(res)) await o.brain.call("write_to_notion", page);
-      await o.io.chat(`Added to the Board: ${title} (for ${wb.owner}).`);
+      const url = await addTask(title, wb.owner);
+      await o.io.chat(
+        url === null
+          ? `I couldn't add that to the Board, so it's only here: ${title} (for ${wb.owner}).`
+          : `Added to the Board: ${title} (for ${wb.owner}).${url ? " " + url : ""}`
+      );
     }
     log({ type: "writeback", kind: wb.kind });
+  }
+
+  /** A task in the team's Board backlog: its link, or null when Notion refused it. */
+  async function addTask(title: string, owner: string): Promise<string | null> {
+    try {
+      const res = await o.brain.call("write_to_notion", {
+        parent: BOARD,
+        title,
+        content: `For ${owner}. Agreed in a call on ${today()}.`,
+        properties: { Status: "Backlog" },
+      });
+      return /https:\/\/\S+/.exec(String(res))?.[0] ?? "";
+    } catch (err) {
+      log({ type: "task_failed", title, error: String(err).slice(0, 200) });
+      return null;
+    }
+  }
+
+  /** After a recap: the call's to-dos and decisions in the chat, added only after a yes (19 Dec). */
+  async function offerFollowUps(said: string[]) {
+    const a = await o.answerer.ask(todosPrompt(said.join("\n").slice(-8_000)));
+    const f = a.isError ? null : parseTodos(a.text);
+    if (!f || (!f.todos.length && !f.decisions.length)) return;
+    await o.io.chat(
+      [
+        ...(f.todos.length
+          ? [
+              "To-dos for the Board:",
+              ...f.todos.map((t, i) => `${i + 1}. ${t.owner ? t.owner + ": " : ""}${t.task}`),
+            ]
+          : []),
+        ...(f.decisions.length ? ["Decisions:", ...f.decisions.map((d) => `- ${d.decision}`)] : []),
+        'Say "yes" and I\'ll add them, or "no" to leave them.',
+      ].join("\n")
+    );
+    if (voiced()) await sayAll("I've put the to-dos and decisions in the chat. Shall I add them?");
+    pendingFollowUps = { f, until: now() + 5 * 60_000 };
+    log({ type: "followups_offered", todos: f.todos.length, decisions: f.decisions.length });
+  }
+
+  async function addFollowUps(speaker: string, f: FollowUps) {
+    const added: string[] = [];
+    const missed: string[] = [];
+    for (const t of f.todos) {
+      const owner = t.owner || speaker;
+      const url = await addTask(t.task, owner);
+      (url === null ? missed : added).push(`${t.task} (${owner})${url ? " " + url : ""}`);
+    }
+    let recorded = 0;
+    for (const d of f.decisions)
+      await o.brain.call("record_decision", { decision: d.decision, actor: d.by || speaker }).then(
+        () => recorded++,
+        (err: unknown) => {
+          missed.push(d.decision);
+          log({ type: "decision_failed", error: String(err).slice(0, 200) });
+        }
+      );
+    await o.io.chat(
+      [
+        ...(added.length ? ["Added to the Board:", ...added.map((x) => "- " + x)] : []),
+        ...(recorded
+          ? [`Recorded ${recorded} decision${recorded > 1 ? "s" : ""} in the decision log.`]
+          : []),
+        ...(missed.length
+          ? ["I couldn't add these, so they're only here:", ...missed.map((x) => "- " + x)]
+          : []),
+      ].join("\n")
+    );
+    log({
+      type: "followups_added",
+      tasks: added.length,
+      decisions: recorded,
+      missed: missed.length,
+    });
   }
 
   /** A question the brain had nothing on goes to the Night Shift, answered in the brain by morning. */
@@ -1113,6 +1190,8 @@ export function createAgent(o: AgentOptions) {
     for (const chunk of chatChunks(a.text)) await o.io.chat(chunk);
     if (why === "asked" && voiced()) await sayAll("I've put a recap in the chat.");
     log({ type: "recap", why });
+    // what was agreed goes on the Board and in the decision log, once someone says yes (19 Dec)
+    if (o.writeback && !(await o.io.hasOutsiders?.().catch(() => true))) await offerFollowUps(said);
   }
 
   async function review(item: { u: Utterance; kind: "claim" | "proposal" }) {
@@ -1256,6 +1335,22 @@ export function createAgent(o: AgentOptions) {
         const d = pendingShare.draft;
         pendingShare = null;
         later(() => o.io.chat(`No problem. The gist: ${d.spoken}`));
+        return;
+      }
+    }
+    // "Shall I add them?" after a recap: a yes or a no from anyone, with or without the name
+    if (pendingFollowUps && t > pendingFollowUps.until) pendingFollowUps = null;
+    if (pendingFollowUps && !paused) {
+      const reply = (addr.addressed ? addr.request : u.text).trim();
+      if (SHARE_OK.test(reply)) {
+        const f = pendingFollowUps.f;
+        pendingFollowUps = null;
+        later(() => addFollowUps(u.speaker, f));
+        return;
+      }
+      if (SHARE_NO.test(reply)) {
+        pendingFollowUps = null;
+        later(() => o.io.chat("Okay, I'll leave them."));
         return;
       }
     }
