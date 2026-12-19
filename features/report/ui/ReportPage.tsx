@@ -195,6 +195,7 @@ import { REPORT_LAYOUT_V4_SLIM } from "@features/analytics/reportLayout";
 import { shouldAutoOpenOfferModal } from "../logic/paywallModal";
 import { FIRST_PAYWALL_SELECTOR } from "../logic/paywallSelector";
 import { INITIAL_UNLOCK_SECTION_ID } from "../logic/initialUnlock";
+import { ZERO_SHEET_PARAM } from "../logic/choosePrice";
 import { isGateReveal } from "../logic/gateReveal";
 import {
   TOUR_FIRST_OPEN_CHAPTER_IDS,
@@ -3177,6 +3178,10 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
   // A newsletter email's chapter link (`?chapter=`, features/newsletter): the reader came for
   // that chapter, so the tour does not start over it, as on a return from checkout.
   const [arrivedForChapter] = useState(() => searchParams.get("chapter") !== null);
+  // I1's "Open it for €0" (`?free=1`, logic/choosePrice.ts): the reader came to open the Core
+  // Archetype for EUR 0, so no tour starts over the report before the gate either, and the gate
+  // opens with its "Are you sure?" sheet up.
+  const [arrivedForZeroSheet] = useState(() => searchParams.get(ZERO_SHEET_PARAM) === "1");
   const tour = useGuidedTour({
     enabled:
       isV4 &&
@@ -3185,7 +3190,7 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       Boolean(data) &&
       (viewArchetype || data?.primaryArchetype) ===
         (data?.contentArchetype ?? data?.primaryArchetype),
-    autoStart: !isProbe && !arrivedFromCheckout && !arrivedForChapter,
+    autoStart: !isProbe && !arrivedFromCheckout && !arrivedForChapter && !arrivedForZeroSheet,
     blocked: isPricingModalOpen || isShareModalOpen || checkoutHandoff !== null || fullExitOpen,
     submissionId: data?.submissionId ?? null,
   });
@@ -3231,6 +3236,25 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
       }, 0);
     };
   }, [holdHistoryScroll]);
+  // I1's `?free=1` leaves the address once the page has used it: the gate is on screen (it opens
+  // its sheet from `openZeroSheet` as it opens), or the report is open and there is nothing to
+  // open. A layout effect ahead of the gate's Back catch below, whose entry copies the address:
+  // no history entry keeps it, so no reload, Back or Forward opens the sheet again.
+  const zeroSheetParam = searchParams.get(ZERO_SHEET_PARAM);
+  useLayoutEffect(() => {
+    if (zeroSheetParam === null) return;
+    const used =
+      (status === "gated" && Boolean(gate)) || (status === "success" && !data?.initialGate);
+    if (!used) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(ZERO_SHEET_PARAM)) return;
+    url.searchParams.delete(ZERO_SHEET_PARAM);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`
+    );
+  }, [zeroSheetParam, status, gate, data]);
   // The browser's and the phone's own Back on the EUR 1.99 page opens its exit page, as "Not
   // ready to unlock yet" does; never off the report (gate/useGateBack.ts).
   useGateBack(status === "gated" && Boolean(gate) && !preExitOpen);
@@ -3876,6 +3900,7 @@ const ReportPage: FC<ReportPageProps> = ({ token }) => {
             reportToken={token ?? null}
             reportSessionId={token ? null : sessionId}
             preview={isPreview}
+            openZeroSheet={zeroSheetParam === "1"}
           />
         </div>
         {preExitOpen ? (
