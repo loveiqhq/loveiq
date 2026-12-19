@@ -107,6 +107,12 @@ export interface AgentOptions {
   drafter?: Asker;
   /** False: never share its screen (drafts are described in the chat instead). */
   share?: boolean;
+  /** A pull request for a small fix asked for in the call, after a yes (19 Dec); off when unset. */
+  work?: (r: {
+    request: string;
+    speaker: string;
+    context: { speaker: string; text: string }[];
+  }) => Promise<void>;
   /** Offer a draft, unasked, when the team talks through a design idea (correct mode only). */
   drafts?: boolean;
   mode: Mode;
@@ -238,6 +244,10 @@ const SHARE_OK =
 const SHARE_NO = /^(?:no|nope|not now|not yet|later|don'?t|skip it|no thanks)\b/i;
 /** The team's task board, Notion's "Board": two databases share that name, so it goes by id (19 Dec). */
 export const BOARD = "398e0cbe-f1a3-8060-bba4-e2e14e170454";
+
+/** "Open a pull request to …", "fix the typo in the pricing section on the landing page". */
+const WORK_ASK =
+  /\b(?:open|make|create|raise|start) (?:a |an )?(?:pr|pull request)\b|\b(?:fix|change|update|correct|rename|reword|replace) .{3,100}? (?:on|in) (?:the |our )?(?:site|website|landing page|homepage|page|survey|report|checkout|code|repo|readme|footer|header|email)\b/i;
 
 /** "Show us visitors this month", "chart revenue against ad spend": the brain's chart, on screen (19 Dec). */
 const CHART_ASK = /\b(?:chart|graph|plot|trend|show (?:us|me))\b/i;
@@ -475,6 +485,8 @@ export function createAgent(o: AgentOptions) {
   let pendingShare: { draft: Draft; until: number } | null = null;
   /** "Shall I add them?": the call's to-dos and decisions, waiting for a yes. */
   let pendingFollowUps: { f: FollowUps; until: number } | null = null;
+  /** "Shall I open a pull request?": a fix asked for, waiting for a yes. */
+  let pendingWork: { request: string; speaker: string; until: number } | null = null;
   let sharing: { draft: Draft; since: number; lastAt: number } | null = null;
   let stoppingShare = false;
   let lastGuestCheckAt = -Infinity;
@@ -1177,6 +1189,26 @@ export function createAgent(o: AgentOptions) {
     log({ type: "writeback", kind: wb.kind });
   }
 
+  async function offerWork(request: string) {
+    // never with guests on the call: the change and its context are company work
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      pendingWork = null;
+      await sayOrChat(
+        "Someone from outside LoveIQ is on this call, so I'll leave code changes for later."
+      );
+      return;
+    }
+    await sayOrChat(`Shall I open a pull request for this: ${request}?`);
+    log({ type: "work_offered", request });
+  }
+
+  async function startWork(speaker: string, request: string) {
+    if (!o.work || (await o.io.hasOutsiders?.().catch(() => true))) return;
+    await o.work({ request, speaker, context: recent() });
+    await o.io.chat("I've started on it. The pull request link comes here when it's ready.");
+    log({ type: "work_started", request });
+  }
+
   /** A task in the team's Board backlog: its link, or null when Notion refused it. */
   async function addTask(title: string, owner: string): Promise<string | null> {
     try {
@@ -1476,6 +1508,21 @@ export function createAgent(o: AgentOptions) {
         return;
       }
     }
+    if (pendingWork && t > pendingWork.until) pendingWork = null;
+    if (pendingWork && !paused) {
+      const reply = (addr.addressed ? addr.request : u.text).trim();
+      if (SHARE_OK.test(reply)) {
+        const w = pendingWork;
+        pendingWork = null;
+        later(() => startWork(w.speaker, w.request));
+        return;
+      }
+      if (SHARE_NO.test(reply)) {
+        pendingWork = null;
+        later(() => sayOrChat("Okay, I'll leave it."));
+        return;
+      }
+    }
     if (sharing && !paused && STOP_SHARE.test(u.text)) {
       later(() => stopSharing("asked"));
       return;
@@ -1549,6 +1596,12 @@ export function createAgent(o: AgentOptions) {
         voice && voice.quietMs < 10_000
           ? { endedAt: t - voice.quietMs, by: "voice" as const }
           : { endedAt: u.endedAt, by: "captions" as const };
+      // "Jarvis, fix the typo on the landing page": a pull request, after a yes (19 Dec)
+      if (o.work && WORK_ASK.test(r)) {
+        pendingWork = { request: r, speaker: u.speaker, until: t + 2 * 60_000 };
+        later(() => offerWork(r));
+        return;
+      }
       later(() => answer(u.speaker, r, false, turn));
       return;
     }

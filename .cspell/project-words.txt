@@ -201,3 +201,4 @@ maxmemory
 noeviction
 upsell
 selftest
+shortstat

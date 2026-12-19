@@ -74,6 +74,19 @@ describe("meet runner: which calendar meetings to join", () => {
   });
 });
 
+describe("meet runner: pull requests from calls", () => {
+  it("passes --work when it is on, but never on a call with guests", () => {
+    const now = new Date("2026-12-15T09:00:00Z");
+    const on = { ...CFG, work: true };
+    expect(toJoin([meeting()], now, new Set(), on)[0]!.args).toContain("--work");
+    const guest = { email: "guest@example.com", status: "ACCEPTED" };
+    expect(
+      toJoin([meeting({ attendees: [...meeting().attendees, guest] })], now, new Set(), on)[0]!.args
+    ).not.toContain("--work");
+    expect(toJoin([meeting()], now, new Set(), CFG)[0]!.args).not.toContain("--work");
+  });
+});
+
 describe("meet runner: write-back", () => {
   it("passes --write-back when it is on, but never on a call with guests", () => {
     const now = new Date("2026-12-15T09:00:00Z");

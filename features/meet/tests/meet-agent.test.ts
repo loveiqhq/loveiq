@@ -24,6 +24,7 @@ function harness(
     endsAt?: number;
     preferences?: Record<string, string>;
     writeback?: boolean;
+    work?: (r: { request: string; speaker: string }) => Promise<void>;
     screen?: string;
     mutedKinds?: string[];
     answerError?: string;
@@ -96,6 +97,7 @@ function harness(
     endsAt: o.endsAt,
     preferences: o.preferences,
     writeback: o.writeback,
+    work: o.work,
     mutedKinds: o.mutedKinds,
     onFeedback: o.onFeedback,
   });
@@ -979,5 +981,42 @@ describe("meet agent: a suggested agenda as a scheduled meeting starts", () => {
     const h = harness({ answer: "NONE" });
     await h.agenda("LoveIQ Sync", "");
     expect(h.chats).toEqual([]);
+  });
+});
+
+describe("meet agent: what's said becomes a pull request, after a yes", () => {
+  it("offers a pull request for a small fix it is asked for, and starts it on a yes", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).toContain("Shall I open a pull request");
+    expect(work).not.toHaveBeenCalled();
+    h.caption("b2", "Mark", "Yes please");
+    await h.advance(2000);
+    expect(work).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: "fix the typo in the pricing section on the landing page",
+        speaker: "Mark",
+      })
+    );
+  });
+
+  it("does nothing on a no", async () => {
+    const work = vi.fn(async () => {});
+    const h = harness({ work });
+    h.caption("b1", "Mark", "Jarvis, open a pull request to rename the footer link");
+    await h.advance(2000);
+    h.caption("b2", "Mark", "No, not now");
+    await h.advance(2000);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("answers as usual when pull requests are off", async () => {
+    const h = harness();
+    h.caption("b1", "Mark", "Jarvis, fix the typo in the pricing section on the landing page");
+    await h.advance(2000);
+    expect([...h.said, ...h.chats].join(" ")).not.toContain("pull request");
+    expect(h.answerer.ask).toHaveBeenCalled();
   });
 });

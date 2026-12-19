@@ -21,7 +21,7 @@
  * The bot's Chrome profile is ~/.config/jarvis-meet/chrome-profile (teamwork@ signed in by hand once).
  * Each call writes a JSON-lines log to ~/.local/share/jarvis-meet/.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -228,6 +228,7 @@ async function main() {
       outsiders: { type: "boolean", default: false },
       "ends-at": { type: "string" },
       "write-back": { type: "boolean", default: false },
+      work: { type: "boolean", default: false },
       "no-share": { type: "boolean", default: false },
       "no-drafts": { type: "boolean", default: false },
       // the self-test only: greet the bot's own account, which its test speaker joins as
@@ -522,6 +523,37 @@ async function main() {
         .then((c) => cache.set(s, c))
         .catch(() => {});
 
+  // A fix asked for in the call, after a yes: scripts/jarvis-work.ts makes it in its own clone, and
+  // its result comes back here for the chat (19 Dec).
+  const queueWork = async (r: {
+    request: string;
+    speaker: string;
+    context: { speaker: string; text: string }[];
+  }) => {
+    const id = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+    const dir = join(LOG_DIR, "work");
+    mkdirSync(dir, { recursive: true });
+    const job = join(dir, id + ".json");
+    writeFileSync(job, JSON.stringify({ id, ...r, meeting: values.topic ?? "ad hoc" }, null, 2));
+    spawn(join(process.cwd(), "node_modules", ".bin", "tsx"), ["scripts/jarvis-work.ts", job], {
+      detached: true,
+      stdio: "ignore",
+    }).unref();
+    const poll = setInterval(() => {
+      let result: string | undefined;
+      try {
+        result = (JSON.parse(readFileSync(job, "utf8")) as { result?: string }).result;
+      } catch {
+        return;
+      }
+      if (!result) return;
+      clearInterval(poll);
+      log({ type: "work_done", result: result.slice(0, 300) });
+      void meet.chat(result).catch(() => {});
+    }, 10_000);
+    poll.unref();
+  };
+
   const agent = createAgent({
     io: {
       chat: (t) => meet.chat(t),
@@ -564,6 +596,7 @@ async function main() {
     endsAt,
     preferences: people(),
     writeback: values["write-back"],
+    work: values.work ? queueWork : undefined,
     mutedKinds: mutedKinds(),
     onFeedback: noteFeedback,
   });

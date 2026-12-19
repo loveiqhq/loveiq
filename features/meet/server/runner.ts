@@ -13,6 +13,8 @@ export type RunnerConfig = {
   companyDomains: string[];
   /** Save decisions, tasks and research requests from its calls (on after the team knows). */
   writeback?: boolean;
+  /** Offer a pull request for a small fix asked for in a call (scripts/jarvis-work.ts). */
+  work?: boolean;
 };
 export type Join = { key: string; url: string; args: string[] };
 
@@ -43,6 +45,7 @@ export function toJoin(
     );
     if (outsiders) args.push("--outsiders");
     if (cfg.writeback && !outsiders) args.push("--write-back");
+    if (cfg.work && !outsiders) args.push("--work");
     out.push({ key, url: m.meetUrl, args });
   }
   return out;

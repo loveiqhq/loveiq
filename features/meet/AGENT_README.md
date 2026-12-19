@@ -61,6 +61,11 @@ JSON-lines log to `~/.local/share/jarvis-meet/`.
   team's Board backlog, by id (two Notion databases are called "Board"), and the chat says so only
   when Notion took it. After a recap, Jarvis lists the call's to-dos and decisions in the chat and
   adds them after a yes from anyone.
+- `scripts/jarvis-work.ts` (`--work`, on when `runner.json` has `"work": true`, never with guests): "Jarvis,
+  fix the typo on the landing page" gets "Shall I open a pull request?", and after a yes Claude Code
+  makes the change in its own clone (`~/jarvis-work/loveiq`) with file tools only, no shell and no
+  network. The branch is pushed and a draft pull request opened only with `"workPush": true` and a
+  working `gh` login for Jarvis's own GitHub account; until then it stays on the Studio.
 
 ## Measured
 
