@@ -628,6 +628,8 @@ async function main() {
       .catch((err) => say("intro chat: not sent: " + String(err).slice(0, 200)));
     if (voice) await speak(INTRO_SPOKEN);
     rememberIntro(code);
+    // a scheduled meeting gets a suggested agenda in the chat as it starts (19 Dec)
+    if (values.topic) void brief.then((b) => agent.agenda(values.topic!, b)).catch(() => {});
   }
   const open = brain
     .call("meeting_promises", {})
@@ -659,7 +661,8 @@ async function main() {
         say("follow-up drafts: " + draft);
       }
     }
-    // The call's counts for AP's Meet bot page (nothing anyone said).
+    // The call's counts for AP's Meet bot page (nothing anyone said); never the test calls it starts
+    // itself, which had filled that page (all 21 "ad hoc" calls of 19 Dec were tests).
     const version = (() => {
       try {
         return readFileSync(join(process.cwd(), "VERSION"), "utf8").trim();
@@ -667,9 +670,10 @@ async function main() {
         return undefined;
       }
     })();
-    await brain
-      .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
-      .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
+    if (url !== "new")
+      await brain
+        .call("record_meet_call", callSummary(events, values.topic ?? "ad hoc", startedAt, version))
+        .catch((err: unknown) => log({ type: "record_call_failed", error: String(err) }));
     await status("idle", "left: " + why);
     answerer.close();
     checker.close();

@@ -124,6 +124,7 @@ function harness(
     chatIn: (sender: string, text: string) => agent.onChat(sender, text),
     prime: (brief: string, commitments?: Parameters<typeof agent.prime>[1]) =>
       agent.prime(brief, commitments),
+    agenda: (topic: string, brief: string) => agent.agenda(topic, brief),
   };
 }
 
@@ -951,5 +952,32 @@ describe("meet agent: open promises from earlier meetings", () => {
     expect(chat).not.toContain("Zoe");
     await h.advance(120_000);
     expect(h.chats.filter((c) => c.startsWith("Open from earlier meetings")).length).toBe(1);
+  });
+});
+
+describe("meet agent: a suggested agenda as a scheduled meeting starts", () => {
+  it("posts the items it finds, from the Board's To discuss items and the brief", async () => {
+    const h = harness({
+      answer:
+        "- Personal update (Mark)\n- Recruiting update (Eman)\n- Landing page 3.0 review (Hana)",
+    });
+    h.brain.call.mockImplementation((async (name: string) =>
+      name === "search_company_context"
+        ? "Notion task: Recruiting Update\nStatus: To discuss"
+        : "") as never);
+    await h.agenda("LoveIQ Sync", "OPEN NEXT STEPS FROM MEETINGS: ...");
+    expect(h.brain.call).toHaveBeenCalledWith(
+      "search_company_context",
+      expect.objectContaining({ query: "LoveIQ Sync", meta: { status: "To discuss" } })
+    );
+    expect(h.chats.at(-1)).toBe(
+      "Suggested agenda for LoveIQ Sync:\n1. Personal update (Mark)\n2. Recruiting update (Eman)\n3. Landing page 3.0 review (Hana)"
+    );
+  });
+
+  it("posts nothing when the records have nothing for the meeting", async () => {
+    const h = harness({ answer: "NONE" });
+    await h.agenda("LoveIQ Sync", "");
+    expect(h.chats).toEqual([]);
   });
 });

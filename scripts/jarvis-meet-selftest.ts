@@ -190,7 +190,19 @@ async function main() {
     force: true,
     filter: (src) => !/(Cache|GPUCache|ShaderCache|Crashpad|Singleton)/.test(src),
   });
-  const bot = start(["new", "--admit", "--mode", "correct", "--own-account-as", "Sam"], "bot");
+  const bot = start(
+    [
+      "new",
+      "--admit",
+      "--mode",
+      "correct",
+      "--own-account-as",
+      "Sam",
+      // a scheduled meeting's title: its agenda goes in the chat (test calls are never counted in AP)
+      ...(FULL ? ["--topic", "LoveIQ Sync"] : []),
+    ],
+    "bot"
+  );
   let tester: Child | null = null;
   let result = "fail: the bot did not start a meeting";
   try {
@@ -240,6 +252,7 @@ async function main() {
             "it showed a chart on its screen",
             events.some((e) => e.type === "chart") && /shot saved: .*chart\.jpg/.test(text),
           ],
+          ["it posted an agenda for the meeting", events.some((e) => e.type === "agenda")],
           ["it answered the weather", answered(/weather/i)],
           [
             "it answered a question typed in the chat",

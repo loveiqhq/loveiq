@@ -9,6 +9,8 @@ import {
   whatIfPrompt,
   deeperPrompt,
   missingFigures,
+  agendaItems,
+  agendaPrompt,
   parseTodos,
   recapPrompt,
   todosPrompt,
@@ -1023,6 +1025,11 @@ export function createAgent(o: AgentOptions) {
           .then((r) => (r.ok ? r.arrayBuffer() : null))
           .catch(() => null)
       : null;
+    // a guest may have joined while it was made: company numbers stay off screen and unsaid
+    if (await o.io.hasOutsiders?.().catch(() => true)) {
+      log({ type: "chart_withheld" });
+      return;
+    }
     if (!png || !o.io.board) {
       await sayOrChat(headline ? `${title}. ${headline}.` : "I couldn't draw that chart just now.");
       return;
@@ -1658,6 +1665,29 @@ export function createAgent(o: AgentOptions) {
     },
 
     /** Load the meeting brief into the models before the call, so most answers need no search. */
+    /** A suggested agenda as a scheduled meeting starts, in the chat (19 Dec): the Board's "To
+     *  discuss" items, the open promises and the records on its topic. Never with guests. */
+    async agenda(topic: string, brief: string) {
+      if (paused || gone || (await o.io.hasOutsiders?.().catch(() => true))) return;
+      const toDiscuss = await o.brain
+        .call("search_company_context", {
+          query: topic,
+          sources: ["notion"],
+          meta: { status: "To discuss" },
+          limit: 8,
+        })
+        .then(String, () => "");
+      const a = await (o.deep ?? o.answerer).ask(
+        agendaPrompt(topic, [toDiscuss.slice(0, 6_000), brief.slice(0, 4_000)].join("\n\n"))
+      );
+      const items = a.isError ? [] : agendaItems(a.text);
+      if (!items.length || (await o.io.hasOutsiders?.().catch(() => true))) return;
+      await o.io.chat(
+        [`Suggested agenda for ${topic}:`, ...items.map((x, i) => `${i + 1}. ${x}`)].join("\n")
+      );
+      log({ type: "agenda", items });
+    },
+
     async prime(brief: string, open: Commitment[] = []) {
       commitments.push(...open);
       if (!brief) return;
@@ -1666,7 +1696,7 @@ export function createAgent(o: AgentOptions) {
       log({ type: "brief", chars: brief.length });
     },
 
-    /** Run often (every 250 ms): finish turns, yield to talk-over, review, deliver. */
+    /** Run often (every 100 ms): finish turns, yield to talk-over, review, deliver. */
     async tick() {
       if (gone || ticking) return;
       ticking = true;

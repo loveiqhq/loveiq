@@ -541,4 +541,23 @@ describe("meet agent: a chart on its screen", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("keeps the chart off screen, and its numbers unsaid, when a guest joins while it is made", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([137, 80, 78, 71])))
+    );
+    try {
+      const h = harness();
+      h.brain.call.mockImplementation((async (name: string) => {
+        if (name !== "show_chart") return "";
+        h.guestJoins();
+        return "Visitors (our own count), 14 days to 14 Dec 2026.\nOver the 14 days: 5,532, 395 a day.\nPicture: https://www.loveiq.org/api/admin/digest-image/metric-trend?d=abc&s=def";
+      }) as never);
+      await h.say("Mark", "Jarvis, show us visitors this month");
+      expect(h.boards).toEqual([]);
+      expect(h.said.join(" ")).not.toContain("5,532");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
