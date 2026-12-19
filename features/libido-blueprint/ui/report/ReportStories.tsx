@@ -110,7 +110,9 @@ const LibidoReportStories: FC<{ payload: LibidoReportPayload }> = ({ payload }) 
       id="main-content"
       className="flex h-dvh justify-center overflow-hidden bg-[#f6f3fb] font-sans text-[#3f3a4d]"
     >
-      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white sm:my-6 sm:h-[calc(100dvh-48px)] sm:rounded-[28px] sm:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
+      {/* The card look (margins, rounded corners) only where there is height to spare: a phone on
+          its side is wide but short, and keeps the whole height for the story. */}
+      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-white [@media(min-width:640px)_and_(min-height:700px)]:my-6 [@media(min-width:640px)_and_(min-height:700px)]:h-[calc(100dvh-48px)] [@media(min-width:640px)_and_(min-height:700px)]:rounded-[28px] [@media(min-width:640px)_and_(min-height:700px)]:shadow-[0_24px_60px_rgba(22,16,33,0.12)]">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(420px_360px_at_100%_8%,rgba(254,104,57,0.14),rgba(254,104,57,0)_70%),radial-gradient(440px_420px_at_0%_62%,rgba(149,142,246,0.18),rgba(149,142,246,0)_70%)]"
