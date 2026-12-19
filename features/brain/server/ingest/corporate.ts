@@ -87,7 +87,7 @@ export const CORPORATE_SITES: CorporateSite[] = [
     idPrefix: "novutalent.com/",
     lead: {
       event: "generate_lead",
-      label: "Leads (clicks on an email link to hr@novutalent.com)",
+      label: "Leads (briefs sent from the form, and clicks on an email link to hr@novutalent.com)",
     },
   },
 ];

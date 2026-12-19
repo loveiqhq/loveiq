@@ -39,6 +39,7 @@
 | `analytics/`      | client tracking + server event ingest                                               |
 | `ux-signals/`     | Marcus's 22 behaviour signals, measured on real visits and proven on the walks      |
 | `admin/`          | internal operator panel (≥280 files, preserves internal subdomain structure)        |
+| `novutalent/`     | novutalent.com's brief form, phase 2: Claude and the profile brief PDF              |
 
 **Does NOT belong:** cross-feature infrastructure (use `shared/`), Next.js routing files (use `app/`), Supabase migrations (use `supabase/`).
 
