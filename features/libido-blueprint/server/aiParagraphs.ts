@@ -111,9 +111,9 @@ async function writeParagraph(f: ReasonFacts): Promise<StoredParagraph | null> {
     const failed = paragraphFailures(text, f);
     const at = new Date().toISOString();
     if (!failed.length) return { text, source: "ai", attempts, model: REASON_AI_MODEL, at };
-    // The rules it broke, never a word of the paragraph: it is about her sex life. A rule keeps its
-    // count ("45 to 95 words (99)"), which says which way the length missed.
-    const rules = failed.map((r) => r.split(":")[0]!.trim());
+    // The rules it broke, never a character of the paragraph: it is about her sex life. Only the
+    // word count stays ("45 to 95 words (99)"), which says which way the length missed.
+    const rules = failed.map((r) => (/^45 to \d+ words/.test(r) ? r : r.split(/[:(]/)[0]!.trim()));
     logger.info(
       { reason: f.code, shape: f.shape, attempt: attempts, rules },
       "libido-blueprint: an AI paragraph failed the checks"
