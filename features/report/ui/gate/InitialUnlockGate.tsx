@@ -8,6 +8,7 @@ import {
   trackInitialGateAmountInvalid,
   trackInitialGateCta,
   trackInitialGateViewed,
+  trackInitialGateZeroSheetOpened,
 } from "@features/analytics/client";
 import ScrollAnimator from "@features/landing/ui/ScrollAnimator";
 import { GATE_REVEAL_EXPERIMENT, isGateRevealArm } from "@shared/experiments/gateRevealArm";
@@ -115,6 +116,10 @@ export default function InitialUnlockGate({
   // focus goes to the card's button.
   const [zeroFrom, setZeroFrom] = useState<ZeroOpener | null>(null);
   const refocus = useRef<ZeroOpener | null>(null);
+  // Each opening counted once, with what opened it (I1's link is no press, so nothing else counts it).
+  useEffect(() => {
+    if (zeroFrom !== null) trackInitialGateZeroSheetOpened({ from: zeroFrom });
+  }, [zeroFrom]);
   const closeZero = useCallback(() => {
     refocus.current = zeroFrom;
     setZeroFrom(null);

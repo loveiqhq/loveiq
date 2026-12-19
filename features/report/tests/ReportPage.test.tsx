@@ -92,6 +92,7 @@ vi.mock("@features/analytics/client", () => ({
   trackInitialGateCta: vi.fn(),
   trackInitialGateBack: vi.fn(),
   trackInitialGateBrowserBack: vi.fn(),
+  trackInitialGateZeroSheetOpened: vi.fn(),
   trackPaygateExitViewed: vi.fn(),
   trackPaygateExitLeave: vi.fn(),
   setReportSubmissionContext: vi.fn(),

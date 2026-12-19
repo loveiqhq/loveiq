@@ -12,12 +12,14 @@ const mockSetPickerArm = vi.fn();
 const mockTrackAmountInvalid = vi.fn();
 const mockTrackZeroPrice = vi.fn();
 const mockTrackZeroClosed = vi.fn();
+const mockTrackZeroOpened = vi.fn();
 const mockTrackCheckoutFailed = vi.fn();
 vi.mock("@features/analytics/client", () => ({
   setGatePickerArm: (...args: unknown[]) => mockSetPickerArm(...args),
   trackInitialGateAmountInvalid: (...args: unknown[]) => mockTrackAmountInvalid(...args),
   trackInitialGateZeroSheetPrice: (...args: unknown[]) => mockTrackZeroPrice(...args),
   trackInitialGateZeroSheetClosed: (...args: unknown[]) => mockTrackZeroClosed(...args),
+  trackInitialGateZeroSheetOpened: (...args: unknown[]) => mockTrackZeroOpened(...args),
   trackInitialGateCheckoutFailed: (...args: unknown[]) => mockTrackCheckoutFailed(...args),
   trackExperimentExposure: (...args: unknown[]) => mockTrackExposure(...args),
   trackInitialGateViewed: (...args: unknown[]) => mockTrackViewed(...args),
@@ -1266,6 +1268,9 @@ describe("Choose your price, today's picker", () => {
       { options: { block: "center", behavior: "instant" }, scrollBehavior: "auto" },
     ]);
     expect(mockTrackCta).not.toHaveBeenCalled();
+    // Not a press, but the sheet was shown: counted with what opened it, once.
+    expect(mockTrackZeroOpened).toHaveBeenCalledTimes(1);
+    expect(mockTrackZeroOpened).toHaveBeenCalledWith({ from: "link" });
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1285,6 +1290,7 @@ describe("Choose your price, today's picker", () => {
       />
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mockTrackZeroOpened).not.toHaveBeenCalled();
   });
 
   it("leaves the EUR 1.99 page alone when the €0 sheet is asked for", () => {
