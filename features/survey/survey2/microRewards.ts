@@ -49,6 +49,12 @@ export const MICRO_REWARD_AP_IDS = [
 ] as const;
 export type MicroRewardApId = (typeof MICRO_REWARD_AP_IDS)[number];
 
+/**
+ * How the statistics went, as the sheets' close event says it (`via`): Next again (keep_going),
+ * their 4 seconds (timer), Previous, or the phone's Back.
+ */
+export type EchoCloseVia = "keep_going" | "timer" | "previous" | "back";
+
 interface Echo {
   readonly qId: string;
   readonly apId: MicroRewardApId;
