@@ -601,3 +601,42 @@ describe("GET /api/admin/ap/survey: the short guide for every run", () => {
     }
   });
 });
+
+// The micro-rewards test (survey_2_micro_rewards, Mark 17 Dec 2026): the Survey page reads its
+// finished surveys from the switch-on and shows its section beside the last questions test's.
+describe("GET /api/admin/ap/survey: the micro-rewards test", () => {
+  const SINCE = "2026-12-22T09:00:00.000Z";
+  const FLAG =
+    "/rest/v1/system_flags?key=eq.survey_2_micro_rewards&select=enabled,updated_at&limit=1";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T10:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("reads its finished surveys from the switch-on and shows its section", async () => {
+    mockSupabaseFetch.mockImplementation(async (path: string) => {
+      if (path === "/rest/v1/rpc/ap_facts") return json(facts([]));
+      if (path === "/rest/v1/rpc/ap_survey_steps")
+        return json({ steps: [], exits: [], orders: [] });
+      if (path === "/rest/v1/rpc/get_survey_dropoff_runs") return json([]);
+      if (path === FLAG) return json([{ enabled: true, updated_at: SINCE }]);
+      return json(null, 404);
+    });
+    mockFetchAllRows.mockImplementation(async () => []);
+    const res = await surveyGet(
+      new Request(
+        "http://localhost/api/admin/ap/survey?period=custom&from=2026-12-22&to=2026-12-23"
+      )
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      microRewardsReadout: { status: string; pre: unknown } | null;
+    };
+    expect(body.microRewardsReadout?.status).toBe("Running since 22 Dec 2026, 10:00");
+    expect(body.microRewardsReadout?.pre).not.toBeNull();
+    expect(mockFetchAllRows.mock.calls.map(([path]) => String(path))).toContainEqual(
+      expect.stringContaining(`&created_date_time=gte.${encodeURIComponent(SINCE)}`)
+    );
+  });
+});

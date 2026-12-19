@@ -10,6 +10,7 @@ import {
   SURVEY_2_TEST_END,
   SURVEY_2_TEST_START,
 } from "@shared/experiments/questionOrderArm";
+import { SURVEY_2_ORDER } from "@features/survey/survey2/order";
 import { reportingDay } from "@shared/time/reporting-day";
 import { TODAY_DETAILS_SINCE } from "@features/survey/survey2/details";
 
@@ -1257,6 +1258,103 @@ const DETAILS_TABLES: FieldDef["tables"] = [
   },
 ];
 
+// The micro-rewards test (switch survey_2_micro_rewards; Mark's card "Six micro-rewards in survey").
+/** Survey 2.0's first nine questions, the same in both halves: a later one is question 10 or past it. */
+const FIRST_NINE = SURVEY_2_ORDER.slice(0, 9)
+  .map((q) => `'${q}'`)
+  .join(", ");
+const REWARDS_SWITCH = `-- When the switch was on: from its first switch-on on the admin page (its log of switch changes
+-- keeps each change's new value; only the time is read), else, switched on by hand in SQL, its
+-- row's last change while on; to its switch-off, the row's last change while off.
+rewards_switch AS (
+  SELECT coalesce(
+           (SELECT min(l.created_at) FROM admin_audit_log l
+             WHERE l.action = 'toggle_system_flag' AND l.resource_id = 'survey_2_micro_rewards'
+               AND l.metadata ->> 'next' = 'true'),
+           CASE WHEN f.enabled THEN f.updated_at END) AS on_at,
+         CASE WHEN NOT f.enabled THEN f.updated_at END AS off_at
+    FROM system_flags f
+   WHERE f.key = 'survey_2_micro_rewards'
+)`;
+const REWARDS_RUNS = `-- The micro-rewards test: Survey 2.0's runs begun while its switch was on, to the range's last day
+-- (Berlin), each in the half its session draws (micro_rewards_arm, as the survey draws it).
+-- Questions 1 to 10 are the same in both halves: a run reached question 10 on any question past
+-- the first nine. The team's runs are out, and a run still answering (a step in the last half
+-- hour) waits.
+WITH b AS (
+  SELECT (DATE '${reportingDay(new Date(SURVEY_2_TEST_START))}'::timestamp AT TIME ZONE 'Europe/Berlin') AS since_ts,
+         ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin') AS until_ts
+),
+team AS (
+  SELECT s.session_id::text AS session_id FROM survey_submission s
+   WHERE s.user_id IN (SELECT id FROM ap_team_user) AND s.session_id IS NOT NULL
+),
+${REWARDS_SWITCH},
+runs AS (
+  SELECT e.session_id::text AS session_id, min(e.created_at) AS started_at, max(e.created_at) AS last_at,
+         bool_or(e.q_id = '00001' AND coalesce(e.question_index, 0) < 10) AS classic,
+         bool_or(e.question_index = 0 AND e.direction = 'forward' AND e.answered) AS next_q1,
+         bool_or(e.question_index >= 1) AS past_q1,
+         bool_or(e.q_id NOT IN (${FIRST_NINE})) AS reached_q10
+    FROM survey_behavior_event e, b
+   WHERE e.created_at >= b.since_ts AND e.created_at < b.until_ts AND e.session_id IS NOT NULL
+   GROUP BY 1
+),
+finished AS (
+  SELECT DISTINCT x.session_id::text AS session_id
+    FROM survey_submission x, b
+   WHERE x.status = 'completed' AND x.session_id IS NOT NULL
+     AND x.created_date_time >= b.since_ts AND x.created_date_time < b.until_ts
+),
+placed AS (
+  SELECT r.session_id, f.session_id IS NOT NULL AS done, r.next_q1, r.past_q1, r.reached_q10,
+         CASE micro_rewards_arm(r.session_id) WHEN 'on' THEN 'With micro-rewards'
+              ELSE 'Without micro-rewards' END AS half
+    FROM runs r
+    JOIN rewards_switch o ON r.started_at >= o.on_at
+     AND (o.off_at IS NULL OR r.started_at < greatest(o.off_at, o.on_at))
+    LEFT JOIN finished f ON f.session_id = r.session_id
+   WHERE NOT r.classic
+     AND r.session_id NOT IN (SELECT session_id FROM team)
+     AND (f.session_id IS NOT NULL OR r.last_at < now() - interval '30 minutes')
+)
+`;
+const REWARDS_CAVEAT = `Each run is in the half its session drew, if it began while the switch was on (from its first switch-on on the admin page to its switch-off); a run begun outside that is in neither. A switch turned off and on again counts as on in between. The halves are drawn apart from the last questions test's versions, so about half of each version's runs have the micro-rewards. A micro-reward adds no step: its seconds go into its question's time, and someone who leaves during one counts at that question. Read to the range's last day, whatever the range's first. The team's runs are left out, and a run still on a question (a step in the last half hour) waits until it finishes or leaves. The filters narrow it as they narrow the question funnel; the query reads all traffic.`;
+const REWARDS_SWITCH_TABLES: FieldDef["tables"] = [
+  {
+    source: "production",
+    table: "system_flags",
+    columns: "key, enabled, updated_at",
+    filters:
+      "survey_2_micro_rewards: whether it is on, and its last change (its switch-off while it is off).",
+    unlisted:
+      "Not in the catalog or the raw data explorer: the team's copy of the data leaves the switches out.",
+  },
+  {
+    source: "production",
+    table: "admin_audit_log",
+    columns: "action, resource_id, metadata, created_at",
+    filters:
+      "survey_2_micro_rewards' changes to on from the admin page (toggle_system_flag, metadata next true): the first one's time only.",
+  },
+];
+const REWARDS_TABLES: FieldDef["tables"] = [
+  {
+    source: "production",
+    table: "survey_behavior_event",
+    columns: "session_id, q_id, question_index, direction, answered, created_at",
+    filters:
+      "From Survey 2.0's switch-on day to the range's last day. Source and device as the question funnel.",
+  },
+  {
+    source: "production",
+    table: "survey_submission",
+    columns: "session_id, status, created_date_time, user_id",
+    filters: "Finished surveys in the same days; the team's accounts are left out.",
+  },
+  ...REWARDS_SWITCH_TABLES,
+];
+
 const S2_FROM = `TIMESTAMPTZ '${SURVEY_2_TEST_START}'`;
 const S2_UNTIL = `TIMESTAMPTZ '${SURVEY_2_TEST_END}'`;
 /** Its first Berlin day: the readout's first day, whatever the range's. */
@@ -1455,6 +1553,152 @@ export const fields: FieldRegistry = {
 `,
     },
     related: ["survey.detailsFinishing", "survey.s2OptIn"],
+  },
+  "survey.rewardsReach": {
+    label: "Reached question 10 (micro-rewards test)",
+    what: "What decides the micro-rewards test: of the runs that answered question 1, the share that reached question 10, with micro-rewards against without. With: half of the new Survey 2.0 runs see how others answered six of its questions, right after answering each; three questions sit later and the Science sheet is left out. Mark's board puts the first two before the survey's biggest early drop, at question 3.",
+    good: "up",
+    stat: "Share",
+    per: "per survey run (one browser's go at the survey)",
+    formula: {
+      num: "Runs of the half that reached question 10",
+      den: "Runs of the half that answered question 1",
+      mult: "× 100",
+    },
+    caveat: `${REWARDS_CAVEAT} Questions 1 to 10 are the same in both halves: 01002 comes 11th without and 25th with. A run reached question 10 on it or any later question, or by finishing; it answered question 1 once it pressed Next on it with an answer, reached a later screen, or finished.`,
+    tables: REWARDS_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${REWARDS_RUNS}SELECT half,
+       count(*) FILTER (WHERE done OR next_q1 OR past_q1) AS answered_q1,
+       count(*) FILTER (WHERE done OR reached_q10) AS reached_q10,
+       round(100.0 * count(*) FILTER (WHERE done OR reached_q10)
+             / nullif(count(*) FILTER (WHERE done OR next_q1 OR past_q1), 0), 1) AS q10_rate_pct
+  FROM placed
+ GROUP BY half
+ ORDER BY half DESC;
+`,
+    },
+    related: [
+      "survey.rewardsCompletion",
+      "survey.rewardsPreUnlock",
+      "traffic.lift",
+      "traffic.confidence",
+    ],
+  },
+  "survey.rewardsCompletion": {
+    label: "Completion (micro-rewards test)",
+    what: "Read beside the micro-rewards test: of each half's runs that answered question 1, the share that finished.",
+    good: "up",
+    stat: "Share",
+    per: "per survey run (one browser's go at the survey)",
+    formula: {
+      num: "Runs of the half that finished",
+      den: "Runs of the half that answered question 1",
+      mult: "× 100",
+    },
+    caveat: `${REWARDS_CAVEAT} A run answered question 1 once it pressed Next on it with an answer, reached a later screen, or finished.`,
+    tables: REWARDS_TABLES,
+    query: {
+      lang: "SQL",
+      text: `${REWARDS_RUNS}SELECT half,
+       count(*) FILTER (WHERE done OR next_q1 OR past_q1) AS answered_q1,
+       count(*) FILTER (WHERE done) AS finished,
+       round(100.0 * count(*) FILTER (WHERE done)
+             / nullif(count(*) FILTER (WHERE done OR next_q1 OR past_q1), 0), 1) AS completion_pct
+  FROM placed
+ GROUP BY half
+ ORDER BY half DESC;
+`,
+    },
+    related: ["survey.rewardsReach"],
+  },
+  "survey.rewardsPreUnlock": {
+    label: "Paid pre-unlock rate (micro-rewards test)",
+    what: "Read beside the micro-rewards test: of each half's finished surveys, how many paid the pre-unlock, and their share. It is AP's paid pre-unlock rate, the report unlock Mark's card reads.",
+    good: "up",
+    stat: "Share",
+    per: "per finished survey",
+    formula: {
+      num: "Finished surveys of the half whose pre-unlock was paid",
+      den: "The half's finished surveys",
+      mult: "× 100",
+    },
+    caveat: `A finished survey is in the half its session drew, if its run began while the switch was on (from its first switch-on on the admin page to its switch-off); one begun outside that is in neither. Only Survey 2.0's surveys count: pay to start's buyers take the classic survey. A sale is a paid pre-unlock above €0 (plan initial), counted whenever it was paid; €0 is no sale. Read from the switch-on to the range's last day, whatever the range's first. The team's accounts and our test probes are left out. The filters narrow it as they narrow the page's finishers; the query reads all traffic.`,
+    tables: [
+      {
+        source: "production",
+        table: "survey_submission",
+        columns:
+          "id, session_id, status, created_date_time, start_date_time, terms_version, utm_tracker, user_id",
+        filters:
+          "Survey 2.0's surveys (terms_version 2026-11-23) finished to the range's last day, begun while the switch was on (start_date_time). Source, device, tier and new or returning as the page's finishers.",
+      },
+      {
+        source: "production",
+        table: "prepaid_report_access",
+        columns: "consumed_submission_id, offer, paid_at, status",
+        filters: "Leaves out the surveys pay to start's purchases claimed. No filter.",
+      },
+      {
+        source: "production",
+        table: "personal_report",
+        columns: "id, survey_submission_id",
+        filters: "Ties a payment to its survey.",
+      },
+      {
+        source: "production",
+        table: "payment",
+        columns: "personal_report_id, amount, status, is_test, metadata",
+        filters:
+          "Paid pre-unlocks (metadata plan initial) above €0, not tests, of the surveys above.",
+      },
+      ...REWARDS_SWITCH_TABLES,
+    ],
+    query: {
+      lang: "SQL",
+      text: `-- The micro-rewards test's finished surveys: Survey 2.0's (terms_version '2026-11-23'), finished
+-- to the range's last day (Berlin), from runs begun while its switch was on, each in the half its
+-- session draws (micro_rewards_arm). The team's accounts, our test probes and pay to start's
+-- buyers are left out.
+WITH ${REWARDS_SWITCH},
+finishers AS (
+  SELECT s.id,
+         CASE micro_rewards_arm(s.session_id::text) WHEN 'on' THEN 'With micro-rewards'
+              ELSE 'Without micro-rewards' END AS half
+    FROM survey_submission s
+    JOIN rewards_switch o ON s.start_date_time >= o.on_at
+     AND (o.off_at IS NULL OR s.start_date_time < greatest(o.off_at, o.on_at))
+   CROSS JOIN LATERAL (SELECT CASE WHEN pg_input_is_valid(s.utm_tracker, 'jsonb') THEN s.utm_tracker::jsonb END AS tag) t
+   WHERE s.status = 'completed' AND s.terms_version = '2026-11-23'
+     AND s.created_date_time < ((:to::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin')
+     AND NOT EXISTS (SELECT 1 FROM ap_team_user u WHERE u.id = s.user_id)
+     AND NOT coalesce(jsonb_typeof(t.tag) = 'object'
+           AND (lower(trim(t.tag->>'utm_medium')) = 'probe'
+                OR lower(trim(t.tag->>'utm_source')) IN ('prod-verification', 'prod-e2e-check', 'staging-e2e-check', 'verify')
+                OR t.tag->>'journey' = 'pay_to_start'), false)
+     AND NOT EXISTS (SELECT 1 FROM prepaid_report_access p
+                      WHERE p.consumed_submission_id = s.id AND p.offer IS NOT NULL
+                        AND p.paid_at IS NOT NULL AND p.status IN ('succeeded', 'refunded'))
+),
+-- The surveys whose pre-unlock was paid: the €1.99 Core Archetype or a chosen price above €0.
+paid AS (
+  SELECT DISTINCT f.id
+    FROM finishers f
+    JOIN personal_report pr ON pr.survey_submission_id = f.id
+    JOIN payment p ON p.personal_report_id = pr.id
+   WHERE p.status = 'succeeded' AND NOT coalesce(p.is_test, false) AND p.amount > 0
+     AND p.metadata->>'plan' = 'initial'
+)
+SELECT f.half, count(*) AS finished_surveys, count(p.id) AS paid_pre_unlock,
+       round(100.0 * count(p.id) / count(*), 1) AS paid_pre_unlock_rate_pct
+  FROM finishers f
+  LEFT JOIN paid p ON p.id = f.id
+ GROUP BY 1
+ ORDER BY 1 DESC;
+`,
+    },
+    related: ["survey.rewardsReach", "focus.pre-rate"],
   },
   "survey.s2Finishing": {
     label: "Finishing rate (Survey 2.0 test)",

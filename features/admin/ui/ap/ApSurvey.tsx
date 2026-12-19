@@ -50,6 +50,7 @@ import {
 } from "./sheets";
 import SheetsSection, { clicks, SheetBadge, sheetsCsvTable } from "./SurveySheets";
 import DetailsTest, { detailsCsvTables } from "./DetailsTest";
+import MicroRewardsTest, { microRewardsCsvTables } from "./MicroRewardsTest";
 import Survey2Test, { survey2CsvTables } from "./Survey2Test";
 import TimeDropSection, { chapterBand, overFive } from "./SurveyTimeDrop";
 import { OrderTests } from "./OrderTests";
@@ -319,6 +320,9 @@ export default function ApSurvey() {
                       ]
                     : [{ name: "Questions", table: questionTable(questions?.rows ?? []) }]),
                   ...(data.detailsReadout ? detailsCsvTables(data.detailsReadout) : []),
+                  ...(data.microRewardsReadout
+                    ? microRewardsCsvTables(data.microRewardsReadout)
+                    : []),
                   ...(data.survey2Readout ? survey2CsvTables(data.survey2Readout) : []),
                   {
                     name: "Intro wizard",
@@ -512,6 +516,7 @@ export default function ApSurvey() {
 
           {/* The test of Survey 2.0's last questions, for a range that reaches Survey 2.0. */}
           {data.detailsReadout && <DetailsTest t={data.detailsReadout} />}
+          {data.microRewardsReadout && <MicroRewardsTest t={data.microRewardsReadout} />}
           {/* The ended Survey 2.0 test (registry #14), its pills' readout, for a range it reaches. */}
           {data.survey2Readout && <Survey2Test t={data.survey2Readout} />}
 
