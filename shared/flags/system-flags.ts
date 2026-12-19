@@ -32,6 +32,9 @@
  *   survey_2_details           — the test of Survey 2.0's last questions, versions A and B
  *                              (20261218120000, seeded off; read default OFF:
  *                              features/survey/server/survey2Switch.ts)
+ *   survey_2_micro_rewards     — the six micro-rewards in Survey 2.0, half of new runs
+ *                              (20261219120000, seeded off; read default OFF:
+ *                              features/survey/server/survey2Switch.ts)
  *   survey_guide_all           — the short guide for every run, each keeping its own consent and
  *                              questions (20261208150000, seeded off; read default OFF:
  *                              features/survey/server/guideSwitch.ts)
@@ -108,6 +111,8 @@ export type SystemFlagKey =
   | "survey_2"
   // The test of Survey 2.0's last questions (Mark, 17 Dec 2026): versions A and B. Off.
   | "survey_2_details"
+  // Mark's six micro-rewards in Survey 2.0 (17 Dec 2026): half of new runs see them. Off.
+  | "survey_2_micro_rewards"
   // The body confidence guide (2 Dec 2026): its paywall, off until the checkout is built, and
   // its specialist lead form in production, off until leads are cleared.
   | "guide_paywall"
