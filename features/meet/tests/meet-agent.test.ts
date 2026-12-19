@@ -915,3 +915,41 @@ describe("meet agent: the call's to-dos and decisions, after a yes", () => {
     expect(h.chats.at(-1)).toBe("Okay, I'll leave them.");
   });
 });
+
+describe("meet agent: open promises from earlier meetings", () => {
+  const promise = (owner: string, text: string, status = "not on the board") => ({
+    key: owner + text,
+    owner,
+    day: "2026-12-16",
+    meeting: "LoveIQ Sync",
+    text,
+    status,
+  });
+
+  it("lists the open promises of the people here in the chat, once, 90 s in", async () => {
+    const h = harness();
+    await h.prime("", [
+      promise("Mark Oldenburg", "Brief the Novu talent boards: by the end of today."),
+      promise(
+        "Mark Oldenburg",
+        "Review the landing page: in the master file.",
+        'board: "Landing Page 3.0" (Hana-WIP) https://app.notion.com/p/abc'
+      ),
+      promise("Zoe Example", "Send the deck: today."),
+    ]);
+    h.caption("b1", "Mark Oldenburg", "Morning everyone, let's start with the landing page.");
+    await h.advance(60_000);
+    expect(h.chats.join("\n")).not.toContain("Open from earlier meetings");
+    await h.advance(35_000);
+    const chat = h.chats.join("\n");
+    expect(chat).toContain(
+      "- Mark, 16 Dec (LoveIQ Sync): Brief the Novu talent boards. Not on the Board."
+    );
+    expect(chat).toContain(
+      '- Mark, 16 Dec (LoveIQ Sync): Review the landing page. On the Board: "Landing Page 3.0" (Hana-WIP).'
+    );
+    expect(chat).not.toContain("Zoe");
+    await h.advance(120_000);
+    expect(h.chats.filter((c) => c.startsWith("Open from earlier meetings")).length).toBe(1);
+  });
+});

@@ -296,6 +296,8 @@ const RETURN_QUESTION =
   /\b(how about you|and you|what about you|how'?s yours|how is yours|how was yours|how'?s your (?:day|morning|week|evening)|how are you(?: doing)?)\b/i;
 /** After a short "thanks", a moment more for the rest of the reply ("Thanks." "It's good, how's yours?"). */
 const CLOSING_GRACE_MS = 6_000;
+/** When the open promises of the people here go in the chat: a minute and a half into the talk. */
+const CHECK_IN_AFTER_MS = 90_000;
 /** People gathering: one light line once the room has been quiet this long, in the call's first minutes. */
 const GATHER_QUIET_MS = 20_000;
 const GATHER_WINDOW_MS = 5 * 60_000;
@@ -389,6 +391,8 @@ export function createAgent(o: AgentOptions) {
   let paused = false;
   let gone = false;
   let lastHumanAt = now();
+  let firstHumanAt: number | null = null;
+  let checkedIn = false;
   const bornAt = now();
   let awaiting: { speaker: string; until: number } | null = null;
   let engaged: { speaker: string; until: number; closing?: boolean } | null = null;
@@ -602,6 +606,45 @@ export function createAgent(o: AgentOptions) {
       await sayAll(line);
     });
   };
+
+  /** One open promise for the chat: whose, when, the gist, and where it stands. */
+  const promiseLine = (c: Commitment) => {
+    const day = new Date(c.day + "T12:00:00Z").toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+    const what = c.text.split(": ")[0]!.replace(/[.!]?$/, "");
+    const where = /^board:/i.test(c.status)
+      ? " On the Board: " +
+        c.status.replace(/^board:\s*/i, "").replace(/\s+https?:\/\/\S+$/, "") +
+        "."
+      : /not on the board/i.test(c.status)
+        ? " Not on the Board."
+        : "";
+    return `- ${c.owner.split(" ")[0]}, ${day} (${c.meeting}): ${what}.${where}`;
+  };
+
+  /** The open promises of the people here, from earlier meetings' notes: newest first, three each (19 Dec). */
+  async function checkIn() {
+    if (paused || gone || !commitments.length) return;
+    if (await o.io.hasOutsiders?.().catch(() => true)) return;
+    const here = new Set([...seen].map((n) => n.split(" ")[0]!));
+    const per = new Map<string, number>();
+    const picked = commitments
+      .filter((c) => here.has(c.owner.split(" ")[0]!.toLowerCase()) && !reminded.has(c.key))
+      .sort((a, z) => z.day.localeCompare(a.day))
+      .filter((c) => {
+        const n = per.get(c.owner) ?? 0;
+        per.set(c.owner, n + 1);
+        return n < 3;
+      })
+      .slice(0, 6);
+    if (!picked.length) return;
+    for (const c of picked) reminded.add(c.key);
+    await o.io.chat(["Open from earlier meetings:", ...picked.map(promiseLine)].join("\n"));
+    log({ type: "check_in", items: picked.length });
+  }
 
   async function sayAll(text: string, card?: { title: string; lines: string[] }) {
     const token = ++speechToken;
@@ -1496,6 +1539,7 @@ export function createAgent(o: AgentOptions) {
           log({ type: "caption", block: b.id, speaker: b.speaker, tail: b.text.slice(-80) });
         if (isSelf(b.speaker)) continue;
         lastHumanAt = at;
+        firstHumanAt ??= at;
         if (paused) continue;
         // Start the brain search while they are still talking.
         const addr = parseAddress(b.text, o.names);
@@ -1569,6 +1613,11 @@ export function createAgent(o: AgentOptions) {
           t - lastHumanAt >= GATHER_QUIET_MS
         )
           await gatheringLine();
+        // open promises from earlier meetings, of the people here: once, in the chat (19 Dec)
+        if (!checkedIn && firstHumanAt !== null && t - firstHumanAt >= CHECK_IN_AFTER_MS) {
+          checkedIn = true;
+          later(() => checkIn());
+        }
         if (o.endsAt !== undefined && !toldTime && t >= o.endsAt - 5 * 60_000 && t < o.endsAt) {
           toldTime = true;
           void o.io.chat("About 5 minutes left in this meeting.").catch(() => {});
